@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readStudioWorkflowStore, writeStudioWorkflowStore } from "./studio-workflow-store-io";
 
 let dataRoot: string;
@@ -85,5 +85,130 @@ describe("readStudioWorkflowStore chapter-scoped read (1109 审计 F-4)", () => 
     const store = readStudioWorkflowStore(dataRoot, projectId, "chA");
     expect(store?.source).toBe("legacy");
     expect((store?.state.storyboards as unknown[]).length).toBe(3);
+  });
+});
+
+describe("writeStudioWorkflowStore 清孤儿只挪不删（1128 存盘事故：清单被外部换坏后，孤儿清理把在用数据直接删了）", () => {
+  const generationA = {
+    workflowConfig: { chapterGrade: "warm" },
+    storyboards: [
+      { id: "s1", episodeId: "chA", prompt: "甲镜一" },
+      { id: "s2", episodeId: "chA", prompt: "甲镜二" },
+    ],
+  };
+  const generationB = {
+    workflowConfig: { chapterGrade: "cool" },
+    storyboards: [{ id: "s1", episodeId: "chA", prompt: "甲镜一（改）" }],
+  };
+
+  function projectRoot(): string {
+    return path.join(dataRoot, "_p", projectId);
+  }
+
+  function shardDir(): string {
+    const root = projectRoot();
+    return fs.existsSync(path.join(root, "store"))
+      ? path.join(root, "store", "studio-workflow")
+      : path.join(root, "studio-workflow");
+  }
+
+  function trashRoot(): string {
+    return path.join(projectRoot(), "backups", "store", "shard-trash");
+  }
+
+  function manifestShards(): string[] {
+    return (JSON.parse(fs.readFileSync(path.join(shardDir(), "manifest.json"), "utf-8")) as { shards: string[] }).shards;
+  }
+
+  /** 分片目录内的全部 .json（相对路径，正斜杠） */
+  function jsonUnder(dir: string): string[] {
+    const out: string[] = [];
+    const walk = (current: string) => {
+      for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+        const full = path.join(current, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith(".json")) out.push(path.relative(dir, full).split(path.sep).join("/"));
+      }
+    };
+    walk(dir);
+    return out.sort();
+  }
+
+  /** 在回收目录里按相对路径找回收件 */
+  function findTrashed(relativePath: string): string | undefined {
+    for (const batch of fs.existsSync(trashRoot()) ? fs.readdirSync(trashRoot()) : []) {
+      const candidate = path.join(trashRoot(), batch, ...relativePath.split("/"));
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    return undefined;
+  }
+
+  it("换代后被顶替的上一代分片原样进回收目录：原位让出、字节相同、分片目录内只剩清单登记的", () => {
+    writeFixture(generationA);
+    const dir = shardDir();
+    const namesA = manifestShards();
+    const bytesA = new Map(namesA.map((name) => [name, fs.readFileSync(path.join(dir, name))] as const));
+    expect(namesA.length).toBeGreaterThan(1);
+    expect(fs.existsSync(trashRoot())).toBe(false); // 首次写入没有孤儿，不建回收目录
+
+    writeFixture(generationB);
+
+    const namesB = new Set(manifestShards());
+    const retired = namesA.filter((name) => !namesB.has(name));
+    expect(retired.length).toBeGreaterThan(0);
+    expect(fs.readdirSync(trashRoot())).toHaveLength(1); // 一次写回一批
+    expect(/^\d+$/.test(fs.readdirSync(trashRoot())[0]!)).toBe(true);
+    for (const name of namesA) {
+      // 每个上一代分片：要么仍在原位且字节相同，要么在回收目录且字节相同——没有任何一个被销毁
+      const live = fs.existsSync(path.join(dir, name));
+      const trashed = findTrashed(name);
+      expect(live === namesB.has(name)).toBe(true);
+      expect(trashed !== undefined).toBe(!namesB.has(name));
+      const body = live ? fs.readFileSync(path.join(dir, name)) : fs.readFileSync(trashed!);
+      expect(body.equals(bytesA.get(name)!)).toBe(true);
+    }
+    expect(jsonUnder(dir)).toEqual([...manifestShards(), "manifest.json"].sort());
+    // 存盘自身读回 = B 代
+    const store = readStudioWorkflowStore(dataRoot, projectId);
+    expect(store?.state.storyboards).toEqual(generationB.storyboards);
+    expect(store?.state.workflowConfig).toEqual(generationB.workflowConfig);
+  });
+
+  it("清单里没有的章目录：里面的分片按原相对路径挪走，目录空了才剪除", () => {
+    writeFixture(generationB);
+    const goneDir = path.join(shardDir(), "chapters", "chGone");
+    fs.mkdirSync(goneDir, { recursive: true });
+    const body = '{"state":{"storyboards":[{"id":"sg","episodeId":"chGone"}]},"version":9}';
+    fs.writeFileSync(path.join(goneDir, "storyboards-001-0000dead.json"), body);
+
+    writeFixture(generationB);
+
+    expect(fs.existsSync(goneDir)).toBe(false);
+    expect(fs.readFileSync(findTrashed("chapters/chGone/storyboards-001-0000dead.json")!, "utf-8")).toBe(body);
+    expect(jsonUnder(shardDir())).toEqual([...manifestShards(), "manifest.json"].sort());
+  });
+
+  it("挪不动的孤儿留在原位、不删除、记错误", () => {
+    writeFixture(generationB);
+    const orphanPath = path.join(shardDir(), "chapters", "chA", "storyboards-001-0000dead.json");
+    const body = '{"state":{"storyboards":[{"id":"s-dead","episodeId":"chA"}]},"version":9}';
+    fs.writeFileSync(orphanPath, body);
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    try {
+      // 占住它的回收目标（非空目录）→ 改名必然失败
+      const occupied = path.join(trashRoot(), "1700000000000", "chapters", "chA", "storyboards-001-0000dead.json");
+      fs.mkdirSync(occupied, { recursive: true });
+      fs.writeFileSync(path.join(occupied, "occupied.txt"), "x");
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        writeFixture(generationB);
+        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("storyboards-001-0000dead.json"), expect.anything());
+      } finally {
+        errSpy.mockRestore();
+      }
+      expect(fs.readFileSync(orphanPath, "utf-8")).toBe(body);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

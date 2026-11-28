@@ -99,12 +99,29 @@ function installWindowBridge() {
         hoisted.files.delete(fromKey);
         return true;
       },
+      // 以下三项对齐主进程 file-storage-ipc 的真实契约：listKeys 只列直接子级 .json、
+      // listDirs 只列直接子目录、removeDir 递归删（假桥比真桥宽松会测不出清孤儿的问题）
       listKeys: async (prefix) =>
-        [...hoisted.files.keys()]
-          .filter((key) => key.startsWith(`${prefix}/`))
-          .map((key) => key),
-      listDirs: async () => [],
-      removeDir: async () => true,
+        [...hoisted.files.keys()].filter((key) => {
+          if (!key.startsWith(`${prefix}/`)) return false;
+          const rest = key.slice(prefix.length + 1);
+          return !rest.includes("/") && !rest.includes(".");
+        }),
+      listDirs: async (prefix) => {
+        const dirs = new Set<string>();
+        for (const key of hoisted.files.keys()) {
+          if (!key.startsWith(`${prefix}/`)) continue;
+          const [first, ...rest] = key.slice(prefix.length + 1).split("/");
+          if (rest.length > 0) dirs.add(first!);
+        }
+        return [...dirs];
+      },
+      removeDir: async (prefix) => {
+        for (const key of [...hoisted.files.keys()]) {
+          if (key === prefix || key.startsWith(`${prefix}/`)) hoisted.files.delete(key);
+        }
+        return true;
+      },
     },
   };
 }
@@ -155,6 +172,14 @@ function windowedExpectation(envelope: { state: Record<string, unknown> }): Reco
     }
   }
   return { ...envelope, state: nextState };
+}
+
+/** 回收目录键前缀：存盘孤儿分片只挪不删（1128 存盘事故），挪到这里并保持分片目录内的相对路径 */
+const TRASH_PREFIX = "_p/proj-1/backups/store/shard-trash/";
+
+/** 按分片目录内的相对路径找回收件（找不到返回 undefined） */
+function trashedKeyFor(relativePath: string): string | undefined {
+  return [...hoisted.files.keys()].find((key) => key.startsWith(TRASH_PREFIX) && key.endsWith(`/${relativePath}`));
 }
 
 describe("createStudioWorkflowShardedStorage", () => {
@@ -238,14 +263,21 @@ describe("createStudioWorkflowShardedStorage", () => {
     expect(restored).toBe(legacyValue);
   });
 
-  it("cleans up orphan shards from a previous generation after the manifest swap", async () => {
+  it("moves orphan shards from a previous generation into backups/store/shard-trash/ instead of deleting (1128 存盘事故)", async () => {
     await storage.setItem("studio-workflow-store", buildPersistedValue());
     // 模拟上一代残留
-    hoisted.files.set("_p/proj-1/studio-workflow/chapters/chapter-001/storyboards-0000dead", "{}");
+    const orphanKey = "_p/proj-1/studio-workflow/chapters/chapter-001/storyboards-0000dead";
+    const orphanContent = '{"state":{"storyboards":[{"id":"sb-dead"}]},"version":9}';
+    hoisted.files.set(orphanKey, orphanContent);
 
     await storage.setItem("studio-workflow-store", buildPersistedValue());
 
-    expect(hoisted.files.has("_p/proj-1/studio-workflow/chapters/chapter-001/storyboards-0000dead")).toBe(false);
+    // 原位已让出；内容原样进了回收目录（保持分片目录内的相对路径）；没有删除调用
+    expect(hoisted.files.has(orphanKey)).toBe(false);
+    const recycled = trashedKeyFor("chapters/chapter-001/storyboards-0000dead");
+    expect(recycled).toMatch(/^_p\/proj-1\/backups\/store\/shard-trash\/\d+\/chapters\/chapter-001\/storyboards-0000dead$/);
+    expect(hoisted.files.get(recycled!)).toBe(orphanContent);
+    expect(hoisted.removeItem).not.toHaveBeenCalledWith(orphanKey);
     const manifest = JSON.parse(hoisted.files.get("_p/proj-1/studio-workflow/manifest")!) as { shards: string[] };
     const lingering = [...hoisted.files.keys()].filter(
       (key) => key.startsWith("_p/proj-1/studio-workflow/")
@@ -254,6 +286,118 @@ describe("createStudioWorkflowShardedStorage", () => {
         && !manifest.shards.some((name) => key.endsWith(name.replace(/\.json$/, ""))),
     );
     expect(lingering).toEqual([]);
+  });
+
+  it("真实换代：被新名顶替的上一代分片原样进回收目录（字节相同，可原样挪回）", async () => {
+    const gen1 = buildPersistedValue();
+    await storage.setItem("studio-workflow-store", gen1);
+    const manifest1 = JSON.parse(hoisted.files.get("_p/proj-1/studio-workflow/manifest")!) as { shards: string[] };
+    const oldShard = manifest1.shards.find((name) => name.startsWith("chapters/chapter-002/novel-chapters-"))!;
+    const oldKey = `_p/proj-1/studio-workflow/${oldShard.replace(/\.json$/, "")}`;
+    const oldContent = hoisted.files.get(oldKey)!;
+
+    const gen2 = JSON.parse(gen1) as { state: { novelChapters: Array<{ id: string; sourceText?: string }> } };
+    gen2.state.novelChapters[1]!.sourceText = "第二章正文已修订";
+    await storage.setItem("studio-workflow-store", JSON.stringify(gen2));
+
+    expect(hoisted.files.has(oldKey)).toBe(false);
+    const recycled = trashedKeyFor(oldShard.replace(/\.json$/, ""));
+    expect(recycled).toMatch(/^_p\/proj-1\/backups\/store\/shard-trash\/\d+\/chapters\/chapter-002\/novel-chapters-/);
+    expect(hoisted.files.get(recycled!)).toBe(oldContent);
+  });
+
+  it("根层孤儿分片（core / materials / shared 桶的上一代）挪进回收目录，不删除", async () => {
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+    const orphanKey = "_p/proj-1/studio-workflow/core-0000dead";
+    const orphanContent = '{"state":{"workflowConfig":{"gone":true}},"version":9}';
+    hoisted.files.set(orphanKey, orphanContent);
+
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+
+    expect(hoisted.files.has(orphanKey)).toBe(false);
+    const recycled = trashedKeyFor("core-0000dead");
+    expect(recycled).toMatch(/^_p\/proj-1\/backups\/store\/shard-trash\/\d+\/core-0000dead$/);
+    expect(hoisted.files.get(recycled!)).toBe(orphanContent);
+  });
+
+  it("清单里没有的章目录：分片逐个挪进回收目录，目录空了才移除（1127 事故形态：清单被外部换掉后，本机独有的章被整目录销毁）", async () => {
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+    const goneDir = "_p/proj-1/studio-workflow/chapters/chapter-gone";
+    const novelBody = '{"state":{"novelChapters":[{"id":"chapter-gone"}]},"version":9}';
+    const boardsBody = '{"state":{"storyboards":[{"id":"sb-gone"}]},"version":9}';
+    hoisted.files.set(`${goneDir}/novel-chapters-001-aaaa1111`, novelBody);
+    hoisted.files.set(`${goneDir}/storyboards-001-bbbb2222`, boardsBody);
+    const bridge = (globalThis as unknown as WindowWithBridge).window!.fileStorage!;
+    const removeDirSpy = vi.spyOn(bridge, "removeDir");
+
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+
+    const trashedNovel = trashedKeyFor("chapters/chapter-gone/novel-chapters-001-aaaa1111");
+    const trashedBoards = trashedKeyFor("chapters/chapter-gone/storyboards-001-bbbb2222");
+    expect(trashedNovel).toMatch(/^_p\/proj-1\/backups\/store\/shard-trash\/\d+\/chapters\/chapter-gone\/novel-chapters-001-aaaa1111$/);
+    expect(hoisted.files.get(trashedNovel!)).toBe(novelBody);
+    expect(hoisted.files.get(trashedBoards!)).toBe(boardsBody);
+    // 一次保存的回收件落在同一个时间戳目录（原样挪回时按相对路径整体搬回）
+    expect(trashedBoards!.slice(0, trashedBoards!.indexOf("/chapters/"))).toBe(trashedNovel!.slice(0, trashedNovel!.indexOf("/chapters/")));
+    // 目录已空 → 从分片目录移除；没有删除分片的调用
+    expect(removeDirSpy).toHaveBeenCalledWith(goneDir);
+    expect(hoisted.removeItem).not.toHaveBeenCalled();
+  });
+
+  it("分片根下的非 chapters 目录：里面的分片挪进回收目录，不再整目录删除", async () => {
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+    const orphanKey = "_p/proj-1/studio-workflow/old-bucket/shared-001-cccc3333";
+    hoisted.files.set(orphanKey, '{"state":{},"version":9}');
+
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+
+    expect(hoisted.files.has(orphanKey)).toBe(false);
+    const recycled = trashedKeyFor("old-bucket/shared-001-cccc3333");
+    expect(recycled).toMatch(/^_p\/proj-1\/backups\/store\/shard-trash\/\d+\/old-bucket\/shared-001-cccc3333$/);
+    expect(hoisted.files.get(recycled!)).toBe('{"state":{},"version":9}');
+  });
+
+  it("改名失败：孤儿分片留在原位、不删除、记错误（下次保存再试）", async () => {
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+    const orphanKey = "_p/proj-1/studio-workflow/core-0000dead";
+    const orphanContent = '{"state":{},"version":9}';
+    hoisted.files.set(orphanKey, orphanContent);
+    const bridge = (globalThis as unknown as WindowWithBridge).window!.fileStorage!;
+    bridge.renameItem = async () => false;
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      await storage.setItem("studio-workflow-store", buildPersistedValue());
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining(orphanKey));
+    } finally {
+      errSpy.mockRestore();
+    }
+
+    expect(hoisted.files.get(orphanKey)).toBe(orphanContent);
+    expect(hoisted.removeItem).not.toHaveBeenCalledWith(orphanKey);
+  });
+
+  it("目录里有分片挪不动：挪得走的进回收目录，整个目录留在原位不移除", async () => {
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+    const goneDir = "_p/proj-1/studio-workflow/chapters/chapter-gone";
+    const boardsBody = '{"state":{"storyboards":[{"id":"sb-gone"}]},"version":9}';
+    hoisted.files.set(`${goneDir}/novel-chapters-001-aaaa1111`, '{"state":{"novelChapters":[{"id":"chapter-gone"}]},"version":9}');
+    hoisted.files.set(`${goneDir}/storyboards-001-bbbb2222`, boardsBody);
+    const bridge = (globalThis as unknown as WindowWithBridge).window!.fileStorage!;
+    const renameItem = bridge.renameItem!;
+    bridge.renameItem = async (fromKey, toKey) => (fromKey.endsWith("bbbb2222") ? false : renameItem(fromKey, toKey));
+    const removeDirSpy = vi.spyOn(bridge, "removeDir");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      await storage.setItem("studio-workflow-store", buildPersistedValue());
+    } finally {
+      errSpy.mockRestore();
+    }
+
+    expect(trashedKeyFor("chapters/chapter-gone/novel-chapters-001-aaaa1111")).toBeTruthy();
+    expect(hoisted.files.get(`${goneDir}/storyboards-001-bbbb2222`)).toBe(boardsBody);
+    expect(removeDirSpy).not.toHaveBeenCalled();
   });
 
   it("removeItem deletes shards, manifest, legacy project file, and the root key", async () => {

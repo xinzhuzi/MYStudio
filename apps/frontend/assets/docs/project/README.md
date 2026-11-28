@@ -28,7 +28,7 @@
 | `hyperframes/` | 插件工作区 | **HyperFrames 特效插件**的独立工作区：每章每修订一目录，存放 overlay 工件（`hyperframes-request/-overlay/-artifact`）；08-18 前曾寄居 video-use 修订目录，已迁移 |
 | `workflow-images/` | 创作内容 | 生图工作流产出：分镜图/资产图，按工作流与章节组织，含 approved-revisions 晋级版本 |
 | `continuity-bibles/` | 创作内容 | 章节视觉连续性圣经：锁定章节内角色/场景的视觉基准 |
-| `backups/` | 备份 | **项目备份统一目录**（详见其内部 README.md）：continuity/ 章节连续性快照、storyboard-flow/ 分镜流快照、visual-continuity/ 分镜晋升整库快照、store/ store 手术备份、remotion/ 与 video-use/ 工作区文件备份、legacy-pipeline/ 旧试点管线归档 |
+| `backups/` | 备份 | **项目备份统一目录**（详见其内部 README.md）：continuity/ 章节连续性快照、storyboard-flow/ 分镜流快照、visual-continuity/ 分镜晋升整库快照、store/ store 手术备份与分片回收（`shard-trash/`）、remotion/ 与 video-use/ 工作区文件备份、legacy-pipeline/ 旧试点管线归档 |
 | `scripts/` | 维护 | 项目侧维护脚本（个人资产，不入应用包） |
 
 ## 其他说明

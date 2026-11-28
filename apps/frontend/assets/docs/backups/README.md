@@ -13,6 +13,7 @@
 | `storyboard-flow/` | 分镜流迁移 | 分镜流整库快照（`storyboard-flow-flat-*`） |
 | `visual-continuity/` | 分镜晋升管线（promote） | 晋升/人工审修关键手术前的整库快照（`storyboard-promotion-*` / `storyboard-human-review-*`，内含当时完整 studio-workflow store） |
 | `store/` | store 手术脚本 | 工作流 store 的手术备份：分片化改名（`*.bak-sharded-*`）、TTS 再生（`*.bak-scoped-tts-*`）、语音回写（`*.bak-voice-*`）等 |
+| `store/shard-trash/<时间戳>/` | 存盘保存 | 保存时清单已不再列出的分片，按分片目录内的相对路径挪到这里（只挪不删，应用不自动清理）；确认不需要后可手动清理 |
 | `remotion/` | 渲染工作区 | 渲染侧文件级备份（章节 manifest 的 `*.bak-*` 等） |
 | `video-use/` | video-use 审修 | 修订工件备份，按 `章节/修订` 保留原层级 |
 | `legacy-pipeline/` | 旧试点管线归档 | 08-15 前旧 chapter_video 管线产物（如 `exports/` 整目录：分镜帧/配音/片段），当前工作流已不读写项目根 exports/，历史产物归档于此 |

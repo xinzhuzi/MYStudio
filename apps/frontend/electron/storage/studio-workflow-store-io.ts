@@ -23,7 +23,8 @@ import { storeLayoutBase } from "./project-store-layout";
  * 读取优先级：分片 manifest → 项目级旧单文件（含 .bak-sharded-* 前置代）→ null。
  * 写入 = 纯 CLI 写回路径（update-storyboards-voice / regenerate-scoped-storyboard-tts
  * 等离线脚本），与渲染进程写回协议一致：先写全部分片 → manifest 最后换新 →
- * 旧单文件改名保留 → 清孤儿。CLI 运行时应用不应同时写该 store（脚本自带 CAS 拒写）。
+ * 旧单文件改名保留 → 清孤儿（只挪不删：旧代分片挪进 backups/store/shard-trash/<时间戳>/）。
+ * CLI 运行时应用不应同时写该 store（脚本自带 CAS 拒写）。
  */
 
 const STUDIO_WORKFLOW_STORE_FILE = "studio-workflow-store.json";
@@ -157,16 +158,29 @@ export function writeStudioWorkflowStore(
     fs.renameSync(legacyPath, legacyBackupPath);
   }
 
-  // 递归清理未被 manifest 列出的孤儿分片（上一代 stamp 文件，含嵌套章目录），并剪除空目录
+  // 旧代孤儿分片挪进 backups/store/shard-trash/<时间戳>/（保持分片目录内的相对路径），不删除
+  // （1128 存盘事故：清单被外部换坏后，这里的清孤儿把在用数据直接删了）。挪不动的留原位并报错；
+  // 空目录照旧剪除
   const listed = new Set([...plan.manifest.shards, "manifest.json"]);
+  const trashDir = path.join(
+    resolveProjectRootPath(dataRoot, projectId),
+    "backups", "store", "shard-trash", String(Date.now()),
+  );
   const pruneDir = (dirPath: string) => {
     for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
       const fullPath = path.join(dirPath, entry.name);
       if (entry.isDirectory()) {
         pruneDir(fullPath);
-      } else if (entry.name.endsWith(".json")
-        && !listed.has(path.relative(shardDir, fullPath).split(path.sep).join("/"))) {
-        fs.rmSync(fullPath, { force: true });
+      } else if (entry.name.endsWith(".json")) {
+        const relativePath = path.relative(shardDir, fullPath).split(path.sep).join("/");
+        if (listed.has(relativePath)) continue;
+        const trashPath = path.join(trashDir, ...relativePath.split("/"));
+        try {
+          fs.mkdirSync(path.dirname(trashPath), { recursive: true });
+          fs.renameSync(fullPath, trashPath);
+        } catch (error) {
+          console.error(`[studio-workflow] 孤儿分片挪进回收目录失败，保留原位: ${fullPath}`, error);
+        }
       }
     }
     if (path.resolve(dirPath) !== path.resolve(shardDir) && fs.readdirSync(dirPath).length === 0) {

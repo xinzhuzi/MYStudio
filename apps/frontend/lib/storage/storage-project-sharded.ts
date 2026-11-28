@@ -68,6 +68,7 @@ function createWriteSerializer(): (action: () => Promise<void>) => Promise<void>
  *   项目级旧单文件 → 根级 legacy 键（与 createProjectScopedStorage 相同链路）
  * - setItem: 拆片写入（单条超限独占一片，绝不截断）→ manifest 最后原子换新 →
  *   旧单文件改名 `studio-workflow-store.bak-sharded-<ts>` 保留 → 清理未列出孤儿
+ *   （只挪不删：改名进 `backups/store/shard-trash/<ts>/`，保持分片目录内的相对路径）
  */
 /** 增量写缓存：上一代分片（按 pid 隔离）。文件名含内容指纹且比对到内容串，未变分片零重写。 */
 interface PreviousShardGeneration {
@@ -523,10 +524,32 @@ export function createStudioWorkflowShardedStorage(
           if (bridge?.listKeys && bridge?.listDirs) {
             const listed = new Set<string>(plan.manifest.shards.map((fileName) => fileName.replace(/\.json$/, '')));
             const isListed = (relativePath: string) => relativePath === 'manifest' || listed.has(relativePath);
+            // 1128 存盘事故：孤儿只挪不删。改名进 backups/store/shard-trash/<时间戳>/（分片目录之外，
+            // 清理器扫不到），保持分片目录内的相对路径，可原样挪回；挪不动的留原位并记错，
+            // 下次保存再试——任何情况下不退回删除
+            const trashPrefix = `_p/${pid}/backups/store/shard-trash/${Date.now()}`;
+            const recycleOrphan = async (key: string, relativePath: string) => {
+              const moved = await bridge.renameItem?.(key, `${trashPrefix}/${relativePath}`);
+              if (!moved) {
+                console.error(`[StudioWorkflowShardedStorage] 孤儿分片挪进回收目录失败，保留原位（下次保存重试）: ${key}`);
+              }
+            };
+            // 整目录回收同样只挪不删：里面的分片逐个挪走，目录空了才移除；有没挪走的就整目录留着
+            const recycleDir = async (dirKey: string, relativeDir: string) => {
+              for (const key of await bridge.listKeys(dirKey)) {
+                await recycleOrphan(key, `${relativeDir}/${key.slice(dirKey.length + 1)}`);
+              }
+              for (const child of await bridge.listDirs(dirKey)) {
+                await recycleDir(`${dirKey}/${child}`, `${relativeDir}/${child}`);
+              }
+              if ((await bridge.listKeys(dirKey)).length === 0 && (await bridge.listDirs(dirKey)).length === 0) {
+                await bridge.removeDir?.(dirKey);
+              }
+            };
             // 根层：core/materials/shared 桶等
             for (const key of await bridge.listKeys(prefix)) {
               const relativePath = key.slice(prefix.length + 1);
-              if (!isListed(relativePath)) await fileStorage.removeItem(key);
+              if (!isListed(relativePath)) await recycleOrphan(key, relativePath);
             }
             // 子目录：只有 chapters/ 是合法目录；未引用的章目录整目录回收，已引用章目录内清孤儿
             const manifestedRelativePaths: string[] = [...listed];
@@ -537,7 +560,7 @@ export function createStudioWorkflowShardedStorage(
             );
             for (const dirName of await bridge.listDirs(prefix)) {
               if (dirName !== 'chapters') {
-                await bridge.removeDir?.(`${prefix}/${dirName}`);
+                await recycleDir(`${prefix}/${dirName}`, dirName);
                 continue;
               }
               const chaptersPrefix = `${prefix}/chapters`;
@@ -552,12 +575,12 @@ export function createStudioWorkflowShardedStorage(
                   if (stillIndexed) {
                     console.warn(`[StudioWorkflowShardedStorage] 整目录回收仍在章索引的章: ${chapterId}(如非预期请查归档抄录/上游写入)`);
                   }
-                  await bridge.removeDir?.(chapterPrefix);
+                  await recycleDir(chapterPrefix, `chapters/${chapterId}`);
                   continue;
                 }
                 for (const key of await bridge.listKeys(chapterPrefix)) {
                   const relativePath = key.slice(prefix.length + 1);
-                  if (!isListed(relativePath)) await fileStorage.removeItem(key);
+                  if (!isListed(relativePath)) await recycleOrphan(key, relativePath);
                 }
               }
             }
