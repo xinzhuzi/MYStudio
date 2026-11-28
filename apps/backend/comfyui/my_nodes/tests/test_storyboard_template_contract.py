@@ -35,7 +35,7 @@ def test_template_keeps_seven_stage_anchors():
     data = _load()
     stages = [n for n in data["nodes"] if n["type"] in ("MyStage", "ManyingStage")]
     assert sorted(n["id"] for n in stages) == [1, 2, 3, 4, 5, 6, 7]
-    # 六条 MY_FLOW 链原样(1→2→7→3→4→5→6 环节链零断)
+    # 六条 MY_FLOW 链原样(端点见 test_template_wiring_matches_production_flow_edges)
     flow_links = [l for l in data["links"] if l[5] == "MY_FLOW"]
     assert len(flow_links) == 6
 
@@ -63,3 +63,44 @@ def test_template_note_md_carries_five_hints():
         assert anchor in md, anchor
     # 1115 详情语义:文案须说「详情」为画布内浮层(旧「直达对应阶段页」退役)
     assert "画布内浮层" in md or "浮层" in md
+
+
+# 环节 key ↔ 模板节点 id(与 storyboard-pipeline-comfy.ts buildStageInjections 同款)
+_STAGE_BY_ID = {1: "script", 2: "scriptPlan", 7: "assets", 3: "storyboardTable",
+                4: "storyboard", 5: "remotionProduction", 6: "workbench"}
+
+
+def _stages(data: dict) -> dict:
+    return {n["id"]: n for n in data["nodes"] if n["type"] in ("MyStage", "ManyingStage")}
+
+
+def test_template_wiring_matches_production_flow_edges():
+    """1128:连线端点与老画布 PRODUCTION_FLOW_EDGES 逐条一致——衍生资产是剧本的
+    分支(上游=剧本、无下游),分镜表上游=导演规划;两端槽位登记与链表互指。"""
+    data = _load()
+    flow_links = [l for l in data["links"] if l[5] == "MY_FLOW"]
+    edges = sorted((_STAGE_BY_ID[l[1]], _STAGE_BY_ID[l[3]]) for l in flow_links)
+    assert edges == sorted([
+        ("script", "scriptPlan"), ("script", "assets"),
+        ("scriptPlan", "storyboardTable"), ("storyboardTable", "storyboard"),
+        ("storyboard", "remotionProduction"), ("remotionProduction", "workbench"),
+    ])
+    stages = _stages(data)
+    for lid, origin, _, target, _, _ in flow_links:
+        assert lid in stages[origin]["outputs"][0]["links"]
+        assert stages[target]["inputs"][0]["link"] == lid
+
+
+def test_template_assets_node_hangs_below_script():
+    """1128:衍生资产在剧本下方第二行(顶边=剧本底边+180,右错 80);第一行六
+    节点同 y 且相邻步距恒 960;说明节点落第二行空位,不压任何环节。"""
+    data = _load()
+    stages = _stages(data)
+    script, assets = stages[1], stages[7]
+    assert assets["pos"] == [160.0, 960.0]
+    assert assets["pos"][1] == script["pos"][1] + script["size"][1] + 180
+    row1 = [stages[i]["pos"] for i in (1, 2, 3, 4, 5, 6)]
+    assert {pos[1] for pos in row1} == {100.0}
+    assert [row1[i + 1][0] - row1[i][0] for i in range(5)] == [960.0] * 5
+    note = next(n for n in data["nodes"] if n["type"] == "MarkdownNote")
+    assert note["pos"] == [1010.0, 960.0]

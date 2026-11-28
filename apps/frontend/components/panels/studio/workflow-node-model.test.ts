@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   PRODUCTION_FLOW_EDGES,
   PRODUCTION_FLOW_NODE_IDS,
@@ -148,6 +150,10 @@ describe("production workflow node model", () => {
       blocked: 1,
       chapterReady: false,
     });
+    const blockedProduction = withoutSlot.nodes.find((node) => node.id === "remotionProduction");
+    // 1128 状态文字说真话:只有阻塞、没有失败时不得显示「有失败」
+    expect(blockedProduction?.status).toBe("warning");
+    expect(blockedProduction?.statusText).toBe("阻塞 1 镜");
   });
 
   it("projects requested renderer and current render evidence into the workbench node", () => {
@@ -1408,6 +1414,27 @@ describe("production workflow node model", () => {
       unplanned: 1,
     });
     expect(assetNode?.metrics.join("\n")).toContain("未使用 1");
+  });
+
+  // 1128:分镜通用模板的节点 id ↔ 环节 key(storyboard-pipeline-comfy.ts buildStageInjections
+  // 同款:主线六环节按 MAINLINE 顺序 1–6,assets 恒为 7)
+  const STORYBOARD_TEMPLATE_STAGE_NODE_ID: Record<string, number> = {
+    script: 1, scriptPlan: 2, storyboardTable: 3, storyboard: 4, remotionProduction: 5, workbench: 6, assets: 7,
+  };
+
+  it("分镜通用模板连线与老画布边表逐条一致(衍生资产是剧本的分支)", () => {
+    const templatePath = path.resolve(process.cwd(), "backend/comfyui/workflows/0_分镜/分镜工作流.json");
+    const template = JSON.parse(readFileSync(templatePath, "utf8")) as {
+      links: Array<[number, number, number, number, number, string]>;
+    };
+    const fromTemplate = template.links
+      .filter((link) => link[5] === "MY_FLOW")
+      .map((link) => `${link[1]}>${link[3]}`)
+      .sort();
+    const fromEdges = PRODUCTION_FLOW_EDGES
+      .map(([from, to]) => `${STORYBOARD_TEMPLATE_STAGE_NODE_ID[from]}>${STORYBOARD_TEMPLATE_STAGE_NODE_ID[to]}`)
+      .sort();
+    expect(fromTemplate).toEqual(fromEdges);
   });
 });
 

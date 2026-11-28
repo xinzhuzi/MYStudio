@@ -193,6 +193,11 @@ export function buildRemotionProductionNode(ctx: ProductionFlowBuildContext): Pr
         : summary.chapterReady
           ? "ready"
           : "empty",
+    // 1128 状态文字说真话:警示态给具体口径(有失败=失败镜数;仅阻塞=阻塞镜数),
+    // 不设则载荷映射回落默认「有失败」(同文件资产/分镜面板两处的范式)
+    ...(summary.failed
+      ? { statusText: `失败 ${summary.failed} 镜` }
+      : summary.blocked ? { statusText: `阻塞 ${summary.blocked} 镜` } : {}),
     metrics: [
       "Remotion renderer",
       `${summary.succeeded}/${summary.total} 个分镜 MP4`,
