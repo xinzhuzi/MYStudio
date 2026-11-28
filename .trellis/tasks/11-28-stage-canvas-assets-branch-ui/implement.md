@@ -224,7 +224,7 @@
 - [ ] **5.2 类型与关联测试**:`cd apps && npm run typecheck` → exit 0;`cd apps && npm run test:related -- frontend/components/panels/studio/workflow-node-model.test.ts frontend/lib/comfyui/storyboard/storyboard-pipeline-comfy.ts` → exit 0。
 - [ ] **5.3 Python 域**:`cd apps && npm run test:py -- --domain my_nodes` → 与 0.5 基线一致(exit 码相同,无新增失败)。
 - [ ] **5.4 收官全量门**:`cd apps && npm run test:all -- --skip-release` → exit 0,`quality-gate-report.json` ok。**不加 `--skip-release` 会连带打包并覆盖安装(会关掉在用的 App),仅用户明令打包时才跑。**
-- [ ] **5.5 规范回写判断**:`trellis-update-spec`——若有可沉淀的非显然知识(候选:「模板拓扑变更必须同步端点契约」「环节节点外框不随交互变化」),写入 `.trellis/spec/` 对应层;没有则记「无需回写」。
+- [x] **5.5 规范回写判断**(1128 收尾裁定):候选两条知识均已由双契约测试与源码契约测试机器钉死(pytest 端点+落位、detail.test.mjs);规范层 `.trellis/spec/backend/comfyui-integration.md` 有他会话在改,不抢写——回写留到任务收尾(trellis-finish-work)一并判断。
 - [ ] **5.6 提交(两笔,按路径圈定;禁 amend/push)**。R2 与 R3 合为一笔:两者的源码契约测试都落在 `detail.test.mjs` 同一文件,拆开会让其中一笔单独检出时测试是红的。
   - 第一笔(R1+R1a):`bash apps/build/scripts/commit_gate.sh -m "fix(分镜画布): 衍生资产改挂剧本分支+单镜生产节点状态文字说真话——模板拓扑与落位+双契约钉死+文档同步(1128)" -- "apps/backend/comfyui/workflows/0_分镜/分镜工作流.json" apps/backend/comfyui/my_nodes/tests/test_storyboard_template_contract.py apps/frontend/components/panels/studio/workflow-node-model.test.ts apps/frontend/components/panels/studio/workflow-node-model-node-builders.ts apps/frontend/lib/comfyui/storyboard/storyboard-pipeline-comfy.ts apps/backend/comfyui/my_nodes/nodes/my_stage.py docs/comfyui-kb/工作流详解.md docs/workflow/WORKFLOW_FULL_VIDEO_PIPELINE.md`
   - 第二笔(R2+R3):`bash apps/build/scripts/commit_gate.sh -m "fix(分镜画布): 点击节点内容不再改变布局(B1)+详情浮层铺满画布区(1128)" -- apps/backend/comfyui/my_nodes/web/stage-node.js apps/backend/comfyui/my_nodes/web/stage-ui/detail.js apps/backend/comfyui/my_nodes/web/stage-ui/detail.test.mjs`(信息里的分支号换成 3.3 实际选定的 B1/B2a/B2b/B3)
@@ -232,6 +232,20 @@
 - [ ] **5.7 记忆勘误**:在记忆档 `storyboard-linkage-campaign-1115.md`「谱系口径」条后追加一行指针:「1128 用户令已改:衍生资产连线改挂剧本分支,见任务 11-28-stage-canvas-assets-branch-ui」。
 - [ ] **5.8 装机(候用户令)**:Mac=热覆盖 `Resources` 种子(先验 Resources==git HEAD)或 `sh apps/build/packaging/build-mac.sh`;Win=`deploy-dual`。装后核三件哈希(AC10):`md5 -q "/Applications/漫影工作室.app/Contents/Resources/backend/comfyui/workflows/0_分镜/分镜工作流.json"` 与仓库件相等,`stage-node.js`、`stage-ui/detail.js` 同法。
 - [ ] **5.9 打包后规范门(仅打包令下达时,AC11)**:`cd apps && npm run verify:installed` → 两向 asar 哈希相等;再按 `.trellis/spec/frontend/quality-guidelines.md`「Packaged production-canvas interaction gate」依次跑 `npm run smoke:workflow:background:project` 与 `node ./build/smoke/measure-workflow-zoom-performance.mjs`(两份报告路径环境变量见该节)→ 15 轮缩放全部达标。
+
+## 执行收尾记录(2026-11-28 第一期执行完毕,run dwfrun-1039c6c3)
+
+| 阶段 | 结果 |
+|---|---|
+| 0 准备 | 全过:11 件白名单干净、预检 GREEN、impact×6 LOW、备份 11 件、六项基线全绿(research/baseline.md) |
+| A 走查+探针 | 完成:6 项待看判定落档、A.6 探针落 research/comfy-dialog-probe.md;走查实锤 R2 根因在引擎前端(见 prd A4 改写)与新缺陷 N1/N2 |
+| 1 R1+R1a | 1.1–1.14 全过;四条低危施工偏差见工作流 findings(节点7槽位实盘已达标、extra.ds 视图态按不动点口径、棘轮段因他会话脏件 SKIP、忽略文档需 -f) |
+| 2 R3 | 2.1–2.4 全过,21/21 测试绿 |
+| 3 R2 | 3.1–3.3 完成→B4(引擎前端锁存瞬态宽,决策树外)按计划停修;3.4–3.5 未执行 |
+| 4 真机验收 | AC0/1/2/3/9 通过;AC4/AC12 待装机(装机包 12:43 旧)、AC7 待引擎同步、AC5/AC6 B4 停修、AC8 被 N1/N2 挡 |
+| 5 收官 | 门禁全过(detect-changes 结构性豁免与 test:all 白名单外红门均逐件归因留痕:research/gitnexus-detect-changes-1128.md);四笔本地提交未 push:4b571b79d(R1+R1a 7件)、015462ac9(R3 2件)、552be97b5(忽略文档 -f)、3b8cdc5bb(任务档);5.7 记忆勘误已做 |
+
+**待用户裁**:①N1(detail.js:331-351 裸 fetch 403)/N2(detail.js:465-468 点行未置 mode)修不修——建议修,不修 AC8 过不了;②B4 处置(本包防御性覆写 or 另立任务改引擎侧);③装机打包令(AC4/7/10/11/12 都等它)。第二至五期方向已裁(C1–C24),各期详细设计开工前另出。
 
 ## 风险文件与回滚点
 
