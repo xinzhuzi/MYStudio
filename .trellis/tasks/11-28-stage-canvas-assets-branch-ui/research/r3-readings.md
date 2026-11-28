@@ -66,3 +66,48 @@
 
 - 远端引擎 stage-node.js 仍为 4a791d22 版(缺 M4 refreshBodyScroll);AC5/AC6 真机复验前须先把远端 my-nodes 同步到 HEAD(远端有单在跑时勿动)。
 - 本机引擎(17001)本轮未启动,其引擎家仍为 12:43 旧版(7d3a59c8/ea05a8db)——按 engine_manager spawn 前漂移回写,下次本机引擎拉起会自动投递新包(届时引擎家应=Resources=HEAD,对照判据见 research/engine-sync-source-1128.md §2)。
+
+## 7. 终验轮:AC5–AC8 复验+引擎随动+AC11 规范门(2026-11-28 21:55–22:50,装机 22:0x 新包)
+
+> **部署态**:装机 App=22:0x 新包(他会话 dwfrun-850b457c build-mac 产物;Resources 三件 md5==HEAD:stage-node.js `280f09bd…`、detail.js `70fcb604…`、分镜工作流.json `ee7e418f…`)。实例=自起 9397(前置:空闲 415s、无他会话批量任务、用户 App 未在跑;启动后存盘快照 `20261128-215858-post-launch-b4-final-1128`,11642/11642 一致)。实例落**远端引擎**(192.168.0.101:17000,用户 remote-engine.json 设置,未改动);进道劫→「进入工作流」→画布页签。远端 my-nodes 前置同步见 §7.0。
+
+### 7.0 引擎家 my-nodes 随动 md5 核验(④)
+
+| 位置 | stage-node.js | detail.js | 结论 |
+|---|---|---|---|
+| 装机 Resources(22:0x 包) | `280f09bd…`=HEAD | `70fcb604…`=HEAD | **随动 ✓** |
+| 本机引擎家(IP/漫影工作室/…/my-nodes) | `8b6dcf2c…`(=5e1e6edd1 基线,缺 M4/B4二段) | `70fcb604…`=HEAD | **未随动——本机引擎全程未 spawn**(实例落远端,engine_manager 无拉起动作);下次本机引擎 spawn 前漂移回写会自动补齐(机理=research/engine-sync-source-1128.md §1) |
+| 远端引擎家(E:\IP\漫影工作室\comfyui\ComfyUI\custom_nodes\my-nodes) | 原 `15f60814…`(4a791d22 版)→**本轮单件推送 `280f09bd…`=HEAD** | `70fcb604…`=HEAD(前轮已是) | **本轮手工对齐**——远端队列双空时经局域网 HTTP(Mac 192.168.0.104:18099→Windows WebClient 下载)推送单件,引擎 HTTP 口复核 `/extensions/my-nodes/stage-node.js`=280f09bd;旧件备份 Windows `%TEMP%\stage-node.js.bak-1128-15f60814`;推送后 webview 经宿主 `webview.reload()` 重载(未用 CDP Page.reload),guest target 未丢 |
+
+> 注:my-nodes 归 deploy-dual 管(engine-sync 清单恒 skip,remote_ssh/service.py:387);本次为终验前置的单件对齐(内容=Mac Resources 同字节),非 deploy-dual 替代。守卫活性证:重载后七节点 `my-stage-body` 部件全带 `__myWidthGuard=true`、`widget.width` 读数恒 undefined。
+
+### 7.1 AC7(四模式铺满,R3 后状态,通过)
+
+| 模式(入口) | 面板 W×H@位置 | 视口 | 期望(视口−48) | `.dt-col dd` max-width | 截图 |
+|---|---|---|---|---|---|
+| 资产详情(衍生资产「详情」钮) | 1872×1002 @(24,24) | 1920×1050 | 1872×1002(差 0) | —(无 dd) | b4-ac7-1-asset.png |
+| 整章镜清单(分镜面板「详情」钮) | 1872×1002 @(24,24) | 1920×1050 | 1872×1002(差 0) | —(无 dd,清单行 19) | b4-ac7-2-list.png |
+| 单镜详情(磁贴 data-act=shot-detail) | 1872×1002 @(24,24) | 1920×1050 | 1872×1002(差 0) | **518.4px=72ch**(同上下文 72ch 探针=518.4px) | b4-ac7-3-shot.png |
+| 轨道概览(单镜视频生产「详情」钮) | 1872×1002 @(24,24) | 1920×1050 | 1872×1002(差 0) | —(无 dd) | b4-ac7-4-tracks.png |
+
+- 计算样式 `width:1872px / height:1002px`;`.dt-mask` padding=0px。分镜表「详情」钮同样开整章镜清单、视频工作台「详情」钮未开浮层(该节点无详情钮浮层入口,点验跳过)。
+
+### 7.2 AC8(点验,通过·混音无数据)
+
+| 项 | 结果 | 依据 |
+|---|---|---|
+| ✕ 关闭 | ✓ | 点 `.dt-x`(整章镜清单)→浮层移除 |
+| Esc 关闭 | ✓ | keyDown Escape →浮层移除(全程反复用) |
+| 点面板外 | ✓ | 点遮罩角落 (8,8) →浮层移除 |
+| 磁贴→单镜 | ✓ | 分镜面板 `.ms-tile[data-act=shot-detail]` 点击→「单镜详情」浮层开 |
+| 清单→单镜→返回 | ✓ | 清单 `.dt-row[data-act=shot-detail]`(#01)点击→「单镜详情」(N2 修复生效);「◀ 返回镜清单」→回「整章镜清单」19 行 |
+| 浮层动作钮(带令牌) | ✓ | 单镜详情点「对比两帧」→状态行 **「已提交,宿主执行中」**(N1 修复生效;旧行为=「提交失败([object Object])」/403) |
+| 混音下拉 | **无数据可验** | 当前章视频 0/19:浮层内无 `select[data-act="audio-mix"]`、无「单镜视频」钮(不渲染),非缺陷判定 |
+
+### 7.3 AC11 规范门(.trellis/spec/frontend/quality-guidelines.md「Packaged production-canvas interaction gate」,三命令依次)
+
+1. `cd apps && npm run verify:installed` → **asar 两向哈希 EQUAL**(packaged sha256=installed sha256=`ee3af582…f9583b3a`,双向对拍 EQUAL×2)、studio-manuals 树对账 repo==installed GREEN;**内嵌 smoke:installed 腿被「死守卫」拒跑**(原文:`[死守卫] 拒跑:未设置 MANYYING_ALLOW_APP_LAUNCH=1,禁止关闭/启动 漫影App 做装机验收。解锁用法:用户亲口要打包时前台执行 MANYYING_ALLOW_APP_LAUNCH=1 bash apps/build/packaging/build-mac.sh`)——按守卫设计不越权解锁;汇总行因该腿标 RED(报告 apps/output/automation/verify-installed-report.json)。
+2. `cd apps && MYSTUDIO_BACKGROUND_WORKFLOW_REPORT_PATH=output/automation/background-workflow-project-current.json npm run smoke:workflow:background:project` → **FAILED**,原文:`Error: Real-project resource clone blocked: source-missing, source-missing, …`(×610)。**根因(诊断探针定谳,非路径可修)**:真项目资源克隆把工作流存盘引用的文件逐一拷贝,当前存盘引用了 **610 个盘上不存在的文件**——①599 条 `project-file://…/workflow-images/chapter-001/image-flow-*/…png`(被引 image-flow 目录 229 个,盘上只剩 19 个,系 11 月生成史输出被清);②11 条 `asset-file://…`(role/scene 缩略图,如 `role/妇人乙/妇人乙_1787967939266.png`,盘上只有 `妇人乙_2026年08月29日.png` 命名版)。首轮按缺省存储根跑=628 条 source-missing(资产库已迁 IP/MA/store/assets、App 家 assets/files=0 件,冒烟不认 asset-home.json 间接层——用 `MYSTUDIO_STORAGE_BASE_PATH=/tmp/b4stage`(projects/assets 两符号链接指向真身)修好根分家后才现出上述真缺口 610)。
+3. `node ./build/smoke/measure-workflow-zoom-performance.mjs`(输入=命令二报表)→ **未跑**(命令二未产出报表;15 轮缩放无从量起)。
+
+**AC11 判定:未过**——命令二被存盘数据侧缺口挡死(610 条被引文件不在盘),命令三依赖其二;命令一 asar/手册两腿通过、装机启动腿按守卫留待用户打包令。修法属主人侧:清存盘陈引用、或教冒烟容忍缺失的可选引用、或自备份回填文件,三选一后再跑本门。

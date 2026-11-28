@@ -72,3 +72,46 @@
 | **B4** | 以上都不是 | **命中**:引擎前端每帧锁存器在「选中变化/画布内浮层开/胶囊展开」瞬间把 ~197–208 瞬态宽锁进容器,widget.width 与节点尺寸均无恙;写入者不在本包 | **是** |
 
 **分支裁定(3.3):B4——按 design §3.2「停:把读数表与初步归因报给用户,补设计后再动」。** 依据:四条在树分支判据逐条被 35 组读数否定(§4 表);塌缩写入点在 ComfyUI 前端包(DomWidgets.updateWidgets/useAbsolutePosition 的 widgetState.size 锁存),非自研 `stage-node.js`、非本包任何扩展,亦非 B1/B2a/B2b/B3 四种自研侧修法可消解的形态(B1 修法止不住「详情」钮路径的容器塌缩;B2a 无本包写入可移除;B2b/B3 前提读数不存在)。阶段 A 单次 `widget.width=208` 写入同源包外(本轮陷阱零捕获=偶发),归并入 B4 归因。
+
+## 5. B4 二段(0a0651229)+M4(f7caa07a)修复后复验(2026-11-28 22:0x–22:30,装机终验轮)
+
+> **部署态**:装机 App=22:0x 新包(另一会话 dwfrun-850b457c 打包,Resources 三件 md5==HEAD:stage-node.js `280f09bd…`(含 M4+B4一段+B4二段)、detail.js `70fcb604…`、模板 `ee7e418f…`);实例=自起 9397,落**远端引擎**(192.168.0.101:17000,用户 remote-engine.json 设置,未动)。远端 my-nodes 原为 4a791d22 版(stage-node.js=`15f60814…`,缺 M4/B4二段)——本轮前置同步:单件推送 HEAD 版 stage-node.js 到 `E:\IP\漫影工作室\comfyui\ComfyUI\custom_nodes\my-nodes\web\`(远端队列双空;旧件备份 Windows `%TEMP%\stage-node.js.bak-1128-15f60814`),引擎 HTTP 口复核 `/extensions/my-nodes/stage-node.js`=280f09bd==HEAD,webview 经宿主 `webview.reload()` 重载。守卫活性证:七节点 `my-stage-body` 部件全带 `__myWidthGuard=true`、`widget.width` 读数恒 `undefined`。缩放 0.273(fit 态),点击全走 CDP 真鼠标(guest Input 域),启动后存盘快照 `20261128-215858-post-launch-b4-final-1128`(11642/11642 一致)。
+
+### 5.1 用户三报原样复现(最重)
+
+刷新(webview.reload)后对「分镜面板」双击——**正文区双击、标题栏双击各一遍**:
+
+| 步 | pos | size | 容器内联宽 | 面板可见宽(.my-stage-body rect/scale) | widget.width |
+|---|---|---|---|---|---|
+| 基线(刷新后未点) | [2960,100] | [760,642] | 740px | 740 | undefined |
+| 双击正文后 | [2960,100] | [760,642] | **740px** | 740 | undefined |
+| 双击标题栏后 | [2960,100] | [760,642] | **740px** | 740 | undefined |
+| 双击后再开「详情」浮层 | [2960,100] | [760,642] | **740px** | 740 | undefined |
+
+→ **窄条钉死(旧缺陷 ~348px/177px)未再现**;面板可见宽=节点宽 760−20=740(差 0,容差 ±2 内)。截图 `shots/b4-ac5-after-dblclick.png`、`shots/b4-canvas-overview.png`。
+
+### 5.2 七类节点 × 七目标矩阵(点击前后)
+
+全 35 组尝试,命中目标 24 组(**全部零差**):pos/size/内联宽/内联高/面板可见宽/.ms-body clientWidth 点击前后逐一相同;`widget.width` 全程 undefined(B4 守卫 getter 恒空生效)。各节点 size:剧本/导演规划/衍生资产/分镜表/分镜面板/单镜视频生产=760×642,视频工作台=760×437;容器内联宽一律 740px=节点宽−20。
+
+| 节点 | 命中目标 | 差 |
+|---|---|---|
+| 剧本 | detail/body/header/card | 全 0 |
+| 导演规划 | detail/body/header/skill | 全 0 |
+| 衍生资产 | detail/body/header/card | 全 0 |
+| 分镜表 | detail/body/header/row/skill | 全 0 |
+| 分镜面板 | detail/body/header/tile/skill | 全 0 |
+| 单镜视频生产 | detail/body/header/row | 全 0 |
+| 视频工作台 | detail/body/header/row | 全 0 |
+
+(未命中=该节点无此目标,SKIP:如剧本无 row/tile/skill。)技能胶囊开合三节点(导演规划/分镜表/分镜面板)各做 开→合 一对:开合前后 size/容器宽全零差(M4 refreshBodyScroll 生效)。
+
+### 5.3 判读
+
+**AC5 通过**:①点击前后 pos/size/容器宽全部差 0;②面板可见宽=节点宽−20(740=760−20,差 0);③刷新后双击不再钉死窄条(740px 恒定,含双击后再开浮层)。旧 B4 指纹(177/188/348 锁存)零再现。
+
+### 5.4 AC6(技能详情/组稿器展开不裁、正文可滚,同轮实测)
+
+- **技能详情展开**(导演规划/分镜表/分镜面板三节点,胶囊开→合→再开各测):展开态 `.ms-skill-detail` 可见 690×96 图 px(缩放 0.273 下屏显 188.4×26.2),`scrollWidth 673 == clientWidth 673` → **横向零裁切**;内容超高走内部滚动(设计 max-height 96px)。开/合/再开三态节点 size 恒 [760,642]、容器内联宽恒 740px;展开时正文滚动区收缩(导演规划 .ms-body clientHeight 243→145)=M4 `refreshBodyScroll` 按节点内高重排,外框不动。截图 `shots/b4-ac6-skill-open.png`。
+- **组稿器**(导演规划「重新生成导演规划 ⭐」付费钮触发):展开 `.ms-composer` textarea `scrollWidth 224 == clientWidth 224` →**零裁切**;节点 size 前后恒 [760,642]、容器宽恒 740px;「取消」收起后几何与展开前全同。截图 `shots/b4-ac6-composer-open.png`。
+- **正文可滚**(剧本节点):`.ms-body` overflow-y=auto、scrollHeight 888 > clientHeight 424;CDP 真滚轮(deltaY 320)后 scrollTop 0→320,节点 size/容器宽零变。截图 `shots/b4-ac6-body-scroll.png`。
