@@ -376,16 +376,24 @@ function measureNatural(node, el, { fitToNode = false } = {}) {
   return height;
 }
 
-/** 1128 B4 防御性置空:引擎前端每帧以 (widget.width ?? node.width)−2×margin
- * 锁存部件宽,首次开浮层的选中路径曾把 ~208 瞬态宽写进 widget.width 并锁死
- * (阶段 A 实拍 836.2→212.4,Esc 关浮层不恢复;读数实锤:置空即恢复 836.2,
- * 写入者=引擎前端本体,不在本包)。本包从不写部件宽,挂载/刷新路径恒把自
- * 节点上的锁存置空,让引擎每帧回退 node.width 真源;零改引擎本体。 */
-function clearWidgetWidthLatch(node) {
+/** 1128 B4 根治:引擎前端每帧以 (widget.width ?? node.width)−2×margin 计算内层
+ * 面板宽(DomWidgets.vue updateWidgets)。「刷新后双击/开浮层选中」等偶发路径会把
+ * 瞬态窄值(实测 208/348)写进 widget.width 并逐帧复用,面板即钉死在约 1/4 宽;
+ * 置空即恢复的实锤见 r2-readings §4;写入者=引擎前端,不在本包。本包从不写部件宽,
+ * 在部件创建时把 width 属性改为「只读回落」:getter 恒 undefined(引擎 ?? 即回退
+ * node.width 真源),setter 吞掉一切外部写入——比「事后置空」多盖住双击等一切
+ * 触发路,整类锁存从根失效;零改引擎本体。幂等(标记防重定义)。 */
+function installWidgetWidthGuard(node) {
   const widget = node.__myDomBody?.widget;
-  if (widget && widget.width != null) {
-    try { widget.width = null; } catch (error) { /* 引擎侧置空失败不挡渲染 */ }
-  }
+  if (!widget || widget.__myWidthGuard) return;
+  try {
+    Object.defineProperty(widget, "width", {
+      configurable: true,
+      get() { return undefined; }, // 引擎 ?? 恒回退 node.width 真源
+      set() { /* 吞掉引擎瞬态写入(双击/选中路径),宽度不再被锁死 */ },
+    });
+    widget.__myWidthGuard = true;
+  } catch (error) { /* 引擎侧属性加固失败不挡渲染 */ }
 }
 
 function mountDomBody(node) {
@@ -404,7 +412,7 @@ function mountDomBody(node) {
   });
   Object.assign(state, { widget });
   node.__myDomBody = state;
-  clearWidgetWidthLatch(node); // 1128 B4:挂载路径清引擎部件宽锁存
+  installWidgetWidthGuard(node); // 1128 B4 根治:部件宽只读回落,创建即加固
   // 实例级静音 monolith canvas 自绘(原型 my.stage.render 保留为兜底)
   node.onDrawBackground = function () {};
   wireActions(node, el);
@@ -686,7 +694,7 @@ function installCanvasHints() {
 function renderDomBody(node) {
   const state = node.__myDomBody;
   if (!state) return;
-  clearWidgetWidthLatch(node); // 1128 B4:刷新路径清引擎部件宽锁存(保鲜链 5s 重注入即自愈)
+  installWidgetWidthGuard(node); // 1128 B4 根治:幂等加固(部件如被引擎重建则补挂)
   // 旧键 manyingStage=存量工作流兼容双读
   const payload = node.properties?.myStage ?? node.properties?.manyingStage;
   if (!payload) {

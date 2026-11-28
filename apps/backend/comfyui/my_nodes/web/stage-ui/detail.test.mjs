@@ -419,17 +419,22 @@ test("1128 N2:清单行点击过 resolveDetailRequest 单源分派置 mode=shot(
   assert.match(DETAIL_SRC, /data-act="back-list"/);
 });
 
-test("1128 B4:挂载/刷新路径防御性置空引擎部件宽锁存(读数实锤:置空即恢复)", () => {
-  // 引擎前端每帧以 (widget.width ?? node.width)−2×margin 锁存部件宽,首次
-  // 开浮层的选中路径把 ~208 瞬态宽写进 widget.width 并锁死(阶段 A 实拍
-  // 836.2→212.4,Esc 关浮层不恢复;置空后下一帧即恢复 836.2)。写入者不在
-  // 本包——防御性置空只在自研挂载/刷新路径清自节点锁存,不动引擎本体。
-  assert.match(STAGE_NODE_SRC, /function clearWidgetWidthLatch\(/);
-  const latch = fnBody(STAGE_NODE_SRC, "clearWidgetWidthLatch");
-  assert.match(latch, /widget\.width = null/);
-  assert.match(latch, /!= null/);
-  assert.match(fnBody(STAGE_NODE_SRC, "mountDomBody"), /clearWidgetWidthLatch\(node\)/);
-  assert.match(fnBody(STAGE_NODE_SRC, "renderDomBody"), /clearWidgetWidthLatch\(node\)/);
+test("1128 B4 根治:部件宽只读回落——width 属性被加固(getter 恒空、setter 吞写),整类瞬态锁存从根失效", () => {
+  // 引擎前端每帧以 (widget.width ?? node.width)−2×margin 计算内层面板宽
+  // (DomWidgets.vue updateWidgets)。「刷新后双击/开浮层选中」等偶发路径会把
+  // 瞬态窄值(实测 208/348)写进 widget.width 并逐帧复用,面板即钉死在约 1/4 宽;
+  // 写入者=引擎前端,不在本包。根治=部件创建时把 width 属性改为只读回落:
+  // getter 恒 undefined(引擎 ?? 即回退 node.width 真源),setter 吞掉一切外部
+  // 写入——比「事后置空」多盖住双击等一切触发路;零改引擎本体。
+  assert.match(STAGE_NODE_SRC, /function installWidgetWidthGuard\(/);
+  const guard = fnBody(STAGE_NODE_SRC, "installWidgetWidthGuard");
+  assert.match(guard, /defineProperty\(widget,\s*"width"/);
+  assert.match(guard, /get\(\)\s*\{\s*return undefined/);
+  assert.match(guard, /set\(\)\s*\{/);
+  assert.match(guard, /__myWidthGuard/);
+  assert.doesNotMatch(STAGE_NODE_SRC, /clearWidgetWidthLatch/);
+  assert.match(fnBody(STAGE_NODE_SRC, "mountDomBody"), /installWidgetWidthGuard\(node\)/);
+  assert.match(fnBody(STAGE_NODE_SRC, "renderDomBody"), /installWidgetWidthGuard\(node\)/);
 });
 
 test("1128 M4/B1:交互展开不写节点外框——refreshBodyScroll 在案且不调 syncSize、不写 naturalH,syncSizeFor 退役", () => {
