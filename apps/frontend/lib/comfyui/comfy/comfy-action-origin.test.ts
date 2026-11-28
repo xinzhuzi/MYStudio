@@ -17,10 +17,13 @@ function loadActionBridge(mainResponse?: () => unknown) {
   const alert = vi.fn();
   // vm 新 realm 不继承宿主全局,而 bridgeFetch 用 new Headers 挂令牌(1105)——
   // 不注入 Headers 就 ReferenceError 被 .catch 吞成「提交失败」,主请求压根没发
-  const context = vm.createContext({ window: { alert }, fetch: fetchMock, Headers });
+  // 1128 二期 R4(§9.2.1):bridge-action 原生警告框清零,未绑定警示/提交失败改走
+  // MyFeedback.myToast(warning/error)——vm window 注入 spy 作观察面
+  const myToast = vi.fn();
+  const context = vm.createContext({ window: { alert, MyFeedback: { myToast } }, fetch: fetchMock, Headers });
   const source = readFileSync(resolve("backend/comfyui/my_nodes/web/bridge-action.js"), "utf8").replace(/\bexport /g, "");
   vm.runInContext(`${source}\nglobalThis.submit = postAction;`, context);
-  return { fetchMock, alert, submit: context.submit as (kind: string, note: string, button: unknown, origin?: string, episode?: string) => void };
+  return { fetchMock, myToast, submit: context.submit as (kind: string, note: string, button: unknown, origin?: string, episode?: string) => void };
 }
 
 function actionCalls(fetchMock: { mock: { calls: unknown[][] } }) {
@@ -55,19 +58,21 @@ describe("Comfy action origin binding", () => {
   });
 
   it("never fetches active project or submits an unbound legacy node", () => {
-    const { fetchMock, submit, alert } = loadActionBridge();
+    const { fetchMock, submit, myToast } = loadActionBridge();
     submit("generate-images", "", null);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(alert).toHaveBeenCalledWith(expect.stringContaining("项目"));
+    // R4 新契约(§9.2.1 bridge-action 未绑定行):警示走 myToast warning,零原生框
+    expect(myToast).toHaveBeenCalledWith(expect.stringContaining("项目"), { kind: "warning" });
   });
 
   it.each(["rejected", "disconnected"])("shows submission failure when the action is %s without auto-retry", async (failure) => {
     // 失败态注入在主请求响应上(config 取令牌请求恒成功)
-    const { fetchMock, submit, alert } = loadActionBridge(
+    const { fetchMock, submit, myToast } = loadActionBridge(
       failure === "rejected" ? () => ({ ok: false, status: 400 }) : () => Promise.reject(new Error("offline")),
     );
     submit("generate-images", "", null, "project-a", "chapter-a");
-    await vi.waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining("制作动作提交失败")));
+    // R4 新契约(§9.2.1 bridge-action 提交失败行):失败走 myToast error,零原生框
+    await vi.waitFor(() => expect(myToast).toHaveBeenCalledWith(expect.stringContaining("制作动作提交失败"), { kind: "error" }));
     expect(actionCalls(fetchMock)).toHaveLength(1);
   });
 
@@ -98,7 +103,9 @@ describe("Comfy action origin binding", () => {
       node.properties = { ...node.properties, myOriginProjectId: "project-b", myOriginEpisodeId: "chapter-b" };
     }
     options.forEach((option) => option.callback());
-    expect(postAction).toHaveBeenCalledWith("extract-assets", null, null, "project-a", "chapter-a");
+    // R4 新契约(§9.2.4):右键菜单回调捕获 this 作 originNode 第 6 参传入——
+    // 菜单动作归因到发起节点(头区 .ms-action-note 终态回写的主入口之一)
+    expect(postAction).toHaveBeenCalledWith("extract-assets", null, null, "project-a", "chapter-a", node);
   });
 
   it("canvas fallback and MyShot buttons pass their own node binding", async () => {
