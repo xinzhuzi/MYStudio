@@ -431,3 +431,22 @@ test("1128 B4:挂载/刷新路径防御性置空引擎部件宽锁存(读数实�
   assert.match(fnBody(STAGE_NODE_SRC, "mountDomBody"), /clearWidgetWidthLatch\(node\)/);
   assert.match(fnBody(STAGE_NODE_SRC, "renderDomBody"), /clearWidgetWidthLatch\(node\)/);
 });
+
+test("1128 M4/B1:交互展开不写节点外框——refreshBodyScroll 在案且不调 syncSize、不写 naturalH,syncSizeFor 退役", () => {
+  // 读数 r2-readings §3:分镜表/分镜面板点技能胶囊 → node.size [760,760]→[760,642]。
+  // 根因=本包在交互开合时走 syncSizeFor → 重算 naturalH → syncSize 改写外框。
+  // 设计 B1(裁定 C3「算」):节点外框不变,头区/动作区长多少正文滚动区就缩多少。
+  assert.match(STAGE_NODE_SRC, /function refreshBodyScroll\(/);
+  const body = fnBody(STAGE_NODE_SRC, "refreshBodyScroll");
+  assert.doesNotMatch(body, /syncSize\(/);
+  assert.doesNotMatch(body, /naturalH\s*=/);
+  assert.doesNotMatch(STAGE_NODE_SRC, /syncSizeFor\(/);
+  // measureNatural 新增 fitToNode:为真时正文上限取「节点当前内高 − 头区 − 动作区」
+  assert.match(fnBody(STAGE_NODE_SRC, "measureNatural"), /fitToNode/);
+  // 三处交互调用点都改走 refreshBodyScroll
+  assert.match(fnBody(STAGE_NODE_SRC, "openComposer"), /refreshBodyScroll\(el\)/);
+  assert.match(fnBody(STAGE_NODE_SRC, "closeComposer"), /refreshBodyScroll\(el\)/);
+  // 数据面唯一写入口不变:renderDomBody 仍是 naturalH/syncSize 的唯一写入者
+  assert.match(fnBody(STAGE_NODE_SRC, "renderDomBody"), /state\.naturalH = /);
+  assert.match(fnBody(STAGE_NODE_SRC, "renderDomBody"), /syncSize\(node\)/);
+});

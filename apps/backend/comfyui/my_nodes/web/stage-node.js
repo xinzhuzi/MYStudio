@@ -341,7 +341,7 @@ function stageHTML(payload) {
  */
 const STAGE_NODE_CHROME_FALLBACK = 168; // 节点高-widget 高(标题栏+边距),实测回落值
 
-function measureNatural(node, el) {
+function measureNatural(node, el, { fitToNode = false } = {}) {
   const probe = document.createElement("div");
   probe.className = "my-stage-body";
   probe.style.cssText = `position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;width:${Math.min(SIZE.hardMax, Math.max(SIZE.minSize, node.size?.[0] || SIZE.defaultSize)) - 28}px;`;
@@ -355,7 +355,13 @@ function measureNatural(node, el) {
   const fixedChrome = STAGE_NODE_CHROME_FALLBACK
     + (probeHead ? probeHead.offsetHeight : 0)
     + (probeActions ? probeActions.offsetHeight : 0);
-  const cap = Math.max(160, SIZE.hardMax - fixedChrome - 26 - 20);
+  // 1128 B1(M4):交互开合(技能胶囊/组稿器)走 fitToNode——正文上限改为
+  // 「节点当前内高 − 头区 − 动作区 − 内边距」,使面板总高恒等于节点内高,
+  // 外框不被改写(裁定 C3「算」:节点外框不变,展开内容进正文滚动区)。
+  // 数据面(renderDomBody)仍走 hardMax 口径:内容多时允许节点长到上限。
+  const cap = fitToNode
+    ? Math.max(80, (node.size?.[1] || SIZE.defaultSize) - fixedChrome - 26 - 20)
+    : Math.max(160, SIZE.hardMax - fixedChrome - 26 - 20);
   if (probeBody) probeBody.style.maxHeight = `${cap}px`;
   const height = probe.offsetHeight || 0;
   // 溢出开关:仅正文真溢出才开滚动交互(.ms-scroll=指针+渐隐 mask+滚动条),
@@ -424,14 +430,14 @@ function detailContext(node) {
 
 function wireActions(node, el) {
   el.addEventListener("click", (event) => {
-    // 技能胶囊:点开/收起详情(09-13 用户裁定),高度变化走 syncSizeFor
+    // 技能胶囊:点开/收起详情(09-13 用户裁定),1128 B1:只重排正文滚动区,外框不变
     const skill = event.target.closest(".ms-skill");
     if (skill) {
       const detail = el.querySelector(`.ms-skill-detail[data-skill="${skill.dataset.skill}"]`);
       if (detail) {
         detail.hidden = !detail.hidden;
         skill.classList.toggle("is-open", !detail.hidden);
-        syncSizeFor(el);
+        refreshBodyScroll(el);
       }
       return;
     }
@@ -506,7 +512,7 @@ function openComposer(el, kind, label) {
     }
     if (event.key === "Escape") closeComposer(el);
   });
-  syncSizeFor(el);
+  refreshBodyScroll(el);
   textarea.focus();
 }
 
@@ -514,17 +520,21 @@ function closeComposer(el) {
   const composer = el.querySelector(".ms-composer");
   if (composer) {
     composer.remove();
-    syncSizeFor(el);
+    refreshBodyScroll(el);
   }
 }
 
-/** 由元素反查宿主节点补一轮高度同步(组稿器开合会变内容高) */
-function syncSizeFor(el) {
+/**
+ * 1128 B1(M4):由元素反查宿主节点,只重排正文滚动区——不写 naturalH、不调
+ * syncSize,节点外框不被交互开合改写(读数 r2-readings §3:点技能胶囊曾使
+ * node.size [760,760]→[760,642])。头区/动作区长多少,正文滚动区就缩多少。
+ * 外框尺寸的唯一写入点仍是数据面 renderDomBody → syncSize。
+ */
+function refreshBodyScroll(el) {
   if (!document.body.contains(el)) return;
   for (const node of (window.app?.canvas?.graph?._nodes || [])) {
     if (node.__myDomBody && node.__myDomBody.el === el) {
-      node.__myDomBody.naturalH = Math.max(80, measureNatural(node, el));
-      syncSize(node);
+      measureNatural(node, el, { fitToNode: true });
       return;
     }
   }
