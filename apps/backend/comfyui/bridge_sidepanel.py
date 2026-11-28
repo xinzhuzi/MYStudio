@@ -15,11 +15,18 @@ from __future__ import annotations
 import threading
 import time
 
+from .bridge_actions import ALLOWED_KINDS as ACTION_KINDS
+
 _LOCK = threading.Lock()
-_STATE: dict = {"updatedAt": 0, "shots": [], "currentEpisodeId": "", "queue": []}
+_STATE: dict = {"updatedAt": 0, "shots": [], "currentEpisodeId": "", "queue": [], "lastActions": []}
 
 STALE_S = 900.0  # 渲染层停推 15 分钟后侧栏仍可显示旧快照(标注时间)
 QUEUE_STATUS = ("pending", "blocked", "ready", "running", "succeeded", "failed", "canceled")
+
+# 1128 二期 R4-反馈(design §9.2.4 第 1 条):动作结果环——宿主随 5s 推送附带
+# 「最近动作结果」,画布 2s 轮询同端点读取归因到发起节点。环容 20 条 FIFO。
+LAST_ACTIONS_CAP = 20
+LAST_ACTION_MESSAGE_CAP = 200
 
 
 def _clean_queue(raw) -> list:
@@ -42,6 +49,33 @@ def _clean_queue(raw) -> list:
     return clean
 
 
+def _clean_last_actions(raw) -> list:
+    """动作结果环清洗:kind 白名单同 bridge_actions.ALLOWED_KINDS;message 截
+    200 字;环容 20 条 FIFO(超容截最旧)。缺省字段按零值补齐(ok=False/at=0)。"""
+    if not isinstance(raw, list):
+        return []
+    clean: list = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        kind = str(item.get("kind") or "")
+        if kind not in ACTION_KINDS:
+            continue
+        try:
+            at = int(item.get("at") or 0)
+        except (TypeError, ValueError):
+            at = 0
+        clean.append({
+            "kind": kind,
+            "ok": bool(item.get("ok")),
+            "message": str(item.get("message") or "")[:LAST_ACTION_MESSAGE_CAP],
+            "at": at,
+            "originProjectId": str(item.get("originProjectId") or "")[:64],
+            "originEpisodeId": str(item.get("originEpisodeId") or "")[:64],
+        })
+    return clean[-LAST_ACTIONS_CAP:]
+
+
 def update(shots: list, payload: dict | None = None) -> dict:
     if not isinstance(shots, list):
         raise ValueError("shots 必须是数组")
@@ -62,6 +96,7 @@ def update(shots: list, payload: dict | None = None) -> dict:
     if len(clean) > 500:
         raise ValueError("shots 超过 500 条上限")
     queue = _clean_queue((payload or {}).get("queue"))
+    last_actions = _clean_last_actions((payload or {}).get("lastActions"))
     origin = (payload or {}).get("originProjectId")
     origin = origin if isinstance(origin, str) and origin.strip() else ""
     now = int(time.time() * 1000)
@@ -72,6 +107,7 @@ def update(shots: list, payload: dict | None = None) -> dict:
         _STATE["currentEpisodeId"] = str((payload or {}).get("currentEpisodeId") or "")[:64]
         _STATE["queue"] = queue
         _STATE["originProjectId"] = origin
+        _STATE["lastActions"] = last_actions
         return {
             "updatedAt": now,
             "staleAfterMs": int(STALE_S * 1000),
@@ -79,6 +115,7 @@ def update(shots: list, payload: dict | None = None) -> dict:
             "currentEpisodeId": _STATE["currentEpisodeId"],
             "queue": list(queue),
             **({"originProjectId": origin} if origin else {}),
+            **({"lastActions": list(last_actions)} if last_actions else {}),
         }
 
 
@@ -91,6 +128,7 @@ def snapshot() -> dict:
             "currentEpisodeId": _STATE.get("currentEpisodeId", ""),
             "queue": list(_STATE.get("queue", [])),
             **({"originProjectId": _STATE["originProjectId"]} if _STATE.get("originProjectId") else {}),
+            **({"lastActions": list(_STATE.get("lastActions", []))} if _STATE.get("lastActions") else {}),
         }
 
 
@@ -101,3 +139,4 @@ def reset_for_tests() -> None:
         _STATE["currentEpisodeId"] = ""
         _STATE["queue"] = []
         _STATE["originProjectId"] = ""
+        _STATE["lastActions"] = []

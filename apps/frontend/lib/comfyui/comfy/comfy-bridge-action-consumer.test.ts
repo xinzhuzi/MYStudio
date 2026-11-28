@@ -148,4 +148,40 @@ describe("Comfy bridge action delivery", () => {
     expect(client.ackBridgeActions).not.toHaveBeenCalled();
     expect(options.onError).toHaveBeenCalledOnce();
   });
+
+  // ── 1128 二期 R4-反馈:onResult 动作结果回传(design §9.2.4 第 2 条) ────
+
+  it("emits onResult(item, true, \"\") after a dispatched handler succeeds", async () => {
+    const { options } = fixture([{ id: 1, kind: "generate-images", originProjectId: "a" }]);
+    const onResult = vi.fn();
+    await consumeComfyBridgeActions({ ...options, onResult });
+    expect(onResult).toHaveBeenCalledOnce();
+    expect(onResult).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 1, kind: "generate-images", originProjectId: "a", originEpisodeId: "chapter-a" }),
+      true,
+      "",
+    );
+  });
+
+  it("emits onResult(item, false, message) when the dispatched handler throws", async () => {
+    const { options, handler } = fixture([{ id: 1, kind: "generate-images", originProjectId: "a" }]);
+    handler.mockRejectedValue(new Error("failed after dispatch"));
+    const onResult = vi.fn();
+    await consumeComfyBridgeActions({ ...options, onResult });
+    expect(onResult).toHaveBeenCalledOnce();
+    expect(onResult).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 1, kind: "generate-images" }),
+      false,
+      "failed after dispatch",
+    );
+    // 既有失败通知路(onError toast)不因 onResult 在场而丢
+    expect(options.onError).toHaveBeenCalledOnce();
+  });
+
+  it("does not emit onResult for deferred actions without a handler", async () => {
+    const { options } = fixture([{ id: 1, kind: "generate-images", originProjectId: "a" }]);
+    const onResult = vi.fn();
+    await consumeComfyBridgeActions({ ...options, handlerFor: () => undefined, onResult });
+    expect(onResult).not.toHaveBeenCalled();
+  });
 });

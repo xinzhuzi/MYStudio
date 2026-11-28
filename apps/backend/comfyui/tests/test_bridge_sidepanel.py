@@ -93,3 +93,68 @@ def test_human_approved_field_roundtrip_and_default_false():
     assert shots["sb-b"]["humanApproved"] is False
     assert shots["sb-c"]["humanApproved"] is False
     bridge_sidepanel.reset_for_tests()
+
+
+# ── 1128 二期 R4-反馈:lastActions 动作结果环(design §9.2.4 第 1 条) ────
+
+def test_last_actions_roundtrip_and_clean():
+    """update 带 lastActions 写入/snapshot 带出;非法条目清洗。"""
+    bridge_sidepanel.update(
+        [{"id": "s1", "label": "S01", "episodeId": "chapter-001"}],
+        {
+            "currentEpisodeId": "chapter-001",
+            "lastActions": [
+                {"kind": "generate-images", "ok": True, "message": "", "at": 100,
+                 "originProjectId": "p1", "originEpisodeId": "chapter-001"},
+                {"kind": "bogus-kind", "ok": True, "at": 101},        # kind 非白名单剔除
+                {"kind": "h3-start", "ok": False, "message": "x" * 500, "at": 102,
+                 "originProjectId": "p1", "originEpisodeId": "chapter-001"},  # message 截 200
+                "junk",                                               # 非法条目剔除
+                {"kind": "view-doc"},                                  # 缺 ok/at 仍可清洗(缺省)
+            ],
+        },
+    )
+    snap = bridge_sidepanel.snapshot()
+    assert [entry["kind"] for entry in snap["lastActions"]] == ["generate-images", "h3-start", "view-doc"]
+    first = snap["lastActions"][0]
+    assert first == {"kind": "generate-images", "ok": True, "message": "",
+                     "at": 100, "originProjectId": "p1", "originEpisodeId": "chapter-001"}
+    assert snap["lastActions"][1]["ok"] is False
+    assert len(snap["lastActions"][1]["message"]) == 200
+    assert snap["lastActions"][2]["ok"] is False and snap["lastActions"][2]["at"] == 0
+    # 缺省=不带 lastActions(旧宿主零改;字段原样带出语义与 originProjectId 同款)
+    bridge_sidepanel.update([{"id": "s1", "label": "S01"}], {"currentEpisodeId": "chapter-001"})
+    assert "lastActions" not in bridge_sidepanel.snapshot()
+    bridge_sidepanel.reset_for_tests()
+
+
+def test_last_actions_fifo_cap_20():
+    """环容 20 条 FIFO:超容截最旧,保最新 20 条。"""
+    entries = [
+        {"kind": "generate-images", "ok": bool(i % 2), "message": f"m{i}", "at": 1000 + i,
+         "originProjectId": "p1", "originEpisodeId": "chapter-001"}
+        for i in range(25)
+    ]
+    bridge_sidepanel.update([{"id": "s1", "label": "S01"}], {"lastActions": entries})
+    kept = bridge_sidepanel.snapshot()["lastActions"]
+    assert len(kept) == 20
+    assert [entry["at"] for entry in kept] == [1005 + i for i in range(20)]  # 最旧 5 条被截
+
+
+def test_last_actions_do_not_touch_queue_semantics():
+    """queue 字段语义零改:lastActions 在场时 queue 照常清洗/带出。"""
+    bridge_sidepanel.update(
+        [{"id": "s1", "label": "S01"}],
+        {
+            "queue": [
+                {"index": 3, "status": "running", "progress": 0.45},
+                {"index": 5, "status": "bogus", "progress": 0.5},
+            ],
+            "lastActions": [{"kind": "generate-videos", "ok": True, "message": "", "at": 7,
+                             "originProjectId": "p1", "originEpisodeId": "chapter-001"}],
+        },
+    )
+    snap = bridge_sidepanel.snapshot()
+    assert snap["queue"] == [{"index": 3, "status": "running", "progress": 0.45}]
+    assert [entry["kind"] for entry in snap["lastActions"]] == ["generate-videos"]
+    bridge_sidepanel.reset_for_tests()

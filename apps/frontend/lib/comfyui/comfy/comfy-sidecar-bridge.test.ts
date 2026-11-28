@@ -18,6 +18,7 @@ import {
   mapPluginRow,
   mapCatalogReply,
   mapWorkflowTree,
+  type StoryboardsPushWithLastActions,
 } from "./comfy-sidecar-bridge";
 import { setLocalImageTokenForTests } from "@/lib/ai/local-image-token";
 
@@ -130,6 +131,25 @@ describe("bridge origin snapshot", () => {
     router.on("POST", "/comfy/bridge/storyboards", { updatedAt: 1 });
     await createHttpComfyEngineClient().pushBridgeStoryboards([], undefined, [], "project-a");
     expect(router.calls[0]?.body).toMatchObject({ shots: [], originProjectId: "project-a" });
+  });
+
+  // ── 1128 二期 R4-反馈:storyboards 推送附带动作结果环(design §9.2.4) ──
+
+  it("appends the lastActions ring to the storyboards push body when supplied", async () => {
+    router.on("POST", "/comfy/bridge/storyboards", { updatedAt: 1 });
+    const lastActions = [
+      { kind: "generate-images", ok: true, message: "", at: 123, originProjectId: "project-a", originEpisodeId: "chapter-a" },
+      { kind: "h3-start", ok: false, message: "boom", at: 456, originProjectId: "project-a", originEpisodeId: "chapter-a" },
+    ];
+    await (createHttpComfyEngineClient() as unknown as StoryboardsPushWithLastActions)
+      .pushBridgeStoryboards([], undefined, [], "project-a", lastActions);
+    expect(router.calls[0]?.body).toMatchObject({ shots: [], originProjectId: "project-a", lastActions });
+  });
+
+  it("omits lastActions from the storyboards push body when none are supplied", async () => {
+    router.on("POST", "/comfy/bridge/storyboards", { updatedAt: 1 });
+    await createHttpComfyEngineClient().pushBridgeStoryboards([], undefined, [], "project-a");
+    expect(router.calls[0]?.body).not.toHaveProperty("lastActions");
   });
 });
 

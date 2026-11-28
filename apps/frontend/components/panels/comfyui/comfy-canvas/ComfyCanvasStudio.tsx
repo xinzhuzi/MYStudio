@@ -19,7 +19,7 @@ import { getComfyEngineClient } from "@/components/panels/settings/comfy-engine/
 import { tryResolveProductionEpisodeId } from "@/components/panels/studio/workflow-helpers";
 import { consumeComfyBridgeWritebacks } from "@/lib/comfyui/comfy/comfy-bridge-writeback-consumer";
 import { consumeComfyBridgeActions } from "@/lib/comfyui/comfy/comfy-bridge-action-consumer";
-import { probeEngineUrl } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
+import { probeEngineUrl, type BridgeLastAction, type StoryboardsPushWithLastActions } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import {
   getRemoteEngineVersion,
   resolveEngineBase,
@@ -214,11 +214,27 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
 
   const sidebarActionsRef = useRef(sidebarActions);
   sidebarActionsRef.current = sidebarActions;
+  // 1128 二期 R4-反馈(design §9.2.4):动作结果环——onResult 落 useRef 环形
+  // 缓冲(容 20 条,与 sidecar 环同宽),storyboards 推送 tick 随推;画布 2s
+  // 轮询同端点读回,归因到发起节点(.ms-action-note 终态)。
+  const lastActionsRef = useRef<BridgeLastAction[]>([]);
   const consumeSidebarActions = useCallback(async (projectId: string | null, episodeId: string, isActive: () => boolean) => {
     if (!client) return;
     await consumeComfyBridgeActions({
       client, projectId, episodeId, isActive,
       onError: (error) => toast.error(error instanceof Error ? error.message : "制作动作执行失败"),
+      onResult: (item, ok, message) => {
+        const ring = lastActionsRef.current;
+        ring.push({
+          kind: item.kind,
+          ok,
+          message,
+          at: Date.now(),
+          originProjectId: item.originProjectId ?? undefined,
+          originEpisodeId: item.originEpisodeId ?? undefined,
+        });
+        if (ring.length > 20) ring.splice(0, ring.length - 20);
+      },
       handlerFor: (item) => {
         if (myScope === "models") return undefined;
         const actions = sidebarActionsRef.current;
@@ -301,7 +317,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           const queue = await readRenderQueueSnapshot(episodeId, storyboards);
           if (stopped || projectChanged || (useProjectStore.getState().activeProjectId ?? undefined) !== originProjectId
             || (tryResolveProductionEpisodeId(useStudioStore.getState()) ?? "episode-1") !== episodeId) return;
-          await client?.pushBridgeStoryboards(
+          await (client as unknown as StoryboardsPushWithLastActions | undefined)?.pushBridgeStoryboards(
             storyboards.map((item) => ({
               id: item.id,
               label: `S${String(item.index).padStart(2, "0")}${item.videoDesc ? ` · ${item.videoDesc.slice(0, 12)}` : ""}`,
@@ -315,6 +331,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
             episodeId,
             queue,
             originProjectId,
+            lastActionsRef.current.slice(-20),
           );
         })().catch(() => undefined);
         // 主视图 ComfyUI 化(批8):总览图库内保鲜(指纹守卫,分镜未动不导入)

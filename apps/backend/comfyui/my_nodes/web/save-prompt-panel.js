@@ -1,6 +1,7 @@
 // Copyright (c) 2025 hotflow2024
 // Licensed under AGPL-3.0-or-later. See LICENSE for details.
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
+import { myToast } from "./ui-feedback.js";
 import { app } from "/scripts/app.js";
 
 /**
@@ -151,16 +152,9 @@ const copyText = async (text) => {
   } catch (error) { return false; }
 };
 
-const toast = (message) => {
-  if (typeof document === "undefined" || !document.body) return;
-  const el = document.createElement("div");
-  el.textContent = message;
-  el.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:99999;"
-    + "padding:8px 14px;border-radius:8px;background:rgba(10,14,24,0.88);"
-    + "color:rgba(240,244,250,0.95);font-size:12px;pointer-events:none;";
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), TOKENS.toastMs);
-};
+// 1128 二期 R4-反馈:自绘 toast 退役,转发官方服务薄包装(缺席回落自绘);
+// 文件内调用点零改
+const toast = (message) => { myToast(message, { durationMs: TOKENS.toastMs }); };
 
 const flashCopied = (node, state, ok) => {
   state.copiedAt = ok ? Date.now() : 0;

@@ -561,3 +561,55 @@ test("R4-壳 ④:弹层面四件达标写死字号清零(12/12.5/11.5/11px 系�
     assert.doesNotMatch(src, /font-size:12\.5px/, `${name} 残留 12.5px`);
   }
 });
+
+// ── 1128 二期 R4-反馈:原生框清零+已提交反馈(design §9.4 步骤 10)───────
+// 文本类走官方服务薄包装 ui-feedback.js(toast/confirm/prompt;缺席回落);
+// 动作反馈进节点头区(.ms-action-note 三态),轮询守卫放松使空态画布也读得到
+// lastActions 终态。三处自绘提示条退役改 myToast。
+
+const BRIDGE_ACTION_SRC = readFileSync(path.resolve(HERE, "../bridge-action.js"), "utf8");
+const OPEN_WORKFLOW_SRC = readFileSync(path.resolve(HERE, "../open-workflow.js"), "utf8");
+const SAVE_PROMPT_SRC = readFileSync(path.resolve(HERE, "../save-prompt-panel.js"), "utf8");
+
+test("R4-反馈 ①:web/ 六件原生警告框清零(window.alert/confirm/prompt 全退役)", () => {
+  for (const [name, src] of [
+    ["theme.js", THEME_SRC],
+    ["bridge-action.js", BRIDGE_ACTION_SRC],
+    ["open-workflow.js", OPEN_WORKFLOW_SRC],
+    ["save-prompt-panel.js", SAVE_PROMPT_SRC],
+    ["image-feed-actions.js", IMAGE_FEED_SRC],
+    ["stage-node.js", STAGE_NODE_SRC],
+  ]) {
+    assert.doesNotMatch(src, /window\.alert|window\.confirm|window\.prompt/, `${name} 残留原生框`);
+  }
+});
+
+test("R4-反馈 ②:三处自绘提示条实现退役(特征样式串清零,改走 ui-feedback)", () => {
+  // 右下角自绘 toast(image-feed/save-prompt 同款)与底部居中 myFreshnessToast
+  assert.doesNotMatch(IMAGE_FEED_SRC, /right:16px;bottom:16px/);
+  assert.doesNotMatch(SAVE_PROMPT_SRC, /right:16px;bottom:16px/);
+  assert.doesNotMatch(OPEN_WORKFLOW_SRC, /left:50%;bottom:64px/); // myFreshnessToast 特征
+});
+
+test("R4-反馈 ③:bridge-action 反馈腿在案(myToast+__myActionNote+originNode 第 6 参)", () => {
+  assert.match(BRIDGE_ACTION_SRC, /myToast/);
+  assert.match(BRIDGE_ACTION_SRC, /__myActionNote/);
+  assert.match(BRIDGE_ACTION_SRC, /originNode/);
+  // 未绑定警示与提交失败均走 toast(原生框退役)
+  assert.match(BRIDGE_ACTION_SRC, /kind: "warning"/);
+  assert.match(BRIDGE_ACTION_SRC, /kind: "error"/);
+});
+
+test("R4-反馈 ④:stage-node 反馈腿在案(头区行+lastActions+轮询守卫双放行)", () => {
+  assert.match(STAGE_NODE_SRC, /ms-action-note/);
+  assert.match(STAGE_NODE_SRC, /lastActions/);
+  // 轮询守卫放松:queue 活位或 submitted 反馈行任一在场即 fetch(空态画布也读终态)
+  const poller = fnBody(STAGE_NODE_SRC, "installQueuePoller");
+  assert.match(poller, /data-live="queue"/);
+  assert.match(poller, /ms-action-note\[data-state="submitted"\]/);
+  // 三个发起口全接 originNode:DOM 按钮/右键 act helper/载荷动作族回调
+  assert.match(STAGE_NODE_SRC, /postAction\(kind, note, button, node\.properties\?\.myOriginProjectId/);
+  assert.match(STAGE_NODE_SRC, /originEpisodeId, this\)/);
+  // 重渲重放:renderDomBody 后反馈行仍在
+  assert.match(fnBody(STAGE_NODE_SRC, "renderDomBody"), /ensureActionNoteRow/);
+});

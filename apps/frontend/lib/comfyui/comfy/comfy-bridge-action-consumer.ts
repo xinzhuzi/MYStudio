@@ -10,6 +10,9 @@ type ConsumeActionsOptions = {
   isActive: () => boolean;
   handlerFor: (item: BridgeAction) => (() => void | Promise<void>) | undefined;
   onError: (error: unknown) => void;
+  /** 1128 二期 R4-反馈(design §9.2.4):派发结局回传——成功 (item,true,"")/
+   *  抛错 (item,false,message);滞留/无处理器路径不发。画布侧据此归因到发起节点。 */
+  onResult?: (item: BridgeAction, ok: boolean, message: string) => void;
 };
 
 // The sidecar has one queue shared by every canvas mount. Keep dispatch receipts
@@ -139,7 +142,9 @@ export function consumeComfyBridgeActions(options: ConsumeActionsOptions): Promi
       });
       try {
         await handler();
+        options.onResult?.(item, true, "");
       } catch (error) {
+        options.onResult?.(item, false, error instanceof Error ? error.message : String(error));
         options.onError(error);
       }
     }

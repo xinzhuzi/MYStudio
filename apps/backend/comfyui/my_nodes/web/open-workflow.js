@@ -7,6 +7,7 @@
  * window.__myOpenWorkflow 锚=ComfyCanvasStudio 探测助手契约。
  */
 
+import { myToast } from "./ui-feedback.js";
 import { resolveOpenWorkflowDecision, resolveEntryBinding, extractContentAnchor } from "./open-workflow-decision.mjs";
 import { emitOpenReceipt } from "./open-receipt.mjs";
 
@@ -249,26 +250,12 @@ async function cleanupLegacyUnsavedTabs() {
 // force 重读库文件——文件内容已变(参数定档/打包/保鲜链落在背后)就静默
 // 刷新画布到新版再排队,零用户损失;用户真改过的脏签只提醒不强刷。
 // 闸自身全 try/except,任何故障绝不挡排队。
+// 1128 二期 R4-反馈:自绘底部居中提示条退役,转发官方服务薄包装(缺席回落
+// 右下角自绘,观感同款);保底纪律不变——本函数自身 try 全包,官方服务缺席
+// 回落自绘,绝不挡排队(design §9.2.1 表末行)。
 function myFreshnessToast(msg, warn = false) {
   try {
-    const BOX = "my-freshness-toast";
-    let el = document.getElementById(BOX);
-    if (!el) {
-      el = document.createElement("div");
-      el.id = BOX;
-      el.style.cssText = "position:fixed;z-index:99999;left:50%;bottom:64px;"
-        + "transform:translateX(-50%);padding:8px 14px;border-radius:8px;"
-        + "background:rgba(28,34,30,.94);color:#dee3dd;"
-        + "font:12px -apple-system,BlinkMacSystemFont,sans-serif;"
-        + "border:1px solid rgba(109,158,107,.5);pointer-events:none;"
-        + "transition:opacity .4s;max-width:70vw;";
-      document.body.appendChild(el);
-    }
-    el.style.borderColor = warn ? "rgba(224,120,90,.6)" : "rgba(109,158,107,.5)";
-    el.textContent = msg;
-    el.style.opacity = "1";
-    clearTimeout(el.__myt);
-    el.__myt = setTimeout(() => { el.style.opacity = "0"; }, 3600);
+    myToast(msg, { kind: warn ? "warning" : "success" });
   } catch (error) { /* 提示失败无碍 */ }
 }
 

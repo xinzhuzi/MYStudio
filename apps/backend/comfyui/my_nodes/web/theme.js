@@ -87,6 +87,8 @@ if (typeof document !== "undefined" && !document.getElementById("my-font-bridge"
 
 import { bridgeFetch } from "./bridge-action.js";
 import { assertHumanReviewForQueue, hasVideoOutputInScope } from "./human-review-gate.js";
+// 1128 二期 R4-反馈:确认/警示走官方服务薄包装(原生框清零)
+import { myConfirm, myToast } from "./ui-feedback.js";
 
 const BRIDGE_URL = (window.MY_BRIDGE_URL || window.MANYING_BRIDGE_URL || "http://127.0.0.1:17595").replace(/\/$/, "");
 
@@ -134,7 +136,12 @@ async function bindSelectedProject() {
     return { ok: false, message: "请先选中一个「漫影 成图回写」节点" };
   }
   const origin = snapshotOrigin(await fetchShots());
-  if (!window.confirm(`将成图回写绑定到项目：${origin}？\n切换项目不会自动改变此绑定。`)) {
+  // 1128 二期 R4:官方 dialog.confirm(Promise 化;缺席回落浏览器原生确认框)
+  const confirmed = await myConfirm({
+    title: "绑定回写项目",
+    message: `将成图回写绑定到项目：${origin}？\n切换项目不会自动改变此绑定。`,
+  });
+  if (!confirmed) {
     return { ok: false, message: "已取消绑定" };
   }
   return bindWritebackProject(node, origin);
@@ -205,11 +212,15 @@ app.registerExtension({
       const button = this.addWidget("button", "绑定当前项目", null, async () => {
         try {
           const origin = snapshotOrigin(await fetchShots());
-          if (!window.confirm(`将成图回写绑定到项目：${origin}？\n切换项目不会自动改变此绑定。`)) return;
+          const confirmed = await myConfirm({
+            title: "绑定回写项目",
+            message: `将成图回写绑定到项目：${origin}？\n切换项目不会自动改变此绑定。`,
+          });
+          if (!confirmed) return;
           const bound = bindWritebackProject(this, origin);
           if (!bound.ok) throw new Error(bound.message);
           button.name = `回写项目：${origin}`;
-        } catch (error) { window.alert(error.message || String(error)); }
+        } catch (error) { myToast(error.message || String(error), { kind: "error" }); }
       }, { serialize: false });
       this.__myWritebackOriginButton = button;
       const onConfigured = this.onConfigure;

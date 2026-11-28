@@ -3,6 +3,7 @@
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 import { app } from "/scripts/app.js";
 import { api } from "/scripts/api.js";
+import { myToast } from "./ui-feedback.js";
 
 /**
  * 画布图像源动作件(1001 TE-MAN B7 子件②③共件):
@@ -302,16 +303,9 @@ const whenImageReady = (img) => new Promise((resolve) => {
   img.addEventListener("error", finish, { once: true });
 });
 
-const toast = (message) => {
-  if (typeof document === "undefined" || !document.body) return;
-  const el = document.createElement("div");
-  el.textContent = message;
-  el.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:99999;"
-    + "padding:8px 14px;border-radius:8px;background:rgba(10,14,24,0.88);"
-    + "color:rgba(240,244,250,0.95);font-size:var(--my-fs-secondary);pointer-events:none;";
-  document.body.appendChild(el);
-  setTimeout(() => el.remove(), TOKENS.toastMs);
-};
+// 1128 二期 R4-反馈:自绘 toast 退役,转发官方服务薄包装(缺席回落自绘,
+// 观感同款);文件内调用点零改
+const toast = (message) => { myToast(message, { durationMs: TOKENS.toastMs }); };
 
 const sanitizePrefix = (value, fallback) => {
   const s = String(value ?? "").replace(/[\/\\:*?"<>|\s]+/g, "").trim();

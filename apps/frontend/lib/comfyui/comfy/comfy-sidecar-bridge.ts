@@ -627,6 +627,30 @@ function settleAckJob(
   };
 }
 
+/** 1128 二期 R4-反馈(design §9.2.4):动作结果环条目——宿主随 storyboards
+ *  推送附带「最近动作结果」,画布 2s 轮询同端点读取归因到发起节点。 */
+export type BridgeLastAction = {
+  kind: string;
+  ok: boolean;
+  message: string;
+  at: number;
+  originProjectId?: string;
+  originEpisodeId?: string;
+};
+
+/** pushBridgeStoryboards 的 lastActions 扩参调用面。共享接口件
+ *  ComfyEngineClient(types/comfy-engine.ts)不在本役白名单——类型面经本门面
+ *  放宽(structural:可选尾参不破坏原 4 参签名),消费方以 as 转入,零改共享件。 */
+export type StoryboardsPushWithLastActions = {
+  pushBridgeStoryboards(
+    shots: Array<{ id: string; label: string; episodeId?: string; videoReady?: boolean; imageReady?: boolean; humanApproved?: boolean }>,
+    currentEpisodeId?: string,
+    queue?: Array<{ index: number; status: string; progress: number }>,
+    originProjectId?: string,
+    lastActions?: BridgeLastAction[],
+  ): Promise<boolean>;
+};
+
 export function createHttpComfyEngineClient(): ComfyEngineClient {
   return {
     async getEngineStatus() {
@@ -900,6 +924,7 @@ export function createHttpComfyEngineClient(): ComfyEngineClient {
       currentEpisodeId?: string,
       queue?: Array<{ index: number; status: string; progress: number }>,
       originProjectId?: string,
+      lastActions?: BridgeLastAction[],
     ): Promise<boolean> {
       try {
         await comfySidecarRequest<{ updatedAt?: number }>(
@@ -911,6 +936,7 @@ export function createHttpComfyEngineClient(): ComfyEngineClient {
               ...(currentEpisodeId ? { currentEpisodeId } : {}),
               ...(queue && queue.length > 0 ? { queue } : {}),
               ...(originProjectId ? { originProjectId } : {}),
+              ...(lastActions && lastActions.length > 0 ? { lastActions } : {}),
             },
           },
         );

@@ -8,6 +8,8 @@
  */
 import { app } from "/scripts/app.js";
 import { bridgeFetch, BRIDGE_URL, postAction } from "./bridge-action.js";
+// 1128 二期 R4-反馈:动作提交气泡走官方服务薄包装(原生框清零)
+import { myToast } from "./ui-feedback.js";
 // 每型节点 UI 独立模块(09-13 用户裁定:不同代码分模块,适应 ComfyUI):
 // stage-ui/ 下七型各一文件+common 公共件+vendor(markdown-it MIT);
 // 本文件只做壳(头区/动作/组稿器/速查卡/轮询/高度)与按 payload.key 分发。
@@ -67,6 +69,9 @@ const STYLES = `
 .ms-export{margin-left:auto;font-size:var(--my-fs-secondary);font-weight:600;color:#6ea8fe;
   border:1px solid rgba(110,168,254,.45);border-radius:999px;padding:1px 8px;}
 .ms-desc{font-size:var(--my-fs-body);color:var(--my-text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ms-action-note{font-size:var(--my-fs-secondary);color:var(--my-text-2);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;}
+.ms-action-note[data-state="failed"]{color:#e06c75;}
 .ms-metrics,.ms-skills{display:flex;flex-wrap:wrap;gap:5px;}
 .ms-chip{font-size:var(--my-fs-secondary);color:rgba(178,188,204,.68);background:var(--my-hover);
   border-radius:999px;padding:1.5px 8px;white-space:nowrap;}
@@ -330,6 +335,78 @@ function stageHTML(payload) {
     ${actions ? `<div class="ms-actions">${actions}</div>` : ""}`;
 }
 
+// ── 1128 二期 R4-反馈:动作反馈行(头区三态;design §9.2.4 第 3 条) ──────
+// submitted(「已提交 HH:MM:SS」)→ done/failed(宿主 lastActions 终态回写)。
+// 「进行中」不在本行——由既有 5 秒保鲜状态行的 running statusText 承担
+// (§9.0 口径交代第 2 条,两行状态不打架)。终态不自动清除,由下一次同 kind
+// 提交覆盖(与状态行保鲜语义互补)。
+
+function actionNoteText(note) {
+  if (!note || !note.state) return "";
+  if (note.state === "submitted") {
+    const at = new Date(Number(note.at) || Date.now());
+    const hh = String(at.getHours()).padStart(2, "0");
+    const mm = String(at.getMinutes()).padStart(2, "0");
+    const ss = String(at.getSeconds()).padStart(2, "0");
+    return `已提交 ${hh}:${mm}:${ss}`;
+  }
+  if (note.state === "done") return "宿主已执行";
+  if (note.state === "failed") return `失败:${note.message || "未知原因"}`;
+  return "";
+}
+
+/** 头区反馈行写入/清除(bridge-action 经 window.__myActionNoteRender 调) */
+function ensureActionNoteRow(node) {
+  const el = node?.__myDomBody?.el;
+  const head = el?.querySelector?.(".ms-head");
+  if (!head) return;
+  let row = head.querySelector(".ms-action-note");
+  const text = actionNoteText(node.__myActionNote);
+  if (!text) {
+    if (row) row.remove();
+    return;
+  }
+  if (!row) {
+    row = document.createElement("div");
+    row.className = "ms-action-note";
+    head.append(row);
+  }
+  row.dataset.state = String(node.__myActionNote.state || "");
+  row.textContent = text;
+}
+
+// bridge-action(无 DOM 结构知识)→ 本件(头区行渲染)解耦钩;幂等挂 window
+if (typeof window !== "undefined" && !window.__myActionNoteRender) {
+  window.__myActionNoteRender = (node) => { try { ensureActionNoteRow(node); } catch (error) { /* 重渲失败无碍 */ } };
+}
+
+/** lastActions 终态归因:按 originEpisodeId===本图章 与 kind 匹配 submitted 节点
+ * (at<=终条 at 才认——老终态不覆盖新提交);失败额外 toast。侧栏同 kind 直发
+ * 的覆盖语义见 design §9.2.4(收件箱同 kind 去重=最新意图胜出,归因正确)。 */
+function applyLastActions(data) {
+  const acts = Array.isArray(data?.lastActions) ? data.lastActions : [];
+  if (!acts.length) return;
+  for (const node of (window.app?.canvas?.graph?._nodes || [])) {
+    const note = node?.__myActionNote;
+    if (!note || note.state !== "submitted") continue;
+    const episode = node.properties?.myOriginEpisodeId || node.properties?.manyingOriginEpisodeId || "";
+    let hit = null;
+    for (const act of acts) {
+      if (!act || act.kind !== note.kind || act.originEpisodeId !== episode) continue;
+      if (!hit || (Number(act.at) || 0) > (Number(hit.at) || 0)) hit = act;
+    }
+    if (!hit || (Number(hit.at) || 0) < Number(note.at) || 0) continue;
+    node.__myActionNote = {
+      state: hit.ok ? "done" : "failed",
+      kind: note.kind,
+      at: Number(hit.at) || Date.now(),
+      message: String(hit.message || ""),
+    };
+    ensureActionNoteRow(node);
+    if (!hit.ok) myToast(`制作动作执行失败:${hit.message || note.kind}`, { kind: "error" });
+  }
+}
+
 // ── 挂载/渲染/尺寸同步 ────────────────────────────────────────────────
 /**
  * 自然高度离屏测量:框架按视口裁切隐藏视口外节点的 DOM widget(wrapper
@@ -495,7 +572,7 @@ function wireActions(node, el) {
         ? (el.querySelector(".ms-composer textarea")?.value || "")
         : "");
     if (button.classList.contains("ms-btn--go")) closeComposer(el);
-    postAction(kind, note, button, node.properties?.myOriginProjectId, node.properties?.myOriginEpisodeId);
+    postAction(kind, note, button, node.properties?.myOriginProjectId, node.properties?.myOriginEpisodeId, node);
   });
 }
 
@@ -598,12 +675,19 @@ function installQueuePoller() {
   if (window.__myQueuePoller) return;
   window.__myQueuePoller = true;
   setInterval(() => {
-    if (!document.querySelector('.my-stage-body [data-live="queue"]')) return;
+    // 1128 二期 R4-反馈:守卫放松——queue 活位或 submitted 反馈行任一在场即
+    // fetch(data-live="queue" 仅单镜生产节点有 shots 时渲染,空态/缺席时旧守卫
+    // 恒不发 fetch,lastActions 终态永远读不到;两者皆无维持空转省流量)
+    const queueLive = document.querySelector('.my-stage-body [data-live="queue"]');
+    const notePending = document.querySelector('.ms-action-note[data-state="submitted"]');
+    if (!queueLive && !notePending) return;
     // 1105 根治:走 bridgeFetch(令牌陈旧自愈);旧 bridgeToken 引用随之退役
     bridgeFetch(`${BRIDGE_URL}/comfy/bridge/storyboards`)
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => {
-        if (!data || !Array.isArray(data.queue)) return;
+        if (!data) return;
+        applyLastActions(data); // 动作终态归因(不依赖 queue 字段在场)
+        if (!Array.isArray(data.queue)) return;
         for (const item of data.queue) {
           const row = document.querySelector(`.my-stage-body [data-shot-idx="${Number(item.index) || 0}"]`);
           if (!row) continue;
@@ -705,6 +789,7 @@ function renderDomBody(node) {
   state.el.innerHTML = stageHTML(payload);
   state.naturalH = Math.max(80, measureNatural(node, state.el));
   syncSize(node);
+  ensureActionNoteRow(node); // 5 秒保鲜重渲后反馈行仍在(design §9.2.4)
 }
 
 /** 尺寸单源:DOM 实测回投布局，强制近正方形比例(1:1~1:1.15)，严格限制常理最大尺寸(≤760px) */
@@ -783,7 +868,7 @@ app.registerExtension({
       if (payload && typeof payload.key === "string") {
         const act = (content, kind, note) => options.push({
           content: `漫影 · ${content}`,
-          callback: () => { postAction(kind, note || payload.key, null, originProjectId, originEpisodeId); },
+          callback: () => { postAction(kind, note || payload.key, null, originProjectId, originEpisodeId, this); },
         });
         // 与 DOM 面板按钮同源(docButtons 单源):桥类动作走 postAction;
         // 本地动作(open-shot-grid=进分镜子图/1115 五型 view-doc=详情浮层)
@@ -822,7 +907,7 @@ app.registerExtension({
           options.push({
             content: `漫影 · ${action.label}`,
             disabled: Boolean(action.disabled),
-            callback: () => { if (!action.disabled) postAction(action.kind, action.noteKey || null, null, originProjectId, originEpisodeId); },
+            callback: () => { if (!action.disabled) postAction(action.kind, action.noteKey || null, null, originProjectId, originEpisodeId, this); },
           });
         }
       }

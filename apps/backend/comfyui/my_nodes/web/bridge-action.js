@@ -1,6 +1,9 @@
 // 双读注入变量:新名 MY_* 优先,旧名 MANYING_* 兼容(装机旧 asar 注入期防漂)
 export const BRIDGE_URL = (window.MY_BRIDGE_URL || window.MANYING_BRIDGE_URL || "http://127.0.0.1:17595").replace(/\/$/, "");
 
+// 1128 二期 R4-反馈:文本类弹层走官方服务薄包装(原生警告框清零)
+import { myToast } from "./ui-feedback.js";
+
 // 0924 令牌随机化:装机随机令牌不再以固定字面量内嵌(公开仓库=令牌公开)。
 // 优先级:window 注入(旧 asar 兼容)> 引擎同源 /my_bridge/config(主路径,
 // 由 engine_manager launch_env 注入的 MYSTUDIO_BRIDGE_TOKEN 下发)> 空
@@ -42,24 +45,64 @@ export async function bridgeFetch(url, init = {}) {
   return response;
 }
 
-export function postAction(kind, note, button, originProjectId, originEpisodeId) {
+// ── 1128 二期 R4-反馈(design §9.2.4 第 3 条):动作反馈进画布 ──────────
+// postAction 增第 6 参 originNode(可空;与 button 至少其一非空)。成功响应
+// 后置 node.__myActionNote={state:"submitted",kind,at} 并经 stage-node 挂的
+// 渲染钩子即时更新头区 .ms-action-note 行;失败置红字态。DOM 行渲染/重放归
+// stage-node(桥件不碰节点 DOM 结构,经 window.__myActionNoteRender 解耦)。
+
+/** 由按钮反查宿主节点(refreshBodyScroll 同款查找法:button→el→node 兜底) */
+function resolveOriginNode(button) {
+  if (!button) return null;
+  for (const node of (window.app?.canvas?.graph?._nodes || [])) {
+    if (node?.__myDomBody?.el?.contains?.(button)) return node;
+  }
+  return null;
+}
+
+/** 动作中文名(气泡文案):按钮 title > 节点载荷 actions 同 kind 标签 > kind */
+function actionLabel(button, originNode, kind) {
+  const fromButton = String(button?.title || "").replace(" ⭐", "").trim();
+  if (fromButton) return fromButton;
+  const actions = originNode?.properties?.myStage?.actions
+    || originNode?.properties?.manyingStage?.actions || [];
+  const hit = actions.find((action) => action && action.kind === kind);
+  return hit?.label || String(kind || "");
+}
+
+function setActionNote(node, note) {
+  if (!node) return;
+  node.__myActionNote = note;
+  try { window.__myActionNoteRender?.(node); } catch (error) { /* 渲染钩子故障不挡提交 */ }
+}
+
+export function postAction(kind, note, button, originProjectId, originEpisodeId, originNode) {
   if (typeof originProjectId !== "string" || !originProjectId.trim()
     || typeof originEpisodeId !== "string" || !originEpisodeId.trim()) {
-    window.alert?.("此工作流未绑定来源项目与章节，请从漫影项目重新打开后再执行");
+    myToast("此工作流未绑定来源项目与章节，请从漫影项目重新打开后再执行", { kind: "warning" });
     return;
   }
+  const node = originNode || resolveOriginNode(button) || null;
   if (button) {
     button.classList.remove("ms-btn--flash");
     void button.offsetWidth;
     button.classList.add("ms-btn--flash");
   }
+  const label = actionLabel(button, node, kind);
   bridgeFetch(`${BRIDGE_URL}/comfy/bridge/actions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ kind, ...(note ? { note } : {}), originProjectId, originEpisodeId }),
   }).then((response) => {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json().catch(() => ({}));
+  }).then(() => {
+    // 成功响应({id,kind,duplicate}):头区「已提交 HH:MM:SS」+画布内 info 气泡;
+    // 「进行中」不在此行——由既有 5 秒保鲜状态行 running statusText 承担
+    setActionNote(node, { state: "submitted", kind, at: Date.now() });
+    myToast(`已提交·${label}`, { kind: "info" });
   }).catch((error) => {
-    window.alert?.(`制作动作提交失败(${error?.message || error})，请检查宿主状态；确认动作未在执行后再重试`);
+    setActionNote(node, { state: "failed", kind, at: Date.now(), message: error?.message || String(error) });
+    myToast(`制作动作提交失败(${error?.message || error})，请检查宿主状态；确认动作未在执行后再重试`, { kind: "error" });
   });
 }
