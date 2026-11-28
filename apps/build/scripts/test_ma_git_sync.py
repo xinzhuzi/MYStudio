@@ -104,8 +104,14 @@ def test_control_file_texts():
     lfs_lines = [ln for ln in m.GITATTRIBUTES_TEXT.splitlines()[1:] if ln.strip()]
     assert lfs_lines and all(ln.endswith("filter=lfs diff=lfs merge=lfs -text") for ln in lfs_lines)
     assert "three-artifacts/tools/probe_private4.sh" in m.GITIGNORE_TEXT
-    assert ".DS_Store" in m.GITIGNORE_TEXT
-    assert "/backups/" in m.GITIGNORE_TEXT and "*.mp4" in m.GITIGNORE_TEXT
+    assert ".DS_Store" in m.GITIGNORE_TEXT and "._*" in m.GITIGNORE_TEXT
+    # 备份/副本(2026-11-28 用户令「好好搞一下忽略」):任意层级、含 backup 的目录名、各旧件后缀
+    assert "backups/" in m.GITIGNORE_TEXT and "*backup*/" in m.GITIGNORE_TEXT
+    assert "visual-continuity-backups/" in m.GITIGNORE_TEXT
+    for suf in ("*.bak", "*.bak-*", "*.pre-*", "*.before-*", "*.codex-*", "*.smoke-*",
+                "*.old", "*.orig", "*.prev", "*.backup", "*~", "*.swp", "*.tmp", "*.rej"):
+        assert suf in m.GITIGNORE_TEXT, suf
+    assert "*.mp4" in m.GITIGNORE_TEXT and "*.m4v" in m.GITIGNORE_TEXT
     assert "[mM][pP]4" not in m.GITATTRIBUTES_TEXT          # 视频不走 LFS:整体不入库
 
 
@@ -192,14 +198,24 @@ def test_videos_and_backups_stay_out(tmp_path, isolated_git):
         "store/props.json.bak-guiyuan-1126": b"{}",
         "novel/ch.pre-1128-append": b"",
         "keep.wav": b"\0" * 16,
+        "store/assets/backups/y.json": b"{}",                              # 嵌套 backups/(2026-11-28 审计发现的漏洞)
+        "novel/drama-repaired/chapter-1-repair-backup-20261128/z.md": b"",  # 名字含 backup 的目录
+        "visual-continuity-backups/v.json": b"{}",                          # 应用的第二个备份根
+        "x/.DS_Store": b"\0" * 8, "x/._keep.md": b"macos-meta",
+        "pkg.tar.old": b"", "clip.m4v": b"\0" * 8,
     })
     assert m.main(["push", "--root", str(home)]) == 0
     files = set(m.run_git(str(home), "ls-files").splitlines())
-    assert "a/clip.mp4" not in files                     # 视频不上传(用户裁定)
-    assert "backups/store/x.json" not in files           # backups/ 不上传(用户裁定)
+    assert "a/clip.mp4" not in files and "clip.m4v" not in files   # 视频不上传(用户裁定)
+    assert "backups/store/x.json" not in files                     # backups/ 不上传(用户裁定)
+    assert "store/assets/backups/y.json" not in files              # 任意层级的 backups/
+    assert "novel/drama-repaired/chapter-1-repair-backup-20261128/z.md" not in files
+    assert "visual-continuity-backups/v.json" not in files
     assert "store/props.json.bak-guiyuan-1126" not in files
     assert "novel/ch.pre-1128-append" not in files
-    assert "keep.wav" in files                           # 音频照常入库
+    assert "pkg.tar.old" not in files
+    assert "x/.DS_Store" not in files and "x/._keep.md" not in files
+    assert "keep.wav" in files                                     # 音频照常入库
 
 
 def test_nothing_to_push_is_a_clean_zero(tmp_path, isolated_git):
@@ -321,3 +337,45 @@ def test_database_is_committed_as_a_consistent_copy_with_skip_worktree(tmp_path,
     obj = home / ".git" / "lfs" / "objects" / oid[0:2] / oid[2:4] / oid
     rows = sqlite3.connect("file:%s?mode=ro" % obj, uri=True).execute("SELECT COUNT(*) FROM t").fetchone()[0]
     assert rows == 2
+
+
+# ---------- 体积闸门(R22:cnb 普通对象单件上限 256 MiB,2026-11-28 实测) ----------
+
+def test_oversize_plain_blob_is_blocked_before_commit(tmp_path, isolated_git, monkeypatch):
+    monkeypatch.setattr(m, "MAX_PLAIN_BLOB", 2048)            # 把上限调小(高于两个控制文件、低于 4096 字节的测试件),免得测试真造 256 MiB
+    home, remote = make_repo(tmp_path)
+    assert m.main(["push", "--root", str(home)]) == 0
+    before = head_of(remote)
+    (home / "大 文件.bin").write_bytes(b"\0" * 4096)         # .bin 不走 LFS → 普通对象;路径带空格和中文
+    assert m.main(["push", "--root", str(home)]) == 1
+    assert head_of(remote) == before
+    assert m.run_git(str(home), "rev-parse", "HEAD").strip() == before       # 提交前就拦下:本地也没多出提交
+    assert (home / "大 文件.bin").exists()                                  # 文件原样留在工作区
+    (home / "大 文件.bin").unlink()
+    (home / "big.png").write_bytes(b"\x89PNG" + b"\0" * 4096)               # 走 LFS:指针很小,不受普通对象上限约束
+    assert m.main(["push", "--root", str(home)]) == 0
+    assert "big.png" in m.run_git(str(home), "ls-files").splitlines()
+
+
+def test_unpushed_oversize_commit_is_blocked_before_push(tmp_path, isolated_git, monkeypatch):
+    monkeypatch.setattr(m, "MAX_PLAIN_BLOB", 2048)
+    home, remote = make_repo(tmp_path)
+    assert m.main(["push", "--root", str(home)]) == 0
+    before = head_of(remote)
+    (home / "big.bin").write_bytes(b"\0" * 4096)
+    m.run_git(str(home), "add", "big.bin")
+    m.run_git(str(home), "commit", "-m", "manual")          # 工具之外的手工提交
+    assert m.main(["push", "--root", str(home)]) == 1       # 推送前拦下
+    assert head_of(remote) == before
+
+
+def test_plan_prescans_oversize_plain_blobs(tmp_path, isolated_git, monkeypatch, capsys):
+    monkeypatch.setattr(m, "MAX_PLAIN_BLOB", 2048)
+    home, _ = make_repo(tmp_path)
+    (home / "big.bin").write_bytes(b"\0" * 4096)
+    (home / "big.png").write_bytes(b"\x89PNG" + b"\0" * 4096)
+    assert m.main(["plan", "--root", str(home)]) == 0
+    out = capsys.readouterr().out
+    head_line = [ln for ln in out.splitlines() if ln.startswith("体积预扫")]
+    assert head_line and head_line[0].endswith("的 1 件(推送时会被拦)")     # 只算不走 LFS 的那一件
+    assert any(ln.startswith("  big.bin") for ln in out.splitlines())

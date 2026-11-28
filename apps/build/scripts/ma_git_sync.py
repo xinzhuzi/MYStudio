@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """ma_git_sync.py — 漫影数据家的 git「只进不退」备份工具(init / plan / push / verify)。
 
-出处:.trellis/tasks/11-28-ip-ma-cnb-git-repo(prd.md R5–R21;design.md D2–D11、§4、§5)。
+出处:.trellis/tasks/11-28-ip-ma-cnb-git-repo(prd.md R5–R22;design.md D2–D12、§4、§5)。
 
 铁律:
 - 数据零改动(R5):git 只读数据文件,只写数据家根下的 .git/、.gitignore、.gitattributes。
@@ -10,12 +10,14 @@
 - 逐字节入库(D4):.gitattributes 首行 `* -text` + 仓库本地 core.autocrlf=false,不做任何换行转换。
 - 数据库一致副本(D5):SQLite 备份接口、30 秒上限、skip-worktree,不提交半截库。
 - 密钥永不外发(R6/D7):提交前扫暂存区新增/变化文本,命中即拦(只报文件/行号/变量名)。
+- 单件上限(R22/D12):不走 LFS 的普通 git 对象单件 ≤ 256 MiB(cnb 实测);超了提交前就拦,
+  推送前再查一遍本地领先远端的提交(兜住工具之外的手工提交——超限对象一旦进了提交就永远推不上)。
 - 正规路径守卫(R13/D7):推送前核对 realpath == 建仓时登记的 ma-sync.canonical-root,副本拒推。
 - 代码不写死路径(R9):数据家位置由 --root / MYSTUDIO_PROJECT_DIR / 当前目录向上找。
 
 闸门次序说明(按 implement.md §1.2 测试契约定):路径 → 控制文件(.gitignore/.gitattributes/仓库本地配置,
 R16 三件)→ 远端地址 → [暂存] →
-数据库 → 密钥 → 提交自洽 → 提交 → 路径/远端地址/远端可见性重核 → 推送 → 核验。
+数据库 → 体积 → 密钥 → 提交自洽 → 提交 → 路径/远端地址/远端可见性重核 → 未推提交体积 → 推送 → 核验。
 远端「可见性」固定在提交之后、推送之前核对(以及无变化分支里核对),不在暂存之前——
 这既是 design D7「推送前重核」的落点,也让「被拦的推送不留半截工作区状态」可被测试断言。
 
@@ -28,7 +30,7 @@ R16 三件)→ 远端地址 → [暂存] →
 
 退出码:0 成功 / 1 被拦截或失败 / 3 环境错(找不到数据家、缺 git-lfs 等)。
 可分支的失败在输出里打固定标记行:MA-SYNC: remote-permission-missing / remote-not-private /
-store-inconsistent / secret-found。
+store-inconsistent / secret-found / blob-too-large。
 """
 from __future__ import annotations
 
@@ -81,27 +83,60 @@ GITATTRIBUTES_TEXT = """\
 """
 
 GITIGNORE_TEXT = """\
+# ---- macOS 系统缓存(2026-11-28 用户令:缓存不上传) ----
 .DS_Store
+._*
+.Spotlight-V100
+.fseventsd
+.Trashes
+.TemporaryItems
+Thumbs.db
+# ---- Python / 工具缓存 ----
 __pycache__/
 *.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+# ---- 备份与副本一律不上传(2026-11-28 用户令「好好搞一下忽略」) ----
+# 对齐应用自身约定(inventory-shared.ts BACKUP_SUFFIX_RE / BACKUP_ROOT_DIRS)并加宽:
+# 任意层级的 backups/、visual-continuity-backups/、名字含 backup 的目录;应用与脚本会落的各类旧件后缀。
+backups/
+visual-continuity-backups/
+*backup*/
+*.bak
+*.bak-*
+*.pre-*
+*.before-*
+*.codex-*
+*.smoke-*
+*.old
+*.orig
+*.prev
+*.backup
+*~
+*.swp
+*.rej
+*.tmp
+*.temp
+*.part
+*.crdownload
+# ---- 数据库临时件 ----
 *.sqlite-journal
 *.sqlite-wal
 *.sqlite-shm
 *.db-journal
 *.db-wal
 *.db-shm
-# 视频不上传(2026-11-28 用户裁定:太大,不适合)
+# ---- 视频不上传(2026-11-28 用户裁定:太大,不适合;历史备份与视频已同日清理,取回办法见 数据来源记录.md) ----
 *.mp4
 *.mov
 *.webm
 *.avi
 *.mkv
-# 缓存备份不上传,属待删除对象(2026-11-28 用户裁定);删除另行下令,不在本任务内
-/backups/
-*.bak
-*.bak-*
-*.pre-*
-*.before-*
+*.m4v
+*.mpg
+*.wmv
+*.flv
 # 这一个脚本里写死了 API 密钥(2026-11-28 扫描),永不入库
 three-artifacts/tools/probe_private4.sh
 """
@@ -112,10 +147,15 @@ three-artifacts/tools/probe_private4.sh
 ALLOWED_GIT = frozenset({
     "init", "config", "lfs", "remote", "add", "status", "ls-files", "diff",
     "ls-remote", "rev-parse", "show", "cat-file", "hash-object", "update-index",
-    "commit", "push", "log", "check-attr", "check-ignore", "count-objects",
+    "commit", "push", "log", "rev-list", "check-attr", "check-ignore", "count-objects",
 })
 
 _LFS_POINTER_HEAD = b"version https://git-lfs.github.com/spec/v1"
+
+# R22 / design D12:cnb 对不走 LFS 的普通 git 对象有单件 256 MiB 上限——官方文档没载,2026-11-28
+# 留存推送被整次拒收实测(「the blob … size 348 MiB exceeded limit 256 MiB」)。LFS 对象不受此限
+# (758 MB 的数据库走 LFS 正常上传)。超限对象一旦进了本地提交就永远推不上去,所以提交前必须拦。
+MAX_PLAIN_BLOB = 256 * 1024 * 1024
 
 # R16 的第三个控制文件「仓库配置」:建仓时写下的固定键值(单一真源,init 写入、闸门核对)。
 # filter.lfs.required=true 是 git lfs install --local 写入的关键位——丢了它,大文件会以普通
@@ -512,6 +552,105 @@ def _gate_secrets(root: str) -> None:
     _emit("密钥闸门:暂存新增/变化内容 0 命中(扫 %d 件)" % len(changed))
 
 
+# ---------- 部件:体积闸门(R22/D12) ----------
+
+_OID_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+def _mib(n: float) -> str:
+    return "%.0f MiB" % (n / 1024 / 1024)
+
+
+def _added_staged(root: str) -> list:
+    """暂存区里新增/改写的路径(不含删除);首次提交尚无 HEAD 时取全部已暂存路径。"""
+    if _has_head(root):
+        raw = _git_raw(root, ("diff", "--cached", "--name-only", "--diff-filter=AM", "-z"))
+    else:
+        raw = _git_raw(root, ("ls-files", "--cached", "-z"))
+    return [p for p in raw.decode("utf-8", "replace").split("\0") if p]
+
+
+def oversize_blobs(root: str, specs: dict, limit: int | None = None) -> list:
+    """specs:{对象名或「:路径」: 给人看的名字};返回其中字节数超过 limit 的 blob [(名字, 字节数)]。
+
+    只用 cat-file --batch-check 读对象头取大小,不读内容——几百 MiB 的对象也只是一次头读。
+    LFS 指针只有百来字节,天然不会超限,不必单独判断。
+    """
+    limit = MAX_PLAIN_BLOB if limit is None else limit
+    names = list(specs)
+    big = []
+    for i in range(0, len(names), 4096):
+        part = names[i:i + 4096]
+        out = _git_raw(root, ("cat-file", "--batch-check"),
+                       "".join(s + "\n" for s in part).encode("utf-8"))
+        for spec, line in zip(part, out.decode("utf-8", "replace").splitlines()):
+            fields = line.split()
+            if len(fields) >= 3 and fields[1] == "blob" and int(fields[2]) > limit:
+                big.append((specs[spec], int(fields[2])))
+    return big
+
+
+def _report_oversize(big: list) -> None:
+    _emit("MA-SYNC: blob-too-large")
+    for name, size in big[:20]:
+        _emit("  %s  %s" % (name, _mib(size)))
+    if len(big) > 20:
+        _emit("  …(共 %d 件)" % len(big))
+
+
+def _gate_blob_size(root: str) -> None:
+    """提交前:暂存区里新增/改写的普通对象不许超限——超限对象一进提交就永远推不上去。"""
+    big = oversize_blobs(root, {":%s" % p: p for p in _added_staged(root)})
+    if big:
+        _report_oversize(big)
+        raise Blocked("体积闸门拦下:%d 件普通对象超过单件上限 %s,远端会整次拒收;"
+                      "给它们加 LFS 规则(.gitattributes)或排除后再推" % (len(big), _mib(MAX_PLAIN_BLOB)),
+                      gate="体积")
+
+
+def _ref_exists(root: str, ref: str) -> bool:
+    try:
+        run_git(root, "rev-parse", "--verify", "--quiet", ref)
+        return True
+    except EnvError:
+        return False
+
+
+def _unpushed_oversize(root: str) -> list:
+    """本地领先远端的提交里超限的普通对象 [(路径或对象名, 字节数)];远端跟踪引用还不存在时查全部历史。
+
+    rev-list --objects -z 的输出有两种形态,都认:本机 git 是「对象名」与「path=路径」各占一段;
+    旧式 git 是「对象名 空格 路径」同一段。
+    """
+    base = "refs/remotes/origin/%s" % BRANCH
+    rng = ("%s..HEAD" % base) if _ref_exists(root, base) else "HEAD"
+    names, cur = {}, ""
+    for field in _git_raw(root, ("rev-list", "--objects", "-z", rng)).decode("utf-8", "replace").split("\0"):
+        if not field:
+            continue
+        oid, sep, rest = field.partition(" ")
+        if not sep and _OID_RE.fullmatch(field):
+            cur = field
+            names.setdefault(field, field)
+        elif sep and _OID_RE.fullmatch(oid):
+            names[oid] = rest or oid
+        elif field.startswith("path=") and cur:
+            names[cur] = field[5:]
+    return oversize_blobs(root, names)
+
+
+def _lfs_filter_attrs(root: str, rels) -> dict:
+    """{路径: filter 属性值}(走 LFS 的路径值为 lfs);check-attr -z,路径含空格/中文也稳。"""
+    out = {}
+    for i in range(0, len(rels), 256):
+        part = rels[i:i + 256]
+        raw = _git_raw(root, ("check-attr", "-z", "filter", "--", *part))
+        items = raw.decode("utf-8", "replace").split("\0")
+        for j in range(0, len(items) - 2, 3):
+            out[items[j]] = items[j + 2]
+    return out
+
+
 # ---------- 部件:其余闸门(路径 / 控制文件 / 远端) ----------
 
 def _gate_path(root: str) -> None:
@@ -879,6 +1018,20 @@ def _cmd_plan(args) -> int:
     _emit("密钥预扫:%d 命中(候选 %d 件)" % (len(hits), len(candidates)))
     for rel, rule, lineno, var in hits[:20]:
         _emit("  %s:%d 变量「%s」命中规则「%s」" % (rel, lineno, var or "?", rule))
+    # 体积预扫(R22):不走 LFS 的普通对象单件上限 256 MiB,超了推送时会被拦;只对超限的候选查属性
+    heavy = []
+    for rel in candidates:
+        try:
+            size = os.path.getsize(os.path.join(root, rel))
+        except OSError:
+            continue
+        if size > MAX_PLAIN_BLOB:
+            heavy.append((rel, size))
+    attrs = _lfs_filter_attrs(root, [rel for rel, _ in heavy])
+    heavy = [(rel, size) for rel, size in heavy if attrs.get(rel) != "lfs"]
+    _emit("体积预扫:不走 LFS 且超过单件上限 %s 的 %d 件(推送时会被拦)" % (_mib(MAX_PLAIN_BLOB), len(heavy)))
+    for rel, size in heavy[:20]:
+        _emit("  %s  %s" % (rel, _mib(size)))
     dbs = [p for p in _worktree_candidates(root, None) if is_db_path(p)]
     tail = "…" if len(dbs) > 8 else ""
     _emit("数据库 %d 个(入库前逐个取一致副本):%s%s" % (len(dbs), ", ".join(dbs[:8]), tail))
@@ -914,6 +1067,7 @@ def _cmd_push(args) -> int:
         else:
             run_git(root, "add", "-A")
         _stage_db_snapshots(root)
+        _gate_blob_size(root)
         _gate_secrets(root)
         _gate_store_consistency(root)
         changed = _changed_staged(root)
@@ -936,6 +1090,15 @@ def _cmd_push(args) -> int:
         _gate_path(root)
         _gate_remote_address(root)
         _gate_visibility(root)
+        # 推送前:本地领先远端的提交里不许有超限普通对象(兜住工具之外的手工提交;
+        # 本次运行产生的提交已由上面的体积闸门保证干净)
+        stale = _unpushed_oversize(root)
+        if stale:
+            _report_oversize(stale)
+            _record(root, {"cmd": "push", "paths": paths, "commit": head, "result": "已提交未推(超限普通对象)"})
+            raise Blocked("体积闸门拦下:本地已提交未推的内容里有 %d 件普通对象超过单件上限 %s,推不上去;"
+                          "本地未推送的提交需要人工处理(改走 LFS 后重新提交),不要反复重推"
+                          % (len(stale), _mib(MAX_PLAIN_BLOB)), gate="体积")
         run_git(root, "push", "origin", BRANCH)
         pending = run_git(root, "lfs", "push", "--dry-run", "origin", BRANCH)
         if pending.strip():

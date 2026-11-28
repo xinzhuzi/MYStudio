@@ -42,11 +42,13 @@ const BUILD_SCRIPT_TEST_FILES = [
 //   同日当轮实测;扩容属合法变化,非测试腐化,不更新会让 WARN 沦为噪音)。
 // build_scripts:1128 任务 11-28-ip-ma-cnb-git-repo 扩 test_ma_git_sync.py(9→10 件),
 //   当轮实测 25.65s,基线 2.25s→25.65s(新套件跑真 git+LFS+sqlite 全流程,结构性变慢,非腐化)。
+// build_scripts:同日该任务补体积闸门 3 条用例(20→23 条),当轮实测 37.72s,基线 25.65s→37.72s
+//   (新用例各跑几次真推送,同属结构性变慢,非腐化)。
 const BASELINE_SECONDS = {
   engines: 19.33,
   my_nodes: 1.52,
   chapter_video: 2.53,
-  build_scripts: 25.65,
+  build_scripts: 37.72,
   backend_unittest: 6.961,
   trellis: 0.77,
 };
