@@ -106,13 +106,49 @@ describe("copyReferencedWorkflowAssets", () => {
     });
 
     expect(result.copied).toEqual([]);
+    // 1129 AC11:盘上缺图是存盘陈引用(数据侧),不再拦克隆,改记 missing 供报告
     expect(result.blocked).toEqual(expect.arrayContaining([
-      expect.objectContaining({ reason: "source-missing" }),
       expect.objectContaining({ reason: "invalid-url" }),
       expect.objectContaining({ reason: "source-escapes-root" }),
     ]));
+    expect(result.blocked).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ reason: "source-missing" }),
+    ]));
+    expect(result.missing).toEqual([expect.objectContaining({ reason: "source-missing" })]);
     expect(fs.existsSync(path.join(fixture.targetAssetsRoot, "files", "role", "missing.png"))).toBe(false);
     expect(fs.existsSync(path.join(fixture.targetProjectRoot, "assets", "files", "role", "escaped.png"))).toBe(false);
+  });
+
+  it("keeps safety guards hard while only downgrading missing sources (1129 AC11)", () => {
+    const fixture = createFixture();
+    // 目标根做成指向克隆外的符号链接:这是必须硬拦的不安全目标
+    const outsideRoot = path.join(fixture.root, "outside-clone");
+    fs.mkdirSync(path.dirname(fixture.targetAssetsRoot), { recursive: true });
+    fs.mkdirSync(outsideRoot, { recursive: true });
+    fs.symlinkSync(outsideRoot, fixture.targetAssetsRoot);
+
+    const result = copyReferencedWorkflowAssets({
+      documents: [{
+        missingProjectImage: "project-file://project-1/assets/files/role/absent.png",
+        missingAssetImage: "asset-file://role/absent.png",
+        malformed: "asset-file://",
+        traversal: "asset-file://../outside.png",
+        presentIntoUnsafeTarget: "asset-file://role/asset.png",
+      }],
+      cloneRoot: fixture.cloneRoot,
+      projectId: "project-1",
+      sourceProjectRoot: fixture.sourceProjectRoot,
+      sourceAssetsRoot: fixture.sourceAssetsRoot,
+      targetProjectRoot: fixture.targetProjectRoot,
+      targetAssetsRoot: fixture.targetAssetsRoot,
+    });
+
+    expect(result.copied).toEqual([]);
+    // 缺图:只记 missing
+    expect(result.missing.map((item) => item.reason)).toEqual(["source-missing", "source-missing"]);
+    // 安全类:非法 URL ×2 + 不安全目标 ×1,一条不放
+    expect(result.blocked.map((item) => item.reason).sort()).toEqual(["invalid-url", "invalid-url", "unsafe-target"]);
+    expect(fs.existsSync(path.join(outsideRoot, "files", "role", "asset.png"))).toBe(false);
   });
 
   it("rejects a clone target reached through a symbolic link", () => {

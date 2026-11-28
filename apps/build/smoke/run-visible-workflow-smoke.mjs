@@ -605,6 +605,13 @@ function cloneRealProjectUserData() {
     const reasons = workflowResourceAssets.blocked.map((item) => item.reason).join(", ");
     throw new Error(`Real-project resource clone blocked: ${reasons}`);
   }
+  // 1129 AC11:盘上缺图的陈引用只报告不拦(数据侧现状,非克隆安全问题)
+  if (workflowResourceAssets.missing.length > 0) {
+    console.warn(
+      `[real-project] 引用的资源在盘上缺失 ${workflowResourceAssets.missing.length} 条(存盘陈引用,已跳过,不拦冒烟)` +
+        `;例:${workflowResourceAssets.missing.slice(0, 3).map((item) => item.reference).join(" | ")}`,
+    );
+  }
 
   const sourceExportsDir = resolve(projectDir, "exports");
   const clonedExportsDir = resolve(clonedProjectDir, "exports");

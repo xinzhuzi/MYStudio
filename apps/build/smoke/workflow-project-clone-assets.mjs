@@ -201,8 +201,16 @@ export function copyReferencedWorkflowAssets({
 }) {
   const copied = [];
   const blocked = [];
+  const missing = [];
   const ignored = [];
   const references = collectResourceReferences(documents);
+  // 1129 AC11:盘上缺图(source-missing)是存盘里的陈引用,属数据侧现状而非克隆安全问题——
+  // 记入 missing 供报告,不再拦冒烟;越界/不安全目标/非法 URL 等安全类照旧进 blocked 硬拦。
+  const classify = (result) => {
+    if (!result.reason) copied.push(result);
+    else if (result.reason === "source-missing") missing.push(result);
+    else blocked.push(result);
+  };
   for (const reference of references) {
     try {
       if (reference.startsWith("project-file://")) {
@@ -212,31 +220,27 @@ export function copyReferencedWorkflowAssets({
           ignored.push({ reference, protocol: "project-file", reason: "foreign-project" });
           continue;
         }
-        const result = copyReferencedFile({
+        classify(copyReferencedFile({
           reference,
           protocol: "project-file",
           cloneRoot,
           sourceRoot: resolveProjectSourceRoot(sourceProjectRoot, parsed.relativePath),
           targetRoot: targetProjectRoot,
           relativePath: parsed.relativePath,
-        });
-        if (result.reason) blocked.push(result);
-        else copied.push(result);
+        }));
         continue;
       }
 
       const parsed = parseAssetFileUrl(reference);
       if (!parsed) throw new Error("Invalid asset file URL");
-      const result = copyReferencedFile({
+      classify(copyReferencedFile({
         reference,
         protocol: "asset-file",
         cloneRoot,
         sourceRoot: resolve(sourceAssetsRoot, parsed.thumb ? "thumbs" : "files"),
         targetRoot: resolve(targetAssetsRoot, parsed.thumb ? "thumbs" : "files"),
         relativePath: parsed.relativePath,
-      });
-      if (result.reason) blocked.push(result);
-      else copied.push(result);
+      }));
     } catch (error) {
       blocked.push({
         reference,
@@ -246,5 +250,5 @@ export function copyReferencedWorkflowAssets({
       });
     }
   }
-  return { references, copied, blocked, ignored };
+  return { references, copied, blocked, missing, ignored };
 }
