@@ -1,0 +1,56 @@
+{
+ "action": "card",
+ "titleSub": "衍生资产",
+ "target": {
+  "x": 689,
+  "y": 295,
+  "w": 260.1,
+  "h": 56.5
+ },
+ "note": "",
+ "before": {
+  "id": "7",
+  "title": "衍生资产",
+  "pos": [
+   2000,
+   100
+  ],
+  "size": [
+   760,
+   642
+  ],
+  "scale": 1.13,
+  "offset": [
+   -1530.4,
+   -42.6
+  ],
+  "bodyW": 836.2,
+  "bodyH": 673.5,
+  "wrapW": 836.2,
+  "wrapH": 673.5,
+  "selected": false
+ },
+ "after": {
+  "id": "7",
+  "title": "衍生资产",
+  "pos": [
+   2000,
+   100
+  ],
+  "size": [
+   760,
+   642
+  ],
+  "scale": 1.13,
+  "offset": [
+   -1530.4,
+   -42.6
+  ],
+  "bodyW": 212.4,
+  "bodyH": 673.5,
+  "wrapW": 212.4,
+  "wrapH": 673.5,
+  "selected": true
+ },
+ "overlayOpen": true
+}

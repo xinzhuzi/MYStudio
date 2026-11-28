@@ -1,0 +1,288 @@
+[
+ {
+  "id": "1",
+  "title": "剧本",
+  "pos": [
+   80,
+   100
+  ],
+  "size": [
+   760,
+   642
+  ],
+  "bodyW": 172.4,
+  "bodyH": 138.9,
+  "wrapW": 172.4,
+  "wrapH": 138.9,
+  "wrapClass": "dom-widget size-full",
+  "bodyFontPx": "12px",
+  "bodyColor": "rgb(255, 255, 255)",
+  "bodyBg": "rgba(0, 0, 0, 0)",
+  "statusFontPx": "11.5px",
+  "statusColor": "rgb(52, 211, 153)",
+  "headBg": "color(srgb 1 1 1 / 0.05)",
+  "headColor": "rgb(255, 255, 255)",
+  "contentFontPx": "11.5px",
+  "contentColor": "rgba(224, 230, 240, 0.86)",
+  "badgeFontPx": null,
+  "badgeColor": null,
+  "badgeBg": null,
+  "chipFontPx": "10px",
+  "skillFontPx": null,
+  "hasTiles": false,
+  "hasRows": false,
+  "skillCount": 0,
+  "btnCount": 2,
+  "btnLabels": [
+   "全文",
+   "编辑"
+  ]
+ },
+ {
+  "id": "2",
+  "title": "导演规划",
+  "pos": [
+   1040,
+   100
+  ],
+  "size": [
+   760,
+   642
+  ],
+  "bodyW": 172.4,
+  "bodyH": 138.9,
+  "wrapW": 172.4,
+  "wrapH": 138.9,
+  "wrapClass": "dom-widget size-full",
+  "bodyFontPx": "12px",
+  "bodyColor": "rgb(255, 255, 255)",
+  "bodyBg": "rgba(0, 0, 0, 0)",
+  "statusFontPx": "11.5px",
+  "statusColor": "rgb(52, 211, 153)",
+  "headBg": "color(srgb 1 1 1 / 0.05)",
+  "headColor": "rgb(255, 255, 255)",
+  "contentFontPx": "11.5px",
+  "contentColor": "rgba(224, 230, 240, 0.86)",
+  "badgeFontPx": null,
+  "badgeColor": null,
+  "badgeBg": null,
+  "chipFontPx": "10px",
+  "skillFontPx": "10.5px",
+  "hasTiles": false,
+  "hasRows": false,
+  "skillCount": 6,
+  "btnCount": 3,
+  "btnLabels": [
+   "全文",
+   "编辑",
+   "重新生成导演规划 ⭐"
+  ]
+ },
+ {
+  "id": "7",
+  "title": "衍生资产",
+  "pos": [
+   2000,
+   100
+  ],
+  "size": [
+   760,
+   642
+  ],
+  "bodyW": 172.4,
+  "bodyH": 138.9,
+  "wrapW": 172.4,
+  "wrapH": 138.9,
+  "wrapClass": "dom-widget size-full",
+  "bodyFontPx": "12px",
+  "bodyColor": "rgb(255, 255, 255)",
+  "bodyBg": "rgba(0, 0, 0, 0)",
+  "statusFontPx": "11.5px",
+  "statusColor": "rgb(248, 113, 113)",
+  "headBg": "color(srgb 1 1 1 / 0.05)",
+  "headColor": "rgb(255, 255, 255)",
+  "contentFontPx": "12px",
+  "contentColor": "rgb(255, 255, 255)",
+  "badgeFontPx": null,
+  "badgeColor": null,
+  "badgeBg": null,
+  "chipFontPx": "10px",
+  "skillFontPx": null,
+  "hasTiles": false,
+  "hasRows": false,
+  "skillCount": 0,
+  "btnCount": 2,
+  "btnLabels": [
+   "详情",
+   "重新抽取资产"
+  ]
+ },
+ {
+  "id": "3",
+  "title": "分镜表",
+  "pos": [
+   2960,
+   100
+  ],
+  "size": [
+   760,
+   642
+  ],
+  "bodyW": 172.4,
+  "bodyH": 138.9,
+  "wrapW": 172.4,
+  "wrapH": 138.9,
+  "wrapClass": "dom-widget size-full",
+  "bodyFontPx": "12px",
+  "bodyColor": "rgb(255, 255, 255)",
+  "bodyBg": "rgba(0, 0, 0, 0)",
+  "statusFontPx": "11.5px",
+  "statusColor": "rgb(52, 211, 153)",
+  "headBg": "color(srgb 1 1 1 / 0.05)",
+  "headColor": "rgb(255, 255, 255)",
+  "contentFontPx": "12px",
+  "contentColor": "rgb(255, 255, 255)",
+  "badgeFontPx": null,
+  "badgeColor": null,
+  "badgeBg": null,
+  "chipFontPx": "10px",
+  "skillFontPx": "10.5px",
+  "hasTiles": false,
+  "hasRows": true,
+  "skillCount": 4,
+  "btnCount": 3,
+  "btnLabels": [
+   "详情",
+   "编辑",
+   "重新生成分镜表 ⭐"
+  ]
+ },
+ {
+  "id": "4",
+  "title": "分镜面板",
+  "pos": [
+   3920,
+   100
+  ],
+  "size": [
+   760,
+   642
+  ],
+  "bodyW": 172.4,
+  "bodyH": 138.9,
+  "wrapW": 172.4,
+  "wrapH": 138.9,
+  "wrapClass": "dom-widget size-full",
+  "bodyFontPx": "12px",
+  "bodyColor": "rgb(255, 255, 255)",
+  "bodyBg": "rgba(0, 0, 0, 0)",
+  "statusFontPx": "11.5px",
+  "statusColor": "rgb(248, 113, 113)",
+  "headBg": "color(srgb 1 1 1 / 0.05)",
+  "headColor": "rgb(255, 255, 255)",
+  "contentFontPx": "12px",
+  "contentColor": "rgb(255, 255, 255)",
+  "badgeFontPx": null,
+  "badgeColor": null,
+  "badgeBg": null,
+  "chipFontPx": "10px",
+  "skillFontPx": "10.5px",
+  "hasTiles": true,
+  "hasRows": false,
+  "skillCount": 5,
+  "btnCount": 7,
+  "btnLabels": [
+   "详情",
+   "一键生图",
+   "重出全部画面 ⭐",
+   "停止生图",
+   "自动绑定素材",
+   "章流水线",
+   "导入导演台视频"
+  ]
+ },
+ {
+  "id": "5",
+  "title": "单镜视频生产",
+  "pos": [
+   4880,
+   100
+  ],
+  "size": [
+   760,
+   642
+  ],
+  "bodyW": 172.4,
+  "bodyH": 138.9,
+  "wrapW": 172.4,
+  "wrapH": 138.9,
+  "wrapClass": "dom-widget size-full",
+  "bodyFontPx": "12px",
+  "bodyColor": "rgb(255, 255, 255)",
+  "bodyBg": "rgba(0, 0, 0, 0)",
+  "statusFontPx": "11.5px",
+  "statusColor": "rgb(248, 113, 113)",
+  "headBg": "color(srgb 1 1 1 / 0.05)",
+  "headColor": "rgb(255, 255, 255)",
+  "contentFontPx": "12px",
+  "contentColor": "rgb(255, 255, 255)",
+  "badgeFontPx": "9.5px",
+  "badgeColor": "rgb(224, 108, 117)",
+  "badgeBg": "rgba(224, 108, 117, 0.13)",
+  "chipFontPx": "10px",
+  "skillFontPx": null,
+  "hasTiles": false,
+  "hasRows": true,
+  "skillCount": 0,
+  "btnCount": 8,
+  "btnLabels": [
+   "详情",
+   "一键生成所有视频",
+   "H3 出片·480P 草稿",
+   "H3 出片·960P 生产",
+   "停止 H3 出片",
+   "导入盘上 H3 片",
+   "H3 存量回流",
+   "打开预看成片"
+  ]
+ },
+ {
+  "id": "6",
+  "title": "视频工作台",
+  "pos": [
+   5840,
+   100
+  ],
+  "size": [
+   760,
+   437
+  ],
+  "bodyW": 172.4,
+  "bodyH": 91.1,
+  "wrapW": 172.4,
+  "wrapH": 91.1,
+  "wrapClass": "dom-widget size-full",
+  "bodyFontPx": "12px",
+  "bodyColor": "rgb(255, 255, 255)",
+  "bodyBg": "rgba(0, 0, 0, 0)",
+  "statusFontPx": "11.5px",
+  "statusColor": "rgb(148, 163, 184)",
+  "headBg": "color(srgb 1 1 1 / 0.05)",
+  "headColor": "rgb(255, 255, 255)",
+  "contentFontPx": "12px",
+  "contentColor": "rgb(255, 255, 255)",
+  "badgeFontPx": "9.5px",
+  "badgeColor": "color(srgb 1 1 1 / 0.55)",
+  "badgeBg": "color(srgb 1 1 1 / 0.05)",
+  "chipFontPx": "10px",
+  "skillFontPx": null,
+  "hasTiles": false,
+  "hasRows": true,
+  "skillCount": 0,
+  "btnCount": 2,
+  "btnLabels": [
+   "详情",
+   "重建视频轨道"
+  ]
+ }
+]

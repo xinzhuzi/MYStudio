@@ -1,0 +1,473 @@
+{
+ "last_node_id": 9999,
+ "last_link_id": 6,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "MyStage",
+   "pos": [
+    80.0,
+    100.0
+   ],
+   "size": [
+    760,
+    680
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "upstream",
+     "type": "MY_FLOW",
+     "link": null,
+     "slot_index": 0,
+     "label": "上游环节"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "flow",
+     "type": "MY_FLOW",
+     "links": [
+      1,
+      2
+     ],
+     "slot_index": 0,
+     "label": "下游环节"
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MyStage"
+   },
+   "widgets_values": [
+    "script",
+    "剧本",
+    "",
+    ""
+   ],
+   "color": "#1a365d",
+   "bgcolor": "#0b192c",
+   "title": "📋 环节 · 剧本"
+  },
+  {
+   "id": 2,
+   "type": "MyStage",
+   "pos": [
+    1040.0,
+    100.0
+   ],
+   "size": [
+    760,
+    680
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "upstream",
+     "type": "MY_FLOW",
+     "link": 1,
+     "slot_index": 0,
+     "label": "上游环节"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "flow",
+     "type": "MY_FLOW",
+     "links": [
+      3
+     ],
+     "slot_index": 0,
+     "label": "下游环节"
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MyStage"
+   },
+   "widgets_values": [
+    "scriptPlan",
+    "导演规划",
+    "",
+    ""
+   ],
+   "color": "#3b2f0a",
+   "bgcolor": "#1c1503",
+   "title": "📋 环节 · 导演规划"
+  },
+  {
+   "id": 7,
+   "type": "MyStage",
+   "pos": [
+    160.0,
+    960.0
+   ],
+   "size": [
+    760,
+    680
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "upstream",
+     "type": "MY_FLOW",
+     "link": 2,
+     "slot_index": 0,
+     "label": "上游环节"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "flow",
+     "type": "MY_FLOW",
+     "links": [],
+     "slot_index": 0,
+     "label": "下游环节"
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MyStage"
+   },
+   "widgets_values": [
+    "assets",
+    "衍生资产",
+    "",
+    ""
+   ],
+   "color": "#064e3b",
+   "bgcolor": "#022c22",
+   "title": "📋 环节 · 衍生资产"
+  },
+  {
+   "id": 3,
+   "type": "MyStage",
+   "pos": [
+    2000.0,
+    100.0
+   ],
+   "size": [
+    760,
+    680
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "upstream",
+     "type": "MY_FLOW",
+     "link": 3,
+     "slot_index": 0,
+     "label": "上游环节"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "flow",
+     "type": "MY_FLOW",
+     "links": [
+      4
+     ],
+     "slot_index": 0,
+     "label": "下游环节"
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MyStage"
+   },
+   "widgets_values": [
+    "storyboardTable",
+    "分镜表",
+    "",
+    ""
+   ],
+   "color": "#1e1b4b",
+   "bgcolor": "#0a091a",
+   "title": "📋 环节 · 分镜表"
+  },
+  {
+   "id": 4,
+   "type": "MyStage",
+   "pos": [
+    2960.0,
+    100.0
+   ],
+   "size": [
+    760,
+    680
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "upstream",
+     "type": "MY_FLOW",
+     "link": 4,
+     "slot_index": 0,
+     "label": "上游环节"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "flow",
+     "type": "MY_FLOW",
+     "links": [
+      5
+     ],
+     "slot_index": 0,
+     "label": "下游环节"
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MyStage"
+   },
+   "widgets_values": [
+    "storyboard",
+    "分镜面板",
+    "",
+    ""
+   ],
+   "color": "#172554",
+   "bgcolor": "#081028",
+   "title": "📋 环节 · 分镜面板"
+  },
+  {
+   "id": 5,
+   "type": "MyStage",
+   "pos": [
+    3920.0,
+    100.0
+   ],
+   "size": [
+    760,
+    680
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "upstream",
+     "type": "MY_FLOW",
+     "link": 5,
+     "slot_index": 0,
+     "label": "上游环节"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "flow",
+     "type": "MY_FLOW",
+     "links": [
+      6
+     ],
+     "slot_index": 0,
+     "label": "下游环节"
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MyStage"
+   },
+   "widgets_values": [
+    "remotionProduction",
+    "单镜视频生产",
+    "",
+    ""
+   ],
+   "color": "#450a0a",
+   "bgcolor": "#1a0404",
+   "title": "📋 环节 · 单镜视频生产"
+  },
+  {
+   "id": 6,
+   "type": "MyStage",
+   "pos": [
+    4880.0,
+    100.0
+   ],
+   "size": [
+    760,
+    680
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "upstream",
+     "type": "MY_FLOW",
+     "link": 6,
+     "slot_index": 0,
+     "label": "上游环节"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "flow",
+     "type": "MY_FLOW",
+     "links": [],
+     "slot_index": 0,
+     "label": "下游环节"
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MyStage"
+   },
+   "widgets_values": [
+    "workbench",
+    "视频工作台",
+    "",
+    ""
+   ],
+   "color": "#1e293b",
+   "bgcolor": "#0f172a",
+   "title": "📋 环节 · 视频工作台"
+  },
+  {
+   "id": 9999,
+   "type": "MarkdownNote",
+   "pos": [
+    1010.0,
+    960.0
+   ],
+   "size": [
+    1650,
+    720
+   ],
+   "flags": {},
+   "order": 9999,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": [
+    "# 分镜画布速查(9999 说明节点 · 真源)\n\n- **导航**：拖拽画布空白处平移，空白处滚轮缩放；双击空白可添加节点。\n- **节点按钮**：「详情」=画布内浮层直达(分镜表行/分镜磁贴/资产卡点击亦可直开)；「全文」=文档弹窗(剧本/导演规划)；金色 ⭐=付费云端，可填补充要求。\n- **分镜内容**：现行分镜域零实体,逐镜详情点行/磁贴即开;旧工作流「分镜内容」按钮仍进每镜子图。\n- **正文滚动**：内容超出帽高的节点,正文区可直接滚轮滚动(不会缩放画布)。\n- **进度与技能**：头区进度对=已做/要做;技能胶囊点开看来源与摘要;队列徽章 2 秒实进。\n"
+   ]
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   2,
+   0,
+   "MY_FLOW"
+  ],
+  [
+   2,
+   1,
+   0,
+   7,
+   0,
+   "MY_FLOW"
+  ],
+  [
+   3,
+   2,
+   0,
+   3,
+   0,
+   "MY_FLOW"
+  ],
+  [
+   4,
+   3,
+   0,
+   4,
+   0,
+   "MY_FLOW"
+  ],
+  [
+   5,
+   4,
+   0,
+   5,
+   0,
+   "MY_FLOW"
+  ],
+  [
+   6,
+   5,
+   0,
+   6,
+   0,
+   "MY_FLOW"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "🎬 阶段一 · 剧本创作与立意",
+   "bounding": [
+    50.0,
+    50.0,
+    900.0,
+    1620.0
+   ],
+   "color": "#1e3a5f",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "🎨 阶段二 · 导演规划与视觉资产",
+   "bounding": [
+    1010.0,
+    50.0,
+    820.0,
+    760.0
+   ],
+   "color": "#3b2f0a",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 3,
+   "title": "📋 阶段三 · 分镜拆解与网格规划",
+   "bounding": [
+    1970.0,
+    50.0,
+    1780.0,
+    760.0
+   ],
+   "color": "#1e1b4b",
+   "font_size": 24,
+   "flags": {}
+  },
+  {
+   "id": 4,
+   "title": "🎥 阶段四 · 视频生产与剪辑成片",
+   "bounding": [
+    3890.0,
+    50.0,
+    1780.0,
+    760.0
+   ],
+   "color": "#1e293b",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {
+  "myPipeline": true,
+  "ds": {
+   "scale": 0.233,
+   "offset": [
+    22,
+    243
+   ]
+  }
+ },
+ "version": 0.4,
+ "templates": {
+  "name": "分镜工作流",
+  "note": "通用模板(09-14):恒 7 环节锚点;章数据经 properties.myStage 运行时注入;镜内容全载荷渲染,零按镜实体节点"
+ }
+}
