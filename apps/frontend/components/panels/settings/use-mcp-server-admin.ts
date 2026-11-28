@@ -9,7 +9,8 @@ import {
   type McpServerConfig,
   type McpTransport,
 } from "@/stores/mcp/mcp-servers-store";
-import { configToDraft, emptyDraft, parseEnvLines, type DraftForm, type TestState } from "./McpSettingsParts";
+import { MCP_HTTP_HEADERS_ERROR } from "@/lib/mcp-http-headers";
+import { configToDraft, emptyDraft, parseEnvLines, parseHeaderLines, type DraftForm, type TestState } from "./McpSettingsParts";
 
 export function useMcpServerAdmin() {
   const { servers, addServer, updateServer, removeServer } =
@@ -80,6 +81,14 @@ export function useMcpServerAdmin() {
       setFormError("网络地址方式需要填写服务地址");
       return;
     }
+    let headers: Record<string, string> | undefined;
+    try {
+      headers =
+        draft.transport === "http" ? parseHeaderLines(draft.headers) : undefined;
+    } catch {
+      setFormError(MCP_HTTP_HEADERS_ERROR);
+      return;
+    }
     const payload = {
       name: draft.name.trim(),
       transport: draft.transport,
@@ -90,6 +99,7 @@ export function useMcpServerAdmin() {
           : undefined,
       env: draft.env.trim() ? parseEnvLines(draft.env) : undefined,
       url: draft.transport === "http" ? draft.url.trim() : undefined,
+      headers,
       enabled: draft.enabled,
     };
     if (editingId) {
@@ -110,6 +120,7 @@ export function useMcpServerAdmin() {
         args: server.args,
         env: server.env,
         url: server.url,
+        headers: server.headers,
       });
       setTests((prev) => ({
         ...prev,

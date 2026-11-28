@@ -272,7 +272,7 @@ def test_8_lock_negative_mtime_hot_read(tmp_path):
 
 @pytest.mark.parametrize("kind", ["人物海报", "人脸基准", "设定卡"])
 def test_type_assembly_keeps_style_type_subject_order(kind):
-    """普通、透明与设定卡直写路统一三层顺序，设定卡仍解析主体条件。"""
+    """普通、透明与设定卡直写路统一三层顺序，固定版式逐字保留。"""
     data = json.loads(assembly._BASES_FILE.read_text(encoding="utf-8"))
     entry = next(item for item in data["types"] if item["zh"] == kind)
     subject = "青年男性刀修，玄色劲装束袖束腰，短刀完整收在鞘中。名号「玄刀客」。"
@@ -288,10 +288,10 @@ def test_type_assembly_keeps_style_type_subject_order(kind):
     assert type_marker and subject_marker and subject_part == subject
     if kind == "设定卡":
         assert entry["subject_first"] is True
-        assert "标题栏中央逐字放置角色名号「玄刀客」" in type_part
-        assert "服装呈束袖束腰上衣与分开的双腿裤装" in type_part
-        assert "完整图与所有局部图均保持收鞘态" in type_part
-        assert "该区保留净空，仅标注“能力未设定”" in type_part
+        assert type_part == entry["positive_text"]
+        assert "标题带通栏：本带整带留空，通栏素净，无任何文字。" in type_part
+        assert "三图同一件武器，状态服从主体句" in type_part
+        assert "第四区「能力」两格整格净空留白，除角标外仅存空白。" in type_part
         assert "主体明确提供名号时" not in type_part
     else:
         expected_type = (assembly.strip_rgba_decl(entry["positive_text"])

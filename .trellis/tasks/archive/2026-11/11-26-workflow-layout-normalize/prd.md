@@ -90,10 +90,10 @@
 - [x] AC6(R6) 每件改动文件「剔除布局字段后」与整治前逐字节相等;没改动的文件 git 无差异。依据[布局整治写盘与拒写证据](ac-evidence.md)，后续模型内容变动另见续做复核。
 - [x] AC7(R7) 检查器自测新增五例(平移不变 / 出组框 / 贴边 / 间距过远 / 混合 id)全绿;新契约测试全绿;`npm run test:workflow` 段 2 含这道门。布局专项复核 8 通过、1 跳过，已有开启不动点长测的 9 通过回执。
 - [ ] AC8(R8) 全量既有测试、`npm run test:workflow`、`npm run hygiene` 全绿(卫生域内不属本役的 1 件带日期脚本若仍红,单列呈报不算本役通过);生成器重导出逐字节相等;蓝图↔宿主子图定义全等
-- [ ] AC9(R9) 装机副本与仓库逐字节一致(Mac:`npm run verify:installed` + 抽查 `cmp`;Windows:`deploy-dual.sh` 汇总 + 哈希抽查),且用户在应用里亲眼确认过布局(判定权在用户)
+- [x] AC9(R9) 用户于 2026-11-28 确认「AC9 可以了」。Mac 装机与样件复核通过，Windows 在册 149 件与仓库同布局，138 件的字节差异限于 CRLF/LF。原验收要求及逐项证据见[归档复核](research/archive_precheck_20261127.md#归档后复核)。
 - [x] AC10(R10) `cd apps && npm run lint:scripts` 不再点名上述 5 件。已有专项记录符合要求。SenseNova 模型配置及受其影响的重导出对拍按 1127 用户指令移交 GLM，见[续做复核](research/closeout-verification-1127.md)。
 
-AC8、AC9 的待办见[归档预检](research/archive_precheck_20261127.md)，实测详情见[续做复核](research/closeout-verification-1127.md)。
+AC8 的最新回归、Mac 提示词资源差异和待办见[归档预检](research/archive_precheck_20261127.md#2026-11-28-用户确认与回归)，历史实测见[续做复核](research/closeout-verification-1127.md)。
 
 ## 范围外
 

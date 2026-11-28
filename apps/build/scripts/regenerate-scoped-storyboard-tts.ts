@@ -8,6 +8,7 @@ import {
   type StoryboardTtsRunnerDependencies,
 } from "@/lib/studio/storyboard-tts-runner";
 import { LOCAL_TTS_BASE_URL } from "@/lib/tts/constants";
+import { TTS_ENGINE_CATALOG, validateVoiceProfileForGeneration } from "@/lib/tts/voice-profile-capabilities";
 import type { TtsGenerateResponse, VoiceProfile } from "@/types/tts";
 import { RemotionChapterManifestService } from "@rendering/plugins/remotion/manifest/remotion-chapter-manifest-service";
 import { writeStudioWorkflowStore } from "@/electron/storage/studio-workflow-store-io";
@@ -277,6 +278,64 @@ function createRunnerDependencies(input: {
   };
 }
 
+async function runScopedTtsBatch(input: {
+  selected: readonly StoryboardItem[];
+  getGeneration: (generationId: string) => Promise<unknown>;
+  getProfile: (profileId: string) => TtsProfileRow | undefined;
+  createBackup: () => void;
+  runGeneration: (storyboard: StoryboardItem, profile: VoiceProfile) => Promise<StoryboardTtsWriteback>;
+}): Promise<ScopedTtsResult[]> {
+  const prepared: Array<{ storyboard: StoryboardItem; profile: VoiceProfile }> = [];
+  for (const storyboard of input.selected) {
+    const generationId = stringValue(storyboard.ttsJob?.generationId);
+    if (storyboard.ttsJob?.status !== "completed" || !generationId?.trim()) {
+      throw new Error(`分镜 ${storyboard.id} 缺少可追溯的 completed TTS generationId`);
+    }
+    let previous: unknown;
+    try {
+      previous = await input.getGeneration(generationId);
+    } catch (cause) {
+      throw new Error(`分镜 ${storyboard.id} 的历史 TTS generation 不可读: ${generationId}`, { cause });
+    }
+    if (
+      !previous || typeof previous !== "object"
+      || !("id" in previous) || previous.id !== generationId
+      || !("status" in previous) || typeof previous.status !== "string"
+      || !["idle", "queued", "generating", "completed", "failed", "loading_model"].includes(previous.status)
+    ) {
+      throw new Error(`分镜 ${storyboard.id} 的历史 TTS generation 无效: ${generationId}`);
+    }
+    const profileId = stringValue("profile_id" in previous ? previous.profile_id : undefined);
+    const profileRow = profileId ? input.getProfile(profileId) : undefined;
+    if (!profileId || !profileRow) {
+      throw new Error(`分镜 ${storyboard.id} 的历史 TTS profile 不存在: ${profileId ?? "missing"}`);
+    }
+    if (
+      ![profileRow.id, profileRow.name, profileRow.language].every((value) => typeof value === "string" && value.trim())
+      || (profileRow.voice_type !== "reference" && profileRow.voice_type !== "preset")
+      || !TTS_ENGINE_CATALOG.some(({ engine }) => engine === profileRow.default_engine)
+      || ![profileRow.reference_audio_path, profileRow.reference_text, profileRow.preset_voice_id,
+        profileRow.default_model_size, profileRow.instruct].every((value) => value == null || typeof value === "string")
+    ) {
+      throw new Error(`分镜 ${storyboard.id} 的历史 TTS profile 无效: ${profileId}`);
+    }
+    const profile = profileFromRow(profileRow);
+    const validationError = validateVoiceProfileForGeneration(profile);
+    if (validationError) {
+      throw new Error(`分镜 ${storyboard.id} 的历史 TTS profile 无效: ${validationError}`);
+    }
+    prepared.push({ storyboard, profile });
+  }
+
+  input.createBackup();
+  const results: ScopedTtsResult[] = [];
+  for (const { storyboard, profile } of prepared) {
+    const writeback = await input.runGeneration(storyboard, profile);
+    results.push({ storyboardId: storyboard.id, writeback });
+  }
+  return results;
+}
+
 export async function runScopedStoryboardTtsRepair(): Promise<void> {
   const projectRoot = path.resolve(requiredEnv("MYSTUDIO_PROJECT_DIR"));
   const projectId = requiredEnv("MYSTUDIO_PROJECT_ID");
@@ -292,7 +351,6 @@ export async function runScopedStoryboardTtsRepair(): Promise<void> {
   const initialStore = parseWorkflowStore(initialSnapshot.raw);
   const selected = selectScopedStoryboards(initialStore.state.storyboards, shotIds);
   const backupPath = path.join(projectRoot, "backups", "store", `studio-workflow-store.json.bak-scoped-tts-${Date.now()}`);
-  fs.writeFileSync(backupPath, initialSnapshot.raw, { encoding: "utf8", flag: "wx" });
 
   const profileRows = await requestJson<TtsProfileRow[]>(baseUrl, token, "/profiles");
   const profilesById = new Map(profileRows.map((row) => [row.id, row]));
@@ -309,33 +367,23 @@ export async function runScopedStoryboardTtsRepair(): Promise<void> {
       };
     },
   });
-  const results: ScopedTtsResult[] = [];
-
-  for (const storyboard of selected) {
-    const generationId = storyboard.ttsJob?.generationId;
-    if (storyboard.ttsJob?.status !== "completed" || !generationId) {
-      throw new Error(`分镜 ${storyboard.id} 缺少可追溯的 completed TTS generationId`);
-    }
-    const previous = await requestJson<TtsGenerationRow>(
+  const results = await runScopedTtsBatch({
+    selected,
+    getGeneration: (generationId) => requestJson<TtsGenerationRow>(
       baseUrl,
       token,
       `/generate/${encodeURIComponent(generationId)}/status`,
-    );
-    const profileId = stringValue(previous.profile_id);
-    const profileRow = profileId ? profilesById.get(profileId) : undefined;
-    if (!profileId || !profileRow) {
-      throw new Error(`分镜 ${storyboard.id} 的历史 TTS profile 不存在: ${profileId ?? "missing"}`);
-    }
-    const profile = profileFromRow(profileRow);
-    const writeback = await runStoryboardTtsGeneration({
+    ),
+    getProfile: (profileId) => profilesById.get(profileId),
+    createBackup: () => fs.writeFileSync(backupPath, initialSnapshot.raw, { encoding: "utf8", flag: "wx" }),
+    runGeneration: (storyboard, profile) => runStoryboardTtsGeneration({
       projectId,
       chapterId,
       storyboard,
       profile,
       dependencies: createRunnerDependencies({ baseUrl, token, profile, audioService }),
-    });
-    results.push({ storyboardId: storyboard.id, writeback });
-  }
+    }),
+  });
 
   const latestSnapshot = readStudioWorkflowStoreState(projectRoot);
   if (!latestSnapshot || sha256(latestSnapshot.raw) !== initialSha256) {

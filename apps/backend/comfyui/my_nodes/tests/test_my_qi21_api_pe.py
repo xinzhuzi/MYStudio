@@ -313,7 +313,9 @@ def test_direct_and_fallback_keep_style_type_subject_order(monkeypatch, type_nam
     type_text = api_pe.strip_rgba_decl(entry["positive_text"]).strip() if transparent else entry["positive_text"]
     if type_name == "设定卡":
         type_text = api_pe._resolve_card_conditionals(type_text, subject)
-        assert "标题栏中央逐字放置角色名号「玄刀客」" in type_text
+        # 当前固定版式没有旧名号条件句，主体内容不能重写标题带。
+        assert type_text == entry["positive_text"]
+        assert "标题带通栏：本带整带留空，通栏素净，无任何文字。" in type_text
     expected = f"{style}\n类型句:{type_text}\n主体句:{subject}"
     assert out["result"][0] == out["ui"]["api_pe_pos"][0] == expected
 
@@ -351,13 +353,21 @@ def test_ai_request_context_keeps_style_type_subject_order(monkeypatch, transpar
 
 
 def test_resolve_card_conditionals_definite_output_and_canon_untouched():
-    """1017 官方对拍役:设定卡条件句按主体预解析成确定描述,canon 模板不动。
+    """1017 旧条件句兼容:用独立旧稿夹具，不要求当前固定版式含旧模板。
 
     四规则=名号内联/劲装落形/收鞘落态/能力区净空+无灵兽;原句缺席 fail-closed。
     """
     bases = api_pe._load_bases_node()
-    card = next(t for t in bases["types"] if "设定卡" in (t.get("zh") or ""))
-    canon = card["positive_text"]
+    canon = (
+        "标题栏中央放置角色名号，主体明确提供名号时逐字使用，未提供时标题栏留白仅存细线边饰；\n"
+        "服装袖型、衣长与裤裙形制服从主体，主体为劲装时呈束袖束腰上衣与分开的双腿裤装，武器长短和材质服从主体；\n"
+        "武器的收鞘、出鞘或残损状态服从主体事实；完整武器两端均入画，局部图与完整图对应同一件武器；"
+        "来源为收鞘态时，完整图与所有局部图均保持收鞘态。各特写只呈现实际存在的部件；"
+        "主体未提供武器、鞘或配饰装备时，对应槽位保留净空，格面留白。\n"
+        "底部第四区为能力资料：主体明确提供技能或术法时，上格展示一幅该能力的独立效果，下格展示其关键形态或作用部位；"
+        "主体未提供时，该区保留净空，仅标注“能力未设定”。来源明确带有灵兽时，另用独立附板展示完整兽形与兽类细节，"
+        "附板独立排布；来源未带灵兽时，本板保持人物设定板内容。"
+    )
     subj = ("青年男性刀修，剑眉星目；玄色劲装束袖束腰配双腿裤装，乌黑长发高束马尾，"
             "左腰侧黑革刀带悬一柄短刀，刀身完整收在鞘中。名号「玄刀客」。")
     out = api_pe._resolve_card_conditionals(canon, subj)
@@ -370,7 +380,7 @@ def test_resolve_card_conditionals_definite_output_and_canon_untouched():
     assert out.count("该区保留净空，仅标注“能力未设定”") >= 1
     assert "不生成灵兽" not in out and "来源没有灵兽" not in out
     assert "主体未提供技能或术法时" not in out and "灵兽时" not in out.replace("不生成灵兽", "")
-    assert api_pe._resolve_card_conditionals(canon, canon) == canon or True
+    assert api_pe._resolve_card_conditionals(canon, "") == canon
     # canon 不被函数改动(纯函数)
     assert bases == api_pe._load_bases_node()
     # fail-closed:模板句漂移(缺一句)时其余规则照常,缺席句不炸

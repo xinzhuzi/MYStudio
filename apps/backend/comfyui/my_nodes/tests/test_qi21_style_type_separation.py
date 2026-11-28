@@ -59,7 +59,9 @@ def test_all_ten_types_own_their_background_light_and_state_rules():
         # 1108 声明句字段化随轮:rgba_default 型的「背景」职责由透明旗+英文官方头尾
         # ([4014] 程序化包裹)承载,正文中文声明句退役→背景关键词查对这些型豁免
         _no_source = t['zh'] in ('人脸基准', '无衣物定妆') or t.get('rgba_default') is True
-        assert '来源' in text or _no_source, t['zh']
+        # 固定设定卡以「主体句」指代来源，仍须精确锁住服从主体及跨视图一致。
+        source_rule = '逐字服从主体句，所有视图一致' if t['zh'] == '设定卡' else '来源'
+        assert source_rule in text or _no_source, t['zh']
         assert '光' in text or '照明' in text or _no_source, t['zh']
         assert '背景' in text or '环境' in text or _no_source, t['zh']
     assert data['art_style_base']['positive_text'].startswith('美术风格底座：国风二维动漫手绘插画。')

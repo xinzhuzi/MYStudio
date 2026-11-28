@@ -469,7 +469,7 @@ contextBridge.exposeInMainWorld('comfyCloudRelay', {
 // MCP servers config API (09-01-mcp-settings-section) — short-lived probe only;
 // tool consumption lands in a follow-up task.
 contextBridge.exposeInMainWorld('mcpRuntime', {
-  testServer: (config: { transport: 'stdio' | 'http'; command?: string; args?: string[]; env?: Record<string, string>; url?: string }): Promise<
+  testServer: (config: { transport: 'stdio' | 'http'; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> }): Promise<
     | { ok: true; serverName?: string; tools: { name: string; description?: string }[] }
     | { ok: false; error: string }
   > => ipcRenderer.invoke('mcp-server-test', config),

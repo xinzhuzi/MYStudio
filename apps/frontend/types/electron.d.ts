@@ -738,6 +738,7 @@ declare global {
         args?: string[];
         env?: Record<string, string>;
         url?: string;
+        headers?: Record<string, string>;
       }) => Promise<
         | { ok: true; serverName?: string; tools: { name: string; description?: string }[] }
         | { ok: false; error: string }

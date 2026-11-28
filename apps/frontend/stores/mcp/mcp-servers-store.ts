@@ -10,6 +10,10 @@ import {
   createSecureLocalStorage,
   getSecureVaultStatus,
 } from "@/lib/storage/secure-local-storage";
+import {
+  MCP_HTTP_HEADERS_ERROR,
+  normalizeMcpHttpHeaders,
+} from "@/lib/mcp-http-headers";
 
 export type McpTransport = "stdio" | "http";
 
@@ -25,6 +29,8 @@ export interface McpServerConfig {
   env?: Record<string, string>;
   /** http:服务地址,如 http://127.0.0.1:3000/mcp */
   url?: string;
+  /** http:额外请求头 */
+  headers?: Record<string, string>;
   enabled: boolean;
 }
 
@@ -40,13 +46,14 @@ interface McpServersState {
 export const MCP_SERVERS_STORAGE_KEY = "mystudio-mcp-servers";
 
 /** 业界统一 JSON 形态(Claude Desktop/Claude Code/Cursor 同款):
- *  { "mcpServers": { 名字: { command?, args?, env?, url? } } }
+ *  { "mcpServers": { 名字: { command?, args?, env?, url?, headers? } } }
  *  command=本地命令方式;url=网络地址方式。名字做键。 */
 export interface McpServersJsonEntry {
   command?: string;
   args?: string[];
   env?: Record<string, string>;
   url?: string;
+  headers?: Record<string, string>;
 }
 
 export type McpImportResult =
@@ -70,6 +77,7 @@ function entryToConfig(name: string, entry: McpServersJsonEntry): McpServerDraft
       name,
       transport: "http",
       url: entry.url.trim(),
+      headers: normalizeMcpHttpHeaders(entry.headers),
       enabled: true,
     };
   }
@@ -124,13 +132,23 @@ export function importMcpServersJson(raw: string): McpImportResult {
     return { ok: false, error: "缺少 mcpServers 字段（顶层应为 { \"mcpServers\": { ... } }）" };
   }
   const drafts: McpServerDraft[] = [];
-  for (const [name, entry] of Object.entries(root.mcpServers)) {
-    if (!name.trim()) return { ok: false, error: "存在空名字的服务器条目" };
-    const draft = entryToConfig(name, entry);
-    if (!draft) {
-      return { ok: false, error: `「${name}」缺少 command（本地命令）或 url（网络地址）` };
+  try {
+    for (const [name, entry] of Object.entries(root.mcpServers)) {
+      if (!name.trim()) return { ok: false, error: "存在空名字的服务器条目" };
+      const draft = entryToConfig(name, entry);
+      if (!draft) {
+        return { ok: false, error: `「${name}」缺少 command（本地命令）或 url（网络地址）` };
+      }
+      drafts.push(draft);
     }
-    drafts.push(draft);
+  } catch (exc) {
+    return {
+      ok: false,
+      error:
+        exc instanceof Error && exc.message === MCP_HTTP_HEADERS_ERROR
+          ? MCP_HTTP_HEADERS_ERROR
+          : "服务器配置格式无效",
+    };
   }
   const store = useMcpServersStore.getState();
   let added = 0;
@@ -151,7 +169,7 @@ export function importMcpServersJson(raw: string): McpImportResult {
 /** 导出为统一 JSON(与其他 MCP 客户端可直接互导)。 */
 export function exportMcpServersJson(): string {
   const servers = useMcpServersStore.getState().servers;
-  const mcpServers: Record<string, McpServersJsonEntry> = {};
+  const mcpServers = Object.create(null) as Record<string, McpServersJsonEntry>;
   for (const server of servers) {
     mcpServers[server.name] =
       server.transport === "stdio"
@@ -160,7 +178,7 @@ export function exportMcpServersJson(): string {
             ...(server.args?.length ? { args: server.args } : {}),
             ...(server.env && Object.keys(server.env).length ? { env: server.env } : {}),
           }
-        : { url: server.url };
+        : { url: server.url, headers: server.headers };
   }
   return `${JSON.stringify({ mcpServers }, null, 2)}\n`;
 }

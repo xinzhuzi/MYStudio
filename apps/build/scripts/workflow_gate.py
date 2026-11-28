@@ -77,8 +77,9 @@ WORKFLOW_TARGETS: list[str] = [
 # ⛔ 1001 退役警示(Trellis 10-01-qi21-assembly-blueprint;警示原文在
 # qi21_daojie_t2i_0923.py:358-369)——勿再运行该生成器:重跑会把
 # qi21-道劫-t2i.json 重置回 0930 旧布局并抹掉 1001 手术。该 JSON 现真源=
-# 仓库 JSON 本体+手术链(campaigns/qi21_assembly_surgery_1001.py 已役留档、
-# qi21_blueprint_sync_1001.py 蓝图同步通道),内容锁=契约测试
+# 仓库 JSON 本体+手术链(campaigns/qi21_assembly_surgery_1001.py 已役留档；
+# qi21_blueprint_sync_1001.py 已于 10-10 删除,现行无通用同步器:对应手术脚本同批维护+
+# 契约测试 canonical 除 id 红门),内容锁=契约测试
 # backend/comfyui/tests/test_qwen21_workflow_contract.py。
 # (10-03-file-inventory-cleanup 遗留#6:门禁锚与退役裁定对齐)
 RETIRED_GENERATORS: list[tuple[str, str]] = [

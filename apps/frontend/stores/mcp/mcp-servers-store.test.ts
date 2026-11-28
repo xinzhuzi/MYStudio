@@ -58,13 +58,40 @@ describe("mcpServers JSON import/export", () => {
     const result = importMcpServersJson(JSON.stringify({
       mcpServers: {
         "本地文件": { command: "npx", args: ["-y", "fs-server"], env: { K: "v" } },
-        "远程": { url: "http://127.0.0.1:3000/mcp" },
+        "远程": {
+          url: "http://127.0.0.1:3000/mcp",
+          headers: { Authorization: "Bearer test-token" },
+        },
       },
     }));
     expect(result).toEqual({ ok: true, added: 2, updated: 0 });
     const servers = useMcpServersStore.getState().servers;
     expect(servers.find((s) => s.name === "本地文件")).toMatchObject({ transport: "stdio", command: "npx", args: ["-y", "fs-server"], env: { K: "v" } });
-    expect(servers.find((s) => s.name === "远程")).toMatchObject({ transport: "http", url: "http://127.0.0.1:3000/mcp" });
+    expect(servers.find((s) => s.name === "远程")).toMatchObject({
+      transport: "http",
+      url: "http://127.0.0.1:3000/mcp",
+      headers: { Authorization: "Bearer test-token" },
+    });
+  });
+
+  it.each([
+    { Authorization: 123 },
+    { "Bad\nHeader": "value" },
+    { Authorization: "Bearer value\r\nX-Injected: true" },
+    { Authorization: "Bearer \u0100" },
+    [],
+    "Bearer token",
+    null,
+  ])("rejects malformed HTTP headers without partially importing entries: %j", async (headers) => {
+    const { importMcpServersJson } = await import("./mcp-servers-store");
+    const result = importMcpServersJson(JSON.stringify({
+      mcpServers: {
+        valid: { url: "http://127.0.0.1:3000/mcp" },
+        invalid: { url: "http://127.0.0.1:3001/mcp", headers },
+      },
+    }));
+    expect(result).toMatchObject({ ok: false });
+    expect(useMcpServersStore.getState().servers).toHaveLength(0);
   });
 
   it("updates same-name servers and adds new ones on re-import", async () => {
@@ -79,6 +106,25 @@ describe("mcpServers JSON import/export", () => {
     expect(servers).toHaveLength(2);
   });
 
+  it("clears removed headers when a same-name HTTP entry is re-imported", async () => {
+    const { importMcpServersJson } = await import("./mcp-servers-store");
+    importMcpServersJson(JSON.stringify({
+      mcpServers: {
+        remote: {
+          url: "http://127.0.0.1:8090/mcp",
+          headers: { Authorization: "Bearer old-token" },
+        },
+      },
+    }));
+
+    const result = importMcpServersJson(JSON.stringify({
+      mcpServers: { remote: { url: "http://127.0.0.1:8090/mcp" } },
+    }));
+
+    expect(result).toEqual({ ok: true, added: 0, updated: 1 });
+    expect(useMcpServersStore.getState().servers[0].headers).toBeUndefined();
+  });
+
   it("rejects invalid JSON, missing mcpServers, and entry without command/url", async () => {
     const { importMcpServersJson } = await import("./mcp-servers-store");
     expect(importMcpServersJson("not json")).toMatchObject({ ok: false });
@@ -87,19 +133,41 @@ describe("mcpServers JSON import/export", () => {
     expect(useMcpServersStore.getState().servers).toHaveLength(0); // fail-closed 不做半截导入
   });
 
+  it("exports a server named __proto__ as an own JSON key", async () => {
+    const { importMcpServersJson, exportMcpServersJson } = await import("./mcp-servers-store");
+    const result = importMcpServersJson(JSON.stringify({
+      mcpServers: {
+        ["__proto__"]: { url: "http://127.0.0.1:8090/mcp" },
+      },
+    }));
+
+    expect(result).toMatchObject({ ok: true });
+    const exported = JSON.parse(exportMcpServersJson());
+    expect(Object.prototype.hasOwnProperty.call(exported.mcpServers, "__proto__")).toBe(true);
+    expect(exported.mcpServers["__proto__"]).toEqual({
+      url: "http://127.0.0.1:8090/mcp",
+    });
+  });
+
   it("round-trips export → import losslessly by name", async () => {
     const { importMcpServersJson, exportMcpServersJson } = await import("./mcp-servers-store");
     importMcpServersJson(JSON.stringify({
       mcpServers: {
         fs: { command: "npx", args: ["-y", "fs"], env: { ROOT: "/tmp" } },
-        remote: { url: "https://example.com/mcp" },
+        remote: {
+          url: "https://example.com/mcp",
+          headers: { Authorization: "Bearer round-trip-token" },
+        },
       },
     }));
     const exported = exportMcpServersJson();
     expect(JSON.parse(exported)).toEqual({
       mcpServers: {
         fs: { command: "npx", args: ["-y", "fs"], env: { ROOT: "/tmp" } },
-        remote: { url: "https://example.com/mcp" },
+        remote: {
+          url: "https://example.com/mcp",
+          headers: { Authorization: "Bearer round-trip-token" },
+        },
       },
     });
   });
@@ -160,6 +228,31 @@ describe("mcp servers store safeStorage persistence (C1)", () => {
     const decrypted = JSON.parse(fakeDecode(JSON.parse(raw).cipher) as string);
     expect(decrypted.state.servers).toEqual(freshStore.getState().servers);
     expect(decrypted.state.servers[0].env).toEqual({ API_TOKEN: "tok-c1-明文" });
+  });
+
+  it("HTTP Header 随整包加密落盘,解密后原样往返", async () => {
+    installFakeBridge();
+    vi.resetModules();
+    const { useMcpServersStore: freshStore } = await import("./mcp-servers-store");
+    await vi.waitFor(() => expect(freshStore.persist.hasHydrated()).toBe(true));
+
+    freshStore.getState().addServer({
+      name: "远程服务",
+      transport: "http",
+      url: "http://127.0.0.1:8090/mcp",
+      headers: { Authorization: "Bearer header-c1-明文" },
+      enabled: true,
+    });
+    await vi.waitFor(() => {
+      expect(localStorage.getItem(MCP_SERVERS_STORAGE_KEY)).toContain('"v":2');
+    });
+    const raw = localStorage.getItem(MCP_SERVERS_STORAGE_KEY) as string;
+    expect(raw).not.toContain("header-c1-明文");
+    const decrypted = JSON.parse(fakeDecode(JSON.parse(raw).cipher) as string);
+    expect(decrypted.state.servers).toEqual(freshStore.getState().servers);
+    expect(decrypted.state.servers[0].headers).toEqual({
+      Authorization: "Bearer header-c1-明文",
+    });
   });
 
   it("存量 v1 明文盘水合后被钩子覆写为 v2(无 version,钩子是唯一写手)", async () => {

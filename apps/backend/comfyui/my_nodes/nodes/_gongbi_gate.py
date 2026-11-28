@@ -174,4 +174,4 @@ def assert_prompt_gates(text: str, *, is_subject: bool, context: str = "",
     if violations:
         raise ValueError(
             f"[道劫提示词门禁]{context} " + ";".join(violations)
-            + "。修主体句后重跑;门禁规则详见 docs/prompts/Qwen-Image-2.1/12-毁风格词错题集.md")
+            + "。修主体句后重跑;门禁规则详见 docs/错题集/12-毁风格词错题集.md")

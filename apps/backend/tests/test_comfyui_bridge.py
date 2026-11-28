@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from engines.image_engine import comfyui_bridge as bridge
 from engines.image_engine import model_cache
+from engines.image_engine import qwen21
 from image_gen import model_inventory
 from image_gen.pipeline import PipelineError
 
@@ -22,6 +23,38 @@ def _all_template_classes_available() -> frozenset[str]:
     return frozenset(classes)
 
 
+class PausedBridgeTemplateTests(unittest.TestCase):
+    def test_explicit_templates_and_default_routes_stop_before_engine_access(self):
+        templates = (
+            "krea2_t2i", "krea2_edit_ref", "krea2_nsfw_pro", "krea2_uncloth_instruct",
+            "krea2_daojie_t2i", "krea2_daojie_i2i", "manying_t2i", "manying_t2i_fast",
+            "krea2-t2i", "t2i", "t2i-fast",
+        )
+        cases = [{"template": template} for template in templates] + [
+            {}, {"reference_b64": "cmVm"}, {"reference_images_b64": ["cmVm"], "use_lora": True},
+            {"use_lora": True},
+        ]
+        with patch("image_gen.pipeline.is_generation_cancelled", return_value=False), patch.object(
+            bridge, "bridge_url", side_effect=AssertionError("paused flow reached the engine")
+        ):
+            for kwargs in cases:
+                with self.subTest(kwargs=kwargs):
+                    with self.assertRaises(PipelineError) as caught:
+                        bridge.generate("测试", "1:1", None, 8, None, **kwargs)
+                    self.assertEqual(caught.exception.code, "bridge-template-paused")
+                    self.assertIn("模型缺失", caught.exception.message)
+
+    def test_qwen_template_override_cannot_load_paused_krea2_graph(self):
+        with patch("image_gen.pipeline.is_generation_cancelled", return_value=False), patch(
+            "comfyui.engine_manager.EngineManager.ensure_engine_ready",
+            side_effect=AssertionError("paused flow reached the engine"),
+        ), self.assertRaises(PipelineError) as caught:
+            qwen21.generate("测试", "1:1", None, 8, None, template="manying_t2i")
+        self.assertEqual(caught.exception.code, "bridge-template-paused")
+
+
+# Transport tests exercise Krea2 fixtures with the temporary pause lifted.
+@patch.object(bridge, "_PAUSED_TEMPLATE_FILES", frozenset())
 class BridgeContractTests(unittest.TestCase):
     def test_bridge_url_defaults_to_comfyui_desktop_port(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -346,6 +379,7 @@ class ManyingT2ITemplateTests(unittest.TestCase):
         graph = bridge.instantiate_template(template, "p", None, 8, None, "1:1", [])
         self.assertEqual(graph["3"]["inputs"]["unet_name"], "krea2_turbo_bf16.safetensors")
 
+    @patch.object(bridge, "_PAUSED_TEMPLATE_FILES", frozenset())
     def test_generate_with_manying_template_routes_without_references(self):
         # 路由护栏回归(09-12 实弹踩中):漫影纯文生图模板点名跑、无参考图必须放行
         # (修复前被「模板需要参考图: manying_t2i」秒拒);checkpoint 注入要落到提交图
@@ -387,6 +421,7 @@ class ManyingT2IFastTemplateTests(unittest.TestCase):
         self.assertEqual(graph["9"]["inputs"]["steps"], 4)
         self.assertEqual(graph["6"]["inputs"]["text"], "雪夜孤城")
 
+    @patch.object(bridge, "_PAUSED_TEMPLATE_FILES", frozenset())
     def test_generate_with_fast_template_routes_without_references(self):
         # 路由护栏回归(09-12 实弹踩中):加速档点名模板无参考图也必须放行,
         # 且提交给 /prompt 的 graph 挂着 LoraLoaderModelOnly、步数=4

@@ -623,7 +623,7 @@ def apply_one(path: pathlib.Path, tol=cross_tol) -> dict
   - Expected: 末段打印 `Installed app verified: smoke passed and app opens via Launch Services`。
 - [x] Step 8.11: 装机独立复核。Run: `cd apps && npm run verify:installed; echo "exit=$?"` → Expected: 退出码 0,`verify-installed-report.json` 两向 asar 哈希相等。1127 的 17:27 回执 `ok=true`，打包与装机 asar 指纹相等，见[装机对拍](research/installed-layout-audit-1127.json)。
 - [x] Step 8.12: 装机副本抽查三件主力件。Run: `for f in "1_图片/QwenImage2.1/1_文生图/qi21-道劫-t2i.json" "1_图片/QwenImage2.1/2_图生图/qi21-edit.json" "2_视频/H3视频/6_视频重制/fasth3-单镜视频-i2v.json"; do cmp "apps/backend/comfyui/workflows/$f" "/Applications/漫影工作室.app/Contents/Resources/backend/comfyui/workflows/$f" && echo "SAME $f"; done` → Expected: 三行 `SAME …`。1127 以 Python `read_bytes()` 独立复核三件仓库与装机副本，退出 0，逐字节相等，见[归档预检](research/archive_precheck_20261127.md)。
-- [ ] Step 8.13: Windows(**须用户明令才跑**;前提是 Step 8.8 的提交已按用户同意推送到 origin/main——Windows 侧只拉已提交代码)。Run: `bash apps/build/packaging/deploy-dual.sh --skip-mac` → Expected: 末行 `🎉 双机部署完成`。工作树因别的会话在途文件而脏、且用户明令立即部署时,才按脚本头注用 `DEPLOY_ALLOW_DIRTY=1` 越过脏树检查。之后请用户在两台机器的应用里各打开几件工作流亲眼确认(判定权在用户)。 (AC9)(候用户明令 Windows 部署,未跑;且前提「Step 8.8 提交已推送 origin/main」尚未发生——本役提交仅在本地 main)
+- [x] Step 8.13: Windows(**须用户明令才跑**;前提是 Step 8.8 的提交已按用户同意推送到 origin/main——Windows 侧只拉已提交代码)。Run: `bash apps/build/packaging/deploy-dual.sh --skip-mac` → Expected: 末行 `🎉 双机部署完成`。工作树因别的会话在途文件而脏、且用户明令立即部署时,才按脚本头注用 `DEPLOY_ALLOW_DIRTY=1` 越过脏树检查。之后请用户在两台机器的应用里各打开几件工作流亲眼确认(判定权在用户)。 (AC9)(1127 18:32 已完成 Windows 构建、覆盖安装、引擎 smoke 与桌面启动。149 件装机复核仅有 CRLF/LF 差异。应用内用户目检待确认，见[归档后复核](research/archive_precheck_20261127.md#归档后复核))
 
 ## 验证表(验收 ↔ 命令 ↔ 预期)
 

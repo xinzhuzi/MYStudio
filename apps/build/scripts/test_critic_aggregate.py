@@ -55,6 +55,22 @@ class DiseaseCountsTests(unittest.TestCase):
         self.assertEqual(counts["拆镜"][1], [])
         self.assertEqual(totals, {"P0": 0, "P1": 5, "P2": 0})
 
+    def test_failure_loader_skips_header_and_deduplicates_episode_numbers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            failures = Path(tmp) / "failures.tsv"
+            failures.write_text(
+                "ep\tfile\terror\ttimestamp\n"
+                "1\tchapter-001_漫剧.md\tfirst\t2026-01-01\n"
+                "3391\tchapter-3391_漫剧.md\tblocked\t2026-01-02\n"
+                "3391\tchapter-3391_漫剧.md\tblocked again\t2026-01-03\n",
+                encoding="utf-8",
+            )
+            rows, episodes = critic_aggregate.load_failure_rows(str(failures))
+
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(episodes, ["001", "3391"])
+        self.assertEqual(rows[0].split("\t", 1)[0], "1")
+
 
 class AggregateCliTests(unittest.TestCase):
     def run_cli(self, out_root):
@@ -71,6 +87,13 @@ class AggregateCliTests(unittest.TestCase):
             "1\t合理\t合理\t10\t0\t0\t0\t100\t1\thigh\t0\n"
             "12\t合理\t合理\t20\t0\t0\t0\t100\t1\thigh\t0\n"
             "1000\t合理\t合理\t30\t0\t0\t0\t100\t1\thigh\t0\n",
+            encoding="utf-8",
+        )
+
+    def write_index_rows(self, out_root, rows):
+        (out_root / "index.tsv").write_text(
+            "ep\tverdict\tverdict_raw\tscore\tp0\tp1\tp2\tciteRate\tsecs\tmodel\tretries\n"
+            + "".join(f"{ep}\t合理\t合理\t{score}\t0\t0\t0\t100\t1\thigh\t0\n" for ep, score in rows),
             encoding="utf-8",
         )
 
@@ -91,6 +114,23 @@ class AggregateCliTests(unittest.TestCase):
         self.assertIn("报告缺失: chapter-012.md", report)
         self.assertIn("[chapter-1000.md](reports/chapter-1000.md)", report)
         self.assertNotIn("reports/chapter-012.md)", report)
+
+    def test_citation_rate_average_includes_zero_rate_chapters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_root = Path(tmp)
+            (out_root / "reports").mkdir()
+            (out_root / "index.tsv").write_text(
+                "ep\tverdict\tverdict_raw\tscore\tp0\tp1\tp2\tciteRate\tsecs\tmodel\tretries\n"
+                "1\t合理\t合理\t10\t0\t0\t0\t100\t1\thigh\t0\n"
+                "2\t合理\t合理\t20\t0\t0\t0\t0\t1\thigh\t0\n",
+                encoding="utf-8",
+            )
+
+            result = self.run_cli(out_root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = (out_root / "00-总报告.md").read_text(encoding="utf-8")
+
+        self.assertIn("引文真实率均值:50.0%(全部2章)", report)
 
     def run_with_failures(self, count):
         tmp = tempfile.TemporaryDirectory()
@@ -121,6 +161,44 @@ class AggregateCliTests(unittest.TestCase):
             self.assertIn("\n49\tfailed\n```\n…(仅示前50,全量见 failures.tsv)", section)
         finally:
             tmp.cleanup()
+
+    def test_failure_summary_distinguishes_events_distinct_eps_and_missing_reports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_root = Path(tmp)
+            reports = out_root / "reports"
+            reports.mkdir()
+            self.write_index(out_root)
+            (reports / "chapter-001.md").write_text("", encoding="utf-8")
+            (out_root / "failures.tsv").write_text(
+                "ep\tfile\terror\ttimestamp\n"
+                "1\tchapter-001_漫剧.md\tfirst\t2026-01-01\n"
+                "3391\tchapter-3391_漫剧.md\tblocked\t2026-01-02\n"
+                "3391\tchapter-3391_漫剧.md\tblocked again\t2026-01-03\n",
+                encoding="utf-8",
+            )
+            result = self.run_cli(out_root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = (out_root / "00-总报告.md").read_text(encoding="utf-8")
+
+        self.assertIn("共 3 条失败事件，涉及 2 个不同 EP；有报告 1 章，缺报告 1 章", report)
+        self.assertIn("有报告: chapter-001.md", report)
+        self.assertIn("缺报告: chapter-3391.md", report)
+        self.assertNotIn("ep\tfile\terror\ttimestamp", report)
+        self.assertIn("3391\tchapter-3391_漫剧.md\tblocked", report)
+
+    def test_one_sentence_conclusion_lists_all_fourteen_tied_lowest_chapters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_root = Path(tmp)
+            (out_root / "reports").mkdir()
+            tied = [(ep, 78) for ep in range(584, 598)]
+            self.write_index_rows(out_root, tied + [(700, 80)])
+            result = self.run_cli(out_root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = (out_root / "00-总报告.md").read_text(encoding="utf-8")
+
+        self.assertIn("最低分 78 分（并列 14 章：", report)
+        for ep in range(584, 598):
+            self.assertIn(str(ep), report.split("## 一句话结论", 1)[1].split("## 判定分布", 1)[0])
 
 
 if __name__ == "__main__":

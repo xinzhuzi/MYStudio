@@ -5,6 +5,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalModelStudio } from "./LocalModelStudio";
+import * as availability from "./local-model-availability";
 import { createMockComfyEngineClient } from "@/components/panels/settings/comfy-engine/mock-comfy-engine-client";
 import type { ComfyEngineClient, ComfyModelsReply } from "@/components/panels/settings/comfy-engine/comfy-engine-contract";
 
@@ -123,6 +124,8 @@ function modelsReply(files: string[]): ComfyModelsReply {
 }
 
 beforeEach(() => {
+  // Keep testing the generation and writeback contracts for when Krea2 resumes.
+  vi.spyOn(availability, "getLocalModelPauseReason").mockReturnValue(null);
   project.state = { activeProjectId: "project-a" };
   project.listeners.clear();
   fetchMock.mockReset();
@@ -140,9 +143,32 @@ afterEach(() => {
   delete (window as { comfyEngine?: ComfyEngineClient }).comfyEngine;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("LocalModelStudio(漫影专属生图)", () => {
+  it("Krea2 缺模型时两档与生成按钮均置灰，点击不发车", async () => {
+    vi.mocked(availability.getLocalModelPauseReason).mockRestore();
+    render(<LocalModelStudio />);
+    const reason = screen.getByText("Krea2 模型缺失，标准档和加速档已暂停。");
+    const controls = [
+      screen.getByRole<HTMLButtonElement>("button", { name: "标准 · 8 步" }),
+      screen.getByRole<HTMLButtonElement>("button", { name: "加速 · 4 步" }),
+      screen.getByRole<HTMLButtonElement>("button", { name: "生成图片" }),
+    ];
+    fireEvent.change(screen.getByPlaceholderText("想画什么,写在这里"), { target: { value: "测试" } });
+    for (const button of controls) {
+      expect(button.disabled).toBe(true);
+      expect(button.getAttribute("aria-describedby")).toBe(reason.id);
+      fireEvent.click(button);
+    }
+    await act(async () => {});
+    expect(sidecarMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(persistMock).not.toHaveBeenCalled();
+    expect(project.listeners.size).toBe(0);
+  });
+
   it.each(
     ["sidecar", "request", "body", "persist", "error-body"].flatMap((stage) =>
       [false, true].map((returnToOrigin) => ({ stage, returnToOrigin })),

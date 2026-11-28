@@ -76,7 +76,8 @@ class BlankRetryTests(unittest.TestCase):
         # B-3: 固定 seed → 第二次 seed 不变;桥布局重掷前 free_memory 被调
         with patch.object(engine_health, "free_memory", return_value=True) as free_mock, patch("builtins.print"):
             result, generate = self._run(
-                bridge_engine, [BLACK_B64, GOOD_B64], model="comfyui-bridge", seed=42)
+                bridge_engine, [BLACK_B64, GOOD_B64], model="comfyui-bridge", seed=42,
+                template="qwen21-道劫-i2i-api", reference_image_b64=GOOD_B64)
         self.assertEqual(result, GOOD_B64)
         self.assertEqual(generate.call_args_list[1].kwargs["seed"], 42)
         free_mock.assert_called_once()

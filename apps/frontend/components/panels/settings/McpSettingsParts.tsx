@@ -5,6 +5,10 @@ import type { ReactNode } from "react";
 import { ChevronDown, Server } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import {
+  MCP_HTTP_HEADERS_ERROR,
+  normalizeMcpHttpHeaders,
+} from "@/lib/mcp-http-headers";
 import type { McpServerConfig, McpTransport } from "@/stores/mcp/mcp-servers-store";
 import type { SshActiveFingerprint, SshPreset } from "@/stores/settings/ssh-presets-store";
 import type { ComfySshStatus } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
@@ -25,6 +29,7 @@ export interface DraftForm {
   command: string;
   args: string;
   url: string;
+  headers: string;
   env: string;
   enabled: boolean;
 }
@@ -42,6 +47,7 @@ export const emptyDraft: DraftForm = {
   command: "",
   args: "",
   url: "",
+  headers: "",
   env: "",
   enabled: true,
 };
@@ -210,6 +216,26 @@ export function McpRow({
   );
 }
 
+export function parseHeaderLines(text: string): Record<string, string> | undefined {
+  const entries: [string, string][] = [];
+  const seenNames = new Set<string>();
+  for (const rawLine of text.split(/\r?\n/)) {
+    if (!rawLine.trim()) continue;
+    const index = rawLine.indexOf(":");
+    if (index <= 0) throw new Error(MCP_HTTP_HEADERS_ERROR);
+    const name = rawLine.slice(0, index).trim();
+    const normalizedName = name.toLowerCase();
+    if (seenNames.has(normalizedName)) throw new Error(MCP_HTTP_HEADERS_ERROR);
+    seenNames.add(normalizedName);
+    entries.push([name, rawLine.slice(index + 1)]);
+  }
+  const headers = normalizeMcpHttpHeaders(Object.fromEntries(entries));
+  if (!headers) return undefined;
+  return Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => [name, value.trim()]),
+  );
+}
+
 export function parseEnvLines(text: string): Record<string, string> | undefined {
   const entries = text
     .split("\n")
@@ -230,6 +256,9 @@ export function configToDraft(server: McpServerConfig): DraftForm {
     command: server.command ?? "",
     args: (server.args ?? []).join(" "),
     url: server.url ?? "",
+    headers: Object.entries(server.headers ?? {})
+      .map(([key, value]) => `${key}: ${value}`)
+      .join("\n"),
     env: Object.entries(server.env ?? {})
       .map(([key, value]) => `${key}=${value}`)
       .join("\n"),

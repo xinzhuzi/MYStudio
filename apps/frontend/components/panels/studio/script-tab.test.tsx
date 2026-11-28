@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, act, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import type { ComponentProps } from "react";
 import { ScriptTab } from "./ScriptTab";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { useProjectStore } from "@/stores/project/project-store";
 
 // MdPreview/MdEditor 在 jsdom 里不可靠,用最小替身(值展示)
 vi.mock("md-editor-rt", () => ({
@@ -1156,5 +1157,111 @@ describe("切章装载中禁用与章内最新条目口径(A批 R1/R5/R12)", () 
     fireEvent.click(screen.getByRole("button", { name: "审核" }));
     const reviewTexts = screen.getAllByTestId("md-preview").map((node) => node.textContent);
     expect(reviewTexts).toContain("# 新审核");
+  });
+});
+
+// R10/D22(design §1.5):剧本页回落展示剧本文件——本章无 App 内剧本草稿时,只读展示
+// 漫剧剧本库文件(novel/drama/<章>_漫剧.md)+来源标注;有草稿时不读库;读库失败回落空态。
+// 「可编辑」恒只看 output(design §1.5 不动清单),回落文本不可编辑。
+describe("剧本库回落展示(R10)", () => {
+  const chapter = { id: "ch-lib-1", index: 1, title: "第一章", sourceText: "正文……", importedAt: 1 };
+  const initialProjectId = useProjectStore.getState().activeProjectId;
+  const readTextMock = vi.fn();
+
+  const installBridge = () => {
+    (window as unknown as Record<string, unknown>).projectFiles = { readText: readTextMock };
+    useProjectStore.setState({ activeProjectId: "proj-lib" });
+  };
+
+  beforeEach(() => {
+    readTextMock.mockReset();
+  });
+
+  const openGeneratePanel = () => {
+    fireEvent.click(screen.getByRole("button", { name: "一键生成" }));
+  };
+
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).projectFiles;
+    useProjectStore.setState({ activeProjectId: initialProjectId });
+  });
+
+  it("无 scriptDraft 且剧本文件可读:展示剧本文件正文+「剧本库 · 只读」标注,「可编辑」禁用", async () => {
+    readTextMock.mockResolvedValue({ success: true, text: "# 剧本库正文\n\n△开场动作。" });
+    installBridge();
+    render(
+      <ScriptTab
+        novelChapters={[chapter]}
+        agentWorkData={[]}
+        saveAgentWorkData={vi.fn()}
+        runStage={vi.fn()}
+        runReview={vi.fn()}
+        manualContext=""
+        directorContext=""
+        styleSummary=""
+        scriptStreaming={null}
+      />,
+    );
+    openGeneratePanel();
+
+    // 正文回落为剧本库文件内容
+    await waitFor(() => {
+      expect(screen.getByTestId("md-preview").textContent).toContain("△开场动作。");
+    });
+    // 来源标注:「剧本库 · novel/drama/<章>_漫剧.md · 只读」
+    expect(
+      screen.getByText("剧本库 · novel/drama/ch-lib-1_漫剧.md · 只读"),
+    ).toBeTruthy();
+    // 「可编辑」恒只看 output:无草稿回落态下保持禁用
+    const editButton = screen.getByRole("button", { name: "可编辑" }) as HTMLButtonElement;
+    expect(editButton.disabled).toBe(true);
+  });
+
+  it("有 scriptDraft:不为剧本文件调用读桥,输出仍是草稿", () => {
+    readTextMock.mockResolvedValue({ success: true, text: "# 剧本库正文\n\n不应被读到" });
+    installBridge();
+    render(
+      <ScriptTab
+        novelChapters={[chapter]}
+        agentWorkData={[
+          { id: "w-lib", key: "scriptDraft" as const, episodeId: "ch-lib-1", data: "# 已有草稿正文", createdAt: 1, updatedAt: 1 },
+        ]}
+        saveAgentWorkData={vi.fn()}
+        runStage={vi.fn()}
+        runReview={vi.fn()}
+        manualContext=""
+        directorContext=""
+        styleSummary=""
+        scriptStreaming={null}
+      />,
+    );
+    openGeneratePanel();
+
+    expect(readTextMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("md-preview").textContent).toContain("# 已有草稿正文");
+    expect(screen.queryByText(/剧本库 ·/)).toBeNull();
+  });
+
+  it("读取失败:仍显示「暂无生成内容。」,不出现剧本库标注", async () => {
+    readTextMock.mockResolvedValue({ success: false, error: "ENOENT" });
+    installBridge();
+    render(
+      <ScriptTab
+        novelChapters={[chapter]}
+        agentWorkData={[]}
+        saveAgentWorkData={vi.fn()}
+        runStage={vi.fn()}
+        runReview={vi.fn()}
+        manualContext=""
+        directorContext=""
+        styleSummary=""
+        scriptStreaming={null}
+      />,
+    );
+    openGeneratePanel();
+
+    await waitFor(() => expect(readTextMock).toHaveBeenCalled());
+    expect(screen.getByTestId("md-preview").textContent).toContain("暂无生成内容。");
+    expect(screen.queryByText(/剧本库 ·/)).toBeNull();
   });
 });

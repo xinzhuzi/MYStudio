@@ -78,6 +78,11 @@ describe("道劫生成写回审核", () => {
     expect((await reviewDaojieGeneration(validInput, complete)).passed).toBe(true);
     expect(complete).toHaveBeenCalledTimes(1);
   });
+  it("要求审核有据 V.S. 回指本章原文并拒绝无据声音新增", () => {
+    const { system } = buildDaojieAuditMessages(validInput);
+    expect(system).toContain("dialogue原话及声音层去向（无据新增 OS/V.S.=错；有据近逐字转译须指回本章原文）");
+    expect(system).toContain("原文明示叙述可转画面、V.S.或有当时知情依据的 OS");
+  });
   it.each([
     [input, legacyPass],
     [{ stage: "planning" as const, sourceText: "她推开门。", outputText: "她推开门，门轴发出刺耳的尖啸。" }, JSON.stringify({ stage: "planning", passed: true, checks, findings: [] })],

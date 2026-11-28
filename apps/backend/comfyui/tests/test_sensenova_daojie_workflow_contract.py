@@ -35,7 +35,7 @@ I2I = WF / "2_图生图/sn-道劫-i2i.json"
 I2I_API = WF / "2_图生图/sn-道劫-i2i-api.json"
 ARTIFACTS = [T2I, T2I_API, I2I, I2I_API]
 
-CKPT = "sensenova_u1.6_8b_mot_int8_convrot.safetensors"
+CKPT = "sensenova_u1.6_8b_mot_bf16.safetensors"
 LORA = "sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors"
 ALIGN_EXPR = "floor(a / 32) * 32"
 

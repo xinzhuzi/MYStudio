@@ -449,6 +449,11 @@ def generate_image(
             f"{spec['label']} 暂不支持多张参考图。请切换 ComfyUI 桥接或云端引擎。",
         )
 
+    if engine is _comfyui_bridge:
+        _comfyui_bridge.require_generation_template(template, bool(references or reference_image_b64), use_lora)
+    elif engine is _qwen21 and isinstance(template, str) and template:
+        _comfyui_bridge.require_template_available(template)
+
     # 1104 A2+A3:引擎预检闸(远端死→3s 秒报 bridge-unreachable;零引擎→明确
     # 指路 no-engine-configured)。_require_downloaded 内探活保留=双层保护
     # (grill C1:直调 engine.generate 的旁路不走 generate_image 时仍有兜底)。

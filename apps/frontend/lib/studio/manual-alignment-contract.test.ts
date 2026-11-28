@@ -242,6 +242,9 @@ describe("四审D 手册文案契约(manual-alignment,H1-H9)", () => {
     const storyboard = readManual("story_skills/Daojie_xianxia/driector_skills/director_storyboard_table_narrative.md");
     expect(planning).toContain("单集时长上限 195 秒(3.25 分钟)");
     expect(storyboard).toContain("单集全部镜头时长合计 ≤195 秒(3.25 分钟)");
+    expect(storyboard).toContain("纯对白与非转译旁白取通用区间 2.5~4 字/秒的保守端");
+    expect(storyboard).toContain("转译通道语速例外");
+    expect(storyboard).not.toContain("无题材豁免");
     const readme = readManual("story_skills/Daojie_xianxia/README.md");
     expect(readme).toContain("单集时长上限 **195 秒(3.25 分钟)**");
     expect(readme).toContain("13~24 张图");

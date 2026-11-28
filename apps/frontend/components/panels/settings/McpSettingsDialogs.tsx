@@ -260,17 +260,33 @@ export function McpSettingsDialogs({
                 </div>
               </>
             ) : (
-              <div className="space-y-1.5">
-                <Label htmlFor="mcp-url">服务地址</Label>
-                <Input
-                  id="mcp-url"
-                  value={draft.url}
-                  onChange={(event) =>
-                    setDraft({ ...draft, url: event.target.value })
-                  }
-                  placeholder="例如：http://127.0.0.1:3000/mcp"
-                />
-              </div>
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="mcp-url">服务地址</Label>
+                  <Input
+                    id="mcp-url"
+                    value={draft.url}
+                    onChange={(event) =>
+                      setDraft({ ...draft, url: event.target.value })
+                    }
+                    placeholder="例如：http://127.0.0.1:3000/mcp"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="mcp-headers">
+                    HTTP Headers（每行一条，格式 Header: value，可选）
+                  </Label>
+                  <Textarea
+                    id="mcp-headers"
+                    value={draft.headers}
+                    onChange={(event) =>
+                      setDraft({ ...draft, headers: event.target.value })
+                    }
+                    placeholder={"Authorization: Bearer xxx\nX-Client: manying"}
+                    rows={3}
+                  />
+                </div>
+              </>
             )}
             <div className="space-y-1.5">
               <Label htmlFor="mcp-env">

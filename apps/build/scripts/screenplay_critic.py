@@ -476,7 +476,7 @@ def run_batch(drama_dir: str, lo: int, hi: int, tier: str, model_id: str,
             f.write(md_header(ep, src, model_id, secs, retries) + report + "\n")
         index_rows[ep] = [str(ep), summary["verdict"], tsv_safe(summary["verdict_raw"]), str(summary["score"]),
                           str(summary["problems"]["P0"]), str(summary["problems"]["P1"]), str(summary["problems"]["P2"]),
-                          "", f"{secs:.1f}", tier, str(retries)]
+                          "", f"{secs:.1f}", model_id, str(retries)]
         new += 1
         print(f"[完成] EP{ep:03d} 判定={summary['verdict']} 总分={summary['score']} "
               f"P0/P1/P2={summary['problems']['P0']}/{summary['problems']['P1']}/{summary['problems']['P2']} "

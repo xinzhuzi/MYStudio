@@ -146,6 +146,87 @@ describe("McpSettingsTab", () => {
     );
   });
 
+  it("persists HTTP headers from the form and sends them in connection tests", async () => {
+    const testServer = vi.fn().mockResolvedValue({
+      ok: true,
+      serverName: "remote-mcp",
+      tools: [{ name: "ping" }],
+    });
+    (window as unknown as { mcpRuntime: unknown }).mcpRuntime = { testServer };
+    render(<McpSettingsTab />);
+
+    fireEvent.click(screen.getByTestId("mcp-add-server"));
+    fireEvent.click(screen.getByTestId("option-http"));
+    fireEvent.change(screen.getByLabelText("名称"), {
+      target: { value: "远程服务" },
+    });
+    fireEvent.change(screen.getByLabelText("服务地址"), {
+      target: { value: "http://127.0.0.1:8090/mcp" },
+    });
+    fireEvent.change(screen.getByLabelText(/HTTP Headers/), {
+      target: {
+        value: "Authorization: Bearer test-token\nX-Client: manying",
+      },
+    });
+    fireEvent.click(screen.getByTestId("mcp-save-server"));
+
+    await waitFor(() => {
+      expect(useMcpServersStore.getState().servers).toEqual([
+        expect.objectContaining({
+          name: "远程服务",
+          transport: "http",
+          headers: {
+            Authorization: "Bearer test-token",
+            "X-Client": "manying",
+          },
+        }),
+      ]);
+    });
+    fireEvent.click(
+      within(screen.getByTestId("mcp-server-card-远程服务")).getByRole(
+        "button",
+        { name: /测试连接/ },
+      ),
+    );
+    await waitFor(() => {
+      expect(testServer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          transport: "http",
+          url: "http://127.0.0.1:8090/mcp",
+          headers: {
+            Authorization: "Bearer test-token",
+            "X-Client": "manying",
+          },
+        }),
+      );
+    });
+  });
+
+  it("rejects malformed HTTP headers without saving or exposing their values", () => {
+    (window as unknown as { mcpRuntime: unknown }).mcpRuntime = {
+      testServer: vi.fn(),
+    };
+    render(<McpSettingsTab />);
+
+    fireEvent.click(screen.getByTestId("mcp-add-server"));
+    fireEvent.click(screen.getByTestId("option-http"));
+    fireEvent.change(screen.getByLabelText("名称"), {
+      target: { value: "远程服务" },
+    });
+    fireEvent.change(screen.getByLabelText("服务地址"), {
+      target: { value: "http://127.0.0.1:8090/mcp" },
+    });
+    fireEvent.change(screen.getByLabelText(/HTTP Headers/), {
+      target: { value: "Authorization: Bearer do-not-echo\nInvalid Header" },
+    });
+    fireEvent.click(screen.getByTestId("mcp-save-server"));
+
+    const error = screen.getByTestId("mcp-form-error");
+    expect(error.textContent).toContain("HTTP Header");
+    expect(error.textContent).not.toContain("do-not-echo");
+    expect(useMcpServersStore.getState().servers).toHaveLength(0);
+  });
+
   it("surfaces plain-language errors when the connection fails", async () => {
     useMcpServersStore.getState().addServer({
       name: "远程",

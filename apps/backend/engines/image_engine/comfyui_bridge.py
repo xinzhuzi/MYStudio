@@ -43,6 +43,12 @@ ASPECT_RATIOS = {
 # 此目录不再有独立 workflows/——模板按文件名全库检索,分类挪动零映射。
 _WORKFLOWS_DIR = Path(__file__).resolve().parents[2] / "comfyui" / "workflows"
 _REQUIRED_TEMPLATES = ("krea2_t2i", "krea2_edit_ref", "krea2_nsfw_pro", "krea2_uncloth_instruct")
+# P2: Krea2 缺模型期间暂停执行，保留模板供查看和契约检查。
+_PAUSED_TEMPLATE_FILES = frozenset({
+    "krea2-t2i.json", "krea2-edit-ref.json", "krea2-nsfw-pro.json",
+    "krea2-uncloth-instruct.json", "krea2-daojie-t2i.json", "krea2-daojie-i2i.json",
+    "t2i.json", "t2i-fast.json",
+})
 
 
 def _version_tuple(value: Any) -> tuple[int, ...]:
@@ -266,6 +272,26 @@ def _template_path(name: str) -> Path:
     return hits[0] if hits else _WORKFLOWS_DIR / f"{file_id.replace('_', '-')}.json"
 
 
+def require_template_available(name: str) -> None:
+    """按桥接模板实际文件名执行暂停检查，各分发路径共用。"""
+    if _template_path(name).name.casefold() in _PAUSED_TEMPLATE_FILES:
+        raise _pipeline_error("bridge-template-paused", f"Krea2 模型缺失，已暂停此工作流：{name}")
+
+
+def require_generation_template(template: str | None, has_reference: bool, use_lora: bool) -> str:
+    """按点名、参考图、LoRA、文生图的优先级选模板，并在接触引擎前执行暂停检查。"""
+    if isinstance(template, str) and template:
+        name = template
+    elif has_reference:
+        name = "krea2_edit_ref"
+    elif use_lora:
+        name = "krea2_nsfw_pro"
+    else:
+        name = "krea2_t2i"
+    require_template_available(name)
+    return name
+
+
 def load_template(name: str) -> dict[str, Any]:
     try:
         template = json.loads(_template_path(name).read_text(encoding="utf-8"))
@@ -426,6 +452,10 @@ def generate(prompt: str, aspect_ratio: str, negative_prompt: str | None, steps:
         raise _pipeline_error("generation-cancelled", "已停止")
 
     check_cancelled()
+    references = list(ctx.get("reference_images_b64") or ([] if not reference_b64 else [reference_b64]))[:4]
+    use_lora = bool(ctx.get("use_lora"))
+    forced_template = ctx.get("template")
+    template_name = require_generation_template(forced_template, bool(references), use_lora)
     # 引擎前置门(10-29 D1 收账·H3 盲投修复):最终 base 非本机=远端模式——
     # 不拉本地引擎,改远端可达探测(GET {base}/system_stats 经 _http_json 可
     # mock 层,先例 resolve_big_files;2xx=可达,异常/非 2xx→fail-fast);
@@ -450,22 +480,8 @@ def generate(prompt: str, aspect_ratio: str, negative_prompt: str | None, steps:
     stats = resolve_big_files()
     if not stats:
         raise _pipeline_error("bridge-unreachable", "ComfyUI 没在运行，请先打开它再试")
-    references = list(ctx.get("reference_images_b64") or ([] if not reference_b64 else [reference_b64]))[:4]
-    # 模板路由(design §5,优先级从上到下):有参考图→编辑流(use_lora 忽略,
-    # 分镜一致性优先);无参考且 use_lora→NSFW 专业流(D5 开关,默认关);其余→文生图
-    use_lora = bool(ctx.get("use_lora"))
-    # 指定模板(09-05 无衣物·指令编辑节点):调用方显式点名时优先于自动路由
-    forced_template = ctx.get("template") if isinstance(ctx.get("template"), str) else None
-    if forced_template:
-        template_name = forced_template
-    elif references:
-        template_name = "krea2_edit_ref"
-        if use_lora:
-            print("[image-sidecar] comfyui-bridge: use_lora 在编辑流中被忽略(参考图优先)", flush=True)
-    elif use_lora:
-        template_name = "krea2_nsfw_pro"
-    else:
-        template_name = "krea2_t2i"
+    if not (isinstance(forced_template, str) and forced_template) and references and use_lora:
+        print("[image-sidecar] comfyui-bridge: use_lora 在编辑流中被忽略(参考图优先)", flush=True)
     # 无参考图可跑的纯文生图模板白名单(manying_t2i 09-11 漫影专属生图;
     # manying_t2i_fast 09-12 Krea2 加速档;其余点名模板编辑流需要参考图)
     if template_name not in ("krea2_t2i", "krea2_nsfw_pro", "manying_t2i", "manying_t2i_fast", "krea2_daojie_t2i") and not references:

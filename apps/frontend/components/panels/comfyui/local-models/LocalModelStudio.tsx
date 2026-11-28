@@ -10,7 +10,7 @@
 // 09-12 加速档:manying_t2i_fast 模板挂 Krea2 Turbo 4 步蒸馏 LoRA(8→4 步,
 // 模型在模板里钉死,不吃 checkpoint 注入——蒸馏 LoRA 只对 Krea2 Turbo 有效)。
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { ImagePlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,7 @@ import { useEnginePresetsStore } from "@/stores/settings/engine-presets-store";
 import {
   LOCAL_IMAGE_BASE_URL,
 } from "@/stores/ai/api-config-provider-helpers";
+import { getLocalModelPauseReason } from "./local-model-availability";
 
 /** 尺寸预设(与后端 comfyui_bridge.ASPECT_RATIOS 同构;渲染层只给常用五档)。 */
 const ASPECT_OPTIONS = ["1:1", "3:4", "4:3", "16:9", "9:16"] as const;
@@ -57,6 +58,8 @@ function pickModelOptions(groups: Array<{ category: string; files: Array<{ name:
 }
 
 export function LocalModelStudio() {
+  const pauseReason = getLocalModelPauseReason();
+  const pauseReasonId = useId();
   const client = useMemo(() => getComfyEngineClient(), []);
   const engine = useComfyEngineSettings({ client });
   const [mode, setMode] = useState<GenMode>("standard");
@@ -88,6 +91,10 @@ export function LocalModelStudio() {
   }, [modelFiles, checkpoint]);
 
   const generate = async () => {
+    if (pauseReason) {
+      toast.error(pauseReason);
+      return;
+    }
     const isFast = mode === "fast";
     if (!prompt.trim()) {
       toast.error("先写提示词再生成");
@@ -222,7 +229,7 @@ export function LocalModelStudio() {
         <header className="flex items-center gap-2">
           <Sparkles className="h-5 w-5 text-primary" aria-hidden />
           <h2 className="text-lg font-semibold text-foreground">漫影生图</h2>
-          <span className="text-xs text-muted-foreground">选模型 · 写提示词 · 一键出图(引擎没跑会自动启动)</span>
+          {!pauseReason && <span className="text-xs text-muted-foreground">选模型 · 写提示词 · 一键出图(引擎没跑会自动启动)</span>}
         </header>
 
         {/* 表单卡 */}
@@ -232,9 +239,11 @@ export function LocalModelStudio() {
             <Button
               type="button"
               size="sm"
-              variant={mode === "standard" ? "default" : "outline"}
+              variant={!pauseReason && mode === "standard" ? "default" : "outline"}
               className="h-8"
               aria-pressed={mode === "standard"}
+              disabled={Boolean(pauseReason)}
+              aria-describedby={pauseReason ? pauseReasonId : undefined}
               onClick={() => setMode("standard")}
               data-local-model-mode-standard
             >
@@ -243,20 +252,26 @@ export function LocalModelStudio() {
             <Button
               type="button"
               size="sm"
-              variant={mode === "fast" ? "default" : "outline"}
+              variant={!pauseReason && mode === "fast" ? "default" : "outline"}
               className="h-8"
               aria-pressed={mode === "fast"}
+              disabled={Boolean(pauseReason)}
+              aria-describedby={pauseReason ? pauseReasonId : undefined}
               onClick={() => setMode("fast")}
               data-local-model-mode-fast
             >
               加速 · 4 步
             </Button>
-            <span
-              className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-              title={mode === "fast" ? "Krea2 专用 4 步蒸馏加速,模型固定,细节保留约 95%" : "自由选主模型,8 步出图"}
-            >
-              {mode === "fast" ? "Krea2 专用 4 步蒸馏加速,模型固定,细节保留约 95%" : "自由选主模型,8 步出图"}
-            </span>
+            {pauseReason ? (
+              <span id={pauseReasonId} className="text-xs text-muted-foreground">{pauseReason}</span>
+            ) : (
+              <span
+                className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+                title={mode === "fast" ? "Krea2 专用 4 步蒸馏加速,模型固定,细节保留约 95%" : "自由选主模型,8 步出图"}
+              >
+                {mode === "fast" ? "Krea2 专用 4 步蒸馏加速,模型固定,细节保留约 95%" : "自由选主模型,8 步出图"}
+              </span>
+            )}
           </div>
 
           {mode === "fast" ? (
@@ -380,7 +395,8 @@ export function LocalModelStudio() {
             </label>
             <Button
               onClick={() => void generate()}
-              disabled={isGenerating || (mode === "standard" && !checkpoint)}
+              disabled={Boolean(pauseReason) || isGenerating || (mode === "standard" && !checkpoint)}
+              aria-describedby={pauseReason ? pauseReasonId : undefined}
               className="ml-auto h-9 gap-1.5"
               data-local-model-generate
             >

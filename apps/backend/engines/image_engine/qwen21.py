@@ -42,6 +42,7 @@ from .comfyui_bridge import (
     instantiate_template,
     load_template,
     missing_nodes_message,
+    require_template_available,
 )
 from .qwen21_speed import (
     SPEED_MODE_E_HYBRID,
@@ -463,6 +464,10 @@ def generate(prompt: str, aspect_ratio: str, negative_prompt: str | None, steps:
         raise _pipeline_error("generation-cancelled", "已停止")
 
     check_cancelled()
+    # 控制中心允许显式点名共享桥模板，暂停状态随模板生效。
+    forced_template = ctx.get("template") if isinstance(ctx.get("template"), str) else None
+    if forced_template:
+        require_template_available(forced_template)
     from comfyui import engine_manager as _em
     try:
         _em.engine_manager().ensure_engine_ready()
@@ -474,10 +479,6 @@ def generate(prompt: str, aspect_ratio: str, negative_prompt: str | None, steps:
         raise _pipeline_error("bridge-unreachable", "ComfyUI 没在运行，请先打开它再试")
     # 参考图分族(与 comfyui_bridge 同款约定):ctx 显式列表优先,否则单张 positional
     references = list(ctx.get("reference_images_b64") or ([] if not reference_b64 else [reference_b64]))
-    # 指定模板(1102 控制中心 S3 绑定注入;照 comfyui_bridge.py:452-454 同款先例):
-    # 调用方显式点名 ctx["template"] 时优先于自动路由(值=引擎 API 模板键,前端映射层
-    # 已把道劫绑定件转成 qwen21_道劫_{t2i,i2i}_api;缺省 None=自动路由现行为零迁移)
-    forced_template = ctx.get("template") if isinstance(ctx.get("template"), str) else None
     wide_anchor = False  # P4 ③格:比例门过→MP 覆写激活(④格终格跟随)
 
     if references:

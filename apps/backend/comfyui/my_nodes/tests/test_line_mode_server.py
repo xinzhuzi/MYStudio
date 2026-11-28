@@ -208,10 +208,11 @@ def test_classify_skipped_branch(mode_env):
 
 def test_classify_seedvr_not_video(mode_env):
     """SeedVR2VideoUpscaler 字样在图内(非终输出)不误判 video。"""
-    prompt = json.loads(_QWEN21_T2I_API.read_text(encoding="utf-8"))["graph"]
-    assert any(n.get("class_type") == "SeedVR2VideoUpscaler" for n in prompt.values())
-    outputs = _output_nodes(prompt, {"SaveImage"})
-    item = (1, "pid-sv", prompt, {}, outputs, {})
+    prompt = {
+        "1": {"class_type": "SeedVR2VideoUpscaler", "inputs": {}},
+        "2": {"class_type": "SaveImage", "inputs": {"images": ["1", 0]}},
+    }
+    item = (1, "pid-sv", prompt, {}, ["2"], {})
     assert lm._classify_item(item) == "image"
 
 
@@ -408,8 +409,7 @@ def test_mode_atomic_write(mode_env, monkeypatch):
 
 # ── ④ 序列与守卫 ─────────────────────────────────────────────────────────────
 def test_video_sequence_order(mode_env, monkeypatch):
-    """video 序:MODE 原子先落盘(switching)→看门狗(actor)→LM(actor)→
-    /free;全程 LM/看门狗治理走 actor 通路。"""
+    """video 序:MODE switching → LM actor 卸载 → /free → MODE active。"""
     events = []
     real_write = lm._write_json_atomic
 
@@ -432,19 +432,17 @@ def test_video_sequence_order(mode_env, monkeypatch):
     monkeypatch.setattr(lm, "_probe_models", lambda: {})
 
     sw = _make_switcher()
-    # 看门狗 State 复核走 powershell Get-ScheduledTask(评审#5:恒英文枚举);
-    # 测试注入目标态(恒 ENABLE 语义,目标态恒 Ready)
-    sw._watchdog_state = lambda: "Ready"  # type: ignore[method-assign]
+    # 看门狗 1102 退役。保留真实步骤，验证它不会再派发任何 actor 动作。
     # free 步真身走引擎 HTTP(非 actor);此处只验序,替换为记录桩
     sw._step_free = lambda: events.append(("free",))  # type: ignore[method-assign]
     sw._run_sequence("video")
+    assert [event[1] for event in events if event[0] == "actor"] == ["lms_ps", "unload"]
     idx_mode = events.index(("mode_write", "switching", "video"))
-    idx_wd = events.index(("actor", "watchdog"))
     idx_ps = events.index(("actor", "lms_ps"))
     idx_unload = events.index(("actor", "unload"))
     idx_free = events.index(("free",))
     idx_active = events.index(("mode_write", "active", "video"))
-    assert idx_mode < idx_wd < idx_ps < idx_unload < idx_free < idx_active
+    assert idx_mode < idx_ps < idx_unload < idx_free < idx_active
     m = _read(mode_env.mode)
     assert (m["mode"], m["state"], m["steps_done"]) == ("video", "active", ["watchdog", "lm", "free"])
 

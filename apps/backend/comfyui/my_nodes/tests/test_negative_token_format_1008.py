@@ -17,13 +17,16 @@ from __future__ import annotations
 import json
 import re
 
+import pytest
+
 from comfyui.my_nodes.nodes import my_daojie_base
 
 _DIRECTIVE = re.compile(r"^(禁止|不得|不要|避免|严禁|防止|没有)")
 
 
 def _tokens(text: str) -> list[str]:
-    return [t.strip() for t in text.split("，") if t.strip()]
+    # 1108 起真源及装配输出均允许中英文逗号与换行，不在格式门中去重。
+    return [t.strip() for t in re.split(r"[,，\n]", text) if t.strip()]
 
 
 def _assert_clean(name: str, text: str) -> None:
@@ -46,6 +49,20 @@ def test_negative_token_format_baseline_1008():
     _assert_clean("art_style_base", data["art_style_base"]["negative_text"])
     for ty in data["types"]:
         _assert_clean(f"types[{ty.get('zh')}]", ty.get("negative_text", ""))
+
+
+def test_negative_token_format_mixed_separators():
+    text = "模糊, 水印，印章\n乱码文字"
+    assert _tokens(text) == ["模糊", "水印", "印章", "乱码文字"]
+    _assert_clean("mixed", text)
+
+
+@pytest.mark.parametrize("invalid", [
+    "禁止水印", "衣摆/裙摆", "甲" * 12, "水印",
+])
+def test_negative_token_format_rejects_invalid_tokens_after_ascii_comma(invalid):
+    with pytest.raises(AssertionError):
+        _assert_clean("invalid", f"水印, {invalid}")
 
 
 def test_type_positive_no_branching_menu_1008():

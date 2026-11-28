@@ -23,7 +23,8 @@ def card(monkeypatch):
 
 def test_card_has_closed_layout_and_shared_transparent_structure(card):
     assert '完整横向角色设定板' in card['positive_text']
-    assert '四幅全身人物、两幅头部近景、四幅人物细节' in card['positive_text']
+    assert '全卡全身人物仅此三幅，每幅恰好一幅' in card['positive_text']
+    # 保留同版式契约：当前 rgba_positive 仍为旧四全身版，应继续报红。
     assert card['positive_text'] == card['rgba_positive']
     assert '数格' not in card['positive_text']
     assert '姿势重复' not in card['negative_text']
@@ -35,20 +36,23 @@ def test_pe_off_keeps_complete_layout(card, monkeypatch, transparent):
     result = pe.MyQi21ApiPE().rewrite(正向提示词='青年修士，玄色道袍。',
         类型句正向=card['positive_text'], 类型句负向=card['negative_text'],
         透明模式=transparent, AI扩写开关=False)
-    # 1017 条件预解析:终稿=按主体落定的确定描述(模板句在 canon 不动)
+    # 固定版式已无旧条件句：直出保留全文，不能补回旧能力资料区。
     expected = pe._resolve_card_conditionals(card['positive_text'], '青年修士，玄色道袍。')
     assert expected in result['result'][0]
-    assert expected != card['positive_text']  # 能力区已落定(无技能→净空+无灵兽)
+    assert expected == card['positive_text']
     assert '主体未提供技能或术法时' not in result['result'][0]
-    for zone in ('三视图三格', '四枚细节格', '底部第一区为武器展示', '底部第二区为衣料与材质',
-                 '底部第三区为装备结构', '底部第四区为能力资料'):
+    for zone in ('左列为三视图竖列', '第一行特写带，固定六格等宽',
+                 '左起第一区「武器展示」', '第二区「服饰纹理」',
+                 '第三区「装备细节」', '第四区「能力」两格整格净空留白'):
         assert zone in result['result'][0], zone
 
 
 def test_pe_layout_mutation_is_rejected(card):
     original = card['positive_text']
     assert '完整横向角色设定板' in original
-    changed = original.replace('右栏第三行固定四格', '右栏第三行固定六格', 1) + '。' * 300
+    anchor = '第一行特写带，固定六格等宽'
+    assert original.count(anchor) == 1
+    changed = original.replace(anchor, '第一行特写带，固定八格等宽', 1) + '。' * 300
     violations = pe._self_check(changed, [], False, '', type_pos=card['positive_text'])
     assert any('设定卡版式' in v for v in violations)
 
@@ -71,7 +75,10 @@ def test_full_rewrite_accepts_or_falls_back_without_layout_loss(card, monkeypatc
     layout = card['positive_text']
     # 1017 条件预解析:忠实模型回显=解析后的确定稿(PE 输入已是解析文)
     good = subject + pe._resolve_card_conditionals(layout, subject) + '衣装依来源呈现。' * 30
-    bad = good.replace('底部第三区为装备结构', '底部第三区为表情差分', 1)
+    anchor = '第三区「装备细节」上下两格'
+    assert good.count(anchor) == 1
+    bad = good.replace(anchor, '第三区「表情差分」上下两格', 1)
+    assert bad != good  # 防止旧版锚点缺席，坏稿夹具实际未改变。
     calls = []
 
     class Reply:
@@ -126,9 +133,16 @@ def test_full_board_defaults_and_each_detail_position(card):
     assert card['aspect_ratio'] == '16:9 (Widescreen)'
     assert card['megapixels'] == 2.25
     assert card['resolution_override'] == [2048, 1152]
-    for text in ['完整横向角色设定板', '左栏底部横排五枚圆形色样',
-                 '右栏第三行固定四格', '单眼与眉形特写', '腕部与袖口结构特写',
-                 '底部第一区', '底部第二区', '底部第三区', '底部第四区']:
+    for text in ['完整横向角色设定板', '左列窄约占三成，右列宽约占七成',
+                 '左列为三视图竖列，三格上下摞放成一竖列，绝不横排',
+                 '第一行特写带，固定六格等宽',
+                 '「面部特写」「头部细节」「眉眼」「发型」「腕部」「腰部」',
+                 '第二行配色带', '其后横排五枚圆形色样',
+                 '单眼与眉形特写', '腕部与袖口结构特写',
+                 '左起第一区「武器展示」占该行约四成宽',
+                 '第二区「服饰纹理」纵向三枚材质小样',
+                 '第三区「装备细节」上下两格',
+                 '第四区「能力」两格整格净空留白，除角标外仅存空白。']:
         assert text in card['positive_text']
     # 1030 伪字减文字面:人物资料面板已砍,「人物资料」标签随面板消失
     assert '人物资料' not in card['positive_text']

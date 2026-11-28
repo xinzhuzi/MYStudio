@@ -387,6 +387,30 @@ class ImageGenerateRouteTests(unittest.TestCase):
             self.assertEqual(handler.response[1], expected)
             self.assertEqual(handler.response[0]["error"]["code"], code)
 
+    def test_paused_bridge_templates_return_conflict_before_preflight(self) -> None:
+        handler = _GenerateHandler.__new__(_GenerateHandler)
+        cases = [
+            {"model": "comfyui-bridge", **fields}
+            for fields in ({}, {"template": "manying_t2i"}, {"template": "t2i-fast"},
+                           {"image_urls": ["cmVm"], "use_lora": True}, {"use_lora": True})
+        ] + [{"model": "qwen-image-2-1", "template": "manying_t2i"}]
+        with patch("image_gen.pipeline._preflight_engine_gate") as preflight, patch(
+            "image_gen.pipeline._require_downloaded"
+        ) as require_downloaded, patch("engines.image_engine.comfyui_bridge.generate") as generate, patch(
+            "engines.image_engine.qwen21.generate"
+        ) as generate_qwen:
+            for fields in cases:
+                with self.subTest(fields=fields):
+                    handler._handle_generate({"prompt": "测试", **fields})
+                    payload, status = handler.response
+                    self.assertEqual(status, HTTPStatus.CONFLICT)
+                    self.assertEqual(payload["error"]["code"], "bridge-template-paused")
+                    self.assertIn("模型缺失", payload["error"]["message"])
+            preflight.assert_not_called()
+            require_downloaded.assert_not_called()
+            generate.assert_not_called()
+            generate_qwen.assert_not_called()
+
     def _bridge_unreachable_response(self) -> tuple[dict, HTTPStatus]:
         handler = _GenerateHandler.__new__(_GenerateHandler)
         with patch(

@@ -61,14 +61,16 @@ def other_output(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("node_name", ["MyShot", "ManyingShot"])
-def test_queued_video_identity_ignores_newer_same_shot_output(other_output, node_name):
+@pytest.mark.parametrize(("policy_suffix", "face_refined"), [("", False), ("_修脸", True)])
+def test_queued_video_identity_ignores_newer_same_shot_output(other_output, node_name, policy_suffix, face_refined):
     supplied = SuppliedVideo()
+    prompt = queued_prompt(f"video/漫影/chapter-a/sb-1/ambient{policy_suffix}")
     with patch.object(bridge.writeback, "deliver_video", return_value={"id": 7}) as deliver:
-        result = run_queued(supplied, queued_prompt(), node_name=node_name)
+        result = run_queued(supplied, prompt, node_name=node_name)
     assert base64.b64decode(deliver.call_args.args[1]) == b"supplied-video"
     assert supplied.saved_formats == ["mp4"]
     assert deliver.call_args.args[2:] == ("video/漫影/chapter-a/sb-1", "ambient")
-    assert deliver.call_args.kwargs == {"origin_project_id": "project-a"}
+    assert deliver.call_args.kwargs == {"origin_project_id": "project-a", "face_refined": face_refined}
     assert result["ui"]["my_shot"]["videoWriteback"] == 7
 
 

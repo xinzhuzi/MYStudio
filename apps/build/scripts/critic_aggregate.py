@@ -62,6 +62,45 @@ def disease_counts(reports_dir: str):
     return counts, problem_total
 
 
+def load_failure_rows(path: str):
+    """读取失败事件原文，同时返回规范化后的不同章号。"""
+    if not os.path.isfile(path):
+        return [], []
+    failures = []
+    episodes = {}
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.rstrip("\r\n")
+            if not line.strip():
+                continue
+            fields = line.split("\t", 1)
+            if fields[0].strip().lower() == "ep":
+                continue
+            failures.append(line)
+            ep = fields[0].strip()
+            try:
+                ep_i = int(ep)
+            except ValueError:
+                continue
+            episodes.setdefault(ep_i, f"{ep_i:03d}")
+    return failures, [episodes[ep_i] for ep_i in sorted(episodes)]
+
+
+def lowest_score_summary(rows):
+    """一句话结论中的最低分摘要，明确处理并列章。"""
+    if not rows:
+        return ""
+    lowest_score = min(r["score"] for r in rows)
+    lowest_rows = sorted(
+        (r for r in rows if r["score"] == lowest_score),
+        key=lambda r: r["ep_i"],
+    )
+    episodes = ",".join(str(r["ep"]) for r in lowest_rows)
+    if len(lowest_rows) == 1:
+        return f"最低分章节 {episodes}({lowest_score:.0f} 分)"
+    return f"最低分 {lowest_score:.0f} 分（并列 {len(lowest_rows)} 章：{episodes}）"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="P4 全剧汇总报告生成")
     ap.add_argument("--out-root", required=True)
@@ -98,16 +137,17 @@ def main() -> int:
     p0_hot = sorted(rows, key=lambda r: (-r["p0"], -r["p1"], r["score"], r["ep_i"]))
     p0_hot = [r for r in p0_hot if r["p0"] > 0][:50]
     repair_rank = sorted(rows, key=lambda r: (r["score"], -3 * r["p0"] - r["p1"], r["ep_i"]))[:20]
+    lowest_summary = lowest_score_summary(rows)
 
-    cite_vals = [r["citeRate"] for r in rows if r["citeRate"] > 0]
+    cite_vals = [r["citeRate"] for r in rows]
 
     out = [f"# 道劫剧本评判·全剧总报告", "",
-           f"- 生成时间:{time.strftime('%Y-%m-%d %H:%M:%S')} | 章数:{len(rows)} | 引文真实率均值:{sum(cite_vals) / len(cite_vals):.1f}%(有值{len(cite_vals)}章)" if cite_vals else f"- 生成时间:{time.strftime('%Y-%m-%d %H:%M:%S')} | 章数:{len(rows)} | 引文率:暂无", ""]
+           f"- 生成时间:{time.strftime('%Y-%m-%d %H:%M:%S')} | 章数:{len(rows)} | 引文真实率均值:{sum(cite_vals) / len(cite_vals):.1f}%(全部{len(cite_vals)}章)" if cite_vals else f"- 生成时间:{time.strftime('%Y-%m-%d %H:%M:%S')} | 章数:{len(rows)} | 引文率:暂无", ""]
 
     out += ["## 一句话结论", "",
             f"共评 {len(rows)} 章:合理 {verdicts.get('合理', 0)} / 基本合理但需打磨 {verdicts.get('基本合理但需打磨', 0)} / 存在结构性问题 {verdicts.get('存在结构性问题', 0)};"
             f"问题总量 P0={problem_total['P0']} P1={problem_total['P1']} P2={problem_total['P2']};"
-            f"最低分章节 {low_n[0]['ep'] if low_n else '-'}({low_n[0]['score']:.0f} 分)" if low_n else "", ""]
+            f"{lowest_summary}" if lowest_summary else "", ""]
 
     out += ["## 判定分布", "", "| 判定 | 章数 |", "|---|---|"]
     for v, n in sorted(verdicts.items(), key=lambda x: -x[1]):
@@ -155,9 +195,23 @@ def main() -> int:
     fail_path = os.path.join(args.out_root, "failures.tsv")
     out += ["", "## 失败章附录", ""]
     if os.path.isfile(fail_path):
-        with open(fail_path, encoding="utf-8") as f:
-            fails = [l.strip() for l in f if l.strip()]
-        out.append(f"failures.tsv 共 {len(fails)} 行(去重后为待补评章清单):")
+        fails, failure_eps = load_failure_rows(fail_path)
+        report_eps = []
+        missing_eps = []
+        for ep in failure_eps:
+            report_name = f"chapter-{ep}.md"
+            if os.path.isfile(os.path.join(args.out_root, "reports", report_name)):
+                report_eps.append(ep)
+            else:
+                missing_eps.append(ep)
+        out.append(
+            f"failures.tsv 共 {len(fails)} 条失败事件，涉及 {len(failure_eps)} 个不同 EP；"
+            f"有报告 {len(report_eps)} 章，缺报告 {len(missing_eps)} 章。"
+        )
+        if report_eps:
+            out.append(f"有报告: {', '.join(f'chapter-{ep}.md' for ep in report_eps)}")
+        if missing_eps:
+            out.append(f"缺报告: {', '.join(f'chapter-{ep}.md' for ep in missing_eps)}")
         out += ["```", *fails[:50], "```"]
         if len(fails) > 50:
             out.append("…(仅示前50,全量见 failures.tsv)")

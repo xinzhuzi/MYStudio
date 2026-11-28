@@ -18,6 +18,10 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  MCP_HTTP_HEADERS_ERROR,
+  normalizeMcpHttpHeaders,
+} from "../../../../lib/mcp-http-headers";
 
 export interface McpServerProbeConfig {
   transport: "stdio" | "http";
@@ -25,6 +29,7 @@ export interface McpServerProbeConfig {
   args?: string[];
   env?: Record<string, string>;
   url?: string;
+  headers?: Record<string, string>;
 }
 
 export interface McpToolSummary {
@@ -89,8 +94,12 @@ function buildChildEnv(extra?: Record<string, string>): Record<string, string> {
 }
 
 /** 大白话错误映射:UI 直接展示,技术细节截断附后。 */
-function friendlyError(exc: unknown): string {
+function friendlyError(
+  exc: unknown,
+  transport: McpServerProbeConfig["transport"],
+): string {
   const message = exc instanceof Error ? exc.message : String(exc);
+  if (message === MCP_HTTP_HEADERS_ERROR) return MCP_HTTP_HEADERS_ERROR;
   if (/ENOENT|spawn|not found/i.test(message)) {
     return "无法启动该程序，请检查命令路径是否正确";
   }
@@ -100,6 +109,7 @@ function friendlyError(exc: unknown): string {
   if (/timed?\s?out|timeout|abort/i.test(message)) {
     return "连接超时（10 秒），服务没有响应";
   }
+  if (transport === "http") return "连接失败：服务返回错误或拒绝连接";
   return `连接失败：${message.slice(0, 120)}`;
 }
 
@@ -122,7 +132,13 @@ function buildTransport(config: McpServerProbeConfig) {
   if (!config.url?.trim()) {
     throw new Error("缺少服务地址");
   }
-  return new StreamableHTTPClientTransport(new URL(config.url));
+  const headers = normalizeMcpHttpHeaders(config.headers);
+  const url = new URL(config.url);
+  return headers
+    ? new StreamableHTTPClientTransport(url, {
+        requestInit: { headers },
+      })
+    : new StreamableHTTPClientTransport(url);
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -171,7 +187,7 @@ export function createMcpHostController(deps: McpHostControllerDeps = {}): McpHo
           })),
         };
       } catch (exc) {
-        return { ok: false, error: friendlyError(exc) };
+        return { ok: false, error: friendlyError(exc, config.transport) };
       } finally {
         try {
           await client.close();

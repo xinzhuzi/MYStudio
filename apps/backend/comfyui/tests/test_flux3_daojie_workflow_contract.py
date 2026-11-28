@@ -59,7 +59,7 @@ def _before_p2_banner(content, filename):
 
 
 def _before_subject_path_refresh(content):
-    """Undo only the exact line-19 dead-script clarification, never example text."""
+    """Undo the two documented reference-only edits before checking the historical hash."""
     current = (
         '。生产路=每情绪独立生成再拼,单发九宫格仅作快览。原 `daojie_emotion_compose_0920.py` '
         '九句模板已删除,当前没有唯一九句真源或逐句契约测试;恢复批量九句前须先建机读模板并逐句验证,'
@@ -75,6 +75,16 @@ def _before_subject_path_refresh(content):
         assert line.startswith('**表情类硬规则(09-20 裁定13)**:'.encode())
         assert line.endswith(current)
         content = content.replace(current, approved, 1)
+
+    quoted_reference = '型层契约=`qi21_bases.json#types[zh=人脸基准]`(真源,无手册节)'.encode()
+    historical_reference = '型层契约=qi21_bases.json#types[zh=人脸基准](真源,无手册节)'.encode()
+    if quoted_reference in content:
+        assert content.count(quoted_reference) == 1
+        line = content.splitlines()[168]
+        assert line.startswith('> 1102 首例(14 型补全役起草,'.encode())
+        assert quoted_reference in line
+        content = content.replace(quoted_reference, historical_reference, 1)
+
     normalized = content.replace('人物海报'.encode(), '人物'.encode()).replace('高清人头'.encode(), '高清人脸'.encode())
     assert hashlib.sha256(normalized).hexdigest() == '94a743f34cefd1975ef5cb403275ad1f18d2c74bf31fb4f49db1afa8a05e1da8'
     return content
@@ -227,6 +237,13 @@ def test_shared_sources_are_unchanged_since_the_builder_snapshot():
         content=w.resolve(ROOT, evidence['path']).read_bytes()
         assert hashlib.sha256(content).hexdigest()==evidence['sha256']
         assert evidence['anchor'] in content.decode('utf-8').splitlines()
+    latest_bytes = (w.TASK / 'reports/bases-reapproval-1128-layout-closeout.json').read_bytes()
+    assert hashlib.sha256(latest_bytes).hexdigest() == '4b2558a7dcdfd473d4ffc63712dc43d00d34970da27c72ea749b6b02f9088419'
+    latest = json.loads(latest_bytes)
+    assert latest['source'] == base
+    assert latest['previous_approved_sha256'] == revision['approved_sha256']
+    change_ledger = latest['change_ledger']
+    assert hashlib.sha256((ROOT / change_ledger['path']).read_bytes()).hexdigest() == change_ledger['sha256']
     snapshot=json.loads((w.TASK/'artifacts/source-hashes.json').read_text())
     assert snapshot[base]==revision['original_sha256']
     for name,digest in snapshot.items():
@@ -236,6 +253,8 @@ def test_shared_sources_are_unchanged_since_the_builder_snapshot():
         if name==subject:
             content=_before_subject_path_refresh(content)
         if name in (base,subject):
+            if name == base:
+                assert hashlib.sha256(content).hexdigest() == latest['raw_source_sha256'], name
             content=content.replace('人物海报'.encode(), '人物'.encode())
             # 1120 改名随迁:高清人脸→高清人头(现文还原为冻结时旧名比对)
             content=content.replace('高清人头'.encode(), '高清人脸'.encode())
@@ -244,7 +263,7 @@ def test_shared_sources_are_unchanged_since_the_builder_snapshot():
             content=content.replace('无衣物定妆'.encode(), '全身定妆'.encode())
         current=hashlib.sha256(content).hexdigest()
         if name==base:
-            assert current==revision['approved_sha256'],name
+            assert current == latest['approved_sha256'], name
         elif name==subject:
             assert digest==subject_revision['original_sha256']
             assert current==subject_revision['approved_sha256'],name

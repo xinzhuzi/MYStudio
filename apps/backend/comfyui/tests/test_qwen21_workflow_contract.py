@@ -137,7 +137,7 @@ _qi21_w1_truth 现读解析,与 RGBA 头/尾句同款断言);M-4 [140] PE 改写
 消费者 lazy 谓词(静态可重复:消费者槽在其自研件 INPUT_TYPES 须声明
 lazy(True)+实名懒钩子,未来给 [140] 增设非懒消费者必红);L-8 蓝图↔宿主
 子图定义一致性锚(definitions.subgraphs[0] 除 id 外 canonical 全等,口径与
-qi21_blueprint_sync_1001.py 幂等比较/f929798 同款,漂移即红)。
+原口径与 qi21_blueprint_sync_1001.py 幂等比较/f929798 同款;该脚本已于 10-10 删除,现只保留 canonical 除 id 断言,漂移即红)。
 
 09-24 i2i 轮(Trellis 09-24-qi21-daojie-i2i;PRD 架构纠正:Q2-1 生修合一,
 图输入即指令编辑,零 denoise 重绘):新增第四件 qi21-道劫-i2i.json(2_图生图/

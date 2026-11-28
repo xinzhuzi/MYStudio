@@ -632,7 +632,7 @@ class Handler(BaseHTTPRequestHandler):
         except PipelineError as exc:
             if exc.code == "model-not-downloaded":
                 status = HTTPStatus.SERVICE_UNAVAILABLE
-            elif exc.code == "generation-busy":
+            elif exc.code in ("generation-busy", "bridge-template-paused"):
                 status = HTTPStatus.CONFLICT
             elif exc.code == "generation-cancelled":
                 status = HTTPStatus.OK
