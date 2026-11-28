@@ -343,3 +343,12 @@ test("1121 右键菜单:载荷动作族全量收编(不止 extract-assets),noteK
   assert.match(MENU_SRC, /disabled: Boolean\(action\.disabled\)/);
   assert.match(MENU_SRC, /if \(!action\.disabled\) postAction/);
 });
+
+test("1128 浮层壳样式契约:面板铺满画布区(四周各留 24px),旧的 720 宽/86vh 帽退役", () => {
+  const src = readFileSync(path.resolve(HERE, "./detail.js"), "utf8");
+  assert.match(src, /width:calc\(100vw - 48px\)/);
+  assert.match(src, /height:calc\(100vh - 48px\)/);
+  assert.match(src, /max-width:72ch/); // 铺满后字段值行宽上限(PRD「UI 依据」Line Length)
+  assert.doesNotMatch(src, /min\(720px,92vw\)/);
+  assert.doesNotMatch(src, /86vh/);
+});

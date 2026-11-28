@@ -220,8 +220,8 @@ function errorHTML(message) {
 const OVERLAY_STYLES = `
 .dt-mask{position:fixed;inset:0;z-index:99998;background:rgba(3,6,12,.82);
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
-  display:flex;align-items:center;justify-content:center;padding:28px;}
-.dt-panel{width:min(720px,92vw);max-height:86vh;display:flex;flex-direction:column;
+  display:flex;align-items:center;justify-content:center;padding:0;}
+.dt-panel{width:calc(100vw - 48px);height:calc(100vh - 48px);display:flex;flex-direction:column;
   background:linear-gradient(180deg,rgba(17,26,42,.97),rgba(10,16,28,.97));
   border:1px solid rgba(110,168,254,.35);border-radius:14px;
   box-shadow:0 24px 64px -8px rgba(0,0,0,.75);overflow:hidden;
@@ -236,7 +236,7 @@ const OVERLAY_STYLES = `
 .dt-x{pointer-events:auto;cursor:pointer;background:transparent;border:none;
   color:rgba(160,172,190,.85);font-size:15px;line-height:1;padding:2px 8px;border-radius:5px;}
 .dt-x:hover{color:#fff;background:rgba(255,255,255,.1);}
-.dt-body{padding:14px 16px 16px;overflow-y:auto;min-height:120px;}
+.dt-body{padding:14px 16px 16px;overflow-y:auto;flex:1 1 auto;min-height:0;}
 .dt-body::-webkit-scrollbar{width:5px;}
 .dt-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:999px;}
 .dt-list{display:flex;flex-direction:column;gap:2px;}
@@ -264,7 +264,7 @@ const OVERLAY_STYLES = `
 .dt-cols{display:flex;flex-direction:column;gap:0;margin:0;}
 .dt-col{display:flex;gap:12px;padding:6px 2px;border-bottom:1px dashed rgba(110,168,254,.12);}
 .dt-col dt{flex:none;width:64px;font-size:10.5px;font-weight:600;color:#9ec5fe;}
-.dt-col dd{flex:1;min-width:0;margin:0;color:rgba(226,232,242,.9);word-break:break-word;}
+.dt-col dd{flex:1;min-width:0;max-width:72ch;margin:0;color:rgba(226,232,242,.9);word-break:break-word;}
 .dt-col dd p{margin:0 0 6px;}
 .dt-col dd p:last-child{margin-bottom:0;}
 .dt-btn{pointer-events:auto;cursor:pointer;margin-top:12px;font:600 11.5px/1 inherit;
