@@ -20,26 +20,32 @@
   }
 
   var state = { open: false, url: "", title: "" };
-  var el = null;
+  var el = null;           // 内容宿主(统一壳=层 body 内;回落=自持壳挂 body)
+  var shellHandle = null;  // 统一壳层句柄(window.MyStageOverlay 缺席=恒 null 走回落)
 
-  /** 遮罩 html(纯函数;无参=当前 state;src/title 恒 esc) */
-  function overlayHtml(url, title) {
+  /** 视频本体+提示(统一壳内容;max-height:76vh 规则随内容,标题/✕ 归壳) */
+  function videoContentHtml(url) {
     var u = String(url == null ? state.url : url);
+    return '<video controls autoplay src="' + esc(u) + '"'
+      + ' style="max-width:92vw;max-height:76vh;border-radius:10px;background:#000;'
+      + 'box-shadow:0 16px 44px -6px rgba(0,0,0,.8);"></video>'
+      + '<span style="font:400 var(--my-fs-minor)/1.6 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;'
+      + 'color:#7d8b9f;">点击空白处或 ✕ 关闭</span>';
+  }
+
+  /** 遮罩 html(纯函数;无参=当前 state;统一壳缺席时的回落自持壳;src/title 恒 esc) */
+  function overlayHtml(url, title) {
     var t = String(title == null ? state.title : title);
     return '<div class="dy-video-mask" data-act="video-close"'
       + ' style="position:fixed;inset:0;z-index:99999;background:rgba(3,6,12,.9);'
       + 'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;">'
       + '<div style="display:flex;align-items:center;gap:10px;max-width:92vw;">'
-      + '<span style="font:600 12px/1.6 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;'
+      + '<span style="font:600 var(--my-fs-secondary)/1.6 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;'
       + 'color:#dbe7fb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
       + esc(t || "产物回看") + "</span>"
       + '<i data-act="video-close" style="font-style:normal;font-size:15px;color:#9aa7ba;'
       + 'cursor:pointer;padding:2px 8px;" title="关闭">✕</i></div>'
-      + '<video controls autoplay src="' + esc(u) + '"'
-      + ' style="max-width:92vw;max-height:76vh;border-radius:10px;background:#000;'
-      + 'box-shadow:0 16px 44px -6px rgba(0,0,0,.8);"></video>'
-      + '<span style="font:400 var(--my-fs-minor)/1.6 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;'
-      + 'color:#7d8b9f;">点击空白处或 ✕ 关闭</span>'
+      + videoContentHtml(url)
       + "</div>";
   }
 
@@ -58,6 +64,25 @@
         el = document.createElement("div");
         if (el.addEventListener) el.addEventListener("click", onClick);
       }
+      // 1128 二期 R4:统一壳窗口态承接(标题归壳);缺席回落自持壳
+      var OV = global.MyStageOverlay;
+      if (OV && typeof OV.open === "function") {
+        el.innerHTML = videoContentHtml();
+        shellHandle = OV.open({
+          id: "daoyan-video",
+          title: state.title || "产物回看",
+          sub: "",
+          content: el,
+          maximized: false,
+          onClose: function () {
+            shellHandle = null;
+            state = { open: false, url: "", title: "" };
+            if (el && el.remove) { try { el.remove(); } catch (err) { /* stub 容错 */ } }
+            el = null;
+          },
+        });
+        return true;
+      }
       el.innerHTML = overlayHtml();
       if (document.body && document.body.appendChild) document.body.appendChild(el);
     }
@@ -66,6 +91,11 @@
 
   function close() {
     state = { open: false, url: "", title: "" };
+    if (shellHandle) {
+      var handle = shellHandle;
+      shellHandle = null;
+      if (handle && typeof handle.close === "function") handle.close(); // onClose 兜底清 el
+    }
     if (el && el.remove) { try { el.remove(); } catch (err) { /* stub 容错 */ } }
     el = null;
     return true;

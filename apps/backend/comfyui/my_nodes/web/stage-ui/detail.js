@@ -24,6 +24,13 @@
  * 真文档型(script/scriptPlan「全文」)不进本浮层——仍走宿主 NodeDocViewer。
  */
 import { esc, renderMarkdown, inputImg, badge } from "./common.js";
+// 1128 二期 R4:浮层壳迁统一壳 overlay.js(方案 B;探针②官方 showDialog
+// 不承载手工 DOM)。detail 四模式默认铺满(保 AC7/R3 成果);内容段样式
+// 留本件并按 §9.1.3 升档;关闭三途径/Esc 栈顶语义归壳。
+import { open as overlayOpen, close as overlayClose } from "./overlay.js";
+
+/** detail 在统一壳里的层 id(下钻/返回原位更新复用同层) */
+const DETAIL_LAYER_ID = "my-stage-detail";
 
 /** view-doc 五型(「详情」标签型)→浮层;与 stage-node DOC_VIEW_LABELS 同源 */
 const DETAIL_VIEW_KINDS = new Set([
@@ -218,27 +225,7 @@ function errorHTML(message) {
 // ── 浮层壳(body 外挂自持 DOM;data-act 委托=picker.js 同款) ────────────
 
 const OVERLAY_STYLES = `
-.dt-mask{position:fixed;inset:0;z-index:99998;background:rgba(3,6,12,.82);
-  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
-  display:flex;align-items:center;justify-content:center;padding:0;}
-.dt-panel{width:calc(100vw - 48px);height:calc(100vh - 48px);display:flex;flex-direction:column;
-  background:linear-gradient(180deg,rgba(17,26,42,.97),rgba(10,16,28,.97));
-  border:1px solid rgba(110,168,254,.35);border-radius:14px;
-  box-shadow:0 24px 64px -8px rgba(0,0,0,.75);overflow:hidden;
-  font:400 12px/1.7 -apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
-  color:rgba(226,232,242,.92);}
-.dt-head{display:flex;align-items:center;gap:10px;padding:12px 16px;flex:none;
-  border-bottom:1px solid rgba(110,168,254,.18);}
-.dt-title{font-size:14px;font-weight:700;color:#9ec5fe;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.dt-sub{font-size:var(--my-fs-secondary);color:rgba(160,172,190,.75);margin-right:auto;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.dt-x{pointer-events:auto;cursor:pointer;background:transparent;border:none;
-  color:rgba(160,172,190,.85);font-size:15px;line-height:1;padding:2px 8px;border-radius:5px;}
-.dt-x:hover{color:#fff;background:rgba(255,255,255,.1);}
-.dt-body{padding:14px 16px 16px;overflow-y:auto;flex:1 1 auto;min-height:0;}
-.dt-body::-webkit-scrollbar{width:5px;}
-.dt-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:999px;}
+/* 1128 二期 R4:壳段(mask/panel/head/title/sub/x/body)迁 overlay.js;本表只留内容段 */
 .dt-list{display:flex;flex-direction:column;gap:2px;}
 .dt-row{display:flex;align-items:baseline;gap:10px;padding:7px 10px;border-radius:8px;
   cursor:pointer;pointer-events:auto;transition:background 120ms ease;}
@@ -251,9 +238,9 @@ const OVERLAY_STYLES = `
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .dt-meta{flex:none;font-size:var(--my-fs-secondary);color:rgba(160,172,190,.8);
   font-family:var(--font-mono,ui-monospace,Menlo,monospace);}
-.dt-warn{margin-bottom:10px;padding:8px 12px;border-radius:8px;font-size:11.5px;
+.dt-warn{margin-bottom:10px;padding:8px 12px;border-radius:8px;font-size:var(--my-fs-secondary);
   color:#f2c1c6;background:rgba(224,108,117,.12);border:1px solid rgba(224,108,117,.4);}
-.dt-empty{padding:26px 10px;text-align:center;font-size:11.5px;color:rgba(160,172,190,.65);}
+.dt-empty{padding:26px 10px;text-align:center;font-size:var(--my-fs-secondary);color:rgba(160,172,190,.65);}
 .dt-shot-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;}
 .dt-shot-head b{font-size:15px;color:#f5cd6d;}
 .dt-shot-head code{font-size:var(--my-fs-secondary);color:rgba(160,172,190,.8);
@@ -267,7 +254,7 @@ const OVERLAY_STYLES = `
 .dt-col dd{flex:1;min-width:0;max-width:72ch;margin:0;color:rgba(226,232,242,.9);word-break:break-word;}
 .dt-col dd p{margin:0 0 6px;}
 .dt-col dd p:last-child{margin-bottom:0;}
-.dt-btn{pointer-events:auto;cursor:pointer;margin-top:12px;font:600 11.5px/1 inherit;
+.dt-btn{pointer-events:auto;cursor:pointer;margin-top:12px;font:600 var(--my-fs-secondary)/1 inherit;
   display:inline-flex;align-items:center;gap:6px;padding:0 14px;height:28px;border-radius:8px;
   color:#9ec5fe;background:rgba(110,168,254,.13);border:1px solid rgba(110,168,254,.4);}
 .dt-btn:hover{background:rgba(110,168,254,.22);}
@@ -279,7 +266,7 @@ const OVERLAY_STYLES = `
   background:rgba(110,168,254,.1);border:1px solid rgba(110,168,254,.35);
   border-radius:6px;padding:4px 6px;height:26px;}
 .dt-act-status{margin-top:8px;font-size:var(--my-fs-secondary);color:rgba(160,172,190,.8);min-height:14px;}
-.dt-back{pointer-events:auto;cursor:pointer;margin-bottom:10px;font:600 11px/1 inherit;
+.dt-back{pointer-events:auto;cursor:pointer;margin-bottom:10px;font:600 var(--my-fs-secondary)/1 inherit;
   background:transparent;border:none;color:#9ec5fe;padding:2px 0;}
 .dt-back:hover{text-decoration:underline;}
 .dt-asset{display:flex;flex-direction:column;gap:12px;}
@@ -306,9 +293,8 @@ const TITLES = {
   asset: "资产详情", workbench: "轨道概览",
 };
 
-let root = null;
+let root = null;      // 内容宿主(挂统一壳层 body 内;点击/change 委托在本件)
 let current = null; // {request, listData}
-let escHandler = null;
 
 // ── 1120 分镜面板退役迁引擎:单镜动作面桥提交 ─────────────────────────
 // 1128 N1 修复:桥地址与令牌改经引擎同源路由 /my_bridge/config 现取
@@ -405,24 +391,27 @@ async function submitBridgeAction(kind, note) {
 
 function renderShell(title, sub, body) {
   if (!root) return "";
-  root.innerHTML = `
-    <div class="dt-mask">
-      <div class="dt-panel" role="dialog" aria-label="${esc(title)}">
-        <div class="dt-head"><span class="dt-title">${esc(title)}</span>
-          <span class="dt-sub">${esc(sub || "")}</span>
-          <button type="button" class="dt-x" data-act="detail-close" title="关闭 (Esc)">✕</button></div>
-        <div class="dt-body">${body}</div>
-      </div>
-    </div>`;
+  // 统一壳承载(1128 二期 R4):同 id 原位更新标题/副题/内容,不重建层;
+  // detail 四模式恒铺满(maximized:true,保 AC7/R3 成果);Esc/✕/遮罩关闭归壳
+  overlayOpen({
+    id: DETAIL_LAYER_ID,
+    title: String(title || ""),
+    sub: String(sub || ""),
+    content: root,
+    maximized: true,
+    onClose: () => {
+      current = null;
+      if (root && root.remove) { try { root.remove(); } catch (error) { /* stub 容错 */ } }
+      root = null;
+    },
+  });
+  root.innerHTML = body;
   return root.innerHTML;
 }
 
 function closeDetailInternal() {
   current = null;
-  if (escHandler && typeof document !== "undefined") {
-    document.removeEventListener("keydown", escHandler);
-    escHandler = null;
-  }
+  overlayClose(DETAIL_LAYER_ID); // 壳拆层(onClose 兜底清 root)
   if (root && root.remove) { try { root.remove(); } catch (error) { /* stub 容错 */ } }
   root = null;
   return true;
@@ -503,11 +492,9 @@ async function showRequest(request) {
 function onRootClick(event) {
   const target = event.target;
   if (!target || !target.closest) return;
-  const mask = root?.firstElementChild;
-  if (target === mask) { closeDetailInternal(); return; } // 点空白遮罩=关(panel 内不关)
+  // 遮罩空白/✕/Esc 关闭归统一壳(1128 二期 R4);此处只管内容动作
   const actEl = target.closest("[data-act]");
   const act = actEl?.getAttribute("data-act") || "";
-  if (act === "detail-close") { closeDetailInternal(); return; }
   if (act === "back-list") {
     if (current?.listData) {
       showRequest({ ...current.request, mode: "chapterShots",
@@ -568,11 +555,6 @@ export function openDetail(input) {
     root.addEventListener("click", onRootClick);
     // 1120 单镜动作面:混音下拉走 change(select 点击不选值)
     root.addEventListener("change", onRootChange);
-  }
-  if (!root.isConnected && document.body?.appendChild) document.body.append(root);
-  if (!escHandler) {
-    escHandler = (event) => { if (event.key === "Escape") closeDetailInternal(); };
-    document.addEventListener("keydown", escHandler);
   }
   if (!requireCtx(request)) return true;
   void showRequest(request);

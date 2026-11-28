@@ -18,9 +18,9 @@
   "use strict";
 
   var CSS = [
-    ".dy-picker-mask{position:fixed;inset:0;z-index:99997;background:rgba(4,7,14,.82);display:flex;align-items:center;justify-content:center;font:400 12px/1.6 -apple-system,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;color:#e8edf6;}",
+    ".dy-picker-mask{position:fixed;inset:0;z-index:99997;background:rgba(4,7,14,.82);display:flex;align-items:center;justify-content:center;font:400 var(--my-fs-body)/1.6 -apple-system,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;color:#e8edf6;}",
     ".dy-picker{width:min(92vw,860px);max-height:84vh;display:flex;flex-direction:column;gap:8px;border:1px solid rgba(110,168,254,.3);border-radius:12px;background:linear-gradient(180deg,rgba(16,24,40,.98),rgba(9,13,24,.99));padding:12px 14px;box-shadow:0 18px 48px -8px rgba(0,0,0,.7);}",
-    ".dy-picker-head{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:#f0f4fa;flex-wrap:wrap;}",
+    ".dy-picker-head{display:flex;align-items:center;gap:8px;font-size:var(--my-fs-13);font-weight:700;color:#f0f4fa;flex-wrap:wrap;}",
     ".dy-picker-head .dy-hint{font-size:var(--my-fs-minor);font-weight:400;color:#9aa7ba;}",
     ".dy-picker-head .dy-close{margin-left:auto;font-style:normal;font-size:14px;color:#9aa7ba;cursor:pointer;padding:2px 8px;}",
     ".dy-picker-head .dy-close:hover{color:#fecaca;}",
@@ -34,7 +34,7 @@
     ".dy-pk-item:hover{border-color:rgba(110,168,254,.6);}",
     ".dy-pk-item img{width:84px;height:84px;object-fit:cover;border-radius:6px;background:#05080f;}",
     ".dy-pk-item small{font-size:var(--my-fs-minor);max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
-    ".dy-pk-empty{padding:18px;text-align:center;color:#9aa7ba;font-size:11px;}",
+    ".dy-pk-empty{padding:18px;text-align:center;color:#9aa7ba;font-size:var(--my-fs-secondary);}",
   ].join("\n");
 
   var STYLE_ID = "daoyan-picker-style";
@@ -59,7 +59,8 @@
   }
 
   var state = blank();
-  var el = null;     // 自持浮层宿主(挂 body;live.js 纪律)
+  var el = null;     // 内容宿主(统一壳=层 body 内;回落=自持壳挂 body;live.js 纪律)
+  var shellHandle = null; // 统一壳层句柄(window.MyStageOverlay 缺席=恒 null 走回落)
   var ctxCtrl = null; // 调用方控制器(cards 点选回调=DaoyanCards.actions 面)
 
   function snapshot() { return JSON.parse(JSON.stringify(state)); }
@@ -75,50 +76,65 @@
     });
   }
 
-  /** 浮层 html(当前 state;缩略图=DaoyanCards.thumbUrl input 通道) */
-  function overlayHtml() {
-    var head = '<div class="dy-picker-head">🖼 input/ 图库'
-      + ' <span class="dy-hint">' + (state.zone === "common" ? "公共图区" : "本组图区")
-      + (state.slot == null ? " · 添加" : " · 替换槽 " + (state.slot + 1))
-      + "</span>"
-      + '<i class="dy-close" data-act="pk-close" title="关闭">✕</i></div>';
-    var bar = '<div class="dy-picker-bar">'
+  /** 副题(统一壳 sub;回落壳 head 内 hint 同文) */
+  function hintText() {
+    return (state.zone === "common" ? "公共图区" : "本组图区")
+      + (state.slot == null ? " · 添加" : " · 替换槽 " + (state.slot + 1));
+  }
+
+  /** 工具行(上传钮+文件 input+通知;统一壳/回落壳共用) */
+  function barHtml() {
+    return '<div class="dy-picker-bar">'
       + '<i class="dy-pk-btn" data-act="pk-upload" title="上传新图到 input/(POST /upload/image),上传后列表自刷新">⬆ 上传新图</i>'
       + '<input type="file" accept="image/*" class="dy-pk-upload-file" data-act="pk-upload-file">'
       + (state.notice ? '<span class="dy-pk-notice">' + esc(state.notice) + "</span>" : "")
       + "</div>";
-    var body;
+  }
+
+  /** 正文(载入/错误/空态/缩略图 grid;缩略图=DaoyanCards.thumbUrl input 通道) */
+  function bodyHtml() {
     if (state.loading) {
-      body = '<div class="dy-pk-empty">图库载入中…</div>';
-    } else if (state.error) {
-      body = '<div class="dy-pk-empty">' + esc(state.error) + "</div>";
-    } else if (!state.files.length) {
-      body = '<div class="dy-pk-empty">input/ 无图片;⬆ 上传新图开始</div>';
-    } else {
-      var C = global.DaoyanCards;
-      body = '<div class="dy-picker-grid">' + state.files.map(function (f) {
-        var url = C && typeof C.thumbUrl === "function" ? C.thumbUrl(f.name) : "";
-        return '<button class="dy-pk-item" data-name="' + esc(f.name)
-          + '" title="' + esc(f.name) + '">'
-          + (url ? '<img loading="lazy" src="' + esc(url)
-            + '" alt="" onerror="this.style.visibility=\'hidden\'">' : "")
-          + "<small>" + esc(f.name) + "</small></button>";
-      }).join("") + "</div>";
+      return '<div class="dy-pk-empty">图库载入中…</div>';
     }
+    if (state.error) {
+      return '<div class="dy-pk-empty">' + esc(state.error) + "</div>";
+    }
+    if (!state.files.length) {
+      return '<div class="dy-pk-empty">input/ 无图片;⬆ 上传新图开始</div>';
+    }
+    var C = global.DaoyanCards;
+    return '<div class="dy-picker-grid">' + state.files.map(function (f) {
+      var url = C && typeof C.thumbUrl === "function" ? C.thumbUrl(f.name) : "";
+      return '<button class="dy-pk-item" data-name="' + esc(f.name)
+        + '" title="' + esc(f.name) + '">'
+        + (url ? '<img loading="lazy" src="' + esc(url)
+          + '" alt="" onerror="this.style.visibility=\'hidden\'">' : "")
+        + "<small>" + esc(f.name) + "</small></button>";
+    }).join("") + "</div>";
+  }
+
+  /** 统一壳内容(工具行+正文;标题/副题/✕/最大化归壳) */
+  function contentHtml() {
+    return barHtml() + bodyHtml();
+  }
+
+  /** 浮层 html(当前 state;统一壳缺席时的回落自持壳) */
+  function overlayHtml() {
+    var head = '<div class="dy-picker-head">🖼 input/ 图库'
+      + ' <span class="dy-hint">' + hintText() + "</span>"
+      + '<i class="dy-close" data-act="pk-close" title="关闭">✕</i></div>';
     return '<div class="dy-picker-mask" data-act="pk-close"><div class="dy-picker">'
-      + head + bar + body + "</div></div>";
+      + head + contentHtml() + "</div></div>";
   }
 
   function render() {
     if (!el) return "";
-    el.innerHTML = overlayHtml();
+    el.innerHTML = shellHandle ? contentHtml() : overlayHtml();
     return el.innerHTML;
   }
 
-  function ensureEl() {
-    if (el) return el;
-    el = document.createElement("div");
-    el.addEventListener("click", function (e) {
+  function wireEl(host) {
+    host.addEventListener("click", function (e) {
       var t = e.target;
       if (!t || !t.closest) return;
       var mask = el.firstElementChild || null;
@@ -135,7 +151,7 @@
         if (item) pick(item.getAttribute("data-name"));
       }
     });
-    el.addEventListener("change", function (e) {
+    host.addEventListener("change", function (e) {
       var t = e.target;
       if (!t || !t.getAttribute) return;
       if (t.getAttribute("data-act") === "pk-upload-file") {
@@ -144,6 +160,12 @@
         if (file) upload(file);
       }
     });
+  }
+
+  function ensureEl() {
+    if (el) return el;
+    el = document.createElement("div");
+    wireEl(el);
     if (document.body && document.body.appendChild) document.body.appendChild(el);
     return el;
   }
@@ -151,6 +173,11 @@
   function close() {
     state = blank();
     ctxCtrl = null;
+    if (shellHandle) {
+      var handle = shellHandle;
+      shellHandle = null;
+      if (handle && typeof handle.close === "function") handle.close(); // onClose 兜底清 el
+    }
     if (el && el.remove) { try { el.remove(); } catch (err) { /* stub 容错 */ } }
     el = null;
     return true;
@@ -215,8 +242,32 @@
       slot: opts.slot == null ? null : opts.slot,
       files: [], count: 0, loading: true, error: null, notice: "" };
     ctxCtrl = opts.ctrl || null;
-    ensureStyle();
-    ensureEl();
+    // 1128 二期 R4:统一壳窗口态承接(window.MyStageOverlay 在场);缺席回落
+    // 自持旧壳(同款代币化字号,装载顺序不巧也不空窗)
+    var OV = global.MyStageOverlay;
+    if (OV && typeof OV.open === "function") {
+      if (!el) {
+        el = document.createElement("div");
+        wireEl(el);
+      }
+      shellHandle = OV.open({
+        id: "daoyan-picker",
+        title: "🖼 input/ 图库",
+        sub: hintText(),
+        content: el,
+        maximized: false,
+        onClose: function () {
+          shellHandle = null;
+          state = blank();
+          ctxCtrl = null;
+          if (el && el.remove) { try { el.remove(); } catch (err) { /* stub 容错 */ } }
+          el = null;
+        },
+      });
+    } else {
+      ensureStyle();
+      ensureEl();
+    }
     render();
     return refresh();
   }

@@ -344,13 +344,16 @@ test("1121 右键菜单:载荷动作族全量收编(不止 extract-assets),noteK
   assert.match(MENU_SRC, /if \(!action\.disabled\) postAction/);
 });
 
-test("1128 浮层壳样式契约:面板铺满画布区(四周各留 24px),旧的 720 宽/86vh 帽退役", () => {
+test("1128 浮层壳样式契约:面板铺满画布区(四周各留 24px),旧的 720 宽/86vh 帽退役(1128 二期迁统一壳:几何断言面改指 overlay.js,断言语义不减)", () => {
   const src = readFileSync(path.resolve(HERE, "./detail.js"), "utf8");
-  assert.match(src, /width:calc\(100vw - 48px\)/);
-  assert.match(src, /height:calc\(100vh - 48px\)/);
-  assert.match(src, /max-width:72ch/); // 铺满后字段值行宽上限(PRD「UI 依据」Line Length)
-  assert.doesNotMatch(src, /min\(720px,92vw\)/);
-  assert.doesNotMatch(src, /86vh/);
+  // 壳几何真源迁 overlay.js;detail 挂接统一壳
+  assert.match(src, /from "\.\/overlay\.js"/);
+  const overlaySrc = readFileSync(path.resolve(HERE, "./overlay.js"), "utf8");
+  assert.match(overlaySrc, /width:calc\(100vw - 48px\)/);
+  assert.match(overlaySrc, /height:calc\(100vh - 48px\)/);
+  assert.match(src, /max-width:72ch/); // 铺满后字段值行宽上限(PRD「UI 依据」Line Length;内容段不迁)
+  assert.doesNotMatch(overlaySrc, /min\(720px,92vw\)/);
+  assert.doesNotMatch(overlaySrc, /86vh/);
 });
 
 // ── 1128 N1/N2/B4 修复钉(源码契约;阶段 A/r2-r3 读数实锤) ────────────
@@ -509,5 +512,52 @@ test("R10 ④:弹层面四件 <11px 写死字号清零(达标写死系钉在 R4 
     assert.doesNotMatch(src, /font-size:10px/, `${name} 残留 10px`);
     assert.doesNotMatch(src, /font-size:9\.5px/, `${name} 残留 9.5px`);
     assert.doesNotMatch(src, /font:400 10px/, `${name} 残留 font:400 10px`);
+  }
+});
+
+// ── 1128 二期 R4 统一壳契约(design §9.4 步骤 4)────────────────────────
+// 富内容弹层迁自绘统一壳 overlay.js(方案 B:探针②官方 showDialog 不承载手工
+// DOM)。detail 四模式默认铺满(保 AC7 成果);picker/video/image-feed 窗口态。
+// 关闭三途径(✕/Esc 只关栈顶/点遮罩空白);缺席回落消费方自持旧壳不空窗。
+
+test("R4-壳 ①:detail.js 壳段退役改调 overlay(不再含 .dt-mask{ 壳段定义)", () => {
+  assert.match(DETAIL_SRC, /from "\.\/overlay\.js"/);
+  assert.doesNotMatch(DETAIL_SRC, /\.dt-mask\{/);
+});
+
+test("R4-壳 ②:overlay.js 统一壳在案(可最大化/铺满几何/Esc 栈顶语义/双轨全局)", () => {
+  const OVERLAY_SRC = readFileSync(path.resolve(HERE, "./overlay.js"), "utf8");
+  assert.match(OVERLAY_SRC, /maximizable/);
+  assert.match(OVERLAY_SRC, /width:calc\(100vw - 48px\)/);
+  assert.match(OVERLAY_SRC, /height:calc\(100vh - 48px\)/);
+  // Esc 只关栈顶层(多层栈式,每层一个 root;监听挂 opened 层随关注销)
+  assert.match(OVERLAY_SRC, /栈顶/);
+  // 双轨:文件尾挂 window.MyStageOverlay(IIFE 消费方读全局,缺席回落旧壳)
+  assert.match(OVERLAY_SRC, /window\.MyStageOverlay/);
+  // 窗口态几何(常态)与层级约定(99998 起步不越 100000)
+  assert.match(OVERLAY_SRC, /min\(92vw,860px\)/);
+  assert.match(OVERLAY_SRC, /99998/);
+  assert.match(OVERLAY_SRC, /100000/);
+});
+
+test("R4-壳 ③:picker/video/image-feed 走 MyStageOverlay 回落引用", () => {
+  assert.match(PICKER_SRC, /MyStageOverlay/);
+  assert.match(VIDEO_SRC, /MyStageOverlay/);
+  assert.match(IMAGE_FEED_SRC, /MyStageOverlay/);
+});
+
+test("R4-壳 ④:弹层面四件达标写死字号清零(12/12.5/11.5/11px 系代币化)", () => {
+  for (const [name, src] of [
+    ["detail.js", DETAIL_SRC],
+    ["picker.js", PICKER_SRC],
+    ["video.js", VIDEO_SRC],
+    ["image-feed-actions.js", IMAGE_FEED_SRC],
+  ]) {
+    assert.doesNotMatch(src, /font-size:12px/, `${name} 残留 12px`);
+    assert.doesNotMatch(src, /font:600 12px/, `${name} 残留 font:600 12px`);
+    assert.doesNotMatch(src, /font:400 12px/, `${name} 残留 font:400 12px`);
+    assert.doesNotMatch(src, /font-size:11\.5px/, `${name} 残留 11.5px`);
+    assert.doesNotMatch(src, /font-size:11px/, `${name} 残留 11px`);
+    assert.doesNotMatch(src, /font-size:12\.5px/, `${name} 残留 12.5px`);
   }
 });

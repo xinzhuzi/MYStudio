@@ -308,7 +308,7 @@ const toast = (message) => {
   el.textContent = message;
   el.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:99999;"
     + "padding:8px 14px;border-radius:8px;background:rgba(10,14,24,0.88);"
-    + "color:rgba(240,244,250,0.95);font-size:12px;pointer-events:none;";
+    + "color:rgba(240,244,250,0.95);font-size:var(--my-fs-secondary);pointer-events:none;";
   document.body.appendChild(el);
   setTimeout(() => el.remove(), TOKENS.toastMs);
 };
@@ -319,22 +319,15 @@ const sanitizePrefix = (value, fallback) => {
 };
 
 function buildModal(title) {
-  const root = document.createElement("div");
-  root.className = "my-feed-modal";
-  root.style.cssText = "position:fixed;inset:0;z-index:99998;display:flex;"
-    + "align-items:center;justify-content:center;background:rgba(6,10,18,0.62);";
+  // 1128 二期 R4:统一壳窗口态承接(window.MyStageOverlay 在场;标题归壳,
+  // 面板降为内容);缺席回落内联 modal(同款代币化字号)。裁切/宫格交互零改。
+  const ov = typeof window !== "undefined" ? window.MyStageOverlay : null;
   const panel = document.createElement("div");
   panel.className = "my-feed-panel";
   panel.style.cssText = "display:flex;flex-direction:column;gap:10px;padding:14px 16px;"
     + `max-width:${TOKENS.modalMaxW}px;max-height:${TOKENS.modalMaxH}px;`
     + "background:#141926;color:rgba(240,244,250,0.96);border-radius:12px;"
-    + "box-shadow:0 12px 40px rgba(0,0,0,0.5);font-size:12px;font-family:sans-serif;";
-  root.appendChild(panel);
-  const head = document.createElement("div");
-  head.className = "my-feed-title";
-  head.textContent = title;
-  head.style.cssText = "font-size:14px;font-weight:600;";
-  panel.appendChild(head);
+    + "box-shadow:0 12px 40px rgba(0,0,0,0.5);font-size:var(--my-fs-body);font-family:sans-serif;";
   const stage = document.createElement("div");
   stage.className = "my-feed-stage";
   stage.style.cssText = "position:relative;display:inline-block;line-height:0;"
@@ -346,7 +339,21 @@ function buildModal(title) {
     + "pointer-events:none;";
   stage.appendChild(img);
   panel.appendChild(stage);
-  return { root, panel, stage, img };
+  if (ov && typeof ov.open === "function") {
+    const handle = ov.open({ id: "my-feed-modal", title, content: panel, maximized: false });
+    return { overlay: handle, root: handle.el, panel, stage, img };
+  }
+  const root = document.createElement("div");
+  root.className = "my-feed-modal";
+  root.style.cssText = "position:fixed;inset:0;z-index:99998;display:flex;"
+    + "align-items:center;justify-content:center;background:rgba(6,10,18,0.62);";
+  const head = document.createElement("div");
+  head.className = "my-feed-title";
+  head.textContent = title;
+  head.style.cssText = "font-size:var(--my-fs-14);font-weight:600;";
+  panel.prepend(head);
+  root.appendChild(panel);
+  return { overlay: null, root, panel, stage, img };
 }
 
 const addRow = (panel, className) => {
@@ -363,7 +370,7 @@ const mkButton = (label, className) => {
   b.className = className;
   b.textContent = label;
   b.style.cssText = "padding:4px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.16);"
-    + "background:rgba(255,255,255,0.06);color:rgba(240,244,250,0.95);cursor:pointer;font-size:12px;";
+    + "background:rgba(255,255,255,0.06);color:rgba(240,244,250,0.95);cursor:pointer;font-size:var(--my-fs-secondary);";
   return b;
 };
 
@@ -374,7 +381,7 @@ const mkTextInput = (className, value, width) => {
   input.value = value;
   input.style.cssText = `width:${width}px;padding:4px 8px;border-radius:6px;`
     + "border:1px solid rgba(255,255,255,0.16);background:rgba(0,0,0,0.3);"
-    + "color:inherit;font-size:12px;";
+    + "color:inherit;font-size:var(--my-fs-secondary);";
   return input;
 };
 
@@ -388,7 +395,7 @@ const mkNumberInput = (className, value) => {
   input.value = String(value);
   input.style.cssText = "width:64px;padding:4px 8px;border-radius:6px;"
     + "border:1px solid rgba(255,255,255,0.16);background:rgba(0,0,0,0.3);"
-    + "color:inherit;font-size:12px;";
+    + "color:inherit;font-size:var(--my-fs-secondary);";
   return input;
 };
 
@@ -403,6 +410,10 @@ function wireClose(shell, close) {
 }
 
 const tearDown = (shell) => {
+  if (shell.overlay) {
+    try { shell.overlay.close(); } catch (error) { try { shell.root?.remove(); } catch (inner) { /* 兜底拆除 */ } }
+    return;
+  }
   shell.root.remove();
   if (shell.keyHandler && typeof document.removeEventListener === "function") {
     document.removeEventListener("keydown", shell.keyHandler);
@@ -441,7 +452,7 @@ function openCropModal(node) {
   const close = () => tearDown(shell);
   wireClose(shell, close);
   readout.textContent = "原图加载中…";
-  document.body.appendChild(root);
+  if (root && !root.isConnected) document.body.appendChild(root);
 
   void (async () => {
     img.src = viewUrl(src);
@@ -578,7 +589,7 @@ function openGridModal(node) {
   const close = () => tearDown(shell);
   wireClose(shell, close);
   readout.textContent = "原图加载中…";
-  document.body.appendChild(root);
+  if (root && !root.isConnected) document.body.appendChild(root);
 
   void (async () => {
     img.src = viewUrl(src);
