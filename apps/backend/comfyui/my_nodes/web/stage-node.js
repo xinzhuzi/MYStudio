@@ -572,7 +572,8 @@ function wireActions(node, el) {
         ? (el.querySelector(".ms-composer textarea")?.value || "")
         : "");
     if (button.classList.contains("ms-btn--go")) closeComposer(el);
-    postAction(kind, note, button, node.properties?.myOriginProjectId, node.properties?.myOriginEpisodeId, node);
+    // originNode 缺省:postAction 内按 button→el→node 兜底查找(§9.2.4 DOM 面板按钮路径)
+    postAction(kind, note, button, node.properties?.myOriginProjectId, node.properties?.myOriginEpisodeId);
   });
 }
 

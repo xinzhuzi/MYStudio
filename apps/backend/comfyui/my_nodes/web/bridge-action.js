@@ -1,8 +1,18 @@
 // 双读注入变量:新名 MY_* 优先,旧名 MANYING_* 兼容(装机旧 asar 注入期防漂)
 export const BRIDGE_URL = (window.MY_BRIDGE_URL || window.MANYING_BRIDGE_URL || "http://127.0.0.1:17595").replace(/\/$/, "");
 
-// 1128 二期 R4-反馈:文本类弹层走官方服务薄包装(原生警告框清零)
-import { myToast } from "./ui-feedback.js";
+// 1128 二期 R4-反馈:文本类弹层走官方服务薄包装(原生警告框清零)。
+// 消费走双轨运行时读 window.MyFeedback 而非 ESM 直 import:本件会被
+// comfy-action-origin.test 以剥 export 的 CommonJS 面装进 vm 直跑,import
+// 语句装不进(ESM 报错);运行时读全局在装载顺序上亦无要求(ui-feedback.js
+// 随扩展包装载,postAction 只在用户点击时才消费)。缺席=静默降级不炸。
+function myToast(message, options) {
+  const fn = (typeof window !== "undefined" && window.MyFeedback)?.myToast;
+  if (typeof fn === "function") {
+    try { return fn(message, options); } catch (error) { return false; }
+  }
+  return false;
+}
 
 // 0924 令牌随机化:装机随机令牌不再以固定字面量内嵌(公开仓库=令牌公开)。
 // 优先级:window 注入(旧 asar 兼容)> 引擎同源 /my_bridge/config(主路径,
