@@ -286,3 +286,33 @@
 - [ ] 用户已对最新规划摘要明确说「开始」。
 - [ ] `implement.jsonl`、`check.jsonl` 各有真实条目;`python3 ./.trellis/scripts/task.py validate 11-28-stage-canvas-assets-branch-ui` 通过。
 - [ ] 真机取证时用户的 App 实例处置方式已约定(由用户退出,或经同意后正常退出)。
+
+## 终验轮记录(2026-11-28 晚;装机后核对轮读数=20:47–20:57,收官文书 21:24 复核回写)
+
+### 引擎哈希对照(md5 -q;引擎家=`/Users/zhengbingjin/Project/IP/漫影工作室/comfyui/ComfyUI/custom_nodes/my-nodes`)
+
+| 件 | HEAD@5e1e6edd1(终验基线) | HEAD@f77564728(现行) | 引擎家@19:58 基线(`engine-sync-source-1128.md` §2) | 引擎家@21:24 收官亲测 | 装机 Resources@21:24 亲测 |
+|---|---|---|---|---|---|
+| `web/stage-ui/detail.js` | `70fcb604f4b30922bfde94a6f18f0d50` | 同左(0a065122 未触碰) | `7d3a59c846f1d69ead47a38de4f9d261`(12:43 旧包态)**≠ HEAD** | `70fcb604…`**=HEAD** | `70fcb604…`**=HEAD** |
+| `web/stage-node.js` | `8b6dcf2c5d4bede78fcf80f03837b255` | `280f09bd…`(B4 二段 0a065122) | `ea05a8db7c08ad9ab9d547672cf3fa7a`(旧)**≠ HEAD** | `8b6dcf2c…`**=基线//Resources;≠现行 HEAD** | `8b6dcf2c…`**=基线;≠现行 HEAD** |
+
+- 终验轮基线(19:58)实测:引擎家 detail.js=`7d3a59c846f1d69ead47a38de4f9d261` ≠ 仓库 HEAD=`70fcb604f4b30922bfde94a6f1…`(基线档 §2 原值)。**收官复核(21:24,md5 -q 亲测):该差额已消**——装机(20:29 新包)落位时段引擎家两件被漂移回写为 Resources 新包(mtime 均 11-28 20:29:25;机理=`engine-sync-source-1128.md` §1 spawn/收编前补同步,装机冒烟拉引擎时投递)。`r3-readings.md` §6 备注「本机引擎家仍为 12:43 旧版」据此更正。
+- stage-node.js 现行 HEAD 已被 B4 二段(0a0651229,主会话本轮)前移至 `280f09bd…`——装机面(Resources+引擎家)仍=5e1e6edd1 基线,**落后一段,候用户令再打包或热覆盖**(见上「用户三报·B4 根治记录」交付待办)。
+- 远端引擎(192.168.0.101:17000,终验实例实际承载):detail.js=`70fcb604`=HEAD;stage-node.js=`15f60814`=4a791d22 版(**缺 M4/f7caa07a,更缺 B4 二段**)——AC5/AC6 复验前置=远端 my-nodes 同步到 HEAD(远端有单在跑勿动)。
+- Resources 第三件:`分镜工作流.json`=`ee7e418f143efd32ba8d732bf57f260f`==HEAD(收官亲测,两血统同值)。
+
+### 复验与装机后逐条结果
+
+| AC | 轮次 | 结果 | 读数依据 |
+|---|---|---|---|
+| AC4 | 装机后核对 | **通过** | 第一行六节点 y=100、步距 960×5;衍生资产 [160,960] 剧本下方;MY_FLOW 六边链+资产分支与模板逐条一致;`shots/r1-after.png`;`r3-readings.md` §6 |
+| AC12 | 装机后核对 | **通过** | `.ms-statusrow`=「阻塞 19 镜」(非「有失败」),进度行「视频 0/19 配音 19/19」;`shots/r1a-after.png`;`r3-readings.md` §6 |
+| AC7 | 装机后核对 | **通过**(复验轮未做,结论出自装机后轮) | 四模式面板 1872×1002@(24,24)=视口 1920×1050−48 差 0;`.dt-col dd` max-width=518.4px=72ch;`shots/r3-after-1~4.png`;`r3-readings.md` §6 |
+| AC10 | 装机后核对 | **Mac 腿通过;Win 未部署**(整条未勾) | Resources 三件 md5==HEAD@终验基线(上表;stage-node.js 现行 HEAD 已前移,见上) |
+| AC5 | 复验 | **未做** | 远端引擎 stage-node.js=15f60814(缺 M4/B4 二段),点击前后读数未量 |
+| AC6 | 复验 | **未做** | 同 AC5;展开可读/正文可滚/注入随内容真机读数未量 |
+| AC8 | 复验 | **未做** | 真机点验(✕/Esc/点外、清单→单镜→返回、动作钮/混音下拉)未做;机器腿 node --test 25/25 维持 |
+
+### 打包装机结论
+
+装机=**完成**(build-mac.sh 20:29 新包;Resources==HEAD@5e1e6edd1,引擎家已回写同基线);装机后核对 **AC4/AC12/AC7 通过、AC10 Mac 腿通过**(装机后轮 20:47–20:57 读数+截图=`r3-readings.md` §6、`shots/r1-after·r1a-after·r3-after-1~4`)。**复验 AC5/AC6/AC8 未做**(前置=远端 my-nodes 同步到 HEAD);AC10 Win 腿未部署;AC11 未执行(本轮无 `verify:installed` 读数;装机已发生,其触发条件已满足,仍候令跑)。装机后用户三报 B4→根治 0a0651229 已入库但**未装机**,装机面落后现行 HEAD 一段。第一期 13 条已勾 8(AC0–AC4、AC7、AC9、AC12);AC13–AC15 属第四期方向级,未动。
