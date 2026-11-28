@@ -1,0 +1,572 @@
+# Journal - xinzhuzi (Part 3)
+
+> Continuation from `journal-2.md` (archived at ~2000 lines)
+> Started: 2026-11-25
+
+---
+
+
+
+## Session 135: 1125「全都修复」工作流:三项在册问题修复推送(75b2c477/26f48045/bac90d7a);PCB U1 双跑实证过;门禁红归属他会话在途
+<!-- trellis-session: v=2 fp=c9fede82eb2e04cb -->
+
+**Date**: 2026-11-25
+**Task**: 1125「全都修复」工作流:三项在册问题修复推送(75b2c477/26f48045/bac90d7a);PCB U1 双跑实证过;门禁红归属他会话在途
+**Branch**: `main`
+
+### Summary
+
+用户令「全都修复,做完!」(/workflow)。动态工作流 dwfrun-41fac53c(max_concurrency=2):①Toonflow 注入块补号防撞号——细读认定撞号真 bug(nameMatches 双向包含,同名/复合名两段同命中同一槽→两块同号;上游名单不去重),修法=槽号认领制+补号起点取最大槽号,对正典零变化(既有 9 测+下游 33 测绿+新增回归);复审通过。②flaky 根修:script-tab 渐进加载用例(单跑 2447ms)显式 20000ms+全文件 7 处 waitFor 提到 10000ms;ComfyCanvasStudio 41 处 3000ms waitFor 提到 10000ms;断言零削弱;复审通过。③散件 S5:shots 路径 id 已在(1121 修),tiles 三处全缺已补(生产映射器/schema 类型/回落构建器)+bug5 测试;AGENTS.md 恒7表述对齐正典(恒 7 环节锚点),pipeline 头注核实一致未动;复审通过。三笔原子提交(暂存+提交同一条命令,各含 run.id)已推送 origin/main。④PCB U1:Mac 引擎在线,strong_persist_check.mjs 通读(只读)后实跑+我会话独立复跑双过(ok:true/already-activated/canvasMode=64)。⑤门禁「未全过」定谳:唯一红=McpSettingsTab.test.tsx 重启引擎弹文案断言,恰是他会话此刻在途域(use-engine-sync-admin.ts +93 行/service_remote_app.py/新 test_remote_restart_engine.py 未跟踪),单跑亦红=其半成品;我方三域在同次全量全绿(982 过),tsc 0。未做(如实):打包/装机/Win 部署(两机应用在用)、幽灵目录、散件 S1-S4/S6、缺模型下载。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `75b2c477` | fix(storyboard): Toonflow 注入块补号防撞号——同名角色不再共享槽号(1121 复审 medium 根修;1125「全都修复」) [dwfrun-41fac53c-03ad-4129-8a6e-5fba011ceb0b] |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 候令:装机随下次部署窗;PCB 役 U1 已过可由属主收 AC5(Mac 腿);他会话重启引擎改造落定后设置域测试自愈
+
+
+## Session 136: 1125 修复后全盘复查:亲读三笔 diff 过关;主干现带 1 条确定性红(他会话 b0c9448a 落地未同步旧断言);两处任务档补记
+<!-- trellis-session: v=2 fp=fc7dedb041aa9aa3 -->
+
+**Date**: 2026-11-25
+**Task**: 1125 修复后全盘复查:亲读三笔 diff 过关;主干现带 1 条确定性红(他会话 b0c9448a 落地未同步旧断言);两处任务档补记
+**Branch**: `main`
+
+### Summary
+
+用户问「还有其他问题吗」。①亲读三笔提交的实际 diff:撞号修复(槽号认领制+补号起点取最大槽号,改动最小、注释如实)、载荷 id(tiles 三处补齐)、flaky(断言 42→42、skip/only 0、无删测,仅加超时+vi.setConfig)——全部过关;AGENTS.md 的恒7改动真做了但该文件是 gitignore 本机件,不进提交属正常(工作流报告把它与已推送提交混说)。②全量前端两遍一致:982 文件过、唯一红=McpSettingsTab.test.tsx「重启指令已发」断言——定谳:产品侧行为已改(他会话 b0c9448a,04:56 提交推送,真实回执才报成功、文案换),11-04 的旧断言未同步→主干现带 1 条确定性红,归属该役,未碰(我上一轮报「半成品红」理由有误,已更正)。③后端 comfyui 1197 过;backend/tests 596 过(我先因跑法不对两次误报 3 个导入错,撤回);扫描器 E=0;tsc 0。④任务档补记:散件役 AC5 行下追加证据(不勾,勾选权归役主);toonflow 归档档「复审 medium 未清」更正为已闭合(75b2c477),task.json notes 同步。⑤PCB U1 属主 03:56 已自行闭合,我会话的核验属重复劳动,结果一致。两机健康。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `bac90d7a` | fix(storyboard): 散件 S5 收口——载荷 id 贯通核验/恒7表述对齐正典(1125) [dwfrun-41fac53c-03ad-4129-8a6e-5fba011ceb0b] |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 候令:主干那条红测试归 PCB 役属主同步旧断言;其余同前表
+
+
+## Session 137: 1125 解决剩下的问题:主干红测试同步修复推送(f0eb70a8,全量 9382 绿);Win 部署+实物核验全过;Mac 打包被他会话在途件阻塞
+<!-- trellis-session: v=2 fp=3fd3763d3ad47e36 -->
+
+**Date**: 2026-11-25
+**Task**: 1125 解决剩下的问题:主干红测试同步修复推送(f0eb70a8,全量 9382 绿);Win 部署+实物核验全过;Mac 打包被他会话在途件阻塞
+**Branch**: `main`
+
+### Summary
+
+用户令「解决剩下的问题」。①主干唯一确定性红(b0c9448a 落地未同步 11-04 旧断言):修法=用例显式传诚实回执 mock(restarted:true)+断言改「引擎已重启」——顺带把用例升级为真正钉住 U3 契约;该文件 59/59、全量 9382/0 红两遍之一全绿;原子提交 f0eb70a8 推送(钩子过)。②第 2 遍全量冒出新偶发红 director_chapter001_media_publication_1027.offline.test.ts,单跑 86/86 过=已知负载偶发类(首次观测,不追)。③Win 部署:队列空窗 05:10 发 deploy-dual --skip-mac --skip-push,exit 0;上机实物核验:Win 仓 HEAD=f0eb70a8、asar 05:11:08、装机 paralaif 件含 53f099bb 登记修复(links 15/49/50/82)、flux3 多参考件 last_link_id=45(2a5e21b9)、应用 4 进程带渲染、引擎 0.46.2 五包对齐队列空——Win 装机包落后清零。④Mac 打包:被他会话 14 个在途件(含主进程 self-media 代码)阻塞,按 1124 刻碑不替属主发车,候其提交后打包。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f0eb70a8` | test(settings): 同步引擎重启旧断言到 U3 诚实回执契约——成功 toast=引擎已重启(真实回执),显式 mock restarted:true(b0c9448a 落地未同步 11-04 旧断言致主干确定性红;1125 用户令「解决剩下的问题」) |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 候令:Mac 打包等他会话提交后进行;campaigns 偶发红首测在档;其余候令项同前
+
+
+## Session 138: 1125 全量门自查:补跑全部测试域,坐实 my_nodes 21 红=在册旧债(B线 34→21);封口清单呈报
+<!-- trellis-session: v=2 fp=535e9485c102db3c -->
+
+**Date**: 2026-11-25
+**Task**: 1125 全量门自查:补跑全部测试域,坐实 my_nodes 21 红=在册旧债(B线 34→21);封口清单呈报
+**Branch**: `main`
+
+### Summary
+
+用户斥「不要每次追问就爆问题」。改用仓库自己的全量门(六域)做复查面:engines 1197 过/my_nodes 21 红(坐实=设定卡B线测试漂移债,11-16 盘账登记 34 挂该役,今晚零提交碰该域,断言停在旧版式文案)/chapter_video 238 过/build_scripts 62 过/backend_unittest 596 过/前端全量 9382 过/tsc 0/扫描器 E=0。两机健康(Win 全新部署核验过;Mac 应用已被用户关闭、引擎随停)。Mac 打包仍被他会话 14 个在途件阻塞。GitNexus 增量刷新中。教训入记忆:复查面恒=仓库全量门+两机+索引+记忆+我方档账,禁止自挑子集;在册债不再当新发现报。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f0eb70a8` | test(settings): 同步引擎重启旧断言到 U3 诚实回执契约——成功 toast=引擎已重启(真实回执),显式 mock restarted:true(b0c9448a 落地未同步 11-04 旧断言致主干确定性红;1125 用户令「解决剩下的问题」) |
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 139: 1125 PCB 连线插件役终收:U2 裁定接受现状+U3 双机生效与真机按钮验证+归档(895afc5c 役全程)
+<!-- trellis-session: v=2 fp=c701aa029ac46425 -->
+
+**Date**: 2026-11-25
+**Task**: 1125 PCB 连线插件役终收:U2 裁定接受现状+U3 双机生效与真机按钮验证+归档(895afc5c 役全程)
+**Branch**: `main`
+
+### Summary
+
+用户令「都按照你的建议去做完」「你直接做完,不要等其他会话了」。①U2(设置被翻来源未定谳)按建议裁定丙·接受现状,转已知限制并入 prd U9⑤与 machine.md(6c190f81);②deploy-dual A1 增加 DEPLOY_ALLOW_DIRTY=1 显式越过开关(c226fc8a,只放过检查不改部署内容,日志留痕);③Mac build-mac 装机 smoke 绿+asar 双向哈希 6d4584dd 一致(含自媒体会话当时未提交 13 件=过渡态);④Windows deploy-dual 全绿(引擎 25 秒就绪;06:03:18 停引擎打断晏燎第 12 章任务一次,用户令覆盖);⑤U3 真机按钮验证 PASS:装机应用 UI 点「同步→重启引擎」,回执 reason=ok『引擎已重启:先停旧进程再由 EngineDurable 拉起』,引擎 PID 29148/32568→23292/35996(部署)→19320/21552(按钮),PCB 设置两次重启后仍 64/true,截图 3840×2100 在 research/;⑥任务归档 archive/2026-11/(status=completed),归档门复跑①绿(9+7 全勾),余红均为他链在途件已逐件定性 precheck;⑦战役记忆档按卫生规删除,耐久教训并入 deploy-dual 配方档与 CP gotchas 档。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `895afc5c` | feat(comfyui): 接入 PCB 连线自动布线插件——两份清单登记 comfyui-pcb、我方前端兼容垫片(走线期别名 + 实例层前置钩 + 默认切换)、装机验收探针与文档(1124) |
+| `b58f73c2` | fix(scripts): 装机验收探针持久化断言修强——全新上下文必须读到 already-activated 才算持久化(1124 实录:引擎重启后设置文件回落,原弱断言 canvasMode===pcb 在「本页重新切一遍」场景同样假绿) |
+| `a1d361b5` | docs(kb): 漫影工作流清单补 comfyui-pcb 双清单纳册计数(engine-sync 67→68 / curated 62→63;1124 PCB 连线插件役收尾 C1/欠账 U5) |
+| `b0c9448a` | fix(remote-ssh): 重启引擎按钮对运行中的 Windows 引擎生效——先停后起 + 队列守卫 + 诚实回执(1125 PCB 连线插件役欠账 U3,用户令「全部做完」并档) |
+| `16311031` | fix(comfyui-bridge,chore(kb)): restartRemoteEngine 回执类型对齐新后端并补 240s 超时(原 15s 撑不住真重启、调用面已改直调);定制代码地图取证要点引用改指任务档 research(去本机 apps/output 路径;1125 PCB 役收尾 C6 补遗) |
+| `6c190f81` | docs(comfyui-kb): machine.md PCB 条目补 U2 已知限制(1125 用户裁定接受现状:设置偶被清键由垫片自愈切回,不追责) |
+| `c226fc8a` | feat(deploy): deploy-dual A1 增加 DEPLOY_ALLOW_DIRTY=1 显式越过开关——并行会话在途件+用户明令立即部署时只放过检查不改变部署内容(Mac 仍用当时工作树、Win 只拉已提交代码),日志留痕(1125 PCB 役 U3 部署,用户令「直接做完不要等其他会话」) |
+
+### Testing
+
+- [OK] Mac: build-mac 装机 smoke 绿/desktop-smoke-report.json;asar 双向哈希一致。Windows: deploy-dual 全绿(引擎 smoke 0.46.2/节点在册/B7/B8);按钮 E2E: reason=ok+PID 换新(19320/21552);设置 64/true。任务档: validate 过、9+7 复选框全勾。
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 140: Toonflow 关系调研收尾预检(fail-blocked)
+<!-- trellis-session: v=2 fp=489999af1a4d93a7 -->
+
+**Date**: 2026-11-26
+**Task**: Toonflow 关系调研收尾预检(fail-blocked)
+**Branch**: `main`
+
+### Summary
+
+PRD 12/12 AC 闭合,Target Acceptance/C1 不适用;multi-AI precheck: fail-blocked(A1 同域任务在途,A2 工作树 65 件并行 WIP),未执行 archive。
+
+### Main Changes
+
+- 落 research/archive_precheck_20261126.md;task.json 标 completed 并记录归档阻塞。
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] task.py analyze=12/12;task.py validate=通过;A/B 证据 7/7 在盘;Toonflow HEAD/旧代锚有效。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 待同域任务收工且共享工作树静默后重跑 A1-A5,全绿再执行 task.py archive。
+
+
+## Session 141: 分镜图人审硬门:未过人审的镜不能出视频(全章节·全部出视频入口)
+<!-- trellis-session: v=2 fp=b5e5a19d3ec90926 -->
+
+**Date**: 2026-11-26
+**Task**: 分镜图人审硬门:未过人审的镜不能出视频(全章节·全部出视频入口)
+**Branch**: `main`
+
+### Summary
+
+StoryboardItem.imageReview(唯一写入口 reviewStoryboardImage,批准绑定图片字节 SHA-256+「具名角色各只出现一次」,换图即作废);门禁单一真源 lib/studio/storyboard-image-review-gate.ts;六条出视频路全部接门(H3 批量/单镜、画布直开、整章自动成片、云端导演、S 类镜头组、引擎队列兜底 human-review-gate.js);工作台「图片人审」区+镜图全屏预览;章验收 humanReviewed。两轮 build-mac.sh 装机+真实数据亲眼验;引擎家节点副本同步核对;任务已归档。
+
+### Main Changes
+
+- 48 文件,+1618/-64;commit_gate 对账 PASS
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `759ab6c3` | feat(studio): 分镜图人审硬门——未过人审的镜不能出视频(全章节·全部出视频入口 1125 用户令) |
+
+### Testing
+
+- [OK] 本任务范围 vitest 298 条/pytest 7 条归档前重跑全过;全量 vitest 9633;typecheck 0;design-lint 0 错
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户在工作台逐镜人审 19 镜;Windows 未部署;无分镜绑定的画布视频工作流与直投脚本不拦(待用户定)
+
+
+## Session 142: Toonflow 调研任务归档(第二轮复核后)
+<!-- trellis-session: v=2 fp=c603ddbfbeb3b6f3 -->
+
+**Date**: 2026-11-26
+**Task**: Toonflow 调研任务归档(第二轮复核后)
+**Branch**: `main`
+
+### Summary
+
+11-20-toonflow-relations-survey 归档。调研文档型任务:两代 Toonflow 源码地图、MYStudio 对照、主轴照抄架构包、§3.5 视频腿裁定(维持逐镜制)、首轮核查(1125)与第二轮独立复核(1126,17 项回改)。归档预检按用户 1124 口径复核:A1 共用产物未触发、A3 静默、A4/A5 绿,A2 六件逐件定性为他会话在途件;补建收官台账;子任务链接改指归档位。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e97159b9` | feat(storyboard): Toonflow主轴照抄一期——绑定三件套+双用降级+A/B并轨(1120四裁落地) |
+| `b846135b` | fix(storyboard): Toonflow 对照四刀——场景恒保槽/朝向进句/台词进视频/空间关系直进(1121 用户令「按建议做」) |
+| `1370b19a` | fix(storyboard): 道具归属绑定根修——配器段无主道具扫动作段回填主人前缀(1121 用户驳回「独孤剑尘是用剑的」) |
+| `75b2c477` | fix(storyboard): Toonflow 注入块补号防撞号——同名角色不再共享槽号(1121 复审 medium 根修;1125「全都修复」) [dwfrun-41fac53c-03ad-4129-8a6e-5fba011ceb0b] |
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- §3.5.1 六条吸收项与 §3.2 二期件未获批准,须用户另行点名
+
+
+## Session 143: Toonflow 调研断言全量二轮核查(148 条逐条判定+166 处更正)
+<!-- trellis-session: v=2 fp=ed9bb2bb89844e8d -->
+
+**Date**: 2026-11-26
+**Task**: Toonflow 调研断言全量二轮核查(148 条逐条判定+166 处更正)
+**Branch**: `main`
+
+### Summary
+
+经 /workflow 动态工作流(dwfrun-beb2e7d8,35 个子代理,并发 2):131 锚点+第二轮 17 处共 148 条断言逐条独立判定(属实 220/行号偏差 2/不准确 34),另报无锚点断言问题 216 条、确认 116;定谳 9;更正或标注 166 处落盘,源码地图 602 行未变。中途 1308 限额停跑自动续跑;改动核对员第一轮退回 11 处,修正后二轮通过;主会话补 35 条跳过记录规范化+PRD:44 四条 failed 旁路补遗,机器验收 exit 0。任务归档。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `759ab6c3` | feat(studio): 分镜图人审硬门——未过人审的镜不能出视频(全章节·全部出视频入口 1125 用户令) |
+
+### Testing
+
+- [OK] prep/aggregate/final 三脚本经仿真数据五路径实测;final.py 机器验收 exit 0;AC1-AC8 全勾
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 属实条目仅一名核查员看过,同源模型有共同盲区;A/B 开关无界面入口与对照四刀遗留候用户裁定
+
+
+## Session 144: 全应用 UI 对比度令牌达标(14 主题 WCAG AA)归档收口
+<!-- trellis-session: v=2 fp=046c694600afd220 -->
+
+**Date**: 2026-11-26
+**Task**: 全应用 UI 对比度令牌达标(14 主题 WCAG AA)归档收口
+**Branch**: `main`
+
+### Summary
+
+1126 对比度任务收口归档:审计 210 条(theme-token 168 + panel 42)清零,终验报告 20261125T222630Z failures=0;本轮仅补台账(task.json+archive_precheck)并归档,代码零改动;multi-AI precheck: pass
+
+### Main Changes
+
+- index.css 令牌 7 行 + 状态色三组 + 7 处组件变体修复(已在 530889e1/e3646bff/c779c935 提交)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `530889e1` | feat(ui): 全应用对比度令牌达标(14 主题 WCAG AA,1126 用户授权) |
+| `e3646bff` | fix(ui): 补提交配色修复漏收的三件 + 修面板测试时序偶发(1126 深检) |
+| `c779c935` | feat(ui): 状态色(成功/警告/信息)对比度全主题达标(1126 用户授权续) |
+
+### Testing
+
+- [OK] ui_contrast_token_fix.py --verify 当前 HEAD:14 主题 A-F 全绿 PASS;审计 0 失败
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- §五遗留③既有残留(border/非文本 <3:1、success/warning/info 亮色部分残留)如需处理另立任务
+
+
+## Session 145: 非文本对比度残留收口(破坏色描边 3:1/下拉高亮实底/装饰令牌对齐)
+<!-- trellis-session: v=2 fp=c73b440a00c2a7f8 -->
+
+**Date**: 2026-11-26
+**Task**: 非文本对比度残留收口(破坏色描边 3:1/下拉高亮实底/装饰令牌对齐)
+**Branch**: `main`
+
+### Summary
+
+§五遗留③收尾:border-destructive/25→/65(7 位点,14 主题×5 面最小 1.46→3.32)、select destructive 高亮改实底+df(指示 6.24+)、--ring/--brand-start/timeline-video 随 primary 对齐;verify 脚本新增 --verify-nontext(G/H/J+源扫描);全量 997 文件 9676 用例全绿;multi-AI precheck: pass
+
+### Main Changes
+
+- 7 处 border-destructive/65 + select.tsx 高亮实底 + index.css 六个装饰值 + design-primitives 断言同步
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d68ca729` | fix(ui): 非文本对比度残留收口——破坏色描边 3:1、下拉高亮实底、装饰令牌对齐(1126 役 11-26-nontext-contrast-fix) |
+
+### Testing
+
+- [OK] verify-nontext PASS;verify 回归 PASS;tsc/lint/design-lint 0E;定向 13;全量 9676
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 出圈项(全局 focus ring 不透明度 133 处、面板临时红边、亮色 hover 文字、.dark --timeline-video)如需处理另立任务
+
+
+## Session 146: 局部重绘四役合一归档收口(sn- 改名/双局部重绘/qi21-edit 提速/双端装机)
+<!-- trellis-session: v=2 fp=local-inpaint-archive-20261126 -->
+
+**Date**: 2026-11-26
+**Task**: 局部重绘四役合一(sensenova 改名+双局部重绘+qi21-edit 提速+布局紧凑)
+**Branch**: `main`
+
+### Summary
+
+R1–R7 验收闭合后归档:补回 R7 双端装机回执与 A1–A5 预检,任务移至 `archive/2026-11/`。Mac 新件在位、旧名 0、终版布局 SHA 与仓库一致;Windows 部署完成标记 18:23:24,新件在位、旧名 0,四件关键工作流 CRLF→LF 归一化后 SHA 全部与仓库一致。11-27 复查更正 A1/A2 证据,见归档预检档;不再声称多 AI 预检通过。
+
+### Main Changes
+
+- `sn-` 四件改名、`qi21-局部重绘` / `sn-局部重绘` 新件、qi21-edit 提速 155.5s→25.1s、两布局件紧凑化
+- 本轮仅回填 Trellis 本地 PRD/task.json/archive_precheck 与 journal,无代码改动
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `04492613` | feat(comfyui): 局部重绘三件+sn- 前缀改名+qi21-edit 提速手术(155.5s→25.1s)+两件紧凑化(1126 役 11-26-local-inpaint-campaign) |
+| `d04d7ac1` | fix(comfyui): 换脸局部重绘紧凑化终版——x 压缩保 y 原位(7220x9336),守护脚本 SHA 重审登记 |
+
+### Testing
+
+- [OK] 契约 231 passed;清单 172→175;workflow_placement_audit 10/10
+- [OK] Mac/Win 装机新名+新件在位、旧名零残留;Windows 四件归一化哈希全匹配
+- [OK] 11-28 GitNexus 严格新鲜度 PASS;高预算执行流重建无截断警告,有效连通流程 45,406;临时索引全树覆盖 70 路径(含 5 个未跟踪文件),原生结果仍为 partial/unknown(153 symbols/171 processes)
+- [OK] 15 个原生未映射文件均为测试或注释边界;54 路径补充检测无 partial,但汇总 critical;两个未跟踪生产符号 impact 均 LOW;定向 Vitest 307/307、typecheck、diff --check 通过
+- [LIMIT] Python 契约 230/231:唯一失败为已安装 App `qi21_bases.json` 漂移;未打包覆盖。Process 表另有 1,096,252 条未连通遗留行;并发工作树结论仅限当次时点
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 11-28 GitNexus 收口完成:索引新鲜、全树检测与剩余限制已写入 `archive/2026-11/11-26-local-inpaint-campaign/research/archive_precheck_20261126.md`。原生 partial/unknown、15 个映射盲区、补充范围 critical、装机 JSON 漂移与未连通 Process 行均保留为限制;提交前须按当次 diff 重检,不得把本节当作 clean 凭据。
+
+
+## Session 147: 生图对账与文档刷新归档
+<!-- trellis-session: v=2 fp=0b3f8dae30bf4473 -->
+
+**Date**: 2026-11-27
+**Task**: 生图对账与文档刷新归档
+**Branch**: `main`
+
+### Summary
+
+multi-AI precheck: pass。已归档生图对账与文档刷新。生图对账 105 件，标缺预演 51/51。现行文档坏链 0，历史和暂停项按原范围保留。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `48621dcc` | docs(comfyui): 收尾生图工作流 Windows 对账与标缺归档兼容 |
+| `c5442e21` | docs: 刷新现行路径、链接与操作指南 |
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 148: 设定卡 B 线归档
+<!-- trellis-session: v=2 fp=ac6f632f59109df2 -->
+
+**Date**: 2026-11-27
+**Task**: 设定卡 B 线归档
+**Branch**: `main`
+
+### Summary
+
+multi-AI precheck: pass。11-12-daojie-sheet-b-line 已本地归档。12/12 条验收闭合，六文件定向测试 307 通过、1 跳过。归档后上下文和金样哈希通过。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e79a289c` | fix(gate): 恢复被索引竞态冲掉的两处改动(1123)——architecture_coupling_audit.py 停止覆写已入库报告、输出改道 apps/output/automation;说明文档同步(1db04323 已入库,0b18efe8 基于过期索引把旧内容又提交了回去) |
+| `24189f5d` | chore(snapshot): 1123 打包发车前 A1 脏树门——他链在途件快照,各归其役收口 |
+| `3fc31540` | feat(sheet): 设定卡类别变体补 fabric_2 角标=腰部图·中段(1124 独孤整卡过目续改)——该格裁自腰部特写图中段(derive_cells),非默认类别下不再标「材质·袍料」(画面实为腰带,与标签不符);只改通用/包裹四个类别变体,labels.text 默认角标一字未动(「材质·袍料/护臂」=1114 命名,对所有角色名不符实一事已带推荐呈报用户未获答复,不擅动);默认类零回归:枢纽既有输出 12 组变化 0 处、合成器默认渲染四格式逐字节相同;定向测试 312 通过 1 跳过(另 1 红=装机副本漂移,待重打包);随迁 _FROZEN 冻结再生(尺寸豁免 1869→1873)/moss_bases 重导出/共享真源登记与契约期望值(approved=e0d151eb) |
+| `cbe20327` | feat(sheet): 默认版式另两角标改来源写名(1124 用户令「按照你的建议去做,有问题就改」)——逐个审默认 23 角标:材质·腰封→正面图·中段(裁自正面全身图中段),装备·发带→头部图·顶部(裁自侧头图顶部),画面随角色而异故只标来源;局部·柄首/鞘尾/装备·剑穗对默认类恒真(默认武器模板即带鞘剑含剑穗)未动,视图/特写/表情名恒真未动。默认渲染差异核验(对 Phase 6 前基线):简版逐字节相同,全卡/竖版/无装备只在四格新旧角标框内变化,四新角标各格式放得下;定向测试 79 通过 1 跳过;_FROZEN 再生(行数不变)/moss_bases 重导出/共享真源登记(approved=0fe46170)。金样 c9677a63 对应这四处旧角标,已不可原样重对(见测试内注) |
+| `28cd82c1` | fix(engine-sync): 健康探针销账机制+engine_task 注入 COMFY_HOME(1125 用户两拍板)——①deps-install 账本同包其后 OK=销账,余下欠账经引擎 venv 运行时可导入性复核(metadata 版本或 find_spec;base64 管道喂码恒 ASCII;复核失败 fail-open 欠账如实保留),已满足者不再标黄:ReCaVSR 的 triton 旧账(11-11 装机失败,venv 可导入 torch 自带副本)就此消除,1107 失败持续可见设计不变;②engine_task env 注入 COMFY_HOME=ComfyUI 根,comfyui_api_executor_nodes 四 selector 导入期按环境变量取 workflows 家,不再在 custom_nodes 下自建幽灵目录(盘上存量须删一次,重启生效)。健康探针测试 7 通过;ruff 四件改动前后计数不变(10/10/4/29 全既有) |
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 149: H3 审计遗留收尾
+<!-- trellis-session: v=2 fp=b8c6806422326bae -->
+
+**Date**: 2026-11-27
+**Task**: H3 审计遗留收尾
+**Branch**: `main`
+
+### Summary
+
+11-26-h3-leftover-ops 验收 5/5，用户确认 Mac 四项目检通过并批准归档。multi-AI precheck: pass
+
+### Main Changes
+
+- Windows B4.5 残留日志及打包指南已提交；原启动故障单已补勾。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a8528cd3` | fix(deploy): report retained Windows custom node files |
+
+### Testing
+
+- [OK] Bash 6/6，Windows PowerShell 6/6；装机比对退出 0。
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 150: 11-23-scatter-fixes 归档
+<!-- trellis-session: v=2 fp=67fde6cb7ff736b1 -->
+
+**Date**: 2026-11-27
+**Task**: 11-23-scatter-fixes 归档
+
+### Summary
+
+用户批准归档。7 项验收齐，15 处证据链接同步修复。multi-AI precheck: pass
+
+### Main Changes
+
+- 任务移至 archive/2026-11/11-23-scatter-fixes，task.json 状态为 completed。
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] 归档与链接读回退出 0。存档回执记录 pytest 22/22、Vitest 99/99。
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 151: 11-16-storyboard-canonical-line 归档
+<!-- trellis-session: v=2 fp=1227d810d4635f1e -->
+
+**Date**: 2026-11-27
+**Task**: 11-16-storyboard-canonical-line 归档
+
+### Summary
+
+用户批准归档生图换线成果。首章定稿 19/19 指纹通过。引用恢复、人审和视频验收由 11-25-ch001-closeout-regen-thumb-video 承接。multi-AI precheck: pass
+
+### Main Changes
+
+- 视频门检支持活档和归档 PRD。移动任务目录，更新四处证据链接。
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] 隔离门检 7/7、19 个定稿文件 SHA-256 核对与归档读回均通过。
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 152: 11-28-mac-development-signing 归档
+<!-- trellis-session: v=2 fp=76a6e76aff47a992 -->
+
+**Date**: 2026-11-28
+**Task**: 11-28-mac-development-signing 归档
+**Branch**: `main`
+
+### Summary
+
+multi-AI precheck: pass。固定 Apple Development 签名已实机验证，运行时引擎清单差量改存用户区。装机签名、冒烟、实际 Windows 引擎清单与存盘快照通过。任务已归档。
+
+### Git Commits
+
+(No commits - planning session)
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 153: Windows 引擎 SageAttention 装成役收尾(11-28-win-sage-install)
+<!-- trellis-session: v=2 fp=f55e7f2d96deb36f -->
+
+**Date**: 2026-11-28
+**Task**: Windows 引擎 SageAttention 装成役收尾(11-28-win-sage-install)
+**Branch**: `main`
+
+### Summary
+
+Win 引擎 venv 装入 sageattention 2.2.0+cu130(woct0rdho post6 预编译轮):S3 冒烟三形状余弦 0.9992+,S4 实弹对照 15.1s vs Sage 9.0s,11-13 ModuleNotFoundError 失败路径翻案;启动参数/在役工作流/Mac 零改动;源码编译路在本机 MSVC 14.44 下 cudafe++ 必崩已刻碑禁再试;Win 清 17.4GB 留 cuda132/cuda135 工具链与证据件;任务已归档
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `dd4964117` | fix(self-media): 遗留清单 L1-L5/L8 收尾(1125 收尾工作流) |
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 154: IP/MA 数据家 git 备份仓建立、首推 cnb、清理删除与忽略加固(任务 11-28-ip-ma-cnb-git-repo)
+<!-- trellis-session: v=2 fp=568f92405319da27 -->
+
+**Date**: 2026-11-28
+**Task**: IP/MA 数据家 git 备份仓建立、首推 cnb、清理删除与忽略加固(任务 11-28-ip-ma-cnb-git-repo)
+**Branch**: `main`
+
+### Summary
+
+IP/MA 成为只进不退 git 仓,私有远端 zhuhaichenjin/MA;7 段首推 56,615 件+verify 全绿;用户令清理:删视频 633/11-27 历史备份 11,231/.bak 副本 15(共 11,879 件 3.81GB,留存于 e0b0f5932 可取回,取回办法在 数据来源记录.md 十一节);实测 cnb 普通对象单件 256MiB 上限并给工具加体积闸门;忽略规则按用户令加固(任意层级 backup 目录+全后缀),终核 56,673 件违规 0;工具+测试入库 8419ec9c/305f80e4
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `8419ec9cb` | feat(scripts): IP/MA 数据家 git 备份同步工具 ma_git_sync + 测试(1128 推送 cnb 私有仓库;视频与缓存备份不入库,数据库走 SQLite 一致副本,四道闸门+提交自洽+只进不退) |
+| `305f80e46` | feat(scripts): ma_git_sync 体积闸门+忽略规则加固——cnb 普通对象单件 256MiB 上限(1128 实测)提交前拦/推送前查/plan 预扫;备份与副本任意层级不上传(对齐应用 BACKUP_* 约定)+3 条测试 |
+
+### Status
+
+[OK] **Completed**

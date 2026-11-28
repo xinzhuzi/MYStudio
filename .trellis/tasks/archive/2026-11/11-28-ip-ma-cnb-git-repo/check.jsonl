@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/guides/live-store-no-direct-write-guide.md", "reason": "核对实现没有违反在用存盘红线与数据安全门"}
+{"file": ".trellis/spec/guides/verification-loop-guide.md", "reason": "六道门与验收报告格式"}
+{"file": ".trellis/spec/guides/pre-deploy-verification-gate-guide.md", "reason": "远程操作五验是否做全"}
+{"file": ".trellis/tasks/11-28-ip-ma-cnb-git-repo/research/cnb-platform-facts-1128.md", "reason": "核对凭据来源、可见性与额度口径与事实一致"}
+{"file": ".trellis/tasks/11-28-ip-ma-cnb-git-repo/research/ma-inventory-1128.md", "reason": "核对不入库清单与密钥扫描覆盖面"}
+{"file": ".trellis/tasks/11-28-ip-ma-cnb-git-repo/research/grill-log.md", "reason": "状态转移表草稿、喜好与假设账本;核对实现没有遗漏危险转移的守卫"}
+{"file": ".trellis/tasks/11-28-ip-ma-cnb-git-repo/research/probes-1128.md", "reason": "核对实现与实测行为一致(备份限时、逐字节入库、测试清单登记)"}
