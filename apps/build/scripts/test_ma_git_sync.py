@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""ma_git_sync.py 回归网:闸门、只进不退、逐字节入库、数据库一致副本、正规路径守卫。"""
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import subprocess
+import sys
+import textwrap
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+if shutil.which("git-lfs") is None:  # LFS 链路的用例在没装 git-lfs 的机器上整文件跳过
+    pytest.skip("git-lfs not installed", allow_module_level=True)
+
+SCRIPT = Path(__file__).parent / "ma_git_sync.py"
+sys.path.insert(0, str(SCRIPT.parent))
+import ma_git_sync as m  # noqa: E402
+
+# 假密钥:只有形状,不是任何真实服务的有效凭据
+FAKE_ZHIPU = "0123456789abcdef0123456789abcdef.ABCDEFGH12345678"
+FAKE_SK = "sk-live-1234abcdefghijklmnop"
+
+
+LFS_GLOBAL = """\
+[filter "lfs"]
+\tclean = git-lfs clean -- %f
+\tsmudge = git-lfs smudge -- %f
+\tprocess = git-lfs filter-process
+\trequired = true
+[credential]
+\thelper =
+[user]
+\tname = t
+\temail = t@example.invalid
+[init]
+\tdefaultBranch = main
+"""
+
+
+@pytest.fixture
+def isolated_git(monkeypatch, tmp_path):
+    """测试进程与其子进程都用一份临时全局配置,不读也不写用户的 ~/.gitconfig。"""
+    gc = tmp_path / "gitconfig"
+    gc.write_text(LFS_GLOBAL)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gc))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "0")
+    monkeypatch.delenv("CNB_TOKEN", raising=False)
+    monkeypatch.delenv("MYSTUDIO_PROJECT_DIR", raising=False)
+    isolated_git.gc = gc
+    return isolated_git
+
+
+def make_repo(tmp_path, files=None):
+    """用工具的 init 建一个数据家替身,远端是本地裸仓(不碰网络)。返回 (数据家, 裸仓)。"""
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    home = tmp_path / "home"
+    home.mkdir()
+    for rel, data in {"README.md": b"x\n", **(files or {})}.items():
+        target = home / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    code = m.main(["init", "--root", str(home), "--repo", "demo", "--remote-url", "file://%s" % remote])
+    assert code == 0
+    return home, remote
+
+
+def head_of(remote) -> str:
+    return subprocess.run(["git", "-C", str(remote), "rev-parse", "refs/heads/main"],
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+# ---------- 纯函数 ----------
+
+def test_resolve_root_precedence(tmp_path):
+    with pytest.raises(m.EnvError):
+        m.resolve_root(None, {}, str(tmp_path))
+    assert m.resolve_root(str(tmp_path), {"MYSTUDIO_PROJECT_DIR": "/nonexistent"}, str(tmp_path)) == str(tmp_path)
+    assert m.resolve_root(None, {"MYSTUDIO_PROJECT_DIR": str(tmp_path)}, str(tmp_path)) == str(tmp_path)
+
+
+def test_find_secret_hits_flags_real_shapes_only():
+    text = ("KEY='%s'\n" % FAKE_ZHIPU +                    # 1 命中:不带前缀的大写变量名(1.2 原文漏拼接号,补 +,语义不变)
+            'token = os.environ["T"]\n' +                  # 2 不命中:环境变量引用
+            'api_key = "%s"\n' % FAKE_SK +                 # 3 命中
+            '{"key": "storyboards"}\n' +                   # 4 不命中:业务域键名(真实语料里的误报)
+            "Authorization: Bearer %s\n" % ("x" * 30))     # 5 命中
+    hits = m.find_secret_hits(text.encode())
+    assert {1, 3, 5} <= {h[1] for h in hits}
+    assert not ({2, 4} & {h[1] for h in hits})
+    assert m.find_secret_hits(b"plain text\n" * 20) == []
+    own = m.find_secret_hits(b"cfg\n" * 6 + b"v=s3cr3t-literal-value-xyz\n", extra_literals=["s3cr3t-literal-value-xyz"])
+    assert [h[1] for h in own] == [7]
+
+
+def test_control_file_texts():
+    assert m.GITATTRIBUTES_TEXT.splitlines()[0] == "* -text"
+    lfs_lines = [ln for ln in m.GITATTRIBUTES_TEXT.splitlines()[1:] if ln.strip()]
+    assert lfs_lines and all(ln.endswith("filter=lfs diff=lfs merge=lfs -text") for ln in lfs_lines)
+    assert "three-artifacts/tools/probe_private4.sh" in m.GITIGNORE_TEXT
+    assert ".DS_Store" in m.GITIGNORE_TEXT
+    assert "/backups/" in m.GITIGNORE_TEXT and "*.mp4" in m.GITIGNORE_TEXT
+    assert "[mM][pP]4" not in m.GITATTRIBUTES_TEXT          # 视频不走 LFS:整体不入库
+
+
+def test_git_allowlist_excludes_everything_that_rewrites_the_worktree():
+    for bad in ("checkout", "reset", "clean", "stash", "rebase", "merge", "pull", "rm", "mv", "switch", "restore"):
+        assert bad not in m.ALLOWED_GIT
+    with pytest.raises(m.EnvError):
+        m.run_git(".", "checkout", "--", ".")
+    with pytest.raises(m.EnvError):
+        m.run_git(".", "push", "--force", "origin", "main")
+
+
+def test_no_hardcoded_paths():
+    assert "/Users/" not in SCRIPT.read_text(encoding="utf-8")
+
+
+# ---------- 在临时仓库上跑真流程 ----------
+
+def test_crlf_file_is_committed_byte_for_byte(tmp_path, isolated_git):
+    isolated_git.gc.write_text(LFS_GLOBAL + "[core]\n\tautocrlf = input\n")   # 模拟本机全局的 autocrlf=input
+    home, _ = make_repo(tmp_path, {"keep.txt": b"a\r\nb\r\n"})
+    m.run_git(str(home), "add", "-A")
+    assert m.run_git_bytes(str(home), "show", ":keep.txt") == b"a\r\nb\r\n"
+    # 1.2 原文的期望清单漏了 make_repo 预置的 README.md(与真实数据家一致,init 只多出三项,见 2.3 口径),补上
+    assert sorted(p.name for p in home.iterdir()) == [".git", ".gitattributes", ".gitignore", "README.md", "keep.txt"]
+
+
+def test_push_blocked_by_a_secret_and_remote_untouched(tmp_path, isolated_git):
+    home, remote = make_repo(tmp_path)
+    assert m.main(["push", "--root", str(home)]) == 0
+    before = head_of(remote)
+    (home / "probe.sh").write_text("#!/bin/bash\nKEY='%s'\n" % FAKE_ZHIPU)
+    assert m.main(["push", "--root", str(home)]) == 1
+    assert head_of(remote) == before
+    assert (home / "probe.sh").read_text().splitlines()[1] == "KEY='%s'" % FAKE_ZHIPU   # 文件原样留在工作区
+
+
+def test_store_consistency_gate(tmp_path, isolated_git):
+    store = "store/studio-workflow"
+    shard = store + "/chapters/chapter-001/a-001-aaaa.json"
+    manifest = store + "/manifest.json"
+    home, remote = make_repo(tmp_path, {manifest: json.dumps({"shards": [shard[len(store) + 1:]]}).encode(), shard: b"{}"})
+    assert m.main(["push", "--root", str(home)]) == 0
+    before = head_of(remote)
+    (home / manifest).write_text(json.dumps({"shards": ["chapters/chapter-001/gone-001-bbbb.json"]}))
+    assert m.main(["push", "--root", str(home)]) == 1
+    assert head_of(remote) == before
+
+
+def test_copy_of_the_repo_refuses_to_push(tmp_path, isolated_git):
+    home, remote = make_repo(tmp_path)
+    assert m.main(["push", "--root", str(home)]) == 0
+    before = head_of(remote)
+    copy = tmp_path / "home (副本)"
+    shutil.copytree(home, copy)
+    (copy / "later.txt").write_text("made in the copy\n")
+    assert m.main(["push", "--root", str(copy)]) == 1
+    assert head_of(remote) == before
+
+
+def test_missing_control_file_is_restored(tmp_path, isolated_git):
+    home, _ = make_repo(tmp_path, {"pic.png": b"\x89PNG" + b"\0" * 64})
+    (home / ".gitattributes").unlink()
+    assert m.main(["plan", "--root", str(home)]) == 0
+    assert (home / ".gitattributes").read_text() == m.GITATTRIBUTES_TEXT
+    m.run_git(str(home), "add", "-A")
+    assert m.run_git_bytes(str(home), "show", ":pic.png").startswith(b"version https://git-lfs.github.com/spec/v1")
+
+
+def test_repo_config_drift_is_repaired(tmp_path, isolated_git):
+    """仓库本地配置是 R16 的第三个控制文件(评审#2):被改动/缺失要自动写回建仓值。"""
+    home, _ = make_repo(tmp_path)
+    m.run_git(str(home), "config", "--local", "core.autocrlf", "input")            # 改动
+    m.run_git(str(home), "config", "--local", "--unset", "filter.lfs.required")    # 删关键位
+    assert m.main(["plan", "--root", str(home)]) == 0
+    assert m.run_git(str(home), "config", "--local", "--get", "core.autocrlf").strip() == "false"
+    assert m.run_git(str(home), "config", "--local", "--get", "filter.lfs.required").strip() == "true"
+
+
+def test_videos_and_backups_stay_out(tmp_path, isolated_git):
+    home, _ = make_repo(tmp_path, {
+        "backups/store/x.json": b"{}",
+        "a/clip.mp4": b"\0" * 32,
+        "store/props.json.bak-guiyuan-1126": b"{}",
+        "novel/ch.pre-1128-append": b"",
+        "keep.wav": b"\0" * 16,
+    })
+    assert m.main(["push", "--root", str(home)]) == 0
+    files = set(m.run_git(str(home), "ls-files").splitlines())
+    assert "a/clip.mp4" not in files                     # 视频不上传(用户裁定)
+    assert "backups/store/x.json" not in files           # backups/ 不上传(用户裁定)
+    assert "store/props.json.bak-guiyuan-1126" not in files
+    assert "novel/ch.pre-1128-append" not in files
+    assert "keep.wav" in files                           # 音频照常入库
+
+
+def test_nothing_to_push_is_a_clean_zero(tmp_path, isolated_git):
+    home, _ = make_repo(tmp_path)
+    assert m.main(["push", "--root", str(home)]) == 0
+    assert m.main(["push", "--root", str(home)]) == 0
+    assert m.run_git(str(home), "status", "--porcelain") == ""
+
+
+def test_unpushed_commit_is_resumed_by_next_push(tmp_path, isolated_git):
+    """已提交未推(评审#1):重跑 push 必须续推到远端指针=本地,不许误报「无变化」。"""
+    home, remote = make_repo(tmp_path)
+    assert m.main(["push", "--root", str(home)]) == 0
+    (home / "later.txt").write_text("committed but not pushed\n")
+    m.run_git(str(home), "add", "-A")
+    m.run_git(str(home), "commit", "-m", "manual")
+    local = m.run_git(str(home), "rev-parse", "HEAD").strip()
+    assert head_of(remote) != local                       # 本地领先,远端落后
+    assert m.main(["push", "--root", str(home)]) == 0     # 重跑即续(design §5)
+    assert head_of(remote) == local                       # 续推后远端指针 = 本地提交
+    assert m.main(["push", "--root", str(home)]) == 0     # 追平后再跑才是「无变化」
+
+
+def test_second_run_at_the_same_time_is_refused(tmp_path, isolated_git):
+    home, _ = make_repo(tmp_path)
+    (home / ".git" / "ma-sync").mkdir(exist_ok=True)
+    (home / ".git" / "ma-sync" / "lock").write_text("%d" % __import__("os").getpid())   # 自己的进程号 = 活锁
+    assert m.main(["push", "--root", str(home)]) == 1
+
+
+def test_remote_must_be_private(tmp_path, isolated_git, monkeypatch):
+    home, _ = make_repo(tmp_path)
+    url = "https://cnb.cool/zhuhaichenjin/demo"
+    m.run_git(str(home), "remote", "set-url", "origin", url)
+    m.run_git(str(home), "config", "ma-sync.remote-url", url)
+    m.run_git(str(home), "config", "credential.https://cnb.cool/zhuhaichenjin.password", "dummy")
+    monkeypatch.setattr(m, "remote_visibility", lambda token, repo_path: {"visibility_level": "Public"})
+    assert m.main(["push", "--root", str(home)]) == 1
+    monkeypatch.setattr(m, "remote_visibility", lambda token, repo_path: None)
+    assert m.main(["push", "--root", str(home)]) == 1
+    monkeypatch.setattr(m, "remote_visibility", lambda token, repo_path: {"visibility_level": "Private"})
+    assert m.run_git(str(home), "status", "--porcelain") == ""          # 前两次都没有留下半截提交
+
+
+def test_non_https_non_file_remote_is_refused(tmp_path, isolated_git):
+    """ssh 等其他协议远端(评审#3):init 就拒;已建仓的被远端闸门拦下,推不出去。"""
+    home = tmp_path / "home2"
+    home.mkdir()
+    (home / "README.md").write_bytes(b"x\n")
+    assert m.main(["init", "--root", str(home), "--repo", "demo",
+                   "--remote-url", "git@somehost.example:u/public-repo.git"]) == 3
+    home3, _ = make_repo(tmp_path)
+    url = "git@somehost.example:u/public-repo.git"
+    m.run_git(str(home3), "remote", "set-url", "origin", url)
+    m.run_git(str(home3), "config", "ma-sync.remote-url", url)
+    assert m.main(["push", "--root", str(home3)]) == 1
+
+
+def test_create_remote_always_asks_for_private(monkeypatch):
+    seen = {}
+
+    def fake_post(url, token, body):
+        seen["request"] = (url, body)
+        return 201, {}
+
+    monkeypatch.setattr(m, "_post_json", fake_post)
+    ok, msg = m.create_private_remote("dummy", "demo")
+    assert ok
+    url, body = seen["request"]
+    assert url == "https://api.cnb.cool/zhuhaichenjin/-/repos"
+    assert body == {"name": "demo", "description": body["description"], "visibility": "private"}
+
+
+# ---------- 数据库 ----------
+
+def test_snapshot_sqlite_is_consistent_and_bounded(tmp_path):
+    src = tmp_path / "x.sqlite"
+    con = sqlite3.connect(src)
+    con.execute("CREATE TABLE t(a)")
+    con.executemany("INSERT INTO t VALUES(?)", [(str(i),) for i in range(500)])
+    con.commit()
+    con.close()
+    dst = tmp_path / "copy.sqlite"
+    sha = m.snapshot_sqlite(str(src), str(dst))
+    assert len(sha) == 64
+    check = sqlite3.connect("file:%s?mode=ro" % dst, uri=True).execute("PRAGMA quick_check").fetchone()[0]
+    assert check == "ok"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["copy.sqlite", "x.sqlite"]   # 源目录没有多出任何文件
+    writer = sqlite3.connect(src, isolation_level=None)
+    writer.execute("BEGIN EXCLUSIVE")
+    started = time.monotonic()
+    with pytest.raises(m.Blocked):
+        m.snapshot_sqlite(str(src), str(tmp_path / "busy.sqlite"), deadline_s=1)
+    assert time.monotonic() - started < 6
+    writer.execute("COMMIT")
+    writer.close()
+
+
+def test_database_is_committed_as_a_consistent_copy_with_skip_worktree(tmp_path, isolated_git):
+    home, _ = make_repo(tmp_path)
+    db = home / "data" / "x.sqlite"
+    db.parent.mkdir()
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE t(a)")
+    con.execute("INSERT INTO t VALUES('one')")
+    con.commit()
+    con.close()
+    assert m.main(["push", "--root", str(home)]) == 0
+    assert m.run_git(str(home), "ls-files", "-v", "--", "data/x.sqlite").startswith("S ")   # S = skip-worktree
+    assert m.run_git_bytes(str(home), "show", ":data/x.sqlite").startswith(b"version https://git-lfs.github.com/spec/v1")
+    assert m.run_git(str(home), "status", "--porcelain") == ""                             # 没有永远「已修改」的噪音
+    con = sqlite3.connect(db)
+    con.execute("INSERT INTO t VALUES('two')")
+    con.commit()
+    con.close()
+    m.run_git(str(home), "add", "-A")                                                       # 普通暂存不会拿工作区文件盖掉一致副本
+    assert m.main(["push", "--root", str(home)]) == 0                                        # 再跑一次才会把新内容入库
+    oid = m.parse_pointer(m.run_git_bytes(str(home), "show", ":data/x.sqlite").decode())[0]
+    obj = home / ".git" / "lfs" / "objects" / oid[0:2] / oid[2:4] / oid
+    rows = sqlite3.connect("file:%s?mode=ro" % obj, uri=True).execute("SELECT COUNT(*) FROM t").fetchone()[0]
+    assert rows == 2

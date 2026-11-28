@@ -26,6 +26,7 @@ const REPORT_PATH = resolve(appsRoot, "output/automation/python-tests-report.jso
 const BUILD_SCRIPT_TEST_FILES = [
   "build/scripts/test_build_voice_clone_library.py",
   "build/scripts/test_daojie_ma_sync_check.py",
+  "build/scripts/test_ma_git_sync.py",
   "build/scripts/test_mix_voice_audio.py",
   "build/scripts/test_commit_gate.py",
   "build/scripts/test_preflight_gate.py",
@@ -39,11 +40,13 @@ const BUILD_SCRIPT_TEST_FILES = [
 // 逐域时长超 ×2 出 WARN 行,不拦门。
 // build_scripts:S6.5 清单 3→5 件结构性扩容,基线随实测定更新(1.01s→2.25s,
 //   同日当轮实测;扩容属合法变化,非测试腐化,不更新会让 WARN 沦为噪音)。
+// build_scripts:1128 任务 11-28-ip-ma-cnb-git-repo 扩 test_ma_git_sync.py(9→10 件),
+//   当轮实测 25.65s,基线 2.25s→25.65s(新套件跑真 git+LFS+sqlite 全流程,结构性变慢,非腐化)。
 const BASELINE_SECONDS = {
   engines: 19.33,
   my_nodes: 1.52,
   chapter_video: 2.53,
-  build_scripts: 2.25,
+  build_scripts: 25.65,
   backend_unittest: 6.961,
   trellis: 0.77,
 };
