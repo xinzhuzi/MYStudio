@@ -26,14 +26,18 @@ export function normalizeMcpHttpHeaders(
 
   const entries = Object.entries(value);
   if (entries.length === 0) return undefined;
+  const seenNames = new Set<string>();
   for (const [name, headerValue] of entries) {
+    const normalizedName = name.toLowerCase();
     if (
+      seenNames.has(normalizedName) ||
       !HTTP_HEADER_NAME_PATTERN.test(name) ||
       typeof headerValue !== "string" ||
       hasInvalidHeaderValue(headerValue)
     ) {
       throw new Error(MCP_HTTP_HEADERS_ERROR);
     }
+    seenNames.add(normalizedName);
   }
   return Object.fromEntries(entries) as Record<string, string>;
 }

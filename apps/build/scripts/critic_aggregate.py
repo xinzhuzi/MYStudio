@@ -10,6 +10,7 @@ P4 全剧汇总器 —— 由 index.tsv + 各章报告问题行 + 连贯性卷�
 """
 import argparse
 import glob
+import math
 import os
 import re
 import sys
@@ -112,11 +113,16 @@ def main() -> int:
         print("错误:index.tsv 无数据,先跑评判", file=sys.stderr)
         return 2
     for r in rows:
-        for k in ("score", "p0", "p1", "p2", "citeRate"):
+        for k in ("score", "p0", "p1", "p2"):
             try:
                 r[k] = float(r.get(k) or 0)
             except ValueError:
                 r[k] = 0.0
+        try:
+            rate = float(r["citeRate"]) if r.get("citeRate") else None
+        except ValueError:
+            rate = None
+        r["citeRate"] = rate if rate is not None and math.isfinite(rate) and 0 <= rate <= 100 else None
         r["ep_i"] = int(r.get("ep") or 0)
 
     counts, problem_total = disease_counts(os.path.join(args.out_root, "reports"))
@@ -139,10 +145,14 @@ def main() -> int:
     repair_rank = sorted(rows, key=lambda r: (r["score"], -3 * r["p0"] - r["p1"], r["ep_i"]))[:20]
     lowest_summary = lowest_score_summary(rows)
 
-    cite_vals = [r["citeRate"] for r in rows]
+    cite_vals = [r["citeRate"] for r in rows if r["citeRate"] is not None]
+    cite_scope = (f"全部{len(cite_vals)}章" if len(cite_vals) == len(rows)
+                  else f"已核验{len(cite_vals)}/{len(rows)}章")
+    cite_summary = (f"引文真实率均值:{sum(cite_vals) / len(cite_vals):.1f}%({cite_scope})"
+                    if cite_vals else "引文率:暂无")
 
     out = [f"# 道劫剧本评判·全剧总报告", "",
-           f"- 生成时间:{time.strftime('%Y-%m-%d %H:%M:%S')} | 章数:{len(rows)} | 引文真实率均值:{sum(cite_vals) / len(cite_vals):.1f}%(全部{len(cite_vals)}章)" if cite_vals else f"- 生成时间:{time.strftime('%Y-%m-%d %H:%M:%S')} | 章数:{len(rows)} | 引文率:暂无", ""]
+           f"- 生成时间:{time.strftime('%Y-%m-%d %H:%M:%S')} | 章数:{len(rows)} | {cite_summary}", ""]
 
     out += ["## 一句话结论", "",
             f"共评 {len(rows)} 章:合理 {verdicts.get('合理', 0)} / 基本合理但需打磨 {verdicts.get('基本合理但需打磨', 0)} / 存在结构性问题 {verdicts.get('存在结构性问题', 0)};"
@@ -160,7 +170,8 @@ def main() -> int:
 
     out += ["", f"## 分数最低 {len(low_n)} 章榜", "", "| 章 | 判定 | 总分 | P0 | P1 | P2 | 引文率 |", "|---|---|---|---|---|---|---|"]
     for r in low_n:
-        out.append(f"| {r['ep']} | {r.get('verdict', '')} | {r['score']:.0f} | {r['p0']:.0f} | {r['p1']:.0f} | {r['p2']:.0f} | {r['citeRate']:.0f}% |")
+        cite_cell = f"{r['citeRate']:.0f}%" if r["citeRate"] is not None else "未核验"
+        out.append(f"| {r['ep']} | {r.get('verdict', '')} | {r['score']:.0f} | {r['p0']:.0f} | {r['p1']:.0f} | {r['p2']:.0f} | {cite_cell} |")
 
     out += ["", f"## P0 热区章节 Top{len(p0_hot)}", "", "| 章 | 判定 | 总分 | P0 | P1 |", "|---|---|---|---|---|"]
     for r in p0_hot:

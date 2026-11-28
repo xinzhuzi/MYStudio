@@ -132,6 +132,69 @@ class AggregateCliTests(unittest.TestCase):
 
         self.assertIn("引文真实率均值:50.0%(全部2章)", report)
 
+    def test_citation_rate_average_excludes_unverified_chapters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_root = Path(tmp)
+            (out_root / "reports").mkdir()
+            (out_root / "index.tsv").write_text(
+                "ep\tverdict\tverdict_raw\tscore\tp0\tp1\tp2\tciteRate\tsecs\tmodel\tretries\n"
+                "1\t合理\t合理\t10\t0\t0\t0\t100\t1\thigh\t0\n"
+                "2\t合理\t合理\t20\t0\t0\t0\t\t1\thigh\t0\n"
+                "3\t合理\t合理\t30\t0\t0\t0\tnot-checked\t1\thigh\t0\n",
+                encoding="utf-8",
+            )
+
+            result = self.run_cli(out_root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = (out_root / "00-总报告.md").read_text(encoding="utf-8")
+
+        self.assertIn("引文真实率均值:100.0%(已核验1/3章)", report)
+        self.assertIn("| 2 | 合理 | 20 | 0 | 0 | 0 | 未核验 |", report)
+        self.assertIn("| 3 | 合理 | 30 | 0 | 0 | 0 | 未核验 |", report)
+
+    def test_citation_rate_rejects_non_finite_and_out_of_range_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_root = Path(tmp)
+            (out_root / "reports").mkdir()
+            (out_root / "index.tsv").write_text(
+                "ep\tverdict\tverdict_raw\tscore\tp0\tp1\tp2\tciteRate\tsecs\tmodel\tretries\n"
+                "1\t合理\t合理\t10\t0\t0\t0\t75\t1\thigh\t0\n"
+                "2\t合理\t合理\t20\t0\t0\t0\tNaN\t1\thigh\t0\n"
+                "3\t合理\t合理\t30\t0\t0\t0\tInfinity\t1\thigh\t0\n"
+                "4\t合理\t合理\t40\t0\t0\t0\t-Infinity\t1\thigh\t0\n"
+                "5\t合理\t合理\t50\t0\t0\t0\t-0.1\t1\thigh\t0\n"
+                "6\t合理\t合理\t60\t0\t0\t0\t100.1\t1\thigh\t0\n",
+                encoding="utf-8",
+            )
+
+            result = self.run_cli(out_root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = (out_root / "00-总报告.md").read_text(encoding="utf-8")
+
+        self.assertIn("引文真实率均值:75.0%(已核验1/6章)", report)
+        for ep, score in ((2, 20), (3, 30), (4, 40), (5, 50), (6, 60)):
+            self.assertIn(f"| {ep} | 合理 | {score} | 0 | 0 | 0 | 未核验 |", report)
+        self.assertNotIn("nan%", report.lower())
+        self.assertNotIn("inf%", report.lower())
+
+    def test_citation_rate_reports_unavailable_when_all_chapters_are_unverified(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_root = Path(tmp)
+            (out_root / "reports").mkdir()
+            (out_root / "index.tsv").write_text(
+                "ep\tverdict\tverdict_raw\tscore\tp0\tp1\tp2\tciteRate\tsecs\tmodel\tretries\n"
+                "1\t合理\t合理\t10\t0\t0\t0\t\t1\thigh\t0\n",
+                encoding="utf-8",
+            )
+
+            result = self.run_cli(out_root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = (out_root / "00-总报告.md").read_text(encoding="utf-8")
+
+        self.assertIn("引文率:暂无", report)
+        self.assertNotIn("引文真实率均值:0.0%", report)
+        self.assertIn("| 1 | 合理 | 10 | 0 | 0 | 0 | 未核验 |", report)
+
     def run_with_failures(self, count):
         tmp = tempfile.TemporaryDirectory()
         out_root = Path(tmp.name)

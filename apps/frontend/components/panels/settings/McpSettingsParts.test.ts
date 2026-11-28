@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it } from "vitest";
+import { MCP_HTTP_HEADERS_ERROR, normalizeMcpHttpHeaders } from "@/lib/mcp-http-headers";
 import { configToDraft, parseHeaderLines } from "./McpSettingsParts";
 
 describe("MCP HTTP header form mapping", () => {
@@ -36,6 +37,15 @@ describe("MCP HTTP header form mapping", () => {
     expect(parseHeaderLines("Authorization: Bearer token:with:colons")).toEqual({
       Authorization: "Bearer token:with:colons",
     });
+  });
+
+  it("rejects case-insensitive duplicate headers at the shared boundary", () => {
+    expect(() =>
+      normalizeMcpHttpHeaders({
+        Authorization: "Bearer first-secret",
+        authorization: "Bearer second-secret",
+      }),
+    ).toThrowError(new Error(MCP_HTTP_HEADERS_ERROR));
   });
 
   it("preserves configured headers when opening the edit form", () => {
