@@ -311,11 +311,59 @@ let current = null; // {request, listData}
 let escHandler = null;
 
 // ── 1120 分镜面板退役迁引擎:单镜动作面桥提交 ─────────────────────────
-// 复制 theme.js 常量语义(不 import theme.js——它顶层挂 ComfyUI 全局,
-// node --test 直跑会炸;此处运行时才触 fetch,纯函数测试面零依赖)
-const BRIDGE_URL = ((typeof window !== "undefined"
-  && (window.MY_BRIDGE_URL || window.MANYING_BRIDGE_URL)) || "http://127.0.0.1:17595"
-).replace(/\/$/, "");
+// 1128 N1 修复:桥地址与令牌改经引擎同源路由 /my_bridge/config 现取
+// (下发 {"bridgeUrl","bridgeToken"};bridge-action.js 口径=window 注入优先>
+// 同源 config>fail-closed),不再写死本机桥端口也不再裸 fetch——裸发无
+// X-Manying-Image-Token 恒 403(阶段 A 实锤,r3 复现)。不直接 import
+// bridge-action.js:它顶层裸读 window,node --test 直跑会炸;此处运行时才触
+// fetch,纯函数测试面零依赖(旧 BRIDGE_URL 常量同款纪律)。
+let bridgeConfigPromise = null;
+
+function bridgeConfig() {
+  const win = typeof window !== "undefined" ? window : null;
+  const injected = {
+    bridgeUrl: String((win && (win.MY_BRIDGE_URL || win.MANYING_BRIDGE_URL)) || ""),
+    bridgeToken: String((win && (win.MY_BRIDGE_TOKEN || win.MANYING_BRIDGE_TOKEN)) || ""),
+  };
+  if (injected.bridgeUrl && injected.bridgeToken) return Promise.resolve(injected);
+  if (!bridgeConfigPromise) {
+    bridgeConfigPromise = fetch("/my_bridge/config")
+      .then((response) => (response.ok ? response.json() : {}))
+      .then((config) => ({
+        bridgeUrl: injected.bridgeUrl || String(config?.bridgeUrl || ""),
+        bridgeToken: injected.bridgeToken || String(config?.bridgeToken || ""),
+      }))
+      .catch(() => injected);
+  }
+  return bridgeConfigPromise;
+}
+
+// 令牌陈旧自愈(bridge-action.js bridgeFetch 同款):401/403=陈旧指纹 →
+// 作废缓存 → 重取 → 重试一次(POST 重放安全:403=请求被拒未执行)。
+function invalidateBridgeConfig() { bridgeConfigPromise = null; }
+
+async function bridgePost(url, init = {}) {
+  const doFetch = async () => {
+    const { bridgeToken } = await bridgeConfig();
+    const headers = new Headers(init.headers || {});
+    headers.set("X-Manying-Image-Token", bridgeToken);
+    return fetch(url, { ...init, headers });
+  };
+  let response = await doFetch();
+  if (response.status === 401 || response.status === 403) {
+    invalidateBridgeConfig();
+    response = await doFetch();
+  }
+  return response;
+}
+
+/** 失败文案说人话(1128 N1):网络 TypeError→可读中文;其余取 message;
+ * 永不吐 [object Object](旧实现实拍「提交失败([object Object])」)。 */
+function readableBridgeError(error) {
+  if (error instanceof TypeError) return "无法连接桥服务(宿主未启动或网络不通)";
+  const text = String(error?.message ?? error ?? "").trim();
+  return text && text !== "[object Object]" ? text : "未知错误";
+}
 
 function actStatusEl() {
   return root?.querySelector?.("[data-live='act-status']") || null;
@@ -332,7 +380,9 @@ async function submitBridgeAction(kind, note) {
   const request = current?.request || {};
   setActStatus("提交中…");
   try {
-    const response = await fetch(`${BRIDGE_URL}/comfy/bridge/actions`, {
+    const { bridgeUrl } = await bridgeConfig();
+    if (!bridgeUrl) throw new Error("桥地址未下发(/my_bridge/config 无 bridgeUrl)");
+    const response = await bridgePost(`${bridgeUrl.replace(/\/$/, "")}/comfy/bridge/actions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -343,10 +393,13 @@ async function submitBridgeAction(kind, note) {
       }),
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    if (!response.ok) {
+      const detail = typeof data?.error === "string" ? data.error : `HTTP ${response.status}`;
+      throw new Error(detail);
+    }
     setActStatus(data.duplicate ? "已提交过,等待宿主执行" : "已提交,宿主执行中");
   } catch (error) {
-    setActStatus(`提交失败(${error?.message || error})`, true);
+    setActStatus(`提交失败(${readableBridgeError(error)}),请检查宿主状态`, true);
   }
 }
 
@@ -463,8 +516,14 @@ function onRootClick(event) {
     return;
   }
   if (act === "shot-detail") {
-    showRequest({ ...(current?.request || {}), kind: "", act: "shot-detail",
+    // 1128 N2 修复:清单行下钻必须过 resolveDetailRequest 单源分派(旧实现
+    // 直拼对象进 showRequest 漏 mode——mode 停留 chapterShots,点行重渲清单,
+    // 单镜详情进不去,真机两次实锤)。分派得 mode=shot+fromList=真,
+    // 「◀ 返回镜清单」钮可回(current.listData 在清单态已缓存)。
+    const next = resolveDetailRequest({ ...(current?.request || {}),
+      act: "shot-detail",
       shotId: actEl.getAttribute("data-shot-id") || "" });
+    if (next) showRequest(next);
     return;
   }
   if (act === "asset-detail") {

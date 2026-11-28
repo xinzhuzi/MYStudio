@@ -370,6 +370,18 @@ function measureNatural(node, el) {
   return height;
 }
 
+/** 1128 B4 防御性置空:引擎前端每帧以 (widget.width ?? node.width)−2×margin
+ * 锁存部件宽,首次开浮层的选中路径曾把 ~208 瞬态宽写进 widget.width 并锁死
+ * (阶段 A 实拍 836.2→212.4,Esc 关浮层不恢复;读数实锤:置空即恢复 836.2,
+ * 写入者=引擎前端本体,不在本包)。本包从不写部件宽,挂载/刷新路径恒把自
+ * 节点上的锁存置空,让引擎每帧回退 node.width 真源;零改引擎本体。 */
+function clearWidgetWidthLatch(node) {
+  const widget = node.__myDomBody?.widget;
+  if (widget && widget.width != null) {
+    try { widget.width = null; } catch (error) { /* 引擎侧置空失败不挡渲染 */ }
+  }
+}
+
 function mountDomBody(node) {
   if (node.__myDomBody) return;
   ensureStyles();
@@ -386,6 +398,7 @@ function mountDomBody(node) {
   });
   Object.assign(state, { widget });
   node.__myDomBody = state;
+  clearWidgetWidthLatch(node); // 1128 B4:挂载路径清引擎部件宽锁存
   // 实例级静音 monolith canvas 自绘(原型 my.stage.render 保留为兜底)
   node.onDrawBackground = function () {};
   wireActions(node, el);
@@ -663,6 +676,7 @@ function installCanvasHints() {
 function renderDomBody(node) {
   const state = node.__myDomBody;
   if (!state) return;
+  clearWidgetWidthLatch(node); // 1128 B4:刷新路径清引擎部件宽锁存(保鲜链 5s 重注入即自愈)
   // 旧键 manyingStage=存量工作流兼容双读
   const payload = node.properties?.myStage ?? node.properties?.manyingStage;
   if (!payload) {

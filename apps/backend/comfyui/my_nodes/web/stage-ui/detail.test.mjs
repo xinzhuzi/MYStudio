@@ -352,3 +352,82 @@ test("1128 浮层壳样式契约:面板铺满画布区(四周各留 24px),旧的
   assert.doesNotMatch(src, /min\(720px,92vw\)/);
   assert.doesNotMatch(src, /86vh/);
 });
+
+// ── 1128 N1/N2/B4 修复钉(源码契约;阶段 A/r2-r3 读数实锤) ────────────
+
+// 按花括号配对截出函数体(只用于无嵌套字符串花括号的短函数)
+function fnBody(src, name) {
+  const start = src.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `${name} 在案`);
+  const open = src.indexOf("{", start);
+  let depth = 0;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === "{") depth += 1;
+    else if (src[i] === "}" && (depth -= 1) === 0) return src.slice(start, i + 1);
+  }
+  throw new Error(`${name} 函数体未闭合`);
+}
+
+const DETAIL_SRC = readFileSync(path.resolve(HERE, "./detail.js"), "utf8");
+
+test("1128 N1:桥提交经 /my_bridge/config 现取 bridgeUrl+令牌,写死 17595 与裸提交退役", () => {
+  // 同源 config 路由下发 {"bridgeUrl","bridgeToken"}(bridge_settings_server.py);
+  // bridge-action.js 口径:window 注入优先 > 同源 config > fail-closed
+  assert.match(DETAIL_SRC, /\/my_bridge\/config/);
+  assert.match(DETAIL_SRC, /config\?\.bridgeUrl/);
+  assert.match(DETAIL_SRC, /config\?\.bridgeToken/);
+  // 带令牌头提交(节点按钮 bridgeFetch 同款;裸发无令牌恒 403=阶段 A 实锤)
+  assert.match(DETAIL_SRC, /X-Manying-Image-Token/);
+  // 令牌陈旧指纹自愈:401/403 → 作废缓存 → 重取 → 重试一次
+  assert.match(DETAIL_SRC, /response\.status === 401 \|\| response\.status === 403/);
+  assert.match(DETAIL_SRC, /invalidateBridgeConfig\(\)/);
+  // 写死端口退役(旧 BRIDGE_URL 常量回落 127.0.0.1:17595)
+  assert.doesNotMatch(DETAIL_SRC, /17595/);
+});
+
+test("1128 N1:失败状态行说人话——错误提取助手在案,不吐 [object Object]", () => {
+  assert.match(DETAIL_SRC, /function readableBridgeError\(/);
+  const helper = fnBody(DETAIL_SRC, "readableBridgeError");
+  assert.match(helper, /instanceof TypeError/); // 网络断连 → 可读中文
+  assert.match(helper, /\[object Object\]/);    // 对象串兜底不外吐
+  // 提交失败状态行走该助手(r3 实拍旧实现吐「提交失败([object Object])」)
+  assert.match(DETAIL_SRC, /提交失败\(\$\{readableBridgeError\(error\)\}/);
+});
+
+test("1128 N2:清单行点击过 resolveDetailRequest 单源分派置 mode=shot(旧实现漏 mode 停留清单)", () => {
+  // onRootClick 的 shot-detail 分支必须过单源分派——旧实现直拼对象进
+  // showRequest,mode 停留 chapterShots → 点行重渲清单,单镜详情进不去
+  // (ui-walkthrough §8 N2:真机两次实锤,磁贴直点可进=分派路径对照)
+  const click = fnBody(DETAIL_SRC, "onRootClick");
+  const shotBranch = click.slice(
+    click.indexOf('"shot-detail"'), click.indexOf('"asset-detail"'));
+  assert.match(shotBranch, /resolveDetailRequest\(/);
+  assert.doesNotMatch(shotBranch, /kind: ""/);
+  // 分派语义钉:清单态 request 展开 + act/shotId → mode=shot+fromList
+  // (fromList=「◀ 返回镜清单」钮的渲染条件)
+  const ctx = { projectId: "p1", chapter: "chapter-001", payload: {} };
+  const listRequest = resolveDetailRequest({ kind: "storyboardTable", ...ctx });
+  const next = resolveDetailRequest(
+    { ...listRequest, act: "shot-detail", shotId: "sb-c1-007" });
+  assert.equal(next.mode, "shot");
+  assert.equal(next.shotId, "sb-c1-007");
+  assert.equal(next.fromList, true);
+  assert.equal(next.projectId, "p1");
+  assert.equal(next.chapter, "chapter-001");
+  // 返回链路在案:back-list 重置 mode=chapterShots(可回镜清单)
+  assert.match(DETAIL_SRC, /mode: "chapterShots",/);
+  assert.match(DETAIL_SRC, /data-act="back-list"/);
+});
+
+test("1128 B4:挂载/刷新路径防御性置空引擎部件宽锁存(读数实锤:置空即恢复)", () => {
+  // 引擎前端每帧以 (widget.width ?? node.width)−2×margin 锁存部件宽,首次
+  // 开浮层的选中路径把 ~208 瞬态宽写进 widget.width 并锁死(阶段 A 实拍
+  // 836.2→212.4,Esc 关浮层不恢复;置空后下一帧即恢复 836.2)。写入者不在
+  // 本包——防御性置空只在自研挂载/刷新路径清自节点锁存,不动引擎本体。
+  assert.match(STAGE_NODE_SRC, /function clearWidgetWidthLatch\(/);
+  const latch = fnBody(STAGE_NODE_SRC, "clearWidgetWidthLatch");
+  assert.match(latch, /widget\.width = null/);
+  assert.match(latch, /!= null/);
+  assert.match(fnBody(STAGE_NODE_SRC, "mountDomBody"), /clearWidgetWidthLatch\(node\)/);
+  assert.match(fnBody(STAGE_NODE_SRC, "renderDomBody"), /clearWidgetWidthLatch\(node\)/);
+});
