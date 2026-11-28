@@ -311,6 +311,12 @@
 - 探针 ② **不通**:①`import("/scripts/vue.js")` 404;②`window.Vue`/`window.ComfyVue` 均 undefined;③`dialog.showExtensionDialog({title, render:()=>HTMLDivElement})` 调用不抛错但 600ms 截屏无窗——普通 DOM render 函数不被渲染,推断需 Vue 组件形态入参。
 - 按 §8.3 回落规则「②不通 → 文本类仍走 A,富内容走 B」执行。**向用户说明的官方路径走不通原因**(汇报轮转述):本版前端(1.59.6)未把 Vue 暴露给扩展(运行时 Vue 在哈希命名的 vendor chunk 里,`/scripts/vue.js` 不存在),`showExtensionDialog` 对手工 DOM render 静默不渲染;要走官方富内容对话框须先把手工 DOM 包装成 Vue 组件(从 vendor chunk 再导出 `h()`/`defineComponent`,未验证、超第二期范围),故富内容回落自绘壳。
 
+**口径交代(评审 11-28 轮追加;与裁定/PRD 的三处解释性偏差,汇报轮向用户点明)**:
+
+1. **C5 字面 vs 分型默认态**:C5 裁定字面=「ComfyUI 画布内的弹层在第二期统一铺满规则」;本设计落的是「统一壳+分型默认态」——detail 四模式默认铺满(保 AC7 成果),picker/video/image-feed 窗口态起步、最大化钮一键铺满。UX 上「铺满可达」优于「一律铺满」(选图器/视频回看以中间态更常用),属对 C5 的解释性放宽;若用户坚持字面「一律铺满」,改默认参一行即可(§9.2.2 `maximized` 缺省)。
+2. **PRD「进行中」态**:PRD R4 后栏要求状态文字含「进行中」;本设计动作反馈行只做 submitted/done/failed 三态(收件箱无结果态,§9.2.4 已核),**「进行中」由既有 5 秒保鲜状态行承担**——宿主执行中节点载荷 `statusText` 即 running 态(r2-readings 实测在案),反馈行不重复实现,避免两行状态打架。
+3. **PRD「画布内提示气泡」**:落为提交成功 `myToast` info(「已提交·<动作中文名>」)、提交失败与终态失败 `myToast` error——成功也弹,满足「并有画布内提示气泡」字面,不只失败时。
+
 ### 9.1 R10 字号与可读性
 
 #### 9.1.1 代币重排(`theme.js:49-63` 注入块)
@@ -368,7 +374,48 @@
 - `theme.js` UI 消费:`.my-tree-badge`(:75,`--my-fs-10`→minor)、`sectionLabel`(:405,→secondary)、`statusBadge`(:419,→minor)、`progressBar` 标签(:437,→secondary)、折叠组 summary(:482,`--my-fs-14` 保留)与计数徽章(:489,→minor)、`actionButton`(:502,`--my-fs-12` 保留=达标)、`paneStatus`(:527,→secondary)。
 - `sidebar.js` 7 处:chapterPill(:25,→secondary)、条目名(:141,`--my-fs-12` 保留)、badge(:335,→minor)、tag(:366,→minor)、树标签两级(:526/:588,→secondary)、条目主行(:674,→secondary)。
 - `stage-ui/shot-production.js:36`(H3 徽:`--my-fs-11`→minor)。
-- 浮层与提示条字号归 R4 新壳口径(§9.2.2,`overlay.js` 基准=`var(--my-fs-body)`,内容类 10.5px 系全部升 secondary/minor;`detail.js` OVERLAY_STYLES 随迁移同步)。
+- `stage-node.js:202` 速查卡基准写死 `font:400 11px/1.6` → `var(--my-fs-secondary)`(已在 §9.1.2 表;机器契约正则见 §9.4 步骤 1③/1④)。
+
+**弹层/提示条写死字号逐处表(11-28 工作树实读;迁移随 R4 壳同步改,新档全部走 var 代币以随基准缩放)**:
+
+| 件:行 | 选择器/语境 | 现值 | 新档 |
+|---|---|---|---|
+| `detail.js:228` | `.dt-panel` 基准 `font:400 12px/1.7` | 12px | 壳迁 `overlay.js`,基准=`var(--my-fs-body)` |
+| `detail.js:232` | `.dt-title` | 14px | `--my-fs-14`(达标,代币化) |
+| `detail.js:234` | `.dt-sub` 副题 | 10.5px | `--my-fs-secondary` |
+| `detail.js:237` | `.dt-x` ✕ 钮 | 15px | 保留(装饰) |
+| `detail.js:250` | `.dt-main small` 行副文 | 10.5px | `--my-fs-secondary` |
+| `detail.js:252` | `.dt-meta` 行尾读数 | 10.5px | `--my-fs-secondary` |
+| `detail.js:254` | `.dt-warn` 警示 | 11.5px | `--my-fs-secondary` |
+| `detail.js:256` | `.dt-empty` 空态 | 11.5px | `--my-fs-secondary` |
+| `detail.js:258` | `.dt-shot-head b` 镜号 | 15px | 保留(标题档) |
+| `detail.js:259` | `.dt-shot-head code` | 10.5px | `--my-fs-secondary` |
+| `detail.js:266` | `.dt-col dt` 列名 | 10.5px | `--my-fs-secondary` |
+| `detail.js:270` | `.dt-btn` 动作钮 | 11.5px | `--my-fs-secondary` |
+| `detail.js:275` | `.dt-act-row .dt-btn` | 10.5px | `--my-fs-secondary` |
+| `detail.js:277` | `.dt-mix` 混音标签 | 10.5px | `--my-fs-secondary` |
+| `detail.js:278` | `.dt-select` 混音下拉 | 10.5px | `--my-fs-secondary` |
+| `detail.js:281` | `.dt-act-status` 动作状态行 | 10.5px | `--my-fs-secondary` |
+| `detail.js:282` | `.dt-back` 返回钮 | 11px | `--my-fs-secondary` |
+| `picker.js:21` | `.dy-picker-mask` 基准 12px/1.6 | 12px | 壳基准 `var(--my-fs-body)`(回落旧壳时旧壳同款代币化) |
+| `picker.js:23` | `.dy-picker-head` | 12.5px | `--my-fs-13` |
+| `picker.js:24` | `.dy-hint` | 10px | `--my-fs-minor` |
+| `picker.js:25` | `.dy-close` ✕ | 14px | 保留(装饰) |
+| `picker.js:28` | `.dy-pk-btn` | 10.5px | `--my-fs-secondary` |
+| `picker.js:31` | `.dy-pk-notice` | 10px | `--my-fs-minor` |
+| `picker.js:36` | `.dy-pk-item small` 文件名 | 9.5px | `--my-fs-minor` |
+| `picker.js:37` | `.dy-pk-empty` | 11px | `--my-fs-secondary` |
+| `video.js:33` | 标题行 `font:600 12px/1.6` | 12px | `var(--my-fs-secondary)` |
+| `video.js:36` | ✕ 钮 | 15px | 保留(装饰) |
+| `video.js:41` | 「点击空白处关闭」提示 | 10px | `var(--my-fs-minor)` |
+| `image-feed-actions.js:311` | 自绘 toast(:305-314) | 12px | 退役(ui-feedback;回落壳代币化) |
+| `image-feed-actions.js:331` | modal 面板基准(:321-340) | 12px | 壳基准 `var(--my-fs-body)` |
+| `image-feed-actions.js:336` | modal 标题 | 14px | `--my-fs-14` |
+| `image-feed-actions.js:366/:377/:391` | 列表项/按钮/输入 | 12px | `var(--my-fs-secondary)` |
+| `save-prompt-panel.js:158` | 自绘 toast(:154-163) | 12px | 退役(ui-feedback) |
+| `open-workflow.js:261` | myFreshnessToast(:255-271) | 12px | 退役主路(ui-feedback;回落壳代币化) |
+
+机器契约钉:**上表写死字号串在迁移后于四件源码清零**——<11px 系(10.5/10/9.5px)钉在 §9.4 步骤 1④,达标写死系(12/12.5/11.5/11px)钉在步骤 4④(随壳迁移同轮红绿);正则锚带 font 前缀形态(`/font-size:10\.5px/`、`/font-size:10px/`、`/font-size:9\.5px/`、`/font:400 10px/`、`/font-size:12px/`、`/font:600 12px/`、`/font:400 12px/` 等),避免误伤注释与几何尺寸。
 
 #### 9.1.4 对比度实测定值(先量后改,不猜数值)
 
@@ -376,7 +423,7 @@
 
 1. 实施第一步=真机读数表(七类节点 × R4 后的全部弹层,逐消费处取 `getComputedStyle` 前景色与**实际合成背景色**——透明前景叠层要取等效合成值),按 WCAG 相对亮度公式算比值,落 `research/r10-contrast-readings.md`(基线表)。
 2. 改法定值:正文/次要/最小信息档一律 ≥4.5:1,不足的档只动**透明度/色值**不改字号(如 `--my-text-2` 55%→按实测提到达标,具体数值以基线表反推为准);`--my-text-dim` 达不到 4.5:1 的,降级为**非信息装饰专用**(图标、分隔符),信息性文字禁用 dim——白名单四件中把 dim 消费处逐个改判(是信息→换 `--my-text-2` 或达标色;是装饰→保留)。
-3. 定值结果回写本表与基线表(实施轮补),AC-R10-3 按终值验收。
+3. 定值结果回写本表与基线表(实施轮补),AC18 按终值验收。
 
 ### 9.2 R4 画布内弹层与反馈体系
 
@@ -398,17 +445,19 @@ officialAvailable()                                 // 探测缓存:!!app.extens
 | `theme.js:205` | `window.alert`(绑定异常) | `myToast(…, {kind:"error"})` |
 | `bridge-action.js:48` | `window.alert`(未绑定项目/章) | `myToast(…, {kind:"warning"})` |
 | `bridge-action.js:63` | `window.alert`(提交失败) | `myToast(…, {kind:"error"})` + 节点头区失败态(§9.2.4) |
-| `image-feed-actions.js:305-312` toast | 自绘右下 | `myToast`(文件内 `toast()` 改转发,调用点零改) |
+| `image-feed-actions.js:305-314` toast | 自绘右下 | `myToast`(文件内 `toast()` 改转发,调用点零改) |
 | `save-prompt-panel.js:154-163` toast | 自绘右下 | 同上 |
-| `open-workflow.js:256-271` myFreshnessToast | 自绘底部居中(常驻可更新语义) | `myToast(…, {kind: warn?"warning":"success"})`;**保底纪律不变**:闸自身 try/except 全包,官方服务缺席回落自绘,绝不挡排队 |
+| `open-workflow.js:255-271` myFreshnessToast | 自绘底部居中(常驻可更新语义) | `myToast(…, {kind: warn?"warning":"success"})`;**保底纪律不变**:闸自身 try/except 全包,官方服务缺席回落自绘,绝不挡排队 |
 
 注意:`dialog.confirm/prompt` 返回 Promise,`theme.js` 两处同步 `if (!window.confirm(...)) return` 流程改 async(调用链 `bindSelectedProject`/按钮回调本就在 async 上下文,无嵌套障碍)。
+
+**返回形态是假设,实施首步先钉**(评审 11-28 轮):探针只枚举了 `Object.keys`(comfy-dialog-probe.md §①),**未实调** `confirm/prompt`——「`Promise<boolean>`/`Promise<string|null>`」按静态分析推测。实施第 0 步=真机各实调一次读返回值(是否 Promise、resolve 形态),把结论记入 `research/`(与探针同档);若实际为回调式或返回句柄,`ui-feedback.js` 内包一层适配(Promise 化),**消费方签名不变**(`myConfirm/myPrompt` 恒返 Promise)——适配成本封在薄包装内,AC22 按实调形态验收。
 
 #### 9.2.2 富内容统一壳:新件 `web/stage-ui/overlay.js`(自绘,方案 B)
 
 从 `detail.js` 浮层壳(`:220-293` OVERLAY_STYLES 的壳段 + `openDetail` 的挂载/Esc/关闭纪律)提取,零 ComfyUI import(node --test 可直跑):
 
-- **API(纯数据进出)**:`open({ id, title, sub, content, maximizable = true, onClose }) → handle`;`close(id)`;`closeTop()`;`state()` 快照(机器断言面)。双轨:文件尾挂 `window.MyStageOverlay`(IIFE 消费方读;**缺席回落消费方自持旧壳**,装载顺序不巧也不空窗,与 ui-feedback 同款回落纪律)。
+- **API(纯数据进出)**:`open({ id, title, sub, content, maximizable = true, maximized = false, onClose }) → handle`(`maximized`=初始态:detail 四模式传 `true` 铺满起步,picker/video/image-feed 缺省 `false` 窗口态;C5 若按字面「一律铺满」收敛,改此缺省一行);`close(id)`;`closeTop()`;`state()` 快照(机器断言面)。双轨:文件尾挂 `window.MyStageOverlay`(IIFE 消费方读;**缺席回落消费方自持旧壳**,装载顺序不巧也不空窗,与 ui-feedback 同款回落纪律)。
 - **壳规则**:遮罩 `position:fixed;inset:0;z-index:99998;background:rgba(3,6,12,.82);backdrop-filter:blur(10px);padding:0`(与 R3 定稿一致);面板常态=窗口式 `width:min(92vw,860px);max-height:84vh`,最大化态=铺满 `calc(100vw - 48px)`/`calc(100vh - 48px)`——**detail 四模式默认开在铺满态**(保持 AC7 成果),picker/video/image-feed 默认窗口态;标题栏(title+sub+最大化钮+✕)`flex:none` 恒可见;body `flex:1 1 auto;min-height:0` 滚动;字号基准 `font:400 var(--my-fs-body)/1.7 …`,内容类按 §9.1.3 升档。
 - **焦点与键盘**:Esc 只关**栈顶**层(多层栈式,每层一个 root);Esc 监听挂 opened 层、随关注销(detail 现行纪律);关闭三途径(✕/Esc/点遮罩空白)与 `onRootClick` 判 `target===mask` 同款。
 
@@ -417,7 +466,7 @@ officialAvailable()                                 // 探测缓存:!!app.extens
 | # | 现场件 | 现状(实读) | 迁移 |
 |---|---|---|---|
 | ① | `stage-ui/detail.js` | OVERLAY_STYLES 壳段(`:220-231` mask/panel/head)+ 内容段样式;单例 root/EscHandler(`:309-311`);写死 12px 基准 | 壳段删,`openDetail` 改调 `overlay.open({…, maximized:true})`;内容段样式保留并按 §9.1.3 升档;四模式行为(下钻/返回/换代警示/桥动作)零改 |
-| ② | `image-feed-actions.js` `buildModal`(`:318-332`) | 内联 modal(z-index 99998,写死 12px) | 改调 `overlay.open` 窗口态;裁切/宫格交互逻辑零改 |
+| ② | `image-feed-actions.js` `buildModal`(`:321-340`) | 内联 modal(z-index 99998,写死 12px;toast 在 `:305-314`) | 改调 `overlay.open` 窗口态;裁切/宫格交互逻辑零改 |
 | ③ | `daoyan/picker.js`(`:20-38` CSS、z-index 99997) | IIFE 自持壳,写死 12px/9.5px | `open()` 内 `window.MyStageOverlay` 在场走统一壳(内容 HTML 沿用 `overlayHtml()`),缺席回落旧壳;字号升档 |
 | ④ | `daoyan/video.js`(`:26-44` 全内联) | IIFE 视频浮层 z-index 99999,写死 12px/10px | 同上窗口态(视频本体 `max-height:76vh` 规则入壳内容) |
 | ⑤ | 三处提示条(§9.2.1 表后三行)+ 五处原生框 | 各异 | 全部退役改 `ui-feedback` |
@@ -430,57 +479,70 @@ officialAvailable()                                 // 探测缓存:!!app.extens
 
 1. **sidecar** `bridge_sidepanel.py`:`update()` 接受可选 `lastActions`(清洗:每条 `{kind, ok, message, at, originProjectId, originEpisodeId}`,kind 白名单同 `bridge_actions.ALLOWED_KINDS`,message 截 200 字,环容 20 条 FIFO);`snapshot()` 原样带出。既有 `queue` 字段语义零改。
 2. **App** `comfy-bridge-action-consumer.ts`:`ConsumeActionsOptions` 增 `onResult?: (item, ok, message) => void`;handler 执行包 try/catch(异常→`onResult(item,false,message)`,正常返回→`onResult(item,true,"")`);滞留/无处理器路径不发(滞留已有 onError toast)。`ComfyCanvasStudio.tsx` consume 调用处(:219)传 `onResult` 写入 useRef 环形缓冲;`pushBridgeStoryboards` 调用处(:304)把缓冲随推(新可选参 `lastActions`)。`comfy-sidecar-bridge.ts` `pushBridgeStoryboards`(:895)签名加可选参,失败静默纪律不变。
-3. **画布** `stage-node.js`:
-   - `postAction`(bridge-action.js)成功响应(`{id,kind,duplicate}`)后,按 `refreshBodyScroll` 同款查找法(`:541-549`,button→el→node)定位节点,置 `node.__myActionNote={state:"submitted",kind,at}` 并即时更新头区 DOM 行 `.ms-action-note`(「已提交 HH:MM:SS」);失败(catch 分支)置 `{state:"failed",message}` 红字 + `myToast` error。`renderDomBody` 重渲时重放该行(5 秒保鲜重建 DOM 后仍在;`__myStagePatch` 重渲同)。
-   - `installQueuePoller`(:600)同一 tick 读 `data.lastActions`:按 `originEpisodeId`===本图章 与 `kind` 匹配「`__myActionNote.kind===kind` 且 state==="submitted"」的节点,置 `{state: ok?"done":"failed", message}`;仅失败额外 `myToast` error;无节点归属(侧栏发起)不动节点。
+3. **画布** `stage-node.js` + `bridge-action.js`:
+   - **`postAction` 增第 6 参 `originNode`**(可空;与 `button` 至少其一非空),三个发起口全接:
+     - DOM 面板按钮(`stage-node.js:498`):`originNode` 缺省时按 `refreshBodyScroll` 同款查找法(`:541-549`,button→el→node 兜底);
+     - **右键菜单「漫影 · *」动作族**(`stage-node.js:786` `act` helper、`:825` payload.actions callback):现两处 `postAction(kind, note, null, …)` 第三参恒 `null`,button 查找法无解——改 callback 闭包直取节点:两处钩子均在 `getExtraMenuOptions` 覆写内、`this`=被右键节点(末尾 `getExtraMenuOptions?.apply(this, …)` 可证),箭头 callback 捕获 `this` 作 `originNode` 传入;C8/R11 后续把更多按钮收进菜单「更多」,此路径为本反馈的主入口之一;
+     - 画布动作矩形(`stage-canvas.js:474`):同 `null` button,该钩子内 `this.__myActionFlash` 在案=`this` 为节点,同款传 `this`。
+   - 成功响应(`{id,kind,duplicate}`)后置 `node.__myActionNote={state:"submitted",kind,at}` 并即时更新头区 DOM 行 `.ms-action-note`(「已提交 HH:MM:SS」),同时 `myToast` info(「已提交·<动作中文名>」,§9.0 口径交代第 3 条);失败(catch 分支)置 `{state:"failed",message}` 红字 + `myToast` error。`renderDomBody` 重渲时重放该行(5 秒保鲜重建 DOM 后仍在;`__myStagePatch` 重渲同)。「进行中」不在此行实现——由既有 5 秒保鲜状态行的 running `statusText` 承担(§9.0 口径交代第 2 条)。
+   - **轮询守卫放松**:`installQueuePoller` 现守卫 `if (!document.querySelector('.my-stage-body [data-live="queue"]')) return;`(`:601`)——`data-live="queue"` 仅 `stage-ui/shot-production.js:41` 渲染且需有 shots,单镜生产节点空态/缺席(或首注入前)时轮询**不发 fetch**,lastActions 永远读不到。改为:`data-live="queue"` **或** `.ms-action-note[data-state="submitted"]` 在场即放行(任一在案才 fetch;两者皆无维持空转省流量)。
+   - 放行后同一 tick 读 `data.lastActions`:按 `originEpisodeId`===本图章 与 `kind` 匹配「`__myActionNote.kind===kind` 且 `state==="submitted"` 且 `__myActionNote.at <= 终条 at`」的节点,置 `{state: ok?"done":"failed", message}`;失败额外 `myToast` error。
+   - **侧栏同 kind 覆盖语义(如实写明)**:侧栏(`sidebar.js:49` 直发 `postJson`,不走 postAction、无 originNode)发起的同 kind 动作,若某节点恰有同 kind `submitted` 残留,终态**会**推给该节点——这是**覆盖语义而非错写**:收件箱同 kind 去重(`bridge_actions.py:83-89`)意味着节点钮+侧栏同 kind 在队列里本就是同一条动作(最新意图胜出),执行结果对「该章该 kind」唯一,推给 submitted 节点=正确归因。不为区分来源加 origin 标记:收件箱条目无来源字段(`submit` 只收 kind/note/origin*),加标记须改条目结构与宿主消费端,超出第二期最小闭环;若后续需要,在第三期 R11「更多」菜单扩容时一并做。
    - 终态行不自动清除:被下一次同 kind 提交覆盖(与 5 秒状态行的保鲜语义互补,不冲突)。
 
-### 9.3 文件白名单(21 件;非白名单件一律不碰)
+### 9.3 文件白名单(22 件;非白名单件一律不碰)
 
 **引擎 web/ 扩展(13)**:`my_nodes/web/theme.js`、`my_nodes/web/stage-node.js`、`my_nodes/web/sidebar.js`、`my_nodes/web/bridge-action.js`、`my_nodes/web/open-workflow.js`、`my_nodes/web/save-prompt-panel.js`、`my_nodes/web/image-feed-actions.js`、`my_nodes/web/ui-feedback.js`(新)、`my_nodes/web/stage-ui/overlay.js`(新)、`my_nodes/web/stage-ui/detail.js`、`my_nodes/web/stage-ui/shot-production.js`、`my_nodes/web/daoyan/picker.js`、`my_nodes/web/daoyan/video.js`
 
-**测试(4)**:`my_nodes/web/stage-ui/detail.test.mjs`、`comfyui/tests/test_bridge_sidepanel.py`、`frontend/lib/comfyui/comfy/comfy-bridge-action-consumer.test.ts`、`frontend/lib/comfyui/comfy/comfy-sidecar-bridge.test.ts`
+**测试(5)**:`my_nodes/web/ui-feedback.test.mjs`(新;node --test,行为测官方在场/缺席两路)、`my_nodes/web/stage-ui/detail.test.mjs`、`comfyui/tests/test_bridge_sidepanel.py`、`frontend/lib/comfyui/comfy/comfy-bridge-action-consumer.test.ts`、`frontend/lib/comfyui/comfy/comfy-sidecar-bridge.test.ts`
 
 **sidecar/App(4)**:`comfyui/bridge_sidepanel.py`、`frontend/lib/comfyui/comfy/comfy-sidecar-bridge.ts`、`frontend/lib/comfyui/comfy/comfy-bridge-action-consumer.ts`、`frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx`
 
 ComfyUI 前端包本体、引擎家 git、`docs/` 与布局规范零改(官方服务只调用不修改)。
 
-### 9.4 TDD 步骤(先红后绿;测试落点=既有测试件)
+### 9.4 TDD 步骤(先红后绿;测试落点=既有测试件+两个新测试件)
+
+**第 0 步(前置取证,不改码)**:真机实调 `dialog.confirm`/`dialog.prompt` 各一次,钉返回形态(是否 Promise/resolve 形态),结论记 `research/`(§9.2.1;探针只枚举了 keys 未实调)。若形态与假设不符,`ui-feedback.js` 适配层消化,后续步骤签名不变。
 
 **R10(先做——壳与反馈的字号基准依赖它):**
 
-1. 红:`detail.test.mjs` 新增「R10 字阶契约」组——①`theme.js` 源码含 `--my-fs-body:`、`--my-fs-secondary:`、`--my-fs-minor:` 三定义;②白名单四件(`theme/stage-node/sidebar/shot-production`)源码零匹配 `/var\(--my-fs-(8-5|9|9-5|10|10-5|11|11-5)\)/`;③`stage-node.js` 源码零匹配 `/font:400 12px\/1\.65/`、`/font:600 11px\/1/`、`/11\.5px\/1\.5/`。跑 `node --test` → 红。
-2. 绿:按 §9.1.1–§9.1.3 改四件 → 复跑全绿(既有 26 例同跑,防回归)。
+1. 红:`detail.test.mjs` 新增「R10 字阶契约」组——①`theme.js` 源码含 `--my-fs-body:`、`--my-fs-secondary:`、`--my-fs-minor:` 三定义;②节点面四件(`theme/stage-node/sidebar/shot-production`)源码零匹配 `/var\(--my-fs-(8-5|9|9-5|10|10-5|11|11-5)\)/`;③`stage-node.js` 源码零匹配 `/font:400 12px\/1\.65/`、`/font:600 11px\/1/`、`/11\.5px\/1\.5/`、`/font:400 11px\/1\.6/`(速查卡 :202);④弹层面四件(`detail/picker/video/image-feed-actions`)源码零匹配 **<11px 写死串** `/font-size:10\.5px/`、`/font-size:10px/`、`/font-size:9\.5px/`、`/font:400 10px/`(达标但写死的 12px/12.5px/11.5px/11px 系随壳迁移同轮清零,钉进步骤 4 红例,保证本步转绿后步骤 2 复跑即全绿)。跑 `node --test` → 红。
+2. 绿:按 §9.1.1–§9.1.3 改节点面四件(弹层面写死字号随步骤 5 壳迁移同步清)→ 复跑全绿(既有 26 例同跑,防回归)。
 3. 真机:七类节点+弹层逐消费处 `getComputedStyle().fontSize` 读数表 + 对比度基线表(§9.1.4 第 1 步)→ 定对比度终值 → 再一轮红绿钉色值契约(四件源码不含被退役的旧透明度串)。
 
 **R4-弹层:**
 
-4. 红:`detail.test.mjs` 新增「R4 统一壳契约」组——①`detail.js` 源码含 `from "./overlay.js"` 且不再含 `.dt-mask{` 壳段定义;②`overlay.js` 源码含 `maximizable`、`calc(100vw - 48px)`、`calc(100vh - 48px)`、Esc 栈顶语义串;③`daoyan/picker.js`、`daoyan/video.js`、`image-feed-actions.js` 源码各含 `MyStageOverlay` 回落引用。→ 红。
-5. 绿:新建 `overlay.js` → 迁 detail(铺满默认)→ 迁 picker/video/image-feed(窗口态)→ 复跑全绿;手验清单(浮层开合/遮罩关闭实点)记档。
+4. 红:`detail.test.mjs` 新增「R4 统一壳契约」组——①`detail.js` 源码含 `from "./overlay.js"` 且不再含 `.dt-mask{` 壳段定义;②`overlay.js` 源码含 `maximizable`、`calc(100vw - 48px)`、`calc(100vh - 48px)`、Esc 栈顶语义串;③`daoyan/picker.js`、`daoyan/video.js`、`image-feed-actions.js` 源码各含 `MyStageOverlay` 回落引用;④弹层面四件零匹配 §9.1.3 表所列**达标但写死**的 `/font-size:12px/`、`/font:600 12px/`、`/font:400 12px/`、`/font-size:11\.5px/`、`/font-size:11px/`、`/font-size:12\.5px/`(随壳同轮代币化);⑤**同步更新既有 R3 壳例**(`detail.test.mjs:347-352`「1128 浮层壳样式契约」):迁壳后 `:349-350` 对 detail.js 的 `width/height:calc(…)` match 必红——该例断言面改为「detail.js 含 `from "./overlay.js"` + overlay.js 源码 match `width:calc\(100vw - 48px\)`/`height:calc\(100vh - 48px\)`、doesNotMatch `min\(720px,92vw\)`/`86vh`」;`max-width:72ch` 断言留在 detail.js(内容段 `.dt-col dd` 不迁)。→ 红。
+5. 绿:新建 `overlay.js` → 迁 detail(铺满默认)→ 迁 picker/video/image-feed(窗口态)→ 复跑全绿(含步骤 1④ 弹层字号断言转绿);手验清单(浮层开合/遮罩关闭实点)记档。
 
 **R4-反馈:**
 
 6. 红(pytest):`test_bridge_sidepanel.py` 新增——update 带 `lastActions` 写入/snapshot 带出/超容 FIFO 截断/非法条目清洗/`queue` 语义不变。→ 红。
-7. 绿:`bridge_sidepanel.py` 实现 → pytest 过。
+7. 绿:`bridge_sidepanel.py` 实现 → pytest 过(engines 域,见收官门)。
 8. 红(vitest):`comfy-bridge-action-consumer.test.ts` 新增 onResult 成功/异常两例;`comfy-sidecar-bridge.test.ts` 新增 pushBridgeStoryboards 附 `lastActions` 请求体断言。→ 红。
-9. 绿:两 ts + `ComfyCanvasStudio.tsx` 实现 → vitest 过(`npm run test:related -- <两件>`)。
-10. 红(node):`detail.test.mjs` 新增「原生框清零+已提交反馈」组——白名单六件(theme/bridge-action/open-workflow/save-prompt-panel/image-feed-actions/stage-node)源码零匹配 `/window\.alert|window\.confirm|window\.prompt/`;`bridge-action.js` 含 `myToast`、`__myActionNote`;`stage-node.js` 含 `ms-action-note`、`lastActions`。→ 红。
-11. 绿:`ui-feedback.js` + `bridge-action.js` + `stage-node.js` 反馈腿 → 复跑全绿。
+9. 绿:两 ts + `ComfyCanvasStudio.tsx` 实现 → vitest 过。
+10. 红(node):`detail.test.mjs` 新增「原生框清零+已提交反馈」组——白名单六件(theme/bridge-action/open-workflow/save-prompt-panel/image-feed-actions/stage-node)源码零匹配 `/window\.alert|window\.confirm|window\.prompt/`;toast 退役钉串两款:`image-feed-actions.js` 与 `save-prompt-panel.js` 零匹配 `/right:16px;bottom:16px/`,`open-workflow.js` 零匹配 `/left:50%;bottom:64px/`(myFreshnessToast 特征,:259);`bridge-action.js` 含 `myToast`、`__myActionNote`、`originNode`;`stage-node.js` 含 `ms-action-note`、`lastActions`、轮询守卫放松串(`data-live="queue"` 与 `ms-action-note` 双放行)。→ 红。
+11. 绿:`ui-feedback.js` + `bridge-action.js` + `stage-node.js`(+`stage-canvas.js:474` 传 `this`、右键两口传 `this`)反馈腿 → 复跑全绿。
+12. 红→绿(行为测):新建 `ui-feedback.test.mjs`(node --test;stub `window.app.extensionManager` 在场=官方 spy 被调;缺席=回落自绘/原生路径不炸、返回 Promise 形态稳定)。
 
-收官门(全量):`cd apps/backend/comfyui/my_nodes/web && node --test stage-ui/detail.test.mjs` 全绿;`npm run test:py -- --domain my_nodes`;`npm run test:related -- <四件>`+`npm run typecheck`;真机轮按 §9.5 AC 出读数与截图。
+**收官门(全量;三个入口分开跑,不混)**:
+- node 腿:`cd apps/backend/comfyui/my_nodes/web && node --test stage-ui/detail.test.mjs ui-feedback.test.mjs`(或目录扫描)全绿;
+- pytest 腿:`npm run test:py -- --domain engines`——`test_bridge_sidepanel.py` 在 `backend/comfyui/tests/`,属 **engines 域**(`run-python-tests.mjs` buildDomains:engines=`pytest backend/comfyui/tests`;my_nodes 域只跑 `backend/comfyui/my_nodes/tests`,跑不到本件);
+- vitest 腿:`npm run test:related -- apps/frontend/lib/comfyui/comfy/comfy-bridge-action-consumer.test.ts apps/frontend/lib/comfyui/comfy/comfy-sidecar-bridge.test.ts` + `npm run typecheck`(vitest 认不了 .mjs/.py,node/pytest 两腿已各跑)。
+真机轮按 §9.5 AC 出读数与截图。
 
 ### 9.5 可量 AC 与不得变差(编号顺延 prd;AC16 起)
 
-- **AC16(R10·真机)** 默认基准(10px)下:七类节点正文类元素(`.ms-lines/.ms-md/.ms-rows/.ms-desc/.ms-statusrow/.ms-composer textarea`)计算样式 fontSize ≥13px(±0.5px);次要类(芯片/进度/按钮/资产名等)≥12px;最小信息类(徽章/磁贴标号/占位字)≥11px;节点与弹层内**不存在**计算字号 <11px 的信息性文字。逐消费处读数表归 `research/r10-contrast-readings.md`。
+- **AC16(R10·真机)** 默认基准(10px)下:七类节点正文类元素(`.ms-lines/.ms-md/.ms-rows/.ms-desc/.ms-statusrow/.ms-composer textarea`)计算样式 fontSize ≥13px(±0.5px);次要类(芯片/进度/按钮/资产名等)≥12px;最小信息类(徽章/磁贴标号/占位字)≥11px;节点与弹层内**不存在**计算字号 <11px 的信息性文字。**弹层侧逐处清单=§9.1.3 逐处表全列**(detail 17 处、picker 8 处、video 3 处、image-feed 5 处、两 toast 退役),逐行读数不许抽样。逐消费处读数表归 `research/r10-contrast-readings.md`。
 - **AC17(R10·真机)** ComfyUI 字号设置基准改 12px 后:正文类计算字号同比放大(≥15.6px±0.5)——代币链路(`--comfy-textarea-font-size`→calc)活,非写死。
 - **AC18(R10·真机)** 正文/次要/最小信息档文字前景对其实际合成背景的对比度(按读数表实测比值)≥4.5:1;`--my-text-dim` 仅出现在非信息装饰用途(逐处改判表在案)。
-- **AC19(R4·机器)** `node --test` 全绿:既有 26 例 + R10/R4 新增契约例(detail.test.mjs 单文件跑 + 目录扫描跑)。
-- **AC20(R4·机器)** web/ 白名单六件源码 0 处 `window.alert/confirm/prompt`;三处自绘提示条实现退役(源码无 `right:16px;bottom:16px` toast 串)。
+- **AC19(R4·机器)** `node --test` 全绿:既有 26 例中**R3 壳例(:347-352)按步骤 4④ 更新断言对象**(改指 overlay.js,断言语义不减:几何 match+旧串 doesNotMatch 全保留),其余 25 例零改零败;R10/R4 新增契约例与 `ui-feedback.test.mjs` 全绿(detail.test.mjs 单文件跑 + 目录扫描跑)。
+- **AC20(R4·机器)** web/ 白名单六件源码 0 处 `window.alert/confirm/prompt`;三处自绘提示条实现退役:`image-feed-actions.js` 与 `save-prompt-panel.js` 零匹配 `/right:16px;bottom:16px/`,`open-workflow.js` 零匹配 `/left:50%;bottom:64px/`(myFreshnessToast 特征,:259)。
 - **AC21(R4·真机·行为断言)** 统一壳行为:①detail 四模式开在铺满态(AC7 读数复测不回退);②picker/video/image-feed 开窗口态,最大化钮可切铺满⇄窗口,再切回;③同开 detail+video 两层时 Esc 仅关顶层;④三途关闭(✕/Esc/点遮罩空白)逐层有效;⑤标题栏与关闭钮全程可见。
-- **AC22(R4·真机·行为断言)** 官方服务在场(装机版)时:确认类弹官方 `dialog.confirm` 外观、提示走官方 toast(CDP 断言 `app.extensionManager.toast` 被调或行为截图);stub 官方缺席(myToast 回落路径,单测+手验)不空窗。
-- **AC23(R4·真机·行为断言)** 动作反馈:点节点动作钮 → ≤500ms 该节点头区 `.ms-action-note` 出现「已提交」;桥断时头区红字失败原因+画布内 toast、无原生框;宿主执行终态 ≤2 个轮询周期(≤10s)内回写头区(已完成/失败+原因);5 秒保鲜重渲后反馈行仍在。
+- **AC22(R4·真机+机器)** 官方服务在场(装机版)时:确认类弹官方 `dialog.confirm` 外观、提示走官方 toast(CDP 断言 `app.extensionManager.toast` 被调或行为截图),confirm/prompt 返回形态按第 0 步实调结论验收;官方缺席回落路径=**`ui-feedback.test.mjs` 行为测**(node --test:官方 spy 被调/回落不炸/Promise 形态稳定)+手验,不空窗。
+- **AC23(R4·真机·行为断言)** 动作反馈:①点节点动作钮、**右键菜单「漫影 · *」动作、画布动作矩形**三发起口 → ≤500ms 该节点头区 `.ms-action-note` 出现「已提交」,并有画布内气泡(成功 info/失败 error);②桥断时头区红字失败原因+画布内 toast、无原生框;③宿主执行终态回写:**宿主 `onResult` 触发后 ≤10s** 内头区更新(推链:onResult→App 5s push tick `ComfyCanvasStudio.tsx:349`→画布 2s 轮询 `stage-node.js:615`;批量生图/视频执行本身以分钟计,不计入本时限);④「进行中」不由反馈行量——由既有 5 秒保鲜状态行 running `statusText` 承担(§9.0 口径交代第 2 条;验收看跑批节点状态行呈 running);⑤5 秒保鲜重渲后反馈行仍在;⑥单镜生产节点空态/缺席画布上动作终态也能回写(轮询守卫已放松,§9.2.4)。
 - **AC24(不变差·真机)** R2 成果不回退:字号放大后复测 AC5 读数(七类节点×点击目标,pos/size 前后差 0、面板宽=节点宽−20±2px);AC6 展开/滚动读数复测。
-- **AC25(不变差·机器)** `test_bridge_sidepanel.py` 既有例零改零败;`comfy-bridge-action-consumer.test.ts` 既有例零改零败;人审硬门(`human-review-gate` 钩子)、回写绑定流程、open-workflow 新鲜度闸保底语义(官方服务缺席不挡排队)行为不变。
+- **AC25(不变差·机器)** `test_bridge_sidepanel.py` 既有例零改零败(**engines 域跑**:`npm run test:py -- --domain engines`,my_nodes 域跑不到该件);`comfy-bridge-action-consumer.test.ts` 既有例零改零败;人审硬门(`human-review-gate` 钩子)、回写绑定流程、open-workflow 新鲜度闸保底语义(官方服务缺席不挡排队)行为不变。
 
 **不得变差项(汇总)**:浮层四模式全部交互(下钻/返回/换代警示/单镜动作钮/混音下拉);关闭三途径;R2 点击零变机制(`syncSize` 唯一写入点、`refreshBodyScroll` 不写外框);5 秒保鲜与队列徽章轮询;人审硬门;回写绑定确认语义(仅壳更换);`bridge_actions` 收件箱去重/收据/ack 语义;装机双读变量(`MY_*`/`MANYING_*`)与令牌自愈链;引擎家 git 恒 0 改动。
 
@@ -488,4 +550,4 @@ ComfyUI 前端包本体、引擎家 git、`docs/` 与布局规范零改(官方�
 
 - 顺序:R10 → R4-弹层 → R4-反馈(§9.4 编号即施工序);R4-反馈的 App/sidecar 腿与引擎腿可并行,AC23 之前两腿须齐。
 - 生效:同 §6(仓库 → 引擎家同步 → 重启引擎 → 刷新 webview;装机定稿=热覆盖 Resources 种子或打包,仅用户明令)。
-- 回滚:动手前 21 件原件拷 `backups/phase2/`(项目惯例);提交按 R10 / R4-弹层 / R4-反馈 分三笔、按路径圈定;提交后回滚=`git revert <提交号>`;两新件(`ui-feedback.js`/`overlay.js`)纯新增,可整件撤回,回落路径保底意味着撤回后旧壳仍可用(迁移件未删旧壳定义前)。
+- 回滚:动手前 22 件原件拷 `backups/phase2/`(项目惯例);提交按 R10 / R4-弹层 / R4-反馈 分三笔、按路径圈定;提交后回滚=`git revert <提交号>`;三新件(`ui-feedback.js`/`overlay.js`/`ui-feedback.test.mjs`)纯新增,可整件撤回,回落路径保底意味着撤回后旧壳仍可用(迁移件未删旧壳定义前)。
