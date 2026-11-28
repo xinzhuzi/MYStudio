@@ -455,3 +455,59 @@ test("1128 M4/B1:交互展开不写节点外框——refreshBodyScroll 在案且
   assert.match(fnBody(STAGE_NODE_SRC, "renderDomBody"), /state\.naturalH = /);
   assert.match(fnBody(STAGE_NODE_SRC, "renderDomBody"), /syncSize\(node\)/);
 });
+
+// ── 1128 二期 R10 字阶契约(design §9.4 步骤 1)─────────────────────────
+// 字阶真源=--comfy-textarea-font-size(随 ComfyUI 设置缩放);三个语义别名
+// (body=13px/secondary=12px/minor=11px @默认基准 10px)追加在数字档之后,
+// 数字档定义保留(防未迁移消费漂移);低档 var 消费在节点面四件清零。
+
+const THEME_SRC = readFileSync(path.resolve(HERE, "../theme.js"), "utf8");
+const SIDEBAR_SRC = readFileSync(path.resolve(HERE, "../sidebar.js"), "utf8");
+const SHOT_PRODUCTION_SRC = readFileSync(path.resolve(HERE, "./shot-production.js"), "utf8");
+const PICKER_SRC = readFileSync(path.resolve(HERE, "../daoyan/picker.js"), "utf8");
+const VIDEO_SRC = readFileSync(path.resolve(HERE, "../daoyan/video.js"), "utf8");
+const IMAGE_FEED_SRC = readFileSync(path.resolve(HERE, "../image-feed-actions.js"), "utf8");
+
+test("R10 ①:theme.js 定义 body/secondary/minor 三语义代币(calc 随基准缩放),数字档保留", () => {
+  assert.match(THEME_SRC, /--my-fs-body: calc\(var\(--comfy-textarea-font-size, 10px\) \* 1\.3\)/);
+  assert.match(THEME_SRC, /--my-fs-secondary: calc\(var\(--comfy-textarea-font-size, 10px\) \* 1\.2\)/);
+  assert.match(THEME_SRC, /--my-fs-minor: calc\(var\(--comfy-textarea-font-size, 10px\) \* 1\.1\)/);
+  // 达标数字档定义不删(标题/折叠组等继续消费)
+  assert.match(THEME_SRC, /--my-fs-12:/);
+  assert.match(THEME_SRC, /--my-fs-13:/);
+  assert.match(THEME_SRC, /--my-fs-14:/);
+  assert.match(THEME_SRC, /--my-fs-15:/);
+});
+
+test("R10 ②:节点面四件低档 var 消费清零(8.5–11.5 档全退役)", () => {
+  const LOW_TIER = /var\(--my-fs-(8-5|9|9-5|10|10-5|11|11-5)\)/;
+  for (const [name, src] of [
+    ["theme.js", THEME_SRC],
+    ["stage-node.js", STAGE_NODE_SRC],
+    ["sidebar.js", SIDEBAR_SRC],
+    ["shot-production.js", SHOT_PRODUCTION_SRC],
+  ]) {
+    assert.doesNotMatch(src, LOW_TIER, `${name} 残留低档字号消费`);
+  }
+});
+
+test("R10 ③:stage-node.js 写死字号退役(面板基准/按钮/组稿器输入/速查卡)", () => {
+  assert.doesNotMatch(STAGE_NODE_SRC, /font:400 12px\/1\.65/); // .my-stage-body 基准
+  assert.doesNotMatch(STAGE_NODE_SRC, /font:600 11px\/1/);     // .ms-btn 按钮
+  assert.doesNotMatch(STAGE_NODE_SRC, /11\.5px\/1\.5/);        // .ms-composer textarea
+  assert.doesNotMatch(STAGE_NODE_SRC, /font:400 11px\/1\.6/);  // #my-canvas-hints 速查卡
+});
+
+test("R10 ④:弹层面四件 <11px 写死字号清零(达标写死系钉在 R4 壳组同轮清)", () => {
+  for (const [name, src] of [
+    ["detail.js", DETAIL_SRC],
+    ["picker.js", PICKER_SRC],
+    ["video.js", VIDEO_SRC],
+    ["image-feed-actions.js", IMAGE_FEED_SRC],
+  ]) {
+    assert.doesNotMatch(src, /font-size:10\.5px/, `${name} 残留 10.5px`);
+    assert.doesNotMatch(src, /font-size:10px/, `${name} 残留 10px`);
+    assert.doesNotMatch(src, /font-size:9\.5px/, `${name} 残留 9.5px`);
+    assert.doesNotMatch(src, /font:400 10px/, `${name} 残留 font:400 10px`);
+  }
+});

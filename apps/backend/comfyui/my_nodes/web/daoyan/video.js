@@ -38,7 +38,7 @@
       + '<video controls autoplay src="' + esc(u) + '"'
       + ' style="max-width:92vw;max-height:76vh;border-radius:10px;background:#000;'
       + 'box-shadow:0 16px 44px -6px rgba(0,0,0,.8);"></video>'
-      + '<span style="font:400 10px/1.6 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;'
+      + '<span style="font:400 var(--my-fs-minor)/1.6 -apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;'
       + 'color:#7d8b9f;">点击空白处或 ✕ 关闭</span>'
       + "</div>";
   }

@@ -60,6 +60,13 @@ if (typeof document !== "undefined" && !document.getElementById("my-font-bridge"
   --my-fs-13: calc(var(--comfy-textarea-font-size, 10px) * 1.3);
     --my-fs-14: calc(var(--comfy-textarea-font-size, 10px) * 1.4);
     --my-fs-15: calc(var(--comfy-textarea-font-size, 10px) * 1.5);
+  /* 1128 二期 R10 字阶:语义别名三档(正文 13/次要 12/最小信息 11 @默认基准
+     10px),追加在数字档之后——数字档定义保留(标题/折叠组等达标档继续消费),
+     低档(8.5–11.5)消费在 web/ 四件清零,用法纪律=信息性文字 ≥secondary、
+     阅读面 body、徽章/标号/占位字 minor(design §9.1.1)。 */
+  --my-fs-body: calc(var(--comfy-textarea-font-size, 10px) * 1.3);
+  --my-fs-secondary: calc(var(--comfy-textarea-font-size, 10px) * 1.2);
+  --my-fs-minor: calc(var(--comfy-textarea-font-size, 10px) * 1.1);
   }
   .my-tree-root{width:100%!important;box-sizing:border-box;margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px;}
   .my-tree-children{width:100%!important;box-sizing:border-box;margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:1px;}
@@ -71,7 +78,7 @@ if (typeof document !== "undefined" && !document.getElementById("my-font-bridge"
   .my-tree-row:active{transform:scale(.99)!important;}
   .my-tree-row--active{background:rgba(110,168,254,.14)!important;box-shadow:inset 2.5px 0 0 #6ea8fe!important;}
   .my-tree-label{flex:1!important;min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;}
-  .my-tree-badge{margin-left:auto!important;flex:none!important;font-size:var(--my-fs-10)!important;font-weight:500!important;
+  .my-tree-badge{margin-left:auto!important;flex:none!important;font-size:var(--my-fs-minor)!important;font-weight:500!important;
     padding:1px 7px!important;border-radius:999px!important;background:rgba(255,255,255,.07)!important;color:var(--my-text-dim)!important;}`;
   // 禁动画桥(09-15):html[data-my-no-anim] 域内 !important 盖过内联 transition/animation
   style.textContent += '\n[data-my-no-anim="1"] [data-my-ui], [data-my-no-anim="1"] [data-my-ui] *{transition:none !important;animation:none !important;}';
@@ -402,7 +409,7 @@ const ICONS = {
 /** 分区标签:小字号+字间距+弱色(不与内容抢层级) */
 function sectionLabel(text, iconPath) {
   const el = document.createElement("div");
-  el.style.cssText = `display:flex;align-items:center;gap:6px;font-size:var(--my-fs-10);font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${THEME.text2};margin:12px 0 6px;`;
+  el.style.cssText = `display:flex;align-items:center;gap:6px;font-size:var(--my-fs-secondary);font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${THEME.text2};margin:12px 0 6px;`;
   if (iconPath) el.append(icon(iconPath, 12));
   const span = document.createElement("span");
   span.textContent = text;
@@ -416,7 +423,7 @@ function statusBadge(kind) {
   const map = { done: [THEME.ok, "视频✓"], pending: [THEME.pending, "待出"], idle: [THEME.idle, "未生图"] };
   const [color, label] = map[kind] || map.idle;
   const el = document.createElement("span");
-  el.style.cssText = `display:inline-flex;align-items:center;gap:4px;font-size:var(--my-fs-10);color:${color};flex:none;`;
+  el.style.cssText = `display:inline-flex;align-items:center;gap:4px;font-size:var(--my-fs-minor);color:${color};flex:none;`;
   const dot = document.createElement("span");
   dot.style.cssText = `width:6px;height:6px;border-radius:50%;background:${color};`;
   el.append(dot, document.createTextNode(label));
@@ -434,7 +441,7 @@ function progressBar(done, total) {
   fill.style.cssText = `height:100%;width:${pct}%;border-radius:3px;background:linear-gradient(90deg,#3b82f6,#34d399);box-shadow:0 0 6px rgba(52,211,153,0.6);transition:width 400ms ease;`;
   bar.append(fill);
   const label = document.createElement("div");
-  label.style.cssText = `display:flex;justify-content:space-between;font-size:var(--my-fs-10);color:${THEME.text2};margin-top:3px;`;
+  label.style.cssText = `display:flex;justify-content:space-between;font-size:var(--my-fs-secondary);color:${THEME.text2};margin-top:3px;`;
   const left = document.createElement("span");
   left.textContent = `已出视频 ${done}/${total}`;
   const right = document.createElement("span");
@@ -486,7 +493,7 @@ function collapseGroup(title, count, { tone, indent = 0, open = false } = {}) {
   const text = document.createElement("span");
   text.textContent = title;
   const badge = document.createElement("span");
-  badge.style.cssText = `margin-left:auto;font-size:var(--my-fs-10);font-weight:500;padding:1px 7px;border-radius:999px;background:${bg};color:${color};flex:none;`;
+  badge.style.cssText = `margin-left:auto;font-size:var(--my-fs-minor);font-weight:500;padding:1px 7px;border-radius:999px;background:${bg};color:${color};flex:none;`;
   badge.textContent = String(count);
   const folderIcon = comfyIconify("icon-[lucide--folder]", ICONS.folderOpen, 14);
   summary.append(folderIcon, text, badge);
@@ -524,7 +531,7 @@ function actionButton({ label, iconPath, primary }) {
 
 function paneStatus(text) {
   const p = document.createElement("p");
-  p.style.cssText = `font-size:var(--my-fs-11);color:${THEME.text2};margin:4px 0 6px;`;
+  p.style.cssText = `font-size:var(--my-fs-secondary);color:${THEME.text2};margin:4px 0 6px;`;
   p.textContent = text;
   return p;
 }

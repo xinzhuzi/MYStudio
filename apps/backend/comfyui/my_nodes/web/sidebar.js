@@ -22,7 +22,7 @@ function renderShotsPane(pane) {
   pane.style.cssText = "padding:10px 12px;display:flex;flex-direction:column;gap:2px;";
   // ── 章节徽章(顶部,主色描边胶囊) ──
   const chapterPill = document.createElement("div");
-  chapterPill.style.cssText = `display:inline-flex;align-items:center;gap:6px;align-self:flex-start;padding:3px 10px;border-radius:999px;border:1px solid ${THEME.accent}55;background:${THEME.accentDim};color:${THEME.accent};font-size:var(--my-fs-11);font-weight:600;letter-spacing:0.02em;`;
+  chapterPill.style.cssText = `display:inline-flex;align-items:center;gap:6px;align-self:flex-start;padding:3px 10px;border-radius:999px;border:1px solid ${THEME.accent}55;background:${THEME.accentDim};color:${THEME.accent};font-size:var(--my-fs-secondary);font-weight:600;letter-spacing:0.02em;`;
   const chapterDot = document.createElement("span");
   chapterDot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${THEME.accent};box-shadow:0 0 6px ${THEME.accent}88;`;
   const chapterText = document.createElement("span");
@@ -332,7 +332,7 @@ function isMainlineWorkflow(id) {
 /** 「已打开」徽章(09-12 AC5):openWorkflows 命中库路径即亮绿点 */
 function makeOpenBadge() {
   const badge = document.createElement("span");
-  badge.style.cssText = `display:none;align-items:center;gap:4px;flex:none;margin-left:auto;font-size:var(--my-fs-10);color:${THEME.ok};`;
+  badge.style.cssText = `display:none;align-items:center;gap:4px;flex:none;margin-left:auto;font-size:var(--my-fs-minor);color:${THEME.ok};`;
   const dot = document.createElement("span");
   dot.style.cssText = `width:6px;height:6px;border-radius:50%;background:${THEME.ok};box-shadow:0 0 6px ${THEME.ok}88;`;
   badge.append(dot, document.createTextNode("已打开"));
@@ -363,7 +363,7 @@ const myNodeTagCache = new Map();
 
 function makeSelfBuiltTag() {
   const tag = document.createElement("span");
-  tag.style.cssText = `flex:none;font-size:var(--my-fs-10);line-height:1.5;padding:0 5px;border-radius:4px;background:rgba(127,127,127,0.18);color:${THEME.text2};border:1px solid ${THEME.line};`;
+  tag.style.cssText = `flex:none;font-size:var(--my-fs-minor);line-height:1.5;padding:0 5px;border-radius:4px;background:rgba(127,127,127,0.18);color:${THEME.text2};border:1px solid ${THEME.line};`;
   tag.textContent = "自研件";
   return tag;
 }
@@ -523,7 +523,7 @@ async function renderWorkflowsPane(pane) {
         labelEl.className = "my-tree-label";
         labelEl.textContent = name;
         labelEl.style.fontWeight = depth === 0 ? "600" : "500";
-        labelEl.style.fontSize = depth === 0 ? "var(--my-fs-12)" : "var(--my-fs-11)";
+        labelEl.style.fontSize = depth === 0 ? "var(--my-fs-12)" : "var(--my-fs-secondary)";
         if (depth === 0) labelEl.style.color = "var(--my-text, #f1f5f9)";
 
         // 胶囊药丸计数徽章 (靠右排布)
@@ -585,7 +585,7 @@ async function renderWorkflowsPane(pane) {
         const labelEl = document.createElement("span");
         labelEl.className = "my-tree-label";
         labelEl.textContent = rawName;
-        labelEl.style.fontSize = "var(--my-fs-11)";
+        labelEl.style.fontSize = "var(--my-fs-secondary)";
 
         const openBadge = makeOpenBadge();
         const relPath = String(item.id).slice("repo:".length);
@@ -671,7 +671,7 @@ function renderSidebar(container) {
     button.textContent = tab.label;
     button.dataset.myTab = tab.id;
     button.style.cssText = [
-      "flex:1", "padding:4px 6px", "cursor:pointer", "font-size:var(--my-fs-11)",
+      "flex:1", "padding:4px 6px", "cursor:pointer", "font-size:var(--my-fs-secondary)",
       "border:none", "border-bottom:2px solid transparent", "background:transparent", "color:inherit",
     ].join(";");
     button.onclick = () => switchTab(tab.id);
