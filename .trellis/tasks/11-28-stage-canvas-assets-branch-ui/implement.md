@@ -521,6 +521,18 @@
 - 本笔提交按路径=prd.md/implement.md 两任务档(信息「docs(trellis): AC11 收口——三命令终态与探针读数(1129)」);他会话暂存件(.trellis/workspace 两件)不吸入。
 - 剩余候令/候做:AC11 命令三导航段修(冒烟主人侧)、AC10 Win 腿(deploy-dual)、push 候令、build-mac 官方装机验收段候下次打包、三五期详设/C17 并入候审、my-video-ab-compare.js 三处无效 font 简写。
 
+## 打包装机与双机同步记录(2026-11-29 午后,用户令「做完后深度检查→打包覆盖安装→同步 Windows」)
+
+| 步 | 结果 |
+|---|---|
+| 深度检查 | 账实相符,两处结构瑕疵已修(65853639) |
+| 路障清除 | 另一会话调试实例按用户令「别管它」处理后已退,17595 释放 |
+| 冒烟实弹暴露真缺陷 | `VisualContinuityReviewPanel.tsx:754-760` 对盘上旧审核记录直接 `.map` 后加数组字段→TypeError 整页白;逐数组缺省修复+红例(验红成立),提交 **58f74006** |
+| **打包覆盖安装(Mac)** | **全绿**:`ELECTRON_MIRROR`+`ELECTRON_BUILDER_BINARIES_MIRROR` 双 npmmirror 绕开 GitHub 断连(TLS 两击的真因=GitHub 专属不通);electron-builder 过、签名身份核对、asar 哈希核、装机冒烟全路由、Launch Services 复核;装机 13:05,五件 md5==仓库。**挂起的「build-mac 官方验收段」就此补齐** |
+| 冒烟复验 | 新包真项目冒烟 `ok=true`、runtimeProblems 清零——崩溃修复实证生效;KEEP_CLONE 克隆保留 |
+| **同步 Windows** | deploy-dual 全绿:硬闸咬住陈旧 pull→scp **233 件全量送达**→Win 构建 110s→安装→my-nodes 对账→引擎 0.46.3 冒烟→令牌→桌面拉起;**Win 五件哈希实核==仓库**(ee7e418f/d7ce7a64/df75afe8/912eec8e/f9dba9fe) |
+| 探针(AC11 命令三) | 克隆上仍 0 轮:阶段切换后画布 180s 未渲染。**更正前判**:「就绪门拦画布」是误判——「缺:分配角色音色」只是悬浮球阶段列表的状态文字(`OrbStagesSection.tsx:117`),不是闸;`setWorkflowStage` 只改 workflowStage 不改 activeWorkflowTab。已派只读侦探取一手 DOM 证据,不再盲修 |
+
 ## 风险文件与回滚点
 
 | 文件 | 风险 | 回滚 |
