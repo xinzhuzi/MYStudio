@@ -5,7 +5,8 @@
 /**
  * 真项目冒烟克隆契约(1129 bridge/storyboards 403 根修):引擎机器级事实「三件齐拷」。
  *
- * 定谳链(任务档 .trellis/tasks/11-29-bridge-storyboards-403-remote-token/prd.md):
+ * 定谳链(任务档 11-29-bridge-storyboards-403-remote-token 的 prd.md;该任务归档后在
+ * .trellis/tasks/archive/<月份>/ 下):
  * 真源 comfy 家三件同住一屋(产品侧 comfy_home():remote-engine.json=引擎路由、
  * manifest.json=recorded_port 闸、remote-image-token.txt=远端 sidecar 令牌),冒烟
  * 克隆原先只拷前两件 → 克隆里本机 sidecar 的远端放行分支(image_gen/server.py
@@ -111,6 +112,115 @@ function withoutCommentLines(source) {
     .split("\n")
     .filter((line) => !/^\s*\/\//.test(line))
     .join("\n");
+}
+
+// 花括号深度:source[index] 处在第几层块里。用来钉「某句是顶层语句」——纯文本 includes 断言
+// 会被不缩进的函数包绕过(独立复核员 22:30 轮提示 2)。跳过注释、字符串、模板字面量
+// (含 ${} 嵌套)与正则字面量,否则正则里的 \/\/ 会被当成行注释把后面的括号吞掉。
+function braceDepthAt(source, index) {
+  let depth = 0;
+  let state = "code"; // code | line | block | single | double | template
+  let lastSignificant = "";
+  const templateStack = [];
+  for (let i = 0; i < index; i += 1) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (state === "line") {
+      if (ch === "\n") state = "code";
+      continue;
+    }
+    if (state === "block") {
+      if (ch === "*" && next === "/") {
+        state = "code";
+        i += 1;
+      }
+      continue;
+    }
+    if (state === "single" || state === "double") {
+      if (ch === "\\") i += 1;
+      else if ((state === "single" && ch === "'") || (state === "double" && ch === '"')) state = "code";
+      continue;
+    }
+    if (state === "template") {
+      if (ch === "\\") i += 1;
+      else if (ch === "`") state = "code";
+      else if (ch === "$" && next === "{") {
+        templateStack.push(depth);
+        state = "code";
+        i += 1;
+      }
+      continue;
+    }
+    // code
+    if (ch === "/" && next === "/") {
+      state = "line";
+      i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      state = "block";
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      state = "single";
+      lastSignificant = ch;
+      continue;
+    }
+    if (ch === '"') {
+      state = "double";
+      lastSignificant = ch;
+      continue;
+    }
+    if (ch === "`") {
+      state = "template";
+      lastSignificant = ch;
+      continue;
+    }
+    if (ch === "/") {
+      // 前一个有效字符是运算符/左括号/起始,或紧跟 return 等关键字 → 正则字面量,整体跳过
+      const before = source.slice(0, i).match(/([A-Za-z_]+|.)\s*$/);
+      const prev = before ? before[1] : "";
+      const regexAllowed =
+        prev === "" || "(,=:[!&|?{};+-*%<>~^".includes(prev) || ["return", "typeof", "case", "in", "of", "new", "delete", "void", "do", "else"].includes(prev);
+      if (regexAllowed) {
+        let j = i + 1;
+        let inClass = false;
+        for (; j < index; j += 1) {
+          const r = source[j];
+          if (r === "\\") {
+            j += 1;
+            continue;
+          }
+          if (r === "\n") break;
+          if (r === "[") inClass = true;
+          else if (r === "]") inClass = false;
+          else if (r === "/" && !inClass) {
+            j += 1;
+            while (j < index && /[a-z]/.test(source[j])) j += 1;
+            break;
+          }
+        }
+        i = j - 1;
+        lastSignificant = ")";
+        continue;
+      }
+      lastSignificant = "/";
+      continue;
+    }
+    if (/\s/.test(ch)) continue;
+    lastSignificant = ch;
+    if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      if (templateStack.length > 0 && templateStack[templateStack.length - 1] === depth) {
+        templateStack.pop();
+        state = "template";
+      } else {
+        depth -= 1;
+      }
+    }
+  }
+  return depth;
 }
 
 // 只注入该函数声明的依赖(process.env / path / fs 三件 / console.warn);
@@ -435,6 +545,20 @@ test("1129 源码契约:克隆令牌抹除挂进程出口钩子(顶层语句、�
     src.includes("\nif (runRealProject) {\n  " + EXIT_HOOK_LINE),
     "钩子注册段须是顶层语句(if (runRealProject) { 顶格,下一句即 process.on(\"exit\"…)),不得包进函数里延后调用",
   );
+  // 〔复核员 22:30 轮提示 2〕上面那条是纯文本断言,包进不缩进的函数里照样过——按花括号深度钉死
+  const rawHookAt = smokeSource.indexOf(EXIT_HOOK_LINE);
+  assert.ok(rawHookAt > 0, "缺钩子注册段");
+  const hookIfAt = smokeSource.lastIndexOf("\nif (runRealProject) {", rawHookAt) + 1;
+  assert.ok(hookIfAt > 0 && hookIfAt < rawHookAt, "钩子须在 if (runRealProject) { 块里");
+  assert.equal(withoutCommentLines(smokeSource.slice(hookIfAt, rawHookAt)).replace("if (runRealProject) {", "").trim(), "", "if 与 process.on(\"exit\") 之间只许有注释(首句即挂钩子)");
+  assert.equal(braceDepthAt(smokeSource, hookIfAt), 0, "钩子注册的 if 须是顶层语句(花括号深度 0)");
+  assert.equal(braceDepthAt(smokeSource, rawHookAt), 1, "process.on(\"exit\") 须在该 if 块内(深度 1)");
+  assert.ok(
+    /\nif \(runRealProject\) \{\n(?:\s*\/\/[^\n]*\n)*\s*process\.on\("exit", \(code\) => \{/.test(smokeSource),
+    "钩子块的 if 条件须恰为 runRealProject,且块内首句即挂钩子(多加条件=钩子可能永不注册)",
+  );
+  assert.equal(braceDepthAt(smokeSource, smokeSource.indexOf("spawnedSmokeApp = child;")), 0, "自起 App 的登记须是顶层语句");
+  assert.equal(braceDepthAt(smokeSource, smokeSource.length), 0, "识别器自检:全文件花括号配平(注释/字符串/模板串/正则都跳过)");
   // 〔复核员硬化〕登记变量须在钩子之前以 let 声明(删掉声明=运行时 ReferenceError,冒烟坏)。
   const declareAt = src.indexOf("let clonedUserDataDirForScrub = null;");
   assert.ok(declareAt !== -1 && declareAt < hookAt, "须在建克隆之前有 let clonedUserDataDirForScrub = null; 声明");
@@ -719,14 +843,32 @@ test("1129 源码契约:克隆收尾——路径校验与删除点各只一处(�
 
   // 删除点:全文只许一处对克隆目录整体递归删,且它必须先过路径校验
   assert.equal(
-    (smokeSource.match(/rmSync\(dir, \{ recursive: true, force: true \}\)/g) || []).length,
+    (smokeSource.match(/rmSync\((?:dir|target|candidate|clonedUserDataDirForScrub)\b[^)]*\{ recursive: true/g) || []).length,
     1,
-    "全文只许这一处对克隆目录整体递归删(本跑收摊与启动清扫都经 deleteClonedUserDataDir)",
+    "全文只许一处对「克隆目录变量」递归删(本跑收摊与启动清扫都经 deleteClonedUserDataDir;换变量名再删一遍同样红)",
   );
   const deletionSource = withoutCommentLines(extractFunctionSource("deleteClonedUserDataDir"));
-  assert.ok(deletionSource.includes("smokeCloneDirRemovalRefusal(dir)"), "删除前必须过路径校验");
-  assert.ok(deletionSource.includes("rmSync(dir, { recursive: true, force: true });"), "删除点须在 deleteClonedUserDataDir 里");
-  assert.ok(deletionSource.includes("if (existsSync(dir)) {"), "删后须核验目录确实不在了");
+  // 〔复核员 22:30 轮提示 3〕先 resolve 去尾随斜杠再校验、再删:带尾斜杠时 lstat 跟随末级符号链接,
+  // 「非符号链接」那道校验形同虚设,rmSync 会删到链接目标里去(1129 实测 lstat(link + "/") 判成目录)。
+  const resolveAt = deletionSource.indexOf("const target = resolve(dir);");
+  const refusalAt = deletionSource.indexOf("smokeCloneDirRemovalRefusal(target)");
+  const rmAt = deletionSource.indexOf("rmSync(target, { recursive: true, force: true });");
+  assert.ok(resolveAt !== -1, "删除前须先 resolve 规范化路径(去尾随斜杠)");
+  assert.ok(refusalAt !== -1 && resolveAt < refusalAt, "路径校验须用规范化后的路径,且在 resolve 之后");
+  assert.ok(rmAt !== -1 && refusalAt < rmAt, "删除须在路径校验之后,删的是规范化后的 target");
+  assert.equal(deletionSource.includes("rmSync(dir"), false, "不得对未规范化的 dir 下删除");
+  assert.ok(deletionSource.includes("if (existsSync(target)) {"), "删后须核验目录确实不在了");
+
+  // 〔复核员 22:30 轮提示 2〕清报告旁旧留证目录的 rmSync 须钉住目标:只许删报告旁的留证目录及其 .tmp 暂存件
+  const rmTargets = (source) => [...source.matchAll(/rmSync\(([^,]+),/g)].map((match) => match[1].trim());
+  const replaceSource = withoutCommentLines(extractFunctionSource("replaceDirWithCopy"));
+  assert.ok(replaceSource.includes("const stagingDir = `${targetDir}.tmp`;"), "整替的暂存件名=目标名加 .tmp");
+  assert.deepEqual(rmTargets(replaceSource), ["stagingDir", "targetDir"], "整替只许删暂存件与目标本身");
+  const evidenceSource = withoutCommentLines(extractFunctionSource("preserveClonedUserDataDirEvidence"));
+  assert.ok(evidenceSource.includes("preserved.logsDir = `${visibleRunReportPath}.logs`;"), "logs 留证目标=报告旁的 .logs");
+  assert.ok(evidenceSource.includes("replaceDirWithCopy(logsDir, preserved.logsDir);"), "logs 整替只许走 replaceDirWithCopy,目标=报告旁的 .logs");
+  assert.ok(evidenceSource.includes("const stagingDir = `${visibleRunReportPath}.media.tmp`;"), "成片留证暂存件=报告旁的 .media.tmp");
+  assert.deepEqual(rmTargets(evidenceSource), ["stagingDir", "`${visibleRunReportPath}.media`"], "成片留证只许删暂存件与报告旁的 .media");
 
   // 收摊策略:KEEP_CLONE 不删、App 在用不删、报告须在克隆之外、删时必留证
   const removeSource = withoutCommentLines(extractFunctionSource("removeClonedUserDataDir"));
@@ -866,6 +1008,27 @@ test("1129 行为:自删的三道路径校验——名字不符 / 不在临时�
     assert.equal(existsSync(precious), true, "符号链接指向的目标不得被删");
     assert.equal(lstatSync(link).isSymbolicLink(), true, "符号链接本身也不得被动");
     assert.equal(existsSync(plainFile), true, "恰好叫克隆名字的普通文件不得被动");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("1129 行为(复核员 22:30 轮提示 3):登记路径带尾随斜杠且末级是指向别处的符号链接 → 拒删,链接目标里的文件原样", () => {
+  const root = mkdtempSync(join(tmpdir(), "mystudio-clone-remove-contract-"));
+  try {
+    const precious = createCloneLikeFixture(root, "precious");
+    const link = join(root, "mystudio-project-workflow-run-SlSh01");
+    symlinkSync(precious, link);
+    // 前提(1129 实测):带尾随斜杠时 lstat 跟随链接,看到的是目标目录而不是链接——三道校验据此会全放行
+    assert.equal(lstatSync(`${link}/`).isSymbolicLink(), false, "前提:带尾斜杠时 lstat 看到的是链接目标");
+    const out = runRemoveClonedUserDataDir({ registeredDir: `${link}/`, tempRoot: root });
+    assert.equal(out.result, false);
+    assert.equal(out.warnings.length, 1);
+    assert.match(out.warnings[0], /clone removal refused \(a symbolic link\)/);
+    assert.equal(existsSync(join(precious, "comfyui", "remote-image-token.txt")), true, "链接目标里的文件不得被删");
+    assert.equal(existsSync(join(precious, "logs", "sidecars", "image-gen-1.log")), true, "链接目标里的日志不得被删");
+    assert.equal(lstatSync(link).isSymbolicLink(), true, "链接本身也不得被动");
+    assert.deepEqual(out.logs, []);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

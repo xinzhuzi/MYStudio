@@ -1152,16 +1152,20 @@ function recordCloneCleanupInReport(cleanup) {
 }
 
 // 删一个克隆目录:路径校验 → 留证 → rmSync → 核验。本跑收摊与启动清扫共用这一处删除点。
+// 先 resolve 去掉尾随斜杠,校验与删除都用规范化后的路径:带尾随斜杠时 lstat 会跟随末级
+// 符号链接(1129 实测),「非符号链接」那道校验就形同虚设,rmSync 会删到链接目标里去
+// (独立复核员 22:30 轮提示 3;登记值来自 mkdtempSync 不带尾斜杠,现实走不到,钉死)。
 function deleteClonedUserDataDir(dir, reason, { preserve = true } = {}) {
-  const refusal = smokeCloneDirRemovalRefusal(dir);
+  const target = resolve(dir);
+  const refusal = smokeCloneDirRemovalRefusal(target);
   if (refusal) {
-    console.warn(`[${runMode}-run] clone removal refused (${refusal}): ${dir}; ${reason}`);
+    console.warn(`[${runMode}-run] clone removal refused (${refusal}): ${target}; ${reason}`);
     return { removed: false, preserved: null };
   }
-  const preserved = preserve ? preserveClonedUserDataDirEvidence(dir) : { logsDir: null, mediaRoots: [] };
-  rmSync(dir, { recursive: true, force: true });
-  if (existsSync(dir)) {
-    console.warn(`[${runMode}-run] clone removal incomplete, still on disk: ${dir}; ${reason}`);
+  const preserved = preserve ? preserveClonedUserDataDirEvidence(target) : { logsDir: null, mediaRoots: [] };
+  rmSync(target, { recursive: true, force: true });
+  if (existsSync(target)) {
+    console.warn(`[${runMode}-run] clone removal incomplete, still on disk: ${target}; ${reason}`);
     return { removed: false, preserved };
   }
   return { removed: true, preserved };
