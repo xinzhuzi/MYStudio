@@ -821,6 +821,27 @@ function cloneRealProjectUserData() {
   };
 }
 
+// 1129:报告里的结构化克隆描述(克隆种子)。kept 仅在 MYSTUDIO_SMOKE_KEEP_CLONE=1
+// 时为 true(显式契约:下游只应吃 kept=true 的种子,防误吃未标记保留的克隆)。
+// expectedStoryboards 来自克隆裁章,供下游作期望镜数基线。注:原消费方缩放探针
+// measure-workflow-zoom-performance.mjs 已于 1129 退役(所测画布 09-09 已删),本字段
+// 保留给后续任何需要复用本场克隆的诊断/冒烟;默认关、不改在役行为。
+function buildCloneSeed(projectRun) {
+  if (!projectRun) return null;
+  return {
+    kept: keepClone,
+    userDataDir: projectRun.userDataDir,
+    projectDir: resolve(projectRun.userDataDir, "projects", "_p", projectRun.projectId),
+    projectId: projectRun.projectId,
+    projectName: projectRun.projectName,
+    chapterId: projectRun.chapterId,
+    chapterTitle: projectRun.chapterTitle,
+    expectedStoryboards: projectRun.expectedStoryboards,
+    pythonRuntimeMode: projectRun.pythonRuntimeReuse?.mode || null,
+    engineRoutingCopied: projectRun.engineRouting?.copied === true,
+  };
+}
+
 function inspectClonedProjectData(userDataDir, projectId = realProjectId) {
   const projectDir = resolve(userDataDir, "projects", "_p", projectId);
   const storeDir = existsSync(resolve(projectDir, "store"))
@@ -928,6 +949,11 @@ function inspectClonedProjectData(userDataDir, projectId = realProjectId) {
   };
 }
 
+// 1129:MYSTUDIO_SMOKE_KEEP_CLONE=1 把本场真项目克隆标记为「有意保留 + 可作下游
+// 种子」——报告写 cloneSeed 结构块(userDataDir/项目/章节/期望镜数)。收摊本身
+// 从不删克隆(mkdtemp 落 $TMPDIR,OS 周期清理管辖);开关的价值=显式契约与审计,
+// 未来若给收摊加克隆清理,须绕开本开关场。
+const keepClone = process.env.MYSTUDIO_SMOKE_KEEP_CLONE === "1";
 const realProjectRun = runRealProject ? cloneRealProjectUserData() : null;
 const userDataDir =
   realProjectRun?.userDataDir ||
@@ -2688,6 +2714,7 @@ try {
     remotionRuntimeReuse: realProjectRun?.remotionRuntimeReuse || null,
     pythonRuntimeReuse: realProjectRun?.pythonRuntimeReuse || null,
     engineRouting: realProjectRun?.engineRouting || null,
+    cloneSeed: buildCloneSeed(realProjectRun),
     result,
     failedStages,
     runtimeProblems,
@@ -2897,6 +2924,7 @@ try {
       foregroundViolation: hasMYStudioForegroundViolation(focusSamples),
       pythonRuntimeReuse: realProjectRun?.pythonRuntimeReuse || null,
       engineRouting: realProjectRun?.engineRouting || null,
+      cloneSeed: buildCloneSeed(realProjectRun),
       error: errorMessage,
     });
   } catch (reportError) {
@@ -2923,5 +2951,15 @@ try {
           `; 下跑前请人工确认,否则会复现桥 403 超时`,
       );
     }
+  }
+  // 1129:KEEP_CLONE 场收摊后明示克隆去向(收摊永不删克隆,
+  // 见 keepClone 定义处注),给下游探针指路。
+  if (keepClone && realProjectRun) {
+    console.log(
+      `[${runMode}-run] clone kept (MYSTUDIO_SMOKE_KEEP_CLONE=1) for downstream seeding:` +
+        ` ${realProjectRun.userDataDir}` +
+        ` (project=${realProjectRun.projectName}, chapter=${realProjectRun.chapterId},` +
+        ` storyboards=${realProjectRun.expectedStoryboards}); report=${visibleRunReportPath}`,
+    );
   }
 }
