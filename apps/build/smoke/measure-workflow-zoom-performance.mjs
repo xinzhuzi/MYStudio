@@ -252,7 +252,10 @@ async function createCdpClient(pageTarget) {
         pending.set(id, { resolve: resolveResult, reject });
         socket.send(JSON.stringify({ id, method, params }));
       });
-      return withTimeout(response, `CDP ${method}`, 10_000);
+      // 1129 AC11:内层传输上限须盖住外层 evaluate 35s 与表达式内 waitFor 20s——真项目克隆
+      // 冷启舞台就绪实测 ~12.5s,旧 10s 硬顶先于外层触发即两跑同型超时(rounds=0)。
+      // 45s 只抬上限不拖慢快路径(超时是上界不是等待)。
+      return withTimeout(response, `CDP ${method}`, 45_000);
     },
     close() {
       rejectPending(new Error("CDP client closed during probe cleanup."));
