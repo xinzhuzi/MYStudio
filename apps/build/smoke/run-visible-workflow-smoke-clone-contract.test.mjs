@@ -20,8 +20,11 @@
  * 齐拷进克隆 comfy 家、逐字节同真源;②缺件只警告不抛(不拦冒烟);③MYSTUDIO_
  * COMFYUI_HOME 覆写三件同从覆写家取;④克隆种子报告暴露令牌拷贝旗标;⑤文件名与
  * 产品侧真源常量逐字一致;⑥⑦(1129 复核补)克隆里的令牌件跑中留、进程收摊即抹
- * ——挂出口钩子不限 KEEP_CLONE、只删这一个文件、失败只警告;行为例真跑抹除函数
- * 原文。验红:撤掉任一件的补拷即红;抹除挪回 KEEP_CLONE 分支/摘掉出口钩子即红。
+ * ——挂出口钩子不限 KEEP_CLONE、只删这一个文件、失败只警告;⑧⑨(1129 复核再补)
+ * 钩子先于建克隆挂、克隆目录一建即登记(克隆函数内部出口也抹得到),产品侧常量值
+ * 仍钉文件名字面并与拷贝/抹除两处逐字同;行为例真跑抹除函数原文。验红:撤掉任一
+ * 件的补拷即红;抹除挪回 KEEP_CLONE 分支/摘掉出口钩子/钩子下移到建克隆之后/
+ * 撤目录登记/改常量值即红。
  *
  * 跑法①:node --test apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs
  * 跑法②:cd apps && npx vitest run --config frontend/config/vite.config.ts build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs
@@ -283,15 +286,16 @@ test("克隆种子报告:buildCloneSeed 暴露 engineRemoteTokenCopied(随 engin
   assert.equal(missing.engineRemoteTokenCopied, false);
 });
 
-// 1129 复核补(契约 ⑥⑦):克隆 comfy 家里的 remote-image-token.txt 是远端 sidecar
+// 1129 复核补(契约 ⑥–⑨):克隆 comfy 家里的 remote-image-token.txt 是远端 sidecar
 // 活凭据(与真源家逐字节同)。跑中必须留(克隆实例过远端闸全靠它),但收摊从不
 // 删克隆 → 进程一收摊即抹,且不限 KEEP_CLONE(该开关只管报不报去向,不留它克隆
-// 照样留盘)。抹除函数原文切出来在沙箱里真跑(依赖只注入 fs/path/console 四系)。
-function runScrubClonedRemoteToken({ userDataDir, realProjectRun, unlink = unlinkSync }) {
+// 照样留盘)。钩子须先于建克隆挂好(克隆函数内部令牌拷入之后、返回之前也有出口)。
+// 抹除函数原文切出来在沙箱里真跑(依赖只注入 fs/path/console 与登记的目录)。
+function runScrubClonedRemoteToken({ userDataDir, registered = true, unlink = unlinkSync }) {
   const logs = [];
   const warnings = [];
   const sandbox = {
-    realProjectRun,
+    clonedUserDataDirForScrub: registered ? userDataDir : null,
     runMode: "test",
     resolve,
     existsSync,
@@ -309,21 +313,40 @@ function runScrubClonedRemoteToken({ userDataDir, realProjectRun, unlink = unlin
   return { result: scrubClonedRemoteToken("unit"), logs, warnings };
 }
 
-test("1129 源码契约:克隆令牌抹除挂进程出口钩子(建克隆后即挂、不以 KEEP_CLONE 为条件)、信号出口转入 exit、只删这一个文件", () => {
+const CLONE_CALL_LINE = "const realProjectRun = runRealProject ? cloneRealProjectUserData() : null;";
+const EXIT_HOOK_LINE = 'process.on("exit", () => {\n    scrubClonedRemoteToken("process exit");\n  });';
+
+test("1129 源码契约:克隆令牌抹除挂进程出口钩子(先于建克隆挂、不以 KEEP_CLONE 为条件)、克隆目录一建即登记、信号出口转入 exit、只删这一个文件", () => {
   const functionSource = withoutCommentLines(extractFunctionSource("scrubClonedRemoteToken"));
   assert.ok(functionSource.includes('"remote-image-token.txt"'), "抹除对象须是克隆 comfy 家的 remote-image-token.txt");
-  assert.ok(functionSource.includes("resolve(realProjectRun.userDataDir, "), "令牌路径须从 realProjectRun.userDataDir 推(与 copyEngineRoutingConfig 同口径)");
+  assert.ok(
+    functionSource.includes("resolve(clonedUserDataDirForScrub, "),
+    "令牌路径须从克隆函数登记的目录推(与 copyEngineRoutingConfig 同口径),不得读 realProjectRun——克隆函数还没返回时它不存在",
+  );
   assert.match(functionSource, /\bunlinkSync\(/, "抹除须 unlink 该文件");
   assert.equal(/\brmSync\b/.test(functionSource), false, "抹除只删这一个文件,不得整目录删(毁克隆)");
   assert.equal(/\bthrow\b/.test(functionSource), false, "抹除失败只警告不抛(不盖掉本场冒烟结果)");
 
+  // 克隆函数:建目录的下一句就登记,且登记先于令牌拷入
+  const cloneFunctionSource = withoutCommentLines(extractFunctionSource("cloneRealProjectUserData"));
+  const mkdtempAt = cloneFunctionSource.indexOf('mkdtempSync(resolve(tmpdir(), "mystudio-project-workflow-run-"))');
+  const registerAt = cloneFunctionSource.indexOf("clonedUserDataDirForScrub = clonedUserDataDir;");
+  const tokenCopyAt = cloneFunctionSource.indexOf("copyEngineRoutingConfig(");
+  assert.notEqual(mkdtempAt, -1, "cloneRealProjectUserData 缺克隆目录建立语句");
+  assert.notEqual(registerAt, -1, "cloneRealProjectUserData 须在建克隆目录后立刻登记为抹除目标(函数内部出口也要抹得到)");
+  assert.ok(mkdtempAt < registerAt && registerAt < tokenCopyAt, "登记须在「建目录之后、令牌拷入之前」");
+
+  // 钩子位置:先于建克隆那一句(=第一条顶层 await 之前);克隆函数内部抛错时钩子已在
   const src = withoutCommentLines(smokeSource);
-  const cloneAt = src.indexOf("const realProjectRun = runRealProject ? cloneRealProjectUserData() : null;");
-  assert.notEqual(cloneAt, -1, `${SMOKE_SCRIPT} 缺真项目克隆建立语句`);
-  const hookAt = src.indexOf('process.on("exit", () => {\n    scrubClonedRemoteToken("process exit");\n  });', cloneAt);
-  assert.notEqual(hookAt, -1, "建克隆之后须挂 process exit 钩子调 scrubClonedRemoteToken(finally 到不了的出口:process.exit(1)/主 try 前未捕获异常)");
+  const cloneCallAt = src.indexOf(CLONE_CALL_LINE);
+  assert.notEqual(cloneCallAt, -1, `${SMOKE_SCRIPT} 缺真项目克隆建立语句`);
+  const hookAt = src.indexOf(EXIT_HOOK_LINE);
+  assert.notEqual(hookAt, -1, "须挂 process exit 钩子调 scrubClonedRemoteToken(finally 到不了的出口:克隆函数内抛错/process.exit(1)/主 try 前未捕获异常)");
+  assert.ok(hookAt < cloneCallAt, "exit 钩子必须挂在建克隆之前(下移到克隆之后=克隆函数内部出口抹不到)");
+  const registrationStart = src.lastIndexOf("if (runRealProject) {", hookAt);
+  assert.ok(registrationStart !== -1 && registrationStart < hookAt, "钩子注册段须以 runRealProject 为条件");
   assert.equal(
-    src.slice(cloneAt, hookAt).includes("keepClone"),
+    src.slice(registrationStart, hookAt + EXIT_HOOK_LINE.length).includes("keepClone"),
     false,
     "抹除不得以 KEEP_CLONE 为条件(不留它克隆照样留盘)",
   );
@@ -343,13 +366,22 @@ test("1129 源码契约:克隆令牌抹除挂进程出口钩子(建克隆后即�
   );
 });
 
+test("1129 复核再补:产品侧常量值仍钉文件名字面,且与冒烟的拷贝/抹除三处逐字同(只改常量值 → 克隆拷错件、403 复现,契约须红)", () => {
+  const productSource = readFileSync(join(BACKEND_DIR, "image_gen/server.py"), "utf8");
+  // 改钉读取点时把原来钉常量字面的那条换掉了——这里补回,两条都钉。
+  const constantMatch = /REMOTE_TOKEN_FILE_NAME\s*=\s*["']([^"']+)["']/.exec(productSource);
+  assert.ok(constantMatch, "产品侧 server.py 须有 REMOTE_TOKEN_FILE_NAME = \"…\" 常量定义");
+  assert.equal(constantMatch[1], "remote-image-token.txt", "产品侧远端令牌文件名变了——冒烟克隆拷的件与抹的件都要随改,契约须红");
+  const copyFunctionSource = withoutCommentLines(extractFunctionSource("copyEngineRoutingConfig"));
+  const scrubFunctionSource = withoutCommentLines(extractFunctionSource("scrubClonedRemoteToken"));
+  assert.ok(copyFunctionSource.includes(`"${constantMatch[1]}"`), "冒烟补拷的文件名须与产品侧常量值逐字同");
+  assert.ok(scrubFunctionSource.includes(`"${constantMatch[1]}"`), "冒烟抹除的文件名须与产品侧常量值逐字同");
+});
+
 test("1129 行为:克隆有令牌 → 抹掉并打一行日志,邻件(引擎路由/清单)照留", () => {
   const fixture = createFixture(ENGINE_HOME_FACTS);
   try {
-    const { result, logs, warnings } = runScrubClonedRemoteToken({
-      userDataDir: fixture.sourceUserDataDir,
-      realProjectRun: { userDataDir: fixture.sourceUserDataDir },
-    });
+    const { result, logs, warnings } = runScrubClonedRemoteToken({ userDataDir: fixture.sourceUserDataDir });
     assert.equal(result, true);
     assert.equal(existsSync(join(fixture.sourceComfyHome, "remote-image-token.txt")), false, "令牌件应被抹除");
     assert.equal(existsSync(join(fixture.sourceComfyHome, "remote-engine.json")), true, "邻件 remote-engine.json 应保留");
@@ -362,21 +394,18 @@ test("1129 行为:克隆有令牌 → 抹掉并打一行日志,邻件(引擎路�
   }
 });
 
-test("1129 行为:克隆无令牌 / 非真项目跑 → 返回 false,零日志零抛(幂等,可重复调)", () => {
+test("1129 行为:克隆无令牌 / 目录未登记(非真项目跑、或克隆目录还没建) → 返回 false,零日志零抛(幂等,可重复调)", () => {
   const fixture = createFixture([]);
   try {
-    const missing = runScrubClonedRemoteToken({
-      userDataDir: fixture.sourceUserDataDir,
-      realProjectRun: { userDataDir: fixture.sourceUserDataDir },
-    });
+    const missing = runScrubClonedRemoteToken({ userDataDir: fixture.sourceUserDataDir });
     assert.deepEqual(missing, { result: false, logs: [], warnings: [] });
-    const notRealProject = runScrubClonedRemoteToken({ userDataDir: fixture.sourceUserDataDir, realProjectRun: null });
-    assert.deepEqual(notRealProject, { result: false, logs: [], warnings: [] });
-    // 幂等:抹过一次再抹(finally 出口 + exit 钩子双触发)= no-op
+    const notRegistered = runScrubClonedRemoteToken({ userDataDir: fixture.sourceUserDataDir, registered: false });
+    assert.deepEqual(notRegistered, { result: false, logs: [], warnings: [] });
+    // 幂等:抹过一次再抹 = no-op
     const withToken = createFixture(["remote-image-token.txt"]);
     try {
-      assert.equal(runScrubClonedRemoteToken({ userDataDir: withToken.sourceUserDataDir, realProjectRun: { userDataDir: withToken.sourceUserDataDir } }).result, true);
-      assert.deepEqual(runScrubClonedRemoteToken({ userDataDir: withToken.sourceUserDataDir, realProjectRun: { userDataDir: withToken.sourceUserDataDir } }), { result: false, logs: [], warnings: [] });
+      assert.equal(runScrubClonedRemoteToken({ userDataDir: withToken.sourceUserDataDir }).result, true);
+      assert.deepEqual(runScrubClonedRemoteToken({ userDataDir: withToken.sourceUserDataDir }), { result: false, logs: [], warnings: [] });
     } finally {
       cleanup(withToken);
     }
@@ -390,7 +419,6 @@ test("1129 行为:抹除失败(unlink 抛错) → 返回 false、只警告、不
   try {
     const { result, logs, warnings } = runScrubClonedRemoteToken({
       userDataDir: fixture.sourceUserDataDir,
-      realProjectRun: { userDataDir: fixture.sourceUserDataDir },
       unlink: () => {
         throw new Error("EACCES: unit-injected");
       },

@@ -673,6 +673,10 @@ function cloneRealProjectUserData() {
   }
 
   const clonedUserDataDir = mkdtempSync(resolve(tmpdir(), "mystudio-project-workflow-run-"));
+  // 1129 复核补:目录一建就登记为收摊抹令牌的目标——本函数内部令牌拷入之后、
+  // 返回之前也有出口(资源克隆被拦的显式 throw、坏 JSON/sqlite 失败、信号),
+  // 出口钩子此刻已经挂好,靠这个登记找到目录(见 scrubClonedRemoteToken)。
+  clonedUserDataDirForScrub = clonedUserDataDir;
   const clonedProjectsDir = resolve(clonedUserDataDir, "projects");
   const clonedProjectDir = resolve(clonedProjectsDir, "_p", project.id);
   mkdirSync(clonedProjectDir, { recursive: true });
@@ -987,10 +991,13 @@ const keepClone = process.env.MYSTUDIO_SMOKE_KEEP_CLONE === "1";
 // 一份),且令牌随 deploy-dual/SSH 预取轮换,留旧令牌的克隆下游再用必复 403 且
 // 不自愈。进程一收摊即抹:只删这一个文件,克隆其余照留。抹除对所有真项目跑生效
 // (不限 KEEP_CLONE——KEEP_CLONE 只管报不报去向,不留它克隆照样留盘)。
+// 抹除目标目录 = cloneRealProjectUserData() 建克隆目录那一刻登记的值(不是等
+// realProjectRun 返回):克隆函数内部也有出口,钩子必须先于建克隆挂好。
+let clonedUserDataDirForScrub = null;
 function scrubClonedRemoteToken(reason) {
-  if (!realProjectRun) return false;
+  if (!clonedUserDataDirForScrub) return false;
   // 克隆 comfy 家 = <userDataDir>/comfyui(与 copyEngineRoutingConfig 同口径)
-  const clonedTokenPath = resolve(realProjectRun.userDataDir, "comfyui", "remote-image-token.txt");
+  const clonedTokenPath = resolve(clonedUserDataDirForScrub, "comfyui", "remote-image-token.txt");
   if (!existsSync(clonedTokenPath)) return false;
   try {
     unlinkSync(clonedTokenPath);
@@ -1004,12 +1011,12 @@ function scrubClonedRemoteToken(reason) {
     return false;
   }
 }
-const realProjectRun = runRealProject ? cloneRealProjectUserData() : null;
-if (realProjectRun) {
-  // 挂进程出口钩子而不写进主流程 finally:建克隆之后的出口不止 finally 一条
-  // (stopExistingMYStudioInstances 的 process.exit(1)、主 try 之前的未捕获异常
-  // 都到不了 finally)。信号出口 Node 默认不发 exit 事件(1129 实测),另挂
-  // 信号处理器转入 exit;退出码沿用 128+信号约定。
+if (runRealProject) {
+  // 挂进程出口钩子而不写进主流程 finally:到不了 finally 的出口不止一条——
+  // 克隆函数内部抛错、stopExistingMYStudioInstances 的 process.exit(1)、主 try
+  // 之前的未捕获异常。所以钩子在建克隆之前就挂(位置在第一条顶层 await 之前)。
+  // 信号出口 Node 默认不发 exit 事件(1129 实测),另挂信号处理器转入 exit;
+  // 退出码沿用 128+信号约定。
   process.on("exit", () => {
     scrubClonedRemoteToken("process exit");
   });
@@ -1021,6 +1028,7 @@ if (realProjectRun) {
     process.once(signal, () => process.exit(exitCode));
   }
 }
+const realProjectRun = runRealProject ? cloneRealProjectUserData() : null;
 const userDataDir =
   realProjectRun?.userDataDir ||
   process.env.MYSTUDIO_SMOKE_USER_DATA_DIR ||
