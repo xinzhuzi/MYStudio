@@ -6,8 +6,11 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   unlinkSync,
@@ -15,7 +18,7 @@ import {
 } from "node:fs";
 import http from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, resolve } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import {
   IMAGE_GEN_SIDECAR_PORT,
   probeRunningInstances,
@@ -678,6 +681,11 @@ function cloneRealProjectUserData() {
   // 返回之前也有出口(资源克隆被拦的显式 throw、坏 JSON/sqlite 失败、信号),
   // 出口钩子此刻已经挂好,靠这个登记找到目录(见 scrubClonedRemoteToken)。
   clonedUserDataDirForScrub = clonedUserDataDir;
+  // 1129:KEEP_CLONE 场落保留标记——启动清扫见标记就不碰(下游只应吃 kept=true
+  // 的种子;标记随目录建立即落,克隆函数内部出口也不漏)。
+  if (keepClone) {
+    writeFileSync(resolve(clonedUserDataDir, KEEP_CLONE_MARKER_FILE), "MYSTUDIO_SMOKE_KEEP_CLONE=1\n");
+  }
   const clonedProjectsDir = resolve(clonedUserDataDir, "projects");
   const clonedProjectDir = resolve(clonedProjectsDir, "_p", project.id);
   mkdirSync(clonedProjectDir, { recursive: true });
@@ -981,11 +989,15 @@ function inspectClonedProjectData(userDataDir, projectId = realProjectId) {
 }
 
 // 1129:MYSTUDIO_SMOKE_KEEP_CLONE=1 把本场真项目克隆标记为「有意保留」——报告写
-// cloneSeed 结构块(userDataDir/项目/章节/期望镜数),收摊时克隆留下(令牌件照抹)。
+// cloneSeed 结构块(userDataDir/项目/章节/期望镜数),收摊时克隆留下(令牌件照抹),
+// 目录里落一个保留标记(启动清扫见标记就不碰)。
 // 1129 用户令(当日盘上积到 30 个克隆 76GB、数据盘只剩 117GB;此前收摊从不删克隆):
-// 不带本开关的跑,进程出口自删克隆;失败场(退出码非 0)先把克隆的 logs/ 拷到报告
-// 旁留证再删——排障要用的 sidecar/诊断日志不随克隆一起没。
+// 不带本开关的跑,进程出口自删克隆;删前把克隆的 logs/ 拷到报告旁留证(成功失败都
+// 留,位置固定每跑覆盖)——排障要用的 sidecar/诊断日志不随克隆一起没。
+// SIGKILL 一类没有出口钩子,克隆会永留:每跑启动时再清扫一遍陈旧克隆(见
+// sweepStaleClonedUserDataDirs)。
 const keepClone = process.env.MYSTUDIO_SMOKE_KEEP_CLONE === "1";
+const KEEP_CLONE_MARKER_FILE = ".mystudio-smoke-keep-clone";
 
 // 1129 复核补:克隆 comfy 家里的 remote-image-token.txt 是远端 sidecar 的活凭据
 // (与真源家逐字节同)。跑中必须留——克隆实例过远端闸全靠它(a59849344 根修本意);
@@ -995,9 +1007,28 @@ const keepClone = process.env.MYSTUDIO_SMOKE_KEEP_CLONE === "1";
 // 抹除目标目录 = cloneRealProjectUserData() 建克隆目录那一刻登记的值(不是等
 // realProjectRun 返回):克隆函数内部也有出口,钩子必须先于建克隆挂好。
 let clonedUserDataDirForScrub = null;
+// 本跑自起的 App(spawn 之后登记)。它的数据目录就是克隆:App 还活着时克隆不抹不删——
+// 可见模式跑通过后 App 被故意留开(build-scripts.test 钉死的契约),脚本崩溃/强杀时它
+// 会成孤儿;抽走脚下的目录会把留给你看的 App 弄坏。这样的克隆留给下一跑的启动清扫。
+let spawnedSmokeApp = null;
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code !== "ESRCH";
+  }
+}
+function clonedUserDataDirInUse(dir) {
+  return dir === clonedUserDataDirForScrub && Boolean(spawnedSmokeApp) && isProcessAlive(spawnedSmokeApp.pid);
+}
 function scrubClonedRemoteToken(reason) {
   if (!clonedUserDataDirForScrub) return false;
   const dir = clonedUserDataDirForScrub;
+  // 本跑自起的 App 还活着(可见模式通过后故意留开/崩溃后成孤儿)就不抹:它正用这份令牌
+  // 过远端闸、用着 Chromium 配置目录;这样的克隆留给下一跑的启动清扫。
+  if (clonedUserDataDirInUse(dir)) return false;
   let scrubbed = false;
   // ① 令牌文件。克隆 comfy 家 = <userDataDir>/comfyui(与 copyEngineRoutingConfig 同口径)
   const clonedTokenPath = resolve(dir, "comfyui", "remote-image-token.txt");
@@ -1031,38 +1062,166 @@ function scrubClonedRemoteToken(reason) {
   }
   return scrubbed;
 }
-// 1129 用户令:克隆自删(非 KEEP_CLONE 场)。删除前三道路径校验,任一不过就拒删只
-// 警告——宁可留盘,不误删:①必须是系统临时目录的直接子目录;②目录名必须是本脚本
-// 的克隆名格式;③不能是符号链接。
+// 1129 用户令:克隆自删(非 KEEP_CLONE 场)。删除前的路径校验(本跑收摊与启动清扫共用)
+// 任一不过就拒删只警告——宁可留盘,不误删:①必须是系统临时目录的直接子目录;②目录名
+// 必须是本脚本的克隆名格式;③必须是个真目录,不能是符号链接。
 const CLONED_USER_DATA_DIR_PATTERN = /^mystudio-project-workflow-run-[A-Za-z0-9]{6}$/;
+function smokeCloneDirRemovalRefusal(dir) {
+  if (realpathSync(dirname(dir)) !== realpathSync(tmpdir())) {
+    return "not directly under the system temp dir";
+  }
+  if (!CLONED_USER_DATA_DIR_PATTERN.test(basename(dir))) return "not a smoke clone dir name";
+  try {
+    const stats = lstatSync(dir);
+    if (stats.isSymbolicLink()) return "a symbolic link";
+    if (!stats.isDirectory()) return "not a directory";
+  } catch {
+    return "missing";
+  }
+  return null;
+}
+
+// 删前留证,两处都落报告旁(位置固定、每跑覆盖,不累积):克隆的 logs/(sidecar/诊断日志,
+// 几百 KB)→ <报告>.logs/;媒体腿的成片证据 → <报告>.media/(目录结构照克隆内相对路径)。
+// 成片(自动成片的 studio-render、首镜预览的 remotion/outputs)落在克隆里,报告引用的是
+// 克隆内绝对路径,而技能文档 AC6 要求成片在盘——不拷出来,删克隆即毁验收证据。普通
+// 真项目跑没有这两个根,不拷。先拷到旁边的 .tmp 再换名:拷失败时旧留证还在。
+function clonedMediaEvidenceRoots(dir) {
+  const roots = [resolve(dir, "media", "studio-render")];
+  const clonedProjectsDir = resolve(dir, "projects", "_p");
+  if (existsSync(clonedProjectsDir)) {
+    for (const projectId of readdirSync(clonedProjectsDir)) {
+      roots.push(resolve(clonedProjectsDir, projectId, "remotion", "outputs"));
+    }
+  }
+  return roots.filter((root) => existsSync(root));
+}
+
+function replaceDirWithCopy(sourceDir, targetDir) {
+  const stagingDir = `${targetDir}.tmp`;
+  rmSync(stagingDir, { recursive: true, force: true });
+  cpSync(sourceDir, stagingDir, { recursive: true });
+  rmSync(targetDir, { recursive: true, force: true });
+  renameSync(stagingDir, targetDir);
+}
+
+function preserveClonedUserDataDirEvidence(dir) {
+  const preserved = { logsDir: null, mediaRoots: [] };
+  const logsDir = resolve(dir, "logs");
+  if (existsSync(logsDir)) {
+    preserved.logsDir = `${visibleRunReportPath}.logs`;
+    replaceDirWithCopy(logsDir, preserved.logsDir);
+  }
+  const mediaRoots = clonedMediaEvidenceRoots(dir);
+  if (mediaRoots.length > 0) {
+    const stagingDir = `${visibleRunReportPath}.media.tmp`;
+    rmSync(stagingDir, { recursive: true, force: true });
+    for (const root of mediaRoots) {
+      // 记相对克隆的路径:留证目录下按同一相对路径对位
+      preserved.mediaRoots.push(relative(dir, root));
+      cpSync(root, resolve(stagingDir, relative(dir, root)), { recursive: true });
+    }
+    rmSync(`${visibleRunReportPath}.media`, { recursive: true, force: true });
+    renameSync(stagingDir, `${visibleRunReportPath}.media`);
+  }
+  return preserved;
+}
+
+function pathIsInside(parentDir, candidatePath) {
+  const relativePath = relative(resolve(parentDir), resolve(candidatePath));
+  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
+}
+
+// 报告里记一笔克隆去向:报告自身引用的 userDataDir/成片路径都在克隆里,删后即悬空,
+// 读报告的人得知道克隆删没删、证据拷到了哪。只加一个 cloneCleanup 块,其余字段不动。
+function recordCloneCleanupInReport(cleanup) {
+  try {
+    if (typeof visibleRunReportPath !== "string" || !existsSync(visibleRunReportPath)) return false;
+    const report = JSON.parse(readFileSync(visibleRunReportPath, "utf8"));
+    const stagingPath = `${visibleRunReportPath}.tmp`;
+    writeFileSync(stagingPath, `${JSON.stringify({ ...report, cloneCleanup: cleanup }, null, 2)}\n`);
+    renameSync(stagingPath, visibleRunReportPath);
+    return true;
+  } catch (recordError) {
+    console.warn(
+      `[${runMode}-run] failed to record clone cleanup in the report:` +
+        ` ${recordError instanceof Error ? recordError.message : String(recordError)}`,
+    );
+    return false;
+  }
+}
+
+// 删一个克隆目录:路径校验 → 留证 → rmSync → 核验。本跑收摊与启动清扫共用这一处删除点。
+function deleteClonedUserDataDir(dir, reason, { preserve = true } = {}) {
+  const refusal = smokeCloneDirRemovalRefusal(dir);
+  if (refusal) {
+    console.warn(`[${runMode}-run] clone removal refused (${refusal}): ${dir}; ${reason}`);
+    return { removed: false, preserved: null };
+  }
+  const preserved = preserve ? preserveClonedUserDataDirEvidence(dir) : { logsDir: null, mediaRoots: [] };
+  rmSync(dir, { recursive: true, force: true });
+  if (existsSync(dir)) {
+    console.warn(`[${runMode}-run] clone removal incomplete, still on disk: ${dir}; ${reason}`);
+    return { removed: false, preserved };
+  }
+  return { removed: true, preserved };
+}
+
 function removeClonedUserDataDir(reason, exitCode) {
-  if (!clonedUserDataDirForScrub || keepClone) return false;
+  if (!clonedUserDataDirForScrub) return false;
   const dir = clonedUserDataDirForScrub;
   try {
+    const appPid = spawnedSmokeApp?.pid;
+    if (keepClone) {
+      const stillInUse = clonedUserDataDirInUse(dir);
+      console.log(
+        `[${runMode}-run] clone kept (MYSTUDIO_SMOKE_KEEP_CLONE=1; ${reason}): ${dir}` +
+          (stillInUse
+            ? ` — the smoke app (pid=${appPid}) is still running on it, so its credentials were not scrubbed; delete the clone when done`
+            : ""),
+      );
+      recordCloneCleanupInReport({
+        removed: false,
+        kept: "MYSTUDIO_SMOKE_KEEP_CLONE=1",
+        appStillRunning: stillInUse,
+        dir,
+        reason,
+      });
+      return false;
+    }
+    if (clonedUserDataDirInUse(dir)) {
+      console.log(
+        `[${runMode}-run] clone kept: the smoke app (pid=${appPid}) is still running on it; ${reason}.` +
+          ` Close the app; a later run sweeps the clone once it is ${STALE_CLONE_MIN_AGE_HOURS}h old and idle: ${dir}`,
+      );
+      recordCloneCleanupInReport({ removed: false, kept: "smoke app still running", appPid, dir, reason });
+      return false;
+    }
     if (!existsSync(dir)) return false;
-    if (
-      realpathSync(dirname(dir)) !== realpathSync(tmpdir()) ||
-      !CLONED_USER_DATA_DIR_PATTERN.test(basename(dir)) ||
-      lstatSync(dir).isSymbolicLink()
-    ) {
+    // 报告与报告旁的留证必须落在克隆之外,否则删克隆=删报告(正常配置下不可能,钉死)。
+    if (pathIsInside(dir, visibleRunReportPath)) {
       console.warn(
-        `[${runMode}-run] clone removal refused: not a smoke clone dir directly under the system temp dir` +
-          ` (${dir}); ${reason}`,
+        `[${runMode}-run] clone removal refused: the report path is inside the clone` +
+          ` (${visibleRunReportPath}); ${reason}`,
       );
       return false;
     }
-    // 失败场留证:克隆的 logs/(sidecar/诊断日志,几百 KB)拷到报告旁再删
-    if (exitCode !== 0 && visibleRunReportPath) {
-      const logsDir = resolve(dir, "logs");
-      if (existsSync(logsDir)) {
-        const evidenceDir = `${visibleRunReportPath}.logs`;
-        rmSync(evidenceDir, { recursive: true, force: true });
-        cpSync(logsDir, evidenceDir, { recursive: true });
-        console.log(`[${runMode}-run] clone logs preserved (failed run): ${evidenceDir}`);
-      }
-    }
-    rmSync(dir, { recursive: true, force: true });
+    const deletion = deleteClonedUserDataDir(dir, reason, { preserve: true });
+    if (!deletion.removed) return false;
+    const mediaDir = deletion.preserved.mediaRoots.length > 0 ? `${visibleRunReportPath}.media` : null;
     console.log(`[${runMode}-run] clone removed at exit (${reason}); set MYSTUDIO_SMOKE_KEEP_CLONE=1 to keep`);
+    console.log(
+      `[${runMode}-run] clone evidence preserved: logs=${deletion.preserved.logsDir || "(none)"} media=${mediaDir || "(none)"}`,
+    );
+    recordCloneCleanupInReport({
+      removed: true,
+      exitCode,
+      reason,
+      dir,
+      logsDir: deletion.preserved.logsDir,
+      mediaDir,
+      mediaRoots: deletion.preserved.mediaRoots,
+    });
     return true;
   } catch (removeError) {
     console.warn(
@@ -1072,12 +1231,168 @@ function removeClonedUserDataDir(reason, exitCode) {
     return false;
   }
 }
+
+// 1129 用户令:启动清扫陈旧克隆。SIGKILL 一类拦不到(没有出口钩子),克隆会永留:每跑
+// 建本场克隆之前,扫一遍系统临时目录下的同名克隆。只动同时满足三条的:①目录本身
+// 超过 STALE_CLONE_MIN_AGE_HOURS 小时没动过(克隆函数全程分钟级,建到一半的并发克隆
+// 由此保护);②进程单例锁 SingletonLock 指向的 PID 已不存在(App 活着时锁在;被 SIGKILL/
+// 崩溃后留下;正常退出会自删);③按路径查无进程在用(App 的 --user-data-dir、sidecar
+// 的 python 路径都带目录名)。带保留标记的(KEEP_CLONE 场,有人要留着排障)不碰,只在
+// 汇总里报出来。
+const STALE_CLONE_MIN_AGE_HOURS = 6;
+const STALE_CLONE_MIN_AGE_MS = STALE_CLONE_MIN_AGE_HOURS * 3_600_000;
+
+// 进程单例锁 SingletonLock 是指向「主机名-PID」的符号链接。1129 实拍:锁在克隆根下
+// (<克隆>/SingletonLock -> zhengbingjindeMac-Studio.local-2213,即 --user-data-dir 根),
+// Chromium/ 下只有配置数据、没有锁;保险起见两处都看。读不出(无锁/不是符号链接/
+// 格式不符)=null。
+function readSingletonLockPid(cloneDir) {
+  for (const lockPath of [resolve(cloneDir, "SingletonLock"), resolve(cloneDir, "Chromium", "SingletonLock")]) {
+    let target;
+    try {
+      target = readlinkSync(lockPath);
+    } catch {
+      continue;
+    }
+    const match = /-(\d+)$/.exec(String(target));
+    if (match) return Number(match[1]);
+  }
+  return null;
+}
+
+// ps -axo pid=,command= 的输出里,命令行带这个目录名的行 → pid 数组(App 的
+// --user-data-dir、sidecar 的 python 路径都带)。
+function parsePidsUsingDir(psTable, dir) {
+  const pids = [];
+  for (const line of String(psTable || "").split("\n")) {
+    if (!line.includes(dir)) continue;
+    const pid = Number(line.trim().split(/\s+/)[0]);
+    if (Number.isInteger(pid) && pid > 0) pids.push(pid);
+  }
+  return pids;
+}
+
+// 命令行里带这个目录名的进程;进程表读不出=null(调用方按「在用」处理)。macOS 的
+// /var 是 /private/var 的符号链接,命令行里两种写法都可能出现——两种都查。
+function findPidsUsingDir(dir) {
+  const table = spawnSync("ps", ["-axo", "pid=,command="], { encoding: "utf8" });
+  if (table.status !== 0) return null;
+  const pids = new Set(parsePidsUsingDir(table.stdout, dir));
+  try {
+    const realDir = realpathSync(dir);
+    if (realDir !== dir) {
+      for (const pid of parsePidsUsingDir(table.stdout, realDir)) pids.add(pid);
+    }
+  } catch {
+    // 目录恰好在两步之间消失:上一步的结果已够
+  }
+  return [...pids];
+}
+
+// 返回不清扫的原因(null=可以清)。
+function staleCloneSkipReason(dir, { now, isPidAlive, pidsUsingDir }) {
+  const refusal = smokeCloneDirRemovalRefusal(dir);
+  if (refusal) return `refused (${refusal})`;
+  let mtimeMs;
+  try {
+    mtimeMs = statSync(dir).mtimeMs;
+  } catch {
+    return "unreadable";
+  }
+  const ageMs = now - mtimeMs;
+  if (!(ageMs >= STALE_CLONE_MIN_AGE_MS)) {
+    return `recent (${Math.max(0, Math.floor(ageMs / 60_000))} min old)`;
+  }
+  const lockPid = readSingletonLockPid(dir);
+  if (lockPid !== null && isPidAlive(lockPid)) return `in use (SingletonLock pid ${lockPid} is alive)`;
+  const users = pidsUsingDir(dir);
+  if (users === null) return "in use (process table unreadable)";
+  if (users.length > 0) return `in use (pids ${users.join(",")})`;
+  return null;
+}
+
+function sweepStaleClonedUserDataDirs(reason, options = {}) {
+  const now = options.now ?? Date.now();
+  const isPidAlive = options.isPidAlive ?? isProcessAlive;
+  const pidsUsingDir = options.pidsUsingDir ?? findPidsUsingDir;
+  const sweep = { scanned: 0, removed: [], kept: [], skipped: [] };
+  let names;
+  try {
+    names = readdirSync(tmpdir());
+  } catch (readError) {
+    console.warn(
+      `[${runMode}-run] stale clone sweep could not read the temp dir:` +
+        ` ${readError instanceof Error ? readError.message : String(readError)}`,
+    );
+    return sweep;
+  }
+  for (const name of names) {
+    if (!CLONED_USER_DATA_DIR_PATTERN.test(name)) continue;
+    const candidate = resolve(tmpdir(), name);
+    sweep.scanned += 1;
+    const skipReason = staleCloneSkipReason(candidate, { now, isPidAlive, pidsUsingDir });
+    if (skipReason || candidate === clonedUserDataDirForScrub) {
+      sweep.skipped.push({ dir: candidate, reason: skipReason || "this run's own clone" });
+      continue;
+    }
+    if (existsSync(resolve(candidate, KEEP_CLONE_MARKER_FILE))) {
+      sweep.kept.push(candidate);
+      continue;
+    }
+    if (deleteClonedUserDataDir(candidate, reason, { preserve: false }).removed) sweep.removed.push(candidate);
+    else sweep.skipped.push({ dir: candidate, reason: "removal failed" });
+  }
+  console.log(
+    `[${runMode}-run] stale clone sweep (${reason}): scanned=${sweep.scanned} removed=${sweep.removed.length}` +
+      ` kept=${sweep.kept.length} skipped=${sweep.skipped.length}` +
+      (sweep.removed.length > 0 ? ` removed=[${sweep.removed.map((item) => basename(item)).join(",")}]` : "") +
+      (sweep.kept.length > 0 ? ` kept=[${sweep.kept.map((item) => basename(item)).join(",")}]` : "") +
+      (sweep.skipped.length > 0
+        ? ` skipped=[${sweep.skipped.map((item) => `${basename(item.dir)}: ${item.reason}`).join(" | ")}]`
+        : ""),
+  );
+  return sweep;
+}
+
+// 信号出口:先收本跑自起的 App(连同它留下的 sidecar)再退出。直接 exit 会把 App 留成孤儿
+// 活在克隆上,出口钩子见 App 还活着就不删克隆(见 clonedUserDataDirInUse)。拆除进行中
+// 再来信号=立即退出。
+let signalTeardownStarted = false;
+function handleExitSignal(signal, exitCode) {
+  if (signalTeardownStarted) {
+    process.exit(exitCode);
+    return;
+  }
+  signalTeardownStarted = true;
+  void teardownSmokeAppThenExit(signal, exitCode);
+}
+
+async function teardownSmokeAppThenExit(signal, exitCode) {
+  console.warn(`[${runMode}-run] received ${signal}; terminating the smoke app before exit`);
+  try {
+    // 只收本跑自起的 App 与其 sidecar:还没起过 App 时(克隆阶段被杀)17595 上立的
+    // 可能是用户自己实例的 sidecar,不碰。
+    if (spawnedSmokeApp) {
+      // terminateSpawnedApp 返回时 App 已真退(SIGKILL 兜底后也等,1129 根修在共用模块)
+      if (isProcessAlive(spawnedSmokeApp.pid)) {
+        await terminateSpawnedApp(spawnedSmokeApp, { logPrefix: `[${runMode}-run]` });
+      }
+      await reclaimOrphanImageGenSidecarPort({ logPrefix: `[${runMode}-run]` });
+    }
+  } catch (teardownError) {
+    console.warn(
+      `[${runMode}-run] smoke app teardown on ${signal} failed:` +
+        ` ${teardownError instanceof Error ? teardownError.message : String(teardownError)}`,
+    );
+  }
+  process.exit(exitCode);
+}
 if (runRealProject) {
   // 挂进程出口钩子而不写进主流程 finally:到不了 finally 的出口不止一条——
   // 克隆函数内部抛错、stopExistingMYStudioInstances 的 process.exit(1)、主 try
   // 之前的未捕获异常。所以钩子在建克隆之前就挂(位置在第一条顶层 await 之前)。
-  // 信号出口 Node 默认不发 exit 事件(1129 实测),另挂信号处理器转入 exit;
-  // 退出码沿用 128+信号约定。
+  // 信号出口 Node 默认不发 exit 事件(1129 实测),另挂信号处理器:先收 App 再转入 exit
+  // (见 handleExitSignal);退出码沿用 128+信号约定。
   process.on("exit", (code) => {
     scrubClonedRemoteToken("process exit");
     removeClonedUserDataDir("process exit", code);
@@ -1087,9 +1402,11 @@ if (runRealProject) {
     ["SIGTERM", 143],
     ["SIGHUP", 129],
   ]) {
-    process.once(signal, () => process.exit(exitCode));
+    process.on(signal, () => handleExitSignal(signal, exitCode));
   }
 }
+// 启动清扫放在建本场克隆之前:此刻本场克隆还不存在,扫到的都是别跑留下的。
+if (runRealProject) sweepStaleClonedUserDataDirs("startup sweep");
 const realProjectRun = runRealProject ? cloneRealProjectUserData() : null;
 const userDataDir =
   realProjectRun?.userDataDir ||
@@ -2804,6 +3121,8 @@ const child = spawn(
     stdio: "ignore",
   },
 );
+// 登记本跑自起的 App:出口钩子据此判断克隆是否仍被占用,信号出口据此先收它再退。
+spawnedSmokeApp = child;
 let runPassed = false;
 
 try {
@@ -3072,6 +3391,8 @@ try {
 } finally {
   if (runPassed && !runInBackground) child.unref();
   else {
+    // 返回时 App 已真退(SIGKILL 兜底后也等,1129 根修在共用模块 terminateSpawnedApp):
+    // 出口钩子紧接着判「克隆是否仍在用」,判得准才删得掉。
     await terminateSpawnedApp(child, { logPrefix: `[${runMode}-run]` });
     // 1129 AC11 403 根修收摊腿:App 若在宽限内没退干净被 SIGKILL,其 sidecar
     // 会孤儿化占死 17595——正是两跑同型 403 的自传播种子(下一跑收编旧口=
@@ -3088,7 +3409,7 @@ try {
       );
     }
   }
-  // 1129:KEEP_CLONE 场收摊后明示克隆去向(收摊永不删克隆,
+  // 1129:KEEP_CLONE 场收摊后明示克隆去向(出口钩子对保留的克隆只抹凭据不删,
   // 见 keepClone 定义处注),给下游探针指路。
   if (keepClone && realProjectRun) {
     console.log(

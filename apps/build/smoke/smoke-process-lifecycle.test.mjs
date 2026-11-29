@@ -23,6 +23,7 @@ import {
   reclaimOrphanImageGenSidecarPort,
   resolvePrekillMode,
   terminatePidsPrecisely,
+  terminateSpawnedApp,
 } from "./smoke-process-lifecycle.mjs";
 
 test("parsePgrepPids:pgrep stdout→pid 数组;空/脏行/非正整数剔除", () => {
@@ -240,4 +241,95 @@ test("reclaimOrphanImageGenSidecarPort:口上无 sidecar=零 kill;顽固幸存�
     ["-TERM", "601"],
     ["-KILL", "601"],
   ]);
+});
+
+// ── 1129 根修:terminateSpawnedApp 收完须保证进程真退(依赖注入,零真实进程零真实等待) ──
+// 背景:SIGKILL 兜底发完信号就返回,真项目冒烟的出口钩子把咽气中的 App 当「在用」,
+// 克隆连同令牌件留在盘上(实跑抓到)。
+
+function fakeChild(pid = 4242) {
+  const child = { pid, signals: [], unrefed: 0 };
+  child.kill = (signal) => {
+    child.signals.push(signal);
+  };
+  child.unref = () => {
+    child.unrefed += 1;
+  };
+  return child;
+}
+
+// 收掉测试期的 console.log(脚本日志),顺便钉那一行日志的字面
+async function quietTerminate(child, options) {
+  const lines = [];
+  const originalLog = console.log;
+  console.log = (message) => lines.push(String(message));
+  try {
+    return { exited: await terminateSpawnedApp(child, options), lines };
+  } finally {
+    console.log = originalLog;
+  }
+}
+
+test("terminateSpawnedApp:TERM 后宽限内退出=零 KILL、unref、打一行日志、返回 true", async () => {
+  const child = fakeChild();
+  let delays = 0;
+  const { exited, lines } = await quietTerminate(child, {
+    detached: false,
+    graceMs: 300,
+    logPrefix: "[t]",
+    isAlive: () => delays < 2, // 两次等待后报退
+    delay: async () => {
+      delays += 1;
+    },
+  });
+  assert.equal(exited, true);
+  assert.deepEqual(child.signals, ["SIGTERM"]);
+  assert.equal(delays, 2, "报退即停,不等满宽限");
+  assert.equal(child.unrefed, 1);
+  assert.deepEqual(lines, ["[t] terminated smoke app: pid=4242"]);
+});
+
+test("terminateSpawnedApp:拖过宽限=补 KILL,且 KILL 之后要等它真退才返回(1129 实跑抓到的那一段)", async () => {
+  const child = fakeChild();
+  let afterKill = 0;
+  let delays = 0;
+  const { exited } = await quietTerminate(child, {
+    detached: false,
+    graceMs: 300,
+    isAlive: () => {
+      if (child.signals.length < 2) return true; // 还没补 KILL:一直活着
+      afterKill += 1;
+      return afterKill < 2; // KILL 后第一次探测仍在(咽气),第二次才报退
+    },
+    delay: async () => {
+      delays += 1;
+    },
+  });
+  assert.deepEqual(child.signals, ["SIGTERM", "SIGKILL"]);
+  assert.equal(exited, true, "须等到 KILL 后进程报退再返回");
+  assert.equal(delays, 4, "宽限段等满 3 次(300ms→每次 100ms)+ KILL 后再等 1 次");
+  assert.equal(child.unrefed, 1);
+});
+
+test("terminateSpawnedApp:KILL 也杀不掉=两段等待都按宽限迭代数有界,如实返回 false;没有 pid=不发信号返回 true", async () => {
+  const child = fakeChild();
+  let delays = 0;
+  const { exited } = await quietTerminate(child, {
+    detached: false,
+    graceMs: 300,
+    isAlive: () => true,
+    delay: async () => {
+      delays += 1;
+    },
+  });
+  assert.equal(exited, false, "杀不掉不许假报已退");
+  assert.deepEqual(child.signals, ["SIGTERM", "SIGKILL"]);
+  assert.equal(delays, 6, "每段 3 次,不无限等");
+  assert.equal(child.unrefed, 1);
+
+  const noPid = fakeChild(null); // 传 undefined 会吃到默认参数 4242,故用 null
+  const none = await quietTerminate(noPid, { detached: false, isAlive: () => true, delay: async () => {} });
+  assert.equal(none.exited, true, "没有 pid=没有进程可收,视为已不在");
+  assert.deepEqual(noPid.signals, []);
+  assert.deepEqual(none.lines, []);
 });

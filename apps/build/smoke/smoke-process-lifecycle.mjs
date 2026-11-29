@@ -27,20 +27,35 @@ function signalSpawnedApp(childProcess, signal, detached) {
   }
 }
 
+// 1129 根修:SIGKILL 兜底发完信号后要等进程真退。此前发完就返回——调用方紧接着判它
+// 死活、或清它脚下的目录时,它还在咽气:真项目冒烟的出口钩子因此把已收掉的 App 当
+// 「在用」,克隆连同令牌件留在盘上;self-media-ui-audit 也早已在调用后自己再等一遍
+// 才敢删档案。进程触碰(isAlive/delay)与下方 terminatePidsPrecisely 同款依赖注入,
+// 两段等待都按迭代数有界(墙钟无关),零真实进程可测。返回「进程是否已不在」。
 export async function terminateSpawnedApp(
   childProcess,
-  { detached = true, logPrefix = "[smoke]" } = {},
+  {
+    detached = true,
+    logPrefix = "[smoke]",
+    graceMs = 2_500,
+    isAlive = isProcessRunning,
+    delay = (ms) => new Promise((resolveWait) => setTimeout(resolveWait, ms)),
+  } = {},
 ) {
   const pid = childProcess.pid;
-  if (!pid) return;
+  if (!pid) return true;
+  const maxWaits = Math.max(1, Math.ceil(graceMs / 100));
   signalSpawnedApp(childProcess, "SIGTERM", detached);
-  const deadline = Date.now() + 2_500;
-  while (isProcessRunning(pid) && Date.now() < deadline) {
-    await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+  for (let waits = 0; isAlive(pid) && waits < maxWaits; waits += 1) {
+    await delay(100);
   }
-  if (isProcessRunning(pid)) signalSpawnedApp(childProcess, "SIGKILL", detached);
+  if (isAlive(pid)) signalSpawnedApp(childProcess, "SIGKILL", detached);
+  for (let waits = 0; isAlive(pid) && waits < maxWaits; waits += 1) {
+    await delay(100);
+  }
   childProcess.unref();
   console.log(`${logPrefix} terminated smoke app: pid=${pid}`);
+  return !isAlive(pid);
 }
 
 // ── 10-15 audit4-residuals R20:自起 PID 精收 + 三态 prekill 守卫的可测核 ──
