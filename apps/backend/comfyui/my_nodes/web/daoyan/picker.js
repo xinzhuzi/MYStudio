@@ -246,6 +246,10 @@
     // 自持旧壳(同款代币化字号,装载顺序不巧也不空窗)
     var OV = global.MyStageOverlay;
     if (OV && typeof OV.open === "function") {
+      // 1129 AC16 清欠:统一壳分支同样注入本件样式(对齐回落分支 ensureStyle
+      // 口径)——缺注=活文档无 daoyan-picker-style 块,.dy-pk-item small 落
+      // UA smaller=10.8333px、.dy-pk-btn=13px(p3-readings §5 注 2)
+      ensureStyle();
       if (!el) {
         el = document.createElement("div");
         wireEl(el);
