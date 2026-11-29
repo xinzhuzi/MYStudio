@@ -613,3 +613,78 @@ test("R4-反馈 ④:stage-node 反馈腿在案(头区行+lastActions+轮询守�
   // 重渲重放:renderDomBody 后反馈行仍在
   assert.match(fnBody(STAGE_NODE_SRC, "renderDomBody"), /ensureActionNoteRow/);
 });
+
+// ── 1129 清欠:AC16 picker 注入/font 简写拆解 + AC18 对比度/dim 改判 ────
+// 读数=research/p3-readings.md §1.2/§4/§5(1129 终验);对比度定值与改后
+// 复测表=research/r10-contrast-readings.md(先量后改,design §9.1.4)。
+
+test("AC16-picker ①:统一壳分支补调 ensureStyle(对齐回落分支注入口径)", () => {
+  // p3 §5 注 2:OV 分支不注入 → 活文档无 daoyan-picker-style 块 →
+  // .dy-pk-item small 落 UA smaller=10.8333px(160 处)、.dy-pk-btn=13px。
+  const open = fnBody(PICKER_SRC, "open");
+  const ovBranch = open.slice(open.indexOf("if (OV"), open.indexOf("} else {"));
+  assert.match(ovBranch, /ensureStyle\(\)/, "统一壳分支必须注入本件样式");
+  const fallback = open.slice(open.indexOf("} else {"));
+  assert.match(fallback, /ensureStyle\(\)/, "回落分支注入口径不回退");
+});
+
+test("AC16-font ①:无效 font 简写(family 位 inherit)六处全拆三句,600 字重落地", () => {
+  // p3 §5 注 1:`font:600 var(--my-fs-secondary)/1 inherit` 的 family 位用了
+  // CSS 全局关键字 → 浏览器整条判无效丢弃 → 落继承基准 13px/400,字重 600
+  // 实际丢失。拆句保 weight/size/family 三要素(值随原简写意图)。
+  const INVALID = /font:[0-9]{3}[^;{]*inherit/;
+  assert.doesNotMatch(STAGE_NODE_SRC, INVALID, "stage-node.js 残留无效 font 简写");
+  assert.doesNotMatch(DETAIL_SRC, INVALID, "detail.js 残留无效 font 简写");
+  assert.match(STAGE_NODE_SRC,
+    /\.ms-btn\{[^}]*font-weight:600;font-size:var\(--my-fs-secondary\);font-family:inherit/);
+  assert.match(STAGE_NODE_SRC,
+    /ms-composer textarea\{[^}]*font-weight:400;font-size:var\(--my-fs-body\);font-family:inherit/);
+  assert.match(STAGE_NODE_SRC,
+    /#my-canvas-hints-fab\{[^}]*font-weight:600;font-size:14px;font-family:inherit/);
+  for (const sel of [".dt-btn{", ".dt-select{", ".dt-back{"]) {
+    const rule = DETAIL_SRC.slice(DETAIL_SRC.indexOf(sel)).split("}")[0];
+    assert.match(rule,
+      /font-weight:600;font-size:var\(--my-fs-secondary\);font-family:inherit/, sel);
+  }
+});
+
+test("AC18 ①:四处写死透明度提档 ≥4.5(WCAG 数值钉;背景=p3 真机合成终值)", () => {
+  // 同 p3 §4 读数口径:前景 rgba 按透明度合成进背景,WCAG 相对亮度取比值。
+  // 改前实测 4.13/4.25/3.49/4.16 全数 <4.5(p3-readings §4.1)。
+  const srgb = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const lum = ([r, g, b]) => 0.2126 * srgb(r) + 0.7152 * srgb(g) + 0.0722 * srgb(b);
+  const ratio = (fg, bg) => {
+    const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const comp = (rgb, a, bg) => rgb.map((c, i) => a * c + (1 - a) * bg[i]).map(Math.round);
+  // [规则锚, 前景基色, p3 实测合成背景, 改前实测比值]
+  const CASES = [
+    [".ms-chip{", [178, 188, 204], [42, 46, 56], 4.13],
+    [".ms-row .sub{", [160, 172, 190], [19, 24, 35], 4.25],
+    [".ms-tile .ph{", [178, 188, 204], [31, 35, 46], 3.49],
+    [".ms-card .nm small{", [160, 172, 190], [29, 33, 44], 4.16],
+  ];
+  for (const [anchor, base, bg, before] of CASES) {
+    const rule = STAGE_NODE_SRC.slice(STAGE_NODE_SRC.indexOf(anchor)).split("}")[0];
+    const m = rule.match(new RegExp(`color:rgba\\(${base.join(",")},(\\.\\d+)\\)`));
+    assert.ok(m, `${anchor} 前景 rgba(${base.join(",")},α) 在案`);
+    const fg = comp(base, Number(m[1]), bg);
+    const r = ratio(fg, bg);
+    assert.ok(r >= 4.5, `${anchor} α=${m[1]} 对比度 ${r.toFixed(2)} < 4.5(改前实测 ${before})`);
+  }
+  // 旧透明度串退役(防回退;.7\) 锚不误伤 .75/.8)
+  assert.doesNotMatch(STAGE_NODE_SRC, /rgba\(178,188,204,\.68\)/);
+  assert.doesNotMatch(STAGE_NODE_SRC, /rgba\(178,188,204,\.55\)/);
+  assert.doesNotMatch(STAGE_NODE_SRC, /rgba\(160,172,190,\.68\)/);
+  assert.doesNotMatch(STAGE_NODE_SRC, /rgba\(160,172,190,\.7\)/);
+});
+
+test("AC18 ②:dim 信息性消费改判 --my-text-2(树计数徽章+「未生图」),定义槽保留", () => {
+  // design §9.1.4 第 2 步:dim 达不到 4.5 → 降级非信息装饰专用;信息性文字
+  // 换 --my-text-2。现存两处消费均信息性(计数数字/状态文字)→ 换档。
+  assert.match(THEME_SRC, /\.my-tree-badge\{[^}]*color:var\(--my-text-2\)!important/);
+  assert.match(THEME_SRC, /idle: "var\(--my-text-2/);
+  assert.doesNotMatch(THEME_SRC, /var\(--my-text-dim\)/, "theme.js dim 消费清零");
+  assert.match(THEME_SRC, /--my-text-dim: color-mix/, "dim 定义槽保留(非信息装饰专用)");
+});
