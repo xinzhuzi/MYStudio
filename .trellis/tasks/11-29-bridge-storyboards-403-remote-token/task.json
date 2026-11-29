@@ -1,0 +1,29 @@
+{
+  "id": "bridge-storyboards-403-remote-token",
+  "name": "bridge-storyboards-403-remote-token",
+  "title": "分镜画布侧栏/节点取镜清单全 403:根因=冒烟/诊断克隆漏拷 remote-image-token.txt(产品令牌链无缺陷、零改动);修法落冒烟克隆种子+契约把守+克隆令牌件收摊即抹",
+  "description": "1129 定谳并闭环。现象:克隆诊断会话里引擎侧 GET /comfy/bridge/storyboards 约 1 次/秒且全 403。定谳(一手取证):生效引擎为远端时页面带的是远端 sidecar 的 controlToken(39440165…),本机 sidecar 的 local_token() 是另一个值(e6b1d72a…),靠 1108 远端放行分支放行——该分支读 comfy_home()/remote-image-token.txt,而冒烟克隆只拷 remote-engine.json+manifest.json 两件,令牌文件缺→读成空串→invalid_local_token。H2 Origin 拒绝(OPTIONS 全 204、invalid_origin 0 条)与 H3 sidebar 裸请求(fetchJson 自 11-05 起走 bridgeFetch)均不成立。修法(产品零改动):a59849344 冒烟克隆补拷令牌件+契约例 8 条;复核补钉两笔——e0dd50a6e 与 039e07478(钩子先于建克隆挂):契约钉产品侧读取点+常量值(挪路径/改常量值突变验红;删远端分支由既有 pytest 把守并验红)+克隆令牌件进程收摊即抹(出口钩子+三信号,不限 KEEP_CLONE;目录由克隆函数一建即登记;18 突变里该红的 17 个全红;真异常出口实弹 21:22 零 App 进程抹除成立)。更正:曾把一场完整冒烟误记为「异常出口实弹」,已改。验收(装机版+克隆 userData):修后远端态/本机态各 60s 窗 GET 200×30/403×0,修前对照 403×60;改一章数据后节点状态文字 2901ms/5001ms 反映,侧栏点刷新后得新值(侧栏本无自动刷新,口径须用户知悉);fail-closed 七探针四场全同;鉴权套件 160 passed+82 subtests。已知边界(不在本任务):真机未配 SSH/未跑 deploy-dual 时远端态仍 403(既有自愈缺口);官方冒烟正跑不经该路由(对本案零证据力);冒烟同型四败另案 11-29-smoke-second-canvas-coldstart-timeout;临时区克隆残留约 111GB 未清候令;e0dd50a6e 提交说明含一句不实表述(未 push)是否改写候令。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "xinzhuzi",
+  "assignee": "xinzhuzi",
+  "createdAt": "2026-11-29",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": "a59849344d91da24acc9d2cf1f3ba63aef6878ab;e0dd50a6e51892f66f5e2bc2d8afb8fa42936bb0;039e0747821042d2345a66e1c8cde839e19342b9",
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [
+    "apps/build/smoke/run-visible-workflow-smoke.mjs",
+    "apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs"
+  ],
+  "notes": "1129 21:35:第二轮独立复核对账面抓出不实(「异常出口实弹」实为完整冒烟),已全文更正并重做真异常出口实弹;代码按第二轮意见再修(钩子先于建克隆挂+常量值钉),第二笔提交=039e07478。未归档,候用户裁两件:①AC-403-2 侧栏一腿口径(侧栏本无自动刷新,按点刷新后得新值量)是否接受;②e0dd50a6e 提交说明里那句不实表述是否改写(未 push;仓规禁自行 amend)。范围口径:本任务=冒烟/诊断克隆种子根修,产品令牌链零改动,装机版无需重打包。产品侧读取点 apps/backend/image_gen/server.py:191 被契约钉住但本役未改动。盘上三件令牌副本(RI5tUS/lyKhTR/ac403-remote)已核同真源后抹除;临时区克隆 30 个约 75GB+验收克隆 36GB 未删,候令。",
+  "meta": {}
+}

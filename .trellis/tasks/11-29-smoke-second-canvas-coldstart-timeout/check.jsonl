@@ -1,0 +1,1 @@
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "装机画布交互门的现行口径(build-mac.sh+verify:installed+真项目冒烟)——修法落地后按此量,不得调大等待/加重试叠层过门"}

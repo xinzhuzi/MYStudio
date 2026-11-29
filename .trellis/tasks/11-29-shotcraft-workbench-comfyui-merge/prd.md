@@ -1,0 +1,262 @@
+# 第四期:ShotCraft 动效工作台正式并入 ComfyUI
+
+> **承接任务**:`archive/2026-11/11-28-stage-canvas-assets-branch-ui`(已归档,2026-11-29)。本任务只做它的**第四期(R12)**。全部用户原话、裁定记录(C14、C19–C24)、拷问过程、C17 接入验证报告、班长对照件、工作台逻辑梳理都在归档档,本档**不重抄**,只写本任务的边界与执行面。
+
+## 背景(一句话)
+
+分镜阶段的第一期与第二期已完成并双机装机(AC0–AC12、AC16–AC18 共 16/16 验收过);**第三期(分镜表/分镜图片/全文编辑/预看成片迁入画布,含人审迁入)未开工**——本档初稿误写成「前三期已完成」,1129 更正。第四期要把后期制作搬进 ComfyUI:把 Video ShotCraft 库里的「动效工作台」(剪映式多轨时间线,React,Apache-2.0)并入自研节点包,由 ComfyUI 提供页面,画布内打开;退役 App 壳上的自制「视频工作台」页与外部 `video-shotcraft` 插件,只留「Remotion + ComfyUI」两套。
+
+## 用户裁定(摘要,全文见归档档 prd.md 裁定记录)
+
+| # | 裁定 |
+|---|---|
+| C14 | 并入 ShotCraft 工作台到 ComfyUI 自研节点包,退役外部插件,只留 Remotion + ComfyUI |
+| C19 | 默认走 ComfyUI 自己的工作台;Remotion Studio 不作默认、不作必经,但节点上留按钮 |
+| C20 | 宣传片知识库(约 53MB)不并入;退役时整库备份封存 |
+| C21 | 出片路线 (b):工作台只做编辑,翻译回章节工程,由现有章节合成出片(渲染/证据/质检不动) |
+| C22 | **条件裁定「可行则改」**(归档档 `prd.md:304` 原文):浏览器内渲染(`@remotion/web-renderer`)若可行,导出改为工作台页面自己出片、不再经 App 的 Remotion 渲染链;成片文件仍交 App 落库并登记为该章成片;以 C17 第 ⑥ 项为准。**「可行」目前只有 Playwright Chromium 里的 640×360×90f 实渲与 1080p 能力探测**(C17 报告 §6),装机网页视图编码器、章级 1080p 全长速度与内存、与节点渲染器的画质一致性三项未测——本档初稿写成「可选通道(C17 已验可行)」不准确,1129 更正;落法见附 U4 |
+| C8 连带 | 「Remotion Studio」按钮收进「更多」 |
+| 用户令 | 打开工作台不卸载/覆盖/重载 ComfyUI;全程不离开 ComfyUI 页面 |
+
+## Goal
+
+第四期做完后,点「后期制作」节点在画布内打开并入的工作台,本章单镜视频/配音/字幕/音乐可在时间线上增删、拖动裁剪,导出成片入账;Remotion Studio 可一键进入但不是必经。**AC13/AC14/AC15(原文见下)全部通过。**
+
+## 已有输入(全在归档档,开工前读)
+
+- **详细设计**:归档档 `design.md`「第四期详细设计」(六阶段施工案 P1–P6 原稿)。本档下方「附」**不是原稿的全文搬入**,是 1129 独立评审后的**修订版**(裁定与 AC13–15 原文未动;施工面按评审查出的九条断点改写,改动处标〔评修〕);原稿在归档档 `design.md:169-215`,可逐条对照。
+- **C17 接入验证报告**:归档档 `research/c17-report.md`——六点中五点过;导出未做(需正式并入),接线点已核实。
+- **班长对照件**(交互范式四组,GPL 禁嫁接):归档档 `research/post-production-plugins.md` §10 + `research/refs/banzhang-workbench-1128.png`。
+- **并入可行性实物核对**:同档 §9(ComfyUI 静态挂载、节点包同步机制、依赖差、导出现状)。
+- **翻译器原型**:归档档 `research/c17-sandbox/c17-translate-probe.mjs`(路线 (b) 的原型)。**注意它的判据不够**:C17 §4 只比 9 个字段的子集,回译会丢 `trackId`、`source.evidence` 等——全字段比对有 258 处差异,唯一真样本还是 2026-07 的旧契约件(附 F3);所以 AC-P3 不能「照抄 C17 §4 判据」,判据已随改。沙盒依赖缓存已挪 `.tmp/c17-sandbox-node-modules-1129/`(盘上实名,连字符;内含 `workbench`、`webrender-probe`),需要时 `npm install` 或挪回。
+
+## 范围内
+
+P1 源码落位与构建 → P2 画布内打开 → P3 素材喂入与双向翻译 → P4 导出双通道 → P5 Studio 按钮+旧件退役 → P6 真机验收与收官。
+
+## 范围外
+
+- 第三期(分镜表/分镜图片/全文编辑/预看成片/人审迁入画布)与第五期(控件取舍)——各自候令立任务。**第三期未开工是本任务 U1 的前提**:自制 `WorkbenchTab` 页是人审等区块的唯一入口(附 F6),U1 未裁之前 P5b 不得开工。
+- ComfyUI guest 缩放性能探针(新任务,不复活旧件)。
+- 剪映工程导出(C18:本机未装剪映,暂不做)。
+
+## Acceptance Criteria(逐字承接归档档 prd.md)
+
+- [ ] **AC13(R12·真机)** 打开并关闭后期制作工作台前后:ComfyUI 页面未重载(页面 `performance.timeOrigin` 前后一致)、当前工作流仍是同一份(节点数与各节点 `id`/`pos` 一致)、画布视口 `canvas.ds` 不变;全程不出现「另开画布 / 切换工作流 / 重载页面」动作,打开工作台不产生任何文件写入。
+- [ ] **AC14(R12·真机)** **默认路线**:从点开「后期制作」节点到成片导出完成,进的是并入的工作台,全程不打开 Remotion Studio、不离开 ComfyUI 页面;成片登记为该章成片,原有成片记录与质检结果可查。
+- [ ] **AC15(R12·真机)** 「后期制作」节点上有「Remotion Studio」按钮;点击后 Studio 打开且可按其现有方式编辑(默认在 ComfyUI 页面内打开);不点它时,任何步骤都不会自动进入 Studio。
+- [ ] **AC-P1 构建**:判据=附 P1 的 AC-P1 四条(构建两跑产物逐文件哈希一致;产物在引擎 `/extensions/my-nodes/web/workbench/index.html` 可达——`WEB_DIRECTORY = "./web"`,`my_nodes/__init__.py:208`,初稿漏了 `web/` 一段;保留卡闭集与剔除项零残留的契约测试;`my_nodes/` 下零 `node_modules`)。
+- [ ] **AC-P2 承载**=AC13 原文,读数按附 P2「AC-P2=AC13 原文,读数定死如下」七条量。
+- [ ] **AC-P3 翻译**:判据=附 P3 的 AC-P3 五条(**全字段**往返零差异,只豁免 `updatedAt`/`revision`;样本=C17 的 2026-07 件+一份现行契约样本;编辑用例、fail-closed、存盘竞争、零存盘写与工程体完整到达)。初稿「C17 §4 判据照抄成自动测试」会把有损翻译器判绿,作废(附 F3)。
+- [ ] **AC-P4 导出**=AC14 原文,读数按附 P4「AC-P4=AC14 原文,读数定死」四条量;受 U3 闸门约束。
+- [ ] **AC-P5 退役**=AC15 原文 + 退役清单逐件核对(没执行的退役项如实留空,不勾)。**退役边界待 U1 裁定**:自制 `WorkbenchTab` 页是人审等区块的唯一入口,第三期未开工前整页不能删(附 F6);`vsc:*` 配方与 `ATTRIBUTION-vsc.md` 留仓;profile 目录退役前先实核份数并备份到外接盘(初稿「两份」未实核到,盘上只见一份)。
+
+## 开工前置
+
+- [ ] 用户过审本 PRD + 下方详设(C6 逐期过审)。
+- [ ] 读全归档档 `design.md` §8.9 与「第四期详细设计」、`research/c17-report.md`、`research/post-production-plugins.md` §9–§10。
+- [ ] 「一键生成所有视频」与「章流水线」编排逐行读清(P5 迁移旧页独有逻辑前)。
+
+## 风险
+
+| 风险 | 应对 |
+|---|---|
+| 并入后上游 video-shotcraft 不再自动跟进,5000 行归自己维护 | 用户已明确要这个交换;ATTRIBUTION 留源提交号 |
+| 班长等第三方为 GPL,误嫁接污染仓库 | 只参照交互设计,代码禁嫁接(选型档 §10 红线) |
+| 退役自制页会删 1493 行 `WorkbenchTab.tsx`,其独有逻辑(章节音频/配音/一键编排/人审)若漏迁即丢功能 | P5 前逐区块对账(归档档 `research/workbench-logic.md` §7 去处表) |
+| ComfyUI 承载的 iframe 页面键盘快捷键与画布冲突(工作台有 S 分割、⌘D 复制) | P2 实弹点验。初稿「冲突则在工作台容器内拦断冒泡」做不到:iframe 内的按键不会冒泡到父文档,宿主侧拦不到(方向恰好相反——焦点在工作台里时画布快捷键本就不触发)。真正要点验的两件见附 P2「键盘」:焦点回到父页而浮层仍开着时 Delete、Ctrl+S 会不会改工作流;工作台内的 ⌘S、空格是否被页面自己 `preventDefault` |
+| 存盘铁律:工作台时间线是章节数据 | 一律经桥 → App 写入;节点包零存盘写 |
+
+---
+
+## 附:详细设计(1129 独立评审修订版;承接归档档 design.md「第四期详细设计」)
+
+## 第四期详细设计:ShotCraft 工作台正式并入施工(1129 主会话稿,同日独立评审修订;C6 过审件)
+
+> 输入:§8.9 方向 + C17 验证报告(research/c17-report.md,五点过/导出需并入) + 班长交互参照(选型档 §10,GPL 只参照设计) + 用户全部裁定(C19–C22)。
+> 目标:第四期做完后,后期制作默认在 ComfyUI 画布内的工作台上完成(AC13–AC15),外部 video-shotcraft 插件与 App 壳自制工作台页退役。
+> **修订性质(1129 第四期详设独立评审)**:**裁定(C14、C19–C24,及 C8/C13/C16 的连带条款)与 AC13–AC15 原文一字未动**;改的是施工面——把评审查出的断点写实、把白名单闭合成真路径、把每条 AC 的量法定死。与归档稿不同处标〔评修〕;归档原稿在归档档 `design.md:169-215`,可逐条对照。
+> **放行状态**:本修订稿**不是过门件**。下方 F1–F9 里有四条只能由用户裁(U1–U4);U3 未裁之前 P4 不得开工,U1 未裁之前 P5b 不得开工。
+
+### F 评审定谳的事实(施工前必读;行号为本日工作树实读,命令与输出见评审回执)
+
+- **F1 「现有渲染链」只有一个入队口,且被 video-use + HyperFrames gate 把守。** 章成片入队的唯一路径是 Studio 渲染队列桥的 `addJob → enqueueChapter`(`electron/rendering/plugins/remotion/studio/remotion-studio-start-options.ts:71-99`);`enqueueChapter` 第 5 步调 `evaluateVideoWorkflowChapterGate`,不过即拒(`electron/main/main-native-bridge.ts:134-143`);gate 要求本 revision 的 video-use artifact 为 `ready/accepted`、带用户确认 sidecar、且有 HyperFrames accepted/noop(`lib/studio/video-workflow/chapter-gate.ts:11-76`);渲染上下文只在 Studio 会话建立时写入(`electron/main/main-hosted-studio.ts:37-41,129-135`)。照原稿「桥→翻译回章节工程→现有渲染链」接,默认路线在 gate 处必被拒:C13 已裁 video-use 不作前提,工作台每次存盘又必然产生新 revision(更不会有该 revision 的 video-use artifact)。C17 §5 的「最小接法」没有写到这一层。
+- **F2 装机包不带 Remotion Studio。** `@remotion/studio`、`studio-server`、`bundler` 在 devDependencies(`apps/package.json:130-133`);解析不到即抛「Remotion Studio 仅开发版可用(安装包不携带 Studio/bundler 运行时)」(`remotion-studio-start-options.ts:128-135`)。本会话解析装机 asar 头(`node /tmp/asar_remotion_check_1129.mjs "/Applications/漫影工作室.app/Contents/Resources/app.asar"`,装机=11-29 13:05 包):三件均 `ABSENT from installed asar`。AC15 按「真机=装机版」量,按钮点开必落在这句报错上。
+- **F3 章节工程的真实契约比 C17 探针宽得多。** `EditingProjectV1` 的 clip 带 `trackId`、`source.evidence{storyboardId, outputVersion, remotionJobId, remotionEvidenceSha256, remotionInputHash, sourceFingerprint…}`、可选 `transform/fadeInUs/fadeOutUs/envelope/subtitle/stale`,工程带 `transitions/effects/proposals`、`sourceRunId`(`types/editing.ts:219-285,299-471,526-547`);现行渲染链逐镜校验 evidence 与 current slot 身份一致(`electron/main/main-chapter-projection.ts:195-255`),转场按 `fromClipId` 取(`:265-280`)。探针回译把这些全丢(`c17-sandbox/c17-translate-probe.mjs:86-98,104`),比对只列 9 个字段(`:117-146`)。本会话对探针的输入/输出两份件做全字段比对:差异 `258` 处(=`trackId`×129 + `source`×129),顶层 `sourceRunId` 亦丢,clip/track id 全部重生成;且唯一真样本是 2026-07-14 的 `videoCandidate` 旧契约件,现行链只认 `storyboardVideo`(`main-chapter-projection.ts:197-198`)。
+- **F4 桥动作通道运不了工程体。** `note` 上限 2000 字且静默截断(`apps/backend/comfyui/bridge_actions.py:64,78`);kind 是闭集,新 kind 直接 400(`:24-54,73`);结果环按同一闭集过滤、message 截 200 字(`apps/backend/comfyui/bridge_sidepanel.py:29,52-72`);`postAction` 不返回结果(`my_nodes/web/bridge-action.js:89-118`);队列在内存、不落盘(`bridge_actions.py` 头注)。工作台工程 33KB/129 clip(C17 §3)。以上文件都不在原详设任何阶段的白名单。
+- **F5 并入源码自带第二套存盘。** 工作台把整个工程自动保存进 `localStorage` 的单一全局键 `shotcraft-workbench-project-v1`(不分项目、不分章),载入时先恢复存档,无存档回落演示工程(`c17-sandbox/workbench/src/store.ts:17-29,43,333-345`);面板尺寸挂载即写(`src/App.tsx:17-26`);语言与主题预设也写本地(`src/i18n.ts:23,38`、`src/panels/ThemePanel.tsx:12,56`)。不改的后果:打开 B 章看到的是 A 章的时间线;章节数据在 App 之外多一份存盘,破「存盘只经 App」;空章显示演示工程。C17 报告与原详设都没提。
+- **F6 自制旧页是八个区块的唯一入口,其中人审是全 App 唯一入口。** 逐区块见 P5b 表。人审写入口只此一处(`stores/studio/studio-store-types.ts:138`「图片级人审唯一写入口」,UI 调用点只在 `WorkbenchTab.tsx:81-84,866-872`),桥的 kind 闭集里没有审核动作,而 1125 硬门按全章人审拦队列(`my_nodes/web/human-review-gate.js:5-10`)。承接人审迁入画布的第三期未开工:归档 `task.json` notes 的「16/16」是第一期+第二期(AC0–AC12、AC16–AC18)。
+- **F7 宿主有「画布自动复活」探针。** 每 20s 向 guest 发 `1+1`,8s 超时,连续 3 次就换 key 重建 webview=整页重载(`components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx:463-485`);同源 iframe 与 guest 同进程。重操作(长片解码、浏览器内渲染)拖住主线程就会触发,直接破 AC13 并丢未存改动。
+- **F8 节点包同步不排除 `node_modules`,仓库 `.gitignore` 忽略 `dist`。** `sync_my_nodes` 只排除 `tests`、`__pycache__`、`*.pyc`,整目录硬拷进引擎家(`apps/backend/comfyui/plugin_manager.py:1732-1733,1754`),启动前逐文件 md5 比漂移(`:1812-1836`);`.gitignore:10-11` 含 `node_modules`、`dist`。在 `my_nodes/workbench/` 里装依赖等于把整棵依赖树拷进引擎家;产物目录若叫 `dist` 会被忽略、进不了库。
+- **F9 素材地址没有现成落点,但仓内有可用机制。** 媒体卡用 `staticFile()` 包地址(`c17-sandbox/workbench/src/cards/media-cards.tsx:2,20,59,92`),4.0.534 对 http(s)/绝对路径直接抛错(C17 §7-3);静态挂载拒包外符号链接,把真媒体拷进包里不可行(C17 §7-2)。仓内 `MediaBridgeServer` = 回环地址 + 每会话 256 位令牌 + 资产白名单 + `Access-Control-Allow-Origin: *` + Range(`electron/rendering/plugins/remotion/media-bridge/media-bridge-server.ts:10-11,130,160,198-218`),但今天只在 Studio 会话里建(`main-hosted-studio.ts:110-114`)。
+
+### 待用户裁定点(过 C6 门先答;对应阶段在裁定前不开工)
+
+| # | 要裁的事 | 为什么评审员不能替裁 | 未裁时的默认 |
+|---|---|---|---|
+| U1 | **旧页退役的边界。** 人审迁入画布的第三期未开工,这期间 `WorkbenchTab` 整页不能删。可选:①本任务只退役外部插件与旧页第 8 区块(Studio 交接段),整页退役顺延到第三期人审落地之后;②把人审迁入画布并入本任务(扩范围,需新增审核桥动作——C11);③先做第三期,再做第四期 P5b | C11/C24 把人审与音频入口的去处裁给了第三期或「第四期出详设」,没裁依赖顺序;删错=产线死锁(F6) | ① |
+| U2 | **AC15 在哪台包上量。** 装机版无 Studio(F2)。可选:①AC15 改在开发版量;装机版按钮保留,点击给出与今天一致的「仅开发版可用」提示;②把 `@remotion/studio` 与 bundler 运行时打进安装包(推翻「安装包守卫禁止 bundler 全家桶入包」,包体与启动成本另估);③暂不做按钮(与 C19「节点上留按钮」相抵) | 改验收的量面、推翻既有打包口径,都不是设计权限 | ① |
+| U3 | **工作台出片是否豁免 video-use/HyperFrames gate。** gate 是 2026-08 的明文门禁(`docs/workflow/WORKFLOW_FULL_VIDEO_PIPELINE.md:7`),C13 只裁了「不作为打开后续步骤的前提」 | 豁免=改一条正式门禁;不豁免=AC14 量不出(F1) | P4 停在此处上报,不开工 |
+| U4 | **C22 的落法。** 归档原文是条件裁定「可行则改」(归档 `prd.md:304`),本 PRD 摘要写成「可选通道」「C17 已验可行」。C17 ⑥ 只在 Playwright Chromium 实测到 640×360×90f 与 1080p 能力探测(`research/c17-report.md:133-144`),装机网页视图编码器、1080p 全长速度与内存、与节点渲染器的画质一致性都未测 | 「可行」要以 C17 ⑥ 为准,而 ⑥ 自列三项未测;改默认还意味着成片不再过证据与质检链 | 通道 b 为默认;C22 通道做出来但开关默认关 |
+| U5 | **源码包落位。** 归档稿写 `apps/backend/comfyui/my_nodes/workbench/`;按 F8,评审建议带依赖的源码包放 `my_nodes/` 之外,`my_nodes/web/workbench/` 只收构建产物 | 改了用户看过的白名单路径 | 放 `my_nodes/` 之外 |
+
+### P0 约束(全程有效)
+- 三道数据铁律:存盘只经 App 写;IP/MA 主从;外接盘守卫。
+- 白名单纪律;提交恒按路径;他会话暂存件绝不吸走;禁 push(候令)。
+- 每阶段机器门:detail 契约 + typecheck + test:workflow + 布局不动点 + my_nodes 域(改动涉及时)。
+- 同一思路两击停;真机步骤查空闲(≥120s)再动。
+- 〔评修〕仓规照跑:动手前对在役符号做 gitnexus impact(至少 `postAction`、`consumeComfyBridgeActions`、`nativeStudioQueueBridge`、`sync_my_nodes`、`handleStageChange`),提交前 detect-changes。
+- 〔评修〕并入版工作台三条铁律,各配契约测试:
+  1. **章节数据零浏览器持久化。** 工程不写 `localStorage`、`sessionStorage`、`IndexedDB`;`localStorage` 写入点白名单只许 UI 偏好键(面板尺寸、语言、主题预设)。
+  2. **无数据不开演示。** 没有本章上下文时显示空态与说明,不回落演示工程;禁用本地文件拖入/导入(`src/dnd.ts`)与外部素材库,素材只来自本章素材白名单。
+  3. **不可译不静默丢。** 翻译器承载不了的编辑,页面禁用或存盘时明确拒绝,绝不丢弃后照存。
+- 〔评修〕过桥纪律:页面侧一律走 `bridgeFetch`(令牌双读、401/403 作废重取,`my_nodes/web/bridge-action.js:44-56`),不裸 `fetch`;工程体不走 `note`(F4)。
+- 〔评修〕新增桥 kind 四个(名字施工定,语义如下):`workbench-open`(P3)、`workbench-save`(P3)、`workbench-export`(P4)、`workbench-open-studio`(P5a)。每个都进 `ALLOWED_KINDS` 并带测试;save/export 沿用「同 kind 未消费则以最新为准」的既有去重语义。
+
+### 阶段划分(六阶段,每阶段独立提交、独立可回退)
+
+**P1 源码落位与构建(纯增量)**
+- 白名单(闭合):源码包目录(U5 裁定;默认 `apps/workbench-shotcraft/`,含 `src/`、`package.json`、LICENSE、`ATTRIBUTION-workbench.md`)、`apps/backend/comfyui/my_nodes/web/workbench/`(只收构建产物,入库)、`apps/package.json`(脚本)、`apps/pnpm-workspace.yaml`、`apps/pnpm-lock.yaml`、`apps/build/packaging/build-mac.sh`、`install-and-smoke.mjs`、`verify-installed.mjs`(特征串核对)、新增契约测试件。
+- 做法:
+  - 源=`~/Library/Application Support/漫影工作室/video-shotcraft-profile/content/workbench`;出处记该目录 `profile.json` 的 `sourceCommit`(现为 `5ddbf521038b0a7accfb6dc1e0a9eb29c67277ab`);随带 `content/LICENSE`(Apache-2.0)。页面标题与可见文案不出现 ShotCraft/video-shotcraft 字样(C16),出处只留声明文件——沙盒件 `index.html` 的标题「ShotCraft Workbench · Motion Workbench」要换。
+  - 沿用 C17 沙盒已验配置(对齐 Remotion 4.0.534 与 React 19.3.0、`vite` 的 `base:"./"`、`index.html` 注入 `window.remotion_staticBase`);remotion 系版本必须等于仓库钉版,过 `npm run remotion:versions`。
+  - 〔评修〕剔除清单改成**保留卡闭集**:翻译器会产出的卡只有 `video-clip`、`audio-clip`、`inkpress-caption`。其中 `inkpress-caption` 是字幕卡(`src/cards/inkpress/caption-strip.tsx:61`),C17 ③④ 实测用它承载字幕。其余卡(inkpress 另三张、背景卡、成片单元卡、演示工程、动效卡库与四个生成件桩、宣传片模板)剔除。**不得按原稿「宣传片模板不进包」把 `cards/inkpress` 整目录删掉**——那会连字幕卡一起删。
+  - 〔评修〕构建产物落 `my_nodes/web/workbench/`(`index.html` 加 `assets/`),**入库,不 gitignore**。原稿「gitignore 产物」与「推荐入库」写在同一句里互相矛盾,取入库;产物目录不得叫 `dist`(F8)。
+  - 〔评修〕`my_nodes/` 下禁出现 `node_modules`(契约测试 + 构建脚本前置断言);依赖只装在源码包目录。
+- AC-P1(可量):
+  - [ ] 构建两跑,产物逐文件 sha256 一致;命令与哈希表落任务档 `research/`。
+  - [ ] 产物在引擎 `/extensions/my-nodes/web/workbench/index.html` 可达(引擎家实测,HTTP 200 且含特征串)。
+  - [ ] 契约测试:保留卡闭集;剔除项零残留;P0 三条铁律的源码断言(`store.ts` 不再读/写工程到 `localStorage`、无演示工程回落、`dnd.ts` 不进包)。
+  - [ ] `my_nodes/` 下零 `node_modules`;`sync_my_nodes` 之后引擎家 `custom_nodes/my-nodes/` 下零 `node_modules`。
+
+**P2 画布内打开(AC13 的腿)**
+- 白名单(闭合):`apps/backend/comfyui/my_nodes/web/stage-node.js`、`web/workbench-loader.js`(新)与 `web/workbench-loader.test.mjs`(新)、`web/stage-ui/overlay.js`、`web/stage-ui/workbench.js`、`web/stage-ui/detail.test.mjs`;C16 改名件——`apps/backend/comfyui/workflows/0_分镜/分镜工作流.json`、`apps/backend/comfyui/my_nodes/nodes/my_stage.py`、`apps/frontend/components/panels/studio/workflow-node-model-node-builders.ts`、`apps/frontend/components/panels/studio/workflow-stage/workflow-tabs.ts`,以及钉标题的测试件(动手前 grep「视频工作台」现数);宿主载荷——`apps/frontend/lib/comfyui/storyboard/storyboard-pipeline-comfy.ts`、`apps/frontend/components/panels/comfyui/comfy-canvas/stage-payload-map.ts` 及其测试。
+- 做法:
+  - 〔评修〕**新增入口,不替换在役入口**:「后期制作」节点加常驻主操作「打开工作台」;原「详情→轨道概览」保留,去留随 P5b 一并处置。原稿「P5 退役前每一步都是纯增量」对 P2 不成立(`stage-node.js:274` 的 `workbench:"详情"` 是在役行为),故改为并列。
+  - 〔评修〕**C16 改名在本阶段落地。** 原稿没给改名排期,而 AC13–AC15 都以「后期制作」节点为名;现名仍是「视频工作台」(`分镜工作流.json:323,329`、`workflow-node-model-node-builders.ts:237`、`workflow-tabs.ts:18`、`stage-ui/workbench.js:15`、`nodes/my_stage.py:7`)。模板是共享真源:动手前过 `preflight_gate`,收官跑 `test:workflow` 与布局不动点,图幅与读数不得变。
+  - 〔评修〕**C23 平台开关。** 宿主载荷带 `workbenchAvailable`,按「已验平台 × 已验引擎态」给值。装机默认只有 P6 验过的那一格为真,其余(Windows、远端引擎态)为假——节点显示「本机暂未开放」且按钮不可点;载荷缺席按不可用处理。P2–P4 自验阶段用显式的调试开关在本机放开,该开关不进装机默认值。
+  - 承载:在 `stage-ui/overlay.js` 的壳里挂同源 `<iframe>`(相对地址 `/extensions/my-nodes/web/workbench/index.html`,带 project/episode 参数),默认铺满态;iframe 层 body 零内边距、宽高撑满;关闭=拆层并移除 iframe。**删去原稿「iframe 宽锁同款防御(installWidgetWidthGuard 照抄)」**:`installWidgetWidthGuard`(`stage-node.js:463-474`)守的是节点 DOMWidget 的 `width` 属性,浮层根挂在 `document.body`(`overlay.js:172`),不是 widget,照抄没有对象。
+  - 〔评修〕**脏数据守卫。** 工作台是可编辑面;壳的三种关闭途径(✕、Esc、点遮罩,`overlay.js:162-171`)在页面报「有未存改动」时不得直接拆层,先经 postMessage 让页面存盘或让用户确认放弃。
+  - 〔评修〕**键盘。** iframe 内的按键不会冒泡到父文档,所以冲突方向与原稿相反:焦点在工作台里时,画布快捷键本就不会触发,也不存在「在工作台容器内拦断冒泡」的做法(父页拦不到 iframe 内的事件)。要点验的是两件:焦点回到父页而浮层仍开着时,Delete、Ctrl+S 这类画布快捷键会不会改工作流;工作台内的 ⌘S、空格是否被页面自己 `preventDefault`。
+  - 打开零写入:本阶段只载页面,不建会话、不写任何文件。
+- AC-P2=AC13 原文,读数定死如下:
+  - 页面未重载:`performance.timeOrigin` 在打开前、打开后、关闭后三次相等;宿主 `webviewEpoch` 不变。
+  - 工作流同一份:`app.graph._nodes` 的 `id` 序列与各节点 `pos`、`size` 逐一相等;`app.graph.serialize()` 去时间戳后字节相等。
+  - 视口不变:`canvas.ds` 的 `scale`、`offset` 相等。
+  - 无「另开画布/切换工作流/重载」:宿主 `openStageWorkflowIntoCanvas` 与 `openShotVideoWorkflowIntoCanvas` 零调用,引擎 `userdata` 工作流目录零写入。
+  - **「不产生任何文件写入」的量程**(原稿未定):对三面做打开前后的快照比对(相对路径、size、mtime),要求零新增、零修改。①引擎家 `custom_nodes/my-nodes/`、`user/default/workflows/`、`input/`、`output/`、`temp/`;②App 数据目录与 IP/MA 的章节数据面:`_p/<projectId>/editing`、`remotion/`、`remotion-studio/`、`<comfyui-home>/bridge-inbox/`;③webview 分区的 `Local Storage/`、`Session Storage/`、`IndexedDB/`。HTTP 磁盘缓存不在量程内——任何页面载入都会写缓存,AC13 的意图是不写工程、工作流与存盘。
+  - **自动复活探针不触发**(F7):工作台打开后挂机 70s 以上(三轮),其间做一次拖动与一次播放;`webviewEpoch` 不变,宿主日志无 guest 死亡计数。
+  - 点验项(评审未验,如实记):iframe 载入会不会触发宿主的 `did-start-loading` 而闪出全屏「正在加载 ComfyUI 界面」遮罩(`ComfyCanvasStudio.tsx:180`);Remotion `OffthreadVideo` 在同源 iframe 内的播放(C17 ③ 是在顶层页测的)。
+
+**P3 素材喂入与章节工程双向翻译**
+- 白名单(闭合):
+  - 节点包:`apps/backend/comfyui/my_nodes/web/workbench-loader.js`、`web/bridge-action.js`(只许新增可等待的提交函数,既有 `postAction` 行为不变)及其测试 `apps/frontend/lib/comfyui/comfy/comfy-action-origin.test.ts`。
+  - sidecar:`apps/backend/comfyui/bridge_actions.py`、`apps/backend/comfyui/bridge_sidepanel.py`、`apps/backend/image_gen/server.py`(新增暂存与取数路由)、`apps/backend/comfyui/tests/test_bridge_actions.py`、`test_bridge_sidepanel.py`、`apps/backend/tests/test_image_gen_server.py`。
+  - 宿主:翻译器新模块 `apps/frontend/lib/studio/workbench-chapter/`(前向、回译、保真比对、编辑用例,带测试);`apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx` 及测试;`apps/frontend/lib/comfyui/comfy/comfy-sidecar-bridge.ts`、`comfy-bridge-action-consumer.ts` 及测试;`apps/frontend/components/panels/studio/index.tsx`(sidebarActions 新钩);主进程 `apps/frontend/electron/main/` 下的 Studio 宿主件与新工作台件、`main.ts`;IPC、preload、`apps/frontend/types/electron.d.ts`。
+- 做法:
+  - 〔评修〕**上下文怎么来**(原稿只写「由桥取本章素材清单」):打开=`workbench-open` 动作,经动作队列到宿主;宿主现算上下文并推到 sidecar 暂存;页面轮询 `GET /comfy/bridge/workbench` 取(路由名施工定)。上下文=`{originProjectId, originEpisodeId, baseRevision, chapterProject, chapterAudio, mediaUrls, updatedAt}`。
+    - `chapterProject`(即 `EditingProjectV1`):读存盘里本章的当前工程。没有就在内存里经 `buildChapterEditingProject`(`apps/frontend/lib/studio/editing/chapter-editing-pipeline.ts:44`;今天唯一调用方是旧页的 `useEditingWorkbenchActions.ts:5`)建初始稿,**不落盘**——首次存盘才写成 revision 1,否则「打开零写入」不成立。开工第一步读清 `runAutoEditingDraft` 有没有付费或长耗时步骤,结论落任务档。
+    - `mediaUrls`:主进程给工作台单开一个 `MediaBridgeServer` 会话(F9),资产白名单=本章 current slot 输出、配音、BGM 与环境声;关工作台即吊销。
+    - `chapterAudio`:章 manifest 的 `sharedAudioBindings`(见下「存盘对象」)。
+  - 〔评修〕**前向只走一条路。** 归档 §8.9.3 写的「前向走它自带的 `buildProjectFromManifest`」不取:那条路依赖外部成片工程的清单链接(`proj`,并入后恒为桩,`c17-sandbox/workbench/src/store.ts:39-42`),而且与 C17 ④ 验证的不是同一条前向路径。前向统一为 `EditingProjectV1` → 工作台工程(探针口径补全),这样打开、存盘、再打开面对的都是存盘里同一个对象。
+  - 〔评修〕**媒体卡改址。** 并入版媒体卡不再写 `staticFile(file)`,改经 `mediaSrc(file)`:绝对 http(s) 地址原样返回,相对路径才走 `staticFile`。这是 P3 的必做项,与 C22 无关(C17 §7-3)。
+  - 〔评修〕**工程体怎么过桥**(F4):页面 `POST /comfy/bridge/workbench/project`(JSON 体,上限 2 MiB,超限回 413,**绝不截断**)→ sidecar 原子落盘暂存到 `<comfyui-home>/bridge-inbox/workbench/<saveId>.json`(照 `bridge_inbox.py` 的 `_write_atomic`)→ 返回 `saveId` → 页面发 `workbench-save` 动作,`note=saveId`。宿主按 `saveId` 取件,并校验件内的项目/章与动作的一致。
+  - 〔评修〕**存盘=追加修订版,不覆盖。** 主进程经文件互斥锁写 `_p/<projectId>/editing`(与 `persistStudioEditingRevision` 同纪律,`electron/main/main-hosted-studio.ts:67-99`):新工程 `revision = baseRevision + 1`;基线不等于存盘当前值即拒(冲突,页面提示重开);写后广播 `editingUpdated`,并关闭 Studio 会话(旧页改完音频后的同惯例,`WorkbenchTab.tsx:272,808`)。
+  - 〔评修〕**存盘对象不止一个**(原稿只写「章节工程」)。BGM、环境声及其起点、时长、音量、淡入淡出、闪避参数不在 `EditingProjectV1` 里,在 `RemotionChapterManifestV2.sharedAudioBindings`(`WorkbenchTab.tsx:237-276,1240-1325`;渲染前必读,`main-native-bridge.ts:119-121`)。音乐轨有改动时,回译写 manifest,走既有 `remotionChapterManifest.write`(`expectedRevision` 乐观锁加指纹重算)。音效与配音已烘进各镜 MP4,不是章级轨:本任务只读展示,不承诺在时间线上新增或拖动音效。
+  - 〔评修〕**翻译器保真规则**(F3):没动过的 clip 与 track 的 `id` 原样带回;`trackId`、`source.evidence`、`transform`、`fadeInUs/fadeOutUs`、`envelope`、`subtitle`、`stale`、`transitions`、`effects`、`proposals`、`renderSettings`、`sourceRunId` 逐字保留;引用了被删 clip 的转场与特效随之剔除,并在存盘回执里计数告知;没动过的 clip 的 us 值逐一相等,不因帧取整漂移。C17 §4 的两处必改(轨序换轴、字幕镜的 volume/muted)照旧。
+  - 〔评修〕**可译编辑闭集**(与 PRD Goal 的「增删、拖动裁剪」对齐):镜头、字幕、配音、音乐 clip 的移动、裁剪、删除;从本章素材白名单新增 clip;音量与静音。其余编辑(变换、透明度、变速、换卡、增删轨)按 P0 第 3 条禁用。
+  - 〔评修〕**C21 的回退条款仍然有效**:保真用例在现行契约样本上做不过,就是翻译不成立,按 C21「回路线 (a) 并报用户」,停手上报,不进 P4。
+- AC-P3(可量。原稿「C17 §4 判据照抄」不够,理由见 F3):
+  - [ ] 全字段往返零差异:深比对,只豁免 `updatedAt` 与 `revision`。样本两份——C17 的 2026-07 件(回归),加一份**现行契约**样本(按 `lib/studio/video-workflow/editing-project-projection.ts` 的现行口径构造或取自真机章节;`storyboardVideo` 带 evidence,且至少一条 transition)。
+  - [ ] 编辑用例:可译闭集内每种操作各一例;回译后 `validateEditingProject` 与 `compileTimelineRenderPlan` 均通过;存活 clip 的 id 与 evidence 不变;转场引用一致。
+  - [ ] fail-closed:闭集外的操作被拒,并给出可读提示(机器例)。
+  - [ ] 存盘竞争:基线过期时写入被拒且存盘当前值不变(机器例);同一 `saveId` 重复提交只落一个修订版(幂等)。
+  - [ ] 铁律:节点包与 sidecar 零存盘写——存盘文件只由主进程的互斥锁段写入,以写入口白名单钉测试;超过 2000 字的工作台工程体完整到达宿主(F4 的回归例)。
+
+**P4 导出双通道(AC14 的腿,C21/C22)**
+- 〔评修〕**先决:U3 未裁不开工。** 不豁免 gate,通道 b 就接不上(F1)。
+- 白名单(闭合):通道 b——`apps/frontend/electron/main/main-native-bridge.ts`(把入队函数抽出来)、新件 `apps/frontend/electron/main/main-workbench-export.ts`、`apps/frontend/electron/main/main-chapter-projection.ts`(复用校验段)、`apps/frontend/electron/ipc/`、preload、`apps/frontend/types/electron.d.ts`、`apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx` 及测试、`apps/frontend/lib/comfyui/comfy/comfy-bridge-action-consumer.ts` 及测试、`apps/backend/comfyui/bridge_actions.py` 及测试、`apps/backend/comfyui/my_nodes/web/workbench-loader.js`。通道 C22——源码包的 `src/cards/media-cards.tsx`、`src/App.tsx`(ExportButton)与构建产物,另起提交。
+- 做法——通道 b(默认,已裁)的接线点写实(原稿只有一句「翻译器、渲染队列接线」):
+  1. 页面:「导出成片」先走 P3 的存盘管线(保证导出的是当前时间线),再发 `workbench-export` 动作,`note=saveId`。
+  2. 宿主渲染层:校验后调主进程 IPC(名施工定,入参 `{projectId, chapterId, revision}`)。
+  3. 主进程新函数(名施工定):读存盘当前工程 → `compileTimelineRenderPlan` 加 shotFx 合并,加逐镜 current slot 身份校验(照 `main-chapter-projection.ts:192-262`;**不建 Studio、不写投影文件**)→ `createReadyRemotionChapterJob` → `remotionQueue.enqueueChapter`。渲染、证据、质检走同一条持久队列,不动。
+  4. gate:按 U3 的裁定执行。豁免时以「前置清单」替代——Headless Shell 就绪、章 manifest 在、全镜 current slot 成功且身份一致、工程可编译;任一不满足,页面给出逐项可读清单,不静默失败。
+  5. 回执:导出状态 `{state, progress, message, finalPath}` 进 P3 的上下文端点供页面轮询(结果环的 message 只有 200 字,`bridge_sidepanel.py:29`,带不了进度)。
+  6. 成片登记:ChapterVideo 成功后写哪、`finalExportPath` 怎么来(`apps/frontend/lib/studio/studio-flow-data.ts:166`),评审没有追到;P4 开工第一步读清并落任务档,AC14 以「成片登记可查」为准。
+- 做法——通道 C22(浏览器内;独立提交,开关默认关):
+  - C17 的硬条件①是全局改动:媒体卡换成 `@remotion/media` 的 `Video/Audio`(C17 §6),预览也随之变。所以它与通道 b 同住 P3 的媒体卡改写里,不是纯旁路开关;做完要回归通道 b 的预览(AC13 的挂机探针,加预览可播)。
+  - 成片回传:全片二进制不走动作队列。新增二进制上传路由进落盘收件箱(量级先例是 `/comfy/bridge/writeback` 的 `videoB64`,`apps/backend/image_gen/server.py:999-1050`),新增一个 kind,消费端按章成片入账,不走媒体库入库分支。
+  - 入账前必须过同一套成片质检(`npm run video:final-output-qc`),登记来源标「浏览器内渲染」;质检不过不入账——否则与 AC14 的「质检结果可查」相抵。
+  - 转正门槛(即 C22「可行」里没测的三项):装机 App 的网页视图内 `canRenderMediaOnWeb` 全绿;一章 1080p 全长实渲的速度与峰值内存可接受;与通道 b 的同工程出片做画质对拍。达标之后是否改默认,按 U4。
+- AC-P4=AC14 原文,读数定死:
+  - 全程不进 Studio:主进程日志全程没有 `[chapter-video] Studio addJob`,没有 `ensureSession` 调用,没有 Studio 代理端口监听。
+  - 不离开 ComfyUI:`performance.timeOrigin` 不变,宿主没切页签。
+  - 成片入账:持久队列出现 ChapterVideo job 并 `succeeded`;任务档 `output.mp4`、`result.json` 与证据齐;成片登记可查;质检结果可查;原有成片记录仍在。
+  - 验收章的前置清单四项在开工前核实并记档。C17 §7-6 记本机无 H3 单镜 mp4:需先有三采成品,或改用「静图加配音」的现行章。
+
+**P5 Remotion Studio 按钮与旧件退役(AC15 的腿)**
+- 〔评修〕拆成两笔:**P5a 增量,P5b 退役**;P5b 受闸门约束。
+- P5a 「Remotion Studio」按钮:
+  - 白名单(闭合):`apps/backend/comfyui/my_nodes/web/stage-node.js`、`web/workbench-loader.js`、`web/stage-ui/` 下文件及测试;`apps/backend/comfyui/bridge_actions.py` 及测试;`apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx` 及测试;`apps/frontend/lib/comfyui/comfy/comfy-bridge-action-consumer.ts` 及测试;`apps/frontend/components/panels/studio/index.tsx`、`apps/frontend/components/panels/studio/NativeRemotionStudioHost.tsx`(不删,承载逻辑迁到画布内那一层时仍以它为宿主侧的会话壳)。
+  - 做法:按钮收进「更多」(C8)。点击 → 桥 → 宿主调既有 `window.remotionStudio.ensureSession` → 拿到会话地址 → 经 `webview.executeJavaScript` 把地址交给 loader,在壳里挂跨源 iframe(同 `open-shot-video` 的 `openShotVideoWorkflowIntoCanvas` 范式,`ComfyCanvasStudio.tsx:279-282`)。原 `NativeRemotionStudioHost` 的 `onEditingUpdated → rehydrate` 订阅(`NativeRemotionStudioHost.tsx:42-48`)迁到宿主侧常驻。
+  - 装机版按 U2 的裁定呈现;未裁之前按钮在,点击给出与今天一致的明确提示(`remotion-studio-start-options.ts:134` 的文案),不静默半开。
+  - 真机点验项(评审未验,如实记):Studio 代理不设帧限制头(`electron/rendering/plugins/remotion/studio/studio-auth-proxy.ts:285-293` 只透传),但 ComfyUI guest 里的跨源 iframe 能否加载、`Set-Cookie` 的 `SameSite=Strict`(`studio-auth-proxy.ts:162-166`)在这个嵌入语境下鉴权是否仍成立,都要实测。
+- P5b 旧件退役——**闸门(全部满足才动)**:
+  1. 下表每个区块都有可点的替代入口,并经真机点验;
+  2. 并入版经用户验收(「替代跑通才删」);
+  3. Windows 按 C23 清单验过:页面承载、素材地址、渲染桥、存盘;
+  4. 外接盘在位;profile 实核份数并备份到外接盘之后才删。本会话只实核到新目录一份(`~/Library/Application Support/漫影工作室/video-shotcraft-profile`),旧目录 `~/Library/Application Support/MYStudio/` 顶层未见——与选型档 §8「新旧各一份」不一致,执行前重核。
+- 逐区块对照(评审实读;「原详设有无安排」指归档稿与修订前的本档):
+
+| 归档 `research/workbench-logic.md` §7 区块 | 旧页代码 | 去处表(已裁) | 今天画布侧有没有 | 原详设有无安排 | 原样照删的后果 |
+|---|---|---|---|---|---|
+| 1 单镜生产总览 | `WorkbenchTab.tsx:858-865` | 单镜视频生产节点的铺满视图(第三期 R6) | 没有;节点体只有徽章行(`stage-ui/shot-production.js:22-41`) | 没有 | 丢 |
+| 2 人审 | `:866-872` | 第三期 R6(C11) | **没有**;全 App 唯一写入口,桥里没有审核 kind | 没有 | **产线死锁**:1125 硬门恒拦出视频 |
+| 3 video-use 预览 | `:873-995` | C13 收进「高级」 | 没有 | 没有 | 丢(C13 裁的是收起,不是删) |
+| 4 预看成片 | `:996-1001` | 第三期 R8 | 只有 `open-final-video`,是唤起本地播放器(`ComfyCanvasStudio.tsx:307-314`),不是画布内播放 | 没有 | 丢;video-use 的确认口也在这块面板里 |
+| 5 章节音频 | `:1002-1327` | C24 放后期制作节点,详设第四期出 | 没有 | **没有** | 丢 BGM 与环境声导入、YuE2 四种生成、绑定与闪避参数 |
+| 6 首镜预览 | `:1328-1377` | C13 收进「高级」 | 没有 | 没有 | 丢 |
+| 7 分镜音频 | `:1377-1436` | C24 并入单镜详情音频区 | 只有混音下拉(`set-audio-mix`) | **没有** | 丢导入与生成音效、重试与取消 |
+| 8 Studio 交接段 | `:1437-1479` | C14/C19 工作台,加按钮 | P2、P5a | 有 | — |
+
+  另有三处非界面依赖要一并处置:「一键生成所有视频」跑完会自动切到旧页等 video-use 确认(`apps/frontend/components/panels/studio/useStudioViewModel.ts:277`、`useChapterAutoVideoActions.ts:619-621`);画布节点动作直接切到旧页签(`apps/frontend/components/panels/studio/index.tsx:266-267`、`useProductionPlanningActions.ts:600`);生产流模型从旧页转出 `buildWorkbenchAssetMediaMap`(`useProductionFlowModel.ts:17`)。
+- P5b 做法:
+  - 外部 `video-shotcraft` 插件:只摘登记项,不碰同文件里的 video-use 与 HyperFrames 登记(`apps/frontend/electron/ipc/studio/video-workflow-ipc.ts:184`、`electron/rendering/contracts/video-workflow-validators.ts:31`、`video-workflow-schema.ts:293`、`electron/rendering/plugins/video-workflow/video-workflow-runtime-manager.ts:70,442`、`video-workflow-runtime.ts` 的 profile 路径段、`components/panels/settings/RenderingSettingsTab.tsx:118`、`electron/rendering/runtime/renderer-router.ts` 的注释)。原稿「8 文件+3 测试」计数对不上:本会话 grep 命中 4 个测试件,以执行时 grep 现数为准。`vsc:*` 配方与 `ATTRIBUTION-vsc.md` 留仓。
+  - 自制 `WorkbenchTab` 页及其独占件——非测试引用面只有这一页的:`useEditingWorkbenchActions`、`use-first-shot-preview-actions`、`useSceneSegmentExport` 与 `SceneSegmentExportDialog`、`VideoWorkflowReviewPanel`、`ShotProductionOverview`、`VisualContinuityReviewPanel`、`SfxGenerateDialog`、`use-bgm-origin`、`bgm-batch`、`bgm-score`、`bgm-cover`。**删不删按 U1 的裁定。**
+  - 退役清单(文件级)动手前由 grep 现数生成并落任务档,不照抄本档。
+- AC-P5=AC15 原文 + 退役清单逐件核对(装机面同查;没执行的退役项如实留空,不勾)。
+
+**P6 真机验收与收官**
+- 〔评修〕量面矩阵(原稿只写「AC13–AC15 真机读数」):
+
+| 面 | 本任务验什么 | 备注 |
+|---|---|---|
+| Mac、本机引擎、装机版 | AC13、AC14 | 主量面 |
+| Mac、本机引擎、开发版 | AC15(按 U2) | Studio 仅开发版可用(F2) |
+| Windows,同一清单 | 页面承载、素材地址、渲染桥、存盘 | C23;验过之前节点显示「本机暂未开放」 |
+| Mac、远端引擎 | 不承诺 | 页面源是局域网地址,要加载回环的 sidecar 与媒体桥,未验。`GET /comfy/bridge/storyboards` 403 一役已定谳闭环(根因=冒烟/诊断克隆漏拷令牌件,非产品缺陷;但真机远端态下未配 SSH、又没跑过 deploy-dual 时仍会 403,属既有自愈缺口)。开关置不可用,或如实标「未验」 |
+
+- 真机读数落任务档 `research/`;装机核对(哈希与特征串);账面回写;错题集追加(如「从未跑通的门」教训)。
+- 〔评修〕P6 前置:验收章的前置清单(P4)与「H3 单镜素材缺口」(C17 §7-6)先解决并记档。
+
+### 里程碑与回退
+- 每阶段独立提交;P5a 与 P5b、通道 b 与 C22 各自成笔。回退=按路径 `git revert` 单笔;不用 `git checkout .` 或 `reset --hard`。
+- 〔评修〕原稿「P5 退役前的每一步都不影响在役路径(纯增量)」不成立,逐阶段如实:
+  - P1:增量。回退后引擎家残留的 `web/workbench/` 不会被同步链清掉(`plugin_manager.py:1739`「运行位额外文件原样保留」),要手动清。
+  - P2:新增入口是增量;C16 改名动了共享真源模板,回退时连同模板与布局不动点一并复核。
+  - P3:代码可回退;**已写入的章节工程修订版与 manifest 修订不随代码回退**,保留为历史修订——这正是「追加不覆盖」的目的。
+  - P4:新入队口是增量;已入队或已出片的任务不回退。
+  - P5a:增量。P5b:删除类,回退=revert,再从外接盘备份恢复 profile 目录。
+- 〔评修〕原稿预估「P1–P2 约一天;P3–P4 约两天;P5–P6 约一天」没有计入本修订新增的工作(上下文与暂存路由、保真翻译器、新入队口、脏数据守卫、平台开关、C16 改名),**不作数**,待 U1–U5 裁定后重估。
+
+### 待用户过审点
+- U1–U5(见上表)。
+- 本详设整体(C6 门)。原稿的「产物入库还是打包前构建」已定为入库;「双通道默认顺序」已并为 U4。
+
+## 附:方向节(归档档 design.md §8.9 头,指向原文)
+
+### 8.9 R12 后期制作:并入 ShotCraft 动效工作台,只留「Remotion + ComfyUI」两套(第四期)
+
+本地插件全量盘点与并入可行性的实物核对见 `research/post-production-plugins.md` §2–§5、§9;本节只定方向。**本节取代前两版**——「画布内自绘四区工作台」作废;「Remotion Studio 与 ShotCraft 工作台先验证再二选一」由用户 11-28 的收敛设计取代(原话见 PRD 背景)。
+
+> §8.9.1–§8.9.6(目标结构、并入做法逐件、出片路线、顺序与回滚、待核实、班长对照件)全文在归档档 `design.md`,开工前读。
