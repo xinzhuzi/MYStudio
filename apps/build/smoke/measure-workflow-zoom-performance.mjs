@@ -246,16 +246,16 @@ async function createCdpClient(pageTarget) {
   });
 
   return {
-    send(method, params = {}) {
+    send(method, params = {}, timeoutMs = 45_000) {
       const response = new Promise((resolveResult, reject) => {
         const id = ++messageId;
         pending.set(id, { resolve: resolveResult, reject });
         socket.send(JSON.stringify({ id, method, params }));
       });
-      // 1129 AC11:内层传输上限须盖住外层 evaluate 35s 与表达式内 waitFor 20s——真项目克隆
-      // 冷启舞台就绪实测 ~12.5s,旧 10s 硬顶先于外层触发即两跑同型超时(rounds=0)。
-      // 45s 只抬上限不拖慢快路径(超时是上界不是等待)。
-      return withTimeout(response, `CDP ${method}`, 45_000);
+      // 1129 AC11:超时链须按调用逐层传——Runtime.evaluate(awaitPromise) 的响应只在表达式
+      // 跑完后回来,内层默认 45s 实际封顶整个求值;长求值(导航冷预算 180s)由 evaluate
+      // 把自己的 timeoutMs+余量传进来,快路径默认 45s 不变(超时是上界不是等待)。
+      return withTimeout(response, `CDP ${method}`, timeoutMs);
     },
     close() {
       rejectPending(new Error("CDP client closed during probe cleanup."));
@@ -271,7 +271,7 @@ async function evaluate(cdp, expression, label, timeoutMs = 35_000) {
       awaitPromise: true,
       returnByValue: true,
       expression,
-    }),
+    }, timeoutMs + 10_000),
     label,
     timeoutMs,
   );
