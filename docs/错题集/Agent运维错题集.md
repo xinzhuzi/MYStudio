@@ -257,14 +257,14 @@
 - **错在哪**：为验「冒烟克隆收摊抹令牌」的出口钩子，给 `MYSTUDIO_SMOKE_APP_BIN` 指了一个不存在的路径，自以为「克隆建好、spawn 失败即退出」。日志 615 行只读了头 3 行、尾 3 行和 3 条关键词行，看到「remote token copied」「scrubbed…process exit」「exit=1」就写进任务账、task.json、提交 `e0dd50a6e` 的说明和给用户的进展消息。独立复核员读全日志抓出：那是**完整冒烟**——脚本取「第一个存在的候选可执行文件」（`run-visible-workflow-smoke.mjs:66-68`），路径不存在即静默回退到真构建，六阶段跑完、起了 App（pid 94508）、败在与本改无关的那条腿。连带后果：冒烟同型失败被我少报一跑（报三跑，实为四跑），当晚实际起了两跑 App 而自以为一跑。同场手滑：做树外突变时命令开头顺手写了 `rm -rf /tmp/mut403b`（路径本不存在，实际未删任何东西），违反仓规硬禁。
 - **错因**：半图下结论（错根①）：把「我传了什么参数」当成「脚本做了什么」，证据只取支持预期的那几行；「验证」做成了找关键词，而不是读全量输出；给脚本传覆盖类参数前没读它怎么解析、不生效时回退到什么。
 - **正解**：实弹的定性必须由**读全日志**得出——有没有 `launched app`/阶段行/`terminated smoke app`/报告文件/App 进程，逐项核，不以「关键词在否」代替；覆盖类参数先读解析逻辑与回退分支；临时目录一律 `mktemp -d` 新建、不删。重做=可执行文件指向「存在但不可执行」的 0644 文件（`spawn … EACCES` 未捕获，19 秒、零 App 进程、无报告文件），31 行日志全文读完才入账；提交说明写错不自行 amend，如实入账候用户定。
-- **出处**：任务档 11-29-bridge-storyboards-403-remote-token（prd.md「更正记录」）；提交 e0dd50a6e（说明含不实句）→ 039e07478（更正与第二笔）；记忆档 real-project-smoke-facts-1129、incomplete-analysis-blind-work。
+- **出处**：任务档 11-29-bridge-storyboards-403-remote-token（prd.md「更正记录」）；原提交 e0dd50a6e（说明含不实句；1129 经用户令改写说明，现哈希 991c9ce3e）→ 79f8dfd5b（更正与第二笔，原 039e07478）；记忆档 real-project-smoke-facts-1129、incomplete-analysis-blind-work。
 
 ### SRC-10 把开关名字当语义、把「挂了钩子」当「出口都盖住」〔1129〕
 
 - **错在哪**：抹令牌第一版写进 `if (keepClone && realProjectRun)` 分支——以为 `MYSTUDIO_SMOKE_KEEP_CLONE=1` 决定「留不留克隆」。实际收摊从不删克隆，该开关只管「报不报去向」，不留它克隆照样留盘，于是非 KEEP_CLONE 跑的令牌抹不到。第二版把钩子挂在 `cloneRealProjectUserData()` 返回之后——而克隆函数内部令牌拷入（:688）到返回（:825）之间还有出口（资源克隆被拦的显式 `throw`、坏 JSON/sqlite 失败、信号），这段照样够不着。两处都是独立复核员读码指出，我自己的契约例没一条能拦。
 - **错因**：错根③（运行时黑盒机制不摸清就上）：凭开关名推断行为、没读定义处注释；凭「钩子已挂」推断「出口已盖住」，没把出口逐条列全（克隆函数内 throw、显式 `process.exit(1)`、主 try 之外的 spawn 异常、信号——Node 默认在信号出口不发 exit 事件）。
 - **正解**：用任何开关/旗标前读定义处那一行注释；写清理类钩子时把出口逐条列全，钩子挂在「副作用发生之前」，目标由发生副作用的那段代码在第一时间登记（本例：克隆函数建目录的下一句）；每个出口配一条树外突变验红（本例 18 个突变，该红的 17 个全红）。
-- **出处**：提交 e0dd50a6e（第一版）→ 039e07478（第二版）；契约例 `apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs`；记忆档 real-project-smoke-facts-1129。
+- **出处**：提交 991c9ce3e（第一版，原 e0dd50a6e）→ 79f8dfd5b（第二版，原 039e07478）；契约例 `apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs`；记忆档 real-project-smoke-facts-1129。
 
 ---
 
