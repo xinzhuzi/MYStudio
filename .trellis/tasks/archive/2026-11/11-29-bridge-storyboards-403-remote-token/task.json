@@ -3,7 +3,7 @@
   "name": "bridge-storyboards-403-remote-token",
   "title": "分镜画布侧栏/节点取镜清单全 403:根因=冒烟/诊断克隆漏拷 remote-image-token.txt(产品令牌链无缺陷、零改动);修法落冒烟克隆种子+契约把守+克隆令牌件收摊即抹;收摊抹除扩到克隆 Chromium/ 缓存,非 KEEP_CLONE 跑出口自删克隆",
   "description": "1129 定谳并闭环。现象:克隆诊断会话里引擎侧 GET /comfy/bridge/storyboards 约 1 次/秒且全 403。定谳(一手取证):生效引擎为远端时页面带的是远端 sidecar 的 controlToken(39440165…),本机 sidecar 的 local_token() 是另一个值(e6b1d72a…),靠 1108 远端放行分支放行——该分支读 comfy_home()/remote-image-token.txt,而冒烟克隆只拷 remote-engine.json+manifest.json 两件,令牌文件缺→读成空串→invalid_local_token。H2 Origin 拒绝(OPTIONS 全 204、invalid_origin 0 条)与 H3 sidebar 裸请求(fetchJson 自 11-05 起走 bridgeFetch)均不成立。修法(产品零改动):a59849344 冒烟克隆补拷令牌件+契约例 8 条;复核补钉两笔——991c9ce3e 与 79f8dfd5b(钩子先于建克隆挂):契约钉产品侧读取点+常量值(挪路径/改常量值突变验红;删远端分支由既有 pytest 把守并验红)+克隆令牌件进程收摊即抹(出口钩子+三信号,不限 KEEP_CLONE;目录由克隆函数一建即登记;18 突变里该红的 17 个全红;真异常出口实弹 21:22 零 App 进程抹除成立)。更正:曾把一场完整冒烟误记为「异常出口实弹」,已改。验收(装机版+克隆 userData):修后远端态/本机态各 60s 窗 GET 200×30/403×0,修前对照 403×60;改一章数据后节点状态文字 2901ms/5001ms 反映,侧栏点刷新后得新值(侧栏本无自动刷新,口径须用户知悉);fail-closed 七探针四场全同;鉴权套件 160 passed+82 subtests。已知边界(不在本任务):真机未配 SSH/未跑 deploy-dual 时远端态仍 403(既有自愈缺口);官方冒烟正跑不经该路由(对本案零证据力);冒烟同型四败另案 11-29-smoke-second-canvas-coldstart-timeout;临时区克隆残留已按用户令清理(留 0G3WQ7,日志留底);原 e0dd50a6e 提交说明的不实句已按用户令改写(现 991c9ce3e)。 22:05 第三笔(3292262f3):抹除扩到克隆 Chromium/(guest HTTP 缓存里存着带令牌的接口应答),非 KEEP_CLONE 跑出口自删克隆(用户令;三道路径校验;失败场先把 logs/ 留到报告旁);契约 18 例。",
-  "status": "review",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,19 +11,21 @@
   "creator": "xinzhuzi",
   "assignee": "xinzhuzi",
   "createdAt": "2026-11-29",
-  "completedAt": null,
+  "completedAt": "2026-11-30",
   "branch": null,
   "base_branch": "main",
   "worktree_path": null,
-  "commit": "a59849344d91da24acc9d2cf1f3ba63aef6878ab;991c9ce3e927c07adbb138a544b3340a031a18d1;79f8dfd5b89cfed8727a452bde0f43393a071500;3292262f303fcb312015fa150ff8b553440588d2",
+  "commit": "a59849344d91da24acc9d2cf1f3ba63aef6878ab;991c9ce3e927c07adbb138a544b3340a031a18d1;79f8dfd5b89cfed8727a452bde0f43393a071500;3292262f303fcb312015fa150ff8b553440588d2;8bd87fb1e1d2d11dacd598dbb7be80759c0bfc47;655220ca7a527c191117f496efead6da01dbfa6f",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": null,
   "relatedFiles": [
     "apps/build/smoke/run-visible-workflow-smoke.mjs",
-    "apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs"
+    "apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs",
+    "apps/build/smoke/smoke-process-lifecycle.mjs",
+    "apps/build/smoke/smoke-process-lifecycle.test.mjs"
   ],
-  "notes": "[状态 1129 22:12 改 review] 定谳、修法(四笔提交)、三条验收(AC-403-1/2/3 全勾)均已完成;未归档——独立复核员 22:30 轮仍有一条代码阻断(出口钩子在克隆 App 还活着时照样抹除/自删:可见模式留开场必现、信号场与未捕获异常场同理),该修法正由用户另开的会话「冒烟脚本泄漏」在同一文件上在途施工(22:27 起未提交),本会话不碰这两个文件;待其提交后复核放行即归档。内容扫描零命中的范围:/tmp 顶层、/tmp/ac403、ev403 两目录、日志留底、现存克隆 0G3WQ7、已入库文档;范围外 4 处明文(两个归档役的研究档里的远端令牌全文、一份会话历史 jsonl 及其 /tmp 副本里的本机令牌全文)已于 22:4x 脱敏。其余经过见 prd.md。",
+  "notes": "[1130 00:5x 用户令归档] 复核员 22:30 轮留给接力会话「冒烟脚本泄漏」的阻断 1 / 提示 2 / 提示 3 已由 8bd87fb1e / 655220ca7 处置(未经复核员增量复核),见 research/archive_precheck_20261130.md;克隆泄漏收尾记录见 clone-cleanup.md。以下为 1129 22:38 的旧注: [状态 1129 22:12 改 review] 定谳、修法(四笔提交)、三条验收(AC-403-1/2/3 全勾)均已完成;未归档——独立复核员 22:30 轮仍有一条代码阻断(出口钩子在克隆 App 还活着时照样抹除/自删:可见模式留开场必现、信号场与未捕获异常场同理),该修法正由用户另开的会话「冒烟脚本泄漏」在同一文件上在途施工(22:27 起未提交),本会话不碰这两个文件;待其提交后复核放行即归档。内容扫描零命中的范围:/tmp 顶层、/tmp/ac403、ev403 两目录、日志留底、现存克隆 0G3WQ7、已入库文档;范围外 4 处明文(两个归档役的研究档里的远端令牌全文、一份会话历史 jsonl 及其 /tmp 副本里的本机令牌全文)已于 22:4x 脱敏。其余经过见 prd.md。",
   "meta": {}
 }
