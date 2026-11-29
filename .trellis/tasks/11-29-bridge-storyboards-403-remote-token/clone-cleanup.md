@@ -34,7 +34,7 @@
 - 突变验红（最终字节）：冒烟脚本 **31 个突变全红**（摘清扫调用 / 去掉年龄·锁 PID·进程表任一判据 / 清扫动保留克隆 / 抹除不看 App 在用 / 占用判据两种错法 / 信号直接退出 / 拆除不收 App / 没起过 App 也动 17595 / 收完 App 又叠回一层等待 / 只在失败场留证 / 不登记自起 App / 保留标记无条件落或不落 / 不拒报告在克隆里 / 多出第二处整删 / 去符号链接校验 / 不要求是目录 / 门槛改 1 小时 / 清扫也留证 / 删后不核验 / 绕开共用删除点 / 不拷成片 / 不记报告 / 按路径查进程不查真实路径写法 / 清扫去抹保留克隆 / 锁只认 `Chromium/`）；共用模块 **6 个突变全红**（KILL 之后不等真退＝根因本身 / 杀不掉假报已退 / 拖过宽限不补 KILL / 宽限内退出也补 KILL / 不 unref / 无 pid 假报没退）。原件全绿。
 - `apps/frontend/config/build-scripts.test.ts` 的字面钉：提交版脚本能匹配的 3843 条字面量在改后一条没丢（冒烟脚本与共用模块各核一遍；含 `if (runPassed && !runInBackground) child.unref()`、`signalSpawnedApp(childProcess, "SIGKILL", detached)`）。
 - vitest 四件（`build-scripts.test.ts` + `smoke-process-lifecycle.test.mjs` + `workflow-smoke-bridge.test.ts` + 冒烟契约，最终字节）：**150 过 1 败**。那 1 败不是本役引入：`build-scripts.test.ts:1013` 钉 `smoke-focus.mjs` 含 `spawnSync("/usr/bin/lsappinfo"`，而 `smoke-focus.mjs` 带着另一会话 11-29 12:23 的未提交改动（改成了注入的 `run(...)`，HEAD 里 2 处、工作树 0 处）；断言只读那一个文件。
-- GitNexus：改前 `impact` 四符号（`cloneRealProjectUserData` / `scrubClonedRemoteToken` / `removeClonedUserDataDir` / `stopExistingMYStudioInstances`）全 LOW；改后刷新索引（增量，rc.96，退出码 0，新鲜度检查过）再 `impact` 新增/改动的 `sweepStaleClonedUserDataDirs` / `waitForProcessExit` / `removeClonedUserDataDir` / `teardownSmokeAppThenExit`：全 LOW，直接调用点各 1–2 且都在本脚本内，受影响流程 0。`detect_changes`（未暂存范围）在多会话脏树上返回 PARTIAL（73 个文件里 12 个他链文件映射不到符号），无法单独给出这两个文件的结论；本役未提交，故未走「只暂存本役路径」的隔离做法。
+- GitNexus：改前 `impact`（`cloneRealProjectUserData` / `scrubClonedRemoteToken` / `removeClonedUserDataDir` / `stopExistingMYStudioInstances`）全 LOW；新增/改动的 `sweepStaleClonedUserDataDirs` / `removeClonedUserDataDir` / `teardownSmokeAppThenExit` 全 LOW，直接调用点各 1–2 且都在本脚本内；共用模块 `terminateSpawnedApp` 为 **MEDIUM**（7 个直接调用点、5 个脚本，见落地内容第 4 条）。索引按最终字节增量刷新（rc.96，退出码 0，新鲜度检查过）。提交前 `detect_changes`（暂存范围）：代码那笔 = 5 文件 100 符号、受影响流程 0、风险 low，无 partial/truncated；文档那笔 = 4 文件 0 符号。（此前在未暂存范围上跑过一次，多会话脏树返回 PARTIAL，不能当作这两个文件的结论。）
 - 实弹演练（不起 App，真 `ps`、真临时目录、只建自建 `Swp*` 夹具）：够老无锁清 / 死锁清 / 根下活锁不清 / `Chromium/` 下活锁不清 / `/var` 写法进程在用不清 / `/private/var` 写法进程在用不清 / 够新不清 / 保留标记不碰 / 别人的克隆扫前扫后一致，全过；夹具清零。
 
 ### 实弹（真机）
@@ -67,7 +67,7 @@
 - **启动清扫不动带保留标记的克隆**：下游契约（缩放探针只吃 `kept=true` 的种子）要求保留的克隆留得住。第一版我还让清扫对保留克隆抹凭据，属于加码，已收回。
 - **6 小时**门槛：冒烟全程分钟级，远大于最长一跑。
 - **根因修在共用模块**：`terminateSpawnedApp`「叫 terminate 却不保证进程已退」是根因，`self-media-ui-audit` 等调用方此前各自在调用后再等一遍才敢清目录。按用户令「按建议做完」修在共用模块，冒烟脚本里第一版的本地等待拆掉。其余调用方只多了一段有上限的等待（仅在 SIGKILL 兜底被用到时），未逐一真机实跑（见「边界与遗留」）。
-- **文档**：简报约束「只改代码和必要的测试」。实际另改了一处文档——技能文档 AC6 那句补了「克隆出口会删、成片看 `<报告>.media/`」，否则该验收规则按字面不成立。
+- **文档**：简报约束「只改代码和必要的测试」。实际另改了文档——技能文档 AC6 那句补了「克隆出口会删、成片看 `<报告>.media/`」（否则该验收规则按字面不成立，随代码提交）；错题集三条、本记录、`prd.md` 一行指针随文档提交。
 
 ## 边界与遗留
 
@@ -94,5 +94,6 @@
 ## 落地记录
 
 - 代码 + 测试 + 技能文档一句：`8bd87fb1e`（5 件，+1097/−104）。提交前 `detect_changes`（暂存范围）= 5 文件 100 符号、受影响流程 0、风险 low，无 partial/truncated；`commit_gate.sh` 双向对账 PASS，pre-commit 三样（tsc / eslint / design-lint）绿。
-- 本件、`prd.md`「已知边界 7」指针行、错题集（SRC-12、SRC-13、TOOL-13）与计数：随其后的文档提交。
+- 文档：`29007f8d7`（本件、`prd.md`「已知边界 7」指针行、错题集 SRC-12 / SRC-13 / TOOL-13 与计数，4 件）。提交前 `detect_changes`（暂存范围）= 4 文件 0 符号。
+- 补检更正（用户问「没其他问题了吧」后的复查）：本件 GitNexus 条与「文档」取舍条两处说法过期（仍写着未提交 / PARTIAL / `waitForProcessExit`），已改；并在已提交的字节上把两条免 App 出口再实弹一遍——`spawn EACCES` 与克隆函数建目录后抛错均 `clone removed at exit`、目录数 1→1。更正随其后的文档提交。
 - 未推送（未令）。
