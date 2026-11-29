@@ -73,7 +73,7 @@ const STYLES = `
   overflow:hidden;text-overflow:ellipsis;}
 .ms-action-note[data-state="failed"]{color:#e06c75;}
 .ms-metrics,.ms-skills{display:flex;flex-wrap:wrap;gap:5px;}
-.ms-chip{font-size:var(--my-fs-secondary);color:rgba(178,188,204,.68);background:var(--my-hover);
+.ms-chip{font-size:var(--my-fs-secondary);color:rgba(178,188,204,.75);background:var(--my-hover);
   border-radius:999px;padding:1.5px 8px;white-space:nowrap;}
 .ms-progress{display:flex;flex-direction:column;gap:3.5px;}
 .ms-prog-row{display:flex;align-items:center;gap:8px;font-size:var(--my-fs-secondary);}
@@ -131,7 +131,7 @@ const STYLES = `
   background:var(--my-hover);border:1px solid var(--my-hover-2);}
 .ms-tile img{width:100%;height:100%;object-fit:cover;display:block;}
 .ms-tile .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  font-size:var(--my-fs-minor);color:rgba(178,188,204,.55);}
+  font-size:var(--my-fs-minor);color:rgba(178,188,204,.75);}
 .ms-tile .sd{position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;
   box-shadow:0 0 4px rgba(0,0,0,.6);}
 .ms-tile .tt{position:absolute;left:0;right:0;bottom:0;padding:2px 4px;font-size:var(--my-fs-minor);
@@ -143,7 +143,7 @@ const STYLES = `
 .ms-row .idx{color:var(--my-accent-soft);font-weight:600;flex:none;min-width:30px;font-family:var(--font-mono,var(--font-mono,ui-monospace,Menlo,monospace));}
 .ms-row .main{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ms-row .main .scene{color:var(--my-text-2);margin-right:6px;}
-.ms-row .sub{display:block;font-size:var(--my-fs-secondary);color:rgba(160,172,190,.68);
+.ms-row .sub{display:block;font-size:var(--my-fs-secondary);color:rgba(160,172,190,.8);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;}
 .ms-row .meta{flex:none;color:var(--my-text-2);font-size:var(--my-fs-secondary);font-family:var(--font-mono,var(--font-mono,ui-monospace,Menlo,monospace));}
 /* 1115 详情下钻:pointer-events 门放行——.my-stage-body/.ms-body 恒 none,
@@ -174,7 +174,7 @@ const STYLES = `
   display:flex;align-items:center;justify-content:center;font-size:var(--my-fs-15);}
 .ms-card .nm{font-size:var(--my-fs-secondary);line-height:1.35;color:rgba(226,232,242,.88);
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
-.ms-card .nm small{display:block;font-size:var(--my-fs-minor);color:rgba(160,172,190,.7);font-weight:400;}
+.ms-card .nm small{display:block;font-size:var(--my-fs-minor);color:rgba(160,172,190,.8);font-weight:400;}
 .ms-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px;
   border-top:1px solid var(--my-hover);padding-top:8px;}
 .ms-btn{pointer-events:auto;cursor:pointer;font-weight:600;font-size:var(--my-fs-secondary);font-family:inherit;flex:0 0 auto;

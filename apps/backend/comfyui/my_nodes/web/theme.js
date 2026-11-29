@@ -79,7 +79,7 @@ if (typeof document !== "undefined" && !document.getElementById("my-font-bridge"
   .my-tree-row--active{background:rgba(110,168,254,.14)!important;box-shadow:inset 2.5px 0 0 #6ea8fe!important;}
   .my-tree-label{flex:1!important;min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;}
   .my-tree-badge{margin-left:auto!important;flex:none!important;font-size:var(--my-fs-minor)!important;font-weight:500!important;
-    padding:1px 7px!important;border-radius:999px!important;background:rgba(255,255,255,.07)!important;color:var(--my-text-dim)!important;}`;
+    padding:1px 7px!important;border-radius:999px!important;background:rgba(255,255,255,.07)!important;color:var(--my-text-2)!important;}`;
   // 禁动画桥(09-15):html[data-my-no-anim] 域内 !important 盖过内联 transition/animation
   style.textContent += '\n[data-my-no-anim="1"] [data-my-ui], [data-my-no-anim="1"] [data-my-ui] *{transition:none !important;animation:none !important;}';
   document.head.append(style);
@@ -302,7 +302,7 @@ const THEME = {
   ok: "#4ade80",            // 已出视频(语义色,双主题可读)
   pending: "#fbbf24",       // 待出/进行中
   // 09-15 设置桥:以下三槽=调色板派生(随 ComfyUI.ColorPalette 换相,回落=原深色值)
-  idle: "var(--my-text-dim, var(--my-text-dim))",
+  idle: "var(--my-text-2)",
   line: "var(--my-line, var(--my-line))",
   text2: "var(--my-text-2, var(--my-text-2))",
 };
