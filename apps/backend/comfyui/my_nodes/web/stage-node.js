@@ -177,7 +177,7 @@ const STYLES = `
 .ms-card .nm small{display:block;font-size:var(--my-fs-minor);color:rgba(160,172,190,.7);font-weight:400;}
 .ms-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px;
   border-top:1px solid var(--my-hover);padding-top:8px;}
-.ms-btn{pointer-events:auto;cursor:pointer;font:600 var(--my-fs-secondary)/1 inherit;flex:0 0 auto;
+.ms-btn{pointer-events:auto;cursor:pointer;font-weight:600;font-size:var(--my-fs-secondary);font-family:inherit;flex:0 0 auto;
   display:inline-flex;align-items:center;justify-content:center;
   padding:0 12px;height:26px;border-radius:7px;
   color:var(--my-accent-soft);background:rgba(110,168,254,.13);border:1px solid rgba(110,168,254,.4);
@@ -192,7 +192,7 @@ const STYLES = `
   grid-column:1 / -1;
   background:rgba(230,176,84,.07);border:1px dashed rgba(230,176,84,.35);}
 .ms-composer-title{font-size:var(--my-fs-secondary);font-weight:600;color:rgba(230,176,84,.92);letter-spacing:.03em;}
-.ms-composer textarea{pointer-events:auto;width:100%;box-sizing:border-box;resize:none;font:400 var(--my-fs-body)/1.5 inherit;
+.ms-composer textarea{pointer-events:auto;width:100%;box-sizing:border-box;resize:none;font-weight:400;font-size:var(--my-fs-body);font-family:inherit;
   color:rgba(235,240,248,.9);background:rgba(0,0,0,.3);border:1px solid rgba(230,176,84,.3);
   border-radius:6px;padding:6px 8px;outline:none;}
 .ms-composer textarea:focus{border-color:rgba(230,176,84,.55);}
@@ -221,7 +221,7 @@ const STYLES = `
 #my-canvas-hints-fab{position:fixed;right:14px;top:18px;z-index:60;width:32px;height:32px;
   pointer-events:auto;cursor:pointer;border-radius:50%;border:1px solid rgba(110,168,254,.45);
   background:linear-gradient(135deg,var(--my-card-bg) 0%,var(--my-pop-bg) 100%);
-  backdrop-filter:blur(10px);color:var(--my-accent-soft);font:600 14px/1 inherit;
+  backdrop-filter:blur(10px);color:var(--my-accent-soft);font-weight:600;font-size:14px;font-family:inherit;
   box-shadow:0 4px 14px rgba(0,0,0,.5);transition:transform 80ms ease,box-shadow 150ms ease;}
 #my-canvas-hints-fab:hover{transform:scale(1.08);box-shadow:0 0 12px rgba(110,168,254,.5);}
 @keyframes ms-slide-up{from{opacity:0;transform:translateY(-8px);}to{opacity:1;transform:translateY(0);}}
