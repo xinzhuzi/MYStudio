@@ -11,7 +11,7 @@
 
 文件：`apps/build/smoke/run-visible-workflow-smoke.mjs`、`apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs`、`apps/build/smoke/smoke-process-lifecycle.mjs`（共用模块，根修）、`apps/build/smoke/smoke-process-lifecycle.test.mjs`；另有 `.agents/skills/mystudio-workflow-integrity-testing/SKILL.md` 一句、错题集两条。
 
-1. **出口自删**（沿用 `3292262f3` 的钩子结构）：非 `MYSTUDIO_SMOKE_KEEP_CLONE=1` 的跑，进程出口钩子先抹凭据（令牌件 + `Chromium/`）再整删克隆。路径校验收进 `smokeCloneDirRemovalRefusal`（系统临时目录的直接子目录 / 克隆名格式 / 是真目录且非符号链接），本跑收摊与启动清扫共用；另有「报告路径落在克隆里则拒删」。整删调用点全文只有 `deleteClonedUserDataDir` 里一处。
+1. **出口自删**（沿用 `3292262f3` 的钩子结构）：非 `MYSTUDIO_SMOKE_KEEP_CLONE=1` 的跑，进程出口钩子先抹凭据（令牌件 + `Chromium/`）再整删克隆。路径校验收进 `smokeCloneDirRemovalRefusal`（系统临时目录的直接子目录 / 克隆名格式 / 是真目录且非符号链接），本跑收摊与启动清扫共用；删除前先 `resolve` 规范化路径再校验、再删（1130 补修 `655220ca7`：带尾随斜杠时 `lstat` 跟随末级符号链接，那道「非符号链接」校验会被绕过，本机实测属实）；另有「报告路径落在克隆里则拒删」。整删调用点全文只有 `deleteClonedUserDataDir` 里一处。
 2. **删前留证**（成功失败都留，位置固定每跑覆盖）：`logs/` → `<报告>.logs/`；媒体腿成片（`media/studio-render`、`projects/_p/*/remotion/outputs`）→ `<报告>.media/`（照克隆内相对路径对位）。先拷到旁边的 `.tmp` 再换名，拷失败不删克隆。报告追加 `cloneCleanup` 块记去向（删没删 / 留证位置 / 退出码）。
 3. **App 还活着就不抹不删**：出口钩子用 `clonedUserDataDirInUse` 判「本跑自起的 App 进程是否仍在」——可见模式跑通过后 App 被故意留开是 `build-scripts.test` 钉死的契约，抽走脚下的目录会把 App 弄坏。这样的克隆打印路径，交给下一跑的启动清扫。
 4. **收 App 的共用函数保证进程真退（根修在共用模块）**：实测抓到 `terminateSpawnedApp` 的 SIGKILL 兜底发完信号就返回、不等进程真退，出口钩子把咽气中的 App 判成在用而留下克隆（见「实弹」A）。第一版在冒烟脚本里补了一层本地等待（`waitForProcessExit`）；用户令「按建议做完」后改为修根因：`smoke-process-lifecycle.mjs` 的 `terminateSpawnedApp` 在 SIGKILL 之后也按迭代数有界地等进程真退（每段上限 = 宽限 2.5 秒），返回「进程是否已不在」，进程探测与等待改成可注入（与同文件 `terminatePidsPrecisely` 同款），新增 3 例测试；冒烟脚本里的本地等待随之拆掉（不叠层）。改前 `preflight_gate` GREEN；`impact` = MEDIUM（7 个直接调用点，分布在冒烟脚本 / `smoke-desktop` / `self-media-ui-audit` / `video-workflow-smoke` / 缩放探针），改法对调用方向后兼容：只在 SIGKILL 兜底后多等一段，返回值是新增的（调用方都只 `await`）。
@@ -29,17 +29,17 @@
 
 ### 静态
 
-- 契约测试 `run-visible-workflow-smoke-clone-contract.test.mjs`：**25 例**，`node --test` 与 vitest 两通道全绿（主会话 18 例的意图全部保留；另补 7 例：App 在用不抹、报告在克隆里拒删、普通跑只留 logs、拷失败不删、清扫全判据、进程表读不出不清、锁与进程表解析；既有 4 例随行为更新：钩子契约、收尾契约、自删行为（含 App 在用不删与 KEEP+留开点明凭据没抹）、留证（成功失败都留 + 成片 + 配音输入不拷 + 报告记账）。
+- 契约测试 `run-visible-workflow-smoke-clone-contract.test.mjs`：**26 例**（1130 补修后），`node --test` 与 vitest 两通道全绿（主会话 18 例的意图全部保留；另补 8 例：App 在用不抹、报告在克隆里拒删、普通跑只留 logs、拷失败不删、清扫全判据、进程表读不出不清、锁与进程表解析、登记路径带尾随斜杠且末级是符号链接则拒删；既有 4 例随行为更新：钩子契约、收尾契约、自删行为（含 App 在用不删与 KEEP+留开点明凭据没抹）、留证（成功失败都留 + 成片 + 配音输入不拷 + 报告记账）。
 - 共用模块测试 `smoke-process-lifecycle.test.mjs`：**13 例**（原 10 例 + `terminateSpawnedApp` 3 例：宽限内退出零 KILL / 拖过宽限补 KILL 且等到真退才返回 / 杀不掉如实返回 false 且等待有界、无 pid 不发信号），两通道全绿。
-- 突变验红（最终字节）：冒烟脚本 **31 个突变全红**（摘清扫调用 / 去掉年龄·锁 PID·进程表任一判据 / 清扫动保留克隆 / 抹除不看 App 在用 / 占用判据两种错法 / 信号直接退出 / 拆除不收 App / 没起过 App 也动 17595 / 收完 App 又叠回一层等待 / 只在失败场留证 / 不登记自起 App / 保留标记无条件落或不落 / 不拒报告在克隆里 / 多出第二处整删 / 去符号链接校验 / 不要求是目录 / 门槛改 1 小时 / 清扫也留证 / 删后不核验 / 绕开共用删除点 / 不拷成片 / 不记报告 / 按路径查进程不查真实路径写法 / 清扫去抹保留克隆 / 锁只认 `Chromium/`）；共用模块 **6 个突变全红**（KILL 之后不等真退＝根因本身 / 杀不掉假报已退 / 拖过宽限不补 KILL / 宽限内退出也补 KILL / 不 unref / 无 pid 假报没退）。原件全绿。
+- 突变验红（最终入库字节）：冒烟脚本 **40 个突变全红**（1130 补修新增 9 个：不先 resolve / 校验用未规范化的 dir / 删的是未规范化的 dir / 整替留证删到上一级 / 只删暂存件不清旧目标 / logs 留证目标不是报告旁 / 钩子包进不缩进的函数 / 自起 App 登记包进函数 / 钩子块加条件；原有：摘清扫调用 / 去掉年龄·锁 PID·进程表任一判据 / 清扫动保留克隆 / 抹除不看 App 在用 / 占用判据两种错法 / 信号直接退出 / 拆除不收 App / 没起过 App 也动 17595 / 收完 App 又叠回一层等待 / 只在失败场留证 / 不登记自起 App / 保留标记无条件落或不落 / 不拒报告在克隆里 / 多出第二处整删 / 去符号链接校验 / 不要求是目录 / 门槛改 1 小时 / 清扫也留证 / 删后不核验 / 绕开共用删除点 / 不拷成片 / 不记报告 / 按路径查进程不查真实路径写法 / 清扫去抹保留克隆 / 锁只认 `Chromium/`）；共用模块 **6 个突变全红**（KILL 之后不等真退＝根因本身 / 杀不掉假报已退 / 拖过宽限不补 KILL / 宽限内退出也补 KILL / 不 unref / 无 pid 假报没退）。原件全绿。
 - `apps/frontend/config/build-scripts.test.ts` 的字面钉：提交版脚本能匹配的 3843 条字面量在改后一条没丢（冒烟脚本与共用模块各核一遍；含 `if (runPassed && !runInBackground) child.unref()`、`signalSpawnedApp(childProcess, "SIGKILL", detached)`）。
-- vitest 四件（`build-scripts.test.ts` + `smoke-process-lifecycle.test.mjs` + `workflow-smoke-bridge.test.ts` + 冒烟契约，最终字节）：**150 过 1 败**。那 1 败不是本役引入：`build-scripts.test.ts:1013` 钉 `smoke-focus.mjs` 含 `spawnSync("/usr/bin/lsappinfo"`，而 `smoke-focus.mjs` 带着另一会话 11-29 12:23 的未提交改动（改成了注入的 `run(...)`，HEAD 里 2 处、工作树 0 处）；断言只读那一个文件。
+- vitest 四件（`build-scripts.test.ts` + `smoke-process-lifecycle.test.mjs` + `workflow-smoke-bridge.test.ts` + 冒烟契约，最终入库字节）：**151 过 1 败**。那 1 败不是本役引入：`build-scripts.test.ts:1013` 钉 `smoke-focus.mjs` 含 `spawnSync("/usr/bin/lsappinfo"`，而 `smoke-focus.mjs` 带着另一会话 11-29 12:23 的未提交改动（改成了注入的 `run(...)`，HEAD 里 2 处、工作树 0 处）；断言只读那一个文件。
 - GitNexus：改前 `impact`（`cloneRealProjectUserData` / `scrubClonedRemoteToken` / `removeClonedUserDataDir` / `stopExistingMYStudioInstances`）全 LOW；新增/改动的 `sweepStaleClonedUserDataDirs` / `removeClonedUserDataDir` / `teardownSmokeAppThenExit` 全 LOW，直接调用点各 1–2 且都在本脚本内；共用模块 `terminateSpawnedApp` 为 **MEDIUM**（7 个直接调用点、5 个脚本，见落地内容第 4 条）。索引按最终字节增量刷新（rc.96，退出码 0，新鲜度检查过）。提交前 `detect_changes`（暂存范围）：代码那笔 = 5 文件 100 符号、受影响流程 0、风险 low，无 partial/truncated；文档那笔 = 4 文件 0 符号。（此前在未暂存范围上跑过一次，多会话脏树返回 PARTIAL，不能当作这两个文件的结论。）
 - 实弹演练（不起 App，真 `ps`、真临时目录、只建自建 `Swp*` 夹具）：够老无锁清 / 死锁清 / 根下活锁不清 / `Chromium/` 下活锁不清 / `/var` 写法进程在用不清 / `/private/var` 写法进程在用不清 / 够新不清 / 保留标记不碰 / 别人的克隆扫前扫后一致，全过；夹具清零。
 
 ### 实弹（真机）
 
-下表 A2 及之前的各发在「冒烟脚本自带本地等待」的那版字节上跑；A3 / B2 两发是根因迁到共用模块、本地等待拆掉之后的**最终字节**上的复验（收摊路径变了，必须重证）。
+下表 A2 及之前的各发在「冒烟脚本自带本地等待」的那版字节上跑；A3 / B2 两发是根因迁到共用模块、本地等待拆掉之后的字节上的复验（收摊路径变了，必须重证）。1130 归档前又补修一笔（`655220ca7`，删除前先 `resolve`），**最终入库字节**再复验四发：`spawn EACCES`、克隆函数建目录后抛错、完整一跑的失败场（退出码 1，`ok=false`，属另案「第二块画布 30 秒未就绪」）、SIGTERM——均 `clone removed`，目录数 1→1；读数见 `research/archive_precheck_20261130.md` 与该笔提交说明。
 
 | 场 | 结果 | 证据 |
 |---|---|---|
@@ -96,4 +96,7 @@
 - 代码 + 测试 + 技能文档一句：`8bd87fb1e`（5 件，+1097/−104）。提交前 `detect_changes`（暂存范围）= 5 文件 100 符号、受影响流程 0、风险 low，无 partial/truncated；`commit_gate.sh` 双向对账 PASS，pre-commit 三样（tsc / eslint / design-lint）绿。
 - 文档：`29007f8d7`（本件、`prd.md`「已知边界 7」指针行、错题集 SRC-12 / SRC-13 / TOOL-13 与计数，4 件）。提交前 `detect_changes`（暂存范围）= 4 文件 0 符号。
 - 补检更正（用户问「没其他问题了吧」后的复查）：本件 GitNexus 条与「文档」取舍条两处说法过期（仍写着未提交 / PARTIAL / `waitForProcessExit`），已改；并在已提交的字节上把两条免 App 出口再实弹一遍——`spawn EACCES` 与克隆函数建目录后抛错均 `clone removed at exit`、目录数 1→1。更正随其后的文档提交。
+- 归档前补修：`655220ca7`（2 件，+179/−12；独立复核员 22:30 轮留给本会话的两条：路径校验先 `resolve`、契约硬化；提交前 `detect_changes`（暂存范围）= 2 文件 3 符号、受影响流程 0、风险 low）。
+- 归档搬迁：`c6bfe9c24`（任务目录移入 `archive/2026-11/`，含证据件 `research/archive_precheck_20261130.md`；另一在办任务 `implement.jsonl` 里指向本任务的路径随迁）。
+- 会话日志：`7220d57f7`。
 - 未推送（未令）。
