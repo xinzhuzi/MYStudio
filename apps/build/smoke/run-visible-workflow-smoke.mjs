@@ -3,6 +3,7 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,7 +15,7 @@ import {
 } from "node:fs";
 import http from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import {
   IMAGE_GEN_SIDECAR_PORT,
   probeRunningInstances,
@@ -979,34 +980,94 @@ function inspectClonedProjectData(userDataDir, projectId = realProjectId) {
   };
 }
 
-// 1129:MYSTUDIO_SMOKE_KEEP_CLONE=1 把本场真项目克隆标记为「有意保留 + 可作下游
-// 种子」——报告写 cloneSeed 结构块(userDataDir/项目/章节/期望镜数)。收摊本身
-// 从不删克隆(mkdtemp 落 $TMPDIR,OS 周期清理管辖);开关的价值=显式契约与审计,
-// 未来若给收摊加克隆清理,须绕开本开关场。
+// 1129:MYSTUDIO_SMOKE_KEEP_CLONE=1 把本场真项目克隆标记为「有意保留」——报告写
+// cloneSeed 结构块(userDataDir/项目/章节/期望镜数),收摊时克隆留下(令牌件照抹)。
+// 1129 用户令(当日盘上积到 30 个克隆 76GB、数据盘只剩 117GB;此前收摊从不删克隆):
+// 不带本开关的跑,进程出口自删克隆;失败场(退出码非 0)先把克隆的 logs/ 拷到报告
+// 旁留证再删——排障要用的 sidecar/诊断日志不随克隆一起没。
 const keepClone = process.env.MYSTUDIO_SMOKE_KEEP_CLONE === "1";
 
 // 1129 复核补:克隆 comfy 家里的 remote-image-token.txt 是远端 sidecar 的活凭据
 // (与真源家逐字节同)。跑中必须留——克隆实例过远端闸全靠它(a59849344 根修本意);
-// 但收摊从不删克隆,留下的克隆=每跑多一份明文凭据散落盘上(实测修后两跑各留
-// 一份),且令牌随 deploy-dual/SSH 预取轮换,留旧令牌的克隆下游再用必复 403 且
-// 不自愈。进程一收摊即抹:只删这一个文件,克隆其余照留。抹除对所有真项目跑生效
-// (不限 KEEP_CLONE——KEEP_CLONE 只管报不报去向,不留它克隆照样留盘)。
+// 留在盘上的克隆=多一份明文凭据(实测修后两跑各留一份),且令牌随 deploy-dual/SSH
+// 预取轮换,留旧令牌的克隆下游再用必复 403 且不自愈。进程一收摊即抹:只删这一个
+// 文件,克隆其余照留(KEEP_CLONE 场就靠它;非 KEEP_CLONE 场整个克隆随后自删)。
 // 抹除目标目录 = cloneRealProjectUserData() 建克隆目录那一刻登记的值(不是等
 // realProjectRun 返回):克隆函数内部也有出口,钩子必须先于建克隆挂好。
 let clonedUserDataDirForScrub = null;
 function scrubClonedRemoteToken(reason) {
   if (!clonedUserDataDirForScrub) return false;
-  // 克隆 comfy 家 = <userDataDir>/comfyui(与 copyEngineRoutingConfig 同口径)
-  const clonedTokenPath = resolve(clonedUserDataDirForScrub, "comfyui", "remote-image-token.txt");
-  if (!existsSync(clonedTokenPath)) return false;
+  const dir = clonedUserDataDirForScrub;
+  let scrubbed = false;
+  // ① 令牌文件。克隆 comfy 家 = <userDataDir>/comfyui(与 copyEngineRoutingConfig 同口径)
+  const clonedTokenPath = resolve(dir, "comfyui", "remote-image-token.txt");
+  if (existsSync(clonedTokenPath)) {
+    try {
+      unlinkSync(clonedTokenPath);
+      console.log(`[${runMode}-run] clone: remote-image-token.txt scrubbed (live credential; ${reason})`);
+      scrubbed = true;
+    } catch (scrubError) {
+      console.warn(
+        `[${runMode}-run] clone: failed to scrub remote-image-token.txt (${reason}):` +
+          ` ${scrubError instanceof Error ? scrubError.message : String(scrubError)}`,
+      );
+    }
+  }
+  // ② 浏览器侧(1129 复核员按内容扫出):guest 的 HTTP 缓存里存着 /my_bridge/config 的
+  // 应答,里面是同一枚令牌的明文——只删令牌文件盖不住这一路。克隆里 guest 的缓存与
+  // 站点存储都在 Chromium/ 下,整目录抹;保留下来的克隆只是种子,下游重开会重建。
+  const clonedChromiumDir = resolve(dir, "Chromium");
+  if (existsSync(clonedChromiumDir)) {
+    try {
+      rmSync(clonedChromiumDir, { recursive: true, force: true });
+      console.log(`[${runMode}-run] clone: Chromium cache/storage scrubbed (cached bridge config carries the token; ${reason})`);
+      scrubbed = true;
+    } catch (scrubError) {
+      console.warn(
+        `[${runMode}-run] clone: failed to scrub Chromium cache/storage (${reason}):` +
+          ` ${scrubError instanceof Error ? scrubError.message : String(scrubError)}`,
+      );
+    }
+  }
+  return scrubbed;
+}
+// 1129 用户令:克隆自删(非 KEEP_CLONE 场)。删除前三道路径校验,任一不过就拒删只
+// 警告——宁可留盘,不误删:①必须是系统临时目录的直接子目录;②目录名必须是本脚本
+// 的克隆名格式;③不能是符号链接。
+const CLONED_USER_DATA_DIR_PATTERN = /^mystudio-project-workflow-run-[A-Za-z0-9]{6}$/;
+function removeClonedUserDataDir(reason, exitCode) {
+  if (!clonedUserDataDirForScrub || keepClone) return false;
+  const dir = clonedUserDataDirForScrub;
   try {
-    unlinkSync(clonedTokenPath);
-    console.log(`[${runMode}-run] clone: remote-image-token.txt scrubbed (live credential; ${reason})`);
+    if (!existsSync(dir)) return false;
+    if (
+      realpathSync(dirname(dir)) !== realpathSync(tmpdir()) ||
+      !CLONED_USER_DATA_DIR_PATTERN.test(basename(dir)) ||
+      lstatSync(dir).isSymbolicLink()
+    ) {
+      console.warn(
+        `[${runMode}-run] clone removal refused: not a smoke clone dir directly under the system temp dir` +
+          ` (${dir}); ${reason}`,
+      );
+      return false;
+    }
+    // 失败场留证:克隆的 logs/(sidecar/诊断日志,几百 KB)拷到报告旁再删
+    if (exitCode !== 0 && visibleRunReportPath) {
+      const logsDir = resolve(dir, "logs");
+      if (existsSync(logsDir)) {
+        const evidenceDir = `${visibleRunReportPath}.logs`;
+        rmSync(evidenceDir, { recursive: true, force: true });
+        cpSync(logsDir, evidenceDir, { recursive: true });
+        console.log(`[${runMode}-run] clone logs preserved (failed run): ${evidenceDir}`);
+      }
+    }
+    rmSync(dir, { recursive: true, force: true });
+    console.log(`[${runMode}-run] clone removed at exit (${reason}); set MYSTUDIO_SMOKE_KEEP_CLONE=1 to keep`);
     return true;
-  } catch (scrubError) {
+  } catch (removeError) {
     console.warn(
-      `[${runMode}-run] clone: failed to scrub remote-image-token.txt (${reason}):` +
-        ` ${scrubError instanceof Error ? scrubError.message : String(scrubError)}`,
+      `[${runMode}-run] clone removal failed (${reason}):` +
+        ` ${removeError instanceof Error ? removeError.message : String(removeError)}`,
     );
     return false;
   }
@@ -1017,8 +1078,9 @@ if (runRealProject) {
   // 之前的未捕获异常。所以钩子在建克隆之前就挂(位置在第一条顶层 await 之前)。
   // 信号出口 Node 默认不发 exit 事件(1129 实测),另挂信号处理器转入 exit;
   // 退出码沿用 128+信号约定。
-  process.on("exit", () => {
+  process.on("exit", (code) => {
     scrubClonedRemoteToken("process exit");
+    removeClonedUserDataDir("process exit", code);
   });
   for (const [signal, exitCode] of [
     ["SIGINT", 130],

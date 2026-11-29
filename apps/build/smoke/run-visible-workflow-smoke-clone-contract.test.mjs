@@ -35,17 +35,21 @@ const { test } = await import(process.env.VITEST ? "vitest" : "node:test");
 import assert from "node:assert/strict";
 import {
   copyFileSync,
+  cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
@@ -299,6 +303,7 @@ function runScrubClonedRemoteToken({ userDataDir, registered = true, unlink = un
     runMode: "test",
     resolve,
     existsSync,
+    rmSync,
     unlinkSync: unlink,
     console: {
       log: (message) => logs.push(String(message)),
@@ -314,17 +319,26 @@ function runScrubClonedRemoteToken({ userDataDir, registered = true, unlink = un
 }
 
 const CLONE_CALL_LINE = "const realProjectRun = runRealProject ? cloneRealProjectUserData() : null;";
-const EXIT_HOOK_LINE = 'process.on("exit", () => {\n    scrubClonedRemoteToken("process exit");\n  });';
+const EXIT_HOOK_LINE =
+  'process.on("exit", (code) => {\n' +
+  '    scrubClonedRemoteToken("process exit");\n' +
+  '    removeClonedUserDataDir("process exit", code);\n' +
+  "  });";
 
-test("1129 源码契约:克隆令牌抹除挂进程出口钩子(先于建克隆挂、不以 KEEP_CLONE 为条件)、克隆目录一建即登记、信号出口转入 exit、只删这一个文件", () => {
+test("1129 源码契约:克隆令牌抹除挂进程出口钩子(顶层语句、先于建克隆挂、不以 KEEP_CLONE 为条件)、克隆目录一建即登记且全文只登记一处、信号出口转入 exit、抹除只动令牌件与 Chromium/", () => {
   const functionSource = withoutCommentLines(extractFunctionSource("scrubClonedRemoteToken"));
   assert.ok(functionSource.includes('"remote-image-token.txt"'), "抹除对象须是克隆 comfy 家的 remote-image-token.txt");
   assert.ok(
-    functionSource.includes("resolve(clonedUserDataDirForScrub, "),
+    functionSource.includes("const dir = clonedUserDataDirForScrub;"),
     "令牌路径须从克隆函数登记的目录推(与 copyEngineRoutingConfig 同口径),不得读 realProjectRun——克隆函数还没返回时它不存在",
   );
-  assert.match(functionSource, /\bunlinkSync\(/, "抹除须 unlink 该文件");
-  assert.equal(/\brmSync\b/.test(functionSource), false, "抹除只删这一个文件,不得整目录删(毁克隆)");
+  assert.match(functionSource, /\bunlinkSync\(/, "抹除须 unlink 令牌文件");
+  assert.equal((functionSource.match(/\brmSync\(/g) || []).length, 1, "抹除函数里只许一处 rmSync");
+  assert.ok(
+    functionSource.includes("rmSync(clonedChromiumDir, { recursive: true, force: true })"),
+    "那处 rmSync 只许作用于克隆的 Chromium/ 目录(guest 的 HTTP 缓存里存着带令牌的 /my_bridge/config 应答,1129 复核员按内容扫出);不得整删克隆",
+  );
+  assert.ok(functionSource.includes('resolve(dir, "Chromium")'), "Chromium/ 须从登记的克隆目录推");
   assert.equal(/\bthrow\b/.test(functionSource), false, "抹除失败只警告不抛(不盖掉本场冒烟结果)");
 
   // 克隆函数:建目录的下一句就登记,且登记先于令牌拷入
@@ -341,14 +355,26 @@ test("1129 源码契约:克隆令牌抹除挂进程出口钩子(先于建克隆�
   const cloneCallAt = src.indexOf(CLONE_CALL_LINE);
   assert.notEqual(cloneCallAt, -1, `${SMOKE_SCRIPT} 缺真项目克隆建立语句`);
   const hookAt = src.indexOf(EXIT_HOOK_LINE);
-  assert.notEqual(hookAt, -1, "须挂 process exit 钩子调 scrubClonedRemoteToken(finally 到不了的出口:克隆函数内抛错/process.exit(1)/主 try 前未捕获异常)");
+  assert.notEqual(hookAt, -1, "须挂 process exit 钩子调抹除与自删(finally 到不了的出口:克隆函数内抛错/process.exit(1)/主 try 前未捕获异常)");
   assert.ok(hookAt < cloneCallAt, "exit 钩子必须挂在建克隆之前(下移到克隆之后=克隆函数内部出口抹不到)");
+  // 〔复核员硬化〕钩子注册必须是顶层语句:把这段包进函数、文字在前而实际调用在建克隆之后,同样危险。
+  assert.ok(
+    src.includes("\nif (runRealProject) {\n  " + EXIT_HOOK_LINE),
+    "钩子注册段须是顶层语句(if (runRealProject) { 顶格,下一句即 process.on(\"exit\"…)),不得包进函数里延后调用",
+  );
+  // 〔复核员硬化〕登记变量须在钩子之前以 let 声明(删掉声明=运行时 ReferenceError,冒烟坏)。
+  const declareAt = src.indexOf("let clonedUserDataDirForScrub = null;");
+  assert.ok(declareAt !== -1 && declareAt < hookAt, "须在建克隆之前有 let clonedUserDataDirForScrub = null; 声明");
+  // 〔复核员硬化〕登记全文只许一处、右值只许是克隆函数里的 clonedUserDataDir——多写一句把它指向
+  // 真源目录,出口钩子就会去抹/删真源。(自删另有路径白名单兜底,这里把源头也钉死。)
+  const assignments = src.match(/\n\s*clonedUserDataDirForScrub\s*=[^=][^\n]*/g) || [];
+  assert.deepEqual(assignments, ["\n  clonedUserDataDirForScrub = clonedUserDataDir;"], "clonedUserDataDirForScrub 全文只许被赋值一次,右值只许是 clonedUserDataDir");
   const registrationStart = src.lastIndexOf("if (runRealProject) {", hookAt);
   assert.ok(registrationStart !== -1 && registrationStart < hookAt, "钩子注册段须以 runRealProject 为条件");
   assert.equal(
     src.slice(registrationStart, hookAt + EXIT_HOOK_LINE.length).includes("keepClone"),
     false,
-    "抹除不得以 KEEP_CLONE 为条件(不留它克隆照样留盘)",
+    "钩子不得以 KEEP_CLONE 为条件(留不留克隆由抹除/自删函数各自判,钩子本身恒挂)",
   );
   const keptAt = src.indexOf("if (keepClone && realProjectRun) {");
   assert.notEqual(keptAt, -1, `${SMOKE_SCRIPT} 缺 KEEP_CLONE 去向播报分支`);
@@ -432,5 +458,168 @@ test("1129 行为:抹除失败(unlink 抛错) → 返回 false、只警告、不
     assert.equal(existsSync(join(fixture.sourceComfyHome, "remote-image-token.txt")), true, "注入失败场令牌仍在(未假报已抹)");
   } finally {
     cleanup(fixture);
+  }
+});
+
+test("1129 行为:克隆带 Chromium/ 缓存目录 → 一并抹除(带不带令牌件都抹),其余顶层目录照留", () => {
+  const fixture = createFixture(ENGINE_HOME_FACTS);
+  try {
+    const cacheDataDir = join(fixture.sourceUserDataDir, "Chromium", "Cache", "Cache_Data");
+    mkdirSync(cacheDataDir, { recursive: true });
+    writeFileSync(join(cacheDataDir, "f89483c05c94f515_0"), "cached-bridge-config-with-token");
+    mkdirSync(join(fixture.sourceUserDataDir, "projects"), { recursive: true });
+    const withToken = runScrubClonedRemoteToken({ userDataDir: fixture.sourceUserDataDir });
+    assert.equal(withToken.result, true);
+    assert.equal(existsSync(join(fixture.sourceUserDataDir, "Chromium")), false, "Chromium/ 须被抹除(guest 的 HTTP 缓存里存着带令牌的 /my_bridge/config 应答)");
+    assert.equal(existsSync(join(fixture.sourceUserDataDir, "projects")), true, "其余顶层目录照留");
+    assert.deepEqual(withToken.warnings, []);
+    assert.equal(withToken.logs.length, 2);
+    assert.match(withToken.logs[1], /Chromium cache\/storage scrubbed/);
+    // 令牌件已不在、只剩 Chromium/:仍要抹(第二轮复核指出的盲区——原实现在令牌件不存在时直接返回)
+    mkdirSync(cacheDataDir, { recursive: true });
+    writeFileSync(join(cacheDataDir, "f89483c05c94f515_0"), "cached-bridge-config-with-token");
+    const onlyCache = runScrubClonedRemoteToken({ userDataDir: fixture.sourceUserDataDir });
+    assert.equal(onlyCache.result, true, "只剩 Chromium/ 也要抹");
+    assert.equal(existsSync(join(fixture.sourceUserDataDir, "Chromium")), false);
+    assert.deepEqual(runScrubClonedRemoteToken({ userDataDir: fixture.sourceUserDataDir }), { result: false, logs: [], warnings: [] });
+  } finally {
+    cleanup(fixture);
+  }
+});
+
+// ── 1129 用户令:非 KEEP_CLONE 场,进程出口自删克隆(此前收摊从不删,盘上积到 30 个 76GB)。
+// KEEP_CLONE=1 才留(只抹凭据)。删除前三道路径校验,任一不过就拒删只警告;失败场
+// (退出码非 0)先把克隆的 logs/ 拷到报告旁留证再删。函数原文切出来在沙箱里真跑。
+function runRemoveClonedUserDataDir({ registeredDir, keepClone = false, exitCode = 0, reportPath = null, tempRoot }) {
+  const logs = [];
+  const warnings = [];
+  const sandbox = {
+    clonedUserDataDirForScrub: registeredDir,
+    keepClone,
+    visibleRunReportPath: reportPath,
+    runMode: "test",
+    CLONED_USER_DATA_DIR_PATTERN: /^mystudio-project-workflow-run-[A-Za-z0-9]{6}$/,
+    tmpdir: () => tempRoot,
+    realpathSync,
+    lstatSync,
+    existsSync,
+    rmSync,
+    cpSync,
+    dirname,
+    basename,
+    resolve,
+    console: {
+      log: (message) => logs.push(String(message)),
+      warn: (message) => warnings.push(String(message)),
+    },
+  };
+  const removeClonedUserDataDir = vm.runInNewContext(
+    `${extractFunctionSource("removeClonedUserDataDir")}\nremoveClonedUserDataDir`,
+    sandbox,
+    { filename: "removeClonedUserDataDir (extracted from run-visible-workflow-smoke.mjs)" },
+  );
+  return { result: removeClonedUserDataDir("unit", exitCode), logs, warnings };
+}
+
+function createCloneLikeFixture(root, name) {
+  const dir = join(root, name);
+  mkdirSync(join(dir, "comfyui"), { recursive: true });
+  writeFileSync(join(dir, "comfyui", "remote-image-token.txt"), "machine-fact:remote-image-token.txt\n");
+  mkdirSync(join(dir, "logs", "sidecars"), { recursive: true });
+  writeFileSync(join(dir, "logs", "sidecars", "image-gen-1.log"), "line\n");
+  mkdirSync(join(dir, "projects"), { recursive: true });
+  return dir;
+}
+
+test("1129 源码契约:非 KEEP_CLONE 场出口自删克隆——以 keepClone 为条件、三道路径校验、失败场先留 logs 再删、全文只此一处递归删克隆目录", () => {
+  const functionSource = withoutCommentLines(extractFunctionSource("removeClonedUserDataDir"));
+  assert.ok(functionSource.includes("if (!clonedUserDataDirForScrub || keepClone) return false;"), "自删须以非 KEEP_CLONE 为条件(KEEP_CLONE=有意保留,只抹凭据)");
+  assert.ok(
+    smokeSource.includes("const CLONED_USER_DATA_DIR_PATTERN = /^mystudio-project-workflow-run-[A-Za-z0-9]{6}$/;"),
+    "须有克隆名格式白名单常量(沙箱行为例注入的是同一字面)",
+  );
+  assert.ok(functionSource.includes("!CLONED_USER_DATA_DIR_PATTERN.test(basename(dir))"), "校验①:目录名须是本脚本的克隆名格式");
+  assert.ok(functionSource.includes("realpathSync(dirname(dir)) !== realpathSync(tmpdir())"), "校验②:须是系统临时目录的直接子目录(按真实路径比,macOS 的 /var 是符号链接)");
+  assert.ok(functionSource.includes("lstatSync(dir).isSymbolicLink()"), "校验③:不能是符号链接");
+  assert.ok(functionSource.includes("rmSync(dir, { recursive: true, force: true });"), "自删须 rmSync 整个克隆目录");
+  assert.equal(
+    (smokeSource.match(/rmSync\(dir, \{ recursive: true, force: true \}\)/g) || []).length,
+    1,
+    "全文只许这一处对克隆目录整体递归删",
+  );
+  assert.ok(functionSource.includes("exitCode !== 0 && visibleRunReportPath"), "失败场(退出码非 0)才把 logs/ 拷到报告旁");
+  assert.ok(functionSource.includes("cpSync(logsDir, evidenceDir, { recursive: true })"), "logs/ 须先拷贝留证再删");
+  assert.equal((functionSource.match(/rmSync\(/g) || []).length, 2, "自删函数里只许两处 rmSync:报告旁旧留证目录 + 克隆目录本身");
+  assert.equal(/\bthrow\b/.test(functionSource), false, "自删失败只警告不抛");
+});
+
+test("1129 行为:自删——非 KEEP_CLONE 整删克隆;KEEP_CLONE 不删;未登记(非真项目跑)不删", () => {
+  const root = mkdtempSync(join(tmpdir(), "mystudio-clone-remove-contract-"));
+  try {
+    const dir = createCloneLikeFixture(root, "mystudio-project-workflow-run-AbC123");
+    const removed = runRemoveClonedUserDataDir({ registeredDir: dir, tempRoot: root, exitCode: 0 });
+    assert.equal(removed.result, true);
+    assert.equal(existsSync(dir), false, "克隆目录须被删除");
+    assert.deepEqual(removed.warnings, []);
+    assert.equal(removed.logs.length, 1);
+    assert.match(removed.logs[0], /clone removed at exit/);
+
+    const keptDir = createCloneLikeFixture(root, "mystudio-project-workflow-run-KeEp00");
+    const kept = runRemoveClonedUserDataDir({ registeredDir: keptDir, keepClone: true, tempRoot: root });
+    assert.deepEqual(kept, { result: false, logs: [], warnings: [] });
+    assert.equal(existsSync(keptDir), true, "KEEP_CLONE 场不得删");
+
+    const unregistered = runRemoveClonedUserDataDir({ registeredDir: null, tempRoot: root });
+    assert.deepEqual(unregistered, { result: false, logs: [], warnings: [] });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("1129 行为:自删的三道路径校验——名字不符 / 不在临时目录直接下层 / 是符号链接 → 一律拒删、只警告、目标原样", () => {
+  const root = mkdtempSync(join(tmpdir(), "mystudio-clone-remove-contract-"));
+  try {
+    const otherName = createCloneLikeFixture(root, "ac403-remote");
+    const nested = createCloneLikeFixture(root, join("nested", "mystudio-project-workflow-run-NeSt01"));
+    const precious = createCloneLikeFixture(root, "precious");
+    const link = join(root, "mystudio-project-workflow-run-SyMlnk");
+    symlinkSync(precious, link);
+    for (const [label, dir] of [["名字不符", otherName], ["不在临时目录直接下层", nested], ["符号链接", link]]) {
+      const out = runRemoveClonedUserDataDir({ registeredDir: dir, tempRoot: root });
+      assert.equal(out.result, false, label);
+      assert.equal(out.warnings.length, 1, label);
+      assert.match(out.warnings[0], /clone removal refused/, label);
+      assert.deepEqual(out.logs, [], label);
+    }
+    assert.equal(existsSync(otherName), true);
+    assert.equal(existsSync(nested), true);
+    assert.equal(existsSync(precious), true, "符号链接指向的目标不得被删");
+    assert.equal(lstatSync(link).isSymbolicLink(), true, "符号链接本身也不得被动");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("1129 行为:自删的留证——失败场(退出码非 0)先把 logs/ 拷到报告旁再删;成功场不留", () => {
+  const root = mkdtempSync(join(tmpdir(), "mystudio-clone-remove-contract-"));
+  try {
+    const failedDir = createCloneLikeFixture(root, "mystudio-project-workflow-run-FaIL01");
+    const failedReport = join(root, "background-workflow-smoke-report.json");
+    writeFileSync(failedReport, "{}");
+    const failed = runRemoveClonedUserDataDir({ registeredDir: failedDir, tempRoot: root, exitCode: 1, reportPath: failedReport });
+    assert.equal(failed.result, true);
+    assert.equal(existsSync(join(`${failedReport}.logs`, "sidecars", "image-gen-1.log")), true, "失败场 logs/ 须留在报告旁");
+    assert.equal(existsSync(failedDir), false, "留证之后克隆照删");
+    assert.equal(failed.logs.length, 2);
+    assert.match(failed.logs[0], /clone logs preserved \(failed run\)/);
+
+    const passedDir = createCloneLikeFixture(root, "mystudio-project-workflow-run-PaSS01");
+    const passedReport = join(root, "report-passed.json");
+    const passed = runRemoveClonedUserDataDir({ registeredDir: passedDir, tempRoot: root, exitCode: 0, reportPath: passedReport });
+    assert.equal(passed.result, true);
+    assert.equal(existsSync(`${passedReport}.logs`), false, "成功场不留 logs");
+    assert.equal(passed.logs.length, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

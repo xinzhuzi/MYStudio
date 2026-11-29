@@ -15,7 +15,9 @@
 | 跑 2(修复工,克隆 `lyKhTR`) | 18:27–18:32 | false(整跑 245s 超时) | 全过 | 渲染进程崩溃 `Renderer process gone {reason:crashed, exitCode:5}`,派发后 40s | — |
 | 跑 3(主会话,克隆 `17rZeC`) | 20:4x–20:48:15 | false | 全过(`completed=true`、`progress=100`、`runtimeProblems=[]`) | ready=false,同跑 1 形态;日志 `/tmp/smoke-abnormal-exit-1129.log`(614 行,文件名里的 abnormal 是主会话当时的误判) | — |
 | 跑 4(主会话,克隆 `0G3WQ7`) | 20:48–20:51 | false | 全过(`completed=true`、`progress=100`、`runtimeProblems=[]`、`failedStages=[]`) | ready=false,同跑 1 形态 | ready=true(`canvasSwapCount=2`) |
+| **跑 5(主会话,克隆 `hlNU28`,`KEEP_CLONE=1`;验证克隆出口抹除时顺带取得) | 21:58–22:00 | **true** | 全过 | ready=true | ready=true |
 
+- **间歇性**:同一构建、同一晚,跑 5 通过(当时远端引擎队列 running=1,主会话跑期间只写文件、无重负载)。取证设计据此改为「冒烟照原样跑 + 另一进程挂同一调试口做被动观察」,不重写导航,保时序一致;观察器已写:`.tmp/smoke-diag-1129/observe-second-canvas.mjs`(只读 CDP:目标发现/逐请求起止/每秒进程 CPU/占位层何时消失)。
 - 四跑构建相同:`apps/release/build/mac-arm64/mac-arm64/漫影工作室.app` 与装机版 `app.asar` 同 sha256(前 16 位 `d54ad18fd1504a6f`,11-29 13:05:45)——**同一个二进制 13:10 过、之后四败**,代码面恒定。
 - 失败判据出处:冒烟脚本对第二画布「1120 comfy-canvas 契约」的 30 秒等待(`run-visible-workflow-smoke.mjs` 约 :2498–2520)。
 - 占位层机制(`apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx`):`did-start-loading` 起层(:180);`did-stop-loading` 后每 1.5s 探 `#comfy-ui, #graph-canvas, .comfyui-body`,探到或 30s 让步撤层(:181–199);`src` 变更另设 90s 硬兜底(:454–458)。第二画布是新挂载的组件实例,`src` 要等它自己的远端探活 `probe.ok` 才有值(:413–433、:449–451)。
@@ -42,12 +44,12 @@
 
 - **R1 先取证后动手**:第 0 步必须是 guest 级加载时间线(见下「诊断计划」),拿到「第二块 webview 在那 30 秒里卡在哪」的一手读数;在此之前不改任何代码,不调大等待时间、不加重试(那是叠层)。
 - **R2 根修不叠层**:修法须对准取证指向的那一环;落地后给验红(撤修法即复现)或受控对照。
-- **R3 副作用管控**:每次起实例都会向远端引擎上传参考图(跑 4 为 119 次)并改写克隆存盘;跑数压到最少,发车前查用户在机(键鼠空闲 ≥120s、无漫影实例、无他会话调试实例),收摊按自起 PID 走仓内 `smoke-process-lifecycle.mjs`,禁 JXA/AppleScript 碰系统进程,前后核对远端引擎队列未被扰。
+- **R3 副作用管控**:每次起实例都会向远端引擎上传参考图(跑 4 为 119 次)并改写克隆存盘;跑数压到最少(冒烟脚本 1129 起出口自删克隆,不带 `MYSTUDIO_SMOKE_KEEP_CLONE=1` 的跑不再留盘;失败场的克隆日志在报告旁 `<报告名>.logs/`;现成克隆 `0G3WQ7` 是 1129 清理时特意留下的取证底座),发车前查用户在机(键鼠空闲 ≥120s、无漫影实例、无他会话调试实例),收摊按自起 PID 走仓内 `smoke-process-lifecycle.mjs`,禁 JXA/AppleScript 碰系统进程,前后核对远端引擎队列未被扰。
 - **R4 范围隔离**:不吸收 bridge-403 役(已闭环)与第四期 ShotCraft 并入役的任何事项;他会话的 4K 批处理与在途文件不碰。
 
 ## 诊断计划(候令)
 
-1. 以现成克隆(如 `0G3WQ7`,令牌件已抹)起装机版实例(克隆 userData + 调试口),基座用验收员的 `/tmp/ac403/cdp.mjs` 同款挂法(重启即失,需重写)。
+1. 以现成克隆(`0G3WQ7`,1129 清理时留下的唯一一个;令牌件已抹;重启后临时区会被清,届时改由一次带 `MYSTUDIO_SMOKE_KEEP_CLONE=1` 的冒烟新造)起装机版实例(克隆 userData + 调试口),基座用验收员的 `/tmp/ac403/cdp.mjs` 同款挂法(重启即失,需重写)。
 2. 浏览器级订阅 `Target` 事件,记第二块 guest 的创建时刻;对它开 `Page`+`Network`+`Runtime`,记 `frameStartedLoading`/`frameStoppedLoading`、逐请求 `requestWillBeSent`/`loadingFinished`/`loadingFailed`(含耗时与pending 请求);宿主侧每 500ms 采样占位层文案与 guest 内 `#comfy-ui` 是否出现。
 3. `SystemInfo.getProcessInfo` 按 1s 采样各进程 cpuTime,配 `ps` 采样漫影 Helper(Renderer)/GPU/主进程占用,回答「谁在忙、谁在等」。
 4. 两种发车时机各一次:与冒烟同拍(分镜画布就绪后约 12s 点开第 1 镜图工作流)、静默后(参考图上传停、首画布稳定后再点)。两者结果不同=「第二画布加载只在首画布忙时慢」。
