@@ -1,3 +1,21 @@
+// ── 1129 退役闸(用户裁定 A)────────────────────────────────────────────
+// 本探针测量的是 09-09 已退役的 React Flow 生产画布(.workflow-node-canvas /
+// [data-flow-node-id],退役提交 c79cdc56f / 076df5412)。现版分镜页签渲染的是
+// ComfyUI webview,节点在 guest 内部,宿主 DOM 永远查不到这些锚——就绪谓词结构性
+// 恒假,画布 8s 即就绪而探针 0-179s 全程 false(1129 活体取证,见任务档
+// .trellis/tasks/11-28-stage-canvas-assets-branch-ui/implement.md「探针退役记录」)。
+// 它从未接进任何 npm 脚本或打包门禁,只被源码文本测试钉着,故静默失效 80 天。
+// 规范门(.trellis/spec/frontend/quality-guidelines.md)已改为由 build:mac 装机
+// 冒烟 + 真项目冒烟背书;要在 ComfyUI guest 上量缩放性能须另立任务重做测量面。
+// 本文件保留为显式退役桩:一跑即退,不再接受任何参数。
+console.error(
+  "[zoom-probe] RETIRED 2026-11-29: this probe measured the React Flow canvas retired on 2026-09-09 " +
+    "(.workflow-node-canvas / [data-flow-node-id]). It cannot observe the ComfyUI webview. " +
+    "The packaged production-canvas gate is now backed by `npm run build:mac` (installed smoke) + " +
+    "`npm run smoke:workflow:background:project`. See .trellis/spec/frontend/quality-guidelines.md.",
+);
+process.exit(2);
+
 import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -5,7 +23,12 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { PNG } from "pngjs";
 import { sampleFrontmostApplication } from "./smoke-focus.mjs";
-import { terminateSpawnedApp } from "./smoke-process-lifecycle.mjs";
+import {
+  IMAGE_GEN_SIDECAR_PORT,
+  probeRunningInstances,
+  reclaimOrphanImageGenSidecarPort,
+  terminateSpawnedApp,
+} from "./smoke-process-lifecycle.mjs";
 
 const APP_PROCESS_NAME = "漫影工作室";
 const DEFAULT_DEBUG_PORT = 9400 + Math.floor(Math.random() * 400);
@@ -27,6 +50,9 @@ const USER_DATA_INPUT = resolveProbeUserDataInput({
   inputReportPath: INPUT_REPORT_PATH,
 });
 const USER_DATA_DIR = USER_DATA_INPUT.directory;
+// 1129 AC11 克隆种子:期望镜数取种子(冒烟裁章后的章内镜数);直连模式无
+// 种子时回退历史基线 43(09-11 探针初创时校准值,仅保旧路径行为)。
+const EXPECTED_STORYBOARD_ENTRIES = USER_DATA_INPUT.expectedStoryboards ?? 43;
 const APP_BIN_CANDIDATES = [
   process.env.MYSTUDIO_SMOKE_APP_BIN?.trim(),
   resolve(
@@ -77,16 +103,25 @@ const INITIAL_LAYOUT_POLL_INTERVAL_MS = 250;
 const CANVAS_SCREENSHOT_TIMEOUT_MS = 10_000;
 let cdpCanvasCaptureAvailable = process.platform !== "darwin";
 
+// 1129 AC11 命令三克隆种子:探针的 userData 来源解析。报告路径模式吃命令二
+// (run-visible-workflow-smoke.mjs --background --real-project)的克隆种子——
+// 只接受 ok=true + result.source=real-project-clone + cloneSeed.kept=true(即
+// 冒烟带 MYSTUDIO_SMOKE_KEEP_CLONE=1 跑出的「有意保留」克隆)的报告,克隆路径
+// 与期望镜数均取自 cloneSeed 结构块(单一契约源)。直连模式(MYSTUDIO_ZOOM_
+// PROBE_USER_DATA_DIR)保留但无种子期望值(镜数基线回退历史值)。
 function resolveProbeUserDataInput({ directUserDataDir, inputReportPath }) {
   if (directUserDataDir) {
     return {
       directory: resolve(process.cwd(), directUserDataDir),
       source: "MYSTUDIO_ZOOM_PROBE_USER_DATA_DIR",
       inputReportPath: null,
+      expectedStoryboards: null,
+      projectName: null,
+      chapterId: null,
     };
   }
   if (!inputReportPath) {
-    return { directory: "", source: null, inputReportPath: null };
+    return { directory: "", source: null, inputReportPath: null, expectedStoryboards: null, projectName: null, chapterId: null };
   }
 
   const absoluteReportPath = resolve(process.cwd(), inputReportPath);
@@ -107,13 +142,26 @@ function resolveProbeUserDataInput({ directUserDataDir, inputReportPath }) {
       `Workflow smoke report result.source must be real-project-clone: ${absoluteReportPath}`,
     );
   }
-  if (typeof report.userDataDir !== "string" || !isAbsolute(report.userDataDir)) {
-    throw new Error(`Workflow smoke report userDataDir must be absolute: ${absoluteReportPath}`);
+  const cloneSeed = report.cloneSeed;
+  if (!cloneSeed || typeof cloneSeed !== "object" || cloneSeed.kept !== true) {
+    throw new Error(
+      `Workflow smoke report cloneSeed.kept must be true` +
+        ` (rerun the smoke with MYSTUDIO_SMOKE_KEEP_CLONE=1): ${absoluteReportPath}`,
+    );
+  }
+  if (typeof cloneSeed.userDataDir !== "string" || !isAbsolute(cloneSeed.userDataDir)) {
+    throw new Error(`Workflow smoke report cloneSeed.userDataDir must be absolute: ${absoluteReportPath}`);
   }
   return {
-    directory: report.userDataDir,
+    directory: cloneSeed.userDataDir,
     source: "MYSTUDIO_ZOOM_PROBE_INPUT_REPORT_PATH",
     inputReportPath: absoluteReportPath,
+    expectedStoryboards:
+      Number.isInteger(cloneSeed.expectedStoryboards) && cloneSeed.expectedStoryboards > 0
+        ? cloneSeed.expectedStoryboards
+        : null,
+    projectName: typeof cloneSeed.projectName === "string" ? cloneSeed.projectName : null,
+    chapterId: typeof cloneSeed.chapterId === "string" ? cloneSeed.chapterId : null,
   };
 }
 
@@ -143,7 +191,8 @@ function writeReport(report) {
 function verifyRuntimeInputs() {
   if (!USER_DATA_DIR) {
     throw new Error(
-      "MYSTUDIO_ZOOM_PROBE_INPUT_REPORT_PATH or MYSTUDIO_ZOOM_PROBE_USER_DATA_DIR is required.",
+      "MYSTUDIO_ZOOM_PROBE_INPUT_REPORT_PATH (from a smoke run with MYSTUDIO_SMOKE_KEEP_CLONE=1)" +
+        " or MYSTUDIO_ZOOM_PROBE_USER_DATA_DIR is required.",
     );
   }
   if (!existsSync(USER_DATA_DIR) || !statSync(USER_DATA_DIR).isDirectory()) {
@@ -154,6 +203,39 @@ function verifyRuntimeInputs() {
   }
   if (typeof WebSocket !== "function") {
     throw new Error("This Node runtime does not provide the built-in WebSocket required for CDP.");
+  }
+}
+
+// 1129 AC11 命令三克隆种子:发车前卫生,镜像冒烟 run-visible-workflow-smoke 同款
+// 守卫+口清理。①实例守卫(三态守卫的 guard 态):在驾实例(用户 App/可见冒烟
+// KEEP_OPEN 场)与探针 App 共用克隆 userData 或抢 17595 会互断,直接中止说清;
+// ②17595 孤儿 sidecar 精收:探针 App 若在宽限内没退干净被 SIGKILL,其 sidecar
+// 孤儿化占死口——下一跑新令牌被 /health 直通收编=恒 403(全链见
+// smoke-process-lifecycle.mjs 1129 注),收摊腿同理。非 image_gen 占口=上报
+// 中止留人处置,绝不盲杀。
+async function ensureProbeLaunchHygiene() {
+  const runningPids = probeRunningInstances();
+  if (runningPids.length > 0) {
+    throw new Error(
+      `Detected ${runningPids.length} running 漫影工作室 instance(s) (pids=${runningPids.join(",")});` +
+        ` the zoom probe must launch its own app on the kept clone.` +
+        ` Close the running instance (or finish the visible smoke run) and retry.`,
+    );
+  }
+  const cleanup = await reclaimOrphanImageGenSidecarPort({ logPrefix: "[workflow-zoom-probe]" });
+  if (cleanup.terminated.length > 0) {
+    console.log(
+      `[workflow-zoom-probe] reclaimed orphan image-gen sidecar pids=${cleanup.terminated.join(",")}` +
+        ` (token-mismatch 403 landmine removed)`,
+    );
+  }
+  if (cleanup.survivors.length > 0 || cleanup.foreignPids.length > 0) {
+    throw new Error(
+      `Image-gen sidecar port :${IMAGE_GEN_SIDECAR_PORT} is held by un-reclaimable processes` +
+        ` (survivors=${cleanup.survivors.join(",") || "-"}; foreign=${cleanup.foreignPids.join(",") || "-"});` +
+        ` the probe app would adopt the stale sidecar and every bridge route would 403.` +
+        ` Confirm the port holder manually before rerunning.`,
+    );
   }
 }
 
@@ -377,6 +459,22 @@ function openStoryboardStageExpression() {
 
     let projectClick = { clicked: false, text: '' };
     if (!canvasReady()) {
+      // 1129 AC11 克隆种子:镜像冒烟 78bddb1d 同契约 sidecar 预热腿——克隆是全新
+      // 家,首拉要过 python 冷启(~15-20s);画布挂载跑赢 sidecar 会让引擎基址解析
+      // 一次性失败后依赖不再变化=remoteActive 钉死 false、「还没安装」横幅永挂,
+      // 180s 画布冷预算救不回。进项目前先调渲染层自带 setup IPC(单飞+退避,重复
+      // 调安全)等 running。
+      const prewarmDeadline = Date.now() + 90_000;
+      let sidecarReady = false;
+      while (Date.now() < prewarmDeadline) {
+        try {
+          await window.imageGenRuntime?.setup?.();
+          const runtimeStatus = await window.imageGenRuntime?.status?.();
+          if (runtimeStatus?.running) { sidecarReady = true; break; }
+        } catch { /* 冷启中,继续等 */ }
+        await wait(1000);
+      }
+      const sidecarPrewarm = { ready: sidecarReady, budgetMs: 90_000 };
       const project = await waitFor(
         () => interactive().find((candidate) => normalize(candidate).includes(projectProbeText)),
         20_000,
@@ -409,6 +507,7 @@ function openStoryboardStageExpression() {
           projectClick,
           workflowClick,
           stageClick: { clicked: false, text: '分镜视频生成 already active' },
+          sidecarPrewarm,
         };
       }
       // 1129 AC11:旧「切换阶段」页内文本控件已随 1120 悬浮球面板退役(阶段清单在球内条件
@@ -440,14 +539,15 @@ function openStoryboardStageExpression() {
       if (!await waitFor(canvasReady, 180_000)) {
         const visibleControls = interactive().map((node) => normalize(node)).filter(Boolean).slice(0, 32);
         const bodyPreview = normalize(document.body).slice(0, 700);
-        throw new Error('Workflow canvas was not ready after stage switch (cold budget 180s). controls=' + JSON.stringify(visibleControls) + ' body=' + JSON.stringify(bodyPreview));
+        throw new Error('Workflow canvas was not ready after stage switch (cold budget 180s). sidecarPrewarm=' + JSON.stringify(sidecarPrewarm) + ' controls=' + JSON.stringify(visibleControls) + ' body=' + JSON.stringify(bodyPreview));
       }
-      return { projectClick, workflowClick, stageClick };
+      return { projectClick, workflowClick, stageClick, sidecarPrewarm };
     }
     return {
       projectClick,
       workflowClick: { clicked: false, text: 'workflow already active' },
       stageClick: { clicked: false, text: '分镜视频生成 already active' },
+      sidecarPrewarm: { ready: true, note: 'canvas already active' },
     };
   })()`;
 }
@@ -993,7 +1093,7 @@ function evidenceIssues(evidence, checkpoint) {
   if (!evidence?.storyboardStageVisible) issues.push("The 分镜视频生成 stage is not visible.");
   if (!evidence?.canvasPresent) issues.push(".workflow-node-canvas is absent.");
   if (evidence?.productionEdgeCount !== 5) issues.push(`Expected five .production-flow-edge elements, received ${evidence?.productionEdgeCount ?? "none"}.`);
-  if (evidence?.storyboardEntryCount !== 43) issues.push(`Expected 43 [data-storyboard-id] entries, received ${evidence?.storyboardEntryCount ?? "none"}.`);
+  if (evidence?.storyboardEntryCount !== EXPECTED_STORYBOARD_ENTRIES) issues.push(`Expected ${EXPECTED_STORYBOARD_ENTRIES} [data-storyboard-id] entries, received ${evidence?.storyboardEntryCount ?? "none"}.`);
   if (!evidence?.viewportPresent) issues.push(".react-flow__viewport is absent.");
   if (!evidence?.staticBackgroundPresent) issues.push("Static production canvas background is absent.");
   if (!evidence?.staticBackgroundColor || evidence.staticBackgroundColor === "rgba(0, 0, 0, 0)") {
@@ -1642,6 +1742,7 @@ let failure = null;
 
 try {
   verifyRuntimeInputs();
+  await ensureProbeLaunchHygiene();
   child = spawn(
     APP_BIN,
     [`--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${USER_DATA_DIR}`],
@@ -1651,6 +1752,12 @@ try {
       env: {
         ...process.env,
         ELECTRON_ENABLE_LOGGING: "1",
+        // 1129 AC11 克隆种子:与冒烟真项目后台场同款 MYSTUDIO_SMOKE=1——产品侧
+        // 只用它暴露 mystudioWorkflowSmoke 桥(preload enabled + isIsolatedSmokeUserDataDir
+        // 双闸,克隆目录名 mystudio-project-workflow-run-* 恰匹配正则),导航优先走桥
+        // setWorkflowStage。不设 MYSTUDIO_SMOKE_BACKGROUND:本探针要前台真窗
+        // (macOS 视觉取证走 /usr/sbin/screencapture,accessory/藏 dock 场不可拍)。
+        MYSTUDIO_SMOKE: "1",
       },
       stdio: "ignore",
     },
@@ -1726,6 +1833,22 @@ try {
       failure = failure ? `${failure} ${cleanupFailure}` : cleanupFailure;
       console.error(`[workflow-zoom-probe] ${cleanupFailure}`);
     }
+    // 1129 AC11 克隆种子收摊腿:App 若被 SIGKILL 其 sidecar 孤儿化占死 17595——
+    // 正是下一跑(新克隆新令牌)403 的自传播种子;收摊即精收,与冒烟 finally 同腿。
+    // 只在确曾自驾 App(child 在场)后执行:发车前卫生腿中止的场(他实例在驾),
+    // 口上的 sidecar 属于在驾实例,绝不能动。
+    try {
+      const sidecarCleanup = await reclaimOrphanImageGenSidecarPort({ logPrefix: "[workflow-zoom-probe]" });
+      if (sidecarCleanup.survivors.length > 0 || sidecarCleanup.foreignPids.length > 0) {
+        console.warn(
+          `[workflow-zoom-probe] image-gen sidecar port :${IMAGE_GEN_SIDECAR_PORT} still held after cleanup` +
+            ` (survivors=${sidecarCleanup.survivors.join(",") || "-"}; foreign=${sidecarCleanup.foreignPids.join(",") || "-"})` +
+            `; 下跑前请人工确认,否则会复现桥 403`,
+        );
+      }
+    } catch (error) {
+      console.error(`[workflow-zoom-probe] sidecar port cleanup failed: ${errorMessage(error)}`);
+    }
   }
 
   const aggregate = aggregateRounds(rounds);
@@ -1755,6 +1878,9 @@ try {
       source: USER_DATA_INPUT.source,
       inputReportPath: USER_DATA_INPUT.inputReportPath,
       cloneProvided: Boolean(USER_DATA_DIR),
+      seedProjectName: USER_DATA_INPUT.projectName,
+      seedChapterId: USER_DATA_INPUT.chapterId,
+      expectedStoryboards: USER_DATA_INPUT.expectedStoryboards,
     },
     debugPort: DEBUG_PORT,
     reportPath: REPORT_PATH,
@@ -1763,7 +1889,7 @@ try {
           source: "real-user-data-clone",
           bodyHasProjectName: initialEvidence.bodyHasProjectName,
           storyboardStageVisible: initialEvidence.storyboardStageVisible,
-          expectedStoryboardEntryCount: 43,
+          expectedStoryboardEntryCount: EXPECTED_STORYBOARD_ENTRIES,
           actualStoryboardEntryCount: initialEvidence.storyboardEntryCount,
         }
       : null,
