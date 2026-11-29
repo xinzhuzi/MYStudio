@@ -22,7 +22,7 @@
 | A1 | 在途写入与依赖 | **通过（处理了两处路径引用之后）** | `task.py list`：相关在办任务两件——`11-29-smoke-second-canvas-coldstart-timeout`（planning）、`11-29-shotcraft-workbench-comfyui-merge`（in_progress）。它们对本任务的引用：①前者 `implement.jsonl:2` 登记了本任务 `prd.md` 的**路径**——归档移动后会断，已在归档后改成归档路径；②`11-29-shotcraft-…/workflow-exec-two-tasks.ts` 与前者 `prd.md` 只引用任务**名**，移动不断；③`apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs` 头注里的 `prd.md` 路径——已在 `655220ca7` 改成不依赖月份的写法。本任务无未交付的上游依赖（修法只在冒烟脚本与共用模块，产品令牌链零改动）。 |
 | A2 | 脏 hunks 归属 | **通过** | `git status --porcelain` 共 88 行：本任务范围内的只有 `run-visible-workflow-smoke.mjs` 与其契约测试两件（即 `655220ca7`，提交后归零）；其余 86 行是其他会话的在途改动（后端 `comfyui/engine_manager.py` 等、前端 image-generator 系、`smoke-focus.mjs`、打包链三件、`.trellis/workspace/` 日志等），不属于本任务，原样保留、不裹挟。 |
 | A3 | 工件 mtime | **通过** | 任务目录内近 30 分钟的写入全部是本会话（`clone-cleanup.md` 23:57、本件与 `prd.md` 的归档前处置 00:4x）；主会话最后一次写入是 1129 22:38（`task.json`）与 22:40 的提交 `89cbfb435`，此后无写入；`ps` 无复核/工人进程在跑。 |
-| A4 | 提交完整性 | **通过** | 本任务产物已全部按路径提交：主会话 `a59849344` / `991c9ce3e` / `79f8dfd5b` / `3292262f3` / `89cbfb435`；接力会话 `8bd87fb1e` / `29007f8d7` / `db57f1add` / `655220ca7`。`git status --short -- <任务目录>` 为空。未推送 5+1 笔（推送按用户令，未令）。 |
+| A4 | 提交完整性 | **通过** | 本任务产物已全部按路径提交：主会话 `a59849344` / `991c9ce3e` / `79f8dfd5b` / `3292262f3` / `89cbfb435`；接力会话 `8bd87fb1e` / `29007f8d7` / `db57f1add` / `655220ca7`。`git status --short -- <任务目录>` 为空。未推送 5+1 笔（推送按用户令，未令）。〔1130 07:4x 补记：用户令后已推送，`a4e15bf29..d72cdf247`，远端 `main` = 本地 HEAD。〕 |
 | A5 | PRD 验收矩阵 | **通过** | AC-403-1 / AC-403-2 / AC-403-3 均已勾选并附证据（AC-403-2 侧栏口径经用户 1129 裁定接受）。逐条补检见下节。本会话的克隆泄漏收尾没有独立 AC，其要求逐条落实情况见 `clone-cleanup.md`。 |
 
 ### A5 的逐条补检（勾框 ≠ 做好，1130 复核）
