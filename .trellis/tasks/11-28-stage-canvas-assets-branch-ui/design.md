@@ -166,6 +166,54 @@
 
 ---
 
+## 第四期详细设计:ShotCraft 工作台正式并入施工(1129 主会话稿,C6 过审件)
+
+> 输入:§8.9 方向 + C17 验证报告(research/c17-report.md,五点过/导出需并入) + 班长交互参照(选型档 §10,GPL 只参照设计) + 用户全部裁定(C19–C22)。
+> 目标:第四期做完后,后期制作默认在 ComfyUI 画布内的工作台上完成(AC13–AC15),外部 video-shotcraft 插件与 App 壳自制工作台页退役。
+
+### P0 约束(全程有效)
+- 三道数据铁律:存盘只经 App 写;IP/MA 主从;外接盘守卫。
+- 白名单纪律;提交恒按路径;他会话暂存件绝不吸走;禁 push(候令)。
+- 每阶段机器门:detail 契约 + typecheck + test:workflow + 布局不动点 + my_nodes 域(改动涉及时)。
+- 同一思路两击停;真机步骤查空闲(≥120s)再动。
+
+### 阶段划分(六阶段,每阶段独立提交、独立可回退)
+
+**P1 源码落位与构建(纯增量)**
+- 白名单:apps/backend/comfyui/my_nodes/workbench/(新目录,含 src 拷贝与构建脚本)、apps/package.json(如需脚本)、apps/build/scripts/(构建工具)。
+- 做法:C17 沙盒已验的配置(对齐 Remotion 4.0.534、补 @remotion/google-fonts 与 @remotion/zod-types、剔除动效卡库)搬进仓内;构建脚本产静态包到 my_nodes/web/workbench/(gitignore 产物,打包前构建或入库二选一——**推荐入库**,装机链无构建步);产物特征串进 build-mac 冒烟核对。
+- AC-P1:构建可重复(脚本两跑产物哈希一致);产物在 ComfyUI /extensions/my-nodes/workbench/ 可达(引擎家实测);contract 测试钉源码剔除项。
+
+**P2 画布内打开(AC13 的腿)**
+- 白名单:my_nodes/web/stage-node.js、my_nodes/web/workbench-loader.js(新)、stage-ui/*。
+- 做法:「后期制作」节点详情/铺满视图内挂载 iframe(相对地址同源);不切工作流、不重载页面、打开不写文件;关闭即拆层。**iframe 宽锁同款防御**(installWidgetWidthGuard 范式已立,照抄)。
+- AC-P2=AC13 原文(timeOrigin 不变/节点 id·pos 一致/视口不变/零文件写)。
+
+**P3 素材喂入与章节工程双向翻译**
+- 白名单:my_nodes/workbench/(页面侧 adapter)、App 侧新增翻译器模块(C17 探针 c17-translate-probe.mjs 已是原型,零差异验证过)。
+- 做法:打开工作台时由桥取本章素材清单(单镜视频/配音/字幕/音乐),页面侧拼工作台工程(C17 §3 配方);存盘反向翻译回章节工程经 App 落库。
+- AC-P3:一章真实素材往返翻译零字段差异(C17 §4 判据照抄成自动测试);铁律——非 App 进程零存盘写。
+
+**P4 导出双通道(AC14 的腿,C21/C22)**
+- 白名单:App 桥动作分发(workbench-export kind)、翻译器、渲染队列接线;页面侧 ExportButton 换 postAction(C17 §5 三步最小接法)。
+- 通道 b(默认,已裁):桥→翻译回章节工程→现有渲染链;通道 C22(浏览器内):web-renderer 直接出片,成片交 App 落库登记(保留开关,实测画质/速度后再定转正)。
+- AC-P4=AC14 原文(全程不进 Remotion Studio、不离开 ComfyUI;成片入账可查)。
+
+**P5 Remotion Studio 按钮与旧件退役(AC15 的腿)**
+- 「后期制作」节点「更多」内加「Remotion Studio」按钮(收进更多,C8 已裁);点击→桥→App 起会话→画布内 iframe 打开;NativeRemotionStudioHost 承载逻辑不随旧页删。
+- 退役(按「替代跑通才删」):自制 WorkbenchTab 页→外部 video-shotcraft 插件(登记面 8 文件+3 测试;两份 profile 先备份再删,C20 已裁宣传片库不并入);`vsc:*` 配方与 ATTRIBUTION 留仓。
+- AC-P5=AC15 原文 + 退役清单逐件核对(装机面同查)。
+
+**P6 真机验收与收官**
+- AC13–AC15 真机读数;装机核对(哈希+特征串);账面回写;错题集追加(如「从未跑通的门」教训)。
+
+### 里程碑与回退
+- 每阶段独立提交,回退=git revert 单笔;P5 退役前的每一步都不影响在役路径(纯增量)。
+- 预估:P1–P2 约一天;P3–P4 约两天;P5–P6 约一天(C17 已把最大不确定项验掉)。
+
+### 待用户过审点
+- 本详设整体(C6 门);产物入库 vs 打包前构建(P1 内推荐入库);P4 双通道默认顺序(先 b 后 C22 开关)。
+
 ## 7. R1a 单镜视频生产节点状态文字(第一期顺带;盘点档 U07)
 
 - **病根**:`apps/frontend/components/panels/studio/workflow-node-model-node-builders.ts:189-195` `buildRemotionProductionNode` 在 `summary.failed || summary.blocked` 时置 `status: "warning"` 但不给 `statusText`;载荷映射 `stage-payload-map.ts:119-120` 缺省回落 `STATUS_TEXT.warning` =「有失败」。于是只有阻塞(还没出)、并无失败时节点也是红字「有失败」。同文件 `:81-85`、`:153-155` 已为衍生资产、分镜面板给了具体口径,本节点是 1126 当时的遗留。
