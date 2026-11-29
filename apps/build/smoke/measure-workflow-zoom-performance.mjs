@@ -264,7 +264,8 @@ async function createCdpClient(pageTarget) {
   };
 }
 
-async function evaluate(cdp, expression, label) {
+async function evaluate(cdp, expression, label, timeoutMs = 35_000) {
+  // 1129 AC11:导航调用带 180s 画布冷预算,外层顶须随之抬高(默认 35s 对其余调用不变)
   const result = await withTimeout(
     cdp.send("Runtime.evaluate", {
       awaitPromise: true,
@@ -272,7 +273,7 @@ async function evaluate(cdp, expression, label) {
       expression,
     }),
     label,
-    35_000,
+    timeoutMs,
   );
   if (result.exceptionDetails) {
     const detail = result.exceptionDetails.exception?.description || result.exceptionDetails.text || label;
@@ -1661,7 +1662,7 @@ try {
   // CDP's Input domain does not expose an enable command; dispatchMouseEvent is ready after attachment.
   await activateProbeApp(cdp, child.pid);
 
-  navigation = await evaluate(cdp, openStoryboardStageExpression(), "open 分镜视频生成 stage");
+  navigation = await evaluate(cdp, openStoryboardStageExpression(), "open 分镜视频生成 stage", 240_000);
   const initialCanvasState = await waitForStableCanvasEvidence(cdp);
   initialEvidence = initialCanvasState.evidence;
   evidenceFailureReasons = evidenceIssues(initialEvidence, "initial");
