@@ -295,22 +295,6 @@
 **deploy-dual Windows 腿全绿**(12:13–12:17,/tmp/deploy-dual-1129.log):B1 硬闸①首战生效——pull 后 Win HEAD(9c7a4914)≠Mac HEAD(cc3f8d26)判陈旧,降级 scp **231 件全量送达**(硬闸②③:超量即死+单件失败即死,本轮零触发零失败);Win 构建 120s(npmmirror 镜像,不碰 GitHub);robocopy 安装;my-nodes 同步+对账无额外;道劫数据四件同步;引擎 15s 就绪 0.46.3 冒烟过(MyQi21SpeedSelect/KSampler 在册);令牌同步;应用桌面拉起。
 **AC10 双腿哈希实核**:Mac(1128)与 Win(1129,PowerShell 码点法防 GBK 坑,经两次转义事故后以不展开 heredoc 生成 EncodedCommand)三件 MD5 == 仓库:**ee7e418f/d7ce7a64/df75afe8**。**AC10 已勾**。
 
-## 风险文件与回滚点
-
-| 文件 | 风险 | 回滚 |
-|---|---|---|
-| `0_分镜/分镜工作流.json` | 共享真源;布局机器门与落位审计盯着 | 未提交前从 `backups/` 拷回并重跑 1.9/1.10 |
-| `stage-node.js` | 七类环节节点的渲染与尺寸全靠它;根因未验证 | 每改一处即跑 `node --test`;真机复测不达标立即拷回 `backups/` 版本 |
-| `workflow-node-model.test.ts` | 读真模板,路径依赖 cwd=`apps/` | 路径取法同 `my-module-policy.test.ts:12` 的既有先例 |
-
-## `task.py start` 之前的复查
-
-- [x] C1–C24 已裁(2026-11-28,全部按推荐),PRD/设计已按裁定更新(坐标=下方右错 80、组二标题=「阶段二 · 导演规划」、C6=五期逐期过审);开工前再核一遍本文件与 `prd.md` 裁定表无冲突。
-- [x] 用户批准的是**第一期**;第二至五期的详细设计与实施步骤尚未出,不在本次开工范围。 〔1128 回写✓:过——本文件头注「本件只覆盖第一期」;执行收尾记录(第二至五期未排步骤)〕
-- [x] 用户已对最新规划摘要明确说「开始」。 〔1128 回写✓:过——头注「用户已明确批准第一期实施(审查门)之后才 task.py start」;开工记录=执行收尾记录(run dwfrun-1039c6c3)〕
-- [x] `implement.jsonl`、`check.jsonl` 各有真实条目;`python3 ./.trellis/scripts/task.py validate 11-28-stage-canvas-assets-branch-ui` 通过。 〔1128 回写✓:过——收官文书本轮亲跑 task.py validate=✓ All validations passed(implement.jsonl 13 条/check.jsonl 9 条)〕
-- [x] 真机取证时用户的 App 实例处置方式已约定(由用户退出,或经同意后正常退出)。 〔1128 回写✓:过——各轮「无在跑实例」前置+装机后核对轮用户当面同意(r2-readings 头注、r3-readings §6)〕
-
 ## 终验轮记录(2026-11-28 晚;装机后核对轮读数=20:47–20:57,收官文书 21:24 复核回写)
 
 ### 引擎哈希对照(md5 -q;引擎家=`/Users/zhengbingjin/Project/IP/漫影工作室/comfyui/ComfyUI/custom_nodes/my-nodes`)
@@ -536,3 +520,24 @@
 - prd.md:AC11 追加 1129 收口注(留未勾);记忆档 storyboard-ui-in-comfyui-only-1128.md 执行态→AC11 收口终态;MEMORY.md 索引行同步。
 - 本笔提交按路径=prd.md/implement.md 两任务档(信息「docs(trellis): AC11 收口——三命令终态与探针读数(1129)」);他会话暂存件(.trellis/workspace 两件)不吸入。
 - 剩余候令/候做:AC11 命令三导航段修(冒烟主人侧)、AC10 Win 腿(deploy-dual)、push 候令、build-mac 官方装机验收段候下次打包、三五期详设/C17 并入候审、my-video-ab-compare.js 三处无效 font 简写。
+
+## 风险文件与回滚点
+
+| 文件 | 风险 | 回滚 |
+|---|---|---|
+| `0_分镜/分镜工作流.json` | 共享真源;布局机器门与落位审计盯着 | 未提交前从 `backups/` 拷回并重跑 1.9/1.10 |
+| `stage-node.js` | 七类环节节点的渲染与尺寸全靠它;根因未验证 | 每改一处即跑 `node --test`;真机复测不达标立即拷回 `backups/` 版本 |
+| `workflow-node-model.test.ts` | 读真模板,路径依赖 cwd=`apps/` | 路径取法同 `my-module-policy.test.ts:12` 的既有先例 |
+
+## `task.py start` 之前的复查
+
+- [x] C1–C24 已裁(2026-11-28,全部按推荐),PRD/设计已按裁定更新(坐标=下方右错 80、组二标题=「阶段二 · 导演规划」、C6=五期逐期过审);开工前再核一遍本文件与 `prd.md` 裁定表无冲突。
+- [x] 用户批准的是**第一期**;第二至五期的详细设计与实施步骤尚未出,不在本次开工范围。 〔1128 回写✓:过——本文件头注「本件只覆盖第一期」;执行收尾记录(第二至五期未排步骤)〕
+- [x] 用户已对最新规划摘要明确说「开始」。 〔1128 回写✓:过——头注「用户已明确批准第一期实施(审查门)之后才 task.py start」;开工记录=执行收尾记录(run dwfrun-1039c6c3)〕
+- [x] `implement.jsonl`、`check.jsonl` 各有真实条目;`python3 ./.trellis/scripts/task.py validate 11-28-stage-canvas-assets-branch-ui` 通过。 〔1128 回写✓:过——收官文书本轮亲跑 task.py validate=✓ All validations passed(implement.jsonl 13 条/check.jsonl 9 条)〕
+- [x] 真机取证时用户的 App 实例处置方式已约定(由用户退出,或经同意后正常退出)。 〔1128 回写✓:过——各轮「无在跑实例」前置+装机后核对轮用户当面同意(r2-readings 头注、r3-readings §6)〕
+
+## 深度检查记录(2026-11-29,用户令「做完后进行深度检查」)
+
+范围:PRD 16 条勾选+证据指针抽检(7/7 物在:ui-walkthrough/r2/r3/r10/p5 读数、c17-report、班长参照图)、implement.md 全记录节通读、任务目录零未提交、役内提交链 44 笔、Mac 装机特征串(B4 根治×3/字阶拆句×19)、双机三件哈希(AC10 记录在案)。
+发现并已修:①第二期 AC16–18 勾在 design.md 而 PRD 无指路→补指路行;②「风险文件/开工复查」两节被后补记录挤到中部→移至文末。无事实性冲突;AC11 候实弹、AC13–15 属第四期未开工,账实相符。
