@@ -1,0 +1,279 @@
+// Copyright (c) 2025 hotflow2024
+// Licensed under AGPL-3.0-or-later. See LICENSE for details.
+// Commercial licensing available. See COMMERCIAL_LICENSE.md.
+
+/**
+ * 真项目冒烟克隆契约(1129 bridge/storyboards 403 根修):引擎机器级事实「三件齐拷」。
+ *
+ * 定谳链(任务档 .trellis/tasks/11-29-bridge-storyboards-403-remote-token/prd.md):
+ * 真源 comfy 家三件同住一屋(产品侧 comfy_home():remote-engine.json=引擎路由、
+ * manifest.json=recorded_port 闸、remote-image-token.txt=远端 sidecar 令牌),冒烟
+ * 克隆原先只拷前两件 → 克隆里本机 sidecar 的远端放行分支(image_gen/server.py
+ * _authorized:远端生效时凭据链=文件真源→env)读不到远端令牌 → 引擎侧
+ * my_nodes/web 带远端 sidecar 令牌进门即 invalid_local_token 403(取证:克隆实例
+ * 60s 窗 GET /comfy/bridge/storyboards 403×60)。真机不踩(真源家有该文件),产品
+ * 令牌链零改动——修法落点只在冒烟克隆。
+ *
+ * 源码契约式:run-visible-workflow-smoke.mjs 是带副作用的主模块(顶层起 App),
+ * 不可 import——本件直接从其源码切出 copyEngineRoutingConfig / buildCloneSeed
+ * 原文,在只注入 fs/path 四件的沙箱里执行。钉:①三件同源解析(sourceComfyHome)
+ * 齐拷进克隆 comfy 家、逐字节同真源;②缺件只警告不抛(不拦冒烟);③MYSTUDIO_
+ * COMFYUI_HOME 覆写三件同从覆写家取;④克隆种子报告暴露令牌拷贝旗标;⑤文件名与
+ * 产品侧真源常量逐字一致。验红:撤掉任一件的补拷即红。
+ *
+ * 跑法①:node --test apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs
+ * 跑法②:cd apps && npx vitest run --config frontend/config/vite.config.ts build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs
+ * runner 适配同 smoke-process-lifecycle.test.mjs(vitest 全量 glob 会拾取本件)。
+ */
+
+const { test } = await import(process.env.VITEST ? "vitest" : "node:test");
+import assert from "node:assert/strict";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+
+const SMOKE_DIR = fileURLToPath(new URL(".", import.meta.url));
+const SMOKE_SCRIPT = join(SMOKE_DIR, "run-visible-workflow-smoke.mjs");
+const BACKEND_DIR = resolve(SMOKE_DIR, "..", "..", "backend");
+
+// comfy_home() 下三件机器级事实(产品侧真源常量:路径相对 apps/backend)。
+const PRODUCT_TRUTH = [
+  {
+    fileName: "remote-engine.json",
+    source: "engines/image_engine/comfyui_bridge.py",
+    pattern: /comfy_home\(\)\s*\/\s*["']remote-engine\.json["']/,
+  },
+  {
+    fileName: "manifest.json",
+    source: "comfyui/manifest.py",
+    pattern: /comfy_home\(\)\s*\/\s*["']manifest\.json["']/,
+  },
+  {
+    fileName: "remote-image-token.txt",
+    source: "image_gen/server.py",
+    pattern: /REMOTE_TOKEN_FILE_NAME\s*=\s*["']remote-image-token\.txt["']/,
+  },
+];
+const ENGINE_HOME_FACTS = PRODUCT_TRUTH.map((truth) => truth.fileName);
+const REMOTE_TOKEN_FILE = "remote-image-token.txt";
+
+const smokeSource = readFileSync(SMOKE_SCRIPT, "utf8");
+
+function extractFunctionSource(name) {
+  const start = smokeSource.indexOf(`function ${name}(`);
+  assert.notEqual(start, -1, `${SMOKE_SCRIPT} 缺顶层函数 ${name}`);
+  const end = smokeSource.indexOf("\n}\n", start);
+  assert.notEqual(end, -1, `${name} 函数体未闭合(缺列首 "}" 收尾)`);
+  return smokeSource.slice(start, end + 2);
+}
+
+function withoutCommentLines(source) {
+  return source
+    .split("\n")
+    .filter((line) => !/^\s*\/\//.test(line))
+    .join("\n");
+}
+
+// 只注入该函数声明的依赖(process.env / path / fs 三件 / console.warn);
+// 日后函数多用任何别的标识符即 ReferenceError 红——契约面显式。
+function runCopyEngineRoutingConfig({ sourceUserDataDir, clonedUserDataDir, env = {} }) {
+  const warnings = [];
+  const sandbox = {
+    process: { env },
+    resolve,
+    existsSync,
+    mkdirSync,
+    copyFileSync,
+    console: {
+      warn: (message) => warnings.push(String(message)),
+    },
+  };
+  const copyEngineRoutingConfig = vm.runInNewContext(
+    `${extractFunctionSource("copyEngineRoutingConfig")}\ncopyEngineRoutingConfig`,
+    sandbox,
+    { filename: "copyEngineRoutingConfig (extracted from run-visible-workflow-smoke.mjs)" },
+  );
+  const result = copyEngineRoutingConfig(sourceUserDataDir, clonedUserDataDir);
+  // 跨 realm 对象过 JSON 归一到本 realm,deepEqual 才比结构不比原型。
+  return { result: JSON.parse(JSON.stringify(result)), warnings };
+}
+
+function createFixture(fileNames, { extraFileNames = [] } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "mystudio-smoke-clone-contract-"));
+  const sourceUserDataDir = join(root, "real-home");
+  const clonedUserDataDir = join(root, "clone");
+  const sourceComfyHome = join(sourceUserDataDir, "comfyui");
+  mkdirSync(sourceComfyHome, { recursive: true });
+  for (const fileName of fileNames) {
+    // 带尾换行:钉逐字节拷贝(令牌真源文件即 36 字符+换行)。
+    writeFileSync(join(sourceComfyHome, fileName), `machine-fact:${fileName}\n`);
+  }
+  for (const fileName of extraFileNames) {
+    writeFileSync(join(sourceComfyHome, fileName), `unrelated:${fileName}\n`);
+  }
+  return { root, sourceUserDataDir, clonedUserDataDir, sourceComfyHome };
+}
+
+function cleanup(fixture) {
+  rmSync(fixture.root, { recursive: true, force: true });
+}
+
+test("源码契约:copyEngineRoutingConfig 体内三件文件名字面量齐在,且零 throw(缺件不拦冒烟)", () => {
+  const functionSource = extractFunctionSource("copyEngineRoutingConfig");
+  const code = withoutCommentLines(functionSource);
+  for (const fileName of ENGINE_HOME_FACTS) {
+    assert.ok(
+      code.includes(`"${fileName}"`),
+      `copyEngineRoutingConfig 缺 "${fileName}" 补拷(三件齐拷:remote-engine.json+manifest.json+remote-image-token.txt)`,
+    );
+  }
+  assert.equal(/\bthrow\b/.test(code), false, "copyEngineRoutingConfig 缺件只许警告,不许 throw 拦冒烟");
+});
+
+test("源码契约:三件文件名与产品侧 comfy_home() 真源常量逐字一致", () => {
+  const functionSource = withoutCommentLines(extractFunctionSource("copyEngineRoutingConfig"));
+  for (const truth of PRODUCT_TRUTH) {
+    const productSource = readFileSync(join(BACKEND_DIR, truth.source), "utf8");
+    assert.match(
+      productSource,
+      truth.pattern,
+      `产品侧 ${truth.source} 不再从 comfy_home() 读 ${truth.fileName}——克隆契约须随改`,
+    );
+    assert.ok(functionSource.includes(`"${truth.fileName}"`), `冒烟克隆未拷产品侧在读的 ${truth.fileName}`);
+  }
+});
+
+test("三件齐拷:真源 comfy 家三件逐字节落进克隆 comfy 家,三旗皆 true,零警告", () => {
+  const fixture = createFixture(ENGINE_HOME_FACTS);
+  try {
+    const { result, warnings } = runCopyEngineRoutingConfig(fixture);
+    const clonedComfyHome = join(fixture.clonedUserDataDir, "comfyui");
+    for (const fileName of ENGINE_HOME_FACTS) {
+      const target = join(clonedComfyHome, fileName);
+      assert.equal(existsSync(target), true, `克隆 comfy 家缺 ${fileName}`);
+      assert.deepEqual(
+        readFileSync(target),
+        readFileSync(join(fixture.sourceComfyHome, fileName)),
+        `${fileName} 克隆件与真源不逐字节一致`,
+      );
+    }
+    assert.equal(result.copied, true);
+    assert.equal(result.routingCopied, true);
+    assert.equal(result.manifestCopied, true);
+    assert.equal(result.remoteTokenCopied, true);
+    assert.equal(result.sourceComfyHome, fixture.sourceComfyHome);
+    assert.deepEqual(warnings, []);
+  } finally {
+    cleanup(fixture);
+  }
+});
+
+test("只拷三件:真源 comfy 家其余件(如 ssh-remote.json)不随拷进克隆", () => {
+  const fixture = createFixture(ENGINE_HOME_FACTS, { extraFileNames: ["ssh-remote.json", "engine.lock.guard"] });
+  try {
+    runCopyEngineRoutingConfig(fixture);
+    const clonedComfyHome = join(fixture.clonedUserDataDir, "comfyui");
+    assert.deepEqual(
+      readdirSync(clonedComfyHome).sort(),
+      [...ENGINE_HOME_FACTS].sort(),
+    );
+  } finally {
+    cleanup(fixture);
+  }
+});
+
+test("缺 remote-image-token.txt:打一行含缺失路径的警告、不抛、不拷;其余两件照拷,remoteTokenCopied=false", () => {
+  const fixture = createFixture(ENGINE_HOME_FACTS.filter((fileName) => fileName !== REMOTE_TOKEN_FILE));
+  try {
+    const { result, warnings } = runCopyEngineRoutingConfig(fixture);
+    assert.equal(warnings.length, 1, `缺令牌文件应恰好一行警告,实得 ${warnings.length} 行`);
+    assert.ok(
+      warnings[0].includes(join(fixture.sourceComfyHome, REMOTE_TOKEN_FILE)),
+      `警告须点明缺失路径;实得:${warnings[0]}`,
+    );
+    assert.equal(result.remoteTokenCopied, false);
+    assert.equal(result.routingCopied, true);
+    assert.equal(result.manifestCopied, true);
+    assert.equal(existsSync(join(fixture.clonedUserDataDir, "comfyui", REMOTE_TOKEN_FILE)), false);
+    assert.equal(existsSync(join(fixture.clonedUserDataDir, "comfyui", "remote-engine.json")), true);
+    assert.equal(existsSync(join(fixture.clonedUserDataDir, "comfyui", "manifest.json")), true);
+  } finally {
+    cleanup(fixture);
+  }
+});
+
+test("三件全缺:三行警告、不抛(不拦冒烟),copied=false 三旗皆 false", () => {
+  const fixture = createFixture([]);
+  try {
+    const { result, warnings } = runCopyEngineRoutingConfig(fixture);
+    assert.equal(warnings.length, 3);
+    assert.equal(result.copied, false);
+    assert.equal(result.routingCopied, false);
+    assert.equal(result.manifestCopied, false);
+    assert.equal(result.remoteTokenCopied, false);
+  } finally {
+    cleanup(fixture);
+  }
+});
+
+test("MYSTUDIO_COMFYUI_HOME 覆写:三件同从覆写家取(与 remote-engine.json 同源解析)", () => {
+  const fixture = createFixture(ENGINE_HOME_FACTS);
+  try {
+    const overrideHome = join(fixture.root, "override-home");
+    mkdirSync(overrideHome, { recursive: true });
+    for (const fileName of ENGINE_HOME_FACTS) {
+      writeFileSync(join(overrideHome, fileName), `override-fact:${fileName}\n`);
+    }
+    const { result, warnings } = runCopyEngineRoutingConfig({
+      sourceUserDataDir: fixture.sourceUserDataDir,
+      clonedUserDataDir: fixture.clonedUserDataDir,
+      env: { MYSTUDIO_COMFYUI_HOME: overrideHome },
+    });
+    assert.deepEqual(warnings, []);
+    assert.equal(result.sourceComfyHome, overrideHome);
+    for (const fileName of ENGINE_HOME_FACTS) {
+      assert.deepEqual(
+        readFileSync(join(fixture.clonedUserDataDir, "comfyui", fileName)),
+        Buffer.from(`override-fact:${fileName}\n`),
+        `${fileName} 未从覆写家取`,
+      );
+    }
+  } finally {
+    cleanup(fixture);
+  }
+});
+
+test("克隆种子报告:buildCloneSeed 暴露 engineRemoteTokenCopied(随 engineRouting.remoteTokenCopied)", () => {
+  const buildCloneSeed = vm.runInNewContext(
+    `${extractFunctionSource("buildCloneSeed")}\nbuildCloneSeed`,
+    { keepClone: true, resolve },
+    { filename: "buildCloneSeed (extracted from run-visible-workflow-smoke.mjs)" },
+  );
+  const projectRun = {
+    userDataDir: "/tmp/clone",
+    projectId: "project-1",
+    projectName: "道劫",
+    chapterId: "chapter-001",
+    chapterTitle: "第一章",
+    expectedStoryboards: 19,
+  };
+  const copied = JSON.parse(
+    JSON.stringify(buildCloneSeed({ ...projectRun, engineRouting: { copied: true, remoteTokenCopied: true } })),
+  );
+  const missing = JSON.parse(
+    JSON.stringify(buildCloneSeed({ ...projectRun, engineRouting: { copied: true, remoteTokenCopied: false } })),
+  );
+  assert.equal(copied.engineRemoteTokenCopied, true);
+  assert.equal(missing.engineRemoteTokenCopied, false);
+});

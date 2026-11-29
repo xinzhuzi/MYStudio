@@ -503,7 +503,8 @@ function copyInstalledPythonRuntime(sourceUserDataDir, clonedUserDataDir) {
   };
 }
 
-// 1129 AC11 同腿:引擎机器级事实带进克隆(remote-engine.json+manifest.json)。
+// 1129 AC11 同腿:引擎机器级事实带进克隆(remote-engine.json+manifest.json+
+// remote-image-token.txt——三件同住 comfy_home(),同源解析齐拷)。
 // sidecar 的 comfy_home=user_data_root()/comfyui 解析到临时家——
 // ①缺 remote-engine.json(「引擎路由是环境事实,非项目属性」,comfyui_bridge
 //   remote_engine_url_from_settings 注)即逐字节走本地发现→试图拉起不存在的
@@ -512,6 +513,12 @@ function copyInstalledPythonRuntime(sourceUserDataDir, clonedUserDataDir) {
 //   upload_reference 的 recorded_port/env 早闸(先于远端 settings 判定)即
 //   400「引擎还没启动过」→分镜保鲜 5s tick 重试放大成风暴、渲染层被拖死
 //   (真机不踩:装机 comfy 家恒有 manifest)。
+// ③1129 bridge/storyboards 403 根修:缺 remote-image-token.txt 则本机 sidecar
+//   的远端放行分支(image_gen/server.py _authorized:远端生效时凭据链=文件
+//   真源→env)在克隆里读不到远端令牌 → 引擎侧 my_nodes/web 带远端 sidecar
+//   令牌(引擎同源 /my_bridge/config 的 bridgeToken)进门即 invalid_local_token
+//   403、侧栏镜清单/节点状态永不刷新(取证:克隆实例 60s 窗 GET 403×60)。
+//   真机不踩(真源家有该文件)——产品令牌链零改动,只补克隆。
 // 真源支持 MYSTUDIO_COMFYUI_HOME 覆写(与 comfy_home() 同序)。
 function copyEngineRoutingConfig(sourceUserDataDir, clonedUserDataDir) {
   const overrideComfyHome = process.env.MYSTUDIO_COMFYUI_HOME?.trim() || "";
@@ -542,10 +549,24 @@ function copyEngineRoutingConfig(sourceUserDataDir, clonedUserDataDir) {
         ` reference uploads will be rejected with 400 (recorded_port gate)`,
     );
   }
+  // 1129 bridge/storyboards 403 根修:远端令牌同款口径补拷(源/目标与上两件
+  // 同源解析同名落位;文件名=产品侧 REMOTE_TOKEN_FILE_NAME 真源常量)。
+  const sourceRemoteTokenPath = resolve(sourceComfyHome, "remote-image-token.txt");
+  let remoteTokenCopied = false;
+  if (existsSync(sourceRemoteTokenPath)) {
+    copyFileSync(sourceRemoteTokenPath, resolve(clonedComfyHome, "remote-image-token.txt"));
+    remoteTokenCopied = true;
+  } else {
+    console.warn(
+      `[real-project] engine remote image token was not found (${sourceRemoteTokenPath});` +
+        ` remote-engine bridge requests will be rejected with 403 (remote passthrough token gate)`,
+    );
+  }
   return {
     copied: routingCopied || manifestCopied,
     routingCopied,
     manifestCopied,
+    remoteTokenCopied,
     sourceComfyHome,
   };
 }
@@ -667,7 +688,8 @@ function cloneRealProjectUserData() {
   console.log(
     `[real-project] cloned python runtime (${pythonRuntimeReuse.mode}) for sidecar;` +
       ` engine routing ${engineRouting.routingCopied ? "copied" : "missing(local discovery)"}` +
-      `, manifest ${engineRouting.manifestCopied ? "copied" : "missing(uploads 400 gate)"}`,
+      `, manifest ${engineRouting.manifestCopied ? "copied" : "missing(uploads 400 gate)"}` +
+      `, remote token ${engineRouting.remoteTokenCopied ? "copied" : "missing(bridge remote 403 gate)"}`,
   );
 
   for (const fileName of [
@@ -839,6 +861,9 @@ function buildCloneSeed(projectRun) {
     expectedStoryboards: projectRun.expectedStoryboards,
     pythonRuntimeMode: projectRun.pythonRuntimeReuse?.mode || null,
     engineRoutingCopied: projectRun.engineRouting?.copied === true,
+    // 1129 bridge/storyboards 403 根修:克隆是否带上了远端令牌(诊断会话与
+    // 冒烟会话的鉴权差异点,下游取证对照用)。
+    engineRemoteTokenCopied: projectRun.engineRouting?.remoteTokenCopied === true,
   };
 }
 
