@@ -9,6 +9,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import http from "node:http";
@@ -979,7 +980,47 @@ function inspectClonedProjectData(userDataDir, projectId = realProjectId) {
 // 从不删克隆(mkdtemp 落 $TMPDIR,OS 周期清理管辖);开关的价值=显式契约与审计,
 // 未来若给收摊加克隆清理,须绕开本开关场。
 const keepClone = process.env.MYSTUDIO_SMOKE_KEEP_CLONE === "1";
+
+// 1129 复核补:克隆 comfy 家里的 remote-image-token.txt 是远端 sidecar 的活凭据
+// (与真源家逐字节同)。跑中必须留——克隆实例过远端闸全靠它(a59849344 根修本意);
+// 但收摊从不删克隆,留下的克隆=每跑多一份明文凭据散落盘上(实测修后两跑各留
+// 一份),且令牌随 deploy-dual/SSH 预取轮换,留旧令牌的克隆下游再用必复 403 且
+// 不自愈。进程一收摊即抹:只删这一个文件,克隆其余照留。抹除对所有真项目跑生效
+// (不限 KEEP_CLONE——KEEP_CLONE 只管报不报去向,不留它克隆照样留盘)。
+function scrubClonedRemoteToken(reason) {
+  if (!realProjectRun) return false;
+  // 克隆 comfy 家 = <userDataDir>/comfyui(与 copyEngineRoutingConfig 同口径)
+  const clonedTokenPath = resolve(realProjectRun.userDataDir, "comfyui", "remote-image-token.txt");
+  if (!existsSync(clonedTokenPath)) return false;
+  try {
+    unlinkSync(clonedTokenPath);
+    console.log(`[${runMode}-run] clone: remote-image-token.txt scrubbed (live credential; ${reason})`);
+    return true;
+  } catch (scrubError) {
+    console.warn(
+      `[${runMode}-run] clone: failed to scrub remote-image-token.txt (${reason}):` +
+        ` ${scrubError instanceof Error ? scrubError.message : String(scrubError)}`,
+    );
+    return false;
+  }
+}
 const realProjectRun = runRealProject ? cloneRealProjectUserData() : null;
+if (realProjectRun) {
+  // 挂进程出口钩子而不写进主流程 finally:建克隆之后的出口不止 finally 一条
+  // (stopExistingMYStudioInstances 的 process.exit(1)、主 try 之前的未捕获异常
+  // 都到不了 finally)。信号出口 Node 默认不发 exit 事件(1129 实测),另挂
+  // 信号处理器转入 exit;退出码沿用 128+信号约定。
+  process.on("exit", () => {
+    scrubClonedRemoteToken("process exit");
+  });
+  for (const [signal, exitCode] of [
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+    ["SIGHUP", 129],
+  ]) {
+    process.once(signal, () => process.exit(exitCode));
+  }
+}
 const userDataDir =
   realProjectRun?.userDataDir ||
   process.env.MYSTUDIO_SMOKE_USER_DATA_DIR ||

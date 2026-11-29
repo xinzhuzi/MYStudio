@@ -19,7 +19,9 @@
  * 原文,在只注入 fs/path 四件的沙箱里执行。钉:①三件同源解析(sourceComfyHome)
  * 齐拷进克隆 comfy 家、逐字节同真源;②缺件只警告不抛(不拦冒烟);③MYSTUDIO_
  * COMFYUI_HOME 覆写三件同从覆写家取;④克隆种子报告暴露令牌拷贝旗标;⑤文件名与
- * 产品侧真源常量逐字一致。验红:撤掉任一件的补拷即红。
+ * 产品侧真源常量逐字一致;⑥⑦(1129 复核补)克隆里的令牌件跑中留、进程收摊即抹
+ * ——挂出口钩子不限 KEEP_CLONE、只删这一个文件、失败只警告;行为例真跑抹除函数
+ * 原文。验红:撤掉任一件的补拷即红;抹除挪回 KEEP_CLONE 分支/摘掉出口钩子即红。
  *
  * 跑法①:node --test apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs
  * 跑法②:cd apps && npx vitest run --config frontend/config/vite.config.ts build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs
@@ -36,6 +38,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,7 +65,9 @@ const PRODUCT_TRUTH = [
   {
     fileName: "remote-image-token.txt",
     source: "image_gen/server.py",
-    pattern: /REMOTE_TOKEN_FILE_NAME\s*=\s*["']remote-image-token\.txt["']/,
+    // 1129 复核补钉:原 pattern 只钉常量字面——删远端放行分支或挪读取路径两突变都不红。
+    // 改钉「产品侧在 comfy_home() 下读该文件」的读取点原文(server.py _remote_sidecar_token_from_file)。
+    pattern: /\(\s*comfy_home\(\)\s*\/\s*REMOTE_TOKEN_FILE_NAME\s*\)\s*\.read_text\(/,
   },
 ];
 const ENGINE_HOME_FACTS = PRODUCT_TRUTH.map((truth) => truth.fileName);
@@ -276,4 +281,128 @@ test("克隆种子报告:buildCloneSeed 暴露 engineRemoteTokenCopied(随 engin
   );
   assert.equal(copied.engineRemoteTokenCopied, true);
   assert.equal(missing.engineRemoteTokenCopied, false);
+});
+
+// 1129 复核补(契约 ⑥⑦):克隆 comfy 家里的 remote-image-token.txt 是远端 sidecar
+// 活凭据(与真源家逐字节同)。跑中必须留(克隆实例过远端闸全靠它),但收摊从不
+// 删克隆 → 进程一收摊即抹,且不限 KEEP_CLONE(该开关只管报不报去向,不留它克隆
+// 照样留盘)。抹除函数原文切出来在沙箱里真跑(依赖只注入 fs/path/console 四系)。
+function runScrubClonedRemoteToken({ userDataDir, realProjectRun, unlink = unlinkSync }) {
+  const logs = [];
+  const warnings = [];
+  const sandbox = {
+    realProjectRun,
+    runMode: "test",
+    resolve,
+    existsSync,
+    unlinkSync: unlink,
+    console: {
+      log: (message) => logs.push(String(message)),
+      warn: (message) => warnings.push(String(message)),
+    },
+  };
+  const scrubClonedRemoteToken = vm.runInNewContext(
+    `${extractFunctionSource("scrubClonedRemoteToken")}\nscrubClonedRemoteToken`,
+    sandbox,
+    { filename: "scrubClonedRemoteToken (extracted from run-visible-workflow-smoke.mjs)" },
+  );
+  return { result: scrubClonedRemoteToken("unit"), logs, warnings };
+}
+
+test("1129 源码契约:克隆令牌抹除挂进程出口钩子(建克隆后即挂、不以 KEEP_CLONE 为条件)、信号出口转入 exit、只删这一个文件", () => {
+  const functionSource = withoutCommentLines(extractFunctionSource("scrubClonedRemoteToken"));
+  assert.ok(functionSource.includes('"remote-image-token.txt"'), "抹除对象须是克隆 comfy 家的 remote-image-token.txt");
+  assert.ok(functionSource.includes("resolve(realProjectRun.userDataDir, "), "令牌路径须从 realProjectRun.userDataDir 推(与 copyEngineRoutingConfig 同口径)");
+  assert.match(functionSource, /\bunlinkSync\(/, "抹除须 unlink 该文件");
+  assert.equal(/\brmSync\b/.test(functionSource), false, "抹除只删这一个文件,不得整目录删(毁克隆)");
+  assert.equal(/\bthrow\b/.test(functionSource), false, "抹除失败只警告不抛(不盖掉本场冒烟结果)");
+
+  const src = withoutCommentLines(smokeSource);
+  const cloneAt = src.indexOf("const realProjectRun = runRealProject ? cloneRealProjectUserData() : null;");
+  assert.notEqual(cloneAt, -1, `${SMOKE_SCRIPT} 缺真项目克隆建立语句`);
+  const hookAt = src.indexOf('process.on("exit", () => {\n    scrubClonedRemoteToken("process exit");\n  });', cloneAt);
+  assert.notEqual(hookAt, -1, "建克隆之后须挂 process exit 钩子调 scrubClonedRemoteToken(finally 到不了的出口:process.exit(1)/主 try 前未捕获异常)");
+  assert.equal(
+    src.slice(cloneAt, hookAt).includes("keepClone"),
+    false,
+    "抹除不得以 KEEP_CLONE 为条件(不留它克隆照样留盘)",
+  );
+  const keptAt = src.indexOf("if (keepClone && realProjectRun) {");
+  assert.notEqual(keptAt, -1, `${SMOKE_SCRIPT} 缺 KEEP_CLONE 去向播报分支`);
+  assert.equal(
+    src.slice(keptAt, src.indexOf("\n  }\n", keptAt)).includes("unlinkSync"),
+    false,
+    "抹除不得缩回 KEEP_CLONE 播报分支",
+  );
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    assert.ok(src.includes(`["${signal}", `), `缺 ${signal} 处理器(信号出口 Node 默认不发 exit 事件,不转入则令牌留盘)`);
+  }
+  assert.ok(
+    src.includes("process.once(signal, () => process.exit(exitCode))"),
+    "信号处理器须转入 process.exit 让 exit 钩子抹除",
+  );
+});
+
+test("1129 行为:克隆有令牌 → 抹掉并打一行日志,邻件(引擎路由/清单)照留", () => {
+  const fixture = createFixture(ENGINE_HOME_FACTS);
+  try {
+    const { result, logs, warnings } = runScrubClonedRemoteToken({
+      userDataDir: fixture.sourceUserDataDir,
+      realProjectRun: { userDataDir: fixture.sourceUserDataDir },
+    });
+    assert.equal(result, true);
+    assert.equal(existsSync(join(fixture.sourceComfyHome, "remote-image-token.txt")), false, "令牌件应被抹除");
+    assert.equal(existsSync(join(fixture.sourceComfyHome, "remote-engine.json")), true, "邻件 remote-engine.json 应保留");
+    assert.equal(existsSync(join(fixture.sourceComfyHome, "manifest.json")), true, "邻件 manifest.json 应保留");
+    assert.deepEqual(warnings, []);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0], /remote-image-token\.txt scrubbed/);
+  } finally {
+    cleanup(fixture);
+  }
+});
+
+test("1129 行为:克隆无令牌 / 非真项目跑 → 返回 false,零日志零抛(幂等,可重复调)", () => {
+  const fixture = createFixture([]);
+  try {
+    const missing = runScrubClonedRemoteToken({
+      userDataDir: fixture.sourceUserDataDir,
+      realProjectRun: { userDataDir: fixture.sourceUserDataDir },
+    });
+    assert.deepEqual(missing, { result: false, logs: [], warnings: [] });
+    const notRealProject = runScrubClonedRemoteToken({ userDataDir: fixture.sourceUserDataDir, realProjectRun: null });
+    assert.deepEqual(notRealProject, { result: false, logs: [], warnings: [] });
+    // 幂等:抹过一次再抹(finally 出口 + exit 钩子双触发)= no-op
+    const withToken = createFixture(["remote-image-token.txt"]);
+    try {
+      assert.equal(runScrubClonedRemoteToken({ userDataDir: withToken.sourceUserDataDir, realProjectRun: { userDataDir: withToken.sourceUserDataDir } }).result, true);
+      assert.deepEqual(runScrubClonedRemoteToken({ userDataDir: withToken.sourceUserDataDir, realProjectRun: { userDataDir: withToken.sourceUserDataDir } }), { result: false, logs: [], warnings: [] });
+    } finally {
+      cleanup(withToken);
+    }
+  } finally {
+    cleanup(fixture);
+  }
+});
+
+test("1129 行为:抹除失败(unlink 抛错) → 返回 false、只警告、不抛", () => {
+  const fixture = createFixture(["remote-image-token.txt"]);
+  try {
+    const { result, logs, warnings } = runScrubClonedRemoteToken({
+      userDataDir: fixture.sourceUserDataDir,
+      realProjectRun: { userDataDir: fixture.sourceUserDataDir },
+      unlink: () => {
+        throw new Error("EACCES: unit-injected");
+      },
+    });
+    assert.equal(result, false);
+    assert.deepEqual(logs, []);
+    assert.equal(warnings.length, 1);
+    // 跨 realm:注入的错误造于本 realm,沙箱里 instanceof Error 判否 → 走 String()
+    // 多出 "Error: " 前缀;真实脚本同 realm 取 .message 无前缀。两种都认。
+    assert.match(warnings[0], /failed to scrub remote-image-token\.txt \(unit\): (Error: )?EACCES: unit-injected/);
+    assert.equal(existsSync(join(fixture.sourceComfyHome, "remote-image-token.txt")), true, "注入失败场令牌仍在(未假报已抹)");
+  } finally {
+    cleanup(fixture);
+  }
 });
