@@ -475,3 +475,44 @@
 - 本笔提交按路径=design/prd/implement 三档+research/p5-readings.md(新件 add -f)+research/r10-contrast-readings.md(§6 回写;信息「docs(trellis): 最终复测与终笔——AC16/18/AC11 收口(1129)」);shots/p5-*.png 六件在盘不提交(沿 p2/p3 截图先例,被 .gitignore 盖);他会话暂存件(shots-c17 三件)未吸入。
 - 记忆:storyboard-ui-in-comfyui-only-1128.md 执行态→终笔态;MEMORY.md 索引行同步。
 - 剩余候令/候做:AC11 命令三骨架修(`:255` 带宽+冷启预算,冒烟主人侧)、AC10 Win 腿(deploy-dual)、push 候令、build-mac 官方装机验收段候下次打包、第三至五期各候详设过审、C17 正式并入候详设;白名单外遗留同上节(my-video-ab-compare.js 三处无效 font 简写)。
+
+## AC11 收口记录(1129)
+
+> 上一节之后,`6a8d37d3a`(缩放探针内层 CDP 传输上限 10s→45s)入 HEAD,命令三获实弹首跑机会;本节为 AC11 终笔回写(prd 附注+记忆档同步)。
+
+**前置(探针员实测上报)**:HID 空闲 9434s≥120s 立即开跑;ioreg+pgrep 确认无其它 smoke/probe;输入报告 ok=true(apps/output/automation/background-workflow-project-current.json,终笔文书本轮亲读 ok=true/error=null)、探针脚本在位。
+
+**执行(探针员上报)**:命令与 ask 原样一致(apps/ 下,env -u 六代理变量+两 REPORT_PATH env,`node ./build/smoke/measure-workflow-zoom-performance.mjs`),rc=1——探针自驾装机 App(pid 48261)后失败退出。**未再超时**:未复现上节两跑同型的 `CDP Runtime.evaluate timed out`,旧根因修复生效;但 **0 轮即败**。
+
+### 三命令终态(AC11 汇总)
+
+| 命令 | 终态 | 依据 |
+|---|---|---|
+| ① `MANYYING_ALLOW_APP_LAUNCH=1 npm run verify:installed` | **GREEN**(10:07 包复跑;沿最终复测结论,本轮无新跑) | apps/output/automation/verify-installed-report.json(终笔文书亲读 ok=true/error=null,1129 10:27) |
+| ② `npm run smoke:workflow:background:project` | **ok=true**(78bddb1d 后实弹跑;1129 10:36 件,兼作命令三输入) | apps/output/automation/background-workflow-project-current.json(亲读 ok=true/error=null) |
+| ③ `node ./build/smoke/measure-workflow-zoom-performance.mjs` | **未过:实弹已执行、未再超时,0 轮即败** | apps/output/automation/workflow-zoom-performance-current.json(passed=false、rounds=[]) |
+
+### 根修链(两笔已入 HEAD,本轮验证其效力)
+
+- `78bddb1d`(1129 未过收尾):冒烟六层——17595 孤儿 sidecar 口卫生(镜像 App reclaim 语义)+克隆补 python 运行时/引擎路由/manifest+sidecar 预热+storyboards 裁章(快照 500 上限)+判据对齐 1120 画布契约+陈引用/CDN 离线降级计数;实弹两跑 ok=true(命令二由此转过,本役第三跑作输入仍 ok=true)。
+- `6a8d37d3a`(1129 命令三根修):`measure-workflow-zoom-performance.mjs:255` CDP send 内层传输上限 10_000→45_000 ms(终笔文书亲读 diff),盖住外层 evaluate 35s 与冷启 ~12.5s。**本轮实证生效**:未再超时,失败模式从「首个导航求值撞内层 10s 硬顶」后移到「导航从未进入画布」。
+
+### 探针读数(报表=apps/output/automation/workflow-zoom-performance-current.json,generatedAt 2026-11-29T03:35:37Z,自驾装机 App pid 48261;四判据逐项抄自该件)
+
+- 总体:`passed=false`;`rounds=[]`(**0 轮即败**);`navigation=null`、`cloneEvidence=null`、`initialEvidence=null`;`aggregate.frameIntervalCount=0`。
+- `error`:`Workflow navigation was not available. bridge=false controls=["项目","设置","管理","导入项目","新建项目","道劫/Users/…/MA2026年11月21日","项目"] body="…漫影工作室小说故事核剧本场次分镜镜头素材资产剪辑成片…我的项目共 1 个项目…"`——**导航从未进入画布**,页面停项目列表。
+
+| 判据 | 报表字段(原文) | 读数 |
+|---|---|---|
+| transparentRatio | `rounds=[]`(`visualPixelThresholds.transparentRatio=0` 为阈值非读数) | **无读数**(0 轮) |
+| maximumNearBlackBandHeightCss | `rounds=[]`(`visualPixelThresholds.maximumNearBlackBandHeightCss=0` 为阈值非读数) | **无读数**(0 轮) |
+| geometryFailureReasons | `evidenceFailureReasons=[]` | 空表=初始证据未采集(导航未成),非「零失败达标」 |
+| frameIntervalsOver100Ms | `aggregate.frameIntervalsOver100Ms=0` 且 `frameIntervalCount=0` | 空转零,非达标 |
+
+判:**AC11 仍留未勾**——命令三实弹已越「超时」关(根修链两笔均实证生效),卡点后移=探针导航从未进入画布(bridge=false、页面停项目列表)。命令二对同一克隆四阶段 ready 且 chapter001 后台点穿 ok=true,提示卡点在探针自身的导航驱动段(冒烟骨架侧)而非克隆/产品链——**归属未定谳**,修法留冒烟主人侧。
+
+### 账面与本笔
+
+- prd.md:AC11 追加 1129 收口注(留未勾);记忆档 storyboard-ui-in-comfyui-only-1128.md 执行态→AC11 收口终态;MEMORY.md 索引行同步。
+- 本笔提交按路径=prd.md/implement.md 两任务档(信息「docs(trellis): AC11 收口——三命令终态与探针读数(1129)」);他会话暂存件(.trellis/workspace 两件)不吸入。
+- 剩余候令/候做:AC11 命令三导航段修(冒烟主人侧)、AC10 Win 腿(deploy-dual)、push 候令、build-mac 官方装机验收段候下次打包、三五期详设/C17 并入候审、my-video-ab-compare.js 三处无效 font 简写。
