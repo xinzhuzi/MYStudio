@@ -410,19 +410,38 @@ function openStoryboardStageExpression() {
           stageClick: { clicked: false, text: '分镜视频生成 already active' },
         };
       }
-      const switcher = await waitFor(() => interactive().find((node) => normalize(node).includes('切换阶段')));
-      if (!activate(switcher)) throw new Error('Workflow stage switcher was not available.');
-      const storyboardStage = await waitFor(
-        () => interactive().find((node) => normalize(node).includes('分镜视频生成')),
-        20_000,
-      );
-      if (!activate(storyboardStage)) {
+      // 1129 AC11:旧「切换阶段」页内文本控件已随 1120 悬浮球面板退役(阶段清单在球内条件
+      // 渲染,不点球页面上找不到),且画布冷启(引擎拉起+水合)实测分钟级,8s 快查必假阴。
+      // 对齐冒烟 78bddb1d 同款契约:优先 smoke 桥直设阶段;桥不在走可见路径(点
+      // [data-workflow-orb]→展开 stages 区→点「分镜视频生成」);冷预算 180s 等画布就绪。
+      const smokeBridge = window.mystudioWorkflowSmoke;
+      let stageClick = { clicked: false, text: 'cold-start canvas ready' };
+      if (smokeBridge?.setWorkflowStage) {
+        const changed = await smokeBridge.setWorkflowStage('storyboard');
+        stageClick = { clicked: Boolean(changed), text: changed ? 'bridge:storyboard' : '' };
+      } else {
+        const orb = await waitFor(() => document.querySelector('[data-workflow-orb]'), 8_000);
+        if (!activate(orb)) throw new Error('Workflow stage switcher was not available.');
+        await wait(400);
+        const stagesSection = document.querySelector('[data-orb-section="stages"]');
+        if (stagesSection && stagesSection.getAttribute('data-state') === 'closed') {
+          activate(stagesSection.querySelector('button'));
+          await wait(400);
+        }
+        const stageMenuItem = await waitFor(
+          () => Array.from(document.querySelectorAll('[data-orb-stage-item]'))
+            .find((node) => normalize(node).includes('分镜视频生成')),
+          4_000,
+        );
+        if (!activate(stageMenuItem)) throw new Error('Workflow stage switcher was not available.');
+        stageClick = { clicked: true, text: normalize(stageMenuItem) };
+      }
+      if (!await waitFor(canvasReady, 180_000)) {
         const visibleControls = interactive().map((node) => normalize(node)).filter(Boolean).slice(0, 32);
         const bodyPreview = normalize(document.body).slice(0, 700);
-        throw new Error('The 分镜视频生成 stage was not available. controls=' + JSON.stringify(visibleControls) + ' body=' + JSON.stringify(bodyPreview));
+        throw new Error('Workflow canvas was not ready after stage switch (cold budget 180s). controls=' + JSON.stringify(visibleControls) + ' body=' + JSON.stringify(bodyPreview));
       }
-      await waitFor(canvasReady);
-      return { projectClick, workflowClick, stageClick: { clicked: true, text: normalize(storyboardStage) } };
+      return { projectClick, workflowClick, stageClick };
     }
     return {
       projectClick,
