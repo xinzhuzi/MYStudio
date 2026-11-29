@@ -439,3 +439,39 @@
 - r10-contrast-readings.md 已随 `5a1e7e3ae` 入库,本轮无未提交改动;p4-readings.md 不存在(复测未出读数),无从提交——如实记。
 - 记忆:storyboard-ui-in-comfyui-only-1128.md 执行态→未过收尾态;MEMORY.md 索引行同步。
 - 剩余候做:AC16/AC18 装机面活复测(读数落 p4-readings.md/r10 活值表)、AC11 命令一(10:07 新包)复跑+命令三缩放探针、AC10 Win 腿(deploy-dual)、push 候令、第三至五期各候详设过审、C17 正式并入候详设;另样式工如实上报的白名单外同族项=my-video-ab-compare.js:85/:88/:93 三处 `font:700 10px/1 inherit` 同款无效简写(且写死 10px),留下轮处置。
+
+## 最终复测记录(2026-11-29;工作流=workflow-exec-phase5.ts,终笔文书回写)
+
+上节「剩余候做」前三件(AC16/AC18 装机面活复测、AC11 命令一新包复跑+命令三)本轮复测员在装机实物上全部执行;读数=research/p5-readings.md、r10-contrast-readings.md §6、shots/p5-*.png 六件。
+
+### 装机实物定谳(10:07 包)
+
+- **md5**:装机 Resources seed 四件逐件 ==仓库工作树——stage-node.js `d7ce7a64`/theme.js `912eec8e`/daoyan/picker.js `f9dba9f`/stage-ui/detail.js `df75afe8`(复测员本轮实测,=1129 收尾文书亲核同款结论)。
+- **特征串**:装机包实查——picker `ensureStyle()`×3、stage-node.js:76/:134/:146/:177 四处 `.75/.8` 新透明度、`font-weight:600` 拆句 16 处,全在。
+- **远端引擎对齐(本轮偏差,如实记)**:webview 从远端引擎 192.168.0.101:17000 取 `/extensions/my-nodes/*`,引擎侧原为 06:37 旧版(47/55 件失配);按 implement.md:337 先例(队列双空时局域网推送+备份)对齐,但本轮队列连续单件流(有界等 4 分钟无双空窗口),裁定只推 **web 静态件**(python 作业期不消费、按请求读盘,不动 python、不重启引擎):旧树备份 `E:\IP\tmp\my-nodes-web-bak-1129`,推送后 HTTP 口 55 件 md5 全量复核 **0 失配**,在跑单未受扰。未等双空属偏差,已记档。
+- **build-mac 官方装机验收段:两次 TLS 断连,按「同一思路失败两次就停」停手**——装机实物已最新(上两条实证),不阻塞账面;候网络窗口随下次打包自然补上(编排 notCovered 同记)。
+
+### 复测逐条(实例=自起 9397,HID 空闲 4869s 达标;存盘前后双快照,收摊 `open -a` 恢复)
+
+| AC | 判定 | 要点(全表=p5-readings.md / r10 §6) |
+|---|---|---|
+| AC16 | **通过** | p3 两根因装机面全转绿:①picker 统一壳活文档 `style#daoyan-picker-style` 在场(2062 字),`.dy-pk-item small`=11px×200 处(改前 10.8333×160)、`.dy-pk-btn`=12px/600(改前 13);②七类节点+detail 双模+picker `<11px` 全扫均 0,节点面三档 13/12/11 与 p3 一致无回退;③六处 font 拆句计算值全落地(`.ms-btn` 12px/600×27、textarea 13/400、fab 14/600、detail 三处 12/600;改前全落无效串继承 13/400)。弹层逐处口径:修复位全活读,video/image-feed 非修复位维持 p3 读数(11px ✓/不可达,p5 附注 3) |
+| AC18 | **通过** | ①四处活测 **4.69/5.39/5.24/5.00** 全 ≥4.5(r10 §6 活测表):合成背景与 p3 真机实测逐点相同、与 §3 复算差 ≤1——活测/复算/改前三方互证闭合;②dim 面两处换档活证:解析色=color(srgb 1 1 1/0.55)=`--my-text-2` 非 dim 35%,探针比值 5.55/6.11(宿主=画布层探针、侧栏本视图不渲染,带注记),dim 定义槽+`--my-text-2`=55% 均在案 |
+| AC11 | **未过** | 命令一过、命令二过、命令三未过(下表);卡点=冒烟骨架侧 CDP 内层超时,非产品缺口 |
+
+### AC11 三命令终态
+
+| 命令 | 终态 | 依据 |
+|---|---|---|
+| ① `MANYYING_ALLOW_APP_LAUNCH=1 npm run verify:installed`(apps/ 下) | **EXIT=0 GREEN**(对 10:07 新包) | 汇总 `shasum=EQUAL, manuals=EQUAL, smoke=passed`(routes=6/workflowE2E=ok/…/whiteRatio=0.000;webviewStartup=skipped 按设计)+Launch Services 双击式启动复核(alive pid=8910→quit);报告 apps/output/automation/verify-installed-report.json——上轮留的「最新包缺命令一复跑」已补 |
+| ② `MYSTUDIO_BACKGROUND_WORKFLOW_REPORT_PATH=… npm run smoke:workflow:background:project` | **EXIT=0,ok=true**(78bddb1d 后第三跑) | 四阶段全 ready(storyboards=19/videoCandidates=7)、chapter001 后台点穿(derivedAssets=3)、前台违例=false、tracks 漂移 25.4s 数据侧记录不拦;报告 apps/output/automation/background-workflow-project-current.json ok=true、error=null |
+| ③ `node ./build/smoke/measure-workflow-zoom-performance.mjs` | **两跑同型 FAILED,无读数** | 均为 `CDP Runtime.evaluate timed out after 10000ms`,报表 rounds=0、四判据无读数,两击律停。根因定谳(先读探针自弃日志+克隆 diagnostics-2026-11-29.jsonl)=**骨架侧**:`:255` CDP send 内层 10s 超时先于外层 35s(:272)与 waitFor 20s(:334)触发;真项目克隆冷启「舞台就绪」实测 ~12.5s(命令二同克隆 sidecar prewarm 10:34:59→stage manuals 10:35:11)>10s ⇒ 首个导航求值必撞;渲染进程 +10.4~10.5s 被杀两跑同型。该路径史上首次真正越门执行(p3 被输入门禁拦、1129 收尾无报表),首跑即暴露骨架缺口——与 78bddb1d 给命令二的「冷拓扑预算」同类处置未及命令三。修法建议(不在复测职权内,留冒烟主人侧):`:255` 对长求值放宽带外,同款冷启预算 |
+
+判:AC11 仍未过——命令三缩放探针四判据(transparentRatio/maximumNearBlackBandHeightCss/geometryFailureReasons/frameIntervalsOver100Ms)无读数;修法属冒烟骨架侧(apps/build/smoke/),非产品代码。
+
+### 账面与剩余
+
+- design.md §9.5:**AC16/AC18 勾选**+最终复测注(证据=p5-readings §1/§2+r10 §6 活测表);prd.md:**AC11 留未勾**+最终复测注。第一期 13 条至此勾 12(唯 AC10 Win 腿+AC11 留;AC10 Mac 腿早已过)。
+- 本笔提交按路径=design/prd/implement 三档+research/p5-readings.md(新件 add -f)+research/r10-contrast-readings.md(§6 回写;信息「docs(trellis): 最终复测与终笔——AC16/18/AC11 收口(1129)」);shots/p5-*.png 六件在盘不提交(沿 p2/p3 截图先例,被 .gitignore 盖);他会话暂存件(shots-c17 三件)未吸入。
+- 记忆:storyboard-ui-in-comfyui-only-1128.md 执行态→终笔态;MEMORY.md 索引行同步。
+- 剩余候令/候做:AC11 命令三骨架修(`:255` 带宽+冷启预算,冒烟主人侧)、AC10 Win 腿(deploy-dual)、push 候令、build-mac 官方装机验收段候下次打包、第三至五期各候详设过审、C17 正式并入候详设;白名单外遗留同上节(my-video-ab-compare.js 三处无效 font 简写)。
