@@ -570,3 +570,101 @@ IP/MA 成为只进不退 git 仓,私有远端 zhuhaichenjin/MA;7 段首推 56,61
 ### Status
 
 [OK] **Completed**
+
+
+## Session 155: Sage 任务档复核修订(11-28-sage-node-usage + 安装役归档件)
+<!-- trellis-session: v=2 fp=dc965de3b6f0b1b7 -->
+
+**Date**: 2026-11-28
+**Task**: Sage 任务档复核修订(11-28-sage-node-usage + 安装役归档件)
+**Branch**: `main`
+
+### Summary
+
+逐条对实物复核两份 Sage 任务档:推翻 8 处结论(15.1→9.0s 为冷热混淆,热态复测仅快 2%;三采可接节点;LowVRAM 可叠加;KJ 加载器懒加载等)、补整块缺失(副作用面、库内 4 件带激活开关的工作流)、引用逐个开原件(撤 2 条不实、6 条未核);安装役归档 prd 补证据指针与三条范围变更;更正本会话此前日志里「S4 对照 15.1s vs Sage 9.0s」的说法——该对比无效
+
+### Git Commits
+
+(No commits - planning session)
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 156: Sage 试点执行与收尾(11-28-sage-node-usage)
+<!-- trellis-session: v=2 fp=d6c6405aba33190e -->
+
+**Date**: 2026-11-28
+**Task**: Sage 试点执行与收尾(11-28-sage-node-usage)
+**Branch**: `main`
+
+### Summary
+
+按用户令执行 design 首荐试点:重启引擎(横幅 SageAttention ✅)、修复本机缺失的 EngineDurable 守护任务、SeedVR2 sageattn_2 对拍(sdpa 457.3s vs sage 456.1s 打平、零回退警告=真生效、同模式重跑字节确定)——超分段亦无可感知提速,瓶颈在 36 块 PCIe 交换;裁定库内 4 件带开关工作流保持现状;排障三雷入档(/upload/video 不存在、真身 input=ComfyUI\input、容器需 H.264);对照视频拉回 apps/output/sage-1128/,临时件已清
+
+### Git Commits
+
+(No commits - planning session)
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 157: Sage 役终局:全线维持现状裁定+归档 11-28-sage-node-usage
+<!-- trellis-session: v=2 fp=a47edaf4d045d6cf -->
+
+**Date**: 2026-11-28
+**Task**: Sage 役终局:全线维持现状裁定+归档 11-28-sage-node-usage
+**Branch**: `main`
+
+### Summary
+
+用户裁定全线维持现状并令归档;核实本会话零工作流改动(工作树 4 件 qi21 域 M 属他会话在途,证据=开场快照无它们+11:07 他会话提交);补建 implement.md 后机检①转绿,预检 A1-A5+Target VERIFIED 落档,任务归档至 .trellis/tasks/archive/2026-11/11-28-sage-node-usage
+
+### Git Commits
+
+(No commits - planning session)
+
+### Status
+
+[OK] **Completed**
+
+
+## Session 158: 冒烟克隆泄漏收尾(出口自删+删前留证+启动清扫+共用 terminateSpawnedApp 根修)并归档 403 役
+<!-- trellis-session: v=2 fp=6bd28f8a3debb412 -->
+
+**Date**: 2026-11-30
+**Task**: 冒烟克隆泄漏收尾(出口自删+删前留证+启动清扫+共用 terminateSpawnedApp 根修)并归档 403 役
+**Branch**: `main`
+
+### Summary
+
+接力会话。真项目冒烟克隆不再泄漏:出口钩子先抹凭据再整删克隆、删前把 logs/ 与成片拷到报告旁、启动清扫陈旧克隆(6 小时+单例锁 PID+按路径查进程)、App 还活着不抹不删、信号出口先收 App;根因(收 App 的 terminateSpawnedApp 发完 SIGKILL 就返回)修在共用模块。归档前发现独立复核员 22:30 轮留给本会话两条未处理(尾随斜杠绕过路径校验→先 resolve;契约硬化),已补修。403 役归档门禁 A1–A5 通过,Target 三态已报;复核员未对本会话两笔提交做增量复核(依据用户指令+自测证据归档)。multi-AI precheck: pass
+
+### Main Changes
+
+- run-visible-workflow-smoke.mjs:出口自删补全/留证/启动清扫/在用守卫/信号拆除;smoke-process-lifecycle.mjs:terminateSpawnedApp SIGKILL 后等真退、返回是否已退、可注入
+- 记录件 clone-cleanup.md、错题集 SRC-12/13+TOOL-13、技能文档 AC6 一句、403 役 PRD 与 task.json 归档前处置、另一在办任务 implement.jsonl 的路径随迁
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `8bd87fb1e` | fix(smoke): 真项目冒烟克隆泄漏收尾——出口自删补全+删前留证+启动清扫;根修共用 terminateSpawnedApp(SIGKILL 后等进程真退)(1129) |
+| `29007f8d7` | docs(trellis,错题集): 冒烟克隆泄漏收尾记录——403 役「已知边界 7」补指针+独立记录件 clone-cleanup.md(落地内容/实拍纠正/七条出口真机实弹/取舍/自我更正/落地记录);错题集追加 SRC-12(夹具照想象搭、静态全绿就信:单例锁位置照简报写、收 App 不等真退)、SRC-13(判别账「不实」之前没读那句话的出处)、TOOL-13(覆盖正在执行的脚本、rm -rf 清自建夹具),计数 67→70(1129) |
+| `db57f1add` | docs(trellis): 冒烟克隆泄漏收尾记录补检更正——clone-cleanup.md 两处过期说法改正(GitNexus 条仍写未提交/PARTIAL/waitForProcessExit;「文档」取舍条仍写只改一处文档),补文档提交号 29007f8d7 与两条免 App 出口在已提交字节上的复验读数(spawn EACCES、克隆函数建目录后抛错均 clone removed、目录数 1→1)(1129) |
+| `655220ca7` | fix(smoke): 403 役独立复核员 22:30 轮留给本会话的两条补修——克隆删除前先 resolve 规范化路径(带尾随斜杠时 lstat 跟随末级符号链接,「非符号链接」校验形同虚设、rmSync 会删到链接目标里;本机实测属实)+ 契约硬化(留证整替的 rmSync 目标逐个钉住;「钩子是顶层语句」改按花括号深度钉;钩子块 if 条件恰为 runRealProject)(1129/1130) |
+
+### Testing
+
+- [OK] 冒烟契约 26 例、共用模块 13 例两通道全绿;突变 46 个全红;build-scripts 字面钉 0 丢失;钩子三样绿;鉴权套件 HEAD 导出树 160 过;真机:正常退出(通过与失败场)、SIGTERM、SIGKILL→孤儿→清扫、守卫中止、克隆函数抛错、spawn EACCES,每发克隆目录数回到基线 1
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 未推送(本会话 5 笔,推送按用户令);共用 terminateSpawnedApp 的其他调用方未逐一真机实跑,smoke-desktop 下次打包时验到;第二块画布 30 秒未就绪属另案任务 11-29-smoke-second-canvas-coldstart-timeout

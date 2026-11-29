@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 154
-- **Last Active**: 2026-11-28
+- **Total Sessions**: 158
+- **Last Active**: 2026-11-30
 <!-- @@@/auto:current-status -->
 
 ---
@@ -22,7 +22,7 @@
 | `journal-1104-h3-4k-tessera.md` | ~64 | Archived |
 | `journal-1104-h3-multisample-shootout.md` | ~63 | Archived |
 | `journal-1104-h3-multisample-shoutout.md` | ~10 | Archived |
-| `journal-3.md` | ~572 | Active |
+| `journal-3.md` | ~670 | Active |
 | `journal-2.md` | ~1987 | Archived |
 | `journal-1.md` | ~1997 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -34,6 +34,10 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 158 | 2026-11-30 | 冒烟克隆泄漏收尾(出口自删+删前留证+启动清扫+共用 terminateSpawnedApp 根修)并归档 403 役 | `8bd87fb1e`, `29007f8d7`, `db57f1add`, `655220ca7` | `main` |
+| 157 | 2026-11-28 | Sage 役终局:全线维持现状裁定+归档 11-28-sage-node-usage | - | `main` |
+| 156 | 2026-11-28 | Sage 试点执行与收尾(11-28-sage-node-usage) | - | `main` |
+| 155 | 2026-11-28 | Sage 任务档复核修订(11-28-sage-node-usage + 安装役归档件) | - | `main` |
 | 154 | 2026-11-28 | IP/MA 数据家 git 备份仓建立、首推 cnb、清理删除与忽略加固(任务 11-28-ip-ma-cnb-git-repo) | `8419ec9cb`, `305f80e46` | `main` |
 | 153 | 2026-11-28 | Windows 引擎 SageAttention 装成役收尾(11-28-win-sage-install) | `dd4964117` | `main` |
 | 152 | 2026-11-28 | 11-28-mac-development-signing 归档 | - | `main` |
