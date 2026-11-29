@@ -661,3 +661,23 @@ describe("VisualContinuityReviewPanel 全屏预览", () => {
     expect(screen.queryByRole("dialog", { name: "图片全屏预览" })).toBeNull();
   });
 });
+
+// 1129 冒烟实弹暴露:盘上旧审核记录没有后加的 checks/evidencePaths 数组,
+// ReviewEvidenceSummary 直接 .map 即抛 TypeError 被错误边界接住(整页白)。
+describe("1129 ReviewEvidenceSummary 容忍旧审核记录缺数组字段", () => {
+  it("renders evidence summary without crashing when check arrays are absent", () => {
+    const legacy = {
+      ...storyboard(1),
+      visualReview: { status: "approved" as const, reviewedAt: Date.now(), textWatermarkCheck: { passed: true } },
+    } as unknown as StoryboardItem;
+    const { container } = render(
+      <VisualContinuityReviewPanel
+        storyboards={[legacy]}
+        continuityAssetVersions={continuityVersions()}
+        onReview={vi.fn()}
+        onReviewAsset={vi.fn()}
+      />,
+    );
+    expect(container.querySelector('[aria-label="当前镜审核证据"]')).not.toBeNull();
+  });
+});

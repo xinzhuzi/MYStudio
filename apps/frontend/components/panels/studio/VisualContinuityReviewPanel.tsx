@@ -750,14 +750,15 @@ function ReviewEvidenceSummary({
       </section>
     );
   }
+  // 1129:盘上旧审核记录没有后加的 checks/evidencePaths 数组——逐数组缺省,不再整页白
   const checks: Array<{ label: string; passed: boolean }> = [
-    ...review.characterChecks.map((check) => ({ label: `角色 ${check.characterId}`, ...check })),
-    ...review.sceneChecks.map((check) => ({ label: `场景 ${check.sceneVersionId}`, ...check })),
-    ...review.propChecks.map((check) => ({ label: `道具 ${check.assetId}`, ...check })),
-    ...review.transitionChecks.map((check) => ({ label: `转场 ${check.previousStoryboardId ?? "上一镜"}`, ...check })),
+    ...(review.characterChecks ?? []).map((check) => ({ label: `角色 ${check.characterId}`, ...check })),
+    ...(review.sceneChecks ?? []).map((check) => ({ label: `场景 ${check.sceneVersionId}`, ...check })),
+    ...(review.propChecks ?? []).map((check) => ({ label: `道具 ${check.assetId}`, ...check })),
+    ...(review.transitionChecks ?? []).map((check) => ({ label: `转场 ${check.previousStoryboardId ?? "上一镜"}`, ...check })),
     { label: "文字与水印", ...review.textWatermarkCheck },
   ];
-  const evidencePaths = review.evidencePaths.map((path) => path.trim()).filter(Boolean);
+  const evidencePaths = (review.evidencePaths ?? []).map((path) => path.trim()).filter(Boolean);
   const passedChecks = checks.filter((check) => check.passed).length;
   const reviewedAt = review.reviewedAt && Number.isFinite(review.reviewedAt)
     ? new Date(review.reviewedAt).toLocaleString("zh-CN")
