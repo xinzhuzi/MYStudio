@@ -127,3 +127,94 @@ export async function terminatePidsPrecisely(
   );
   return targets;
 }
+
+// ── 1129 AC11 403 根修:冒烟侧 image-gen sidecar 固定口(17595)卫生 ──
+// 定谳(trellis 11-28 p3-readings §6.2):真项目冒烟(后台模式)应用阶段
+// webview/renderer 对 POST /comfy/bridge/reference 吃 403 ×2356——进门闸=
+// server.py _authorized() 拒绝。根因链:①真项目克隆 userData 不含
+// python/profiles/image-gen/config.json → 冒烟 App 实例令牌恒为临时新生;
+// ②App 控制器 setup()/startServer() 开头对 17595 的 /health 无鉴权直通即
+// 收编当 running(image-gen-runtime-controller.ts fetchHealth 路径)——凡跑前
+// 口上立着旧 sidecar(前跑 App 被 SIGKILL 遗孤/装机 App 残留/手工终端起服),
+// 冒烟令牌必 ≠ 旧令牌 → 一切鉴权路由恒 403,步骤工作流等待条件永不满足至
+// 185s 总超时(分镜保鲜 5s tick 重试放大成风暴)。冒烟侧修法=镜像 App 自带
+// reclaimOrphanSidecarPort 语义(image-gen-runtime-controller.ts):只精收
+// 命令行含 image_gen.main 的监听者,不盲杀;非 image_gen 进程占口=上报中止
+// 留人处置。进程触碰(run/isAlive/delay)全部依赖注入,零真实进程可测。
+
+/** 生图 sidecar 固定口(App 侧 LOCAL_IMAGE_PORT 同值;仅冒烟侧用)。 */
+export const IMAGE_GEN_SIDECAR_PORT = 17595;
+
+/** lsof -nP -iTCP:<port> -sTCP:LISTEN stdout → 监听 pid 数组(去重保序)。
+ * 表头行(COMMAND PID …)第二列非数字自然剔除;脏行/非正整数剔除。 */
+export function parseLsofListenPids(stdout) {
+  const seen = new Set();
+  for (const line of String(stdout ?? "").split("\n")) {
+    const pid = Number((line.trim().split(/\s+/) || [])[1]);
+    if (Number.isInteger(pid) && pid > 0 && !seen.has(pid)) seen.add(pid);
+  }
+  return [...seen];
+}
+
+/** 17595 占口者分类(注入 run;默认真跑 lsof+ps)。
+ * sidecarPids=命令行含 image_gen.main 的占口者(sidecar 本尊,可精收);
+ * foreignPids=ps 可查命令行但非 image_gen 的占口者(不明进程,禁杀);
+ * lsof 与 ps 之间自行退出者归入哪边都不算(race 无害)。 */
+export function classifyImageGenPortHolders({
+  port = IMAGE_GEN_SIDECAR_PORT,
+  run,
+} = {}) {
+  const exec = run ?? ((cmd, args) => spawnSync(cmd, args, { encoding: "utf8" }));
+  const probe = exec("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN"]);
+  const pids = parseLsofListenPids(probe?.stdout);
+  const sidecarPids = [];
+  const foreignPids = [];
+  for (const pid of pids) {
+    let command = "";
+    try {
+      const ps = exec("ps", ["-p", String(pid), "-o", "command="]);
+      command = String(ps?.stdout || "");
+    } catch {
+      command = ""; // lsof 与 ps 之间进程自行退出——无需处理
+    }
+    if (command.includes("image_gen.main")) sidecarPids.push(pid);
+    else if (command.trim()) foreignPids.push(pid);
+  }
+  return { sidecarPids, foreignPids };
+}
+
+/** 精收 17595 上的孤儿 image_gen sidecar(CONT 唤醒→TERM→宽限→KILL,
+ * 镜像 App reclaimOrphanSidecarPort 语义;复用 terminatePidsPrecisely)。
+ * 返回 {terminated, survivors, foreignPids}:survivors=收刀后仍占口的
+ * sidecar(顽固孤儿);foreignPids=非 image_gen 占口者(原样上报,不动刀)。 */
+export async function reclaimOrphanImageGenSidecarPort({
+  port = IMAGE_GEN_SIDECAR_PORT,
+  run,
+  isAlive,
+  delay,
+  logPrefix = "[smoke]",
+} = {}) {
+  const exec = run ?? ((cmd, args) => spawnSync(cmd, args, { encoding: "utf8" }));
+  const before = classifyImageGenPortHolders({ port, run: exec });
+  if (before.sidecarPids.length === 0) {
+    return { terminated: [], survivors: [], foreignPids: before.foreignPids };
+  }
+  // SIGSTOP 冻结的孤儿收不到 SIGTERM——先 CONT 唤醒(App 同款)
+  for (const pid of before.sidecarPids) {
+    try {
+      exec("kill", ["-CONT", String(pid)]);
+    } catch {
+      /* 可选:竞态已退 */
+    }
+  }
+  const terminateOptions = { run: exec, logPrefix };
+  if (isAlive) terminateOptions.isAlive = isAlive;
+  if (delay) terminateOptions.delay = delay;
+  await terminatePidsPrecisely(before.sidecarPids, terminateOptions);
+  const after = classifyImageGenPortHolders({ port, run: exec });
+  return {
+    terminated: before.sidecarPids,
+    survivors: after.sidecarPids,
+    foreignPids: after.foreignPids,
+  };
+}

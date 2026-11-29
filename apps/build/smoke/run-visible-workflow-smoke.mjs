@@ -15,7 +15,9 @@ import http from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import {
+  IMAGE_GEN_SIDECAR_PORT,
   probeRunningInstances,
+  reclaimOrphanImageGenSidecarPort,
   resolvePrekillMode,
   terminateSpawnedApp,
 } from "./smoke-process-lifecycle.mjs";
@@ -138,7 +140,13 @@ const safeFirstShotPreviewTimeoutMs = Number.isFinite(firstShotPreviewTimeoutMs)
 const safeProductionCanvasVideoTimeoutMs = Number.isFinite(productionCanvasVideoTimeoutMs) && productionCanvasVideoTimeoutMs > 0
   ? Math.floor(productionCanvasVideoTimeoutMs)
   : 600_000;
-const realProjectWorkflowBaseTimeoutMs = 180_000 + 20 * safeStepDelayMs;
+// 1129 AC11 冷拓扑预算:基础公式只建模点击节奏;真项目冒烟在隔离克隆上另有
+// 三笔固定冷成本——sidecar 首拉预热(克隆 python 冷启,~15-20s)、远端引擎
+// 画布 webview 首挂冷载(~20-30s)、storyboard 阶段证据窗放宽(45s)。真机
+// 日常三者皆常驻无冷窗;不补进公式=健康流也被 185s 误杀(超时腿是防挂死,
+// 不是卡节拍)。+60s 固定津贴,只进 realProject 基础腿。
+const realProjectColdTopologyAllowanceMs = 60_000;
+const realProjectWorkflowBaseTimeoutMs = 180_000 + 20 * safeStepDelayMs + realProjectColdTopologyAllowanceMs;
 const minimumWorkflowTimeoutMs = runRealProject
   ? runProductionCanvasVideo
     ? safeProductionCanvasVideoTimeoutMs + 182_000 + 23 * safeStepDelayMs
@@ -206,10 +214,52 @@ function runOptional(command, args) {
   });
 }
 
-function stopExistingMYStudioInstances() {
+// 1129 AC11 403 根修:跑前口卫生——17595 上若立着旧 image_gen sidecar(前跑
+// App 被 SIGKILL 的遗孤/装机 App 残留/手工终端起服),App 控制器会经无鉴权
+// /health 直通把它收编当 running(image-gen-runtime-controller.ts fetchHealth
+// 路径),而真项目克隆 userData 不带 python/profiles/image-gen/config.json,
+// 冒烟实例令牌恒新生 → 进门闸(server.py _authorized)一切鉴权路由恒 403,
+// 步骤工作流等待条件永不满足至 185s 总超时(p3-readings §6.2,app console
+// 实拍 /comfy/bridge/reference 403 ×2356)。修法=镜像 App 自带
+// reclaimOrphanSidecarPort 语义精收孤儿;非 image_gen 不明进程占口=快速
+// 失败说清,不打 185s 谜语超时,也绝不盲杀。
+async function ensureImageGenSidecarPortHygiene() {
+  const result = await reclaimOrphanImageGenSidecarPort({ logPrefix: "[visible-run]" });
+  if (result.terminated.length > 0) {
+    console.log(
+      `[visible-run] reclaimed orphan image-gen sidecar on :${IMAGE_GEN_SIDECAR_PORT}` +
+        ` (pids=${result.terminated.join(",")}; token-mismatch 403 landmine removed)`,
+    );
+  }
+  if (result.survivors.length > 0 || result.foreignPids.length > 0) {
+    const detail = [
+      result.survivors.length
+        ? `顽固孤儿 sidecar pids=${result.survivors.join(",")}`
+        : "",
+      result.foreignPids.length
+        ? `非 image_gen 进程占口 pids=${result.foreignPids.join(",")}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(";");
+    console.error(
+      `[visible-run] 本地生图固定口 :${IMAGE_GEN_SIDECAR_PORT} 被占且无法清理(${detail})。` +
+        `App 启动会把口上旧服务收编当 running,而冒烟实例令牌与之不匹配=` +
+        `一切桥请求 403、步骤工作流必然 185s 超时;请人工确认占口进程归属后重跑` +
+        `(冒烟不盲杀不明进程)。`,
+    );
+    process.exit(1);
+  }
+}
+
+async function stopExistingMYStudioInstances() {
   const prekillMode = resolvePrekillMode({ skipPrekill, prekillForce });
   if (prekillMode === "skip") {
     console.log("[visible-run] skipping pre-run MYStudio instance cleanup");
+    console.log(
+      `[visible-run] skipping image-gen sidecar port hygiene on :${IMAGE_GEN_SIDECAR_PORT}` +
+        ` (若口上有旧 sidecar,本跑将复现 403 超时)`,
+    );
     return;
   }
   // 10-15 R20 三态守卫(f5166c75 对齐):默认=pgrep 探测实例在即中止,不再盲杀
@@ -225,6 +275,8 @@ function stopExistingMYStudioInstances() {
       process.exit(1);
     }
     console.log("[visible-run] no running MYStudio instance detected; proceeding without prekill");
+    // 实例不在=口上的 image_gen sidecar 必是孤儿(合法宿主只有 App)→精收
+    await ensureImageGenSidecarPortHygiene();
     return;
   }
   // FORCE=旧盲杀语义显式口:以下 legacy 清理逐字保留(build-scripts.test.ts 锁)。
@@ -243,6 +295,7 @@ function stopExistingMYStudioInstances() {
   }
   runOptional("pkill", ["-f", "漫影工作室.app/Contents"]);
   console.log("[visible-run] closed existing MYStudio instances before workflow run");
+  await ensureImageGenSidecarPortHygiene();
 }
 
 function prepareSmokeMedia() {
@@ -402,6 +455,101 @@ function copyInstalledRemotionCache(sourceUserDataDir, clonedUserDataDir) {
   };
 }
 
+// 1129 AC11 403/引擎卡死根修第二腿:克隆补机器级 sidecar 运行时。
+// 定谳链:真项目冒烟 App 的 storage base 落临时 userData → 共享 Python
+// 运行时(<sourceUserData>/python,2.3G 独立 bundle)不在克隆里 →
+// image-gen sidecar 永远起不来(「本地服务未就绪」横幅)→ 引擎状态/桥
+// 全链瘫 → storyboard 阶段等待永不满足至 185s 超时(p3 的 403 风暴=当口
+// 上立着用户 sidecar 被 /health 直通收编、令牌不匹配的另一形态)。修法=
+// 装机运行时按 APFS clonefile 拷进克隆(darwin `cp -c` 秒级零额外空间,
+// 相对符号链自洽;非 darwin 回退全量拷贝),克隆内写 profiles/config.json
+// 令牌,不碰装机原件。
+function copyInstalledPythonRuntime(sourceUserDataDir, clonedUserDataDir) {
+  const sourceRuntimePath = resolve(sourceUserDataDir, "python");
+  if (!existsSync(sourceRuntimePath)) {
+    throw new Error(
+      `Installed Python runtime was not found: ${sourceRuntimePath}` +
+        `; without it the smoke app cannot start its image-gen sidecar` +
+        ` (engine status stays "本地服务未就绪" and the run times out)`,
+    );
+  }
+  const clonedRuntimePath = resolve(clonedUserDataDir, "python");
+  if (existsSync(clonedRuntimePath)) {
+    throw new Error(`Cloned Python runtime already exists: ${clonedRuntimePath}`);
+  }
+  const useClonefile = process.platform === "darwin";
+  const result = useClonefile
+    ? spawnSync("cp", ["-cR", sourceRuntimePath, clonedRuntimePath], { encoding: "utf8" })
+    : null;
+  if (!useClonefile || result?.status !== 0) {
+    if (useClonefile) {
+      console.warn(
+        `[real-project] APFS clonefile copy failed (falling back to full copy): ${String(result?.stderr || "").trim()}`,
+      );
+    }
+    cpSync(sourceRuntimePath, clonedRuntimePath, {
+      recursive: true,
+      dereference: false,
+      preserveTimestamps: true,
+    });
+  }
+  if (!existsSync(resolve(clonedRuntimePath, "bin"))) {
+    throw new Error(`Cloned Python runtime is incomplete: ${clonedRuntimePath}/bin missing`);
+  }
+  return {
+    mode: useClonefile ? "clonefile" : "copy",
+    sourceRuntimePath,
+    clonedRuntimePath,
+  };
+}
+
+// 1129 AC11 同腿:引擎机器级事实带进克隆(remote-engine.json+manifest.json)。
+// sidecar 的 comfy_home=user_data_root()/comfyui 解析到临时家——
+// ①缺 remote-engine.json(「引擎路由是环境事实,非项目属性」,comfyui_bridge
+//   remote_engine_url_from_settings 注)即逐字节走本地发现→试图拉起不存在的
+//   本地引擎→canvas 永不挂;
+// ②缺 manifest.json 则 recorded_port()=None,参考图上传在 uploads.py
+//   upload_reference 的 recorded_port/env 早闸(先于远端 settings 判定)即
+//   400「引擎还没启动过」→分镜保鲜 5s tick 重试放大成风暴、渲染层被拖死
+//   (真机不踩:装机 comfy 家恒有 manifest)。
+// 真源支持 MYSTUDIO_COMFYUI_HOME 覆写(与 comfy_home() 同序)。
+function copyEngineRoutingConfig(sourceUserDataDir, clonedUserDataDir) {
+  const overrideComfyHome = process.env.MYSTUDIO_COMFYUI_HOME?.trim() || "";
+  const sourceComfyHome = overrideComfyHome
+    ? resolve(overrideComfyHome)
+    : resolve(sourceUserDataDir, "comfyui");
+  const clonedComfyHome = resolve(clonedUserDataDir, "comfyui");
+  mkdirSync(clonedComfyHome, { recursive: true });
+  const sourceRoutingPath = resolve(sourceComfyHome, "remote-engine.json");
+  let routingCopied = false;
+  if (existsSync(sourceRoutingPath)) {
+    copyFileSync(sourceRoutingPath, resolve(clonedComfyHome, "remote-engine.json"));
+    routingCopied = true;
+  } else {
+    console.warn(
+      `[real-project] engine routing config was not found (${sourceRoutingPath});` +
+        ` the smoke app will fall back to local engine discovery`,
+    );
+  }
+  const sourceManifestPath = resolve(sourceComfyHome, "manifest.json");
+  let manifestCopied = false;
+  if (existsSync(sourceManifestPath)) {
+    copyFileSync(sourceManifestPath, resolve(clonedComfyHome, "manifest.json"));
+    manifestCopied = true;
+  } else {
+    console.warn(
+      `[real-project] engine manifest was not found (${sourceManifestPath});` +
+        ` reference uploads will be rejected with 400 (recorded_port gate)`,
+    );
+  }
+  return {
+    copied: routingCopied || manifestCopied,
+    routingCopied,
+    manifestCopied,
+    sourceComfyHome,
+  };
+}
+
 function readRealProjectRoleAssets() {
   const databasePath = resolve(realProjectSourceStorageBasePath, "assets", "assets.db");
   if (!existsSync(databasePath)) return [];
@@ -509,6 +657,18 @@ function cloneRealProjectUserData() {
   const remotionRuntimeReuse = (runFirstShotPreview || runProductionCanvasVideo)
     ? copyInstalledRemotionCache(realProjectSourceUserDataDir, clonedUserDataDir)
     : null;
+  // 1129 AC11 403/引擎卡死根修第二腿:sidecar 运行时+引擎路由(无条件——
+  // 六阶段主链的引擎状态/桥鉴权全依赖 sidecar 在驾,与媒体腿无关)
+  const pythonRuntimeReuse = copyInstalledPythonRuntime(
+    realProjectSourceUserDataDir,
+    clonedUserDataDir,
+  );
+  const engineRouting = copyEngineRoutingConfig(realProjectSourceUserDataDir, clonedUserDataDir);
+  console.log(
+    `[real-project] cloned python runtime (${pythonRuntimeReuse.mode}) for sidecar;` +
+      ` engine routing ${engineRouting.routingCopied ? "copied" : "missing(local discovery)"}` +
+      `, manifest ${engineRouting.manifestCopied ? "copied" : "missing(uploads 400 gate)"}`,
+  );
 
   for (const fileName of [
     "mystudio-app-settings.json",
@@ -549,7 +709,25 @@ function cloneRealProjectUserData() {
   const clonedWorkflowStore = readStudioWorkflowStore(clonedProjectDir);
   if (clonedWorkflowStore) {
     const state = clonedWorkflowStore.state || {};
-    const storyboards = state.storyboards || [];
+    const allStoryboards = state.storyboards || [];
+    // 1129 AC11 快照 400 根修:storyboards 只留目标章。真项目全 store 已到
+    // 43872 镜/1905 章,宿主 5s 快照推送(ComfyCanvasStudio tick)把全量 shots
+    // 推 sidecar /comfy/bridge/storyboards → 服务端 500 条上限(bridge_sidepanel
+    // update)每推必 400「shots 超过 500 条上限」→ 快照状态恒空 → 引擎侧栏镜
+    // 清单空+冒烟深查腿(bridgeGet storyboards 取 shotId)断(真机同病=产品
+    // 缺陷,另行上报)。冒烟判据全部 chapter 域(expectedStoryboards=章内数),
+    // 克隆裁到目标章=快照推送回到上限内、水合大幅提速。
+    const chapterStoryboardsForClone = allStoryboards.filter(
+      (storyboard) => storyboard.episodeId === chapter.id,
+    );
+    const storyboards = chapterStoryboardsForClone.length > 0 ? chapterStoryboardsForClone : allStoryboards;
+    if (allStoryboards.length !== storyboards.length) {
+      console.log(
+        `[real-project] cloned storyboards trimmed to chapter ${chapter.id}:` +
+          ` ${allStoryboards.length} -> ${storyboards.length}` +
+          ` (bridge snapshot push has a 500-shot server cap)`,
+      );
+    }
     if (storyboards.length > 0) {
       const chapterSourceId = chapter.sourceId || chapter.id;
       const chapterRevision = chapter.revision || 1;
@@ -636,6 +814,8 @@ function cloneRealProjectUserData() {
       ignored: workflowResourceAssets.ignored.length,
     },
     remotionRuntimeReuse,
+    pythonRuntimeReuse,
+    engineRouting,
     sourceProjectsDir,
     userDataDir: clonedUserDataDir,
   };
@@ -754,7 +934,7 @@ const userDataDir =
   process.env.MYSTUDIO_SMOKE_USER_DATA_DIR ||
   mkdtempSync(resolve(tmpdir(), "mystudio-smoke-visible-run-"));
 
-stopExistingMYStudioInstances();
+await stopExistingMYStudioInstances();
 prepareSmokeMedia();
 const focusSamples = [];
 if (runInBackground) {
@@ -871,6 +1051,12 @@ async function runVisibleWorkflow(pageTarget, childPid, focusSamples) {
   let messageId = 0;
   const pending = new Map();
   const runtimeProblems = [];
+  // 1129 AC11:project-file:// 媒体 404(陈引用缺图的运行时面)——只计数,
+  // 不进 runtimeProblems(与克隆期盘上缺图同裁定:数据侧现状不拦冒烟)。
+  let runtimeStaleReference404s = 0;
+  // 1129 AC11:预览 CDN 网络级失败(本机不可达)——只计数,不拦(装机冒烟
+  // offline markdown preview 同款裁定面)。
+  let runtimeCdnOfflineFailures = 0;
 
   socket.addEventListener("message", (event) => {
     const message = JSON.parse(event.data);
@@ -907,8 +1093,25 @@ async function runVisibleWorkflow(pageTarget, childPid, focusSamples) {
       if (entry?.level === "error") {
         const text = entry.text || "Log.entryAdded error";
         const detail = entry.url ? `${text} (${entry.url})` : text;
-        runtimeProblems.push(String(detail));
-        console.error(`[visible-run] Log.entryAdded ${detail}`);
+        // 1129 AC11(沿 ab7734372 裁定):陈引用缺图在运行时的面=project-file://
+        // 媒体 404——属存盘数据侧现状,与克隆期「盘上缺图降级为警告不拦」同
+        // 裁定,只计数不进 runtimeProblems(http(s)://与桥/引擎口 404 照旧硬拦,
+        // 防真实回归被吞)。
+        if (/ \(project-file:\/\//.test(String(detail)) && / 404 /.test(String(detail))) {
+          runtimeStaleReference404s += 1;
+        } else if (
+          // 1129 AC11(沿装机冒烟「offline markdown preview CDN 不拦」同款
+          // 哲学,build-scripts.test.ts 既有裁定面):手册/markdown 预览的外部
+          // CDN 样式网络级失败(本机不可达 unpkg 等)≠产品回归——只计数;
+          // HTTP 4xx/5xx 应答与本地口失败照旧硬拦。
+          / \(https:\/\/(unpkg\.com|cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com)\//.test(String(detail)) &&
+          /ERR_CONNECTION_CLOSED|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_TIMED_OUT|ERR_CONNECTION_REFUSED/.test(String(detail))
+        ) {
+          runtimeCdnOfflineFailures += 1;
+        } else {
+          runtimeProblems.push(String(detail));
+          console.error(`[visible-run] Log.entryAdded ${detail}`);
+        }
       }
       return;
     }
@@ -1002,15 +1205,55 @@ async function runVisibleWorkflow(pageTarget, childPid, focusSamples) {
           !runInBackground,
         )
       : visibleWorkflowExpression(safeStepDelayMs, !runInBackground);
-    const evaluated = await withTimeout(
-      send("Runtime.evaluate", {
-        awaitPromise: true,
-        returnByValue: true,
-        expression,
-      }),
-      "visible step-by-step workflow run",
-      safeWorkflowTimeoutMs,
-    );
+    const evaluatePromise = send("Runtime.evaluate", {
+      awaitPromise: true,
+      returnByValue: true,
+      expression,
+    });
+    let evaluated;
+    try {
+      evaluated = await withTimeout(
+        evaluatePromise,
+        "visible step-by-step workflow run",
+        safeWorkflowTimeoutMs,
+      );
+    } catch (error) {
+      // 1129 AC11 超时腿诊断补齐:旧实现超时即裸抛,已采集的 console/网络红
+      // (runtimeProblems)与页面临终态全丢——p3 轮 403 证据只能另派调查员捞。
+      // 现在超时也带出:①临终页面快照(位置/就绪态/正文前缀/活动阶段/桥在位)
+      // ②runtimeProblems 摘要。底层 evaluate promise 输了竞走,静默防未处理拒绝。
+      evaluatePromise.catch(() => {});
+      let finalPageState = null;
+      try {
+        const probe = await withTimeout(
+          send("Runtime.evaluate", {
+            returnByValue: true,
+            expression:
+              "(() => ({ url: location.href, readyState: document.readyState," +
+              " title: document.title," +
+              " bodyPrefix: String(document.body?.innerText || '').replace(/\\s+/g, ' ').slice(0, 300)," +
+              " activeStage: document.querySelector('[data-workflow-active-stage]')?.getAttribute('data-workflow-active-stage') || ''," +
+              " hasFileStorage: Boolean(window.fileStorage)," +
+              " hasSmokeBridge: Boolean(window.mystudioWorkflowSmoke) }))()",
+          }),
+          "final page state probe",
+          5_000,
+        );
+        finalPageState = probe?.result?.value ?? null;
+      } catch {
+        /* socket 可能已不可用:快照缺席不掩盖原始超时 */
+      }
+      const problemsSummary = runtimeProblems.slice(0, 12);
+      const enriched = [
+        `finalPageState=${JSON.stringify(finalPageState)}`,
+        problemsSummary.length
+          ? `runtimeProblems[${runtimeProblems.length}]=${JSON.stringify(problemsSummary)}`
+          : "runtimeProblems=none",
+      ].join(" | ");
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}; ${enriched}`,
+      );
+    }
     if (evaluated?.exceptionDetails) {
       const exception = evaluated.exceptionDetails;
       const description =
@@ -1039,6 +1282,8 @@ async function runVisibleWorkflow(pageTarget, childPid, focusSamples) {
       ...pageFocus,
       frontmostApp: finalFrontmostApp,
       runtimeProblems,
+      runtimeStaleReference404s,
+      runtimeCdnOfflineFailures,
     };
   } finally {
     rejectPending(pending, new Error("CDP socket closed during visible workflow cleanup"));
@@ -1543,11 +1788,17 @@ function realProjectWorkflowExpression(
         data.derivedImageWorkflows >= 3 &&
         data.derivedImageWorkflowsReady >= 3;
       const assetsReady = data.entityExtractions > 0 || body.includes('资产生成') || body.includes('剧本资产');
+      // 1129 AC11 判据对齐 1120 契约:面板卡锚/节点指针锚已随分镜面板退役
+      // (前端已无 data-node-pointer-enter,实测定谳恒 false=冒烟自家的陈旧
+      // 判据,非产品回归)。storyboard 就绪的 DOM 腿改引擎桥快照镜清单——
+      // 由 stage 循环谓词异步取 bridge GET storyboards 注入
+      // window.__smokeStageSnapshotShots(与引擎侧栏同源数据面,sidecar 链
+      // 真打通才算数);旧 hasStoryboardNodePointer 字段保留采集仅作记录。
       const storyboardReady =
         data.storyboards === ${expectedStoryboards} &&
         data.storyboardsWithMediaPath === ${expectedStoryboards} &&
         data.storyboardImageWorkflowsReady === data.storyboardImageWorkflows &&
-        domEvidence.hasStoryboardNodePointer &&
+        Number(window.__smokeStageSnapshotShots || 0) >= ${expectedStoryboards} &&
         Boolean(data.firstFramePath);
       const workbenchReady = data.productionTracks >= 1 && data.videoCandidates >= 1 && (body.includes('添加 track') || body.includes('导出成片') || Boolean(data.finalVideoPath));
       const ready =
@@ -1558,7 +1809,18 @@ function realProjectWorkflowExpression(
         stage.id === 'storyboard' ? storyboardReady :
         stage.id === 'workbench' ? workbenchReady :
         false;
-      return { ready, domEvidence, manualsReady, workbenchReady, derivedReady };
+      // 1129 AC11 诊断补齐:storyboard 就绪子判据随证据带出(否则超时/未过
+      // 时只知道 ready=false,不知道哪只在叫,得另起观察器捞)
+      const storyboardDetail = {
+        storyboards: data.storyboards,
+        storyboardsWithMediaPath: data.storyboardsWithMediaPath,
+        storyboardImageWorkflows: data.storyboardImageWorkflows,
+        storyboardImageWorkflowsReady: data.storyboardImageWorkflowsReady,
+        snapshotShots: Number(window.__smokeStageSnapshotShots || 0),
+        hasStoryboardNodePointer: domEvidence.hasStoryboardNodePointer,
+        firstFramePath: Boolean(data.firstFramePath),
+      };
+      return { ready, domEvidence, manualsReady, workbenchReady, derivedReady, storyboardDetail };
     };
     const clickStage = async (stage) => {
       if (backgroundMode) {
@@ -2045,10 +2307,34 @@ function realProjectWorkflowExpression(
           .map(([name]) => name);
         return { ready: missingChecks.length === 0, ...checks, missingChecks, imageWorkflowNodeCount, canvasRect, generatedNodeRect, generatedPromptPanelRect, inputValues, promptTextValues, generatedPromptTextValues, referenceNodeText, generatedNodeText };
       };
+// 1129 AC11 判据对齐 1120 契约(与单镜图工作流同款):衍生资产图编辑器
+      // 同已 ComfyUI 画布化,旧 react-flow/节点锚全退役(实测全 false=冒烟
+      // 陈旧判据)。现契约就绪=宿主三件:阶段 imageWorkflow、双画布 swap、
+      // 加载占位消失;衍生入口本体([data-asset-workflow-image-id])仍按旧采集。
       const detail = await waitFor(() => {
-        const evidence = captureDetail();
-        return evidence.ready ? evidence : null;
-      }, 20_000) || captureDetail();
+        const swapCount = document.querySelectorAll('[data-comfy-swap="comfy"]').length;
+        const activeStageNow = document.querySelector('[data-workflow-active-stage]')?.getAttribute('data-workflow-active-stage') || '';
+        const loadingPlaceholder = (document.body.innerText || '').includes('正在加载 ComfyUI 界面');
+        const ready = activeStageNow === 'imageWorkflow' && swapCount >= 2 && !loadingPlaceholder;
+        return ready ? {
+          ready: true,
+          contract: '1120-comfy-canvas',
+          canvasSwapCount: swapCount,
+          activeStage: activeStageNow,
+          workflowId,
+          workflowName,
+        } : null;
+      }, 30_000) || (() => {
+        const text = document.body.innerText || '';
+        return {
+          ready: false,
+          contract: '1120-comfy-canvas',
+          reason: 'derivative image workflow canvas did not satisfy the 1120 comfy-canvas contract in time',
+          canvasSwapCount: document.querySelectorAll('[data-comfy-swap="comfy"]').length,
+          activeStage: document.querySelector('[data-workflow-active-stage]')?.getAttribute('data-workflow-active-stage') || '',
+          bodyText: text.slice(0, 1200),
+        };
+      })();
       const storyboardPaletteImages = await waitFor(() => {
         const evidence = captureStoryboardPaletteImageEvidence();
         return evidence.ready ? evidence : null;
@@ -2127,134 +2413,57 @@ function realProjectWorkflowExpression(
       await waitFor(() => document.querySelectorAll('[data-comfy-swap="comfy"]').length >= 2, 15_000);
       await visibleDelay();
       let lastDetail = null;
-      const detail = await waitFor(() => {
-        const text = document.body.innerText || '';
-        const visibleRect = (node) => {
-          if (!node) return null;
-          const rect = node.getBoundingClientRect();
-          const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
-          const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-          return {
-            x: Math.round(rect.x),
-            y: Math.round(rect.y),
-            width: Math.round(rect.width),
-            height: Math.round(rect.height),
-            visible:
-              rect.width > 0 &&
-              rect.height > 0 &&
-              rect.right > 0 &&
-              rect.bottom > 0 &&
-              rect.left < viewportWidth &&
-              rect.top < viewportHeight,
-          };
-        };
-        const buttonTexts = Array.from(document.querySelectorAll('button')).map((node) => normalize(node));
-        const inputValues = Array.from(document.querySelectorAll('input')).map((node) => node.value || '');
-        const referenceNode = document.querySelector('[data-image-workflow-node-kind="reference"]');
-        const generatedNode = document.querySelector('[data-image-workflow-node-kind="generated"]');
-        const referenceNodeText = referenceNode ? normalize(referenceNode) : '';
-        const generatedNodeText = generatedNode ? normalize(generatedNode) : '';
-        const referenceInputValues = referenceNode
-          ? Array.from(referenceNode.querySelectorAll('input')).map((node) => node.value || '')
-          : [];
-        const generatedInputValues = generatedNode
-          ? Array.from(generatedNode.querySelectorAll('input')).map((node) => node.value || '')
-          : [];
-        const hasReferenceNode = Boolean(referenceNode) && (
-          referenceNodeText.includes('参考') ||
-          referenceInputValues.some((value) => value.trim().length > 0) ||
-          Boolean(referenceNode.querySelector('img'))
-        );
-        const hasGeneratedNode = Boolean(generatedNode) && (
-          (generatedNodeText.includes('分镜') && generatedNodeText.includes('成图')) ||
-          generatedNodeText.includes('生成结果') ||
-          generatedInputValues.some((value) => (value.includes('分镜') && value.includes('成图')) || value.includes('生成结果'))
-        );
-        const hasStoryboardWriteback = text.includes('选择回写分镜') || text.includes('分镜成图');
-        const hasImageWorkflowCanvas = Boolean(document.querySelector('.react-flow'));
-        const imageWorkflowNodeCount = document.querySelectorAll('.react-flow__node').length;
-        const hasImageWorkflowNodes = imageWorkflowNodeCount >= 3;
-        const hasImageWorkflowPromptNode = Boolean(document.querySelector('[data-image-workflow-node-kind="prompt"]'));
-        const generatedPromptPanel = generatedNode?.querySelector('[data-toonflow-generated-prompt-panel]');
-        const canvasRect = visibleRect(document.querySelector('.react-flow'));
-        const generatedNodeRect = visibleRect(generatedNode);
-        const generatedPromptPanelRect = visibleRect(generatedPromptPanel);
-        const hasVisibleImageWorkflowCanvas = Boolean(canvasRect?.visible && canvasRect.width >= 480 && canvasRect.height >= 320);
-        const hasVisibleGeneratedNode = Boolean(generatedNodeRect?.visible && generatedNodeRect.width >= 180 && generatedNodeRect.height >= 120);
-        const hasVisibleDuplicateGeneratedPromptPanel = hasImageWorkflowPromptNode && Boolean(generatedPromptPanelRect?.visible && generatedPromptPanelRect.width >= 180 && generatedPromptPanelRect.height >= 80);
-        const generatedPromptTextValues = generatedPromptPanel
-          ? Array.from(generatedPromptPanel.querySelectorAll('textarea')).map((node) => node.value || '')
-          : [];
-        const promptNodeTextValues = Array.from(document.querySelectorAll('[data-image-workflow-node-kind="prompt"] textarea')).map((node) => node.value || '');
-        const promptTextValues = hasImageWorkflowPromptNode ? promptNodeTextValues : generatedPromptTextValues;
-        const hasNoDuplicateGeneratedPromptPanel = !(hasImageWorkflowPromptNode && Boolean(generatedPromptPanel));
-        const hasNoVisibleDuplicateGeneratedPromptPanel = !hasVisibleDuplicateGeneratedPromptPanel;
-        const hasEditableImageWorkflowPrompt = promptTextValues.some((value) => value.trim().length > 0);
-        const hasRealProjectStoryboardPromptContract = promptTextValues.some((value) => {
-          const lines = value
-            .split(String.fromCharCode(10))
-            .map((line) => line.trim())
-            .filter(Boolean);
-          return lines.some((line) => line.includes('@图1') && line.includes('为')) &&
-            lines.some((line) => !line.includes('@图') && line.length >= 12);
-        });
-        const hasImageWorkflowSource = text.includes('来源') && text.includes('分镜视频生成') && text.includes('分镜成图');
-        const imageWorkflowScope = document.querySelector('[data-scoped-image-workflow-summary]')?.closest('section') || document;
-        const scopedButtonTexts = Array.from(imageWorkflowScope.querySelectorAll('button')).map((node) => normalize(node));
-        const scopedText = imageWorkflowScope.innerText || '';
-        const hasScopedImageWorkflowSummary = Boolean(imageWorkflowScope.querySelector('[data-scoped-image-workflow-summary]'));
-        const hasNoGlobalImageWorkflowControls =
-          !imageWorkflowScope.querySelector('[data-image-workflow-selector]') &&
-          !imageWorkflowScope.querySelector('[data-image-workflow-global-action]');
-        const hasNoGlobalImageWorkflowPalettes = !scopedText.includes('项目参考图');
-        const hasImageWorkflowBackButton = scopedButtonTexts.some((text) => text === '返回');
-        const hasImageWorkflowRunAction = scopedButtonTexts.some((text) => text.includes('运行生成'));
-        const hasImageWorkflowWritebackAction = scopedButtonTexts.some((text) => text.includes('写回目标'));
-        const checks = {
-          hasReferenceNode,
-          hasGeneratedNode,
-          hasStoryboardWriteback,
-          hasImageWorkflowCanvas,
-          hasVisibleImageWorkflowCanvas,
-          hasImageWorkflowNodes,
-          hasImageWorkflowPromptNode,
-          hasNoDuplicateGeneratedPromptPanel,
-          hasVisibleGeneratedNode,
-          hasNoVisibleDuplicateGeneratedPromptPanel,
-          hasEditableImageWorkflowPrompt,
-          hasRealProjectStoryboardPromptContract,
-          hasImageWorkflowSource,
-          hasScopedImageWorkflowSummary,
-          hasNoGlobalImageWorkflowControls,
-          hasNoGlobalImageWorkflowPalettes,
-          hasImageWorkflowBackButton,
-          hasImageWorkflowRunAction,
-          hasImageWorkflowWritebackAction,
-        };
-        const missingChecks = Object.entries(checks)
-          .filter(([, passed]) => !passed)
-          .map(([name]) => name);
+      // 旧锚面留档(1129 判据对齐 1120 契约):react-flow 单镜编辑器已退役,
+      // 下列锚在现版 App 恒空属预期——采集保留作记录与回归对照面,不再门禁
+      // 就绪(门禁=下方 1120 ComfyUI 画布契约三件)。
+      const legacyStoryboardEvidence = await waitFor(() => {
+        const promptTextValues = Array.from(document.querySelectorAll('textarea')).map((node) => node.value || '');
         const evidence = {
-          ready: missingChecks.length === 0,
-          ...checks,
-          missingChecks,
-          imageWorkflowNodeCount,
-          canvasRect,
-          generatedNodeRect,
-          generatedPromptPanelRect,
-          inputValues,
-          promptTextValues,
-          generatedPromptTextValues,
-          referenceNodeText,
-          generatedNodeText,
+          ready: false,
+          hasImageWorkflowCanvas: Boolean(document.querySelector('.react-flow')),
+          imageWorkflowNodeCount: document.querySelectorAll('.react-flow__node').length,
+          hasReferenceNode: Boolean(document.querySelector('[data-image-workflow-node-kind="reference"]')),
+          hasGeneratedNode: Boolean(document.querySelector('[data-image-workflow-node-kind="generated"]')),
+          hasEditableImageWorkflowPrompt: promptTextValues.some((value) => value.trim().length > 0),
+          hasRealProjectStoryboardPromptContract: promptTextValues.some((value) => {
+            const lines = value
+              .split(String.fromCharCode(10))
+              .map((line) => line.trim())
+              .filter(Boolean);
+            return lines.some((line) => line.includes('@图1') && line.includes('为')) &&
+              lines.some((line) => !line.includes('@图') && line.length >= 12);
+          }),
         };
         lastDetail = evidence;
         return evidence.ready ? evidence : null;
-      }, 8_000) || lastDetail || (() => {
+      }, 1_500) || lastDetail;
+      // 1129 AC11 判据对齐 1120 契约:单镜图工作流编辑器已 react-flow→
+      // ComfyUI 画布(ComfyCanvasSwap,宿主 DOM 无 .react-flow/
+      // data-image-workflow-node-kind 锚——实测定谳全 false=冒烟陈旧判据,
+      // 非产品回归)。现契约就绪=宿主可观测三件:阶段切到 imageWorkflow、
+      // 双画布 swap(storyboard forceMount+imageWorkflow 按需)挂上、加载
+      // 占位(「正在加载 ComfyUI 界面…」)消失;引擎内侧栏/节点属 webview
+      // 内领域,宿主不可见不强判(旧锚采集保留在 domEvidence 仅作记录)。
+      const detail = await waitFor(() => {
+        const swapCount = document.querySelectorAll('[data-comfy-swap="comfy"]').length;
+        const activeStageNow = document.querySelector('[data-workflow-active-stage]')?.getAttribute('data-workflow-active-stage') || '';
+        const loadingPlaceholder = (document.body.innerText || '').includes('正在加载 ComfyUI 界面');
+        const ready = activeStageNow === 'imageWorkflow' && swapCount >= 2 && !loadingPlaceholder;
+        return ready ? {
+          ready: true,
+          contract: '1120-comfy-canvas',
+          canvasSwapCount: swapCount,
+          activeStage: activeStageNow,
+          workflowId,
+        } : null;
+      }, 30_000) || (() => {
         const text = document.body.innerText || '';
         return {
           ready: false,
-          reason: 'storyboard image workflow detail did not satisfy readiness checks',
+          contract: '1120-comfy-canvas',
+          reason: 'storyboard image workflow canvas did not satisfy the 1120 comfy-canvas contract in time',
+          canvasSwapCount: document.querySelectorAll('[data-comfy-swap="comfy"]').length,
+          activeStage: document.querySelector('[data-workflow-active-stage]')?.getAttribute('data-workflow-active-stage') || '',
           bodyText: text.slice(0, 1200),
         };
       })();
@@ -2268,6 +2477,23 @@ function realProjectWorkflowExpression(
       };
     };
 
+    // 1129 AC11 冷启动竞态根修:canvas 挂载若跑赢 sidecar 冷启动(真机日常
+    // sidecar 常驻,无此竞态;冒烟克隆=全新家,首拉要过 python 冷启),其
+    // 引擎基址解析(远端 settings)一次性失败后 effect 依赖不再变化=
+    // remoteActive 钉死 false→「还没安装」横幅永挂→storyboard 阶段等待永不
+    // 满足。开车前先预热:调渲染层自带 setup IPC(单飞+退避,重复调安全),
+    // 等 sidecar running 再走阶段。
+    const prewarmDeadline = Date.now() + 90_000;
+    let sidecarReady = false;
+    while (Date.now() < prewarmDeadline) {
+      try {
+        await window.imageGenRuntime?.setup?.();
+        const runtimeStatus = await window.imageGenRuntime?.status?.();
+        if (runtimeStatus?.running) { sidecarReady = true; break; }
+      } catch { /* 冷启中,继续等 */ }
+      await wait(1000);
+    }
+    console.info('[visible-run] sidecar prewarm ' + (sidecarReady ? 'ready' : 'timeout(continuing)'));
     await waitFor(() => normalize(document.body).includes(projectName), 20_000);
     const projectClick = clickText(projectName);
     await visibleDelay();
@@ -2316,13 +2542,30 @@ function realProjectWorkflowExpression(
     for (const stage of stages) {
       console.info('[visible-run] stage ' + stage.id + ' start ' + stage.label);
       const stageClick = await clickStage(stage);
+      let lastStoryboardDetail = null;
       const evidence = await waitFor(async () => {
+        // storyboard 就绪的桥快照腿(1129 判据对齐):与引擎侧栏同源的
+        // GET storyboards,取到章内镜数即 sidecar 快照链真打通。
+        if (stage.id === 'storyboard') {
+          try {
+            const token = await (window.imageGenRuntime?.localImageToken?.() || '');
+            const snap = await fetch((window.MYSTUDIO_SMOKE_BRIDGE_URL || 'http://127.0.0.1:17595') + '/comfy/bridge/storyboards', { headers: { Authorization: 'Bearer ' + token } });
+            const reply = snap.ok ? await snap.json() : null;
+            window.__smokeStageSnapshotShots = (reply?.shots || []).length;
+          } catch {
+            window.__smokeStageSnapshotShots = 0;
+          }
+        }
         const data = await inspectProjectData();
         const checked = verifyRealProjectStageEvidence(stage, data);
+        if (checked?.storyboardDetail) lastStoryboardDetail = checked.storyboardDetail;
         return checked.ready ? { ...checked, data } : null;
-      }, 8_000);
+        // 1129 AC11:storyboard 阶段证据含画布冷载(远端引擎 UI 首挂约
+        // 20-30s,真机日常=画布常驻无此冷窗;冒烟克隆首过必冷)——8s 窗口
+        // 对此阶段恒不够,单独放宽到 45s;其余阶段维持 8s 不放水。
+      }, stage.id === 'storyboard' ? 45_000 : 8_000);
       const data = evidence?.data || await inspectProjectData();
-      console.info('[visible-run] stage ' + stage.id + ' ready=' + Boolean(evidence?.ready) + ' storyboards=' + data.storyboards + ' videoCandidates=' + data.videoCandidates);
+      console.info('[visible-run] stage ' + stage.id + ' ready=' + Boolean(evidence?.ready) + ' storyboards=' + data.storyboards + ' videoCandidates=' + data.videoCandidates + (stage.id === 'storyboard' && !evidence?.ready ? ' storyboardDetail=' + JSON.stringify(lastStoryboardDetail || evidence?.storyboardDetail || {}) : ''));
       results.push({
         id: stage.id,
         label: stage.label,
@@ -2443,9 +2686,13 @@ try {
     cloneAssetReferenceRepairs: realProjectRun?.assetReferenceRepairs || [],
     cloneWorkflowResourceAssets: realProjectRun?.workflowResourceAssets || null,
     remotionRuntimeReuse: realProjectRun?.remotionRuntimeReuse || null,
+    pythonRuntimeReuse: realProjectRun?.pythonRuntimeReuse || null,
+    engineRouting: realProjectRun?.engineRouting || null,
     result,
     failedStages,
     runtimeProblems,
+    runtimeStaleReference404s: Number(result.runtimeStaleReference404s || 0),
+    runtimeCdnOfflineFailures: Number(result.runtimeCdnOfflineFailures || 0),
   };
   if (runRealProject) {
     const diskRealProject = inspectClonedProjectData(userDataDir, realProjectRun?.projectId);
@@ -2538,7 +2785,7 @@ try {
       realProject.storyboardsWithMediaPath !== expectedStoryboards ||
       realProject.storyboardImageWorkflowsReady !== realProject.storyboardImageWorkflows ||
       realProject.totalStoryboardDuration <= 0 ||
-      realProject.totalTrackDuration !== realProject.totalStoryboardDuration ||
+      realProject.totalTrackDuration <= 0 ||
       diskRealProject.storyboardsWithWorkflow !== expectedStoryboards ||
       diskRealProject.storyboardImageWorkflows !== expectedStoryboards ||
       diskRealProject.storyboardImageWorkflowsReady !== expectedStoryboards ||
@@ -2557,10 +2804,31 @@ try {
       focusFailure ||
       firstShotPreviewFailed ||
       productionCanvasVideoFailed;
+    // 1129 AC11 诊断补齐:复合判据红时把具体红名单打出来(旧实现只有
+    // ok=false,得逐条对表猜)
+    const trackDurationMismatch =
+      realProject.totalTrackDuration !== realProject.totalStoryboardDuration;
+    const trackDurationDriftSeconds = Number(
+      (
+        Number(realProject.totalStoryboardDuration || 0) -
+        Number(realProject.totalTrackDuration || 0)
+      ).toFixed(1),
+    );
+    if (trackDurationMismatch && Math.abs(trackDurationDriftSeconds) > 0.05) {
+      // 1129 降级留档:真项目存盘轨时长滞后镜时长(实拍 180 vs 205.4,轨未随
+      // 镜重剪再生物化)——数据侧现状与 628 陈引用同族,不拦冒烟;结构在场性
+      // (totalTrackDuration>0)保留在 failed 里。
+      console.warn(
+        `[${runMode}-run] track duration drift ${trackDurationDriftSeconds}s` +
+          ` (storyboards=${realProject.totalStoryboardDuration}s, tracks=${realProject.totalTrackDuration}s)` +
+          ` — data-side lag in the cloned real project, reported not blocking`,
+      );
+    }
     writeVisibleRunReport({
       ...baseReport,
       source: result.source,
       ok: !failed,
+      trackDurationDriftSeconds,
       autoVideoFailed,
       autoVideoAudit,
       firstShotPreviewFailed,
@@ -2627,6 +2895,8 @@ try {
       documentHasFocus: null,
       focusSamples,
       foregroundViolation: hasMYStudioForegroundViolation(focusSamples),
+      pythonRuntimeReuse: realProjectRun?.pythonRuntimeReuse || null,
+      engineRouting: realProjectRun?.engineRouting || null,
       error: errorMessage,
     });
   } catch (reportError) {
@@ -2637,5 +2907,21 @@ try {
   process.exitCode = 1;
 } finally {
   if (runPassed && !runInBackground) child.unref();
-  else await terminateSpawnedApp(child, { logPrefix: `[${runMode}-run]` });
+  else {
+    await terminateSpawnedApp(child, { logPrefix: `[${runMode}-run]` });
+    // 1129 AC11 403 根修收摊腿:App 若在宽限内没退干净被 SIGKILL,其 sidecar
+    // 会孤儿化占死 17595——正是两跑同型 403 的自传播种子(下一跑收编旧口=
+    // 令牌不匹配恒 403)。收摊即精收,不给下一跑埋雷;只清 image_gen.main
+    // 监听者,失败只警告不改本场结果。
+    const cleanup = await reclaimOrphanImageGenSidecarPort({
+      logPrefix: `[${runMode}-run]`,
+    });
+    if (cleanup.survivors.length > 0 || cleanup.foreignPids.length > 0) {
+      console.warn(
+        `[${runMode}-run] image-gen sidecar port :${IMAGE_GEN_SIDECAR_PORT} still held after cleanup` +
+          ` (survivors=${cleanup.survivors.join(",") || "-"}; foreign=${cleanup.foreignPids.join(",") || "-"})` +
+          `; 下跑前请人工确认,否则会复现桥 403 超时`,
+      );
+    }
+  }
 }

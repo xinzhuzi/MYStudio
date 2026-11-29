@@ -15,9 +15,12 @@
 const { test } = await import(process.env.VITEST ? "vitest" : "node:test");
 import assert from "node:assert/strict";
 import {
+  classifyImageGenPortHolders,
   diffSelfStartedPids,
+  parseLsofListenPids,
   parsePgrepPids,
   probeRunningInstances,
+  reclaimOrphanImageGenSidecarPort,
   resolvePrekillMode,
   terminatePidsPrecisely,
 } from "./smoke-process-lifecycle.mjs";
@@ -103,4 +106,138 @@ test("terminatePidsPrecisely:全员即退则只有 TERM 零 KILL;空表零 kill 
     graceMs: 300,
   });
   assert.deepEqual(none, []);
+});
+
+// ── 1129 AC11 403 根修:image-gen sidecar 固定口卫生(依赖注入,零真实进程) ──
+
+test("parseLsofListenPids:lsof stdout→监听 pid 数组;表头/脏行/非正整数剔除+去重", () => {
+  assert.deepEqual(parseLsofListenPids(""), []);
+  assert.deepEqual(parseLsofListenPids(null), []);
+  // 真实 macOS 形态:COMMAND PID USER …;表头行第二列非数字自然剔除
+  assert.deepEqual(
+    parseLsofListenPids(
+      "COMMAND   PID USER   FD   TYPE  DEVICE SIZE/OFF NODE NAME\n" +
+        "python3.1 81064 zhengbingjin 3u IPv4 0xa4c3 0t0 TCP 127.0.0.1:17595 (LISTEN)\n",
+    ),
+    [81064],
+  );
+  assert.deepEqual(parseLsofListenPids("a 401 x\nb 402 y\na 401 z\n"), [401, 402]);
+  assert.deepEqual(parseLsofListenPids("x 0 y\nx -5 y\nx abc y\n"), []);
+});
+
+test("classifyImageGenPortHolders:命令行含 image_gen.main=sidecar;其余 ps 可查=foreign;已退出=两者皆非", () => {
+  const calls = [];
+  const run = (cmd, args) => {
+    calls.push([cmd, args[0]]);
+    if (cmd === "lsof") {
+      return {
+        status: 0,
+        stdout:
+          "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\n" +
+          "python3.1 501 u 3u IPv4 0x1 0t0 TCP 127.0.0.1:17595 (LISTEN)\n" +
+          "otherd 502 u 4u IPv4 0x2 0t0 TCP 127.0.0.1:17595 (LISTEN)\n" +
+          "vanish 503 u 5u IPv4 0x3 0t0 TCP 127.0.0.1:17595 (LISTEN)\n",
+      };
+    }
+    if (cmd === "ps") {
+      const pid = args[args.indexOf("-p") + 1];
+      if (pid === "501") return { status: 0, stdout: "/…/python3 -m image_gen.main --host 127.0.0.1 --port 17595\n" };
+      if (pid === "502") return { status: 0, stdout: "/usr/sbin/otherd --explain\n" };
+      return { status: 0, stdout: "" }; // 503:lsof 与 ps 之间自行退出
+    }
+    return { status: 0, stdout: "" };
+  };
+  const result = classifyImageGenPortHolders({ port: 17595, run });
+  assert.deepEqual(result.sidecarPids, [501]);
+  assert.deepEqual(result.foreignPids, [502]);
+  // 先 lsof 一次,再对每个占口 pid 各 ps 一次
+  assert.deepEqual(calls[0], ["lsof", "-nP"]);
+  assert.equal(calls.filter(([cmd]) => cmd === "lsof").length, 1);
+  assert.equal(calls.filter(([cmd]) => cmd === "ps").length, 3);
+  // 零占口=两类皆空
+  const empty = classifyImageGenPortHolders({ run: () => ({ status: 1, stdout: "" }) });
+  assert.deepEqual(empty, { sidecarPids: [], foreignPids: [] });
+});
+
+test("reclaimOrphanImageGenSidecarPort:CONT 唤醒→TERM 精收→复查;foreign 原样上报不动刀", async () => {
+  const killed = [];
+  let lsofRound = 0;
+  const run = (cmd, args) => {
+    if (cmd === "lsof") {
+      lsofRound += 1;
+      const sidecarAlive = lsofRound === 1; // 收刀后 501 消失,502(foreign)仍在
+      const lines = ["COMMAND PID USER FD TYPE NODE NAME"];
+      if (sidecarAlive) lines.push("python3.1 501 u 3u IPv4 TCP 127.0.0.1:17595 (LISTEN)");
+      lines.push("otherd 502 u 4u IPv4 TCP 127.0.0.1:17595 (LISTEN)");
+      return { status: 0, stdout: lines.join("\n") + "\n" };
+    }
+    if (cmd === "ps") {
+      const pid = args[args.indexOf("-p") + 1];
+      if (pid === "501") return { status: 0, stdout: "python3 -m image_gen.main --port 17595\n" };
+      return { status: 0, stdout: "/usr/sbin/otherd\n" };
+    }
+    if (cmd === "kill") {
+      killed.push([args[0], args[1]]);
+      return { status: 0 };
+    }
+    return { status: 0, stdout: "" };
+  };
+  const result = await reclaimOrphanImageGenSidecarPort({
+    port: 17595,
+    run,
+    isAlive: () => false, // TERM 即退,零 KILL
+    delay: async () => {},
+    logPrefix: "[t]",
+  });
+  assert.deepEqual(result, { terminated: [501], survivors: [], foreignPids: [502] });
+  assert.deepEqual(killed, [
+    ["-CONT", "501"], // SIGSTOP 冻结孤儿先唤醒(App reclaim 同款)
+    ["-TERM", "501"], // 只对 sidecar 本尊下刀;foreign 502 零触碰
+  ]);
+});
+
+test("reclaimOrphanImageGenSidecarPort:口上无 sidecar=零 kill;顽固幸存者如实上报", async () => {
+  const killed = [];
+  const idleRun = (cmd, args) => {
+    if (cmd === "kill") killed.push([args[0], args[1]]);
+    return { status: 1, stdout: "" };
+  };
+  const idle = await reclaimOrphanImageGenSidecarPort({
+    run: idleRun,
+    isAlive: () => false,
+    delay: async () => {},
+  });
+  assert.deepEqual(idle, { terminated: [], survivors: [], foreignPids: [] });
+  assert.deepEqual(killed, []);
+
+  // 顽固孤儿:TERM+KILL 后复查仍占口 → survivors 上报
+  let lsofRound = 0;
+  const stubbornRun = (cmd, args) => {
+    if (cmd === "lsof") {
+      lsofRound += 1;
+      return {
+        status: 0,
+        stdout: "python3.1 601 u 3u IPv4 TCP 127.0.0.1:17595 (LISTEN)\n",
+      };
+    }
+    if (cmd === "ps") return { status: 0, stdout: "python3 -m image_gen.main\n" };
+    if (cmd === "kill") {
+      killed.push([args[0], args[1]]);
+      return { status: 0 };
+    }
+    return { status: 0, stdout: "" };
+  };
+  const stubborn = await reclaimOrphanImageGenSidecarPort({
+    run: stubbornRun,
+    isAlive: () => true, // 永远活着 → 宽限后补 KILL
+    delay: async () => {},
+    logPrefix: "[t]",
+  });
+  assert.deepEqual(stubborn.terminated, [601]);
+  assert.deepEqual(stubborn.survivors, [601]);
+  assert.deepEqual(killed, [
+    ["-CONT", "601"],
+    ["-TERM", "601"],
+    ["-KILL", "601"],
+  ]);
 });
