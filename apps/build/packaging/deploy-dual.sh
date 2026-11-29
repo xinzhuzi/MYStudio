@@ -107,40 +107,51 @@ phase_a() {
 phase_b() {
   log "════ Phase B: Windows 远程构建+安装+smoke ════"
 
-  # B1: git pull(首选;先 checkout main 防 detached HEAD) / scp 变更文件(降级)
+  # B1: git pull(首选;先 checkout main 防 detached HEAD) / scp 推变更文件(降级)
   if ! dry "Windows git pull"; then
     log "Pulling latest on Windows..."
-    local pull_ok=false
-    if ssh_win "cd /d $WIN_REPO && git checkout -q main 2>nul & git pull origin main 2>&1" | tail -2; then
-      pull_ok=true
-      log "✅ git pull 成功"
+    # 1129 硬闸①:pull「成功」≠拉到——origin 落后(Mac 未推)时 pull 退出 0 却原地踏步,
+    # Windows 构建旧代码假绿;拉后必须复核 Win HEAD==Mac HEAD,不等即强制走 scp 差集。
+    local mac_head win_head
+    mac_head=$(git -C "$REPO_ROOT" rev-parse HEAD)
+    ssh_win "cd /d $WIN_REPO && git checkout -q main 2>nul & git pull origin main 2>&1" | tail -2 || true
+    win_head=$(ssh_win "cd /d $WIN_REPO && git rev-parse HEAD 2>nul" 2>/dev/null | tr -d '\r\n ')
+    if [ "$win_head" = "$mac_head" ]; then
+      log "✅ git pull 后 Win HEAD==Mac HEAD($mac_head)"
     else
-      log "⚠️  git pull 失败(网络),降级 scp 推变更文件..."
+      log "⚠️  pull 后 Win HEAD($win_head)≠Mac HEAD($mac_head)——origin 陈旧或网络失败,降级 scp 推变更文件..."
       # 降级差集基准=Windows 实际 HEAD(1102 实弹翻案:origin/main..HEAD 在 Mac 已推空时
       # 差集恒空→一个文件都送不过去→Windows 构建旧代码假绿;以 win_head..HEAD 为准,
       # Mac 没有该 commit(极端分叉)时退 origin/main..HEAD→HEAD~5 双兜底)
-      local win_head
-      win_head=$(ssh_win "cd /d $WIN_REPO && git rev-parse HEAD 2>nul" 2>/dev/null | tr -d '\r\n ')
-      local changed
+      local changed changed_n scp_fail_n=0
       if [ -n "$win_head" ] && git -C "$REPO_ROOT" cat-file -e "${win_head}^{commit}" 2>/dev/null; then
         log " Windows HEAD=$win_head(差集基准)"
-        changed=$(git -C "$REPO_ROOT" diff --name-only "${win_head}..HEAD" 2>/dev/null | head -200)
+        changed=$(git -C "$REPO_ROOT" diff --name-only "${win_head}..HEAD" 2>/dev/null)
       else
-        changed=$(git -C "$REPO_ROOT" diff --name-only origin/main..HEAD 2>/dev/null | head -50)
+        changed=$(git -C "$REPO_ROOT" diff --name-only origin/main..HEAD 2>/dev/null)
       fi
       if [ -z "$changed" ]; then
-        changed=$(git -C "$REPO_ROOT" diff --name-only HEAD~5..HEAD 2>/dev/null | head -50)
+        changed=$(git -C "$REPO_ROOT" diff --name-only HEAD~5..HEAD 2>/dev/null)
       fi
-      if [ -n "$changed" ]; then
-        log " scp 推送 $(echo "$changed" | wc -l | tr -d ' ') 个变更文件..."
+      changed_n=$(printf '%s\n' "$changed" | sed '/^$/d' | wc -l | tr -d ' ')
+      # 1129 硬闸②:旧 head -200 静默截断=半套病;超量即死,DEPLOY_SCP_MAX_FILES 可显式放宽
+      if [ "$changed_n" -gt "${DEPLOY_SCP_MAX_FILES:-200}" ]; then
+        die "差集 ${changed_n} 件超上限 ${DEPLOY_SCP_MAX_FILES:-200}(静默截断=半套);确认后 DEPLOY_SCP_MAX_FILES=<n> 重跑"
+      fi
+      if [ "$changed_n" -gt 0 ]; then
+        log " scp 推送 ${changed_n} 个变更文件..."
         for f in $changed; do
           # 先在正斜杠域算父目录(macOS dirname 不认反斜杠),再转反斜杠投给 Windows
           local wf_dir_fwd="${f%/*}"
           local wf_dir="$(printf '%s' "$wf_dir_fwd" | tr '/' '\\')"
           ssh_win "if not exist \"$WIN_REPO\\$wf_dir\" mkdir \"$WIN_REPO\\$wf_dir\"" 2>/dev/null || true
-          scp -o ConnectTimeout=5 "$REPO_ROOT/$f" "$WIN_HOST:$WIN_REPO\\${f//\//\\}" 2>/dev/null || log "  ⚠️  $f scp 失败"
+          # 1129 硬闸③:scp 单件失败即记数,末尾汇总即死(旧版 ⚠️ 照跑=半套白跑)
+          scp -o ConnectTimeout=5 "$REPO_ROOT/$f" "$WIN_HOST:$WIN_REPO\\${f//\//\\}" 2>/dev/null || { log "  ❌ $f scp 失败"; scp_fail_n=$((scp_fail_n+1)); }
         done
-        log "✅ scp 降级完成(部分文件可能失败,建议后续手动 git pull)"
+        if [ "$scp_fail_n" -ne 0 ]; then
+          die "scp 失败 ${scp_fail_n}/${changed_n} 件——Windows 树不完整,拒绝继续构建"
+        fi
+        log "✅ scp 降级完成(${changed_n} 件全量送达)"
       else
         log "⚠️  无可检测的变更文件,Windows 使用当前已有版本"
       fi
