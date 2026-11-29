@@ -345,3 +345,97 @@
 ### 54 步勾选统计
 
 勾 **53/54**:唯一未勾=**5.9**(AC11 未过,卡点=存盘数据侧缺口,修法属主人侧);「task.py start 之前的复查」4 项一并补勾(task.py validate 为收官文书本轮亲跑)。第一期 13 条 AC 现勾 11(AC0–AC9、AC12;AC10 待 Win 腿、AC11 未过);AC13–15 属第四期方向级,恒留。
+
+## 清欠终局记录(2026-11-29;工作流=workflow-exec-phase3.ts,终局文书回写)
+
+### 四笔关键提交(本轮预检亲核 `git log` 在 HEAD;=第二期三笔+AC11 根修)
+
+| # | 提交 | 内容 |
+|---|---|---|
+| 1 | `a40fce017` | R10 字阶代币化——body/secondary/minor 三语义档+节点面四件低档消费清零+弹层面 <11px 写死退役(二期 §9.1) |
+| 2 | `73e94fbcf` | R4 富内容统一壳 overlay.js——detail 壳段迁壳默认铺满+picker/video/image-feed 窗口态+MyStageOverlay 回落+达标写死字号代币化(二期 §9.2.2/9.2.3) |
+| 3 | `7d21949f6` | R4 反馈体系——ui-feedback 官方服务薄包装+原生框清零+节点头区动作反馈三态+lastActions 三端回传(桥/sidecar/App)+三自绘 toast 退役(二期 §9.2.1/9.2.4) |
+| 4 | `ab7734372` | AC11 根修——真项目冒烟克隆只把「盘上缺图」降级为警告(陈引用属存盘数据侧,不拦 AC11;越界/不安全目标/非法 URL 照旧硬拦) |
+
+附记:同流另两笔修正 `e6d8d179d`(R4 反馈腿门禁修正:bridge-action myToast 双轨运行时读 MyFeedback+DOM 按钮回五参走 button→node 兜底)、`6809af521`(comfy-action-origin 测试断言随 R4 新契约更新:alert 断言改 myToast spy+右键菜单期望加第六参 originNode)。
+
+### 打包与部署态
+
+装机=**完成**:build-mac.sh 11-29 07:22 新包(带第二期+AC11 根修);装机 App Resources 种子 my-nodes/web 六件抽检(theme/stage-node/overlay/ui-feedback/picker/bridge-action)md5 逐件=仓库 HEAD(ab7734372);远端引擎(192.168.0.101:17000)HTTP 口 `/extensions/my-nodes/*` 同五件 md5=HEAD;App 面=二期全量包(lastActions 三端链在运行时)。依据=p3-readings 头注「部署态前提」。
+
+### 终验逐条(1129 清欠终验;读数=research/p3-readings.md)
+
+| 项 | 结果 | 一句话依据(详读数见 p3-readings 对应节) |
+|---|---|---|
+| AC16(R10 字号) | **未过** | 节点面全绿(<11px 全扫 0);弹层面 picker 统一壳分支不调 `ensureStyle()`(picker.js:248-263)→ `.dy-pk-item small`=10.8333px(<11,160 处信息性文件名)、`.dy-pk-btn`=13(非 12 档);HEAD 未修(§1) |
+| AC17(R10 代币链路) | **通过** | 字号基准 10→12:正文 13→15.6(达标)、次要 12→14.4、最小 11→13.2,复原全还原(§2) |
+| AC18(R10 对比度) | **未过** | 节点面 4 处 <4.5(chip 4.13/sub 4.25/ph 3.49/nm small 4.16)=旧写死透明度系(stage-node.js:76/:134/:146/:177),「先量后改」定值轮未发生;dim 信息性消费改判表不在案;弹层面全过(§4) |
+| 弹层点验(R4 组合) | **通过** | 官方 toast/confirm/prompt 三触发实调(返回形态真机钉死)+统一壳(detail 铺满/picker·video 窗口态)+旧五套无残留+原生框清零(grep 0+点验)+自绘 toast 退役+动作反馈头区 29ms+终态回写 ≤15s(§3) |
+| AC11(打包后规范门) | **未过** | 命令一 verify:installed(补 MANYYING_ALLOW_APP_LAUNCH=1)**GREEN**(asar 两向 EQUAL=dff5d5c0…c9cb8f+手册 GREEN+装机冒烟 passed);命令二 smoke 两跑同型 185s 超时 FAILED(根修腿生效:628 陈引用降级警告不拦;卡点后移=403,见下);命令三缩放探针被自身门禁拒跑(吃②的 ok 报表,measure-workflow-zoom-performance.mjs:103)无读数(§6) |
+
+### 403 定谳
+
+冒烟(后台模式真项目)应用阶段,webview 对 POST `http://127.0.0.1:17595/comfy/bridge/reference` 返回 **403 Forbidden ×2356**(另一次 501),步骤工作流等待条件不满足直至 185s 总超时,两跑同型按「同一思路失败两次就停」停(p3-readings §6.2)。定谳(403 调查员只读侦办)=**冒烟环境鉴权配置(冒烟侧可修;附带一个独立产品小缺陷只作建议)**——修法属冒烟侧配置,本轮终验未动。
+
+### C17 接入验证(六点;报告=[`research/c17-report.md`](research/c17-report.md))
+
+| 点 | 结果 |
+|---|---|
+| ① 构建(源码对齐 Remotion 4.0.534) | **通过**(沙盒 npm install+build 绿;vite `base:"./"`+`window.remotion_staticBase` 注入两个必改点在案) |
+| ② 承载(ComfyUI server.py:1353 静态挂载) | **通过**(只读核验+最小本地静态服务模拟;aiohttp 拒包外 symlink 实测) |
+| ③ 素材(一章真实素材进时间线) | **通过**(真 EditingProjectV1 129 镜几何;H3 单镜本机无,以同章真章成片替代,如实记) |
+| ④ 翻译(工作台工程↔章节工程双向) | **通过**(零差异;C21 维持路线 (b);轨序换轴+字幕镜 volume/muted 两必改点) |
+| ⑤ 导出(接 App 渲染链出 MP4) | **未做**(须正式并入,最小接法三步=c17-report §5) |
+| ⑥ 浏览器渲染(@remotion/web-renderer) | **通过**(C22 技术可行带条件:媒体卡换 @remotion/media Video/Audio;装机 Electron 编码器/全长速度未测) |
+
+总判:**并入可行**;四个并入必改点与拦路石清单=c17-report §7。沙盒 `research/c17-sandbox/` 不提交;截图与产物 `research/shots-c17/`。
+
+### 账面与剩余
+
+- prd.md:AC11 追加 1129 终验注(未过,留未勾);design.md §9.5:AC17 勾、AC16/AC18 留+终验注、新增「弹层点验(R4 组合项)」勾;第一期 13 条维持勾 11(AC10Win/AC11 留)。
+- 本笔提交:c17-report.md+p3-readings.md 按路径(信息「docs(trellis): 清欠终局——终验/403 定谳/C17 接入验证报告(1129)」);c17-sandbox 不提交;shots-c17 三件系他会话暂存件,未吸入本笔。
+- 记忆:storyboard-ui-in-comfyui-only-1128.md 执行态→清欠终局态;MEMORY.md 索引行同步。
+- 剩余候令/候做:AC10 Win 腿(deploy-dual)、push、第三至五期各候详设过审;AC16 根修(picker 统一壳分支补 `ensureStyle()`)、AC18 定值轮(先量后改+dim 逐处改判表)与 AC11 的 403 冒烟侧修法(附带产品小缺陷建议)属后续工作。
+
+## 未过收尾记录(2026-11-29;工作流=workflow-exec-phase4.ts,收尾文书回写)
+
+上节三项「属后续工作」的根修/修法本轮全部落地;装机面活复测未出读数,三条 AC 仍留未勾——如实记档。
+
+### 两路修复(并行,白名单不重叠;五笔均已入 HEAD)
+
+| 路 | 提交 | 内容 |
+|---|---|---|
+| 样式·AC16 | `168c47c95` | picker 统一壳分支补调 `ensureStyle()`(picker.js:252,对齐回落分支口径)——消 160 处 `.dy-pk-item small` 落 UA smaller=10.8333px、`.dy-pk-btn` 回 12 档;vm 沙箱对拍:改前 OV 在场不注入/改后注入 |
+| 样式·AC16 | `d725ce042` | 六处无效 `font:` 简写(family 位 `inherit` 致整条被浏览器丢弃)拆 font-weight/font-size/font-family 三句(stage-node.js×3+detail.js×3)——Playwright 实测计算值对拍:旧串 13px/400→新句 12px/600 |
+| 样式·AC18 | `5a1e7e3ae` | 四处写死透明度提档 ≥4.5((178,188,204)系 .68/.55→.75、(160,172,190)系 .68/.7→.8,同公式复算 4.72/5.26/5.37/4.99,改前实测 4.13/3.49/4.25/4.16 互证 ±0.03)+dim 两处信息性消费(树计数徽章/「未生图」)换 `--my-text-2`、dim 定义槽保留;基线/反推定值/改后复测全表=`research/r10-contrast-readings.md` §1–§4 |
+| 样式·契约 | `235b6e39a` | detail.test.mjs 源码契约钉四则(AC16-picker 分支含 ensureStyle、AC16-font 简写清零+六处三句式、AC18 ①源码解析透明度现算 WCAG≥4.5、AC18 ②换档在案+消费清零+定义槽保留);红→绿:改前恰四红、改后 42/42 |
+| 冒烟·AC11 | `78bddb1d` | 403 按定谳修在冒烟骨架(apps/build/smoke/ 四件):17595 孤儿 sidecar 口卫生(镜像 App reclaim 语义)+克隆补 python 运行时/引擎路由/manifest+sidecar 预热+storyboards 裁章(快照 500 上限)+判据对齐 1120 画布契约+陈引用/CDN 离线降级计数+冷拓扑预算与超时诊断;**实弹两跑 ok=true** |
+
+### 机器门与装机
+
+- 机器门:detail 契约 **42/42**(收尾文书本轮亲跑 `cd apps/backend/comfyui/my_nodes/web && node --test stage-ui/detail.test.mjs`:pass 42/fail 0);typecheck=工作流机器门放行(结构性证据:脚本门红时提前返回、到不了收尾段),收尾文书未亲跑。
+- 打包装机:build-mac.sh **11-29 10:07 新包**(含上表样式修复;app.asar mtime 10:07 亲核);装机 Resources seed 四件(stage-node.js/theme.js/daoyan/picker.js/stage-ui/detail.js)md5 逐件==仓库 HEAD,特征串在装机面(font-weight×19、my-fs-×22、picker.js:252 `ensureStyle()`)——收尾文书 md5/grep 亲核。
+
+### 复测:未出读数(如实记)
+
+- 复测验收员未产出任何装机面读数:`research/p4-readings.md` 不存在、research/shots/ 无 09:56 后新件;AC16/AC18/AC11 三条无复测判定(收尾令因此按「现有证据」回写,非「复测结果」)。
+- 在案工程证据(非装机面):AC16=vm 沙箱对拍+Playwright 计算值对拍(提交内);AC18=r10-contrast-readings.md §3 改后表=**同公式复算**(头注自记「本轮未起装机实例:改后值为同公式复算(非活机 getComputedStyle 读数);活复测留待下轮真机验收」);AC11 命令二=实弹两跑(下表)。
+- 判:AC16/AC18 仍留未勾(差装机面逐处读数/活机比值),AC11 仍留未勾(下)。
+
+### AC11 三命令终态
+
+| 命令 | 终态 | 依据 |
+|---|---|---|
+| ① `npm run verify:installed` | 最近一次 **GREEN**(11-29 07:44 +08,对 07:22 装机包);**10:07 新包未复跑** | `apps/output/automation/verify-installed-report.json` ok=true(generatedAt 2026-11-28T23:44:22Z);p3-readings §6.1 |
+| ② `npm run smoke:workflow:background:project` | **两跑 ok=true**(`78bddb1d` 实弹) | 提交信息;`/tmp/p4-smoke.json` ok=true 在盘(mtime 11-29 09:55;时点装机=07:22 包,修在骨架侧不随 App 包) |
+| ③ `measure-workflow-zoom-performance.mjs`(15 轮缩放) | **仍未跑、无报表** | 全仓+output/automation 无 zoom-performance 新件(收尾文书 find 亲查);前两轮均被命令二门禁拦,本轮命令二已通但探针未执行 |
+
+判:AC11 仍未过——最新包缺命令一复跑;命令三缩放探针四判据(transparentRatio/近黑带高/geometryFailureReasons/frameIntervalsOver100Ms)恒无读数。
+
+### 账面与剩余
+
+- prd.md:AC11 追加 1129 未过收尾注(留未勾);design.md §9.5:AC16/AC18 追加未过收尾注(均留未勾)。
+- 本笔提交按路径=prd/design/implement 三任务档(信息「docs(trellis): 未过收尾——AC16/18 修复与 AC11 三命令终态(1129)」);**顺带带上清欠终局轮未提交的三档回写**(该轮 4891e6bf1 只提交了 c17-report.md+p3-readings.md,prd/design/implement 改动滞留工作区至今)。
+- r10-contrast-readings.md 已随 `5a1e7e3ae` 入库,本轮无未提交改动;p4-readings.md 不存在(复测未出读数),无从提交——如实记。
+- 记忆:storyboard-ui-in-comfyui-only-1128.md 执行态→未过收尾态;MEMORY.md 索引行同步。
+- 剩余候做:AC16/AC18 装机面活复测(读数落 p4-readings.md/r10 活值表)、AC11 命令一(10:07 新包)复跑+命令三缩放探针、AC10 Win 腿(deploy-dual)、push 候令、第三至五期各候详设过审、C17 正式并入候详设;另样式工如实上报的白名单外同族项=my-video-ab-compare.js:85/:88/:93 三处 `font:700 10px/1 inherit` 同款无效简写(且写死 10px),留下轮处置。
