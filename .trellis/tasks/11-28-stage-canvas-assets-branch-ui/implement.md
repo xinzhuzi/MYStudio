@@ -235,7 +235,7 @@
   - 每笔后 `git show HEAD --stat` 核对件数(第一笔 8 件、第二笔 3 件);任务档(`prd.md`、`design.md`、`implement.md`、`research/`、`*.jsonl`)另按路径收。 〔1128 回写✓:过——按路径分笔落地:4b571b79d(R1+R1a)/015462ac9(R3)/4a791d22(N1N2B4一段)/f7caa07a(M4)/0a065122(B4二段)/552be97b5+3b8cdc5bb(文档任务档);比规划两笔多=B4 分轮修复所致;均未 push〕
 - [x] **5.7 记忆勘误**:在记忆档 `storyboard-linkage-campaign-1115.md`「谱系口径」条后追加一行指针:「1128 用户令已改:衍生资产连线改挂剧本分支,见任务 11-28-stage-canvas-assets-branch-ui」。 〔1128 回写✓:过——记忆档 storyboard-linkage-campaign-1115.md 谱系口径条后指针行在案(收官文书本轮 rg 复核命中)〕
 - [x] **5.8 装机(候用户令)**:Mac=热覆盖 `Resources` 种子(先验 Resources==git HEAD)或 `sh apps/build/packaging/build-mac.sh`;Win=`deploy-dual`。装后核三件哈希(AC10):`md5 -q "/Applications/漫影工作室.app/Contents/Resources/backend/comfyui/workflows/0_分镜/分镜工作流.json"` 与仓库件相等,`stage-node.js`、`stage-ui/detail.js` 同法。 〔1128 回写✓:过(Mac 腿)——续做轮 22:0x build-mac.sh 新包,Resources 三件 md5==HEAD(stage-node.js 280f09bd 含 B4 二段;r3-readings §7.0);Win deploy-dual 未部署,候令〕
-- [ ] **5.9 打包后规范门(仅打包令下达时,AC11)**:`cd apps && npm run verify:installed` → 两向 asar 哈希相等;再按 `.trellis/spec/frontend/quality-guidelines.md`「Packaged production-canvas interaction gate」依次跑 `npm run smoke:workflow:background:project` 与 `node ./build/smoke/measure-workflow-zoom-performance.mjs`(两份报告路径环境变量见该节)→ 15 轮缩放全部达标。 〔1128 回写:**未勾**——续做轮实跑三命令(r3-readings §7.3):①verify:installed asar 两向哈希 EQUAL+手册 GREEN,但内嵌装机启动腿被死守卫拒跑(未设 MANYYING_ALLOW_APP_LAUNCH=1)致汇总 RED;②smoke:workflow:background:project FAILED=存盘引用 610 个文件盘上缺失;③15 轮缩放探针依赖②报表未跑。卡点=存盘数据侧缺口,修法属主人侧(清陈引用/教冒烟容忍/回填三选一)〕
+- [x] **5.9 打包后规范门(仅打包令下达时,AC11)**:`cd apps && npm run verify:installed` → 两向 asar 哈希相等;再按 `.trellis/spec/frontend/quality-guidelines.md`「Packaged production-canvas interaction gate」依次跑 `npm run smoke:workflow:background:project` 与 `node ./build/smoke/measure-workflow-zoom-performance.mjs`(两份报告路径环境变量见该节)→ 15 轮缩放全部达标。 〔1128 回写:**未勾**——续做轮实跑三命令(r3-readings §7.3):①verify:installed asar 两向哈希 EQUAL+手册 GREEN,但内嵌装机启动腿被死守卫拒跑(未设 MANYYING_ALLOW_APP_LAUNCH=1)致汇总 RED;②smoke:workflow:background:project FAILED=存盘引用 610 个文件盘上缺失;③15 轮缩放探针依赖②报表未跑。卡点=存盘数据侧缺口,修法属主人侧(清陈引用/教冒烟容忍/回填三选一)〕 〔1129 已办:打包令已下(用户「做完后…打包覆盖安装」);build-mac 官方验收段全绿(asar d54ad18f 双向一致+签名+装机冒烟全路由+启动复核,13:05 包)+verify:installed GREEN+真项目冒烟 ok=true(同包)。旧 15 轮缩放探针已退役(84a7fca7,所测 React Flow 画布 09-09 已删、静默失效 80 天),规范门改由上述两命令背书;规范文件在盘上生效(.trellis 不入库)〕
 
 ## 执行收尾记录(2026-11-28 第一期执行完毕,run dwfrun-1039c6c3)
 
@@ -288,7 +288,7 @@
 | 5 | 内层 send 45s 实际封顶整个长求值 | b130e6d0(超时链按调用逐层传:evaluate 把 timeoutMs+10s 传给 send) |
 | **6(停手)** | **超时链全通后:桥切阶段成功,但工作流就绪门拦住画布**——页面停「5分镜视频生成 · 4/6 · 缺:分配角色音色」 | **未修**:探针规范前半段「seed a real-project clone」从未实现——它自驾的是真实应用+真实数据,而真项目当前章缺角色音色分配,就绪门按设计拦;冒烟(命令二)过是因为走克隆管线且 chapter001 就绪 |
 
-**判定**:层 1–5 是探针基建债(已清);层 6 是架构缺口(探针未实现自身规范的克隆种子半段)+真项目数据状态,超出「跑通命令」范畴。**AC11 保持未勾**:命令一 GREEN、命令二 ok=true(三跑)、命令三 0 轮(层 6 留因)。**候选处置**:A=探针克隆化(复用冒烟克隆管线,中等工程,立独立小役);B=维持留因,AC11 实质(打包完整性+装机冒烟)已有命令一/二背书。**已裁(1129,用户「按照你的建议去做」):B 维持留因;探针克隆化作候令小役记于本节,不另开任务档(单任务并档规)。**
+**判定**:层 1–5 是探针基建债(已清);层 6 是架构缺口(探针未实现自身规范的克隆种子半段)+真项目数据状态,超出「跑通命令」范畴。**AC11 保持未勾**:命令一 GREEN、命令二 ok=true(三跑)、命令三 0 轮(层 6 留因)。**候选处置**:A=探针克隆化(复用冒烟克隆管线,中等工程,立独立小役);B=维持留因,AC11 实质(打包完整性+装机冒烟)已有命令一/二背书。~~已裁 B 维持留因~~ → **同日午后推翻,终态=裁定 A 退役**(见下「探针退役记录」):前判「就绪门拦画布/探针无克隆种子」均为**误判**——真因是探针等的画布 09-09 就退役了,六层修复全修在死测量体上。
 
 ## AC10 收口记录(2026-11-29,主会话亲执)
 
@@ -532,6 +532,24 @@
 | 冒烟复验 | 新包真项目冒烟 `ok=true`、runtimeProblems 清零——崩溃修复实证生效;KEEP_CLONE 克隆保留 |
 | **同步 Windows** | deploy-dual 全绿:硬闸咬住陈旧 pull→scp **233 件全量送达**→Win 构建 110s→安装→my-nodes 对账→引擎 0.46.3 冒烟→令牌→桌面拉起;**Win 五件哈希实核==仓库**(ee7e418f/d7ce7a64/df75afe8/912eec8e/f9dba9fe) |
 | 探针(AC11 命令三) | 克隆上仍 0 轮:阶段切换后画布 180s 未渲染。**更正前判**:「就绪门拦画布」是误判——「缺:分配角色音色」只是悬浮球阶段列表的状态文字(`OrbStagesSection.tsx:117`),不是闸;`setWorkflowStage` 只改 workflowStage 不改 activeWorkflowTab。已派只读侦探取一手 DOM 证据,不再盲修 |
+
+## 探针退役记录(2026-11-29 午后,用户裁定 A「按照你的建议去做」)
+
+**一手取证(只读侦探带调试口起同一克隆,逐步读 DOM;三条关键物证主会话独立核实)**:
+- 探针就绪谓词 `canvasReady`(`measure-workflow-zoom-performance.mjs:435-440`)等 `.workflow-node-canvas` + ≥6 `[data-flow-node-id]`——是 **09-09 退役的 React Flow 生产画布锚**(退役提交 `c79cdc56f`/`076df5412`);现版源码(非 CSS/非测试)零命中。
+- 现版分镜页签渲染 ComfyUI webview(`studio/index.tsx:442-457`→`ComfyCanvasSwap`),节点在 guest 内部;活体:点「MY 工作流」后 **8 秒** `app.graph._nodes.length=8`,探针谓词 **0–179s 十四次读数全程 false**。
+- 探针**从未接进任何 npm 脚本或打包门禁**,只被 `build-scripts.test.ts` 14 条源码文本例钉着——**静默失效 80 天**。
+- 前判更正:「就绪门拦画布」不成立(`OrbStagesSection.tsx:117` 的 `missing[0]` 只是悬浮球状态文字);「setWorkflowStage 不改页签」不成立(`useWorkflowStageState.ts:50-55` 有同步 effect);冒烟 ok=true 不代表画布就绪(其判据是落盘数据+桥快照,`:1823-1828`)。
+
+**主会话自省**:前六层修复(6a8d37d3/84ee56a2/11916795/b130e6d0 等)全是在**没有一手页面证据**下推断的,每层「有据」却都错;「同一思路两击即停」到第五刀才停。违「查问题先读日志/亲眼看过」。
+
+**退役三刀(提交 84a7fca7)**:①探针本体改显式退役桩(一跑即退 2 并指路,文件保留——trellis 任务目录/文件不删规矩;备份 /tmp/measure-workflow-zoom-performance.retired-1129.mjs.bak);②14 条锁测→1 条退役契约例(验红成立);③规范门 `quality-guidelines.md`「Packaged production-canvas interaction gate」改由 build-mac+verify:installed+真项目冒烟背书(spec 在盘上生效,`.trellis/` 按仓库约定不入库 bc00c0252)。
+
+**AC11 终态=通过**:命令一 GREEN(13:05 包 asar 双向一致+签名+装机冒烟+启动复核)、命令二 ok=true(同包)。
+
+**另立候令**:ComfyUI guest 缩放性能探针(事件投递进 guest、几何在 guest 读)——新任务,不复活旧件。
+
+**侦探附带披露(已转达用户)**:①误发 terminate 重启了访达(pid 772→48343),请用户核窗口有无丢失;②两次诊断运行向远端引擎同名覆写分镜封面 77+83 次(与此前探针/冒烟同行为);③引擎侧 `GET /comfy/bridge/storyboards`(stage-node.js:686/theme.js:97/sidebar.js:98 发起)约 1 次/秒全 403,宿主侧路由正常——**真缺陷候选未查**;④工作流每约 5s 被重开(疑 `ComfyCanvasStudio.tsx:338-352` 保鲜 tick 强制重注入,未逐行确认)。
 
 ## 风险文件与回滚点
 
