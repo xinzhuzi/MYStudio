@@ -1156,6 +1156,17 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._send_json(reply)
                 return
+            if method == "POST" and path == "/comfy/bridge/workbench/export-status":
+                # 第四期 P4:导出状态 {state,progress,message,finalPath} 进上下文端点
+                # (结果环 message 200 字上限带不了进度;页面 GET context 轮询合并读取)
+                from comfyui import bridge_actions
+                try:
+                    bridge_actions.stash_workbench_export_status(payload)
+                except ValueError as exc:
+                    self._send_error_json(400, str(exc), "bridge-workbench-export-status-invalid")
+                    return
+                self._send_json({"stashed": True})
+                return
             if method == "GET" and path == "/comfy/bridge/workbench/project":
                 # 第四期 P3:宿主按 saveId 取暂存工程体(取件即摘除=同 saveId 重复
                 # workbench-save 幂等空回执,AC-P3 ④);404=件不存在(已消费/无此件)

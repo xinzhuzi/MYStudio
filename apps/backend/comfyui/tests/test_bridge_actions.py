@@ -418,3 +418,46 @@ class TestWorkbenchContextStash:
     def test_empty_read_is_none(self):
         bridge_actions.reset_for_tests()
         assert bridge_actions.read_workbench_context() is None
+
+class TestWorkbenchExportKind:
+    def test_export_kind_allowed_and_exempt(self):
+        assert "workbench-export" in bridge_actions.ALLOWED_KINDS
+        first = bridge_actions.submit("workbench-export", "a" * 32, origin_project_id="project-a", origin_episode_id="episode-1")
+        second = bridge_actions.submit("workbench-export", "a" * 32, origin_project_id="project-a", origin_episode_id="episode-1")
+        assert first["duplicate"] is False
+        assert second["duplicate"] is False  # 每次导出点击都送达(宿主侧自拒重入)
+
+    def test_export_status_stash_and_context_merge(self):
+        context = {
+            "originProjectId": "proj-1", "originEpisodeId": "chapter-001", "baseRevision": 2,
+            "chapterProject": {"projectId": "proj-1", "episodeId": "chapter-001", "revision": 2},
+            "chapterAudio": [], "mediaUrls": [], "updatedAt": 1,
+        }
+        bridge_actions.stash_workbench_context(context)
+        bridge_actions.stash_workbench_export_status({"state": "queued", "progress": 0, "message": "已入队"})
+        merged = bridge_actions.read_workbench_context()
+        assert merged["exportStatus"] == {"state": "queued", "progress": 0, "message": "已入队"}
+
+    def test_export_status_missing_state_rejected(self):
+        with pytest.raises(ValueError, match="state"):
+            bridge_actions.stash_workbench_export_status({"progress": 0})
+
+    def test_new_session_context_invalidates_previous_export_status(self):
+        """重新打开工作台(新 context)= 新导出生命周期:上一会话导出状态绝不残留。"""
+        context = {
+            "originProjectId": "proj-1", "originEpisodeId": "chapter-001", "baseRevision": 1,
+            "chapterProject": {"projectId": "proj-1", "episodeId": "chapter-001", "revision": 1},
+            "chapterAudio": [], "mediaUrls": [], "updatedAt": 1,
+        }
+        bridge_actions.stash_workbench_context(context)
+        assert "exportStatus" not in bridge_actions.read_workbench_context()
+
+class TestWorkbenchOpenStudioKind:
+    def test_studio_kind_allowed_and_dedupe_exempt(self):
+        """第四期 P5a:Remotion Studio 画布内打开——kind 入白名单且豁免去重(每次点击都送达)。"""
+        assert "workbench-open-studio" in bridge_actions.ALLOWED_KINDS
+        assert "workbench-open-studio" in bridge_actions.DEDUPE_EXEMPT_KINDS
+        first = bridge_actions.submit("workbench-open-studio", "", origin_project_id="project-a", origin_episode_id="episode-1")
+        second = bridge_actions.submit("workbench-open-studio", "", origin_project_id="project-a", origin_episode_id="episode-1")
+        assert first["duplicate"] is False
+        assert second["duplicate"] is False

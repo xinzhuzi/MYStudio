@@ -59,6 +59,10 @@ ALLOWED_KINDS = (
     #  工程体不经 note——2000 字上限会截断,走 /comfy/bridge/workbench/project 文件暂存)
     "workbench-open",             # 打开工作台(note 空;宿主现算上下文推 sidecar 暂存)
     "workbench-save",             # 工作台存盘(note=saveId;宿主取暂存件校验后追加修订)
+    # 第四期 P4:导出成片(note=P3 存盘 saveId;宿主前置清单全绿后入持久队列)
+    "workbench-export",
+    # 第四期 P5a:Remotion Studio 画布内打开(note 空;宿主 ensureSession→跨源 iframe)
+    "workbench-open-studio",
 )
 CAP = 20
 
@@ -66,8 +70,8 @@ CAP = 20
 DEDUPE_EXEMPT_KINDS = frozenset({
     "view-doc", "edit-doc", "open-shot-video",
     "open-shot-image", "compare-frames", "compare-video",
-    # P3:每次打开/每次存盘都必须送达(save 的 note=不同 saveId,去重会吞存盘)
-    "workbench-open", "workbench-save",
+    # P3/P4/P5a:每次打开/存盘/导出都必须送达(save 的 note=不同 saveId)
+    "workbench-open", "workbench-save", "workbench-export", "workbench-open-studio",
 })
 
 
@@ -138,6 +142,7 @@ def reset_for_tests() -> None:
         _STATE["queueId"] = uuid.uuid4().hex
         _STATE.pop("workbenchContext", None)
         _STATE.pop("workbenchContextStashedAt", None)
+        _STATE.pop("workbenchExportStatus", None)
 
 
 # ── 第四期 P3:工作台上下文暂存(内存) ──────────────────────────────────────
@@ -163,12 +168,35 @@ def stash_workbench_context(context: dict) -> None:
     with _LOCK:
         _STATE["workbenchContext"] = dict(context)
         _STATE["workbenchContextStashedAt"] = int(time.time() * 1000)
+        # 新会话上下文使旧导出状态失效(P4):导出状态从属一次工作台会话,
+        # 重新打开工作台(新 context)绝不残留上一会话的导出进度。
+        _STATE.pop("workbenchExportStatus", None)
+
+
+def stash_workbench_export_status(status: dict) -> None:
+    """第四期 P4:导出状态 {state,progress,message,finalPath} 进上下文端点。
+
+    结果环 message 200 字上限带不了进度——导出状态走本暂存,页面经
+    GET /comfy/bridge/workbench 轮询合并读取。零存盘写(内存,随 sidecar 生命周期)。
+    """
+    if not isinstance(status, dict):
+        raise ValueError("导出状态必须是 JSON 对象")
+    if not isinstance(status.get("state"), str) or not status["state"]:
+        raise ValueError("导出状态缺 state")
+    with _LOCK:
+        _STATE["workbenchExportStatus"] = dict(status)
 
 
 def read_workbench_context() -> dict | None:
     with _LOCK:
         context = _STATE.get("workbenchContext")
-        return dict(context) if isinstance(context, dict) else None
+        if not isinstance(context, dict):
+            return None
+        merged = dict(context)
+        export_status = _STATE.get("workbenchExportStatus")
+        if isinstance(export_status, dict):
+            merged["exportStatus"] = dict(export_status)
+        return merged
 
 
 # ── 第四期 P3:工作台工程体暂存(文件,原子写;宿主按 saveId 取件) ─────────────

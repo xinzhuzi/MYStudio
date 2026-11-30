@@ -233,6 +233,16 @@ function hashString(value: string): number {
 }
 
 /** 章 manifest 的 sharedAudioBindings 读入上下文并重推暂存(打开后调用一次)。 */
+/** 第四期 P4:导出状态推 P3 上下文端点(页面 GET /comfy/bridge/workbench 轮询)。 */
+export async function pushWorkbenchExportStatus(status: {
+  state: string;
+  progress: number;
+  message: string;
+  finalPath?: string;
+}): Promise<void> {
+  await sidecarFetch("/comfy/bridge/workbench/export-status", { method: "POST", body: status });
+}
+
 export async function refreshWorkbenchChapterAudio(
   projectId: string,
   episodeId: string,
@@ -337,6 +347,11 @@ export async function handleWorkbenchBridgeAction(input: {
   if (input.kind === "workbench-save") {
     return handleWorkbenchSave(input.note, input.originProjectId, input.originEpisodeId);
   }
+  if (input.kind === "workbench-export") {
+    // 动态 import 断环:main-workbench-export 反向依赖本件的 pushWorkbenchExportStatus
+    const { handleWorkbenchExport } = await import("./main-workbench-export");
+    return handleWorkbenchExport(input.originProjectId, input.originEpisodeId);
+  }
   throw new Error(`工作台桥动作未知: ${input.kind}`);
 }
 
@@ -396,7 +411,7 @@ function validateActionPayload(payload: unknown): { kind: string; note: string; 
   if (!payload || typeof payload !== "object") throw new Error("工作台桥动作载荷必须是对象");
   const record = payload as Record<string, unknown>;
   const kind = String(record.kind ?? "");
-  if (kind !== "workbench-open" && kind !== "workbench-save") throw new Error(`工作台桥动作未知: ${kind}`);
+  if (kind !== "workbench-open" && kind !== "workbench-save" && kind !== "workbench-export") throw new Error(`工作台桥动作未知: ${kind}`);
   const originProjectId = String(record.originProjectId ?? "");
   const originEpisodeId = String(record.originEpisodeId ?? "");
   if (!originProjectId.trim() || !originEpisodeId.trim()) throw new Error("工作台桥动作缺来源项目/章节");

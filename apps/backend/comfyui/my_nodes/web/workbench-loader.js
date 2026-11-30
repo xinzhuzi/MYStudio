@@ -23,8 +23,15 @@
  *     页面 → 宿主 {source:"manying-workbench-page", type:"dirty", dirty:boolean}
  *                   {source:"manying-workbench-page", type:"saved", requestId, ok, error?}
  *                   {source:"manying-workbench-page", type:"close-request"}
- *     宿主 → 页面 {source:"manying-workbench-host", type:"save-requested", requestId}
+ *     宿主 → 页面 {source:"manying-workbench-host", type:"save-requested", requestId, exportAfterSave?:true}
+ *                   {source:"manying-workbench-host", type:"context", context}
+ *                   {source:"manying-workbench-host", type:"export-status", requestId, status}
  *   只认本工作台 iframe 窗口发来的、来源标记对得上的已知类型消息。
+ * - 第四期 P4 导出(通道 b):壳栏「导出成片」先走 P3 存盘管线(save-requested 带
+ *   exportAfterSave,页面按原 requestId 回 SAVE;页面侧零改动),存盘回执 ok 后发
+ *   workbench-export 动作(note=saveId,宿主读存盘工程+前置清单+持久队列),再轮询
+ *   上下文端点把导出状态 {state,progress,message,finalPath} 以 export-status 消息
+ *   转给页面(页面零 fetch;终态 toast 收口)。
  * - 键盘:iframe 内的按键不会冒泡到父文档——焦点在工作台里时画布快捷键本就不触发;
  *   焦点回到父页而浮层仍开着时的画布快捷键属真机点验项(AC-P2),本件不做拦断。
  *
@@ -59,7 +66,14 @@ export const WORKBENCH_MESSAGES = Object.freeze({
   /** 第四期 P3:页面 → 宿主:存盘请求(requestId+工作台工程 JSON;宿主经文件
    *  暂存+workbench-save 动作走宿主互斥锁,绝不走 note) */
   SAVE: "save",
+  /** 第四期 P4:宿主 → 页面:导出状态流转(页面轮询面经本件代理转发) */
+  EXPORT_STATUS: "export-status",
 });
+
+/** P4 导出终态(状态轮询停止条件;与宿主 main-workbench-export-pure 对齐) */
+export const EXPORT_TERMINAL_STATES = Object.freeze(new Set(["precheck-failed", "succeeded", "failed", "rejected"]));
+/** 壳栏导出入口文案 */
+export const WORKBENCH_EXPORT_BUTTON_LABEL = "导出成片";
 
 /** P3 上下文轮询:open 动作送达宿主到上下文暂存就绪有延迟,404 重试窗口 */
 export const CONTEXT_POLL_TIMEOUT_MS = 15000;
@@ -67,6 +81,10 @@ export const CONTEXT_POLL_INTERVAL_MS = 600;
 
 /** 存盘请求等待回执的上限;超时=保持打开并报错 */
 export const DEFAULT_SAVE_TIMEOUT_MS = 15000;
+
+/** P4 导出状态轮询:间隔与有界窗口(对齐宿主 followChapterJob 的 1500s 桥墙) */
+export const EXPORT_STATUS_POLL_INTERVAL_MS = 2000;
+export const EXPORT_STATUS_POLL_TIMEOUT_MS = 1500000;
 
 const ORIGIN_ID_MAX = 128;
 // 项目/章 id 的取值面:字母数字与少量符号;别的一律当没有(不进 URL)
@@ -254,6 +272,11 @@ const GUARD_STYLES = `
   padding:4px 12px;border-radius:7px;color:#9ec5fe;background:rgba(110,168,254,.13);border:1px solid rgba(110,168,254,.4);}
 .ov-wb-guard button:hover{background:rgba(110,168,254,.22);}
 .ov-wb-guard button[data-wb-choice="discard"]{color:#f2c1c6;border-color:rgba(224,108,117,.5);background:rgba(224,108,117,.12);}
+.ov-wb-actions{flex:none;display:flex;justify-content:flex-end;align-items:center;gap:8px;
+  padding:6px 12px;background:rgba(10,16,28,.97);border-top:1px solid rgba(255,255,255,.08);}
+.ov-wb-actions button{pointer-events:auto;cursor:pointer;font-weight:600;font-size:var(--my-fs-secondary);font-family:inherit;
+  padding:4px 12px;border-radius:7px;color:#9ec5fe;background:rgba(110,168,254,.13);border:1px solid rgba(110,168,254,.4);}
+.ov-wb-actions button:hover{background:rgba(110,168,254,.22);}
 `;
 
 function ensureStyles(doc) {
@@ -301,7 +324,41 @@ export function createWorkbenchHost(deps) {
       if (!stash.ok) throw new Error(`工作台工程暂存失败(HTTP ${stash.status})`);
       const { saveId } = await stash.json();
       const action = await postActionAwaitable("workbench-save", saveId, originProjectId, originEpisodeId);
-      return { ok: true, message: typeof action?.message === "string" ? action.message : "已提交存盘" };
+      return {
+        ok: true,
+        message: typeof action?.message === "string" ? action.message : "已提交存盘",
+        saveId,
+      };
+    },
+    // P4 导出动作(note=saveId;宿主读存盘工程+前置清单+持久队列,回执即入队结果)
+    async exportProject(originProjectId, originEpisodeId, saveId) {
+      const action = await postActionAwaitable("workbench-export", String(saveId ?? ""), originProjectId, originEpisodeId);
+      return {
+        ok: action?.ok !== false,
+        message: typeof action?.message === "string" ? action.message : "",
+      };
+    },
+    // P4 导出状态轮询:上下文端点(页面零 fetch,由本件代理)→ onStatus 逐次回放,
+    // 终态或有界窗口到点返回最后一个状态(没有状态=null)
+    async pollExportStatus(onStatus) {
+      const deadline = Date.now() + EXPORT_STATUS_POLL_TIMEOUT_MS;
+      let last = null;
+      while (Date.now() < deadline) {
+        const response = await bridgeFetch("/comfy/bridge/workbench");
+        if (response.status === 200) {
+          const context = await response.json();
+          const status = context && typeof context === "object" ? context.exportStatus : null;
+          if (status && typeof status === "object" && typeof status.state === "string") {
+            last = status;
+            try { onStatus(status); } catch (error) { /* 消费方故障不拦轮询 */ }
+            if (EXPORT_TERMINAL_STATES.has(status.state)) return last;
+          }
+        } else if (response.status !== 404) {
+          throw new Error(`导出状态取数失败(HTTP ${response.status})`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, EXPORT_STATUS_POLL_INTERVAL_MS));
+      }
+      return last;
     },
   };
   let current = null; // {iframe, guard, onMessage, body, bar}
@@ -381,6 +438,73 @@ export function createWorkbenchHost(deps) {
       newRequestId: deps.newRequestId,
     });
 
+    // ── P4 导出(通道 b):壳栏「导出成片」→ 存盘管线 → workbench-export ──────
+    const newRequestId = deps.newRequestId ?? defaultNewRequestId;
+    const pendingExportRequestIds = new Set(); // 导出触发的存盘请求(按 requestId 认领)
+    const postSavedToPage = (requestId, ok, message) => {
+      try {
+        iframe.contentWindow?.postMessage(
+          { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.SAVED, requestId, ok, message },
+          targetOrigin(),
+        );
+      } catch (error) { /* stub 容错 */ }
+    };
+    const runExportAfterSave = async (requestId, saveId) => {
+      try {
+        const exportReply = await bridge.exportProject(projectId, episodeId, saveId);
+        const text = typeof exportReply?.message === "string" ? exportReply.message : "";
+        if (exportReply?.ok === false) {
+          // 前置清单未过:逐项可读清单在 message 里,toast 收口,不静默
+          toast(text ? `导出未入队:${text}` : "导出未入队(前置清单未过)", "error");
+          return;
+        }
+        toast(text || "导出已入队", "info");
+        // 状态流:上下文端点轮询(页面零 fetch)→ export-status 消息转给页面
+        const lastStatus = await bridge.pollExportStatus((status) => {
+          try {
+            iframe.contentWindow?.postMessage(
+              { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.EXPORT_STATUS, requestId, status },
+              targetOrigin(),
+            );
+          } catch (error) { /* 页面已关:宿主侧状态照常推进 */ }
+        });
+        if (lastStatus?.state === "succeeded") {
+          toast(`成片渲染完成,已登记:${lastStatus.finalPath || ""}`, "info");
+        } else if (lastStatus && EXPORT_TERMINAL_STATES.has(lastStatus.state)) {
+          toast(`导出未完成:${lastStatus.message || lastStatus.state}`, "error");
+        }
+      } catch (error) {
+        toast(`导出失败:${error?.message || error}`, "error");
+      }
+    };
+    const requestExportSave = () => {
+      if (!projectId || !episodeId) {
+        toast("缺少项目/章节标识,无法导出", "error");
+        return;
+      }
+      const requestId = newRequestId();
+      pendingExportRequestIds.add(requestId);
+      let posted = false;
+      try {
+        iframe.contentWindow?.postMessage(
+          { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.SAVE_REQUESTED, requestId, exportAfterSave: true },
+          targetOrigin(),
+        );
+        posted = true;
+      } catch (error) { /* 页面窗口不可用 */ }
+      if (!posted) {
+        pendingExportRequestIds.delete(requestId);
+        toast("工作台页面未就绪,无法导出", "error");
+        return;
+      }
+      // 页面未在存盘窗口内回 SAVE(如空态没有可导出的工程):报可读超时,不静默
+      timers.set(() => {
+        if (!current) return;
+        if (!pendingExportRequestIds.delete(requestId)) return;
+        toast("工作台未响应导出存盘请求(没有可导出的工程?)", "error");
+      }, Number(deps.saveTimeoutMs) > 0 ? Number(deps.saveTimeoutMs) : DEFAULT_SAVE_TIMEOUT_MS);
+    };
+
     const onMessage = (event) => {
       const message = readPageMessage(event, iframe.contentWindow);
       if (!message) return;
@@ -390,22 +514,16 @@ export function createWorkbenchHost(deps) {
       else if (message.type === WORKBENCH_MESSAGES.SAVE) {
         // P3 存盘:工程体经文件暂存路由(≤2MiB,绝不截断)+ workbench-save 动作;
         // 回执 postMessage 回页面。打开零写入纪律不破:写只发生在宿主互斥锁段。
+        // P4 导出附带:壳「导出成片」触发的存盘(save-requested 带 exportAfterSave,
+        // 按 requestId 认领)在回执 ok 后接 workbench-export 动作(note=saveId)。
+        const exportAfterSave = pendingExportRequestIds.delete(message.requestId);
         bridge.saveProject(projectId, episodeId, message.project)
-          .then((reply) => {
-            try {
-              iframe.contentWindow?.postMessage(
-                { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.SAVED, requestId: message.requestId, ok: reply.ok, message: reply.message },
-                targetOrigin(),
-              );
-            } catch (error) { /* stub 容错 */ }
+          .then(async (reply) => {
+            postSavedToPage(message.requestId, reply.ok, reply.message);
+            if (exportAfterSave && reply.ok) await runExportAfterSave(message.requestId, reply.saveId);
           })
           .catch((error) => {
-            try {
-              iframe.contentWindow?.postMessage(
-                { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.SAVED, requestId: message.requestId, ok: false, message: error?.message || String(error) },
-                targetOrigin(),
-              );
-            } catch (inner) { /* stub 容错 */ }
+            postSavedToPage(message.requestId, false, error?.message || String(error));
           });
       }
     };
@@ -431,6 +549,7 @@ export function createWorkbenchHost(deps) {
     }
 
     current = { iframe, guard, onMessage, body: null, bar: null };
+    let exportBar = null;
     const handle = shell.open({
       id: WORKBENCH_LAYER_ID,
       title: WORKBENCH_TITLE,
@@ -444,11 +563,26 @@ export function createWorkbenchHost(deps) {
         removeBar();
         guard.dispose();
         // 关闭=拆层并移除 iframe(显式摘下,页面随之下线)
+        try { exportBar?.remove(); } catch (error) { /* stub 容错 */ }
         try { iframe.remove(); } catch (error) { /* stub 容错 */ }
         current = null;
       },
     });
     current.body = handle.body;
+    // P4 导出入口:壳栏「导出成片」(先存盘再走前置清单入持久队列;头部协议注)
+    try {
+      exportBar = doc.createElement("div");
+      exportBar.className = "ov-wb-actions";
+      const exportButton = doc.createElement("button");
+      exportButton.type = "button";
+      exportButton.className = "ov-wb-export";
+      exportButton.textContent = WORKBENCH_EXPORT_BUTTON_LABEL;
+      exportButton.setAttribute("title", "先存盘再导出:前置清单全过才入持久队列");
+      exportButton.addEventListener("click", () => requestExportSave());
+      exportBar.append(exportButton);
+      handle.body.append(exportBar);
+      current.exportBar = exportBar;
+    } catch (error) { /* stub 容错:导出入口摆不出来不拦承载 */ }
     try { iframe.focus(); } catch (error) { /* stub 容错 */ }
     return true;
   };
@@ -478,3 +612,64 @@ export function closeWorkbench() { return host().close(); }
 
 /** 工作台层是否开着 */
 export function isWorkbenchOpen() { return host().isOpen(); }
+
+// ── 第四期 P5a:Remotion Studio 跨源承载层(画布内打开;C8/C19) ──────────────
+
+/** Studio 层 id 与标题(独立于工作台层:跨源会话,无脏数据守卫——
+ *  Studio 侧自管状态,编辑经 editingUpdated→宿主 rehydrate 同步) */
+export const STUDIO_LAYER_ID = "my-remotion-studio";
+export const STUDIO_TITLE = "Remotion Studio";
+
+/** 会话地址取值面:引擎代理只发 http(s) 绝对地址,别的一律拒(不静默半开) */
+function sanitizeSessionUrl(value) {
+  const text = String(value ?? "").trim();
+  return /^https?:\/\/\S+$/.test(text) ? text : "";
+}
+
+/**
+ * 在统一壳里挂跨源 iframe 承载 Remotion Studio 会话(同壳复用;零写入)。
+ * @param {{sessionUrl: string, doc?: Document, win?: Window}} input
+ * @returns {boolean} true=层已开着(重复调用=只把焦点交回,不重建不重载)
+ */
+export function openStudioLayer(input) {
+  const sessionUrl = sanitizeSessionUrl(input?.sessionUrl);
+  if (!sessionUrl) return false;
+  const doc = input?.doc ?? globalThis.document;
+  const win = input?.win ?? globalThis.window;
+  const existing = overlayState().some((layer) => layer.id === STUDIO_LAYER_ID);
+  if (existing) {
+    try { win.document.querySelector(`[data-my-studio="1"]`)?.focus(); } catch (error) { /* stub 容错 */ }
+    return true;
+  }
+  ensureStyles(doc);
+  const iframe = doc.createElement("iframe");
+  iframe.className = "ov-embed";
+  iframe.setAttribute("title", STUDIO_TITLE);
+  iframe.setAttribute("src", sessionUrl);
+  iframe.setAttribute("data-my-studio", "1");
+  iframe.style.cssText = "display:block;flex:1 1 auto;min-height:min(60vh,520px);width:100%;border:0;margin:0;padding:0;background:#121215;";
+  overlayOpen({
+    id: STUDIO_LAYER_ID,
+    title: STUDIO_TITLE,
+    sub: sessionUrl.replace(/^https?:\/\//, "").slice(0, 60),
+    content: iframe,
+    maximized: true,
+    flush: true,
+    onClose: () => {
+      // 关闭=拆层并移除 iframe(显式摘下;Studio 会话由宿主 closeSession 生命周期管理)
+      try { iframe.remove(); } catch (error) { /* stub 容错 */ }
+    },
+  });
+  try { iframe.focus(); } catch (error) { /* stub 容错 */ }
+  return true;
+}
+
+/** 画布宿主注入点(第四期 P5a):ComfyCanvasStudio 经 webview.executeJavaScript 调;
+ *  模块加载即挂(node --test 无 window 时跳过)。 */
+function attachStudioGlobal() {
+  try {
+    if (typeof globalThis.window === "undefined") return;
+    globalThis.window.__myWorkbenchOpenStudioLayer = (sessionUrl) => openStudioLayer({ sessionUrl });
+  } catch (error) { /* 宿主故障静默:打开走 openWorkbench 原路 */ }
+}
+attachStudioGlobal();

@@ -7,7 +7,7 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
-import { createReadyRemotionChapterJob } from '@rendering/plugins/remotion/studio'
+import { createReadyRemotionChapterJob, type RemotionStudioChapterRenderContext } from '@rendering/plugins/remotion/studio'
 import { RemotionStudioRenderQueueBridge } from '@rendering/plugins/remotion/studio'
 import type { registerRemotionRuntimeIpcHandlers } from '../ipc/studio/remotion-runtime-ipc'
 import type { RemotionRenderQueue } from '@rendering/plugins/remotion/queue/remotion-render-queue'
@@ -15,6 +15,7 @@ import type { RemotionChapterManifestService } from '@rendering/plugins/remotion
 import type { createVideoUseAdapter } from '@rendering/plugins/video-use/video-use-adapter'
 import type { VideoWorkflowChapterRunRequestV1 } from '../rendering/contracts/video-workflow-ipc'
 import type { VideoUseChapterRunV1 } from '@rendering/contracts/video-workflow'
+import type { RemotionRenderJobV1 } from '@/types/remotion-workspace'
 import { readStudioWorkflowStore } from '../storage/studio-workflow-store-io'
 import { parseProjectFileUrl, resolveProjectScopedFilePath } from '../storage/storage-paths'
 import { getDataDir, projectRootFor, resolveStudioSourcePath } from './main-paths'
@@ -99,39 +100,54 @@ export const buildManagedVideoUseChapterRun = (request: VideoWorkflowChapterRunR
   }
 }
 
-export const nativeStudioQueueBridge = new RemotionStudioRenderQueueBridge({
-  getContext: () => getHostedStudioChapterContext(),
-  enqueueChapter: async ({ context }) => {
-    const { remotionVersion, remotionBundlePath, remotionRuntime, remotionChapterManifestService, remotionQueue } = requireNativeBridgeRuntime()
-    console.error('[chapter-video] step1: probeStatus...')
-    const browser = await remotionRuntime.controller.probeStatus()
-    if (browser.status.state !== 'ready') {
-      return { accepted: false, message: `Remotion Headless Shell 未就绪: ${browser.status.message ?? browser.status.state}` }
-    }
-    console.error('[chapter-video] step2: bundle manifest...')
-    const manifest = JSON.parse(await fs.promises.readFile(path.join(remotionBundlePath, 'manifest.json'), 'utf8')) as {
-      contentHash?: unknown;
-      templateVersion?: unknown;
-    }
-    if (typeof manifest.contentHash !== 'string' || typeof manifest.templateVersion !== 'string') {
-      return { accepted: false, message: 'Remotion bundle manifest 缺少 template/content hash' }
-    }
-    console.error('[chapter-video] step3: chapter manifest...')
-    const chapterManifest = await remotionChapterManifestService.read(context.projectId, context.chapterId)
-    if (!chapterManifest) return { accepted: false, message: '当前章节缺少 RemotionChapterManifestV2' }
-    console.error('[chapter-video] step4: createReadyRemotionChapterJob...')
-    const job = await createReadyRemotionChapterJob({
-      plan: context.plan,
-      currentShotSlots: context.currentShotSlots,
-      chapterManifest,
-      bundleContentHash: manifest.contentHash,
-      templateVersion: manifest.templateVersion,
-      remotionVersion,
-      // 分层发现根与 RemotionChapterRenderer.render 同款（08-19 multilayer Child1），
-      // 保证 expectedJobId 不因层资产进身份哈希而失配。
-      layerWorkspaceRoot: path.join(projectRootFor(context.projectId), 'remotion'),
-    })
-    console.error('[chapter-video] step5: evaluateVideoWorkflowChapterGate...')
+/**
+ * 第四期 P4:章成片入队链抽出(原 enqueueChapter 体上移;评审后恢复拒绝 reason
+ * 插值,见 step6)——Studio 桥与
+ * 工作台导出两条路共用。skipVideoUseGate=true 时跳过 step5 的
+ * evaluateVideoWorkflowChapterGate(U3 裁定:工作台出片豁免,以 main-workbench-export
+ * 的前置清单替代);Studio 桥照旧走 gate。
+ */
+export async function runChapterVideoEnqueueChain(input: {
+  context: RemotionStudioChapterRenderContext
+  skipVideoUseGate: boolean
+}): Promise<{ accepted: true; job: RemotionRenderJobV1 } | { accepted: false; message: string }> {
+  const context = input.context
+  const { remotionVersion, remotionBundlePath, remotionRuntime, remotionChapterManifestService, remotionQueue } = requireNativeBridgeRuntime()
+  console.error('[chapter-video] step1: probeStatus...')
+  const browser = await remotionRuntime.controller.probeStatus()
+  if (browser.status.state !== 'ready') {
+    return { accepted: false, message: `Remotion Headless Shell 未就绪: ${browser.status.message ?? browser.status.state}` }
+  }
+  console.error('[chapter-video] step2: bundle manifest...')
+  const manifest = JSON.parse(await fs.promises.readFile(path.join(remotionBundlePath, 'manifest.json'), 'utf8')) as {
+    contentHash?: unknown;
+    templateVersion?: unknown;
+  }
+  if (typeof manifest.contentHash !== 'string' || typeof manifest.templateVersion !== 'string') {
+    return { accepted: false, message: 'Remotion bundle manifest 缺少 template/content hash' }
+  }
+  console.error('[chapter-video] step3: chapter manifest...')
+  const chapterManifest = await remotionChapterManifestService.read(context.projectId, context.chapterId)
+  if (!chapterManifest) return { accepted: false, message: '当前章节缺少 RemotionChapterManifestV2' }
+  console.error('[chapter-video] step4: createReadyRemotionChapterJob...')
+  const job = await createReadyRemotionChapterJob({
+    plan: context.plan,
+    currentShotSlots: context.currentShotSlots,
+    chapterManifest,
+    bundleContentHash: manifest.contentHash,
+    templateVersion: manifest.templateVersion,
+    remotionVersion,
+    // 分层发现根与 RemotionChapterRenderer.render 同款（08-19 multilayer Child1），
+    // 保证 expectedJobId 不因层资产进身份哈希而失配。
+    layerWorkspaceRoot: path.join(projectRootFor(context.projectId), 'remotion'),
+  })
+  console.error('[chapter-video] step5: evaluateVideoWorkflowChapterGate...')
+  if (input.skipVideoUseGate) {
+    // U3 裁定(第四期 P4):工作台导出豁免 video-use/HyperFrames gate——以
+    // main-workbench-export 的前置清单替代(Headless Shell/bundle manifest/章
+    // manifest/全镜 current slot 身份,任一不满足在入队前逐项可读拒)。
+    console.error('[chapter-video] step5: skipped (workbench U3 exemption; precheck list passed)')
+  } else {
     const gate = await evaluateVideoWorkflowChapterGate({
       projectId: context.projectId,
       chapterId: context.chapterId,
@@ -141,21 +157,37 @@ export const nativeStudioQueueBridge = new RemotionStudioRenderQueueBridge({
     if (!gate.accepted) {
       return { accepted: false, message: `视频工作流章节 gate blocked: ${gate.code} ${gate.message}` }
     }
-    console.error('[chapter-video] step6: remotionQueue.enqueueChapter...')
-    const result = await remotionQueue.enqueueChapter({
-      kind: 'chapter',
-      job,
-      dependencyJobIds: context.currentShotSlots.map((slot) => slot.job.jobId),
-      plan: context.plan,
-      currentShotSlots: [...context.currentShotSlots],
-    })
-    if (!result.accepted) {
-      const message = 'message' in result ? result.message : `ChapterVideo 队列拒绝: ${result.reason}`
-      console.error('[chapter-video] enqueueChapter 拒绝:', message, 'deps:', context.currentShotSlots.length)
-      return { accepted: false, message }
-    }
-    return { accepted: true, job: result.job }
-  },
-  getJob: (jobId) => requireNativeBridgeRuntime().remotionQueue.getJob(jobId),
+  }
+  console.error('[chapter-video] step6: remotionQueue.enqueueChapter...')
+  const result = await remotionQueue.enqueueChapter({
+    kind: 'chapter',
+    job,
+    dependencyJobIds: context.currentShotSlots.map((slot) => slot.job.jobId),
+    plan: context.plan,
+    currentShotSlots: [...context.currentShotSlots],
+  }) as { accepted: true; job: RemotionRenderJobV1 } | { accepted: false; message?: string; reason?: string }
+  if (!result.accepted) {
+    // 队列拒绝两形:scope blocked 带 message;duplicate-active/already-succeeded 仅
+    // reason(remotion-render-queue.ts:101-145)——reason-only 必须插值,否则用户
+    // 只见光杆「队列拒绝」不知是重复入队(P4 评审回归项:恢复 HEAD 语义)
+    const message = 'message' in result && result.message
+      ? result.message
+      : `ChapterVideo 队列拒绝: ${'reason' in result && result.reason ? result.reason : '未知原因'}`
+    console.error('[chapter-video] enqueueChapter 拒绝:', message, 'deps:', context.currentShotSlots.length)
+    return { accepted: false, message }
+  }
+  return { accepted: true, job: result.job }
+}
+
+/** 第四期 P4:工作台导出轮询取队列 job(状态/进度/ outputPath)。 */
+export function getRemotionChapterJob(jobId: string) {
+  return requireNativeBridgeRuntime().remotionQueue.getJob(jobId)
+}
+
+export const nativeStudioQueueBridge = new RemotionStudioRenderQueueBridge({
+  getContext: () => getHostedStudioChapterContext(),
+  enqueueChapter: async ({ context }) => {
+    return runChapterVideoEnqueueChain({ context, skipVideoUseGate: false })
+  },  getJob: (jobId) => requireNativeBridgeRuntime().remotionQueue.getJob(jobId),
   cancelJob: (jobId) => requireNativeBridgeRuntime().remotionQueue.cancel(jobId),
 })

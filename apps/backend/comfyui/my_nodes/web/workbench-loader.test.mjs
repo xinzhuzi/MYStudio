@@ -44,6 +44,8 @@ const {
   WORKBENCH_UNAVAILABLE_TEXT,
   WORKBENCH_TITLE,
   WORKBENCH_MESSAGES,
+  WORKBENCH_EXPORT_BUTTON_LABEL,
+  EXPORT_TERMINAL_STATES,
   DEFAULT_SAVE_TIMEOUT_MS,
   sanitizeOriginId,
   buildWorkbenchUrl,
@@ -289,6 +291,7 @@ test("C1 消息协议:只认本 iframe 窗口 + 固定来源标记 + 已知类�
     CLOSE_REQUEST: "close-request",
     CONTEXT: "context",
     SAVE: "save",
+    EXPORT_STATUS: "export-status", // P4 导出状态流转(宿主 → 页面)
   });
   const mine = {};
   const foreign = {};
@@ -563,6 +566,226 @@ test("E6 打开零写入:承载件不写浏览器存储;save 存盘只经宿主�
   assert.doesNotMatch(src, /openStageWorkflowIntoCanvas|openShotVideoWorkflowIntoCanvas/, "不另开画布/不切工作流");
 });
 
+// ── H 第四期 P4 导出(通道 b):壳栏入口 → 存盘管线 → workbench-export ────────
+
+/** 带假桥的承载夹具:记录导出链每一步;页面回执/轮询全注入,零网络 */
+function mountExportHost(overrides = {}) {
+  const calls = { saveProject: [], exportProject: [], pollStatuses: [] };
+  const doc = fakeDom();
+  const win = fakeWindow();
+  const restore = installGlobals(doc, win);
+  const timers = manualTimers();
+  const toasts = [];
+  let requestSeq = 0;
+  const host = createWorkbenchHost({
+    overlay,
+    feedback: { toast: (message, options) => toasts.push({ message, kind: options?.kind }) },
+    doc,
+    win,
+    timers,
+    saveTimeoutMs: overrides.saveTimeoutMs,
+    newRequestId: () => `wb-save-${++requestSeq}`,
+    bridge: {
+      async openWorkbenchAction() { return { ok: true, message: "opened" }; },
+      async fetchContext() { return overrides.context ?? { exportStatus: null }; },
+      async saveProject(projectId, episodeId, project) {
+        calls.saveProject.push({ projectId, episodeId, project });
+        if (overrides.saveFails) throw new Error(overrides.saveFails);
+        return { ok: true, message: `已保存 revision ${overrides.revision ?? 1}(摘要)`, saveId: overrides.saveId ?? "a".repeat(32) };
+      },
+      async exportProject(projectId, episodeId, saveId) {
+        calls.exportProject.push({ projectId, episodeId, saveId });
+        if (overrides.exportFails) return { ok: false, message: overrides.exportFails };
+        return { ok: true, message: "导出已入队: job-1" };
+      },
+      async pollExportStatus(onStatus) {
+        const statuses = overrides.statuses ?? [
+          { state: "queued", progress: 0, message: "已入持久队列: job-1" },
+          { state: "running", progress: 0.4, message: "持久队列 running" },
+          { state: "succeeded", progress: 1, message: "成片渲染完成(已登记)", finalPath: "/data/output.mp4" },
+        ];
+        for (const status of statuses) {
+          calls.pollStatuses.push(status);
+          onStatus(status);
+          if (EXPORT_TERMINAL_STATES.has(status.state)) return status;
+        }
+        return null;
+      },
+    },
+  });
+  const layer = () => overlay.state().find((l) => l.id === WORKBENCH_LAYER_ID) ?? null;
+  const iframe = () => {
+    const mask = doc.body.children.find((c) => c.classList.contains("ov-mask")) ?? null;
+    const body = mask?.children.find((c) => c.classList.contains("ov-panel"))?.children.find((c) => c.classList.contains("ov-body")) ?? null;
+    return body?.children.find((c) => c.tagName === "IFRAME") ?? null;
+  };
+  const exportButton = () => {
+    const mask = doc.body.children.find((c) => c.classList.contains("ov-mask")) ?? null;
+    const body = mask?.children.find((c) => c.classList.contains("ov-panel"))?.children.find((c) => c.classList.contains("ov-body")) ?? null;
+    const bar = body?.children.find((c) => c.classList.contains("ov-wb-actions")) ?? null;
+    return bar?.children.find((c) => c.tagName === "BUTTON" && c.classList.contains("ov-wb-export")) ?? null;
+  };
+  const pageSays = (data) => win.dispatch("message", { source: iframe()?.contentWindow ?? {}, data });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  return { host, doc, win, timers, toasts, calls, layer, iframe, exportButton, pageSays, settle, restore };
+}
+
+async function withExportHost(overrides, fn) {
+  const fx = mountExportHost(overrides);
+  try {
+    await fn(fx);
+  } finally {
+    for (const layer of overlay.state()) overlay.close(layer.id, { force: true });
+    fx.restore();
+  }
+}
+
+test("H1 导出链:壳栏「导出成片」→ save-requested 带 exportAfterSave → 存盘回执 → workbench-export(note=saveId) → export-status 转发 → 终态 toast", async () => {
+  await withExportHost(undefined, async (fx) => {
+    assert.equal(fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" }), true);
+    const button = fx.exportButton();
+    assert.ok(button, "壳栏有「导出成片」按钮");
+    assert.equal(button.textContent, WORKBENCH_EXPORT_BUTTON_LABEL);
+    const cw = attachContentWindow(fx.iframe());
+    button.dispatch("click");
+    assert.equal(cw.posted.length, 1);
+    assert.equal(cw.posted[0].message.type, "save-requested");
+    assert.equal(cw.posted[0].message.exportAfterSave, true, "存盘请求带导出标记");
+    const requestId = cw.posted[0].message.requestId;
+    // 页面按原 requestId 回 SAVE(P3 既有行为,页面侧零改动)
+    fx.pageSays({ source: "manying-workbench-page", type: "save", requestId, project: { id: "wb" } });
+    await fx.settle(); await fx.settle(); await fx.settle();
+    // 存盘走文件暂存管线;导出动作带同一 saveId
+    assert.equal(fx.calls.saveProject.length, 1);
+    assert.equal(fx.calls.exportProject.length, 1);
+    assert.equal(fx.calls.exportProject[0].saveId, "a".repeat(32));
+    assert.equal(fx.calls.exportProject[0].projectId, "proj-01");
+    assert.equal(fx.calls.exportProject[0].episodeId, "chapter-001");
+    // 回执与状态流都到页面:SAVED + export-status×3(页面零 fetch,由承载件代理;
+    // open 管线的 context 消息与导出链无关,不进这个断言)
+    const chain = cw.posted.map((p) => p.message.type).filter((t) => t !== "context");
+    assert.deepEqual(chain, ["save-requested", "saved", "export-status", "export-status", "export-status"]);
+    const savedReply = cw.posted.find((p) => p.message.type === "saved");
+    assert.equal(savedReply.message.ok, true);
+    const statuses = cw.posted.filter((p) => p.message.type === "export-status").map((p) => p.message.status);
+    assert.deepEqual(statuses.at(-1), { state: "succeeded", progress: 1, message: "成片渲染完成(已登记)", finalPath: "/data/output.mp4" });
+    // 终态 toast 收口
+    const lastToast = fx.toasts.at(-1);
+    assert.match(lastToast.message, /成片渲染完成,已登记/);
+    assert.match(lastToast.message, /\/data\/output\.mp4/);
+  });
+});
+
+test("H2 导出链:存盘失败(暂存/动作抛错)→ SAVED ok:false,不接导出动作", async () => {
+  await withExportHost({ saveFails: "基线过期" }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    fx.exportButton().dispatch("click");
+    fx.pageSays({ source: "manying-workbench-page", type: "save", requestId: cw.posted[0].message.requestId, project: {} });
+    await fx.settle(); await fx.settle();
+    assert.equal(fx.calls.exportProject.length, 0, "存盘失败绝不接导出");
+    const saved = cw.posted.find((p) => p.message.type === "saved");
+    assert.equal(saved.message.ok, false);
+    assert.match(saved.message.message, /基线过期/);
+  });
+});
+
+test("H3 导出链:前置清单未过(逐项可读拒)→ toast 完整清单,不做状态轮询", async () => {
+  await withExportHost({ exportFails: "前置清单 1/4 项未满足: ① 本章工程已存盘且可编译、全镜 current slot 身份一致(全镜 slot 未成功)" }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    fx.exportButton().dispatch("click");
+    fx.pageSays({ source: "manying-workbench-page", type: "save", requestId: cw.posted[0].message.requestId, project: {} });
+    await fx.settle(); await fx.settle(); await fx.settle();
+    assert.equal(fx.calls.exportProject.length, 1);
+    assert.equal(fx.calls.pollStatuses.length, 0, "未入队不轮询");
+    assert.ok(cw.posted.every((p) => p.message.type !== "export-status"));
+    const lastToast = fx.toasts.at(-1);
+    assert.equal(lastToast.kind, "error");
+    assert.match(lastToast.message, /前置清单 1\/4 项未满足/);
+    assert.match(lastToast.message, /全镜 slot 未成功/, "逐项可读信息完整透出,不静默");
+  });
+});
+
+test("H4 导出链:页面未响应导出存盘请求(空态无工程)→ 有界超时报可读错误,不静默", async () => {
+  await withExportHost({ saveTimeoutMs: 5000 }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    attachContentWindow(fx.iframe());
+    fx.exportButton().dispatch("click");
+    assert.equal(fx.toasts.length, 0, "窗口未到不报");
+    fx.timers.fireFirst();
+    assert.equal(fx.toasts.length, 1);
+    assert.match(fx.toasts[0].message, /工作台未响应导出存盘请求/);
+    // 页面这时才回 SAVE:认领已撤,不接导出
+    fx.pageSays({ source: "manying-workbench-page", type: "save", requestId: "wb-save-1", project: {} });
+    await fx.settle(); await fx.settle();
+    assert.equal(fx.calls.exportProject.length, 0, "超时后迟到的存盘不接导出动作");
+  });
+});
+
+test("H5 导出纪律:动作 kind 串与白名单一致;导出零浏览器存储写;导出状态只经上下文端点(工程体不经 note)", async () => {
+  const src = readFileSync(path.join(HERE, "workbench-loader.js"), "utf8");
+  assert.match(src, /postActionAwaitable\("workbench-export", String\(saveId \?\? ""\)/, "导出动作 note=saveId");
+  assert.doesNotMatch(src, /\.setItem\(/, "导出入口不写浏览器存储");
+  assert.match(src, /\/comfy\/bridge\/workbench"/, "导出状态轮询走上下文端点");
+});
+
+// ── I 第四期 P5a:Remotion Studio 跨源承载层(C8/C19) ────────────────────────
+
+test("I1 Studio 层:openStudioLayer 挂独立层(跨源 iframe src=会话地址,标题/层 id 在案);非 http(s) 地址拒", () => {
+  const { openStudioLayer, STUDIO_LAYER_ID, STUDIO_TITLE } = loader;
+  assert.equal(STUDIO_LAYER_ID, "my-remotion-studio");
+  assert.equal(STUDIO_TITLE, "Remotion Studio");
+  assert.equal(openStudioLayer({ sessionUrl: "not-a-url" }), false, "非法地址拒,不静默半开");
+  assert.equal(openStudioLayer({ sessionUrl: "" }), false);
+  assert.equal(openStudioLayer(undefined), false);
+  const restore = withShellDom((fx) => {
+    assert.equal(openStudioLayer({ sessionUrl: "http://127.0.0.1:9" }), true);
+    const layer = overlay.state().find((l) => l.id === STUDIO_LAYER_ID);
+    assert.ok(layer, "Studio 层挂上(独立 id,不与工作台层混)");
+    assert.equal(layer.title, STUDIO_TITLE);
+    const iframe = findIn(fx.doc.body, (el) => el.tagName === "IFRAME" && el.getAttribute("data-my-studio") === "1");
+    assert.ok(iframe, "跨源 iframe 在层内并带标记");
+    assert.equal(iframe.getAttribute("src"), "http://127.0.0.1:9");
+    // 重复打开=不重建(同一层)
+    assert.equal(openStudioLayer({ sessionUrl: "http://127.0.0.1:9" }), true);
+    assert.equal(overlay.state().filter((l) => l.id === STUDIO_LAYER_ID).length, 1);
+    overlay.close(STUDIO_LAYER_ID, { force: true });
+    assert.equal(iframe.parentElement, null, "关闭随层移除 iframe");
+  });
+  restore();
+});
+
+test("I2 注入点:模块加载即挂 window.__myWorkbenchOpenStudioLayer(node 无 window 跳过);调用直通 openStudioLayer", () => {
+  const src = readFileSync(path.join(HERE, "workbench-loader.js"), "utf8");
+  assert.match(src, /window\.__myWorkbenchOpenStudioLayer/, "画布宿主 executeJavaScript 注入点在案");
+  assert.match(src, /typeof globalThis\.window === "undefined"\) return/, "node 直跑面守卫在案");
+});
+
+// 壳层用假 DOM 直跑的小夹具(与 withShell 同构,供 I1 用)
+function withShellDom(fn) {
+  const doc = fakeDom();
+  const win = fakeWindow();
+  const restore = installGlobals(doc, win);
+  try {
+    fn({ doc, win });
+  } finally {
+    for (const layer of overlay.state()) overlay.close(layer.id, { force: true });
+    restore();
+  }
+  return () => undefined;
+}
+
+function findIn(root, predicate) {
+  const stack = [...(root?.children ?? [])];
+  while (stack.length) {
+    const el = stack.shift();
+    if (predicate(el)) return el;
+    stack.push(...el.children);
+  }
+  return null;
+}
+
 // ── F 统一壳守卫回归(overlay.js 直跑) ───────────────────────────────────
 
 function shellFixture(beforeClose) {
@@ -726,7 +949,12 @@ test("G2 节点入口:按钮禁用态与「本机暂未开放」取自同一开�
   assert.match(menu, /action\.kind === "open-workbench"/);
   assert.match(menu, /disabled: Boolean\(action\.disabled\)/);
   assert.match(menu, /if \(!action\.disabled\) openWorkbenchFor\(this\)/);
-  assert.doesNotMatch(menu.slice(menu.indexOf('action.kind === "open-workbench"'), menu.indexOf("for (const action of payload.actions || [])")), /postAction\(/);
+  // P5a:「更多」与「Remotion Studio」菜单入口在其后(Studio 走桥动作 postAction,
+  // 切片到该标记为止——open-workbench 本地动作段内不过桥的原意保持)
+  const studioMenuAt = menu.indexOf('action.kind === "more-workbench"');
+  assert.ok(studioMenuAt > 0, "P5a 更多入口在案");
+  assert.doesNotMatch(menu.slice(menu.indexOf('action.kind === "open-workbench"'), studioMenuAt), /postAction\(/);
+  assert.match(menu, /postAction\("workbench-open-studio", null, null, originProjectId, originEpisodeId, this\)/);
 });
 
 test("G3 节点面:未开放态样式类在案;按钮 title 取动作自带的说明;节点包内无多写一段 web/ 的旧地址", () => {

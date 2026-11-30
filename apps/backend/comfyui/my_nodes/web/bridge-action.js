@@ -1,5 +1,7 @@
 // 双读注入变量:新名 MY_* 优先,旧名 MANYING_* 兼容(装机旧 asar 注入期防漂)
-export const BRIDGE_URL = (window.MY_BRIDGE_URL || window.MANYING_BRIDGE_URL || "http://127.0.0.1:17595").replace(/\/$/, "");
+// node --test 直跑面(workbench-loader 契约测试注入桥,bridgeFetch 不被调):
+// window 在 node 里不存在,取值加 typeof 守卫;引擎页面语境恒有 window,行为不变。
+export const BRIDGE_URL = ((typeof window !== "undefined" && (window.MY_BRIDGE_URL || window.MANYING_BRIDGE_URL)) || "http://127.0.0.1:17595").replace(/\/$/, "");
 
 // 1128 二期 R4-反馈:文本类弹层走官方服务薄包装(原生警告框清零)。
 // 消费走双轨运行时读 window.MyFeedback 而非 ESM 直 import:本件会被
@@ -84,6 +86,22 @@ function setActionNote(node, note) {
   if (!node) return;
   node.__myActionNote = note;
   try { window.__myActionNoteRender?.(node); } catch (error) { /* 渲染钩子故障不挡提交 */ }
+}
+
+/** 第四期 P3:可等待提交(工作台存盘用)——与 postAction 同通道同鉴权,但把
+ *  成功/失败交回调用方 await;既有 postAction 行为不变(本函数是新增面)。 */
+export async function postActionAwaitable(kind, note, originProjectId, originEpisodeId) {
+  if (typeof originProjectId !== "string" || !originProjectId.trim()
+    || typeof originEpisodeId !== "string" || !originEpisodeId.trim()) {
+    throw new Error("此工作流未绑定来源项目与章节，请从漫影项目重新打开后再执行");
+  }
+  const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/actions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind, ...(note ? { note } : {}), originProjectId, originEpisodeId }),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json().catch(() => ({}));
 }
 
 export function postAction(kind, note, button, originProjectId, originEpisodeId, originNode) {
