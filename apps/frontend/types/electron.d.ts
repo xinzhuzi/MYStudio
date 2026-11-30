@@ -516,6 +516,11 @@ declare global {
       updateConfig: (config: { autoCleanEnabled?: boolean; autoCleanDays?: number }) => Promise<boolean>;
     };
     electronAPI?: {
+      // 1130 兼容别名(正身=顶层 Window.comfyWorkbench;宿主消费腿读这里,耐久修后退役)
+      comfyWorkbench?: {
+        bridgeAction: (payload: { kind: string; note: string; originProjectId: string; originEpisodeId: string }) =>
+          Promise<{ ok: boolean; message: string }>;
+      };
       saveFileDialog: (options: {
         localPath: string;
         defaultPath: string;
