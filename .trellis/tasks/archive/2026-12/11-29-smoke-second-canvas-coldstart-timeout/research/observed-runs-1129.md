@@ -571,3 +571,19 @@ run-2 没走到详情腿,不能当复现跑;但它带的 `engine-probe.sh`(每�
 - 令牌:已知远端令牌在 `run-3.trace.json`、`run-3.json`、`run-3.log`、`run-3.partial.json`、冒烟日志与报告里出现 0 次(`--check`,只比字节数);本件不落任何令牌。
 - 仓库外 `/tmp` 的派生件(不是证据,可重算):`smoke-diag-r4-trace-pass1.mjs`、`-pass2.mjs`、`-netlog.mjs`、`-lines.mjs`、`-cpu.py`、`-common.py`;派生数据 `smoke-diag-r4/`(cpu 89 段、netlog.json)、`smoke-diag-r4-jobs.json`、`smoke-diag-r4-chunks/`、`smoke-diag-r4-served-stage-node.js`、`smoke-diag-r4-chunk-urls.txt`。前实例的验证台在 `/tmp/smoke-diag-r3-v3test/`(其 httpserver 已不在)。
 - 仓库内只改了本件(追加 §7+题下指路一行;§1–§6 原文未动),按令**未暂存、未提交**。**注意本件已是被跟踪文件**:第 1、2 轮内容已由主会话以提交 `3cae89f2f` 入库,所以 §7 现在是工作树里一处未提交改动(`git status` 显示 ` M`,+241 行)。**已入库的版本里 §6.9 第 3 条的引擎侧归因尚未被 §7.7 的更正覆盖**——提交与否由主会话裁。
+
+## 8. 第 4 轮(2026-12-01):验红两连绿(AC-S3 达成)+残余停摆窗如实记录
+
+> 主会话亲跑(v3 启动器 run-with-sampler-v3.py 序号 4、5,后台顺序执行;两跑收摊核对全过:0G3WQ7 与保留标记在、无残留进程、9466 空、远端引擎队列 running=0/pending=0)。
+
+| 读数 | run-4(05:44:3x–05:47:15,exit=0) | run-5(05:47:2x–05:49:48,exit=0) |
+|---|---|---|
+| 冒烟 `ok` | **true** | **true** |
+| `storyboardImageWorkflowDetail.ready` | **true**(`canvasSwapCount=2`) | **true**(`canvasSwapCount=2`) |
+| `derivativeImageWorkflowDetail.ready` | true | true |
+| `failedStages` | [] | [] |
+| 各画布挂上→`#comfy-ui` | 5.4 / 5.3 / 5.5 / 6.1 / 5.7 s | 4.6 / 5.1 / 5.0 / 4.9 / 4.4 / 5.0 / **13.3** / 4.6 s |
+| 克隆 | 自删;留证 logs=报告旁 | 自删;留证 logs=报告旁 |
+
+- **残余现象(如实,未证机理)**:两跑各有一段约 15 秒的引擎 `GET /` 正文停摆窗——run-4 19 次、run-5 21 次 curl rc=28(全部 ttfb 8–17ms 正常、正文顶到 10s 超时帽;全程正文 p50 0.022–0.023s)。停摆窗与画布齐挂窗重叠;修后画布就绪不再被它拖过 30 秒预算(run-5 的 13.3s 异常画布也在预算内)。§6.10「引擎为什么送不出静态文件」仍未证,维持未证;此残余不影响 AC-S3,若要根治须另立项(候选=上游队列面板预览风暴与引擎静态通道,受零改本体约束)。
+- 来源件:`/tmp/smoke-observed-4-report.json`、`/tmp/smoke-observed-5-report.json`、`.tmp/smoke-diag-1129/run-4.*`、`run-5.*`(json/log/ps/engine-probe/conn)、`/tmp/smoke-observed-{4,5}.log`。

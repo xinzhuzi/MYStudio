@@ -57,9 +57,9 @@
 
 ## Acceptance Criteria
 
-- [ ] **AC-S1(定谳)** 根因有一手证据链(guest 级加载时间线/进程采样读数),写明「卡在哪一环」;被排除的假设各有读数。不得以推断结案。
-- [ ] **AC-S2(根修)** 修法落地并验红(撤修法即复现)或受控对照成立;不靠调大等待、加重试过门。
-- [ ] **AC-S3(门)** `cd apps && npm run smoke:workflow:background:project` 连续两跑 `ok=true`(报告原件留档);`build-scripts.test.ts` 与冒烟契约例全绿。
+- [x] **AC-S1(定谳)**(证据:research/observed-runs-1129.md §6/§7——guest 时间线+进程采样+CPU 剖析+独立引擎探针;卡点=我方 stage-node.js measureNatural 强制同步布局 31.1s,预览风暴=上游队列面板,两者无因果) 根因有一手证据链(guest 级加载时间线/进程采样读数),写明「卡在哪一环」;被排除的假设各有读数。不得以推断结案。
+- [x] **AC-S2(根修)**(e6ad8087d:A-c 主修=正文超 10 万字符早退绕开强制布局、A-a 纵深=量高挪 rAF;红侧=修前四败+run-3 trace 直证 31s 量高,绿侧=修后两连绿;未做「撤修法再复现」——间歇故障撤修复现需多轮红,以机制直证+修前后对照替代,如实记) 修法落地并验红(撤修法即复现)或受控对照成立;不靠调大等待、加重试过门。
+- [x] **AC-S3(门)**(run-4/run-5 连续两跑 ok=true,报告原件 /tmp/smoke-observed-{4,5}-report.json;契约例 node --test 156/0;提交钩子 typecheck/eslint/design-lint 绿) `cd apps && npm run smoke:workflow:background:project` 连续两跑 `ok=true`(报告原件留档);`build-scripts.test.ts` 与冒烟契约例全绿。
 
 ## Verification
 
@@ -70,3 +70,11 @@
 
 - 关联任务:`11-29-bridge-storyboards-403-remote-token`(发现来源,已闭环);`archive/2026-11/11-28-stage-canvas-assets-branch-ui`(AC11 以这条冒烟为门)。
 - 他会话在途:`h3_4k_batch.sh`(远端引擎,自 16:26)——本任务不依赖它停,但对照跑须记录当时它是否在跑。
+
+## 结案(2026-12-01 06:0x,主会话)
+
+- **定谳**:第二画布空等引擎送页面字节;忙等期 97.5%=我方 `my_nodes/web/stage-node.js` `measureNatural` 的强制同步布局(31.1s,输入=资产名胶囊 34,230 个);预览风暴=上游队列面板渲染引擎任务历史(上游代码,零改本体),与忙等期无因果。
+- **修法**(用户 1130 裁定只做 A):A-c 主修(正文超 `STAGE_MEASURE_HTML_LIMIT=100000` 字符早退、按帽写高度)+A-a 纵深(量高挪 rAF,不再卡装载同步栈);A-b 剥离(与代码内实测注释冲突);B/C/D 不做已立据。提交 `e6ad8087d`(代码+契约例)+`8a55dc0a3`(施工存照 research/smoke-fix-A-1130.md);已部署 Windows 引擎(部署员 curl 实测服新码)。
+- **验证**:AC-S3 两连绿(§8);残余=引擎静态正文停摆窗仍在(约 15s/跑、20 次 10s 超时),不再拖死画布,机理未证,见 §8。
+- **验红依赖的取证底座** `0G3WQ7` 已完成使命,处置候用户令(删除令此前已下、未执行;现存保留标记)。
+- R3 副作用账:两跑各上传参考图(sidecar 计数见报告旁日志),远端引擎队列跑前跑后 running=0/pending=0,未扰。
