@@ -181,7 +181,10 @@ const STYLES = `
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
 .ms-card .nm small{display:block;font-size:var(--my-fs-minor);color:rgba(160,172,190,.8);font-weight:400;}
 .ms-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px;
-  border-top:1px solid var(--my-hover);padding-top:8px;}
+  border-top:1px solid var(--my-hover);padding-top:8px;position:relative;}
+.ms-more-menu{display:flex;flex-direction:column;gap:4px;flex:0 0 auto;
+  margin:4px 0 0;padding:6px;border-radius:8px;background:rgba(10,16,28,.97);
+  border:1px solid rgba(110,168,254,.4);}
 .ms-btn{pointer-events:auto;cursor:pointer;font-weight:600;font-size:var(--my-fs-secondary);font-family:inherit;flex:0 0 auto;
   display:inline-flex;align-items:center;justify-content:center;
   padding:0 12px;height:26px;border-radius:7px;
@@ -304,6 +307,10 @@ const docButtons = (key, payload) => {
       disabled: !availability.available,
       title: availability.available ? "在画布内打开本章后期制作工作台" : WORKBENCH_UNAVAILABLE_TEXT,
     });
+    // 第四期 P5a:「Remotion Studio」收进「更多」(C8/C19:不作默认不作必经,节点上留按钮)。
+    // 点击=桥动作 workbench-open-studio(宿主 ensureSession→跨源 iframe),经既有 postAction
+    // 通道;U2 裁定①=装机版按钮保留、可用性不在节点面拦(开发版外由宿主提示,不静默半开)。
+    buttons.push({ kind: "more-workbench", label: "更多", more: true, title: "更多入口" });
   }
   if (DOC_VIEWER_KEYS.has(key)) {
     buttons.push({ kind: "view-doc", label: DOC_VIEW_LABELS[key] || "全文", noteKey: key });
@@ -330,7 +337,9 @@ function stageHTML(payload) {
       <div class="ms-skill-detail-head">${esc(detail.name)}${detail.source ? " · " + esc(detail.source) : ""}</div>
       ${(detail.summary || []).map((line) => `<div>${esc(line)}</div>`).join("")}
     </div>`).join("");
-  const actions = [...docButtons(payload.key, payload), ...(payload.actions || [])].map((action) => `
+  const actions = [...docButtons(payload.key, payload), ...(payload.actions || [])].map((action) => action.more ? `
+    <button class="ms-btn ms-more" data-more="1"
+      title="${esc(action.title || action.label)}">${esc(action.label)} ▾</button>` : `
     <button class="ms-btn${action.paid ? " ms-btn--paid" : ""}" data-kind="${esc(action.kind)}"
       ${action.noteKey ? `data-note="${esc(action.noteKey)}"` : ""}
       ${action.disabled ? "disabled" : ""} title="${esc(action.title || action.label)}">${esc(action.label)}${action.paid ? " ⭐" : ""}</button>`).join("");
@@ -612,6 +621,11 @@ function wireActions(node, el) {
       return;
     }
     const kind = button.dataset.kind || "";
+    // 第四期 P5a:「更多」下拉(C8)——Remotion Studio 入口收在此处,不是 postAction 动作本体
+    if (button.dataset.more === "1") {
+      toggleMoreMenu(el, button, node);
+      return;
+    }
     // B1 补充要求(09-12 功能差异补齐):付费动作先出组稿器(补充要求可空),
     // 执行才过桥——note 随动作入队,宿主经 userInstruction 语义喂付费生成。
     // 非付费动作照旧直发。
@@ -631,6 +645,33 @@ function wireActions(node, el) {
     // originNode 缺省:postAction 内按 button→el→node 兜底查找(§9.2.4 DOM 面板按钮路径)
     postAction(kind, note, button, node.properties?.myOriginProjectId, node.properties?.myOriginEpisodeId);
   });
+}
+
+// ── 第四期 P5a:「更多」下拉(C8)——Remotion Studio 入口的收拢面 ─────────────
+function closeMoreMenu(el) {
+  const existing = el.querySelector(".ms-more-menu");
+  if (existing) existing.remove();
+}
+
+function toggleMoreMenu(el, button, node) {
+  const existing = el.querySelector(".ms-more-menu");
+  closeMoreMenu(el);
+  if (existing) return; // 已开着=这次点击是收起
+  const menu = document.createElement("div");
+  menu.className = "ms-more-menu";
+  const stageProps = node.properties || {};
+  const studioDisabled = !stageProps.myOriginProjectId || !stageProps.myOriginEpisodeId;
+  const studio = document.createElement("button");
+  studio.type = "button";
+  studio.className = "ms-btn";
+  studio.dataset.kind = "workbench-open-studio";
+  studio.textContent = "Remotion Studio";
+  studio.disabled = Boolean(studioDisabled);
+  studio.title = "在画布内打开本章的原生 Remotion Studio(开发版可用;装机版点击给提示)";
+  studio.addEventListener("click", () => closeMoreMenu(el));
+  menu.append(studio);
+  button.parentElement?.insertAdjacentElement?.("afterend", menu) || (button.parentElement || el).append(menu);
+  refreshBodyScroll(el);
 }
 
 function openComposer(el, kind, label) {
@@ -973,6 +1014,16 @@ app.registerExtension({
               content: `漫影 · ${action.label}`,
               disabled: Boolean(action.disabled),
               callback: () => { if (!action.disabled) openWorkbenchFor(this); },
+            });
+            continue;
+          }
+          // 第四期 P5a:「更多」与「Remotion Studio」双入口(菜单侧直发同款桥动作;
+          // 更多本身无桥语义,不进菜单)
+          if (action.kind === "more-workbench") {
+            options.push({
+              content: "漫影 · Remotion Studio",
+              disabled: !originProjectId || !originEpisodeId,
+              callback: () => { if (originProjectId && originEpisodeId) postAction("workbench-open-studio", null, null, originProjectId, originEpisodeId, this); },
             });
             continue;
           }
