@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "1129 21:45:用户裁定 U1–U5 全按建议(详见 prd.md「待用户裁定点」上方裁定段);U3/U1 闸门解除,详设过 C6 门,可开工。PRD 正文事实错已更正(前三期→前两期且第三期未开工、C22 条件裁定、产物地址补 web/、AC-P* 判据指向修订版详设、键盘风险方向、沙盒缓存目录名、403 一役状态)。",
+  "notes": "1129 21:45:用户裁定 U1–U5 全按建议(详见 prd.md「待用户裁定点」上方裁定段);U3/U1 闸门解除,详设过 C6 门,可开工。PRD 正文事实错已更正(前三期→前两期且第三期未开工、C22 条件裁定、产物地址补 web/、AC-P* 判据指向修订版详设、键盘风险方向、沙盒缓存目录名、403 一役状态)。\n[1201 07:3x P6 进展] 装机验收读数完成并入库(p6-installed-acceptance-1130.md,提交 0bc9ead81):AC13/AC-P2 六过+两子项未量(被空态阻断);AC-P4 ①②过、③受阻=两条独立根因——(1)preload 命名空间缺陷(宿主读 electronAPI.comfyWorkbench 而正身在顶层 window.comfyWorkbench)已修=electronAPI 暴露对象内镜像别名(0bc9ead81,契约例红→绿 29/29;耐久修=宿主改读顶层候他会话提交后落,ComfyCanvasStudio.tsx 在途不碰);(2)chapter-002 数据面缺 remotion 证据字段(按设计会可读拒)→验收章改用 chapter-001(有真实成片记录 exports/chapter-001/…mp4 与 productionPlan),留用户否决权。含别名修复的新包已打包装机(07:27 asar,装机冒烟绿,BUILD_EXIT=0);AC-P4 复量候额度重置(08:38)后由验收员续跑;过则 Win 同步(deploy-dual)。",
   "meta": {}
 }
