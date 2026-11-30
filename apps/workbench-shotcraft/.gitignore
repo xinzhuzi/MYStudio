@@ -1,0 +1,5 @@
+# 依赖只装在源码包目录(本目录);节点包 my_nodes/ 下禁出现 node_modules(整目录会被硬拷进引擎家)。
+node_modules/
+# 构建暂存目录(每次构建由 vite 清空重出;入库产物在 backend/comfyui/my_nodes/web/workbench/)
+.build-staging/
+*.tsbuildinfo

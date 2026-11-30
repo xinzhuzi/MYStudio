@@ -1,0 +1,27 @@
+{
+  "name": "manying-comfyui-workbench",
+  "private": true,
+  "version": "0.1.0",
+  "description": "后期制作工作台(漫影工作室 ComfyUI 节点包页面)——源码包;构建产物入库 my_nodes/web/workbench/",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:check": "node scripts/build.mjs --check",
+    "build:repro": "node scripts/build.mjs --repro",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@remotion/player": "4.0.534",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "remotion": "4.0.534",
+    "zustand": "5.0.15"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.1",
+    "typescript": "6.0.3",
+    "vite": "8.3.2"
+  }
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- 本件并入漫影工作室时已修改(来源、许可证与改动清单见包根 ATTRIBUTION-workbench.md)。 -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 特征串:装机核对与引擎可达性核对(curl 后找这一枚)以它为准 -->
+    <meta name="manying-workbench" content="post-production" />
+    <title>Post-production Workbench</title>
+    <script>
+      // 页面挂在子路径(节点包网页目录)时,Remotion staticFile() 缺省产出根相对地址,会指到站点根而 404;
+      // 设 window.remotion_staticBase 让它以本页所在目录为基准。宿主已预先注入时不覆盖。
+      (function () {
+        var here = new URL(".", window.location.href).pathname.replace(/\/$/, "");
+        if (here && window.remotion_staticBase === undefined) window.remotion_staticBase = here;
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-Cwj6X7Fe.mjs"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-HhyZ7X0b.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

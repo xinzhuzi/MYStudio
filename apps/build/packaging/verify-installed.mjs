@@ -12,13 +12,17 @@
 //   ③ 汇总报告落 apps/output/automation/verify-installed-report.json(durable 原语)。
 // --shasum-only:只跑段①(纯只读零改写),不 exec 冒烟——冒烟留给终局门禁/人工裁定。
 // 退出码:0=全绿;1=任一段红(含常量解析失败/产物缺失/哈希不等/冒烟非零)。
+// 段①c(第四期 P1,2026-11-30):后期制作工作台页面产物——仓库源件 vs 装机包随包种子
+// (Resources/backend/comfyui/my_nodes/web/workbench/,electron-builder.yml extraResources
+// backend→backend 的落点;App 启动后由 sync_my_nodes 从这里同步进引擎家),逐件 sha256
+// 相等 + 入口页特征串在案。只读,--shasum-only 也跑。
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createReadStream } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { writeDurableJsonReport } from "../shared/durable-json-report.mjs";
 import { diffStudioManualsTrees } from "./studio-manuals-tree.mjs";
 
@@ -96,6 +100,67 @@ function sha256File(filePath) {
   });
 }
 
+// ── 段①c 后期制作工作台页面产物(只读) ─────────────────────────────────────
+
+/** 相对 apps/ 的源目录,也是相对装机包 Contents/Resources/ 的落点(electron-builder.yml extraResources backend→backend)。 */
+export const WORKBENCH_PAGE_DIR_REL = "backend/comfyui/my_nodes/web/workbench";
+/** 入口页特征串(源件 apps/workbench-shotcraft/index.html;契约测试同钉这一枚)。 */
+export const WORKBENCH_PAGE_FEATURE = '<meta name="manying-workbench" content="post-production" />';
+
+/** 目录全量文件 → [{ rel, sha256 }](按相对路径排序;目录不存在返回 null)。 */
+export function collectWorkbenchPageFiles(dir) {
+  if (!existsSync(dir)) return null;
+  const out = [];
+  const walk = (current, prefix) => {
+    for (const entry of readdirSync(current, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = join(current, entry.name);
+      const rel = `${prefix}${entry.name}`;
+      if (entry.isDirectory()) walk(full, `${rel}/`);
+      else out.push({ rel, sha256: createHash("sha256").update(readFileSync(full)).digest("hex") });
+    }
+  };
+  walk(dir, "");
+  return out;
+}
+
+/**
+ * 仓库源件 vs 装机包随包种子:两目录文件清单与逐件 sha256 必须相等,且入口页特征串在案。
+ * 返回 { status: "passed" | "failed", repo, installed, problems };problems 是可读的红因清单。
+ */
+export function verifyWorkbenchPage({ repoRoot, installedApp }) {
+  const repoDir = join(repoRoot, WORKBENCH_PAGE_DIR_REL);
+  const installedDir = join(installedApp, "Contents", "Resources", WORKBENCH_PAGE_DIR_REL);
+  const repo = collectWorkbenchPageFiles(repoDir);
+  const installed = collectWorkbenchPageFiles(installedDir);
+  const problems = [];
+  if (!repo || repo.length === 0) {
+    problems.push(`仓库缺工作台页面产物:${repoDir}(在 apps/workbench-shotcraft 跑 npm run build 后提交产物)`);
+  } else if (!repo.some((f) => f.rel === "index.html")) {
+    problems.push(`仓库工作台页面产物缺 index.html:${repoDir}`);
+  } else if (!readFileSync(join(repoDir, "index.html"), "utf8").includes(WORKBENCH_PAGE_FEATURE)) {
+    problems.push(`仓库工作台入口页缺特征串 ${WORKBENCH_PAGE_FEATURE}`);
+  }
+  if (!installed || installed.length === 0) {
+    problems.push(`装机包缺工作台页面产物:${installedDir}(装机版早于并入工作台,需重新打包)`);
+  } else {
+    if (!installed.some((f) => f.rel === "index.html")) {
+      problems.push(`装机包工作台页面产物缺 index.html:${installedDir}`);
+    } else if (!readFileSync(join(installedDir, "index.html"), "utf8").includes(WORKBENCH_PAGE_FEATURE)) {
+      problems.push(`装机包工作台入口页缺特征串 ${WORKBENCH_PAGE_FEATURE}`);
+    }
+    const repoMap = new Map((repo ?? []).map((f) => [f.rel, f.sha256]));
+    const installedRels = new Set(installed.map((f) => f.rel));
+    for (const [rel, hash] of repoMap) {
+      if (!installedRels.has(rel)) problems.push(`装机包少件:${rel}`);
+      else if (installed.find((f) => f.rel === rel).sha256 !== hash) problems.push(`装机包哈希不等:${rel}`);
+    }
+    for (const f of installed) {
+      if (!repoMap.has(f.rel)) problems.push(`装机包多件:${f.rel}`);
+    }
+  }
+  return { status: problems.length === 0 ? "passed" : "failed", repo, installed, problems };
+}
+
 // ── 编排 ─────────────────────────────────────────────────────────────────────
 
 async function main() {
@@ -107,6 +172,8 @@ async function main() {
     shasumOnly,
     paths: null,
     shasum: null,
+    studioManualsTree: undefined,
+    workbenchPage: undefined,
     smoke: null,
   };
   const finish = (ok, summary) => {
@@ -164,6 +231,16 @@ async function main() {
     console.log(`${TAG} studio-manuals 树对账:repo == installed(F6 刀2 GREEN)`);
   }
 
+  // 段①c(第四期 P1):工作台页面产物——仓库源件 vs 装机包随包种子(只读)
+  const workbenchPage = verifyWorkbenchPage({ repoRoot: process.cwd(), installedApp: paths.installedApp });
+  report.workbenchPage = workbenchPage;
+  if (workbenchPage.status === "failed") {
+    console.error(`${TAG} RED 工作台页面产物不一致(${workbenchPage.problems.length} 项):`);
+    for (const problem of workbenchPage.problems) console.error(`${TAG}   - ${problem}`);
+  } else {
+    console.log(`${TAG} 工作台页面产物对账:repo == installed(${workbenchPage.installed.length} 件,特征串在案;P1 GREEN)`);
+  }
+
   // 段②:exec npm run smoke:installed(install-and-smoke 全链;--shasum-only 跳过)
   if (shasumOnly) {
     report.smoke = { status: "skipped", reason: "--shasum-only:冒烟不在此跑(留给终局门禁/人工裁定)" };
@@ -176,14 +253,18 @@ async function main() {
 
   const smokeGreen = shasumOnly || report.smoke.status === "passed";
   const manualsGreen = !manualsDiff;
+  const workbenchGreen = workbenchPage.status === "passed";
   finish(
-    equal && smokeGreen && manualsGreen,
-    `shasum=${equal ? "EQUAL" : "MISMATCH"}, manuals=${manualsGreen ? "EQUAL" : "MISMATCH"}, smoke=${report.smoke.status}`,
+    equal && smokeGreen && manualsGreen && workbenchGreen,
+    `shasum=${equal ? "EQUAL" : "MISMATCH"}, manuals=${manualsGreen ? "EQUAL" : "MISMATCH"}, workbenchPage=${workbenchGreen ? "EQUAL" : "MISMATCH"}, smoke=${report.smoke.status}`,
   );
 }
 
-main().catch((error) => {
-  console.error(`${TAG} RED ${error instanceof Error ? error.message : String(error)}`);
-  console.error(`${TAG} 常量解析失败=两件对齐漂移,绝不回退手抄路径`);
-  process.exit(1);
-});
+// 直接执行(npm run verify:installed)才编排;被 import(契约测试取纯函数)时不跑。
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(`${TAG} RED ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`${TAG} 常量解析失败=两件对齐漂移,绝不回退手抄路径`);
+    process.exit(1);
+  });
+}
