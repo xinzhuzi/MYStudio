@@ -112,6 +112,9 @@ export interface ComfyCanvasStudioProps {
     onCompareVideo?: (shotId: string) => void;
     onKeyframeExtract?: (note: string) => void;
     onSetAudioMix?: (note: string) => void;
+    /** 1130 音频参考驱动开关(单镜音频参考物料 T4):画布角落开关勾选回传宿主,
+     *  宿主持 state 并随出视频派发透传 audioRefDrive(缺省关=现行为零变) */
+    onH3AudioRefDriveToggle?: (value: boolean) => void;
   };
   /** 老画布节点模型(viewModel.productionFlowNodes;v4 内容全量喂入) */
   stageFlowNodes?: ProductionFlowNodeModel[];
@@ -121,9 +124,12 @@ export interface ComfyCanvasStudioProps {
    * 短路,零重渲染噪音)。
    */
   onCanvasRunningChange?: (running: boolean) => void;
+  /** 1130 音频参考驱动开关当前值(宿主持有;缺省 false=现行为零变;
+   *  与 sidebarActions.onH3AudioRefDriveToggle 成对,渲染画布角落开关) */
+  h3AudioRefDrive?: boolean;
 }
 
-export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarActions, stageFlowNodes, onCanvasRunningChange }: ComfyCanvasStudioProps = {}) {
+export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarActions, stageFlowNodes, onCanvasRunningChange, h3AudioRefDrive = false }: ComfyCanvasStudioProps = {}) {
   const webviewRef = useRef<WebviewElement | null>(null);
   // 1105 D3 走查 UX 补:webview 冷载(远端 20-30s)此前全程无反馈=白屏假死。
   // 覆盖层随 did-start-loading 出,ComfyUI 根节点探针确认 UI 真渲染后撤;
@@ -733,6 +739,22 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
         data-comfy-canvas-webview
       />
       </div>
+      {/* 1130 音频参考驱动开关(T4 实体控件,补评审①):宿主持 state,勾选即回传;
+          仅宿主传 onH3AudioRefDriveToggle 时渲染(大模型模块不传=不出现,不扰纯浏览)。 */}
+      {sidebarActions?.onH3AudioRefDriveToggle && (
+        <label
+          className="absolute bottom-2 left-2 z-20 flex cursor-pointer select-none items-center gap-1.5 rounded-md border border-border bg-background/90 px-2 py-1 text-xs text-foreground"
+          data-comfy-canvas-audio-ref-drive
+        >
+          <input
+            type="checkbox"
+            checked={h3AudioRefDrive}
+            onChange={(event) => sidebarActions?.onH3AudioRefDriveToggle?.(event.target.checked)}
+            className="h-3.5 w-3.5 accent-primary"
+          />
+          音频参考驱动
+        </label>
+      )}
     </div>
   );
 }

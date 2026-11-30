@@ -41,6 +41,9 @@ export function StudioView() {
   const storyboardH3VideoBatch = useStoryboardH3VideoBatch({
     storyboards: viewModel.chapterStoryboards,
   });
+  // 1130 音频参考驱动开关(单镜音频参考物料 T4):缺省关=现行为零变;开启后出视频
+  // 逐镜按分镜表自动配置配音物料(张嘴镜喂 AudioLock 声线克隆,画外镜走 mixed 档)。
+  const [h3AudioRefDrive, setH3AudioRefDrive] = useState(false);
   // 导演台 p3 视频导入(1115 实弹 FR,App 侧):引擎 /my_daoyan/chapter_videos 清单
   // →逐镜下载 exports/{章}/{镜}/daoyan-p3.mp4 →updateStoryboard 挂当前视频;
   // unmatched 不落库只报告(D-1:章自动视频 continuityPolicy=required,自动新增
@@ -292,7 +295,12 @@ export function StudioView() {
       else toast.info("批量生图未在运行");
     },
     onH3Start: (tier: string) => {
-      storyboardH3VideoBatch.start({ tier: tier === "480p" ? "480p" : "960p" });
+      storyboardH3VideoBatch.start({ tier: tier === "480p" ? "480p" : "960p", audioRefDrive: h3AudioRefDrive });
+    },
+    onH3AudioRefDriveToggle: (value: boolean) => {
+      // 「音频参考驱动」开关(缺省关):仅改本轮派发载荷,不动 store 不持久
+      setH3AudioRefDrive(value);
+      toast.info(value ? "音频参考驱动已开启:出视频逐镜按分镜表自动配置配音物料" : "音频参考驱动已关闭:回到现状片内声");
     },
     onH3Stop: () => {
       if (storyboardH3VideoBatch.state.running) storyboardH3VideoBatch.stop();
@@ -452,7 +460,7 @@ export function StudioView() {
                     warning),信息不丢;组件本体已删(ChapterAcceptanceBanner)。 */}
                 {/* 09-10 用户裁定:进入工作流阶段即展示本章分镜总览(分镜内容优先);
                     09-11 补裁定:漫影侧栏按模块分内容,工作流模块默认「分镜」页签 */}
-                <ComfyCanvasSwap autoOpenOverview myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} />
+                <ComfyCanvasSwap autoOpenOverview myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} h3AudioRefDrive={h3AudioRefDrive} />
               </div>
             </TabsContent>
 
@@ -461,7 +469,7 @@ export function StudioView() {
               className="m-0 min-h-0 flex-1"
             >
               {/* 分镜画布(资产/单镜图编辑)=分镜生产语境,漫影侧栏默认「分镜」页签 */}
-              <ComfyCanvasSwap myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} />
+              <ComfyCanvasSwap myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} h3AudioRefDrive={h3AudioRefDrive} />
             </TabsContent>
 
             <TabsContent value="workbench" className="m-0">

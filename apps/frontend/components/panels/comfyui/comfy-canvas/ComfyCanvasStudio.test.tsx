@@ -1566,3 +1566,53 @@ describe("buildCanvasFitScript(画布满幅矫正 09-11:分镜工作流画布未
     expect(script).toContain("clearInterval(iv)");
   });
 });
+
+describe("ComfyCanvasStudio 音频参考驱动开关(1130 T4 评审①修)", () => {
+  /** 主画布 return 前 status 探测异步就位(与既有测试同款 waitFor 口径)。 */
+  async function renderWithToggle(h3AudioRefDrive: boolean, onToggle?: (value: boolean) => void) {
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 });
+    const view = render(
+      <ComfyCanvasStudio
+        sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn(), onH3AudioRefDriveToggle: onToggle }}
+        h3AudioRefDrive={h3AudioRefDrive}
+      />,
+    );
+    const box = (await waitFor(() => {
+      const el = view.container.querySelector("[data-comfy-canvas-audio-ref-drive] input[type='checkbox']") as HTMLInputElement | null;
+      if (!el) throw new Error("开关未挂");
+      return el;
+    }))!;
+    return { view, box };
+  }
+
+  it("实体开关渲染:缺省关;勾选回传宿主 onH3AudioRefDriveToggle(true)", async () => {
+    const onToggle = vi.fn();
+    const { box } = await renderWithToggle(false, onToggle);
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(onToggle).toHaveBeenCalledWith(true);
+  });
+
+  it("宿主值回填 checked:宿主 state 转真=开关显示开(受控)", async () => {
+    const onToggle = vi.fn();
+    const { box } = await renderWithToggle(true, onToggle);
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    expect(onToggle).toHaveBeenCalledWith(false);
+  });
+
+  it("两个画布挂载点同传宿主开关值(评审第 2 轮 F2:imageWorkflow 页 B 画布不恒显关)", () => {
+    // 源契约:studio/index.tsx 两处 ComfyCanvasSwap 挂载都必须携宿主态值——
+    // A 画布勾选后切 B 画布,受控 checkbox 同步显真,不再误导「下轮不驱动」
+    const source = readFileSync(resolve(process.cwd(), "frontend/components/panels/studio/index.tsx"), "utf8");
+    expect(source.match(/<ComfyCanvasSwap/g)?.length).toBe(2);
+    expect(source.match(/h3AudioRefDrive=\{h3AudioRefDrive\}/g)?.length).toBe(2);
+  });
+
+  it("宿主未传开关处理器=不渲染(大模型模块/旧宿主零扰动)", async () => {
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 });
+    const { container } = render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn() }} />);
+    await waitFor(() => expect(container.querySelector("[data-comfy-canvas-webview]")).not.toBeNull());
+    expect(container.querySelector("[data-comfy-canvas-audio-ref-drive]")).toBeNull();
+  });
+});
