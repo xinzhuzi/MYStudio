@@ -22,6 +22,7 @@ export function ComfyCanvasSwap({
   sidebarActions,
   stageFlowNodes,
   onCanvasRunningChange,
+  h3AudioRefDrive,
 }: {
   /** 工作流阶段(分镜制作)专用:进入即自动打开本章分镜总览 */
   autoOpenOverview?: boolean;
@@ -61,13 +62,17 @@ export function ComfyCanvasSwap({
     onCompareVideo?: (shotId: string) => void;
     onKeyframeExtract?: (note: string) => void;
     onSetAudioMix?: (note: string) => void;
+    /** 1130 音频参考驱动开关(单镜音频参考物料 T4):透传 ComfyCanvasStudio 渲染+回传 */
+    onH3AudioRefDriveToggle?: (value: boolean) => void;
   };
+  /** 1130 音频参考驱动开关当前值(宿主持有;缺省 false=现行为零变) */
+  h3AudioRefDrive?: boolean;
   /** 1125 章验收横幅联动:画布就绪态上抛(透传 ComfyCanvasStudio) */
   onCanvasRunningChange?: (running: boolean) => void;
 } = {}) {
   return (
     <div className="flex h-full w-full min-h-0 min-w-0 flex-col" data-comfy-swap="comfy">
-      <ComfyCanvasStudio autoOpenOverview={autoOpenOverview} myScope={myScope} sidebarActions={sidebarActions} stageFlowNodes={stageFlowNodes} onCanvasRunningChange={onCanvasRunningChange} />
+      <ComfyCanvasStudio autoOpenOverview={autoOpenOverview} myScope={myScope} sidebarActions={sidebarActions} stageFlowNodes={stageFlowNodes} onCanvasRunningChange={onCanvasRunningChange} h3AudioRefDrive={h3AudioRefDrive} />
     </div>
   );
 }

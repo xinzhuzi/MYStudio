@@ -24,7 +24,14 @@ import {
 } from "@/lib/comfyui/h3/h3-shot-video-workflow";
 import { batchDispatchableH3Recipes, type H3ResolutionTier } from "@/lib/comfyui/h3/h3-workflow-recipes";
 import { dialogueAudioPolicy } from "@/lib/comfyui/h3/h3-shot-prompt";
-import { comfySidecarJson, persistComfyVideosFromResult, requestComfyEngineFree, type ComfyExecuteJobReply } from "@/lib/comfyui/comfy/comfy-execute";
+import { resolveShotAudioRefMaterial } from "@/lib/comfyui/h3/h3-shot-audio-material";
+import { comfySidecarJson, comfyImageUrlToB64, persistComfyVideosFromResult, requestComfyEngineFree, type ComfyExecuteJobReply } from "@/lib/comfyui/comfy/comfy-execute";
+import { createStoryboardTtsInputFingerprint, runStoryboardTtsGeneration } from "@/lib/studio/storyboard-tts-runner";
+import { getTtsRuntimeBridge } from "@/lib/bridge/tts-runtime";
+import { buildProjectFileUrl } from "@/lib/upscale/project-file-url";
+import { ensureFixedSpeakerProfiles } from "@/components/panels/studio/fixed-voice-profiles";
+import { useTtsStore } from "@/stores/tts/tts-store";
+import type { VoiceProfile, TtsSpeakerId } from "@/types/tts";
 import { getRemoteEngine } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import { consumeComfyBridgeWritebacks } from "@/lib/comfyui/comfy/comfy-bridge-writeback-consumer";
 import { landH3ShotVideo, probeH3VideoDurationUs } from "@/lib/comfyui/h3/h3-shot-landing";
@@ -278,6 +285,156 @@ async function powerSaveStop(): Promise<void> {
   }
 }
 
+/** 声线档案解析(物料自动配置管线§第 2 段既有机制,零新机制):speakerId→
+ *  useTtsStore 逐 project binding(speakerId→profileId)→voiceProfiles(同名角色
+ *  跨 id 复用既有档案,声线恒定);utterance 镜(非 video mediaRef)逐说话人解析。
+ *  缺绑定/缺档案=抛错(resolver 捕获后回退现状+标注,禁静默吞)。 */
+function resolveShotVoiceProfiles(input: {
+  shot: StoryboardItem;
+  projectId: string;
+}): { profile: VoiceProfile; profilesBySpeaker: Partial<Record<TtsSpeakerId, VoiceProfile>>; utteranceProfiles?: VoiceProfile[] } {
+  const speakerId = input.shot.speakerId?.trim();
+  if (!speakerId) throw new Error("分镜缺少 canonical speakerId(缺声线绑定)");
+  const ttsStore = useTtsStore.getState();
+  const resolveProfile = (id: string): VoiceProfile => {
+    const binding = ttsStore.projects[input.projectId]?.bindings[id];
+    const profile = binding ? ttsStore.voiceProfiles[binding.profileId] : undefined;
+    if (!profile) throw new Error(`说话人 ${id} 缺声线绑定(缺 voice profile)`);
+    return profile;
+  };
+  const profile = resolveProfile(speakerId);
+  const utterances = input.shot.mediaRef?.kind !== "video" ? (input.shot.speechUtterances ?? []) : [];
+  if (utterances.length === 0) {
+    return { profile, profilesBySpeaker: { [speakerId]: profile }, utteranceProfiles: undefined };
+  }
+  const utteranceProfiles: VoiceProfile[] = [];
+  const profilesBySpeaker: Partial<Record<TtsSpeakerId, VoiceProfile>> = { [speakerId]: profile };
+  for (const part of utterances) {
+    if (profilesBySpeaker[part.speakerId]) continue;
+    const utteranceProfile = resolveProfile(part.speakerId);
+    profilesBySpeaker[part.speakerId] = utteranceProfile;
+    utteranceProfiles.push(utteranceProfile);
+  }
+  return { profile, profilesBySpeaker, utteranceProfiles };
+}
+
+/** 参考音色档案参考音频 SHA(桌面桥校验,runner defaultDependencies 同款;
+ *  缺桥=抛错标注,不静默回退无 sha 指纹——防假匹配真档案产物)。 */
+async function hashProfileReferenceAudioSha(profile: VoiceProfile): Promise<string | undefined> {
+  if (!profile.referenceAudioPath) return undefined;
+  const runtime = getTtsRuntimeBridge();
+  const resolved = await runtime?.resolveReferenceAudioPath?.(profile.referenceAudioPath);
+  if (!resolved) throw new Error(`参考音色文件不可读:${profile.referenceAudioPath}`);
+  const evidence = await window.studioRenderer?.probeMedia?.(resolved);
+  if (!evidence || !/^[a-f0-9]{64}$/.test(evidence.sha256)) {
+    throw new Error(`参考音频 SHA 校验不可用或无效(档案 ${profile.id},仅桌面应用可用)`);
+  }
+  return evidence.sha256;
+}
+
+/** 声线档案→当前台词指纹(指纹=createStoryboardTtsInputFingerprint 同源
+ *  runner:154;utterance 镜按 runner runOrderedSpeech 口径传 profiles+逐
+ *  utterance 参考音频 SHA)。 */
+async function resolveShotTtsInputFingerprint(input: {
+  shot: StoryboardItem;
+  projectId: string;
+}): Promise<string> {
+  const { profile, profilesBySpeaker, utteranceProfiles } = resolveShotVoiceProfiles(input);
+  if (!utteranceProfiles || utteranceProfiles.length === 0) {
+    return createStoryboardTtsInputFingerprint({
+      projectId: input.projectId,
+      chapterId: input.shot.episodeId,
+      storyboard: input.shot,
+      profile,
+      referenceAudioSha256: await hashProfileReferenceAudioSha(profile),
+    });
+  }
+  const utterances = input.shot.speechUtterances ?? [];
+  const shaByProfileId = new Map<string, string | undefined>();
+  for (const utteranceProfile of utteranceProfiles) {
+    if (!shaByProfileId.has(utteranceProfile.id)) {
+      shaByProfileId.set(utteranceProfile.id, await hashProfileReferenceAudioSha(utteranceProfile));
+    }
+  }
+  const utteranceReferenceSha256s = await Promise.all(
+    utterances.map((part) => Promise.resolve(shaByProfileId.get(profilesBySpeaker[part.speakerId]!.id))),
+  );
+  return createStoryboardTtsInputFingerprint({
+    projectId: input.projectId,
+    chapterId: input.shot.episodeId,
+    storyboard: input.shot,
+    profile,
+    profiles: profilesBySpeaker,
+    utteranceProfiles,
+    utteranceReferenceSha256s,
+  });
+}
+
+/** 音频参考驱动物料解析(管线§第 4 段派发处接线;评审②修:generate 腿接线):
+ *  toggle 开→resolver 复用既有配音;缺档/台词指纹不匹配→经既有 runStoryboardTtsGeneration
+ *  生成(canonical speakerId/口播文本/固定音色三要求由 runner 自校验,缺任一=抛错
+ *  走 resolver catch 回退现状+标注);产物照 useChapterAutoVideoActions
+ *  writeStoryboardAudio 口径持久化(保留非 voice binding+落 voice binding+ttsJob,
+ *  后续轮指纹随台词改动自然复用/重合成)。 */
+async function resolveShotAudioRefMaterialForStep(input: {
+  shot: StoryboardItem;
+  projectId: string;
+}): Promise<{ audioRef?: { name: string; b64: string }; sourceNote: string }> {
+  return resolveShotAudioRefMaterial({
+    shot: input.shot,
+    resolveInputFingerprint: async () => {
+      try {
+        return await resolveShotTtsInputFingerprint({ shot: input.shot, projectId: input.projectId });
+      } catch (error) {
+        // AC9 第二例(独立评审第 2 轮 F1 修):缺声线绑定→走既有 AI 角色音色匹配
+        // 建档流(章自动视频 ensureFixedVoiceProfiles 同一真源,落 useTtsStore)
+        // 后重试解析;仅对「说话人缺绑定」重试(canonical speakerId 缺失/桌面桥
+        // 缺失建不了档,重试无意义=原错误上抛→resolver catch 回退现状+标注)
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/说话人 .+ 缺声线绑定/.test(message)) throw error;
+        await ensureFixedSpeakerProfiles({
+          projectId: input.projectId,
+          episodeId: input.shot.episodeId,
+          storyboards: [input.shot],
+          assertProjectStillActive: () => {},
+        });
+        return resolveShotTtsInputFingerprint({ shot: input.shot, projectId: input.projectId });
+      }
+    },
+    readSourceB64: (source) => comfyImageUrlToB64(buildProjectFileUrl(source.projectId, source.relativePath)),
+    generate: async () => {
+      const { profile, profilesBySpeaker, utteranceProfiles } = resolveShotVoiceProfiles({
+        shot: input.shot,
+        projectId: input.projectId,
+      });
+      const result = await runStoryboardTtsGeneration({
+        projectId: input.projectId,
+        chapterId: input.shot.episodeId,
+        storyboard: input.shot,
+        profile,
+        profiles: profilesBySpeaker,
+        utteranceProfiles,
+        onJob: (ttsJob) => {
+          useStudioStore.getState().updateStoryboard(input.shot.id, { ttsJob });
+        },
+      });
+      const latest = useStudioStore.getState().storyboards.find((item) => item.id === input.shot.id) ?? input.shot;
+      const retained = (latest.shotAudioBindings ?? []).filter((binding) => binding.role !== "voice");
+      useStudioStore.getState().writeStoryboardAudio(input.shot.id, {
+        audioRef: result.audioRef,
+        shotAudioBindings: [...retained, result.shotAudioBinding],
+        ttsJob: result.ttsJob,
+        ttsGenerationId: result.generationId,
+        ttsBackend: result.ttsBackend,
+        ttsMocked: result.ttsMocked,
+        ttsEmotionCapability: result.ttsEmotionCapability,
+        ttsWarning: result.ttsWarning,
+      });
+      return result.shotAudioBinding;
+    },
+  });
+}
+
 /** 单镜执行+回收(批量循环与镜级 force 重生成共用真身)。
  *  失败分类抛出:kind="engine"(不重掷)/"reclaim"(仅重试消费过仍失败)/"assembled"(组装/自检门)。
  *  recipeId(§14.1.4 multiseg/W10 fasth3;1112 三采):经 buildShotH3ApiWorkflowForRecipe
@@ -292,6 +449,13 @@ export async function runStoryboardH3ShotVideoStep(input: {
   originProjectId: string;
   recipeId?: string;
   onJobId?: (jobId: string) => void;
+  /** 音频参考驱动(1130 单镜音频参考物料 T4;缺省 false=现行为零变,toggle 关
+   *  组装入参与改前逐键一致 AC4):开启后张嘴镜经 resolver 复用/生成/回退该镜
+   *  配音物料喂 AudioLock(缺档走既有 TTS runner 生成),画外镜回退 mixed 档;
+   *  全路径带 sourceNote 标注。 */
+  audioRefDrive?: boolean;
+  /** 物料来源标注回调(批量报告列:复用/新生成/回退;批量循环收集收尾汇总) */
+  onAudioMaterialNote?: (shotId: string, note: string) => void;
 }): Promise<void> {
   const shot = input.shot;
   if (shot.mediaRef?.kind !== "image" || !shot.mediaRef.path) {
@@ -316,6 +480,19 @@ export async function runStoryboardH3ShotVideoStep(input: {
   // 1112 三采:AR 阶梯推导需要首帧像素宽高(纯函数解 PNG/JPEG 头)。旧配方
   // 忽略尺寸;三采族解不出(非 PNG/JPEG/损坏头)由分派器的字段门拒派发。
   const frameSize = parseImageSizeFromB64(firstFrameB64);
+  // 1130 音频参考驱动(T4):toggle 开→resolver 解析该镜音频物料(audioRef 有值
+  // 才注入;非三采配方组装器忽略该字段,零波及);toggle 关=完全跳过本段,零变。
+  let audioRef: { name: string; b64: string } | undefined;
+  if (input.audioRefDrive) {
+    // 取 store 最新镜(防批量快照陈旧:人审门同款口径)——复用判定读最新
+    // shotAudioBindings/ttsJob,别的面刚生成的配音当轮即可复用
+    const material = await resolveShotAudioRefMaterialForStep({ shot: latestShot, projectId: input.originProjectId });
+    if (material.audioRef) audioRef = material.audioRef;
+    input.onAudioMaterialNote?.(shot.id, material.sourceNote);
+    if (!material.audioRef) {
+      console.warn(`[h3-video-batch] 音频参考驱动物料回退(${shot.id}):${material.sourceNote}`);
+    }
+  }
   const assembled = buildShotH3ApiWorkflowForRecipe(input.recipeId ?? DEFAULT_H3_RECIPE_ID, {
     shot,
     chapterId: shot.episodeId,
@@ -326,6 +503,7 @@ export async function runStoryboardH3ShotVideoStep(input: {
     firstFrameB64,
     resolutionTier: input.tier,
     ...(frameSize ? { frameWidth: frameSize.width, frameHeight: frameSize.height } : {}),
+    ...(audioRef ? { audioRef } : {}),
   });
   const sancai = (assembled as ShotH3SancaiApiWorkflowResult).stageBGraph
     ? (assembled as ShotH3SancaiApiWorkflowResult)
@@ -397,6 +575,11 @@ export interface StoryboardH3VideoBatchStartOptions {
    *  只作用于本次 start 不持久不自动(O3:防与「重生帧图→H3 重生成」循环互踩,
    *  mediaRef=video 仍是唯一自动幂等键)。 */
   skipShotIds?: string[];
+  /** 音频参考驱动(1130 单镜音频参考物料 T4,用户 1130 裁定 A;缺省 false=
+   *  现行为零变):开启后逐镜零手动绑定全按分镜表自动配置——张嘴台词镜复用/
+   *  回退该镜配音物料喂 AudioLock(声线克隆),画外镜回退 mixed 档;物料来源
+   *  标注(复用/新生成/回退)批量报告列示。 */
+  audioRefDrive?: boolean;
 }
 
 /** 1116 §七 用户口径(终裁):分镜批量视频按镜时长路由正典线——≤15s 常规镜=
@@ -413,7 +596,7 @@ export function autoRecipeForStoryboards(storyboards: StoryboardItem[]): string 
  *  显式传 "my-fasth3-i2v-27" 走 Windows FastH3 主线(B1 实弹入口)。 */
 export async function runStoryboardH3ShotVideo(
   shot: StoryboardItem,
-  opts: { tier?: H3ResolutionTier; recipeId?: string } = {},
+  opts: { tier?: H3ResolutionTier; recipeId?: string; audioRefDrive?: boolean } = {},
 ): Promise<void> {
   const originProjectId = useProjectStore.getState().activeProjectId ?? "";
   if (!originProjectId) throw new Error("请先打开回写目标项目");
@@ -422,7 +605,16 @@ export async function runStoryboardH3ShotVideo(
     ?? DEFAULT_H3_RECIPE_ID;
   await powerSaveStart();
   try {
-    await runStoryboardH3ShotVideoStep({ shot, tier: opts.tier ?? "960p", originProjectId, recipeId });
+    await runStoryboardH3ShotVideoStep({
+      shot,
+      tier: opts.tier ?? "960p",
+      originProjectId,
+      recipeId,
+      audioRefDrive: opts.audioRefDrive === true,
+      onAudioMaterialNote: (_shotId, note) => {
+        toast.info(`S${String(shot.index).padStart(2, "0")} 音频物料:${note}`);
+      },
+    });
     toast.success(`S${String(shot.index).padStart(2, "0")} 单镜视频已出片并回收`);
   } finally {
     await powerSaveStop();
@@ -562,6 +754,9 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
       let failed = 0;
       const durations: number[] = [];
       let degradationWarned = false;
+      // 1130 音频参考驱动物料标注(批量报告列;收尾汇总 toast+控制台)
+      const audioMaterialNotes: string[] = [];
+      const audioRefDrive = opts.audioRefDrive === true;
       await powerSaveStart();
       try {
         for (const shot of queue) {
@@ -574,7 +769,11 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
               tier,
               originProjectId: projectId,
               recipeId,
+              audioRefDrive,
               onJobId: (jobId) => { currentJobIdRef.current = jobId; },
+              onAudioMaterialNote: (shotId, note) => {
+                audioMaterialNotes.push(`S${String(shot.index).padStart(2, "0")}(${shotId})=${note}`);
+              },
             });
             done += 1;
             doneShotIds.push(shot.id);
@@ -618,7 +817,10 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
         } else {
           useStoryboardH3VideoSessionStore.getState().clearStoryboardH3VideoSession();
         }
-        // 收尾(N10):出片数+指路预看验收;失败清单
+        // 收尾(N10):出片数+指路预看验收;失败清单;音频参考驱动物料标注汇总(toast 为用户通道,禁 console)
+        if (audioRefDrive && audioMaterialNotes.length > 0) {
+          toast.info(`音频参考驱动物料:${audioMaterialNotes.join(";")}`);
+        }
         if (done > 0) {
           const failedLabel = failed > 0
             ? `(失败 ${failed} 镜:S${failedShotIds.map((id) => {

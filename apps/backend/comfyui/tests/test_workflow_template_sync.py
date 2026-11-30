@@ -138,9 +138,11 @@ PAIRS = [
         "name": "三采-单镜(单镜.json→h3-three-stage-template)",
         "canvas": WORKFLOWS / "2_视频/H3视频/1_漫影自研/单镜.json",
         "api": FRONTEND / "h3-three-stage-template.api.json",
-        # 模板四针适配摘 MyShot 收件箱锚(3061),UI 回写锚不进 API 直投面——1113 双胎役设计
-        "class_allowed": {"MyShot"},
-        "class_why": "MyShot=UI收件箱锚,API 面摘除(四针适配)",
+        # 模板四针适配摘 MyShot 收件箱锚(3061),UI 回写锚不进 API 直投面——1113 双胎役设计;
+        # LoadAudio/AudioLock=音频参考注入组装期动态面(组装器注入),画布旁路承载(mode=4)供手动直跑,
+        # .api 母本零改动——1130 单镜参考音频役裁定(design.md;1130 宿主批准加法式扩类)
+        "class_allowed": {"MyShot", "LoadAudio", "MiniMaxH3NativeAudioLock"},
+        "class_why": "MyShot=UI收件箱锚,API 面摘除(四针适配);LoadAudio/MiniMaxH3NativeAudioLock=音频参考注入组装期动态面,画布旁路承载,.api 零改动(design.md 裁定)",
         "edges": [("5002", "video", "ReCaVSRUpscale"), ("5100", "on_false", "ReCaVSRUpscale")],
     },
     {

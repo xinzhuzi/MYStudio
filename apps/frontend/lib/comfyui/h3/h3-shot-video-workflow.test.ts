@@ -1345,3 +1345,73 @@ describe("buildShotH3SancaiApiWorkflow 1113 火力扩展(8卡+尾帧+参考视�
     expect(a["2001"]!.inputs["ref_videos.ref_video_0"]).toEqual(["42", 0]);
   });
 });
+
+// ── 1130 单镜音频参考物料 T2(设计 §节点与接线契约;audioRef 缺省 undefined=零注入)──────────────────────
+// 改前基线=缺省输入段A+段B 全量序列化,真源在仓库 fixtures(2026-12-01 评审裁定迁入:
+// 任务档收口归档移位会断 import;生成脚本 .zcode/workflow-drafts/t2-sancai-baseline-1130.ts)。
+import baselineStageA from "./__fixtures__/baseline-stage-a.json";
+
+/** T2 基线对照输入(与生成脚本 t2-sancai-baseline-1130.ts 逐字段同源镜像,改一处须改两处)。 */
+const SANCAI_BASELINE_INPUT = {
+  shot: makeShot(),
+  chapterId: "chapter-001",
+  chapterLabel: "第一章",
+  r2v: true,
+  refs: [
+    { name: "角色A", kind: "character" as const, imageName: "ref-a.jpg" },
+    { name: "场景B", kind: "scene" as const, imageName: "ref-b.jpg" },
+  ],
+  frameWidth: 960,
+  frameHeight: 544,
+};
+
+describe("buildShotH3SancaiApiWorkflow 参考音频注入(1130 单镜音频参考物料 T2)", () => {
+  it("a. 缺省 audioRef=零注入:段A/段B 与改前基线逐键一致(AC4 现行为零变门)", () => {
+    const result = buildShotH3SancaiApiWorkflow(SANCAI_BASELINE_INPUT);
+    expect(JSON.stringify(result.apiGraph)).toBe(JSON.stringify(baselineStageA.stageA));
+    expect(JSON.stringify(result.stageBGraph)).toBe(JSON.stringify(baselineStageA.stageB));
+  });
+
+  it("b. 注入态接线(design §节点与接线契约):1005 空串占位+1063/3045 双锁+四连线改写+images 音频条目", () => {
+    const result = buildShotH3SancaiApiWorkflow({
+      ...SANCAI_BASELINE_INPUT,
+      firstFrameB64: "QUJD",
+      audioRef: { name: "s03-line.wav", b64: "d2F2" },
+    });
+    const a = result.apiGraph;
+    // 1005 LoadAudio:audio 预置空串占位(后端 apply_image_injections execute.py:313 按 key=1005.audio 写回,字段须已存在)
+    expect(a["1005"]).toEqual({ class_type: "LoadAudio", inputs: { audio: "" } });
+    // 段A 锁 1063:model←1071 / av_latent←2012 / audio_vae←1004 / audio←1005
+    expect(a["1063"]).toEqual({ class_type: "MiniMaxH3NativeAudioLock", inputs: { model: ["1071", 0], av_latent: ["2012", 0], audio_vae: ["1004", 0], audio: ["1005", 0] } });
+    // 二采重锁 3045:model←3044 / av_latent←3003(3003 出口 latent 无掩码,二采对音频流重新加噪,段A 锁定音频到 p2 即失)——audio_vae/audio 与段A 锁同口
+    expect(a["3045"]).toEqual({ class_type: "MiniMaxH3NativeAudioLock", inputs: { model: ["3044", 0], av_latent: ["3003", 0], audio_vae: ["1004", 0], audio: ["1005", 0] } });
+    // 四连线改写(AudioLock 输出口 model=0/av_latent=1):2031.model/2032.latent_image 穿 1063,3042.model/3043.latent_image 穿 3045
+    expect(a["2031"]!.inputs.model).toEqual(["1063", 0]);
+    expect(a["2032"]!.inputs.latent_image).toEqual(["1063", 1]);
+    expect(a["3042"]!.inputs.model).toEqual(["3045", 0]);
+    expect(a["3043"]!.inputs.latent_image).toEqual(["3045", 1]);
+    // images 通道:首帧在前,音频条目追加(key=节点号.字段名,同 9.image/1.image 语义)
+    expect(result.images).toEqual([
+      { key: "1.image", name: a["1"]!.inputs.image, b64: "QUJD" },
+      { key: "1005.audio", name: "s03-line.wav", b64: "d2F2" },
+    ]);
+    // 注入态两段图防悬空门零抛
+    expect(() => assertNoDanglingRefs(result.apiGraph, "三采段A(注入态)")).not.toThrow();
+    expect(() => assertNoDanglingRefs(result.stageBGraph, "三采段B(注入态)")).not.toThrow();
+  });
+
+  it("c. 注入态防悬空门双臂(r2v/i2v):段A 恰增 3 节点+两段图零抛", () => {
+    for (const r2v of [true, false]) {
+      const result = buildShotH3SancaiApiWorkflow({
+        ...SANCAI_BASELINE_INPUT,
+        r2v,
+        audioRef: { name: "s03-line.wav", b64: "d2F2" },
+      });
+      // 结构:段A=基线 59+注入 3(1005/1063/3045)=62;段B 零变恒 5
+      expect(Object.keys(result.apiGraph)).toHaveLength(62);
+      expect(Object.keys(result.stageBGraph)).toHaveLength(5);
+      expect(() => assertNoDanglingRefs(result.apiGraph, `三采段A(注入态 r2v=${r2v})`)).not.toThrow();
+      expect(() => assertNoDanglingRefs(result.stageBGraph, `三采段B(注入态 r2v=${r2v})`)).not.toThrow();
+    }
+  });
+});

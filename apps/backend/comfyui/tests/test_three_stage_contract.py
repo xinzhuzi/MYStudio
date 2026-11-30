@@ -218,7 +218,10 @@ def test_anchor4_final_mounted_on_stage2():
 
 
 def test_stage2_latent_pipeline_wiring():
-    """放大链接线:2032.denoised→3001 分离→3002 放大→3003 合并(音轨直通)→3043。"""
+    """放大链接线:2032.denoised→3001 分离→3002 放大→3003 合并(音轨直通)→[3045] 二采重锁→3043
+    (1130 音频参考:3003 出口 latent 无 noise_mask,二采对音频流重新加噪,段A 锁定音频到 p2 即失,
+    故 3043 的 latent_image 改穿二采重锁 [3045] av_latent 口;[3045]←[3003] 入线由
+    test_audio_ref_lock_arm_1130 承载)。"""
     d, nodes, links = _load()
     def src_of(nid, slot):
         lid = nodes[nid]["inputs"][slot]["link"]
@@ -229,7 +232,7 @@ def test_stage2_latent_pipeline_wiring():
     assert src_of(3002, 0) == (3001, 0)
     assert src_of(3003, 0) == (3002, 0)
     assert src_of(3003, 1) == (3001, 1), "音轨 latent 必须直通不经放大"
-    assert src_of(3043, 4) == (3003, 0)
+    assert src_of(3043, 4) == (3045, 1), "[3043] 二采 latent_image 必须改穿 [3045] av_latent 口(1130 二采重锁)"
     assert nodes[3001]["type"] == "LTXVSeparateAVLatent"
     assert nodes[3003]["type"] == "LTXVConcatAVLatent"
 
@@ -300,14 +303,38 @@ def test_groups_three_bands_non_overlap():
 
 
 def test_no_negative_zone_and_no_leftward():
-    """结构判据:零负区(pos≥80)+ 恒向右(target.x > origin.x)。"""
+    """结构判据:零负区(pos≥80)+ 恒向右(target.x > origin.x)。
+    冻结豁免(1130 单镜参考音频役;宪法三防线:数量+端点双锁+论证在档):
+    双锁出厂旁路承载的 6 条跨组音频线恒左向——[1063]/[3045] 按裁定落输入/加载
+    模型组空位(手动直跑路可见可调),上游分属一采/二采采样列,旁路接线自右向左。
+    放行替代方案(双锁右移进采样列)经评审轮 2 实测 spacing_far +2 顶棘轮
+    (67→69;全员 80px 行距节拍无 160px 净档,枚举存 research/t3-canvas-surgery-1130.md
+    评审轮 2 节),宿主裁定 B:回退+冻结豁免承载。多任何一条左向线即红。"""
     d, nodes, _ = _load()
     for nid, n in nodes.items():
         assert n["pos"][0] >= 80 and n["pos"][1] >= 80, f"[{nid}] 负区 pos={n['pos']}"
+    # 端点双锁:link id → (源节点, 源槽, 目标节点, 目标槽)
+    AUDIO_BYPASS_LEFTWARD = {
+        774: (1071, 0, 1063, 0),   # [1071].MODEL → [1063].model(段A 锁模口)
+        767: (2012, 0, 1063, 1),   # [2012] 臂选择 → [1063].av_latent(段A 锁潜口)
+        608: (3044, 0, 3045, 0),   # [3044].MODEL → [3045].model(二采重锁模口)
+        604: (3003, 0, 3045, 1),   # [3003].latent → [3045].av_latent(二采重锁潜口)
+        889: (1004, 0, 1063, 2),   # [1004].VAE → [1063].audio_vae(音频 VAE)
+        893: (1004, 0, 3045, 2),   # [1004].VAE → [3045].audio_vae(音频 VAE)
+    }
     for l in d["links"]:
         sx = nodes[l[1]]["pos"][0]
         tx = nodes[l[3]]["pos"][0]
+        if l[0] in AUDIO_BYPASS_LEFTWARD:
+            src, ss, dst, ds = AUDIO_BYPASS_LEFTWARD[l[0]]
+            assert (l[1], l[2], l[3], l[4]) == (src, ss, dst, ds), \
+                f"冻结豁免线 {l[0]} 端点漂移:[{l[1]}].{l[2]}→[{l[3]}].{l[4]}(应 [{src}].{ss}→[{dst}].{ds})"
+            continue
         assert tx > sx, f"link {l[0]} 左向线 [{l[1]}]→[{l[3]}]"
+    # 数量锁:全图左向线恰=豁免集,多一条即红
+    leftward = {l[0] for l in d["links"] if nodes[l[3]]["pos"][0] <= nodes[l[1]]["pos"][0]}
+    assert leftward == set(AUDIO_BYPASS_LEFTWARD), \
+        f"左向线冻结集漂移:现 {sorted(leftward)} 应恰 {sorted(AUDIO_BYPASS_LEFTWARD)}"
 
 
 def test_absorbed_fl2v_firstframe_mode():
@@ -335,13 +362,16 @@ def test_absorbed_fl2v_firstframe_mode():
         assert links[ins["on_true"]["link"]][1] in (2001, 1042), "on_true=r2v 臂(√=r2v 真语义)"
         assert links[ins["on_false"]["link"]][1] in (1041, 2002, 1051), "on_false=i2v 臂"
         assert "audio_vae" not in ins or sid != 2002, "可达性哨(2002 无开关槽)"
-    # 三 Seam 出口:底模→[1071]taeh3 预览器→[2031].model(1108 用户令装 taeh3) / 条件→[2031].conditioning / 潜空间→[2032].latent_image
+    # 三 Seam 出口:底模→[1071]taeh3 预览器→[1063]段A 音频锁 model 口 / 条件→[2031].conditioning
+    # / 潜空间→[2012]→[1063]av_latent 口→[2032].latent_image(1130 音频参考注入态改穿:
+    # 原直连 2031.model←1071 / 2032.latent_image←2012 的上游语义由 [1063] 入线断言承载,
+    # 见 test_audio_ref_lock_arm_1130;1108 用户令装 taeh3)
     assert nodes[1071]["type"] == "ModelPreviewOverrideKJ" and nodes[1071]["widgets_values"][5] == "taeh3.safetensors"
     assert links[nodes[1071]["inputs"][0]["link"]][1] == 1072, \
         "预览器应吃三 Seam 底模出口(81f8909f lowvram 插桩后经 1072 头分块收束点,随迁漏笔 1118 补)"
-    assert links[nodes[2031]["inputs"][0]["link"]][1] == 1071
+    assert links[nodes[2031]["inputs"][0]["link"]][1] == 1063, "[2031].model 改穿 [1063] model 口(1130 段A 锁)"
     assert links[nodes[2031]["inputs"][1]["link"]][1] == 2011
-    assert links[nodes[2032]["inputs"][4]["link"]][1] == 2012
+    assert links[nodes[2032]["inputs"][4]["link"]][1] == 1063, "[2032].latent_image 改穿 [1063] av_latent 口(1130 段A 锁)"
     # 首帧槽:[9]→[2002].first_frame(i2v 臂)+[9]→[16].ref_image_0(r2v 臂)双吃
     f9 = sorted(l[3] for l in d["links"] if l[1] == 1)
     assert f9 == [2001, 2002, 3031, 5012], "[1] 应喂 r2v[2001]/i2v首帧[2002]/二采条件[3031]/四采条件[5012] 四处(1118)"
@@ -381,8 +411,9 @@ def test_sigma_feed_scheduler_gets_shifted_model():
 
 def test_facerefine_inline_arm_1118():
     """1118 四采修脸臂内置(11-17-facerefine-inline-bypass):19 节点默认旁路;1119 双档扩
-    (11-19-dualmode-facerefine-rename)再 +6(远景/高清双档,V2.2 砍 SAM3 后)=画布 93、API 91
-    (66+19 臂+lowvram役#1072+clip_vision#800+6 双档)。[1065] False 时
+    (11-19-dualmode-facerefine-rename)再 +6(远景/高清双档,V2.2 砍 SAM3 后)=画布 96(93+3 音频参考件
+    1005/1063/3045,1130 物理预置)、API 91(66+19 臂+lowvram役#1072+clip_vision#800+6 双档;
+    音频注入态=组装器动态面,API 母本零改动)。[1065] False 时
     50xx 臂被引擎惰性剪除,终档 4100=p3 直通;True 时走进修脸→终档一条线。结构契约:
     节点数 93/开关默认 False/恒单 UNETLoader(5006←1001 复用,PRD 单向门#2 显存修订)/
     5002 拆帧源=4002(三采 p3 4K 出片口,1119 回正=用户裁定「三采 4K 后修脸」;4002 仍喂
@@ -396,8 +427,8 @@ def test_facerefine_inline_arm_1118():
     arm = {25, 1065, 4100, 5002, 5006, 5011, 5012, 5013, 5014, 5015,
            5016, 5017, 5018, 5019, 5020, 5021, 5022, 5023, 5100}
     assert arm <= set(nodes), f"四采臂缺件: {arm - set(nodes)}"
-    assert len(nodes) == 93, \
-        "画布节点数=93(66+19 四采臂+lowvram役#1072+clip_vision#800+6 双档;1119 双档役 V2.2)"
+    assert len(nodes) == 96, \
+        "画布节点数=96(66+19 四采臂+lowvram役#1072+clip_vision#800+6 双档+3 音频参考件 1130)"
     assert nodes[1065]["type"] == "PrimitiveBoolean" and nodes[1065]["widgets_values"] == [False], \
         "[1065] 四采开关出厂必须 False(默认旁路,PRD 单向门#1)"
     assert nodes[25]["type"] == "PrimitiveStringMultiline" and \
@@ -462,7 +493,7 @@ def test_facerefine_dual_mode_1119():
     d, nodes, links = _load()
     hd = {5109, 5110, 5111, 5113, 5024, 5025}
     assert hd <= set(nodes), f"双档段缺件: {hd - set(nodes)}"
-    assert len(nodes) == 93, "画布节点数=93(87+6 双档,V2.2 砍 SAM3 后)"
+    assert len(nodes) == 96, "画布节点数=96(87+6 双档+3 音频参考件 1130,V2.2 砍 SAM3 后)"
 
     def src_of(nid, slot_name):
         s = next(e for e in nodes[nid]["inputs"] if e["name"] == slot_name)
@@ -524,6 +555,46 @@ def test_facerefine_dual_mode_1119():
     assert all(x not in md for x in ("5101", "5102", "5103", "5104", "5112", "sam3.1")) \
         and "V2.1 砍除记" in md and "V2.2 砍除记" in md, \
         "README 9999 无 SAM3 节点号/5112/权重残留+载 V2.1/V2.2 砍除记(复活路径记档)"
+
+
+def test_audio_ref_lock_arm_1130():
+    """1130 单镜音频参考物料(design §节点与接线契约;评审轮 1 裁定:契约测试随新接线扩展):
+    [1005]LoadAudio + [1063]/[3045]MiniMaxH3NativeAudioLock 双锁物理预置、出厂 mode=4
+    (bypass passthrough 同型口直通=出厂态现行为零变);[1063] 段A 锁(model←[1071]/
+    av_latent←[2012]),[3045] 二采重锁(model←[3044]/av_latent←[3003];3003 出口 latent
+    无 noise_mask,二采对音频流重新加噪,段A 锁定音频到 p2 即失——源码级定谳见 design);
+    audio_vae 恒←[1004](音频 VAE 模板现成),audio 恒←[1005]。四连线改穿:[2031].model←
+    [1063] model 口 / [2032].latent_image←[1063] av_latent 口 / [3042].model←[3045] model 口 /
+    [3043].latent_image←[3045] av_latent 口(原直连 1071→2031/2012→2032/3044→3042/3003→3043
+    语义由双锁入线断言承载)。组装器 API 面=动态注入(母本零改动),本测试只锚画布物理预置态;
+    修脸臂 [5014] 零改动(5014.audio←[5002]②透传语义不变)由既有断言把守。"""
+    d, nodes, links = _load()
+    assert nodes[1005]["type"] == "LoadAudio" and nodes[1005]["mode"] == 4, \
+        "[1005] LoadAudio 物理预置+出厂旁路(mode=4)"
+    for nid in (1063, 3045):
+        assert nodes[nid]["type"] == "MiniMaxH3NativeAudioLock" and nodes[nid]["mode"] == 4, \
+            f"[{nid}] AudioLock 物理预置+出厂旁路(mode=4 bypass 同型口直通=现行为零变)"
+
+    def src_of(nid, slot_name):
+        s = next(e for e in nodes[nid]["inputs"] if e["name"] == slot_name)
+        assert s.get("link") is not None, f"[{nid}].{slot_name} 未连线"
+        l = links[s["link"]]
+        return l[1], l[2]
+
+    # 双锁入线(原直连上游语义迁移处;出口口型 AudioLock=model 0/av_latent 1/exact_audio 2)
+    assert src_of(1063, "model") == (1071, 0), "[1063] 段A 锁 model←[1071] 预览器出口(原 2031 直连源)"
+    assert src_of(1063, "av_latent") == (2012, 0), "[1063] 段A 锁 av_latent←[2012] 臂选择出口(原 2032 直连源)"
+    assert src_of(1063, "audio_vae") == (1004, 0), "[1063] audio_vae←[1004] 音频 VAE(模板现成)"
+    assert src_of(1063, "audio") == (1005, 0), "[1063] audio←[1005] LoadAudio(参考音频入口)"
+    assert src_of(3045, "model") == (3044, 0), "[3045] 二采重锁 model←[3044] 链尾(原 3042 直连源)"
+    assert src_of(3045, "av_latent") == (3003, 0), "[3045] 二采重锁 av_latent←[3003] 合并出口(原 3043 直连源)"
+    assert src_of(3045, "audio_vae") == (1004, 0), "[3045] audio_vae←[1004] 音频 VAE"
+    assert src_of(3045, "audio") == (1005, 0), "[3045] audio←[1005] LoadAudio(同一段A 音频)"
+    # 四连线改穿(注入态采样链)
+    assert src_of(2031, "model") == (1063, 0), "[2031].model←[1063] model 口(1130 改穿)"
+    assert src_of(2032, "latent_image") == (1063, 1), "[2032].latent_image←[1063] av_latent 口(1130 改穿)"
+    assert src_of(3042, "model") == (3045, 0), "[3042].model←[3045] model 口(1130 改穿)"
+    assert src_of(3043, "latent_image") == (3045, 1), "[3043].latent_image←[3045] av_latent 口(1130 改穿)"
 
 
 def test_stage3_relayvsr_inline_group():

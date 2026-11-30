@@ -6765,5 +6765,42 @@
   "search_aliases": null,
   "essentials_category": null,
   "has_intermediate_output": false
- }
+ },
+ "LoadAudio": {
+   "input": {
+    "required": {
+     "audio": [
+      []
+     ]
+    }
+   },
+   "input_order": {
+    "required": [
+     "audio"
+    ]
+   },
+   "is_input_list": false,
+   "output": [
+    "AUDIO"
+   ],
+   "output_is_list": [
+    false
+   ],
+   "output_name": [
+    "AUDIO"
+   ],
+   "name": "LoadAudio",
+   "display_name": "Load Audio",
+   "description": "",
+   "python_module": "comfy_extras.nodes_audio",
+   "category": "audio",
+   "output_node": false,
+   "has_intermediate_output": false,
+   "search_aliases": [
+    "import audio",
+    "open audio",
+    "audio file"
+   ],
+   "essentials_category": "Audio"
+  }
 }

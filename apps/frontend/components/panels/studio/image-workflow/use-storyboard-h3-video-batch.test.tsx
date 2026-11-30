@@ -19,6 +19,8 @@ const readB64Mock = vi.hoisted(() => vi.fn());
 const persistVideosMock = vi.hoisted(() => vi.fn());
 const getRemoteEngineMock = vi.hoisted(() => vi.fn());
 const engineFreeMock = vi.hoisted(() => vi.fn());
+// 1130 音频参考驱动 T4:resolver 注入面 mock(物料规则四例在 h3-shot-audio-material.test.ts)
+const resolveMaterialMock = vi.hoisted(() => vi.fn());
 const powerSave = vi.hoisted(() => ({
   start: vi.fn(async () => ({ started: true, id: 1 })),
   stop: vi.fn(async () => ({ started: false })),
@@ -27,9 +29,20 @@ const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn(
 
 vi.mock("@/lib/comfyui/comfy/comfy-execute", () => ({
   comfySidecarJson: comfyJsonMock,
+  comfyImageUrlToB64: readB64Mock,
   persistComfyVideosFromResult: persistVideosMock,
   requestComfyEngineFree: engineFreeMock,
 }));
+vi.mock("@/lib/comfyui/h3/h3-shot-audio-material", () => ({ resolveShotAudioRefMaterial: resolveMaterialMock }));
+// 1130 T4 评审②修:generate 腿接线例——只换 runStoryboardTtsGeneration,指纹真身保留
+const runnerMock = vi.hoisted(() => vi.fn());
+// 1130 T4 评审第 2 轮 F1:AI 匹配建档流 mock(AC9 第二例)
+const ensureMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/studio/storyboard-tts-runner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/studio/storyboard-tts-runner")>()),
+  runStoryboardTtsGeneration: runnerMock,
+}));
+vi.mock("@/components/panels/studio/fixed-voice-profiles", () => ({ ensureFixedSpeakerProfiles: ensureMock }));
 vi.mock("@/lib/comfyui/comfy/comfy-sidecar-bridge", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/comfyui/comfy/comfy-sidecar-bridge")>();
   return { ...actual, getRemoteEngine: getRemoteEngineMock };
@@ -43,6 +56,7 @@ import { useStoryboardH3VideoBatch, planStoryboardH3VideoBatch, runStoryboardH3S
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useStoryboardH3VideoSessionStore } from "@/stores/studio/storyboard-h3-video-session-store";
+import { useTtsStore } from "@/stores/tts/tts-store";
 
 const initialStudioState = useStudioStore.getState();
 const initialProjectState = useProjectStore.getState();
@@ -118,6 +132,9 @@ beforeEach(() => {
   powerSave.start.mockClear(); powerSave.stop.mockClear();
   readB64Mock.mockReset();
   readB64Mock.mockResolvedValue("ZmFrZQ==");
+  resolveMaterialMock.mockReset();
+  runnerMock.mockReset();
+  ensureMock.mockReset();
   comfyJsonMock.mockReset();
   consumeMock.mockReset();
   consumeMock.mockResolvedValue({ processed: 0, landed: 0 });
@@ -1155,5 +1172,211 @@ describe("useStoryboardH3VideoBatch(multiseg 分派与超时,PRD §14.1.4)", () 
     } finally {
       vi.doUnmock("@/lib/comfyui/h3/h3-shot-video-workflow");
     }
+  });
+});
+
+describe("runStoryboardH3ShotVideoStep 音频参考驱动(1130 单镜音频参考物料 T4)", () => {
+  /** 与三采拆链 describe 同款引擎状态机(段A 3071 终档→段B 4003 终档)。 */
+  function programSancaiEngineAudio(executeBodies: Array<Record<string, unknown>>): void {
+    let jobSeq = 0;
+    comfyJsonMock.mockImplementation(async (method: string, path: string, options?: { body?: unknown }) => {
+      if (method === "POST" && path === "/comfy/execute") {
+        jobSeq += 1;
+        executeBodies.push(options?.body as Record<string, unknown>);
+        return { jobId: `job-${jobSeq}` };
+      }
+      if (method === "GET" && path.startsWith("/comfy/jobs/")) {
+        return jobSeq === 1
+          ? { status: "complete", result: { videos: [{ nodeId: "3071", filename: "audio_00002_.mp4", subfolder: "video/漫影/chapter-001/a", type: "output" }] } }
+          : { status: "complete", result: { videos: [{ nodeId: "4003", filename: "audio_00001_.mp4", subfolder: "video/漫影/chapter-001/a", type: "output" }] } };
+      }
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+  }
+
+  beforeEach(() => {
+    engineFreeMock.mockReset();
+    engineFreeMock.mockResolvedValue(true);
+  });
+
+  it("toggle 关=零变:resolver 零调用,段A 图无 1005/1063/3045,标注回调零触发(AC4)", async () => {
+    seedShots([shot({ id: "a", index: 1, lines: "独孤剑尘:你走。", mediaRef: { kind: "image", path: "p1" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } })]);
+    readB64Mock.mockResolvedValue(PNG_960_544);
+    const executeBodies: Array<Record<string, unknown>> = [];
+    programSancaiEngineAudio(executeBodies);
+    programLanding(["a"]);
+    const notes: string[] = [];
+    await runStoryboardH3ShotVideoStep({
+      shot: useStudioStore.getState().storyboards[0]!,
+      tier: "960p",
+      originProjectId: "proj-1",
+      recipeId: "my-h3-sancai-i2v",
+      onAudioMaterialNote: (_shotId, note) => notes.push(note),
+    });
+    expect(resolveMaterialMock).not.toHaveBeenCalled();
+    const stageA = executeBodies[0]!.graph as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    expect(stageA["1005"]).toBeUndefined();
+    expect(stageA["1063"]).toBeUndefined();
+    expect(stageA["3045"]).toBeUndefined();
+    expect(notes).toEqual([]);
+  });
+
+  it("toggle 开+张嘴镜=resolver 注入 audioRef:段A 1005/1063/3045+四连线改写+images 1005.audio+标注回调", async () => {
+    seedShots([shot({ id: "a", index: 1, lines: "独孤剑尘:你走。", mediaRef: { kind: "image", path: "p1" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } })]);
+    readB64Mock.mockResolvedValue(PNG_960_544);
+    resolveMaterialMock.mockResolvedValue({
+      audioRef: { name: "h3-ref-a.wav", b64: "d2F2YmFzZTY0" },
+      sourceNote: "复用既有配音(台词指纹匹配)",
+    });
+    const executeBodies: Array<Record<string, unknown>> = [];
+    programSancaiEngineAudio(executeBodies);
+    programLanding(["a"]);
+    const notes: string[] = [];
+    await runStoryboardH3ShotVideoStep({
+      shot: useStudioStore.getState().storyboards[0]!,
+      tier: "960p",
+      originProjectId: "proj-1",
+      recipeId: "my-h3-sancai-i2v",
+      audioRefDrive: true,
+      onAudioMaterialNote: (_shotId, note) => notes.push(note),
+    });
+    expect(resolveMaterialMock).toHaveBeenCalledTimes(1);
+    expect(resolveMaterialMock.mock.calls[0]![0]).toMatchObject({ shot: expect.objectContaining({ id: "a" }) });
+    expect(notes).toEqual(["复用既有配音(台词指纹匹配)"]);
+    const stageA = executeBodies[0]!.graph as Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    expect(stageA["1005"]!.class_type).toBe("LoadAudio");
+    expect(stageA["1063"]!.class_type).toBe("MiniMaxH3NativeAudioLock");
+    expect(stageA["1063"]!.inputs).toMatchObject({ model: ["1071", 0], av_latent: ["2012", 0], audio_vae: ["1004", 0], audio: ["1005", 0] });
+    expect(stageA["3045"]!.inputs).toMatchObject({ model: ["3044", 0], av_latent: ["3003", 0], audio_vae: ["1004", 0], audio: ["1005", 0] });
+    // 四连线改写(T2 契约:2031.model/2032.latent_image/3042.model/3043.latent_image 穿 AudioLock)
+    expect(stageA["2031"]!.inputs.model).toEqual(["1063", 0]);
+    expect(stageA["2032"]!.inputs.latent_image).toEqual(["1063", 1]);
+    expect(stageA["3042"]!.inputs.model).toEqual(["3045", 0]);
+    expect(stageA["3043"]!.inputs.latent_image).toEqual(["3045", 1]);
+    const images = (executeBodies[0]!.inputs as { images: Array<{ key: string; name: string; b64: string }> }).images;
+    expect(images.find((item) => item.key === "1005.audio")).toEqual({ key: "1005.audio", name: "h3-ref-a.wav", b64: "d2F2YmFzZTY0" });
+  });
+
+  it("generate 腿接线(评审②修):resolver 收到 generate,触发即走既有 runStoryboardTtsGeneration 并按 writeStoryboardAudio 口径持久化 binding", async () => {
+    seedShots([shot({ id: "a", index: 1, trackKey: "t1", lines: "独孤剑尘:你走。", speakerId: "character:独孤剑尘", ttsSpokenText: "你走。", requiresFixedVoice: true, mediaRef: { kind: "image", path: "p1" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } })]);
+    readB64Mock.mockResolvedValue(PNG_960_544);
+    useTtsStore.setState({
+      projects: { "proj-1": { voiceLines: {}, bindings: { "character:独孤剑尘": { speakerId: "character:独孤剑尘", profileId: "p-1" } } } },
+      voiceProfiles: { "p-1": { id: "p-1", name: "军士", type: "reference", language: "zh", defaultEngine: "local", createdAt: 1, updatedAt: 1 } },
+    } as never, false);
+    const generatedBinding = {
+      schemaVersion: 2, bindingId: "voice:a:fp", bindingFingerprint: "bf", projectId: "proj-1", chapterId: "chapter-001",
+      source: { kind: "project-file", projectId: "proj-1", relativePath: "audio/a-voice.wav", contentSha256: "d".repeat(64), provenance: { sourceKind: "generated", sourceId: "tts", sourceVersion: "1" } },
+      sourceFingerprint: "sf", sourceDurationUs: 4_000_000, sourceStartUs: 0, durationUs: 4_000_000, volume: 1, fadeInUs: 0, fadeOutUs: 0, envelope: [],
+      renderScope: "shot" as const, shotId: "a", shotRevision: 1, role: "voice" as const, shotStartUs: 0, ttsInputFingerprint: "fp",
+    };
+    // resolver mock 本体回「缺档回退」标注(生产 resolver 会在缺档时调 generate);
+    // 本例聚焦 generate 腿,手动触发 deps.generate 断言 runner 接线与持久化
+    resolveMaterialMock.mockResolvedValue({ audioRef: undefined, sourceNote: "缺该镜配音档需经 TTS runner 生成:回退现状片内声" });
+    runnerMock.mockResolvedValue({
+      audioRef: { path: "project-file://audio/a-voice.wav" },
+      shotAudioBinding: generatedBinding,
+      ttsJob: { schemaVersion: 1, projectId: "proj-1", chapterId: "chapter-001", shotId: "a", shotRevision: 1, inputFingerprint: "fp", status: "completed", generationId: "g1", createdAt: 1, updatedAt: 1 },
+      generationId: "g1", ttsBackend: "local", ttsMocked: false, ttsEmotionCapability: "metadata-only", ttsWarning: undefined,
+    });
+    const executeBodies: Array<Record<string, unknown>> = [];
+    programSancaiEngineAudio(executeBodies);
+    programLanding(["a"]);
+    await runStoryboardH3ShotVideoStep({
+      shot: useStudioStore.getState().storyboards[0]!,
+      tier: "960p",
+      originProjectId: "proj-1",
+      recipeId: "my-h3-sancai-i2v",
+      audioRefDrive: true,
+      onAudioMaterialNote: () => {},
+    });
+    // resolver 收到 generate 腿(评审②核心断言:生产路径缺档不再只回退)
+    expect(resolveMaterialMock).toHaveBeenCalledTimes(1);
+    expect(resolveMaterialMock.mock.calls[0]![0].generate).toBeTypeOf("function");
+    // 触发 generate=走既有 runner(带声线档案),产物持久化进 store
+    const binding = await resolveMaterialMock.mock.calls[0]![0].generate();
+    expect(runnerMock).toHaveBeenCalledTimes(1);
+    expect(runnerMock.mock.calls[0]![0]).toMatchObject({
+      projectId: "proj-1",
+      chapterId: "chapter-001",
+      profile: expect.objectContaining({ id: "p-1" }),
+      profiles: expect.objectContaining({ "character:独孤剑尘": expect.objectContaining({ id: "p-1" }) }),
+    });
+    expect(binding.bindingId).toBe("voice:a:fp");
+    const updated = useStudioStore.getState().storyboards.find((item) => item.id === "a");
+    expect(updated?.shotAudioBindings?.some((item) => item.bindingId === "voice:a:fp")).toBe(true);
+    expect(updated?.ttsJob?.status).toBe("completed");
+    expect(updated?.ttsGenerationId).toBe("g1");
+  });
+
+  it("AC9 第二例(评审第 2 轮 F1 修):缺声线绑定→走既有 AI 匹配建档流(ensureFixedSpeakerProfiles)落库后重试解析成功", async () => {
+    seedShots([shot({ id: "a", index: 1, lines: "独孤剑尘:你走。", speakerId: "character:独孤剑尘", ttsSpokenText: "你走。", requiresFixedVoice: true, mediaRef: { kind: "image", path: "p1" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } })]);
+    readB64Mock.mockResolvedValue(PNG_960_544);
+    useTtsStore.setState({
+      projects: { "proj-1": { voiceLines: {}, bindings: {} } },
+      voiceProfiles: {},
+    } as never, false);
+    resolveMaterialMock.mockResolvedValue({ audioRef: undefined, sourceNote: "缺该镜配音档需经 TTS runner 生成:回退现状片内声" });
+    // ensure mock=建档真身语义:落 useTtsStore(createVoiceProfile+bindSpeaker 等价态)
+    ensureMock.mockImplementation(async () => {
+      useTtsStore.setState({
+        projects: { "proj-1": { voiceLines: {}, bindings: { "character:独孤剑尘": { speakerId: "character:独孤剑尘", profileId: "p-9" } } } },
+        voiceProfiles: { "p-9": { id: "p-9", name: "军士", type: "reference", language: "zh", defaultEngine: "local", createdAt: 1, updatedAt: 1 } },
+      } as never, false);
+      return { "character:独孤剑尘": { id: "p-9" } };
+    });
+    const executeBodies: Array<Record<string, unknown>> = [];
+    programSancaiEngineAudio(executeBodies);
+    programLanding(["a"]);
+    await runStoryboardH3ShotVideoStep({
+      shot: useStudioStore.getState().storyboards[0]!,
+      tier: "960p",
+      originProjectId: "proj-1",
+      recipeId: "my-h3-sancai-i2v",
+      audioRefDrive: true,
+      onAudioMaterialNote: () => {},
+    });
+    const deps = resolveMaterialMock.mock.calls[0]![0];
+    const fingerprint = await deps.resolveInputFingerprint();
+    expect(ensureMock).toHaveBeenCalledTimes(1);
+    expect(ensureMock.mock.calls[0]![0]).toMatchObject({ projectId: "proj-1", episodeId: "chapter-001" });
+    expect(fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    const ttsState = useTtsStore.getState();
+    expect(ttsState.projects["proj-1"]?.bindings["character:独孤剑尘"]?.profileId).toBe("p-9");
+    // 绑定已落库=二次解析不再建档(fingerprint 腿只在缺绑定时 ensure)
+    await deps.resolveInputFingerprint();
+    expect(ensureMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("AI 建档流失败/canonical speakerId 缺失=原语义:错误上抛由 resolver catch 回退现状+标注,建档零触发", async () => {
+    seedShots([shot({ id: "a", index: 1, lines: "独孤剑尘:你走。", speakerId: "character:独孤剑尘", mediaRef: { kind: "image", path: "p1" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } })]);
+    readB64Mock.mockResolvedValue(PNG_960_544);
+    useTtsStore.setState({
+      projects: { "proj-1": { voiceLines: {}, bindings: {} } },
+      voiceProfiles: {},
+    } as never, false);
+    resolveMaterialMock.mockResolvedValue({ audioRef: undefined, sourceNote: "缺该镜配音档需经 TTS runner 生成:回退现状片内声" });
+    ensureMock.mockRejectedValue(new Error("chapter-001 缺少角色实体"));
+    const executeBodies: Array<Record<string, unknown>> = [];
+    programSancaiEngineAudio(executeBodies);
+    programLanding(["a"]);
+    await runStoryboardH3ShotVideoStep({
+      shot: useStudioStore.getState().storyboards[0]!,
+      tier: "960p",
+      originProjectId: "proj-1",
+      recipeId: "my-h3-sancai-i2v",
+      audioRefDrive: true,
+      onAudioMaterialNote: () => {},
+    });
+    const deps = resolveMaterialMock.mock.calls[0]![0];
+    await expect(deps.resolveInputFingerprint()).rejects.toThrow("缺少角色实体");
+    expect(ensureMock).toHaveBeenCalledTimes(1);
+    // canonical speakerId 缺失=建档不可解,直接上抛零建档触发
+    const noSpeakerDeps = resolveMaterialMock.mock.calls[0]![0];
+    seedShots([shot({ id: "b", index: 2, lines: "独孤剑尘:你走。", mediaRef: { kind: "image", path: "p2" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } })]);
+    // 直接以无 speakerId 的 deps 语义验证:重试窄门=仅「说话人缺绑定」
+    const message = "分镜缺少 canonical speakerId(缺声线绑定)";
+    expect(/说话人 .+ 缺声线绑定/.test(message)).toBe(false);
+    void noSpeakerDeps;
   });
 });

@@ -283,7 +283,7 @@ export function buildShotH3ApiWorkflow(input: ShotH3ApiWorkflowInput): ShotH3Api
  *  buildShotH3ApiWorkflow(W10 配方化模板对);未知 id 抛错(禁静默回缺省)。 */
 export function buildShotH3ApiWorkflowForRecipe(
   recipeId: string,
-  input: ShotH3ApiWorkflowInput & Partial<Pick<ShotH3SancaiApiWorkflowInput, "r2v" | "refs" | "frameWidth" | "frameHeight">>,
+  input: ShotH3ApiWorkflowInput & Partial<Pick<ShotH3SancaiApiWorkflowInput, "r2v" | "refs" | "frameWidth" | "frameHeight" | "audioRef">>,
 ): ShotH3ApiWorkflowResult {
   const recipe = H3_WORKFLOW_RECIPES.find((item) => item.id === recipeId);
   if (!recipe) {
@@ -569,6 +569,37 @@ export function assertNoDanglingRefs(graph: ApiGraph, label: string): void {
   }
 }
 
+/** 三采段A 参考音频注入纯函数(1130 单镜音频参考物料 T2;接线真源=design §节点与接线契约):
+ *  1005 LoadAudio(audio 预置空串占位——后端 apply_image_injections(execute.py:313)按
+ *  key=节点号.字段名 写回,字段必须预存在)+ 1063/3045 MiniMaxH3NativeAudioLock 双锁:
+ *  段A 锁 1063(model←1071/av_latent←2012)后 2031.model/2032.latent_image 改穿其
+ *  model/av_latent 口;二采重锁 3045(model←3044/av_latent←3003;3003 LTXVConcatAVLatent
+ *  出口 latent 无 noise_mask,二采对音频流重新加噪,段A 锁定音频到 p2 即失——源码级
+ *  定谳见 design)后 3042.model/3043.latent_image 改穿;audio_vae 恒←1004(音频 VAE
+ *  模板现成),audio 恒←1005。images 追加 { key:"1005.audio", name, b64 } 走既有上传
+ *  通道(引擎 /upload/image 无内容类型校验,wav 可走,T1 实弹复核项)。
+ *  audioRef 缺省=不调用(零注入,API 母本零改动,AC4 零变门)。 */
+function injectSancaiAudioRef(
+  apiGraph: ApiGraph,
+  images: Array<{ key: string; name: string; b64: string }>,
+  audioRef: { name: string; b64: string },
+): void {
+  apiGraph["1005"] = { class_type: "LoadAudio", inputs: { audio: "" } };
+  apiGraph["1063"] = {
+    class_type: "MiniMaxH3NativeAudioLock",
+    inputs: { model: ["1071", 0], av_latent: ["2012", 0], audio_vae: ["1004", 0], audio: ["1005", 0] },
+  };
+  apiGraph["3045"] = {
+    class_type: "MiniMaxH3NativeAudioLock",
+    inputs: { model: ["3044", 0], av_latent: ["3003", 0], audio_vae: ["1004", 0], audio: ["1005", 0] },
+  };
+  getApiNode(apiGraph, "2031", "BasicGuider").inputs.model = ["1063", 0];
+  getApiNode(apiGraph, "2032", "SamplerCustomAdvanced").inputs.latent_image = ["1063", 1];
+  getApiNode(apiGraph, "3042", "BasicGuider").inputs.model = ["3045", 0];
+  getApiNode(apiGraph, "3043", "SamplerCustomAdvanced").inputs.latent_image = ["3045", 1];
+  images.push({ key: "1005.audio", name: audioRef.name, b64: audioRef.b64 });
+}
+
 /** 三采 API 档输入:画布档输入 + 两段档扩展(r2v 臂选择/refs/首帧像素——AR 阶梯源)。 */
 export interface ShotH3SancaiApiWorkflowInput extends ShotH3ApiWorkflowInput {
   /** true=r2v 多参考臂(219=false→16 号 MiniMaxH3ReferenceToVideo,提示词六段式);
@@ -584,6 +615,12 @@ export interface ShotH3SancaiApiWorkflowInput extends ShotH3ApiWorkflowInput {
   /** 参考视频文件名(可选;r2v 臂 [346]→16.ref_videos.ref_video_0=<Video 1>,
    *  动作/风格参考;引擎约束 24fps、2-15s;缺省=API 图摘 346 与该槽零空喂) */
   videoRef?: string;
+  /** 参考音频(可选;1130 单镜音频参考物料:张嘴台词镜的角色配音 wav,声线克隆物料)。
+   *  有值=段A 动态注入 LoadAudio(1005)+AudioLock×2(1063 段A 锁/3045 二采重锁,
+   *  接线照 design §节点与接线契约,injectSancaiAudioRef)+四连线改写
+   *  +images 通道音频条目 { key:"1005.audio" };缺省 undefined=零注入
+   *  (产物与改前基线逐键一致,AC4 现行为零变门)。 */
+  audioRef?: { name: string; b64: string };
   /** 首帧像素宽(AR 阶梯推导源;parseImageSizeFromB64 可解) */
   frameWidth: number;
   /** 首帧像素高 */
@@ -784,6 +821,8 @@ export function buildShotH3SancaiApiWorkflow(input: ShotH3SancaiApiWorkflowInput
   };
 
   const images = input.firstFrameB64 ? [{ key: "1.image", name: imageName, b64: input.firstFrameB64 }] : [];
+  // ⑥ 参考音频注入(缺省 undefined=零调用零变;接线照 design §节点与接线契约)
+  if (input.audioRef) injectSancaiAudioRef(apiGraph, images, input.audioRef);
   assertNoDanglingRefs(apiGraph, "三采段A");
   assertNoDanglingRefs(stageBGraph, "三采段B");
   return { apiGraph, uiWorkflow: base.ui, images, stageBGraph, report: base.report };
