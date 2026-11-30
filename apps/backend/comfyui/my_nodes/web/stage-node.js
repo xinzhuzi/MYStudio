@@ -434,8 +434,28 @@ function applyLastActions(data) {
  * 内恒装得下全部内容(动作行不被裁),头区再高也不破天花板。
  */
 const STAGE_NODE_CHROME_FALLBACK = 168; // 节点高-widget 高(标题栏+边距),实测回落值
+/** 1130 冒烟根修 A-c:量高输入阈值(字符)——正文超限不再建探针。探针量高
+ * 的成本随正文规模超线性:assets 节点全量胶囊正文(34,230 个,innerHTML 约
+ * 2MB)的一次强制同步布局实测 31-35s、占窗主线程 97.5%(run-3 §7.5.2/:433);
+ * 正常环节正文远低于此,量法零变化。 */
+const STAGE_MEASURE_HTML_LIMIT = 100000;
 
 function measureNatural(node, el, { fitToNode = false } = {}) {
+  // 1130 冒烟根修 A-c:超限正文早退——探针(整份 innerHTML 拷贝+首次强制布局)
+  // 建都不建,直接按帽回退:滚动态照开(超限恒溢出)、正文按帽截断,节点高按
+  // hardMax 帽估(与真量出超高后的 syncSize 结果同档);交互路径(refreshBodyScroll,
+  // fitToNode)同经此早退,点技能胶囊/组稿器的 35s 同步卡死一并治。
+  if ((el.innerHTML || "").length > STAGE_MEASURE_HTML_LIMIT) {
+    const cap = fitToNode
+      ? Math.max(80, (node.size?.[1] || SIZE.defaultSize) - STAGE_NODE_CHROME_FALLBACK - 26 - 20)
+      : Math.max(160, SIZE.hardMax - STAGE_NODE_CHROME_FALLBACK - 26 - 20);
+    const liveBody = el.querySelector(".ms-body");
+    if (liveBody) {
+      liveBody.style.maxHeight = `${cap}px`;
+      liveBody.classList.add("ms-scroll");
+    }
+    return Math.max(80, cap + STAGE_NODE_CHROME_FALLBACK);
+  }
   const probe = document.createElement("div");
   probe.className = "my-stage-body";
   probe.style.cssText = `position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;width:${Math.min(SIZE.hardMax, Math.max(SIZE.minSize, node.size?.[0] || SIZE.defaultSize)) - 28}px;`;
@@ -824,8 +844,23 @@ function renderDomBody(node) {
     return;
   }
   state.el.innerHTML = stageHTML(payload);
-  state.naturalH = Math.max(80, measureNatural(node, state.el));
-  syncSize(node);
+  // 1130 冒烟根修 A-a:量高挪出 configure/装载同步栈——run-3 实测
+  // onConfigure←LGraph.configure 同步链上 measureNatural 的强制布局卡主线程
+  // 31s(§7.5.2),挪进 rAF 后图装载与其余节点不再被一次慢布局挡住。次序保住:
+  // 量(naturalH 写)与 syncSize 读同一回调,天然量在前;syncSize 自身双 rAF
+  // 照旧。必办点一:getHeight 逐帧同步消费 naturalH,首挂载(初值 80)到量完
+  // 之间面板会塌到 80 地板闪 1-3 帧——调度前先按序列化尺寸垫高,热补丁重渲
+  // naturalH 保留旧值不闪。必办点二:装载期节点创建钩子+图装载钩子+markdown
+  // 重渲多次进此函数,待跑帧先取消再调度,不叠加后台量高。
+  if (state.naturalH <= 80) {
+    state.naturalH = Math.max(80, Math.min(SIZE.hardMax, node.size?.[1] || SIZE.defaultSize) - STAGE_NODE_CHROME_FALLBACK);
+  }
+  if (state.measureFrame) cancelAnimationFrame(state.measureFrame);
+  state.measureFrame = requestAnimationFrame(() => {
+    state.measureFrame = 0;
+    state.naturalH = Math.max(80, measureNatural(node, state.el));
+    syncSize(node);
+  });
   ensureActionNoteRow(node); // 5 秒保鲜重渲后反馈行仍在(design §9.2.4)
 }
 
