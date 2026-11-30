@@ -15,7 +15,7 @@ export const WORKFLOW_TABS = [
   { value: "assets", label: "剧本资产管理", Icon: Boxes },
   { value: "storyboard", label: "分镜视频生成", Icon: Split },
   { value: "imageWorkflow", label: "图像节点图", Icon: Image },
-  { value: "workbench", label: "视频工作台", Icon: Film },
+  { value: "workbench", label: "后期制作", Icon: Film },
 ];
 
 const VISIBLE_WORKFLOW_STAGES = new Set(WORKFLOW_TABS.map((tab) => tab.value));

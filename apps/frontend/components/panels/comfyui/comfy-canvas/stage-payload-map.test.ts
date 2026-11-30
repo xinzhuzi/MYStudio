@@ -152,3 +152,33 @@ describe("mapProductionFlowNodesToStagePayloads(1121 修复:生产路径动作�
     expect(byKey.get("script")!.statusText).toBe("已完成");
   });
 });
+
+// 第四期 P2(1130)C23 平台开关:后期制作节点「打开工作台」按「已验平台 × 已验引擎态」
+// 给值;调用方(ComfyCanvasStudio 等)本阶段未传平台格 → 载荷恒 false(节点显示
+// 「本机暂未开放」且按钮不可点);P2–P4 自验靠节点侧显式调试开关。
+describe("mapProductionFlowNodesToStagePayloads · C23 平台开关(workbenchAvailable)", () => {
+  const workbenchPayload = (options?: Parameters<typeof mapProductionFlowNodesToStagePayloads>[1]) =>
+    mapProductionFlowNodesToStagePayloads(sevenNodes(), options).find((p) => p.key === "workbench")!;
+
+  it("载荷带 workbenchAvailable:调用方没给平台格=不可用;别的环节不带这个键", () => {
+    const payloads = mapProductionFlowNodesToStagePayloads(sevenNodes());
+    expect(payloads.find((p) => p.key === "workbench")!.workbenchAvailable).toBe(false);
+    for (const payload of payloads.filter((p) => p.key !== "workbench")) {
+      expect(payload.workbenchAvailable).toBeUndefined();
+    }
+  });
+
+  it("给了平台格也只认已验格:Mac·本机引擎在 P6 验过并登记之前仍为 false;Windows、远端引擎态恒 false", () => {
+    expect(workbenchPayload({ workbenchCell: { platform: "darwin", engine: "local" } }).workbenchAvailable).toBe(false);
+    expect(workbenchPayload({ workbenchCell: { platform: "win32", engine: "local" } }).workbenchAvailable).toBe(false);
+    expect(workbenchPayload({ workbenchCell: { platform: "darwin", engine: "remote" } }).workbenchAvailable).toBe(false);
+  });
+
+  it("C16:节点载荷标题随节点模型 label 透传(节点模型叫「后期制作」)", () => {
+    expect(workbenchPayload().title).toBe("workbench"); // 夹具 label=id
+    const relabeled = mapProductionFlowNodesToStagePayloads([
+      node("workbench", { label: "后期制作" }),
+    ]).find((p) => p.key === "workbench")!;
+    expect(relabeled.title).toBe("后期制作");
+  });
+});

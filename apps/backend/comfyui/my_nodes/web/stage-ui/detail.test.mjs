@@ -688,3 +688,70 @@ test("AC18 ②:dim 信息性消费改判 --my-text-2(树计数徽章+「未生�
   assert.doesNotMatch(THEME_SRC, /var\(--my-text-dim\)/, "theme.js dim 消费清零");
   assert.match(THEME_SRC, /--my-text-dim: color-mix/, "dim 定义槽保留(非信息装饰专用)");
 });
+
+// ── 第四期 P2(1130):后期制作节点·画布内打开工作台 + C16 改名 ──────────────
+// 承载件、脏数据守卫、平台开关的行为例在 web/workbench-loader.test.mjs;
+// 本段只钉跨件契约:模板(共享真源)改名与布局不动点、节点包内旧名清零、
+// 统一壳三条关闭路同过守卫、承载地址与 P1 入库产物对得上。
+
+const APPS_ROOT = path.resolve(HERE, "..", "..", "..", "..", ".."); // …/apps
+const TEMPLATE_PATH = path.join(APPS_ROOT, "backend", "comfyui", "workflows", "0_分镜", "分镜工作流.json");
+
+test("P2-C16 ①:模板(共享真源)里 workbench 环节节点改名「后期制作」,其余环节标题不动", () => {
+  const template = JSON.parse(readFileSync(TEMPLATE_PATH, "utf8"));
+  const byStage = new Map(template.nodes
+    .filter((node) => node.type === "MyStage")
+    .map((node) => [node.widgets_values?.[0], node]));
+  const workbench = byStage.get("workbench");
+  assert.ok(workbench, "模板含 workbench 环节节点");
+  assert.equal(workbench.widgets_values[1], "后期制作", "环节名(widgets_values[1])");
+  assert.equal(workbench.title, "📋 环节 · 后期制作", "节点标题");
+  // 其余六环节标题原样(改名只动一处,不波及别的环节)
+  assert.deepEqual(
+    [...byStage.values()].map((node) => node.title),
+    ["📋 环节 · 剧本", "📋 环节 · 导演规划", "📋 环节 · 衍生资产", "📋 环节 · 分镜表",
+      "📋 环节 · 分镜面板", "📋 环节 · 单镜视频生产", "📋 环节 · 后期制作"],
+  );
+  assert.equal(template.nodes.length, 8, "模板节点数不变(7 环节 + 9999 速查)");
+  assert.doesNotMatch(JSON.stringify(template), /视频工作台/, "模板内旧名清零");
+  // 环节 key 与 id 的对应不变(注入块按 id 落位,改名不得动 id)
+  assert.equal(workbench.id, 6);
+});
+
+test("P2-C16 ②:节点包与引擎节点定义不再叫旧名;「详情」入口文案不再指向 App 旧页", () => {
+  const myStageSrc = readFileSync(path.join(APPS_ROOT, "backend", "comfyui", "my_nodes", "nodes", "my_stage.py"), "utf8");
+  assert.doesNotMatch(myStageSrc, /视频工作台/);
+  assert.match(myStageSrc, /后期制作/);
+  assert.doesNotMatch(STAGE_NODE_SRC, /视频工作台/);
+  const workbenchSrc = readFileSync(path.resolve(HERE, "./workbench.js"), "utf8");
+  assert.doesNotMatch(workbenchSrc, /视频工作台/);
+  // 空态文案照旧走 emptyHTML(可读反馈),只是不再让用户去 App 的旧页
+  assert.match(workbenchSrc, /emptyHTML\(/);
+});
+
+test("P2-壳 ⑤:统一壳三条关闭路同过 closeLayer 守卫(✕/Esc/点遮罩无人绕行),零内边距层在案", () => {
+  const OVERLAY_SRC = readFileSync(path.resolve(HERE, "./overlay.js"), "utf8");
+  assert.match(OVERLAY_SRC, /function closeLayer\(id, options\)/);
+  assert.match(OVERLAY_SRC, /beforeClose/);
+  // 三条关闭途径都调 closeLayer(守卫的唯一收口)
+  assert.match(OVERLAY_SRC, /xBtn\.addEventListener\("click", \(\) => closeLayer\(/);
+  assert.match(OVERLAY_SRC, /if \(event\.target === mask\) closeLayer\(/);
+  const esc = fnBody(OVERLAY_SRC, "mountLayer");
+  assert.match(esc, /closeLayer\(layer\.id\)/);
+  // 直关与关栈顶也走 closeLayer
+  assert.match(fnBody(OVERLAY_SRC, "close"), /closeLayer\(String\(id\), options\)/);
+  assert.match(fnBody(OVERLAY_SRC, "closeTop"), /closeLayer\(top\.id\)/);
+  // 零内边距层(工作台 iframe 用)
+  assert.match(OVERLAY_SRC, /\.ov-body--flush\{padding:0;/);
+});
+
+test("P2-承载 ①:承载地址与 P1 入库产物对得上(节点包网页目录=URL 根,目录名 web 不进 URL)", async () => {
+  const { WORKBENCH_PAGE_PATH, WORKBENCH_LAYER_ID } = await import("../workbench-loader.js");
+  // P1 入库产物在 my_nodes/web/workbench/index.html
+  const artifactDir = path.resolve(HERE, "..", "workbench");
+  assert.ok(readFileSync(path.join(artifactDir, "index.html")), "P1 入库产物在场");
+  // 引擎把 my_nodes/web 挂到 /extensions/my-nodes:URL = /extensions/my-nodes/ + 产物相对 web/ 的路径
+  const relToWebRoot = path.relative(path.resolve(HERE, ".."), path.join(artifactDir, "index.html")).split(path.sep).join("/");
+  assert.equal(WORKBENCH_PAGE_PATH, `/extensions/my-nodes/${relToWebRoot}`);
+  assert.equal(WORKBENCH_LAYER_ID, "my-workbench");
+});

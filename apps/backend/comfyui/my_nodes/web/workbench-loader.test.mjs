@@ -1,0 +1,739 @@
+// Copyright (c) 2025 hotflow2024
+// Licensed under AGPL-3.0-or-later. See LICENSE for details.
+// Commercial licensing available. See COMMERCIAL_LICENSE.md.
+/**
+ * 后期制作工作台·画布内承载契约(workbench-loader,第四期 P2)。
+ *
+ * 跑法①:node --test apps/backend/comfyui/my_nodes/web/workbench-loader.test.mjs
+ * 跑法②(cwd=apps/):npx vitest run --config frontend/config/vite.config.ts \
+ *   backend/comfyui/my_nodes/web/workbench-loader.test.mjs
+ * (后缀必须是 .mjs:引擎前端会把扩展目录下的 .js 当插件脚本加载,同目录惯例见
+ *  stage-ui/detail.test.mjs 头注。双 runner 适配同 open-workflow-decision.test.mjs。)
+ *
+ * 钉面(任务档 prd.md 附「P2 画布内打开」做法与 AC-P2 的机器可钉部分;真机读数另验):
+ *  A C23 平台开关:载荷 workbenchAvailable===true 才可用;false/缺席=不可用;
+ *    P2–P4 自验走显式调试开关(localStorage 键,缺省关)。
+ *  B 地址:同源相对地址 /extensions/my-nodes/workbench/index.html——节点包网页目录
+ *    (=WEB_DIRECTORY)整体挂在 /extensions/my-nodes 下,目录名 web 不进 URL(P1 实读更正,
+ *    详设原写多一段 web/);带 project/episode 参数,取值经白名单校验与编码。
+ *  C 消息协议:只认本工作台 iframe 窗口发来的、带固定来源标记的已知类型消息。
+ *  D 脏数据守卫:页面报有未存改动时三种关闭不得直接拆层——先让页面存盘或让用户
+ *    确认放弃;存盘失败/超时保持打开。
+ *  E 承载:铺满态挂同源 iframe、body 零内边距;重复打开不重建不重载;关闭=拆层并
+ *    移除 iframe、注销监听。打开零写入(不碰浏览器存储写入、不过桥)。
+ *  F 统一壳守卫回归:无 beforeClose 的层关闭行为与从前一致(✕/Esc/遮罩/handle/直关/关栈顶);
+ *    有守卫且被拦时六条路全部不拆层;force 直关越过守卫;守卫抛错不困住用户。
+ *  G 源码契约:stage-node.js 不可直 import(顶层 import /scripts/app.js),走源码串。
+ */
+
+const { test } = await import(process.env.VITEST ? "vitest" : "node:test");
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url)); // apps/backend/comfyui/my_nodes/web
+const loader = await import("./workbench-loader.js");
+const overlay = await import("./stage-ui/overlay.js");
+const workbenchUI = (await import("./stage-ui/workbench.js")).default;
+
+const {
+  WORKBENCH_LAYER_ID,
+  WORKBENCH_PAGE_PATH,
+  WORKBENCH_DEBUG_KEY,
+  WORKBENCH_UNAVAILABLE_TEXT,
+  WORKBENCH_TITLE,
+  WORKBENCH_MESSAGES,
+  DEFAULT_SAVE_TIMEOUT_MS,
+  sanitizeOriginId,
+  buildWorkbenchUrl,
+  debugOpenEnabled,
+  workbenchAvailability,
+  readPageMessage,
+  createWorkbenchGuard,
+  createWorkbenchHost,
+} = loader;
+
+// ── 夹具:最小假 DOM(壳与承载只用到的面)+ 手动计时器 ─────────────────────
+
+class FakeElement {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase();
+    this.nodeType = 1;
+    this.children = [];
+    this.parentElement = null;
+    this.attributes = {};
+    this.listeners = {};
+    this.style = {};
+    this.dataset = {};
+    this.textContent = "";
+    this._className = "";
+    this.classList = {
+      toggle: (name, force) => {
+        const set = new Set(this._className.split(/\s+/).filter(Boolean));
+        const on = force === undefined ? !set.has(name) : Boolean(force);
+        if (on) set.add(name); else set.delete(name);
+        this._className = [...set].join(" ");
+        return on;
+      },
+      contains: (name) => this._className.split(/\s+/).includes(name),
+    };
+  }
+  get className() { return this._className; }
+  set className(value) { this._className = String(value); }
+  append(...nodes) {
+    for (const node of nodes) {
+      if (node.parentElement) node.parentElement.children = node.parentElement.children.filter((c) => c !== node);
+      node.parentElement = this;
+      this.children.push(node);
+    }
+  }
+  appendChild(node) { this.append(node); return node; }
+  setAttribute(name, value) { this.attributes[name] = String(value); if (name === "id") this.id = String(value); }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  remove() {
+    if (!this.parentElement) return;
+    this.parentElement.children = this.parentElement.children.filter((c) => c !== this);
+    this.parentElement = null;
+  }
+  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+  removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter((f) => f !== fn); }
+  dispatch(type, event = {}) {
+    event.target ??= this;
+    for (const fn of [...(this.listeners[type] || [])]) fn(event);
+  }
+  /** 只支持「.类名」单选择器(壳与承载只用到这里) */
+  querySelector(selector) {
+    const cls = selector.replace(/^\./, "");
+    const stack = [...this.children];
+    while (stack.length) {
+      const el = stack.shift();
+      if (el.classList.contains(cls)) return el;
+      stack.push(...el.children);
+    }
+    return null;
+  }
+  focus() { this.focused = true; }
+}
+
+function fakeDom() {
+  const doc = new FakeElement("#document");
+  doc.head = new FakeElement("head");
+  doc.body = new FakeElement("body");
+  doc.createElement = (tag) => new FakeElement(tag);
+  doc.getElementById = (id) => {
+    const find = (el) => {
+      for (const child of el.children) {
+        if (child.id === id) return child;
+        const hit = find(child);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return find(doc.head) ?? find(doc.body);
+  };
+  return doc;
+}
+
+function fakeWindow() {
+  const win = new FakeElement("window");
+  win.location = { origin: "http://127.0.0.1:17001" };
+  return win;
+}
+
+function manualTimers() {
+  let next = 0;
+  const pending = new Map();
+  return {
+    set(fn, ms) { next += 1; pending.set(next, { fn, ms }); return next; },
+    clear(id) { pending.delete(id); },
+    fireFirst() { const [id, t] = [...pending.entries()][0]; pending.delete(id); t.fn(); },
+    msOf(id) { return pending.get(id)?.ms; },
+    get size() { return pending.size; },
+  };
+}
+
+function fakeStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k), map };
+}
+
+const memoryStorage = (value) => ({ getItem: (key) => (key === WORKBENCH_DEBUG_KEY ? value : null) });
+
+/** 假 iframe 的 contentWindow:记录宿主发来的消息 */
+function attachContentWindow(iframe) {
+  const posted = [];
+  iframe.contentWindow = {
+    posted,
+    postMessage(message, targetOrigin) { posted.push({ message, targetOrigin }); },
+  };
+  return iframe.contentWindow;
+}
+
+/** 壳(overlay.js)读全局 document,ui-feedback 读全局 window:装上假件,用完还原 */
+function installGlobals(doc, win) {
+  const prev = { document: globalThis.document, window: globalThis.window };
+  globalThis.document = doc;
+  globalThis.window = win;
+  return () => {
+    if (prev.document === undefined) delete globalThis.document; else globalThis.document = prev.document;
+    if (prev.window === undefined) delete globalThis.window; else globalThis.window = prev.window;
+  };
+}
+
+/** 跑一段需要全局 DOM 的用例:装假件 → fn → 还原(异常也还原) */
+async function withHost(options, fn) {
+  const fx = mountHost(options);
+  try {
+    await fn(fx);
+  } finally {
+    for (const layer of overlay.state()) overlay.close(layer.id, { force: true });
+    fx.restore();
+  }
+}
+
+function mountHost({ storage = fakeStorage() } = {}) {
+  const doc = fakeDom();
+  const win = fakeWindow();
+  const restore = installGlobals(doc, win);
+  const timers = manualTimers();
+  const toasts = [];
+  const host = createWorkbenchHost({
+    overlay,
+    feedback: { toast: (message, options) => toasts.push({ message, kind: options?.kind }) },
+    doc,
+    win,
+    storage,
+    timers,
+    newRequestId: (() => { let n = 0; return () => `wb-save-${++n}`; })(),
+  });
+  const layer = () => overlay.state().find((l) => l.id === WORKBENCH_LAYER_ID) ?? null;
+  const mask = () => doc.body.children.find((c) => c.classList.contains("ov-mask")) ?? null;
+  const head = () => mask()?.children.find((c) => c.classList.contains("ov-panel"))?.children.find((c) => c.classList.contains("ov-head")) ?? null;
+  const body = () => mask()?.children.find((c) => c.classList.contains("ov-panel"))?.children.find((c) => c.classList.contains("ov-body")) ?? null;
+  const iframe = () => body()?.children.find((c) => c.tagName === "IFRAME") ?? null;
+  const headButton = (cls) => head()?.children.find((c) => c.tagName === "BUTTON" && c.classList.contains(cls)) ?? null;
+  const guardBar = () => body()?.children.find((c) => c.classList.contains("ov-wb-guard")) ?? null;
+  const guardChoice = (choice) => guardBar()?.children.find((c) => c.dataset.wbChoice === choice) ?? null;
+  const pageSays = (data) => win.dispatch("message", { source: iframe()?.contentWindow ?? {}, data });
+  return { host, doc, win, timers, toasts, layer, mask, body, iframe, headButton, guardBar, guardChoice, pageSays, restore };
+}
+
+// ── A C23 平台开关 ─────────────────────────────────────────────────────────
+
+test("A1 C23 平台开关:载荷 workbenchAvailable===true 才可用;false/缺席=不可用;文案=本机暂未开放", () => {
+  assert.equal(WORKBENCH_UNAVAILABLE_TEXT, "本机暂未开放");
+  assert.deepEqual(workbenchAvailability({ workbenchAvailable: true }, { storage: fakeStorage() }), { available: true, source: "payload" });
+  assert.deepEqual(workbenchAvailability({ workbenchAvailable: false }, { storage: fakeStorage() }), { available: false, source: "none" });
+  // 载荷缺席/非对象/真值字符串:一律按不可用处理(不把 "true" 之类的字符串当真)
+  assert.deepEqual(workbenchAvailability({}, { storage: fakeStorage() }), { available: false, source: "none" });
+  assert.deepEqual(workbenchAvailability(null, { storage: fakeStorage() }), { available: false, source: "none" });
+  assert.deepEqual(workbenchAvailability({ workbenchAvailable: "true" }, { storage: fakeStorage() }), { available: false, source: "none" });
+});
+
+test("A2 C23 调试开关:仅 localStorage 键 manying.workbench.debugOpen=\"1\" 放开;缺省关,别的值不算", () => {
+  assert.equal(WORKBENCH_DEBUG_KEY, "manying.workbench.debugOpen");
+  assert.equal(debugOpenEnabled(fakeStorage()), false);
+  assert.equal(debugOpenEnabled(fakeStorage({ [WORKBENCH_DEBUG_KEY]: "1" })), true);
+  assert.equal(debugOpenEnabled(fakeStorage({ [WORKBENCH_DEBUG_KEY]: "true" })), false);
+  assert.equal(debugOpenEnabled(fakeStorage({ "other.key": "1" })), false);
+  // 存储不可用(隐私模式抛错/缺席):按关处理,不抛
+  assert.equal(debugOpenEnabled({ getItem() { throw new Error("denied"); } }), false);
+  assert.equal(debugOpenEnabled(undefined), false);
+  assert.deepEqual(workbenchAvailability({}, { storage: fakeStorage({ [WORKBENCH_DEBUG_KEY]: "1" }) }), { available: true, source: "debug" });
+});
+
+test("A3 节点面消费开关:载荷不可用且无调试开关 → 节点体显示「本机暂未开放」;可用 → 不显示", () => {
+  const off = workbenchUI.render({ key: "workbench", tracks: [] });
+  assert.match(off, /本机暂未开放/);
+  assert.match(off, /data-workbench-state="unavailable"/);
+  const on = workbenchUI.render({ key: "workbench", workbenchAvailable: true, tracks: [] });
+  assert.doesNotMatch(on, /本机暂未开放/);
+  // 轨道行照旧直渲(在役行为不动)
+  const rows = workbenchUI.render({ key: "workbench", workbenchAvailable: true, tracks: [{ name: "轨道一", state: "ready", count: 3, mediaCount: 2, duration: 65 }] });
+  assert.match(rows, /轨道一/);
+});
+
+// ── B 地址 ─────────────────────────────────────────────────────────────────
+
+test("B1 地址:同源相对路径 /extensions/my-nodes/workbench/index.html(目录名 web 不进 URL)", () => {
+  assert.equal(WORKBENCH_PAGE_PATH, "/extensions/my-nodes/workbench/index.html");
+  assert.doesNotMatch(WORKBENCH_PAGE_PATH, /\/web\/workbench/);
+});
+
+test("B2 地址参数:project/episode 白名单校验后编码带上;非法/缺席省略", () => {
+  assert.equal(sanitizeOriginId(" proj-01 "), "proj-01");
+  assert.equal(sanitizeOriginId("chapter_001.1"), "chapter_001.1");
+  assert.equal(sanitizeOriginId(""), "");
+  assert.equal(sanitizeOriginId(null), "");
+  assert.equal(sanitizeOriginId("<script>alert(1)</script>"), "");
+  assert.equal(sanitizeOriginId("a/b?c=#d"), "");
+  assert.equal(sanitizeOriginId("x".repeat(129)), "");
+  assert.equal(buildWorkbenchUrl({ projectId: "proj-01", episodeId: "chapter-001" }),
+    "/extensions/my-nodes/workbench/index.html?project=proj-01&episode=chapter-001");
+  assert.equal(buildWorkbenchUrl({ projectId: "p&1", episodeId: "" }),
+    "/extensions/my-nodes/workbench/index.html?project=p%261");
+  assert.equal(buildWorkbenchUrl({ projectId: "<bad>", episodeId: "<bad>" }), WORKBENCH_PAGE_PATH);
+  assert.equal(buildWorkbenchUrl(), WORKBENCH_PAGE_PATH);
+});
+
+// ── C 消息协议 ─────────────────────────────────────────────────────────────
+
+test("C1 消息协议:只认本 iframe 窗口 + 固定来源标记 + 已知类型;其余一概不认", () => {
+  assert.deepEqual(WORKBENCH_MESSAGES, {
+    PAGE_SOURCE: "manying-workbench-page",
+    HOST_SOURCE: "manying-workbench-host",
+    DIRTY: "dirty",
+    SAVED: "saved",
+    SAVE_REQUESTED: "save-requested",
+    CLOSE_REQUEST: "close-request",
+  });
+  const mine = {};
+  const foreign = {};
+  const page = (data) => readPageMessage({ source: mine, data }, mine);
+  assert.deepEqual(page({ source: "manying-workbench-page", type: "dirty", dirty: true }), { type: "dirty", dirty: true });
+  assert.deepEqual(page({ source: "manying-workbench-page", type: "dirty" }), { type: "dirty", dirty: false });
+  assert.deepEqual(page({ source: "manying-workbench-page", type: "saved", requestId: "r1", ok: true }), { type: "saved", requestId: "r1", ok: true });
+  assert.deepEqual(page({ source: "manying-workbench-page", type: "close-request" }), { type: "close-request" });
+  // 别的窗口发来的同款消息:不认(防串台)
+  assert.equal(readPageMessage({ source: foreign, data: { source: "manying-workbench-page", type: "dirty", dirty: true } }, mine), null);
+  // 来源标记不对/类型未知/非对象:不认
+  assert.equal(page({ source: "other", type: "dirty", dirty: true }), null);
+  assert.equal(page({ source: "manying-workbench-page", type: "save-now" }), null);
+  assert.equal(page("dirty"), null);
+  assert.equal(page(null), null);
+  assert.equal(page({ source: "manying-workbench-host", type: "save-requested", requestId: "x" }), null);
+});
+
+// ── D 脏数据守卫(纯逻辑,端口全假) ────────────────────────────────────────
+
+function guardFixture() {
+  const timers = manualTimers();
+  const log = [];
+  let choice = null;
+  const guard = createWorkbenchGuard({
+    askUser: (onChoice) => { log.push("ask"); choice = onChoice; },
+    requestSave: (requestId) => log.push(`save:${requestId}`),
+    close: () => log.push("close"),
+    toast: (message, kind) => log.push(`toast:${kind}:${message}`),
+    timers,
+    saveTimeoutMs: 15000,
+    newRequestId: () => "req-1",
+  });
+  return { guard, log, timers, choose: (value) => choice(value) };
+}
+
+test("D1 守卫:页面没报未存改动 → 关闭放行(不问、不存)", () => {
+  const { guard, log } = guardFixture();
+  assert.equal(guard.dirty, false);
+  assert.equal(guard.beforeClose(), true);
+  assert.deepEqual(log, []);
+  guard.setDirty(true);
+  guard.setDirty(false);
+  assert.equal(guard.beforeClose(), true, "页面报已存盘后恢复直接关闭");
+  assert.deepEqual(log, []);
+});
+
+test("D2 守卫:有未存改动 → 三种关闭都不直接拆层:放弃→关;继续编辑→留着;存盘→先经 postMessage 让页面存", () => {
+  // 放弃改动
+  let f = guardFixture();
+  f.guard.setDirty(true);
+  assert.equal(f.guard.beforeClose(), false);
+  assert.equal(f.guard.dirty, true, "被拦下时层仍在,未存状态不变");
+  assert.deepEqual(f.log, ["ask"]);
+  f.choose("discard");
+  assert.equal(f.log.at(-1), "close");
+  assert.equal(f.guard.dirty, false);
+  // 继续编辑
+  f = guardFixture();
+  f.guard.setDirty(true);
+  f.guard.beforeClose();
+  f.choose("cancel");
+  assert.deepEqual(f.log, ["ask"], "继续编辑:不关、不存");
+  assert.equal(f.guard.dirty, true);
+  // 存盘并关闭
+  f = guardFixture();
+  f.guard.setDirty(true);
+  f.guard.beforeClose();
+  f.choose("save");
+  assert.deepEqual(f.log, ["ask", "save:req-1"], "存盘请求经消息端口发出");
+  assert.equal(f.log.includes("close"), false, "页面还没回话,不拆层");
+  assert.equal(f.timers.size, 1, "存盘等待挂超时");
+  assert.equal(f.timers.msOf(1), 15000);
+});
+
+test("D3 守卫:存盘回执 ok→关;失败→报错保持打开;requestId 对不上→不理;超时→报错保持打开", () => {
+  // ok
+  let f = guardFixture();
+  f.guard.setDirty(true);
+  f.guard.beforeClose();
+  f.choose("save");
+  assert.equal(f.guard.handleSaved({ type: "saved", requestId: "req-1", ok: false }), true, "失败回执被受理");
+  assert.equal(f.log.at(-1).startsWith("toast:error:"), true, f.log.at(-1));
+  assert.equal(f.log.includes("close"), false);
+  assert.equal(f.guard.dirty, true);
+  assert.equal(f.timers.size, 0, "失败回执到账即撤超时");
+  // 失败后没有新的存盘请求在等:迟到的 ok 回执不被受理(不误关)
+  assert.equal(f.guard.handleSaved({ type: "saved", requestId: "req-1", ok: true }), false);
+  assert.equal(f.log.includes("close"), false);
+  // 用户再关一次 → 再存 → ok 回执 → 拆层
+  f.guard.beforeClose();
+  f.choose("save");
+  assert.equal(f.guard.handleSaved({ type: "saved", requestId: "req-1", ok: true }), true);
+  assert.equal(f.log.at(-1), "close");
+  assert.equal(f.timers.size, 0, "回执到账即撤超时");
+  // requestId 对不上
+  f = guardFixture();
+  f.guard.setDirty(true);
+  f.guard.beforeClose();
+  f.choose("save");
+  assert.equal(f.guard.handleSaved({ type: "saved", requestId: "other", ok: true }), false);
+  assert.equal(f.log.includes("close"), false);
+  // 超时
+  f.timers.fireFirst();
+  assert.equal(f.log.at(-1).startsWith("toast:error:"), true, f.log.at(-1));
+  assert.equal(f.log.includes("close"), false, "超时不拆层、不丢改动");
+  // 超时后迟到的回执不再触发关闭
+  assert.equal(f.guard.handleSaved({ type: "saved", requestId: "req-1", ok: true }), false);
+  assert.equal(f.log.includes("close"), false);
+});
+
+test("D4 守卫:追问条已摆出时不重复追问;存盘等待中用户改选放弃→撤超时并关;dispose 撤超时", () => {
+  const f = guardFixture();
+  f.guard.setDirty(true);
+  f.guard.beforeClose();
+  f.guard.beforeClose();
+  assert.deepEqual(f.log, ["ask"], "第二次关闭请求不重复追问");
+  f.choose("save");
+  f.guard.beforeClose();
+  f.choose("discard");
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.log.at(-1), "close");
+  const g = guardFixture();
+  g.guard.setDirty(true);
+  g.guard.beforeClose();
+  g.choose("save");
+  g.guard.dispose();
+  assert.equal(g.timers.size, 0);
+  assert.equal(g.guard.beforeClose(), false, "已销毁的守卫不再放行关闭(层已不存在)");
+  g.choose = null;
+});
+
+// ── E 承载(假 DOM 上跑真壳) ──────────────────────────────────────────────
+
+test("E1 承载:打开=铺满态同源 iframe,body 零内边距,标题/副题在案", async () => {
+  await withHost(undefined, (fx) => {
+  assert.equal(fx.host.isOpen(), false);
+  assert.equal(fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" }), true);
+  assert.equal(fx.host.isOpen(), true);
+  assert.equal(fx.layer()?.maximized, true, "默认铺满态");
+  assert.equal(fx.layer()?.title, WORKBENCH_TITLE);
+  assert.equal(WORKBENCH_TITLE, "后期制作工作台");
+  const frame = fx.iframe();
+  assert.ok(frame, "iframe 挂在层 body 里");
+  assert.equal(frame.getAttribute("src"), "/extensions/my-nodes/workbench/index.html?project=proj-01&episode=chapter-001");
+  assert.equal(frame.getAttribute("title"), WORKBENCH_TITLE);
+  assert.equal(frame.parentElement, fx.body());
+  assert.ok(fx.body().classList.contains("ov-body--flush"), "工作台层 body 走零内边距样式");
+  assert.equal(fx.body().style.padding ?? "", "", "零内边距由样式类给,不叠内联内边距");
+  // 壳样式表里零内边距规则在案(不是只挂了类名)
+  const style = fx.doc.getElementById("my-stage-overlay-styles");
+  assert.match(style.textContent, /\.ov-body--flush\{[^}]*padding:0/);
+  assert.match(style.textContent, /\.ov-panel--max\{width:calc\(100vw - 48px\);height:calc\(100vh - 48px\)/);
+  // 关闭即拆层并移除 iframe
+  assert.equal(fx.host.close(), true);
+  assert.equal(fx.layer(), null);
+  assert.equal(frame.parentElement, null, "iframe 随层移除");
+  assert.equal(fx.mask(), null);
+  });
+});
+
+test("E2 承载:重复打开不重建不重载(同一个 iframe、src 不变、层栈仍一层)", async () => {
+  await withHost(undefined, (fx) => {
+  fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+  const frame = fx.iframe();
+  const src = frame.getAttribute("src");
+  assert.equal(fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" }), true);
+  assert.equal(fx.iframe(), frame);
+  assert.equal(frame.getAttribute("src"), src);
+  assert.equal(overlay.state().length, 1);
+  fx.host.close();
+  });
+});
+
+test("E3 脏数据守卫端到端:页面报未存改动 → ✕/Esc/遮罩都先追问;存盘经 postMessage 到本 iframe;回执 ok 才拆层", async () => {
+  await withHost(undefined, (fx) => {
+  fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+  const frame = fx.iframe();
+  const cw = attachContentWindow(frame);
+  fx.pageSays({ source: "manying-workbench-page", type: "dirty", dirty: true });
+  // ✕
+  fx.headButton("ov-x").dispatch("click");
+  assert.ok(fx.layer(), "✕ 被拦下,层仍在");
+  assert.ok(fx.guardBar(), "追问条摆出");
+  assert.equal(cw.posted.length, 0, "还没选,不发存盘请求");
+  // Esc(栈顶层)与点遮罩:同样不拆层,且不重复追问
+  fx.doc.dispatch("keydown", { key: "Escape" });
+  assert.ok(fx.layer());
+  fx.mask().dispatch("click", { target: fx.mask() });
+  assert.ok(fx.layer());
+  // 选「存盘并关闭」→ 消息只发给本 iframe 窗口、目标来源=本页来源
+  fx.guardChoice("save").dispatch("click");
+  assert.equal(cw.posted.length, 1);
+  assert.deepEqual(cw.posted[0].message, { source: "manying-workbench-host", type: "save-requested", requestId: "wb-save-1" });
+  assert.equal(cw.posted[0].targetOrigin, "http://127.0.0.1:17001");
+  assert.ok(fx.layer(), "存盘回执未到,不拆层");
+  // 回执失败:报错保持打开
+  fx.pageSays({ source: "manying-workbench-page", type: "saved", requestId: "wb-save-1", ok: false, error: "基线过期" });
+  assert.ok(fx.layer());
+  assert.equal(fx.toasts.at(-1).kind, "error");
+  assert.match(fx.toasts.at(-1).message, /基线过期/);
+  // 再关一次 → 追问 → 存盘 → 回执 ok → 拆层
+  fx.headButton("ov-x").dispatch("click");
+  fx.guardChoice("save").dispatch("click");
+  fx.pageSays({ source: "manying-workbench-page", type: "saved", requestId: "wb-save-2", ok: true });
+  assert.equal(fx.layer(), null, "存盘成功后拆层");
+  assert.equal(frame.parentElement, null);
+  assert.equal(fx.guardBar(), null, "追问条随层清掉");
+  assert.equal(fx.win.listeners.message?.length ?? 0, 0, "消息监听随层注销");
+  });
+});
+
+test("E4 脏数据守卫端到端:放弃改动→直接拆层;继续编辑→留着并收起追问条;存盘超时→报错保持打开", async () => {
+  await withHost(undefined, (fx) => {
+  fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+  const frame = fx.iframe();
+  attachContentWindow(frame);
+  fx.pageSays({ source: "manying-workbench-page", type: "dirty", dirty: true });
+  fx.headButton("ov-x").dispatch("click");
+  fx.guardChoice("cancel").dispatch("click");
+  assert.ok(fx.layer());
+  assert.equal(fx.guardBar(), null, "继续编辑:收起追问条");
+  // 存盘超时
+  fx.headButton("ov-x").dispatch("click");
+  fx.guardChoice("save").dispatch("click");
+  fx.timers.fireFirst();
+  assert.ok(fx.layer(), "超时不拆层");
+  assert.equal(fx.toasts.at(-1).kind, "error");
+  // 放弃改动
+  fx.headButton("ov-x").dispatch("click");
+  fx.guardChoice("discard").dispatch("click");
+  assert.equal(fx.layer(), null);
+  assert.equal(frame.parentElement, null);
+  });
+});
+
+test("E5 串台防护:别的窗口发来的 dirty 消息不认,关闭照旧直接拆层;页面主动请求关闭经守卫", async () => {
+  await withHost(undefined, (fx) => {
+  fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+  attachContentWindow(fx.iframe());
+  fx.win.dispatch("message", { source: {}, data: { source: "manying-workbench-page", type: "dirty", dirty: true } });
+  assert.equal(fx.host.close(), true, "串台消息没把层置脏");
+  assert.equal(fx.layer(), null);
+  // 页面主动请求关闭(iframe 内的 Esc 到不了父文档,由页面转发):有未存改动时同样先追问
+  fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+  attachContentWindow(fx.iframe());
+  fx.pageSays({ source: "manying-workbench-page", type: "dirty", dirty: true });
+  fx.pageSays({ source: "manying-workbench-page", type: "close-request" });
+  assert.ok(fx.layer());
+  assert.ok(fx.guardBar());
+  fx.guardChoice("discard").dispatch("click");
+  assert.equal(fx.layer(), null);
+  assert.equal(fx.host.close(), false, "层已不在:关无可关");
+  });
+});
+
+test("E6 打开零写入:承载件不写浏览器存储、不过桥、不建会话", async () => {
+  const storage = fakeStorage();
+  await withHost({ storage }, (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    fx.host.close();
+  });
+  assert.equal(storage.map.size, 0, "打开/关闭不写 localStorage");
+  const src = readFileSync(path.join(HERE, "workbench-loader.js"), "utf8");
+  assert.doesNotMatch(src, /\.setItem\(/, "承载件不得写浏览器存储");
+  assert.doesNotMatch(src, /postAction\(|bridgeFetch\(|\/comfy\/bridge\//, "打开工作台是本地动作,不过桥");
+  assert.doesNotMatch(src, /openStageWorkflowIntoCanvas|openShotVideoWorkflowIntoCanvas/, "不另开画布/不切工作流");
+});
+
+// ── F 统一壳守卫回归(overlay.js 直跑) ───────────────────────────────────
+
+function shellFixture(beforeClose) {
+  const doc = fakeDom();
+  const restore = installGlobals(doc);
+  const layer = overlay.open({ id: "t-layer", title: "T", content: doc.createElement("div"), beforeClose, flush: true });
+  const mask = doc.body.children.find((c) => c.classList.contains("ov-mask")) ?? null;
+  const panel = () => mask?.children.find((c) => c.classList.contains("ov-panel")) ?? null;
+  const head = () => panel()?.children.find((c) => c.classList.contains("ov-head")) ?? null;
+  const button = (cls) => head()?.children.find((c) => c.tagName === "BUTTON" && c.classList.contains(cls)) ?? null;
+  const body = () => panel()?.children.find((c) => c.classList.contains("ov-body")) ?? null;
+  return { doc, layer, mask, button, body, restore };
+}
+
+/** 跑一段需要全局 DOM 的壳用例:装假件 → fn → 还原(异常也还原) */
+function withShell(fn) {
+  const fx = shellFixture(null);
+  try {
+    fn(fx);
+  } finally {
+    for (const layer of overlay.state()) overlay.close(layer.id, { force: true });
+    fx.restore();
+  }
+}
+
+test("F1 壳回归:无守卫的层,六条关闭路与从前一致(各关一次)", () => {
+  const ways = [
+    (fx) => fx.button("ov-x").dispatch("click"),
+    (fx) => fx.doc.dispatch("keydown", { key: "Escape" }),
+    (fx) => fx.mask.dispatch("click", { target: fx.mask }),
+    (fx) => fx.layer.close(),
+    () => overlay.close("t-layer"),
+    () => overlay.closeTop(),
+  ];
+  for (const [i, way] of ways.entries()) {
+    withShell((fx) => {
+      assert.equal(overlay.state().length, 1, `路 ${i}`);
+      way(fx);
+      assert.equal(overlay.state().length, 0, `路 ${i} 应拆层`);
+      assert.equal(fx.mask.parentElement, null, `路 ${i} 层应从文档移除`);
+      assert.equal(fx.doc.listeners.keydown?.length ?? 0, 0, `路 ${i} Esc 监听应注销`);
+    });
+  }
+  withShell((fx) => {
+    // 壳只对显式 flush 的层挂零内边距类;普通层不挂
+    assert.ok(fx.body().classList.contains("ov-body--flush"));
+    overlay.open({ id: "plain", content: null });
+    const plain = overlay.state().find((l) => l.id === "plain");
+    assert.equal(plain.maximized, false);
+    overlay.close("plain");
+  });
+});
+
+test("F2 壳守卫:守卫拦下时六条路全部不拆层(✕/Esc/遮罩/handle.close/直关/关栈顶);force 直关越过守卫", () => {
+  let allow = false;
+  const ways = [
+    (fx) => fx.button("ov-x").dispatch("click"),
+    (fx) => fx.doc.dispatch("keydown", { key: "Escape" }),
+    (fx) => fx.mask.dispatch("click", { target: fx.mask }),
+    (fx) => fx.layer.close(),
+    () => overlay.close("t-layer"),
+    () => overlay.closeTop(),
+  ];
+  for (const [i, way] of ways.entries()) {
+    allow = false;
+    withShell((fx) => {
+      overlay.open({ id: "t-layer", beforeClose: () => allow });
+      way(fx);
+      assert.equal(overlay.state().length, 1, `路 ${i}:守卫说不行就不拆`);
+      assert.ok(fx.mask.parentElement, `路 ${i}:层仍在文档里`);
+      allow = true;
+      way(fx);
+      assert.equal(overlay.state().length, 0, `路 ${i}:守卫放行即拆`);
+    });
+  }
+  // force 直关(守卫自己在存盘/确认放弃后用):不再问守卫
+  withShell((fx) => {
+    let asked = 0;
+    overlay.open({ id: "t-layer", beforeClose: () => { asked += 1; return false; } });
+    fx.layer.close();
+    assert.equal(asked, 1);
+    assert.equal(overlay.close("t-layer", { force: true }), true);
+    assert.equal(asked, 1, "force 直关不问守卫");
+    assert.equal(overlay.state().length, 0);
+  });
+});
+
+test("F3 壳守卫:守卫抛错不困住用户(照拆);同 id 重开可换守卫;onClose 照常触发", () => {
+  withShell((fx) => {
+    overlay.open({ id: "t-layer", beforeClose: () => { throw new Error("guard bug"); } });
+    fx.layer.close();
+    assert.equal(overlay.state().length, 0, "守卫故障=放行,层不变成关不掉");
+  });
+  withShell((fx) => {
+    let asked = 0;
+    overlay.open({ id: "t-layer", title: "T2", beforeClose: () => { asked += 1; return false; } });
+    assert.equal(overlay.state()[0].title, "T2", "同 id 重开=原位更新");
+    fx.layer.close();
+    assert.equal(asked, 1, "重开时换上的守卫生效");
+    overlay.close("t-layer", { force: true });
+  });
+  withShell((fx) => {
+    overlay.close("t-layer", { force: true });
+    let closed = 0;
+    overlay.open({ id: "t-layer", content: fx.doc.createElement("div"), onClose: () => { closed += 1; } });
+    overlay.close("t-layer");
+    assert.equal(closed, 1, "onClose 随拆层触发(与从前一致)");
+  });
+});
+
+// ── G 源码契约(stage-node.js 顶层 import /scripts/app.js,不可直 import) ────
+
+// 按花括号配对截出函数体(只用于无嵌套字符串花括号的短函数;同 detail.test.mjs)
+function fnBody(src, name) {
+  const start = src.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `${name} 在案`);
+  const open = src.indexOf("{", start);
+  let depth = 0;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === "{") depth += 1;
+    else if (src[i] === "}" && (depth -= 1) === 0) return src.slice(start, i + 1);
+  }
+  throw new Error(`${name} 函数体未闭合`);
+}
+
+const STAGE_NODE_SRC = readFileSync(path.join(HERE, "stage-node.js"), "utf8");
+const LOADER_SRC = readFileSync(path.join(HERE, "workbench-loader.js"), "utf8");
+const WORKBENCH_UI_SRC = readFileSync(path.join(HERE, "stage-ui", "workbench.js"), "utf8");
+
+test("G1 节点入口:「后期制作」节点加常驻主操作「打开工作台」,排在「详情」前;原「详情→轨道概览」保留(新增入口,不替换在役入口)", () => {
+  const docButtons = STAGE_NODE_SRC.slice(STAGE_NODE_SRC.indexOf("const docButtons"), STAGE_NODE_SRC.indexOf("function stageHTML"));
+  assert.match(docButtons, /kind: "open-workbench",\s*label: "打开工作台"/);
+  assert.match(docButtons, /kind: "view-doc", label: DOC_VIEW_LABELS\[key\]/, "在役入口保留");
+  assert.match(docButtons, /key === "workbench"/);
+  // 打开工作台排在详情前(主操作在前)
+  assert.ok(docButtons.indexOf("open-workbench") < docButtons.indexOf("view-doc"));
+});
+
+test("G2 节点入口:按钮禁用态与「本机暂未开放」取自同一开关;点击与右键菜单走本地动作 openWorkbench,不过桥", () => {
+  assert.match(STAGE_NODE_SRC, /import \{[^}]*openWorkbench[^}]*\} from "\.\/workbench-loader\.js"/);
+  assert.match(STAGE_NODE_SRC, /import \{[^}]*workbenchAvailability[^}]*\} from "\.\/workbench-loader\.js"/);
+  assert.match(STAGE_NODE_SRC,
+    /const availability = workbenchAvailability\(payload\);\s*buttons\.push\(\{\s*kind: "open-workbench",[\s\S]*?disabled: !availability\.available,[\s\S]*?title: availability\.available \? [^\n]* : WORKBENCH_UNAVAILABLE_TEXT,/);
+  assert.match(STAGE_NODE_SRC, /WORKBENCH_UNAVAILABLE_TEXT/);
+  // DOM 点击:本地动作分支在 view-doc 分支之前、postAction 兜底之前
+  const wire = STAGE_NODE_SRC.slice(STAGE_NODE_SRC.indexOf("function wireActions"), STAGE_NODE_SRC.indexOf("function openComposer"));
+  const openAt = wire.indexOf('kind0 === "open-workbench"');
+  assert.ok(openAt >= 0, "点击分支在案");
+  assert.ok(openAt < wire.indexOf('kind0 === "view-doc"'));
+  assert.match(wire.slice(openAt, wire.indexOf('kind0 === "view-doc"')), /openWorkbenchFor\(node\);\s*return;/);
+  assert.doesNotMatch(wire.slice(openAt, wire.indexOf('kind0 === "view-doc"')), /postAction\(/);
+  // openWorkbenchFor:点击时再核一次开关;项目/章戳取自节点盖戳;不过桥
+  const openFor = fnBody(STAGE_NODE_SRC, "openWorkbenchFor");
+  assert.match(openFor, /workbenchAvailability\(payload\)\.available/);
+  assert.match(openFor, /openWorkbench\(\{/);
+  assert.match(openFor, /myOriginProjectId/);
+  assert.match(openFor, /myOriginEpisodeId/);
+  assert.doesNotMatch(openFor, /postAction\(/);
+  // 右键菜单同款(双入口一致):禁用项灰显且回调不触发
+  const menu = STAGE_NODE_SRC.slice(STAGE_NODE_SRC.indexOf("getExtraMenuOptions"), STAGE_NODE_SRC.indexOf("onNodeCreated"));
+  assert.match(menu, /action\.kind === "open-workbench"/);
+  assert.match(menu, /disabled: Boolean\(action\.disabled\)/);
+  assert.match(menu, /if \(!action\.disabled\) openWorkbenchFor\(this\)/);
+  assert.doesNotMatch(menu.slice(menu.indexOf('action.kind === "open-workbench"'), menu.indexOf("for (const action of payload.actions || [])")), /postAction\(/);
+});
+
+test("G3 节点面:未开放态样式类在案;按钮 title 取动作自带的说明;节点包内无多写一段 web/ 的旧地址", () => {
+  assert.match(STAGE_NODE_SRC, /\.ms-wb-state\{/);
+  assert.match(STAGE_NODE_SRC, /title="\$\{esc\(action\.title \|\| action\.label\)\}"/);
+  const files = ["stage-node.js", "workbench-loader.js", "stage-ui/workbench.js", "stage-ui/overlay.js", "stage-ui/detail.js"];
+  for (const name of files) {
+    assert.doesNotMatch(readFileSync(path.join(HERE, name), "utf8"), /\/extensions\/my-nodes\/web\//, `${name} 不得出现带 web/ 段的旧地址`);
+  }
+});
+
+test("G4 C16:节点包三件的节点名是「后期制作」,不再叫「视频工作台」", () => {
+  for (const [name, src] of [["stage-node.js", STAGE_NODE_SRC], ["stage-ui/workbench.js", WORKBENCH_UI_SRC], ["workbench-loader.js", LOADER_SRC]]) {
+    assert.doesNotMatch(src, /视频工作台/, `${name} 残留旧节点名`);
+  }
+  assert.match(WORKBENCH_UI_SRC, /后期制作/);
+});

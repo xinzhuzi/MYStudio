@@ -234,7 +234,7 @@ export function buildWorkbenchNode(ctx: ProductionFlowBuildContext): ProductionF
   const summary = ctx.remotionSummary;
   return {
     id: "workbench",
-    label: "Remotion 视频工作台",
+    label: "后期制作",
     description: "加载当前章节的原生 Remotion Studio，进行时间线预览、剪辑和章节导出。",
     status: summary.chapterReady || ctx.remotionFinalExportReady
       ? "ready"

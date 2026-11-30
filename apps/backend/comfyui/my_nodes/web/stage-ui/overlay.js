@@ -20,6 +20,11 @@
  * - 标题栏(title+sub+最大化钮+✕)flex:none 恒可见;body flex:1 1 auto;
  *   min-height:0 滚动;字号基准 var(--my-fs-body)(R10 代币,随设置缩放)。
  * - 关闭三途径:✕ / Esc / 点遮罩空白(onRootClick 判 target===mask 同款)。
+ *   第四期 P2 补:三条路都收口到 closeLayer;层可带 beforeClose 守卫(可编辑面用,
+ *   如后期制作工作台)——守卫返回 false=这次不拆,由守卫在存盘/确认放弃后以
+ *   {force:true} 再关。无守卫的层关闭行为与从前一致。
+ * - 零内边距层(flush:true):body 去内边距、纵向弹性布局、相对定位——承载铺满的
+ *   iframe(工作台页面)用;普通层不受影响。
  * - 多层栈式:每层一个 root;Esc 只关栈顶层(监听挂 opened 层、随关注销,
  *   detail 现行纪律);z-index 按开序递增(99998 起步 +1/层,不越 100000;
  *   99997 保给 ComfyUI 原生次层)。
@@ -58,6 +63,9 @@ const SHELL_STYLES = `
 .ov-body{padding:14px 16px 16px;overflow-y:auto;flex:1 1 auto;min-height:0;}
 .ov-body::-webkit-scrollbar{width:5px;}
 .ov-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:999px;}
+/* 零内边距层(第四期 P2):承载铺满的 iframe——body 去内边距、纵向弹性、相对定位
+   (工作台的未存改动追问条绝对定位压在 iframe 之上) */
+.ov-body--flush{padding:0;display:flex;flex-direction:column;position:relative;overflow:hidden;}
 `;
 
 const STYLE_ID = "my-stage-overlay-styles";
@@ -98,14 +106,28 @@ function unmountLayer(layer) {
   }
 }
 
-function closeLayer(id) {
+/** 拆层唯一收口:✕ / Esc / 点遮罩 / handle.close / 直关 / 关栈顶六条路都从这里过。
+ *  层带 beforeClose 守卫时(第四期 P2,可编辑面用):守卫返回 false=这次不拆,由守卫在
+ *  存盘/确认放弃后以 {force:true} 再关;守卫抛错=放行(消费方故障不把层变成关不掉,
+ *  与 onClose 同款纪律)。{force:true}=不再问守卫。 */
+function closeLayer(id, options) {
   const layer = layerById(id);
   if (!layer) return false;
+  if (!(options && options.force) && typeof layer.beforeClose === "function") {
+    let allowed = true;
+    try { allowed = layer.beforeClose(layer) !== false; } catch (error) { allowed = true; }
+    if (!allowed) return false;
+  }
   unmountLayer(layer);
   if (typeof layer.onClose === "function") {
     try { layer.onClose(); } catch (error) { /* 消费方 onClose 故障不挡拆层 */ }
   }
   return true;
+}
+
+function setFlush(layer, value) {
+  layer.flush = Boolean(value);
+  layer.body.classList.toggle("ov-body--flush", layer.flush);
 }
 
 function setMaximized(layer, value) {
@@ -175,7 +197,9 @@ function mountLayer(layer) {
 /**
  * 开一层(同 id=原位更新标题/副题/内容,不重建不重挂——详情下钻/返回复用)。
  * @param {object} options {id, title, sub, content(string|Element),
- *   maximizable=true, maximized=false, onClose}
+ *   maximizable=true, maximized=false, onClose,
+ *   flush=false(零内边距层,承载铺满 iframe 用),
+ *   beforeClose(layer)(关闭守卫:返回 false=这次不拆,第四期 P2;同 id 重开时传入即换守卫)}
  * @returns {object} handle {id, el(mask), body, close(), setMaximized()}
  */
 export function open(options) {
@@ -196,6 +220,10 @@ export function open(options) {
       layer.head.querySelector(".ov-sub").textContent = String(opts.sub || "");
     }
     if (opts.maximized !== undefined) setMaximized(layer, opts.maximized);
+    if (opts.flush !== undefined && Boolean(opts.flush) !== layer.flush) setFlush(layer, opts.flush);
+    if (opts.beforeClose !== undefined) {
+      layer.beforeClose = typeof opts.beforeClose === "function" ? opts.beforeClose : null;
+    }
     fillBody(layer, opts.content);
     return handleFor(layer);
   }
@@ -206,6 +234,8 @@ export function open(options) {
     maximizable: opts.maximizable !== false,
     maximized: Boolean(opts.maximized),
     onClose: typeof opts.onClose === "function" ? opts.onClose : null,
+    beforeClose: typeof opts.beforeClose === "function" ? opts.beforeClose : null,
+    flush: false,
     mask: document.createElement("div"),
     panel: document.createElement("div"),
     head: document.createElement("div"),
@@ -216,6 +246,7 @@ export function open(options) {
   mountLayer(layer);
   layers.push(layer);
   setMaximized(layer, layer.maximized);
+  if (opts.flush) setFlush(layer, true);
   fillBody(layer, opts.content);
   return handleFor(layer);
 }
@@ -230,8 +261,9 @@ function handleFor(layer) {
   };
 }
 
-/** 关指定层(✕/Esc/遮罩同口;测试与外部动作亦可直调) */
-export function close(id) { return closeLayer(String(id)); }
+/** 关指定层(✕/Esc/遮罩同口;测试与外部动作亦可直调)。
+ *  options.force=true 越过 beforeClose 守卫(守卫自己在存盘/确认放弃后用) */
+export function close(id, options) { return closeLayer(String(id), options); }
 
 /** 关栈顶层 */
 export function closeTop() {

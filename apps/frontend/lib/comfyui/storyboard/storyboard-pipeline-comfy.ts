@@ -5,7 +5,7 @@
 /**
  * 分镜流程链载荷与模板注入契约(09-11 旧画布迁移 → 09-14 零文件通用化 →
  * 09-15 零实体裁定):主线六环节(剧本→导演规划→分镜表→分镜面板→
- * 单镜视频生产→视频工作台),衍生资产是剧本的分支(上游=剧本、无下游;
+ * 单镜视频生产→后期制作),衍生资产是剧本的分支(上游=剧本、无下游;
  * 1128 起),拓扑真源=模板连线(与 PRODUCTION_FLOW_EDGES 逐条一致),
  * 真源件=仓库通用模板 0_分镜/分镜工作流.json
  * (恒 7 环节锚点,repo: 只读)。本文件只产「环节摘要+富内容载荷+注入块」,
@@ -98,6 +98,10 @@ export interface StageNodePayload {
   /** 渲染器降级链标签(如 "remotion → ffmpeg")与硬件并发槽 */
   rendererLabel?: string;
   concurrency?: number;
+  /** C23 平台开关(第四期 P2):并入版后期制作工作台在本机是否开放——按「已验平台 ×
+   *  已验引擎态」给值(见 isWorkbenchVerifiedCell);false/缺席=节点显示「本机暂未开放」
+   *  且「打开工作台」不可点。只落在 workbench 环节。 */
+  workbenchAvailable?: boolean;
 }
 
 
@@ -169,6 +173,40 @@ export function workbenchStageActions(): NonNullable<StageNodePayload["actions"]
   return [{ kind: "rebuild-workbench-tracks", label: "重建视频轨道" }];
 }
 
+// ── 第四期 P2:C23 平台开关(并入版后期制作工作台)─────────────────────────
+/** 「已验平台 × 已验引擎态」的一格:platform 取运行平台名(darwin/win32/…),
+ *  engine=本机托管引擎(local)或远端引擎接管(remote,见 resolveEngineBase)。 */
+export interface WorkbenchPlatformCell {
+  platform: string;
+  engine: "local" | "remote";
+}
+
+/** 已验格登记表——装机默认只有验过的格为真。P6 真机验收之前为空:Mac·本机引擎
+ *  (darwin:local)验过即登记;Windows(win32)与远端引擎态(*:remote)在 C23 清单验过
+ *  之前恒不开放。P2–P4 自验阶段不靠本表:用节点侧显式调试开关(节点包
+ *  web/workbench-loader.js 的 localStorage 键,缺省关)在本机放开,该开关不进装机默认值。 */
+export const WORKBENCH_VERIFIED_CELLS: ReadonlySet<string> = new Set<string>();
+
+function workbenchCellKey(cell: WorkbenchPlatformCell): string {
+  const platform = String(cell.platform ?? "").trim().toLowerCase();
+  const engine = cell.engine === "remote" ? "remote" : "local";
+  return `${platform}:${engine}`;
+}
+
+/** 该格是否已验开放:只认登记表(缺省=上方常量);平台格缺席/平台名空=false */
+export function isWorkbenchVerifiedCell(
+  cell: WorkbenchPlatformCell | undefined,
+  verified: ReadonlySet<string> = WORKBENCH_VERIFIED_CELLS,
+): boolean {
+  if (!cell || typeof cell.platform !== "string" || !cell.platform.trim()) return false;
+  return verified.has(workbenchCellKey(cell));
+}
+
+/** 宿主载荷 workbenchAvailable 的取值:平台格缺席(调用方没传)=false */
+export function resolveWorkbenchAvailability(cell: WorkbenchPlatformCell | undefined): boolean {
+  return isWorkbenchVerifiedCell(cell);
+}
+
 /**
  * 组装七环节富内容载荷 v2(内容语义照 workflow-node-model-node-builders
  * 全量对齐,数据源=buildStudioFlowData+分镜表 lib 解析器)。
@@ -179,7 +217,7 @@ export function buildStageNodePayload(input: {
   entityExtractions: unknown[];
   storyboards: StoryboardItem[];
   flowData: StudioFlowData;
-}): StageNodePayload[] {
+}, options?: { workbenchCell?: WorkbenchPlatformCell }): StageNodePayload[] {
   const shots = input.storyboards.slice().sort((a, b) => a.index - b.index);
   const images = shots.filter((item) => item.mediaRef?.kind === "image" && item.mediaRef.path).length;
   const videos = shots.filter((item) => item.mediaRef?.kind === "video" && item.mediaRef.path).length;
@@ -321,7 +359,7 @@ export function buildStageNodePayload(input: {
           revision: Math.max(1, item.outputVersion ?? 1),
         })),
       }),
-    payload("workbench", "视频工作台", "加载当前章节的原生 Remotion Studio,进行时间线预览、剪辑和章节导出。",
+    payload("workbench", "后期制作", "加载当前章节的原生 Remotion Studio,进行时间线预览、剪辑和章节导出。",
       input.flowData.workbench.finalExportPath || allVideos ? "ready" : someVideos || input.flowData.workbench.tracks.length ? "pending" : "empty",
       [
         "Remotion Studio",
@@ -335,6 +373,8 @@ export function buildStageNodePayload(input: {
           : undefined,
         finalExport: Boolean(input.flowData.workbench.finalExportPath),
         actions: workbenchStageActions(),
+        // C23 平台开关:调用方没传平台格=false(节点显示「本机暂未开放」)
+        workbenchAvailable: resolveWorkbenchAvailability(options?.workbenchCell),
         tracks: input.flowData.workbench.tracks.map((track) => ({
           name: track.prompt || track.id,
           state: String(track.state),
@@ -421,7 +461,7 @@ export function buildStageSummaries(input: {
     stage("remotionProduction", "单镜视频生产", shots.length
       ? `${videos}/${shots.length} 个分镜已有视频`
       : "等待分镜面板提供分镜", videos >= shots.length && shots.length > 0, videos > 0),
-    stage("workbench", "视频工作台", input.productionTracks.length
+    stage("workbench", "后期制作", input.productionTracks.length
       ? `${input.productionTracks.length} 条制作轨`
       : "等待单镜视频就绪", videos >= shots.length && shots.length > 0, videos > 0),
   ];

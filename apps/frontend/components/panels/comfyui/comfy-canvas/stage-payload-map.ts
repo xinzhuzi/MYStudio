@@ -13,10 +13,12 @@ import type { ProductionFlowNodeModel } from "../../studio/workflow-node-model-s
 import { shotPreviewName, shotPreviewNameForId } from "@/lib/comfyui/storyboard/storyboard-overview-comfy";
 import {
   remotionProductionStageActions,
+  resolveWorkbenchAvailability,
   storyboardPanelStageActions,
   workbenchStageActions,
-  type StageNodePayload,
   type PipelineStageKey,
+  type StageNodePayload,
+  type WorkbenchPlatformCell,
 } from "@/lib/comfyui/storyboard/storyboard-pipeline-comfy";
 
 const STATUS_TEXT: Record<StageNodePayload["status"], string> = {
@@ -65,8 +67,13 @@ function buildProgress(
   return [];
 }
 
-/** ProductionFlowNodeModel[] → StageNodePayload[](七环节逐字段映射) */
-export function mapProductionFlowNodesToStagePayloads(nodes: ProductionFlowNodeModel[]): StageNodePayload[] {
+/** ProductionFlowNodeModel[] → StageNodePayload[](七环节逐字段映射)。
+ *  options.workbenchCell=C23 平台格(已验平台 × 已验引擎态);调用方没传=workbench
+ *  载荷 workbenchAvailable=false(节点显示「本机暂未开放」且「打开工作台」不可点)。 */
+export function mapProductionFlowNodesToStagePayloads(
+  nodes: ProductionFlowNodeModel[],
+  options?: { workbenchCell?: WorkbenchPlatformCell },
+): StageNodePayload[] {
   const byKey = new Map(nodes.map((node) => [node.id as PipelineStageKey, node]));
   const keys: PipelineStageKey[] = [
     "script", "scriptPlan", "assets", "storyboardTable", "storyboard", "remotionProduction", "workbench",
@@ -211,6 +218,8 @@ export function mapProductionFlowNodesToStagePayloads(nodes: ProductionFlowNodeM
             : String(node.rendererSummary.requested),
         } : {}),
         ...(node.remotionQueueConcurrency ? { concurrency: node.remotionQueueConcurrency } : {}),
+        // C23 平台开关(第四期 P2):并入版后期制作工作台是否在本机开放
+        workbenchAvailable: resolveWorkbenchAvailability(options?.workbenchCell),
       } : {}),
       // 环节动作统一收口(上方按 key 计算):三型=阶段契约单源,其余=抽取/
       // 节点模型透传;无动作(script 等)不落 actions 键

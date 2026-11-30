@@ -6,7 +6,14 @@
 
 import { describe, expect, it } from "vitest";
 import type { StoryboardItem } from "@/types/studio";
-import { buildStageNodePayload, buildStageSummaries } from "./storyboard-pipeline-comfy";
+import {
+  WORKBENCH_VERIFIED_CELLS,
+  buildStageInjections,
+  buildStageNodePayload,
+  buildStageSummaries,
+  isWorkbenchVerifiedCell,
+  resolveWorkbenchAvailability,
+} from "./storyboard-pipeline-comfy";
 
 function shot(index: number, media: "image" | "video" | "none" = "none"): StoryboardItem {
   return {
@@ -196,5 +203,65 @@ describe("buildStageInjections/applyStageInjections(通用模板注入)", () => 
     expect(graph.nodes[1].widgets_values[2]).toBe("38 个分镜");
     // 模板本体不被改写(克隆注入)
     expect(template.nodes[0].properties).toEqual({});
+  });
+});
+
+// ── 第四期 P2(1130):C16 节点改名「后期制作」+ C23 平台开关(workbenchAvailable) ──
+// 裁定:节点「视频工作台」改名「后期制作」(C16);并入版工作台按「已验平台 × 已验
+// 引擎态」开放——装机默认只有 P6 验过的那一格为真,其余(Windows、远端引擎态)为假;
+// P2–P4 自验阶段靠节点侧显式调试开关在本机放开(节点包 web/workbench-loader.js)。
+
+describe("第四期 P2:C16 改名 + C23 平台开关", () => {
+  const emptyInput = {
+    novelChapters: [], scriptPlans: [], entityExtractions: [], storyboards: [], productionTracks: [],
+  };
+
+  it("C16:环节摘要里 workbench 环节叫「后期制作」,旧名清零", () => {
+    const summaries = buildStageSummaries(emptyInput);
+    expect(summaries.map((s) => s.key)).toContain("workbench");
+    expect(summaries.find((s) => s.key === "workbench")?.title).toBe("后期制作");
+    expect(JSON.stringify(summaries)).not.toContain("视频工作台");
+  });
+
+  it("C16:注入块标题随摘要(画布节点标题 = 后期制作),与模板真源同名", () => {
+    const injections = buildStageInjections({ summaries: buildStageSummaries(emptyInput) });
+    const workbench = injections.find((i) => i.widgets_values[0] === "workbench")!;
+    expect(workbench.title).toBe("后期制作");
+    expect(workbench.widgets_values[1]).toBe("后期制作");
+  });
+
+  it("C23:已验格登记表默认为空(P6 验过的那一格才登记);未登记的格一律不可用", () => {
+    expect([...WORKBENCH_VERIFIED_CELLS]).toEqual([]);
+    expect(isWorkbenchVerifiedCell({ platform: "darwin", engine: "local" })).toBe(false);
+    expect(isWorkbenchVerifiedCell({ platform: "win32", engine: "local" })).toBe(false);
+    expect(isWorkbenchVerifiedCell({ platform: "darwin", engine: "remote" })).toBe(false);
+  });
+
+  it("C23:登记只放行登记过的格;别的平台/远端引擎态不跟着放行", () => {
+    const verified = new Set(["darwin:local"]);
+    expect(isWorkbenchVerifiedCell({ platform: "darwin", engine: "local" }, verified)).toBe(true);
+    expect(isWorkbenchVerifiedCell({ platform: "win32", engine: "local" }, verified)).toBe(false);
+    expect(isWorkbenchVerifiedCell({ platform: "darwin", engine: "remote" }, verified)).toBe(false);
+    expect(isWorkbenchVerifiedCell({ platform: "linux", engine: "local" }, verified)).toBe(false);
+  });
+
+  it("C23:resolveWorkbenchAvailability 平台格缺席=false(载荷缺席按不可用处理的宿主侧口径)", () => {
+    expect(resolveWorkbenchAvailability(undefined)).toBe(false);
+    expect(resolveWorkbenchAvailability({ platform: "darwin", engine: "local" })).toBe(false);
+  });
+
+  it("C23:载荷带 workbenchAvailable;回落构建器没拿到平台格=false;只落在 workbench 环节", () => {
+    const payloads = buildStageNodePayload({
+      novelChapters: [], scriptPlans: [], entityExtractions: [], storyboards: [],
+      flowData: {
+        script: "", scriptPlan: "", assets: [], storyboardTable: "",
+        workbench: { tracks: [], finalExportPath: "" },
+      } as never,
+    });
+    expect(payloads.find((p) => p.key === "workbench")?.workbenchAvailable).toBe(false);
+    expect(payloads.find((p) => p.key === "workbench")?.title).toBe("后期制作");
+    for (const payload of payloads.filter((p) => p.key !== "workbench")) {
+      expect(payload.workbenchAvailable).toBeUndefined();
+    }
   });
 });

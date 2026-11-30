@@ -22,6 +22,8 @@ import storyboardTableUI from "./stage-ui/storyboard-table.js";
 import storyboardPanelUI from "./stage-ui/storyboard-panel.js";
 import shotProductionUI from "./stage-ui/shot-production.js";
 import workbenchUI from "./stage-ui/workbench.js";
+// 第四期 P2:后期制作节点「打开工作台」(画布内 iframe 承载并入版工作台;本地动作,不过桥)
+import { openWorkbench, workbenchAvailability, WORKBENCH_UNAVAILABLE_TEXT } from "./workbench-loader.js";
 // 东方影视代币(theme.js 单源):尺寸约束+玻璃质感+状态色——禁在本文件复刻魔法数
 import { STAGE_SIZE_CONSTRAINTS as SIZE, CINEMA_TOKENS } from "./theme.js";
 
@@ -72,6 +74,9 @@ const STYLES = `
 .ms-action-note{font-size:var(--my-fs-secondary);color:var(--my-text-2);white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;}
 .ms-action-note[data-state="failed"]{color:#e06c75;}
+/* 第四期 P2:后期制作节点体的工作台开放态行(C23:未开放明示「本机暂未开放」) */
+.ms-wb-state{font-size:var(--my-fs-secondary);color:var(--my-text-2);background:var(--my-hover);
+  border-radius:6px;padding:3px 8px;text-align:center;}
 .ms-metrics,.ms-skills{display:flex;flex-wrap:wrap;gap:5px;}
 .ms-chip{font-size:var(--my-fs-secondary);color:rgba(178,188,204,.75);background:var(--my-hover);
   border-radius:999px;padding:1.5px 8px;white-space:nowrap;}
@@ -258,10 +263,9 @@ const STATUS_COLOR = Object.fromEntries(
 
 // 文档型环节(09-13 用户裁定:每一型都要「查看完全」):七型注入查看按钮;
 // 可编辑三型(script/scriptPlan/storyboardTable=编辑器状态机可写集合)加「编辑」。
-// 阶段直达型(09-13/14 用户裁定):衍生资产/分镜表/分镜面板/单镜生产/工作台
-// =「详情」直达宿主对应阶段页(assets→剧本资产;storyboardTable/storyboard→
-// 分镜面板 storyboardPanel;remotionProduction/workbench→视频工作台,老画布
-// targetStage 同源),不开弹窗——分镜表弹窗重且慢,分镜内容本就归分镜面板。
+// 阶段直达型(09-13/14 用户裁定):衍生资产/分镜表/分镜面板/单镜生产/后期制作
+// =「详情」标签(1115 起五型本地开详情浮层,不再回 App 阶段页),不开弹窗——
+// 分镜表弹窗重且慢,分镜内容本就归分镜面板。
 // 真文档型(script/scriptPlan)才保留「全文」弹窗。
 // 按钮经桥动作回宿主,note=环节 key(宿主寻节点/路由)。
 const DOC_VIEWER_KEYS = new Set([
@@ -282,12 +286,25 @@ function shotGridSubgraphRef() {
   return nodes.find((n) => n.type !== "MyStage" && n.type !== "ManyingStage" && String(n.title || "").includes("分镜内容"))
     || nodes.find((n) => n.subgraph && String(n.title || "").includes("分镜内容"));
 }
-const docButtons = (key) => {
+const docButtons = (key, payload) => {
   const buttons = [];
   // 分镜面板专属(09-14 用户裁定:按之前设计,分镜内容入口=节点按钮,主图
   // 不再摆独立子图节点)——本地动作,canvas.openSubgraph 原生进入;
   // 仅图内真有带子图的「分镜内容」节点(旧工作流兼容口)才摆钮
   if (key === "storyboard" && shotGridSubgraphRef()?.subgraph) buttons.push({ kind: "open-shot-grid", label: "分镜内容" });
+  // 第四期 P2:后期制作节点常驻主操作「打开工作台」(本地动作:统一壳挂同源 iframe
+  // 承载并入版工作台,不过桥)。新增入口,不替换在役入口——原「详情」保留。
+  // 开放态=C23 平台开关(载荷 workbenchAvailable,或本机调试开关,workbench-loader 同源判):
+  // 未开放=按钮不可点,说明与节点体同写「本机暂未开放」
+  if (key === "workbench") {
+    const availability = workbenchAvailability(payload);
+    buttons.push({
+      kind: "open-workbench",
+      label: "打开工作台",
+      disabled: !availability.available,
+      title: availability.available ? "在画布内打开本章后期制作工作台" : WORKBENCH_UNAVAILABLE_TEXT,
+    });
+  }
   if (DOC_VIEWER_KEYS.has(key)) {
     buttons.push({ kind: "view-doc", label: DOC_VIEW_LABELS[key] || "全文", noteKey: key });
   }
@@ -313,10 +330,10 @@ function stageHTML(payload) {
       <div class="ms-skill-detail-head">${esc(detail.name)}${detail.source ? " · " + esc(detail.source) : ""}</div>
       ${(detail.summary || []).map((line) => `<div>${esc(line)}</div>`).join("")}
     </div>`).join("");
-  const actions = [...docButtons(payload.key), ...(payload.actions || [])].map((action) => `
+  const actions = [...docButtons(payload.key, payload), ...(payload.actions || [])].map((action) => `
     <button class="ms-btn${action.paid ? " ms-btn--paid" : ""}" data-kind="${esc(action.kind)}"
       ${action.noteKey ? `data-note="${esc(action.noteKey)}"` : ""}
-      ${action.disabled ? "disabled" : ""} title="${esc(action.label)}">${esc(action.label)}${action.paid ? " ⭐" : ""}</button>`).join("");
+      ${action.disabled ? "disabled" : ""} title="${esc(action.title || action.label)}">${esc(action.label)}${action.paid ? " ⭐" : ""}</button>`).join("");
   return `
     <div class="ms-stage-topbar ms-stage-topbar--${esc(statusKey)}"></div>
     <div class="ms-head">
@@ -513,6 +530,20 @@ function detailContext(node) {
   };
 }
 
+/** 打开并入版工作台(本地承载):点击时再核一次开放态——渲染之后开关被收回也不进。
+ *  只载页面:不建会话、不写任何文件(AC13)。 */
+function openWorkbenchFor(node) {
+  const payload = node?.properties?.myStage ?? node?.properties?.manyingStage ?? null;
+  if (!workbenchAvailability(payload).available) {
+    myToast(`后期制作工作台${WORKBENCH_UNAVAILABLE_TEXT}`, { kind: "warning" });
+    return false;
+  }
+  return openWorkbench({
+    projectId: node?.properties?.myOriginProjectId,
+    episodeId: node?.properties?.myOriginEpisodeId,
+  });
+}
+
 function wireActions(node, el) {
   el.addEventListener("click", (event) => {
     // 技能胶囊:点开/收起详情(09-13 用户裁定),1128 B1:只重排正文滚动区,外框不变
@@ -546,6 +577,11 @@ function wireActions(node, el) {
     if (kind0 === "open-shot-grid") {
       const ref = shotGridSubgraphRef();
       if (ref && window.app.canvas?.openSubgraph) window.app.canvas.openSubgraph(ref.subgraph, ref);
+      return;
+    }
+    // 第四期 P2:后期制作节点「打开工作台」=本地动作(统一壳挂同源 iframe;不过桥、不另开画布)
+    if (kind0 === "open-workbench") {
+      openWorkbenchFor(node);
       return;
     }
     // 1115 详情入 ComfyUI:五型 view-doc(标签=「详情」)本地开浮层,
@@ -874,7 +910,7 @@ app.registerExtension({
         // 与 DOM 面板按钮同源(docButtons 单源):桥类动作走 postAction;
         // 本地动作(open-shot-grid=进分镜子图/1115 五型 view-doc=详情浮层)
         // 在菜单内本地执行同款——双入口一致
-        for (const action of docButtons(payload.key)) {
+        for (const action of docButtons(payload.key, payload)) {
           if (action.kind === "open-shot-grid") {
             options.push({
               content: `漫影 · ${action.label}`,
@@ -893,6 +929,15 @@ app.registerExtension({
             options.push({
               content: `漫影 · ${action.label}`,
               callback: () => { try { openDetail({ kind: action.noteKey, ...detailContext(this) }); } catch (error) { /* 浮层失败静默 */ } },
+            });
+            continue;
+          }
+          // 第四期 P2:「打开工作台」与 DOM 面板同款本地动作(双入口一致);未开放=灰显不触发
+          if (action.kind === "open-workbench") {
+            options.push({
+              content: `漫影 · ${action.label}`,
+              disabled: Boolean(action.disabled),
+              callback: () => { if (!action.disabled) openWorkbenchFor(this); },
             });
             continue;
           }

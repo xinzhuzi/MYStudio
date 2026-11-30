@@ -41,7 +41,7 @@ const templateContentMock = vi.hoisted(() => vi.fn(async (id: string) => {
       { id: 3, type: "MyStage", pos: [1680, 60], properties: { "Node name for S&R": "MyStage" }, widgets_values: ["storyboardTable", "分镜表", "", ""], inputs: [], outputs: [{ name: "flow", type: "MY_FLOW", links: [], slot_index: 0 }] },
       { id: 4, type: "MyStage", pos: [2520, 60], properties: { "Node name for S&R": "MyStage" }, widgets_values: ["storyboard", "分镜面板", "", ""], inputs: [], outputs: [{ name: "flow", type: "MY_FLOW", links: [], slot_index: 0 }] },
       { id: 5, type: "MyStage", pos: [3360, 60], properties: { "Node name for S&R": "MyStage" }, widgets_values: ["remotionProduction", "单镜视频生产", "", ""], inputs: [], outputs: [{ name: "flow", type: "MY_FLOW", links: [], slot_index: 0 }] },
-      { id: 6, type: "MyStage", pos: [4200, 60], properties: { "Node name for S&R": "MyStage" }, widgets_values: ["workbench", "视频工作台", "", ""], inputs: [], outputs: [{ name: "flow", type: "MY_FLOW", links: [], slot_index: 0 }] },
+      { id: 6, type: "MyStage", pos: [4200, 60], properties: { "Node name for S&R": "MyStage" }, widgets_values: ["workbench", "后期制作", "", ""], inputs: [], outputs: [{ name: "flow", type: "MY_FLOW", links: [], slot_index: 0 }] },
       { id: 7, type: "MyStage", pos: [5040, 60], properties: { "Node name for S&R": "MyStage" }, widgets_values: ["assets", "衍生资产", "", ""], inputs: [], outputs: [{ name: "flow", type: "MY_FLOW", links: [], slot_index: 0 }] },
     ], links: [], groups: [], config: {}, extra: {}, version: 0.4 });
   }
