@@ -24,6 +24,7 @@ export interface ImageGenerationParams {
   resolution?: ImageResolution;
   referenceImages?: string[];  // Base64 encoded images
   styleId?: string;
+  extraParams?: Record<string, unknown>;
 }
 
 export interface ImageGenerationResult {

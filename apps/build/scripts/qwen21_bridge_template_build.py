@@ -273,6 +273,8 @@ TEMPLATE = {
         "prompt": {"node": "400", "field": "value", "class_type": "PrimitiveStringMultiline"},
         "negative_prompt": {"node": "404", "field": "value", "class_type": "PrimitiveStringMultiline"},
         "seed": {"node": "7:7014", "field": "value", "class_type": "PrimitiveInt"},
+        "upscale_mode": {"node": "504", "field": "mode", "class_type": "MyQi21UpscaleGate"},
+        "asset_kind": {"node": "504", "field": "asset_kind", "class_type": "MyQi21UpscaleGate"},
     },
 }
 
@@ -286,6 +288,8 @@ TEMPLATE_I2I = {
     "inputs": {
         "prompt": {"node": "400", "field": "value", "class_type": "PrimitiveStringMultiline"},
         "seed": {"node": "7:7014", "field": "value", "class_type": "PrimitiveInt"},
+        "upscale_mode": {"node": "504", "field": "mode", "class_type": "MyQi21UpscaleGate"},
+        "asset_kind": {"node": "504", "field": "asset_kind", "class_type": "MyQi21UpscaleGate"},
         # 1116 三槽手术回写(修生成器与孪生件漂移):references 恒 3 条绑定,
         # 运行时由桥按张数剪链;与 test_bridge_template_reflatten_equality_1019 单源。
         "references": [{"node": "10", "slot": 0, "field": "image", "class_type": "LoadImage"},

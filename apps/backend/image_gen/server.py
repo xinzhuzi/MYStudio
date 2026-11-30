@@ -77,6 +77,9 @@ def local_token() -> str:
 
 _progress_state: dict[str, dict] = {}
 _progress_lock = threading.Lock()
+_runtime_stop_requested = threading.Event()
+_shutdown_request_lock = threading.Lock()
+_shutdown_request_started = False
 
 
 def _nearest_existing_dir(path: Path) -> Path:
@@ -513,6 +516,10 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if not self._authorized():
             self._send_error_json(HTTPStatus.FORBIDDEN, "无效本地令牌", "invalid_local_token")
+            return
+        if path == "/shutdown":
+            request_runtime_shutdown()
+            self._send_json({"ok": True, "shutdown": True}, HTTPStatus.OK)
             return
         try:
             payload = self._read_json()
@@ -1604,15 +1611,32 @@ def _shutdown_signals() -> list:
     return sigs
 
 
-def _shutdown_sequence(server, log=print) -> list[str]:
-    """退出收摊(09-14 生命周期审计 P3),顺序即契约:
+def request_runtime_shutdown(log=print) -> None:
+    """一次性封禁引擎守卫并唤醒主线程;重复信号不重入管理器单例锁。"""
+    global _shutdown_request_started
+    with _shutdown_request_lock:
+        if _shutdown_request_started:
+            _runtime_stop_requested.set()
+            return
+        _shutdown_request_started = True
+    try:
+        from comfyui.engine_manager import engine_manager
 
-    ① 先 shutdown+server_close 释放 17595 端口——Electron 侧 kill 后 ~300ms
-    复验端口,先放口=不会被升级 SIGKILL,侧车得以从容收尾;
-    ② 优雅停 ComfyUI 引擎(SIGTERM 组→SIGKILL 兜底,替代看门狗的纯硬杀);
-    ③ 释放 engine.lock(此前生产路径从不释放,退出后恒留死锁文件)。
-    引擎未启动时 stop() 为幂等空操作;任何一步失败不阻断后续步与进程退出。
-    """
+        engine_manager().request_shutdown()
+    except Exception as exc:  # noqa: BLE001 — 封禁失败也必须继续退出
+        log(f"[image-sidecar] 退出时封禁引擎守卫失败: {exc}")
+    finally:
+        _runtime_stop_requested.set()
+
+
+def _handle_shutdown_signal(stop_requested, log=print) -> None:
+    """信号处理器先封禁引擎守卫,再唤醒主线程收摊,避免退出途中重启。"""
+    request_runtime_shutdown(log)
+    stop_requested.set()
+
+
+def _shutdown_sequence(server, log=print) -> list[str]:
+    """先放端口,再停引擎;仅确认停止成功才释放锁,失败保留所有权。"""
     events: list[str] = []
     try:
         server.shutdown()
@@ -1620,13 +1644,20 @@ def _shutdown_sequence(server, log=print) -> list[str]:
         events.append("port-released")
     except Exception as exc:  # noqa: BLE001 — 收摊路径不因单步失败弃守其余步
         log(f"[image-sidecar] 释放监听端口失败: {exc}")
+    engine_stopped = False
     try:
         from comfyui.engine_manager import engine_manager
 
-        engine_manager().stop()
-        events.append("engine-stopped")
+        result = engine_manager().stop()
+        engine_stopped = isinstance(result, dict) and result.get("stopped") is True
+        if engine_stopped:
+            events.append("engine-stopped")
+        else:
+            events.append("engine-stop-failed")
+            log("[image-sidecar] 引擎仍存活;保留 engine.lock 与进程所有权,禁止硬杀兜底")
     except Exception as exc:  # noqa: BLE001
-        log(f"[image-sidecar] 退出时停引擎失败(看门狗会兜底回收): {exc}")
+        events.append("engine-stop-failed")
+        log(f"[image-sidecar] 退出时停引擎失败;保留 engine.lock 与进程所有权: {exc}")
     # 1103 补:SSH 模块干净收摊(keeper/隧道/paramiko 连接显式断,不靠 OS 强杀)
     try:
         from remote_ssh import service as _ssh_service_mod
@@ -1635,23 +1666,26 @@ def _shutdown_sequence(server, log=print) -> list[str]:
         events.append("ssh-stopped")
     except Exception as exc:  # noqa: BLE001 — SSH 未配置/未起=幂等空操作
         log(f"[image-sidecar] 退出时停 SSH 失败(不阻断): {exc}")
-    try:
-        from comfyui.engine_manager import release_engine_lock
+    if engine_stopped:
+        try:
+            from comfyui.engine_manager import release_engine_lock
 
-        release_engine_lock()
-    except Exception as exc:  # noqa: BLE001
-        log(f"[image-sidecar] 退出时释放引擎锁失败: {exc}")
+            release_engine_lock()
+        except Exception as exc:  # noqa: BLE001
+            log(f"[image-sidecar] 退出时释放引擎锁失败: {exc}")
     return events
 
 
 def run(host: str = "127.0.0.1", port: int = 17595) -> None:
+    global _shutdown_request_started
+    _shutdown_request_started = False
+    _runtime_stop_requested.clear()
     server = ThreadingHTTPServer((host, port), Handler)
     print(f"[image-sidecar] listening on http://{host}:{port}", flush=True)
     # serve_forever 挪进工作线程、主线程等信号:信号处理器在主线程执行,
     # 若在 serve_forever 所属线程里调 server.shutdown() 会自死锁。
-    stop_requested = threading.Event()
     for sig in _shutdown_signals():
-        signal.signal(sig, lambda *_: stop_requested.set())
+        signal.signal(sig, lambda *_: _handle_shutdown_signal(_runtime_stop_requested))
     # poll_interval 收紧到 0.1s:收到信号后 shutdown() 最长等一轮轮询才放端口,
     # 默认 0.5s 会撞上 Electron 侧回收器 TERM 后 ~300ms 的端口复验窗,被误升级
     # SIGKILL、废掉整条优雅收摊路径。
@@ -1662,7 +1696,7 @@ def run(host: str = "127.0.0.1", port: int = 17595) -> None:
     # 11-03 R5 启动钩子:daemon 线程惰性起 SSH 服务(有 ssh 配置或远端引擎
     # 在才连;paramiko 未装=打印一行不连,fail-open 不拦 sidecar)。
     threading.Thread(target=_ssh_bootstrap, name="remote-ssh-bootstrap", daemon=True).start()
-    stop_requested.wait()
+    _runtime_stop_requested.wait()
     print("[image-sidecar] 收到退出信号,收摊:放端口 → 停引擎 → 释放锁", flush=True)
     _shutdown_sequence(server)
     print("[image-sidecar] shutdown complete", flush=True)

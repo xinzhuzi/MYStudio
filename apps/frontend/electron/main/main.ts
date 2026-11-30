@@ -102,6 +102,11 @@ process.env.APP_ROOT = path.join(__dirname, '../..')
 
 process.env.VITE_PUBLIC = RENDERER_DIST
 
+// Keep Python imports from adding bytecode files inside the signed Mac bundle.
+if (app.isPackaged && process.platform === 'darwin') {
+  process.env.PYTHONDONTWRITEBYTECODE = '1'
+}
+
 // Chromium 会话数据（Cache / Local Storage / IndexedDB / Cookies / OPFS 等）
 // 收敛到 <userData>/Chromium，避免散落在 userData 根目录污染应用数据。
 // Electron 要求在 app.ready 之前覆盖 sessionData；这里也先于单例锁，

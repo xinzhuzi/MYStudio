@@ -10,6 +10,7 @@
 # 看门狗 tick 与切换器实机并发)单测层不可证,归属实弹 G4/G5 验收域。
 from __future__ import annotations
 
+import ctypes
 import importlib.util
 import json
 import re
@@ -360,7 +361,7 @@ def test_stale_switching_pid_dead(mode_env):
     lm._write_mode_atomic({"mode": "video", "state": "switching", "pid": 3999999,
                            "steps_done": ["watchdog"], "degraded_steps": []})
     monkey_alive = lm._pid_alive
-    lm._pid_alive = lambda pid: False  # type: ignore[assignment]
+    lm._pid_alive = lambda pid, pid_created=None: False  # type: ignore[assignment]
     try:
         lm._recover_stale_switching()
         m = _read(mode_env.mode)
@@ -368,11 +369,78 @@ def test_stale_switching_pid_dead(mode_env):
         # pid 活:不动
         lm._write_mode_atomic({"mode": "video", "state": "switching", "pid": 1234,
                                "steps_done": [], "degraded_steps": []})
-        lm._pid_alive = lambda pid: True  # type: ignore[assignment]
+        lm._pid_alive = lambda pid, pid_created=None: True  # type: ignore[assignment]
         lm._recover_stale_switching()
         assert _read(mode_env.mode)["state"] == "switching"
     finally:
         lm._pid_alive = monkey_alive
+
+
+def test_stale_switching_checks_bound_creation_time(mode_env, monkeypatch):
+    lm._write_mode_atomic({"mode": "video", "state": "switching", "pid": 1234,
+                           "pid_created": 111, "steps_done": [], "degraded_steps": []})
+    seen = []
+    monkeypatch.setattr(lm, "_pid_alive", lambda pid, pid_created=None: seen.append((pid, pid_created)) or False)
+
+    lm._recover_stale_switching()
+
+    assert seen == [(1234, 111)]
+    assert _read(mode_env.mode)["state"] == "none"
+
+
+class _FakeLineModeKernel32:
+    def __init__(self, *, wait_result=258, open_error=0):
+        self.wait_result = wait_result
+        self.open_error = open_error
+        self.opened = []
+        self.closed = []
+
+        def open_process(access, inherit, pid):
+            self.opened.append((access, pid))
+            return None if self.open_error else 900 + pid
+
+        def wait_for_single_object(handle, timeout):
+            assert timeout == 0
+            return self.wait_result
+
+        def close_handle(handle):
+            self.closed.append(handle)
+            return 1
+
+        self.OpenProcess = open_process
+        self.WaitForSingleObject = wait_for_single_object
+        self.CloseHandle = close_handle
+
+
+def _install_line_mode_windows_kernel(monkeypatch, kernel, *, open_error=0):
+    monkeypatch.setattr(lm.os, "name", "nt")
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: kernel, raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: open_error, raising=False)
+
+
+def test_line_mode_pid_alive_closes_live_process_handle(monkeypatch):
+    kernel = _FakeLineModeKernel32()
+    _install_line_mode_windows_kernel(monkeypatch, kernel)
+
+    assert lm._pid_alive(501) is True
+    assert kernel.opened == [(0x00100000, 501)]
+    assert kernel.closed == [1401]
+
+
+def test_line_mode_pid_alive_reports_signaled_process_dead(monkeypatch):
+    kernel = _FakeLineModeKernel32(wait_result=0)
+    _install_line_mode_windows_kernel(monkeypatch, kernel)
+
+    assert lm._pid_alive(502) is False
+    assert kernel.closed == [1402]
+
+
+def test_line_mode_pid_alive_access_denied_is_conservatively_alive(monkeypatch):
+    kernel = _FakeLineModeKernel32(open_error=5)
+    _install_line_mode_windows_kernel(monkeypatch, kernel, open_error=5)
+
+    assert lm._pid_alive(503) is True
+    assert kernel.closed == []
 
 
 def test_legacy_schema_trusts_mode(mode_env):

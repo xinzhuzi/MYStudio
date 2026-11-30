@@ -235,7 +235,7 @@ describe("generateAssetTypeShot(route 分流实装+Phase 2 型层注入+三轨�
       promptPolicy: "raw",
       referenceImages: ["asset-file://role/main.png"],
       // Phase 2(⑥,桥役 3718e469 已落地):i2i 统一 base_type 型层注入
-      extraParams: { base_type: "人物海报" },
+      extraParams: { asset_kind: "role", base_type: "人物海报" },
     });
     expect(TYPE_SHOT_I2I_USE_BASE_TYPE).toBe(true);
     expect(saveGeneratedAssetImage).toHaveBeenCalledWith({
@@ -264,7 +264,7 @@ describe("generateAssetTypeShot(route 分流实装+Phase 2 型层注入+三轨�
       generateImage.mockResolvedValue({ url: "data:image/png;base64,T" });
       vi.mocked(saveGeneratedAssetImage).mockResolvedValue("local-image://characters/t.png");
       await generateAssetTypeShot({ assetId: "a", assetName: "x", kind, referenceImage: "asset-file://r.png" });
-      expect(generateImage.mock.calls[0][0].extraParams).toEqual({ base_type: kind });
+      expect(generateImage.mock.calls[0][0].extraParams).toEqual({ asset_kind: "role", base_type: kind });
     }
     // 道具(透明底型)走 t2i+base_type(⑥ 桥 4010/4011/4022 同覆写→1:1 型画幅);
     // 无衣物定妆(10-25 t2i 化,rgba 透明型)同走 t2i+base_type
@@ -274,13 +274,13 @@ describe("generateAssetTypeShot(route 分流实装+Phase 2 型层注入+三轨�
     vi.mocked(saveGeneratedAssetImage).mockResolvedValue("local-image://characters/fb.png");
     await generateAssetTypeShot({ assetId: "a", assetName: "x", kind: "无衣物定妆", subjectText: "少年剑修全身素体立绘" });
     // 10-26 源提示词四副本已随更名:引擎键=UI 名=无衣物定妆,直接注入
-    expect(generateImage.mock.calls[0][0].extraParams).toEqual({ base_type: "无衣物定妆" });
+    expect(generateImage.mock.calls[0][0].extraParams).toEqual({ asset_kind: "role", base_type: "无衣物定妆" });
     expect(getAssetTypeShotProfile("道具")?.rgba).toBe(true);
     generateImage.mockClear();
     generateImage.mockResolvedValue({ url: "data:image/png;base64,P" });
     vi.mocked(saveGeneratedAssetImage).mockResolvedValue("local-image://props/p.png");
     await generateAssetTypeShot({ assetId: "a", assetName: "x", kind: "道具", track: "tool", subjectText: "玄铁剑" });
-    expect(generateImage.mock.calls[0][0].extraParams).toEqual({ base_type: "道具" });
+    expect(generateImage.mock.calls[0][0].extraParams).toEqual({ asset_kind: "tool", base_type: "道具" });
   });
 
   it("三轨落盘分流(⑤):scene 轨走 scene/scenes,tool 轨走 prop/props;缺省 track=role 零变化", async () => {
@@ -344,7 +344,7 @@ describe("generateAssetTypeShot(route 分流实装+Phase 2 型层注入+三轨�
     });
 
     expect(generateImage).toHaveBeenCalledWith(
-      expect.objectContaining({ extraParams: { base_type: "美宣" } }),
+      expect.objectContaining({ extraParams: { asset_kind: "role", base_type: "美宣" } }),
     );
   });
 

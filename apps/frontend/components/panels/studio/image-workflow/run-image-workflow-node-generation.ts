@@ -506,6 +506,7 @@ export async function runImageWorkflowNodeGeneration(
     // 专业流开关或关系合并(ai-sdk-bridge Object.assign 透传);
     // S3 绑定注入(11-02):template 同路透传,绑了=出图实走绑定工作流
     extraParams: {
+      ...(graph.target.kind === "asset" ? { asset_kind: graph.target.assetType } : {}),
       ...(request.nsfwPro ? { use_lora: true } : undefined),
       ...(boundTemplate ? { template: boundTemplate } : undefined),
       // L5(11-15 类型词断点①·历史欠账 1010 起从未接通):分镜域节点级注入

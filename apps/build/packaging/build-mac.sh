@@ -44,9 +44,11 @@ fi
 wait_for_chain_free() {
   waited=0
   while [ "$waited" -lt 32 ]; do
-    if pgrep -f "build-desktop.mjs --mac" >/dev/null 2>&1 \
-      || pgrep -f "packaging/install-and-smoke.mjs" >/dev/null 2>&1 \
-      || pgrep -f "$APPS_DIR.*electron-builder" >/dev/null 2>&1; then
+    # Match the executable and its script argument, so shell log queries
+    # that merely mention a packaging command do not stall the chain.
+    if pgrep -f '^([^[:blank:]]*/)?node[[:blank:]]+([^[:blank:]]*/)?build-desktop\.mjs[[:blank:]]+--mac([[:blank:]]|$)' >/dev/null 2>&1 \
+      || pgrep -f '^([^[:blank:]]*/)?node[[:blank:]]+([^[:blank:]]*/)?packaging/install-and-smoke\.mjs([[:blank:]]|$)' >/dev/null 2>&1 \
+      || pgrep -f "^([^[:blank:]]*/)?node[[:blank:]]+$APPS_DIR/.*electron-builder" >/dev/null 2>&1; then
       if [ "$waited" -eq 0 ]; then
         echo "Another packaging chain is running; waiting up to 8 minutes for it to finish..."
       fi

@@ -365,6 +365,21 @@ class ImageGenerateRouteTests(unittest.TestCase):
 
         self.assertIs(generate.call_args.kwargs["use_lora"], False)
 
+    def test_upscale_intent_and_asset_kind_are_forwarded(self) -> None:
+        handler = _GenerateHandler.__new__(_GenerateHandler)
+        for mode in (None, "自动", "开启", "关闭"):
+            with self.subTest(mode=mode), patch("image_gen.server.generate_image", return_value="ZmFrZQ==") as generate:
+                handler._handle_generate({"model": "qwen-image-2-1", "prompt": "钥匙",
+                                          "upscale_mode": mode, "asset_kind": "tool"})
+                self.assertEqual(generate.call_args.kwargs["upscale_mode"], mode)
+                self.assertEqual(generate.call_args.kwargs["asset_kind"], "tool")
+
+    def test_invalid_upscale_mode_returns_bad_request(self) -> None:
+        handler = _GenerateHandler.__new__(_GenerateHandler)
+        with patch("image_gen.server.generate_image", side_effect=server.PipelineError("invalid-upscale-mode", "未知超分模式")):
+            handler._handle_generate({"model": "qwen-image-2-1", "prompt": "钥匙", "upscale_mode": "yes"})
+        self.assertEqual(handler.response[1], HTTPStatus.BAD_REQUEST)
+
     def test_reference_urls_are_forwarded_in_order_with_four_image_cap(self) -> None:
         handler = _GenerateHandler.__new__(_GenerateHandler)
         refs = [f"data:image/png;base64,cmVm{index}" for index in range(5)]
@@ -572,6 +587,14 @@ class ComfyJobCancelRouteTests(unittest.TestCase):
 class ShutdownSequenceTests(unittest.TestCase):
     """退出收摊顺序契约(09-14 生命周期审计 P3;1103 补 SSH 收摊):放端口 → 停引擎 → 停 SSH → 释放锁。"""
 
+    def setUp(self) -> None:
+        server._shutdown_request_started = False
+        server._runtime_stop_requested.clear()
+
+    def tearDown(self) -> None:
+        server._shutdown_request_started = False
+        server._runtime_stop_requested.clear()
+
     class _FakeServer:
         def __init__(self, calls: list) -> None:
             self._calls = calls
@@ -583,15 +606,16 @@ class ShutdownSequenceTests(unittest.TestCase):
             self._calls.append("server_close")
 
     class _FakeManager:
-        def __init__(self, calls: list, fail: bool = False) -> None:
+        def __init__(self, calls: list, fail: bool = False, stopped: bool = True) -> None:
             self._calls = calls
             self._fail = fail
+            self._stopped = stopped
 
         def stop(self) -> dict:
             self._calls.append("engine_stop")
             if self._fail:
                 raise RuntimeError("boom")
-            return {"running": False, "stopped": True}
+            return {"running": not self._stopped, "stopped": self._stopped}
 
     class _FakeSshService:
         def __init__(self, calls: list) -> None:
@@ -616,7 +640,7 @@ class ShutdownSequenceTests(unittest.TestCase):
         self.assertEqual(calls, ["shutdown", "server_close", "engine_stop", "ssh_stop", "release_lock"])
 
     def test_shutdown_survives_engine_stop_failure(self) -> None:
-        """停引擎抛错:不弃守后续步(锁释放),进程仍能干净退出。"""
+        """停引擎抛错:不弃守后续步,保留引擎锁,进程仍能干净退出。"""
         calls: list = []
         logged: list = []
         manager = self._FakeManager(calls, fail=True)
@@ -629,9 +653,88 @@ class ShutdownSequenceTests(unittest.TestCase):
                 patch("remote_ssh.service.ssh_service", return_value=self._FakeSshService(calls)):
             events = server._shutdown_sequence(self._FakeServer(calls), log=logged.append)
 
-        self.assertEqual(events, ["port-released", "ssh-stopped"])
-        self.assertEqual(calls, ["shutdown", "server_close", "engine_stop", "ssh_stop", "release_lock"])
+        self.assertEqual(events, ["port-released", "engine-stop-failed", "ssh-stopped"])
+        self.assertEqual(calls, ["shutdown", "server_close", "engine_stop", "ssh_stop"])
         self.assertTrue(any("停引擎失败" in line for line in logged))
+
+    def test_shutdown_retains_lock_when_engine_survives_stop(self) -> None:
+        calls: list = []
+        logged: list = []
+        manager = self._FakeManager(calls, stopped=False)
+
+        def fake_release() -> None:
+            calls.append("release_lock")
+
+        with patch("comfyui.engine_manager.engine_manager", return_value=manager), \
+                patch("comfyui.engine_manager.release_engine_lock", fake_release), \
+                patch("remote_ssh.service.ssh_service", return_value=self._FakeSshService(calls)):
+            events = server._shutdown_sequence(self._FakeServer(calls), log=logged.append)
+
+        self.assertEqual(events, ["port-released", "engine-stop-failed", "ssh-stopped"])
+        self.assertEqual(calls, ["shutdown", "server_close", "engine_stop", "ssh_stop"])
+        self.assertTrue(any("仍存活" in line for line in logged))
+
+    def test_authenticated_shutdown_route_requests_runtime_stop(self) -> None:
+        handler = _StatusHandler.__new__(_StatusHandler)
+        handler.path = "/shutdown"
+        handler.headers = Message()
+        handler.headers["X-Manying-Image-Token"] = "token-1"
+        with patch.object(server, "local_token", return_value="token-1"), \
+                patch.object(server, "request_runtime_shutdown") as request_stop:
+            handler.do_POST()
+        request_stop.assert_called_once()
+        self.assertEqual(handler.response, ({"ok": True, "shutdown": True}, HTTPStatus.OK))
+
+    def test_shutdown_signal_disables_engine_guard_before_waking_main_thread(self) -> None:
+        calls: list[str] = []
+
+        class _Manager:
+            def request_shutdown(self) -> None:
+                calls.append("guard-disabled")
+
+        class _Event:
+            def set(self) -> None:
+                calls.append("wake-main")
+
+        with patch("comfyui.engine_manager.engine_manager", return_value=_Manager()):
+            server._handle_shutdown_signal(_Event())
+
+        self.assertEqual(calls, ["guard-disabled", "wake-main"])
+
+    def test_repeated_shutdown_signals_enter_manager_once(self) -> None:
+        calls: list[str] = []
+
+        class _Manager:
+            def request_shutdown(self) -> None:
+                calls.append("guard-disabled")
+
+        class _Event:
+            def set(self) -> None:
+                calls.append("wake-main")
+
+        with patch("comfyui.engine_manager.engine_manager", return_value=_Manager()):
+            server._handle_shutdown_signal(_Event())
+            server._handle_shutdown_signal(_Event())
+
+        self.assertEqual(calls, ["guard-disabled", "wake-main", "wake-main"])
+
+    def test_shutdown_signal_still_wakes_main_thread_when_guard_request_fails(self) -> None:
+        calls: list[str] = []
+        logged: list[str] = []
+
+        class _Manager:
+            def request_shutdown(self) -> None:
+                raise RuntimeError("boom")
+
+        class _Event:
+            def set(self) -> None:
+                calls.append("wake-main")
+
+        with patch("comfyui.engine_manager.engine_manager", return_value=_Manager()):
+            server._handle_shutdown_signal(_Event(), log=logged.append)
+
+        self.assertEqual(calls, ["wake-main"])
+        self.assertTrue(logged)
 
     def test_shutdown_signals_cover_term_int_and_hup(self) -> None:
         sigs = server._shutdown_signals()

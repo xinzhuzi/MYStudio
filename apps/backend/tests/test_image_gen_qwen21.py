@@ -198,7 +198,9 @@ class Qwen21I2iTemplateContractTests(unittest.TestCase):
         self.assertNotIn("images.image_2", self.graph["171"]["inputs"])
         self.assertNotIn("images.image_3", self.graph["171"]["inputs"])
         self.assertIn("image", self.graph["10"]["inputs"])
-        self.assertEqual(self.graph["504"]["class_type"], "SaveImage")
+        self.assertEqual(self.graph["504"]["class_type"], "MyQi21UpscaleGate")
+        self.assertEqual(self.graph["504"]["inputs"]["mode"], "自动")
+        self.assertEqual(self.graph["504"]["inputs"]["型名"], ["6:4010", 5])
         # 1117 Gem ② 接棒:SeedVR 子图整体剪出,2K 产物改吃 [8120] 拼缝件
         self.assertNotIn("503:7401", self.graph)
         self.assertIn("8120", self.graph)
@@ -249,6 +251,20 @@ class Qwen21I2iGenerateTests(unittest.TestCase):
         # 10-26 E 混动臂运行时注入类(真实引擎 object_info 已含;桥模板只含 Turbo 臂)
         classes.update(qwen21.E_HYBRID_INJECTED_CLASSES)
         return frozenset(classes)
+
+    def test_upscale_intent_reaches_t2i_and_i2i_lazy_output(self):
+        for reference in (None, "aW1hZ2U="):
+            for mode in (None, "自动", "开启", "关闭"):
+                with self.subTest(reference=bool(reference), mode=mode):
+                    graph, _, _ = self._run_generate(
+                        prompt="青铜钥匙", aspect_ratio="1:1", negative_prompt=None,
+                        steps=6, seed=42, reference_b64=reference, base_type="道具",
+                        upscale_mode=mode, asset_kind="tool")
+                    gate = graph["504"]
+                    self.assertEqual(gate["class_type"], "MyQi21UpscaleGate")
+                    self.assertEqual(gate["inputs"]["mode"], mode or "自动")
+                    self.assertEqual(gate["inputs"]["asset_kind"], "tool")
+                    self.assertEqual(gate["inputs"]["型名"], ["6:4010", 5])
 
     def _run_generate(self, *, prompt_id: str = "p-run", **generate_kwargs: object) -> tuple[dict, object, object]:
         """跑一次 generate 并捕获提交图/上传调用;返回 (submitted_graph, http_json, upload)。"""

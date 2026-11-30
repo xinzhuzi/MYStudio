@@ -9,6 +9,8 @@ import { logEvent } from "@/lib/diagnostics/logger";
 import { observedFetch } from "@/lib/diagnostics/network";
 import { retryOperation } from "@/lib/utils/retry";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
+import { isLocalImageProvider } from "@/stores/ai/api-config-provider-helpers";
+import { applyLocalImageUpscale } from "./local-image-upscale";
 import { IMAGE_SUBMIT_TIMEOUT_MS, imageSubmitTimeoutForProvider, isMikotoImageProvider } from "./image-generator-shared";
 
 /**
@@ -31,6 +33,7 @@ export async function submitImageTask(
   provider?: Pick<IProvider, 'id' | 'platform' | 'name' | 'baseUrl' | 'apiKey'>,
   negativePrompt?: string,
   promptPolicy?: 'enhanced' | 'raw',
+  extraParams?: Record<string, unknown>,
 ): Promise<{ taskId?: string; imageUrl?: string; pollUrl?: string }> {
   if (!baseUrl) {
     throw new Error('请先在设置中配置图片生成服务映射');
@@ -46,6 +49,13 @@ export async function submitImageTask(
     ? buildOpenAIImageRequestBody({ model, prompt, aspectRatio, resolution, referenceImages, negativePrompt, promptPolicy })
     : buildProviderExtensionImageRequestBody({ model, prompt, aspectRatio, resolution, referenceImages, negativePrompt, promptPolicy });
   const requestData = builtRequest.body;
+  if (provider && isLocalImageProvider({ ...provider, model: model ? [model] : [] })) {
+    Object.assign(requestData, extraParams);
+    if (!requestData.base_type && imageSettings.localImageBaseType) {
+      requestData.base_type = imageSettings.localImageBaseType;
+    }
+    applyLocalImageUpscale(requestData, imageSettings);
+  }
 
   if (model && !requestData.size && needsPixelSize(model)) {
     const dims = getTargetDimensions(aspectRatio, resolution);

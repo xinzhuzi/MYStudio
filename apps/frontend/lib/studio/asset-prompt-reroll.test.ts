@@ -59,7 +59,7 @@ describe("rerollAssetImageFromPromptText · B-4 用此词重掷(10-25 追加令)
         prompt: baseTask.finalText,
         promptPolicy: "raw",
         referenceImages: [baseTask.referenceImageUrl],
-        extraParams: { base_type: "人物海报" },
+        extraParams: { asset_kind: "role", base_type: "人物海报" },
       }),
     );
     expect(result.phase).toBe("done");
@@ -73,7 +73,7 @@ describe("rerollAssetImageFromPromptText · B-4 用此词重掷(10-25 追加令)
     generateImage.mockResolvedValue({ url: "http://gen/result.png" } as never);
     await rerollAssetImageFromPromptText({ ...baseTask, hasInjectedLayers: false });
     const call = generateImage.mock.calls[0]![0] as unknown as Record<string, unknown>;
-    expect(call.extraParams).toBeUndefined();
+    expect(call.extraParams).toEqual({ asset_kind: "role" });
     expect(call.referenceImages).toEqual([baseTask.referenceImageUrl]);
   });
 
@@ -89,7 +89,7 @@ describe("rerollAssetImageFromPromptText · B-4 用此词重掷(10-25 追加令)
     expect(r.phase).toBe("done");
     const call = generateImage.mock.calls[0]![0] as unknown as Record<string, unknown>;
     expect(call.referenceImages).toBeUndefined();
-    expect(call.extraParams).toEqual({ base_type: "高清人头" });
+    expect(call.extraParams).toEqual({ asset_kind: "role", base_type: "高清人头" });
     expect(r.resultKind).toBe("高清人头");
   });
 

@@ -47,8 +47,11 @@ for (const ch of CHAPTERS) {
       const parsed = parseStoryboardTable(sbt, ch);
       expect(parsed.errors, `${ch} parse errors`).toEqual([]);
       expect(parsed.warnings, `${ch} parse warnings(含 LIGHTING_TERMS 入三列)`).toEqual([]);
+      // 极端快节奏源(军帐连问类):语音行 ≥55 的章允许到 27 镜(1126 裁定,单镜下限同步放宽到 7.0s,Σ帽不动)
+      const voiceLinesN = extractScriptVoiceLines(drama).length;
+      const maxShots = voiceLinesN >= 55 ? 27 : 24;
       expect(parsed.rows.length).toBeGreaterThanOrEqual(16);
-      expect(parsed.rows.length).toBeLessThanOrEqual(24);
+      expect(parsed.rows.length).toBeLessThanOrEqual(maxShots);
 
       const precheck = runScriptPrecheck({
         rows: parsed.rows.map((r) => ({ index: r.index, duration: r.duration, lines: r.lines })),

@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { inspectPackagedRemotionApp } from '../remotion/verify-packaged-remotion.mjs';
 import { probeRunningInstances, resolvePrekillMode } from '../smoke/smoke-process-lifecycle.mjs';
 import { collectStudioManualsTree, diffStudioManualsTrees, studioManualsTreeHash } from './studio-manuals-tree.mjs';
+import { macDevelopmentSignatureArgs, resolveMacDevelopmentSigningHash } from './mac-development-signing.mjs';
 
 // 1003 死守卫:本脚本会关闭既有实例并启动 漫影App 做装机验收(stopInstalledAppIfRunning/
 // verifyRealOpen/ smoke:desktop 子链)。无用户亲手解锁,任何人不许跑;本检查必须发生在
@@ -20,6 +21,8 @@ if (process.env.MANYYING_ALLOW_APP_LAUNCH !== '1') {
 
 const packagedApp = resolve(process.cwd(), 'release', 'build', 'mac-arm64', 'mac-arm64', '漫影工作室.app');
 const installedApp = '/Applications/漫影工作室.app';
+const signingHash = resolveMacDevelopmentSigningHash();
+const developmentSignatureArgs = signingHash ? macDevelopmentSignatureArgs(signingHash) : null;
 const packagedAsar = resolve(packagedApp, 'Contents', 'Resources', 'app.asar');
 const installedAsar = resolve(installedApp, 'Contents', 'Resources', 'app.asar');
 const installedBin = resolve(installedApp, 'Contents', 'MacOS', '漫影工作室');
@@ -316,6 +319,11 @@ if (!existsSync(packagedAsar)) {
   throw new Error(`Packaged app.asar not found: ${packagedAsar}`);
 }
 
+if (developmentSignatureArgs) {
+  run('codesign', [...developmentSignatureArgs, packagedApp]);
+  console.log('[install-smoke] packaged app matches the selected development signing identity');
+}
+
 inspectPackagedRemotionApp(packagedApp);
 
 assertNoBackupApps();
@@ -359,6 +367,11 @@ try {
 }
 
 console.log('Installed app verified: smoke passed and app opens via Launch Services');
+
+if (developmentSignatureArgs) {
+  run('codesign', [...developmentSignatureArgs, installedApp]);
+  console.log('[install-smoke] installed signature matches after smoke and Launch Services startup');
+}
 
 // 冒烟空壳根治收尾:open-verify 已退出其拉起的实例,清掉自建隔离 profile。
 // (verifyRealOpen 用 Launch Services 起的是真实 userData 的普通实例,与此目录无关)

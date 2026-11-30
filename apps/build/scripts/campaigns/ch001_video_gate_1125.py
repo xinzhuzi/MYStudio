@@ -6,13 +6,15 @@ regen-thumb-video/design.md §3.7 与 implement.md Task 10 Step 2)。
 四道门(退出码 0 = 四门全过;任一门 FAIL 退出码 1 并打印差什么):
 
   G1 首帧定稿   19 镜媒体引用都是图且文件在盘;workflow-images/chapter-001/_v3-wip
-                之下 */_work/* 与 .trellis/tasks/11-16-storyboard-canonical-line/prd.md
+                之下 */_work/* 与 11-16-storyboard-canonical-line 的活档或归档 PRD
                 最近 30 分钟无写入(打印两处最新修改时间);必须带
                 --first-frames-approved 才算过(表示用户已看过 19 张首帧并点头——
                 机器查不了的那一半);另机检「人审门」(1125 用户令「分镜图必须人审,
                 所有出视频的入口都拦」):待发车的镜在存盘里的 imageReview 须为已批准、
                 「具名角色各只出现一次」已确认、内容指纹与盘上图片字节一致——缺省查
-                试发镜,带 --all-shots 查全部 19 镜(批量阶段)。判据是应用侧
+                试发镜,带 --all-shots 查全部 19 镜。S08 试片校验合格并经用户认可后,
+                --after-pilot 只把已回库的 S08 算作视频,并查其余 18 镜的人审。
+                判据是应用侧
                 apps/frontend/lib/studio/storyboard-image-review-gate.ts 的只读镜像;
                 应用里每个出视频入口都会拦,这里提前如实报告,免得脚本报全过而应用
                 点不动。人审只能用户本人在应用工作台「人审」区点,换图后须重新人审。
@@ -28,7 +30,8 @@ regen-thumb-video/design.md §3.7 与 implement.md Task 10 Step 2)。
 
 用法:
   python3 -I -B ch001_video_gate_1125.py --shot 8 --first-frames-approved
-  python3 -I -B ch001_video_gate_1125.py --shot 8 --first-frames-approved --all-shots   (批量阶段:人审门查全部 19 镜)
+  python3 -I -B ch001_video_postcheck_1125.py --shot 8  (批量前复核试片)
+  python3 -I -B ch001_video_gate_1125.py --shot 9 --first-frames-approved --all-shots --after-pilot
 
 防呆:引擎访问恒 build_opener(ProxyHandler({})) 且只读(/system_stats、/queue、
   /object_info);本脚本不写任何文件、不改任何状态。缺 --shot 时按契约试发镜
@@ -48,14 +51,16 @@ import time
 import urllib.parse
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 
 ENGINE_BASE = "http://192.168.0.101:17000"
 MA_ROOT = "/Users/zhengbingjin/Project/IP/MA"
 CHAPTER_STORE = os.path.join(MA_ROOT, "store", "studio-workflow", "chapters", "chapter-001")
 WIP_DIR = os.path.join(MA_ROOT, "workflow-images", "chapter-001", "_v3-wip")
-PRD_PATH = "/Users/zhengbingjin/Project/Github/MYStudio/.trellis/tasks/11-16-storyboard-canonical-line/prd.md"
+PRD_PATH = Path(__file__).resolve().parents[4] / ".trellis/tasks/11-16-storyboard-canonical-line/prd.md"
 PROJECT_ID = "49dce4c1-64b1-42de-85c2-9f266698aec4"
 ALL_SHOTS = list(range(1, 20))
+PILOT_SHOT = 8
 FRESH_WINDOW_SEC = 30 * 60
 ASPECT_TARGET = 16 / 9
 ASPECT_TOLERANCE = 0.01  # ±1%(2048×1152 恰中;给 1920×1080 等同比图留余量)
@@ -64,6 +69,14 @@ SHA256_HEX = re.compile(r"^[a-f0-9]{64}$")  # 与应用侧 isValidSha256Hex 同�
 
 def fmt_ts(epoch: float) -> str:
     return datetime.fromtimestamp(epoch).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def resolve_task_prd(active: Path) -> Path | None:
+    if active.is_file():
+        return active
+    archive = active.parents[1] / "archive"
+    matches = [path for path in archive.glob(f"*/{active.parent.name}/{active.name}") if path.is_file()]
+    return matches[0] if len(matches) == 1 else None
 
 
 def glob_store(pattern):
@@ -141,12 +154,16 @@ def human_review_issue(shot: dict, local: str):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="ch001 视频段发车门检查(只读;契约 design.md §3.7)")
-    parser.add_argument("--shot", type=int, default=8, help="试发镜序号(缺省 8,契约 S08)")
+    parser.add_argument("--shot", type=int, default=PILOT_SHOT, help="G2/G4 检查镜号(试发默认 S08,批量用待发镜如 S09)")
     parser.add_argument("--first-frames-approved", action="store_true",
                         help="用户已看过 19 张首帧并点头;缺此旗标 G1 恒 FAIL")
     parser.add_argument("--all-shots", action="store_true",
-                        help="批量阶段用:人审门按全部 19 镜查(缺省只查试发镜)")
+                        help="全章检查:人审门覆盖全部待发镜(缺省只查 --shot 指定镜)")
+    parser.add_argument("--after-pilot", action="store_true",
+                        help="S08 试片读回达标并经用户认可后使用:核 S08 视频在盘及其余 18 镜的人审")
     args = parser.parse_args()
+    if args.after_pilot and (not args.all_shots or args.shot == PILOT_SHOT):
+        parser.error("--after-pilot 需配合 --all-shots，并用 --shot 选择非 S08 的待发镜")
     if not 1 <= args.shot <= 19:
         print("FAIL 环境异常:--shot %d 不在 1..19" % args.shot, file=sys.stderr)
         return 2
@@ -161,7 +178,20 @@ def main() -> int:
         print("FAIL 环境异常:读分镜档失败:%s" % exc, file=sys.stderr)
         return 2
     missing = []
-    for i in ALL_SHOTS:
+    pending_shots = [i for i in ALL_SHOTS if not args.after_pilot or i != PILOT_SHOT]
+    if args.after_pilot:
+        pilot = rows.get(f"sb-chapter-001-{PILOT_SHOT:03d}") or {}
+        try:
+            pilot_on_disk = ((pilot.get("mediaRef") or {}).get("kind") == "video"
+                             and os.path.isfile(media_ref_local_path(pilot)))
+        except ValueError:
+            pilot_on_disk = False
+        if pilot_on_disk:
+            g1_lines.append("✓ S08 试片视频已回库且文件在盘")
+        else:
+            g1_ok = False
+            g1_lines.append("✗ S08 试片视频未回库或文件不在盘")
+    for i in pending_shots:
         shot = rows.get("sb-chapter-001-%03d" % i)
         mref = (shot or {}).get("mediaRef") or {}
         kind = mref.get("kind")
@@ -176,7 +206,8 @@ def main() -> int:
         g1_ok = False
         g1_lines.append("✗ %d 镜媒体引用不是图或文件不在盘:%s" % (len(missing), "; ".join(missing)))
     else:
-        g1_lines.append("✓ 19/19 镜媒体引用都是图且文件在盘")
+        g1_lines.append("✓ %d/%d 待发镜媒体引用都是图且文件在盘"
+                        % (len(pending_shots), len(pending_shots)))
 
     newest_work, newest_prd = None, None
     for root, _dirs, files in os.walk(WIP_DIR):
@@ -186,21 +217,23 @@ def main() -> int:
                 mt = os.path.getmtime(p)
                 if newest_work is None or mt > newest_work:
                     newest_work = mt
-    if os.path.isfile(PRD_PATH):
-        newest_prd = os.path.getmtime(PRD_PATH)
+    prd_path = resolve_task_prd(PRD_PATH)
+    if prd_path is not None:
+        newest_prd = prd_path.stat().st_mtime
     now = time.time()
     g1_lines.append("_v3-wip */_work/* 最新修改:%s(%d 分钟前)"
                     % (fmt_ts(newest_work) if newest_work else "(无文件)",
                        int((now - newest_work) / 60) if newest_work else -1))
-    g1_lines.append("11-16 任务档 prd.md 最新修改:%s(%d 分钟前)"
-                    % (fmt_ts(newest_prd) if newest_prd else "(缺文件)",
+    g1_lines.append("11-16 任务档 %s 最新修改:%s(%d 分钟前)"
+                    % (prd_path or "(未找到唯一的 prd.md)",
+                       fmt_ts(newest_prd) if newest_prd else "(无)",
                        int((now - newest_prd) / 60) if newest_prd else -1))
     if newest_work is not None and now - newest_work < FRESH_WINDOW_SEC:
         g1_ok = False
         g1_lines.append("✗ _v3-wip 的 _work 最近 30 分钟内有写入(改图可能还没收笔)")
     if newest_prd is None or now - newest_prd < FRESH_WINDOW_SEC:
         g1_ok = False
-        g1_lines.append("✗ 11-16 prd.md 缺失或最近 30 分钟内有写入")
+        g1_lines.append("✗ 11-16 prd.md 缺失、归档位置不唯一或最近 30 分钟内有写入")
     if args.first_frames_approved:
         g1_lines.append("✓ --first-frames-approved 已带(用户对 19 张首帧点头,机器查不了的那一半)")
     else:
@@ -208,7 +241,7 @@ def main() -> int:
         g1_lines.append("✗ 缺 --first-frames-approved:用户还没点头,不算过")
 
     # 人审门(1125 用户令):应用里每个出视频入口都会拦,这里提前如实报告
-    review_scope = ALL_SHOTS if args.all_shots else [args.shot]
+    review_scope = pending_shots if args.all_shots else [args.shot]
     blocked = []
     for i in review_scope:
         row = rows.get("sb-chapter-001-%03d" % i) or {}
@@ -238,9 +271,8 @@ def main() -> int:
         g2_lines.append("✗ 试发镜 S%02d 分镜行不存在" % args.shot)
     else:
         g2_lines.append("台词:%s" % (shot.get("lines") or "(无)"))
-        g2_lines.append("时长:目标 %s 秒(durationTarget);H3 目标 %s µs(h3DurationUs)=%s 秒"
-                        % (shot.get("durationTarget"), shot.get("h3DurationUs"),
-                           (shot.get("h3DurationUs") or 0) / 1e6))
+        g2_lines.append("时长:分镜目标 %s 秒(durationTarget);H3 已登记片长 %s µs(h3DurationUs)"
+                        % (shot.get("durationTarget"), shot.get("h3DurationUs")))
         try:
             local = media_ref_local_path(shot)
             w, h = png_dims(local)
@@ -311,7 +343,7 @@ def main() -> int:
     gates.append(("G4 回收路径", g4_ok, g4_lines))
 
     # ── 汇总 ──
-    print("ch001 视频段发车门检查(只读;%s;试发镜 S%02d)"
+    print("ch001 视频段发车门检查(只读;%s;检查镜 S%02d)"
           % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), args.shot))
     all_ok = True
     for name, ok, lines in gates:
@@ -322,7 +354,10 @@ def main() -> int:
             print("  %s" % line)
     print("")
     if all_ok:
-        print("四门全过:可以发车(用户在 App 分镜面板对 S%02d 点「重生成视频(H3)」)。" % args.shot)
+        if args.after_pilot:
+            print("四门全过:可以在 App 分镜面板点「H3 出片·960P 生产」批量生成剩余镜头。")
+        else:
+            print("四门全过:可以发车(用户在 App 分镜面板对 S%02d 点「重生成视频(H3)」)。" % args.shot)
         return 0
     print("有门未过:按上面 FAIL 项补齐后再跑;不要带病发车。")
     return 1

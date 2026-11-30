@@ -505,6 +505,12 @@ def generate(prompt: str, aspect_ratio: str, negative_prompt: str | None, steps:
     graph = instantiate_template(
         template, prompt, negative_prompt, steps, seed, aspect_ratio, uploaded,
         model_file=checkpoint if isinstance(checkpoint, str) else None)
+    from comfyui.qi21_upscale import guard_upscale_graph
+    try:
+        graph = guard_upscale_graph(
+            graph, mode=ctx.get("upscale_mode"), asset_kind=ctx.get("asset_kind"))
+    except ValueError as exc:
+        raise _pipeline_error("invalid-upscale-mode", str(exc)) from exc
     # 缺插件预检(09-09):差分后再提交,缺类直接大白话指路策展包。
     # 引擎中途失联时 _http_json 自带 bridge-unreachable 报错,不另包一层。
     message = missing_nodes_message(

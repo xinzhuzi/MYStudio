@@ -30,6 +30,8 @@ from .nodes.my_daojie_route import MyDaojieRoute
 from .nodes.my_qi21_base import MyQi21DaojieBase
 from .nodes.my_moss_daojie_base import MyMossDaojieBase
 from .nodes.my_qi21_speed_select import MyQi21SpeedSelect
+from .nodes.my_qi21_upscale_gate import MyQi21UpscaleGate
+from . import qi21_upscale_policy as _qi21_upscale_policy
 from .nodes.my_qi21_rgba_select import MyQi21RgbaSelect
 from .nodes.my_qi21_prompt_assembly import MyQi21PromptAssembly
 from .nodes.my_qi21_prompt_select import MyQi21InstructionSelect, MyQi21PromptSelect
@@ -119,6 +121,7 @@ cloud_takeover.apply_cloud_takeover()
 # 出图全参数日志(09-15 道劫风格调教令):队列入单即全量落日志;
 # install 内部自守卫+全 try/except,失败静默绝不挡出图。
 _prompt_log_server.install()
+_qi21_upscale_policy.install()
 
 # 风格画廊服务端(09-16 用户令:节点内瀑布流选风格):两条只读路由
 # /my_styles/list、/my_styles/thumb;install 同款自守卫纪律。
@@ -143,6 +146,7 @@ _line_mode_server.install()
 _daoyan_server.install()
 
 NODE_CLASS_MAPPINGS = {
+    "MyQi21UpscaleGate": MyQi21UpscaleGate,
     "MyQi21InstructionSelect": MyQi21InstructionSelect,
     "MyQi21PurposeCanvas": MyQi21PurposeCanvas,
     "MyQi21FastEncode": MyQi21FastEncode,
@@ -204,6 +208,7 @@ NODE_CLASS_MAPPINGS = {
 WEB_DIRECTORY = "./web"
 
 NODE_DISPLAY_NAME_MAPPINGS = {
+    "MyQi21UpscaleGate": "道劫·超分（自动／开启／关闭）",
     "MyQi21InstructionSelect": "道劫·qi21指令择文",
     "MyQi21PurposeCanvas": "道劫·用途画幅路由",
     "MyQi21FastEncode": "Qwen Image 2.1 文本编码·漫影单遍",  # 1025 my21fast(主裁C 显示名)

@@ -39,7 +39,65 @@ from . import bridge_contract
 # 互相 start/stop/重启=进程风暴。锁=家目录 engine.lock,活进程持有=拒绝管理。)──
 
 
-def _pid_alive(pid: int) -> bool:
+def _windows_process_created(pid: int) -> int | None:
+    if not isinstance(pid, int) or pid <= 0:
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class FileTime(ctypes.Structure):
+            _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, ctypes.POINTER(FileTime),
+                                             ctypes.POINTER(FileTime), ctypes.POINTER(FileTime),
+                                             ctypes.POINTER(FileTime)]
+        kernel32.GetProcessTimes.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        handle = kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return None
+        try:
+            created = FileTime()
+            if not kernel32.GetProcessTimes(handle, ctypes.byref(created), None, None, None):
+                return None
+            return (created.dwHighDateTime << 32) | created.dwLowDateTime
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return None
+
+
+def _pid_alive(pid: int, pid_created: int | None = None) -> bool:
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if os.name == "nt":
+        if pid_created is not None and _windows_process_created(pid) != pid_created:
+            return False
+        import ctypes
+        from ctypes import wintypes
+
+        try:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            kernel32.WaitForSingleObject.restype = wintypes.DWORD
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel32.CloseHandle.restype = wintypes.BOOL
+            handle = kernel32.OpenProcess(0x00100000, False, pid)
+            if not handle:
+                return ctypes.get_last_error() == 5
+            try:
+                return kernel32.WaitForSingleObject(handle, 0) != 0
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            return True
     try:
         os.kill(pid, 0)
         return True
@@ -50,21 +108,27 @@ def _pid_alive(pid: int) -> bool:
 def _pid_command(pid: int) -> str:
     """读进程命令行(pid 复用鉴别的依据;平台无 ps/查询失败=空串)。"""
     try:
-        proc = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
-                              capture_output=True, text=True, timeout=5.0)
-    except (OSError, subprocess.SubprocessError):
+        if os.name == "nt":
+            script = (
+                "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
+                f"Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}' | "
+                "Select-Object -ExpandProperty CommandLine"
+            )
+            proc = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                                  capture_output=True, text=True, timeout=5.0,
+                                  encoding="utf-8", errors="replace")
+        else:
+            proc = subprocess.run(["ps", "-p", str(pid), "-o", "command="],
+                                  capture_output=True, text=True, timeout=5.0)
+    except (OSError, ValueError, subprocess.SubprocessError):
         return ""
     return (proc.stdout or "").strip()
 
 
-def _pid_is_manager_process(pid: int) -> bool:
-    """锁持有者身份:命令行须含 image_gen.main(引擎管理唯一宿主=本 sidecar)。
-
-    命令行查不到(Windows 无 ps 等)退回"活即持有"——宁可误拒(有明确解除
-    话术)不冒双管理互踩的风险;查得到但不匹配=pid 已被系统复用,死锁文件
-    按可接管处理(此前只看 pid 存活,侧车退出后 pid 复用会假报「正被另一个
-    漫影进程管理」卡死启动)。
-    """
+def _pid_is_manager_process(pid: int, pid_created: int | None = None) -> bool:
+    """锁持有者身份:命令行与可选创建时间同时匹配才视为本管理器。"""
+    if pid_created is not None and _windows_process_created(pid) != pid_created:
+        return False
     command = _pid_command(pid)
     if not command:
         return True
@@ -125,11 +189,15 @@ def acquire_engine_lock(note: str = "") -> bool:
             path = engine_lock_path()
             data = _read_engine_lock()
             pid = data.get("pid")
+            pid_created = data.get("pid_created") if isinstance(data.get("pid_created"), int) else None
             if (isinstance(pid, int) and pid != os.getpid()
-                    and _pid_alive(pid) and _pid_is_manager_process(pid)):
+                    and _pid_alive(pid, pid_created) and _pid_is_manager_process(pid, pid_created)):
                 return False
             temporary = path.with_suffix(".lock.tmp")
-            temporary.write_text(json.dumps({"pid": os.getpid(), "note": note, "at": cm.timestamp_ms()}), encoding="utf-8")
+            owner = {"pid": os.getpid(), "note": note, "at": cm.timestamp_ms()}
+            if os.name == "nt":
+                owner["pid_created"] = _windows_process_created(os.getpid())
+            temporary.write_text(json.dumps(owner), encoding="utf-8")
             temporary.replace(path)
             return True
     except (OSError, ValueError):
@@ -142,8 +210,9 @@ def engine_lock_holder() -> dict | None:
         with _engine_lock_guard():
             data = _read_engine_lock()
             pid = data.get("pid")
-            if isinstance(pid, int) and pid != os.getpid() and _pid_alive(pid):
-                if _pid_is_manager_process(pid):
+            pid_created = data.get("pid_created") if isinstance(data.get("pid_created"), int) else None
+            if isinstance(pid, int) and pid != os.getpid() and _pid_alive(pid, pid_created):
+                if _pid_is_manager_process(pid, pid_created):
                     return data
         return None
     except Exception:
@@ -189,10 +258,193 @@ STOP_KILL_WAIT_S = 5.0
 # killpg 引擎会话组(含其子孙)整体回收。
 ENGINE_WATCHDOG_INTERVAL_S = 2.0
 
+_WINDOWS_CTRL_C_SOURCE = r'''
+def _process_created(pid):
+    import ctypes
+    from ctypes import wintypes
+    class FileTime(ctypes.Structure):
+        _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, ctypes.POINTER(FileTime),
+                                         ctypes.POINTER(FileTime), ctypes.POINTER(FileTime),
+                                         ctypes.POINTER(FileTime)]
+    kernel32.GetProcessTimes.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return None
+    try:
+        created = FileTime()
+        if not kernel32.GetProcessTimes(handle, ctypes.byref(created), None, None, None):
+            return None
+        return (created.dwHighDateTime << 32) | created.dwLowDateTime
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _descendants(root_pid):
+    import ctypes
+    from ctypes import wintypes
+    class ProcessEntry32(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                    ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
+                    ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG),
+                    ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_char * 260)]
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry32)]
+    kernel32.Process32FirstW.restype = wintypes.BOOL
+    kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry32)]
+    kernel32.Process32NextW.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x00000002, 0)
+    if snapshot == wintypes.HANDLE(-1).value:
+        raise OSError("CreateToolhelp32Snapshot failed")
+    parents = {}
+    try:
+        entry = ProcessEntry32()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while ok:
+            parents[entry.th32ProcessID] = entry.th32ParentProcessID
+            entry.dwSize = ctypes.sizeof(entry)
+            ok = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    allowed = {root_pid}
+    changed = True
+    while changed:
+        changed = False
+        for pid, parent_pid in parents.items():
+            if pid not in allowed and parent_pid in allowed:
+                allowed.add(pid)
+                changed = True
+    return allowed
+
+
+def _console_pids(kernel32):
+    import ctypes
+    from ctypes import wintypes
+    kernel32.GetConsoleProcessList.argtypes = [ctypes.POINTER(wintypes.DWORD), wintypes.DWORD]
+    kernel32.GetConsoleProcessList.restype = wintypes.DWORD
+    buffer = (wintypes.DWORD * 4096)()
+    count = kernel32.GetConsoleProcessList(buffer, len(buffer))
+    if count == 0 or count > len(buffer):
+        raise OSError("GetConsoleProcessList failed")
+    return {int(item) for item in buffer[:count]}
+
+
+def _send_ctrl_c(root_pid, grace_s=10.0):
+    import ctypes
+    import os
+    import time
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.SetConsoleCtrlHandler.argtypes = [ctypes.c_void_p, wintypes.BOOL]
+    kernel32.SetConsoleCtrlHandler.restype = wintypes.BOOL
+    kernel32.AttachConsole.argtypes = [wintypes.DWORD]
+    kernel32.AttachConsole.restype = wintypes.BOOL
+    kernel32.FreeConsole.argtypes = []
+    kernel32.FreeConsole.restype = wintypes.BOOL
+    kernel32.GenerateConsoleCtrlEvent.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.GenerateConsoleCtrlEvent.restype = wintypes.BOOL
+    handle = kernel32.OpenProcess(0x00100000, False, root_pid)
+    if not handle:
+        return False
+    attached = False
+    ignored = False
+    try:
+        if kernel32.WaitForSingleObject(handle, 0) == 0:
+            return False
+        before = _descendants(root_pid)
+        if not kernel32.AttachConsole(root_pid):
+            return False
+        attached = True
+        members = _console_pids(kernel32)
+        if not members or not members.issubset(before | {os.getpid()}):
+            return False
+        if not kernel32.SetConsoleCtrlHandler(None, True):
+            return False
+        ignored = True
+        if not kernel32.GenerateConsoleCtrlEvent(0, 0):
+            return False
+        deadline = time.monotonic() + float(grace_s)
+        while time.monotonic() < deadline:
+            if kernel32.WaitForSingleObject(handle, 0) == 0:
+                return True
+            time.sleep(0.1)
+        return False
+    finally:
+        if attached:
+            kernel32.FreeConsole()
+        if ignored:
+            kernel32.SetConsoleCtrlHandler(None, False)
+        kernel32.CloseHandle(handle)
+'''
+
+
+def _windows_send_ctrl_c(pid: int, wait_s: float = STOP_TERM_WAIT_S) -> bool:
+    namespace: dict = {}
+    exec(_WINDOWS_CTRL_C_SOURCE, namespace)
+    return bool(namespace["_send_ctrl_c"](pid, wait_s))
+
+
 _ENGINE_WATCHDOG_CODE = rf'''
 import os, signal, sys, time
 engine_pid, parent_pid = int(sys.argv[1]), int(sys.argv[2])
 log_path = sys.argv[3] if len(sys.argv) > 3 else ""
+{_WINDOWS_CTRL_C_SOURCE}
+if os.name == "nt":
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    parent_handle = kernel32.OpenProcess(0x00100000, False, parent_pid)
+    engine_handle = kernel32.OpenProcess(0x00100001, False, engine_pid)
+    try:
+        if not parent_handle or not engine_handle:
+            sys.exit(0)
+        while True:
+            time.sleep({ENGINE_WATCHDOG_INTERVAL_S})
+            if kernel32.WaitForSingleObject(engine_handle, 0) == 0:
+                sys.exit(0)
+            if kernel32.WaitForSingleObject(parent_handle, 0) == 0:
+                requested = _send_ctrl_c(engine_pid, {STOP_TERM_WAIT_S})
+                deadline = time.monotonic() + {STOP_TERM_WAIT_S}
+                while time.monotonic() < deadline and kernel32.WaitForSingleObject(engine_handle, 0) != 0:
+                    time.sleep(0.1)
+                stopped = kernel32.WaitForSingleObject(engine_handle, 0) == 0
+                if log_path:
+                    try:
+                        with open(log_path, "a", encoding="utf-8") as log:
+                            outcome = "已优雅停止" if stopped else "优雅停止失败,保留进程与锁供诊断"
+                            log.write(f"[watchdog] 父进程(pid {{parent_pid}})已退出,引擎(pid {{engine_pid}}): {{outcome}}\n")
+                    except OSError:
+                        pass
+                sys.exit(0)
+    finally:
+        if parent_handle:
+            kernel32.CloseHandle(parent_handle)
+        if engine_handle:
+            kernel32.CloseHandle(engine_handle)
+    sys.exit(0)
 while True:
     time.sleep({ENGINE_WATCHDOG_INTERVAL_S})
     try:
@@ -779,29 +1031,31 @@ def _write_extra_model_paths(models_dir: Path) -> None:
 
 
 def _spawn_engine_watchdog(proc: subprocess.Popen, log_path: Path) -> None:
-    """看门狗孙进程:sidecar 死亡(含 SIGKILL,退出钩子无从兜底)后整组回收引擎。
-
-    自身在独立会话,不受引擎组击杀波及;引擎先退则自离场。拉起失败不阻断
-    引擎启动(最坏退回旧行为=可能留孤儿,不影响功能)。
-    """
+    """sidecar 死亡后回收引擎;POSIX 独立会话,Windows 隐藏无窗口进程。"""
     try:
+        spawn_kwargs = {"creationflags": 0x08000000} if os.name == "nt" else {"start_new_session": True}
         subprocess.Popen(
             [sys.executable, "-c", _ENGINE_WATCHDOG_CODE,
              str(proc.pid), str(os.getpid()), str(log_path)],
-            start_new_session=True,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            **spawn_kwargs,
         )
     except OSError as exc:
         print(f"[image-sidecar] comfy-engine: 看门狗拉起失败({exc}),引擎启动不受影响", flush=True)
 
 
 def _stop_engine_proc(proc) -> None:
-    """停引擎进程:优先整组信号(引擎 spawn 在独立会话=组长),回退单进程。
+    """停引擎:POSIX 保留整组升级策略;Windows 只请求 Ctrl-C,不升级硬杀。"""
+    if os.name == "nt":
+        pid = getattr(proc, "pid", None)
+        if isinstance(pid, int) and pid > 0:
+            _windows_send_ctrl_c(pid)
+        try:
+            proc.wait(timeout=STOP_TERM_WAIT_S)
+        except subprocess.TimeoutExpired:
+            pass
+        return
 
-    SIGTERM 装死(卡 C 扩展收不到信号)→ 升级 SIGKILL;连 SIGKILL 都收不回
-    (不可中断睡眠)由调用方以 poll() 如实上报。无 pid 的测试替身自然走单
-    进程路径,行为与旧实现一致。
-    """
     def _signal(sig: int) -> None:
         pid = getattr(proc, "pid", None)
         if isinstance(pid, int) and pid > 0:
@@ -889,7 +1143,18 @@ def _signal_pid_group(pid: int, sig: int) -> None:
 
 
 def _terminate_pids(pids: list[int]) -> bool:
-    """SIGTERM→等满→SIGKILL 升级(镜像 _stop_engine_proc 纪律);全死=True。"""
+    """裸 pid 停止:POSIX 保留升级策略;Windows 只做安全 Ctrl-C 并如实回报。"""
+    if os.name == "nt":
+        for pid in pids:
+            if _pid_alive(pid):
+                _windows_send_ctrl_c(pid)
+        deadline = time.monotonic() + STOP_TERM_WAIT_S
+        while time.monotonic() < deadline:
+            if not any(_pid_alive(pid) for pid in pids):
+                return True
+            time.sleep(0.5)
+        return not any(_pid_alive(pid) for pid in pids)
+
     def _alive() -> list[int]:
         return [pid for pid in pids if _pid_alive(pid)]
 
@@ -1299,8 +1564,10 @@ def _extra_home_instances(home_procs: list[dict] | None, own_pid: int | None) ->
 class EngineManager:
     def __init__(self) -> None:
         self._proc: subprocess.Popen | None = None
+        self._adopted_pid: int | None = None
+        self._adopted_created: int | None = None
         self._log_file = None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         # 引擎实际运行口(spawn/收编落值,stop 清零)。09-11 实弹根修:启动串可钉
         # --port(Desktop 化基线 17598)与账本口分叉,快路径/状态探测读账本口=探
         # 死口——「健康等待 120 秒超时」假失败与「引擎活着却显示未运行」同根。
@@ -1314,6 +1581,7 @@ class EngineManager:
         # wait for that teardown, but health probes remain cancellable by stop.
         self._teardown_lock = threading.Lock()
         self._stopping = False
+        self._shutdown_requested = False
         # 停止代数(09-14 生命周期审计 P1):stop() 每次自增;start_sync 捕获后
         # 在 spawn 提交与健康等待两处核对,变了=停止请求插队,中止并回收刚拉的
         # 引擎。修复:崩溃守卫正在拉起(冷启动健康等待最长 120s)时用户点停止,
@@ -1894,6 +2162,9 @@ class EngineManager:
                         with self._teardown_lock, self._lock:
                             self._check_start_generation(start_gen, from_guard)
                             self._running_port = discovered
+                            self._adopted_pid = info["pid"]
+                            self._adopted_created = (_windows_process_created(info["pid"])
+                                                      if os.name == "nt" else None)
                             self._engine_started_at = time.time()  # 世代锚:收编落值
                             # Adoption restores managed state after an explicit restart.
                             self._stopping = False
@@ -1980,6 +2251,8 @@ class EngineManager:
                     with self._teardown_lock, self._lock:
                         self._check_start_generation(start_gen, from_guard)
                         self._running_port = port
+                        self._adopted_pid = None
+                        self._adopted_created = None
                         self._engine_started_at = time.time()  # 世代锚:收编落值
                         # Adoption restores managed state after an explicit restart.
                         self._stopping = False
@@ -2050,9 +2323,23 @@ class EngineManager:
                 if self._log_file is not None:
                     self._log_file.close()
                 self._log_file = open(cm.engine_log_path(), "a", encoding="utf-8", buffering=1)
+                spawn_kwargs = {}
+                # Windows 独立隐藏控制台供定向 Ctrl-C；POSIX 独立会话供整组回收。
+                if os.name == "nt":
+                    startupinfo = subprocess.STARTUPINFO()
+                    startupinfo.dwFlags |= 0x00000001
+                    startupinfo.wShowWindow = 0
+                    spawn_kwargs = {
+                        "startupinfo": startupinfo,
+                        "creationflags": 0x00000200 | 0x00000010,
+                    }
+                else:
+                    spawn_kwargs["start_new_session"] = True
                 self._proc = subprocess.Popen(argv, cwd=str(src), env=launch_env,
                                               stdout=self._log_file, stderr=subprocess.STDOUT,
-                                              start_new_session=True)  # 独立会话=组长,看门狗可整组回收(孤儿根修)
+                                              **spawn_kwargs)
+                self._adopted_pid = None
+                self._adopted_created = None
                 self._running_port = port  # 运行口随 spawn 落值(快路径/状态探测的真源)
                 self._engine_started_at = time.time()  # 世代锚:spawn 落值
                 proc = self._proc
@@ -2077,6 +2364,8 @@ class EngineManager:
 
     def _check_start_generation(self, generation: int, from_guard: bool = False) -> None:
         """Called with _lock before committing state or returning startup success."""
+        if self._shutdown_requested:
+            raise EngineOpError("引擎正在退出,禁止启动")
         if self._stop_generation != generation:
             raise EngineOpError("引擎启动被停止请求取消")
         if from_guard and not self._guard_enabled:
@@ -2124,15 +2413,17 @@ class EngineManager:
             time.sleep(1.5)
         raise EngineOpError("引擎健康检查超时(120 秒),请查看日志:" + str(cm.engine_log_path()))
 
-    def stop(self) -> dict:
-        """停引擎:SIGTERM → 等满 10s 仍活 → SIGKILL 再等。
+    def request_shutdown(self) -> int:
+        """封禁守卫与所有新启动,暂不回收进程;供退出信号先于收摊调用。"""
+        with self._lock:
+            self._guard_enabled = False
+            self._stopping = True
+            self._shutdown_requested = True
+            self._stop_generation += 1
+            return self._stop_generation
 
-        09-08 加固①:stopped 不再无条件 True,以进程真实退出为准;我们不
-        跟踪的端口占用者(外部起的实例)由 running 字段如实暴露给上层。
-        09-14 P1:停止代数自增——并发进行中的启动(健康等待期)会在
-        _await_startup_health 核对到代数变化后中止并回收;P2:收尾释放
-        engine.lock(此前生产路径从不释放,退出后恒留死锁文件)。
-        """
+    def stop(self) -> dict:
+        """停引擎并以真实进程退出判定;失败保留进程状态和引擎锁。"""
         _, stopped = self._stop_managed_process()
         return {"running": self.is_healthy(), "stopped": stopped}
 
@@ -2151,6 +2442,8 @@ class EngineManager:
         """Caller holds _teardown_lock; cleanup does not create a new stop request."""
         with self._lock:
             proc, self._proc = self._proc, None
+            adopted_pid, self._adopted_pid = self._adopted_pid, None
+            adopted_created, self._adopted_created = self._adopted_created, None
             log_file, self._log_file = self._log_file, None
             running_port = self._running_port
             self._running_port = None
@@ -2159,8 +2452,18 @@ class EngineManager:
         try:
             if proc is not None and proc.poll() is None:
                 _stop_engine_proc(proc)
+            elif proc is None and adopted_pid is not None and _pid_alive(adopted_pid, adopted_created):
+                if os.name == "nt":
+                    _windows_send_ctrl_c(adopted_pid)
+                else:
+                    _terminate_pids([adopted_pid])
         finally:
-            stopped = proc is None or proc.poll() is not None
+            if proc is not None:
+                stopped = proc.poll() is not None
+            elif adopted_pid is not None:
+                stopped = not _pid_alive(adopted_pid, adopted_created)
+            else:
+                stopped = True
             if stopped:
                 if log_file:
                     try:
@@ -2173,6 +2476,8 @@ class EngineManager:
                 # to retry and prevent a second manager from taking ownership.
                 with self._lock:
                     self._proc = proc
+                    self._adopted_pid = adopted_pid
+                    self._adopted_created = adopted_created
                     self._log_file = log_file
                     self._running_port = running_port
                     self._engine_started_at = started_at  # 进程仍在册:世代锚随之保留
@@ -2258,7 +2563,7 @@ class EngineManager:
         """
         while True:
             time.sleep(GUARD_INTERVAL_S)
-            if not self._guard_enabled or self._stopping:
+            if not self._guard_enabled or self._stopping or self._shutdown_requested:
                 continue
             proc = self._proc
             if proc is not None and proc.poll() is None:
@@ -3127,7 +3432,7 @@ def sys_python() -> str:
 
 
 _manager: EngineManager | None = None
-_manager_lock = threading.Lock()
+_manager_lock = threading.RLock()
 
 
 def engine_manager() -> EngineManager:

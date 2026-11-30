@@ -21,8 +21,13 @@ _home_engine_markers/_exe_path_in_home_venv 的用例先冻结 cm 路径产物
 """
 from __future__ import annotations
 
+import ctypes
 import os
 import subprocess as _sp
+import sys
+import time
+
+import pytest
 
 from comfyui import engine_manager as em
 from comfyui import manifest as cm
@@ -270,3 +275,189 @@ class TestPosixBranchUnchanged:
         monkeypatch.setattr(em.subprocess, "run", fake_run)
         assert em._engine_home_processes() == [
             {"pid": 29436, "port": 17603, "args": argv}]
+
+
+# ── Windows 生命周期:无副作用探活 + 独立控制台 + 句柄看门狗 ──────
+
+class _FakeKernel32:
+    def __init__(self, wait_results=(258,), *, open_error: int = 0, console_members=(410, os.getpid())):
+        self.wait_results = list(wait_results)
+        self.open_error = open_error
+        self.opened: list[tuple[int, int]] = []
+        self.closed: list[int] = []
+        self.terminated: list[tuple[int, int]] = []
+        self.attached: list[int] = []
+        self.freed = 0
+        self.ignored: list[bool] = []
+        self.generated: list[tuple[int, int]] = []
+        self.console_members = list(console_members)
+
+        def open_process(access, inherit, pid):
+            self.opened.append((access, pid))
+            return None if self.open_error else 1000 + pid
+
+        def wait_for_single_object(handle, timeout):
+            return self.wait_results.pop(0) if self.wait_results else 258
+
+        def create_toolhelp_snapshot(flags, pid):
+            return 2000
+
+        def process32_first(handle, entry):
+            entry._obj.th32ProcessID = 410
+            entry._obj.th32ParentProcessID = 420
+            return 1
+
+        def process32_next(handle, entry):
+            return 0
+
+        def get_console_process_list(buffer, count):
+            for index, pid in enumerate(self.console_members[:count]):
+                buffer[index] = pid
+            return len(self.console_members[:count])
+
+        def close_handle(handle):
+            self.closed.append(handle)
+            return 1
+
+        def terminate_process(handle, exit_code):
+            self.terminated.append((handle, exit_code))
+            return 1
+
+        def attach_console(pid):
+            self.attached.append(pid)
+            return 1
+
+        def free_console():
+            self.freed += 1
+            return 1
+
+        def set_console_ctrl_handler(handler, ignore):
+            self.ignored.append(bool(ignore))
+            return 1
+
+        def generate_console_ctrl_event(event, group):
+            self.generated.append((event, group))
+            return 1
+
+        self.OpenProcess = open_process
+        self.WaitForSingleObject = wait_for_single_object
+        self.CloseHandle = close_handle
+        self.CreateToolhelp32Snapshot = create_toolhelp_snapshot
+        self.Process32FirstW = process32_first
+        self.Process32NextW = process32_next
+        self.GetConsoleProcessList = get_console_process_list
+        self.TerminateProcess = terminate_process
+        self.AttachConsole = attach_console
+        self.FreeConsole = free_console
+        self.SetConsoleCtrlHandler = set_console_ctrl_handler
+        self.GenerateConsoleCtrlEvent = generate_console_ctrl_event
+
+
+def _install_windows_kernel(monkeypatch, kernel: _FakeKernel32, *, open_error: int = 0) -> None:
+    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: kernel, raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: open_error, raising=False)
+
+
+def test_windows_pid_alive_uses_process_handle_without_kill(monkeypatch):
+    kernel = _FakeKernel32()
+    _install_windows_kernel(monkeypatch, kernel)
+    monkeypatch.setattr(em.os, "kill", lambda *_: pytest.fail("Windows 探活不得调用 os.kill"))
+
+    assert em._pid_alive(321) is True
+    assert kernel.opened == [(0x00100000, 321)]
+    assert kernel.closed == [1321]
+
+
+def test_windows_pid_alive_reports_signaled_process_dead_and_closes_handle(monkeypatch):
+    kernel = _FakeKernel32(wait_results=(0,))
+    _install_windows_kernel(monkeypatch, kernel)
+
+    assert em._pid_alive(322) is False
+    assert kernel.closed == [1322]
+
+
+def test_windows_pid_alive_access_denied_is_conservatively_alive(monkeypatch):
+    kernel = _FakeKernel32(open_error=5)
+    _install_windows_kernel(monkeypatch, kernel, open_error=5)
+
+    assert em._pid_alive(323) is True
+    assert kernel.closed == []
+
+
+def test_windows_pid_alive_invalid_parameter_is_dead(monkeypatch):
+    kernel = _FakeKernel32(open_error=87)
+    _install_windows_kernel(monkeypatch, kernel, open_error=87)
+
+    assert em._pid_alive(324) is False
+
+
+class _StopWatchdogLoop(Exception):
+    pass
+
+
+def _run_one_windows_watchdog_tick(monkeypatch, kernel: _FakeKernel32, *, expect_exit: bool = False) -> None:
+    sleeps = 0
+
+    def sleep(_seconds):
+        nonlocal sleeps
+        sleeps += 1
+        if sleeps > 1:
+            raise _StopWatchdogLoop
+
+    _install_windows_kernel(monkeypatch, kernel)
+    monkeypatch.setattr(time, "sleep", sleep)
+    monkeypatch.setattr(sys, "argv", ["watchdog", "410", "420", ""])
+    monkeypatch.setattr(os, "kill", lambda *_: pytest.fail("Windows watchdog 不得调用 os.kill"))
+    monkeypatch.setattr(os, "killpg", lambda *_: pytest.fail("Windows watchdog 不得调用 killpg"), raising=False)
+
+    code = compile(em._ENGINE_WATCHDOG_CODE, "<engine-watchdog>", "exec")
+    if expect_exit:
+        with pytest.raises(SystemExit) as exited:
+            exec(code, {})
+        assert exited.value.code == 0
+    else:
+        with pytest.raises(_StopWatchdogLoop):
+            exec(code, {})
+
+
+def test_windows_watchdog_holds_bound_handles_and_closes_them(monkeypatch):
+    kernel = _FakeKernel32(wait_results=(258, 258, 258, 258))
+    _run_one_windows_watchdog_tick(monkeypatch, kernel)
+
+    assert kernel.opened == [(0x00100000, 420), (0x00100001, 410)]
+    assert kernel.closed == [1420, 1410]
+    assert kernel.terminated == []
+
+
+def test_windows_watchdog_requests_graceful_shutdown_after_parent_death(monkeypatch):
+    kernel = _FakeKernel32(wait_results=(258, 0, 258, 0, 0, 0))
+    _run_one_windows_watchdog_tick(monkeypatch, kernel, expect_exit=True)
+    assert kernel.attached == [410]
+    assert kernel.ignored == [True, False]
+    assert kernel.generated == [(0, 0)]
+    assert kernel.terminated == []
+    assert kernel.closed == [2000, 1410, 1420, 1410]
+
+
+def test_windows_ctrl_c_refuses_console_with_unrelated_member(monkeypatch):
+    kernel = _FakeKernel32(console_members=(410, os.getpid(), 999))
+    _install_windows_kernel(monkeypatch, kernel)
+    namespace = {}
+    exec(em._WINDOWS_CTRL_C_SOURCE, namespace)
+
+    assert namespace["_send_ctrl_c"](410, 0) is False
+    assert kernel.attached == [410]
+    assert kernel.ignored == []
+    assert kernel.generated == []
+    assert kernel.freed == 1
+
+
+def test_windows_pid_identity_rejects_reused_pid(monkeypatch):
+    _install_windows_kernel(monkeypatch, _FakeKernel32())
+    monkeypatch.setattr(em, "_windows_process_created", lambda pid: 222 if pid == 410 else None)
+    monkeypatch.setattr(em, "_pid_command", lambda pid: "python image_gen.main")
+
+    assert em._pid_alive(410, 111) is False
+    assert em._pid_is_manager_process(410, 111) is False
+    assert em._pid_is_manager_process(410, 222) is True

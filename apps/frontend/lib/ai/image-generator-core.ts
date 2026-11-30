@@ -147,6 +147,7 @@ export async function generateImage(
         featureConfig.provider,
         generationParams.negativePrompt,
         params.promptPolicy,
+        { ...params.extraParams, asset_kind: feature === 'prop_generation' ? 'prop' : feature === 'scene_generation' ? 'scene' : 'role' },
       );
 
       if (result.imageUrl) {

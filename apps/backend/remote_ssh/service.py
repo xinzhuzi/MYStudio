@@ -393,7 +393,7 @@ _ENGINE_SYNC_ITEM_TIMEOUT_S = 300.0
 
 
 def engine_sync_json_path() -> Path:
-    """engine-sync.json 单真源路径(仓库内 committed,部署随 App 分发)。
+    """出厂同步清单路径(仓库内维护,随 App 分发)。
 
     MYSTUDIO_ENGINE_SYNC_JSON 显式覆写=测试缝(照 comfy_home 的
     MYSTUDIO_COMFYUI_HOME 范式),防测试写脏仓库文件。
@@ -402,6 +402,17 @@ def engine_sync_json_path() -> Path:
     if override:
         return Path(override).expanduser()
     return Path(__file__).resolve().parents[1] / "comfyui" / "engine-sync.json"
+
+
+def _packaged_engine_sync_overrides_path(seed: Path) -> Path | None:
+    resources = seed.parent.parent.parent
+    if (
+        resources.name == "Resources"
+        and resources.parent.name == "Contents"
+        and resources.parent.parent.suffix == ".app"
+    ):
+        return ssh_config.config_path().with_name("engine-sync-overrides.json")
+    return None
 
 
 def _mac_custom_nodes_dir() -> Path:
@@ -473,9 +484,7 @@ def _empty_engine_sync_doc() -> dict:
     }
 
 
-def load_engine_sync_doc() -> dict:
-    """读单真源文件;缺失/坏 JSON → 空骨架(首次扫描时自动生成)。"""
-    path = engine_sync_json_path()
+def _read_engine_sync_doc(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -498,15 +507,39 @@ def load_engine_sync_doc() -> dict:
     return doc
 
 
-def write_engine_sync_doc(doc: dict) -> None:
-    """原子回写单真源文件(tmp+replace,照 _write_token_file 范式)。"""
+def load_engine_sync_doc() -> dict:
+    """读取出厂清单及 Mac 装机版的扫描差量。"""
     path = engine_sync_json_path()
+    doc = _read_engine_sync_doc(path)
+    overrides = _packaged_engine_sync_overrides_path(path)
+    if overrides is not None:
+        local_plugins = _read_engine_sync_doc(overrides)["plugins"]
+        doc, _ = merge_mac_scan_into_doc(doc, {p["name"]: p["url"] for p in local_plugins})
+    return doc
+
+
+def write_engine_sync_doc(doc: dict) -> None:
+    """原子保存同步清单，签名包只读、扫描差量落用户区。"""
+    path = engine_sync_json_path()
+    overrides = _packaged_engine_sync_overrides_path(path)
+    if overrides is not None:
+        bundled_urls = {p["name"]: p["url"] for p in _read_engine_sync_doc(path)["plugins"]}
+        doc = {"plugins": [p for p in doc["plugins"] if bundled_urls.get(p["name"]) != p["url"]]}
+        path = overrides
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(
-        json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    tmp.replace(path)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=path.name + ".",
+            suffix=".tmp", delete=False,
+        ) as handle:
+            tmp = Path(handle.name)
+            json.dump(doc, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        tmp.replace(path)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 def merge_mac_scan_into_doc(doc: dict, scan: dict[str, str]) -> tuple[dict, bool]:

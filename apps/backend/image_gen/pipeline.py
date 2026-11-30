@@ -422,6 +422,8 @@ def generate_image(
     use_lora: bool = False,
     template: str | None = None,
     base_type: str | None = None,
+    upscale_mode: str | None = None,
+    asset_kind: str | None = None,
     checkpoint: str | None = None,
     loras: "list[dict] | None" = None,
 ) -> str:
@@ -433,6 +435,12 @@ def generate_image(
     engine = _ENGINE_BY_LAYOUT.get(layout)
     if engine is None:
         raise PipelineError("unknown-model", f"未知布局: {layout}")
+    if engine is _qwen21:
+        from comfyui.qi21_upscale import resolve_upscale
+        try:
+            resolve_upscale(upscale_mode, asset_kind, base_type)
+        except ValueError as exc:
+            raise PipelineError("invalid-upscale-mode", str(exc)) from exc
 
     # 能力门禁先于就绪检查:带参考图打到不支持的引擎,立刻得到可操作的指路
     references = reference_images_b64 if reference_images_b64 is not None else (
@@ -483,6 +491,8 @@ def generate_image(
     if base_type is not None:
         # qwen21 道劫装配子图型选择(1010:型随调用方,缺省=画布现值)
         ctx["base_type"] = base_type
+    ctx["upscale_mode"] = upscale_mode
+    ctx["asset_kind"] = asset_kind
     if checkpoint is not None:
         # 09-11 漫影专属生图:主模型文件名注入(manying_t2i 的 model_file 绑定)
         ctx["checkpoint"] = checkpoint

@@ -16,7 +16,7 @@ This prints:
 - **Git status** — quick visual on what's dirty.
 - **Recent commits** — you'll need their hashes in Step 4 for `--commit`.
 
-If `--mode record` surfaces other completed tasks not tied to the current session, surface them to the user with a one-shot confirmation: "These N tasks look done — archive them too in this round? [y/N]". Default is no; the current active task is always archived in Step 3 regardless.
+Consider each task independently. Offer archive only for a task that passed its precheck and still needs approval. Carry forward any approval already granted for that task.
 
 ## Step 2: Sanity check — classify dirty paths
 
@@ -28,27 +28,17 @@ git status --porcelain
 
 Filter out paths under `.trellis/workspace/` and `.trellis/tasks/` — those are managed by `add_session.py` and `task.py archive` auto-commits and will appear dirty as part of this skill's own work.
 
-For each remaining dirty path, decide whether it belongs to **the current task** or to **other parallel work** (e.g., another terminal window editing the same repo). Heuristics:
+Use PRD scope, worker receipts, and current changes to identify the owner of each changed hunk. A path listed in the task or edited earlier is a lead, never proof of ownership of the whole file. Match shared-file hunks to their section or field.
 
-- Paths referenced in the current task's `prd.md` / `implement.jsonl` / `check.jsonl` → current task
-- Paths in code areas matching the task's stated scope, or that you remember editing this session → current task
-- Paths in unrelated areas that you have no recollection of touching this session → other parallel work
-
-Then route:
-
-- **Any remaining path looks like current-task work** — bail out with:
-  > "Working tree has uncommitted code changes from this task: `<list>`. Return to workflow Phase 3.4 to commit them before running `finish-work`."
-
-  Do NOT run `git commit` here. Do NOT prompt the user to commit. The user goes back to Phase 3.4 and the AI drives the batched commit there.
-- **All remaining paths look unrelated** (other parallel-window work) — report them once and continue to Step 3:
-  > "FYI, dirty files outside this task's scope — leaving them for the other window: `<list>`."
-- **Genuinely unsure** — ask the user once: "Are `<list>` this task's work I forgot to commit, or another window's? (commit / ignore)" — then route per their answer.
+- **This task has uncommitted changes** — return to Phase 3.4 with the exact scope. Keep other sessions' hunks outside the task's commit even when the path is shared.
+- **The outstanding changes belong to parallel work outside the archive scope** — preserve them and continue the precheck.
+- **Ownership is unclear** — verify the specific hunk with the latest task evidence or its owner. Report any uncertainty that affects this archive or a commit.
 
 ## Step 2.5: Multi-AI archive precheck
 
 Before archiving ANY task, run the A1–A5 checklist from `.trellis/spec/guides/multi-agent-task-archive-gate-guide.md` (MYSTUDIO port 2026-08-31):
 
-- **A1 sibling tasks**: `task.py list` — same-parent or same-domain `in_progress`/`planning` tasks sharing artifacts or dependencies → refuse archive, report them by name.
+- **A1 active write conflicts and dependencies**: Use `task.py list` to find related tasks, then verify the actual section, JSON field, or artifact in scope. Block only for an overlapping in-flight write, a missing acceptance deliverable, or a live reference that the archive move would break. Treat shared paths and task status as leads to verify. Independent scopes and already delivered artifacts that remain accessible can pass A1. Keep ZCode and other sessions running. Coordinate only the affected work, and record the exact conflict, evidence, and release condition.
 - **A2 dirty hunks**: `git status --porcelain` — hunks outside this task's scope with unknown ownership (parallel-session WIP) → report and leave untouched; never sweep them into this task's commits.
 - **A3 artifact mtime**: this task's files written by another session in the recent window → not quiescent.
 - **A4 commit completeness**: this task's outputs are committed (path-scoped) before archive.
@@ -85,7 +75,7 @@ python3 ./.trellis/scripts/task.py archive <task-name> --skip-branch-validation
 
 (Flag is mandatory in this repo: 0.6.16 `create` defaults `base_branch=main` + remote present → branch validation refuses archive; tasks here are never PR-backed.)
 
-At minimum: the current active task (if any). Plus any extra tasks the user confirmed in Step 1. Each archive produces a `chore(task): archive ...` commit via the script's auto-commit — **unless `session_auto_commit: false`**(本仓 2026-10-05 实测口径:config 关自动提交时脚本整体跳过 git,归档/日志的落盘仍生效,提交按需手动)。
+Archive only the tasks with all applicable gates passed and user approval. Each archive produces a `chore(task): archive ...` commit via the script's auto-commit — **unless `session_auto_commit: false`**(本仓 2026-10-05 实测口径:config 关自动提交时脚本整体跳过 git,归档/日志的落盘仍生效,提交按需手动)。
 
 If there is no active task and the user did not confirm any cleanup archives, skip this step.
 

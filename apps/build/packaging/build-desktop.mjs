@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { verifyFixedRemotionBundle } from '../remotion/bundle-preflight.mjs';
 import { verifyRemotionVersions } from '../remotion/verify-versions.mjs';
 import { prepareBundledSqlite3 } from './fetch-sqlite3.mjs';
+import { resolveMacDevelopmentSigningHash } from './mac-development-signing.mjs';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(scriptDir, '../..');
@@ -54,6 +55,8 @@ if (!supportedTargets.includes(buildTarget || '')) {
   process.exit(1);
 }
 
+const macDevelopmentSigningHash = buildTarget === 'mac' ? resolveMacDevelopmentSigningHash() : null;
+
 for (const directory of [releaseDir, tempDir, electronCacheDir, electronBuilderCacheDir]) {
   mkdirSync(directory, { recursive: true });
 }
@@ -65,6 +68,10 @@ const env = {
   ELECTRON_CACHE: electronCacheDir,
   ELECTRON_BUILDER_CACHE: electronBuilderCacheDir,
 };
+if (macDevelopmentSigningHash) {
+  // Use the pinned identity in the login keychain, without importing CSC_LINK.
+  delete env.CSC_LINK;
+}
 
 // 稳定大件(vite 构建/electron-builder)日志量大——默认落盘捕获,成功报一行摘要,
 // 失败才打尾部+日志路径;MYSTUDIO_BUILD_VERBOSE=1 恢复直通(1014 用户令:稳定模块防日志刷屏)。
@@ -139,7 +146,17 @@ function resolveBuilderArgs(arch) {
     builderArgs.push(`--${arch}`);
   }
 
-  if (disableElectronBuilderPublish) {
+  if (macDevelopmentSigningHash) {
+    builderArgs.push(
+      '-c.mac.type=development',
+      '-c.mac.forceCodeSigning=true',
+      `-c.mac.identity=${macDevelopmentSigningHash}`,
+      '-c.mac.notarize=false',
+      '-c.mac.timestamp=none',
+    );
+  }
+
+  if (disableElectronBuilderPublish || macDevelopmentSigningHash) {
     builderArgs.push('--publish', 'never');
   }
 

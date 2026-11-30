@@ -7,10 +7,8 @@ regen-thumb-video/design.md §3.7 与 implement.md Task 10 Step 4/Step 7)。
   - 读分镜行(store/studio-workflow/chapters/chapter-001/storyboards-*.json 非 .bak 分片),
     断言该镜 mediaRef.kind 已变成视频且文件在盘;
   - ffprobe(本机 /opt/homebrew/bin/ffprobe)读三项:
-      ① 时长与目标差 ≤0.1 秒——「目标」= 该镜 h3DurationUs/1e6(H3 目标时长,µs)。
-        依据:S08 存量 h3DurationUs=7291688µs≈7.292 秒而 durationTarget=7(整秒台词目标),
-        H3 出片跟音频走,0.1 秒容差只有对 h3DurationUs 才可能达标;同时打印 durationTarget
-        供人眼对照(设计 G2 口径的「时长 7 秒」)。
+      ① 时长与分镜目标差 ≤0.1 秒。目标取 durationTarget，老数据缺该字段时取 duration。
+        h3DurationUs 是 H3 视频入库时测得的实际片长，不作验收目标。
       ② 分辨率 3840×2220(逐字按契约);
       ③ 有音轨(音频流条数 ≥1,打印条数);
   - --shot N:单镜核对,三项都达标退出码 0,否则 1;
@@ -28,6 +26,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -88,8 +87,9 @@ def check_shot(rows, i: int):
         return False, ["S%02d 分镜行不存在" % i]
     mref = shot.get("mediaRef") or {}
     kind = mref.get("kind")
-    target_sec = (shot.get("h3DurationUs") or 0) / 1e6
-    duration_target = shot.get("durationTarget")
+    target_sec = shot.get("durationTarget")
+    if target_sec is None:
+        target_sec = shot.get("duration")
     if kind != "video":
         return False, ["S%02d ✗ 媒体引用 kind=%s(未变视频)" % (i, kind)]
     try:
@@ -116,14 +116,17 @@ def check_shot(rows, i: int):
                  % (i, os.path.getsize(local), os.path.basename(local)))
 
     ok = True
-    if duration is None:
+    if (isinstance(target_sec, bool) or not isinstance(target_sec, (int, float))
+            or not math.isfinite(target_sec) or target_sec <= 0):
         ok = False
-        lines.append("     ✗ 时长读不出(format.duration 缺失)")
+        lines.append("     ✗ 缺少有效的分镜目标时长")
+    elif duration is None or not math.isfinite(duration) or duration <= 0:
+        ok = False
+        lines.append("     ✗ 时长读不出(format.duration 缺失或无效)")
     else:
         diff = duration - target_sec
-        lines.append("     时长 %.3f 秒(目标 %.3f=h3DurationUs/1e6,差 %+.3f 秒;"
-                     "durationTarget=%s 秒)"
-                     % (duration, target_sec, diff, duration_target))
+        lines.append("     时长 %.3f 秒(分镜目标 %.3f 秒,差 %+.3f 秒)"
+                     % (duration, target_sec, diff))
         if abs(diff) > DURATION_TOLERANCE_SEC + DURATION_TOL_EPS:
             ok = False
             lines.append("     ✗ 时长差 %.3f 秒 > 0.1 秒容差" % abs(diff))

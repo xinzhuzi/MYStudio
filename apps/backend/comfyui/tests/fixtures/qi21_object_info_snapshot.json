@@ -5794,5 +5794,78 @@
   ],
   "essentials_category": null,
   "has_intermediate_output": false
+ },
+ "MyQi21UpscaleGate": {
+  "input": {
+   "required": {
+    "images": [
+     "IMAGE",
+     {
+      "lazy": true
+     }
+    ],
+    "mode": [
+     [
+      "自动",
+      "开启",
+      "关闭"
+     ],
+     {
+      "default": "自动"
+     }
+    ],
+    "filename_prefix": [
+     "STRING",
+     {
+      "default": "道劫-超分"
+     }
+    ]
+   },
+   "optional": {
+    "型名": [
+     "STRING",
+     {
+      "forceInput": true
+     }
+    ],
+    "asset_kind": [
+     "STRING",
+     {
+      "default": ""
+     }
+    ]
+   },
+   "hidden": {
+    "prompt": "PROMPT",
+    "extra_pnginfo": "EXTRA_PNGINFO"
+   }
+  },
+  "input_order": {
+   "required": [
+    "images",
+    "mode",
+    "filename_prefix"
+   ],
+   "optional": [
+    "型名",
+    "asset_kind"
+   ],
+   "hidden": [
+    "prompt",
+    "extra_pnginfo"
+   ]
+  },
+  "is_input_list": false,
+  "output": [],
+  "output_is_list": [],
+  "output_name": [],
+  "name": "MyQi21UpscaleGate",
+  "display_name": "道劫·超分（自动／开启／关闭）",
+  "description": "",
+  "python_module": "custom_nodes.my-nodes",
+  "category": "漫影",
+  "output_node": true,
+  "has_intermediate_output": false,
+  "search_aliases": []
  }
 }

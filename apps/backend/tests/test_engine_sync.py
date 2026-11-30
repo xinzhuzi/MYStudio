@@ -119,7 +119,35 @@ class EngineSyncFileTests(unittest.TestCase):
         doc, _ = svc_mod.merge_mac_scan_into_doc(doc, {"a": "u1"})
         svc_mod.write_engine_sync_doc(doc)
         self.assertEqual(svc_mod.load_engine_sync_doc(), doc)
-        self.assertFalse((self._json_path.parent / "engine-sync.json.tmp").exists())  # tmp 已 replace
+        self.assertEqual(list(self._json_path.parent.glob("*.tmp")), [])
+
+    def test_packaged_catalog_keeps_seed_and_persists_scan_deltas(self) -> None:
+        root = Path(self._tmp.name)
+        backend = root / "Example.app" / "Contents" / "Resources" / "backend"
+        seed = backend / "comfyui" / "engine-sync.json"
+        seed.parent.mkdir(parents=True)
+        home = root / "user" / "comfyui"
+        original = json.dumps({"plugins": [{"name": "bundled", "url": "original"}]}).encode()
+        seed.write_bytes(original)
+
+        with patch.dict(os.environ, {"MYSTUDIO_ENGINE_SYNC_JSON": ""}), \
+             patch.object(svc_mod, "__file__", str(backend / "remote_ssh" / "service.py")), \
+             patch("comfyui.manifest.comfy_home", return_value=home):
+            doc = svc_mod.load_engine_sync_doc()
+            self.assertEqual(doc["plugins"], [{"name": "bundled", "url": "original"}])
+            doc, changed = svc_mod.merge_mac_scan_into_doc(doc, {"bundled": "local", "new": "scan"})
+            self.assertTrue(changed)
+            svc_mod.write_engine_sync_doc(doc)
+            self.assertEqual(seed.read_bytes(), original)
+            self.assertEqual(svc_mod.load_engine_sync_doc(), doc)
+            self.assertTrue((home / "engine-sync-overrides.json").is_file())
+
+            # The next build's seed supplies new factory entries alongside saved discoveries.
+            seed.write_text(json.dumps({"plugins": [{"name": "fresh", "url": "factory"}]}), encoding="utf-8")
+            self.assertEqual(
+                [item["name"] for item in svc_mod.load_engine_sync_doc()["plugins"]],
+                ["fresh", "bundled", "new"],
+            )
 
     def test_repo_single_source_file_exists_with_plugins(self) -> None:
         """验收锚:仓库单真源文件在位且带引擎条目(committed 真件,非 tmp)。"""

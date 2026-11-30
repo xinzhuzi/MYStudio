@@ -161,6 +161,23 @@
 
 ---
 
+## 🚨 铁律 11:道劫数据路径规范(2026-11-27 用户裁定;任何落盘先对号入座,禁自建数据目录)
+
+四大目录功能区分(1127 逐一开箱定稿;详细版见记忆 `daojie-ma-paths-semantics-1127`):
+
+| 路径 | 定位 |
+|---|---|
+| `~/Project/Unity/MA/Design/世界观小说/` | **原创创作源头**(上游的上游):《道劫》设定集/正文/长剧/细纲 + 参考作品精确拆解 |
+| `~/Project/IP/MA/` | **App 项目数据总目录**(创作内容+应用状态):`store/studio-workflow/`=章节/分镜主数据(**量产三件套店面落点,Mac+Win 双侧**)、`store/assets/` 资产库、`novel/` 正文+剧本镜像、`workflow-images/`、`continuity-bibles/`、渲染插件工作区(remotion/video-use/hyperframes)。README 由 App md5 自管,勿手改 |
+| `~/Project/IP/漫影工作室/` | **App 引擎与运行时家**(运行栈,非创作数据):comfyui/python/model/remotion-runtime/projects/logs,禁落创作内容 |
+| 本仓(Github/MYStudio) | **应用源码仓库,零创作数据**:frontend/backend/build + 量产验证器(build/scripts/volN_verify_*,役毕删) |
+
+**数据流**:世界观小说(创作源头)→ `IP/MA/novel`(正文+剧本镜像,量产输入真源)→ 量产三件套 → 店面双侧(`IP/MA/store/studio-workflow` Mac + `E:\IP\MA\store\studio-workflow` Win 装机主目标)→ 引擎栈消费。
+
+**硬规则**:①任何量产/落盘任务开工前,先盘「该数据在 Mac/Win 两侧各有什么既有家」,新路径必须报备,禁自建数据目录(1123-26 量产线曾自建 Caches 目录+单侧装机,两次刻碑);②装机恒为双侧(Mac 店面 + Win 店面),单侧部署=错;**但「双侧」=两侧都走受控导入(应用退出窗口+备份+分片按名并入清单+写后对账),禁止整本清单互拷、禁止用一侧清单覆盖另一侧(1128 首章分镜表丢失事故)**;③创作内容/应用状态/引擎栈三类目录互不混写;④批量产工装住 `IP/MA/three-artifacts/`(tools+各卷工作区,旧 Caches 路径留符号链接);⑤**IP/MA 是道劫数据必存家(2026-11-28 用户裁定)**:文字、表格、剧本、导演计划、分镜表、清单台账等持久数据一律落 IP/MA;`/tmp`、`~/Library/Caches`、仓库 `apps/output`/`.tmp`、会话草稿夹只作临时工作区,役毕归档进 IP/MA 并留清单;⑥**`IP/MA/store/studio-workflow` 是 App 在用存盘(清单驱动+写后清孤儿)**:除受控离线导入外,非应用进程禁写清单(改清单=删数据)、禁落未登记分片(不登记=白放)、应用在驾期间禁一切外部写入——动手前必读 `.trellis/spec/guides/live-store-no-direct-write-guide.md`;⑦**数据保护三道锁(2026-11-28 用户裁定「不能随意删除这些数据」)**:工具 `apps/build/scripts/store_snapshot_guard.py`——①快照锁:写存盘前后、启动应用后各 `snapshot` 一次,**只留一份最新、一律落外接盘 `/Volumes/郑冰津/MA/快照/`,盘不在=不存快照=不许写存盘**;②审计锁:启动应用后、收尾前 `audit`(登记数=盘上数、与快照比无整域变少),退出码非 0 即停手;③锁死备份:关键数据 `lock` 一份不可变副本(ExFAT 不支持,放 Mac 本机 APFS)。;⑧**两机主从(2026-11-28 用户裁定):道劫项目相关内容以 Mac 正规库 `IP/MA` 为准,Windows 库 `E:\IP\MA` 是副本;数据只从 Mac 受控推送(应用退出+清单哈希比对+先备份旧分片挪不删+逐件比哈希+清单最后换)到 Windows,禁再用 Windows 的清单/分片覆盖 Mac;量产线应先落 Mac 再推 Win,其「Mac 店面镜像」不得按原样恢复**。
+
+---
+
 ## 多会话 Windows 控制协议(2026-10-31 立)
 
 多会话控同一台 Windows(`zbj@192.168.0.101`)一律走 `apps/build/scripts/win-control-lock.sh` 单写者锁——锁文件 `C:\Users\ZBJ\.win-control.json`(文件不存在=FREE),退出码 0=空闲/成功、3=被他人持有、4=ssh 不可达;本节是铁律 7 第 3 条(跨会话共享真源)的 Windows 专属细则,不另立冲突规则。

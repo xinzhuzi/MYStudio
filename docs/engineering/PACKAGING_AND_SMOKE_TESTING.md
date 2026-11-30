@@ -125,12 +125,19 @@ sh ./build/packaging/build-mac.sh --arm64
   固定 bundle 缺失、损坏或版本漂移时不会继续构建。
 - 校验通过后执行 `electron-vite build`。
 - 使用 `apps/frontend/config/electron-builder.yml` 打包。
+- 本机打包自动从 macOS 设置 `com.my.manying-studio.build` 的
+  `MacDevelopmentSigningCertificateSHA1` 键读取已固定的 Apple Development
+  证书指纹，并使用钥匙串签名。证书缺失、失效或包签名与指纹不符时停止。
+  覆盖前与启动冒烟后均进行严格签名校验。GitHub 托管构建继续使用其既有配置。
 - 将 Electron 和 electron-builder 缓存放到 `apps/release/.cache/`。
 - 先写入带时间戳的 staging 目录，完成后整理到稳定输出目录。
 - 清理旧的 `apps/out`、`apps/dist-electron` 等历史中间产物。
 - 使用 `ditto` 覆盖安装到 `/Applications/漫影工作室.app`，比较 packaged/installed 的
   `app.asar` hash，并运行 installed smoke。
 - smoke 默认后台运行，结束时关闭本次启动的应用；标准脚本强制不保留打开窗口。
+
+证书续期后，从 `security find-identity -v -p codesigning` 核对新证书，
+再运行 `defaults write com.my.manying-studio.build MacDevelopmentSigningCertificateSHA1 -string <证书的 SHA-1>` 更新本机设置。常规打包只运行上述标准命令。
 
 当前 macOS ARM64 产物目录：
 

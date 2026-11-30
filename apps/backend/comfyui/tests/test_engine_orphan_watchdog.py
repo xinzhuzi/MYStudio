@@ -15,6 +15,7 @@ import json
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -136,3 +137,117 @@ def test_start_sync_spawns_engine_in_own_session_with_watchdog(tmp_path, monkeyp
     assert spawn_calls, "应有一次引擎 spawn"
     assert spawn_calls[0]["kwargs"].get("start_new_session") is True, "引擎必须独立会话(组长)spawn"
     assert watchdog_calls and watchdog_calls[0][0] == 4321, "spawn 后必须立即挂看门狗"
+
+
+def test_windows_start_sync_spawns_hidden_engine_in_own_console(tmp_path, monkeypatch):
+    home = tmp_path / "comfyui"
+    monkeypatch.setenv("MYSTUDIO_COMFYUI_HOME", str(home))
+    cm._read_cache.clear()
+    cm.mutate_manifest(lambda m: m.update({"engine": {"version": "v0.9.2", "port": 17600}}))
+    src = cm.engine_source_dir()
+    src.mkdir(parents=True, exist_ok=True)
+    (src / "main.py").write_text("print('engine')\n", encoding="utf-8")
+
+    class _StartupInfo:
+        dwFlags = 0
+        wShowWindow = 0
+
+    subprocess_stub = SimpleNamespace(**vars(subprocess))
+    subprocess_stub.STARTUPINFO = _StartupInfo
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "subprocess", subprocess_stub)
+    monkeypatch.setattr(em, "os", os_stub)
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(
+        LK_LOCK=1, LK_UNLCK=0, locking=lambda *_: None))
+    manager = EngineManager()
+    monkeypatch.setattr(manager, "_orphan_is_comfyui", lambda port: False)
+    monkeypatch.setattr(manager, "is_healthy", lambda port=None, timeout=2.0: False)
+    monkeypatch.setattr(em, "_engine_home_processes", lambda: [])
+    monkeypatch.setattr(em, "_spawn_engine_watchdog", lambda *args: None)
+
+    spawn_calls: list[dict] = []
+
+    class _FakePopen:
+        pid = 4322
+
+        def __init__(self, argv, **kwargs):
+            spawn_calls.append({"argv": argv, "kwargs": kwargs})
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(em.subprocess, "Popen", _FakePopen)
+
+    with pytest.raises(EngineOpError, match="立刻退出"):
+        manager.start_sync()
+
+    kwargs = spawn_calls[0]["kwargs"]
+    startup = kwargs["startupinfo"]
+    assert kwargs["creationflags"] == (0x00000200 | 0x00000010)
+    assert "start_new_session" not in kwargs
+    assert startup.dwFlags & 0x00000001
+    assert startup.wShowWindow == 0
+
+
+def test_windows_stop_engine_proc_requests_console_ctrl_c_without_force_kill(monkeypatch):
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    os_stub.getpgid = lambda *_: pytest.fail("Windows 停止不得调用 os.getpgid")
+    monkeypatch.setattr(em, "os", os_stub)
+    calls = []
+
+    class _Proc:
+        pid = 4323
+
+        def terminate(self):
+            pytest.fail("Windows 优雅停止不得调用 TerminateProcess")
+
+        def kill(self):
+            pytest.fail("Windows 优雅停止不得升级硬杀")
+
+        def wait(self, timeout):
+            calls.append(timeout)
+            return 0
+
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", lambda pid: calls.append(pid) or True, raising=False)
+    em._stop_engine_proc(_Proc())
+    assert calls == [4323, em.STOP_TERM_WAIT_S]
+
+
+def test_windows_stop_engine_proc_timeout_retains_process_without_escalation(monkeypatch):
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "os", os_stub)
+    calls = []
+
+    class _Proc:
+        pid = 4324
+
+        def terminate(self):
+            pytest.fail("Windows 优雅停止不得调用 TerminateProcess")
+
+        def kill(self):
+            pytest.fail("Windows 优雅停止不得升级硬杀")
+
+        def wait(self, timeout):
+            calls.append(timeout)
+            raise subprocess.TimeoutExpired("engine", timeout)
+
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", lambda pid: calls.append(pid) or True, raising=False)
+    em._stop_engine_proc(_Proc())
+    assert calls == [4324, em.STOP_TERM_WAIT_S]
+
+
+def test_windows_terminate_pids_uses_ctrl_c_and_never_escalates(monkeypatch):
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "os", os_stub)
+    monkeypatch.setattr(em.os, "kill", lambda *_: pytest.fail("Windows 不得调用 os.kill"), raising=False)
+    alive = iter([True, False])
+    sent = []
+    monkeypatch.setattr(em, "_pid_alive", lambda pid: next(alive))
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", lambda pid, **kwargs: sent.append(pid) or True, raising=False)
+
+    assert em._terminate_pids([4325]) is True
+    assert sent == [4325]

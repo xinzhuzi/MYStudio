@@ -17,6 +17,16 @@
       "node": "7:7014",
       "field": "value",
       "class_type": "PrimitiveInt"
+    },
+    "upscale_mode": {
+      "node": "504",
+      "field": "mode",
+      "class_type": "MyQi21UpscaleGate"
+    },
+    "asset_kind": {
+      "node": "504",
+      "field": "asset_kind",
+      "class_type": "MyQi21UpscaleGate"
     }
   },
   "graph": {
@@ -100,12 +110,18 @@
       }
     },
     "504": {
-      "class_type": "SaveImage",
+      "class_type": "MyQi21UpscaleGate",
       "inputs": {
+        "mode": "自动",
         "filename_prefix": "道劫-文生图-超分-",
+        "asset_kind": "",
         "images": [
           "8121",
           0
+        ],
+        "型名": [
+          "6:4010",
+          5
         ]
       }
     },

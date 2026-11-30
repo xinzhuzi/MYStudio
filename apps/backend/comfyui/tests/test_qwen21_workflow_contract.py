@@ -542,7 +542,7 @@ I2I_NODE_TYPE_WHITELIST = {
     "UNETLoader", "CLIPLoader", "VAELoader", "VAELoaderKJ", "LoadImage",
     "ImageScaleToTotalPixels", "QwenImage21Cache", "LoraLoaderModelOnly",
     "PrimitiveBoolean", "PrimitiveInt", "ComfySwitchNode", "KSampler", "VAEDecode",
-    "SaveImage", "PrimitiveStringMultiline", "StringFormat", "BatchImagesNode",
+    "SaveImage", "MyQi21UpscaleGate", "PrimitiveStringMultiline", "StringFormat", "BatchImagesNode",
     "TextGenerate", "RegexExtract", "MarkdownNote", "easy showAnything",
     "Reroute", "EmptyLatentImage", "LazyCache", "BasicScheduler",  # 1023 E混动臂四件之二(i2i 入列)
     "MyQi21DaojieBase", "TextEncodeQwenImage21", "MyQi21FastEncode",  # 1025 my21fast 新类入册
@@ -2108,9 +2108,15 @@ class TestTypeSignalAuto1017:
                 {tuple(l) for l in graph["links"]}, \
                 f"{name}: 型名根线 link{root_lid} 应=({src},{ss})→({dst},{ds}) STRING"
             host6 = _nodes(graph)[self.HOSTS[name]]
-            assert host6["outputs"][ss]["name"] == "型名" and \
-                host6["outputs"][ss]["links"] == [root_lid], \
-                f"{name}: [6] outputs[{ss}]应=「型名」单线扇出根线 link{root_lid}"
+            assert host6["outputs"][ss]["name"] == "型名"
+            type_links = host6["outputs"][ss]["links"]
+            assert root_lid in type_links
+            if name in ("qi21", "i2i"):
+                assert len(type_links) == 2
+                gate_link = next(l for l in graph["links"] if l[0] in type_links and l[3] == 504)
+                assert gate_link[1:3] == [src, ss] and gate_link[4:] == [1, "STRING"]
+            else:
+                assert type_links == [root_lid]
             ti = _nodes(graph)[self.XHOSTS[name]]["inputs"][ds]
             assert ti["name"] == "型名" and ti.get("link") == root_lid, \
                 f"{name}: [7] inputs[{ds}] 应=「型名」接根线 link{root_lid}"
@@ -2516,7 +2522,7 @@ class TestTopology:
     def test_no_orphans_and_save_reachable(self):
         for name, graph in GRAPHS.items():
             nodes = _nodes(graph)
-            savers = _by_type(graph, "SaveImage")
+            savers = _by_type(graph, "SaveImage") + _by_type(graph, "MyQi21UpscaleGate")
             # 1002 衔接批㉕:qi21/i2i 增⑤放大尾档 [504] 2K 保存(直出 [8]+2K [504]
             # 双落盘);t2i(通用件)/edit 仍单存。多存档=从全部 SaveImage 回溯并集。
             want_savers = 2 if name in ("qi21", "i2i") else 1
@@ -3505,11 +3511,19 @@ def _load_my_node_class(class_name: str):
 
     (1001 S8 深审 M-4 落锚用:lazy 消费者谓词按工作流实际消费者动态取件,
     未来新消费者件无需改本测试即可入判。)"""
+    import sys
+    import types
+
     nodes_dir = _TESTS_DIR.parent / "my_nodes" / "nodes"
+    package_name = "qi21_contract_package"
+    if package_name not in sys.modules:
+        package = types.ModuleType(package_name)
+        package.__path__ = [str(nodes_dir.parent)]
+        sys.modules[package_name] = package
     for py in sorted(nodes_dir.glob("my_*.py")):
         if re.search(rf"^class {re.escape(class_name)}\b",
                      py.read_text(encoding="utf-8"), re.M):
-            spec = _ilu.spec_from_file_location(f"qi21_contract_{class_name}", py)
+            spec = _ilu.spec_from_file_location(f"{package_name}.nodes.{py.stem}", py)
             mod = _ilu.module_from_spec(spec)
             spec.loader.exec_module(mod)
             return getattr(mod, class_name, None)
@@ -3821,7 +3835,7 @@ class TestQi21SubgraphContract:
         sg_ids = {sg["id"] for sg in _sgs(graph)}
         whitelist = {
             "UNETLoader", "CLIPLoader", "VAELoader", "EmptyLatentImage",
-            "VAEDecode", "SaveImage", "MarkdownNote", "easy showAnything",
+            "VAEDecode", "SaveImage", "MyQi21UpscaleGate", "MarkdownNote", "easy showAnything",
             "PrimitiveStringMultiline",
             # 0929 S3 收装:KSampler/LoRA/T8/选择件/seed/Reroute 全出主图册(入子图)
             # 1002 衔接批㉕㉖:SeedVR2 放大尾档四件组+rgthree 对比件入册(主图输出区)
@@ -5722,7 +5736,7 @@ class TestSeedVR2TailContract1002:
                                                   "lab", 0, 0, 0, 0, "none", False], \
                 f"{name}: D 子图 [7401] wv 逐字(原 [503] 值表,seed 位改 0 由单源喂),得 {dn[7401]['widgets_values']}"
             want_pfx = SVR2_SAVE_PREFIX if name == "qi21" else SVR2_SAVE_PREFIX_I2I
-            assert nodes[SVR2_SAVE]["widgets_values"] == [want_pfx], \
+            assert nodes[SVR2_SAVE]["widgets_values"] == ["自动", want_pfx, ""], \
                 f"{name}: [{SVR2_SAVE}] 前缀应 {want_pfx!r}(1119 道劫语义正名,按件分值)"
             # 子图内接线:501:0→7401:1 / 502:0→7401:2(原根线 203/204 随迁形)
             dl = _sg_links(sgD)
@@ -5973,7 +5987,7 @@ class TestGemTailContract1117:
             assert _input_src(nodes, links, SVR2_SAVE, "images") == 8121, \
                 f"{name}: [504].images 应接 [8121] alpha 回贴产物(1119 P3)"
             want_prefix = SVR2_SAVE_PREFIX if name == "qi21" else SVR2_SAVE_PREFIX_I2I
-            assert nodes[SVR2_SAVE]["widgets_values"] == [want_prefix], \
+            assert nodes[SVR2_SAVE]["widgets_values"] == ["自动", want_prefix, ""], \
                 f"{name}: [504] 前缀应 {want_prefix!r}(1119 道劫语义正名)"
 
     def test_gem_loader_stack_isolated(self):

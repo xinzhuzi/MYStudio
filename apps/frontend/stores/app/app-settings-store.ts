@@ -4,6 +4,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { fileStorage } from "@/lib/storage/indexed-db-storage";
+import type { ImageUpscaleMode } from "@/lib/ai/local-image-upscale";
 import {
   DEFAULT_COMPATIBILITY_RETRY_ASPECT_RATIO,
   DEFAULT_COMPATIBILITY_RETRY_RESOLUTION,
@@ -55,6 +56,7 @@ export interface ImageGenerationSettings {
   localImageLoraEnabled: boolean;
   // 1016 型选择(本地生图):道劫十型名;空串=不指定(产线默认)——云端零影响
   localImageBaseType: string;
+  localImageUpscaleMode?: ImageUpscaleMode;
   compatibilityRetryEnabled: boolean;
   compatibilityRetryAspectRatio: ImageAspectRatio;
   compatibilityRetryResolution: ImageResolution;
@@ -120,6 +122,7 @@ const defaultState: AppSettingsState = {
     autoDenoiseEnabled: false,
     localImageLoraEnabled: false,
     localImageBaseType: "",
+    localImageUpscaleMode: "自动",
     defaultAspectRatio: DEFAULT_IMAGE_ASPECT_RATIO,
     defaultResolution: DEFAULT_IMAGE_RESOLUTION,
     compatibilityRetryEnabled: true,

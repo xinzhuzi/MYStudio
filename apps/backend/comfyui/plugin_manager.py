@@ -1729,24 +1729,68 @@ def my_source_dir() -> Path:
     return Path(__file__).resolve().parent / "my_nodes"
 
 
-def sync_my_nodes() -> dict:
-    """硬拷源码位 → custom_nodes/my-nodes(tmp 原子换入;幂等)。
+def _my_nodes_ignored(rel: Path) -> bool:
+    return "__pycache__" in rel.parts or rel.suffix == ".pyc" or "tests" in rel.parts
 
-    同时摘除改名前旧目录 manying-nodes(双份注册防线;custom_nodes 本就是
-    官方扩展位,不违引擎家 git 零改动铁律)。
+
+def sync_my_nodes() -> dict:
+    """硬拷源码位 → custom_nodes/my-nodes(暂存换入;包外件保留)。
+
+    源码内文件以包内版本为准;运行位额外文件原样保留。tests、__pycache__
+    与 *.pyc 不进引擎。同时摘除改名前旧目录 manying-nodes(双份注册防线)。
     """
     source = my_source_dir()
     if not (source / "__init__.py").is_file():
         raise EngineOpError(f"my_nodes 源码位缺失:{source}")
     target = cm.custom_nodes_dir() / MY_DIR
+    if target.is_symlink():
+        raise EngineOpError(f"my_nodes 运行位不可为符号链接:{target}")
+    if target.exists() and not target.is_dir():
+        raise EngineOpError(f"my_nodes 运行位须为目录:{target}")
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.parent / (MY_DIR + ".tmp")
-    if tmp.exists():
-        shutil.rmtree(tmp)
-    shutil.copytree(source, tmp, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "tests"))
-    if target.exists():
-        shutil.rmtree(target)
-    tmp.rename(target)
+    token = uuid.uuid4().hex
+    tmp = target.parent / f".{MY_DIR}.tmp-{token}"
+    backup = target.parent / f".{MY_DIR}.previous-{token}"
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "tests")
+
+    def copy_extras(current: Path, rel: Path = Path()) -> None:
+        for item in current.iterdir():
+            item_rel = rel / item.name
+            if _my_nodes_ignored(item_rel) or item.is_symlink():
+                continue
+            managed = source / item_rel
+            destination = tmp / item_rel
+            if managed.exists():
+                if managed.is_dir() != item.is_dir():
+                    raise EngineOpError(f"my_nodes 托管路径类型冲突:{item_rel}")
+                if managed.is_dir():
+                    copy_extras(item, item_rel)
+                continue
+            if item.is_dir():
+                destination.mkdir(parents=True, exist_ok=True)
+                copy_extras(item, item_rel)
+            elif item.is_file():
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(item, destination)
+
+    try:
+        shutil.copytree(source, tmp, ignore=ignore)
+        if target.is_dir():
+            copy_extras(target)
+        if target.exists():
+            target.rename(backup)
+        try:
+            tmp.rename(target)
+        except Exception:
+            if backup.exists():
+                backup.rename(target)
+            raise
+        if backup.exists():
+            shutil.rmtree(backup)
+    finally:
+        if tmp.exists():
+            shutil.rmtree(tmp)
+
     removed_legacy = False
     legacy = target.parent / LEGACY_MY_DIR
     if legacy.exists():
@@ -1766,7 +1810,7 @@ def my_sync_state() -> dict:
 
 
 def my_nodes_drifted() -> bool:
-    """种子(源码位)与引擎运行位内容是否漂移(0924 装机链补丁)。
+    """源码内托管文件与引擎运行位是否漂移(包外件不参与)。
 
     背景:sync_my_nodes 只在安装/更新 job 里跑,覆盖装机(app 换新而引擎版本
     未变)不触发任何 job——H5 轮实弹:新种子带 bridge_settings_server 但引擎
@@ -1779,19 +1823,19 @@ def my_nodes_drifted() -> bool:
     if not (source / "__init__.py").is_file():
         return False  # 源码位缺失交给 sync_my_nodes 报错,这里不拦启动
     target = cm.custom_nodes_dir() / MY_DIR
-    if not (target / "__init__.py").is_file():
+    if not (target / "__init__.py").is_file() or target.is_symlink():
         return True
 
-    def _sig(root: Path) -> dict:
-        sig = {}
-        for p in sorted(root.rglob("*")):
-            rel = str(p.relative_to(root))
-            if (p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"
-                    and not rel.startswith("tests")):
-                sig[rel] = hashlib.md5(p.read_bytes()).hexdigest()
-        return sig
-
-    return _sig(source) != _sig(target)
+    for item in sorted(source.rglob("*")):
+        rel = item.relative_to(source)
+        if not item.is_file() or _my_nodes_ignored(rel):
+            continue
+        installed = target / rel
+        if not installed.is_file() or installed.is_symlink():
+            return True
+        if hashlib.md5(item.read_bytes()).digest() != hashlib.md5(installed.read_bytes()).digest():
+            return True
+    return False
 
 
 # ── 第三方 custom_nodes 种子位(1010 立:viggle-turbo 无退路件上打包种子)──

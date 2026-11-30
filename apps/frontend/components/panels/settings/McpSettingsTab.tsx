@@ -24,6 +24,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
+import type { ImageUpscaleMode } from "@/lib/ai/local-image-upscale";
 import { useMcpServersStore, importMcpServersJson, exportMcpServersJson, MCP_SERVERS_STORAGE_KEY } from "@/stores/mcp/mcp-servers-store";
 import { isBindableWorkflow, type BoundWorkflowKind } from "@/stores/settings/workflow-bindings-store";
 import { ALL_ENGINE_FAMILIES } from "@/lib/studio/engine-line/engine-options";
@@ -107,6 +108,9 @@ export function McpSettingsTab() {
 
   const localImageBaseType = useAppSettingsStore(
     (state) => state.imageGenerationSettings.localImageBaseType,
+  );
+  const localImageUpscaleMode = useAppSettingsStore(
+    (state) => state.imageGenerationSettings.localImageUpscaleMode ?? "自动",
   );
 
   const toggleSectionCollapsed = (sectionId: SectionId) => {
@@ -221,6 +225,20 @@ export function McpSettingsTab() {
                         {baseType}
                       </option>
                     ))}
+                  </select>
+                </div>
+                <div className="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-muted/30 px-3 py-2.5">
+                  <div>
+                    <div className="text-sm font-medium">Qwen 图像超分</div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">自动：道具资产或道具型不超分；其他类型沿用工作流。道具需明确开启才超分。</div>
+                  </div>
+                  <select
+                    className="h-8 rounded-md border border-border bg-background px-2 text-sm"
+                    aria-label="Qwen 图像超分"
+                    value={localImageUpscaleMode}
+                    onChange={(event) => useAppSettingsStore.getState().setImageGenerationSettings({ localImageUpscaleMode: event.target.value as ImageUpscaleMode })}
+                  >
+                    {(["自动", "开启", "关闭"] as const).map((mode) => <option key={mode} value={mode}>{mode}</option>)}
                   </select>
                 </div>
               </div>

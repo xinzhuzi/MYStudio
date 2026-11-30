@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 from urllib import parse
 from urllib.parse import urlencode
+from comfyui.qi21_upscale import guard_upscale_graph
 
 from .comfyui_bridge import (
     _available_node_classes,
@@ -577,6 +578,13 @@ def generate(prompt: str, aspect_ratio: str, negative_prompt: str | None, steps:
         wide_anchor = apply_wide_edge_anchor(
             graph, ctx.get("base_type"), ctx.get("manual_width"),
             ctx.get("manual_height"), aspect_ratio)
+    try:
+        graph = guard_upscale_graph(
+            graph, mode="自动" if ctx.get("upscale_mode") is None else ctx["upscale_mode"],
+            asset_kind=ctx.get("asset_kind"),
+        )
+    except ValueError as exc:
+        raise _pipeline_error("invalid-upscale-mode", str(exc)) from exc
     message = missing_nodes_message(
         [cls for cls in graph_node_classes(graph) if cls not in _available_node_classes()],
         curated_node_class_packs(),

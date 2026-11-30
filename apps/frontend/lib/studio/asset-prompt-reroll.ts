@@ -115,7 +115,10 @@ export async function rerollAssetImageFromPromptText(
       ...(task.routeHint === "i2i" ? { referenceImages: [task.referenceImageUrl!] } : {}),
       // faithful 重发:原产物带注入层→按原图名归型重注 base_type(全局默认型
       // 兜底对显式 base_type 无效,不构成污染);无注入层产物不注(画风转换族)
-      ...(task.hasInjectedLayers ? { extraParams: { base_type: kind } } : {}),
+      extraParams: {
+        asset_kind: track,
+        ...(task.hasInjectedLayers ? { base_type: kind } : {}),
+      },
     });
     if (!imageResult.url) {
       void logEvent({

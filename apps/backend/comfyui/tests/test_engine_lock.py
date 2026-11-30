@@ -42,7 +42,7 @@ def test_other_live_process_denies(home, monkeypatch):
     _install_stub_manifest(home)
     # 伪装成"活的漫影管理进程":身份校验打桩放行(真实验证在
     # test_reused_pid_lock_is_takeoverable / _pid_is_manager_process 单测)
-    monkeypatch.setattr(em, "_pid_is_manager_process", lambda pid: True)
+    monkeypatch.setattr(em, "_pid_is_manager_process", lambda pid, pid_created=None: True)
     em.acquire_engine_lock("other-sidecar")
     path = em.engine_lock_path()
     data = json.loads(path.read_text())
@@ -114,6 +114,29 @@ def test_start_sync_without_engine_still_reaches_install_check(home):
         em.engine_manager().start_sync()
 
 
+def test_lock_checks_forward_process_creation_identity(home, monkeypatch):
+    _install_stub_manifest(home)
+    path = em.engine_lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"pid": 4321, "pid_created": 77, "note": "other", "at": 1}))
+    checks = []
+
+    def alive(pid, pid_created=None):
+        checks.append(("alive", pid, pid_created))
+        return True
+
+    def manager(pid, pid_created=None):
+        checks.append(("manager", pid, pid_created))
+        return True
+
+    monkeypatch.setattr(em, "_pid_alive", alive)
+    monkeypatch.setattr(em, "_pid_is_manager_process", manager)
+
+    assert em.engine_lock_holder()["pid"] == 4321
+    assert em.acquire_engine_lock("new-holder") is False
+    assert checks == [("alive", 4321, 77), ("manager", 4321, 77)] * 2
+
+
 def test_lock_acquisition_is_serialized_before_metadata_publication(home, monkeypatch):
     """Two callers observing an empty file must not both become the owner."""
     import threading
@@ -123,8 +146,8 @@ def test_lock_acquisition_is_serialized_before_metadata_publication(home, monkey
     second_entered = threading.Event()
     results = {}
     monkeypatch.setattr(em.os, "getpid", threading.get_ident)
-    monkeypatch.setattr(em, "_pid_alive", lambda pid: True)
-    monkeypatch.setattr(em, "_pid_is_manager_process", lambda pid: True)
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, pid_created=None: True)
+    monkeypatch.setattr(em, "_pid_is_manager_process", lambda pid, pid_created=None: True)
 
     def timestamp():
         if threading.current_thread().name == "first-owner":

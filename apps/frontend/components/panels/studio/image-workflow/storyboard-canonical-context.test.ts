@@ -148,6 +148,17 @@ describe("cropSlotReferenceToSinglePose", () => {
     expect(result).toBeNull();
   });
 
+  it.each([BANNER, VERTICAL, { naturalWidth: 800, naturalHeight: 800 }])(
+    "纯色参考图 $naturalWidth×$naturalHeight 即使标为正视图也丢槽",
+    async (image) => {
+      stubCanvas(0, 0);
+      const result = await cropSlotReferenceToSinglePose(
+        "data:image/png;base64,BLANK", "character", loader(image), "空白_正视图_测试.png",
+      );
+      expect(result).toBeNull();
+    },
+  );
+
   it("场景与前帧恒不裁,原样透传", async () => {
     const sceneLoad = loader(BANNER);
     await expect(cropSlotReferenceToSinglePose("data:image/png;base64,SCENE", "scene", sceneLoad))

@@ -30,6 +30,7 @@ import {
   sdkGenerateImage,
 } from '@/lib/ai/ai-sdk-bridge';
 import { createOperationId, logEvent } from '@/lib/diagnostics/logger';
+import { applyLocalImageUpscale } from './local-image-upscale';
 import { createDescribedFetchError, isNetworkFailureError, type NetworkFailureFlags } from '@/lib/ai/fetch-error';
 import { getModelEndpointTypes } from '@/lib/ai/config/store-adapter';
 import { useAppSettingsStore } from '@/stores/app/app-settings-store';
@@ -568,6 +569,7 @@ async function generateViaImagesEndpoint(
   const body = builtRequest.body;
   const imageSettings = useAppSettingsStore.getState().imageGenerationSettings;
   if (provider && isLocalImageProvider(provider)) {
+    applyLocalImageUpscale(body, imageSettings);
     // 本地专业流开关(D5):仅本地 provider 注入,云端请求零影响;
     // Krea2 挂 NSFW LoRA / ComfyUI 桥路由 NSFW 专业流,引擎侧各自消费。
     // 09-07-nsfw-pro-node:画布 NSFW破限节点链经 extraParams 显式注入

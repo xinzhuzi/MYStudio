@@ -2,7 +2,7 @@
   "id": "8a14d6f0-52b9-4c7d-a3e8-6f1b2c3d4e5f",
   "revision": 0,
   "last_node_id": 8124,
-  "last_link_id": 8274,
+  "last_link_id": 8275,
   "nodes": [
     {
       "id": 1,
@@ -469,7 +469,8 @@
           "name": "型名",
           "type": "STRING",
           "links": [
-            4412
+            4412,
+            8275
           ]
         },
         {
@@ -1045,7 +1046,7 @@
     },
     {
       "id": 504,
-      "type": "SaveImage",
+      "type": "MyQi21UpscaleGate",
       "pos": [
         12300,
         900.0
@@ -1062,18 +1063,17 @@
           "name": "images",
           "type": "IMAGE",
           "link": 8272
-        }
-      ],
-      "outputs": [
+        },
         {
-          "name": "images",
-          "type": "IMAGE",
-          "links": []
+          "name": "型名",
+          "type": "STRING",
+          "link": 8275
         }
       ],
-      "title": "[504] 放大保存",
+      "outputs": [],
+      "title": "[504] 超分 · 自动 / 开启 / 关闭",
       "properties": {
-        "Node name for S&R": "SaveImage",
+        "Node name for S&R": "MyQi21UpscaleGate",
         "ue_properties": {
           "widget_ue_connectable": {},
           "version": "7.8",
@@ -1081,8 +1081,15 @@
         }
       },
       "widgets_values": [
-        "道劫-图生图-超分-"
-      ]
+        "自动",
+        "道劫-图生图-超分-",
+        ""
+      ],
+      "widgets_values_named": {
+        "mode": "自动",
+        "filename_prefix": "道劫-图生图-超分-",
+        "asset_kind": ""
+      }
     },
     {
       "id": 12,
@@ -2987,6 +2994,14 @@
       8121,
       1,
       "MASK"
+    ],
+    [
+      8275,
+      6,
+      4,
+      504,
+      1,
+      "STRING"
     ]
   ],
   "groups": [

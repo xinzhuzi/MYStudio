@@ -136,6 +136,8 @@ icon: frontend/assets/brand/manying-studio-icon.ico
 mac:
   icon: frontend/assets/brand/manying-studio-icon.icns
   artifactName: ${name}-${version}-${arch}-mac.${ext}
+  extendInfo:
+    NSLocalNetworkUsageDescription: 漫影工作室需要连接局域网内的 Windows 设备，以控制 ComfyUI 生成图片和视频并取回结果。
   target:
     - dmg
     - zip

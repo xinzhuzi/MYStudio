@@ -47,6 +47,7 @@ async function listImageGenPortHolders(): Promise<string[]> {
 }
 
 export async function reclaimOrphanSidecarPort(): Promise<boolean> {
+  if (process.platform === "win32") return false;
   const orphans = await listImageGenPortHolders();
   if (orphans.length === 0) return false;
   for (const pid of orphans) {
@@ -112,6 +113,9 @@ interface ControllerDeps {
   modelCacheDir?: () => string;
   spawnProcess?: typeof spawn;
   now?: () => number;
+  platform?: NodeJS.Platform;
+  fetchImpl?: typeof fetch;
+  shutdownWaitMs?: number;
   inventoryScanner?: () => Promise<ImageGenModelRow[]>;
   /** 测试专用:健康探针口位(生产恒缺省=sidecar 固定口 17595)。风暴回归用例
       注入 17xxx 冷门段空闲口,消除对「本机 17595 空闲」的隐式依赖(真 sidecar
@@ -126,6 +130,9 @@ export function createImageGenRuntimeController(deps: ControllerDeps) {
     );
   const spawnProcess = deps.spawnProcess ?? spawn;
   const now = deps.now ?? Date.now;
+  const platform = deps.platform ?? process.platform;
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const shutdownWaitMs = deps.shutdownWaitMs ?? 15_000;
 
   let child: ChildProcess | null = null;
   // 09-09 进程风暴根修:外部进程占死 17595 时,上游(批量生成/画布执行)每秒级
@@ -229,7 +236,7 @@ export function createImageGenRuntimeController(deps: ControllerDeps) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 2000);
-      const response = await fetch(`http://127.0.0.1:${healthPort}/health`, { signal: controller.signal });
+      const response = await fetchImpl(`http://127.0.0.1:${healthPort}/health`, { signal: controller.signal });
       clearTimeout(timer);
       return response.ok;
     } catch {
@@ -366,7 +373,7 @@ export function createImageGenRuntimeController(deps: ControllerDeps) {
       return false;
     }
     // 超时的最常见根因=孤儿 sidecar 占死端口：回收后整体重试一次
-    if (await reclaimOrphanSidecarPort()) {
+    if (platform !== "win32" && await reclaimOrphanSidecarPort()) {
       try {
         child = spawnProcess(
           paths.pythonExecutable,
@@ -457,12 +464,69 @@ export function createImageGenRuntimeController(deps: ControllerDeps) {
     return setupInFlight;
   }
 
+  function waitForChildExit(target: ChildProcess): Promise<boolean> {
+    if (target.exitCode !== null || target.signalCode !== null) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (exited: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        target.off("exit", onExit);
+        resolve(exited);
+      };
+      const onExit = () => finish(true);
+      const timer = setTimeout(() => finish(false), shutdownWaitMs);
+      target.once("exit", onExit);
+    });
+  }
+
+  async function waitForServiceExit(): Promise<boolean> {
+    const deadline = Date.now() + shutdownWaitMs;
+    do {
+      if (!(await fetchHealth())) return true;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } while (Date.now() < deadline);
+    return !(await fetchHealth());
+  }
+
   async function stop(): Promise<void> {
     // 作废在途 setup 的健康轮询与回收后重生
     setupEpoch += 1;
-    if (child) {
-      child.kill();
-      child = null;
+    const target = child;
+    child = null;
+    if (platform === "win32") {
+      let stopped = target ? target.exitCode !== null || target.signalCode !== null : false;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), Math.max(1, Math.min(5_000, shutdownWaitMs)));
+        try {
+          const response = await fetchImpl(`${LOCAL_IMAGE_BASE_URL}/shutdown`, {
+            method: "POST",
+            headers: { "X-Manying-Image-Token": getControlToken() },
+            signal: controller.signal,
+          });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        } finally {
+          clearTimeout(timer);
+        }
+        stopped = target ? await waitForChildExit(target) : await waitForServiceExit();
+      } catch (error) {
+        state.setupMessage = `本地图片服务优雅退出请求失败,已保留进程供诊断: ${error instanceof Error ? error.message : String(error)}`;
+      }
+      if (stopped) {
+        state.running = false;
+        state.setupStage = "idle";
+        state.setupMessage = undefined;
+      } else {
+        state.running = target ? target.exitCode === null && target.signalCode === null : true;
+        state.setupStage = "failed";
+        state.setupMessage = `本地图片服务未在 ${shutdownWaitMs}ms 内退出,已保留进程与引擎锁,禁止硬杀`;
+      }
+      return;
+    }
+    if (target) {
+      target.kill();
     }
     state.running = false;
     state.setupStage = "idle";

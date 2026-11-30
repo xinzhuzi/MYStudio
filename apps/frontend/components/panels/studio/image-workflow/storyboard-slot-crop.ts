@@ -5,7 +5,7 @@
 //  ② 横幅或竖幅:探出 8%–92% 的首个连续内容块=裁首格;
 //  ③ 竖幅或方图:首个连续内容块占高度 >92%=整张保留(单人立绘满高);
 //  ④ 中心十字占用 >85%=整张保留(整幅单内容兜底);
-//  ⑤ 文件名带单人图类型标记(isSinglePoseAssetImageName)=整张保留;
+//  ⑤ 文件名带单人图类型标记且未检出整图纯色=整张保留;
 //  ⑥ 其余=丢槽(调用方拒发)。
 // 方图恒不裁格:方形格子图(表情差分)会被裁成「一排脸」,竖向分析对方图
 // 只回 spanning(整张保留)或 null(走 ④⑤⑥),绝不回 cell。
@@ -235,7 +235,7 @@ export function isSinglePoseFullFrame(image: StoryboardCropImageSource): boolean
 /** 槽位参考单姿化(1125 最终判法,六步顺序见文件头注):
  *  ① 图片打不开=丢槽(null,调用方拒发);② 横幅/竖幅探出 8%–92% 首块=裁首格;
  *  ③ 竖幅或方图首块占高 >92%=整张保留(spanning);④ 中心十字占用 >85%=整张保留;
- *  ⑤ 文件名单人图类型标记=整张保留;⑥ 其余=丢槽。方图恒不裁格(竖向分析对方图
+ *  ⑤ 文件名单人图类型标记且未检出整图纯色=整张保留;⑥ 其余=丢槽。方图恒不裁格(竖向分析对方图
  *  只回 spanning/null);场景/前帧恒不裁,原样透传。 */
 export async function cropSlotReferenceToSinglePose(
   dataUrl: string,
@@ -277,11 +277,38 @@ function cropToDataUrl(
   }
 }
 
-/** 兜底(④⑤):中心十字占用 >85%(整幅单内容)或文件名单人图类型标记
- *  → 整张保留(原 dataURL);否则丢槽(null,调用方拒发)。 */
+/** 按原始像素分带读图，避免降采样抹去浅色细节，也避免为大图分配整幅画布。 */
+function isUniformReferenceImage(image: StoryboardCropImageSource): boolean {
+  const { naturalWidth: width, naturalHeight: height } = image;
+  if (!width || !height) return false;
+  const maxBandPixels = 64 * 1024;
+  const bandHeight = Math.min(height, Math.max(1, Math.floor(maxBandPixels / width)));
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = bandHeight;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.globalCompositeOperation = "copy";
+    let firstPixel: number | undefined;
+    for (let y = 0; y < height; y += bandHeight) {
+      const rows = Math.min(bandHeight, height - y);
+      ctx.drawImage(image as CanvasImageSource, 0, y, width, rows, 0, 0, width, rows);
+      const { data } = ctx.getImageData(0, 0, width, rows);
+      const pixels = new Uint32Array(data.buffer, data.byteOffset, data.length / 4);
+      firstPixel ??= pixels[0];
+      if (pixels.some((pixel) => pixel !== firstPixel)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 兜底(④⑤):整幅单内容直接保留，文件名单人标记遇到整图纯色时丢槽。 */
 function keepWholeOrDrop(image: StoryboardCropImageSource, imageName: string, dataUrl: string): string | null {
   if (isSinglePoseFullFrame(image)) return dataUrl;
-  if (isSinglePoseAssetImageName(imageName)) return dataUrl;
+  if (isSinglePoseAssetImageName(imageName) && !isUniformReferenceImage(image)) return dataUrl;
   return null;
 }
 

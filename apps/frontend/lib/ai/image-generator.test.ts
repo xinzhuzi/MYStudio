@@ -811,6 +811,22 @@ describe("feature 口本地通道令牌注入(1011 断点A)", () => {
     expect(headers.get("Authorization")).toBe("Bearer manying-local-image");
   });
 
+  it.each([undefined, "自动", "开启", "关闭"] as const)("道具请求保留三态选择 %s 和资产身份", async (mode) => {
+    useAPIConfigStore.setState({
+      providers: [localImageProvider],
+      featureBindings: { prop_generation: ["manying-local-image:qwen-image-2-1"] },
+      modelEndpointTypes: { "qwen-image-2-1": ["image-generation"] },
+    } as never);
+    useAppSettingsStore.getState().setImageGenerationSettings({ localImageUpscaleMode: "自动", localImageBaseType: "自由" });
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: [{ b64_json: "bG9jYWw=" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    await generatePropImage({ prompt: "青铜钥匙", extraParams: mode ? { upscale_mode: mode } : {} });
+    const genCall = fetchMock.mock.calls.find(([url]) => String(url).includes("/v1/images/generations"));
+    expect(JSON.parse(String(genCall?.[1]?.body))).toMatchObject({
+      asset_kind: "prop", base_type: "自由", upscale_mode: mode ?? "自动",
+    });
+  });
+
   it("云端绑定不受本地令牌替换影响", async () => {
     useAPIConfigStore.setState({
       providers: [provider],

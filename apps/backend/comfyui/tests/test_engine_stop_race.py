@@ -203,6 +203,96 @@ def test_guard_restart_refused_after_user_stop(home, monkeypatch):
     assert spawn_count["n"] == 1
 
 
+def test_shutdown_request_disables_guard_without_reaping_live_child(home):
+    mgr = em.EngineManager()
+    proc = FakeProc()
+    mgr._proc = proc
+    mgr._running_port = 17001
+    mgr._guard_enabled = True
+
+    with mgr._lock:
+        generation = mgr.request_shutdown()
+
+    assert generation == 1
+    assert mgr._stop_generation == 1
+    assert mgr._guard_enabled is False
+    assert mgr._stopping is True
+    assert mgr._proc is proc
+    assert mgr._running_port == 17001
+
+
+def test_shutdown_request_rejects_new_guard_and_explicit_starts(home, monkeypatch):
+    mgr = em.EngineManager()
+    spawned = []
+    _stub_spawn_path(monkeypatch, mgr, lambda *a, **k: spawned.append(True) or FakeProc())
+    mgr.request_shutdown()
+
+    with pytest.raises(em.EngineOpError, match="退出"):
+        mgr.start_sync(from_guard=True)
+    with pytest.raises(em.EngineOpError, match="退出"):
+        mgr.start_sync()
+    assert spawned == []
+
+
+def test_stop_reaps_child_after_shutdown_request(home, monkeypatch):
+    mgr = em.EngineManager()
+    proc = FakeProc()
+    mgr._proc = proc
+    mgr._running_port = 17001
+    mgr.request_shutdown()
+    monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: False)
+    monkeypatch.setattr(em, "_stop_engine_proc", lambda child: setattr(child, "stopped", True))
+
+    assert mgr.stop() == {"running": False, "stopped": True}
+    assert proc.stopped is True
+    assert mgr._proc is None
+    assert mgr._running_port is None
+
+
+def test_stop_reaps_adopted_windows_engine_with_bound_identity(home, monkeypatch):
+    mgr = em.EngineManager()
+    mgr._adopted_pid = 410
+    mgr._adopted_created = 111
+    mgr._running_port = 17001
+    alive = [True]
+    sent = []
+    released = []
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "os", os_stub)
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, created=None: alive[0])
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", lambda pid: sent.append((pid, alive.__setitem__(0, False))))
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+    monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: False)
+
+    assert mgr.stop() == {"running": False, "stopped": True}
+    assert sent == [(410, None)]
+    assert released == [True]
+    assert mgr._adopted_pid is None
+    assert mgr._running_port is None
+
+
+def test_stop_retains_adopted_engine_and_lock_after_graceful_timeout(home, monkeypatch):
+    mgr = em.EngineManager()
+    mgr._adopted_pid = 411
+    mgr._adopted_created = 222
+    mgr._running_port = 17001
+    released = []
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "os", os_stub)
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, created=None: True)
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", lambda pid: False)
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+    monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: True)
+
+    assert mgr.stop() == {"running": True, "stopped": False}
+    assert released == []
+    assert mgr._adopted_pid == 411
+    assert mgr._adopted_created == 222
+    assert mgr._running_port == 17001
+
+
 def test_restart_flow_still_works_after_stop_generation(home, monkeypatch):
     """restart()=stop()+start_sync():自身停止不误伤紧随的启动(代数捕获在 stop 之后)。"""
     mgr = em.EngineManager()

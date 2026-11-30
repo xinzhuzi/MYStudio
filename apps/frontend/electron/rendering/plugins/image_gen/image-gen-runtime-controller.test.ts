@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import net from "node:net";
+import { EventEmitter } from "node:events";
 import { createImageGenRuntimeController } from "./image-gen-runtime-controller";
 import type { ImageGenModelRow } from "./image-gen-runtime-controller";
 
@@ -20,6 +21,66 @@ function makeController(overrides: { modelCacheDir?: () => string } = {}) {
     ...overrides,
   });
 }
+
+describe("Windows sidecar graceful shutdown", () => {
+  function makeWindowsController(exitOnShutdown: boolean) {
+    mkdirSync(join(storageDir, "python", "bin"), { recursive: true });
+    writeFileSync(join(storageDir, "python", "bin", "python3"), "#!/bin/sh\n", "utf-8");
+    const proc = Object.assign(new EventEmitter(), {
+      pid: 9200,
+      exitCode: null as number | null,
+      signalCode: null as NodeJS.Signals | null,
+      kill: vi.fn(() => true),
+    });
+    let healthChecks = 0;
+    const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/health")) {
+        healthChecks += 1;
+        return { ok: healthChecks > 2 } as Response;
+      }
+      expect(url).toBe("http://127.0.0.1:17595/shutdown");
+      expect(init?.method).toBe("POST");
+      expect(new Headers(init?.headers).get("X-Manying-Image-Token")).toMatch(/^[0-9a-f-]{36}$/);
+      if (exitOnShutdown) {
+        proc.exitCode = 0;
+        queueMicrotask(() => proc.emit("exit", 0, null));
+      }
+      return { ok: true, status: 200 } as Response;
+    });
+    const controller = createImageGenRuntimeController({
+      storageBasePath: () => storageDir,
+      backendRoot: "/fake/backend",
+      platform: "win32",
+      fetchImpl: fetchImpl as typeof fetch,
+      shutdownWaitMs: exitOnShutdown ? 1_000 : 10,
+      spawnProcess: vi.fn(() => proc) as unknown as typeof spawn,
+    });
+    return { controller, proc, fetchImpl };
+  }
+
+  it("requests authenticated shutdown and waits for the bound child without kill", async () => {
+    const { controller, proc, fetchImpl } = makeWindowsController(true);
+    expect((await controller.setup()).setupStage).toBe("ready");
+    await controller.stop();
+    expect(proc.kill).not.toHaveBeenCalled();
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "http://127.0.0.1:17595/shutdown",
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(controller.status()).toMatchObject({ running: false, setupStage: "idle" });
+  });
+
+  it("reports a timeout but never escalates to kill", async () => {
+    const { controller, proc } = makeWindowsController(false);
+    expect((await controller.setup()).setupStage).toBe("ready");
+    await controller.stop();
+    expect(proc.kill).not.toHaveBeenCalled();
+    expect(controller.status().setupMessage).toContain("禁止硬杀");
+    expect(controller.status().running).toBe(true);
+  });
+});
+
 
 describe("createImageGenRuntimeController getModelCacheDir(08-19 模型目录规范)", () => {
   it("无注入时兜底新家 <storageBase>/model/imagegen", () => {

@@ -403,9 +403,11 @@ export async function generateAssetTypeShot(
             // Phase 2 型层注入(10-24 Round 3 ⑥,桥 3718e469 已落地):i2i 带 base_type
             // 切「道劫美术类型」全拼档——型文全拼+型负面+真透明底+型画幅(4010 注型+
             // 4011/4022 同覆写),指令只写保真段+差异要点;开关保留供回滚 Phase 1 借语
-            ...(TYPE_SHOT_I2I_USE_BASE_TYPE ? { extraParams: { base_type: engineBaseTypeFor(task.kind) } } : {}),
-            // 10-26 横竖皆可:横幅取向走桥 manual_width/height 手动槽(cfc672dd)
-            ...(task.orientation === "landscape" ? { extraParams: { manual_width: 1824, manual_height: 1024 } } : {}),
+            extraParams: {
+              asset_kind: track,
+              ...(TYPE_SHOT_I2I_USE_BASE_TYPE ? { base_type: engineBaseTypeFor(task.kind) } : {}),
+              ...(task.orientation === "landscape" ? { manual_width: 1824, manual_height: 1024 } : {}),
+            },
           }
         : {
             model: ASSET_TYPE_SHOT_MODEL,
@@ -414,6 +416,7 @@ export async function generateAssetTypeShot(
             // t2i 路(设定卡/美宣/道具,裁定3+Round 3 ⑤):型层走 base_type 注入,
             // 排布语言/型负面/透明底全由型文承载,画幅由型层 WhSuggest 决定
             extraParams: {
+              asset_kind: track,
               base_type: engineBaseTypeFor(task.kind),
               // 10-26 横竖皆可:横幅取向走桥 manual_width/height 手动槽(cfc672dd)
               ...(task.orientation === "landscape" ? { manual_width: 1824, manual_height: 1024 } : {}),
