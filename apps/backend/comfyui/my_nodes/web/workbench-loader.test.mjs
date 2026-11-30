@@ -287,6 +287,8 @@ test("C1 消息协议:只认本 iframe 窗口 + 固定来源标记 + 已知类�
     SAVED: "saved",
     SAVE_REQUESTED: "save-requested",
     CLOSE_REQUEST: "close-request",
+    CONTEXT: "context",
+    SAVE: "save",
   });
   const mine = {};
   const foreign = {};
@@ -301,6 +303,9 @@ test("C1 消息协议:只认本 iframe 窗口 + 固定来源标记 + 已知类�
   assert.equal(page({ source: "other", type: "dirty", dirty: true }), null);
   assert.equal(page({ source: "manying-workbench-page", type: "save-now" }), null);
   assert.equal(page("dirty"), null);
+  assert.deepEqual(page({ source: "manying-workbench-page", type: "save", requestId: "r1", project: { tracks: [] } }),
+    { type: "save", requestId: "r1", project: { tracks: [] } });
+  assert.equal(page({ source: "manying-workbench-page", type: "save", requestId: "r1" }).project, null);
   assert.equal(page(null), null);
   assert.equal(page({ source: "manying-workbench-host", type: "save-requested", requestId: "x" }), null);
 });
@@ -543,7 +548,7 @@ test("E5 串台防护:别的窗口发来的 dirty 消息不认,关闭照旧直�
   });
 });
 
-test("E6 打开零写入:承载件不写浏览器存储、不过桥、不建会话", async () => {
+test("E6 打开零写入:承载件不写浏览器存储;save 存盘只经宿主互斥锁段(写入口唯一)", async () => {
   const storage = fakeStorage();
   await withHost({ storage }, (fx) => {
     fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
@@ -552,7 +557,9 @@ test("E6 打开零写入:承载件不写浏览器存储、不过桥、不建会�
   assert.equal(storage.map.size, 0, "打开/关闭不写 localStorage");
   const src = readFileSync(path.join(HERE, "workbench-loader.js"), "utf8");
   assert.doesNotMatch(src, /\.setItem\(/, "承载件不得写浏览器存储");
-  assert.doesNotMatch(src, /postAction\(|bridgeFetch\(|\/comfy\/bridge\//, "打开工作台是本地动作,不过桥");
+  // P3 桥面:open/save 只经 bridgeFetch(带令牌/401 重取)与可等待动作提交
+  assert.match(src, /bridgeFetch\(/, "存盘/open 走 bridgeFetch 统一鉴权口");
+  assert.match(src, /postActionAwaitable\(/, "存盘动作走可等待提交");
   assert.doesNotMatch(src, /openStageWorkflowIntoCanvas|openShotVideoWorkflowIntoCanvas/, "不另开画布/不切工作流");
 });
 

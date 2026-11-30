@@ -32,6 +32,7 @@
  */
 import { open as overlayOpen, close as overlayClose, state as overlayState } from "./stage-ui/overlay.js";
 import { myToast } from "./ui-feedback.js";
+import { bridgeFetch, postActionAwaitable } from "./bridge-action.js";
 
 export const WORKBENCH_LAYER_ID = "my-workbench";
 /** 并入版工作台页面(同源相对地址,带 project/episode 查询参数) */
@@ -47,13 +48,22 @@ export const WORKBENCH_MESSAGES = Object.freeze({
   HOST_SOURCE: "manying-workbench-host",
   /** 页面 → 宿主:未存改动状态 */
   DIRTY: "dirty",
-  /** 页面 → 宿主:存盘回执 */
+  /** 页面 → 宿主:存盘回执(P2 协议保留;P3 实际存盘走 SAVE) */
   SAVED: "saved",
   /** 宿主 → 页面:请存盘(存盘并关闭) */
   SAVE_REQUESTED: "save-requested",
   /** 页面 → 宿主:页面主动请求关闭(iframe 内的按键到不了父文档,Esc 由页面转发) */
   CLOSE_REQUEST: "close-request",
+  /** 第四期 P3:宿主 → 页面:本章上下文(open 动作现算后经 sidecar 暂存取回) */
+  CONTEXT: "context",
+  /** 第四期 P3:页面 → 宿主:存盘请求(requestId+工作台工程 JSON;宿主经文件
+   *  暂存+workbench-save 动作走宿主互斥锁,绝不走 note) */
+  SAVE: "save",
 });
+
+/** P3 上下文轮询:open 动作送达宿主到上下文暂存就绪有延迟,404 重试窗口 */
+export const CONTEXT_POLL_TIMEOUT_MS = 15000;
+export const CONTEXT_POLL_INTERVAL_MS = 600;
 
 /** 存盘请求等待回执的上限;超时=保持打开并报错 */
 export const DEFAULT_SAVE_TIMEOUT_MS = 15000;
@@ -134,6 +144,12 @@ export function readPageMessage(event, iframeWindow) {
     }
     case WORKBENCH_MESSAGES.CLOSE_REQUEST:
       return { type: WORKBENCH_MESSAGES.CLOSE_REQUEST };
+    case WORKBENCH_MESSAGES.SAVE:
+      return {
+        type: WORKBENCH_MESSAGES.SAVE,
+        requestId: String(data.requestId ?? ""),
+        project: data.project && typeof data.project === "object" ? data.project : null,
+      };
     default:
       return null;
   }
@@ -260,6 +276,34 @@ export function createWorkbenchHost(deps) {
   const win = deps.win ?? globalThis.window;
   const timers = deps.timers ?? defaultTimers;
   const toast = (message, kind) => { try { deps.feedback.toast(message, { kind }); } catch (error) { /* 提示故障不拦流程 */ } };
+  // P3 桥面(可注入;缺省=真桥):open 提交动作 + 上下文轮询 + save 文件暂存与动作
+  const bridge = deps.bridge ?? {
+    openWorkbenchAction(originProjectId, originEpisodeId) {
+      return postActionAwaitable("workbench-open", "", originProjectId, originEpisodeId);
+    },
+    async fetchContext() {
+      const deadline = Date.now() + CONTEXT_POLL_TIMEOUT_MS;
+      while (Date.now() < deadline) {
+        const response = await bridgeFetch("/comfy/bridge/workbench");
+        if (response.status === 200) return response.json();
+        if (response.status !== 404) throw new Error(`工作台上下文取数失败(HTTP ${response.status})`);
+        await new Promise((resolve) => setTimeout(resolve, CONTEXT_POLL_INTERVAL_MS));
+      }
+      throw new Error("工作台上下文暂存超时未就绪(宿主未消费 workbench-open?)");
+    },
+    async saveProject(originProjectId, originEpisodeId, project) {
+      const stash = await bridgeFetch("/comfy/bridge/workbench/project", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId: originProjectId, episodeId: originEpisodeId, project }),
+      });
+      if (stash.status === 413) throw new Error("工作台工程超过 2 MiB 上限,拒绝保存(绝不截断)");
+      if (!stash.ok) throw new Error(`工作台工程暂存失败(HTTP ${stash.status})`);
+      const { saveId } = await stash.json();
+      const action = await postActionAwaitable("workbench-save", saveId, originProjectId, originEpisodeId);
+      return { ok: true, message: typeof action?.message === "string" ? action.message : "已提交存盘" };
+    },
+  };
   let current = null; // {iframe, guard, onMessage, body, bar}
 
   const isOpen = () => shell.state().some((layer) => layer.id === WORKBENCH_LAYER_ID);
@@ -343,9 +387,48 @@ export function createWorkbenchHost(deps) {
       if (message.type === WORKBENCH_MESSAGES.DIRTY) guard.setDirty(message.dirty);
       else if (message.type === WORKBENCH_MESSAGES.SAVED) guard.handleSaved(message);
       else if (message.type === WORKBENCH_MESSAGES.CLOSE_REQUEST) close();
+      else if (message.type === WORKBENCH_MESSAGES.SAVE) {
+        // P3 存盘:工程体经文件暂存路由(≤2MiB,绝不截断)+ workbench-save 动作;
+        // 回执 postMessage 回页面。打开零写入纪律不破:写只发生在宿主互斥锁段。
+        bridge.saveProject(projectId, episodeId, message.project)
+          .then((reply) => {
+            try {
+              iframe.contentWindow?.postMessage(
+                { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.SAVED, requestId: message.requestId, ok: reply.ok, message: reply.message },
+                targetOrigin(),
+              );
+            } catch (error) { /* stub 容错 */ }
+          })
+          .catch((error) => {
+            try {
+              iframe.contentWindow?.postMessage(
+                { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.SAVED, requestId: message.requestId, ok: false, message: error?.message || String(error) },
+                targetOrigin(),
+              );
+            } catch (inner) { /* stub 容错 */ }
+          });
+      }
     };
     win.addEventListener("message", onMessage);
     iframe.addEventListener("load", () => { try { iframe.focus(); } catch (error) { /* stub 容错 */ } });
+    // P3 上下文管线:open 动作(宿主现算+暂存)→ 轮询取 → postMessage 给页面
+    // (fire-and-forget;失败走 toast,页面保持空态可读)
+    if (projectId && episodeId) {
+      void (async () => {
+        try {
+          await bridge.openWorkbenchAction(projectId, episodeId);
+          const context = await bridge.fetchContext();
+          try {
+            iframe.contentWindow?.postMessage(
+              { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.CONTEXT, context },
+              targetOrigin(),
+            );
+          } catch (error) { /* stub 容错 */ }
+        } catch (error) {
+          toast(`工作台上下文就绪失败(${error?.message || error})`, "error");
+        }
+      })();
+    }
 
     current = { iframe, guard, onMessage, body: null, bar: null };
     const handle = shell.open({

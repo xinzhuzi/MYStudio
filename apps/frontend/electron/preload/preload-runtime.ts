@@ -328,6 +328,11 @@ contextBridge.exposeInMainWorld('remotionQueue', {
   },
 })
 
+contextBridge.exposeInMainWorld('comfyWorkbench', {
+  bridgeAction: (payload: { kind: string; note: string; originProjectId: string; originEpisodeId: string }): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('comfy-workbench:bridge-action', payload) as Promise<{ ok: boolean; message: string }>,
+})
+
 contextBridge.exposeInMainWorld('remotionStudio', {
   ensureSession: async (request: RemotionStudioEnsureSessionRequest): Promise<RemotionStudioEnsureSessionReply> => {
     const result = validateRemotionStudioEnsureSessionReply(

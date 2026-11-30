@@ -10,9 +10,12 @@ cursor 轮询消费、ack 清理;执行仍在宿主既有批量钩子(零新语�
 """
 from __future__ import annotations
 
+import json
+import re
 import threading
 import time
 import uuid
+from pathlib import Path
 
 _LOCK = threading.Lock()
 _STATE: dict = {"actions": [], "nextId": 1, "queueId": uuid.uuid4().hex}
@@ -51,6 +54,11 @@ ALLOWED_KINDS = (
     "compare-frames",             # 单镜对比两帧(note=shotId)
     "compare-video",              # 单镜对比上一版(note=shotId)
     "set-audio-mix",              # 单镜混音选择(note=shotId|value)
+    # 第四期 P3:后期制作工作台画布内打开与存盘
+    # (open:note 空=按动作的 origin 取章;save:note=workbench 暂存 saveId;
+    #  工程体不经 note——2000 字上限会截断,走 /comfy/bridge/workbench/project 文件暂存)
+    "workbench-open",             # 打开工作台(note 空;宿主现算上下文推 sidecar 暂存)
+    "workbench-save",             # 工作台存盘(note=saveId;宿主取暂存件校验后追加修订)
 )
 CAP = 20
 
@@ -58,6 +66,8 @@ CAP = 20
 DEDUPE_EXEMPT_KINDS = frozenset({
     "view-doc", "edit-doc", "open-shot-video",
     "open-shot-image", "compare-frames", "compare-video",
+    # P3:每次打开/每次存盘都必须送达(save 的 note=不同 saveId,去重会吞存盘)
+    "workbench-open", "workbench-save",
 })
 
 
@@ -126,3 +136,91 @@ def reset_for_tests() -> None:
         _STATE["actions"] = []
         _STATE["nextId"] = 1
         _STATE["queueId"] = uuid.uuid4().hex
+        _STATE.pop("workbenchContext", None)
+        _STATE.pop("workbenchContextStashedAt", None)
+
+
+# ── 第四期 P3:工作台上下文暂存(内存) ──────────────────────────────────────
+# 宿主现算上下文(含整份章节工程,可达百 KB 级)后推到 sidecar;页面 GET
+# /comfy/bridge/workbench 轮询取。工程体不经动作 note(2000 字上限会截断,F4)。
+# 单会话覆盖式:再次 open 覆盖上一章的暂存(同刻只有一个工作台会话)。零存盘写
+# ——章节数据的存盘只由宿主互斥锁段写入(P0 铁律)。
+
+_CONTEXT_KEYS_REQUIRED = ("originProjectId", "originEpisodeId", "baseRevision", "chapterProject", "mediaUrls", "updatedAt")
+
+
+def stash_workbench_context(context: dict) -> None:
+    if not isinstance(context, dict):
+        raise ValueError("工作台上下文必须是 JSON 对象")
+    missing = [key for key in _CONTEXT_KEYS_REQUIRED if key not in context]
+    if missing:
+        raise ValueError(f"工作台上下文缺字段: {'/'.join(missing)}")
+    project = context["chapterProject"]
+    if not isinstance(project, dict):
+        raise ValueError("工作台上下文的 chapterProject 必须是章节工程 JSON 对象")
+    if str(project.get("projectId") or "") != str(context["originProjectId"])         or str(project.get("episodeId") or "") != str(context["originEpisodeId"]):
+        raise ValueError("工作台上下文的章节工程与来源项目/章不一致")
+    with _LOCK:
+        _STATE["workbenchContext"] = dict(context)
+        _STATE["workbenchContextStashedAt"] = int(time.time() * 1000)
+
+
+def read_workbench_context() -> dict | None:
+    with _LOCK:
+        context = _STATE.get("workbenchContext")
+        return dict(context) if isinstance(context, dict) else None
+
+
+# ── 第四期 P3:工作台工程体暂存(文件,原子写;宿主按 saveId 取件) ─────────────
+# 页面 POST /comfy/bridge/workbench/project(≤2MiB,超限 413 绝不截断)→ 原子落
+# <comfyui-home>/bridge-inbox/workbench/<saveId>.json → 回 saveId;页面发
+# workbench-save 动作(note=saveId),宿主取件并校验项目/章一致后追加修订。
+# 幂等:同一 saveId 重复提交=同内容覆写同一文件,宿主消费一次后摘除,第二次
+# workbench-save 找不到件即回执「已应用」,不落第二个修订版。
+
+WORKBENCH_PROJECT_MAX_BYTES = 2 * 1024 * 1024
+_WORKBENCH_STASH_DIR = "workbench"
+
+
+def _workbench_stash_dir() -> Path:
+    from comfyui import manifest as cm
+    directory = cm.comfy_home() / "bridge-inbox" / _WORKBENCH_STASH_DIR
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def stash_workbench_project(payload: dict) -> dict:
+    from comfyui.bridge_inbox import _write_atomic
+    if not isinstance(payload, dict):
+        raise ValueError("工作台工程体必须是 JSON 对象")
+    project = payload.get("project")
+    if not isinstance(project, dict):
+        raise ValueError("工作台工程体缺 project(JSON 对象)")
+    project_id = str(payload.get("projectId") or "")
+    episode_id = str(payload.get("episodeId") or "")
+    if not project_id or not episode_id:
+        raise ValueError("工作台工程体缺 projectId/episodeId")
+    if str(project.get("projectId") or "") != project_id         or str(project.get("episodeId") or "") != episode_id:
+        raise ValueError("工作台工程体与 projectId/episodeId 不一致")
+    serialized = json.dumps(payload, ensure_ascii=False)
+    if len(serialized.encode("utf-8")) > WORKBENCH_PROJECT_MAX_BYTES:
+        raise ValueError(f"工作台工程体 {len(serialized.encode('utf-8'))} 字节超过上限 {WORKBENCH_PROJECT_MAX_BYTES}(绝不截断)")
+    save_id = uuid.uuid4().hex
+    target = _workbench_stash_dir() / f"{save_id}.json"
+    with _LOCK:
+        _write_atomic(target, payload)
+    return {"saveId": save_id, "bytes": len(serialized.encode("utf-8"))}
+
+
+def read_workbench_project(save_id: str) -> dict | None:
+    """宿主按 saveId 取暂存工程体;消费后摘除(重复 workbench-save=幂等空回执)。"""
+    if not isinstance(save_id, str) or not re.fullmatch(r"[0-9a-f]{32}", save_id or ""):
+        raise ValueError("工作台暂存 saveId 无效")
+    target = _workbench_stash_dir() / f"{save_id}.json"
+    with _LOCK:
+        try:
+            payload = json.loads(target.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        target.unlink(missing_ok=True)
+    return payload if isinstance(payload, dict) else None

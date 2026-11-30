@@ -271,6 +271,24 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           "keyframe-extract": [actions?.onKeyframeExtract],
           "set-audio-mix": [actions?.onSetAudioMix],
         };
+        // 第四期 P3:工作台打开/存盘(宿主件;不经 sidebarActions 钩——动作自带
+        // origin 身份,note=saveId 透传;打开零写入,存盘走宿主互斥锁)
+        if (item.kind === "workbench-open" || item.kind === "workbench-save") {
+          const electronAPI = (window as unknown as {
+            electronAPI?: { comfyWorkbench?: { bridgeAction: (payload: { kind: string; note: string; originProjectId: string; originEpisodeId: string }) => Promise<{ ok: boolean; message: string }> } };
+          }).electronAPI;
+          if (!electronAPI?.comfyWorkbench) return undefined;
+          return () => electronAPI.comfyWorkbench!.bridgeAction({
+            kind: item.kind,
+            note: item.note || "",
+            originProjectId: item.originProjectId ?? "",
+            originEpisodeId: item.originEpisodeId ?? "",
+          }).then((reply) => {
+            if (reply?.message) toast.info(reply.message);
+          }).catch((error: unknown) => {
+            toast.error(error instanceof Error ? error.message : "工作台动作执行失败");
+          });
+        }
         const [handler, message] = handlers[item.kind] ?? [];
         if (handler) return () => {
           if (message) toast.info(message);

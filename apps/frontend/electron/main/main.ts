@@ -1,3 +1,4 @@
+import {BrowserWindow} from "electron";
 import {bindRuntimeControllerRoots, getStorageBasePath, getMediaRoot, getSkillsRoot, getAssetsRoot, projectLocationStore, scheduleAutoClean} from "./main-paths";
 import {blessedDialogPaths, getDataDir, isStudioSourcePathAllowed, projectRootFor, readImageSource} from "./main-paths";
 import {ensureStudioSkillsAvailableAtStartup, resolveReferenceAudioSourcePath, resolveStudioSourcePath} from "./main-paths";
@@ -6,6 +7,7 @@ import {createDiagnosticsOperationId, diagnosticsFetchBytes, diagnosticsFetchJso
 import {bindHostedStudioRuntime, disposeHostedStudio, hostedStudioIpc, persistStudioEditingRevision} from "./main-hosted-studio";
 import {isBackgroundSmoke, MAIN_DIST, RENDERER_DIST} from "./main-env";
 import {bindWindowRuntime, createWindow, getWin, setDisposeRemotionRuntime, setStopComfyCloudRelay, setStopImageGenSidecar, stopLocalSidecars, typedPackageMetadata} from "./main-window";
+import {bindWorkbenchChapterRuntime, bindWorkbenchBroadcastWindows, registerWorkbenchChapterIpcHandlers} from "./main-workbench-chapter";
 import { COMFY_CLOUD_RELAY_ENV, createComfyCloudRelay } from "../ipc/ai/comfy-cloud-relay";
 import { comfyApiTakeoverEnv } from "../ipc/ai/comfy-api-takeover";
 import {bindNativeBridgeRuntime, buildManagedVideoUseChapterRun, nativeStudioQueueBridge} from "./main-native-bridge";
@@ -355,6 +357,10 @@ const imageGenRuntimeController = createImageGenRuntimeController({
 })
 const imageGenIpc = registerImageGenIpcHandlers({ controller: imageGenRuntimeController })
 setStopImageGenSidecar(() => imageGenRuntimeController.stop())
+// 第四期 P3:后期制作工作台宿主件(sidecar 控制令牌 + editingUpdated 广播窗清单 + IPC)
+bindWorkbenchChapterRuntime({ getControlToken: () => imageGenRuntimeController.getControlToken() })
+bindWorkbenchBroadcastWindows(() => BrowserWindow.getAllWindows())
+registerWorkbenchChapterIpcHandlers()
 
 // 漫影云中继(09-10 云端收编):引擎「漫影 云端生图」节点 → 127.0.0.1:17596
 // → 渲染层既有云链单源(generateImage)。ComfyUI 自带云端 API 节点/登录随

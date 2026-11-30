@@ -285,3 +285,71 @@ vitest 全量的 4 败,逐条归属:
 `.tmp/p1rev-*1130.log`(读数随提交)。全量 vitest 与 test:workflow 的既有红项(评审台账①②)未变,仍归他会话/
 HEAD 既有。remotion:versions 与白名单五件接线两项**候裁未动**(评审【需裁】);Windows `.mjs` MIME 风险
 (Python<3.12)已按评审要求记录于本档 §3 与 deviations,待进 C23 清单(清单维护在 P6 详设,本阶段不动)。
+
+## 12. P3 素材喂入与章节工程双向翻译(1130 P3 施工记录)
+
+### 12.1 开工第一步结论(详设点名):runAutoEditingDraft 无付费无长耗时
+
+`apps/frontend/lib/studio/editing/auto-editing-engine.ts:9-219` 全文实读:整条链是纯确定性计算
+(快照哈希+adapter+arranger+validator);唯一外部钩是 `input.generateProposals`(AI 提案,
+auto-editing-engine.ts:151-205,失败仅记 warning 不炸)——而 `buildChapterEditingProject`
+(chapter-editing-pipeline.ts:45-85)不传该钩,即宿主内存初始稿构建**零付费、零长耗时**。
+宿主内存初始稿因此不落盘、不触发付费;`storyboardBlocker` 前置(旧页 useEditingWorkbenchActions)
+在宿主面等价于 adapter preflight 失败→fail-closed 可读报错。
+
+### 12.2 落地面(三层)
+
+- **翻译器** `apps/frontend/lib/studio/workbench-chapter/`(零外部依赖,页面/宿主/测试三方直引):
+  forward(C17 探针口径补全:轨序换轴、字幕镜 volume/muted 保留名、storyboardImage/asset
+  fail-closed 逐件点名、素材白名单映射缺失即拒)、forward-clip(单片段共用,杜绝打开/比对
+  两份口径)、backward(基线为底重建:存活 id/evidence/transform/envelope/subtitle/stale/
+  renderSettings/proposals 逐字取基线;us 未动字段取基线原值不因帧取整漂移;闭集外差异
+  ——变速/变换/换卡/跨轨/增删轨/改轨名/字幕文本/fit——逐项 fail-closed 可读拒;转场/特效
+  引用被删片段剔除并计数;失效提案窗口剔除计数;特效窗口随片段走 panZoom/speed 精确
+  跟随);samples 两份(2026-07 契约合成回归样本——真样在 App 数据不拷入仓,键集已对真样
+  逐一核对;现行契约样本 storyboardVideo+完整 Remotion evidence+转场+特效+提案)。
+- **sidecar**:bridge_actions 两 kind(open/save,均豁免去重——save 的 note=不同 saveId,
+  去重会吞存盘)+ 三路由(context 推/取=内存暂存;project POST≤2MiB 超限 413 绝不截断、
+  原子落盘 bridge-inbox/workbench/<saveId>.json;GET project?saveId=取件即摘除=幂等)。
+- **宿主** main-workbench-chapter.ts(+pure 零依赖面):open=存盘工程或内存初始稿
+  +MediaBridgeServer 单会话(再次打开吊销上一会话)+ context 推 sidecar;save=sidecar GET
+  取件(摘除)→身份一致校验→冲突判定(基线过期即拒、存盘当前值不动)→backward 回译→
+  validateEditingProject→互斥锁追加修订(withFileStorageMutationLock,create/update 双
+  分支,persistStudioEditingRevision 同纪律)→广播 editingUpdated→关闭 Studio 会话。
+- **节点包/页面**:bridge-action.js 加 postActionAwaitable(既有 postAction 不变;
+  BRIDGE_URL 的 window 取值加 typeof 守卫使 node --test 可直跑);workbench-loader
+  消息协议加 CONTEXT/SAVE,open 动作→轮询上下文→postMessage 给页面,save 由页面
+  SAVE 消息经 loader 走文件暂存+可等待动作提交(工程体绝不走 note);页面 bridge.ts
+  (postMessage 面,零 fetch)、mediaSrc(绝对 http(s) 直用/相对走 staticFile)、
+  LibraryPanel(本章素材白名单列表+点击上轨,可译闭集内新增)、App(上下文载入前向
+  翻译+脏状态=撤销栈偏离保存基线+守卫存盘回执条)。
+
+### 12.3 AC-P3 读数(全部机器例,日志 .tmp/p3-*.log)
+
+- ①全字段往返零差异:两份样本 deepDiff 仅豁免 updatedAt/revision → 0 差异;非帧对齐 us
+  零编辑往返逐 us 相等(不漂移);回译产物 validateEditingProject 过。
+- ②编辑用例:移动/裁剪/删除/音量静音/白名单新增(视频+音频)各一例——回译后
+  validateEditingProject 与 compileTimelineRenderPlan 双过;存活 clip 的 id/evidence 不变;
+  转场引用一致(删 clip-02 → transition-1 剔除计数 1)。
+- ③fail-closed:变速/不透明度/位移/字幕文本/fit/跨轨/新增轨/外来片段/白名单外素材/
+  新增字幕卡/forward storyboardImage/未登记素材——逐例可读拒(机器例)。
+- ④存盘竞争:基线过期(4≠3)拒且存盘不动(resolveWorkbenchSaveConflict + 宿主 save 前置
+  判定,机器例 main-workbench-chapter-pure.test.ts 7 例);同 saveId 幂等(sidecar 取件即
+  摘除 test_bridge_actions ReadConsumes + 宿主 404 空回执,双半边)。
+- ⑤铁律:>2000 字工程体完整到达(4000 字 pad 往返字节相等,F4 回归例);节点包与
+  sidecar 零存盘写——写入口唯一=persistWorkbenchEditingRevision 互斥锁段(loader E6
+  改钉:不写存储+只经 bridgeFetch/postActionAwaitable);sidecar 暂存目录 monkeypatch
+  到 tmp 隔离。
+
+### 12.4 详设偏差(P3 如实)
+
+- 详设白名单含 studio/index.tsx「sidebarActions 新钩」:实读接线发现 workbench-open/save
+  动作的发起方是工作台页面自身(经 loader 动作队列),不经侧栏——动作在
+  ComfyCanvasStudio.handlerFor 直派宿主件(等效收口、更短链路),index.tsx 未加钩。
+- 详设 mediaUrls「关工作台即吊销」:P3 无 workbench-close kind(白名单闭合),落法=再次
+  打开惰性吊销上一会话 + App 退出随 disposeHostedStudio 收口;显式关闭信号待 P5a。
+- AC-P3「C17 的 2026-07 件」以同契约合成样本落地(真样=用户 App 数据,不拷入公开仓;
+  键集核对记录在 samples.ts 头注)。
+- proposals 逐字保留(F3)在「窗口仍有效」前提下成立:目标片段被删/被移出提案窗的
+  失效提案剔除并计数(留无效提案=validateEditingProject 恒红)——F3 精神的落实口径,
+  回执可见。

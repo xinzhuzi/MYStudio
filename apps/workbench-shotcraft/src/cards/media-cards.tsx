@@ -3,6 +3,11 @@ import React from "react";
 import { AbsoluteFill, Audio, OffthreadVideo, staticFile } from "remotion";
 import type { CardDef } from "./types";
 
+/** 素材地址解析(P3):本章素材白名单给出的是 media bridge capability URL
+ *  (绝对 http(s))——原样直用;相对路径才落 staticFile(节点包静态基准)。 */
+const mediaSrc = (file: string) =>
+  /^https?:\/\//i.test(file) ? file : staticFile(file);
+
 // —— 媒体卡：视频 / 音频文件直接上轨——
 // 视频/音频卡 kind:"video"/"audio"：裁入=trimBefore、变速=playbackRate（不能包 Freeze，会掐死原生播放）
 
@@ -18,7 +23,7 @@ const VideoClip: React.FC<{
   return (
     <AbsoluteFill style={{ background: "#000" }}>
       <OffthreadVideo
-        src={staticFile(file)}
+        src={mediaSrc(file)}
         trimBefore={Math.round(inOffset)}
         playbackRate={speed}
         muted={muted}
@@ -58,7 +63,7 @@ const AudioClip: React.FC<{ file?: string; volume?: number; inOffset?: number; s
     if (!file) return null;
     return (
       <Audio
-        src={staticFile(file)}
+        src={mediaSrc(file)}
         volume={volume}
         trimBefore={Math.round(inOffset)}
         playbackRate={speed}

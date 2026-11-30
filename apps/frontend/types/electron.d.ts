@@ -637,6 +637,10 @@ declare global {
       canSwitchProject?: (toProjectId: string) => Promise<RemotionQueueSwitchReply>;
       onJob: (listener: (notification: RemotionQueueNotification) => void) => () => void;
     };
+    comfyWorkbench?: {
+      bridgeAction: (payload: { kind: string; note: string; originProjectId: string; originEpisodeId: string }) =>
+        Promise<{ ok: boolean; message: string }>;
+    };
     remotionStudio?: {
       ensureSession: (request: RemotionStudioEnsureSessionRequest) => Promise<RemotionStudioEnsureSessionReply>;
       closeSession: (projectId: string) => Promise<{ status: "closed"; projectId: string }>;

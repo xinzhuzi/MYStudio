@@ -57,6 +57,9 @@ from .pipeline import PipelineError, generate_image
 # electron main 生成 UUID 存 userData、spawn 时经本 env 注入)。缺失=fail-closed,
 # 一切鉴权路由全拒——公开仓库里不再存在任何可用令牌字面量。
 LOCAL_TOKEN_ENV = "MANYING_LOCAL_IMAGE_TOKEN"
+
+# 第四期 P3:工作台工程体暂存上限(2 MiB;超限 413 绝不截断)与暂存目录名
+WORKBENCH_PROJECT_MAX_BYTES = 2 * 1024 * 1024
 # bridge 回写令牌单源(swap 阶段1 原为双侧固定串+启动 assert 防漂移):
 # comfyui/bridge_contract.BRIDGE_TOKEN 现与本函数读同一 env 变量,
 # 单源即 env 名,双侧各改各的 env 名=回写全拒,天然自暴露。
@@ -521,6 +524,17 @@ class Handler(BaseHTTPRequestHandler):
             request_runtime_shutdown()
             self._send_json({"ok": True, "shutdown": True}, HTTPStatus.OK)
             return
+        # 第四期 P3:工作台工程体上限 2 MiB——读体前按 Content-Length 拒 413,
+        # 绝不截断(F4:工程体不经动作 note,走本路由文件暂存)。
+        if path == "/comfy/bridge/workbench/project":
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length > WORKBENCH_PROJECT_MAX_BYTES:
+                self._send_error_json(
+                    413,
+                    f"工作台工程体 {length} 字节超过上限 {WORKBENCH_PROJECT_MAX_BYTES}(绝不截断,拒绝保存)",
+                    "bridge-workbench-project-too-large",
+                )
+                return
         try:
             payload = self._read_json()
         except ValueError as exc:
@@ -1107,6 +1121,55 @@ class Handler(BaseHTTPRequestHandler):
                     "deleted": bridge_actions.ack(queue_id=payload.get("queueId"), ids=ids),
                     "ackMode": "exact",
                 })
+                return
+            if method == "POST" and path == "/comfy/bridge/workbench/context":
+                # 第四期 P3:宿主现算工作台上下文后推到 sidecar 暂存(内存,单会话
+                # 覆盖式);页面 GET /comfy/bridge/workbench 轮询取。项目体不经动作
+                # note(2000 字上限会截断,F4)。
+                from comfyui import bridge_actions
+                try:
+                    bridge_actions.stash_workbench_context(payload)
+                except ValueError as exc:
+                    self._send_error_json(400, str(exc), "bridge-workbench-context-invalid")
+                    return
+                self._send_json({"stashed": True})
+                return
+            if method == "GET" and path == "/comfy/bridge/workbench":
+                # 页面轮询取上下文(令牌鉴权同其余 bridge 路由);无暂存=404 语义
+                from comfyui import bridge_actions
+                context = bridge_actions.read_workbench_context()
+                if context is None:
+                    self._send_error_json(404, "工作台上下文未暂存(先从节点打开工作台)", "bridge-workbench-context-missing")
+                    return
+                self._send_json(context)
+                return
+            if method == "POST" and path == "/comfy/bridge/workbench/project":
+                # 页面存盘:工程体 JSON(≤2 MiB,超限 413 绝不截断)→ 原子落盘
+                # <comfyui-home>/bridge-inbox/workbench/<saveId>.json → 回 saveId;
+                # 页面随后发 workbench-save 动作(note=saveId),宿主取件校验后追加修订。
+                from comfyui import bridge_actions
+                try:
+                    reply = bridge_actions.stash_workbench_project(payload)
+                except ValueError as exc:
+                    code = "bridge-workbench-project-too-large" if "超过" in str(exc) else "bridge-workbench-project-invalid"
+                    self._send_error_json(413 if "超过" in str(exc) else 400, str(exc), code)
+                    return
+                self._send_json(reply)
+                return
+            if method == "GET" and path == "/comfy/bridge/workbench/project":
+                # 第四期 P3:宿主按 saveId 取暂存工程体(取件即摘除=同 saveId 重复
+                # workbench-save 幂等空回执,AC-P3 ④);404=件不存在(已消费/无此件)
+                from comfyui import bridge_actions
+                save_id = q("saveId")
+                try:
+                    payload = bridge_actions.read_workbench_project(save_id)
+                except ValueError as exc:
+                    self._send_error_json(400, str(exc), "bridge-workbench-project-invalid")
+                    return
+                if payload is None:
+                    self._send_error_json(404, "工作台暂存件不存在(已消费或未提交)", "bridge-workbench-project-missing")
+                    return
+                self._send_json(payload)
                 return
             if method == "POST" and path == "/comfy/bridge/writebacks/ack":
                 ids = payload.get("ids")

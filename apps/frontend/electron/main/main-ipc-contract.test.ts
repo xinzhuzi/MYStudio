@@ -54,6 +54,7 @@ chapter-qc-submit-human-review
 chapter-qc-submit-semantic
 chapter-qc-submit-vision-preflight
 comfy-cloud-relay-response
+comfy-workbench:bridge-action
 diagnostics-log-clear
 diagnostics-log-export-bundle
 diagnostics-log-get-info
@@ -260,6 +261,9 @@ const NAMED_IPC_CHANNELS = {
   "SECURE_STORAGE_IPC_CHANNELS.isAvailable": "secure-storage-is-available",
   SHOT_KEYFRAME_EXTRACT_CHANNEL: "shot-keyframe-extract",
   SHOT_VIDEO_PROBE_CHANNEL: "shot-video-probe",
+  // 第四期 P3:后期制作工作台桥动作(宿主件 main-workbench-chapter.ts 注册;
+  // 页面经 preload.comfyWorkbench 单通道 invoke)
+  WORKBENCH_BRIDGE_ACTION_CHANNEL: "comfy-workbench:bridge-action",
 } as const;
 
 function listTypeScriptFiles(root: string): string[] {

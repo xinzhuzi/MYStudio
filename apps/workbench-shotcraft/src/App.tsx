@@ -1,7 +1,7 @@
 // 本件并入漫影工作室时已修改(来源、许可证与改动清单见包根 ATTRIBUTION-workbench.md)。
 // 1130 复核:摘除上游 dev-server 导出死路(ExportButton /api/export×3)与「导出 JSON」
 // 浏览器下载出口——P0 过桥纪律(页面零裸 fetch、工程不经浏览器外发),导出归 P4 双通道。
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { LibraryPanel } from "./panels/LibraryPanel";
 import { Inspector } from "./panels/Inspector";
 import { PreviewPanel } from "./preview/PreviewPanel";
@@ -9,6 +9,7 @@ import { Timeline } from "./timeline/Timeline";
 import { useStore } from "./store";
 import { seekTo, togglePlay } from "./playerRef";
 import { applyLocaleToDocument, LOCALES, useLocale, useT, type Locale } from "./i18n";
+import { attachPageBridge, type ChapterContext } from "./bridge";
 
 const isEditable = (el: EventTarget | null) =>
   el instanceof HTMLElement &&
@@ -71,6 +72,10 @@ export const App: React.FC = () => {
   const locale = useLocale((s) => s.locale);
   const setLocale = useLocale((s) => s.setLocale);
   useEffect(() => applyLocaleToDocument(locale), [locale]);
+  // P3 桥:上下文载入/存盘回执/脏状态(工作台工程数据只经宿主桥进出)
+  const [context, setContext] = useState<ChapterContext | null>(null);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const lastSavedPastLength = useRef(0);
   const project = useStore((s) => s.project);
   const undo = useStore((s) => s.undo);
   const redo = useStore((s) => s.redo);
@@ -81,6 +86,40 @@ export const App: React.FC = () => {
   const [libW, setLibW] = usePanelSize("manying.workbench.panel.lib-w", 224);
   const [inspW, setInspW] = usePanelSize("manying.workbench.panel.insp-w", 300);
   const [tlH, setTlH] = usePanelSize("manying.workbench.panel.tl-h", 264);
+
+  useEffect(() => {
+    const bridge = attachPageBridge({
+      onContext: (ctx) => {
+        setContext(ctx);
+        // 载入本章工程:撤销栈清零(上下文载入不是用户编辑),脏基线归零
+        useStore.setState({ project: ctx.project, past: [], future: [], selectedClipId: null, playhead: 0 });
+        lastSavedPastLength.current = 0;
+      },
+      onSaved: (reply) => {
+        setSaveMessage(reply.ok ? reply.message || "已保存" : `存盘失败:${reply.message}`);
+        if (reply.ok) {
+          lastSavedPastLength.current = useStore.getState().past.length;
+          useStore.setState({ past: [], future: [] });
+        }
+      },
+      onSaveRequested: (requestId) => {
+        // 守卫存盘路径:同 requestId 回发 SAVE(整份工作台工程;宿主互斥锁落盘)
+        const project = useStore.getState().project;
+        if (!project) return;
+        bridgeRef.current?.sendSave(requestId, project);
+      },
+    });
+    bridgeRef.current = bridge;
+    return bridge.detach;
+  }, []);
+  const bridgeRef = useRef<ReturnType<typeof attachPageBridge> | null>(null);
+  // 脏状态:撤销栈深度偏离保存基线即报宿主守卫
+  const past = useStore((s) => s.past.length);
+  const future = useStore((s) => s.future.length);
+  useEffect(() => {
+    const dirty = past !== lastSavedPastLength.current || future > 0;
+    bridgeRef.current?.sendDirty(dirty);
+  }, [past, future]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -136,6 +175,7 @@ export const App: React.FC = () => {
         <button className="btn" disabled={!canRedo} onClick={redo} title={t("redo.title")}>
           {t("redo")}
         </button>
+        {saveMessage && <span className="save-note dim">{saveMessage}</span>}
         <span className="tl-sep" />
         <select
           className="btn"
@@ -152,7 +192,7 @@ export const App: React.FC = () => {
 
       <main className="main">
         <div className="panel-wrap" style={{ width: libW }}>
-          <LibraryPanel />
+          <LibraryPanel mediaUrls={context?.mediaUrls} />
         </div>
         <div
           className="splitter v"

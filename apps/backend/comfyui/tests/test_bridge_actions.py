@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 
 import pytest
 
@@ -288,3 +289,132 @@ def test_note_roundtrip_and_dedup_update():
     listed = bridge_actions.list_since(0)["items"]
     assert len(listed[0]["note"]) == 2000
     bridge_actions.reset_for_tests()
+
+# ── 第四期 P3:工作台桥动作与工程体暂存(AC-P3 ③④⑤ 的 sidecar 面) ─────────────
+
+def _fake_stash_dir(tmp_path):
+    """monkeypatch 替身:对齐真实 _workbench_stash_dir 的 mkdir 副作用。"""
+    directory = tmp_path / "workbench"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+class TestWorkbenchKinds:
+    def test_open_save_are_allowed_kinds(self):
+        assert "workbench-open" in bridge_actions.ALLOWED_KINDS
+        assert "workbench-save" in bridge_actions.ALLOWED_KINDS
+
+    def test_open_not_deduped(self):
+        first = bridge_actions.submit("workbench-open", origin_project_id="project-a", origin_episode_id="episode-1")
+        second = bridge_actions.submit("workbench-open", origin_project_id="project-a", origin_episode_id="episode-1")
+        assert first["duplicate"] is False
+        assert second["duplicate"] is False
+
+    def test_save_not_deduped_even_same_chapter(self):
+        # 每次存盘 note=不同 saveId:同 kind 同章去重会吞存盘,必须豁免
+        first = bridge_actions.submit("workbench-save", "a" * 32, origin_project_id="project-a", origin_episode_id="episode-1")
+        second = bridge_actions.submit("workbench-save", "b" * 32, origin_project_id="project-a", origin_episode_id="episode-1")
+        assert first["duplicate"] is False
+        assert second["duplicate"] is False
+
+
+class TestWorkbenchProjectStash:
+    def _payload(self, project_id="proj-1", episode="chapter-001", pad=""):
+        return {
+            "projectId": project_id,
+            "episodeId": episode,
+            "project": {
+                "projectId": project_id,
+                "episodeId": episode,
+                "name": "工作台工程",
+                "tracks": [],
+                "clips": [],
+                # >2000 字的填充:F4 回归例——工程体完整到达,不经 note 截断
+                "pad": pad,
+            },
+        }
+
+    def test_stash_returns_save_id_and_writes_atomically(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(bridge_actions, "_workbench_stash_dir", lambda: _fake_stash_dir(tmp_path))
+        reply = bridge_actions.stash_workbench_project(self._payload())
+        assert set(reply) == {"saveId", "bytes"}
+        target = tmp_path / "workbench" / f"{reply['saveId']}.json"
+        assert target.is_file()
+        stored = json.loads(target.read_text(encoding="utf-8"))
+        assert stored["projectId"] == "proj-1"
+        assert not list(tmp_path.glob("*.tmp"))  # 原子写无临时残留
+
+    def test_body_over_2000_chars_arrives_intact(self, tmp_path, monkeypatch):
+        # AC-P3 ⑤:F4 回归例——>2000 字的工作台工程体完整到达(动作 note 通道会截断,
+        # 文件暂存通道不许)
+        pad = "章" * 4000
+        monkeypatch.setattr(bridge_actions, "_workbench_stash_dir", lambda: _fake_stash_dir(tmp_path))
+        reply = bridge_actions.stash_workbench_project(self._payload(pad=pad))
+        target = tmp_path / "workbench" / f"{reply['saveId']}.json"
+        stored = json.loads(target.read_text(encoding="utf-8"))
+        assert stored["project"]["pad"] == pad
+
+    def test_identity_mismatch_rejected(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(bridge_actions, "_workbench_stash_dir", lambda: _fake_stash_dir(tmp_path))
+        payload = self._payload(project_id="proj-1")
+        payload["project"]["projectId"] = "proj-2"  # 信封与工程体身份错配
+        with pytest.raises(ValueError, match="不一致"):
+            bridge_actions.stash_workbench_project(payload)
+
+    def test_missing_project_rejected(self, tmp_path, monkeypatch):
+        with pytest.raises(ValueError, match="project"):
+            bridge_actions.stash_workbench_project({"projectId": "proj-1", "episodeId": "chapter-001"})
+
+    def test_over_2mib_rejected_never_truncated(self, tmp_path, monkeypatch):
+        huge = self._payload(pad="x" * bridge_actions.WORKBENCH_PROJECT_MAX_BYTES)
+        with pytest.raises(ValueError, match="超过"):
+            bridge_actions.stash_workbench_project(huge)
+        assert list((tmp_path / "workbench").glob("*.json")) == []
+
+    def test_read_consumes_stash_idempotent(self, tmp_path, monkeypatch):
+        # AC-P3 ④(sidecar 半边):同一 saveId 的重复 workbench-save 只能落一个修订版
+        # ——宿主第一次取件即摘除,第二次取件得 None(空回执),不重复消费
+        reply = bridge_actions.stash_workbench_project(self._payload())
+        first = bridge_actions.read_workbench_project(reply["saveId"])
+        assert first is not None and first["projectId"] == "proj-1"
+        assert bridge_actions.read_workbench_project(reply["saveId"]) is None
+
+    def test_read_rejects_malformed_save_id(self, tmp_path, monkeypatch):
+        with pytest.raises(ValueError, match="saveId 无效"):
+            bridge_actions.read_workbench_project("../escape")
+
+
+class TestWorkbenchContextStash:
+    def _context(self, project_id="proj-1", episode="chapter-001"):
+        return {
+            "originProjectId": project_id,
+            "originEpisodeId": episode,
+            "baseRevision": 3,
+            "chapterProject": {"projectId": project_id, "episodeId": episode, "revision": 3},
+            "chapterAudio": [],
+            "mediaUrls": [{"path": "/a.mp4", "url": "http://127.0.0.1:1/m/a", "kind": "video", "label": "a"}],
+            "updatedAt": 123,
+        }
+
+    def test_push_then_read_roundtrip(self):
+        bridge_actions.stash_workbench_context(self._context())
+        assert bridge_actions.read_workbench_context()["baseRevision"] == 3
+
+    def test_missing_fields_rejected(self):
+        with pytest.raises(ValueError, match="缺字段"):
+            bridge_actions.stash_workbench_context({"originProjectId": "p"})
+
+    def test_identity_mismatch_rejected(self):
+        context = self._context(project_id="proj-1")
+        context["chapterProject"]["projectId"] = "proj-9"
+        with pytest.raises(ValueError, match="不一致"):
+            bridge_actions.stash_workbench_context(context)
+
+    def test_overwrite_semantics_single_session(self):
+        bridge_actions.stash_workbench_context(self._context(episode="chapter-001"))
+        bridge_actions.stash_workbench_context(self._context(episode="chapter-002"))
+        assert bridge_actions.read_workbench_context()["originEpisodeId"] == "chapter-002"
+
+    def test_empty_read_is_none(self):
+        bridge_actions.reset_for_tests()
+        assert bridge_actions.read_workbench_context() is None
