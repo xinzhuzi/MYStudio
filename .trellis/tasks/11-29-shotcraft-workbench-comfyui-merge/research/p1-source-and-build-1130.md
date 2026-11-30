@@ -36,13 +36,13 @@ $ cd apps/workbench-shotcraft && npm run build      # 08:20:26
 [workbench-build] GREEN 已发布 3 件 → backend/comfyui/my_nodes/web/workbench/
 ```
 
-| 文件(相对 `my_nodes/web/workbench/`) | 字节 | sha256(两跑相同) |
+| 文件(相对 `my_nodes/web/workbench/`) | 字节 | sha256(两跑相同;1130 复核修订后现值,见 §11.2;首版三件 98e2662e…/75d8497b…/e72e09b5… 留档 §11.2) |
 | --- | --- | --- |
-| `assets/index-Cwj6X7Fe.mjs` | 591295 | `98e2662e25fa5c390de53da3406e3eaa1ad4f6bc2cfdc8e7a4c43ff659026aa9` |
+| `assets/index-G7KkYb33.mjs` | 588289 | `edc1e5bb3879e88cdbbcef608512de8763fcd0b7f2bb7008dc687c2125ec511e` |
 | `assets/index-HhyZ7X0b.css` | 9477 | `75d8497bee298bde30844ae2d49051519de1c51cf4b074640d82eefb4f1fa574` |
-| `index.html` | 1182 | `e72e09b52baa7264dfa6e34995fc3a57ec3ef036da24930a872f03cb21c18ee6` |
+| `index.html` | 1182 | `51428019c42b26de59306e2fe3ab1f2465f992ae14404a4b7cd86c30a8512b88` |
 
-两跑哈希表 `diff` 为空(IDENTICAL)。另两条同口径命令:
+两跑哈希表 `diff` 为空(IDENTICAL;修订后 `npm run build:repro`/`build:check` 复跑同绿,读数 §11.2)。另两条同口径命令:
 
 - `npm run build:repro`(同进程内连建两遍比对)→ `GREEN 两遍构建逐文件 sha256 一致`(exit 0)。
 - `npm run build:check`(只建不发布,入库产物对新鲜构建)→ `GREEN 入库产物 == 新鲜构建`(exit 0)。
@@ -134,7 +134,11 @@ vite 读数:38 modules transformed;`index-*.mjs` 591.29 kB(gzip 185.22 kB)、`in
 
 TDD:静态件先写先跑。首版 25 条,源码包尚不存在时 16 败 / 9 空过(「零残留」类断言因无物可查而空过);
 给它们加「源码包须在场且成形」前置后 24 败 / 1 过(过的那条 G1 查的是 `my_nodes/`,与源码包无关,本就该过)。
-施工后加 C4 成 26 条,26/26。
+施工后加 C4 成 26 条,26/26。**1130 复核补正**:「24 败 1 过」那一跑盘上无日志留存(.tmp/p1-red-1130.log 只有
+前一跑,记 16 败 9 过);行为例首跑 10/11(那条红是测试自身错,非实现红)、装机复核例 9 条无先红证据——
+先红后绿的证据链不完整(评审非阻断项),判别力由复核员以 10 种变异独立验过(逐一转红);1130 修订的新钉
+(D4/D5 过桥纪律)补齐了先红后绿:钉先落→跑红(2 败,日志 .tmp/p1rev-red-1130.log)→摘源→重构建→26+2 全绿
+(.tmp/p1rev-green2-1130.log)。
 行为例先跑 10/11(红的那条是测试自己的错:空态没有语言下拉),修正后 11/11。
 
 变异核(备份到仓外临时目录→注入→跑→finally 恢复并按 sha256 核对恢复;全部命中):
@@ -146,7 +150,7 @@ TDD:静态件先写先跑。首版 25 条,源码包尚不存在时 16 败 / 9 �
   自己把 store 置空,把「初始态」断言架空了;改为在模块装载那一刻取初始态后抓住);载入校验去掉→E2/E3;空态把关去掉→C1/D3。
 
 保留卡闭集 = `video-clip`、`audio-clip`、`inkpress-caption`。文件对照与改动清单见源码包根
-`apps/workbench-shotcraft/ATTRIBUTION-workbench.md`(原样 5 件、修改 18 件、新增 7 件;上游 19 件不带入)。
+`apps/workbench-shotcraft/ATTRIBUTION-workbench.md`(1130 复核直核:原样 5 件=LICENSE+src/time.ts+playerRef.ts+vite-env.d.ts+cards/inkpress/caption-strip.tsx,修改 19 件含 index.html/tsconfig.json,新增 6 件=.gitignore/ATTRIBUTION/package.json/package-lock.json/scripts/build.mjs/vite.config.ts;合计 30;上游 19 件不带入)。
 
 ## 6. `my_nodes/` 零 `node_modules`(AC-P1 第 4 条)
 
@@ -154,13 +158,10 @@ TDD:静态件先写先跑。首版 25 条,源码包尚不存在时 16 败 / 9 �
 - 引擎家侧(`sync_my_nodes` 之后 `custom_nodes/my-nodes/` 下零 `node_modules`):**未做**——要引擎启动才同步,
   本役不启动实例;登记给验收员(§7)。
 
-## 7. 真机点验项(只登记,未做)
+## 7. 真机点验项(1/2 已于 1130 复核补量,3/4 仍只登记)
 
-1. **产物在引擎可达**:先让节点包同步进引擎家(App 启动即同步,或 `my_nodes_drifted` 触发),再
-   `curl -s -D - http://127.0.0.1:<端口>/extensions/my-nodes/workbench/index.html`(注意:无 `web/` 段),
-   须 200、`text/html`、响应体含 `<meta name="manying-workbench" content="post-production" />`;
-   `.mjs` 须 `text/javascript`。引擎日志里 `custom_nodes/my-nodes` 的加载行可作同步证据。
-2. **引擎家零 `node_modules`**:同步后 `find <引擎家>/custom_nodes/my-nodes -name node_modules -type d` 须空。
+1. ~~产物在引擎可达~~ → **1130 复核已量,读数见 §11.3**(引擎家自起实例 17001:200+特征串;.mjs=text/javascript)。
+2. ~~引擎家零 `node_modules`~~ → **1130 复核已量:sync_my_nodes 后与引擎起停后 find=0(§11.3)**。
 3. **装机面**:重新打包后 `npm run verify:installed -- --shasum-only`(只读)新段应转 GREEN;
    本役在现装机包(11-29 13:05,早于并入)上实跑为 RED「装机包缺工作台页面产物…需重新打包」——如实:
    那个包确实不带页面。现包另有一处既有红:studio-manuals 树 `changed=5`(五件手册是他会话在途未提交改动,
@@ -209,9 +210,9 @@ vitest 全量的 4 败,逐条归属:
 | 件 | 状态 | 处置 |
 | --- | --- | --- |
 | `apps/build/packaging/verify-installed.mjs` | 干净 | 已接段①c(工作台页面产物核对),配契约 9 例 |
-| `apps/package.json`(脚本) | **他会话在途改动未提交** | 未碰(按路径提交会把对方的一行 override 吸进来) |
-| `apps/pnpm-lock.yaml`、`apps/pnpm-workspace.yaml` | lock 有他会话在途改动 | 未碰;源码包未并入 pnpm workspace,改用独立 `package-lock.json` |
-| `apps/build/packaging/build-mac.sh`、`install-and-smoke.mjs` | 他会话在途改动未提交 | 未碰;特征串核对未接进这两件 |
+| `apps/package.json`(脚本) | 他会话在途改动已随 9c20e3331 入库(现干净) | 未碰;workspace 接入/build:check 接线**候裁**(评审【需裁】,理由已失效但补做属设计决策:npm 独立锁 vs pnpm 成员) |
+| `apps/pnpm-lock.yaml`、`apps/pnpm-workspace.yaml` | 同上,已入库(现干净) | 同上候裁 |
+| `apps/build/packaging/build-mac.sh`、`install-and-smoke.mjs` | 同上,已入库(现干净) | 同上候裁;特征串核对仍未接进这两件 |
 
 依赖管理因此是「源码包目录自带 `node_modules`」的独立 npm 锁:新机器要在 `apps/workbench-shotcraft` 跑一次
 `npm ci` 才能构建(构建脚本前置断言会指路);未装时仓库根的 typecheck / vitest 仍能经上级目录的依赖树解析
@@ -230,3 +231,57 @@ vitest 全量的 4 败,逐条归属:
 - 界面默认语言沿用上游(英文),是否随宿主语言待定。
 - `Composition.tsx` 对未知 `cardId` 仍是静默不渲染(上游写法);并入版靠 `assertLoadable` 保证这种片段进不了工程,
   P3 做 fail-closed 时可一并把这处改成显式报错。
+
+## 11. 1130 复核修订(阶段评审 issues 处置;本轮新读数)
+
+### 11.1 阻断 B:承载地址更正(裁定落地)
+
+评审以引擎源实读裁定 AC 地址错(引擎 `server.py:1354` 挂载 + `nodes.py:2299-2302` + 本仓 `WEB_DIRECTORY="./web"`
+⇒ URL 根=`my_nodes/web/`,真实地址 `/extensions/my-nodes/workbench/index.html`,带 `web/` 必 404)。
+已改四处:prd.md:48/:130/:140(带裁定标注)、`ATTRIBUTION-workbench.md:19-21`、`vite.config.ts:6`(注释;
+不进 bundle,产物字节不受影响)。本档 §2 的发现与裁定一致;P2 施工(5c53ba22c)的 iframe 地址本就按更正地址落地
+(`workbench-loader.js:38`,契约 B1/G3 钉死不得回退)。
+
+### 11.2 阻断 D:P0 过桥纪律(裸 fetch 摘除)
+
+评审查得入库页面源码带上游 dev-server 死路:`App.tsx` 3 处裸 fetch(`/api/export` 提交/轮询/reveal,工程体整份
+外发)与「导出 JSON」浏览器下载。评审给出两途(摘除+契约钉 或 明文豁免到 P4);按前者执行(无豁免文):
+- **先红**:契约新钉 D4(页面源码零 `fetch(`、零 `/api/export`、零浏览器下载出口)/D5(产物 bundle 零
+  `/api/export`),落即跑红 2 败(`.tmp/p1rev-red-1130.log`)。
+- **摘除**:`App.tsx` 删 ExportButton 组件(3 处 fetch)、`exportJson` 函数与「导出 JSON」按钮、闲置 `useRef`
+  导入;`i18n.ts` 三语言表同步删 9 键(export.*×8+exportJson);`ATTRIBUTION-workbench.md` 显著改造第 7 条与
+  「留给后续阶段」同步改写。
+- **转绿**:重构建发布(`npm run build` exit 0)→ `build:repro`/`build:check` GREEN → 契约 28/28
+  (`.tmp/p1rev-green2-1130.log`);产物 bundle `/api/export` 计数 0(bundle 内余 4 处 `fetch(` 皆为库内部
+  ——vite preload 助手与 remotion media/webcodecs/streaming,非页面侧动作,D4 只钉页面源码);行为例 11/11。
+- **新哈希(现值,§1 表已换)**:`index-G7KkYb33.mjs` 588289B `edc1e5bb3879e88cdbbcef608512de8763fcd0b7f2bb7008dc687c2125ec511e`;
+  `index-HhyZ7X0b.css` 9477B `75d8497bee…`(未变);`index.html` 1182B `51428019c42b…`。
+  首版三件(98e2662e…/75d8497b…/e72e09b5…)为历史留证,已作废。
+
+### 11.3 阻断 A+C:AC-P1 ②④ 引擎家实测(补量,真机)
+
+前置检查(全过):用户键鼠空闲 147s(≥120s 才动);漫影 App/引擎进程=none;17001 空闲。引擎家两路径
+(`~/Library/Application Support/漫影工作室/comfyui` 与 `~/Project/IP/漫影工作室/comfyui`)inode 相同=同一目录
+(stat 实读)。同步经 App 同款代码路径:`PYTHONPATH=backend MYSTUDIO_COMFYUI_HOME=<引擎家> python3 -c
+"from comfyui.plugin_manager import sync_my_nodes; sync_my_nodes()"`(home 解析链 manifest.py:54-91/135-145
+实读;home 参数=`~/Project/IP/漫影工作室/comfyui`)。日志:`.tmp/p1rev-engine-sync-1130.log`、
+`.tmp/p1rev-engine-run-1130.log`。
+
+| 读数 | 结果 |
+| --- | --- |
+| 同步前引擎家 my-nodes | mtime Nov 28 20:29:25,`web/workbench/` 不存在(ls → No such file or directory),文件 138 | 
+| `sync_my_nodes` | `{"copied": 148, "removedLegacy": false}`;my-nodes 现含 `web/workbench/`(index.html+assets/) |
+| **AC-P1④ 后半** | sync 后与引擎起停后 `find <引擎家>/custom_nodes/my-nodes -type d -name node_modules` = **0**(0 份,零) |
+| 引擎自起 | cwd=`<引擎家>/ComfyUI`,`<venv>/bin/python main.py --listen 127.0.0.1 --port 17001` + manifest launchArgs(`--enable-manager --gpu-only --reserve-vram 16 --use-pytorch-cross-attention --enable-cors-header`,manifest.json 实读),env `MYSTUDIO_COMFYUI_HOME=<引擎家>`;~10s 起来(`/system_stats` 200);引擎日志 my-nodes 注册行在案(`0.1 seconds: …/custom_nodes/my-nodes`) |
+| **AC-P1②** | `GET /extensions/my-nodes/workbench/index.html` → **HTTP 200**,`Content-Type: text/html`,Content-Length 1182,响应体特征串 `<meta name="manying-workbench" content="post-production" />` 计数 1 |
+| ② 补 | `.mjs` → 200 `text/javascript`(588289B=0x8fa01);`.css` → 200;`GET /extensions`(913 条)含 workbench 字样的只有既有件 `workbench-loader.js` 与 `stage-ui/workbench.js`,产物三件**均不在列**(不被自动 import);取回字节 sha256 = 仓/引擎家逐字节一致(51428019…/edc1e5bb…) |
+| 收摊 | `kill -TERM` 自起 PID → ~10s 退出(未升级 KILL);`PORT17001=released`;`pgrep ComfyUI/main.py` 无残留 |
+| 写盘面 | 引擎家 my-nodes 同步换入(App 标准行为)+ 引擎自身运行写(log/temp);IP/MA 数据面零触碰;store 快照守卫不适用(无 studio-workflow 存盘写) |
+
+### 11.4 本轮机器门(修订增量)
+
+契约 node --test(workbench-build+workbench-page-installed)28+9 全过;行为例 11/11;包内 tsc/vite 构建绿
+(repro/check GREEN);仓库根 typecheck/eslint/design-lint/test:workflow/my_nodes pytest 见提交记录与
+`.tmp/p1rev-*1130.log`(读数随提交)。全量 vitest 与 test:workflow 的既有红项(评审台账①②)未变,仍归他会话/
+HEAD 既有。remotion:versions 与白名单五件接线两项**候裁未动**(评审【需裁】);Windows `.mjs` MIME 风险
+(Python<3.12)已按评审要求记录于本档 §3 与 deviations,待进 C23 清单(清单维护在 P6 详设,本阶段不动)。

@@ -45,7 +45,7 @@ P1 源码落位与构建 → P2 画布内打开 → P3 素材喂入与双向翻�
 - [ ] **AC13(R12·真机)** 打开并关闭后期制作工作台前后:ComfyUI 页面未重载(页面 `performance.timeOrigin` 前后一致)、当前工作流仍是同一份(节点数与各节点 `id`/`pos` 一致)、画布视口 `canvas.ds` 不变;全程不出现「另开画布 / 切换工作流 / 重载页面」动作,打开工作台不产生任何文件写入。
 - [ ] **AC14(R12·真机)** **默认路线**:从点开「后期制作」节点到成片导出完成,进的是并入的工作台,全程不打开 Remotion Studio、不离开 ComfyUI 页面;成片登记为该章成片,原有成片记录与质检结果可查。
 - [ ] **AC15(R12·真机)** 「后期制作」节点上有「Remotion Studio」按钮;点击后 Studio 打开且可按其现有方式编辑(默认在 ComfyUI 页面内打开);不点它时,任何步骤都不会自动进入 Studio。
-- [ ] **AC-P1 构建**:判据=附 P1 的 AC-P1 四条(构建两跑产物逐文件哈希一致;产物在引擎 `/extensions/my-nodes/web/workbench/index.html` 可达——`WEB_DIRECTORY = "./web"`,`my_nodes/__init__.py:208`,初稿漏了 `web/` 一段;保留卡闭集与剔除项零残留的契约测试;`my_nodes/` 下零 `node_modules`)。
+- [ ] **AC-P1 构建**:判据=附 P1 的 AC-P1 四条(构建两跑产物逐文件哈希一致;产物在引擎 `/extensions/my-nodes/workbench/index.html` 可达——URL 根=WEB_DIRECTORY 即 `my_nodes/web/`,目录名 `web` 不进 URL(引擎 `server.py:1354` 挂载、`nodes.py:2299-2302`;初稿把段名误当 URL 段,1130 复核裁定更正);保留卡闭集与剔除项零残留的契约测试;`my_nodes/` 下零 `node_modules`)。
 - [ ] **AC-P2 承载**=AC13 原文,读数按附 P2「AC-P2=AC13 原文,读数定死如下」七条量。
 - [ ] **AC-P3 翻译**:判据=附 P3 的 AC-P3 五条(**全字段**往返零差异,只豁免 `updatedAt`/`revision`;样本=C17 的 2026-07 件+一份现行契约样本;编辑用例、fail-closed、存盘竞争、零存盘写与工程体完整到达)。初稿「C17 §4 判据照抄成自动测试」会把有损翻译器判绿,作废(附 F3)。
 - [ ] **AC-P4 导出**=AC14 原文,读数按附 P4「AC-P4=AC14 原文,读数定死」四条量;受 U3 闸门约束。
@@ -127,7 +127,7 @@ P1 源码落位与构建 → P2 画布内打开 → P3 素材喂入与双向翻�
   - 〔评修〕`my_nodes/` 下禁出现 `node_modules`(契约测试 + 构建脚本前置断言);依赖只装在源码包目录。
 - AC-P1(可量):
   - [ ] 构建两跑,产物逐文件 sha256 一致;命令与哈希表落任务档 `research/`。
-  - [ ] 产物在引擎 `/extensions/my-nodes/web/workbench/index.html` 可达(引擎家实测,HTTP 200 且含特征串)。
+  - [ ] 产物在引擎 `/extensions/my-nodes/workbench/index.html` 可达(引擎家实测,HTTP 200 且含特征串;地址更正同上,1130 复核裁定)。
   - [ ] 契约测试:保留卡闭集;剔除项零残留;P0 三条铁律的源码断言(`store.ts` 不再读/写工程到 `localStorage`、无演示工程回落、`dnd.ts` 不进包)。
   - [ ] `my_nodes/` 下零 `node_modules`;`sync_my_nodes` 之后引擎家 `custom_nodes/my-nodes/` 下零 `node_modules`。
 
@@ -137,7 +137,7 @@ P1 源码落位与构建 → P2 画布内打开 → P3 素材喂入与双向翻�
   - 〔评修〕**新增入口,不替换在役入口**:「后期制作」节点加常驻主操作「打开工作台」;原「详情→轨道概览」保留,去留随 P5b 一并处置。原稿「P5 退役前每一步都是纯增量」对 P2 不成立(`stage-node.js:274` 的 `workbench:"详情"` 是在役行为),故改为并列。
   - 〔评修〕**C16 改名在本阶段落地。** 原稿没给改名排期,而 AC13–AC15 都以「后期制作」节点为名;现名仍是「视频工作台」(`分镜工作流.json:323,329`、`workflow-node-model-node-builders.ts:237`、`workflow-tabs.ts:18`、`stage-ui/workbench.js:15`、`nodes/my_stage.py:7`)。模板是共享真源:动手前过 `preflight_gate`,收官跑 `test:workflow` 与布局不动点,图幅与读数不得变。
   - 〔评修〕**C23 平台开关。** 宿主载荷带 `workbenchAvailable`,按「已验平台 × 已验引擎态」给值。装机默认只有 P6 验过的那一格为真,其余(Windows、远端引擎态)为假——节点显示「本机暂未开放」且按钮不可点;载荷缺席按不可用处理。P2–P4 自验阶段用显式的调试开关在本机放开,该开关不进装机默认值。
-  - 承载:在 `stage-ui/overlay.js` 的壳里挂同源 `<iframe>`(相对地址 `/extensions/my-nodes/web/workbench/index.html`,带 project/episode 参数),默认铺满态;iframe 层 body 零内边距、宽高撑满;关闭=拆层并移除 iframe。**删去原稿「iframe 宽锁同款防御(installWidgetWidthGuard 照抄)」**:`installWidgetWidthGuard`(`stage-node.js:463-474`)守的是节点 DOMWidget 的 `width` 属性,浮层根挂在 `document.body`(`overlay.js:172`),不是 widget,照抄没有对象。
+  - 承载:在 `stage-ui/overlay.js` 的壳里挂同源 `<iframe>`(相对地址 `/extensions/my-nodes/workbench/index.html`,带 project/episode 参数;1130 复核裁定更正,原稿多一段 `web/`,P2 施工已按更正地址落地),默认铺满态;iframe 层 body 零内边距、宽高撑满;关闭=拆层并移除 iframe。**删去原稿「iframe 宽锁同款防御(installWidgetWidthGuard 照抄)」**:`installWidgetWidthGuard`(`stage-node.js:463-474`)守的是节点 DOMWidget 的 `width` 属性,浮层根挂在 `document.body`(`overlay.js:172`),不是 widget,照抄没有对象。
   - 〔评修〕**脏数据守卫。** 工作台是可编辑面;壳的三种关闭途径(✕、Esc、点遮罩,`overlay.js:162-171`)在页面报「有未存改动」时不得直接拆层,先经 postMessage 让页面存盘或让用户确认放弃。
   - 〔评修〕**键盘。** iframe 内的按键不会冒泡到父文档,所以冲突方向与原稿相反:焦点在工作台里时,画布快捷键本就不会触发,也不存在「在工作台容器内拦断冒泡」的做法(父页拦不到 iframe 内的事件)。要点验的是两件:焦点回到父页而浮层仍开着时,Delete、Ctrl+S 这类画布快捷键会不会改工作流;工作台内的 ⌘S、空格是否被页面自己 `preventDefault`。
   - 打开零写入:本阶段只载页面,不建会话、不写任何文件。

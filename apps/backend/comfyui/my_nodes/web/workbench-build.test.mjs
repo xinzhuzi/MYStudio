@@ -412,6 +412,31 @@ test("D3 铁律二:无外部素材库(仓库音效库/BGM 库/卡片预览视频
 
 // ── E 铁律三(P1 部分):闭集外的卡进不了工程 ───────────────────────────────
 
+test("D4 过桥纪律(P0):页面零裸 fetch、零 /api/export 死路、零工程体经浏览器外发/下载", () => {
+  // prd.md:105「P0 约束(全程有效)」+ prd.md:115「页面侧一律走 bridgeFetch…不裸 fetch」。
+  // P1 页面是纯本地编辑面:没有任何网络动作(素材/上下文/存盘/导出都归 P3/P4 经 bridgeFetch)。
+  // 上游 dev-server 导出中间件(/api/export*)在并入版不存在,整条死路于 1130 复核摘除(无裁定豁免)。
+  assert.deepEqual(
+    findTokens(["fetch(", "/api/export", "XMLHttpRequest", "WebSocket(", "EventSource("]),
+    [],
+    "页面源码出现网络出口(P1 页面零网络动作;P3 起只许 bridgeFetch)",
+  );
+  // 章节工程不得经浏览器下载落盘(Export JSON / Blob 下载;下载=浏览器持久化之外的工程体外流)
+  assert.deepEqual(
+    findTokens(["URL.createObjectURL", 'download =', "a.click()"]),
+    [],
+    "页面源码出现浏览器下载出口",
+  );
+});
+
+test("D5 过桥纪律(P0):入库产物零 /api/export(上游 dev-server 死路不得进 bundle)", () => {
+  assert.deepEqual(
+    artifactFiles().filter((p) => read(p).includes("/api/export")).map(rel),
+    [],
+    "产物 bundle 残留 /api/export",
+  );
+});
+
 test("E1 铁律三(P1 部分):addClip 对未注册卡空操作(闭集外的卡无从进工程)", () => {
   const store = mustRead(path.join(SRC, "store.ts"));
   assert.match(

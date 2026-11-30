@@ -1,5 +1,7 @@
 // 本件并入漫影工作室时已修改(来源、许可证与改动清单见包根 ATTRIBUTION-workbench.md)。
-import React, { useCallback, useEffect, useRef, useState } from "react";
+// 1130 复核:摘除上游 dev-server 导出死路(ExportButton /api/export×3)与「导出 JSON」
+// 浏览器下载出口——P0 过桥纪律(页面零裸 fetch、工程不经浏览器外发),导出归 P4 双通道。
+import React, { useCallback, useEffect, useState } from "react";
 import { LibraryPanel } from "./panels/LibraryPanel";
 import { Inspector } from "./panels/Inspector";
 import { PreviewPanel } from "./preview/PreviewPanel";
@@ -48,79 +50,6 @@ const startSplit = (
   const up = () => window.removeEventListener("pointermove", mm);
   window.addEventListener("pointermove", mm);
   window.addEventListener("pointerup", up, { once: true });
-};
-
-/** 导出成片:提交当前工程给 dev server 的 Remotion 渲染任务,轮询进度 */
-const ExportButton: React.FC = () => {
-  const t = useT();
-  const [job, setJob] = useState<{
-    id: string;
-    status: "running" | "done" | "error";
-    progress: number;
-    lastLine?: string;
-  } | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-
-  const poll = (id: string) => {
-    timer.current = window.setInterval(async () => {
-      const r = await fetch(`/api/export/${id}`);
-      if (!r.ok) return;
-      const j = await r.json();
-      setJob({ id, ...j });
-      if (j.status !== "running") window.clearInterval(timer.current);
-    }, 1000);
-  };
-
-  const start = async () => {
-    const project = useStore.getState().project;
-    const r = await fetch("/api/export", { method: "POST", body: JSON.stringify({ project }) });
-    const j = await r.json();
-    if (!r.ok) {
-      window.alert(j.error ?? t("export.startFailed"));
-      return;
-    }
-    setJob({ id: j.id, status: "running", progress: 0 });
-    poll(j.id);
-  };
-
-  useEffect(() => () => window.clearInterval(timer.current), []);
-
-  if (job?.status === "running")
-    return (
-      <button className="btn primary" disabled>
-        {t("export.running", { pct: Math.round(job.progress * 100) })}
-      </button>
-    );
-  if (job?.status === "done")
-    return (
-      <>
-        <button
-          className="btn"
-          title={t("export.revealTitle")}
-          onClick={() => fetch(`/api/export/${job.id}/reveal`, { method: "POST" })}
-        >
-          {t("export.done")}
-        </button>
-        <button className="btn primary" onClick={start}>
-          {t("export.again")}
-        </button>
-      </>
-    );
-  if (job?.status === "error")
-    return (
-      <button className="btn danger" title={job.lastLine} onClick={start}>
-        {t("export.failedRetry")}
-      </button>
-    );
-  return (
-    <button
-      className="btn primary"
-      title={t("export.title")}
-      onClick={start}
-    >
-      {t("export.film")}
-    </button>
-  );
 };
 
 /** 空态:没有本章上下文时不回落任何示例工程,只说明从哪里打开 */
@@ -188,15 +117,6 @@ export const App: React.FC = () => {
   // 没有本章上下文:空态与说明,不显示任何编辑面(无数据不开演示)
   if (!project) return <WorkbenchEmpty />;
 
-  const exportJson = () => {
-    const blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${project.name || "workbench-project"}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-
   return (
     <div className="app">
       <header className="topbar">
@@ -216,9 +136,6 @@ export const App: React.FC = () => {
         <button className="btn" disabled={!canRedo} onClick={redo} title={t("redo.title")}>
           {t("redo")}
         </button>
-        <span className="tl-sep" />
-        <ExportButton />
-        <button className="btn" onClick={exportJson}>{t("exportJson")}</button>
         <span className="tl-sep" />
         <select
           className="btn"

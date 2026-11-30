@@ -17,7 +17,9 @@
   上游原始代码仍依 Apache-2.0。
 - **本仓库角色**:ComfyUI 节点包自带的「后期制作」页面源码包。构建产物入库
   `apps/backend/comfyui/my_nodes/web/workbench/`,随节点包进引擎家,由 ComfyUI 以
-  `/extensions/my-nodes/web/workbench/index.html` 提供。并入后由本仓库维护,不再跟上游。
+  `/extensions/my-nodes/workbench/index.html` 提供(URL 根=WEB_DIRECTORY 即
+  `my_nodes/web/`,目录名 `web` 不进 URL;引擎 `server.py:1354` 挂载 + `nodes.py:2299-2302`,
+  1130 复核裁定,本件首版多写了一段 `web/`)。并入后由本仓库维护,不再跟上游。
 
 ## 文件对照(上游 `content/workbench/` @ 5ddbf521 → 本包)
 
@@ -77,7 +79,9 @@ Studio/CLI 入口)、`remotion.config.ts`、`src/theme.ts`/`src/palettePresets.t
    它们的数据源是外部成片工程的清单,并入后恒为桩。`ProjectData` 去掉 `themeId`/`themeColors`/`source`;
    clip 属性取值统一为 `cardProps(card, clip.props)`(= schema 缺省 + clip 覆盖)。
 7. **上游 Remotion Studio / CLI 入口**(`src/remotion/`、`remotion.config.ts`)与 dev server 导出
-   中间件不带入;并入的工作台合成不加进合成入口。顶栏「导出成片」按钮的接线归后续导出阶段。
+   中间件不带入;并入的工作台合成不加进合成入口。(1130 复核:顶栏「导出成片」组件与
+   「导出 JSON」下载按钮一并摘除——P0 过桥纪律,页面零裸 fetch、工程不经浏览器外发;
+   对应的 9 个 export.* / exportJson 词条三语言表同步摘除。导出归 P4 双通道接线。)
 8. **构建与产物命名**。Vite 8 + `@vitejs/plugin-react`,`base: "./"`;产物先落暂存目录,过断言后发布到
    `my_nodes/web/workbench/`(`index.html` + `assets/`)。脚本件后缀定为 `.mjs`:ComfyUI 的
    `GET /extensions` 把节点包网页目录下所有 `.js` 列为插件脚本,前端逐个动态 `import()`;
@@ -115,5 +119,5 @@ Studio/CLI 入口)、`remotion.config.ts`、`src/theme.ts`/`src/palettePresets.t
 
 - 章节上下文的接入(`setProject` 是唯一入口)与本章素材清单;媒体卡 `staticFile(file)` 换章节素材绝对地址。
 - 属性面板里变换 / 透明度 / 变速 / 增删轨等编辑控件尚未按「可译编辑闭集」禁用;媒体卡的文件路径字段仍是上游写法。
-- 顶栏「导出成片」仍指上游 dev server 的 `/api/export`(并入后不存在),「导出 JSON」按钮仍在;归导出阶段处置。
+- (1130 复核已摘:顶栏「导出成片」/「导出 JSON」。导出成片在 P4 按双通道接线,页面侧届时只许 bridgeFetch。)
 - 界面默认语言沿用上游(英文),是否随宿主语言待定。
