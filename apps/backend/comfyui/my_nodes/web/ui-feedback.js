@@ -56,9 +56,12 @@ function fallbackToast(message, kind, durationMs) {
  * @param {{kind?:string, durationMs?:number}} [options]
  * @returns {boolean} 是否走上官方路(回落也送达,恒不抛)
  */
-export function myToast(message, { kind = "info", durationMs } = {}) {
+export function myToast(message, { kind = "info", durationMs, top = false } = {}) {
   const text = String(message ?? "");
-  const toastSvc = extManager()?.toast;
+  // 1201 P6 第三轮定谳:官方 toast 层级 9999,会被工作台遮罩(99998 起步)盖住——
+  // 遮罩之上报的错(上下文就绪失败/导出未入队等)必须让用户看见:top 模式跳过
+  // 官方委托,强制走自绘回落条(层级 100000)。
+  const toastSvc = top ? null : extManager()?.toast;
   const fn = toastSvc?.[kind];
   if (typeof fn === "function") {
     try {

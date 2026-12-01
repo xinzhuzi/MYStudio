@@ -167,3 +167,23 @@ test("双轨装载:window.MyFeedback 全局面在案(ESM 装载即挂,IIFE 消�
   assert.equal(typeof myPrompt, "function");
   assert.equal(typeof officialAvailable, "function");
 });
+
+// ── 1201 P6 第三轮定谳:工作台遮罩(99998)之上官方 toast(9999)被盖 → 关键报错静默 ──
+test("1201 myToast top 选项:遮罩之上强制走自绘回落(层级 100000),官方路不委托", () => {
+  const calls = { official: 0, appended: [] };
+  const toastSvc = { add: () => {}, info(m) { calls.official += 1; }, error(m) { calls.official += 1; } };
+  const doc = stubDocument({ onAppend: (node) => calls.appended.push(node) });
+  installWindow({ app: { extensionManager: { toast: toastSvc, dialog: { confirm: () => true } } } });
+  installDocument(doc);
+  try {
+    assert.equal(officialAvailable(), true, "官方路在场(前置)");
+    const usedOfficial = myToast("工作台上下文就绪失败", { kind: "error", top: true });
+    assert.equal(usedOfficial, false, "top 模式不委托官方路");
+    assert.equal(calls.official, 0, "官方 toast 未被调用");
+    assert.equal(calls.appended.length, 1, "自绘回落条已挂");
+    assert.match(calls.appended[0].style.cssText, /z-index:\s*100000/, "自绘条在最顶层(高于遮罩 99998)");
+  } finally {
+    uninstallDocument();
+    uninstallWindow();
+  }
+});

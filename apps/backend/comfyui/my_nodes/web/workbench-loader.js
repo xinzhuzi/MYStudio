@@ -298,7 +298,7 @@ export function createWorkbenchHost(deps) {
   const doc = deps.doc ?? globalThis.document;
   const win = deps.win ?? globalThis.window;
   const timers = deps.timers ?? defaultTimers;
-  const toast = (message, kind) => { try { deps.feedback.toast(message, { kind }); } catch (error) { /* 提示故障不拦流程 */ } };
+  const toast = (message, kind) => { try { deps.feedback.toast(message, { kind, top: true }); } catch (error) { /* 提示故障不拦流程 */ } };
   // P3 桥面(可注入;缺省=真桥):open 提交动作 + 上下文轮询 + save 文件暂存与动作
   const bridge = deps.bridge ?? {
     openWorkbenchAction(originProjectId, originEpisodeId) {
