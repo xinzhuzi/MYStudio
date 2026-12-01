@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { canTransitionRemotionStatus, transitionRemotionRenderJob } from "@/lib/studio/remotion/remotion-workspace-state";
 import type { RemotionJobError, RemotionRenderJobTarget, RemotionRenderJobV1, RemotionStageStatus } from "@/types/remotion-workspace";
-import { RemotionQueuePersistence } from "./remotion-queue-contract";
+import { RemotionQueuePersistence, type RemotionQueueOptions } from "./remotion-queue-contract";
 
 /**
  * Remotion 队列工具族——目标章判定/身份等价/ready/blocked 状态构造。file-size-reduction P3 拆出,体逐字保留。
@@ -34,6 +34,43 @@ export function asBlocked(job: RemotionRenderJobV1, at: number, error: RemotionJ
 export function asStale(job: RemotionRenderJobV1, at: number, error: RemotionJobError): RemotionRenderJobV1 {
   if (job.status === "stale") return { ...job, error };
   return transitionOrThrow(job, { status: "stale", at, error });
+}
+
+/**
+ * U-P6-2 α:succeeded 记录的产物是否已不在盘。仅当探针在场、记录带 outputPath 且探针
+ * 明确返回 false 才算缺失;探针缺席/抛错/记录无 outputPath 一律按「仍在」处理
+ * (保持 already-succeeded 原行为,绝不因探针故障误触重渲)。
+ */
+export function succeededOutputMissing(
+  options: Pick<RemotionQueueOptions, "outputExists">,
+  job: RemotionRenderJobV1,
+): boolean {
+  const probe = options.outputExists;
+  const outputPath = job.outputPath;
+  if (!probe || typeof outputPath !== "string" || !outputPath) return false;
+  try {
+    return probe(outputPath, job) === false;
+  } catch (error) {
+    console.error("[remotion-queue] outputExists 探针异常,按产物仍在处理:", job.jobId, error);
+    return false;
+  }
+}
+
+/**
+ * succeeded 的唯一合法出路是 stale(状态机 succeeded→stale→ready/blocked):带上
+ * output-missing 原因做中间态,后续 asReady/asBlocked 落到可重渲的状态。产物已确认
+ * 不在盘,自中间态起就摘掉指向它的 outputPath/evidencePath——blocked 态不得挂着
+ * 已知不存在的产物路径(消费方只读 job.outputPath 会被误导)。
+ */
+export function asOutputMissingStale(job: RemotionRenderJobV1, at: number): RemotionRenderJobV1 {
+  const stale = asStale(job, at, {
+    code: "output-missing",
+    message: `已成功 job 的产物已不在盘: ${job.outputPath}`,
+    stage: "S3",
+  });
+  return Object.fromEntries(
+    Object.entries(stale).filter(([key]) => key !== "outputPath" && key !== "evidencePath"),
+  ) as RemotionRenderJobV1;
 }
 
 export function transitionOrThrow(job: RemotionRenderJobV1, transition: {
@@ -147,4 +184,22 @@ export async function readOptionalJson(filePath: string): Promise<unknown | unde
 
 export function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && "code" in error;
+}
+
+/**
+ * 输出存在探针(装配用,U-P6-2 α)。产物根随 job 种类而异,与渲染器落盘同款:
+ * - shot / 整章 current slot 相对 <项目根>/remotion(RemotionShotRenderer /
+ *   RemotionChapterRenderer 的 workspaceRootForProject,publishCurrentSlot 拼绝对路径);
+ * - 按场分段 chapter-scene 相对项目根(exports/<chapterId>/scenes/…,
+ *   RemotionChapterRenderer.renderScene 用 projectRootForProject 拼绝对路径)。
+ * 根按 job.projectId 解析,项目之间互不串判。
+ */
+export function createRemotionQueueOutputExistsProbe(
+  projectRootForProject: (projectId: string) => string,
+): (relativePath: string, job: RemotionRenderJobV1) => boolean {
+  return (relativePath, job) => {
+    const projectRoot = projectRootForProject(job.projectId);
+    const root = job.target.kind === "chapter-scene" ? projectRoot : path.join(projectRoot, "remotion");
+    return fs.existsSync(path.join(root, relativePath));
+  };
 }

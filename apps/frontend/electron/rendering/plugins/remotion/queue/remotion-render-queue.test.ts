@@ -732,9 +732,18 @@ describe("RemotionRenderQueue", () => {
       };
       const shotSlots = [successSlot(queue.getJob(first.job.jobId)!), successSlot(queue.getJob(second.job.jobId)!)];
       const chapterPlan = { projectId: first.plan.projectId, episodeId: first.plan.chapterId } as TimelineRenderPlan;
+      const dependencyJobIds = [first.job.jobId, second.job.jobId];
       const enqueueChapter = (plan: TimelineRenderPlan = chapterPlan, currentShotSlots: RemotionCurrentSlotV1[] = shotSlots) =>
-        queue.enqueueChapter({ kind: "chapter", job: chapter, dependencyJobIds: [first.job.jobId, second.job.jobId], plan, currentShotSlots });
-      return { persistence, queue, first, second, chapter, chapterPlan, shotSlots, chapterRenders, shotRenders, enqueueChapter };
+        queue.enqueueChapter({ kind: "chapter", job: chapter, dependencyJobIds, plan, currentShotSlots });
+      // 契约里 plan/currentShotSlots 是可选字段(remotion-queue-contract.ts:45-46):不带它们入队的路径
+      const enqueueChapterBare = () => queue.enqueueChapter({ kind: "chapter", job: chapter, dependencyJobIds });
+      /** 最近一次落盘的章存量件(事件日志是队列的持久真源)。 */
+      const lastStoredChapterItem = () => {
+        const event = [...persistence.events].reverse().find((candidate) => candidate.item.job.jobId === chapter.jobId);
+        if (!event || event.item.kind !== "chapter") throw new Error("chapter 存量件缺失");
+        return event.item;
+      };
+      return { persistence, queue, first, second, chapter, chapterPlan, shotSlots, chapterRenders, shotRenders, enqueueChapter, enqueueChapterBare, lastStoredChapterItem };
     }
 
     it("恢复的 succeeded shot 记录 + 探针说产物不在 → 不再 already-succeeded,视同 stale 重渲", async () => {
@@ -906,6 +915,125 @@ describe("RemotionRenderQueue", () => {
       await fx.queue.waitForIdle();
       expect(fx.chapterRenders).toHaveLength(2);
       expect(fx.queue.getJob(fx.chapter.jobId)).toMatchObject({ status: "succeeded", attempt: 2 });
+    });
+
+    it("succeeded chapter 产物缺失 + 依赖未齐 + 不带 plan/slots 入队 → blocked 且存量 plan/slots 回填,依赖齐后自动渲成", async () => {
+      const fx = await makeChapterFixture(() => false);
+      await fx.enqueueChapter();
+      await fx.queue.waitForIdle();
+      expect(fx.chapterRenders).toHaveLength(1);
+      expect(await fx.queue.markStale(fx.first.job.jobId, "fixture 失效")).toBe(true);
+      const result = await fx.enqueueChapterBare();
+      expect(result).toMatchObject({
+        accepted: true,
+        reused: false,
+        job: { jobId: fx.chapter.jobId, status: "blocked", error: { code: "chapter-dependency-failed" } },
+      });
+      // 本次入参不带 plan/slots,不得把存量件里的渲染输入抹成 undefined(抹掉后该 jobId 之后永久渲不出)
+      const stored = fx.lastStoredChapterItem();
+      expect(stored.plan).toBe(fx.chapterPlan);
+      expect(stored.currentShotSlots).toBe(fx.shotSlots);
+      await fx.queue.waitForIdle();
+      expect(fx.chapterRenders).toHaveLength(1);
+      expect(await fx.queue.retry(fx.first.job.jobId)).toMatchObject({ accepted: true });
+      await fx.queue.waitForIdle();
+      expect(fx.chapterRenders).toHaveLength(2);
+      expect(fx.chapterRenders[1]!.plan).toBe(fx.chapterPlan);
+      expect(fx.queue.getJob(fx.chapter.jobId)).toMatchObject({ status: "succeeded", attempt: 2 });
+    });
+
+    it("章复活落 blocked 时不挂已知不存在的产物路径(outputPath/evidencePath 自中间态摘掉),渲成后由新产物重新绑定", async () => {
+      const fx = await makeChapterFixture(() => false);
+      await fx.enqueueChapter();
+      await fx.queue.waitForIdle();
+      const succeededOutputPath = fx.queue.getJob(fx.chapter.jobId)?.outputPath;
+      expect(succeededOutputPath).toBeDefined();
+      await fx.queue.markStale(fx.first.job.jobId, "fixture 失效");
+      const result = await fx.enqueueChapterBare();
+      if (!result.accepted) throw new Error("expected revived chapter to be accepted");
+      expect(result.job).toMatchObject({ status: "blocked" });
+      expect(result.job.outputPath).toBeUndefined();
+      expect(result.job.evidencePath).toBeUndefined();
+      expect(fx.queue.getJob(fx.chapter.jobId)?.outputPath).toBeUndefined();
+      expect(fx.queue.getJob(fx.chapter.jobId)?.evidencePath).toBeUndefined();
+      expect(fx.lastStoredChapterItem().job.outputPath).toBeUndefined();
+      await fx.queue.retry(fx.first.job.jobId);
+      await fx.queue.waitForIdle();
+      expect(fx.chapterRenders).toHaveLength(2);
+      expect(fx.queue.getJob(fx.chapter.jobId)).toMatchObject({ status: "succeeded", attempt: 2, outputPath: succeededOutputPath });
+    });
+
+    it("真探针闭环:记录 succeeded 而文件不在→复活→渲染落盘→再入队 already-succeeded→删文件→再复活→重启后仍去重", async () => {
+      const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "queue-output-loop-"));
+      try {
+        const persistence = new MemoryPersistence();
+        const input = await makeInput();
+        const relativeOutput = "outputs/shots/chapter-001/shot-001/current.mp4";
+        // 真机同款:记录(current.json)说 succeeded,产物已被清空
+        persistence.snapshot = {
+          schemaVersion: 1,
+          lastSeq: 1,
+          activeProjectId: "project-a",
+          activeChapterId: "chapter-001",
+          jobs: [{
+            ...input,
+            job: { ...input.job, status: "succeeded", attempt: 1, progress: 1, startedAt: 110, completedAt: 120, outputPath: relativeOutput, evidencePath: "evidence/shots/chapter-001/shot-001/current.json" },
+          }],
+          updatedAt: 120,
+        };
+        // 渲染器落盘同款根:<项目根>/remotion/<slot.outputPath>
+        const outputAbsolute = path.join(dataRoot, "project-a", "remotion", relativeOutput);
+        expect(fs.existsSync(outputAbsolute)).toBe(false);
+        const outputExists = createRemotionQueueOutputExistsProbe((projectId) => path.join(dataRoot, projectId));
+        let renderCount = 0;
+        const queue: RemotionRenderQueue = new RemotionRenderQueue({
+          persistence,
+          now: () => 200,
+          outputExists,
+          executor: {
+            async render() {
+              renderCount += 1;
+              const slot = successSlot(queue.getJob(input.job.jobId)!);
+              expect(path.join(dataRoot, "project-a", "remotion", slot.outputPath)).toBe(outputAbsolute);
+              fs.mkdirSync(path.dirname(outputAbsolute), { recursive: true });
+              fs.writeFileSync(outputAbsolute, "mp4", "utf8");
+              return { success: true, slot };
+            },
+            cancel: (jobId) => ({ success: true, jobId, canceled: true }),
+          },
+        });
+        // ① 记录成功、文件不在 → 复活
+        expect(await queue.enqueueShot(input)).toMatchObject({ accepted: true, reused: false, job: { status: "ready" } });
+        await queue.waitForIdle();
+        expect(renderCount).toBe(1);
+        expect(queue.getJob(input.job.jobId)).toMatchObject({ status: "succeeded", attempt: 2 });
+        // ② 产物已落盘 → 回到幂等去重,不重渲
+        expect(await queue.enqueueShot(input)).toMatchObject({ accepted: false, reason: "already-succeeded", job: { attempt: 2 } });
+        expect(await queue.retry(input.job.jobId)).toMatchObject({ accepted: false, reason: "already-succeeded" });
+        await queue.waitForIdle();
+        expect(renderCount).toBe(1);
+        // ③ 产物再次被清 → 再次复活(attempt 续增)
+        fs.rmSync(outputAbsolute);
+        expect(await queue.enqueueShot(input)).toMatchObject({ accepted: true, reused: false, job: { status: "ready" } });
+        await queue.waitForIdle();
+        expect(renderCount).toBe(2);
+        expect(queue.getJob(input.job.jobId)).toMatchObject({ status: "succeeded", attempt: 3 });
+        // ④ 模拟重启:同持久化重建队列,产物在盘 → 仍 already-succeeded
+        const restarted = new RemotionRenderQueue({
+          persistence: {
+            load: async () => ({ snapshot: persistence.snapshot, events: persistence.events }),
+            append: (event) => persistence.append(event),
+            writeSnapshot: (snapshot) => persistence.writeSnapshot(snapshot),
+          },
+          outputExists,
+          executor: { render: async () => { throw new Error("产物在盘不得重渲"); }, cancel: (jobId) => ({ success: true, jobId, canceled: true }) },
+        });
+        await restarted.init();
+        expect(restarted.getJob(input.job.jobId)).toMatchObject({ status: "succeeded", attempt: 3 });
+        expect(await restarted.enqueueShot(input)).toMatchObject({ accepted: false, reason: "already-succeeded" });
+      } finally {
+        fs.rmSync(dataRoot, { recursive: true, force: true });
+      }
     });
 
     it("succeeded chapter 产物仍在(或探针缺席)→ 仍 already-succeeded", async () => {
