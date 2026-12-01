@@ -263,3 +263,39 @@ P1 源码落位与构建 → P2 画布内打开 → P3 素材喂入与双向翻�
 本地插件全量盘点与并入可行性的实物核对见 `research/post-production-plugins.md` §2–§5、§9;本节只定方向。**本节取代前两版**——「画布内自绘四区工作台」作废;「Remotion Studio 与 ShotCraft 工作台先验证再二选一」由用户 11-28 的收敛设计取代(原话见 PRD 背景)。
 
 > §8.9.1–§8.9.6(目标结构、并入做法逐件、出片路线、顺序与回滚、待核实、班长对照件)全文在归档档 `design.md`,开工前读。
+
+## 1201 P6 装机验收实况与候裁(主会话落档;读数真源=research/p6-installed-acceptance-1130.md §1–§12)
+
+### 五轮真机验收定谳的六层接线缺陷(全部已修并推送)
+
+| # | 缺陷 | 修复提交 | 装机确认 |
+|---|---|---|---|
+| 1 | preload 暴露面错位(宿主读 electronAPI.comfyWorkbench,正身在顶层) | 0bc9ead81 | 第二轮实读桥在 |
+| 2 | 媒体桥从未装配(workbenchMedia 全仓无赋值点) | 4e5659f61 | 第三轮宿主侧 404→200 |
+| 3 | loader 三处 bridgeFetch 相对路径落引擎 origin | b3f048e10 | 第四轮请求落 17595 |
+| 4 | 官方 toast(9999)被工作台遮罩(99998)盖住,报错静默 | b8c1de97d | 第四轮像素实证可见 |
+| 5 | 素材白名单 buildWorkbenchMediaWhitelist 零调用 | 26f95fc76 | 第五轮白名单填入 19 条 |
+| 6 | 上下文投递无就绪握手(重开落监听前而丢) | 26f95fc76 | 第五轮探针两次重开均载入 83 clips |
+
+共同根因=接线型改动的测试夹具按「我以为的接口」拼(TOOL-20);生产接线形态回归已钉(workbench-chapter.test.ts 三例)。
+
+### 现状读数(第五轮,§12)
+
+- **AC13 七条:6 过**(①②③④⑤⑥);⑦ 未过——遮罩闪屏 16–64ms(成因在 ComfyCanvasStudio.tsx:229,他会话在途件);⑥播放/⑦OffthreadVideo 在产品路径未量,探针态量得播放推进 422 帧、`<video>` readyState 4 无 error。
+- **AC-P4 四条:2 过**(①②);③ 未过——断在 open 的媒体会话登记;④ 记档(0/19 证据字段)。
+
+### 候裁 U-P6-1(阻断项,验收员 §9.7B/§11.9A/§12 三次点名):存盘工程引用的素材盘上缺失时,工作台怎么开?
+
+- **事实**:chapter-001/002 存盘工程各 19 条 storyboardVideo 指向 `IP/MA/remotion/outputs/shots/<ch>/<slot>/current.mp4`,**19/19 盘上全无**(slot 目录结构在、文件 11-28 已清空);媒体桥 `assertServableFile` 对首条即 `fs.statSync` ENOENT(media-bridge-session.ts:29,fail-closed 是设计意图)。当前数据态下**凡有存盘工程的章都打不开**。
+- **4K 源片 19 镜都在**(`IP/MA/workflow-images/chapter-001/videos-4k/s01…s19-h3-4k.mp4`);manifest 完整(19 shot、visualSource 指向源片、audioBindings 在、revision 59)。slot 输出由分镜渲染队列 `enqueueShot` 产出——重建=真渲染(hours 级 GPU 活),非轻量操作。
+- **可选项**:
+  - (a) **可读拒**:缺素材时 open 返回逐条可读清单(哪几镜、路径),不暂存、不开层——与 P3「fail-closed 可读提示」同构;数据面另修(跑分镜队列重建 slot,或改用有 slot 的章)。
+  - (b) **降级开**:缺的片段以占位卡进工作台(可见「素材缺失」),其余可剪;导出前置清单仍会拒。
+  - (c) 重建数据面:在产品里对 chapter-001 跑分镜渲染队列(19 job),补齐 slot 输出+证据字段——同时满足 AC-P4③ 前置清单①,但属 hours 级真渲染,须明示。
+- **建议**:(a)+(c)。(a) 是任何方案都要有的报错面(现状裸 IPC 串不可读);(c) 是让 AC-P4③ 能走通的唯一数据路径,候用户明示后发车。
+
+### 其余代码缺口(主会话白名单内,本轮修)
+
+- 缺口 A:`refreshWorkbenchChapterAudio` 零调用——章共享音频(BGM/环境声)未接进工作台上下文。
+- 缺口 B:`openContext` 只在下次 open 被覆盖、关层不清——重开先读到上一开的旧上下文(§11.4)。
+- 缺口 C(他会话在途件,不碰):AC13⑦ 遮罩闪屏,ComfyCanvasStudio.tsx:229。
