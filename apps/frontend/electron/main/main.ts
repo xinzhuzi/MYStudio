@@ -23,6 +23,7 @@ import {app, dialog, Menu, protocol, session, utilityProcess} from 'electron'
 import { buildDarwinAppMenuTemplate } from './quit-guard'
 import path from 'node:path'
 import {configureSidecarLogCapture} from '../diagnostics/sidecar-log-capture'
+import { MediaBridgeServer } from '@rendering/plugins/remotion/media-bridge/media-bridge-server'
 import {createTtsRuntimeController} from '../tts/tts-runtime'
 import {resolveTtsHomeRoot} from '../storage/asset-home'
 import {runAssetHomeMigration} from '../storage/asset-home-migration'
@@ -358,7 +359,12 @@ const imageGenRuntimeController = createImageGenRuntimeController({
 const imageGenIpc = registerImageGenIpcHandlers({ controller: imageGenRuntimeController })
 setStopImageGenSidecar(() => imageGenRuntimeController.stop())
 // 第四期 P3:后期制作工作台宿主件(sidecar 控制令牌 + editingUpdated 广播窗清单 + IPC)
-bindWorkbenchChapterRuntime({ getControlToken: () => imageGenRuntimeController.getControlToken() })
+const workbenchChapterMedia = new MediaBridgeServer()
+bindWorkbenchChapterRuntime({
+  getControlToken: () => imageGenRuntimeController.getControlToken(),
+  // P6 定谳修复(1201):媒体桥装配,与 main-hosted-studio 同构
+  media: workbenchChapterMedia,
+})
 bindWorkbenchBroadcastWindows(() => BrowserWindow.getAllWindows())
 registerWorkbenchChapterIpcHandlers()
 

@@ -140,3 +140,63 @@ snap-before.json vs snap-after.json(12 面、40310 条目,相对路径+size+mtim
 - **AC-P4:四条中 2 条过**(①不进 Studio ②不离 ComfyUI),**③未过**(成片未入账;根因=装机 preload 暴露面错位,叠加验收章证据链缺绑定),**④记档=数据面不全绿**(按设计会逐项可读拒)。
 - 定谳缺陷(供修复役):**`comfyWorkbench` 暴露命名空间与消费面错位**——electron.d.ts:640 已把 comfyWorkbench 声明在 electronAPI 形下、消费面照此读,而 preload-runtime.ts:331 暴露在顶层;一行错位使 P3/P4 全链在装机版不可达(开发/测试面被 electronAPI mock 掩盖——「从未跑通的门」类教训,错题集候选)。
 - 环境残留与复原(§4):remote-engine.json 已清(原 192.168.0.101:17000,设置页可复原);chapter-002 多一条同文草稿条目;调试键已移除;实例/端口/引擎全收;guard 快照+audit 留痕。
+
+---
+
+## 8. 复量(1201 上午,新包装机后;§1–§7 一字不动,本节为追加)
+
+> 新包=asar **2026-12-01 07:27**(286,392,361B),含别名修复(提交 0bc9ead81)。复量章=**chapter-001**(用户批按建议做,留否决权)。驱动同 §1 配方(9777,自起 PID 优雅退出)。token 只报前 8 位:第 4 段会话实读 `token=e6b1d72a…`。
+
+### 8.0 新包装机核对与运行时别名(阻断 1 修复实证)
+
+- `verify-installed.mjs --shasum-only`:installed sha256=**bfbde4844d09f4fca70a5a774f907d677f3abedc906cf322e34819c72a896a2b**,双向 EQUAL;manuals EQUAL;workbenchPage repo==installed 3 件特征串在案(汇总 GREEN)。
+- asar 内 `comfyWorkbench` 计数 3→4(别名新增);**运行时实读**:宿主渲染层 `window.electronAPI.comfyWorkbench={bridgeAction}`(launch 后首查,即新包实证)——§6.③ 阻断 1(preload 暴露面错位)在新包已修。
+- 引擎模式仍本机(remote-engine.json 缺席,本机 127.0.0.1:17001);启动前快照守卫 `20261201-085256-snap`(12406 文件,应用未在驾)。
+- 章节归位(零数据写):画布章号随最新草稿(§4.2),本役经章选择器切到「第1章」即归位——G1 前章并入对 chapter-001 无前章、chapter-002 草稿被逐出,latestDraft 回到 chapter-001,画布七节点 `myOriginEpisodeId=chapter-001` 实读确认。**无需再重存草稿。**
+- 实例:第一实例 pid=97159 于 09:02:30 **自退**(sidecar code=0 干净退、window-state.json 09:02 写、无更新器暂存、asar 未变、无崩溃记录——退出原因未定谳,如实记);第二实例 pid=42702 稳定跑完复量,收尾 `quit` 优雅退出,**9777/17001/17595/17596/17600 全 0 listener**,guard audit 见 §8.5。
+
+### 8.1 AC13 ⑥⑦ 补量 —— 仍**未量**(根因更新:缺陷 2)
+
+- 打开工作台(C23 调试键放开,窗前置位、收窗移除):iframe 挂载成功,页面**仍空态**——但本次不是 preload 断链:**workbench-open 已被消费**(sidecar `GET /comfy/bridge/actions` 实读 `items: []`),断点推进到主进程 open 分支(§8.2)。
+- 宿主 toast 实捕(重开后 t+2s,sonner 逐条):`Error invoking remote method 'comfy-workbench:bridge-action': Error: main-workbench-chapter 媒体桥未装配`。
+- 页面侧 15s 后恒「No chapter loaded…」;`GET /comfy/bridge/workbench` 恒 404。
+- ⇒ ⑥「播放」子项与 ⑦ OffthreadVideo 播放**仍未量**(页面无时间线;根因=缺陷 2,替换 §6 的旧根因)。
+
+### 8.2 AC-P4 ③ 复量 —— 仍**未过**(链推进一跳;新根因代码级定谳)
+
+链路实况(逐层取证):
+
+1. 页面 postActionAwaitable(workbench-open)→ sidecar 队列 → **宿主消费成功**(新包别名生效;`items: []` 实读)→ IPC `comfy-workbench:bridge-action` → main `handleWorkbenchOpen`(注册在 main.ts:363,装配在案)。
+2. `buildWorkbenchChapterContext`(读存盘工程)成功 → `attachWorkbenchMediaSession` → **throw「main-workbench-chapter 媒体桥未装配」**(main-workbench-chapter.ts:212)——宿主 toast 原文即此(§8.1)。
+3. 装配面实读(全仓 grep):`workbenchMedia` 仅 :78(测试清位 null)与 :211(`options.media ?? 现值`)两处;`handleWorkbenchBridgeAction` 的 open 分支(:344-346)调 `handleWorkbenchOpen(projectId, episodeId)` **不传 options.media**;main.ts:361-362 只 bind controlToken+广播窗;全仓 `new MediaBridgeServer()` 四处均属其它子系统(remotion-chapter-renderer:30、remotion-shot-renderer:98、remotion-preview-service:26、main-hosted-studio:49)。⇒ **workbench 媒体桥在装配链中无实例化、无注入点**——设计(F9「主进程给工作台单开 MediaBridgeServer 会话」)在落地面缺失,代码级定谳。
+4. 上下文暂存未发生(stash 在 attach 之后,POST /comfy/bridge/workbench/context 未达)→ 页面空态;导出未入队(无新 ChapterVideo job;`remotion/jobs/chapter/*/current.json` 与 outputs/evidence 零差)。导出按钮未再实弹:链断在 open,页面无工程,导出第一跳(存盘管线)同断——§6.③ 的 15s 可读超时 toast 仍为该形态实录。
+- **原有成片记录仍在(子项,过)**:chapter-001 productionPlan=`本地成片输出: /Users/zhengbingjin/Project/IP/MA/exports/chapter-001/道劫_EP01_断剑夜访道口镇.mp4` 原文在(agent-work-data 现分片实读);`exports/chapter-001/道劫EP01-断剑为谁而鸣-4K.mp4`(792,002,445B,11-30 21:28)与 .srt 未动;两章 editing 工程均在(store/editing.json 实读)。
+
+### 8.3 AC-P4 ④ 前置清单四项(chapter-001 实核记档)
+
+| 清单项 | 实核读数 |
+| --- | --- |
+| ① 存盘工程 | 在:`editing-…-chapter-001-1793054169095` rev 27(store/editing.json;83 clips,其中 19 条 storyboardVideo) |
+| ①b 可编译+全镜 slot 身份一致 | **不满足**:19 条 video clip 的 evidence **0/19 带** remotionJobId/remotionEvidenceSha256/remotionInputHash(outputVersion=None,逐条实读)→ `main-chapter-projection.ts:204-207` 将拒;且 `remotion/outputs/shots/chapter-001/sb-*/` 目录在但输出文件已清空(11-28 16:48;`evidence/shots/chapter-001/sb-*/current.json` 在,jobId=shot:a4c0871a… 形) |
+| ②③④ 渲染运行时(合并行) | 章 manifest 在:`remotion/chapters/chapter-001.json` rev 59,19 shots,sharedAudioBindings 5;4K 镜素材在(workflow-images/chapter-001/videos-4k/ s01–s19-h3-4k.mp4);hyperframes runtime 目录在——链内探针未达(链断在媒体桥装配) |
+| 判定 | **chapter-001 与 chapter-002 数据面同态**(§6.④:两章存盘工程的 video clip 证据字段均缺现行契约绑定、slot 输出均已清空)——**换章解不开前置清单①**;两章都会被 fail-closed 可读拒(「当前章节镜头不是可验证的 Remotion current shot」) |
+
+### 8.4 AC-P4 ①② 随链复核 —— 过
+
+- ① 全程不进 Studio:app4.log(285 行,本会话全程)`Studio addJob`/`ensureSession` **0 命中**;diagnostics-2026-12-01.jsonl 0 命中;主进程 LISTEN 实读仅 17596+9777,**无 Studio 代理端口**。
+- ② 不离开 ComfyUI:timeOrigin 三点实读恒 **1796087207185.3**(r8-base/r8-open/r8-closed);serialize sha 恒 d5a41b144237d579;宿主视图恒画布(无切页签)、epoch 标记在、加载遮罩 0 次。
+
+### 8.5 §5 零写入窗复确认 + 收尾 audit
+
+- snap8-before vs snap8-after(12 面,窗=打开→空态→关闭):引擎 6 面+App remotion-studio+IP/MA remotion+webview Session/IndexedDB **零差**;Local Storage=leveldb 压实节拍(ldb 轮换;**键级**:唯一 workbench 相关键=调试键——窗前置位、收窗后 removeItem,无 shotcraft-project 键);IP/MA store 仅锁文件 mtime(size 恒 64)。
+- 收尾 `store_snapshot_guard.py audit`:store 自身一致(登记=盘上、0 缺失 0 未登记);**与 08:52 快照比少 2 分片**=App 写侧压实(chapter-001/production-tracks 2→1、chapter-002/agent-work-data 2→1),**内容保全实核**:chapter-002 现 1 分片含 11 条 scriptDraft(含 §4.2 重存件 work-1796079042917-m5hqkp)、chapter-001 productionPlan 原文、两章 editing 工程全在——非数据丢失,如实记档。
+
+### 8.6 复量汇总
+
+- **AC13/AC-P2**:§5 的 6 过维持;⑥⑦ 两子项仍**未量**(根因由「preload 断链」更新为「媒体桥未装配」)。
+- **AC-P4**:①② 复核过;**③ 仍未过**——链推进一跳(消费腿已通),新根因=main `handleWorkbenchOpen` 媒体桥装配缺失(无实例化无注入点,代码级定谳);**④ 两章数据面均不全绿**(证据字段缺绑定+slot 输出清空,按设计可读拒)。
+- **修复面清单(供修复役,均超出验收役权限,如实上报)**:
+  - A. main-workbench-chapter 媒体桥装配:实例化 workbench 专用 MediaBridgeServer 并 bind/经 options 传入(或在 attach 内默认构造);open 分支需把 media 传到 attachWorkbenchMediaSession。
+  - B. 验收章证据链重建:两章存盘工程 video clip 缺现行契约 evidence 绑定、slot 输出已清空——需按现行契约重出逐镜 slot/证据(不得手写数据),前置清单①才可能全绿。
+  - C. (已修,复核通过)preload 别名 0bc9ead81——运行时 electronAPI.comfyWorkbench 实读在案。
+  - D. 待查:本日上午第一实例 09:02:30 无因自退(干净退出;与复量链无关,第二次实例全程稳定)。

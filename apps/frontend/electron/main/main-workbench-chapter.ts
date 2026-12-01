@@ -57,8 +57,12 @@ import {
 
 let controlTokenSource: (() => string) | null = null;
 
-export function bindWorkbenchChapterRuntime(deps: { getControlToken: () => string }): void {
+export function bindWorkbenchChapterRuntime(deps: { getControlToken: () => string; media?: MediaBridgeServer }): void {
   controlTokenSource = deps.getControlToken;
+  // P6 装机验收定谳(1201):媒体桥此前全仓无赋值点,open 分支恒「未装配」throw,
+  // 工作台上下文暂存不发生(GET /comfy/bridge/workbench 404)→页面 15s 空态、导出断链。
+  // 装配面与 main-hosted-studio.ts:49 同构:构造点在 main.ts,经 bind 传入。
+  workbenchMedia = deps.media ?? workbenchMedia;
 }
 
 function requireControlToken(): string {

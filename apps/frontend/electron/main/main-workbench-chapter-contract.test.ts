@@ -21,6 +21,27 @@ import { describe, expect, it } from "vitest";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(path.join(HERE, "main-workbench-chapter.ts"), "utf8");
 
+describe("P6 装机验收·媒体桥装配(源码契约钉;1201 定谳:workbenchMedia 全仓无赋值点)", () => {
+  const mainSrc = readFileSync(path.join(HERE, "main.ts"), "utf8");
+  it("main.ts 构造工作台专用 MediaBridgeServer 并经 bindWorkbenchChapterRuntime 传入", () => {
+    const bindAt = mainSrc.indexOf("bindWorkbenchChapterRuntime({");
+    expect(bindAt).toBeGreaterThan(-1);
+    const block = mainSrc.slice(bindAt, mainSrc.indexOf("})", bindAt) + 2);
+    expect(block).toContain("media:");
+    expect(mainSrc).toMatch(/const \w+[Mm]edia = new MediaBridgeServer\(\)/);
+  });
+  it("bindWorkbenchChapterRuntime 收 media 并赋模块级 workbenchMedia(无参默认保留现值)", () => {
+    const bindAt = src.indexOf("export function bindWorkbenchChapterRuntime");
+    expect(bindAt).toBeGreaterThan(-1);
+    const bindBody = src.slice(bindAt, src.indexOf("\n}", bindAt) + 2);
+    expect(bindBody).toContain("media?: MediaBridgeServer");
+    expect(bindBody).toContain("workbenchMedia = deps.media ?? workbenchMedia");
+  });
+  it("handleWorkbenchOpen 的装配断言保持(缺桥仍 fail-closed)", () => {
+    expect(src).toContain('if (!workbenchMedia) throw new Error("main-workbench-chapter 媒体桥未装配")');
+  });
+});
+
 describe("AC-P3⑤ 唯一写入口(源码契约钉)", () => {
   it("persistWorkbenchEditingRevision 存在,写整体落在 withFileStorageMutationLock(editingPath) 段内", () => {
     const fnAt = src.indexOf("export async function persistWorkbenchEditingRevision");
