@@ -12,7 +12,8 @@
  * 消费面:①收件箱消费器(本地链);②远端 settings 批量直落(F2②);
  * ③1115 存量 19 片配对挂载(F2⑥,兜底工具)。三处同一真源,禁再各写一份副本。
  */
-import { dialogueAudioPolicy, shotDialogueChannels } from "@/lib/comfyui/h3/h3-shot-prompt";
+import { dialogueAudioPolicy, splitDialogueLines, type DialogueLine } from "@/lib/comfyui/h3/h3-shot-prompt";
+import { isEmptySpeechPlaceholder } from "@/lib/studio/chapter-voiceover";
 import { normalizeH3DurationUs } from "@/lib/studio/h3-duration-us";
 import { parseProjectFileUrl } from "@/lib/upscale/project-file-url";
 import { useStudioStore } from "@/stores/studio/studio-store";
@@ -36,16 +37,22 @@ export interface LandH3ShotVideoInput {
  * 政策 full→旁白行在场(mixed=张嘴+旁白同镜,片内台词全音量由 shot-plan
  * dialogueBaked 保 1.0)否则 h3-baked;非 full→旁白/画外角色声行任一在场(有台词
  * 且无人张嘴)→mixed(环境声垫底 0.35+声线轨),无台词→undefined(缺省 tts-stack
- * 语义不变)。通道计数只经 chapter-voiceover 单一判定源(shotDialogueChannels)。
+ * 语义不变)。通道拆行经 splitDialogueLines(判定源仍是 chapter-voiceover),只把
+ * 「正文非空且非占位」的旁白/画外角色声行算作有台词(12-01 独立评审⑤:占位行
+ * `无台词`/`无对白`/`—`/`-`/`无` 与空正文「标签：」在提示词层归 narrator,按原始
+ * 行数会把无台词镜判成 mixed;占位集=chapter-voiceover isEmptySpeechPlaceholder,
+ * 本层不另立)。
  */
 export function resolveLandingAudioMix(
   storyboard: Pick<StoryboardItem, "lines" | "audioMix">,
   policy: string,
 ): "h3-baked" | "mixed" | undefined {
   if (storyboard.audioMix !== undefined) return undefined;
-  const channels = shotDialogueChannels(storyboard.lines);
-  if (policy === "full") return channels.narrator > 0 ? "mixed" : "h3-baked";
-  return channels.narrator + channels.offscreen > 0 ? "mixed" : undefined;
+  const split = splitDialogueLines(storyboard.lines);
+  const spoken = (lines: DialogueLine[]) => lines.filter((line) => !isEmptySpeechPlaceholder(line.text)).length;
+  const narrator = spoken(split.narrator);
+  if (policy === "full") return narrator > 0 ? "mixed" : "h3-baked";
+  return narrator + spoken(split.offscreen) > 0 ? "mixed" : undefined;
 }
 
 /**
@@ -69,7 +76,8 @@ export function buildH3VideoPromotionUpdates(
     h3AudioPolicy: input.policy === "full" ? "full" : "ambient",
     // 10-27 H3 双通道 Q6(1201 扩为按通道分档):提升时未显式设过混音才自动
     // 分档——张嘴镜 full→h3-baked 防无声;张嘴+旁白同镜→mixed;仅旁白/画外
-    // 角色声镜→mixed;无台词镜→不写(缺省 tts-stack,语义不变)。
+    // 角色声镜→mixed;无台词镜(含 `无台词`/`—` 等占位行与空正文「标签：」,
+    // 评审⑤)→不写(缺省 tts-stack,语义不变)。
     ...(resolveLandingAudioMix(storyboard, input.policy)
       ? { audioMix: resolveLandingAudioMix(storyboard, input.policy) }
       : {}),

@@ -5,6 +5,13 @@ import type { StudioSourceIdentity } from "@/types/studio";
 const NARRATOR_LABELS = new Set(["旁白", "vo", "画外音", "解说"]);
 const EMPTY_SPEECH = new Set(["", "—", "-", "无", "无台词", "无对白"]);
 
+/** 占位/空台词谓词(单一真源;12-01 独立评审⑤):两层判「这行有没有语音」共用上面
+ *  EMPTY_SPEECH——H3 落账层据此不把 `无台词`/`—` 与空正文「标签：」算作有台词
+ *  (无台词镜不写 audioMix,PRD R6),勿在别处另立占位集合。 */
+export function isEmptySpeechPlaceholder(text: string): boolean {
+  return EMPTY_SPEECH.has(text.trim());
+}
+
 /** 两层共用的「标签/正文」切分(12-01 R1,单一判定源的第一块地基)。
  * 规则(design「通道判定规则·切分」):首个冒号前的整串为标签候选(上限 64 字,
  * 允许尾部一个括注内含任意字符);剥尾部括注后的 core 含句读(。！？，“”「」)

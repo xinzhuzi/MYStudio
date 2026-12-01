@@ -5,6 +5,7 @@ import {
   auditChapterVoiceoverPlan,
   buildStoryboardVoiceoverItem,
   classifyDialogueChannel,
+  isEmptySpeechPlaceholder,
   resolveCanonicalSpeakerId,
   splitStoryboardSpeechLine,
   type StoryboardVoiceoverItem,
@@ -52,6 +53,17 @@ describe("台词通道判定(12-01 R1:off=画外·旁白·内心独白,无人张
   });
   it.each(["赵四（冷笑）", "郁澄心", "BOSS（怒）"])("on 类记法 %s(拉丁词 BOSS 不误伤)", (label) => {
     expect(classifyDialogueChannel(label)).toBe("on");
+  });
+});
+
+describe("占位/空台词谓词(12-01 评审⑤:两层共用的单一真源)", () => {
+  it("占位集成员(含首尾空白)为 true;正常台词正文为 false", () => {
+    for (const token of ["", "—", "-", "无", "无台词", "无对白", " 无台词 "]) {
+      expect(isEmptySpeechPlaceholder(token)).toBe(true);
+    }
+    for (const text of ["雨声压低", "无对白的竹林里传来风声", "赵四", "旁白", "— 雨声压低"]) {
+      expect(isEmptySpeechPlaceholder(text)).toBe(false);
+    }
   });
 });
 

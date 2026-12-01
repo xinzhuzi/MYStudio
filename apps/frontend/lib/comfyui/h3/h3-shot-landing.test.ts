@@ -192,6 +192,41 @@ describe("resolveLandingAudioMix(1201 落账按通道分档)", () => {
   });
 });
 
+// ── 1201 独立评审(dwfrun-7b5a060b)⑤:无台词镜不动(PRD R6/AC6、design 分档表第 4 行)──
+// 占位行(无台词/无对白/—/-/无)与空正文「标签：」在提示词层归 narrator,修前按原始
+// 行数计成「有旁白行」→无台词镜落 mixed(环境声垫底);修后只把「正文非空且非占位」的
+// narrator/offscreen 行算作有台词,占位集=chapter-voiceover isEmptySpeechPlaceholder。
+describe("resolveLandingAudioMix(1201 评审⑤:无台词镜不写 audioMix)", () => {
+  const PLACEHOLDER_LINES = ["无台词", "无对白", "—", "-", "无", "赵四：", "旁白："];
+
+  it.each(PLACEHOLDER_LINES)("占位行 %j+ambient→undefined(纯函数)", (lines) => {
+    expect(resolveLandingAudioMix({ lines, audioMix: undefined }, "ambient")).toBeUndefined();
+  });
+
+  it.each(PLACEHOLDER_LINES)("占位行 %j 落账→在役 audioMix 原值不变(undefined),候选快照与提升写形状均不落分档", (lines) => {
+    useStudioStore.setState({ storyboards: [shot({ id: "sb-1", index: 1, lines })], videoCandidates: [] } as never, false);
+    const url = "project-file://p1/media/ai-video/2026-12/no-speech.mp4";
+    const candidateId = landH3ShotVideo({ storyboardId: "sb-1", url, policy: "ambient", bridgeItemId: 501 });
+    expect(candidateId).toBe("h3-sb-1-1");
+    const after = useStudioStore.getState().storyboards.find((item) => item.id === "sb-1");
+    expect(after?.audioMix).toBeUndefined(); // 落账后在役原值不变
+    expect(useStudioStore.getState().videoCandidates[0]?.meta?.landingAudioMix).toBeUndefined(); // 登记快照
+    const updates = buildH3VideoPromotionUpdates(after!, { url, policy: "ambient", h3DurationUs: 3_000_000 });
+    expect(updates.audioMix).toBeUndefined(); // 提升写形状不落分档
+    expect("audioMix" in updates).toBe(false);
+  });
+
+  it("张嘴+占位行+full→h3-baked(占位旁白行不算「有旁白行」,分档表第 1 行)", () => {
+    expect(resolveLandingAudioMix({ lines: "赵四（冷笑）：丙。\n无台词", audioMix: undefined }, "full")).toBe("h3-baked");
+  });
+
+  it("真旁白/画外角色声正文不受影响(现状守卫):ambient 仍 mixed", () => {
+    expect(resolveLandingAudioMix({ lines: "旁白（平叙沉郁）：乙。", audioMix: undefined }, "ambient")).toBe("mixed");
+    expect(resolveLandingAudioMix({ lines: "V.S.（老婆子、念叨）：乙。", audioMix: undefined }, "ambient")).toBe("mixed");
+    expect(resolveLandingAudioMix({ lines: "晏燎（OS、涩）：乙。", audioMix: undefined }, "ambient")).toBe("mixed");
+  });
+});
+
 describe("pairFireArchiveH3Videos(存量回流域配对纯函数,F2⑥)", () => {
   const media = (name: string, seq: number): FireArchiveMediaEntryInput => ({
     name,
