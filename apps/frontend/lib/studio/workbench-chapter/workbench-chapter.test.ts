@@ -342,3 +342,63 @@ describe("AC-P3 ③ fail-closed(闭集外操作拒,可读提示)", () => {
   });
 });
 
+// ── 1201 P6 第四轮定谳:生产接线形态回归 ──────────────────────────────────────
+// 此前本件 MEDIA 是手拼假白名单,与样本 clip 路径靠人对齐——测试世界里白名单永远是对的,
+// 从未暴露「生产里 buildWorkbenchMediaWhitelist 零调用、mediaUrls 恒 []」(装机 19 处全拒)。
+// 本组把生产接线形态钉进测试世界:白名单由基线工程导出(逐字内联主进程纯函数逻辑;
+// 主进程件顶层依赖 Electron,此处不可 import),不再手拼。
+function whitelistFrom(chapterProject: ChapterProject, chapterAudio: Array<Record<string, unknown>> = []) {
+  const entries: Array<{ path: string; url: string; kind: "video" | "audio"; label: string }> = [];
+  const seen = new Set<string>();
+  for (const clip of chapterProject.clips) {
+    const src = clip.source as { path?: string; kind?: string };
+    if (!src.path || seen.has(src.path)) continue;
+    const kind = src.kind === "audio" ? "audio" : "video";
+    seen.add(src.path);
+    entries.push({ path: src.path, url: "", kind, label: clip.name });
+  }
+  for (const binding of chapterAudio) {
+    const src = String(binding.src ?? "");
+    if (!src || seen.has(src)) continue;
+    seen.add(src);
+    entries.push({ path: src, url: "", kind: "audio", label: String(binding.label ?? "") });
+  }
+  return entries;
+}
+
+describe("P6 生产接线回归(1201):白名单由基线工程导出,空白名单=整程拒", () => {
+  it("手拼 MEDIA 与导出白名单的 path 集合一致(假白名单不再靠人对齐)", () => {
+    for (const base of [buildCurrentContractSample({ id: "pw-current", now: NOW }), buildLegacy2026ChapterSample({ id: "pw-legacy", now: NOW })]) {
+      const derived = new Set(whitelistFrom(base).map((e) => e.path));
+      const hand = new Set(MEDIA.map((e) => e.path).filter((p) => base.clips.some((c) => (c.source as { path?: string }).path === p)));
+      expect([...derived].sort()).toEqual([...hand].sort());
+    }
+  });
+
+  it("空白名单:前向整程拒、可读报出不可译处数(=装机第四轮实读形态)", () => {
+    const base = buildCurrentContractSample({ id: "pw-current", now: NOW });
+    const result = forwardProject(base, []);
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.message).toMatch(/不可译/);
+  });
+
+  it("导出白名单(capability URL 回填后):前向成功,且每个视频/音频片段的 file 都是白名单 url", () => {
+    const base = buildCurrentContractSample({ id: "pw-current", now: NOW });
+    const mediaUrls = whitelistFrom(base).map((e, i) => ({ ...e, url: `http://127.0.0.1:19527/derived/${i}` }));
+    const result = forwardProject(base, mediaUrls);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      const urls = new Set(mediaUrls.map((e) => e.url));
+      let mediaClips = 0;
+      for (const track of result.project.tracks) {
+        for (const clip of track.clips ?? []) {
+          if (clip.cardId === "video-clip" || clip.cardId === "audio-clip") {
+            mediaClips += 1;
+            expect(urls.has((clip.props as { file: string }).file)).toBe(true);
+          }
+        }
+      }
+      expect(mediaClips).toBeGreaterThan(0);
+    }
+  });
+});
