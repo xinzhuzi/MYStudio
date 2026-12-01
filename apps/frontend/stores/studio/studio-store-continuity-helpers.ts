@@ -45,6 +45,9 @@ export function invalidateStoryboardsForAssetVersionChanges(
 }
 
 export function mergeStoryboardReplacement(previous: StoryboardItem, next: StoryboardItem, staleReason: string): StoryboardItem {
+  // 1201 候选门:videoReview(视频人审记录)不在本函数的作废面——mediaRef 被旁路
+  // 改写时记录仍在,记录 videoPath 与在役 mediaRef.path 失配恰好成为视频门的
+  // 拦截面(design §1.3);正常提升路径 mediaRef 与记录同次写入恒一致。
   const previousFingerprint = previous.sourceFingerprint ?? storyboardSourceFingerprint(previous);
   const nextFingerprint = storyboardSourceFingerprint(next);
   const sourceChanged = previousFingerprint !== nextFingerprint;

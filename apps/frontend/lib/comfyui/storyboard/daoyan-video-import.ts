@@ -1,15 +1,20 @@
-// 导演台 p3 成片导入器(1115 实弹 FR,App 侧):
+// 导演台 p3 成片导入器(1115 实弹 FR,App 侧;1201 候选门改造):
 // 引擎 GET /my_daoyan/chapter_videos?chapter={章} 拉本章 p3 清单(后端纯函数
 // list_chapter_videos,seg 目录取 mtime 最新一枚)→按 id+episodeId 对拍在册
 // 分镜(h3-orphan-importer 同口径)→逐镜 fetch /view 落项目 exports/{章}/{镜}/
 // daoyan-p3.mp4 → probeMedia 一发取 sha256+duration(失败退 crypto.subtle.digest)
-// →updateStoryboard 挂当前视频(H3 生产同构写法)。
+// →**候选先落**(1201 候选门,R1/U-B1 无豁免):landVideo 缺省=landH3ShotVideo
+// 真身登记 state:"pending-review" 候选(在役 mediaRef/outputVersion/h3DurationUs
+// 零写)+机检;人审通过(reviewStoryboardVideo)才提升在役。p3 是整章成片、
+// 音频已全部烧入,语义最接近 H3 "full"(台词烧镜内)→policy 恒 "full";provider
+// 沿用 "h3-comfyui"(审片区/批量 plan/reclaim 过滤面全按它判定,新 provider 会
+// 造出审不到的死端候选)。幂等(1201 改):已存在 meta.storyboardId+filePath+
+// contentSha256 三对拍的候选→unchanged(同片重导零新增);同 path 不同 sha=
+// p3 重出→落新候选(旧候选保留,版本史完整)。
 //
 // D-1 硬门:unmatched(镜不在册/镜属他章)只进报告不落库——章自动视频编译
 // continuityPolicy="required"(useChapterAutoVideoActions.ts enqueueRemotionShots),
 // store 默认新增分镜无 continuityState,自动 addStoryboard 会毒化整章编译。
-// 换 mediaRef 不入 visualContinuityFingerprint(lib/studio/visual-continuity.ts
-// :449 只取 prompt/references/continuity),连续性指纹零触碰。
 // 全部副作用经 deps 注入,可无头测(样板=comfy-bridge-writeback-consumer)。
 
 import { getComfyEngineClient } from "../comfy/comfy-engine-client";
@@ -18,6 +23,8 @@ import { resolveEngineBaseUrl } from "@/lib/studio/engine-line/resolve-engine-ba
 import { normalizeH3DurationUs } from "@/lib/studio/h3-duration-us";
 import { buildProjectFileUrl } from "@/lib/upscale/project-file-url";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { landH3ShotVideo } from "@/lib/comfyui/h3/h3-shot-landing";
+import { runH3VideoCandidateMachineCheck } from "@/lib/comfyui/h3/h3-video-machine-check";
 import type { StoryboardItem } from "@/types/studio";
 
 /** 清单 HTTP 超时(毫秒):小 JSON,照分镜批量队列通道量级放宽一档。 */
@@ -73,7 +80,7 @@ export function parseDaoyanChapterVideosReply(raw: unknown): DaoyanChapterVideoE
   return entries;
 }
 
-/** 导入结果:updated=实际写回镜数;unchanged=同 path 同 sha 幂等跳过(零写入)。 */
+/** 导入结果:updated=登记待审候选镜数(1201 候选门,在役零写);unchanged=同片幂等跳过(零新增)。 */
 export interface DaoyanChapterVideoImportResult {
   updated: number;
   unchanged: number;
@@ -81,6 +88,24 @@ export interface DaoyanChapterVideoImportResult {
   skippedUnmatched: Array<{ segId: string; reason: string }>;
   /** 单镜下载/落盘/探测失败行(其余镜继续)。 */
   failed: Array<{ segId: string; reason: string }>;
+}
+
+/** 落候选入参(landVideo 注入面;url/时长/sha 由导入主循环探明)。 */
+export interface DaoyanVideoLandInput {
+  storyboardId: string;
+  /** 已落盘的项目内 project-file:// 地址(候选 filePath)。 */
+  url: string;
+  /** 幂等对拍指纹(probeMedia 兜底 crypto.subtle);undefined=无法对拍,恒落新候选。 */
+  sha256: string | undefined;
+  /** 实测微秒时长(正整数化);undefined=登记空,提升时清旧值(共享守卫)。 */
+  durationUs: number | undefined;
+  projectId: string;
+}
+
+/** 落候选结果:landed=登记新候选(candidateId 在);unchanged=同片幂等跳过或镜已不在册(零写)。 */
+export interface DaoyanVideoLandOutcome {
+  status: "landed" | "unchanged";
+  candidateId?: string;
 }
 
 /** 全部副作用通道(生产默认实现;测试逐项注入)。 */
@@ -101,8 +126,8 @@ export interface DaoyanVideoImportDeps {
   probeMedia: (url: string) => Promise<{ sha256: string; duration: number } | null>;
   /** probe 失败时的 sha 兜底(默认 crypto.subtle.digest,先例 remotion-shot-plan-builder);失败返回 undefined。 */
   sha256Hex: (bytes: ArrayBuffer) => Promise<string | undefined>;
-  /** 分镜写回(默认 useStudioStore.updateStoryboard)。 */
-  updateStoryboard: (id: string, updates: Partial<StoryboardItem>) => void;
+  /** 候选先落(1201 候选门;默认=landH3ShotVideo 真身 policy="full"+机检+幂等对拍)。 */
+  landVideo: (input: DaoyanVideoLandInput) => Promise<DaoyanVideoLandOutcome>;
 }
 
 async function defaultResolveBase(): Promise<string> {
@@ -155,8 +180,31 @@ const defaultDeps: DaoyanVideoImportDeps = {
       return undefined;
     }
   },
-  updateStoryboard: (id, updates) => {
-    useStudioStore.getState().updateStoryboard(id, updates);
+  /** 候选先落缺省实现:幂等=已存在 meta.storyboardId+filePath+contentSha256
+   *  三对拍的候选→unchanged;否则 landH3ShotVideo 真身登记 pending-review
+   *  候选(在役五字段零写,AC1)+机检(永不抛错)。p3=整章成片,音频已全部
+   *  烧入→policy 恒 "full"(提升时 h3AudioPolicy=full、audioMix 按 full 口径
+   *  分档);provider 沿用 "h3-comfyui"(审片区过滤面,新 provider=死端候选)。 */
+  landVideo: async (input) => {
+    const state = useStudioStore.getState();
+    const existing = state.videoCandidates.find((candidate) =>
+      candidate.provider === "h3-comfyui"
+      && candidate.meta?.storyboardId === input.storyboardId
+      && candidate.filePath === input.url
+      && typeof candidate.meta?.contentSha256 === "string"
+      && candidate.meta.contentSha256 === input.sha256);
+    if (existing) return { status: "unchanged" };
+    const candidateId = landH3ShotVideo({
+      storyboardId: input.storyboardId,
+      url: input.url,
+      policy: "full",
+      h3DurationUs: input.durationUs,
+      bridgeItemId: `daoyan:${input.storyboardId}`,
+      originProjectId: input.projectId,
+    });
+    if (!candidateId) return { status: "unchanged" }; // 镜已不在 store(竞态删除)=零写
+    await runH3VideoCandidateMachineCheck(candidateId);
+    return { status: "landed", candidateId };
   },
 };
 
@@ -166,10 +214,11 @@ function isSafePathSegment(value: string): boolean {
 }
 
 /**
- * 导入导演台本章 p3 成片:清单→对拍→逐镜下载落项目→挂当前视频。
- * 只更新在册分镜(D-1:unmatched 不 addStoryboard 只报告);单镜失败不拦其余镜;
- * 同 path 且同 sha 幂等跳过(零写回,不动 outputVersion);sha 变才 outputVersion+1。
- * 引擎 base 解析失败/清单拉取失败抛可读错误(入口 toast)。
+ * 导入导演台本章 p3 成片:清单→对拍→逐镜下载落项目→候选先落(1201 候选门,
+ * 在役零写;人审通过才提升)。
+ * 只更新在册分镜的候选(D-1:unmatched 不 addStoryboard 只报告);单镜失败不拦
+ * 其余镜;同 storyboardId+path+sha 的候选已在→unchanged 零新增;sha 变=重出→
+ * 落新候选(旧候选保留)。引擎 base 解析失败/清单拉取失败抛可读错误(入口 toast)。
  */
 export async function importDaoyanChapterVideos(input: {
   chapterId: string;
@@ -204,25 +253,25 @@ export async function importDaoyanChapterVideos(input: {
       const path = buildProjectFileUrl(input.projectId, relativePath);
       const probe = await deps.probeMedia(path);
       const sha = probe?.sha256 ?? (await deps.sha256Hex(bytes));
-      const durationUs =
+      // B1 同款守卫:仅正整数微秒放行;probe 失败无时长=undefined(登记空,
+      // 提升时清旧值——旧片实测时长不得冒充新片,口径同 comfy-bridge-writeback-consumer)
+      const durationUs = normalizeH3DurationUs(
         probe && Number.isFinite(probe.duration) && probe.duration > 0
           ? Math.round(probe.duration * 1_000_000)
-          : undefined;
-      // 幂等:同 path 且同 sha(现值可比)→零写回,不动 outputVersion
-      const shaUnchanged = sha !== undefined && storyboard.mediaRef?.contentSha256 === sha;
-      if (shaUnchanged && storyboard.mediaRef?.path === path) {
+          : undefined,
+      );
+      // 1201 候选门:候选先落(幂等对拍在 landVideo 缺省实现内;在役零写)
+      const outcome = await deps.landVideo({
+        storyboardId: storyboard.id,
+        url: path,
+        sha256: sha,
+        durationUs,
+        projectId: input.projectId,
+      });
+      if (outcome.status === "unchanged") {
         result.unchanged += 1;
         continue;
       }
-      deps.updateStoryboard(storyboard.id, {
-        mediaRef: { kind: "video", path, ...(sha !== undefined ? { contentSha256: sha } : {}) },
-        // B1 同款守卫:仅正整数微秒放行;probe 失败无时长=undefined(显式清旧值,
-        // 旧片实测时长不得冒充新片,口径同 comfy-bridge-writeback-consumer)
-        h3DurationUs: normalizeH3DurationUs(durationUs),
-        state: "ready",
-        stale: false,
-        ...(shaUnchanged ? {} : { outputVersion: (storyboard.outputVersion ?? 0) + 1 }),
-      });
       result.updated += 1;
     } catch (error) {
       result.failed.push({ segId: video.segId, reason: error instanceof Error ? error.message : String(error) });
