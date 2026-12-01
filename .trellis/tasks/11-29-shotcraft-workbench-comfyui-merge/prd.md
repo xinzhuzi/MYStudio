@@ -316,7 +316,7 @@ P1 源码落位与构建 → P2 画布内打开 → P3 素材喂入与双向翻�
 
 - 离线全链验证(页面修复员):真 `bridge_actions.py` 进程内 + 真 loader(缺省真桥)+ 真宿主 `handleWorkbenchBridgeAction` 经 HTTP 全链 2/2 过。教训入错题集 TOOL-27(接线夹具禁手写回执)。
 - **机器门终态**:node --test my_nodes/web 174/174;vitest 门 63/63;tsc 0 错;产物契约 30/30;页面契约 11/11;build --check GREEN;eslint/design-lint 绿。
-- **打包更正**:工作流日志记「打包 exit=1」是 `/usr/bin/env VAR=… zsh script` 的退出码传法所致,**构建本体成功**(构建日志 20261201130011=本地 21:00;装机冒烟报告 21:04 通过);装机 asar 21:00 含全部最新修复(语义特征实核:publishWorkbenchOpenFailure×2、outputExists×3、readWorkbenchChapterAudio×2),时间晚于最后一笔代码提交 20:54。终验对象正确。
+- **打包更正(1201 晚二次更正)**:工作流日志记「打包 exit=1」的真因=build-mac.sh 链首检测到**用户正在使用的漫影实例在运行**,按设计快速失败(守卫行为正确,非退出码传法问题——此前主会话的推断有误)。终验对象不受影响:装机 asar 21:00 由用户会话打包(构建日志 20261201130011,装机冒烟报告 21:04 通过),晚于全部六笔修复(末笔 49d5e9dc0=20:54);主会话按语义字面量逐项实核装机包含全部修复:publishWorkbenchOpenFailure×2(P0)、outputExists×3+「产物已不在盘」×2(α)、readWorkbenchChapterAudio×2(音频接线)、open-failed asar×3+loader×2(呈现层)。
 - **候**(1201 晚记):数据面重建(19 镜分镜渲染,GPU 实渲)与第六轮装机终验——等用户离开机器的空闲窗(工作流脚本级轮询,≤4h)。**→ 1201 夜了结**:第六轮装机终验已跑(23:31–23:58,六修包 asar 353478db…;读数 §13,记账见下文「1201 夜」节)——呈现层与 P0 openId 对号**生效**;章共享音频接线**产品路径未量**;U-P6-2 α **未被触达**(装机确认仍欠)。数据面重建未成(19 镜 `succeeded:0`、零入队,卡在入队之前的人审硬门),产品路径工作台对 chapter-001 恒为可读拒空态(`openWithContext=false`),AC-P4③ 仍未过——两项仍候用户裁。
 
 ### 其余代码缺口(主会话白名单内,本轮修;处置 1201 夜按第六轮读数更新)
