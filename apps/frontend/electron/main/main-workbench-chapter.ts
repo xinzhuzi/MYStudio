@@ -3,11 +3,16 @@
  *
  * 两条桥动作(动作队列 → ComfyCanvasStudio 的 consumeComfyBridgeActions 分派 →
  * IPC comfy-workbench:bridge-action → 本件):
- *  - workbench-open:现算本章上下文(存盘工程或内存初始稿——初始稿**不落盘**,
+ *  - workbench-open(note=本次 openId):现算本章上下文(存盘工程或内存初始稿——初始稿**不落盘**,
  *    首次存盘才写成 revision 1,保「打开零写入」)→ 单开 MediaBridgeServer 会话
  *    (白名单=本章片段素材+章 manifest sharedAudioBindings;再次打开吊销上一会话)
- *    → 推 sidecar 暂存(POST /comfy/bridge/workbench/context)→ 页面
- *    GET /comfy/bridge/workbench 轮询取。
+ *    → 推 sidecar 暂存(POST /comfy/bridge/workbench/context,带 openId)→ 节点包
+ *    loader GET /comfy/bridge/workbench 轮询取(只认本次 openId 的暂存)。
+ *    **结果通道(1201 评审修订)**:loader 提交动作拿到的只是 sidecar 的入队回执
+ *    {id,kind,duplicate},本件的 {ok,message} 只回到渲染层(toast);loader/页面要的
+ *    结果一律走暂存——成功=上下文+openId;拒答/失败={…,openId,openFailed:{message}}
+ *    (publishWorkbenchOpenFailed),loader 收到即把原因投给页面空态并停轮询。
+ *    缺件口径二分:片段素材缺件=可读拒(整章不开);章共享音频缺件=逐条剔除+回执提示,不拒开。
  *  - workbench-save(note=saveId):GET /comfy/bridge/workbench/project?saveId=
  *    取暂存工程体(取件即摘除=重复 save 幂等空回执)→ 校验项目/章与动作一致 →
  *    回译(backwardProject,基线=打开时的上下文工程)→ 基线 revision 与存盘当前
@@ -39,6 +44,7 @@ import type {
   ChapterProject,
   WorkbenchChapterContext,
   WorkbenchMediaEntry,
+  WorkbenchOpenStash,
 } from "../../lib/studio/workbench-chapter/chapter-shapes";
 import type { EditingProjectV1 } from "../../types/editing";
 import {
@@ -290,11 +296,10 @@ async function readChapterManifestFile(projectId: string, episodeId: string, dat
  * 路径同 RemotionChapterManifestService(导出前置清单④同一份文件),结构校验=
  * validateRemotionChapterManifestV2(同一校验器),映射=mapChapterAudioBindings
  * (字段期望=buildWorkbenchMediaWhitelist 的读口 src/label;相对路径经 realpath 级含根校验解析)。
- * fail-soft:缺 manifest / 字段缺失 / JSON 坏 / 校验不过 / 项目章不符 → 空数组,不抛
- * (共享音频只是展示与可选上轨,不该让整章打不开;素材盘上缺失另由
- * assertWorkbenchMediaPresent 逐条可读拒,与片段素材同口径)。只读:不写盘、不建会话、不推暂存。
- * 此前 refreshWorkbenchChapterAudio 零调用、chapterAudio 恒 [],chapter-001 manifest 的
- * 5 条 BGM 从未进过工作台。
+ * fail-soft 两层(评审钉清):缺 manifest / JSON 坏 / 读错 / 项目章不符 / **manifest 任一 binding
+ * 字段坏 → 结构校验整体不过 → 整批空**;逐条跳过只针对映射层的路径不安全与解析失败。
+ * 不抛(共享音频只是展示与可选上轨);盘上缺件由 handleWorkbenchOpen 逐条降级,不让整章打不开。
+ * 只读:不写盘、不建会话、不推暂存。此前 refreshWorkbenchChapterAudio 零调用、chapterAudio 恒 []。
  */
 async function readWorkbenchChapterAudio(
   projectId: string,
@@ -321,6 +326,64 @@ async function readWorkbenchChapterAudio(
   }
 }
 
+/**
+ * 章共享音频缺件=逐条降级(不拒开):返回盘上不存在/为空的条目,调用方剔除并在回执里提示。
+ * 口径二分(评审修订):片段素材缺件=可读拒(assertWorkbenchMediaPresent);章音频只是
+ * 展示与可选上轨,不该让片段素材齐全的章打不开。
+ */
+async function pruneMissingChapterAudio(
+  entries: Array<Record<string, unknown>>,
+  stat: (path: string) => Promise<{ isFile(): boolean; size: number }> = (path) => fs.stat(path),
+): Promise<Array<Record<string, unknown>>> {
+  const dropped: Array<Record<string, unknown>> = [];
+  for (const entry of entries) {
+    try {
+      const st = await stat(String(entry.src ?? ""));
+      if (!st.isFile() || st.size <= 0) dropped.push(entry);
+    } catch {
+      dropped.push(entry);
+    }
+  }
+  return dropped;
+}
+
+/** 一次打开的标识(loader 生成,经动作 note 往返;宿主写进暂存,loader 只认本次 openId 的暂存)。 */
+const OPEN_ID_RE = /^[\w.-]{1,128}$/;
+function normalizeOpenId(value: unknown): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  return OPEN_ID_RE.test(text) ? text : "";
+}
+
+/**
+ * 把「打开失败」发布到上下文暂存端点(与成功上下文同一端点、同一 openId 对号):loader 轮询
+ * 只认本次 openId 的暂存,收到 openFailed 即把原因投给页面空态并停轮询——此前宿主的拒答
+ * {ok,message} 只回到渲染层 toast,loader/页面根本收不到清单。
+ * 载荷须过 sidecar 形状校验(bridge_actions.stash_workbench_context:六个必需键+章工程项目/章
+ * 一致),拒答时 chapterProject 用真实章工程(没有则用 {projectId,episodeId} 占位)、mediaUrls
+ * 恒空(不附会话)。发布失败只记日志:宿主回执照常回渲染层,页面侧退回 15s 超时说明。
+ */
+async function publishWorkbenchOpenFailure(input: {
+  openId: string;
+  projectId: string;
+  episodeId: string;
+  message: string;
+  chapterProject?: unknown;
+}): Promise<void> {
+  const body: WorkbenchOpenStash = {
+    originProjectId: input.projectId,
+    originEpisodeId: input.episodeId,
+    baseRevision: 0,
+    chapterProject: (input.chapterProject ?? { projectId: input.projectId, episodeId: input.episodeId }) as ChapterProject,
+    mediaUrls: [],
+    chapterAudio: [],
+    updatedAt: Date.now(),
+    ...(input.openId ? { openId: input.openId } : {}),
+    openFailed: { message: input.message },
+  };
+  const reply = await sidecarFetch("/comfy/bridge/workbench/context", { method: "POST", body });
+  if (reply.status !== 200) console.error("[workbench] 打开失败说明暂存失败", reply.status, reply.json);
+}
+
 /** 第四期 P4:导出状态推 P3 上下文端点(页面 GET /comfy/bridge/workbench 轮询)。 */
 export async function pushWorkbenchExportStatus(status: {
   state: string;
@@ -331,23 +394,6 @@ export async function pushWorkbenchExportStatus(status: {
   await sidecarFetch("/comfy/bridge/workbench/export-status", { method: "POST", body: status });
 }
 
-/**
- * 章 manifest 的 sharedAudioBindings 读入上下文并重推暂存(打开后调用一次)。
- * 现状(1201 缺口 A 查实):全仓零调用;且它不重登媒体会话——新增音频拿不到 capability URL。
- * open 流程的音频接线在 handleWorkbenchOpen → readWorkbenchChapterAudio(白名单之前填);
- * 本函数留作「打开后刷新」口的候选,接调用点时须一并处理会话重登。
- */
-export async function refreshWorkbenchChapterAudio(
-  projectId: string,
-  episodeId: string,
-  reader: { read: (projectId: string, chapterId: string) => Promise<{ sharedAudioBindings?: Array<Record<string, unknown>> } | null> },
-): Promise<void> {
-  if (!openContext || openContext.originProjectId !== projectId || openContext.originEpisodeId !== episodeId) return;
-  const manifest = await reader.read(projectId, episodeId).catch(() => null);
-  openContext.chapterAudio = Array.isArray(manifest?.sharedAudioBindings) ? manifest!.sharedAudioBindings! : [];
-  await sidecarFetch("/comfy/bridge/workbench/context", { method: "POST", body: openContext });
-}
-
 export async function handleWorkbenchOpen(
   projectId: string,
   episodeId: string,
@@ -355,27 +401,57 @@ export async function handleWorkbenchOpen(
     dataRoot?: string;
     media?: MediaBridgeServer;
     now?: () => number;
+    /** 本次打开的标识(=动作 note;loader 只认本次 openId 的暂存) */
+    openId?: string;
     /** 测试注入面:读章 manifest 原件(缺省=readChapterManifestFile) */
     readChapterManifest?: (projectId: string, chapterId: string) => Promise<unknown>;
   } = {},
 ): Promise<{ ok: boolean; message: string }> {
-  const context = await buildWorkbenchChapterContext(projectId, episodeId, options);
+  const openId = normalizeOpenId(options.openId);
+  const publish = (message: string, chapterProject?: unknown) =>
+    publishWorkbenchOpenFailure({ openId, projectId, episodeId, message, chapterProject });
+  let context: WorkbenchChapterContext;
+  try {
+    context = await buildWorkbenchChapterContext(projectId, episodeId, options);
+  } catch (error) {
+    // 宿主侧打开失败也要让页面知道原因(否则页面干等 15s 后报「宿主未消费」);上抛照旧给渲染层
+    await publish(error instanceof Error ? error.message : String(error));
+    throw error;
+  }
   // 缺口 A(1201):章共享音频(BGM/环境声)接进上下文——必须在白名单之前填,音频才进白名单、
-  // 随后同会话登记 capability URL(refreshWorkbenchChapterAudio 此前零调用,chapterAudio 恒空)。
+  // 随后同会话登记 capability URL(此前 refreshWorkbenchChapterAudio 零调用,chapterAudio 恒空)。
   context.chapterAudio = await readWorkbenchChapterAudio(projectId, episodeId, options);
+  // 片段素材:缺件=可读拒(U-P6-1(a),1201 第五轮定谳:存盘工程引用的 slot 输出被清空时,
+  // 媒体桥登记首条即 ENOENT——用户只见裸 IPC 串)。只核片段素材,不牵连章音频。
+  const missingMedia = await assertWorkbenchMediaPresent(buildWorkbenchMediaWhitelist(context.chapterProject, []));
+  if (missingMedia) {
+    // 拒答清单先发布到暂存(loader 轮询取 → 页面空态多行可读、含处置建议),再回渲染层
+    await publish(missingMedia, context.chapterProject);
+    return { ok: false, message: missingMedia };
+  }
+  // 章共享音频:缺件=逐条剔除+回执提示,不拒开(口径见 pruneMissingChapterAudio)
+  const droppedAudio = await pruneMissingChapterAudio(context.chapterAudio);
+  if (droppedAudio.length > 0) context.chapterAudio = context.chapterAudio.filter((entry) => !droppedAudio.includes(entry));
   // P6 第四轮定谳(1201 §11):buildWorkbenchMediaWhitelist 此前全仓零调用,mediaUrls 恒 []——
   // 页面逐片段校验「素材不在本章白名单内」19 处全拒、恒空态。白名单须在附媒体会话前填入
   // (会话按白名单逐条登记 capability URL 并回填 context.mediaUrls)。
   context.mediaUrls = buildWorkbenchMediaWhitelist(context.chapterProject, context.chapterAudio);
-  const missingMedia = await assertWorkbenchMediaPresent(context.mediaUrls);
-  if (missingMedia) return { ok: false, message: missingMedia };
-  await attachWorkbenchMediaSession(context, options);
-  const reply = await sidecarFetch("/comfy/bridge/workbench/context", { method: "POST", body: context });
+  try {
+    await attachWorkbenchMediaSession(context, options);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    await publish(`工作台媒体会话建立失败:${detail}`, context.chapterProject);
+    throw error;
+  }
+  const reply = await sidecarFetch("/comfy/bridge/workbench/context", { method: "POST", body: { ...context, ...(openId ? { openId } : {}) } });
   if (reply.status !== 200) {
     throw new Error(`工作台上下文暂存失败(HTTP ${reply.status})`);
   }
   openContext = context;
-  return { ok: true, message: `工作台上下文已就绪(revision 基线 ${context.baseRevision})` };
+  const skipped = droppedAudio.length > 0
+    ? `;${droppedAudio.length} 条章共享音频盘上缺失,已跳过:${droppedAudio.map((entry) => String(entry.label ?? "")).join("、")}`
+    : "";
+  return { ok: true, message: `工作台上下文已就绪(revision 基线 ${context.baseRevision})${skipped}` };
 }
 
 // ── workbench-save:取件 → 回译 → 冲突判定 → 互斥锁追加修订 ──────────────────
@@ -451,7 +527,8 @@ export async function handleWorkbenchBridgeAction(input: {
   originEpisodeId: string;
 }): Promise<WorkbenchSaveOutcome> {
   if (input.kind === "workbench-open") {
-    return handleWorkbenchOpen(input.originProjectId, input.originEpisodeId);
+    // note=本次 openId(节点包 loader 生成,渲染层 item.note 原样透传);写进暂存供 loader 对号
+    return handleWorkbenchOpen(input.originProjectId, input.originEpisodeId, { openId: input.note });
   }
   if (input.kind === "workbench-save") {
     return handleWorkbenchSave(input.note, input.originProjectId, input.originEpisodeId);

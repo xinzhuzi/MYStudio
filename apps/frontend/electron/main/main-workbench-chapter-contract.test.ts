@@ -31,7 +31,7 @@ describe("P6 第四轮定谳·素材白名单接线(1201:buildWorkbenchMediaWhit
     expect(fillAt, "白名单必须被装配进上下文").toBeGreaterThan(-1);
     expect(attachAt, "白名单填充先于附会话(会话按白名单登记 capability URL)").toBeGreaterThan(fillAt);
   });
-  it("U-P6-1(a) 素材盘上缺失=可读拒:附会话前逐条核存在,缺失则返回逐条清单且不附会话不暂存", () => {
+  it("U-P6-1(a) 片段素材盘上缺失=可读拒:附会话前逐条核片段素材,缺失则把拒答清单发布到上下文暂存后返回,不附会话不暂存上下文", () => {
     const fnAt = src.indexOf("export async function handleWorkbenchOpen");
     expect(fnAt).toBeGreaterThan(-1);
     const body = src.slice(fnAt, src.indexOf("\n}\n", fnAt) + 3);
@@ -39,10 +39,14 @@ describe("P6 第四轮定谳·素材白名单接线(1201:buildWorkbenchMediaWhit
     const attachAt = body.indexOf("await attachWorkbenchMediaSession(context");
     const stashAt = body.indexOf('sidecarFetch("/comfy/bridge/workbench/context"');
     expect(checkAt, "附会话前须核素材盘上存在").toBeGreaterThan(-1);
+    // 硬拒口径只对片段素材(章共享音频缺件=逐条降级,见 缺口 A)
+    expect(body).toContain("assertWorkbenchMediaPresent(buildWorkbenchMediaWhitelist(context.chapterProject, []))");
     expect(attachAt).toBeGreaterThan(checkAt);
-    expect(stashAt).toBeGreaterThan(attachAt);
-    // 核不过即返回可读拒,不抛裸 IPC 串
-    expect(body.slice(checkAt, attachAt)).toMatch(/return \{ ok: false, message:/);
+    expect(stashAt, "成功上下文的暂存在附会话之后").toBeGreaterThan(attachAt);
+    // 核不过即返回可读拒,不抛裸 IPC 串;且拒答清单先发布到暂存(loader 轮询取→页面空态)
+    const reject = body.slice(checkAt, attachAt);
+    expect(reject).toContain("await publish(missingMedia, context.chapterProject);");
+    expect(reject).toMatch(/return \{ ok: false, message: missingMedia \};/);
     // 核函数本体:逐条 stat,缺失项逐条列出(镜头名+路径),汇总可读
     const fnAt2 = src.indexOf("function assertWorkbenchMediaPresent");
     expect(fnAt2).toBeGreaterThan(-1);
@@ -115,16 +119,78 @@ describe("缺口 A·章共享音频接线(1201:refreshWorkbenchChapterAudio 零�
     expect(file).toMatch(/code === "ENOENT"\) return undefined;/);
   });
 
-  it("读入只读:不写盘、不建会话、不推暂存(素材盘上缺失另由 assertWorkbenchMediaPresent 可读拒,这里不重复核)", () => {
+  it("缺件口径二分(评审修订):片段素材缺件=硬拒;章共享音频缺件=逐条降级(剔除+可读提示)不拒开;注释与之一致", () => {
     for (const name of ["readWorkbenchChapterAudio", "readChapterManifestFile"]) {
       const body = fnBody(name);
-      expect(body, `${name} 不得写盘/建会话`).not.toMatch(/writeFile|appendFile|mkdir|\.rename\(|createSession|\.listen\(|sidecarFetch\(/);
+      expect(body, `${name} 不得写盘/建会话/推暂存`).not.toMatch(/writeFile|appendFile|mkdir|\.rename\(|createSession|\.listen\(|sidecarFetch\(/);
     }
-    // 白名单仍逐条核盘上存在:章音频进白名单后与片段素材同一口径(缺文件=可读拒,不静默)
     const body = openBody();
-    expect(body.indexOf("assertWorkbenchMediaPresent(context.mediaUrls)")).toBeGreaterThan(
-      body.indexOf("context.mediaUrls = buildWorkbenchMediaWhitelist("),
-    );
+    // 片段素材:只核片段白名单(不含章音频),缺件硬拒
+    expect(body).toContain("assertWorkbenchMediaPresent(buildWorkbenchMediaWhitelist(context.chapterProject, []))");
+    // 章共享音频:缺件逐条剔除,不进白名单,回执 message 里可读提示;全文只剩这一处硬拒 return
+    const pruneAt = body.indexOf("await pruneMissingChapterAudio(context.chapterAudio");
+    expect(pruneAt, "章音频缺件逐条降级").toBeGreaterThan(-1);
+    expect(body).toContain("章共享音频盘上缺失,已跳过");
+    expect([...body.matchAll(/return \{ ok: false, message:/g)]).toHaveLength(1);
+    const prune = fnBody("pruneMissingChapterAudio");
+    expect(prune).toContain("fs.stat(");
+    expect(prune).toContain("entry.src");
+    expect(prune).not.toMatch(/throw /);
+    // 注释口径一致:reader 头注说清两层 fail-soft(校验不过=整批空;逐条跳过只针对映射层)
+    const readerAt = src.indexOf("function readWorkbenchChapterAudio(");
+    const readerDoc = src.slice(src.lastIndexOf("/**", readerAt), readerAt);
+    expect(readerDoc).toContain("整批空");
+    expect(readerDoc).toContain("逐条跳过只针对");
+    expect(readerDoc).toContain("不让整章打不开");
+    // 口径二分与行为一致:reader 自己不核盘上存在(缺件由 open 流程 pruneMissingChapterAudio 逐条降级)
+    expect(fnBody("readWorkbenchChapterAudio")).not.toContain("fs.stat(");
+  });
+
+  it("refreshWorkbenchChapterAudio 已删(零调用;若被接会把无 src/label 的 raw binding 塞进 chapterAudio 并推暂存)", () => {
+    expect(src).not.toContain("export async function refreshWorkbenchChapterAudio");
+  });
+});
+
+describe("评审修订(P0)·open 结果经上下文暂存回:loader 的动作回包是 sidecar 入队回执,不是宿主结果", () => {
+  const fnBody = (name: string): string => {
+    const fnAt = src.indexOf(`function ${name}(`);
+    expect(fnAt, `${name} 在案`).toBeGreaterThan(-1);
+    return src.slice(fnAt, src.indexOf("\n}\n", fnAt) + 3);
+  };
+  const openBody = (): string => {
+    const fnAt = src.indexOf("export async function handleWorkbenchOpen");
+    expect(fnAt).toBeGreaterThan(-1);
+    return src.slice(fnAt, src.indexOf("\n}\n", fnAt) + 3);
+  };
+
+  it("动作 note 即本次 openId:workbench-open 分支把 input.note 传给 handleWorkbenchOpen;取值面白名单(字母数字与少量符号)", () => {
+    expect(src).toContain('return handleWorkbenchOpen(input.originProjectId, input.originEpisodeId, { openId: input.note });');
+    const normalize = fnBody("normalizeOpenId");
+    expect(normalize).toContain("OPEN_ID_RE.test(text)");
+    expect(src).toMatch(/const OPEN_ID_RE = \/\^\[\\w\.-\]\{1,128\}\$\/;/);
+  });
+
+  it("成功上下文暂存带 openId(loader 只认本次 openId 的暂存;旧拒答/旧上下文不被首轮询误读)", () => {
+    const body = openBody();
+    expect(body).toContain('const reply = await sidecarFetch("/comfy/bridge/workbench/context", { method: "POST", body: { ...context, ...(openId ? { openId } : {}) } });');
+  });
+
+  it("宿主侧打开失败一律发布到暂存:拒答 / 上下文构建抛错 / 附会话抛错——载荷过 sidecar 形状校验(六必需键+章工程项目章一致+openFailed)", () => {
+    const body = openBody();
+    expect([...body.matchAll(/await publish\(/g)]).toHaveLength(3);
+    expect(body).toContain("publishWorkbenchOpenFailure({ openId, projectId, episodeId, message, chapterProject });");
+    // 构建抛错/附会话抛错:发布后仍上抛(渲染层 toast.error 照旧)
+    expect([...body.matchAll(/await publish\([^\n]*\);\n\s*throw error;/g)]).toHaveLength(2);
+    const publish = fnBody("publishWorkbenchOpenFailure");
+    for (const key of ["originProjectId", "originEpisodeId", "baseRevision", "chapterProject", "mediaUrls", "updatedAt"]) {
+      expect(publish, `sidecar stash_workbench_context 必需键 ${key}`).toContain(`${key}:`);
+    }
+    expect(publish).toContain("mediaUrls: []");
+    expect(publish).toContain("openFailed: { message: input.message }");
+    expect(publish).toContain("...(input.openId ? { openId: input.openId } : {})");
+    expect(publish).toContain('sidecarFetch("/comfy/bridge/workbench/context"');
+    // 发布失败不吞原结果:只记日志
+    expect(publish).toMatch(/if \(reply\.status !== 200\) console\.error\(/);
   });
 });
 

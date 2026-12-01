@@ -7,7 +7,7 @@
  * backend/comfyui/my_nodes/web/workbench-loader.test.mjs J 段,两件互补、缺一不算过。
  *
  * 为什么住在这里:页面自己的行为契约(src/workbench.contract.test.tsx)要渲染 App,须用源码包
- * 自己的 React 实例;本件只钉桥的消息面——零 React,jsdom 下直接派发 message 事件即可。
+ * 自己的 React 实例;本件 P 段只钉桥的消息面——零 React,jsdom 下直接派发 message 事件即可。
  * workbench-chapter/ 是「工作台 ↔ 章节」协议纯函数的家(forward/backward/chapter-audio),
  * 页面、宿主、frontend 测试三方都直接引这里,桥的消息契约归同一处。
  *
@@ -16,9 +16,22 @@
  *  P2 来源标记不对 / 非对象 / 缺 message:不认,不伪造说明
  *  P3 铁律三(不可译不静默丢):context 前向被拒 → 不抛、不半开,拒因经 onOpenFailed 透出
  *  P4 说明之后收到可译上下文:照常载入;detach 后不再受理
+ *  R1(1201 评审修订)渲染级:真渲染 App,派发 open-failed → 空态 pre 逐字含换行与「处置:」、
+ *     隐去「请从节点打开」句、零浏览器存储写、无编辑面(此前只有源码正则钉)
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { attachPageBridge, HOST_SOURCE, PAGE_SOURCE } from "../../../../workbench-shotcraft/src/bridge";
+// 渲染 App 必须用页面源码包自带的 React/ReactDOM 实例(与仓库根 node_modules 的另一份不混用,
+// 否则 Invalid hook call——见 src/workbench.contract.test.tsx 头注):按包内相对路径取。包内不带
+// .d.ts(类型在 @types),这两行压 TS7016,类型取自 @types/react(-dom)。
+// @ts-expect-error 页面源码包内的 React 实例(无相邻 .d.ts)
+import * as PageReact from "../../../../workbench-shotcraft/node_modules/react/index.js";
+// @ts-expect-error 页面源码包内的 ReactDOM 实例(无相邻 .d.ts)
+import * as PageReactDOM from "../../../../workbench-shotcraft/node_modules/react-dom/client.js";
+import { App } from "../../../../workbench-shotcraft/src/App";
+
+const { act, createElement } = PageReact as unknown as typeof import("react");
+const { createRoot } = PageReactDOM as unknown as typeof import("react-dom/client");
 
 const REJECT_MESSAGE = [
   "本章有 2/2 条素材盘上不存在或为空,工作台无法打开:",
@@ -139,5 +152,56 @@ describe("页面桥·打开失败说明面(1201 U-P6-1(a) 呈现层)", () => {
     detach = null;
     hostSays({ source: HOST_SOURCE, type: "open-failed", message: "迟到的说明" });
     expect(handlers.onOpenFailed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("页面空态·渲染级(1201 评审修订:真渲染 App,补源码正则钉不到的 DOM 事实)", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const EMPTY_BODY = "Open this chapter's workbench from the Post-production node on the canvas.";
+
+  it("R1 派发宿主 open-failed → 空态 pre 逐字含换行与「处置:」,隐去「请从节点打开」句,零浏览器存储写,无编辑面", async () => {
+    localStorage.clear();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(createElement(App));
+      });
+      // 默认空态:标题 + 「请从节点打开」句
+      const emptyBefore = container.querySelector(".empty-state");
+      expect(emptyBefore?.textContent).toContain("No chapter loaded");
+      expect(emptyBefore?.textContent).toContain(EMPTY_BODY);
+      expect(container.querySelector("pre.empty-failure")).toBeNull();
+
+      await act(async () => {
+        hostSays({ source: HOST_SOURCE, type: "open-failed", message: REJECT_MESSAGE });
+      });
+      const pre = container.querySelector("pre.empty-failure");
+      // 说明块进 DOM
+      expect(pre).not.toBeNull();
+      // 逐字:多行原文(含换行与「处置:」),按纯文本(无子元素)
+      expect(pre?.textContent).toBe(REJECT_MESSAGE);
+      expect(pre?.children.length).toBe(0);
+      expect(pre?.textContent).toContain("\n  · sb-chapter-001-001(video;盘上不存在)");
+      expect(pre?.textContent).toContain("处置:在产品里重跑本章分镜渲染队列补齐 slot 输出");
+      const empty = container.querySelector(".empty-state");
+      // 标题仍在;有说明时隐去「请从节点打开」句;铁律一提示仍在
+      expect(empty?.textContent).toContain("No chapter loaded");
+      expect(empty?.textContent).not.toContain(EMPTY_BODY);
+      expect(empty?.textContent).toContain("never saves chapter data to the browser");
+      // 无数据不开演示:空态没有任何编辑面
+      expect(container.querySelector(".topbar, .timeline, .inspector, .library")).toBeNull();
+      // 铁律一:零浏览器存储写
+      expect(setItem).not.toHaveBeenCalled();
+      expect(localStorage.length).toBe(0);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      setItem.mockRestore();
+      container.remove();
+    }
   });
 });

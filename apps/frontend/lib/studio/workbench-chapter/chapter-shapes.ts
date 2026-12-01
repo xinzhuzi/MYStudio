@@ -247,5 +247,17 @@ export interface WorkbenchChapterContext {
   updatedAt: number;
 }
 
+/**
+ * 一次打开的暂存载荷(宿主 POST /comfy/bridge/workbench/context → 节点包 loader GET 轮询取)。
+ * 成功=上下文本体+openId;宿主拒答/失败=openId+openFailed(此时 chapterProject 等只为过 sidecar
+ * 形状校验,mediaUrls 恒空)。loader 只认本次 openId 的暂存——上次打开留下的旧件不被误读。
+ */
+export interface WorkbenchOpenStash extends WorkbenchChapterContext {
+  /** 本次打开的标识(loader 生成,经 workbench-open 动作 note 往返) */
+  openId?: string;
+  /** 有它=本次打开失败;message 为可读原因(多行,含处置建议),页面呈现在空态 */
+  openFailed?: { message: string };
+}
+
 /** 翻译时的素材还原表:capability URL → 章节素材绝对路径(宿主从会话登记反推)。 */
 export type MediaToPath = ReadonlyMap<string, string>;

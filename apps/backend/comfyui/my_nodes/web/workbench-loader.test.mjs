@@ -600,17 +600,20 @@ test("E6 打开零写入:承载件不写浏览器存储;save 存盘只经宿主�
   assert.ok(/READY:\s*"ready"/.test(src), "消息常量须含页面→宿主的 READY");
   assert.match(src, /message\.type === WORKBENCH_MESSAGES\.READY/, "loader 须处理页面 ready 回声");
   assert.match(src, /deliverContextWhenReady|pendingContext/, "上下文须按就绪握手投递(未就绪则挂起)");
-  // U-P6-1(a)(1201 第五轮定谳):宿主 open 回执 ok:false(素材盘上缺失=可读拒)时,loader 必须
-  // 认出回执——否则不检查回执就去取上下文,15s 超时报「宿主未消费 workbench-open?」
-  // (与第四轮的误导提示同形),可读拒等于没做。呈现层(1201 续):拒答 message 原文经
-  // open-failed 投给页面空态(多行可读、含处置建议),提示条只留一句指路,不把整份清单塞进 12px 条。
-  const openPipeline = src.slice(src.indexOf('const reply = await bridge.openWorkbenchAction('), src.indexOf("deliverContextWhenReady(context);\n        } catch"));
+  // 1201 评审修订(P0):open 动作的回包是 sidecar 的入队回执 {id,kind,duplicate}(bridge_actions.submit,
+  // 无 ok/message),不是宿主结果——宿主结果经上下文暂存端点回(成功=上下文+openId;拒答/失败=
+  // {…,openId,openFailed:{message}})。d67f8a108/d5d8bf933 把回包当结果判 ok:回包没有 ok 字段 →
+  // 生产缺省桥下每次打开都被判成拒答、宿主却照常建会话暂存(悬空)。
+  const openPipeline = src.slice(src.indexOf("const openId = newOpenId();"), src.indexOf("deliverContextWhenReady(stash);\n        } catch"));
   assert.ok(openPipeline.length > 0, "open 管线段定位在案");
-  assert.match(openPipeline, /if \(!reply\?\.ok\) \{/, "open 回执 ok:false 须单独分流(可读拒透出)");
+  assert.doesNotMatch(openPipeline, /reply\?\.ok/, "入队回执不得当宿主结果判 ok");
+  assert.match(openPipeline, /await bridge\.openWorkbenchAction\(projectId, episodeId, openId\);/, "open 动作带本次 openId(经 note 往返)");
+  assert.match(openPipeline, /await bridge\.fetchContext\(openId\)/, "按本次 openId 取结果");
   assert.match(openPipeline, /deliverOpenFailedWhenReady\(/, "拒答须经 open-failed 投给页面空态");
   assert.match(openPipeline, /toast\("工作台未能打开:原因见工作台内说明", "error"\);/, "提示条只留一句指路");
-  assert.match(openPipeline, /toast\("工作台未能打开[\s\S]*return;/, "拒答后不得继续取上下文");
-  assert.ok(src.indexOf("deliverOpenFailedWhenReady(") < src.indexOf("deliverContextWhenReady(context);"), "拒答分流先于取上下文");
+  assert.match(openPipeline, /toast\("工作台未能打开[\s\S]*return;/, "拒答后不得投上下文");
+  assert.match(src, /postActionAwaitable\("workbench-open", openId, originProjectId, originEpisodeId\)/, "动作 note=openId(渲染层 item.note 透传)");
+  assert.match(src, /stash\.openId === openId/, "轮询只认本次 openId 的暂存(上次拒答/旧上下文不被首轮询误读)");
   // 宿主 → 页面的打开失败说明走就绪握手(页面未 ready 则挂起),与上下文同一投递口
   assert.match(src, /OPEN_FAILED:\s*"open-failed"/, "消息常量须含宿主 → 页面的 OPEN_FAILED");
   assert.match(src, /type: WORKBENCH_MESSAGES\.OPEN_FAILED, message \}/, "open-failed 载荷={message}(拒答原文,逐字)");
@@ -636,12 +639,13 @@ function mountExportHost(overrides = {}) {
     saveTimeoutMs: overrides.saveTimeoutMs,
     newRequestId: () => `wb-save-${++requestSeq}`,
     bridge: {
-      async openWorkbenchAction(projectId, episodeId) {
-        calls.openAction.push({ projectId, episodeId });
+      // 新契约(评审修订):openWorkbenchAction 回入队回执(不是结果);fetchContext(openId) 回本次暂存
+      async openWorkbenchAction(projectId, episodeId, openId) {
+        calls.openAction.push({ projectId, episodeId, openId });
         if (overrides.openAction) return overrides.openAction(projectId, episodeId);
-        return { ok: true, message: "opened" };
+        return { id: 1, kind: "workbench-open", duplicate: false };
       },
-      async fetchContext() {
+      async fetchContext(openId) {
         calls.fetchContext += 1;
         if (overrides.fetchContextError) throw new Error(overrides.fetchContextError);
         return overrides.context ?? { exportStatus: null };
@@ -788,7 +792,12 @@ test("H5 导出纪律:动作 kind 串与白名单一致;导出零浏览器存储
   assert.match(src, /\$\{BRIDGE_URL\}\/comfy\/bridge\/workbench`/, "导出状态轮询走上下文端点(1201:必带 BRIDGE_URL 前缀落 sidecar)");
 });
 
-// ── J 1201 U-P6-1(a) 呈现层:open 被拒/打开失败 → 说明投给页面空态(不只走 12px 右下 toast) ──
+// ── J 1201 U-P6-1(a) 呈现层 + 评审修订(P0):open 结果经上下文暂存回,拒答说明投给页面空态 ──
+//
+// 真系统形态(评审进程内实调 bridge_actions.submit 核实;sidecar 实钉 test_bridge_actions.py:307-311):
+// loader POST /comfy/bridge/actions 拿到的是 sidecar 入队回执 {id,kind,duplicate}(无 ok/message);
+// 宿主算完把结果推到 POST /comfy/bridge/workbench/context(成功=上下文+openId;拒答/失败=
+// {…,openId,openFailed:{message}}),loader GET /comfy/bridge/workbench 轮询取,只认本次 openId。
 
 /** 宿主可读拒的逐条清单样例(main-workbench-chapter assertWorkbenchMediaPresent 同形:多行、含处置建议) */
 const REJECT_MESSAGE = [
@@ -800,23 +809,140 @@ const REJECT_MESSAGE = [
 ].join("\n");
 
 const openFailedPosts = (cw) => cw.posted.filter((p) => p.message.type === "open-failed");
+const contextPosts = (cw) => cw.posted.filter((p) => p.message.type === "context");
+const PAGE_READY = { source: "manying-workbench-page", type: "ready" };
+const settleAll = async () => { for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 
-test("J1 open 被拒:宿主回执 ok:false 的 message 原文(多行)经 open-failed 投给页面,不取上下文;提示条只留一句指路", async () => {
+/** 桩桥夹具(新契约):openWorkbenchAction(projectId, episodeId, openId) 回入队回执;
+ *  fetchContext(openId) 由 overrides.resolve(openId) 决定(桩桥自己负责对号)。 */
+function mountOpenHost(overrides = {}) {
+  const calls = { openAction: [], fetchContext: [] };
+  const doc = fakeDom();
+  const win = fakeWindow();
+  const restore = installGlobals(doc, win);
+  const timers = manualTimers();
+  const toasts = [];
+  const host = createWorkbenchHost({
+    overlay,
+    feedback: { toast: (message, options) => toasts.push({ message, kind: options?.kind }) },
+    doc,
+    win,
+    timers,
+    newOpenId: overrides.newOpenId ?? (() => "open-1"),
+    bridge: {
+      async openWorkbenchAction(projectId, episodeId, openId) {
+        calls.openAction.push({ projectId, episodeId, openId });
+        if (overrides.openActionError) throw new Error(overrides.openActionError);
+        return { id: 1, kind: "workbench-open", duplicate: false };
+      },
+      async fetchContext(openId) {
+        calls.fetchContext.push(openId);
+        return overrides.resolve(openId);
+      },
+      async saveProject() { throw new Error("unused"); },
+      async exportProject() { throw new Error("unused"); },
+      async pollExportStatus() { return null; },
+    },
+  });
+  const iframe = () => findIn(doc.body, (el) => el.tagName === "IFRAME");
+  const pageSays = (data) => win.dispatch("message", { source: iframe()?.contentWindow ?? {}, data });
+  const layer = () => overlay.state().find((l) => l.id === WORKBENCH_LAYER_ID) ?? null;
+  return { host, calls, toasts, iframe, pageSays, layer, restore };
+}
+
+async function withOpenHost(overrides, fn) {
+  const fx = mountOpenHost(overrides);
+  try {
+    await fn(fx);
+  } finally {
+    for (const layer of overlay.state()) overlay.close(layer.id, { force: true });
+    fx.restore();
+  }
+}
+
+/** sidecar 桩(按真路由语义):POST /comfy/bridge/actions → 入队回执 {id,kind,duplicate};
+ *  GET /comfy/bridge/workbench → 按 script.workbenchGets 逐步回(404 或暂存对象/函数(openId))。 */
+function sidecarStub(script = {}) {
+  const calls = { actionsPosts: [], actionsReplies: [], workbenchGets: [] };
+  let nextId = 1;
+  const respond = (status, body) => ({
+    status,
+    ok: status >= 200 && status < 300,
+    json: async () => {
+      if (status >= 400) { const error = new Error(String(status)); error.status = status; throw error; }
+      return body;
+    },
+  });
+  const steps = script.workbenchGets ?? [404];
+  const fetch = async (url, init = {}) => {
+    const method = String(init.method || "GET").toUpperCase();
+    if (method === "POST" && String(url).endsWith("/comfy/bridge/actions")) {
+      const body = JSON.parse(String(init.body));
+      calls.actionsPosts.push(body);
+      const receipt = { id: nextId++, kind: body.kind, duplicate: false };
+      calls.actionsReplies.push(receipt);
+      return respond(200, receipt);
+    }
+    if (method === "GET" && String(url).endsWith("/comfy/bridge/workbench")) {
+      calls.workbenchGets.push(String(url));
+      const step = steps[Math.min(calls.workbenchGets.length - 1, steps.length - 1)];
+      if (step === 404) return respond(404, { error: "工作台上下文未暂存(先从节点打开工作台)", status: 404 });
+      const openId = calls.actionsPosts[0]?.note ?? "";
+      return respond(200, typeof step === "function" ? step(openId) : step);
+    }
+    throw new Error(`sidecar 桩未预料的请求 ${method} ${url}`);
+  };
+  return { fetch, calls };
+}
+
+/** 缺省真桥(不注入 bridge)+ sidecar 桩:走真 postActionAwaitable/bridgeFetch 与真轮询逻辑 */
+async function withDefaultBridgeHost({ sidecar, newOpenId, now }, fn) {
+  const doc = fakeDom();
+  const win = fakeWindow();
+  win.MY_BRIDGE_TOKEN = "test-token"; // bridgeFetch 取令牌口(window 注入优先)
+  const restore = installGlobals(doc, win);
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = sidecar.fetch;
+  const toasts = [];
+  const timers = manualTimers();
+  const host = createWorkbenchHost({
+    overlay,
+    feedback: { toast: (message, options) => toasts.push({ message, kind: options?.kind }) },
+    doc,
+    win,
+    timers,
+    sleep: async () => {}, // 轮询间隔即时(时间由 now 注入驱动)
+    now: now ?? (() => 0),
+    newOpenId,
+  });
+  const iframe = () => findIn(doc.body, (el) => el.tagName === "IFRAME");
+  const pageSays = (data) => win.dispatch("message", { source: iframe()?.contentWindow ?? {}, data });
+  const layer = () => overlay.state().find((l) => l.id === WORKBENCH_LAYER_ID) ?? null;
+  try {
+    await fn({ host, toasts, iframe, pageSays, layer });
+  } finally {
+    for (const layer of overlay.state()) overlay.close(layer.id, { force: true });
+    globalThis.fetch = prevFetch;
+    restore();
+  }
+}
+
+test("J1 宿主拒答:暂存 {openId,openFailed:{message}} 的 message 原文(多行)经 open-failed 投给页面,不投上下文;入队回执不当结果;提示条一句指路", async () => {
+  const stash = { originProjectId: "proj-01", originEpisodeId: "chapter-001", baseRevision: 0, mediaUrls: [], openId: "open-1", openFailed: { message: REJECT_MESSAGE } };
   // 页面已 ready,拒答后到 → 立即投递
-  let resolveOpen;
-  await withExportHost({ openAction: () => new Promise((resolve) => { resolveOpen = resolve; }) }, async (fx) => {
+  await withOpenHost({ resolve: async () => stash }, async (fx) => {
     fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
     const cw = attachContentWindow(fx.iframe());
-    fx.pageSays({ source: "manying-workbench-page", type: "ready" });
-    resolveOpen({ ok: false, message: REJECT_MESSAGE });
-    await fx.settle(); await fx.settle();
-    assert.equal(fx.calls.fetchContext, 0, "回执 ok:false 绝不去取上下文(否则 15s 超时误报「宿主未消费」)");
+    fx.pageSays(PAGE_READY);
+    await settleAll();
+    assert.deepEqual(fx.calls.openAction, [{ projectId: "proj-01", episodeId: "chapter-001", openId: "open-1" }], "动作 note=openId");
+    assert.deepEqual(fx.calls.fetchContext, ["open-1"], "按本次 openId 取结果,取到即止");
     const failed = openFailedPosts(cw);
     assert.equal(failed.length, 1, "拒答恰投一次");
     assert.equal(failed[0].message.source, "manying-workbench-host");
     assert.equal(failed[0].message.message, REJECT_MESSAGE, "拒答原文逐字(多行)投给页面,由空态承接");
     assert.equal(failed[0].targetOrigin, "http://127.0.0.1:17001");
-    assert.equal(cw.posted.some((p) => p.message.type === "context"), false, "拒答后没有上下文可投");
+    assert.equal(contextPosts(cw).length, 0, "拒答后没有上下文可投");
     const errors = fx.toasts.filter((toast) => toast.kind === "error");
     assert.equal(errors.length, 1);
     assert.match(errors[0].message, /工作台未能打开/, "提示条一句指路");
@@ -824,57 +950,124 @@ test("J1 open 被拒:宿主回执 ok:false 的 message 原文(多行)经 open-fa
     assert.ok(fx.layer(), "层保持打开:页面空态承接说明");
   });
   // 拒答先到、页面未 ready → 挂起;ready 回声后才投(与上下文同一就绪握手)
-  await withExportHost({ openAction: async () => ({ ok: false, message: REJECT_MESSAGE }) }, async (fx) => {
+  await withOpenHost({ resolve: async () => stash }, async (fx) => {
     fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
     const cw = attachContentWindow(fx.iframe());
-    await fx.settle(); await fx.settle();
+    await settleAll();
     assert.equal(openFailedPosts(cw).length, 0, "页面未 ready:挂起不投");
-    assert.equal(fx.calls.fetchContext, 0);
-    fx.pageSays({ source: "manying-workbench-page", type: "ready" });
+    fx.pageSays(PAGE_READY);
     assert.equal(openFailedPosts(cw).length, 1, "ready 后投递");
     assert.equal(openFailedPosts(cw)[0].message.message, REJECT_MESSAGE);
-    assert.equal(cw.posted.some((p) => p.message.type === "context"), false);
+    assert.equal(contextPosts(cw).length, 0);
   });
 });
 
-test("J2 打开失败的其它形态也进同一说明面:回执 ok:false 无 message → 兜底句;取上下文抛错/超时 → 原因原文;提示条照报", async () => {
-  await withExportHost({ openAction: async () => ({ ok: false }) }, async (fx) => {
+test("J2 打开失败的其它形态也进同一说明面:拒答暂存缺 message → 兜底句;取结果超时/抛错、动作提交抛错 → 原因原文;提示条照报", async () => {
+  await withOpenHost({ resolve: async () => ({ openId: "open-1", openFailed: {} }) }, async (fx) => {
     fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
     const cw = attachContentWindow(fx.iframe());
-    fx.pageSays({ source: "manying-workbench-page", type: "ready" });
-    await fx.settle(); await fx.settle();
+    fx.pageSays(PAGE_READY);
+    await settleAll();
     assert.equal(openFailedPosts(cw).length, 1);
     assert.match(openFailedPosts(cw)[0].message.message, /宿主拒绝了打开工作台的请求/);
-    assert.equal(fx.calls.fetchContext, 0);
+    assert.equal(contextPosts(cw).length, 0);
   });
-  await withExportHost({ fetchContextError: "工作台上下文暂存超时未就绪(宿主未消费 workbench-open?)" }, async (fx) => {
+  for (const overrides of [
+    { resolve: async () => { throw new Error("工作台上下文暂存超时未就绪(宿主未消费 workbench-open?)"); }, expected: /工作台上下文就绪失败\(工作台上下文暂存超时未就绪/ },
+    { openActionError: "HTTP 500", expected: /工作台上下文就绪失败\(HTTP 500\)/ },
+  ]) {
+    await withOpenHost(overrides, async (fx) => {
+      fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+      const cw = attachContentWindow(fx.iframe());
+      fx.pageSays(PAGE_READY);
+      await settleAll();
+      assert.equal(contextPosts(cw).length, 0);
+      const failed = openFailedPosts(cw);
+      assert.equal(failed.length, 1);
+      assert.match(failed[0].message.message, overrides.expected);
+      assert.equal(fx.toasts.at(-1).kind, "error");
+      assert.match(fx.toasts.at(-1).message, overrides.expected);
+    });
+  }
+});
+
+test("J3 打开成功路径:暂存=上下文+openId → 经就绪握手投 context(原样),零 open-failed、零 error toast", async () => {
+  const stash = { openId: "open-1", originEpisodeId: "chapter-001", chapterProject: { clips: [] }, mediaUrls: [], chapterAudio: [] };
+  await withOpenHost({ resolve: async () => stash }, async (fx) => {
     fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
     const cw = attachContentWindow(fx.iframe());
-    fx.pageSays({ source: "manying-workbench-page", type: "ready" });
-    await fx.settle(); await fx.settle();
-    assert.equal(fx.calls.fetchContext, 1);
-    assert.equal(cw.posted.some((p) => p.message.type === "context"), false);
-    const failed = openFailedPosts(cw);
-    assert.equal(failed.length, 1);
-    assert.match(failed[0].message.message, /工作台上下文就绪失败\(工作台上下文暂存超时未就绪/);
-    assert.equal(fx.toasts.at(-1).kind, "error");
-    assert.match(fx.toasts.at(-1).message, /工作台上下文就绪失败/);
+    fx.pageSays(PAGE_READY);
+    await settleAll();
+    assert.equal(openFailedPosts(cw).length, 0);
+    const posted = contextPosts(cw);
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].message.context, stash);
+    assert.equal(fx.toasts.length, 0);
   });
 });
 
-test("J3 打开成功路径不受影响:ok:true → 取上下文 → 经就绪握手投 context,零 open-failed、零 error toast", async () => {
-  const context = { originEpisodeId: "chapter-001", chapterProject: { clips: [] }, mediaUrls: [], chapterAudio: [] };
-  await withExportHost({ context }, async (fx) => {
+test("J4 缺省真桥 × 真回包形:POST /comfy/bridge/actions 回 {id,kind,duplicate}(无 ok)不得判成拒答;note=openId;轮询到本次 openFailed 暂存即投 open-failed 并停轮询", async () => {
+  const sidecar = sidecarStub({
+    workbenchGets: [404, 404, (openId) => ({ originProjectId: "proj-01", originEpisodeId: "chapter-001", baseRevision: 0, mediaUrls: [], openId, openFailed: { message: REJECT_MESSAGE } })],
+  });
+  await withDefaultBridgeHost({ sidecar, newOpenId: () => "open-7" }, async (fx) => {
     fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
     const cw = attachContentWindow(fx.iframe());
-    fx.pageSays({ source: "manying-workbench-page", type: "ready" });
-    await fx.settle(); await fx.settle();
-    assert.equal(fx.calls.fetchContext, 1);
-    assert.equal(openFailedPosts(cw).length, 0);
-    const posted = cw.posted.filter((p) => p.message.type === "context");
+    fx.pageSays(PAGE_READY);
+    await settleAll();
+    assert.deepEqual(sidecar.calls.actionsPosts, [{ kind: "workbench-open", note: "open-7", originProjectId: "proj-01", originEpisodeId: "chapter-001" }], "动作载荷:note=本次 openId");
+    assert.deepEqual(sidecar.calls.actionsReplies, [{ id: 1, kind: "workbench-open", duplicate: false }], "真回包形(入队回执,无 ok/message)");
+    assert.equal(sidecar.calls.workbenchGets.length, 3, "404,404,取到本次结果即停");
+    const failed = openFailedPosts(cw);
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0].message.message, REJECT_MESSAGE, "拒答原文进页面");
+    assert.equal(contextPosts(cw).length, 0);
+    assert.equal(fx.toasts.length, 1);
+    assert.match(fx.toasts[0].message, /工作台未能打开/, "不是「宿主拒绝了打开工作台的请求」那种误判,也不是 15s 超时");
+    assert.doesNotMatch(fx.toasts[0].message, /宿主拒绝了|宿主未消费/);
+  });
+});
+
+test("J5 缺省真桥:上次打开留下的旧暂存(别的 openId:旧拒答/旧上下文)首轮询被跳过,只投本次 openId 的上下文", async () => {
+  const sidecar = sidecarStub({
+    workbenchGets: [
+      { openId: "open-6", openFailed: { message: "上次的拒答" } },
+      { openId: "open-6", originEpisodeId: "chapter-001", chapterProject: { clips: ["stale"] }, mediaUrls: [] },
+      (openId) => ({ openId, originEpisodeId: "chapter-001", chapterProject: { clips: ["fresh"] }, mediaUrls: [], chapterAudio: [] }),
+    ],
+  });
+  await withDefaultBridgeHost({ sidecar, newOpenId: () => "open-8" }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    fx.pageSays(PAGE_READY);
+    await settleAll();
+    assert.equal(sidecar.calls.workbenchGets.length, 3);
+    assert.equal(openFailedPosts(cw).length, 0, "旧拒答不被误读");
+    const posted = contextPosts(cw);
     assert.equal(posted.length, 1);
-    assert.equal(posted[0].message.context, context);
+    assert.equal(posted[0].message.context.openId, "open-8");
+    assert.deepEqual(posted[0].message.context.chapterProject, { clips: ["fresh"] }, "不是旧上下文");
     assert.equal(fx.toasts.length, 0);
+  });
+});
+
+test("J6 缺省真桥:只有 404/旧暂存、本次结果迟迟不到 → 有界超时(15s)报可读原因进页面与提示条,不永远轮询", async () => {
+  const sidecar = sidecarStub({ workbenchGets: [{ openId: "open-6", openFailed: { message: "上次的拒答" } }] });
+  let clock = 1_000_000;
+  const now = () => (clock += 1000);
+  await withDefaultBridgeHost({ sidecar, newOpenId: () => "open-9", now }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    fx.pageSays(PAGE_READY);
+    await settleAll();
+    assert.ok(sidecar.calls.workbenchGets.length >= 14 && sidecar.calls.workbenchGets.length <= 16, `轮询到窗口关闭为止(${sidecar.calls.workbenchGets.length} 次)`);
+    const failed = openFailedPosts(cw);
+    assert.equal(failed.length, 1);
+    assert.doesNotMatch(failed[0].message.message, /上次的拒答/, "旧拒答不被误读");
+    assert.match(failed[0].message.message, /^工作台上下文就绪失败\(工作台上下文暂存超时未就绪\(宿主未消费 workbench-open\?\)\)$/);
+    assert.equal(contextPosts(cw).length, 0);
+    assert.equal(fx.toasts.at(-1).kind, "error");
+    assert.match(fx.toasts.at(-1).message, /工作台上下文暂存超时未就绪/);
   });
 });
 

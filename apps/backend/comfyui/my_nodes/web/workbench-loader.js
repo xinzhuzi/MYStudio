@@ -37,6 +37,12 @@
  *   转给页面(页面零 fetch;终态 toast 收口)。
  * - 键盘:iframe 内的按键不会冒泡到父文档——焦点在工作台里时画布快捷键本就不触发;
  *   焦点回到父页而浮层仍开着时的画布快捷键属真机点验项(AC-P2),本件不做拦断。
+ * - open 的结果通道(1201 评审修订 P0):workbench-open 动作 POST /comfy/bridge/actions 回的是
+ *   sidecar 的入队回执 {id,kind,duplicate}(bridge_actions.submit,无 ok/message)——不是宿主结果,
+ *   宿主的 {ok,message} 只回到渲染层。宿主算完把结果推到上下文暂存端点:成功=上下文+openId;
+ *   拒答/失败={…,openId,openFailed:{message}}。本件给每次打开生成 openId(经动作 note 往返),
+ *   轮询只认本次 openId 的暂存——上次打开留下的旧拒答/旧上下文(关层不清)不会被首轮询误读。
+ *   (此前把回执当结果判 ok:回执没有 ok 字段 → 缺省桥下每次打开都被判成拒答。)
  *
  * 零 ComfyUI 顶层 import(window.app 运行时才读)——node --test 可直跑。
  */
@@ -107,6 +113,19 @@ const defaultTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clea
 
 let requestSeq = 0;
 const defaultNewRequestId = () => `wb-save-${Date.now().toString(36)}-${++requestSeq}`;
+
+/** 每次打开的标识:经 workbench-open 动作 note 往返,宿主写进暂存;轮询只认本次 openId 的暂存 */
+let openSeq = 0;
+const defaultNewOpenId = () => `wb-open-${Date.now().toString(36)}-${++openSeq}`;
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** 上下文暂存里的「本次打开失败」说明({…,openId,openFailed:{message}}):不是这个形状=空串;
+ *  有 openFailed 但缺 message=兜底句 */
+function readOpenFailed(stash) {
+  if (!stash || typeof stash !== "object" || !stash.openFailed || typeof stash.openFailed !== "object") return "";
+  const message = stash.openFailed.message;
+  return typeof message === "string" && message.trim() ? message : "宿主拒绝了打开工作台的请求";
+}
 
 // ── 取值与地址 ───────────────────────────────────────────────────────────
 
@@ -299,29 +318,30 @@ function ensureStyles(doc) {
 }
 
 /**
- * 建一个工作台宿主(承载+守卫的 DOM 胶水)。依赖全注入,测试用假 DOM 直跑。
- * @param {object} deps {overlay{open,close,state}, feedback{toast}, doc, win,
- *   storage?, timers?{set,clear}, saveTimeoutMs?, newRequestId?()}
- * @returns {{open({projectId,episodeId}):boolean, close():boolean, isOpen():boolean}}
+ * P3/P4 桥面(缺省=真桥):open 提交动作 + 结果轮询 + save 文件暂存与动作 + 导出动作/状态轮询。
+ * 测试可整件注入替换(createWorkbenchHost deps.bridge),也可只注入 sleep/now 直跑真轮询逻辑。
+ * @param {object} [ports] {sleep?(ms):Promise, now?():number}
  */
-export function createWorkbenchHost(deps) {
-  const shell = deps.overlay;
-  const doc = deps.doc ?? globalThis.document;
-  const win = deps.win ?? globalThis.window;
-  const timers = deps.timers ?? defaultTimers;
-  const toast = (message, kind) => { try { deps.feedback.toast(message, { kind, top: true }); } catch (error) { /* 提示故障不拦流程 */ } };
-  // P3 桥面(可注入;缺省=真桥):open 提交动作 + 上下文轮询 + save 文件暂存与动作
-  const bridge = deps.bridge ?? {
-    openWorkbenchAction(originProjectId, originEpisodeId) {
-      return postActionAwaitable("workbench-open", "", originProjectId, originEpisodeId);
+export function createWorkbenchBridge(ports = {}) {
+  const sleep = ports.sleep ?? defaultSleep;
+  const now = ports.now ?? Date.now;
+  return {
+    /** open 动作入队:回的是 sidecar 入队回执 {id,kind,duplicate}——不是宿主结果(结果经暂存回)。
+     *  note=本次 openId(渲染层 item.note 原样透传给宿主)。 */
+    openWorkbenchAction(originProjectId, originEpisodeId, openId) {
+      return postActionAwaitable("workbench-open", openId, originProjectId, originEpisodeId);
     },
-    async fetchContext() {
-      const deadline = Date.now() + CONTEXT_POLL_TIMEOUT_MS;
-      while (Date.now() < deadline) {
+    /** 轮询上下文暂存,只认本次 openId 的结果:成功=上下文+openId;宿主拒答/失败=openId+openFailed。
+     *  别的 openId 的暂存(上次打开留下的旧拒答/旧上下文,关层不清)跳过继续轮;404=宿主还没算完。 */
+    async fetchContext(openId) {
+      const deadline = now() + CONTEXT_POLL_TIMEOUT_MS;
+      while (now() < deadline) {
         const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/workbench`);
-        if (response.status === 200) return response.json();
-        if (response.status !== 404) throw new Error(`工作台上下文取数失败(HTTP ${response.status})`);
-        await new Promise((resolve) => setTimeout(resolve, CONTEXT_POLL_INTERVAL_MS));
+        if (response.status === 200) {
+          const stash = await response.json();
+          if (stash && typeof stash === "object" && stash.openId === openId) return stash;
+        } else if (response.status !== 404) throw new Error(`工作台上下文取数失败(HTTP ${response.status})`);
+        await sleep(CONTEXT_POLL_INTERVAL_MS);
       }
       throw new Error("工作台上下文暂存超时未就绪(宿主未消费 workbench-open?)");
     },
@@ -341,7 +361,7 @@ export function createWorkbenchHost(deps) {
         saveId,
       };
     },
-    // P4 导出动作(note=saveId;宿主读存盘工程+前置清单+持久队列,回执即入队结果)
+    // P4 导出动作(note=saveId;宿主读存盘工程+前置清单+持久队列)
     async exportProject(originProjectId, originEpisodeId, saveId) {
       const action = await postActionAwaitable("workbench-export", String(saveId ?? ""), originProjectId, originEpisodeId);
       return {
@@ -352,9 +372,9 @@ export function createWorkbenchHost(deps) {
     // P4 导出状态轮询:上下文端点(页面零 fetch,由本件代理)→ onStatus 逐次回放,
     // 终态或有界窗口到点返回最后一个状态(没有状态=null)
     async pollExportStatus(onStatus) {
-      const deadline = Date.now() + EXPORT_STATUS_POLL_TIMEOUT_MS;
+      const deadline = now() + EXPORT_STATUS_POLL_TIMEOUT_MS;
       let last = null;
-      while (Date.now() < deadline) {
+      while (now() < deadline) {
         const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/workbench`);
         if (response.status === 200) {
           const context = await response.json();
@@ -367,11 +387,29 @@ export function createWorkbenchHost(deps) {
         } else if (response.status !== 404) {
           throw new Error(`导出状态取数失败(HTTP ${response.status})`);
         }
-        await new Promise((resolve) => setTimeout(resolve, EXPORT_STATUS_POLL_INTERVAL_MS));
+        await sleep(EXPORT_STATUS_POLL_INTERVAL_MS);
       }
       return last;
     },
   };
+}
+
+/**
+ * 建一个工作台宿主(承载+守卫的 DOM 胶水)。依赖全注入,测试用假 DOM 直跑。
+ * @param {object} deps {overlay{open,close,state}, feedback{toast}, doc, win,
+ *   storage?, timers?{set,clear}, saveTimeoutMs?, newRequestId?(), bridge?, newOpenId?(),
+ *   sleep?(ms):Promise, now?():number}
+ * @returns {{open({projectId,episodeId}):boolean, close():boolean, isOpen():boolean}}
+ */
+export function createWorkbenchHost(deps) {
+  const shell = deps.overlay;
+  const doc = deps.doc ?? globalThis.document;
+  const win = deps.win ?? globalThis.window;
+  const timers = deps.timers ?? defaultTimers;
+  const toast = (message, kind) => { try { deps.feedback.toast(message, { kind, top: true }); } catch (error) { /* 提示故障不拦流程 */ } };
+  // P3 桥面(可注入;缺省=真桥)
+  const bridge = deps.bridge ?? createWorkbenchBridge({ sleep: deps.sleep, now: deps.now });
+  const newOpenId = deps.newOpenId ?? defaultNewOpenId;
   let current = null; // {iframe, guard, onMessage, body, bar}
 
   const isOpen = () => shell.state().some((layer) => layer.id === WORKBENCH_LAYER_ID);
@@ -573,30 +611,29 @@ export function createWorkbenchHost(deps) {
     };
     win.addEventListener("message", onMessage);
     iframe.addEventListener("load", () => { try { iframe.focus(); } catch (error) { /* stub 容错 */ } });
-    // P3 上下文管线:open 动作(宿主现算+暂存)→ 轮询取 → postMessage 给页面
+    // P3 上下文管线:open 动作入队 → 轮询取本次结果(上下文或打开失败说明)→ postMessage 给页面
     // (fire-and-forget;失败说明投给页面空态 + 提示条,页面保持空态可读)
     if (projectId && episodeId) {
       void (async () => {
         try {
-          const reply = await bridge.openWorkbenchAction(projectId, episodeId);
-          if (!reply?.ok) {
-            // U-P6-1(a)(1201 第五轮定谳):宿主可读拒(素材盘上缺失等)回 ok:false+message——
-            // 绝不继续取上下文(否则 15s 超时并误报「宿主未消费 workbench-open?」)。
-            // 呈现层(1201 续):拒答原文经 open-failed 投给页面空态(多行可读、含处置建议);
-            // 提示条只留一句指路——12px 右下条装不下逐条清单、3.6s 即逝。
-            const rejected = typeof reply?.message === "string" && reply.message.trim()
-              ? reply.message
-              : "宿主拒绝了打开工作台的请求";
-            deliverOpenFailedWhenReady(rejected);
+          // 动作入队的回包是 sidecar 的 {id,kind,duplicate}(入队回执),不是宿主结果——不读它。
+          // 宿主结果经上下文暂存回:成功=上下文+openId;拒答/失败={…,openId,openFailed:{message}}
+          // (U-P6-1(a):素材盘上缺失的可读拒逐条清单走这条,由页面空态承接,多行可读、含处置建议)。
+          const openId = newOpenId();
+          await bridge.openWorkbenchAction(projectId, episodeId, openId);
+          const stash = await bridge.fetchContext(openId);
+          const failed = readOpenFailed(stash);
+          if (failed) {
+            // 提示条只留一句指路——12px 右下条装不下逐条清单、3.6s 即逝
+            deliverOpenFailedWhenReady(failed);
             toast("工作台未能打开:原因见工作台内说明", "error");
             return;
           }
-          const context = await bridge.fetchContext();
-          // P6 第四轮定谳(1201 §11):页面在 useEffect 里才挂监听,重开时上下文 t+10ms 即到会
-          // 落在监听之前而丢。就绪握手:页面回声 ready 后才投;上下文先到则挂起待 ready。
-          deliverContextWhenReady(context);
+          // P6 第四轮定谳(1201 §11):页面在 useEffect 里才挂监听,重开时结果 t+10ms 即到会
+          // 落在监听之前而丢。就绪握手:页面回声 ready 后才投;结果先到则挂起待 ready。
+          deliverContextWhenReady(stash);
         } catch (error) {
-          // 宿主侧打开失败的其它形态(取上下文超时/HTTP 错/动作提交抛错):同一说明面——
+          // 宿主侧打开失败的其它形态(动作提交失败/取结果超时/HTTP 错):同一说明面——
           // 原因投给页面空态,提示条照报(不只靠 3.6s 即逝的条)
           const message = `工作台上下文就绪失败(${error?.message || error})`;
           deliverOpenFailedWhenReady(message);
