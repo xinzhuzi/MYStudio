@@ -22,16 +22,20 @@
  * 取件路由消费。节点包与 sidecar 零存盘写(AC-P3 ⑤)。
  */
 import fs from "node:fs/promises";
+import path from "node:path";
 import { ipcMain } from "electron";
 import { MediaBridgeServer } from "@rendering/plugins/remotion/media-bridge/media-bridge-server";
 import { LOCAL_IMAGE_BASE_URL } from "@rendering/plugins/image_gen/image-gen-runtime-controller";
 import { withFileStorageMutationLock } from "../ipc/files/file-storage-ipc";
-import { resolveDataFilePath } from "../storage/storage-paths";
+import { assertInsideRoot, resolveDataFilePath, resolveProjectRootPath } from "../storage/storage-paths";
 import { readStudioWorkflowStore } from "../storage/studio-workflow-store-io";
 import { validateEditingProject } from "../../lib/studio/editing/validation";
 import { buildChapterEditingProject } from "../../lib/studio/editing/chapter-editing-pipeline";
 import { backwardProject } from "../../lib/studio/workbench-chapter/backward";
+import { validateRemotionChapterManifestV2 } from "../../lib/studio/remotion/remotion-manifest-validation";
+import { mapChapterAudioBindings } from "../../lib/studio/workbench-chapter/chapter-audio";
 import type {
+  ChapterAudioEntry,
   ChapterProject,
   WorkbenchChapterContext,
   WorkbenchMediaEntry,
@@ -264,7 +268,59 @@ function hashString(value: string): number {
   return hash;
 }
 
-/** 章 manifest 的 sharedAudioBindings 读入上下文并重推暂存(打开后调用一次)。 */
+/** 读章 manifest 原件(只读):路径同 RemotionChapterManifestService.manifestPath
+ *  (<项目根>/remotion/chapters/<章>.json);缺文件=undefined,别的读错照抛(由调用方 fail-soft)。 */
+async function readChapterManifestFile(projectId: string, episodeId: string, dataRoot?: string): Promise<unknown> {
+  const projectRoot = resolveProjectRootPath(dataRoot ?? getDataDir(), projectId);
+  const manifestPath = assertInsideRoot(
+    projectRoot,
+    path.resolve(projectRoot, "remotion", "chapters", `${episodeId}.json`),
+    "工作台章 manifest",
+  );
+  try {
+    return JSON.parse(await fs.readFile(manifestPath, "utf8")) as unknown;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+/**
+ * 缺口 A(1201):章共享音频(BGM/环境声)读入上下文。读法参照仓内既有 manifest 读取/校验链——
+ * 路径同 RemotionChapterManifestService(导出前置清单④同一份文件),结构校验=
+ * validateRemotionChapterManifestV2(同一校验器),映射=mapChapterAudioBindings
+ * (字段期望=buildWorkbenchMediaWhitelist 的读口 src/label;相对路径经 realpath 级含根校验解析)。
+ * fail-soft:缺 manifest / 字段缺失 / JSON 坏 / 校验不过 / 项目章不符 → 空数组,不抛
+ * (共享音频只是展示与可选上轨,不该让整章打不开;素材盘上缺失另由
+ * assertWorkbenchMediaPresent 逐条可读拒,与片段素材同口径)。只读:不写盘、不建会话、不推暂存。
+ * 此前 refreshWorkbenchChapterAudio 零调用、chapterAudio 恒 [],chapter-001 manifest 的
+ * 5 条 BGM 从未进过工作台。
+ */
+async function readWorkbenchChapterAudio(
+  projectId: string,
+  episodeId: string,
+  options: { dataRoot?: string; readChapterManifest?: (projectId: string, chapterId: string) => Promise<unknown> } = {},
+): Promise<ChapterAudioEntry[]> {
+  try {
+    const raw = options.readChapterManifest
+      ? await options.readChapterManifest(projectId, episodeId)
+      : await readChapterManifestFile(projectId, episodeId, options.dataRoot);
+    if (!raw) return [];
+    const validated = validateRemotionChapterManifestV2(raw);
+    if (!validated.success) return [];
+    // 项目/章不符的 manifest 当作不存在(不把别章的音频塞进本章)
+    if (validated.value.projectId !== projectId || validated.value.chapterId !== episodeId) return [];
+    const projectRoot = resolveProjectRootPath(options.dataRoot ?? getDataDir(), projectId);
+    return mapChapterAudioBindings(validated.value.sharedAudioBindings, {
+      resolveSource: (relativePath) =>
+        assertInsideRoot(projectRoot, path.resolve(projectRoot, relativePath), "工作台章音频"),
+    });
+  } catch (error) {
+    console.warn("[workbench] 章 manifest sharedAudioBindings 读入失败,按无章共享音频继续", error);
+    return [];
+  }
+}
+
 /** 第四期 P4:导出状态推 P3 上下文端点(页面 GET /comfy/bridge/workbench 轮询)。 */
 export async function pushWorkbenchExportStatus(status: {
   state: string;
@@ -275,6 +331,12 @@ export async function pushWorkbenchExportStatus(status: {
   await sidecarFetch("/comfy/bridge/workbench/export-status", { method: "POST", body: status });
 }
 
+/**
+ * 章 manifest 的 sharedAudioBindings 读入上下文并重推暂存(打开后调用一次)。
+ * 现状(1201 缺口 A 查实):全仓零调用;且它不重登媒体会话——新增音频拿不到 capability URL。
+ * open 流程的音频接线在 handleWorkbenchOpen → readWorkbenchChapterAudio(白名单之前填);
+ * 本函数留作「打开后刷新」口的候选,接调用点时须一并处理会话重登。
+ */
 export async function refreshWorkbenchChapterAudio(
   projectId: string,
   episodeId: string,
@@ -289,9 +351,18 @@ export async function refreshWorkbenchChapterAudio(
 export async function handleWorkbenchOpen(
   projectId: string,
   episodeId: string,
-  options: { dataRoot?: string; media?: MediaBridgeServer; now?: () => number } = {},
+  options: {
+    dataRoot?: string;
+    media?: MediaBridgeServer;
+    now?: () => number;
+    /** 测试注入面:读章 manifest 原件(缺省=readChapterManifestFile) */
+    readChapterManifest?: (projectId: string, chapterId: string) => Promise<unknown>;
+  } = {},
 ): Promise<{ ok: boolean; message: string }> {
   const context = await buildWorkbenchChapterContext(projectId, episodeId, options);
+  // 缺口 A(1201):章共享音频(BGM/环境声)接进上下文——必须在白名单之前填,音频才进白名单、
+  // 随后同会话登记 capability URL(refreshWorkbenchChapterAudio 此前零调用,chapterAudio 恒空)。
+  context.chapterAudio = await readWorkbenchChapterAudio(projectId, episodeId, options);
   // P6 第四轮定谳(1201 §11):buildWorkbenchMediaWhitelist 此前全仓零调用,mediaUrls 恒 []——
   // 页面逐片段校验「素材不在本章白名单内」19 处全拒、恒空态。白名单须在附媒体会话前填入
   // (会话按白名单逐条登记 capability URL 并回填 context.mediaUrls)。

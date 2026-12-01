@@ -59,6 +59,75 @@ describe("P6 第四轮定谳·素材白名单接线(1201:buildWorkbenchMediaWhit
   });
 });
 
+describe("缺口 A·章共享音频接线(1201:refreshWorkbenchChapterAudio 零调用,chapterAudio 恒空;chapter-001 manifest 5 条 sharedAudioBindings 从未进工作台)", () => {
+  const fnBody = (name: string): string => {
+    const fnAt = src.indexOf(`function ${name}(`);
+    expect(fnAt, `${name} 在案`).toBeGreaterThan(-1);
+    return src.slice(fnAt, src.indexOf("\n}\n", fnAt) + 3);
+  };
+  const openBody = (): string => {
+    const fnAt = src.indexOf("export async function handleWorkbenchOpen");
+    expect(fnAt).toBeGreaterThan(-1);
+    return src.slice(fnAt, src.indexOf("\n}\n", fnAt) + 3);
+  };
+
+  it("handleWorkbenchOpen 把章 manifest 的 sharedAudioBindings 填进 context.chapterAudio,且先于 buildWorkbenchMediaWhitelist(音频才进白名单、同会话登记 capability URL)", () => {
+    const body = openBody();
+    const audioAt = body.indexOf("context.chapterAudio = await readWorkbenchChapterAudio(");
+    const fillAt = body.indexOf("context.mediaUrls = buildWorkbenchMediaWhitelist(");
+    expect(audioAt, "须在 open 流程里填 chapterAudio(此前恒 [],manifest 里的章共享音频从未进上下文)").toBeGreaterThan(-1);
+    expect(fillAt, "白名单在 chapterAudio 填好之后才建").toBeGreaterThan(audioAt);
+    // 白名单的音频实参须是 context.chapterAudio(不是字面空数组)
+    expect(body).toContain("buildWorkbenchMediaWhitelist(context.chapterProject, context.chapterAudio)");
+  });
+
+  it("读入走仓内既有 manifest 读取/校验链:路径同 RemotionChapterManifestService(remotion/chapters/<章>.json)、结构校验=validateRemotionChapterManifestV2、映射=lib/workbench-chapter/chapter-audio", () => {
+    expect(src).toContain(
+      'import { validateRemotionChapterManifestV2 } from "../../lib/studio/remotion/remotion-manifest-validation";',
+    );
+    expect(src).toContain(
+      'import { mapChapterAudioBindings } from "../../lib/studio/workbench-chapter/chapter-audio";',
+    );
+    const reader = fnBody("readWorkbenchChapterAudio");
+    expect(reader).toContain("validateRemotionChapterManifestV2(");
+    expect(reader).toContain(".sharedAudioBindings");
+    expect(reader).toContain("mapChapterAudioBindings(");
+    // 项目/章不符的 manifest 当作不存在(不把别章的音频塞进本章)
+    expect(reader).toMatch(/projectId !== projectId/);
+    expect(reader).toMatch(/chapterId !== episodeId/);
+    const file = fnBody("readChapterManifestFile");
+    expect(file).toContain('"remotion", "chapters"');
+    expect(file).toContain("assertInsideRoot(");
+    expect(file).toContain("fs.readFile(");
+    // 相对路径 → 绝对路径须经含根校验(realpath 级),逃逸即抛→该条跳过
+    expect(reader).toContain("assertInsideRoot(");
+    expect(reader).toContain("path.resolve(projectRoot, relativePath)");
+  });
+
+  it("fail-soft:缺 manifest / 字段缺失 / JSON 坏 / 校验不过 → 空数组不抛(读函数整体 try/catch,缺失分支 return [];读文件缺件回 undefined)", () => {
+    const reader = fnBody("readWorkbenchChapterAudio");
+    expect(reader).toMatch(/^function readWorkbenchChapterAudio\([\s\S]*\btry \{/);
+    expect(reader).toMatch(/catch \(error\) \{[\s\S]*return \[\];/);
+    expect(reader).toContain("if (!raw) return [];");
+    expect(reader).toContain("if (!validated.success) return [];");
+    expect(reader).toContain("return [];");
+    const file = fnBody("readChapterManifestFile");
+    expect(file).toMatch(/code === "ENOENT"\) return undefined;/);
+  });
+
+  it("读入只读:不写盘、不建会话、不推暂存(素材盘上缺失另由 assertWorkbenchMediaPresent 可读拒,这里不重复核)", () => {
+    for (const name of ["readWorkbenchChapterAudio", "readChapterManifestFile"]) {
+      const body = fnBody(name);
+      expect(body, `${name} 不得写盘/建会话`).not.toMatch(/writeFile|appendFile|mkdir|\.rename\(|createSession|\.listen\(|sidecarFetch\(/);
+    }
+    // 白名单仍逐条核盘上存在:章音频进白名单后与片段素材同一口径(缺文件=可读拒,不静默)
+    const body = openBody();
+    expect(body.indexOf("assertWorkbenchMediaPresent(context.mediaUrls)")).toBeGreaterThan(
+      body.indexOf("context.mediaUrls = buildWorkbenchMediaWhitelist("),
+    );
+  });
+});
+
 describe("P6 装机验收·媒体桥装配(源码契约钉;1201 定谳:workbenchMedia 全仓无赋值点)", () => {
   const mainSrc = readFileSync(path.join(HERE, "main.ts"), "utf8");
   it("main.ts 构造工作台专用 MediaBridgeServer 并经 bindWorkbenchChapterRuntime 传入", () => {

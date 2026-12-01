@@ -212,7 +212,27 @@ export interface WorkbenchMediaEntry {
   label: string;
 }
 
-/** 工作台打开上下文(P3 详设上下文契约;章节 manifest 的 sharedAudioBindings 原样带出)。 */
+/** 章 manifest sharedAudioBindings 映射后的 chapterAudio 条目(缺口 A,1201;映射见 chapter-audio.ts)。
+ *  src/label 是宿主 buildWorkbenchMediaWhitelist 的读口(白名单=片段素材+章共享音频,同会话登记
+ *  capability URL);其余字段与原条目(binding)原样带出,供页面只读展示。 */
+export interface ChapterAudioEntry {
+  /** 素材绝对路径(项目内相对路径经宿主含根校验解析) */
+  src: string;
+  /** 素材面板展示名(按角色编号,如「背景音乐 1」) */
+  label: string;
+  kind: "audio";
+  /** 章级共享音频角色(bgm / ambience;其它原样) */
+  role: string;
+  bindingId: string;
+  chapterStartUs: number;
+  durationUs: number;
+  volume: number;
+  /** manifest 原条目,原样带出 */
+  binding: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+/** 工作台打开上下文(P3 详设上下文契约;章节 manifest 的 sharedAudioBindings 经映射带出)。 */
 export interface WorkbenchChapterContext {
   originProjectId: string;
   originEpisodeId: string;
@@ -220,7 +240,7 @@ export interface WorkbenchChapterContext {
   baseRevision: number;
   /** 章节工程(EditingProjectV1 JSON;无存盘工程=宿主内存现算的初始稿,不落盘) */
   chapterProject: ChapterProject;
-  /** 章 manifest 的 sharedAudioBindings(渲染前必读;本任务只读展示) */
+  /** 章 manifest 的 sharedAudioBindings 映射条目({src,label,…};缺 manifest=空数组;只读展示) */
   chapterAudio: Array<Record<string, unknown>>;
   /** 本章素材白名单(MediaBridgeServer 会话 URL) */
   mediaUrls: WorkbenchMediaEntry[];
