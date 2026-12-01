@@ -135,6 +135,27 @@
 - **正解**：①等待类门槛恒取 AC 最小集；环境数字类判据（负载、带宽）不进门，噪声交给复核员归属；②并行支线让路双向：重活前查别人在不在跑，等待者的条件只含「别人是否在跑」与用户态（空闲/在驾），不含自家施工线决定不了的环境数字；③要保留后续修订能力的运行，修订恒带脚本实质改动（`path`+真 diff），settings-only 只用在确定永不再改的场合；④恢复长停摆的运行先过三查——子代理模型还可用吗（报错的 model 对照模型清单）、他链是否已把这件事做完（读他会话尾段+任务目录现状）、目标文件是否已被别人提交——任一有变先重排再续。
 - **出处**：dwfrun-6244f86a 验红站 1130 17:45–20:45 空等与 20:47 修订拒绝（`workflow_amend_missing_boundaries`）；1130 20:46 用户质问「你施工这么慢的吗」；模型连败=1130 13:35/13:37 两次「Model creation failed」。
 
+### P-17 增量刷新看顶层 pid 的 CPU 与日志判死活,把还在干活的 worker 的父壳杀了〔1201〕
+
+- **错在哪**:GitNexus 索引增量刷新顶层进程 39 分钟零日志推进、CPU 0.08s,判「滞留」杀之(exit 143);随后发现刷新其实一直在跑——真正干活的 analyze worker 是顶层 pid 的**子进程**(独立 pid,CPU 92.6%、CPU 时间 18 分钟,flows 计算阶段不产日志),杀掉的只是不再产日志的父壳。
+- **错因**:①判进程死活只看顶层 pid 的 CPU 与日志产出,没查进程树;②「不产日志」被当成「不干活」,没区分「算得欢但静默的阶段」与「真挂了」。
+- **正解**:①动手杀进程前先 `ps -o pid,ppid,lstart,stat,command` 查进程树,按叶子进程的 CPU/CPU 时间判死活——顶层壳不产日志≠停滞;②误杀后立即重跑增量是安全的:新实例会打印「Still waiting for analyze pid N」自动排队等原 worker 持锁结束,不会双写——先重跑,别先补救。
+- **出处**:任务 12-01-dialogue-audio-architecture research/pitfalls-1201.md(1201 续作三段)。
+
+### P-18 多会话并行:typecheck 被他会话半截件打断 exit 2,按错误清单直接开修就等于替人修半截稿〔1201〕
+
+- **错在哪**:全仓 typecheck 中途 exit 2,错误清单仅一条 `main-workbench-chapter-contract.test.ts(42,2) TS1128`;该件 mtime 2 分钟前——他会话正写到一半落盘。若按清单去「修」,就是在改他会话的半截稿。
+- **错因**:把 typecheck 红一律当成自己的代码问题;没先做两步归属核对:报错件在不在自己清单内、mtime 是不是「正被写」。
+- **正解**:①共享仓全量门红先过滤判归属:非自己清单件+mtime 几分钟内=等,不碰不等死;②几分钟后复跑,他会话写完即自然解除(实测 09:24 exit 2→09:31 exit 0);③动手判据=「报错件在自己清单内且 mtime 静默窗 PASS」。
+- **出处**:任务 12-01-dialogue-audio-architecture research/pitfalls-1201.md(1201 续作二段;P-13 误杀条的同族并行账)。
+
+### P-19 动态工作流对中段重试/重复派发不感知前序完成态,接手实例险些在已入库工作上二次改动〔1201〕
+
+- **错在哪**:ask 派发 Task 3/4/5,接手时发现同角色上一实例(08:26-09:31)已完成且已随提交 9861abda6 入库,implement.md 勾选与实施档读数齐全;若按派单直接重做,就是在已入库工作上二次改动。
+- **错因**:工作流对中段的重试/重复派发没有完成态感知——派单方不带前序状态,接手方也没把「先查是否已被做过」当第一动作。
+- **正解**:接手中段派单第一动作=查完成态三件:implement.md 勾选+实施档读数+`git log` 该域提交;已完成=不重做,转「全量复验」模式(逐条重跑各 Step 的 GREEN 命令、与记档读数逐条比对),账面缺口(如 TOOL-26 的漏提交)转记 pitfalls 交主会话收口。
+- **出处**:任务 12-01-dialogue-audio-architecture research/pitfalls-1201.md(1201 中段复验)。
+
 > **meta（为什么反复解决不掉）**：①运行时有关不掉的机制（自动续跑无视取代、无开关），只能「发现即杀」；②三处「没验证就断言」全被打脸——并发/续跑类结论必须实测读数后才许出口；③故障模式是组合的，最终架构（单工作流+多服务方车道+独立调用点+确定性分窗+哨兵）是把五层都钉死后的形态，1126 起稳定。
 
 ---
@@ -217,6 +238,12 @@
 | TOOL-18 | 前置静态审读已点名观察器「没对目标环境验证过」（A6），发车没被这道提示拦住，真跑后证实 guest 就绪探针全盲（T1：把一切 page 目标当宿主页，guest 一条读数没有），一轮实跑的 guest 侧读数全部白拿 | 静态审读里标了「未验证/可能缺陷」的工具，发车前二选一：先在目标环境做一次最小验证，或把对应读数预先标记为不可信、不进判据；带着已知盲区上场=把补救成本转嫁给下一轮 |
 | TOOL-19 | 第四期 P3 提交里 loader import 了从未提交的导出（干净 checkout 即坏），P4 提交才补上——commit 的暂存集从没在干净树实测过 | 每笔涉多件新文件+引用的提交前跑 `git write-tree` + `git archive <tree>` 到临时目录全量实测（契约测试在该树跑绿才算闭合）；「工作树跑过」≠「干净树可用」，被引用件漏提交只有干净树能暴露 |
 | TOOL-20 | 第四期 P3/P4 的接线缺陷单元测试全绿、装机三连败:preload 暴露面错位(宿主读 electronAPI.comfyWorkbench 而正身在顶层)→媒体桥从未装配(workbenchMedia 全仓无赋值点)→loader 相对路径 bridgeFetch 落引擎 origin 而非 sidecar——每修一层才露出下一层,共四层(第四层=官方 toast 被遮罩盖住致报错静默,让前三层更难发现) | 接线型改动(桥/IPC/命名空间/跨 origin 请求)的测试夹具必须**按装机真源拼**(真 preload 暴露面、真 bind 装配链、真 BRIDGE_URL 解析),不按「我以为的接口」拼——夹具桩的接口形状就是被测物的盲区;且任何遮罩/浮层之上的报错路径必须先验「用户看得见」(toast 层级 vs 遮罩层级),报错静默=把调试成本乘以层数 |
+| TOOL-21 | 判 RED/GREEN 用 `npx vitest … \| tail -5; echo $?`:`$?` 取的是 tail 的退出码,vitest 真退出码被吞——台词通道役首跑 887 例 1 败被读成 related_exit=0,候选门役 RED 判定恒 0 失真,两役各踩一次 | 判据读数改 `cmd > /tmp/x.log 2>&1; echo $?` 落文件直取退出码;管道只拿来看摘要;「汇总行+真实退出码」两者一致才算一次有效读数 | 1201 台词通道役与候选门役双录(两任务 research/pitfalls-1201.md;TOOL-01 同族:调用姿势错≠被测对象错) |
+| TOOL-22 | GitNexus CLI impact 输出重定向成文件后 `json.load` 直接炸:CLI 首行是 banner(`GitNexus Impact (1.6.13-rc.96)`),JSON 从第一个 `{` 才开始 | 解析 CLI 输出先 `raw[raw.index('{'):]` 再 load,或改用 MCP `impact` 拿结构化结果;「能重定向」≠「输出是纯 JSON」 | 1201 台词通道役 research/pitfalls-1201.md |
+| TOOL-23 | `test:related` 按传递依赖把他会话在途测试件拉进定向腿:画布入口接线后 ComfyCanvasStudio.test.tsx(11-30 在途件)6 例新红,差点当本役回归去修;另一红为 HEAD 既有存量红(11-28 提交加参、用例未同步),混在同一份红清单里 | 相关测试红先判归属三档再动手:HEAD 既有红=按指纹对拍他任务 research 档(11-29/11-30 两档已有同指纹记录,不必回退文件复现);本役引入的设计性红=走主代理裁定记账;他会话在途=不碰不修只记;凭据先查既有档案 | 1201 台词通道役 research/pitfalls-1201.md(Task 2/4 两处实录) |
+| TOOL-24 | 用 `cp` 从备份还原文件后 Edit 工具拒写「读过之后文件被改过」:cp 刷新了 mtime,工具按 mtime 判新鲜度 | cp 类还原操作后先重读目标段再编辑(一次即可),不硬凑第二次编辑;凡按 mtime 判「读过之后被改」的工具,还原/外部触碰后都要重读 | 1201 台词通道役 research/pitfalls-1201.md |
+| TOOL-25 | `npm run typecheck` exit 254 `npm error enoent`:前置命令把 shell cwd 带回了仓库根,而 package.json 在 apps/ 下;本会话内 cwd 已被环境两次重置 | npm/vitest 恒 `cd <绝对路径>/apps &&` 起手,不信上一条命令执行后的 cwd(TOOL-01 cwd 持久化陷阱的第二形态:这次不是继承,是被重置) | 1201 台词通道役 research/pitfalls-1201.md(1201 续作三段) |
+| TOOL-26 | 提交按 implement.md File Map 路径收账,测试件漏登记→漏提交:Task 5 明确要求写的 h3-shot-video-workflow.test.ts(+51 行新用例)不在 File Map Modify 清单,随提交 9861abda6 漏收,长期滞留工作树 M 态 | 计划期把「写失败测试」步骤的目标测试件与实现件同权重登记进 File Map(漏登记=漏提交);收尾对账加一道交叉核:「implement.md 出现的每个测试件路径」×「该役提交清单」逐一对得上 | 1201 台词通道役 research/pitfalls-1201.md(1201 中段复验发现) |
 
 ---
 
@@ -369,6 +396,41 @@
 - **错因**:①脚本侧门失败只有 exit/哨兵值,没保留 stderr 原文,「工具执行失败」与「实物真不符」两种失败被混成 -1;②双源读数冲突(脚本 -1 vs 工人 294+读数档)没有先归因再下结论,把低置信一方当判。
 - **正解**:①脚本侧门禁失败必须先跑一次诊断拿 stderr 原文,禁把 -1/NaN 直接当「实物不符」呈报;②脚本亲核与施工员读数冲突时,以能出示完整命令+输出+存档的那一方为准(工人读数档含 gate json=高置信);③终报里低置信读数须标注「待手工复核」,本例已由宿主亲手 ffprobe 复核=294 压实。
 - **出处**:任务 11-30-single-shot-ref-audio(终报 findings[3] vs research/t5-s03-gates-1130.md;宿主亲手 ffprobe 3840×2220/294 帧复核)。
+
+### SRC-20 出视频入口清单靠人工勘察,漏了第七入口,候选门在真入口上开洞、评审二轮才补上〔1201〕
+
+- **错在哪**:候选门 PRD「已核实事实」只勘察到三条落账路、规范入口清单六行;实际还有第四条落账路第七入口——导演台 p3 成片导入 `daoyan-video-import.ts`(1115 入库 a9fd09053,活 UI 按钮触发)直写分镜在役 `mediaRef=video`,不登记候选、无人审——门在真入口上开洞;评审一轮 NOT_READY、二轮按 U-B1「无豁免」处置复验才闭合。
+- **错因**:勘察面=人工枚举(记忆+目录浏览),没有用「落账真身的全仓调用检索」当完备性判据——真身只有一个,谁绕过真身谁就是洞,这一问没问。
+- **正解**:①凡「唯一真身+多入口」类改造,入口清单用 `rg "真身\(" apps --glob '!*.test.*'` 全仓检索定,检索命中数≠清单行数=清单不全;②把检索命令本身写成规范的验收锚点(候选门规范入口表后已钉「新出视频入口不经 landH3ShotVideo=bug」,AC5 检索口径=恰四文件);③评审轮次必含一次「门清单 vs 全仓检索」对拍,不靠施工员自查。
+- **出处**:任务 12-01-video-review-gate research/pitfalls-1201.md(B 评审第七入口条);提交 1115 a9fd09053;`.trellis/spec/frontend/storyboard-video-review-gate.md` 入口表行 6。
+
+### SRC-21 收编共享纯函数的正则前没扫「谁钉着这条边界」:design 写 `(.+)`,会打碎选声层占位台词的既有产品行为〔1201〕
+
+- **错在哪**:design 切分规则第 1 步写冒号后 `(.+)`(非空正文);实际现行口径是 `(.*)`——「旁白：」空正文占位台词=念描述兜底、混合占位抛错,选声层既有测试钉着这条边界(库内 1,410 镜形态)。按 design 落地会打红既有 2 例、改变产品行为,续作段红相回放才暴露。
+- **错因**:改共享真源的判定正则时只对了 design 与目标层测试,没扫「还有谁钉着同一条边界」——共享函数的边界=所有消费层的行为,一处收紧全局收紧。
+- **正解**:改共享纯函数的正则前,先 grep 既有测试里依赖该边界的 `it.each` 变体与库内数据形态(空串/占位/超长),把「边界由谁钉着」列进设计;design 与现行行为冲突时改表(本例 design 已表错改表:共享切分保留 `(.*)`,空正文的通道语义归各层,「一处切分」原则不受影响)。
+- **出处**:任务 12-01-dialogue-audio-architecture research/pitfalls-1201.md(主代理 1201 自认条);chapter-voiceover.test.ts「ordered shot speech」两例;`.trellis/spec/frontend/editing-audio-subtitles.md` Unified narrator predicate 节。
+
+### SRC-22 规范里的位置指针写成「见某台账」,落空指针没跑锚点检查就入库〔1201〕
+
+- **错在哪**:视频门规范 Known boundary 写台词门工具「位置见父任务 12-01-ch001-issues-rootfix 台账」,评审实测父任务目录 `rg f14` 零命中——指针落空,照它找工具的人白找一轮。
+- **错因**:起草时只给了间接引用,没把指针当成「必须可解析的真实路径」来验;spec 入库前没跑锚点断言。
+- **正解**:①规范/文档里的位置指针恒写真实路径(目录+文件名+范例件名),不写「见某处」;②带锚点的规范入库前跑一次锚点断言(python assert 五节锚点齐,视频门规范已立此例,复跑 spec-ok;本条指针已改写为 `.trellis/tasks/11-30-single-shot-ref-audio/research/` 真实位置)。
+- **出处**:任务 12-01-video-review-gate research/pitfalls-1201.md(spec 指针落空条);`.trellis/spec/frontend/storyboard-video-review-gate.md` Known boundary 1。
+
+### SRC-23 门类判定只防「工具不在/调用抛」,没防「成功应答缺字段」:probeVideo 成功但无 frameCount 时帧数项静默跳过,status 照判 passed〔1201〕
+
+- **错在哪**:机检执行器对 probeVideo 只防了「桥不在」与「IPC 抛错」;reply.success=true 但 frameCount 非 number 时,帧数项既不记 issue 也不标未检,整体 status 可能照判 passed——「没测到」被当成「测过了」。
+- **错因**:三态枚举不全:「过/不过/未检」三态只落了两态的触发条件,「应答成功但关键字段缺失」这条 fail-open 缝没进清单;守卫写在了错误的对象上(防工具不可用,没防应答不完整)。
+- **正解**:①门类判定实现前先逐项枚举三态,任何一项拿不到判据=如实标「未检」,未检不判过(R4);②「success 应答」也要验字段在不在,缺字段=降级「未检」不静默;③补「成功应答缺字段」夹具钉住该缝(已补 else 分支「帧数探测应答缺帧数字段(未检)」+测试,复跑绿)。
+- **出处**:任务 12-01-video-review-gate research/pitfalls-1201.md(机检帧数静默跳过条);`apps/frontend/lib/comfyui/h3/h3-video-machine-check.ts` else 分支。
+
+### SRC-24 提升/回退守卫在 await 前取镜快照,数百毫秒窗口内改词就按旧值分档〔1201〕
+
+- **错在哪**:reviewStoryboardVideo/restoreStoryboardVideo 在守卫入口取 storyboard 快照,await probeMedia(数百 ms)后直接拿快照传 buildH3VideoPromotionUpdates——提升时 audioMix 分档按快照的 lines/audioMix 现算,await 窗口内用户改词则按旧值分档写进在役。
+- **错因**:「取快照→await→写」三段式没审 await 对快照新鲜度的破坏——守卫读的数据与写入依据不是同一时刻的读数。
+- **正解**:①写前重取:await 完成后、写入前 `get().storyboards` 重取目标镜(promotionShot),取不到才沿入口快照兜底(已修,store 测试复跑绿);②凡「守卫→异步 IO→写」链,写入前一律重读现值,禁把 await 前的快照直接当写入依据。
+- **出处**:任务 12-01-video-review-gate research/pitfalls-1201.md(提升/回退竞态窗口条);storyboard-slice.ts 提升段。
 
 ---
 ## 七、指针（不重复收录的相邻册）
