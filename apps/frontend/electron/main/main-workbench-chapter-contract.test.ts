@@ -31,6 +31,28 @@ describe("P6 第四轮定谳·素材白名单接线(1201:buildWorkbenchMediaWhit
     expect(fillAt, "白名单必须被装配进上下文").toBeGreaterThan(-1);
     expect(attachAt, "白名单填充先于附会话(会话按白名单登记 capability URL)").toBeGreaterThan(fillAt);
   });
+  it("U-P6-1(a) 素材盘上缺失=可读拒:附会话前逐条核存在,缺失则返回逐条清单且不附会话不暂存", () => {
+    const fnAt = src.indexOf("export async function handleWorkbenchOpen");
+    expect(fnAt).toBeGreaterThan(-1);
+    const body = src.slice(fnAt, src.indexOf("\n}\n", fnAt) + 3);
+    const checkAt = body.indexOf("assertWorkbenchMediaPresent(");
+    const attachAt = body.indexOf("await attachWorkbenchMediaSession(context");
+    const stashAt = body.indexOf('sidecarFetch("/comfy/bridge/workbench/context"');
+    expect(checkAt, "附会话前须核素材盘上存在").toBeGreaterThan(-1);
+    expect(attachAt).toBeGreaterThan(checkAt);
+    expect(stashAt).toBeGreaterThan(attachAt);
+    // 核不过即返回可读拒,不抛裸 IPC 串
+    expect(body.slice(checkAt, attachAt)).toMatch(/return \{ ok: false, message:/);
+    // 核函数本体:逐条 stat,缺失项逐条列出(镜头名+路径),汇总可读
+    const fnAt2 = src.indexOf("function assertWorkbenchMediaPresent");
+    expect(fnAt2).toBeGreaterThan(-1);
+    const fnBody = src.slice(fnAt2, src.indexOf("\n}\n", fnAt2) + 3);
+    expect(fnBody).toMatch(/fs\.stat\(/);
+    expect(fnBody).toContain("await stat(entry.path)");
+    expect(fnBody).toMatch(/素材缺失|盘上不存在/);
+    expect(fnBody).toContain("entry.label");
+    expect(fnBody).toContain("entry.path");
+  });
   it("buildWorkbenchMediaWhitelist 至少有一处非定义调用点", () => {
     const uses = [...src.matchAll(/buildWorkbenchMediaWhitelist\(/g)].map((m) => m.index ?? -1);
     expect(uses.length).toBeGreaterThanOrEqual(2);

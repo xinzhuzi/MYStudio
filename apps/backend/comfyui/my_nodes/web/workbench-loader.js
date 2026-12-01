@@ -563,7 +563,10 @@ export function createWorkbenchHost(deps) {
     if (projectId && episodeId) {
       void (async () => {
         try {
-          await bridge.openWorkbenchAction(projectId, episodeId);
+          const reply = await bridge.openWorkbenchAction(projectId, episodeId);
+          // U-P6-1(a)(1201 第五轮定谳):宿主可读拒(素材盘上缺失等)回 ok:false+message——
+          // 必须在此抛出走 toast;不检查回执就去取上下文会 15s 超时并误报「宿主未消费」。
+          if (!reply?.ok) throw new Error(reply?.message || "宿主拒绝了打开工作台的请求");
           const context = await bridge.fetchContext();
           // P6 第四轮定谳(1201 §11):页面在 useEffect 里才挂监听,重开时上下文 t+10ms 即到会
           // 落在监听之前而丢。就绪握手:页面回声 ready 后才投;上下文先到则挂起待 ready。

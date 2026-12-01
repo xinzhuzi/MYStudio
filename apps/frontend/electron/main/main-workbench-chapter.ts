@@ -201,6 +201,34 @@ export function buildWorkbenchMediaWhitelist(
   return entries;
 }
 
+/**
+ * 素材盘上存在性核对(U-P6-1(a),1201 第五轮定谳):存盘工程引用的素材可能已被清理
+ * (chapter-001 的 19 条 slot 输出 11-28 清空),媒体桥登记首条即 statSync ENOENT——
+ * 用户只见一串裸 IPC 错误、整章打不开。可读拒:附会话前逐条核,缺失项逐条列出
+ * (镜头名+路径),不附会话、不暂存、不开层;与 P3「fail-closed 可读提示」同构。
+ * 返回 null=全在;否则为可读清单(最多列 20 条,其余计总数)。
+ */
+async function assertWorkbenchMediaPresent(
+  entries: WorkbenchMediaEntry[],
+  stat: (path: string) => Promise<{ isFile(): boolean; size: number }> = (path) => fs.stat(path),
+): Promise<string | null> {
+  const missing: string[] = [];
+  for (const entry of entries) {
+    try {
+      const st = await stat(entry.path);
+      if (!st.isFile() || st.size <= 0) missing.push(`${entry.label}(${entry.kind};空或非文件)`);
+    } catch {
+      missing.push(`${entry.label}(${entry.kind};盘上不存在)`);
+    }
+  }
+  if (missing.length === 0) return null;
+  const shown = missing.slice(0, 20).map((line) => `  · ${line}`).join("\n");
+  const more = missing.length > 20 ? `\n  …另有 ${missing.length - 20} 条` : "";
+  return `本章有 ${missing.length}/${entries.length} 条素材盘上不存在或为空,工作台无法打开:\n${shown}${more}\n` +
+    `素材路径:${entries[0]?.path.replace(/\/[^/]+\/[^/]+$/, "/…") ?? ""}\n` +
+    `处置:在产品里重跑本章分镜渲染队列补齐 slot 输出,或改用素材齐全的章节。`;
+}
+
 /** 打开 MediaBridgeServer 会话并为白名单登记 capability URL(路径→URL 回填)。 */
 export async function attachWorkbenchMediaSession(
   context: WorkbenchChapterContext,
@@ -268,6 +296,8 @@ export async function handleWorkbenchOpen(
   // 页面逐片段校验「素材不在本章白名单内」19 处全拒、恒空态。白名单须在附媒体会话前填入
   // (会话按白名单逐条登记 capability URL 并回填 context.mediaUrls)。
   context.mediaUrls = buildWorkbenchMediaWhitelist(context.chapterProject, context.chapterAudio);
+  const missingMedia = await assertWorkbenchMediaPresent(context.mediaUrls);
+  if (missingMedia) return { ok: false, message: missingMedia };
   await attachWorkbenchMediaSession(context, options);
   const reply = await sidecarFetch("/comfy/bridge/workbench/context", { method: "POST", body: context });
   if (reply.status !== 200) {

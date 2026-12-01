@@ -579,6 +579,10 @@ test("E6 打开零写入:承载件不写浏览器存储;save 存盘只经宿主�
   assert.ok(/READY:\s*"ready"/.test(src), "消息常量须含页面→宿主的 READY");
   assert.match(src, /message\.type === WORKBENCH_MESSAGES\.READY/, "loader 须处理页面 ready 回声");
   assert.match(src, /deliverContextWhenReady|pendingContext/, "上下文须按就绪握手投递(未就绪则挂起)");
+  // U-P6-1(a)(1201 第五轮定谳):宿主 open 回执 ok:false(素材盘上缺失=可读拒)时,loader 必须
+  // 把 message 抛出去走 toast——否则不检查回执就去取上下文,15s 超时报「宿主未消费 workbench-open?」
+  // (与第四轮的误导提示同形),可读拒等于没做。
+  assert.match(src, /if \(!reply\?\.ok\) throw new Error\(reply\?\.message/, "open 回执 ok:false 须抛 message(可读拒透出)");
 });
 
 // ── H 第四期 P4 导出(通道 b):壳栏入口 → 存盘管线 → workbench-export ────────
