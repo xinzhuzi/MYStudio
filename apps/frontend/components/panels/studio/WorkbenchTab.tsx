@@ -80,6 +80,10 @@ export function WorkbenchTab(props: {
   const activeProjectId = useProjectStore((state) => state.activeProjectId);
   const reviewStoryboardHuman = useStudioStore((state) => state.reviewStoryboardHuman);
   const reviewStoryboardImage = useStudioStore((state) => state.reviewStoryboardImage);
+  // 1201 候选门:视频待审区 wiring(store 唯一写入口经 action 注入)
+  const reviewStoryboardVideo = useStudioStore((state) => state.reviewStoryboardVideo);
+  const restoreStoryboardVideo = useStudioStore((state) => state.restoreStoryboardVideo);
+  const workbenchVideoCandidates = useStudioStore((state) => state.videoCandidates);
   const continuityAssetVersions = useStudioStore((state) => state.continuityAssetVersions);
   const reviewContinuityAssetVersionHuman = useStudioStore((state) => state.reviewContinuityAssetVersionHuman);
   const chapterId = props.episodeId ?? "episode-1";
@@ -869,6 +873,10 @@ export function WorkbenchTab(props: {
         onReview={reviewStoryboardHuman}
         onReviewAsset={reviewContinuityAssetVersionHuman}
         onReviewImage={reviewStoryboardImage}
+        videoCandidates={workbenchVideoCandidates}
+        onReviewVideo={reviewStoryboardVideo}
+        onRestoreVideo={restoreStoryboardVideo}
+        projectId={props.projectId ?? activeProjectId ?? undefined}
       />
       <section
         aria-label="video-use 章节执行"

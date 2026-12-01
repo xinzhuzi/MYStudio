@@ -13,8 +13,15 @@ import type {
   StoryboardImageReview,
   ContinuityAssetVersion,
 } from "@/types/studio";
+import type { VideoCandidate } from "@/types/studio";
+import type {
+  VideoHumanChecklist,
+  StoryboardVideoReview,
+} from "@/types/studio-storyboard-types";
 import type { VlmReviewArtifactV1 } from "@/types/contracts/vlm-review-workflow";
 import { sha256FromBase64Image } from "@/lib/studio/image-content-hash";
+import { buildH3VideoPromotionUpdates } from "@/lib/comfyui/h3/h3-shot-landing";
+import { videoChecklistRequiredKeys } from "@/lib/studio/storyboard-video-review-gate";
 import { createStudioWorkflowId } from "./studio-store-runtime";
 import {
   mergeStoryboardReplacement,
@@ -81,6 +88,28 @@ export interface StoryboardSlice {
       evidencePath?: string;
     },
   ) => Promise<void>;
+  /**
+   * 视频级人审唯一写入口(1201 候选门,镜像 reviewStoryboardImage):通过=该
+   * pending-review 候选提升为在役(写形状=buildH3VideoPromotionUpdates,与
+   * 1201 前直落逐字段一致)+候选行标 ready+meta.humanReview 落档+在役侧
+   * videoReview 记录(绑定登记内容哈希,提升前重核);驳回=候选标 rejected
+   * +必填原因,在役零写。其余任何代码禁止直写 videoReview/候选 state
+   * (updateStoryboard 一并剥离 videoReview)。
+   */
+  reviewStoryboardVideo: (
+    id: string,
+    input: {
+      candidateId: string;
+      status: "approved" | "rejected";
+      checklist: VideoHumanChecklist;
+      reasons: string[];
+      evidencePath?: string;
+    },
+  ) => Promise<void>;
+  /** 回退到上一已审版(转移表第 7 行):守卫=候选 humanReview approved+state
+   *  ready+现测哈希相符;写回在役+以原 humanReview 重建 videoReview(不要求
+   *  重新人审);不删新候选(版本史完整)。 */
+  restoreStoryboardVideo: (id: string, candidateId: string) => Promise<void>;
   writeStoryboardVlmReview: (id: string, artifact: VlmReviewArtifactV1, evidencePath?: string) => void;
   bindStoryboardMedia: (
     id: string,
@@ -94,6 +123,8 @@ export interface StoryboardSlice {
 interface StoryboardSliceStore {
   storyboards: StoryboardItem[];
   continuityAssetVersions: ContinuityAssetVersion[];
+  /** 视频审 action 读写候选行(直写,不经 updateVideoCandidate——避开任务搅动) */
+  videoCandidates: VideoCandidate[];
   updateStoryboard: (id: string, updates: Partial<StoryboardItem>) => void;
   rebuildTracks: () => void;
   startMediaTask: (input: {
@@ -223,6 +254,7 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
       const {
         visualReview: _ignoredVisualReview,
         imageReview: _ignoredImageReview,
+        videoReview: _ignoredVideoReview,
         ...safeUpdates
       } = updates;
       if (Object.keys(safeUpdates).length === 0) return;
@@ -339,6 +371,183 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
           item.id === id ? { ...item, imageReview } : item,
         ),
       }));
+    },
+
+    reviewStoryboardVideo: async (
+      id: string,
+      input: {
+        candidateId: string;
+        status: "approved" | "rejected";
+        checklist: VideoHumanChecklist;
+        reasons: string[];
+        evidencePath?: string;
+      },
+    ): Promise<void> => {
+      // ── 守卫 1:分镜/候选在册 + 候选归属本镜 + provider/filePath 在位 ──
+      const storyboard = get().storyboards.find((item) => item.id === id);
+      if (!storyboard) throw new Error(`分镜 ${id} 不存在`);
+      const candidate = get().videoCandidates.find((item) => item.id === input.candidateId);
+      if (!candidate) throw new Error(`候选 ${input.candidateId} 不存在`);
+      if (candidate.provider !== "h3-comfyui" || candidate.meta?.storyboardId !== id) {
+        throw new Error(`候选 ${input.candidateId} 不属于分镜 ${id}(或非 H3 候选)`);
+      }
+      const filePath = candidate.filePath;
+      if (!filePath?.trim()) throw new Error(`候选 ${input.candidateId} 无文件引用,不可审`);
+      const reasons = input.reasons.map((reason) => reason.trim()).filter(Boolean);
+      // ── 守卫 2:只有 pending-review 可审(重复提升/已驳回再提=报错,幂等自护)──
+      if (candidate.state !== "pending-review") {
+        throw new Error(`候选 ${input.candidateId} 不是待审状态(当前 ${candidate.state}),不可重复审`);
+      }
+      // ── 守卫 3:approved=清单适用项全勾(画外镜判定单一判定源);rejected=原因必填 ──
+      if (input.status === "approved") {
+        const required = videoChecklistRequiredKeys(storyboard.lines);
+        const missing = required.filter((key) => input.checklist?.[key] !== true);
+        if (missing.length > 0) {
+          throw new Error(`分镜 ${id} 清单适用项未全勾(${missing.join("、")}),禁止通过`);
+        }
+      }
+      if (input.status === "rejected" && reasons.length === 0) {
+        throw new Error(`分镜 ${id} 驳回时必须填写原因`);
+      }
+
+      if (input.status === "rejected") {
+        // 驳回:仅写候选行(state rejected + humanReview 落档),在役零写
+        const reviewedAt = Date.now();
+        set((state) => ({
+          videoCandidates: state.videoCandidates.map((item) =>
+            item.id === candidate.id
+              ? {
+                  ...item,
+                  state: "rejected",
+                  meta: {
+                    ...item.meta,
+                    humanReview: { status: "rejected", reviewedAt, reasons, checklist: input.checklist },
+                  },
+                }
+              : item,
+          ),
+        }));
+        return;
+      }
+
+      // ── 守卫 4:内容对账(AC2)——登记指纹在位=机检完成的前置;现测 sha256
+      // 与登记不符=文件已被换,拒绝提升;桥不可用=fail-closed 拒绝。 ──
+      const registeredSha = typeof candidate.meta?.contentSha256 === "string" ? candidate.meta.contentSha256 : undefined;
+      if (!registeredSha) {
+        throw new Error(`候选 ${input.candidateId} 机检未完成(无登记内容指纹),拒绝提升——请先完成机检`);
+      }
+      const probeMedia = typeof window !== "undefined" ? window.studioRenderer?.probeMedia : undefined;
+      if (!probeMedia) {
+        throw new Error("视频内容核验需要桌面应用的媒体探测桥(当前环境不可用),拒绝提升");
+      }
+      const evidence = await probeMedia(filePath).catch(() => undefined);
+      if (!evidence) {
+        throw new Error(`候选 ${input.candidateId} 文件探测失败(文件可能已缺失),拒绝提升`);
+      }
+      if (evidence.sha256 !== registeredSha) {
+        throw new Error(`候选 ${input.candidateId} 文件内容与登记时不一致(文件已被换),拒绝提升`);
+      }
+
+      // ── 写入(单 action 三步):候选行直写 → videoReview 直写 → 在役五字段经
+      // buildH3VideoPromotionUpdates 走通用 merge(与 1201 前直落完全同轨)──
+      // audioMix 分档基准=await 之后的最新镜(await 窗口内 lines/audioMix 被改
+      // 也不按守卫入口旧快照分档;取不到=镜已被删,沿用入口快照兜底)
+      const promotionShot = get().storyboards.find((item) => item.id === id) ?? storyboard;
+      const reviewedAt = Date.now();
+      const humanReview = { status: "approved" as const, reviewedAt, reasons: [], checklist: input.checklist };
+      set((state) => ({
+        videoCandidates: state.videoCandidates.map((item) =>
+          item.id === candidate.id
+            ? { ...item, state: "ready", meta: { ...item.meta, humanReview } }
+            : item,
+        ),
+      }));
+      const videoReview: StoryboardVideoReview = {
+        status: "approved",
+        reviewedAt,
+        contentSha256: evidence.sha256,
+        candidateId: candidate.id,
+        videoPath: filePath,
+        checklist: input.checklist,
+        evidencePath: input.evidencePath?.trim() || undefined,
+      };
+      set((state) => ({
+        storyboards: state.storyboards.map((item) =>
+          item.id === id ? { ...item, videoReview } : item,
+        ),
+      }));
+      // 提升时长:候选登记时长(入口探测 µs,机检接口无 durationUs 字段;
+      // 守卫归一如直落)。policy 取登记快照(meta.policy)。
+      get().updateStoryboard(
+        id,
+        buildH3VideoPromotionUpdates(promotionShot, {
+          url: filePath,
+          policy: typeof candidate.meta?.policy === "string" ? candidate.meta.policy : "ambient",
+          h3DurationUs: typeof candidate.meta?.landingDurationUs === "number" ? candidate.meta.landingDurationUs : undefined,
+        }),
+      );
+    },
+
+    restoreStoryboardVideo: async (id: string, candidateId: string): Promise<void> => {
+      // 守卫:分镜/候选在册 + 归属 + humanReview approved + state ready + 哈希核
+      const storyboard = get().storyboards.find((item) => item.id === id);
+      if (!storyboard) throw new Error(`分镜 ${id} 不存在`);
+      const candidate = get().videoCandidates.find((item) => item.id === candidateId);
+      if (!candidate) throw new Error(`候选 ${candidateId} 不存在`);
+      if (candidate.provider !== "h3-comfyui" || candidate.meta?.storyboardId !== id) {
+        throw new Error(`候选 ${candidateId} 不属于分镜 ${id}(或非 H3 候选)`);
+      }
+      const filePath = candidate.filePath;
+      if (!filePath?.trim()) throw new Error(`候选 ${candidateId} 无文件引用,不可回退`);
+      const humanReview = candidate.meta?.humanReview as
+        | { status?: string; reviewedAt?: number; reasons?: string[]; checklist?: VideoHumanChecklist }
+        | undefined;
+      if (humanReview?.status !== "approved" || candidate.state !== "ready") {
+        throw new Error(`候选 ${candidateId} 不是已通过人审的历史版,不可回退`);
+      }
+      const registeredSha = typeof candidate.meta?.contentSha256 === "string" ? candidate.meta.contentSha256 : undefined;
+      if (!registeredSha) {
+        throw new Error(`候选 ${candidateId} 无登记内容指纹,拒绝回退`);
+      }
+      const probeMedia = typeof window !== "undefined" ? window.studioRenderer?.probeMedia : undefined;
+      if (!probeMedia) {
+        throw new Error("视频内容核验需要桌面应用的媒体探测桥(当前环境不可用),拒绝回退");
+      }
+      const evidence = await probeMedia(filePath).catch(() => undefined);
+      if (!evidence) {
+        throw new Error(`候选 ${candidateId} 文件探测失败(文件可能已缺失),拒绝回退`);
+      }
+      if (evidence.sha256 !== registeredSha) {
+        throw new Error(`候选 ${candidateId} 文件内容与登记时不一致(文件已被换),拒绝回退`);
+      }
+
+      // 写:在役五字段 + 以原 humanReview 重建 videoReview(checklist 沿用,
+      // 不要求重新人审);不删新候选(版本史完整)。分档基准=await 后最新镜
+      // (同 reviewStoryboardVideo 的竞态口径;取不到沿用入口快照兜底)。
+      const checklist = humanReview.checklist;
+      if (!checklist) throw new Error(`候选 ${candidateId} 的人审记录缺清单,拒绝回退`);
+      const promotionShot = get().storyboards.find((item) => item.id === id) ?? storyboard;
+      const videoReview: StoryboardVideoReview = {
+        status: "approved",
+        reviewedAt: Date.now(),
+        contentSha256: evidence.sha256,
+        candidateId: candidate.id,
+        videoPath: filePath,
+        checklist,
+      };
+      set((state) => ({
+        storyboards: state.storyboards.map((item) =>
+          item.id === id ? { ...item, videoReview } : item,
+        ),
+      }));
+      get().updateStoryboard(
+        id,
+        buildH3VideoPromotionUpdates(promotionShot, {
+          url: filePath,
+          policy: typeof candidate.meta?.policy === "string" ? candidate.meta.policy : "ambient",
+          h3DurationUs: typeof candidate.meta?.landingDurationUs === "number" ? candidate.meta.landingDurationUs : undefined,
+        }),
+      );
     },
 
     writeStoryboardVlmReview: (id: string, artifact: VlmReviewArtifactV1, evidencePath?: string): void => {

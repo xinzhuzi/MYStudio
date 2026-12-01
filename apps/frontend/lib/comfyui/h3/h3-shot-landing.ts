@@ -3,11 +3,12 @@
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 
 /**
- * H3 单镜视频落账共用真身(1115 fire F2③,零新语义——从
- * comfy-bridge-writeback-consumer defaultApplyVideoToStoryboard 抽出):
- * mediaRef=video + outputVersion+1 + h3DurationUs 共享守卫 + h3AudioPolicy +
- * policy=full 且未显式设混音自动 h3-baked + addVideoCandidate 台账
- * (id=h3-{镜id}-{该 track 现有 h3 候选数+1} 防撞)。
+ * H3 单镜视频落账共用真身(1115 fire F2③;1201 候选门改造):
+ * **候选先落**——landH3ShotVideo 只登记一条 state="pending-review" 候选
+ * (在役 mediaRef/outputVersion/h3DurationUs/h3AudioPolicy/audioMix 五字段零写,
+ * AC1),人审通过经 store action reviewStoryboardVideo 提升才写在役;提升写形状
+ * =buildH3VideoPromotionUpdates 纯函数(与 1201 前直落逐字段同源,判据真源=
+ * 同一个 resolveLandingAudioMix)。
  * 消费面:①收件箱消费器(本地链);②远端 settings 批量直落(F2②);
  * ③1115 存量 19 片配对挂载(F2⑥,兜底工具)。三处同一真源,禁再各写一份副本。
  */
@@ -16,6 +17,7 @@ import { normalizeH3DurationUs } from "@/lib/studio/h3-duration-us";
 import { parseProjectFileUrl } from "@/lib/upscale/project-file-url";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import type { StoryboardItem } from "@/types/studio";
+import { runH3VideoCandidateMachineCheck, type MachineCheckDeps } from "./h3-video-machine-check";
 
 export interface LandH3ShotVideoInput {
   storyboardId: string;
@@ -47,8 +49,37 @@ export function resolveLandingAudioMix(
 }
 
 /**
- * 落账正门(同步;镜像 consumer defaultApplyVideoToStoryboard 逐字段):
- * 返回新建候选 id;分镜不在 store(已删)=返回 null 零写(照消费器静默口径)。
+ * 提升写形状(= 1201 前直落在分镜通用更新里的五字段,逐字同源):
+ * audioMix 判据真源=resolveLandingAudioMix(A 同源,提升时刻现算——用户已设
+ * 任意值不覆写按提升当时状态判);h3DurationUs 过共享守卫(假时长拒为
+ * undefined=清旧值,B1 口径)。人审通过(reviewStoryboardVideo)专用。
+ */
+export function buildH3VideoPromotionUpdates(
+  storyboard: Pick<StoryboardItem, "outputVersion" | "audioMix" | "lines">,
+  input: { url: string; policy: string; h3DurationUs?: number },
+): Partial<StoryboardItem> {
+  return {
+    mediaRef: { kind: "video", path: input.url },
+    outputVersion: (storyboard.outputVersion ?? 0) + 1,
+    // B1(09-29):时长一律过共享守卫;换片后未知时长清空旧值——旧片的实测时长
+    // 不得冒充新片(残留会挡掉「探测失败静默降级名义时长」,排轨按假真源走)。
+    h3DurationUs: normalizeH3DurationUs(input.h3DurationUs),
+    // 10-11 音频分工 R3c:回写同步落音频政策(供 mediaRef 分支语义/混音分档/
+    // 诊断;非 full 一律窄化 ambient)。
+    h3AudioPolicy: input.policy === "full" ? "full" : "ambient",
+    // 10-27 H3 双通道 Q6(1201 扩为按通道分档):提升时未显式设过混音才自动
+    // 分档——张嘴镜 full→h3-baked 防无声;张嘴+旁白同镜→mixed;仅旁白/画外
+    // 角色声镜→mixed;无台词镜→不写(缺省 tts-stack,语义不变)。
+    ...(resolveLandingAudioMix(storyboard, input.policy)
+      ? { audioMix: resolveLandingAudioMix(storyboard, input.policy) }
+      : {}),
+  };
+}
+
+/**
+ * 落账正门(同步;1201 候选先落):只登记一条 state="pending-review" 候选,
+ * 在役五字段零写(AC1);返回新建候选 id(直落/回填路径拿去跑机检);
+ * 分镜不在 store(已删)=返回 null 零写(照消费器静默口径)。
  */
 export function landH3ShotVideo(input: LandH3ShotVideoInput): string | null {
   const store = useStudioStore.getState();
@@ -57,23 +88,6 @@ export function landH3ShotVideo(input: LandH3ShotVideoInput): string | null {
   const candidateNumber = store.videoCandidates.filter(
     (candidate) => candidate.provider === "h3-comfyui" && candidate.trackId === storyboard.trackId,
   ).length + 1;
-  const landingAudioMix = resolveLandingAudioMix(storyboard, input.policy);
-  store.updateStoryboard(input.storyboardId, {
-    mediaRef: { kind: "video", path: input.url },
-    outputVersion: (storyboard.outputVersion ?? 0) + 1,
-    // B1(09-29):时长一律过共享守卫;换片后未知时长清空旧值——旧片的实测时长
-    // 不得冒充新片(残留会挡掉「探测失败静默降级名义时长」,排轨按假真源走)。
-    h3DurationUs: normalizeH3DurationUs(input.h3DurationUs),
-    // 10-11 音频分工 R3c:回写同步落音频政策(供 mediaRef 分支语义/混音分档/
-    // 诊断;非 full 一律窄化 ambient)。候选侧 meta.policy 一直有,此为分镜字段。
-    h3AudioPolicy: input.policy === "full" ? "full" : "ambient",
-    // 10-27 H3 双通道 Q6(1201 扩为按通道分档):落位时未显式设过混音
-    // (audioMix===undefined)才自动分档——张嘴镜 full→h3-baked 防无声;
-    // 张嘴+旁白同镜→mixed(片内台词全音量,旁白走配音轨);仅旁白/画外角色声
-    // 镜→mixed(环境声垫底);无台词镜→不写(缺省 tts-stack,语义不变)。
-    // 用户已设任意值不覆写。判据真源=resolveLandingAudioMix(单一出处)。
-    ...(landingAudioMix ? { audioMix: landingAudioMix } : {}),
-  });
   const candidateId = `h3-${storyboard.id}-${candidateNumber}`;
   store.addVideoCandidate({
     id: candidateId,
@@ -85,8 +99,13 @@ export function landH3ShotVideo(input: LandH3ShotVideoInput): string | null {
       bridgeItemId: input.bridgeItemId,
       originProjectId: input.originProjectId,
       storyboardId: storyboard.id,
+      // 登记时入口探测所得微秒时长原样入档(提升时 buildH3VideoPromotionUpdates
+      // 过守卫重写;机检实测优先,审计对照用)
+      landingDurationUs: input.h3DurationUs,
+      // 登记时按通道分档快照(审计用;提升时重算,design §2.1)
+      landingAudioMix: resolveLandingAudioMix(storyboard, input.policy),
     },
-    state: "ready",
+    state: "pending-review", // 1201 候选门:待审,在役字段零写
     createdAt: Date.now(),
   });
   return candidateId;
@@ -186,6 +205,8 @@ export function pairFireArchiveH3Videos(
 export interface LandFireArchiveH3VideosDeps {
   /** 时长探测 DI(缺省=probeH3VideoDurationUs 主进程桥;测试注入桩) */
   probeDurationUs?: (url: string) => Promise<number | null>;
+  /** 机检 DI(design §4 行 5:挂载后逐候选跑机检;测试注入桩桥) */
+  machineCheckDeps?: MachineCheckDeps;
 }
 
 export interface FireArchiveLandingReportEntry {
@@ -196,7 +217,11 @@ export interface FireArchiveLandingReportEntry {
 
 /**
  * 存量配对挂载执行器(F2⑥):逐对走 landH3ShotVideo 正门(零裸写——与收件箱/
- * 远端直落同一落账真身;幂等键=mediaRef 已 video 即跳过,二次跑零写)。
+ * 远端直落同一落账真身)。**幂等键(1201 改)**:原判据 mediaRef=video 在候选先落
+ * 下恒 false,二次跑会重复登记——改为「已存在 meta.storyboardId===shotId &&
+ * filePath===pair.url 的候选即 skip(状态 already-video,不看 state)」;
+ * 已挂载的存量(直落时代 ready 候选)照旧 skip。挂载后逐候选机检
+ * (runH3VideoCandidateMachineCheck 永不抛错,无需外层 catch)。
  * originProjectId 取媒体 url 的项目归属(parseProjectFileUrl,跨项目条目拒挂);
  * bridgeItemId=backfill:{shotId}(与真收件箱数字 id/直落标记永不相撞)。
  */
@@ -208,12 +233,19 @@ export async function landFireArchiveH3Videos(
   let landed = 0;
   const report: FireArchiveLandingReportEntry[] = [];
   for (const pair of [...pairs].sort((a, b) => a.shotIndex - b.shotIndex)) {
-    const shot = useStudioStore.getState().storyboards.find((entry) => entry.id === pair.shotId);
+    const state = useStudioStore.getState();
+    const shot = state.storyboards.find((entry) => entry.id === pair.shotId);
     if (!shot) {
       report.push({ shotId: pair.shotId, status: "missing" });
       continue;
     }
-    if (shot.mediaRef?.kind === "video") {
+    const existingCandidate = state.videoCandidates.find(
+      (candidate) =>
+        candidate.provider === "h3-comfyui" &&
+        candidate.meta?.storyboardId === pair.shotId &&
+        candidate.filePath === pair.url,
+    );
+    if (existingCandidate) {
       report.push({ shotId: pair.shotId, status: "already-video" });
       continue;
     }
@@ -237,6 +269,7 @@ export async function landFireArchiveH3Videos(
     });
     if (candidateId) {
       landed += 1;
+      await runH3VideoCandidateMachineCheck(candidateId, deps.machineCheckDeps);
       report.push({ shotId: pair.shotId, status: "landed", candidateId });
     } else {
       report.push({ shotId: pair.shotId, status: "missing" });

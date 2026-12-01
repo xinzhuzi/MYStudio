@@ -57,13 +57,23 @@ export interface ProductionTrack extends StudioStaleEvidence {
 
 export type VideoProvider = "ffmpeg-local" | "model-placeholder" | "h3-comfyui";
 
+/**
+ * 视频候选状态(1201 候选门):在共享 StoryboardState 之上扩两个专用值。
+ * - "pending-review" = 新登记、未经人审(所有出视频入口登记的唯一初值);
+ * - "ready" = 人审通过已提升(新流程),或直落时代存量(零迁移,U-B3);
+ * - "rejected" = 人审驳回(文件保留在盘,在役不动)。
+ * 不扩共享的 StoryboardState(分镜 state 语义零变)。
+ */
+export type VideoCandidateState = StoryboardState | "pending-review" | "rejected";
+
 export interface VideoCandidate extends StudioStaleEvidence {
   id: string;
   trackId: string;
   provider: VideoProvider;
   filePath?: string;
   meta?: Record<string, unknown>;
-  state: StoryboardState;
+  /** pending-review=待审/ready=已提升或直落时代存量/rejected=人审驳回 */
+  state: VideoCandidateState;
   errorReason?: string;
   createdAt: number;
 }

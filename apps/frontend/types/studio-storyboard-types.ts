@@ -144,6 +144,43 @@ export interface StoryboardImageReview {
   evidencePath?: string;
 }
 
+/**
+ * 视频人审清单(1201 候选门;与 11-30 役画面门同项)。六项全 boolean:
+ * 「画外镜无人张嘴」仅画外镜显示/必勾(张嘴镜本项不适用,判据=
+ * shotDialogueChannels(lines).on===0);「台词对位」由人耳/会话侧工具承担,
+ * 机检不含台词(R9)。
+ */
+export interface VideoHumanChecklist {
+  /** 画外镜无人张嘴(仅画外镜显示/必勾;张嘴镜本项不适用) */
+  offscreenNoTalkingMouth: boolean;
+  peopleCountCorrect: boolean;
+  handsNormal: boolean;
+  propsCountCorrect: boolean;
+  noFakeText: boolean;
+  /** 台词对位(人耳/会话侧工具承担;机检不含台词,R9) */
+  dialogueAligned: boolean;
+}
+
+/**
+ * 分镜视频级人审记录(1201 候选门):status 只有 "approved"——驳回落在候选侧
+ * (候选 state="rejected" + meta.humanReview.reasons),在役侧只会被「通过提升」
+ * 或「回退已审版」写入。contentSha256=提升时刻在役文件 SHA-256(=候选登记哈希,
+ * 提升前重核);videoPath=提升来源文件 URL(与在役 mediaRef.path 失配=在役被换,
+ * 结构门拦)。无记录=存量已审(U-B3/AC6,零迁移)。唯一写入口
+ * reviewStoryboardVideo/restoreStoryboardVideo;不进来源指纹白名单。
+ */
+export interface StoryboardVideoReview {
+  status: "approved";
+  reviewedAt: number;
+  /** 提升时刻在役文件 SHA-256(=候选登记哈希,提升前重核,AC2) */
+  contentSha256: string;
+  /** 提升来源候选与文件 URL(在役 mediaRef.path 与其不符=在役被换,门拦) */
+  candidateId: string;
+  videoPath: string;
+  checklist: VideoHumanChecklist;
+  evidencePath?: string;
+}
+
 export interface StudioMaterial {
   id: string;
   name: string;
@@ -273,6 +310,9 @@ export interface StoryboardItem extends StudioStaleEvidence, StudioSourceIdentit
   visualReview?: VisualReviewResult;
   /** 图片级人审记录(1125 硬门真源);缺省=待审。仅经 reviewStoryboardImage 写入。 */
   imageReview?: StoryboardImageReview;
+  /** 视频级人审记录(1201 候选门);无记录=存量已审(U-B3)。唯一写入口
+   *  reviewStoryboardVideo/restoreStoryboardVideo;不进来源指纹白名单。 */
+  videoReview?: StoryboardVideoReview;
   audioRef?: StoryboardMediaRef;
   shotAudioBindings?: RemotionShotAudioBindingV2[];
   ttsJob?: StoryboardTtsJobV1;

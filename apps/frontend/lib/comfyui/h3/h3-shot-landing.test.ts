@@ -2,12 +2,14 @@
 // Licensed under AGPL-3.0-or-later. See LICENSE for details.
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 
-// 1115 fire F2③⑥:H3 落账共用真身测试——与 comfy-bridge-writeback-consumer
-// defaultApplyVideoToStoryboard(:99-136)逐字段同构断言 + 存量回流域配对纯函数
-// (1:1 升序/前缀映射/条数不等拒配/policy 交叉核对)+ 挂载执行器(幂等零二次写)。
+// 1201 候选门:落账真身改「候选先落」——landH3ShotVideo 只登记 pending-review
+// 候选(在役五字段逐字段不动,AC1);提升写形状抽成 buildH3VideoPromotionUpdates
+// 纯函数(=1201 前直落在 updateStoryboard 里的五字段逐字同源);存量回流域幂等键
+// 改按候选 filePath 对拍 + 机检 await。resolveLandingAudioMix 分档用例组原样保留。
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  buildH3VideoPromotionUpdates,
   landFireArchiveH3Videos,
   landH3ShotVideo,
   pairFireArchiveH3Videos,
@@ -16,6 +18,7 @@ import {
   type FireArchiveMediaEntryInput,
 } from "@/lib/comfyui/h3/h3-shot-landing";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { snapH3LengthFrames } from "@/lib/comfyui/h3/h3-shot-prompt";
 import type { StoryboardItem } from "@/types/studio";
 
 function shot(partial: Partial<StoryboardItem> & { id: string; index: number }): StoryboardItem {
@@ -42,8 +45,9 @@ beforeEach(() => {
   useStudioStore.setState({ storyboards: [...SHOTS], videoCandidates: [] } as never, false);
 });
 
-describe("landH3ShotVideo(落账正门,与消费器 defaultApplyVideoToStoryboard 同构)", () => {
-  it("mediaRef=video+outputVersion+1+h3DurationUs 守卫+h3AudioPolicy+full未设混音→h3-baked+候选台账", () => {
+describe("landH3ShotVideo(落账正门:候选先落,在役零写,AC1)", () => {
+  it("在役五字段逐字段不动+新增一条 pending-review 候选含 meta.landingDurationUs/landingAudioMix", () => {
+    const before = useStudioStore.getState().storyboards.find((item) => item.id === "sb-1");
     const candidateId = landH3ShotVideo({
       storyboardId: "sb-1",
       url: "project-file://p1/media/ai-video/2026-11/a.mp4",
@@ -53,24 +57,32 @@ describe("landH3ShotVideo(落账正门,与消费器 defaultApplyVideoToStoryboar
       originProjectId: "p1",
     });
     expect(candidateId).toBe("h3-sb-1-1");
-    const shot1 = useStudioStore.getState().storyboards.find((item) => item.id === "sb-1");
-    expect(shot1?.mediaRef).toEqual({ kind: "video", path: "project-file://p1/media/ai-video/2026-11/a.mp4" });
-    expect(shot1?.outputVersion).toBe(1);
-    expect(shot1?.h3DurationUs).toBe(5_166_666);
-    expect(shot1?.h3AudioPolicy).toBe("full");
-    expect(shot1?.audioMix).toBe("h3-baked"); // Q6:full 且未显式设混音
+    const after = useStudioStore.getState().storyboards.find((item) => item.id === "sb-1");
+    // AC1:五字段改前改后逐字段同值
+    expect(after?.mediaRef).toEqual(before?.mediaRef);
+    expect(after?.outputVersion).toBe(before?.outputVersion);
+    expect(after?.h3DurationUs).toBe(before?.h3DurationUs);
+    expect(after?.h3AudioPolicy).toBe(before?.h3AudioPolicy);
+    expect(after?.audioMix).toBe(before?.audioMix);
     const candidate = useStudioStore.getState().videoCandidates[0];
     expect(candidate).toMatchObject({
       id: "h3-sb-1-1",
       trackId: "track-1",
       provider: "h3-comfyui",
       filePath: "project-file://p1/media/ai-video/2026-11/a.mp4",
-      state: "ready",
-      meta: { policy: "full", bridgeItemId: 91, originProjectId: "p1", storyboardId: "sb-1" },
+      state: "pending-review",
+      meta: {
+        policy: "full",
+        bridgeItemId: 91,
+        originProjectId: "p1",
+        storyboardId: "sb-1",
+        landingDurationUs: 5_166_666,
+        landingAudioMix: "h3-baked", // full 且未显式设混音的登记快照(Q6 分档判据同源)
+      },
     });
   });
 
-  it("ambient 不写 audioMix;用户已设混音不覆写;候选 id 对存量重数防撞", () => {
+  it("ambient 登记快照 undefined;用户已设混音快照 undefined(不覆写);候选 id 对存量重数防撞", () => {
     useStudioStore.setState({
       storyboards: [SHOTS[0]!, shot({ id: "sb-2", index: 2, audioMix: "tts-stack", lines: "旁白行无冒号。" }), SHOTS[2]!],
       videoCandidates: [{
@@ -79,27 +91,25 @@ describe("landH3ShotVideo(落账正门,与消费器 defaultApplyVideoToStoryboar
         meta: { policy: "full", storyboardId: "sb-2" }, createdAt: 1,
       }],
     } as never, false);
+    const before1 = useStudioStore.getState().storyboards.find((item) => item.id === "sb-1");
     const idAmbient = landH3ShotVideo({
       storyboardId: "sb-1", url: "project-file://p1/a2.mp4", policy: "ambient", bridgeItemId: "backfill:sb-1",
     });
     expect(idAmbient).toBe("h3-sb-1-1");
-    expect(useStudioStore.getState().storyboards.find((item) => item.id === "sb-1")?.audioMix).toBeUndefined();
+    const after1 = useStudioStore.getState().storyboards.find((item) => item.id === "sb-1");
+    expect(after1?.audioMix).toBe(before1?.audioMix); // 在役不动(原期望 undefined)
+    const candidate1 = useStudioStore.getState().videoCandidates.find((entry) => entry.id === "h3-sb-1-1");
+    expect(candidate1?.state).toBe("pending-review");
+    expect(candidate1?.meta?.landingAudioMix).toBeUndefined(); // ambient 纯张嘴镜=缺省语义
     const idSecond = landH3ShotVideo({
       storyboardId: "sb-2", url: "project-file://p1/a3.mp4", policy: "full", bridgeItemId: 92,
     });
     expect(idSecond).toBe("h3-sb-2-2"); // 存量 1 条 → 重数 2 防撞
-    expect(useStudioStore.getState().storyboards.find((item) => item.id === "sb-2")?.audioMix).toBe("tts-stack"); // 不覆写
-  });
-
-  it.each([0, -1, 5.5, Number.NaN, undefined])("假 probe %p → h3DurationUs 拒写且旧值清空", (probeResult) => {
-    useStudioStore.setState({
-      storyboards: [shot({ id: "sb-1", index: 1, h3DurationUs: 4_000_000 }), ...SHOTS.slice(1)],
-    } as never, false);
-    landH3ShotVideo({
-      storyboardId: "sb-1", url: "project-file://p1/a.mp4", policy: "ambient",
-      h3DurationUs: probeResult, bridgeItemId: 1,
-    });
-    expect(useStudioStore.getState().storyboards.find((item) => item.id === "sb-1")?.h3DurationUs).toBeUndefined();
+    const after2 = useStudioStore.getState().storyboards.find((item) => item.id === "sb-2");
+    expect(after2?.audioMix).toBe("tts-stack"); // 用户已设,在役不动
+    const candidate2 = useStudioStore.getState().videoCandidates.find((entry) => entry.id === "h3-sb-2-2");
+    expect(candidate2?.meta?.landingAudioMix).toBeUndefined(); // 已显式设混音→快照 undefined
+    expect(candidate2?.state).toBe("pending-review");
   });
 
   it("分镜不在 store=返回 null 零写", () => {
@@ -111,6 +121,47 @@ describe("landH3ShotVideo(落账正门,与消费器 defaultApplyVideoToStoryboar
 describe("probeH3VideoDurationUs(主进程探测降级)", () => {
   it("桥不可用(jsdom 无 studioRenderer)→null 不抛错", async () => {
     await expect(probeH3VideoDurationUs("project-file://p1/a.mp4")).resolves.toBeNull();
+  });
+});
+
+describe("buildH3VideoPromotionUpdates(提升写形状=1201 前直落五字段逐字同源)", () => {
+  it("full+未设混音→h3-baked;五字段与改动前直落期望一致(原 :46-71)", () => {
+    const updates = buildH3VideoPromotionUpdates(
+      { outputVersion: undefined, audioMix: undefined, lines: "独孤剑尘：台词。" },
+      { url: "project-file://p1/media/ai-video/2026-11/a.mp4", policy: "full", h3DurationUs: 5_166_666 },
+    );
+    expect(updates.mediaRef).toEqual({ kind: "video", path: "project-file://p1/media/ai-video/2026-11/a.mp4" });
+    expect(updates.outputVersion).toBe(1);
+    expect(updates.h3DurationUs).toBe(5_166_666);
+    expect(updates.h3AudioPolicy).toBe("full");
+    expect(updates.audioMix).toBe("h3-baked"); // Q6:full 且未显式设混音
+  });
+
+  it("ambient 旁白镜→mixed;outputVersion 在既有值上+1;非 full 窄化 ambient", () => {
+    const updates = buildH3VideoPromotionUpdates(
+      { outputVersion: 2, audioMix: undefined, lines: "旁白：雨声压低。" },
+      { url: "project-file://p1/media/ai-video/2026-11/v2.mp4", policy: "ambient", h3DurationUs: 3_000_000 },
+    );
+    expect(updates.audioMix).toBe("mixed"); // 旁白镜 ambient→mixed(环境声垫底)
+    expect(updates.outputVersion).toBe(3);
+    expect(updates.h3AudioPolicy).toBe("ambient");
+  });
+
+  it("已设 tts-stack→不写 audioMix(不覆写,10-27 Q6 口径)", () => {
+    const updates = buildH3VideoPromotionUpdates(
+      { outputVersion: 1, audioMix: "tts-stack", lines: "独孤剑尘：台词。" },
+      { url: "project-file://p1/tts.mp4", policy: "full", h3DurationUs: 1_000_000 },
+    );
+    expect(updates.audioMix).toBeUndefined();
+    expect("audioMix" in updates).toBe(false);
+  });
+
+  it.each([0, -1, 5.5, Number.NaN, undefined])("假时长 %p → h3DurationUs 守卫拒为 undefined", (bad) => {
+    const updates = buildH3VideoPromotionUpdates(
+      { outputVersion: 0, audioMix: undefined, lines: "" },
+      { url: "project-file://p1/a.mp4", policy: "ambient", h3DurationUs: bad },
+    );
+    expect(updates.h3DurationUs).toBeUndefined();
   });
 });
 
@@ -136,19 +187,8 @@ describe("resolveLandingAudioMix(1201 落账按通道分档)", () => {
     expect(resolveLandingAudioMix({ lines: undefined, audioMix: undefined }, "ambient")).toBeUndefined();
   });
 
-  it("已设 tts-stack→undefined 且落账后仍为 tts-stack(不覆写,10-27 Q6 口径不变)", () => {
+  it("已设 tts-stack→undefined(不覆写判据原样)", () => {
     expect(resolveLandingAudioMix({ lines: "独孤剑尘：台词。", audioMix: "tts-stack" }, "full")).toBeUndefined();
-    useStudioStore.setState({
-      storyboards: [shot({ id: "sb-tts", index: 9, audioMix: "tts-stack" })],
-      videoCandidates: [],
-    } as never, false);
-    landH3ShotVideo({
-      storyboardId: "sb-tts",
-      url: "project-file://p1/tts.mp4",
-      policy: "full",
-      bridgeItemId: 1,
-    });
-    expect(useStudioStore.getState().storyboards.find((item) => item.id === "sb-tts")?.audioMix).toBe("tts-stack");
   });
 });
 
@@ -209,8 +249,20 @@ describe("pairFireArchiveH3Videos(存量回流域配对纯函数,F2⑥)", () => 
   });
 });
 
-describe("landFireArchiveH3Videos(存量挂载执行器,走正门+幂等)", () => {
-  it("逐对走 landH3ShotVideo 正门;已 video 镜幂等跳过;mismatch 对不挂载", async () => {
+describe("landFireArchiveH3Videos(存量挂载执行器:候选先落+机检+幂等按候选对拍)", () => {
+  /** 机检桩桥:全过(有音轨+SHA、帧数=镜时长 6s 的钳位期望、抽帧成功),probeMedia 记调用次数。 */
+  function machineCheckStubs(calls: string[]) {
+    return {
+      probeMedia: async (url: string) => {
+        calls.push(url);
+        return { path: "/tmp/v.mp4", sha256: "a".repeat(64), duration: 6, streams: ["video", "audio"] };
+      },
+      probeVideo: async () => ({ success: true, durationS: 6, frameCount: snapH3LengthFrames(6) }),
+      extract: async () => ({ success: true, frames: [{ url: "project-file://p1/media/video-review-frames/chapter-001/sb-1/f.jpg" }] }),
+    };
+  }
+
+  it("首次跑=每镜一条 pending 候选+机检桩逐候选恰一次;二次跑=幂等 already-video 零新增", async () => {
     const pairing = pairFireArchiveH3Videos(
       [SHOTS[0]!, SHOTS[1]!, SHOTS[2]!],
       [
@@ -221,27 +273,40 @@ describe("landFireArchiveH3Videos(存量挂载执行器,走正门+幂等)", () =
     );
     expect(pairing.countMismatch).toBe(false);
     const probe = async (url: string) => (url.endsWith("v1.mp4") ? 7_000_000 : null);
-    const first = await landFireArchiveH3Videos(pairing.pairs, { probeDurationUs: probe });
-    expect(first.landed).toBe(2); // sb-3 已 video 幂等跳过
-    expect(first.report.map(({ shotId, status }) => [shotId, status])).toEqual([
-      ["sb-1", "landed"],
-      ["sb-2", "landed"],
-      ["sb-3", "already-video"],
+    const machineCalls: string[] = [];
+    const first = await landFireArchiveH3Videos(pairing.pairs, {
+      probeDurationUs: probe,
+      machineCheckDeps: machineCheckStubs(machineCalls),
+    });
+    expect(first.landed).toBe(3); // 候选先落:三镜(含存量 video 镜 sb-3)各登记一条待审候选
+    expect(first.report.every((entry) => entry.status === "landed")).toBe(true);
+    // 在役五字段逐字段不动(sb-3 的旧在役 video 亦不被动)
+    const state = useStudioStore.getState();
+    expect(state.storyboards.find((item) => item.id === "sb-1")?.mediaRef).toEqual({ kind: "image", path: "p1" });
+    expect(state.storyboards.find((item) => item.id === "sb-3")?.mediaRef).toEqual({ kind: "video", path: "old.mp4" });
+    expect(state.storyboards.find((item) => item.id === "sb-1")?.h3DurationUs).toBeUndefined();
+    // 每镜一条 pending 候选+机检落 meta(桩桥全过)
+    expect(state.videoCandidates).toHaveLength(3);
+    for (const candidate of state.videoCandidates) {
+      expect(candidate.state).toBe("pending-review");
+      expect(candidate.meta?.contentSha256).toBe("a".repeat(64));
+      expect((candidate.meta?.machineCheck as { status?: string } | undefined)?.status).toBe("passed");
+    }
+    expect(first.report.map((entry) => entry.candidateId)).toEqual([
+      "h3-sb-1-1",
+      "h3-sb-2-1",
+      "h3-sb-3-1",
     ]);
-    const shot1 = useStudioStore.getState().storyboards.find((item) => item.id === "sb-1");
-    expect(shot1?.mediaRef).toEqual({ kind: "video", path: "project-file://p1/media/ai-video/2026-11/v1.mp4" });
-    expect(shot1?.h3DurationUs).toBe(7_000_000);
-    expect(shot1?.h3AudioPolicy).toBe("full");
-    expect(shot1?.audioMix).toBe("h3-baked");
-    const shot2 = useStudioStore.getState().storyboards.find((item) => item.id === "sb-2");
-    expect(shot2?.h3AudioPolicy).toBe("ambient");
-    expect(shot2?.h3DurationUs).toBeUndefined(); // 探测失败 null→清空旧值(守卫)
-    const candidate1 = useStudioStore.getState().videoCandidates.find((entry) => entry.meta?.storyboardId === "sb-1");
+    expect(machineCalls).toHaveLength(3); // 机检桩逐候选恰一次
+    const candidate1 = state.videoCandidates.find((entry) => entry.meta?.storyboardId === "sb-1");
     expect(candidate1?.meta).toMatchObject({ bridgeItemId: "backfill:sb-1", originProjectId: "p1", storyboardId: "sb-1" });
 
-    // 二次跑:全部 already-video,零新增候选零写(幂等)
+    // 二次跑:幂等键=同 storyboardId+同 filePath 候选已存在→already-video,零新增(旧 mediaRef 键已不存在)
     const baselineCandidates = useStudioStore.getState().videoCandidates.length;
-    const second = await landFireArchiveH3Videos(pairing.pairs, { probeDurationUs: probe });
+    const second = await landFireArchiveH3Videos(pairing.pairs, {
+      probeDurationUs: probe,
+      machineCheckDeps: machineCheckStubs([]),
+    });
     expect(second.landed).toBe(0);
     expect(second.report.every((entry) => entry.status === "already-video")).toBe(true);
     expect(useStudioStore.getState().videoCandidates).toHaveLength(baselineCandidates);

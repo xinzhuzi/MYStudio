@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import type { ComfyBridgeWritebackItem } from "@/types/comfy-engine";
 import { persistComfyImage } from "@/lib/comfyui/comfy/comfy-execute";
 import { landH3ShotVideo, probeH3VideoDurationUs } from "@/lib/comfyui/h3/h3-shot-landing";
+import { runH3VideoCandidateMachineCheck } from "@/lib/comfyui/h3/h3-video-machine-check";
 import { getProjectFilesBridge } from "@/lib/bridge/project-files";
 import { parseProjectFileUrl } from "@/lib/upscale/project-file-url";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -40,6 +41,9 @@ export interface ConsumeComfyBridgeWritebacksDeps {
   ) => void;
   /** 主进程 ffprobe；桥不可用或探测失败时返回 null，保留 v1 降级。 */
   probeVideoDuration: (url: string) => Promise<number | null>;
+  /** 1201 候选门:视频落账后的机检挂点(缺省=runH3VideoCandidateMachineCheck);
+   *  测试桩注入。机检函数契约永不抛错,消费器侧仍防御性兜底。 */
+  runMachineCheck?: (candidateId: string) => Promise<unknown>;
   projectId: () => string | null;
   writeProjectBinary: (projectId: string, relativePath: string, bytes: ArrayBuffer) => Promise<{
     success: boolean;
@@ -187,6 +191,7 @@ async function consumeComfyBridgeWritebacksOnce(
     applyToStoryboard: deps.applyToStoryboard ?? defaultApplyToStoryboard,
     applyVideoToStoryboard: deps.applyVideoToStoryboard ?? defaultApplyVideoToStoryboard,
     probeVideoDuration: deps.probeVideoDuration ?? probeH3VideoDurationUs,
+    runMachineCheck: deps.runMachineCheck ?? ((candidateId: string) => runH3VideoCandidateMachineCheck(candidateId)),
     projectId: deps.projectId ?? (() => useProjectStore.getState().activeProjectId),
     writeProjectBinary:
       deps.writeProjectBinary ??
@@ -240,9 +245,12 @@ async function consumeComfyBridgeWritebacksOnce(
         warnedRetainedItems.delete(item.id);
         const targetId = parseShotTarget(item.shotTarget, resolved.storyboards());
         const store = useStudioStore.getState();
+        // 1201 候选门:alreadyApplied=「该 bridgeItemId 的候选存在即已应用,不看
+        // state」——候选先落语义下二次消费不得重复落盘(state 可能还是
+        // pending-review 等人审,幂等键与状态解耦)。
         const alreadyApplied = item.videoB64
           ? store.videoCandidates.some((entry) => entry.provider === "h3-comfyui"
-            && entry.state === "ready" && entry.meta?.bridgeItemId === item.id
+            && entry.meta?.bridgeItemId === item.id
             && entry.meta.originProjectId === projectId && entry.meta.storyboardId === targetId
             && typeof entry.filePath === "string" && parseProjectFileUrl(entry.filePath)?.projectId === projectId)
           : Boolean(item.imageB64 && targetId && store.mediaTasks.some((task) => task.kind === "storyboardImage"
@@ -283,6 +291,20 @@ async function consumeComfyBridgeWritebacksOnce(
             throw new Error(`分镜不存在或所属章节已变化:${storyboardId}`);
           }
           resolved.applyVideoToStoryboard(storyboardId, written.url, item, policy, h3DurationUs ?? undefined);
+          // 1201 候选门:落账后按 meta.bridgeItemId 找回候选 id → 机检(design §4 行 4)
+          const landedCandidate = useStudioStore.getState().videoCandidates.find((entry) =>
+            entry.provider === "h3-comfyui"
+            && entry.meta?.bridgeItemId === item.id
+            && entry.meta.originProjectId === projectId
+            && entry.meta.storyboardId === storyboardId
+            && entry.filePath === written.url);
+          if (landedCandidate) {
+            try {
+              await resolved.runMachineCheck?.(landedCandidate.id);
+            } catch {
+              // 机检函数契约永不抛错;此处防御性兜底,不阻断消费与 ack
+            }
+          }
           resolved.notify("storyboard", `${item.shotTarget ?? storyboardId} 单镜视频已回收入项目(${policy} 档)`);
           landed += 1;
         } else if (item.imageB64) {

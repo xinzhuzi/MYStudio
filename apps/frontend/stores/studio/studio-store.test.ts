@@ -2731,3 +2731,195 @@ describe("reviewStoryboardImage(图片级人审硬门)", () => {
     expect(useStudioStore.getState().storyboards.find((item) => item.id === id)?.imageReview).toBeUndefined();
   });
 });
+
+// 1201 候选门:videoReview 唯一写入口 + 直写剥离 + 候选提升/驳回/回退
+describe("reviewStoryboardVideo(视频级人审唯一写入口,1201 候选门)", () => {
+  const SHA_A = "a".repeat(64);
+  const SHA_B = "b".repeat(64);
+  const FILE_URL = "project-file://p1/media/ai-video/2026-12/v1.mp4";
+  const FULL_CHECKLIST = {
+    offscreenNoTalkingMouth: true,
+    peopleCountCorrect: true,
+    handsNormal: true,
+    propsCountCorrect: true,
+    noFakeText: true,
+    dialogueAligned: true,
+  };
+
+  function addVideoShot(): string {
+    return useStudioStore.getState().addStoryboard({
+      id: "video-review-1",
+      episodeId: "chapter-001",
+      index: 1,
+      prompt: "待审镜头",
+      lines: "独孤剑尘：台词。",
+      duration: 5,
+    });
+  }
+
+  function addPendingCandidate(storyboardId: string, sha: string | undefined): string {
+    const storyboard = useStudioStore.getState().storyboards.find((item) => item.id === storyboardId);
+    const candidateId = "h3-video-review-1-1";
+    useStudioStore.setState((state) => ({
+      videoCandidates: [
+        ...state.videoCandidates,
+        {
+          id: candidateId,
+          trackId: storyboard?.trackId ?? "chapter-001",
+          provider: "h3-comfyui",
+          filePath: FILE_URL,
+          meta: {
+            policy: "full",
+            bridgeItemId: "ui",
+            originProjectId: "p1",
+            storyboardId,
+            landingDurationUs: 5_166_666,
+            ...(sha ? { contentSha256: sha } : {}),
+            machineCheck: { status: "passed", checkedAt: 1, issues: [] },
+          },
+          state: "pending-review",
+          createdAt: 1,
+        },
+      ],
+    }));
+    return candidateId;
+  }
+
+  function stubProbeMedia(sha256: string): void {
+    (globalThis as any).window = { ...(globalThis as any).window, studioRenderer: { probeMedia: async () => ({ path: "/tmp/v.mp4", sha256, duration: 5.166666, streams: ["video", "audio"] }) } };
+  }
+
+  afterEach(() => {
+    delete (globalThis as any).window?.studioRenderer;
+  });
+
+  it("①updateStoryboard 直写 videoReview 被剥离(唯一写入口纪律)", () => {
+    const id = addVideoShot();
+    useStudioStore.getState().updateStoryboard(id, {
+      videoReview: {
+        status: "approved", reviewedAt: 1, contentSha256: SHA_A, candidateId: "c1",
+        videoPath: FILE_URL, checklist: FULL_CHECKLIST,
+      },
+    } as never);
+    expect(useStudioStore.getState().storyboards.find((item) => item.id === id)?.videoReview).toBeUndefined();
+  });
+
+  it("②守卫:候选非 pending-review→抛;清单适用项未全勾→抛;rejected 原因空→抛", async () => {
+    const id = addVideoShot();
+    const candidateId = addPendingCandidate(id, SHA_A);
+    useStudioStore.setState((state) => ({
+      videoCandidates: state.videoCandidates.map((c) => (c.id === candidateId ? { ...c, state: "ready" } : c)),
+    }));
+    stubProbeMedia(SHA_A);
+    await expect(useStudioStore.getState().reviewStoryboardVideo(id, {
+      candidateId, status: "approved", checklist: FULL_CHECKLIST, reasons: [],
+    })).rejects.toThrow();
+    // 恢复 pending,清单缺勾
+    useStudioStore.setState((state) => ({
+      videoCandidates: state.videoCandidates.map((c) => (c.id === candidateId ? { ...c, state: "pending-review" } : c)),
+    }));
+    await expect(useStudioStore.getState().reviewStoryboardVideo(id, {
+      candidateId, status: "approved", checklist: { ...FULL_CHECKLIST, handsNormal: false }, reasons: [],
+    })).rejects.toThrow();
+    await expect(useStudioStore.getState().reviewStoryboardVideo(id, {
+      candidateId, status: "rejected", checklist: FULL_CHECKLIST, reasons: ["  "],
+    })).rejects.toThrow();
+  });
+
+  it("③审通过:候选 state=ready+meta.humanReview;在役五字段=改动前直落期望;videoReview 落档(AC2)", async () => {
+    const id = addVideoShot();
+    const candidateId = addPendingCandidate(id, SHA_A);
+    stubProbeMedia(SHA_A);
+    await useStudioStore.getState().reviewStoryboardVideo(id, {
+      candidateId, status: "approved", checklist: FULL_CHECKLIST, reasons: [],
+    });
+    const state = useStudioStore.getState();
+    const shot1 = state.storyboards.find((item) => item.id === id);
+    const candidate = state.videoCandidates.find((item) => item.id === candidateId);
+    expect(candidate?.state).toBe("ready");
+    expect(candidate?.meta?.humanReview).toMatchObject({ status: "approved" });
+    // 与 Task 4 Step 2 ⑤ 同一组数字(1201 前直落期望)
+    expect(shot1?.mediaRef).toEqual({ kind: "video", path: FILE_URL });
+    expect(shot1?.outputVersion).toBe(1);
+    expect(shot1?.h3DurationUs).toBe(5_166_666);
+    expect(shot1?.h3AudioPolicy).toBe("full");
+    expect(shot1?.audioMix).toBe("h3-baked");
+    expect(shot1?.videoReview).toMatchObject({
+      status: "approved",
+      contentSha256: SHA_A,
+      candidateId,
+      videoPath: FILE_URL,
+    });
+    expect(shot1?.videoReview?.checklist).toEqual(FULL_CHECKLIST);
+  });
+
+  it("④哈希不符(桩返回另一 sha)→ 抛「文件已被换」且在役零写", async () => {
+    const id = addVideoShot();
+    const candidateId = addPendingCandidate(id, SHA_A);
+    stubProbeMedia(SHA_B);
+    await expect(useStudioStore.getState().reviewStoryboardVideo(id, {
+      candidateId, status: "approved", checklist: FULL_CHECKLIST, reasons: [],
+    })).rejects.toThrow("文件已被换");
+    const shot1 = useStudioStore.getState().storyboards.find((item) => item.id === id);
+    expect(shot1?.mediaRef).toBeUndefined();
+    expect(shot1?.videoReview).toBeUndefined();
+    expect(useStudioStore.getState().videoCandidates.find((c) => c.id === candidateId)?.state).toBe("pending-review");
+  });
+
+  it("⑤meta 无登记指纹 → 抛「机检未完成」且在役零写", async () => {
+    const id = addVideoShot();
+    const candidateId = addPendingCandidate(id, undefined);
+    stubProbeMedia(SHA_A);
+    await expect(useStudioStore.getState().reviewStoryboardVideo(id, {
+      candidateId, status: "approved", checklist: FULL_CHECKLIST, reasons: [],
+    })).rejects.toThrow("机检未完成");
+    const shot1 = useStudioStore.getState().storyboards.find((item) => item.id === id);
+    expect(shot1?.mediaRef).toBeUndefined();
+    expect(shot1?.videoReview).toBeUndefined();
+  });
+
+  it("⑥驳回:候选 state=rejected+meta.humanReview.reasons[0] 在,在役逐字段不动", async () => {
+    const id = addVideoShot();
+    const candidateId = addPendingCandidate(id, SHA_A);
+    stubProbeMedia(SHA_A);
+    await useStudioStore.getState().reviewStoryboardVideo(id, {
+      candidateId, status: "rejected", checklist: FULL_CHECKLIST, reasons: ["构图漂移:主体已不成近景"],
+    });
+    const state = useStudioStore.getState();
+    const shot1 = state.storyboards.find((item) => item.id === id);
+    const candidate = state.videoCandidates.find((item) => item.id === candidateId);
+    expect(candidate?.state).toBe("rejected");
+    expect((candidate?.meta?.humanReview as { reasons?: string[] } | undefined)?.reasons?.[0]).toBe("构图漂移:主体已不成近景");
+    expect(shot1?.mediaRef).toBeUndefined();
+    expect(shot1?.outputVersion).toBeUndefined();
+    expect(shot1?.videoReview).toBeUndefined();
+  });
+
+  it("⑦restore:approved+哈希相符→在役写回+videoReview 重建(不要求新清单);哈希不符→抛", async () => {
+    const id = addVideoShot();
+    const candidateId = addPendingCandidate(id, SHA_A);
+    // 构造「曾通过提升、后被替换」的历史候选:state=ready+humanReview approved
+    useStudioStore.setState((state) => ({
+      videoCandidates: state.videoCandidates.map((c) =>
+        c.id === candidateId
+          ? { ...c, state: "ready", meta: { ...c.meta, humanReview: { status: "approved", reviewedAt: 1, reasons: [], checklist: FULL_CHECKLIST } } }
+          : c,
+      ),
+    }));
+    stubProbeMedia(SHA_A);
+    await useStudioStore.getState().restoreStoryboardVideo(id, candidateId);
+    const shot1 = useStudioStore.getState().storyboards.find((item) => item.id === id);
+    expect(shot1?.mediaRef).toEqual({ kind: "video", path: FILE_URL });
+    expect(shot1?.h3AudioPolicy).toBe("full");
+    expect(shot1?.videoReview).toMatchObject({ status: "approved", candidateId, contentSha256: SHA_A, videoPath: FILE_URL });
+    expect(shot1?.videoReview?.checklist).toEqual(FULL_CHECKLIST); // 沿用原清单,不要求重新人审
+
+    // 哈希不符→抛且在役不动
+    useStudioStore.setState((state) => ({
+      storyboards: state.storyboards.map((item) => (item.id === id ? { ...item, mediaRef: undefined, outputVersion: undefined, h3DurationUs: undefined, h3AudioPolicy: undefined, audioMix: undefined, videoReview: undefined } : item)),
+    }));
+    stubProbeMedia(SHA_B);
+    await expect(useStudioStore.getState().restoreStoryboardVideo(id, candidateId)).rejects.toThrow("文件已被换");
+    expect(useStudioStore.getState().storyboards.find((item) => item.id === id)?.mediaRef).toBeUndefined();
+  });
+});

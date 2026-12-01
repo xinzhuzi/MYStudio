@@ -143,16 +143,26 @@ describe("scanH3OrphanVideos(扫描+对拍)", () => {
 });
 
 describe("importH3OrphanVideos(导入为候选)", () => {
-  it("逐字段同构断言+升序导入+id 尾号逐片重数(乱序入参按版本升挂)", async () => {
+  it("逐字段同构断言+升序导入+id 尾号逐片重数(乱序入参按版本升挂);1201:导入=pending-review+机检逐片恰一次", async () => {
     const files = [
       orphan("sb-1", "ambient", 2, 2000),
       orphan("sb-2", "full", 1, 3000),
       orphan("sb-1", "ambient", 1, 1000),
     ];
+    const machineCalls: string[] = [];
     const { imported, skipped } = await importH3OrphanVideos({
       projectId: "proj-1",
       storyboards: [storyboard("sb-1"), storyboard("sb-2")],
       files,
+    }, {
+      machineCheckDeps: {
+        probeMedia: async (url: string) => {
+          machineCalls.push(url);
+          return { path: "/tmp/x.mp4", sha256: "c".repeat(64), duration: 4, streams: ["video", "audio"] };
+        },
+        probeVideo: async () => ({ success: true, durationS: 4, frameCount: 124 }),
+        extract: async () => ({ success: true, frames: [{ url: "project-file://proj-1/media/video-review-frames/chapter-001/sb-1/f.jpg" }] }),
+      },
     });
     expect(imported).toBe(3);
     expect(skipped).toBe(0);
@@ -163,7 +173,7 @@ describe("importH3OrphanVideos(导入为候选)", () => {
       id: "h3-sb-1-1",
       trackId: "track-sb-1",
       provider: "h3-comfyui",
-      state: "ready",
+      state: "pending-review", // 1201 候选门:孤儿导入=待审候选
       filePath: buildProjectFileUrl("proj-1", "remotion/outputs/shots/chapter-001/sb-1/h3/ambient_v1_1000.mp4"),
       createdAt: 1000,
       meta: {
@@ -171,6 +181,7 @@ describe("importH3OrphanVideos(导入为候选)", () => {
         bridgeItemId: "orphan:ambient_v1_1000.mp4",
         originProjectId: "proj-1",
         storyboardId: "sb-1",
+        contentSha256: "c".repeat(64),
       },
     });
     expect(candidates[1]).toMatchObject({
@@ -184,6 +195,9 @@ describe("importH3OrphanVideos(导入为候选)", () => {
       trackId: "track-sb-2",
       meta: { policy: "full", bridgeItemId: "orphan:full_v1_3000.mp4", storyboardId: "sb-2" },
     });
+    // 机检桩逐导入片恰一次(3 片 3 次,且 URL 与候选 filePath 对上)
+    expect(machineCalls).toHaveLength(3);
+    expect(machineCalls[0]).toBe(buildProjectFileUrl("proj-1", "remotion/outputs/shots/chapter-001/sb-1/h3/ambient_v1_1000.mp4"));
   });
 
   it("幂等=文件名指纹:二次导入零新增(全部 skipped)", async () => {

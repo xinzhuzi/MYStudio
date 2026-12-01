@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { create } from "zustand";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { storyboardImageReviewIssues } from "@/lib/studio/storyboard-image-review-gate";
+import { storyboardVideoReviewIssues } from "@/lib/studio/storyboard-video-review-gate";
 import type { MediaGenerationTask } from "@/types/studio";
 import { runChapterScriptAssetGeneration } from "./script-asset-batch";
 import { runDerivedAssetChain } from "./derived-asset-chain";
@@ -158,6 +159,9 @@ export interface ChapterAcceptanceCard {
     videoReady: number;
     /** 1125 人审硬门:过图片人审镜数(gate 空过口径,分母=totalShots;全过才全绿)。 */
     humanReviewed: number;
+    /** 1201 视频人审门:在役视频未过人审镜数(记录失配/缺指纹;存量无记录=已审
+     *  U-B3 不计;仅待审候选无在役不计——AC8 不阻塞)。全过才全绿。 */
+    videoUnreviewed: number;
     /** 中间态辅助行(首帧/参考物料语义):有画面(视频/图/首帧)的镜数,
      *  旧主口径降级保留——仍显示不删除,但不再阻断全绿闸。 */
     ready: number;
@@ -214,6 +218,9 @@ export function buildChapterAcceptanceCard(
   // 1125 人审硬门:全镜过 gate=过审数(分母=全镜,与摘要行一致;视频镜生成时
   // 已被门放行→gate 空过=计过审;无媒体镜 gate 空过但被 videoReady 另拦)。
   const humanReviewed = shots.filter((shot) => storyboardImageReviewIssues(shot).length === 0).length;
+  // 1201 视频人审门:在役视频未过门镜数(判据真源=storyboardVideoReviewIssues;
+  // 无在役视频镜 gate 空过=不计,含「仅有待审候选」镜——AC8 不阻塞)。
+  const videoUnreviewed = shots.filter((shot) => storyboardVideoReviewIssues(shot).length > 0).length;
   // 1013 修 RC-6⑥:partial-match(已兜底绑定)是披露行不是需人工行——章卡
   // 「exceptions」口径=需人工处理的例外数,兜底披露不阻断全绿
   const exceptionRows =
@@ -240,6 +247,7 @@ export function buildChapterAcceptanceCard(
       totalShots: shots.length,
       videoReady,
       humanReviewed,
+      videoUnreviewed,
       ready,
       unbound: shots.length - ready,
       exceptions,
@@ -264,7 +272,8 @@ export function chapterAcceptanceAllGreen(card: ChapterAcceptanceCard): boolean 
     card.staleCount === 0 &&
     card.storyboard.totalShots > 0 &&
     card.storyboard.videoReady === card.storyboard.totalShots &&
-    card.storyboard.humanReviewed === card.storyboard.totalShots
+    card.storyboard.humanReviewed === card.storyboard.totalShots &&
+    card.storyboard.videoUnreviewed === 0
   );
 }
 
@@ -277,6 +286,7 @@ export function chapterAcceptanceSummary(card: ChapterAcceptanceCard): string {
     `衍生 ${card.derived.success}/${card.derived.total || 0}`,
     `分镜视频 ${card.storyboard.videoReady}/${card.storyboard.totalShots}`,
     `人审 ${card.storyboard.humanReviewed}/${card.storyboard.totalShots}`,
+    `视频人审 ${card.storyboard.totalShots - card.storyboard.videoUnreviewed}/${card.storyboard.totalShots}`,
     `分镜画面 ${card.storyboard.ready}/${card.storyboard.totalShots}`,
   ];
   if (card.staleCount) parts.push(`过期 ${card.staleCount}`);

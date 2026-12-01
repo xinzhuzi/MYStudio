@@ -497,6 +497,8 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       writeStoryboardAudio: storyboardSlice.writeStoryboardAudio,
       reviewStoryboardHuman: storyboardSlice.reviewStoryboardHuman,
       reviewStoryboardImage: storyboardSlice.reviewStoryboardImage,
+      reviewStoryboardVideo: storyboardSlice.reviewStoryboardVideo,
+      restoreStoryboardVideo: storyboardSlice.restoreStoryboardVideo,
       writeStoryboardVlmReview: storyboardSlice.writeStoryboardVlmReview,
       bindStoryboardMedia: storyboardSlice.bindStoryboardMedia,
       setStoryboardKeyframes: storyboardSlice.setStoryboardKeyframes,
@@ -644,6 +646,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
 
       selectVideoCandidate: productionSlice.selectVideoCandidate,
       deleteVideoCandidate: productionSlice.deleteVideoCandidate,
+      recordVideoCandidateMachineCheck: productionSlice.recordVideoCandidateMachineCheck,
       registerSceneSegment: sceneSegmentSlice.registerSceneSegment,
       removeSceneSegment: sceneSegmentSlice.removeSceneSegment,
 

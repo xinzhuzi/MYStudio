@@ -535,7 +535,9 @@ describe("consumeComfyBridgeWritebacks", () => {
     await consumeComfyBridgeWritebacks(deps);
     expect(writeProjectBinary).toHaveBeenCalledTimes(1);
     expect(useStudioStore.getState().videoCandidates).toHaveLength(1);
-    expect(useStudioStore.getState().storyboards[0].outputVersion).toBe(1);
+    // 1201 候选先落:二次消费经 alreadyApplied(不看 state)幂等,在役版本零增
+    expect(useStudioStore.getState().storyboards[0].outputVersion).toBeUndefined();
+    expect(useStudioStore.getState().videoCandidates[0]?.state).toBe("pending-review");
   });
 
   it("未完成的图片媒体任务不充当落账回执", async () => {
@@ -683,7 +685,7 @@ describe("consumeComfyBridgeWritebacks", () => {
     expect(result).toEqual({ processed: 0, landed: 0 });
   });
 
-  it("默认落账路径(真实 store):probe 合法 → h3DurationUs 写入分镜", async () => {
+  it("默认落账路径(真实 store):probe 合法 → pending 候选登记时长,在役零写(AC1 消费器行)", async () => {
     const { client } = makeClient([{
       id: 71,
       videoB64: "aGk=",
@@ -700,15 +702,23 @@ describe("consumeComfyBridgeWritebacks", () => {
 
     await consumeComfyBridgeWritebacks(deps);
 
-    const shot = useStudioStore.getState().storyboards.find((item) => item.id === "sb-a");
-    expect(shot?.mediaRef).toMatchObject({ kind: "video" });
-    expect(shot?.h3DurationUs).toBe(5_166_666);
+    const state = useStudioStore.getState();
+    const shot = state.storyboards.find((item) => item.id === "sb-a");
+    expect(shot?.mediaRef).toBeUndefined(); // 在役不动(AC1)
+    expect(shot?.outputVersion).toBeUndefined();
+    const candidate = state.videoCandidates[0];
+    expect(candidate).toMatchObject({
+      provider: "h3-comfyui",
+      filePath: "project-file://project-1/remotion/outputs/shots/ep-1/sb-a/h3/ambient_v1_71.mp4",
+      state: "pending-review",
+      meta: { policy: "ambient", bridgeItemId: 71, originProjectId: "project-1", storyboardId: "sb-a", landingDurationUs: 5_166_666 },
+    });
   });
 
   it.each([
     ["full", "full"],
     ["ambient", "ambient"],
-  ])("默认落账路径(真实 store):policy=%s → h3AudioPolicy 落分镜为 %s (10-11 R3c)", async (policy, expected) => {
+  ])("默认落账路径(真实 store):policy=%s → 候选 meta.policy=%s,在役 h3AudioPolicy 不写 (10-11 R3c 候选先落)", async (policy) => {
     const { client } = makeClient([{
       id: 81,
       videoB64: "aGk=",
@@ -725,17 +735,21 @@ describe("consumeComfyBridgeWritebacks", () => {
 
     await consumeComfyBridgeWritebacks(deps);
 
-    const shot = useStudioStore.getState().storyboards.find((item) => item.id === "sb-a");
-    expect(shot?.h3AudioPolicy).toBe(expected);
+    const state = useStudioStore.getState();
+    const shot = state.storyboards.find((item) => item.id === "sb-a");
+    expect(shot?.h3AudioPolicy).toBeUndefined(); // 在役不动
+    const candidate = state.videoCandidates[0];
+    expect(candidate?.meta?.policy).toBe(policy);
+    expect(candidate?.meta?.landingAudioMix).toBe(policy === "full" ? "h3-baked" : undefined);
   });
 
-  // 10-27 H3 双通道 Q6:policy=full 且未显式设混音→自动 h3-baked 防纯对白镜无声;
-  // 已设任意值不覆写;ambient 不写(默认 tts-stack 由外挂 TTS 出声,语义不变)。
+  // 10-27 H3 双通道 Q6(1201 候选先落):分档快照入候选 meta.landingAudioMix;
+  // 在役 audioMix 逐字段不动(提升时才按同判据现算,见 buildH3VideoPromotionUpdates)。
   it.each([
     ["full", undefined, "h3-baked"],
-    ["full", "tts-stack", "tts-stack"],
+    ["full", "tts-stack", undefined],
     ["ambient", undefined, undefined],
-  ] as const)("混音联动(Q6):policy=%s + audioMix=%p → 落位后 %p", async (policy, preset, expected) => {
+  ] as const)("混音联动(Q6 候选先落):policy=%s + audioMix=%p → 候选快照 %p 且在役不动", async (policy, preset, expected) => {
     const storyboards = STORYBOARDS.map((item) => (
       item.id === "sb-a" ? { ...item, ...(preset !== undefined ? { audioMix: preset } : {}) } : item
     ));
@@ -755,12 +769,14 @@ describe("consumeComfyBridgeWritebacks", () => {
 
     await consumeComfyBridgeWritebacks(deps);
 
-    const shot = useStudioStore.getState().storyboards.find((item) => item.id === "sb-a");
-    expect(shot?.audioMix).toBe(expected);
+    const state = useStudioStore.getState();
+    const shot = state.storyboards.find((item) => item.id === "sb-a");
+    expect(shot?.audioMix).toBe(preset); // 在役不动
+    expect(state.videoCandidates[0]?.meta?.landingAudioMix).toBe(expected);
   });
 
   it.each([0, -1, 5.5, Number.NaN])(
-    "默认落账路径(真实 store):假 probe 非法值 %p → 不写垃圾时长且旧值不得冒充新片",
+    "默认落账路径(真实 store):假 probe 非法值 %p → 登记原样入候选,在役旧时长不得冒充新片",
     async (probeResult) => {
       const { client } = makeClient([{
         id: 72,
@@ -782,9 +798,65 @@ describe("consumeComfyBridgeWritebacks", () => {
 
       await consumeComfyBridgeWritebacks(deps);
 
-      const shot = useStudioStore.getState().storyboards.find((item) => item.id === "sb-a");
-      expect(shot?.mediaRef).toMatchObject({ kind: "video" });
-      expect(shot?.h3DurationUs).toBeUndefined();
+      const state = useStudioStore.getState();
+      const shot = state.storyboards.find((item) => item.id === "sb-a");
+      expect(shot?.mediaRef).toBeUndefined(); // 在役零写(旧 h3DurationUs 根本不动)
+      expect(shot?.h3DurationUs).toBe(4_000_000);
+      const candidate = state.videoCandidates[0];
+      expect(candidate?.state).toBe("pending-review");
+      expect(candidate?.meta?.landingDurationUs).toBe(probeResult); // 登记原样入档(提升时过守卫)
     },
   );
+
+  it("机检挂点:消费视频后按 bridgeItemId 找回候选恰调一次 runMachineCheck", async () => {
+    const { client } = makeClient([{
+      id: 101,
+      videoB64: "aGk=",
+      shotTarget: "S01",
+      meta: { kind: "video", subfolder: "video/漫影/ep-1/sb-a", policy: "ambient" },
+    }]);
+    useStudioStore.setState({ storyboards: [...STORYBOARDS] });
+    const checked: string[] = [];
+    const { deps } = makeDeps({
+      client,
+      applyVideoToStoryboard: undefined,
+      writeProjectBinary: async () => ({ success: true, url: "project-file://project-1/remotion/outputs/shots/ep-1/sb-a/h3/ambient_v1_101.mp4" }),
+      probeVideoDuration: async () => 5_166_666,
+      runMachineCheck: async (candidateId) => {
+        checked.push(candidateId);
+      },
+    });
+
+    const result = await consumeComfyBridgeWritebacks(deps);
+
+    expect(result).toEqual({ processed: 1, landed: 1 });
+    expect(checked).toHaveLength(1);
+    const candidate = useStudioStore.getState().videoCandidates.find((entry) => entry.meta?.bridgeItemId === 101);
+    expect(checked[0]).toBe(candidate?.id);
+  });
+
+  it("机检桩抛错不阻断消费(processed/landed 计数不变,防御性兜底)", async () => {
+    const { client, calls } = makeClient([{
+      id: 102,
+      videoB64: "aGk=",
+      shotTarget: "S01",
+      meta: { kind: "video", subfolder: "video/漫影/ep-1/sb-a", policy: "ambient" },
+    }]);
+    useStudioStore.setState({ storyboards: [...STORYBOARDS] });
+    const { deps } = makeDeps({
+      client,
+      applyVideoToStoryboard: undefined,
+      writeProjectBinary: async () => ({ success: true, url: "project-file://project-1/remotion/outputs/shots/ep-1/sb-a/h3/ambient_v1_102.mp4" }),
+      probeVideoDuration: async () => 5_166_666,
+      runMachineCheck: async () => {
+        throw new Error("机检炸了");
+      },
+    });
+
+    const result = await consumeComfyBridgeWritebacks(deps);
+
+    expect(result).toEqual({ processed: 1, landed: 1 });
+    expect(useStudioStore.getState().videoCandidates).toHaveLength(1);
+    expect(calls.acks).toHaveLength(1);
+  });
 });

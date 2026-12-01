@@ -32,6 +32,8 @@ import type {
   SceneSegmentRecord,
 } from "@/types/studio";
 import type { VlmReviewArtifactV1 } from "@/types/contracts/vlm-review-workflow";
+import type { H3VideoMachineCheck } from "@/lib/comfyui/h3/h3-video-machine-check";
+import type { VideoHumanChecklist } from "@/types/studio-storyboard-types";
 
 export interface StudioWorkflowState {
   materials: StudioMaterial[];
@@ -164,6 +166,22 @@ export interface StudioWorkflowActions {
   updateTrack: (id: string, updates: Partial<ProductionTrack>) => void;
   addVideoCandidate: (candidate: Omit<VideoCandidate, "id" | "createdAt"> & { id?: string; createdAt?: number }) => string;
   updateVideoCandidate: (id: string, updates: Partial<VideoCandidate>) => void;
+  /** 1201 候选门:机检落账 setter(零跨域,只 map videoCandidates,不碰 mediaTask)。
+   *  meta.contentSha256=登记指纹(提升对账基准),meta.machineCheck=机检结果。 */
+  recordVideoCandidateMachineCheck: (id: string, patch: { contentSha256?: string; machineCheck: H3VideoMachineCheck }) => void;
+  /** 1201 候选门:视频级人审唯一写入口(见 storyboard-slice 注释)。 */
+  reviewStoryboardVideo: (
+    id: string,
+    input: {
+      candidateId: string;
+      status: "approved" | "rejected";
+      checklist: VideoHumanChecklist;
+      reasons: string[];
+      evidencePath?: string;
+    },
+  ) => Promise<void>;
+  /** 回退到上一已审版(humanReview approved+哈希相符才放行)。 */
+  restoreStoryboardVideo: (id: string, candidateId: string) => Promise<void>;
   selectVideoCandidate: (trackId: string, videoId: string) => void;
   deleteVideoCandidate: (id: string) => void;
   registerSceneSegment: (record: SceneSegmentRecord) => void;

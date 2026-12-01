@@ -56,6 +56,12 @@ vi.mock("@/lib/comfyui/comfy/comfy-sidecar-bridge", async (importOriginal) => {
   return { ...actual, getRemoteEngine: getRemoteEngineMock };
 });
 vi.mock("@/lib/comfyui/comfy/comfy-bridge-writeback-consumer", () => ({ consumeComfyBridgeWritebacks: consumeMock }));
+// 1201 候选门:机检注入面 mock(直落路落候选后恰调一次;桩恒 unchecked 不落真桥)
+const machineCheckMock = vi.hoisted(() => vi.fn(async (_candidateId: string) => ({ status: "unchecked", checkedAt: 1, issues: [] })));
+vi.mock("@/lib/comfyui/h3/h3-video-machine-check", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/comfyui/h3/h3-video-machine-check")>()),
+  runH3VideoCandidateMachineCheck: machineCheckMock,
+}));
 vi.mock("@/lib/comfyui/storyboard/storyboard-overview-sync", () => ({ readStoryboardImageB64: readB64Mock }));
 vi.mock("@/components/panels/settings/comfy-engine/comfy-engine-contract", () => ({ getComfyEngineClient: () => ({}) }));
 vi.mock("sonner", () => ({ toast }));
@@ -106,7 +112,9 @@ function programEngine(states: Array<"running" | "complete" | "error">, errorMsg
   });
 }
 
-/** 消费器模拟:第 n 次调用落第 n 个指定镜(逐镜序贯,与批量时序一致)。 */
+/** 消费器模拟:第 n 次调用落第 n 个指定镜(逐镜序贯,与批量时序一致)。
+ *  1201 候选门:落账=登记 pending-review 候选(镜像真消费器现状);reclaim
+ *  到账判定须认任意新增 h3 候选(R7)。 */
 function programLanding(shotIds: string[]): void {
   let calls = 0;
   consumeMock.mockImplementation(async () => {
@@ -121,7 +129,7 @@ function programLanding(shotIds: string[]): void {
           provider: "h3-comfyui",
           filePath: "project-file://h3/x.mp4",
           meta: { policy: "ambient", bridgeItemId: calls, originProjectId: "proj-1", storyboardId: id },
-          state: "ready",
+          state: "pending-review",
           createdAt: 1,
         },
       ],
@@ -140,6 +148,7 @@ beforeEach(() => {
   powerSave.start.mockClear(); powerSave.stop.mockClear();
   readB64Mock.mockReset();
   readB64Mock.mockResolvedValue("ZmFrZQ==");
+  machineCheckMock.mockClear();
   resolveMaterialMock.mockReset();
   translateEnMock.mockReset();
   translateEnMock.mockResolvedValue(JSON.stringify({ videoDesc: "A stone bridge in the rainy night", action: "Rain falls; ripples spread" }));
@@ -204,12 +213,27 @@ describe("planStoryboardH3VideoBatch(发车计划纯函数)", () => {
       shot({ id: "c", index: 3 }),
       shot({ id: "d", index: 4, mediaRef: { kind: "image", path: "p4" }, durationTarget: 18 }),
       shot({ id: "e", index: 5, mediaRef: { kind: "image", path: "p5" }, imageReview: undefined }),
-    ]);
+    ], []);
     expect(plan.candidates.map((item) => item.id)).toEqual(["a", "d", "e"]);
     expect(plan.alreadyVideoCount).toBe(1);
     expect(plan.missingFrameCount).toBe(1);
     expect(plan.truncatedShotIndexes).toEqual([4]);
     expect(plan.unreviewedShotIndexes).toEqual([5]);
+    expect(plan.pendingReviewShotIndexes).toEqual([]);
+  });
+
+  it("1201 候选门:pending 候选镜出 pendingReviewShotIndexes(待审不重复入队数据源);candidates 面不变", () => {
+    const shots = [
+      shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" } }),
+      shot({ id: "b", index: 2, mediaRef: { kind: "image", path: "p2" } }),
+    ];
+    const candidates = [
+      { id: "c1", trackId: "t", provider: "h3-comfyui", filePath: "project-file://p/v.mp4", meta: { storyboardId: "a" }, state: "pending-review", createdAt: 1 },
+      { id: "c2", trackId: "t", provider: "h3-comfyui", filePath: "project-file://p/v2.mp4", meta: { storyboardId: "b" }, state: "rejected", createdAt: 2 },
+    ] as never;
+    const plan = planStoryboardH3VideoBatch(shots, candidates);
+    expect(plan.pendingReviewShotIndexes).toEqual([1]); // rejected 不算待审
+    expect(plan.candidates.map((item) => item.id)).toEqual(["a", "b"]); // candidates 仍收图镜(面不变),queue 过滤在 start
   });
 });
 
@@ -286,8 +310,9 @@ describe("useStoryboardH3VideoBatch(串行批量)", () => {
     expect(powerSave.stop).toHaveBeenCalled();
     expect(useStoryboardH3VideoSessionStore.getState().session).toBeNull();
     const successArg = toast.success.mock.calls[0]?.[0] ?? "";
-    expect(successArg).toContain("2 镜已出片");
-    expect(successArg).toContain("预看成片");
+    // 1201 候选门收尾文案:出片=落待审候选,指路工作台视频人审区
+    expect(successArg).toContain("2 镜已出片待审");
+    expect(successArg).toContain("视频人审");
     expect(comfyJsonMock).toHaveBeenCalledTimes(4); // 2 镜 × (POST+GET)
   });
 
@@ -929,7 +954,7 @@ describe("useStoryboardH3VideoBatch(远端 settings 产物回流,T16 复核 gap2
 
   // ── 1115 fire F2②:远端 settings 收账判据扩展——complete+persisted≥1 即正门直落 ──
 
-  it("远端 settings+回流带镜绑定:complete 即正门直落(mediaRef=video+候选+full→h3-baked),零收件箱依赖", async () => {
+  it("远端 settings+回流带镜绑定:complete 即正门候选先落(pending 候选+在役零写+直落机检一次),零收件箱依赖", async () => {
     seedShots([
       shot({ id: "a", index: 1, trackKey: "track-a", trackId: "track-a", mediaRef: { kind: "image", path: "p1" }, lines: "独孤剑尘：台词入镜。" }),
     ]);
@@ -957,16 +982,22 @@ describe("useStoryboardH3VideoBatch(远端 settings 产物回流,T16 复核 gap2
     expect(result.current.state.done).toBe(1);
     expect(result.current.state.failed).toBe(0);
     expect(persistVideosMock).toHaveBeenCalledTimes(1);
+    // 1201 候选先落:在役五字段零写(AC1 批量行)
     const shotState = useStudioStore.getState().storyboards.find((item) => item.id === "a");
-    expect(shotState?.mediaRef).toEqual({ kind: "video", path: "project-file://proj-1/media/ai-video/2026-11/comfy_video_1.mp4" });
-    expect(shotState?.h3AudioPolicy).toBe("full");
-    expect(shotState?.audioMix).toBe("h3-baked"); // full 且未显式设混音→自动 h3-baked(消费器同构)
-    expect(shotState?.outputVersion).toBe(1);
+    expect(shotState?.mediaRef).toEqual({ kind: "image", path: "p1" });
+    expect(shotState?.h3AudioPolicy).toBeUndefined();
+    expect(shotState?.outputVersion).toBeUndefined();
+    // 候选=登记 pending-review,分档快照入 meta(提升时才现算)
     const candidates = useStudioStore.getState().videoCandidates.filter(
       (entry) => entry.provider === "h3-comfyui" && entry.meta?.storyboardId === "a",
     );
     expect(candidates).toHaveLength(1);
-    expect(candidates[0]?.state).toBe("ready");
+    expect(candidates[0]?.state).toBe("pending-review");
+    expect(candidates[0]?.meta?.policy).toBe("full");
+    expect(candidates[0]?.meta?.landingAudioMix).toBe("h3-baked");
+    // 直落机检:落候选后恰调一次,candidateId=找回的候选
+    expect(machineCheckMock).toHaveBeenCalledTimes(1);
+    expect(machineCheckMock.mock.calls[0]?.[0]).toBe(candidates[0]?.id);
   });
 
   it("1116 F2③:Win 引擎反斜杠 subfolder 回包仍直落(normpath 形状容错;38/38 脱靶根因回归)", async () => {
@@ -996,9 +1027,15 @@ describe("useStoryboardH3VideoBatch(远端 settings 产物回流,T16 复核 gap2
     await pumpUntilDone(result);
     expect(result.current.state.done).toBe(1);
     expect(result.current.state.failed).toBe(0);
+    // 1201 候选先落:反斜杠容错直落同样只登记候选,在役零写
     const shotState = useStudioStore.getState().storyboards.find((item) => item.id === "a");
-    expect(shotState?.mediaRef).toEqual({ kind: "video", path: "project-file://proj-1/media/ai-video/2026-11/comfy_video_1.mp4" });
-    expect(shotState?.h3AudioPolicy).toBe("full");
+    expect(shotState?.mediaRef).toEqual({ kind: "image", path: "p1" });
+    const candidates = useStudioStore.getState().videoCandidates.filter(
+      (entry) => entry.provider === "h3-comfyui" && entry.meta?.storyboardId === "a",
+    );
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]?.state).toBe("pending-review");
+    expect(candidates[0]?.meta?.landingAudioMix).toBe("h3-baked");
   });
 
   it("远端回流入库但镜绑定不在白名单:不直落,回落收件箱回收链(本地链语义不变)", async () => {
@@ -1079,10 +1116,10 @@ describe("useStoryboardH3VideoBatch(multiseg 分派与超时,PRD §14.1.4)", () 
       shot({ id: "b", index: 2, mediaRef: { kind: "image", path: "p2" }, durationTarget: 45 }),
     ];
     // 纯函数:multiseg=顶拒清单;i2v(缺省)=15s 截断清单
-    const multisegPlan = planStoryboardH3VideoBatch(items, "my-h3-multiseg");
+    const multisegPlan = planStoryboardH3VideoBatch(items, [], "my-h3-multiseg");
     expect(multisegPlan.rejectedShotIndexes).toEqual([2]);
     expect(multisegPlan.truncatedShotIndexes).toEqual([]);
-    const i2vPlan = planStoryboardH3VideoBatch(items);
+    const i2vPlan = planStoryboardH3VideoBatch(items, []);
     expect(i2vPlan.rejectedShotIndexes).toEqual([]);
     expect(i2vPlan.truncatedShotIndexes).toEqual([2]);
   });
@@ -1454,5 +1491,89 @@ describe("runStoryboardH3ShotVideoStep 派发门(12-01:英译物料+通道冲突
     });
     await expect(runStoryboardH3ShotVideoStep({ shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1" })).rejects.toThrow(/英文画面描述写入失败/);
     expect(comfyJsonMock).not.toHaveBeenCalled();
+  });
+});
+
+// 1201 候选门:批量适配+重掷解挡(design §4 行 1/2、§6)
+describe("1201 候选门:待审镜不重复入队 + 重掷解挡", () => {
+  function seedPendingCandidate(shotId: string): void {
+    useStudioStore.setState((prev) => ({
+      videoCandidates: [
+        ...prev.videoCandidates,
+        {
+          id: `h3-${shotId}-pending`,
+          trackId: "",
+          provider: "h3-comfyui",
+          filePath: "project-file://proj-1/media/ai-video/pending.mp4",
+          meta: { policy: "full", bridgeItemId: 999, originProjectId: "proj-1", storyboardId: shotId },
+          state: "pending-review",
+          createdAt: 1,
+        },
+      ],
+    }));
+  }
+
+  it("plan.pendingReviewShotIndexes 镜不进 queue;发车摘要含「待审」;其余镜照常出片", async () => {
+    seedShots([
+      shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" } }),
+      shot({ id: "b", index: 2, mediaRef: { kind: "image", path: "p2" } }),
+    ]);
+    seedPendingCandidate("a"); // a 镜已有待审候选(上轮出片未审)——不重复入队
+    programEngine(["complete"]);
+    programLanding(["b"]);
+    const { result } = renderHook(() => useStoryboardH3VideoBatch({
+      storyboards: useStudioStore.getState().storyboards,
+    }));
+    act(() => { result.current.start({ tier: "480p", recipeId: "my-h3-i2v-31" }); });
+    const infoArg = toast.info.mock.calls[0]?.[0] ?? "";
+    expect(infoArg).toContain("待审");
+    await pumpUntilDone(result);
+    // 只派 b 镜(POST /comfy/execute 恰 1 次)
+    const posts = comfyJsonMock.mock.calls.filter(([method, path]) => method === "POST" && path === "/comfy/execute");
+    expect(posts).toHaveLength(1);
+    expect(result.current.state.done).toBe(1);
+  });
+
+  it("重掷(变体A):mediaRef=video+keyframes[0] → 首帧读关键帧路径,字节对账跳过,派发门仍拦", async () => {
+    translateEnMock.mockRejectedValue(new Error("模型未配置"));
+    seedShots([
+      shot({
+        id: "a", index: 1, mediaRef: { kind: "video", path: "project-file://proj-1/media/ai-video/v1.mp4" },
+        keyframes: [{ id: "kf-1", mediaRef: { kind: "image", path: "kf0.png" } }],
+      } as unknown as Partial<StoryboardItem>),
+    ]);
+    await expect(runStoryboardH3ShotVideoStep({
+      shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1",
+    })).rejects.toThrow(/英文画面描述/); // 到达派发门=首帧已取到+字节对账未崩(video 镜跳过)
+    expect(readB64Mock).toHaveBeenCalledWith("kf0.png"); // 首帧=keyframes[0]
+    expect(comfyJsonMock).not.toHaveBeenCalled();
+  });
+
+  it("重掷(变体B):video 镜无 keyframes → extract 截在役首帧后读帧;两者皆无→抛「缺少首帧画面」", async () => {
+    translateEnMock.mockRejectedValue(new Error("模型未配置"));
+    seedShots([
+      shot({ id: "a", index: 1, mediaRef: { kind: "video", path: "project-file://proj-1/media/ai-video/v1.mp4" } }),
+    ]);
+    (globalThis as any).window = {
+      ...(globalThis as any).window,
+      shotKeyframes: {
+        extract: async () => ({
+          success: true,
+          frames: [{ url: "project-file://proj-1/media/video-review-frames/chapter-001/a/reh3-a-0.jpg" }],
+        }),
+      },
+    };
+    try {
+      await expect(runStoryboardH3ShotVideoStep({
+        shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1",
+      })).rejects.toThrow(/英文画面描述/);
+      expect(readB64Mock).toHaveBeenCalledWith("project-file://proj-1/media/video-review-frames/chapter-001/a/reh3-a-0.jpg");
+    } finally {
+      delete (globalThis as any).window?.shotKeyframes;
+    }
+    // 变体C:两处皆空 → 抛「缺少首帧画面」
+    await expect(runStoryboardH3ShotVideoStep({
+      shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1",
+    })).rejects.toThrow("缺少首帧画面");
   });
 });

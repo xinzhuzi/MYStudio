@@ -12,6 +12,7 @@ import type {
 } from "@/types/remotion-workspace";
 import { assertVisualContinuityApproved } from "./visual-continuity";
 import { assertStoryboardImagesHumanReviewed } from "./storyboard-image-review-gate";
+import { assertStoryboardVideosHumanReviewed } from "./storyboard-video-review-gate";
 import { externalNarratorSpokenText } from "@/lib/comfyui/h3/h3-shot-prompt";
 
 /** 10-11 音频分工判据:H3 烧录音频在位(mediaRef video=H3 回写直落片,
@@ -221,6 +222,9 @@ export async function prepareChapterMedia({
   // 1125 人审硬门(全章节):整章每张分镜图先过图片级人审(重复人物门+内容
   // 指纹在位);未审镜列号抛错,先于人审勾不进 TTS/队列。
   assertStoryboardImagesHumanReviewed(allStoryboards);
+  // 1201 视频人审门(全章节):在役视频未过人审(记录失配/缺指纹)即拦,
+  // 列全部未审镜 S 号——与图片门同聚合口径;存量无记录=已审(U-B3)不拦。
+  assertStoryboardVideosHumanReviewed(allStoryboards);
   // 连续性按整章链校验(子集会切断「上一镜」关系);单镜收窄的只是 TTS/入队范围
   assertVisualContinuityApproved(
     allStoryboards,

@@ -50,7 +50,9 @@ import {
   useStoryboardH3VideoSessionStore,
   createStoryboardH3VideoSessionId,
 } from "@/stores/studio/storyboard-h3-video-session-store";
-import type { StoryboardItem } from "@/types/studio";
+import type { StoryboardItem, VideoCandidate } from "@/types/studio";
+import { runH3VideoCandidateMachineCheck, videoReviewFramesDir } from "@/lib/comfyui/h3/h3-video-machine-check";
+import { sanitizePathSegment } from "@/lib/comfyui/storyboard/shot-keyframe-extraction";
 
 export interface StoryboardH3VideoBatchState {
   running: boolean;
@@ -96,14 +98,23 @@ export interface StoryboardH3VideoBatchPlan {
   /** 1125 人审硬门:未过图片人审的候选镜(index 列表)——不进 queue,
    *  发车摘要列示;工作台人审区通过后下轮可出片。 */
   unreviewedShotIndexes: number[];
+  /** 1201 候选门:存在 provider=h3-comfyui、state="pending-review"、
+   *  meta.storyboardId 命中候选的镜(index 列表)——不进 queue(R7 待审
+   *  不重复入队),发车摘要列示;候选经人审驳回后下轮可重出。 */
+  pendingReviewShotIndexes: number[];
   /** 已是 video 的镜(幂等跳过,不计缺帧) */
   alreadyVideoCount: number;
 }
 
 /** 发车计划纯函数(面板确认对话 N1/N2/C6 的数据源;§14.1.4 recipe 参分叉:
  *  i2v 族维持 15s 截断清单;multiseg 输出「超 40s 顶拒派清单」)。
- *  recipeId 缺省=i2v 口径(面板既有单参调用零波及)。 */
-export function planStoryboardH3VideoBatch(storyboards: StoryboardItem[], recipeId?: string): StoryboardH3VideoBatchPlan {
+ *  recipeId 缺省=i2v 口径(面板既有单参调用零波及)。
+ *  1201 候选门:增 videoCandidates 参(缺省=[] 两参调用兼容)出待审镜清单。 */
+export function planStoryboardH3VideoBatch(
+  storyboards: StoryboardItem[],
+  videoCandidates: VideoCandidate[] = [],
+  recipeId?: string,
+): StoryboardH3VideoBatchPlan {
   const candidates = storyboards
     .filter((item) => item.mediaRef?.kind === "image" && item.mediaRef.path)
     .sort((a, b) => a.index - b.index);
@@ -121,7 +132,14 @@ export function planStoryboardH3VideoBatch(storyboards: StoryboardItem[], recipe
   const unreviewedShotIndexes = candidates
     .filter((item) => storyboardImageReviewIssues(item).length > 0)
     .map((item) => item.index);
-  return { candidates, missingFrameCount, alreadyVideoCount, truncatedShotIndexes, rejectedShotIndexes, unreviewedShotIndexes };
+  // 1201 候选门:有待审候选的镜不重复入队(R7;rejected 不算——驳回后可重出)
+  const pendingReviewShotIndexes = candidates
+    .filter((item) => videoCandidates.some((entry) =>
+      entry.provider === "h3-comfyui"
+      && entry.state === "pending-review"
+      && entry.meta?.storyboardId === item.id))
+    .map((item) => item.index);
+  return { candidates, missingFrameCount, alreadyVideoCount, truncatedShotIndexes, rejectedShotIndexes, unreviewedShotIndexes, pendingReviewShotIndexes };
 }
 
 /** 远端 settings 模式判定(10-29 D1 T16 复核 gap2):仅设置位配置的远端引擎生效
@@ -217,7 +235,7 @@ async function executeShotWorkflow(input: {
         const { landedUrl } = await persistRemoteShotVideos(job.result, input.originProjectId, shot);
         if (landedUrl && input.shot && input.policy) {
           const h3DurationUs = await probeH3VideoDurationUs(landedUrl);
-          landH3ShotVideo({
+          const candidateId = landH3ShotVideo({
             storyboardId: input.shot.id,
             url: landedUrl,
             policy: input.policy,
@@ -225,7 +243,11 @@ async function executeShotWorkflow(input: {
             bridgeItemId: `remote-direct:${jobId}`,
             originProjectId: input.originProjectId,
           });
-          directLanded = true;
+          if (candidateId) {
+            directLanded = true;
+            // 1201 候选门:直落后机检(design §4 行 3;机检永不抛错)
+            await runH3VideoCandidateMachineCheck(candidateId);
+          }
         }
       }
       return { result: job.result ?? {}, directLanded };
@@ -250,7 +272,9 @@ async function reclaimShotVideo(input: {
     const shot = state.storyboards.find((item) => item.id === input.shotId);
     if (shot) {
       const landed = state.videoCandidates.some(
-        (entry) => entry.provider === "h3-comfyui" && entry.state === "ready"
+        (entry) => entry.provider === "h3-comfyui"
+          // 1201 候选门:待审候选也算到账(R7)——落账现登记 pending-review,
+          // 去 state==="ready" 限定,任意新增 h3 候选即命中
           && entry.meta?.storyboardId === input.shotId
           && !input.baselineCandidateIds.has(entry.id),
       ) || (shot.outputVersion ?? 0) > input.baselineOutputVersion;
@@ -461,7 +485,11 @@ export async function runStoryboardH3ShotVideoStep(input: {
   onAudioMaterialNote?: (shotId: string, note: string) => void;
 }): Promise<void> {
   const shot = input.shot;
-  if (shot.mediaRef?.kind !== "image" || !shot.mediaRef.path) {
+  // 1201 候选门 重掷解挡(design §6):image 镜照旧;video 镜(在役在)也放行——
+  // 首帧取 keyframes[0](定稿图重锚)或在役视频截首帧,两处皆空才拦。
+  const hasImageFirstFrame = shot.mediaRef?.kind === "image" && shot.mediaRef.path;
+  const hasVideoInService = shot.mediaRef?.kind === "video" && shot.mediaRef.path;
+  if (!hasImageFirstFrame && !hasVideoInService) {
     throw new Error(`分镜 ${shot.id} 缺少首帧画面,无法出片`);
   }
   // 1125 人审硬门(共享步兜底:批量预检+单镜 force 都经此):取 store 最新镜
@@ -471,15 +499,44 @@ export async function runStoryboardH3ShotVideoStep(input: {
   if (reviewIssue) throw new Error(reviewIssue);
   const state = useStudioStore.getState();
   const chapter = state.novelChapters.find((item) => item.id === shot.episodeId);
+  // 1201 重掷解挡:首帧来源(design §6)——image 镜=mediaRef.path;video 镜=
+  // keyframes[0].mediaRef.path(I1 镜像规则保证 keyframes[0] 是现成最新定稿图,
+  // 语义=按定稿图重锚治构图漂移)→ 无关键帧则对在役视频 extract 截首帧落
+  // media/video-review-frames/{章}/{镜}/(语义=续改上一版)→ 两处皆空已在上拦。
+  let firstFramePath: string | undefined;
+  if (latestShot.mediaRef?.kind === "image") {
+    firstFramePath = latestShot.mediaRef.path;
+  } else if (latestShot.mediaRef?.kind === "video") {
+    firstFramePath = latestShot.keyframes?.[0]?.mediaRef?.kind === "image" ? latestShot.keyframes[0].mediaRef.path : undefined;
+    if (!firstFramePath) {
+      const extract = typeof window !== "undefined" ? window.shotKeyframes?.extract : undefined;
+      if (!extract) throw new Error(`分镜 ${shot.id} 缺少首帧画面,无法出片`);
+      const reply = await extract({
+        schemaVersion: 1,
+        projectId: input.originProjectId,
+        videoUrl: latestShot.mediaRef.path,
+        relativeOutDir: videoReviewFramesDir(latestShot.episodeId, latestShot.id),
+        fileStem: sanitizePathSegment(`reh3-${latestShot.id}`),
+        mode: { kind: "single", timestampS: 0 },
+      }).catch(() => undefined);
+      const frameUrl = reply?.success ? reply.frames[0]?.url : undefined;
+      if (!frameUrl) throw new Error(`分镜 ${shot.id} 缺少首帧画面,无法出片`);
+      firstFramePath = frameUrl;
+    }
+  }
   let firstFrameB64: string;
   try {
-    firstFrameB64 = await readStoryboardImageB64(shot.mediaRef.path);
+    firstFrameB64 = await readStoryboardImageB64(firstFramePath!);
   } catch (error) {
     throw new Error(`读取首帧失败:${error instanceof Error ? error.message : String(error)}`);
   }
   // 1125 内容对账:批准绑定图片字节——同路径换图/旁路覆写在发车前现形。
-  const contentIssue = (await verifyStoryboardImageBytes(latestShot, firstFrameB64))[0];
-  if (contentIssue) throw new Error(contentIssue);
+  // 1201 重掷解挡:仅 image 镜过字节对账(video 镜无 imageReview,踩空引用;
+  // 重掷首帧不经图片人审——产物仍有视频人审硬门把着,已知边界 design §8)。
+  if (latestShot.mediaRef?.kind === "image") {
+    const contentIssue = (await verifyStoryboardImageBytes(latestShot, firstFrameB64))[0];
+    if (contentIssue) throw new Error(contentIssue);
+  }
   // 12-01 派发门(R5,implement.md Task 4 Step 5):缺英译先自动翻译一次落字段,
   // 再过「张嘴+画外角色声同镜」与「英译物料缺失/过期」两判据;任一不过=零引擎
   // 入队直接抛(批量记失败进既有失败分类;位置=字节对账之后、组装之前)。
@@ -690,7 +747,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
     }
     // 候选重建(重入按当前分镜表势力;video 镜幂等跳过,上轮失败镜跳过 C4)
     const skippedShotIds = new Set([...(resumeRecord?.failedShotIds ?? []), ...(resumeRecord?.doneShotIds ?? [])]);
-    const plan = planStoryboardH3VideoBatch(storyboards, recipeId);
+    const plan = planStoryboardH3VideoBatch(storyboards, useStudioStore.getState().videoCandidates, recipeId);
     // multiseg 超 40s 顶拒镜(M1)不进 queue——拒派清单禁静默,发车摘要列示
     const rejectedShotIds = new Set(
       plan.rejectedShotIndexes.map((index) => plan.candidates.find((item) => item.index === index)?.id).filter((id): id is string => Boolean(id)),
@@ -706,11 +763,21 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
         .filter((id): id is string => Boolean(id)),
     );
     const unreviewedCount = unreviewedShotIds.size;
-    const queue = plan.candidates.filter((item) => !skippedShotIds.has(item.id) && !orphanSkipShotIds.has(item.id) && !rejectedShotIds.has(item.id) && !unreviewedShotIds.has(item.id));
+    // 1201 候选门:待审候选镜不重复入队(R7;与 unreviewedShotIds 同型过滤)
+    const pendingReviewShotIds = new Set(
+      plan.pendingReviewShotIndexes
+        .filter((index) => !skippedShotIds.has(plan.candidates.find((item) => item.index === index)?.id ?? ""))
+        .map((index) => plan.candidates.find((item) => item.index === index)?.id)
+        .filter((id): id is string => Boolean(id)),
+    );
+    const pendingReviewCount = pendingReviewShotIds.size;
+    const queue = plan.candidates.filter((item) => !skippedShotIds.has(item.id) && !orphanSkipShotIds.has(item.id) && !rejectedShotIds.has(item.id) && !unreviewedShotIds.has(item.id) && !pendingReviewShotIds.has(item.id));
     if (queue.length === 0) {
       if (resumeRecord) sessionStore.clearStoryboardH3VideoSession();
       if (unreviewedCount > 0) {
         toast.error(`本轮无可出片镜:${unreviewedCount} 镜未通过图片人审(全章节硬门)——请先在工作台「图片人审」区逐镜看图通过`);
+      } else if (pendingReviewCount > 0) {
+        toast.info(`本轮无可出片镜:${pendingReviewCount} 镜有待审候选不重复出片——请先在工作台「视频人审」区审片(驳回后可重出)`);
       } else {
         toast.info(
           orphanSkipCount > 0
@@ -731,6 +798,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
       `H3 出片:${queue.length} 镜可出片${multisegEstimateMin}`
       + (plan.missingFrameCount > 0 ? `,${plan.missingFrameCount} 镜缺首帧已跳过` : "")
       + (unreviewedCount > 0 ? `,${unreviewedCount} 镜未过人审已拦(工作台人审区通过后可出片)` : "")
+      + (pendingReviewCount > 0 ? `,${pendingReviewCount} 镜有待审候选不重复入队(工作台「视频人审」区)` : "")
       + (isMultiseg
         ? (plan.rejectedShotIndexes.length > 0 ? `,超 40s 顶拒派:S${plan.rejectedShotIndexes.map((i) => String(i).padStart(2, "0")).join(" S")}` : "")
         : (plan.truncatedShotIndexes.length > 0 ? `,超 15s 封顶截断:S${plan.truncatedShotIndexes.map((i) => String(i).padStart(2, "0")).join(" S")}` : ""))
@@ -837,7 +905,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
               return shot ? String(shot.index).padStart(2, "0") : "?";
             }).join(" S")})`
             : "";
-          toast.success(`H3 出片完成:${done} 镜已出片,请走「预看成片」验收;废片可单镜重生成${failedLabel}`);
+          toast.success(`H3 出片完成:${done} 镜已出片待审,请走工作台『视频人审』区逐镜通过${failedLabel}`);
         } else if (failed > 0) {
           toast.error(`H3 出片全部失败(${failed} 镜),详见控制台与失败清单`);
         }

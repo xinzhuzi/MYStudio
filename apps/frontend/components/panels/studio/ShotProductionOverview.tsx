@@ -199,15 +199,20 @@ export function ShotProductionOverview({
           </Button>
         ) : null}
         {selected ? (
+          // 1201 候选门 重掷解挡:image 镜照旧可掷;video 镜(在役在)也放行
+          // ——新片落待审候选,在役不动(design §6);无首帧才禁用。
           <Button
             size="sm"
             variant="outline"
             data-shot-h3-regen
-            disabled={h3RegenShotId === selected.id || selected.mediaRef?.kind !== "image"}
+            disabled={h3RegenShotId === selected.id
+              || !((selected.mediaRef?.kind === "image" || selected.mediaRef?.kind === "video") && selected.mediaRef.path)}
             title={
               selected.mediaRef?.kind === "image"
-                ? "MiniMax H3 重生成本镜真视频(960P 约 18-21 分钟;旧片留档候选,可回选)"
-                : "本镜缺少首帧画面,先在分镜面板生成帧图"
+                ? "MiniMax H3 重生成本镜真视频(960P 约 18-21 分钟;产物先落待审候选,人审通过才替换在役)"
+                : selected.mediaRef?.kind === "video"
+                  ? "重掷将生成新待审候选;在役片保持不动,人审通过后才替换(首帧按定稿图重锚)"
+                  : "本镜缺少首帧画面,先在分镜面板生成帧图"
             }
             onClick={() => {
               const shot = selected;

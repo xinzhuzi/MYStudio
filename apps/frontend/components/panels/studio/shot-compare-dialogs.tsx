@@ -12,12 +12,16 @@
  * =分镜 keyframes(图)与 videoCandidates(单镜视频);兄弟落位分镜面板目录。
  */
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { ABCompare } from "@/components/ui/ab-compare";
 import { ABVideoCompare, type ABVideoMeta } from "@/components/ui/ab-video-compare";
+import { ImagePreviewModal } from "@/components/ui/media-preview-modal";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { toPreviewSrc } from "@/lib/media/preview-src";
 import { effectiveKeyframes } from "@/lib/studio/keyframes";
+import { videoChecklistRequiredKeys } from "@/lib/studio/storyboard-video-review-gate";
 import type { StoryboardItem } from "@/types/studio";
 import type { VideoCandidate } from "@/types/studio-production-types";
 
@@ -224,4 +228,278 @@ export function shotCompareAvailability(
     ? history.some((candidate) => candidate.filePath !== currentPath) || history.length >= 2
     : history.length >= 2;
   return { frames: frames.length >= 2, video: Boolean(currentPath) && hasPrevious };
+}
+
+/** 审片弹窗(1201 候选门,design §7.2):当前版 vs 待审候选对比(ABVideoCompare
+ *  逐时点滑帘,probeVideo 桥注入照 ShotVideoCompareDialog 同款)/在役不在=单源
+ *  video;机检行(帧数/音轨/可解码+「机检不含台词」恒显,AC12);六项清单
+ *  (画外项仅画外镜显示,shotDialogueChannels 判据真源经 videoChecklistRequiredKeys
+ *  单一出处);通过提升(适用项全勾才 enable)/驳回(原因必填);未检候选挂载时
+ *  自动补跑一次机检(自愈);截帧放大=extract 指定时刻单帧进 ImagePreviewModal
+ *  (滚轮缩放)——看不清就能审。 */
+export function ShotCandidateReviewDialog({
+  projectId,
+  storyboard,
+  candidate,
+  open,
+  onClose,
+  onReviewVideo,
+  onRestoreVideo,
+  onAutoMachineCheck,
+}: {
+  projectId?: string;
+  storyboard: StoryboardItem;
+  candidate: VideoCandidate;
+  open: boolean;
+  onClose: () => void;
+  onReviewVideo?: (storyboardId: string, input: {
+    candidateId: string;
+    status: "approved" | "rejected";
+    checklist: { offscreenNoTalkingMouth: boolean; peopleCountCorrect: boolean; handsNormal: boolean; propsCountCorrect: boolean; noFakeText: boolean; dialogueAligned: boolean };
+    reasons: string[];
+    evidencePath?: string;
+  }) => Promise<void>;
+  onRestoreVideo?: (storyboardId: string, candidateId: string) => Promise<void>;
+  onAutoMachineCheck?: (candidateId: string) => Promise<unknown>;
+}) {
+  const [checklist, setChecklist] = useState({
+    offscreenNoTalkingMouth: false,
+    peopleCountCorrect: false,
+    handsNormal: false,
+    propsCountCorrect: false,
+    noFakeText: false,
+    dialogueAligned: false,
+  });
+  const [rejectReason, setRejectReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [previewFrameUrl, setPreviewFrameUrl] = useState<string | null>(null);
+  const [extractTimestamp, setExtractTimestamp] = useState(0);
+  const machineCheck = candidate.meta?.machineCheck as
+    | { status?: string; issues?: string[]; frameCount?: number; expectedFrameCount?: number; frameCountEstimated?: boolean; hasAudio?: boolean; decodable?: boolean }
+    | undefined;
+  const requiredKeys = useMemo(() => videoChecklistRequiredKeys(storyboard.lines), [storyboard.lines]);
+  const offscreenApplicable = requiredKeys.includes("offscreenNoTalkingMouth");
+  const allChecked = requiredKeys.every((key) => checklist[key]);
+
+  const probeVideo = useCallback(
+    (url: string): Promise<ABVideoMeta | null> => {
+      if (!projectId) return Promise.resolve(null);
+      const bridge = typeof window !== "undefined" ? window.shotKeyframes : undefined;
+      if (!bridge || !url.startsWith("project-file://")) return Promise.resolve(null);
+      return bridge.probeVideo({ schemaVersion: 1, projectId, videoUrl: url }).then((reply) =>
+        reply.success
+          ? {
+              durationS: reply.durationS,
+              ...(reply.fps !== undefined ? { fps: reply.fps } : {}),
+              ...(reply.frameCount !== undefined
+                ? { frameCount: reply.frameCount, frameCountEstimated: reply.frameCountEstimated }
+                : {}),
+            }
+          : null,
+      );
+    },
+    [projectId],
+  );
+
+  // 未检候选挂载时自动补跑一次机检(自愈路,design §3;结果经 store setter 落候选行)
+  const autoCheckedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open || !onAutoMachineCheck) return;
+    if (machineCheck || autoCheckedFor.current === candidate.id) return;
+    autoCheckedFor.current = candidate.id;
+    void onAutoMachineCheck(candidate.id);
+  }, [open, onAutoMachineCheck, candidate.id, machineCheck]);
+
+  if (!open) return null;
+  const inServicePath = storyboard.mediaRef?.kind === "video" ? storyboard.mediaRef.path : undefined;
+  const candidatePath = candidate.filePath ?? "";
+
+  const extractFrame = async () => {
+    const bridge = typeof window !== "undefined" ? window.shotKeyframes : undefined;
+    if (!bridge || !projectId || !candidatePath.startsWith("project-file://")) return;
+    const reply = await bridge
+      .extract({
+        schemaVersion: 1,
+        projectId,
+        videoUrl: candidatePath,
+        relativeOutDir: `media/video-review-frames/review/${candidate.id}`,
+        fileStem: candidate.id,
+        mode: { kind: "single", timestampS: Math.max(0, extractTimestamp) },
+        maxWidth: 1280,
+      })
+      .catch(() => null);
+    const frameUrl = reply?.success ? reply.frames[0]?.url : undefined;
+    if (frameUrl) setPreviewFrameUrl(frameUrl);
+  };
+
+  const submit = async (status: "approved" | "rejected") => {
+    if (!onReviewVideo || busy) return;
+    setBusy(true);
+    try {
+      await onReviewVideo(storyboard.id, {
+        candidateId: candidate.id,
+        status,
+        checklist,
+        reasons: status === "rejected" ? [rejectReason.trim()] : [],
+      });
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <CompareOverlay
+      title={`S${String(storyboard.index).padStart(2, "0")} 审片:${candidate.state === "rejected" ? "已驳回候选" : candidate.state === "ready" ? "已审历史版" : "待审候选"}`}
+      onClose={onClose}
+    >
+      <div data-shot-candidate-review-dialog className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+          <span>候选:{candidatePath || "(无文件)"}</span>
+          <span data-machine-check
+            data-machine-check-status={machineCheck?.status ?? "unchecked"}
+            data-machine-check-frames={machineCheck?.frameCount !== undefined ? `${machineCheck.frameCount}${machineCheck.frameCountEstimated ? "(估)" : ""}/${machineCheck.expectedFrameCount ?? "不判"}` : "未检"}
+            data-machine-check-audio={machineCheck?.hasAudio === true ? "true" : machineCheck?.hasAudio === false ? "false" : "unknown"}
+            data-machine-check-decodable={machineCheck?.decodable === true ? "true" : machineCheck?.decodable === false ? "false" : "unknown"}
+          >
+            机检:{machineCheck?.status === "passed" ? "过" : machineCheck?.status === "failed" ? `未过(${(machineCheck.issues ?? []).length} 项)` : "未检"}
+            {machineCheck?.frameCount !== undefined ? ` 帧数 ${machineCheck.frameCount}${machineCheck.frameCountEstimated ? "(估)" : ""}/${machineCheck.expectedFrameCount ?? "不判"}` : ""}
+            {machineCheck?.hasAudio !== undefined ? ` 音轨${machineCheck.hasAudio ? "有" : "无"}` : ""}
+            {machineCheck?.decodable !== undefined ? ` 可解码${machineCheck.decodable ? "是" : "否"}` : ""}
+          </span>
+        </div>
+        <p className="text-xs text-muted-foreground" data-machine-check-no-dialogue="true">机检不含台词(台词对位请人耳听或用会话侧工具)</p>
+        {inServicePath ? (
+          <ABVideoCompare
+            urlA={toPreviewSrc(inServicePath)}
+            urlB={toPreviewSrc(candidatePath)}
+            labelA="当前版(已审)"
+            labelB="待审候选"
+            probeVideo={projectId ? probeVideo : undefined}
+            height={420}
+          />
+        ) : (
+          <video controls src={toPreviewSrc(candidatePath)} className="w-full" />
+        )}
+        <div className="flex items-center gap-2 text-xs">
+          <label htmlFor="shot-candidate-extract-t">截帧时刻(秒)</label>
+          <input
+            id="shot-candidate-extract-t"
+            type="number"
+            min={0}
+            step={0.5}
+            value={extractTimestamp}
+            onChange={(event) => setExtractTimestamp(Number(event.target.value) || 0)}
+            className="w-20 rounded border bg-background px-1 py-0.5"
+          />
+          <Button size="sm" variant="outline" onClick={() => void extractFrame()}>截帧放大</Button>
+        </div>
+        <div className="grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
+          {offscreenApplicable ? (
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                aria-label="画外镜无人张嘴"
+                checked={checklist.offscreenNoTalkingMouth}
+                onChange={(event) => setChecklist((prev) => ({ ...prev, offscreenNoTalkingMouth: event.target.checked }))}
+              />
+              画外镜无人张嘴
+            </label>
+          ) : null}
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              aria-label="人数正确"
+              checked={checklist.peopleCountCorrect}
+              onChange={(event) => setChecklist((prev) => ({ ...prev, peopleCountCorrect: event.target.checked }))}
+            />
+            人数正确
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              aria-label="手部正常"
+              checked={checklist.handsNormal}
+              onChange={(event) => setChecklist((prev) => ({ ...prev, handsNormal: event.target.checked }))}
+            />
+            手部正常
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              aria-label="道具数量正确"
+              checked={checklist.propsCountCorrect}
+              onChange={(event) => setChecklist((prev) => ({ ...prev, propsCountCorrect: event.target.checked }))}
+            />
+            道具数量正确
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              aria-label="无假字"
+              checked={checklist.noFakeText}
+              onChange={(event) => setChecklist((prev) => ({ ...prev, noFakeText: event.target.checked }))}
+            />
+            无假字
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              aria-label="台词对位"
+              checked={checklist.dialogueAligned}
+              onChange={(event) => setChecklist((prev) => ({ ...prev, dialogueAligned: event.target.checked }))}
+            />
+            台词对位
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Button
+            size="sm"
+            data-testid="shot-candidate-approve"
+            disabled={!allChecked || busy || candidate.state !== "pending-review"}
+            onClick={() => void submit("approved")}
+          >
+            通过提升
+          </Button>
+          <Textarea
+            aria-label="驳回原因"
+            rows={2}
+            placeholder="驳回必填原因(如:构图漂移:主体已不成近景)"
+            value={rejectReason}
+            onChange={(event) => setRejectReason(event.target.value)}
+            className="min-w-[240px] flex-1"
+          />
+          <Button
+            size="sm"
+            variant="destructive"
+            data-testid="shot-candidate-reject"
+            disabled={rejectReason.trim().length === 0 || busy || candidate.state !== "pending-review"}
+            onClick={() => void submit("rejected")}
+          >
+            驳回
+          </Button>
+          {candidate.state === "ready" && candidate.meta?.humanReview ? (
+            <Button
+              size="sm"
+              variant="outline"
+              data-testid="shot-candidate-restore"
+              disabled={!onRestoreVideo || busy}
+              onClick={() => {
+                void onRestoreVideo?.(storyboard.id, candidate.id);
+              }}
+            >
+              回退为在役
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {previewFrameUrl ? (
+        <ImagePreviewModal
+          imageUrl={toPreviewSrc(previewFrameUrl)}
+          isOpen
+          onClose={() => setPreviewFrameUrl(null)}
+        />
+      ) : null}
+    </CompareOverlay>
+  );
 }

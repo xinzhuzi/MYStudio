@@ -23,9 +23,11 @@ import type {
   HumanVisualReviewInput,
   StoryboardItem,
   StoryboardOrderedReference,
+  VideoCandidate,
 } from "@/types/studio";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
 import { ImagePreviewModal } from "@/components/ui/media-preview-modal";
+import { VideoPendingReviewSection } from "./video-pending-review-section";
 import { toPreviewSrc } from "@/lib/media/preview-src";
 
 type VisualContinuityReviewPanelProps = {
@@ -46,6 +48,18 @@ type VisualContinuityReviewPanelProps = {
     imageBase64: string;
     evidencePath?: string;
   }) => Promise<void>;
+  /** 1201 候选门「视频待审」区四件套:缺省(不传 videoCandidates)=区不渲染
+   *  (测试桩零波及);接到 store 的 videoCandidates + 两个审 action + projectId。 */
+  videoCandidates?: VideoCandidate[];
+  onReviewVideo?: (storyboardId: string, input: {
+    candidateId: string;
+    status: "approved" | "rejected";
+    checklist: { offscreenNoTalkingMouth: boolean; peopleCountCorrect: boolean; handsNormal: boolean; propsCountCorrect: boolean; noFakeText: boolean; dialogueAligned: boolean };
+    reasons: string[];
+    evidencePath?: string;
+  }) => Promise<void>;
+  onRestoreVideo?: (storyboardId: string, candidateId: string) => Promise<void>;
+  projectId?: string;
 };
 
 function hasCurrentVisualReview(storyboard: StoryboardItem) {
@@ -67,6 +81,10 @@ export function VisualContinuityReviewPanel({
   onReview,
   onReviewAsset,
   onReviewImage,
+  videoCandidates,
+  onReviewVideo,
+  onRestoreVideo,
+  projectId,
 }: VisualContinuityReviewPanelProps) {
   const ordered = useMemo(
     () => [...storyboards].sort((left, right) => left.index - right.index),
@@ -306,6 +324,15 @@ export function VisualContinuityReviewPanel({
         </div>
 
         <div className="space-y-3 rounded-lg border border-border bg-muted/60/60 p-3">
+          {videoCandidates ? (
+            <VideoPendingReviewSection
+              storyboards={ordered}
+              videoCandidates={videoCandidates}
+              projectId={projectId}
+              onReviewVideo={onReviewVideo}
+              onRestoreVideo={onRestoreVideo}
+            />
+          ) : null}
           <section aria-label="图片人审" className={cn(
             "rounded-md border px-2.5 py-2",
             selectedImageIssues.length

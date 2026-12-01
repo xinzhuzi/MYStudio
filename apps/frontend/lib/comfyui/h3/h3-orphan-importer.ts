@@ -7,6 +7,7 @@ import { getProjectFilesBridge } from "@/lib/bridge/project-files";
 import { buildProjectFileUrl, parseProjectFileUrl } from "@/lib/upscale/project-file-url";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import type { StoryboardItem } from "@/types/studio";
+import { runH3VideoCandidateMachineCheck, type MachineCheckDeps } from "./h3-video-machine-check";
 
 /** 消费器落盘根(comfy-bridge-writeback-consumer relativePath 前三段)。 */
 const H3_SHOTS_ROOT = "remotion/outputs/shots";
@@ -123,11 +124,14 @@ export async function scanH3OrphanVideos(input: {
  * 不动 mediaRef/h3DurationUs/h3AudioPolicy/audioMix(§14.3.3「设为当前」候令);不验内容(极简)。
  * 幂等:同 relativePath 候选已挂→skipped;坏文件名/镜不在册→skipped,零抛错。
  */
-export async function importH3OrphanVideos(input: {
-  projectId: string;
-  storyboards: StoryboardItem[];
-  files: H3OrphanFile[];
-}): Promise<{ imported: number; skipped: number }> {
+export async function importH3OrphanVideos(
+  input: {
+    projectId: string;
+    storyboards: StoryboardItem[];
+    files: H3OrphanFile[];
+  },
+  deps: { machineCheckDeps?: MachineCheckDeps } = {},
+): Promise<{ imported: number; skipped: number }> {
   let imported = 0;
   let skipped = 0;
   // 升序导入(镜→版本→时间戳):候选尾号随版本升,留档顺序=产物时间线
@@ -156,11 +160,12 @@ export async function importH3OrphanVideos(input: {
     const candidateNumber = store.videoCandidates.filter(
       (candidate) => candidate.provider === "h3-comfyui" && candidate.trackId === storyboard.trackId,
     ).length + 1;
+    const candidateId = `h3-${storyboard.id}-${candidateNumber}`;
     store.addVideoCandidate({
-      id: `h3-${storyboard.id}-${candidateNumber}`,
+      id: candidateId,
       trackId: storyboard.trackId,
       provider: "h3-comfyui",
-      state: "ready",
+      state: "pending-review", // 1201 候选门:导入=待审候选,人审通过才提升(R1 六入口同门)
       filePath: buildProjectFileUrl(input.projectId, file.relativePath),
       meta: {
         policy: match.policy,
@@ -170,6 +175,8 @@ export async function importH3OrphanVideos(input: {
       },
       createdAt: Number.isFinite(file.timestamp) && file.timestamp > 0 ? file.timestamp : Date.now(),
     });
+    // 1201 候选门:导入后机检(design §4 行 6;机检永不抛错,无需外层 catch)
+    await runH3VideoCandidateMachineCheck(candidateId, deps?.machineCheckDeps);
     imported += 1;
   }
   return { imported, skipped };

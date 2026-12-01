@@ -370,7 +370,7 @@ describe("章验收卡聚合(每 target 最新态;重启重算不编造)", () =>
     const card = buildChapterAcceptanceCard(CHAPTER_ID);
     expect(card.assets).toEqual({ total: 3, success: 2, failed: 1, failedNames: ["prop:青盐鞭"] });
     expect(card.derived).toEqual({ total: 1, success: 0, failed: 1, failedNames: ["derived:断臂散修:重伤"] });
-    expect(card.storyboard).toEqual({ totalShots: 2, videoReady: 0, humanReviewed: 2, ready: 1, unbound: 1, exceptions: 1 });
+    expect(card.storyboard).toEqual({ totalShots: 2, videoReady: 0, humanReviewed: 2, videoUnreviewed: 0, ready: 1, unbound: 1, exceptions: 1 });
     expect(card.staleCount).toBe(0); // 无台账=不误报(批6 存量兼容)
     expect(chapterAcceptanceAllGreen(card)).toBe(false);
   });
@@ -400,6 +400,58 @@ describe("章验收卡聚合(每 target 最新态;重启重算不编造)", () =>
     expect(chapterAcceptanceSummary(green)).toContain("人审 2/2");
   });
 
+  it("1201 视频人审门:在役 video 与 videoReview 失配镜 → videoUnreviewed≥1 拉红全绿、摘要含「视频人审」", () => {
+    useStudioStore.setState({
+      mediaTasks: [
+        mediaTask({ kind: "scriptAsset", targetId: "character:x", status: "success" }),
+        mediaTask({ kind: "derivedAssetImage", targetId: "derived:x:y", status: "success" }),
+      ] as never,
+      storyboards: [
+        { ...makeShot({ index: 1, video: true }), videoReview: {
+          status: "approved", reviewedAt: 1, contentSha256: "a".repeat(64), candidateId: "c1",
+          videoPath: "project-file://p1/old.mp4", checklist: {
+            offscreenNoTalkingMouth: true, peopleCountCorrect: true, handsNormal: true,
+            propsCountCorrect: true, noFakeText: true, dialogueAligned: true,
+          },
+        } },
+        makeShot({ index: 2, video: true }),
+      ] as never,
+    });
+    const card = buildChapterAcceptanceCard(CHAPTER_ID);
+    // 镜1 在役 path=local-image://videos/s1.mp4 与记录 videoPath 失配=未审
+    expect(card.storyboard.videoUnreviewed).toBeGreaterThanOrEqual(1);
+    expect(chapterAcceptanceAllGreen(card)).toBe(false);
+    expect(chapterAcceptanceSummary(card)).toContain("视频人审 ");
+  });
+
+  it("1201 存量零迁移:video 镜无记录=已审,videoUnreviewed=0 不拉红(AC6);仅 pending 候选无在役镜不阻塞(AC8)", () => {
+    useStudioStore.setState({
+      mediaTasks: [
+        mediaTask({ kind: "scriptAsset", targetId: "character:x", status: "success" }),
+        mediaTask({ kind: "derivedAssetImage", targetId: "derived:x:y", status: "success" }),
+      ] as never,
+      storyboards: [makeShot({ index: 1, video: true }), makeShot({ index: 2, video: true })] as never,
+    });
+    const card = buildChapterAcceptanceCard(CHAPTER_ID);
+    expect(card.storyboard.videoUnreviewed).toBe(0);
+    expect(chapterAcceptanceAllGreen(card)).toBe(true);
+    // 仅 pending 候选(无在役)不进视频门
+    useStudioStore.setState((state) => ({
+      storyboards: [
+        ...state.storyboards,
+        { ...makeShot({ index: 3 }), mediaRef: undefined, videoDesc: "pending-only" },
+      ],
+      videoCandidates: [{
+        id: "h3-sb-3-1", trackId: "", provider: "h3-comfyui",
+        filePath: "project-file://p1/v.mp4",
+        meta: { policy: "ambient", storyboardId: "sb-3" },
+        state: "pending-review", createdAt: 1,
+      }],
+    } as never));
+    const pendingCard = buildChapterAcceptanceCard(CHAPTER_ID);
+    expect(pendingCard.storyboard.videoUnreviewed).toBe(0);
+  });
+
   it("全绿判定:零失败+零例外+零 stale+全镜视频就绪(1120 件二主口径;无分镜不算全绿)", () => {
     useStudioStore.setState({
       mediaTasks: [
@@ -425,7 +477,7 @@ describe("章验收卡聚合(每 target 最新态;重启重算不编造)", () =>
       storyboards: [makeShot({ index: 1, bound: true, reviewed: false }), makeShot({ index: 2, bound: true, reviewed: false })] as never,
     });
     const imageOnly = buildChapterAcceptanceCard(CHAPTER_ID);
-    expect(imageOnly.storyboard).toEqual({ totalShots: 2, videoReady: 0, humanReviewed: 0, ready: 2, unbound: 0, exceptions: 0 });
+    expect(imageOnly.storyboard).toEqual({ totalShots: 2, videoReady: 0, humanReviewed: 0, videoUnreviewed: 0, ready: 2, unbound: 0, exceptions: 0 });
     expect(chapterAcceptanceAllGreen(imageOnly)).toBe(false);
 
     // 混合(1 视频+1 图):videoReady=主计数,ready=中间态辅助(视频⇒有画面,2/2)
