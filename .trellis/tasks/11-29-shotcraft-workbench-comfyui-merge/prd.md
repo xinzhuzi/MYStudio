@@ -304,6 +304,20 @@ P1 源码落位与构建 → P2 画布内打开 → P3 素材喂入与双向翻�
   - **U-P6-2(候裁)**:job 记录 `succeeded` 但输出丢失时,队列该怎么判?可选:(α) enqueue 时核输出存在,缺则视同 stale 允许重渲(修产品,小改,同时修掉「记录说成功、产物没了」这个真缺陷);(β) 人工在产品 UI 里把 19 镜标 stale 后重跑(若有此入口);(γ) 不修,改用素材齐全的章做验收。**建议 α,但更正范围(1201 主会话查实后)**:α 不是「加一行 existsSync」——队列类(RemotionQueueOptions)不知道工作区根,job.outputPath 是相对路径(`outputs/shots/…`),解析在 executor 层;要核输出存在须给队列注入 `outputExists(relativePath)` 探针,改 options 契约 + 三处 already-succeeded 分支(shot/chapter/chapter-scene)+ IPC 装配 + 测试,且 1126 起有 already-succeeded 去重语义测试钉着。**属跨队列契约的功能改动,触及在役核心件,候用户明示后做**;此前主会话把它说成「小改」是未查清就下判断,已更正。
   - 代价提醒:α 落地后真跑 19 镜渲染仍是 GPU 实渲(hours 级量级,单镜耗时未实测——历史 job 的 createdAt=startedAt=completedAt 同毫秒,是写入回填非真实计时),须明示后发车。
 
+### 1201 晚:四项建议施工收车(工作流 dwfrun-e095379b)
+
+| 项 | 提交 | 独立评审 |
+|---|---|---|
+| U-P6-2 α 队列核输出存在(RemotionQueueOptions.outputExists 探针,三处 already-succeeded 分支核产物仍在;尺寸门 833 行撞 800 硬线→纯函数拆出) | 95ccce34a + 5436099fa | 两轮,过 |
+| U-P6-1(a) 呈现层(可读拒逐条清单进页面空态) | d5d8bf933 | 两轮,过 |
+| 缺口 A 章共享音频接线(handleWorkbenchOpen 在 buildWorkbenchMediaWhitelist 前填 chapterAudio) | ebc517c08 | 两轮,过 |
+| **P0 修订(评审抓出,此前五轮真机未定位)**:loader 把 open 动作的入队回执当宿主结果——真 sidecar `submit()` 回包是 `{id,kind,duplicate}` 无 ok/message,`d67f8a108` 加的 `if (!reply?.ok)` 真机上恒真→每次打开都抛「宿主拒绝」,比修前更糟;修=open 结果经上下文暂存回传并对号 openId(publishWorkbenchOpenFailure);音频缺件逐条降级;行为例 O1–O6、渲染例 R1、全链契约 E1/E2 | 49d5e9dc0 | 两轮,过 |
+
+- 离线全链验证(页面修复员):真 `bridge_actions.py` 进程内 + 真 loader(缺省真桥)+ 真宿主 `handleWorkbenchBridgeAction` 经 HTTP 全链 2/2 过。教训入错题集 TOOL-27(接线夹具禁手写回执)。
+- **机器门终态**:node --test my_nodes/web 174/174;vitest 门 63/63;tsc 0 错;产物契约 30/30;页面契约 11/11;build --check GREEN;eslint/design-lint 绿。
+- **打包更正**:工作流日志记「打包 exit=1」是 `/usr/bin/env VAR=… zsh script` 的退出码传法所致,**构建本体成功**(构建日志 20261201130011=本地 21:00;装机冒烟报告 21:04 通过);装机 asar 21:00 含全部最新修复(语义特征实核:publishWorkbenchOpenFailure×2、outputExists×3、readWorkbenchChapterAudio×2),时间晚于最后一笔代码提交 20:54。终验对象正确。
+- **候**:数据面重建(19 镜分镜渲染,GPU 实渲)与第六轮装机终验——等用户离开机器的空闲窗(工作流脚本级轮询,≤4h)。
+
 ### 其余代码缺口(主会话白名单内,本轮修)
 
 - 缺口 A:`refreshWorkbenchChapterAudio` 零调用——章共享音频(BGM/环境声)未接进工作台上下文。

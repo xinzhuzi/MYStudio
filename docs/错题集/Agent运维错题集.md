@@ -244,6 +244,7 @@
 | TOOL-24 | 用 `cp` 从备份还原文件后 Edit 工具拒写「读过之后文件被改过」:cp 刷新了 mtime,工具按 mtime 判新鲜度 | cp 类还原操作后先重读目标段再编辑(一次即可),不硬凑第二次编辑;凡按 mtime 判「读过之后被改」的工具,还原/外部触碰后都要重读 | 1201 台词通道役 research/pitfalls-1201.md |
 | TOOL-25 | `npm run typecheck` exit 254 `npm error enoent`:前置命令把 shell cwd 带回了仓库根,而 package.json 在 apps/ 下;本会话内 cwd 已被环境两次重置 | npm/vitest 恒 `cd <绝对路径>/apps &&` 起手,不信上一条命令执行后的 cwd(TOOL-01 cwd 持久化陷阱的第二形态:这次不是继承,是被重置) | 1201 台词通道役 research/pitfalls-1201.md(1201 续作三段) |
 | TOOL-26 | 提交按 implement.md File Map 路径收账,测试件漏登记→漏提交:Task 5 明确要求写的 h3-shot-video-workflow.test.ts(+51 行新用例)不在 File Map Modify 清单,随提交 9861abda6 漏收,长期滞留工作树 M 态 | 计划期把「写失败测试」步骤的目标测试件与实现件同权重登记进 File Map(漏登记=漏提交);收尾对账加一道交叉核:「implement.md 出现的每个测试件路径」×「该役提交清单」逐一对得上 | 1201 台词通道役 research/pitfalls-1201.md(1201 中段复验发现) |
+| TOOL-27 | 接线修复的契约例用手写假回执钉:U-P6-1(a) 给 loader 加「open 回执 ok:false 即抛 message」,契约例喂的是手写的 `{ok:false,message}`,全绿;而真 sidecar `submit()` 回包是 `{id,kind,duplicate}`——根本没有 ok/message 字段。真机上 `reply?.ok` 恒 undefined → `!undefined` 恒真 → **每次打开都抛「宿主拒绝」**,把「静默空态」变成「必然报错」,比修之前更糟;靠工作流页面修复员离线把真 sidecar 进程+真 loader+真宿主接成一条链才拦住,未进包 | 接线型改动(桥/IPC/回执形状)的测试夹具**禁手写回执**——要么 import 真生产者(bridge_actions.py 的 submit / preload 的暴露面)生成回执,要么离线把真系统三方接成链跑;契约例的夹具形状就是被测物的盲区(TOOL-20 同根,这是它的「假回执」变体);另外:回执 ≠ 结果——动作入队回执只说「收到了」,open 的真实结果要经上下文暂存回传并对号请求 id |
 
 ---
 
