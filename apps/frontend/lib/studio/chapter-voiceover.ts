@@ -5,6 +5,64 @@ import type { StudioSourceIdentity } from "@/types/studio";
 const NARRATOR_LABELS = new Set(["旁白", "vo", "画外音", "解说"]);
 const EMPTY_SPEECH = new Set(["", "—", "-", "无", "无台词", "无对白"]);
 
+/** 两层共用的「标签/正文」切分(12-01 R1,单一判定源的第一块地基)。
+ * 规则(design「通道判定规则·切分」):首个冒号前的整串为标签候选(上限 64 字,
+ * 允许尾部一个括注内含任意字符);剥尾部括注后的 core 含句读(。！？，“”「」)
+ * =无标签旁白。无标签(无冒号、超长、括注外句读)= { text:整行 }。
+ * 注:冒号后允许空正文(`(.*)`,与现行 parseStoryboardSpeech 口径一致)——
+ * 「旁白：」+空 token 的占位台词兜底依赖它;design 字面 `(.+)` 会打破该口径,
+ * 见实施档「已知实现偏差(预记)」。 */
+export interface StoryboardSpeechLineSplit {
+  label?: string;
+  text: string;
+}
+
+const SPLIT_SPEECH_LINE_RE = /^([^：:]+)[：:](.*)$/;
+const TRAILING_PAREN_RE = /[（(【\[][^（）()【】\[\]]*[)）\]】]\s*$/;
+const SPEECH_PUNCT_RE = /[。！？，“”「」]/;
+/** 标签字数上限(带括注整串;超出=无标签)。 */
+const SPEECH_LABEL_MAX_CHARS = 64;
+
+export function splitStoryboardSpeechLine(line: string): StoryboardSpeechLineSplit {
+  const match = SPLIT_SPEECH_LINE_RE.exec(line.trim());
+  if (!match) return { text: line };
+  const candidate = match[1].trim();
+  if (candidate.length > SPEECH_LABEL_MAX_CHARS) return { text: line };
+  const core = candidate.replace(TRAILING_PAREN_RE, "").trim();
+  if (SPEECH_PUNCT_RE.test(core)) return { text: line };
+  return { label: candidate, text: match[2].trim() };
+}
+
+/** 台词通道:on=张嘴(口型同步);off=画外(旁白·内心独白·画外人声,无人张嘴)。
+ * 规则(design「通道判定规则·通道」):①标签(剥尾部括注前后)是精确旁白标签→off;
+ * ②标签含画外记法(OS/O.S./V.S./V.O./VO/VS,拉丁词区分大小写且须词边界;
+ * 转OS/画外/内心/独白)→off;③其余=张嘴行。
+ * 误伤方向安全:新记法漏认只会「多张嘴」不在本函数、错杀只会「少张嘴」。 */
+export type DialogueChannel = "on" | "off";
+
+/** 画外记法(拉丁词区分大小写、须词边界;中文词不限)。 */
+const OFFSCREEN_MARKER_RE =
+  /(?:^|[^A-Za-z])(?:O\.?S\.?|V\.?S\.?|V\.?O\.?|VO|VS)(?![A-Za-z])|转\s*OS|画外|内心|独白/;
+
+export function classifyDialogueChannel(label: string): DialogueChannel {
+  const candidate = label.trim();
+  const core = candidate.replace(TRAILING_PAREN_RE, "").trim();
+  if (isNarratorSpeaker(candidate) || isNarratorSpeaker(core)) return "off";
+  if (OFFSCREEN_MARKER_RE.test(candidate)) return "off";
+  return "on";
+}
+
+/** 旁白声线行(H3 提示词层分 narrator/offscreen 用,12-01 R1):标签剥尾部括注后
+ * 是精确旁白标签(旁白/vo/画外音/解说),或以 V.S. 开头。off 通道内:
+ * 本函数为真→narrator(旁白声线);为假→offscreen(画外角色声,声线仍走选声层)。 */
+const NARRATOR_VOICED_PREFIX_RE = /^V\.?S\.?/;
+
+export function isNarratorVoicedLabel(label: string): boolean {
+  const candidate = label.trim();
+  const core = candidate.replace(TRAILING_PAREN_RE, "").trim();
+  return isNarratorSpeaker(candidate) || isNarratorSpeaker(core) || NARRATOR_VOICED_PREFIX_RE.test(candidate);
+}
+
 export interface VoiceoverCharacterIdentity {
   characterId: string;
   name: string;
@@ -216,10 +274,13 @@ export function parseStoryboardSpeech(lines: string | undefined, description: st
   const parts: { speaker: string; line: string }[] = [];
   for (const line of raw.split(/\r?\n/).map((value) => value.trim()).filter(Boolean)) {
     // A label occupies the start of a line; colons in its body remain speech.
-    const match = line.match(/^([^:：。！？，“”「」]{1,64})[:：](.*)$/);
-    if (match) parts.push({ speaker: match[1].trim(), line: match[2].trim() });
-    else if (parts.length) parts[parts.length - 1].line += ` ${line}`;
-    else parts.push({ speaker: "旁白", line });
+    // 12-01 R1:标签/正文切分收编到两层共用的 splitStoryboardSpeechLine
+    // (续行、空台词判定与身份校验一字不动;唯一口径变化=括注内含句读也算标签,
+    // 库内仅首章 S01/S07 两行,见 design 兼容②)。
+    const split = splitStoryboardSpeechLine(line);
+    if (split.label !== undefined) parts.push({ speaker: split.label, line: split.text });
+    else if (parts.length) parts[parts.length - 1].line += ` ${split.text}`;
+    else parts.push({ speaker: "旁白", line: split.text });
   }
   if (parts.length === 1 && EMPTY_SPEECH.has(parts[0].line)) return [buildNarration(description)];
   if (parts.length > 1 && parts.some((part) => EMPTY_SPEECH.has(part.line))) {
@@ -234,7 +295,12 @@ export function assertStoryboardSpeech(input: {
   speechUtterances?: StoryboardSpeechUtterance[]; speechSpeakerFallback?: "narrator";
 }, characters?: VoiceoverCharacterIdentity[]): void {
   const parts = input.speechUtterances;
-  const raw = input.lines?.trim() && /^([^:：。！？，“”「」]{1,64})[:：]/m.test(input.lines) ? parseStoryboardSpeech(input.lines, input.ttsSpokenText ?? "") : undefined;
+  // 12-01 R1:「行有标签」判定收编到两层共用的 splitStoryboardSpeechLine(逐行判,
+  // 与 parseStoryboardSpeech 同一切分口径,不再维护第二份内联正则)。
+  const hasLabelledLine = (input.lines ?? "")
+    .split(/\r?\n/)
+    .some((value) => splitStoryboardSpeechLine(value.trim()).label !== undefined);
+  const raw = input.lines?.trim() && hasLabelledLine ? parseStoryboardSpeech(input.lines, input.ttsSpokenText ?? "") : undefined;
   if (!parts) {
     if (raw && raw.length > 1) throw new Error("混合声音缺少 speechUtterances");
     if (raw && characters) {

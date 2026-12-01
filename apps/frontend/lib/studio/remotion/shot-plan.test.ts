@@ -9,6 +9,7 @@ import {
 import { createRemotionAudioBindingFingerprint } from "./remotion-audio-fingerprint";
 import {
   compileRemotionShotPlan,
+  H3_MIX_VOLUME,
   projectStoryboardShotCompositionProps,
   validateRemotionShotHumanApproval,
   validateRemotionShotPlan,
@@ -412,6 +413,71 @@ describe("Remotion shot plan compiler", () => {
   it("requires current-revision human approval when the first chapter policy is enabled", async () => {
     const result = await compileRemotionShotPlan({ ...await input(), requireHumanApproval: true });
     expectIssue(result, "$.storyboard.visualReview");
+  });
+
+  // ── 1201 R7:张嘴+旁白同镜(mixed 档+存盘政策 full)片内台词不被压低 ──
+  describe("dialogueBaked(1201 混音计划)", () => {
+    async function videoPlanInput(
+      audioMix: "h3-baked" | "tts-stack" | "mixed",
+      h3AudioPolicy?: "full" | "ambient",
+    ) {
+      const planInput = await input();
+      planInput.storyboard.mediaRef = { kind: "video", path: "videos/shot-001.mp4", contentSha256: TEST_SHA_A };
+      planInput.storyboard.audioMix = audioMix;
+      planInput.storyboard.h3DurationUs = 5_166_666;
+      if (h3AudioPolicy) planInput.storyboard.h3AudioPolicy = h3AudioPolicy;
+      return planInput;
+    }
+
+    it("mixed+full→投影视频音量 1、muted:false、voice 音频夹在场", async () => {
+      const compiled = await compileRemotionShotPlan(await videoPlanInput("mixed", "full"));
+      expect(compiled.success).toBe(true);
+      if (!compiled.success) return;
+      const projected = projectStoryboardShotCompositionProps(compiled.value, () => MEDIA_URL);
+      expect(projected.success).toBe(true);
+      if (!projected.success) return;
+      expect(projected.value.visualClips[0]).toMatchObject({ muted: false, volume: 1 });
+      expect(projected.value.audioClips.some((clip) => clip.kind === "voice")).toBe(true);
+    });
+
+    it("mixed+ambient→音量 H3_MIX_VOLUME(现状不变)", async () => {
+      const compiled = await compileRemotionShotPlan(await videoPlanInput("mixed", "ambient"));
+      expect(compiled.success).toBe(true);
+      if (!compiled.success) return;
+      const projected = projectStoryboardShotCompositionProps(compiled.value, () => MEDIA_URL);
+      expect(projected.success).toBe(true);
+      if (!projected.success) return;
+      expect(projected.value.visualClips[0]).toMatchObject({ muted: false, volume: H3_MIX_VOLUME });
+    });
+
+    it("compileRemotionShotPlan 仅在 video+full 写 dialogueBaked:true(否则不写键)", async () => {
+      const videoFull = await compileRemotionShotPlan(await videoPlanInput("mixed", "full"));
+      expect(videoFull.success && videoFull.value.dialogueBaked).toBe(true);
+      const videoAmbient = await compileRemotionShotPlan(await videoPlanInput("mixed", "ambient"));
+      expect(videoAmbient.success && "dialogueBaked" in videoAmbient.value).toBe(false);
+      const imageFull = await input();
+      imageFull.storyboard.h3AudioPolicy = "full"; // 静图:visualKind!=="video" 不写键
+      const imageFullResult = await compileRemotionShotPlan(imageFull);
+      expect(imageFullResult.success && "dialogueBaked" in imageFullResult.value).toBe(false);
+      const videoNoPolicy = await compileRemotionShotPlan(await videoPlanInput("mixed"));
+      expect(videoNoPolicy.success && "dialogueBaked" in videoNoPolicy.value).toBe(false);
+    });
+
+    it("校验接受 dialogueBaked 为布尔或 undefined,非布尔拒;true 计划哈希重算一致", async () => {
+      const bakedPlan = await compileRemotionShotPlan(await videoPlanInput("mixed", "full"));
+      expect(bakedPlan.success).toBe(true);
+      if (!bakedPlan.success) return;
+      expect((await validateRemotionShotPlan(structuredClone(bakedPlan.value))).success).toBe(true);
+
+      const plainPlan = await compileRemotionShotPlan(await videoPlanInput("mixed", "ambient"));
+      expect(plainPlan.success).toBe(true);
+      if (!plainPlan.success) return;
+      // false=布尔,合法;该形态哈希输入不含该键,与无键计划一致
+      const falsePlan = { ...structuredClone(plainPlan.value), dialogueBaked: false };
+      expect((await validateRemotionShotPlan(falsePlan)).success).toBe(true);
+      // 非布尔=拒
+      expectIssue(await validateRemotionShotPlan({ ...structuredClone(plainPlan.value), dialogueBaked: "yes" }), "$.dialogueBaked");
+    });
   });
 
   it("binds the first-chapter approval receipt to project, chapter, shot and revision", () => {

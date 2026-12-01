@@ -1,4 +1,9 @@
-import { isNarratorSpeaker, normalizeTtsSpokenText } from "@/lib/studio/chapter-voiceover";
+import {
+  classifyDialogueChannel,
+  isNarratorVoicedLabel,
+  normalizeTtsSpokenText,
+  splitStoryboardSpeechLine,
+} from "@/lib/studio/chapter-voiceover";
 
 export type H3AudioPolicy = "ambient" | "full" | "bare";
 
@@ -47,20 +52,36 @@ export interface DialogueLine {
   text: string;
 }
 
-/** 统一旁白判定源拆行:台词列 lines 是唯一真源,角色/旁白归属在此单点裁决
- * (design.md 技术设计二)。口径=chapter-voiceover 宽集(旁白/vo/画外音/解说)
- * + 无冒号整行=旁白;角色行=有冒号且说话人非旁白标签。 */
-export function splitDialogueLines(lines?: string): {
+/** 统一通道判定源拆行(12-01 R1/R2):台词列 lines 是唯一真源,张嘴/画外角色声/
+ * 旁白三类归属在此单点裁决——判定只经 chapter-voiceover 的
+ * splitStoryboardSpeechLine + classifyDialogueChannel + isNarratorVoicedLabel,
+ * 不另立旁白集。character=张嘴行(语义收窄:不再含画外角色声行);
+ * offscreen=带角色名的画外行(OS/画外/内心,不张嘴、不进提示词);
+ * narrator=旁白行(精确旁白标签、旁白（情绪）、V.S.、无冒号整行)。 */
+export interface SplitDialogueLines {
   character: DialogueLine[];
+  offscreen: DialogueLine[];
   narrator: DialogueLine[];
-} {
+}
+
+export function splitDialogueLines(lines?: string): SplitDialogueLines {
   const character: DialogueLine[] = [];
+  const offscreen: DialogueLine[] = [];
   const narrator: DialogueLine[] = [];
   for (const line of parseDialogueLines(lines)) {
-    if (line.narrator) narrator.push({ speaker: line.speaker, text: line.text });
-    else character.push({ speaker: line.speaker, text: line.text });
+    const entry = { speaker: line.speaker, text: line.text };
+    if (line.narrator) narrator.push(entry);
+    else if (line.offscreen) offscreen.push(entry);
+    else character.push(entry);
   }
-  return { character, narrator };
+  return { character, offscreen, narrator };
+}
+
+/** 逐镜通道构成(12-01 落账分档与派发门的计数源):on=张嘴行数、
+ * offscreen=画外角色声行数、narrator=旁白行数。 */
+export function shotDialogueChannels(lines?: string): { on: number; offscreen: number; narrator: number } {
+  const split = splitDialogueLines(lines);
+  return { on: split.character.length, offscreen: split.offscreen.length, narrator: split.narrator.length };
 }
 
 /** 逐镜音频政策(10-11 音频分工 R3a):有角色行→"full"(台词烧镜内+口型),
@@ -113,18 +134,27 @@ export function mapH3CameraMove(value?: string): string {
   return raw;
 }
 
-function parseDialogueLines(lines?: string): Array<{ speaker: string; text: string; narrator: boolean }> {
+function parseDialogueLines(lines?: string): Array<{ speaker: string; text: string; narrator: boolean; offscreen: boolean }> {
   return (lines ?? "")
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      const match = /^([^：:]+)[：:](.+)$/.exec(line);
-      if (!match) return { speaker: "", text: line, narrator: true };
-      const speaker = match[1].trim();
-      // 10-11 统一判定源:无冒号整行=旁白 + 旁白标签宽集(旁白/vo/画外音/解说),
-      // 与 chapter-voiceover.isNarratorSpeaker 同口径。
-      return { speaker, text: match[2].trim(), narrator: speaker === "" || isNarratorSpeaker(speaker) };
+      // 12-01 单一判定源:标签/正文切分与通道判定全走 chapter-voiceover
+      // (splitStoryboardSpeechLine + classifyDialogueChannel),本层不另立正则;
+      // 无标签整行=旁白(不变),off 通道内再按 isNarratorVoicedLabel 分
+      // narrator(旁白声线)/offscreen(画外角色声)。
+      const split = splitStoryboardSpeechLine(line);
+      if (split.label === undefined) return { speaker: "", text: split.text, narrator: true, offscreen: false };
+      // 空正文的「标签：」在本层=无标签旁白(1201 主代理裁定 A 案):不算张嘴行、政策
+      // ambient、不进 <d>;narrator 文本取空串(不念标签,混合镜的旁白拼接不混入标签
+      // 字样)。共享切分保留 `(.*)` 是为选声层「旁白：」占位兜底(其兜底依赖空正文),
+      // 空正文的通道语义归各层自己解释——切分仍只有 chapter-voiceover 一处。
+      if (split.text === "") return { speaker: "", text: "", narrator: true, offscreen: false };
+      const channel = classifyDialogueChannel(split.label);
+      if (channel === "on") return { speaker: split.label, text: split.text, narrator: false, offscreen: false };
+      const narratorVoiced = isNarratorVoicedLabel(split.label);
+      return { speaker: split.label, text: split.text, narrator: narratorVoiced, offscreen: !narratorVoiced };
     });
 }
 

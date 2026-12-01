@@ -121,6 +121,22 @@ describe("resolveShotAudioRefMaterial(物料自动配置管线第 4 段)", () =>
     expect(readSourceB64).not.toHaveBeenCalled();
   });
 
+  // 1201 AC11 在途任务路由回归:OS 记法(库内 7,478 镜形态)经通道判定收窄后
+  // 不再算张嘴镜——AudioLock 不喂、声线仍归选声层(角色本人),政策=画外回退。
+  it("OS 记法镜(晏燎（OS、涩）)→画外镜回退:audioRef undefined+标注,依赖零调用", async () => {
+    const resolveInputFingerprint = vi.fn();
+    const readSourceB64 = vi.fn();
+    const result = await resolveShotAudioRefMaterial({
+      shot: { id: "sb-os", lines: "晏燎（OS、涩）：乙。", shotAudioBindings: [voiceBinding({ ttsInputFingerprint: "fp-current" })] },
+      resolveInputFingerprint,
+      readSourceB64,
+    });
+    expect(result.audioRef).toBeUndefined();
+    expect(result.sourceNote).toContain("画外镜回退");
+    expect(resolveInputFingerprint).not.toHaveBeenCalled();
+    expect(readSourceB64).not.toHaveBeenCalled();
+  });
+
   it("audioRefFileName=ASCII 净化(引擎 upload 按文件名落 input 目录)", () => {
     expect(audioRefFileName("sb-3")).toBe("h3-ref-sb-3.wav");
     expect(audioRefFileName("镜#03")).toBe("h3-ref---03.wav");

@@ -24,6 +24,9 @@ import {
 } from "@/lib/comfyui/h3/h3-shot-video-workflow";
 import { batchDispatchableH3Recipes, type H3ResolutionTier } from "@/lib/comfyui/h3/h3-workflow-recipes";
 import { dialogueAudioPolicy } from "@/lib/comfyui/h3/h3-shot-prompt";
+import { ensureShotH3DescEn } from "@/lib/comfyui/h3/h3-desc-en";
+import { storyboardH3DispatchIssues } from "@/lib/comfyui/h3/h3-dispatch-gate";
+import { defaultEnsureDeps } from "./h3-desc-en-runtime";
 import { resolveShotAudioRefMaterial } from "@/lib/comfyui/h3/h3-shot-audio-material";
 import { comfySidecarJson, comfyImageUrlToB64, persistComfyVideosFromResult, requestComfyEngineFree, type ComfyExecuteJobReply } from "@/lib/comfyui/comfy/comfy-execute";
 import { createStoryboardTtsInputFingerprint, runStoryboardTtsGeneration } from "@/lib/studio/storyboard-tts-runner";
@@ -477,6 +480,12 @@ export async function runStoryboardH3ShotVideoStep(input: {
   // 1125 内容对账:批准绑定图片字节——同路径换图/旁路覆写在发车前现形。
   const contentIssue = (await verifyStoryboardImageBytes(latestShot, firstFrameB64))[0];
   if (contentIssue) throw new Error(contentIssue);
+  // 12-01 派发门(R5,implement.md Task 4 Step 5):缺英译先自动翻译一次落字段,
+  // 再过「张嘴+画外角色声同镜」与「英译物料缺失/过期」两判据;任一不过=零引擎
+  // 入队直接抛(批量记失败进既有失败分类;位置=字节对账之后、组装之前)。
+  const withEn = await ensureShotH3DescEn(latestShot, defaultEnsureDeps());
+  const dispatchIssues = storyboardH3DispatchIssues(withEn);
+  if (dispatchIssues.length > 0) throw new Error(dispatchIssues[0]!);
   // 1112 三采:AR 阶梯推导需要首帧像素宽高(纯函数解 PNG/JPEG 头)。旧配方
   // 忽略尺寸;三采族解不出(非 PNG/JPEG/损坏头)由分派器的字段门拒派发。
   const frameSize = parseImageSizeFromB64(firstFrameB64);
@@ -494,10 +503,10 @@ export async function runStoryboardH3ShotVideoStep(input: {
     }
   }
   const assembled = buildShotH3ApiWorkflowForRecipe(input.recipeId ?? DEFAULT_H3_RECIPE_ID, {
-    shot,
+    shot: withEn,
     chapterId: shot.episodeId,
     chapterLabel: chapter?.title || shot.episodeId,
-    policy: dialogueAudioPolicy(shot.lines),
+    policy: dialogueAudioPolicy(withEn.lines),
     voiceMood: shot.emotion,
     originProjectId: input.originProjectId,
     firstFrameB64,
@@ -539,8 +548,8 @@ export async function runStoryboardH3ShotVideoStep(input: {
       originProjectId: input.originProjectId,
       onJobId: input.onJobId,
       persistOnComplete: true,
-      shot,
-      policy: dialogueAudioPolicy(shot.lines),
+      shot: withEn,
+      policy: dialogueAudioPolicy(withEn.lines),
     }));
   } else {
     ({ directLanded } = await executeShotWorkflow({
@@ -551,8 +560,8 @@ export async function runStoryboardH3ShotVideoStep(input: {
       originProjectId: input.originProjectId,
       onJobId: input.onJobId,
       persistOnComplete: true,
-      shot,
-      policy: dialogueAudioPolicy(shot.lines),
+      shot: withEn,
+      policy: dialogueAudioPolicy(withEn.lines),
     }));
   }
   // 1115 fire F2②:远端直落即判 landed(片已入库+分镜已挂);回收窗只作本地收件箱

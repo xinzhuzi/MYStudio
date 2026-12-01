@@ -8,6 +8,7 @@ import {
   extractPlannedDialogueTexts,
   externalNarratorSpokenText,
   mapH3CameraMove,
+  shotDialogueChannels,
   splitDialogueLines,
   verifyPlannedTextVerbatim,
 } from "./h3-shot-prompt";
@@ -26,6 +27,43 @@ describe("统一旁白判定源拆行", () => {
     for (const line of ["解说：大战将起", "vo：低语", "画外音：风声"]) {
       expect(splitDialogueLines(line).narrator).toHaveLength(1);
     }
+  });
+});
+
+describe("三类拆行与通道(12-01-dialogue-audio-architecture R1/R2)", () => {
+  it("splitDialogueLines 三类:张嘴→character、OS/画外角色声→offscreen、旁白→narrator", () => {
+    const split = splitDialogueLines("旁白：甲\n晏燎（OS、涩）：乙\n赵四（冷笑）：丙");
+    expect(split.character).toEqual([{ speaker: "赵四（冷笑）", text: "丙" }]);
+    expect(split.offscreen).toEqual([{ speaker: "晏燎（OS、涩）", text: "乙" }]);
+    expect(split.narrator).toEqual([{ speaker: "旁白", text: "甲" }]);
+  });
+  it("dialogueAudioPolicy:OS 画外角色声行→ambient(不张嘴)", () => {
+    expect(dialogueAudioPolicy("晏燎（OS、涩）：乙")).toBe("ambient");
+  });
+  it("dialogueAudioPolicy:旁白（情绪） 行→ambient(此前精确匹配漏判)", () => {
+    expect(dialogueAudioPolicy("旁白（平叙沉郁）：乙")).toBe("ambient");
+  });
+  it("externalNarratorSpokenText:full 镜只取 narrator 行;纯画外镜(ambient)恒全文", () => {
+    expect(externalNarratorSpokenText("赵四（冷笑）：丙\n晏燎（OS、涩）：乙\n旁白：甲", "全文")).toBe("甲");
+    expect(externalNarratorSpokenText("晏燎（OS、涩）：乙", "全文")).toBe("全文");
+  });
+  it("shotDialogueChannels 三类计数(on/offscreen/narrator)", () => {
+    expect(shotDialogueChannels("旁白：甲\n晏燎（OS、涩）：乙\n赵四（冷笑）：丙\n灰役（画外、失真）：丁\n无冒号整行"))
+      .toEqual({ on: 1, offscreen: 2, narrator: 2 });
+  });
+  it("full 政策 renderDialogue:画外角色声行不进 <d> 块", () => {
+    const r = buildShotH3Prompt({ videoDesc: "对峙", lines: "赵四（冷笑）：丙\n晏燎（OS、涩）：乙", durationSec: 6 }, "full");
+    expect(r.prompt).toContain("<d>[Chinese] 丙</d>");
+    expect(r.prompt).not.toContain("乙");
+  });
+  it("空正文「标签：」=无标签旁白:不当张嘴行、不念标签、政策 ambient、不出空 <d> 块", () => {
+    expect(splitDialogueLines("赵四：")).toEqual({ character: [], offscreen: [], narrator: [{ speaker: "", text: "" }] });
+    expect(dialogueAudioPolicy("赵四：")).toBe("ambient");
+    const r = buildShotH3Prompt({ videoDesc: "对峙", lines: "赵四：", durationSec: 6 }, "full");
+    expect(r.prompt).not.toContain("<d>");
+    expect(r.prompt).toContain("No dialogue in this clip; the characters' lips stay closed.");
+    // 混合镜的外挂旁白拼接不混入标签字样
+    expect(externalNarratorSpokenText("赵四（冷笑）：丙\n旁白：", "全文")).not.toContain("旁白：");
   });
 });
 

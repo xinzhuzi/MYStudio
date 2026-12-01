@@ -55,6 +55,9 @@ export interface RemotionShotPlanV1 {
   visualKind: "image" | "video";
   /** 仅 video 镜有意义；缺省为 tts-stack。 */
   audioMix?: "h3-baked" | "tts-stack" | "mixed";
+  /** 1201 R7：mixed 档且存盘 h3AudioPolicy=full（片内烧了张嘴台词）时为 true——
+   *  混音投影据它保视频全音量 1.0（片内台词不被压到 H3_MIX_VOLUME）。 */
+  dialogueBaked?: boolean;
   /** H3 ffprobe 实测时长，单位微秒。 */
   h3DurationUs?: number;
   shot: RemotionShotDefinitionV2;
@@ -269,6 +272,9 @@ export async function compileRemotionShotPlan(
     ? storyboardH3DurationUs
     : undefined;
   const audioMix = visualKind === "video" ? input.storyboard.audioMix ?? "tts-stack" : undefined;
+  // 1201 R7：张嘴+旁白同镜——mixed 档且存盘政策 full（片内烧了张嘴台词）时进计划，
+  // 混音投影保视频全音量；仅 video+full 写键，其余形态不写（存量计划哈希零扰动）。
+  const dialogueBaked = visualKind === "video" && input.storyboard.h3AudioPolicy === "full";
 
   const planWithoutHash = {
     schemaVersion: 1 as const,
@@ -280,6 +286,7 @@ export async function compileRemotionShotPlan(
     renderSettings: input.renderSettings,
     visualKind,
     ...(audioMix ? { audioMix } : {}),
+    ...(dialogueBaked ? { dialogueBaked: true as const } : {}),
     ...(h3DurationUs !== undefined ? { h3DurationUs } : {}),
     shot: input.shot,
     ...(cinematic ? { cinematic } : {}),
@@ -292,6 +299,7 @@ export async function compileRemotionShotPlan(
     renderSettings: input.renderSettings,
     visualKind,
     ...(audioMix ? { audioMix } : {}),
+    ...(dialogueBaked ? { dialogueBaked: true as const } : {}),
     ...(h3DurationUs !== undefined ? { h3DurationUs } : {}),
     shot: input.shot,
     ...(cinematic ? { cinematic } : {}),
@@ -385,7 +393,9 @@ export function projectStoryboardShotCompositionProps(
           ...(plan.visualKind === "video"
             ? {
                 muted: audioMix === "tts-stack",
-                volume: audioMix === "mixed" ? H3_MIX_VOLUME : 1,
+                // 1201 R7：mixed 档里 dialogueBaked（片内烧了张嘴台词）保全音量，
+                // 其余 mixed 维持环境声电平；h3-baked/tts-stack 规则不变。
+                volume: audioMix === "mixed" ? (plan.dialogueBaked ? 1 : H3_MIX_VOLUME) : 1,
               }
             : { muted: true }),
         }],
@@ -419,6 +429,9 @@ export async function validateRemotionShotPlan(
   if (value.visualKind !== "image" && value.visualKind !== "video") issue(issues, "$.visualKind", "visualKind 无效");
   if (value.audioMix !== undefined && value.audioMix !== "h3-baked" && value.audioMix !== "tts-stack" && value.audioMix !== "mixed") {
     issue(issues, "$.audioMix", "audioMix 无效");
+  }
+  if (value.dialogueBaked !== undefined && typeof value.dialogueBaked !== "boolean") {
+    issue(issues, "$.dialogueBaked", "dialogueBaked 必须是布尔或缺失");
   }
   if (value.h3DurationUs !== undefined && (typeof value.h3DurationUs !== "number" || !Number.isInteger(value.h3DurationUs) || value.h3DurationUs <= 0)) {
     issue(issues, "$.h3DurationUs", "h3DurationUs 必须是正整数微秒数");
@@ -474,6 +487,7 @@ export async function validateRemotionShotPlan(
     renderSettings: plan.renderSettings,
     visualKind: plan.visualKind,
     ...(plan.audioMix ? { audioMix: plan.audioMix } : {}),
+    ...(plan.dialogueBaked ? { dialogueBaked: plan.dialogueBaked } : {}),
     ...(plan.h3DurationUs !== undefined ? { h3DurationUs: plan.h3DurationUs } : {}),
     shot: plan.shot,
     ...(plan.cinematic ? { cinematic: plan.cinematic } : {}),

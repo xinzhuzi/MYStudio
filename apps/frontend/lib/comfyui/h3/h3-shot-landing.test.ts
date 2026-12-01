@@ -12,6 +12,7 @@ import {
   landH3ShotVideo,
   pairFireArchiveH3Videos,
   probeH3VideoDurationUs,
+  resolveLandingAudioMix,
   type FireArchiveMediaEntryInput,
 } from "@/lib/comfyui/h3/h3-shot-landing";
 import { useStudioStore } from "@/stores/studio/studio-store";
@@ -110,6 +111,44 @@ describe("landH3ShotVideo(落账正门,与消费器 defaultApplyVideoToStoryboar
 describe("probeH3VideoDurationUs(主进程探测降级)", () => {
   it("桥不可用(jsdom 无 studioRenderer)→null 不抛错", async () => {
     await expect(probeH3VideoDurationUs("project-file://p1/a.mp4")).resolves.toBeNull();
+  });
+});
+
+describe("resolveLandingAudioMix(1201 落账按通道分档)", () => {
+  it("只有张嘴行+full→h3-baked(既有口径不变)", () => {
+    expect(resolveLandingAudioMix({ lines: "独孤剑尘：台词。", audioMix: undefined }, "full")).toBe("h3-baked");
+  });
+
+  it("只有旁白行+ambient→mixed(环境声垫底+声线轨)", () => {
+    expect(resolveLandingAudioMix({ lines: "旁白：雨声压低。", audioMix: undefined }, "ambient")).toBe("mixed");
+  });
+
+  it("只有画外角色声行(OS)+ambient→mixed", () => {
+    expect(resolveLandingAudioMix({ lines: "晏燎（OS、涩）：乙。", audioMix: undefined }, "ambient")).toBe("mixed");
+  });
+
+  it("张嘴+旁白同镜+full→mixed(混音视频音量 1.0 由 shot-plan dialogueBaked 保)", () => {
+    expect(resolveLandingAudioMix({ lines: "赵四（冷笑）：丙。\n旁白：甲。", audioMix: undefined }, "full")).toBe("mixed");
+  });
+
+  it("无台词+ambient→undefined(缺省 tts-stack 语义不变)", () => {
+    expect(resolveLandingAudioMix({ lines: "", audioMix: undefined }, "ambient")).toBeUndefined();
+    expect(resolveLandingAudioMix({ lines: undefined, audioMix: undefined }, "ambient")).toBeUndefined();
+  });
+
+  it("已设 tts-stack→undefined 且落账后仍为 tts-stack(不覆写,10-27 Q6 口径不变)", () => {
+    expect(resolveLandingAudioMix({ lines: "独孤剑尘：台词。", audioMix: "tts-stack" }, "full")).toBeUndefined();
+    useStudioStore.setState({
+      storyboards: [shot({ id: "sb-tts", index: 9, audioMix: "tts-stack" })],
+      videoCandidates: [],
+    } as never, false);
+    landH3ShotVideo({
+      storyboardId: "sb-tts",
+      url: "project-file://p1/tts.mp4",
+      policy: "full",
+      bridgeItemId: 1,
+    });
+    expect(useStudioStore.getState().storyboards.find((item) => item.id === "sb-tts")?.audioMix).toBe("tts-stack");
   });
 });
 

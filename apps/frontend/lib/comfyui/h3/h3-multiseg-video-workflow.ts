@@ -3,6 +3,7 @@
 import multisegTemplateJson from "./templates/h3-multiseg-template.json";
 import multisegApiTemplateJson from "./templates/h3-multiseg-template.api.json";
 import { buildShotH3MultisegPrompt } from "./h3-shot-prompt";
+import { resolveShotH3DescEn } from "./h3-desc-en";
 import type { ShotH3ApiWorkflowInput, ShotH3ApiWorkflowResult } from "./h3-shot-video-workflow";
 import {
   type ApiGraph,
@@ -60,8 +61,11 @@ export function buildShotH3MultisegApiWorkflow(input: ShotH3ApiWorkflowInput): S
   const shot = input.shot;
   const description = shot.videoDesc.trim() || shot.prompt.trim();
   const durationSec = shot.durationTarget ?? shot.duration;
+  // 12-01 R5:英译物料有效→分段提示词描述段取英文(与 i2v/ref 真身同款;
+  // MyShot 标签仍中文 description)
+  const en = resolveShotH3DescEn(shot);
   const prompt = buildShotH3MultisegPrompt({
-    videoDesc: description,
+    videoDesc: en?.videoDesc ?? description,
     durationTarget: durationSec,
     lines: shot.lines,
     sound: shot.sound,

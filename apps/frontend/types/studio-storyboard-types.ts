@@ -202,6 +202,27 @@ export interface StoryboardAssetBinding {
   slot: number;
 }
 
+/**
+ * 12-01 台词通道任务 R4:分镜英文描述物料(H3 提示词描述段用,缺英译禁派发)。
+ * 可选顶层字段 `StoryboardItem.h3DescEn`,存量 undefined=缺;来源哈希绑定当前
+ * 中文画面描述(videoDesc 为空回退 prompt)与动作文本,中文一改即视为过期;
+ * 白名单式 storyboardSourceFingerprint 不含该字段——写它不改来源指纹、不标脏镜
+ * (同 sceneName/timeOfDay additive 先例)。纯函数族真源=lib/comfyui/h3/h3-desc-en.ts。
+ */
+export interface StoryboardH3DescEn {
+  /** 英文画面描述(源=videoDesc,为空回退 prompt)。 */
+  videoDesc: string;
+  /** 英文动作(源=shotSemantics.action 或 actionIn+actionOut;源为空=空串)。 */
+  action: string;
+  /** 中文源指纹 = sha256Text(JSON.stringify({ videoDesc, action }))(64 hex);
+   *  与当前中文源不匹配=物料过期,派发前须重译。 */
+  sourceSha256: string;
+  /** auto=应用内翻译一次即存;manual=用户手填。 */
+  origin: "auto" | "manual";
+  /** 写入时刻(毫秒)。 */
+  updatedAt: number;
+}
+
 export interface StoryboardItem extends StudioStaleEvidence, StudioSourceIdentity {
   id: string;
   episodeId: string;
@@ -231,6 +252,11 @@ export interface StoryboardItem extends StudioStaleEvidence, StudioSourceIdentit
   audioMix?: "h3-baked" | "tts-stack" | "mixed";
   /** H3 落片经 ffprobe 实测的时长，单位微秒。 */
   h3DurationUs?: number;
+  /**
+   * 12-01 R4:英文描述物料(英译+来源哈希+来源+时间)。缺省=缺,派发门拦截
+   * 并要求自动翻译;写入不进 sourceFingerprint、不标脏镜(见 StoryboardH3DescEn)。
+   */
+  h3DescEn?: StoryboardH3DescEn;
   /** 10-11 音频分工 R3c:H3 派发时该镜的音频政策(回写侧落值;缺省 ambient,
    *  旧数据零迁移)。供 mediaRef 分支语义/未来混音分档与诊断;adapter 放音
    *  判据不依赖它(provider+mediaRef kind 判定)。 */

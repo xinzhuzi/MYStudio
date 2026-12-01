@@ -152,6 +152,41 @@ describe("studio storyboard table messages", () => {
     expect(messages.system).toContain("17k+5");
   });
 
+  // ── 1201 R8:通道记法四种写法照剧本原文逐字照录 ──
+  it("hard-codes the dialogue channel notation rule (1201)", () => {
+    const messages = buildStoryboardTableMessages({
+      episodeId: "chapter-001",
+      scriptText: "第一场：夜，矿场。",
+    });
+    expect(messages.system).toContain("通道记法照剧本原文逐字照录");
+  });
+
+  it("forbids stripping OS/offscreen markers into plain emotion labels (1201)", () => {
+    const messages = buildStoryboardTableMessages({
+      episodeId: "chapter-001",
+      scriptText: "第一场：夜，矿场。",
+    });
+    expect(messages.system).toContain("禁止把 OS/画外行写成不带标记");
+  });
+
+  it("adds the on-screen text iron rule for video shots (1201)", () => {
+    const messages = buildStoryboardTableMessages({
+      episodeId: "chapter-001",
+      scriptText: "第一场：夜，矿场。",
+    });
+    expect(messages.system).toContain("画面文字铁律（1201）");
+    // 锚句仍在且位于手册上下文之后(与既有断言同口径,本处自证新句不挪锚)
+    const messagesWithManual = buildStoryboardTableMessages({
+      episodeId: "chapter-001",
+      scriptText: "第一场：夜，矿场。",
+      manualContext: "# 视觉手册 · 分镜表风格约束\n\n工笔线描锚词",
+    });
+    const manualIndex = messagesWithManual.system.indexOf("工笔线描锚词");
+    const guardIndex = messagesWithManual.system.indexOf("分镜配音硬约束");
+    expect(guardIndex).toBeGreaterThan(manualIndex);
+    expect(messagesWithManual.system.indexOf("画面文字铁律（1201）")).toBeGreaterThan(guardIndex);
+  });
+
   it("injects the source bible before the manual context in system when provided", () => {
     const messages = buildStoryboardTableMessages({
       episodeId: "chapter-001",

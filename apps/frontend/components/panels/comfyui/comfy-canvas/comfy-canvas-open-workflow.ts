@@ -9,6 +9,9 @@ import { createHttpComfyWorkflowLibraryTransport } from "@/lib/comfyui/comfy/com
 import { buildShotH3ThreeStageWorkflow, buildShotH3Workflow } from "@/lib/comfyui/h3/h3-shot-video-workflow";
 import { useStoryboardH3VideoSessionStore } from "@/stores/studio/storyboard-h3-video-session-store";
 import { dialogueAudioPolicy } from "@/lib/comfyui/h3/h3-shot-prompt";
+import { ensureShotH3DescEn } from "@/lib/comfyui/h3/h3-desc-en";
+import { storyboardH3DispatchIssues } from "@/lib/comfyui/h3/h3-dispatch-gate";
+import { defaultEnsureDeps } from "@/components/panels/studio/image-workflow/h3-desc-en-runtime";
 import { ensureStageAssetCoversUploaded, readStoryboardImageB64 } from "@/lib/comfyui/storyboard/storyboard-overview-sync";
 import {
   applyStageInjections,
@@ -191,6 +194,21 @@ export async function openShotVideoWorkflowIntoCanvas(
     toast.error(contentIssue);
     return;
   }
+  // 12-01 派发门(R5,implement.md Task 4 Step 6):与批量入口同一判据真源——
+  // 缺英译先自动翻译一次落字段(翻译失败=toast 后 return),再过「张嘴+画外
+  // 角色声同镜」与「英译物料缺失/过期」两判据;任一不过=不上传、不开图。
+  let withEn = shot;
+  try {
+    withEn = await ensureShotH3DescEn(shot, defaultEnsureDeps());
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error));
+    return;
+  }
+  const dispatchIssues = storyboardH3DispatchIssues(withEn);
+  if (dispatchIssues.length > 0) {
+    toast.error(dispatchIssues[0]!);
+    return;
+  }
   const uploaded = await client.uploadBridgeReference(imageName, imageB64);
   if (!uploaded?.accepted) throw new Error("关键帧上传失败");
   if (!isActive() || useProjectStore.getState().activeProjectId !== originProjectId) throw new Error("项目已切换，请从当前项目重新打开单镜工作流");
@@ -203,8 +221,8 @@ export async function openShotVideoWorkflowIntoCanvas(
   const sessionRecipeId = useStoryboardH3VideoSessionStore.getState().session?.recipeId;
   const isSancaiRecipe = sessionRecipeId === "my-h3-sancai-r2v" || sessionRecipeId === "my-h3-sancai-i2v";
   const workflow = isSancaiRecipe
-    ? buildShotH3ThreeStageWorkflow({ shot, chapterId: shot.episodeId, chapterLabel, policy: dialogueAudioPolicy(shot.lines), voiceMood: shot.emotion, imageName, originProjectId, r2v: sessionRecipeId !== "my-h3-sancai-i2v" })
-    : buildShotH3Workflow({ shot, chapterId: shot.episodeId, chapterLabel, policy: dialogueAudioPolicy(shot.lines), voiceMood: shot.emotion, imageName, originProjectId });
+    ? buildShotH3ThreeStageWorkflow({ shot: withEn, chapterId: shot.episodeId, chapterLabel, policy: dialogueAudioPolicy(withEn.lines), voiceMood: shot.emotion, imageName, originProjectId, r2v: sessionRecipeId !== "my-h3-sancai-i2v" })
+    : buildShotH3Workflow({ shot: withEn, chapterId: shot.episodeId, chapterLabel, policy: dialogueAudioPolicy(withEn.lines), voiceMood: shot.emotion, imageName, originProjectId });
   // 09-14 通用化(零文件):单镜视频=组装器现装直开,不再写 分镜/3_单镜视频
   await node.executeJavaScript?.(buildOverviewOpenScript(workflow.ui, `${workflow.name}.json`, { force: true }));
   toast.success(`已打开 ${String(workflow.name.match(/S\d+$/)?.[0] || `S${String(shot.index).padStart(2, "0")}`)} 单镜视频工作流`);

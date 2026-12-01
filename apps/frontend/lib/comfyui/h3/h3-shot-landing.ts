@@ -11,7 +11,7 @@
  * 消费面:①收件箱消费器(本地链);②远端 settings 批量直落(F2②);
  * ③1115 存量 19 片配对挂载(F2⑥,兜底工具)。三处同一真源,禁再各写一份副本。
  */
-import { dialogueAudioPolicy } from "@/lib/comfyui/h3/h3-shot-prompt";
+import { dialogueAudioPolicy, shotDialogueChannels } from "@/lib/comfyui/h3/h3-shot-prompt";
 import { normalizeH3DurationUs } from "@/lib/studio/h3-duration-us";
 import { parseProjectFileUrl } from "@/lib/upscale/project-file-url";
 import { useStudioStore } from "@/stores/studio/studio-store";
@@ -30,6 +30,23 @@ export interface LandH3ShotVideoInput {
 }
 
 /**
+ * 1201 落账按通道分档(R6/R7):audioMix 已显式设过→undefined(10-27 Q6 不覆写);
+ * 政策 full→旁白行在场(mixed=张嘴+旁白同镜,片内台词全音量由 shot-plan
+ * dialogueBaked 保 1.0)否则 h3-baked;非 full→旁白/画外角色声行任一在场(有台词
+ * 且无人张嘴)→mixed(环境声垫底 0.35+声线轨),无台词→undefined(缺省 tts-stack
+ * 语义不变)。通道计数只经 chapter-voiceover 单一判定源(shotDialogueChannels)。
+ */
+export function resolveLandingAudioMix(
+  storyboard: Pick<StoryboardItem, "lines" | "audioMix">,
+  policy: string,
+): "h3-baked" | "mixed" | undefined {
+  if (storyboard.audioMix !== undefined) return undefined;
+  const channels = shotDialogueChannels(storyboard.lines);
+  if (policy === "full") return channels.narrator > 0 ? "mixed" : "h3-baked";
+  return channels.narrator + channels.offscreen > 0 ? "mixed" : undefined;
+}
+
+/**
  * 落账正门(同步;镜像 consumer defaultApplyVideoToStoryboard 逐字段):
  * 返回新建候选 id;分镜不在 store(已删)=返回 null 零写(照消费器静默口径)。
  */
@@ -40,6 +57,7 @@ export function landH3ShotVideo(input: LandH3ShotVideoInput): string | null {
   const candidateNumber = store.videoCandidates.filter(
     (candidate) => candidate.provider === "h3-comfyui" && candidate.trackId === storyboard.trackId,
   ).length + 1;
+  const landingAudioMix = resolveLandingAudioMix(storyboard, input.policy);
   store.updateStoryboard(input.storyboardId, {
     mediaRef: { kind: "video", path: input.url },
     outputVersion: (storyboard.outputVersion ?? 0) + 1,
@@ -49,11 +67,12 @@ export function landH3ShotVideo(input: LandH3ShotVideoInput): string | null {
     // 10-11 音频分工 R3c:回写同步落音频政策(供 mediaRef 分支语义/混音分档/
     // 诊断;非 full 一律窄化 ambient)。候选侧 meta.policy 一直有,此为分镜字段。
     h3AudioPolicy: input.policy === "full" ? "full" : "ambient",
-    // 10-27 H3 双通道 Q6:policy=full 纯对白镜烧了台词在片内,若停留默认混音
-    // tts-stack(视频静音+成片链跳过其外挂 TTS)→整镜无声;落位时未显式设过
-    // 混音(audioMix===undefined)自动 h3-baked 防无声;用户已设任意值不覆写,
-    // ambient 不动(默认 tts-stack 由外挂 TTS 出声,语义不变)。
-    ...(input.policy === "full" && storyboard.audioMix === undefined ? { audioMix: "h3-baked" as const } : {}),
+    // 10-27 H3 双通道 Q6(1201 扩为按通道分档):落位时未显式设过混音
+    // (audioMix===undefined)才自动分档——张嘴镜 full→h3-baked 防无声;
+    // 张嘴+旁白同镜→mixed(片内台词全音量,旁白走配音轨);仅旁白/画外角色声
+    // 镜→mixed(环境声垫底);无台词镜→不写(缺省 tts-stack,语义不变)。
+    // 用户已设任意值不覆写。判据真源=resolveLandingAudioMix(单一出处)。
+    ...(landingAudioMix ? { audioMix: landingAudioMix } : {}),
   });
   const candidateId = `h3-${storyboard.id}-${candidateNumber}`;
   store.addVideoCandidate({

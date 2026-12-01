@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   assertChapterVoiceoverPlan,
+  assertStoryboardSpeech,
   auditChapterVoiceoverPlan,
   buildStoryboardVoiceoverItem,
+  classifyDialogueChannel,
   resolveCanonicalSpeakerId,
+  splitStoryboardSpeechLine,
   type StoryboardVoiceoverItem,
 } from "./chapter-voiceover";
 
@@ -11,6 +14,76 @@ const CHARACTERS = [
   { characterId: "char-dugu", name: "独孤剑尘", aliases: ["剑尘"] },
   { characterId: "char-keeper", name: "掌柜", aliases: ["老掌柜"] },
 ];
+
+describe("两层共用的台词切分(12-01-dialogue-audio-architecture R1)", () => {
+  it("带标签行:标签=首个冒号前整串,正文=冒号后", () => {
+    expect(splitStoryboardSpeechLine("旁白：雨声压低")).toEqual({ label: "旁白", text: "雨声压低" });
+  });
+  it("括注内含句读与逗号:标签=冒号前整串(库内首章 S01 形态)", () => {
+    expect(splitStoryboardSpeechLine("赵四（凶横；音量不高却笃定，字字砸实）：想活命？")).toEqual({
+      label: "赵四（凶横；音量不高却笃定，字字砸实）",
+      text: "想活命？",
+    });
+  });
+  it("括注外含逗号=无标签(整行)", () => {
+    expect(splitStoryboardSpeechLine("风停了，他想：走吧")).toEqual({ text: "风停了，他想：走吧" });
+  });
+  it("65 字标签超上限=无标签(整行)", () => {
+    const line = `${"甲".repeat(65)}：词`;
+    expect(splitStoryboardSpeechLine(line)).toEqual({ text: line });
+  });
+  it("无冒号整行=无标签", () => {
+    expect(splitStoryboardSpeechLine("风停了")).toEqual({ text: "风停了" });
+  });
+});
+
+describe("台词通道判定(12-01 R1:off=画外·旁白·内心独白,无人张嘴)", () => {
+  it.each([
+    "旁白",
+    "旁白（平缓、贴画面）",
+    "V.S.（老婆子、念叨）",
+    "晏燎（OS、涩）",
+    "巫千面（震撼、转OS）",
+    "OS（晏燎，空洞）",
+    "灰役（画外、失真）",
+    "解说",
+  ])("off 类记法 %s", (label) => {
+    expect(classifyDialogueChannel(label)).toBe("off");
+  });
+  it.each(["赵四（冷笑）", "郁澄心", "BOSS（怒）"])("on 类记法 %s(拉丁词 BOSS 不误伤)", (label) => {
+    expect(classifyDialogueChannel(label)).toBe("on");
+  });
+});
+
+describe("统一切分后的存量落库形态回归(Task 1 Step 5a)", () => {
+  it("旁白（情绪） 行+narrator 落库形态不抛错(库内 1,410 镜形态)", () => {
+    expect(() =>
+      assertStoryboardSpeech({
+        lines: "旁白（平缓、贴画面）：能住。鲁械不看她——坐。",
+        speaker: "旁白（平缓、贴画面）",
+        speakerId: "narrator",
+        speechSpeakerFallback: "narrator",
+        ttsSpokenText: "能住。鲁械不看她——坐。",
+        speechUtterances: [
+          { speaker: "旁白（平缓、贴画面）", speakerId: "narrator", text: "能住。鲁械不看她——坐。" },
+        ],
+      }, CHARACTERS),
+    ).not.toThrow();
+  });
+  it("晏燎（OS、涩） 行+character 落库形态不抛错(OS 记法仍归角色本人声线)", () => {
+    expect(() =>
+      assertStoryboardSpeech({
+        lines: "晏燎（OS、涩）：剩下的全是债。",
+        speaker: "晏燎（OS、涩）",
+        speakerId: "character:char-yan",
+        ttsSpokenText: "剩下的全是债。",
+        speechUtterances: [
+          { speaker: "晏燎（OS、涩）", speakerId: "character:char-yan", text: "剩下的全是债。" },
+        ],
+      }, [{ characterId: "char-yan", name: "晏燎", aliases: [] }]),
+    ).not.toThrow();
+  });
+});
 
 describe("chapter voiceover speaker identity", () => {
   it("resolves narrator labels, exact names, declared aliases, and canonical ids", () => {

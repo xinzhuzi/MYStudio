@@ -12,6 +12,7 @@ import process from "node:process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoryboardItem } from "@/types/studio";
 import { sha256FromBase64Image } from "@/lib/studio/image-content-hash";
+import { h3DescEnSourceSha256 } from "@/lib/comfyui/h3/h3-desc-en";
 
 const comfyJsonMock = vi.hoisted(() => vi.fn());
 const consumeMock = vi.hoisted(() => vi.fn());
@@ -34,6 +35,13 @@ vi.mock("@/lib/comfyui/comfy/comfy-execute", () => ({
   requestComfyEngineFree: engineFreeMock,
 }));
 vi.mock("@/lib/comfyui/h3/h3-shot-audio-material", () => ({ resolveShotAudioRefMaterial: resolveMaterialMock }));
+// 12-01 派发门/英译物料:运行时依赖注入面 mock(translate/persist 逐用例改写;
+// 缺省=翻译成功+persist no-op,既有用例只加桩不改断言,implement.md Task 4 Step 5)
+const translateEnMock = vi.hoisted(() => vi.fn());
+const persistEnMock = vi.hoisted(() => vi.fn());
+vi.mock("@/components/panels/studio/image-workflow/h3-desc-en-runtime", () => ({
+  defaultEnsureDeps: () => ({ translate: translateEnMock, persist: persistEnMock }),
+}));
 // 1130 T4 评审②修:generate 腿接线例——只换 runStoryboardTtsGeneration,指纹真身保留
 const runnerMock = vi.hoisted(() => vi.fn());
 // 1130 T4 评审第 2 轮 F1:AI 匹配建档流 mock(AC9 第二例)
@@ -133,6 +141,10 @@ beforeEach(() => {
   readB64Mock.mockReset();
   readB64Mock.mockResolvedValue("ZmFrZQ==");
   resolveMaterialMock.mockReset();
+  translateEnMock.mockReset();
+  translateEnMock.mockResolvedValue(JSON.stringify({ videoDesc: "A stone bridge in the rainy night", action: "Rain falls; ripples spread" }));
+  persistEnMock.mockReset();
+  persistEnMock.mockImplementation(() => {});
   runnerMock.mockReset();
   ensureMock.mockReset();
   comfyJsonMock.mockReset();
@@ -1378,5 +1390,69 @@ describe("runStoryboardH3ShotVideoStep 音频参考驱动(1130 单镜音频参�
     const message = "分镜缺少 canonical speakerId(缺声线绑定)";
     expect(/说话人 .+ 缺声线绑定/.test(message)).toBe(false);
     void noSpeakerDeps;
+  });
+});
+
+// 12-01 台词通道 R5:派发门与英译物料接线(implement.md Task 4 Step 4/5)。
+// 运行时依赖走 vi.mock 桩(h3-desc-en-runtime);①物料有效=放行守卫(既有行为
+// 保持),②③④⑤=新增行为(缺失自动翻译/翻译失败拦截/通道冲突拦截/写库失败拦截)。
+describe("runStoryboardH3ShotVideoStep 派发门(12-01:英译物料+通道冲突)", () => {
+  function seededShot(partial: Partial<StoryboardItem> = {}): StoryboardItem {
+    const item = shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" }, ...partial });
+    seedShots([item]);
+    return useStudioStore.getState().storyboards[0]!;
+  }
+
+  function executePostCount(): number {
+    return comfyJsonMock.mock.calls.filter((call) => call[0] === "POST" && call[1] === "/comfy/execute").length;
+  }
+
+  it("①物料有效→persist 零调用,/comfy/execute 被调(放行守卫)", async () => {
+    const item = seededShot();
+    item.h3DescEn = {
+      videoDesc: "A stone bridge",
+      action: "Rain",
+      sourceSha256: await h3DescEnSourceSha256(item),
+      origin: "manual",
+      updatedAt: 1,
+    };
+    seedShots([item]);
+    programEngine(["complete"]);
+    programLanding(["a"]);
+    await runStoryboardH3ShotVideoStep({ shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1", recipeId: "my-h3-i2v-31" });
+    expect(persistEnMock).not.toHaveBeenCalled();
+    expect(executePostCount()).toBe(1);
+  });
+
+  it("②物料缺失且桩 translate 成功→persist 调 1 次后派发", async () => {
+    seededShot();
+    programEngine(["complete"]);
+    programLanding(["a"]);
+    await runStoryboardH3ShotVideoStep({ shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1", recipeId: "my-h3-i2v-31" });
+    expect(translateEnMock).toHaveBeenCalledTimes(1);
+    expect(persistEnMock).toHaveBeenCalledTimes(1);
+    expect(executePostCount()).toBe(1);
+  });
+
+  it("③桩 translate 抛错→零引擎调用,错误文案含「英文画面描述」", async () => {
+    seededShot();
+    translateEnMock.mockRejectedValue(new Error("模型未配置"));
+    await expect(runStoryboardH3ShotVideoStep({ shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1" })).rejects.toThrow(/英文画面描述/);
+    expect(comfyJsonMock).not.toHaveBeenCalled();
+  });
+
+  it("④张嘴+画外角色声同镜→零引擎调用,文案含「拆」", async () => {
+    seededShot({ lines: "赵四（冷笑）：想活命？\n晏燎（OS、涩）：画外一句" });
+    await expect(runStoryboardH3ShotVideoStep({ shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1" })).rejects.toThrow(/拆/);
+    expect(comfyJsonMock).not.toHaveBeenCalled();
+  });
+
+  it("⑤桩 persist 抛错→零引擎调用,文案含「英文画面描述写入失败」", async () => {
+    seededShot();
+    persistEnMock.mockImplementation(() => {
+      throw new Error("写库炸了");
+    });
+    await expect(runStoryboardH3ShotVideoStep({ shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1" })).rejects.toThrow(/英文画面描述写入失败/);
+    expect(comfyJsonMock).not.toHaveBeenCalled();
   });
 });

@@ -19,6 +19,7 @@ import sancaiTemplateJson from "./templates/h3-three-stage-template.json";
 import sancaiApiTemplateJson from "./templates/h3-three-stage-template.api.json";
 import type { StoryboardItem } from "@/types/studio";
 import { buildShotH3Prompt, buildShotH3RefPrompt, type H3AudioPolicy } from "./h3-shot-prompt";
+import { resolveShotH3DescEn } from "./h3-desc-en";
 import { H3_WORKFLOW_RECIPES, type H3ResolutionTier } from "./h3-workflow-recipes";
 import { buildShotH3MultisegApiWorkflow } from "./h3-multiseg-video-workflow";
 import {
@@ -47,7 +48,7 @@ type ShotSemanticsForH3 = StoryboardItem["shotSemantics"] & {
 export interface ShotH3WorkflowInput {
   shot: Pick<
     StoryboardItem,
-    "id" | "index" | "videoDesc" | "prompt" | "duration" | "durationTarget" | "lines" | "sound" | "shotSemantics" | "mediaRef"
+    "id" | "index" | "videoDesc" | "prompt" | "duration" | "durationTarget" | "lines" | "sound" | "shotSemantics" | "mediaRef" | "h3DescEn"
   >;
   chapterId: string;
   chapterLabel: string;
@@ -150,9 +151,13 @@ function buildShotWorkflowFromTemplate(source: H3WorkflowTemplate, input: ShotH3
   const semantics = shot.shotSemantics as ShotSemanticsForH3;
   const description = shot.videoDesc.trim() || shot.prompt.trim();
   const durationSec = shot.durationTarget ?? shot.duration;
+  // 12-01 R5:英译物料有效(来源哈希匹配当前中文源)→提示词描述段/动作段取英文;
+  // 缺/过期→回落中文(派发门已在入口拦截,此处兜底)。MyShot 标签仍用中文
+  // description(节点标签不进提示词)。
+  const en = resolveShotH3DescEn(shot);
   const prompt = buildShotH3Prompt({
-    videoDesc: description,
-    action: semantics?.action || [semantics?.actionIn, semantics?.actionOut].filter(Boolean).join(" "),
+    videoDesc: en?.videoDesc ?? description,
+    action: en ? en.action : (semantics?.action || [semantics?.actionIn, semantics?.actionOut].filter(Boolean).join(" ")),
     cameraMove: semantics?.cameraMove,
     shotSize: semantics?.shotSize,
     lines: shot.lines,
@@ -400,9 +405,11 @@ function buildShotRefWorkflowFromTemplate(source: H3WorkflowTemplate, input: Sho
     if (ref.kind === "character") characters.push({ name: ref.name, pictureIndex });
     else if (!scene) scene = { name: ref.name, pictureIndex };
   });
+  // 12-01 R5:英译物料同款(i2v 真身同注释;缺/过期回落中文,MyShot 标签仍中文)
+  const en = resolveShotH3DescEn(shot);
   const prompt = buildShotH3RefPrompt({
-    videoDesc: description,
-    action: semantics?.action || [semantics?.actionIn, semantics?.actionOut].filter(Boolean).join(" "),
+    videoDesc: en?.videoDesc ?? description,
+    action: en ? en.action : (semantics?.action || [semantics?.actionIn, semantics?.actionOut].filter(Boolean).join(" ")),
     cameraMove: semantics?.cameraMove,
     shotSize: semantics?.shotSize,
     lines: shot.lines,
