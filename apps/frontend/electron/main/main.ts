@@ -53,6 +53,7 @@ import {RemotionShotRenderer} from '@rendering/plugins/remotion/renderer/remotio
 import {RemotionChapterRenderer} from '@rendering/plugins/remotion/renderer/remotion-chapter-renderer'
 import {
   createRemotionQueueFilePersistence,
+  createRemotionQueueOutputExistsProbe,
   migrateQueueEventsFileIfNeeded,
   RemotionRenderQueue,
   resolveHardwareQueueConcurrency,
@@ -552,6 +553,9 @@ const remotionQueue = new RemotionRenderQueue({
   // 硬件感知并发:每路渲染≈4核+8GB 预算,取约束最小值(M4 128G→3);缺省回落 1
   concurrency: resolveHardwareQueueConcurrency(),
   persistence: createRemotionQueueFilePersistence({ stateRoot: remotionQueueStateRoot, eventsRoot: remotionQueueEventsRoot }),
+  // U-P6-2 α:succeeded 去重前核产物仍在盘(记录说成功、产物没了 → 视同 stale 重渲;
+  // 根与两渲染器同款 <项目根>/remotion,chapter-scene 相对项目根)
+  outputExists: createRemotionQueueOutputExistsProbe(projectRootFor),
   executor: {
     render: remotionShotRenderer.render.bind(remotionShotRenderer),
     renderChapter: remotionChapterRenderer.render.bind(remotionChapterRenderer),

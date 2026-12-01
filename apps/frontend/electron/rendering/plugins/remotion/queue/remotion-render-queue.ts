@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { canonicalJson } from "@/lib/studio/remotion/canonical-json";
 import type { RemotionShotPlanV1 } from "@/lib/studio/remotion/shot-plan";
 import type { TimelineRenderPlan } from "@/types/editing";
@@ -98,7 +100,16 @@ export class RemotionRenderQueue {
       if (existing.kind !== "shot" || !sameJobIdentity(existing.job, input.job)) {
         return invalid("重复 jobId 绑定了不同的 render identity");
       }
-      if (existing.job.status === "succeeded") return { accepted: false, job: existing.job, reason: "already-succeeded" };
+      if (existing.job.status === "succeeded") {
+        // U-P6-2 α:记录说成功但产物已不在盘 → 视同 stale 转 ready 重渲;探针缺席/产物仍在
+        // 则维持幂等去重。提交以 succeeded 为前置态:并发复活只成一次,落空即 duplicate。
+        if (!this.succeededOutputMissing(existing.job)) return { accepted: false, job: existing.job, reason: "already-succeeded" };
+        const next = asReady(this.asOutputMissingStale(existing.job));
+        if (!await this.commit({ ...existing, job: next }, ["succeeded"])) return this.duplicateEnqueue(input.job);
+        this.noteRevived(existing.job);
+        this.schedulePump();
+        return { accepted: true, job: next, reused: false };
+      }
       if (["queued", "running"].includes(existing.job.status)) {
         return { accepted: false, job: existing.job, reason: "duplicate-active" };
       }
@@ -136,16 +147,23 @@ export class RemotionRenderQueue {
     const dependencyError = this.validateChapterDependencies(input.job, dependencyJobIds);
     if (dependencyError) return invalid(dependencyError);
     const existing = this.jobs.get(input.job.jobId);
+    // U-P6-2 α:succeeded 但产物已不在盘的存量 job——视同 stale 落回下方常规入队(重算依赖:
+    // 未齐转 blocked、齐则 ready 重渲),提交时以 succeeded 为前置态防并发重复复活。
+    let reviving: RemotionQueueChapterInput | undefined;
     if (existing) {
       if (existing.kind !== "chapter" || !sameJobIdentity(existing.job, input.job)) return invalid("重复 chapter jobId 绑定了不同的 render identity");
       if (["queued", "running"].includes(existing.job.status)) return { accepted: false, job: existing.job, reason: "duplicate-active" };
-      if (existing.job.status === "succeeded") return { accepted: false, job: existing.job, reason: "already-succeeded" };
-      // 同 enqueueShot duplicate 补泵（中断恢复的 ready 存量依赖 enqueue 唤醒）。
-      this.schedulePump();
-      return { accepted: false, job: existing.job, reason: "duplicate-active" };
+      if (existing.job.status === "succeeded") {
+        if (!this.succeededOutputMissing(existing.job)) return { accepted: false, job: existing.job, reason: "already-succeeded" };
+        reviving = existing;
+      } else {
+        // 同 enqueueShot duplicate 补泵（中断恢复的 ready 存量依赖 enqueue 唤醒）。
+        this.schedulePump();
+        return { accepted: false, job: existing.job, reason: "duplicate-active" };
+      }
     }
     const dependencyStatus = this.getDependencyStatus(dependencyJobIds);
-    let job = input.job;
+    let job = reviving ? this.asOutputMissingStale(reviving.job) : input.job;
     if (dependencyStatus.failedJobId) {
       job = asBlocked(job, this.now(), {
         code: "chapter-dependency-failed",
@@ -170,8 +188,9 @@ export class RemotionRenderQueue {
       dependencyJobIds,
       ...(input.plan ? { plan: input.plan } : {}),
       ...(input.currentShotSlots ? { currentShotSlots: input.currentShotSlots } : {}),
-    }, []);
+    }, reviving ? ["succeeded"] : []);
     if (!committed) return this.duplicateEnqueue(input.job);
+    if (reviving) this.noteRevived(reviving.job);
     if (job.status === "ready") this.schedulePump();
     return { accepted: true, job, reused: false };
   }
@@ -194,15 +213,21 @@ export class RemotionRenderQueue {
     const dependencyError = this.validateChapterDependencies(input.job, dependencyJobIds);
     if (dependencyError) return invalid(dependencyError);
     const existing = this.jobs.get(input.job.jobId);
+    // U-P6-2 α:同 enqueueChapter——succeeded 但产物已不在盘 → 视同 stale,重算依赖后重渲。
+    let reviving: RemotionQueueChapterSceneInput | undefined;
     if (existing) {
       if (existing.kind !== "chapter-scene" || !sameJobIdentity(existing.job, input.job)) return invalid("重复 chapter-scene jobId 绑定了不同的 render identity");
       if (["queued", "running"].includes(existing.job.status)) return { accepted: false, job: existing.job, reason: "duplicate-active" };
-      if (existing.job.status === "succeeded") return { accepted: false, job: existing.job, reason: "already-succeeded" };
-      this.schedulePump();
-      return { accepted: false, job: existing.job, reason: "duplicate-active" };
+      if (existing.job.status === "succeeded") {
+        if (!this.succeededOutputMissing(existing.job)) return { accepted: false, job: existing.job, reason: "already-succeeded" };
+        reviving = existing;
+      } else {
+        this.schedulePump();
+        return { accepted: false, job: existing.job, reason: "duplicate-active" };
+      }
     }
     const dependencyStatus = this.getDependencyStatus(dependencyJobIds);
-    let job = input.job;
+    let job = reviving ? this.asOutputMissingStale(reviving.job) : input.job;
     if (dependencyStatus.failedJobId) {
       job = asBlocked(job, this.now(), {
         code: "chapter-dependency-failed",
@@ -225,8 +250,9 @@ export class RemotionRenderQueue {
       plan: input.plan,
       currentShotSlots: input.currentShotSlots,
       sceneSegment: input.sceneSegment,
-    }, []);
+    }, reviving ? ["succeeded"] : []);
     if (!committed) return this.duplicateEnqueue(input.job);
+    if (reviving) this.noteRevived(reviving.job);
     if (job.status === "ready") this.schedulePump();
     return { accepted: true, job, reused: false };
   }
@@ -594,6 +620,39 @@ export class RemotionRenderQueue {
     }
   }
 
+  /**
+   * U-P6-2 α:succeeded 记录的产物是否已不在盘。仅当探针在场、记录带 outputPath 且探针
+   * 明确返回 false 才算缺失;探针缺席/抛错/记录无 outputPath 一律按「仍在」处理
+   * (保持 already-succeeded 原行为,绝不因探针故障误触重渲)。
+   */
+  private succeededOutputMissing(job: RemotionRenderJobV1): boolean {
+    const probe = this.options.outputExists;
+    const outputPath = job.outputPath;
+    if (!probe || typeof outputPath !== "string" || !outputPath) return false;
+    try {
+      return probe(outputPath, job) === false;
+    } catch (error) {
+      console.error("[remotion-queue] outputExists 探针异常,按产物仍在处理:", job.jobId, error);
+      return false;
+    }
+  }
+
+  /** succeeded 的唯一合法出路是 stale(状态机 succeeded→stale→ready/blocked):带上
+   * output-missing 原因做中间态,后续 asReady/asBlocked 落到可重渲的状态。 */
+  private asOutputMissingStale(job: RemotionRenderJobV1): RemotionRenderJobV1 {
+    return asStale(job, this.now(), {
+      code: "output-missing",
+      message: `已成功 job 的产物已不在盘: ${job.outputPath}`,
+      stage: "S3",
+    });
+  }
+
+  /** 复活提交后收尾:解除存储故障暂停;事件日志只落终态,重渲原因在主进程日志留痕。 */
+  private noteRevived(succeeded: RemotionRenderJobV1): void {
+    this.suspendedJobIds.delete(succeeded.jobId);
+    console.warn(`[remotion-queue] succeeded job 产物已不在盘,视同 stale 重渲: ${succeeded.jobId} (${succeeded.outputPath})`);
+  }
+
   private duplicateEnqueue(job: RemotionRenderJobV1): RemotionQueueEnqueueResult {
     const existing = this.jobs.get(job.jobId);
     if (!existing || !sameJobIdentity(existing.job, job)) return invalid('重复 jobId 绑定了不同的 render identity');
@@ -750,6 +809,24 @@ export class RemotionRenderQueue {
 }
 
 
+
+/**
+ * 输出存在探针(装配用,U-P6-2 α)。产物根随 job 种类而异,与渲染器落盘同款:
+ * - shot / 整章 current slot 相对 <项目根>/remotion(RemotionShotRenderer /
+ *   RemotionChapterRenderer 的 workspaceRootForProject,publishCurrentSlot 拼绝对路径);
+ * - 按场分段 chapter-scene 相对项目根(exports/<chapterId>/scenes/…,
+ *   RemotionChapterRenderer.renderScene 用 projectRootForProject 拼绝对路径)。
+ * 根按 job.projectId 解析,项目之间互不串判。
+ */
+export function createRemotionQueueOutputExistsProbe(
+  projectRootForProject: (projectId: string) => string,
+): (relativePath: string, job: RemotionRenderJobV1) => boolean {
+  return (relativePath, job) => {
+    const projectRoot = projectRootForProject(job.projectId);
+    const root = job.target.kind === "chapter-scene" ? projectRoot : path.join(projectRoot, "remotion");
+    return fs.existsSync(path.join(root, relativePath));
+  };
+}
 
 export { DEFAULT_CONCURRENCY, MAX_QUEUE_CONCURRENCY, QUEUE_SCHEMA_VERSION, resolveHardwareQueueConcurrency } from "./remotion-queue-contract";
 export type { RemotionQueueChapterInput, RemotionQueueChapterSceneInput, RemotionQueueEnqueueResult, RemotionQueueEventV1, RemotionQueueExecutor, RemotionQueueNotification, RemotionQueueOptions, RemotionQueuePersistence, RemotionQueueShotInput, RemotionQueueSnapshotV1, RemotionQueueStateItem, RemotionQueueSwitchResult, RemotionQueueWorkItem } from "./remotion-queue-contract";

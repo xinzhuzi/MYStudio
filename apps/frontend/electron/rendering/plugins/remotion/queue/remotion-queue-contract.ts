@@ -108,6 +108,12 @@ export interface RemotionQueueOptions {
     jobId: string;
     outputPath: string;
   }) => void;
+  /** 输出存在探针(U-P6-2 α):同 jobId 已 succeeded 的去重判定,在返回 already-succeeded
+   * 前核 job.outputPath 是否仍在盘——记录说成功、产物没了(11-28 chapter-001 十九镜实况)
+   * 不再被当成没事。探针对 succeeded 记录的 outputPath 明确返回 false → 视同 stale
+   * 允许重渲;缺省(不注入)= 保持原行为,只看 status(测试夹具/旧装配不破)。
+   * job 供装配点按种类/projectId 选根(见 createRemotionQueueOutputExistsProbe)。 */
+  outputExists?: (relativePath: string, job: RemotionRenderJobV1) => boolean;
 }
 
 export type RemotionQueueEnqueueResult =

@@ -1,4 +1,7 @@
 // @vitest-environment node
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { sha256CanonicalJson } from "@/lib/studio/remotion/canonical-json";
 import { buildRemotionCurrentSlot } from "@/lib/studio/remotion/remotion-current-slot";
@@ -11,8 +14,12 @@ import type { RemotionShotPlanV1 } from "@/lib/studio/remotion/shot-plan";
 import type { TimelineRenderPlan } from "@/types/editing";
 import type { RemotionCurrentSlotV1, RemotionRenderJobV1 } from "@/types/remotion-workspace";
 import {
+  createRemotionQueueOutputExistsProbe,
   RemotionRenderQueue,
+  type RemotionQueueChapterSceneInput,
   type RemotionQueueEventV1,
+  type RemotionQueueExecutor,
+  type RemotionQueueOptions,
   type RemotionQueuePersistence,
   type RemotionQueueShotInput,
   resolveHardwareQueueConcurrency,
@@ -656,5 +663,365 @@ describe("RemotionRenderQueue", () => {
     });
     expect(result).toMatchObject({ accepted: false, reason: "invalid" });
     if (!result.accepted && result.reason === "invalid") expect(result.message).toContain("不存在");
+  });
+
+  // U-P6-2 α:记录说 succeeded 但产物已被清空(chapter-001 十九镜 11-28 实况)——队列幂等判定
+  // 此前只看 status,同 jobId 已 succeeded 即 already-succeeded 不重渲。装配点注入 outputExists
+  // 探针后:探针说产物不在 → 视同 stale 允许重渲;探针缺席 = 原行为(测试夹具/旧装配不破)。
+  describe("succeeded 去重前核产物仍在盘(outputExists 探针)", () => {
+    // 取 queue 用 getter:executor 在 `const queue = new RemotionRenderQueue({...})` 的参数位构造,
+    // 急切传 queue 会撞 TDZ;只在 render 被调用时才解引用。
+    function shotExecutor(getQueue: () => RemotionRenderQueue, first: RemotionQueueShotInput, second: RemotionQueueShotInput, renders: string[]): RemotionQueueExecutor {
+      return {
+        async render(plan) {
+          renders.push(plan.shot.shotId);
+          const input = plan.shot.shotId === first.plan.shot.shotId ? first : second;
+          return { success: true, slot: successSlot(getQueue().getJob(input.job.jobId)!) };
+        },
+        cancel: (jobId) => ({ success: true, jobId, canceled: true }),
+      };
+    }
+
+    async function chapterIdentityOf(first: RemotionQueueShotInput, kind: "chapter" | "chapter-scene") {
+      return {
+        projectId: first.plan.projectId,
+        target: kind === "chapter"
+          ? { kind: "chapter" as const, chapterId: first.plan.chapterId, editingProjectId: "editing-001", editingRevision: 1 }
+          : { kind: "chapter-scene" as const, chapterId: first.plan.chapterId, editingProjectId: "editing-001", editingRevision: 1, sceneNo: 1 },
+        inputHash: kind === "chapter" ? "f".repeat(64) : "e".repeat(64),
+        bundleContentHash: "d".repeat(64),
+        renderSettingsHash: await sha256CanonicalJson(first.plan.renderSettings),
+      };
+    }
+
+    async function makeChapterFixture(outputExists: RemotionQueueOptions["outputExists"]) {
+      const persistence = new MemoryPersistence();
+      const first = await makeInput(0);
+      const second = await makeInput(1);
+      const shotRenders: string[] = [];
+      const chapterRenders: Array<{ plan: TimelineRenderPlan; currentShotSlots: readonly RemotionCurrentSlotV1[] }> = [];
+      const queue: RemotionRenderQueue = new RemotionRenderQueue({
+        persistence,
+        now: () => 200,
+        ...(outputExists ? { outputExists } : {}),
+        executor: {
+          ...shotExecutor(() => queue, first, second, shotRenders),
+          async renderChapter(input) {
+            const job = queue.getJobs({ projectId: input.plan.projectId, chapterId: input.plan.episodeId })
+              .find((candidate) => candidate.target.kind === "chapter");
+            if (!job) throw new Error("chapter job fixture missing");
+            chapterRenders.push({ plan: input.plan, currentShotSlots: input.currentShotSlots });
+            return { success: true, slot: successChapterSlot(job) };
+          },
+        },
+      });
+      await queue.enqueueShot(first);
+      await queue.enqueueShot(second);
+      await queue.waitForIdle();
+      const chapterIdentity = await chapterIdentityOf(first, "chapter");
+      const chapter: RemotionRenderJobV1 = {
+        schemaVersion: 1,
+        jobId: await createRemotionRenderJobId(chapterIdentity),
+        ...chapterIdentity,
+        templateVersion: "1.0.0",
+        remotionVersion: "4.0.534",
+        status: "pending",
+        attempt: 0,
+        progress: 0,
+        createdAt: 100,
+      };
+      const shotSlots = [successSlot(queue.getJob(first.job.jobId)!), successSlot(queue.getJob(second.job.jobId)!)];
+      const chapterPlan = { projectId: first.plan.projectId, episodeId: first.plan.chapterId } as TimelineRenderPlan;
+      const enqueueChapter = (plan: TimelineRenderPlan = chapterPlan, currentShotSlots: RemotionCurrentSlotV1[] = shotSlots) =>
+        queue.enqueueChapter({ kind: "chapter", job: chapter, dependencyJobIds: [first.job.jobId, second.job.jobId], plan, currentShotSlots });
+      return { persistence, queue, first, second, chapter, chapterPlan, shotSlots, chapterRenders, shotRenders, enqueueChapter };
+    }
+
+    it("恢复的 succeeded shot 记录 + 探针说产物不在 → 不再 already-succeeded,视同 stale 重渲", async () => {
+      const persistence = new MemoryPersistence();
+      const input = await makeInput();
+      // 真机同款:记录(current.json)说 succeeded,产物 current.mp4 已被清空
+      const succeeded = {
+        ...input,
+        job: {
+          ...input.job,
+          status: "succeeded" as const,
+          attempt: 1,
+          progress: 1,
+          startedAt: 110,
+          completedAt: 120,
+          outputPath: "outputs/shots/chapter-001/shot-001/current.mp4",
+          evidencePath: "evidence/shots/chapter-001/shot-001/current.json",
+        },
+      };
+      persistence.snapshot = { schemaVersion: 1, lastSeq: 1, activeProjectId: "project-a", activeChapterId: "chapter-001", jobs: [succeeded], updatedAt: 120 };
+      const probed: Array<{ relativePath: string | undefined; jobId: string | undefined; kind: string | undefined }> = [];
+      const renders: string[] = [];
+      const queue: RemotionRenderQueue = new RemotionRenderQueue({
+        persistence,
+        now: () => 200,
+        outputExists: (relativePath, job) => {
+          probed.push({ relativePath, jobId: job.jobId, kind: job.target.kind });
+          return false;
+        },
+        executor: shotExecutor(() => queue, input, input, renders),
+      });
+      const result = await queue.enqueueShot(input);
+      expect(result).toMatchObject({ accepted: true, reused: false, job: { jobId: input.job.jobId, status: "ready", attempt: 1 } });
+      await queue.waitForIdle();
+      expect(renders).toHaveLength(1);
+      expect(queue.getJob(input.job.jobId)).toMatchObject({ status: "succeeded", attempt: 2 });
+      // 探针只拿 succeeded 记录的 outputPath 与该 job 本身(装配点按 job 种类/projectId 选根)
+      expect(probed).toEqual([{ relativePath: "outputs/shots/chapter-001/shot-001/current.mp4", jobId: input.job.jobId, kind: "shot" }]);
+    });
+
+    it("探针在场、产物缺失时同镜再次入队仍只重渲一次(重渲期间 duplicate-active)", async () => {
+      const persistence = new MemoryPersistence();
+      const input = await makeInput();
+      const renders: string[] = [];
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const queue: RemotionRenderQueue = new RemotionRenderQueue({
+        persistence,
+        now: () => 200,
+        outputExists: () => false,
+        executor: {
+          async render(plan) {
+            renders.push(plan.shot.shotId);
+            if (renders.length === 2) await gate;
+            return { success: true, slot: successSlot(queue.getJob(input.job.jobId)!) };
+          },
+          cancel: (jobId) => ({ success: true, jobId, canceled: true }),
+        },
+      });
+      expect((await queue.enqueueShot(input)).accepted).toBe(true);
+      await queue.waitForIdle();
+      expect(await queue.enqueueShot(input)).toMatchObject({ accepted: true, reused: false });
+      const rendering = queue.getJob(input.job.jobId)!.status;
+      // 重渲已排起(ready/queued/running 任一)时再入队 → duplicate-active,不得再排一次
+      expect(await queue.enqueueShot(input)).toMatchObject({ accepted: false, reason: "duplicate-active" });
+      expect(["ready", "queued", "running"]).toContain(rendering);
+      release();
+      await queue.waitForIdle();
+      expect(renders).toHaveLength(2);
+      expect(queue.getJob(input.job.jobId)).toMatchObject({ status: "succeeded", attempt: 2 });
+    });
+
+    it("探针缺席 → succeeded 去重行为不变(already-succeeded,零重渲)", async () => {
+      const persistence = new MemoryPersistence();
+      const input = await makeInput();
+      const renders: string[] = [];
+      const queue: RemotionRenderQueue = new RemotionRenderQueue({ persistence, executor: shotExecutor(() => queue, input, input, renders) });
+      expect((await queue.enqueueShot(input)).accepted).toBe(true);
+      await queue.waitForIdle();
+      expect(await queue.enqueueShot(input)).toMatchObject({ accepted: false, reason: "already-succeeded", job: { status: "succeeded", attempt: 1 } });
+      await queue.waitForIdle();
+      expect(renders).toHaveLength(1);
+      expect(queue.getJob(input.job.jobId)).toMatchObject({ status: "succeeded", attempt: 1 });
+    });
+
+    it("探针在场且产物仍在 → 仍 already-succeeded(探针拿到记录里的 outputPath)", async () => {
+      const persistence = new MemoryPersistence();
+      const input = await makeInput();
+      const renders: string[] = [];
+      const probed: string[] = [];
+      const queue: RemotionRenderQueue = new RemotionRenderQueue({
+        persistence,
+        outputExists: (relativePath) => { probed.push(relativePath); return true; },
+        executor: shotExecutor(() => queue, input, input, renders),
+      });
+      expect((await queue.enqueueShot(input)).accepted).toBe(true);
+      await queue.waitForIdle();
+      const succeededOutput = queue.getJob(input.job.jobId)!.outputPath!;
+      expect(await queue.enqueueShot(input)).toMatchObject({ accepted: false, reason: "already-succeeded", job: { status: "succeeded", attempt: 1 } });
+      await queue.waitForIdle();
+      expect(renders).toHaveLength(1);
+      expect(probed).toEqual([succeededOutput]);
+    });
+
+    it("探针抛错 → 按产物仍在处理(仍 already-succeeded),不崩不误触重渲", async () => {
+      const persistence = new MemoryPersistence();
+      const input = await makeInput();
+      const renders: string[] = [];
+      const queue: RemotionRenderQueue = new RemotionRenderQueue({
+        persistence,
+        outputExists: () => { throw new Error("probe boom"); },
+        executor: shotExecutor(() => queue, input, input, renders),
+      });
+      expect((await queue.enqueueShot(input)).accepted).toBe(true);
+      await queue.waitForIdle();
+      await expect(queue.enqueueShot(input)).resolves.toMatchObject({ accepted: false, reason: "already-succeeded" });
+      await queue.waitForIdle();
+      expect(renders).toHaveLength(1);
+    });
+
+    it("同 jobId 绑了不同 identity(即使探针说产物不在)→ 仍 invalid,不重渲", async () => {
+      const persistence = new MemoryPersistence();
+      const input = await makeInput();
+      const renders: string[] = [];
+      const queue: RemotionRenderQueue = new RemotionRenderQueue({
+        persistence,
+        outputExists: () => false,
+        executor: shotExecutor(() => queue, input, input, renders),
+      });
+      expect((await queue.enqueueShot(input)).accepted).toBe(true);
+      await queue.waitForIdle();
+      const forged = { ...input, job: { ...input.job, inputHash: "a".repeat(64) } };
+      await expect(queue.enqueueShot(forged)).resolves.toMatchObject({ accepted: false, reason: "invalid" });
+      await queue.waitForIdle();
+      expect(renders).toHaveLength(1);
+      expect(queue.getJob(input.job.jobId)).toMatchObject({ status: "succeeded", inputHash: input.job.inputHash });
+    });
+
+    it("succeeded chapter 产物缺失 + 依赖齐 → accepted,并用本次入队的 plan/slots 重渲", async () => {
+      const fx = await makeChapterFixture(() => false);
+      expect(await fx.enqueueChapter()).toMatchObject({ accepted: true, job: { status: "ready" } });
+      await fx.queue.waitForIdle();
+      expect(fx.chapterRenders).toHaveLength(1);
+      expect(fx.queue.getJob(fx.chapter.jobId)).toMatchObject({ status: "succeeded", attempt: 1 });
+      const freshPlan = { projectId: fx.first.plan.projectId, episodeId: fx.first.plan.chapterId } as TimelineRenderPlan;
+      const freshSlots = fx.shotSlots.map((slot) => ({ ...slot }));
+      expect(await fx.enqueueChapter(freshPlan, freshSlots)).toMatchObject({ accepted: true, reused: false, job: { jobId: fx.chapter.jobId, status: "ready", attempt: 1 } });
+      await fx.queue.waitForIdle();
+      expect(fx.chapterRenders).toHaveLength(2);
+      expect(fx.chapterRenders[1]!.plan).toBe(freshPlan);
+      expect(fx.chapterRenders[1]!.currentShotSlots).toBe(freshSlots);
+      expect(fx.queue.getJob(fx.chapter.jobId)).toMatchObject({ status: "succeeded", attempt: 2 });
+    });
+
+    it("succeeded chapter 产物缺失 + 依赖 shot 未齐 → accepted 转 blocked,依赖齐后自动重渲", async () => {
+      const fx = await makeChapterFixture(() => false);
+      await fx.enqueueChapter();
+      await fx.queue.waitForIdle();
+      expect(fx.chapterRenders).toHaveLength(1);
+      expect(await fx.queue.markStale(fx.first.job.jobId, "fixture 失效")).toBe(true);
+      expect(await fx.enqueueChapter()).toMatchObject({
+        accepted: true,
+        reused: false,
+        job: { jobId: fx.chapter.jobId, status: "blocked", error: { code: "chapter-dependency-failed" } },
+      });
+      await fx.queue.waitForIdle();
+      expect(fx.chapterRenders).toHaveLength(1);
+      expect(await fx.queue.retry(fx.first.job.jobId)).toMatchObject({ accepted: true });
+      await fx.queue.waitForIdle();
+      expect(fx.chapterRenders).toHaveLength(2);
+      expect(fx.queue.getJob(fx.chapter.jobId)).toMatchObject({ status: "succeeded", attempt: 2 });
+    });
+
+    it("succeeded chapter 产物仍在(或探针缺席)→ 仍 already-succeeded", async () => {
+      for (const outputExists of [() => true, undefined] as Array<RemotionQueueOptions["outputExists"]>) {
+        const fx = await makeChapterFixture(outputExists);
+        await fx.enqueueChapter();
+        await fx.queue.waitForIdle();
+        expect(await fx.enqueueChapter()).toMatchObject({ accepted: false, reason: "already-succeeded", job: { jobId: fx.chapter.jobId, status: "succeeded", attempt: 1 } });
+        await fx.queue.waitForIdle();
+        expect(fx.chapterRenders).toHaveLength(1);
+      }
+    });
+
+    it("succeeded chapter-scene 产物缺失 → accepted 重渲(attempt+1)", async () => {
+      const persistence = new MemoryPersistence();
+      const first = await makeInput(0);
+      const second = await makeInput(1);
+      let sceneRenders = 0;
+      const probed: string[] = [];
+      const queue: RemotionRenderQueue = new RemotionRenderQueue({
+        persistence,
+        now: () => 200,
+        outputExists: (relativePath) => { probed.push(relativePath); return false; },
+        executor: {
+          ...shotExecutor(() => queue, first, second, []),
+          async renderChapterScene(input) {
+            sceneRenders += 1;
+            const job = queue.getJobs({ projectId: input.plan.projectId, chapterId: input.plan.episodeId })
+              .find((candidate) => candidate.target.kind === "chapter-scene")!;
+            return {
+              success: true,
+              job: { ...job, status: "succeeded", attempt: Math.max(1, job.attempt), progress: 1, startedAt: 210, completedAt: 220, outputPath: input.sceneSegment.outputRelativePath, evidencePath: `${input.sceneSegment.outputRelativePath}.evidence.json` },
+              evidence: {} as never,
+            };
+          },
+        },
+      });
+      await queue.enqueueShot(first);
+      await queue.enqueueShot(second);
+      await queue.waitForIdle();
+      const sceneIdentity = await chapterIdentityOf(first, "chapter-scene");
+      const sceneJob: RemotionRenderJobV1 = {
+        schemaVersion: 1,
+        jobId: await createRemotionRenderJobId(sceneIdentity),
+        ...sceneIdentity,
+        templateVersion: "1.0.0",
+        remotionVersion: "4.0.534",
+        status: "pending",
+        attempt: 0,
+        progress: 0,
+        createdAt: 100,
+      };
+      const sceneInput: RemotionQueueChapterSceneInput = {
+        kind: "chapter-scene",
+        job: sceneJob,
+        dependencyJobIds: [first.job.jobId, second.job.jobId],
+        plan: { projectId: first.plan.projectId, episodeId: first.plan.chapterId } as TimelineRenderPlan,
+        currentShotSlots: [successSlot(queue.getJob(first.job.jobId)!), successSlot(queue.getJob(second.job.jobId)!)],
+        sceneSegment: {
+          sceneNo: 1,
+          sceneName: "河雾矿奴",
+          storyboardIds: ["sb-1", "sb-2"],
+          frameRange: [0, 120],
+          outputRelativePath: `exports/${first.plan.chapterId}/scenes/Sc01_test.mp4`,
+        },
+      };
+      expect(await queue.enqueueChapterScene(sceneInput)).toMatchObject({ accepted: true, job: { status: "ready" } });
+      await queue.waitForIdle();
+      expect(sceneRenders).toBe(1);
+      expect(await queue.enqueueChapterScene(sceneInput)).toMatchObject({ accepted: true, reused: false, job: { jobId: sceneJob.jobId, status: "ready", attempt: 1 } });
+      await queue.waitForIdle();
+      expect(sceneRenders).toBe(2);
+      expect(queue.getJob(sceneJob.jobId)).toMatchObject({ status: "succeeded", attempt: 2 });
+      expect(probed).toEqual([`exports/${first.plan.chapterId}/scenes/Sc01_test.mp4`]);
+    });
+
+    it("装配探针按 job 种类选根:shot/chapter 相对 <项目根>/remotion,chapter-scene 相对项目根", async () => {
+      const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "queue-output-exists-"));
+      try {
+        const probe = createRemotionQueueOutputExistsProbe((projectId) => path.join(dataRoot, projectId));
+        const shot = await makeInput();
+        const shotJob: RemotionRenderJobV1 = { ...shot.job, status: "succeeded", outputPath: "outputs/shots/chapter-001/shot-001/current.mp4" };
+        const chapterJob: RemotionRenderJobV1 = {
+          ...shot.job,
+          target: { kind: "chapter", chapterId: "chapter-001", editingProjectId: "editing-001", editingRevision: 1 },
+          status: "succeeded",
+          outputPath: "outputs/chapters/chapter-001/current.mp4",
+        };
+        const sceneJob: RemotionRenderJobV1 = {
+          ...shot.job,
+          target: { kind: "chapter-scene", chapterId: "chapter-001", editingProjectId: "editing-001", editingRevision: 1, sceneNo: 1 },
+          status: "succeeded",
+          outputPath: "exports/chapter-001/scenes/Sc01.mp4",
+        };
+        const touch = (relative: string) => {
+          const absolute = path.join(dataRoot, relative);
+          fs.mkdirSync(path.dirname(absolute), { recursive: true });
+          fs.writeFileSync(absolute, "x", "utf8");
+        };
+        expect(probe(shotJob.outputPath!, shotJob)).toBe(false);
+        touch("project-a/remotion/outputs/shots/chapter-001/shot-001/current.mp4");
+        expect(probe(shotJob.outputPath!, shotJob)).toBe(true);
+        // chapter-scene 产物只认项目根(渲染器落 projectRoot/exports/...),不在 remotion 子根下
+        expect(probe(sceneJob.outputPath!, sceneJob)).toBe(false);
+        touch("project-a/exports/chapter-001/scenes/Sc01.mp4");
+        expect(probe(sceneJob.outputPath!, sceneJob)).toBe(true);
+        expect(fs.existsSync(path.join(dataRoot, "project-a", "remotion", "exports/chapter-001/scenes/Sc01.mp4"))).toBe(false);
+        // 整章产物同 shot 根(<项目根>/remotion)
+        expect(probe(chapterJob.outputPath!, chapterJob)).toBe(false);
+        touch("project-a/remotion/outputs/chapters/chapter-001/current.mp4");
+        expect(probe(chapterJob.outputPath!, chapterJob)).toBe(true);
+        // 项目隔离:别的项目根下同名产物不算在
+        expect(probe(shotJob.outputPath!, { ...shotJob, projectId: "project-b" })).toBe(false);
+      } finally {
+        fs.rmSync(dataRoot, { recursive: true, force: true });
+      }
+    });
   });
 });
