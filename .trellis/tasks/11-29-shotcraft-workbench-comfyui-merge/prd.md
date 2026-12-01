@@ -294,6 +294,16 @@ P1 源码落位与构建 → P2 画布内打开 → P3 素材喂入与双向翻�
   - (c) 重建数据面:在产品里对 chapter-001 跑分镜渲染队列(19 job),补齐 slot 输出+证据字段——同时满足 AC-P4③ 前置清单①,但属 hours 级真渲染,须明示。
 - **建议**:(a)+(c)。(a) 是任何方案都要有的报错面(现状裸 IPC 串不可读);(c) 是让 AC-P4③ 能走通的唯一数据路径,候用户明示后发车。
 
+### 1201 续:U-P6-1(a) 已落;(c) 查出新裁定点 U-P6-2
+
+- **(a) 可读拒已落**(d67f8a108):宿主 open 在附媒体会话前逐条 `fs.stat` 核素材存在,缺失返回 `{ok:false,message:逐条清单}`(镜头名+路径+处置建议,≤20 条其余计数),不附会话不暂存不开层;loader 检查回执 ok:false 即抛 message 走 toast(此前不检查回执→15s 超时误报「宿主未消费」)。契约例 2 条先红后绿(主进程 10/10、节点包 167/167)。**未装机验证**(下一包带上)。呈现层记账:清单目前进 12px 右下 toast,多行清单可读性存疑,更对的做法是投进页面空态(「No chapter loaded」→可读拒原因),属页面侧改动,候令。
+- **(c) 跑分镜队列重建 slot——查实走不通,曝出产品缺陷 U-P6-2**:
+  - 事实:chapter-001 的 19 个 shot job 记录(`IP/MA/remotion/jobs/shot/chapter-001/*/current.json`)全为 `succeeded`,创建于 **2026-10-31 08:33**(attempt 1,evidence 文件在),而其 `outputPath`(`outputs/shots/…/current.mp4`)**11-28 已被清空**——**job 记录与产物脱节**。
+  - 队列幂等判定(`remotion-render-queue.ts:97-101`):同 jobId 已 succeeded → 返回 `already-succeeded`、不渲染;**不检查输出文件是否仍在**。故直接跑队列 19 个全部 already-succeeded,一个都不会重渲。
+  - 重建只能:换 jobId(=新 run,等于重渲)或改 job 记录(禁手写数据)。
+  - **U-P6-2(候裁)**:job 记录 `succeeded` 但输出丢失时,队列该怎么判?可选:(α) enqueue 时核输出存在,缺则视同 stale 允许重渲(修产品,小改,同时修掉「记录说成功、产物没了」这个真缺陷);(β) 人工在产品 UI 里把 19 镜标 stale 后重跑(若有此入口);(γ) 不修,改用素材齐全的章做验收。**建议 α,但更正范围(1201 主会话查实后)**:α 不是「加一行 existsSync」——队列类(RemotionQueueOptions)不知道工作区根,job.outputPath 是相对路径(`outputs/shots/…`),解析在 executor 层;要核输出存在须给队列注入 `outputExists(relativePath)` 探针,改 options 契约 + 三处 already-succeeded 分支(shot/chapter/chapter-scene)+ IPC 装配 + 测试,且 1126 起有 already-succeeded 去重语义测试钉着。**属跨队列契约的功能改动,触及在役核心件,候用户明示后做**;此前主会话把它说成「小改」是未查清就下判断,已更正。
+  - 代价提醒:α 落地后真跑 19 镜渲染仍是 GPU 实渲(hours 级量级,单镜耗时未实测——历史 job 的 createdAt=startedAt=completedAt 同毫秒,是写入回填非真实计时),须明示后发车。
+
 ### 其余代码缺口(主会话白名单内,本轮修)
 
 - 缺口 A:`refreshWorkbenchChapterAudio` 零调用——章共享音频(BGM/环境声)未接进工作台上下文。
