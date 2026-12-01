@@ -22,7 +22,8 @@ export function defaultEnsureDeps(): EnsureShotH3DescEnDeps {
         binding: { agent: "universalAi" },
         messages: [
           { role: "system", content: H3_DESC_EN_SYSTEM_PROMPT },
-          { role: "user", content: `画面描述:${source.videoDesc}\n角色动作:${source.action || "(无)"}` },
+          // 1201 实弹 a-s12 追加:音效(sound)一并送译——仅旁白镜的音效中文会被模型当人声念出。
+          { role: "user", content: `画面描述:${source.videoDesc}\n角色动作:${source.action || "(无)"}\n音效:${source.sound || "(无)"}` },
         ],
         temperature: 0.2,
       });
