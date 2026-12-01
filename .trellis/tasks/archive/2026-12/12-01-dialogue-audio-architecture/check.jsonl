@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/12-01-dialogue-audio-architecture/prd.md", "reason": "验收 AC1-AC11"}
+{"file": ".trellis/spec/guides/verification-loop-guide.md", "reason": "check 判定=VERIFICATION REPORT"}
+{"file": ".trellis/spec/guides/development-quality-discipline-guide.md", "reason": "质量纪律"}
+{"file": ".trellis/spec/frontend/editing-audio-subtitles.md", "reason": "核对两层判定源未被分叉"}
+{"file": ".trellis/tasks/12-01-dialogue-audio-architecture/research/grill-log.md", "reason": "按假设账本与未压测项复核"}
