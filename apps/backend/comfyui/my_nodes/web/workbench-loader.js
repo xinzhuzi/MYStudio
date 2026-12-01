@@ -39,7 +39,7 @@
  */
 import { open as overlayOpen, close as overlayClose, state as overlayState } from "./stage-ui/overlay.js";
 import { myToast } from "./ui-feedback.js";
-import { bridgeFetch, postActionAwaitable } from "./bridge-action.js";
+import { BRIDGE_URL, bridgeFetch, postActionAwaitable } from "./bridge-action.js";
 
 export const WORKBENCH_LAYER_ID = "my-workbench";
 /** 并入版工作台页面(同源相对地址,带 project/episode 查询参数) */
@@ -307,7 +307,7 @@ export function createWorkbenchHost(deps) {
     async fetchContext() {
       const deadline = Date.now() + CONTEXT_POLL_TIMEOUT_MS;
       while (Date.now() < deadline) {
-        const response = await bridgeFetch("/comfy/bridge/workbench");
+        const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/workbench`);
         if (response.status === 200) return response.json();
         if (response.status !== 404) throw new Error(`工作台上下文取数失败(HTTP ${response.status})`);
         await new Promise((resolve) => setTimeout(resolve, CONTEXT_POLL_INTERVAL_MS));
@@ -315,7 +315,7 @@ export function createWorkbenchHost(deps) {
       throw new Error("工作台上下文暂存超时未就绪(宿主未消费 workbench-open?)");
     },
     async saveProject(originProjectId, originEpisodeId, project) {
-      const stash = await bridgeFetch("/comfy/bridge/workbench/project", {
+      const stash = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/workbench/project`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectId: originProjectId, episodeId: originEpisodeId, project }),
@@ -344,7 +344,7 @@ export function createWorkbenchHost(deps) {
       const deadline = Date.now() + EXPORT_STATUS_POLL_TIMEOUT_MS;
       let last = null;
       while (Date.now() < deadline) {
-        const response = await bridgeFetch("/comfy/bridge/workbench");
+        const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/workbench`);
         if (response.status === 200) {
           const context = await response.json();
           const status = context && typeof context === "object" ? context.exportStatus : null;

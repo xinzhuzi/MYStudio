@@ -564,6 +564,13 @@ test("E6 打开零写入:承载件不写浏览器存储;save 存盘只经宿主�
   assert.match(src, /bridgeFetch\(/, "存盘/open 走 bridgeFetch 统一鉴权口");
   assert.match(src, /postActionAwaitable\(/, "存盘动作走可等待提交");
   assert.doesNotMatch(src, /openStageWorkflowIntoCanvas|openShotVideoWorkflowIntoCanvas/, "不另开画布/不切工作流");
+  // P6 装机验收定谳(1201 §9):bridgeFetch 不补前缀,相对路径请求落引擎 origin(17001)而非
+  // sidecar(17595)——上下文暂存恒 404、页面 15s 空态。所有 bridgeFetch 调用必带 ${BRIDGE_URL} 前缀。
+  const relativeCalls = [...src.matchAll(/bridgeFetch\(\s*"\/[^`$]*"/g)].map((m) => m[0]);
+  assert.deepEqual(relativeCalls, [], "bridgeFetch 不得用相对路径(会落引擎 origin)");
+  assert.match(src, /import \{[^}]*BRIDGE_URL[^}]*\} from "\.\/bridge-action\.js"/, "从 bridge-action 导入 BRIDGE_URL");
+  assert.ok((src.match(/bridgeFetch\(`\$\{BRIDGE_URL\}\/comfy\/bridge\/workbench/g) || []).length >= 2, "上下文/导出状态轮询走 sidecar 绝对地址");
+  assert.match(src, /bridgeFetch\(`\$\{BRIDGE_URL\}\/comfy\/bridge\/workbench\/project`/, "存盘暂存 POST 走 sidecar 绝对地址");
 });
 
 // ── H 第四期 P4 导出(通道 b):壳栏入口 → 存盘管线 → workbench-export ────────
@@ -727,7 +734,7 @@ test("H5 导出纪律:动作 kind 串与白名单一致;导出零浏览器存储
   const src = readFileSync(path.join(HERE, "workbench-loader.js"), "utf8");
   assert.match(src, /postActionAwaitable\("workbench-export", String\(saveId \?\? ""\)/, "导出动作 note=saveId");
   assert.doesNotMatch(src, /\.setItem\(/, "导出入口不写浏览器存储");
-  assert.match(src, /\/comfy\/bridge\/workbench"/, "导出状态轮询走上下文端点");
+  assert.match(src, /\$\{BRIDGE_URL\}\/comfy\/bridge\/workbench`/, "导出状态轮询走上下文端点(1201:必带 BRIDGE_URL 前缀落 sidecar)");
 });
 
 // ── I 第四期 P5a:Remotion Studio 跨源承载层(C8/C19) ────────────────────────
