@@ -7,6 +7,8 @@ import multisegApiTemplate from "./templates/h3-multiseg-template.api.json";
 // 1123 D17:记账界面图 = 本画布件原件 + App 专用三节点(生成器 build/scripts/multiseg_ui_template_build.py)
 import multisegCanvasJson from "../../../../backend/comfyui/workflows/2_视频/H3视频/1_漫影自研/一镜到底-分段.json";
 import { H3_WORKFLOW_RECIPES, batchDispatchableH3Recipes } from "./h3-workflow-recipes";
+import { h3DescEnSourceSha256 } from "./h3-desc-en";
+import type { StoryboardH3DescEn } from "@/types/studio-storyboard-types";
 import {
   DEFAULT_H3_RECIPE_ID,
   assertH3TemplateIntegrity, SANCAI_CANVAS_ANCHORS,
@@ -1413,5 +1415,54 @@ describe("buildShotH3SancaiApiWorkflow 参考音频注入(1130 单镜音频参�
       expect(() => assertNoDanglingRefs(result.apiGraph, `三采段A(注入态 r2v=${r2v})`)).not.toThrow();
       expect(() => assertNoDanglingRefs(result.stageBGraph, `三采段B(注入态 r2v=${r2v})`)).not.toThrow();
     }
+  });
+});
+
+// 12-01 台词通道 R5:组装器读取英译 h3DescEn(implement.md Task 5)。
+// 同一镜两次组装:缺物料→提示词描述段=中文(现状);有效物料→英文进提示词、
+// 中文描述消失;MyShot 节点标签恒中文(节点标签不进提示词)。
+describe("组装器读取英译 h3DescEn(12-01)", () => {
+  async function shotWithEn(): Promise<ReturnType<typeof makeShot> & { h3DescEn: StoryboardH3DescEn }> {
+    const base = makeShot();
+    const material: StoryboardH3DescEn = {
+      videoDesc: "A stone bridge in the rainy night",
+      action: "Rain falls; ripples spread on the river",
+      sourceSha256: await h3DescEnSourceSha256(base),
+      origin: "auto",
+      updatedAt: 1,
+    };
+    return { ...base, h3DescEn: material };
+  }
+
+  it("h3DescEn 缺→提示词含中文 videoDesc(现状兜底)", () => {
+    const { ui } = buildShotH3Workflow({ shot: makeShot(), chapterId: "chapter-001", chapterLabel: "第一章" });
+    expect(String(nodeWidgets(ui, 14)[0])).toContain("雨夜中的石桥");
+  });
+
+  it("h3DescEn 有效→提示词含英文描述与动作、不含中文描述;MyShot 标签仍中文", async () => {
+    const shot = await shotWithEn();
+    const { ui } = buildShotH3Workflow({ shot, chapterId: "chapter-001", chapterLabel: "第一章" });
+    const prompt = String(nodeWidgets(ui, 14)[0]);
+    expect(prompt).toContain("A stone bridge in the rainy night");
+    expect(prompt).toContain("Rain falls; ripples spread on the river");
+    expect(prompt).not.toContain("雨夜中的石桥");
+    expect(prompt).not.toContain("雨幕落下");
+    expect(nodeWidgets(ui, 100)).toEqual(["sb-chapter-001-001", "S01", "雨夜中的石桥", "图✓"]);
+  });
+
+  it("Ref2VA 组装器同款取英译(动作段一并替换)", async () => {
+    const shot = await shotWithEn();
+    const { ui } = buildShotH3RefWorkflow({ shot, chapterId: "chapter-001", chapterLabel: "第一章", refs: [] });
+    const prompt = String(nodeWidgets(ui, 14)[0]);
+    expect(prompt).toContain("A stone bridge in the rainy night");
+    expect(prompt).not.toContain("雨夜中的石桥");
+  });
+
+  it("multiseg 组装器同款取英译(分段大文本进 100.long_prompt)", async () => {
+    const shot = await shotWithEn();
+    const result = buildShotH3MultisegApiWorkflow({ shot, chapterId: "chapter-001", chapterLabel: "第一章", recipeId: "my-h3-multiseg" });
+    const longPrompt = String((result.apiGraph as typeof multisegApi)["100"]!.inputs.long_prompt);
+    expect(longPrompt).toContain("A stone bridge in the rainy night");
+    expect(longPrompt).not.toContain("雨夜中的石桥");
   });
 });
