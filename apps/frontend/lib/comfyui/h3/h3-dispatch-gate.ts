@@ -21,7 +21,7 @@ export function storyboardH3DispatchIssues(shot: H3DispatchGateShot): string[] {
   const channels = shotDialogueChannels(shot.lines);
   if (channels.on > 0 && channels.offscreen > 0) {
     issues.push(
-      `镜头 ${label} 同时有张嘴台词和画外角色声(${channels.on + channels.offscreen} 行),成片混音无法兼顾——请把画外句拆到单独一镜,或改写为「旁白：」后重试`,
+      `镜头 ${label} 同时有张嘴台词和画外角色声(${channels.on + channels.offscreen} 行),成片混音无法兼顾——请把画外句拆到单独一镜,或改写为「旁白：」/ 内心独白记法「角色名（OS、情绪）：」后重试`,
     );
   }
   if (!resolveShotH3DescEn(shot)) {

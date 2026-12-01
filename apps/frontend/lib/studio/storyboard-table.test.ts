@@ -546,7 +546,7 @@ describe("studio storyboard items mapping", () => {
     const characters = [
       { characterId: "char-dugu", name: "独孤剑尘", aliases: [] },
     ];
-    // 缺省严格：OS 记法已归一可解析，群演仍抛错
+    // 缺省严格：OS 记法已归一可解析（1201 U-A5：内心独白→旁白声线 narrator，规则归类非兜底），群演仍抛错
     expect(() => toStoryboardItems(rows, "chapter-001", characters)).toThrow(
       "speaker 无法解析到角色资产: 断臂散修",
     );
@@ -557,7 +557,7 @@ describe("studio storyboard items mapping", () => {
       onSpeakerFallback: (storyboardId, speaker) => fallbacks.push([storyboardId, speaker]),
     });
     expect(items).toHaveLength(4);
-    expect(items[0]?.speakerId).toBe("character:char-dugu");
+    expect(items[0]?.speakerId).toBe("narrator"); // U-A5：OS 内心独白归旁白声线（不走 fallback 回调）
     expect(items[0]?.speaker).toBe("独孤剑尘OS");
     expect(items[1]?.speakerId).toBe("narrator");
     expect(items[1]?.speaker).toBe("断臂散修");

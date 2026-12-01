@@ -94,7 +94,7 @@ describe("openShotVideoWorkflowIntoCanvas 派发门(12-01:英译物料+通道冲
   });
 
   it("②张嘴+画外角色声同镜→toast 文案含「拆」,关键帧上传零调用", async () => {
-    seedShot(await approvedShot({ lines: "赵四（冷笑）：想活命？\n晏燎（OS、涩）：画外一句" }));
+    seedShot(await approvedShot({ lines: "赵四（冷笑）：想活命？\n晏燎（画外音、涩）：画外一句" })); // U-A5 后触发拒绝的是画外音记法
     const { client, upload } = makeClient();
     await openShotVideoWorkflowIntoCanvas(makeNode(), client, "sb-1", () => true);
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("拆"));

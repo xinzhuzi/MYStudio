@@ -6,6 +6,7 @@ import { detectLightingTerms, stripLightingTerms } from "@/lib/studio/director-p
 import { VOICE_CPS_MIN } from "@/lib/studio/script-draft-metrics";
 import {
   buildStoryboardVoiceoverItem,
+  isInnerMonologueLabel,
   isNarratorSpeaker,
   type VoiceoverCharacterIdentity,
 } from "@/lib/studio/chapter-voiceover";
@@ -295,10 +296,12 @@ export function toStoryboardItems(
       characters,
       unknownSpeaker: options.unknownSpeaker,
     });
+    // 1201 U-A5:内心独白(OS 记法)归 narrator 是规则归类,不是「未注册说话人兜底」,不发兜底告警。
     if (
       options.onSpeakerFallback
       && voiceover.speakerId === "narrator"
       && !isNarratorSpeaker(voiceover.speaker)
+      && !isInnerMonologueLabel(voiceover.speaker)
     ) {
       options.onSpeakerFallback(storyboardId, voiceover.speaker);
     }

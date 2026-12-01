@@ -1479,7 +1479,7 @@ describe("runStoryboardH3ShotVideoStep 派发门(12-01:英译物料+通道冲突
   });
 
   it("④张嘴+画外角色声同镜→零引擎调用,文案含「拆」", async () => {
-    seededShot({ lines: "赵四（冷笑）：想活命？\n晏燎（OS、涩）：画外一句" });
+    seededShot({ lines: "赵四（冷笑）：想活命？\n晏燎（画外音、涩）：画外一句" }); // U-A5 后触发拒绝的是画外音记法
     await expect(runStoryboardH3ShotVideoStep({ shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1" })).rejects.toThrow(/拆/);
     expect(comfyJsonMock).not.toHaveBeenCalled();
   });

@@ -6,6 +6,8 @@ import {
   buildStoryboardVoiceoverItem,
   classifyDialogueChannel,
   isEmptySpeechPlaceholder,
+  isInnerMonologueLabel,
+  isNarratorVoicedLabel,
   resolveCanonicalSpeakerId,
   splitStoryboardSpeechLine,
   type StoryboardVoiceoverItem,
@@ -82,7 +84,7 @@ describe("统一切分后的存量落库形态回归(Task 1 Step 5a)", () => {
       }, CHARACTERS),
     ).not.toThrow();
   });
-  it("晏燎（OS、涩） 行+character 落库形态不抛错(OS 记法仍归角色本人声线)", () => {
+  it("晏燎（OS、涩） 行+character 落库形态不抛错(存量 speakerId=角色本人,U-A5 存量兼容)", () => {
     expect(() =>
       assertStoryboardSpeech({
         lines: "晏燎（OS、涩）：剩下的全是债。",
@@ -140,10 +142,11 @@ describe("chapter voiceover speaker identity", () => {
     );
   });
 
-  it("resolves off-screen notation suffixes (OS / V.S. / 画外音) to the underlying character", () => {
-    expect(resolveCanonicalSpeakerId("独孤剑尘OS", CHARACTERS)).toBe("character:char-dugu");
+  // 1201 U-A5 翻转(用户裁定「内心独白配音用旁白嗓子」):OS 记法=narrator;V.S./画外音后缀仍归角色本人。
+  it("resolves off-screen notation suffixes: OS→narrator(内心独白,U-A5); V.S. / 画外音→the underlying character", () => {
+    expect(resolveCanonicalSpeakerId("独孤剑尘OS", CHARACTERS)).toBe("narrator");
     expect(resolveCanonicalSpeakerId("独孤剑尘V.S.", CHARACTERS)).toBe("character:char-dugu");
-    expect(resolveCanonicalSpeakerId("剑尘（OS）", CHARACTERS)).toBe("character:char-dugu");
+    expect(resolveCanonicalSpeakerId("剑尘（OS）", CHARACTERS)).toBe("narrator");
     expect(resolveCanonicalSpeakerId("独孤剑尘（画外音）", CHARACTERS)).toBe("character:char-dugu");
   });
 
@@ -308,5 +311,34 @@ describe("ordered shot speech", () => {
     expect(item.ttsSpokenText).toBe("风起。 雨未停。 借一盏灯，答案是：等。");
     expect(auditChapterVoiceoverPlan([item], 1).speakerIds).toEqual(["character:char-dugu", "narrator"]);
     expect(auditChapterVoiceoverPlan([{ ...item, speakerId: "character:char-keeper" }], 1).passed).toBe(false);
+  });
+});
+
+// 1201 19:1x 用户裁定 U-A5:「内心独白配音用旁白嗓子」。口径:OS 记法=内心独白→旁白声线;
+// 「画外音/画外」记法=画外人声(另一个角色在画外说话,如 S18 隔壁太一宗弟子)→仍归角色本人。
+// 存量 speakerId 不迁移(下次重建口播自然切换)。
+describe("内心独白归旁白声线(1201 U-A5)", () => {
+  it("isInnerMonologueLabel:OS 记法为真;画外音/画外/张嘴标签为假", () => {
+    expect(isInnerMonologueLabel("晏燎（OS、涩）")).toBe(true);
+    expect(isInnerMonologueLabel("独孤剑尘OS")).toBe(true);
+    expect(isInnerMonologueLabel("OS（晏燎，空洞）")).toBe(true);
+    expect(isInnerMonologueLabel("巫千面（震撼、转OS）")).toBe(true);
+    expect(isInnerMonologueLabel("独孤剑尘（画外音、轻狂）")).toBe(false);
+    expect(isInnerMonologueLabel("灰役（画外、失真）")).toBe(false);
+    expect(isInnerMonologueLabel("赵四（冷笑）")).toBe(false);
+    expect(isInnerMonologueLabel("BOSS（怒）")).toBe(false);
+  });
+
+  it("isNarratorVoicedLabel:OS 记法归旁白声线;画外音记法仍为画外角色声", () => {
+    expect(isNarratorVoicedLabel("晏燎（OS、涩）")).toBe(true);
+    expect(isNarratorVoicedLabel("独孤剑尘（画外音、轻狂）")).toBe(false);
+    expect(isNarratorVoicedLabel("旁白（平叙沉郁）")).toBe(true);
+  });
+
+  it("resolveCanonicalSpeakerId:OS 记法→narrator;画外音后缀→角色本人(不变)", () => {
+    expect(resolveCanonicalSpeakerId("晏燎（OS、涩）", CHARACTERS)).toBe("narrator");
+    expect(resolveCanonicalSpeakerId("独孤剑尘OS", CHARACTERS)).toBe("narrator");
+    expect(resolveCanonicalSpeakerId("剑尘（OS）", CHARACTERS)).toBe("narrator");
+    expect(resolveCanonicalSpeakerId("独孤剑尘（画外音）", CHARACTERS)).toBe("character:char-dugu");
   });
 });

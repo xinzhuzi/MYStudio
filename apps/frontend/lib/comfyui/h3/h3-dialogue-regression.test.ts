@@ -150,9 +150,12 @@ describe("82 行回归语料:通道判定与提示词拆行同源(AC2)", () => {
  * 并钉记法→提示词层桶的映射(design「用例对照」)。
  */
 describe("两层同口径(AC3):选声层解析与提示词层拆行对同一行给相同标签与正文", () => {
+  // 1201 U-A5(用户裁定「内心独白配音用旁白嗓子」):OS 记法=内心独白→narrator 桶(旁白声线);
+  // 「画外音/画外」记法=画外人声(另一角色在画外说话)→仍 offscreen(角色本人声线)。
+  // 两个桶口型行为相同(都不进 <d> 块、无人张嘴),差别只在配音声线。
   const bucketByNotation: Record<string, "character" | "offscreen" | "narrator"> = {
     on_camera: "character",
-    os: "offscreen",
+    os: "narrator",
     vo_huawai: "offscreen",
     narrator_bare: "narrator",
     narrator_mood: "narrator",

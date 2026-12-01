@@ -203,6 +203,14 @@ describe("hasCjk", () => {
 });
 
 describe("H3_DESC_EN_SYSTEM_PROMPT", () => {
+  // 1201 用户裁定 U-A6(「音效按适合中国人的方式做」=译文不得让模型往画面里添物件):
+  // 实弹 a-s12 v2 实证音效译文提到「a burning wick」→模型在前景画出冒火苗的灯盏。
+  it("音效段写法约束在场:只写声音本身,不写发声物件(1201 U-A6)", () => {
+    expect(H3_DESC_EN_SYSTEM_PROMPT).toContain("音效");
+    expect(H3_DESC_EN_SYSTEM_PROMPT).toMatch(/只描述声音本身/);
+    expect(H3_DESC_EN_SYSTEM_PROMPT).toMatch(/不写出?发生声音的物件|音效译文不得引入新的可见物件/);
+  });
+
   it("翻译提示词在场(只输出 JSON 契约)", () => {
     expect(H3_DESC_EN_SYSTEM_PROMPT).toContain("只输出 JSON");
     expect(H3_DESC_EN_SYSTEM_PROMPT).toContain("videoDesc");

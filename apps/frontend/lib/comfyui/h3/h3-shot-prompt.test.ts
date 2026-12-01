@@ -31,11 +31,13 @@ describe("统一旁白判定源拆行", () => {
 });
 
 describe("三类拆行与通道(12-01-dialogue-audio-architecture R1/R2)", () => {
-  it("splitDialogueLines 三类:张嘴→character、OS/画外角色声→offscreen、旁白→narrator", () => {
-    const split = splitDialogueLines("旁白：甲\n晏燎（OS、涩）：乙\n赵四（冷笑）：丙");
+  // 1201 U-A5(用户裁定「内心独白配音用旁白嗓子」):OS 行=内心独白→narrator(旁白声线);
+  // 「画外音/画外」行=画外人声→offscreen(角色本人声线)。两桶口型行为相同(不进 <d>、不张嘴)。
+  it("splitDialogueLines 三类:张嘴→character、画外人声(画外音记法)→offscreen、旁白+OS 内心独白→narrator", () => {
+    const split = splitDialogueLines("旁白：甲\n晏燎（OS、涩）：乙\n赵四（冷笑）：丙\n灰役（画外、失真）：丁");
     expect(split.character).toEqual([{ speaker: "赵四（冷笑）", text: "丙" }]);
-    expect(split.offscreen).toEqual([{ speaker: "晏燎（OS、涩）", text: "乙" }]);
-    expect(split.narrator).toEqual([{ speaker: "旁白", text: "甲" }]);
+    expect(split.offscreen).toEqual([{ speaker: "灰役（画外、失真）", text: "丁" }]);
+    expect(split.narrator).toEqual([{ speaker: "旁白", text: "甲" }, { speaker: "晏燎（OS、涩）", text: "乙" }]);
   });
   it("dialogueAudioPolicy:OS 画外角色声行→ambient(不张嘴)", () => {
     expect(dialogueAudioPolicy("晏燎（OS、涩）：乙")).toBe("ambient");
@@ -43,13 +45,16 @@ describe("三类拆行与通道(12-01-dialogue-audio-architecture R1/R2)", () =>
   it("dialogueAudioPolicy:旁白（情绪） 行→ambient(此前精确匹配漏判)", () => {
     expect(dialogueAudioPolicy("旁白（平叙沉郁）：乙")).toBe("ambient");
   });
-  it("externalNarratorSpokenText:full 镜只取 narrator 行;纯画外镜(ambient)恒全文", () => {
-    expect(externalNarratorSpokenText("赵四（冷笑）：丙\n晏燎（OS、涩）：乙\n旁白：甲", "全文")).toBe("甲");
+  // U-A5 后 OS 内心独白行与旁白行同走旁白 TTS 轨:full 镜的外挂旁白文本=旁白行+内心独白行;
+  // 画外人声(画外音记法)仍归角色本人声线,不进外挂旁白文本。
+  it("externalNarratorSpokenText:full 镜取 narrator 行(旁白+OS 内心独白,U-A5);画外人声不入;纯画外镜(ambient)恒全文", () => {
+    expect(externalNarratorSpokenText("赵四（冷笑）：丙\n晏燎（OS、涩）：乙\n旁白：甲", "全文")).toBe("乙 甲"); // 按原文行序拼接
+    expect(externalNarratorSpokenText("赵四（冷笑）：丙\n灰役（画外、失真）：丁", "全文")).toBe("");
     expect(externalNarratorSpokenText("晏燎（OS、涩）：乙", "全文")).toBe("全文");
   });
   it("shotDialogueChannels 三类计数(on/offscreen/narrator)", () => {
     expect(shotDialogueChannels("旁白：甲\n晏燎（OS、涩）：乙\n赵四（冷笑）：丙\n灰役（画外、失真）：丁\n无冒号整行"))
-      .toEqual({ on: 1, offscreen: 2, narrator: 2 });
+      .toEqual({ on: 1, offscreen: 1, narrator: 3 });
   });
   it("full 政策 renderDialogue:画外角色声行不进 <d> 块", () => {
     const r = buildShotH3Prompt({ videoDesc: "对峙", lines: "赵四（冷笑）：丙\n晏燎（OS、涩）：乙", durationSec: 6 }, "full");

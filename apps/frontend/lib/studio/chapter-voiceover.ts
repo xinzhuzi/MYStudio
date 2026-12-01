@@ -59,15 +59,27 @@ export function classifyDialogueChannel(label: string): DialogueChannel {
   return "on";
 }
 
+/** 内心独白记法(拉丁词区分大小写、须词边界;含「画外」字样的是画外人声,不算)。 */
+const INNER_MONOLOGUE_RE = /(?:^|[^A-Za-z])(?:O\.?S\.?)(?![A-Za-z])|转\s*OS|内心|独白/;
+
+/** 内心独白行(1201 用户裁定 U-A5「内心独白配音用旁白嗓子」):OS 记法=内心独白→
+ *  旁白声线(narrator);「画外音/画外」记法=画外人声(另一角色在画外说话)→仍归角色本人。 */
+export function isInnerMonologueLabel(label: string): boolean {
+  const candidate = label.trim();
+  if (/画外/.test(candidate)) return false;
+  return INNER_MONOLOGUE_RE.test(candidate);
+}
+
 /** 旁白声线行(H3 提示词层分 narrator/offscreen 用,12-01 R1):标签剥尾部括注后
- * 是精确旁白标签(旁白/vo/画外音/解说),或以 V.S. 开头。off 通道内:
- * 本函数为真→narrator(旁白声线);为假→offscreen(画外角色声,声线仍走选声层)。 */
+ * 是精确旁白标签(旁白/vo/画外音/解说),或以 V.S. 开头,或是内心独白(OS 记法,U-A5)。
+ * off 通道内:本函数为真→narrator(旁白声线);为假→offscreen(画外角色声,声线仍走选声层)。 */
 const NARRATOR_VOICED_PREFIX_RE = /^V\.?S\.?/;
 
 export function isNarratorVoicedLabel(label: string): boolean {
   const candidate = label.trim();
   const core = candidate.replace(TRAILING_PAREN_RE, "").trim();
-  return isNarratorSpeaker(candidate) || isNarratorSpeaker(core) || NARRATOR_VOICED_PREFIX_RE.test(candidate);
+  return isNarratorSpeaker(candidate) || isNarratorSpeaker(core)
+    || NARRATOR_VOICED_PREFIX_RE.test(candidate) || isInnerMonologueLabel(candidate);
 }
 
 export interface VoiceoverCharacterIdentity {
@@ -178,6 +190,10 @@ export function resolveCanonicalSpeakerId(
 ): TtsSpeakerId {
   const value = speaker.trim();
   if (isNarratorSpeaker(value)) {
+    return "narrator";
+  }
+  // 1201 U-A5:内心独白(OS 记法)用旁白声线,不归角色本人;画外音记法仍归角色(下方)。
+  if (isInnerMonologueLabel(value)) {
     return "narrator";
   }
 
@@ -336,11 +352,25 @@ export function assertStoryboardSpeech(input: {
         if (input.speechSpeakerFallback === "narrator" && error instanceof Error && error.message.includes("无法解析到角色资产")) canonical = "narrator";
         else throw error;
       }
-      if (canonical !== part.speakerId) throw new Error("声音 speakerId 与原始标签不匹配");
+      // 1201 U-A5 存量兼容:内心独白(OS 记法)新规归 narrator,但存量落库 speakerId=角色本人
+      // (全库 7,276 镜,不迁移、下次重建口播自然切换)——校验器对内心独白行接受两种身份,
+      // 不强制按新规则重算,否则存量章节口播审计全红。
+      const legacyAccepted = isInnerMonologueLabel(part.speaker) && part.speakerId !== "narrator"
+        && (() => { try { return resolveCanonicalSpeakerId(stripMonologueMarker(part.speaker), characters) === part.speakerId; } catch { return false; } })();
+      if (canonical !== part.speakerId && !legacyAccepted) throw new Error("声音 speakerId 与原始标签不匹配");
     }
     if (isNarratorSpeaker(part.speaker) && part.speakerId !== "narrator") throw new Error("旁白身份不匹配");
-    if (!isNarratorSpeaker(part.speaker) && part.speakerId === "narrator" && input.speechSpeakerFallback !== "narrator") throw new Error("角色身份不能隐式归旁白");
+    // 内心独白行归 narrator 是 U-A5 的显式规则,不是「角色隐式归旁白」
+    if (!isNarratorSpeaker(part.speaker) && !isInnerMonologueLabel(part.speaker) && part.speakerId === "narrator" && input.speechSpeakerFallback !== "narrator") throw new Error("角色身份不能隐式归旁白");
   }
+}
+
+/** 剥掉内心独白记法,还原成角色名标签(仅供存量兼容校验:按旧规则解析存量 speakerId)。 */
+function stripMonologueMarker(label: string): string {
+  return label
+    .replace(TRAILING_PAREN_RE, (paren) => paren.replace(/OS|O\.S\.|转\s*OS|内心|独白/g, "").replace(/[、,，]\s*$/, ""))
+    .replace(/(?:\s*)(?:OS|O\.S\.)(?=\s*$)/, "")
+    .trim();
 }
 
 function buildNarration(description: string) {

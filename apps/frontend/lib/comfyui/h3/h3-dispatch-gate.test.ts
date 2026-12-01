@@ -45,11 +45,19 @@ async function validMaterial(shot: StoryboardItem): Promise<StoryboardH3DescEn> 
 
 describe("storyboardH3DispatchIssues", () => {
   it("张嘴+画外角色声同镜→1 条 issue,文案逐字(含「拆」与行数)", async () => {
-    const shot = makeShot({ lines: "赵四（冷笑）：想活命？\n晏燎（OS、涩）：画外一句" });
+    // U-A5 后 OS 记法=内心独白(旁白声线,走 mixed 档,与张嘴同镜不再冲突);触发本拒绝的是「画外音」画外人声记法。
+    const shot = makeShot({ lines: "赵四（冷笑）：想活命？\n晏燎（画外音、涩）：画外一句" });
     shot.h3DescEn = await validMaterial(shot);
     expect(storyboardH3DispatchIssues(shot)).toEqual([
-      "镜头 S07 同时有张嘴台词和画外角色声(2 行),成片混音无法兼顾——请把画外句拆到单独一镜,或改写为「旁白：」后重试",
+      "镜头 S07 同时有张嘴台词和画外角色声(2 行),成片混音无法兼顾——请把画外句拆到单独一镜,或改写为「旁白：」/ 内心独白记法「角色名（OS、情绪）：」后重试",
     ]);
+  });
+
+  // 1201 U-A5 放宽:张嘴+OS 内心独白同镜不再拒绝(内心独白归旁白声线,走 mixed 档可兼顾)。
+  it("张嘴+OS 内心独白同镜→无 issue(U-A5:内心独白归旁白声线,与张嘴同镜走 mixed)", async () => {
+    const shot = makeShot({ lines: "赵四（冷笑）：想活命？\n晏燎（OS、涩）：画外一句" });
+    shot.h3DescEn = await validMaterial(shot);
+    expect(storyboardH3DispatchIssues(shot)).toEqual([]);
   });
 
   it("张嘴+旁白同镜(库内 S15 形态)+物料有效→无 issue", async () => {
