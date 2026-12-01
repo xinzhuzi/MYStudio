@@ -8,7 +8,7 @@ import multisegApiTemplate from "./templates/h3-multiseg-template.api.json";
 import multisegCanvasJson from "../../../../backend/comfyui/workflows/2_视频/H3视频/1_漫影自研/一镜到底-分段.json";
 import { H3_WORKFLOW_RECIPES, batchDispatchableH3Recipes } from "./h3-workflow-recipes";
 import { h3DescEnSourceSha256 } from "./h3-desc-en";
-import type { StoryboardH3DescEn } from "@/types/studio-storyboard-types";
+import type { StoryboardH3DescEn, StoryboardItem } from "@/types/studio-storyboard-types";
 import {
   DEFAULT_H3_RECIPE_ID,
   assertH3TemplateIntegrity, SANCAI_CANVAS_ANCHORS,
@@ -1448,6 +1448,25 @@ describe("组装器读取英译 h3DescEn(12-01)", () => {
     expect(prompt).not.toContain("雨夜中的石桥");
     expect(prompt).not.toContain("雨幕落下");
     expect(nodeWidgets(ui, 100)).toEqual(["sb-chapter-001-001", "S01", "雨夜中的石桥", "图✓"]);
+  });
+
+  // 1201 实弹追加(a-s12:仅旁白镜的 sound 中文被模型当人声念出):sound 译文进 overall_soundscape。
+  it("sound 译文有效→overall_soundscape 用英文音效、不含中文 sound;物料无 sound 译文→回落中文(现状)", async () => {
+    const base = makeShot({ sound: "音效：满屋嘈杂渐弱至无，只剩一盏灯芯燃烧的细微噼啪" } as Partial<StoryboardItem>);
+    const withSound: StoryboardH3DescEn = {
+      videoDesc: "A stone bridge in the rainy night",
+      action: "Rain falls; ripples spread on the river",
+      sound: "SFX: the room's murmur fades to nothing; only a lamp wick crackles softly.",
+      sourceSha256: await h3DescEnSourceSha256(base),
+      origin: "auto",
+      updatedAt: 1,
+    };
+    const en = buildShotH3Workflow({ shot: { ...base, h3DescEn: withSound }, chapterId: "chapter-001", chapterLabel: "第一章" });
+    const promptEn = String(nodeWidgets(en.ui, 14)[0]);
+    expect(promptEn).toContain("overall_soundscape: SFX: the room's murmur fades to nothing; only a lamp wick crackles softly.");
+    expect(promptEn).not.toContain("满屋嘈杂");
+    const zh = buildShotH3Workflow({ shot: base, chapterId: "chapter-001", chapterLabel: "第一章" });
+    expect(String(nodeWidgets(zh.ui, 14)[0])).toContain("overall_soundscape: 音效：满屋嘈杂渐弱至无");
   });
 
   it("Ref2VA 组装器同款取英译(动作段一并替换)", async () => {

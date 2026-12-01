@@ -12,12 +12,18 @@ type ShotSemanticsForH3 = StoryboardShotSemantics & { action?: string };
  *  buildShotWorkflowFromTemplate/buildShotRefWorkflowFromTemplate 的 description/
  *  action 推导)——哈希绑定的就是组装器将来会替换掉的那两段中文。 */
 export function h3DescEnSourceTexts(
-  shot: Pick<StoryboardItem, "videoDesc" | "prompt" | "shotSemantics">,
-): { videoDesc: string; action: string } {
+  shot: Pick<StoryboardItem, "videoDesc" | "prompt" | "shotSemantics" | "sound">,
+): { videoDesc: string; action: string; sound: string } {
   const videoDesc = shot.videoDesc.trim() || shot.prompt.trim();
   const semantics = shot.shotSemantics as ShotSemanticsForH3 | undefined;
   const action = semantics?.action || [semantics?.actionIn, semantics?.actionOut].filter(Boolean).join(" ");
-  return { videoDesc, action };
+  return { videoDesc, action, sound: (shot.sound ?? "").trim() };
+}
+
+/** 物料过期判定用的哈希输入(sound 为空不进键=旧两项物料的哈希保持不变,不判过期)。 */
+export function h3DescEnHashInput(shot: Parameters<typeof h3DescEnSourceTexts>[0]): { videoDesc: string; action: string; sound?: string } {
+  const texts = h3DescEnSourceTexts(shot);
+  return texts.sound ? texts : { videoDesc: texts.videoDesc, action: texts.action };
 }
 
 // ── 同步 SHA-256 ────────────────────────────────────────────────────────────────
@@ -36,7 +42,7 @@ const SHA256_K = new Uint32Array([
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]);
 
-function sha256HexSync(text: string): string {
+export function sha256HexSync(text: string): string {
   const data = new TextEncoder().encode(text);
   const bitLength = data.length * 8;
   const paddedLength = (((data.length + 8) >> 6) + 1) * 64;
@@ -75,22 +81,23 @@ function sha256HexSync(text: string): string {
   return [h0, h1, h2, h3, h4, h5, h6, h7].map((word) => word.toString(16).padStart(8, "0")).join("");
 }
 
-/** 中文源哈希(= sha256Text(JSON.stringify(h3DescEnSourceTexts(shot))),与
- *  canonical-json sha256Text 同算法同输出;同步实现供同步消费点复用)。 */
+/** 中文源哈希(= sha256Text(JSON.stringify(h3DescEnHashInput(shot))),与
+ *  canonical-json sha256Text 同算法同输出;同步实现供同步消费点复用)。
+ *  async/sync 两入口同一份哈希输入(h3DescEnHashInput),禁止分叉。 */
 export async function h3DescEnSourceSha256(
-  shot: Pick<StoryboardItem, "videoDesc" | "prompt" | "shotSemantics">,
+  shot: Pick<StoryboardItem, "videoDesc" | "prompt" | "shotSemantics" | "sound">,
 ): Promise<string> {
-  return sha256HexSync(JSON.stringify(h3DescEnSourceTexts(shot)));
+  return sha256HexSync(JSON.stringify(h3DescEnHashInput(shot)));
 }
 
-function sourceSha256Sync(shot: Pick<StoryboardItem, "videoDesc" | "prompt" | "shotSemantics">): string {
-  return sha256HexSync(JSON.stringify(h3DescEnSourceTexts(shot)));
+function sourceSha256Sync(shot: Pick<StoryboardItem, "videoDesc" | "prompt" | "shotSemantics" | "sound">): string {
+  return sha256HexSync(JSON.stringify(h3DescEnHashInput(shot)));
 }
 
 /** 物料有效性解析(仅当 sourceSha256 匹配当前中文源才返回;缺物料/中文已改
  *  =undefined,派发门据此拦,组装器据此回落中文)。同步纯函数。 */
 export function resolveShotH3DescEn(
-  shot: Pick<StoryboardItem, "videoDesc" | "prompt" | "shotSemantics" | "h3DescEn">,
+  shot: Pick<StoryboardItem, "videoDesc" | "prompt" | "shotSemantics" | "sound" | "h3DescEn">,
 ): StoryboardH3DescEn | undefined {
   const material = shot.h3DescEn;
   if (!material) return undefined;
@@ -104,13 +111,13 @@ export function hasCjk(text: string): boolean {
 
 /** 翻译系统提示词(逐字照 design「翻译提示词」)。 */
 export const H3_DESC_EN_SYSTEM_PROMPT =
-  "你是影视分镜的英文提示词译者。把给定的中文画面描述与角色动作逐句忠实译成英文:不增删信息,不改景别与运镜,保留锚点(人物、人数、位置、道具及其归属),不翻译台词;人名用拼音并保持前后一致。只输出 JSON 对象,形如 {\"videoDesc\":\"…\",\"action\":\"…\"}。";
+  "你是影视分镜的英文提示词译者。把给定的中文画面描述、角色动作与音效说明逐句忠实译成英文:不增删信息,不改景别与运镜,保留锚点(人物、人数、位置、道具及其归属),不翻译台词;人名用拼音并保持前后一致。只输出 JSON 对象,形如 {\"videoDesc\":\"…\",\"action\":\"…\",\"sound\":\"…\"}。";
 
 const PARSE_ERROR = "英文画面描述翻译产出不合规(非 JSON、为空或含中文)";
 
 /** 模型产出校验:JSON.parse 失败、缺键、videoDesc 为空、任一值含中文→抛错;
  *  action 源为空时允许空串。 */
-export function parseH3DescEnOutput(raw: string): { videoDesc: string; action: string } {
+export function parseH3DescEnOutput(raw: string): { videoDesc: string; action: string; sound: string } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -127,8 +134,11 @@ export function parseH3DescEnOutput(raw: string): { videoDesc: string; action: s
   }
   const videoDesc = ((parsed as Record<string, unknown>).videoDesc as string).trim();
   const action = (parsed as Record<string, unknown>).action as string;
-  if (!videoDesc || hasCjk(videoDesc) || hasCjk(action)) throw new Error(PARSE_ERROR);
-  return { videoDesc, action };
+  // sound 缺键=旧产出/源为空,按空串兼容(可选键,不强制)
+  const soundRaw = (parsed as Record<string, unknown>).sound;
+  const sound = typeof soundRaw === "string" ? soundRaw.trim() : "";
+  if (!videoDesc || hasCjk(videoDesc) || hasCjk(action) || hasCjk(sound)) throw new Error(PARSE_ERROR);
+  return { videoDesc, action, sound };
 }
 
 /** 翻译与落字段的依赖注入面(生产=aiManager.text + updateStoryboard,两出视频
@@ -163,6 +173,7 @@ export async function ensureShotH3DescEn(
   const value: StoryboardH3DescEn = {
     videoDesc: parsed.videoDesc,
     action: parsed.action,
+    ...(parsed.sound ? { sound: parsed.sound } : {}),
     sourceSha256: sourceSha256Sync(shot),
     origin: "auto",
     updatedAt: (deps.now ?? (() => Date.now()))(),

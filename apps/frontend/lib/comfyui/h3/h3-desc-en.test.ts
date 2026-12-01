@@ -13,7 +13,9 @@ import {
   H3_DESC_EN_SYSTEM_PROMPT,
   ensureShotH3DescEn,
   h3DescEnSourceSha256,
+  h3DescEnHashInput,
   h3DescEnSourceTexts,
+  sha256HexSync,
   hasCjk,
   parseH3DescEnOutput,
   resolveShotH3DescEn,
@@ -81,10 +83,12 @@ describe("parseH3DescEnOutput", () => {
     expect(parseH3DescEnOutput('{"videoDesc":"A bridge","action":"Rain"}')).toEqual({
       videoDesc: "A bridge",
       action: "Rain",
+      sound: "",
     });
     expect(parseH3DescEnOutput('{"videoDesc":"A bridge","action":""}')).toEqual({
       videoDesc: "A bridge",
       action: "",
+      sound: "",
     });
   });
 
@@ -174,6 +178,7 @@ describe("h3DescEnSourceTexts", () => {
     expect(h3DescEnSourceTexts(makeShot())).toEqual({
       videoDesc: "雨夜中的石桥，桥下河水泛起涟漪",
       action: "雨幕落下 水面泛起涟漪",
+      sound: "",
     });
     expect(h3DescEnSourceTexts(makeShot({ videoDesc: "" })).videoDesc).toBe("备用画面描述");
     const withAction = makeShot({
@@ -207,7 +212,7 @@ describe("H3_DESC_EN_SYSTEM_PROMPT", () => {
 describe("来源哈希跨验(AC4 侧证)", () => {
   it("h3DescEnSourceSha256 与 canonical-json sha256Text 对同一源逐字相等(SHA-256 算法一致性)", async () => {
     const shot = makeShot();
-    const source = h3DescEnSourceTexts(shot);
+    const source = h3DescEnHashInput(shot);
     expect(await h3DescEnSourceSha256(shot)).toBe(await sha256Text(JSON.stringify(source)));
   });
 });
@@ -225,5 +230,52 @@ describe("AC4 指纹不变", () => {
     };
     const after = storyboardSourceFingerprint({ ...shot, h3DescEn: material });
     expect(after).toBe(before);
+  });
+});
+
+// 1201 实弹追加(AC10 a-s12 实证):仅旁白镜的 sound 字段中文被模型当人声念出
+// (转写=「音效:满屋嘈杂渐弱至无…」的 whisper 同音版)——PRD 范围外条款「若念出再扩」
+// 触发:sound 纳入英译物料。守两条:①sound 源为空=不进哈希(旧两项物料不判过期);
+// ②sound 非空=进哈希(旧物料判过期→下次派发重译一次)。
+describe("sound 纳入英译(1201 实弹追加)", () => {
+  it("h3DescEnSourceTexts: sound 非空→第三键在位;sound 空→第三键空串", () => {
+    const withSound = makeShot({ sound: "音效：满屋嘈杂渐弱至无" } as Partial<StoryboardItem>);
+    const noSound = makeShot();
+    expect(h3DescEnSourceTexts(withSound).sound).toBe("音效：满屋嘈杂渐弱至无");
+    expect(h3DescEnSourceTexts(noSound).sound).toBe("");
+  });
+
+  it("sound 空:旧两项物料(哈希不含 sound)仍有效,不判过期", () => {
+    const shot = makeShot();
+    const twoFieldHash = sha256HexSync(JSON.stringify({ videoDesc: h3DescEnSourceTexts(shot).videoDesc, action: h3DescEnSourceTexts(shot).action }));
+    const legacy: StoryboardH3DescEn = { videoDesc: "EN desc", action: "EN act", sound: "", sourceSha256: twoFieldHash, origin: "auto", updatedAt: 1 };
+    expect(resolveShotH3DescEn({ ...shot, h3DescEn: legacy })).toBe(legacy);
+  });
+
+  it("sound 非空:旧两项物料判过期(哈希不含 sound);新三项物料有效", () => {
+    const shot = makeShot({ sound: "音效：雨声" } as Partial<StoryboardItem>);
+    const texts = h3DescEnSourceTexts(shot);
+    const twoFieldHash = sha256HexSync(JSON.stringify({ videoDesc: texts.videoDesc, action: texts.action }));
+    const legacy: StoryboardH3DescEn = { videoDesc: "EN desc", action: "EN act", sound: "", sourceSha256: twoFieldHash, origin: "auto", updatedAt: 1 };
+    expect(resolveShotH3DescEn({ ...shot, h3DescEn: legacy })).toBeUndefined();
+    const fresh: StoryboardH3DescEn = { videoDesc: "EN desc", action: "EN act", sound: "SFX: rain", sourceSha256: sha256HexSync(JSON.stringify({ videoDesc: texts.videoDesc, action: texts.action, sound: texts.sound })), origin: "auto", updatedAt: 2 };
+    // 注:三项物料的有效性由 resolveShotH3DescEn 用 hashInputTexts 判定——sound 非空才进哈希。
+    expect(resolveShotH3DescEn({ ...shot, h3DescEn: fresh })).toBe(fresh);
+  });
+
+  it("parseH3DescEnOutput: 带 sound 通过;sound 缺键按空串兼容旧产出;sound 含中文→抛不合规", () => {
+    expect(parseH3DescEnOutput('{"videoDesc":"A","action":"B","sound":"C"}').sound).toBe("C");
+    expect(parseH3DescEnOutput('{"videoDesc":"A","action":"B"}').sound).toBe("");
+    expect(() => parseH3DescEnOutput('{"videoDesc":"A","action":"B","sound":"雨声"}')).toThrow("英文画面描述翻译产出不合规");
+  });
+
+  it("ensureShotH3DescEn:sound 非空的镜缺失物料→translate 1 次并落 sound", async () => {
+    const shot = makeShot({ sound: "音效：雨声" } as Partial<StoryboardItem>);
+    const translate = vi.fn(async () => '{"videoDesc":"Night bridge.","action":"Rain falls.","sound":"SFX: rain."}');
+    const persist = vi.fn();
+    const out = await ensureShotH3DescEn(shot, { translate, persist, now: () => 7 });
+    expect(translate).toHaveBeenCalledTimes(1);
+    expect(out.h3DescEn?.sound).toBe("SFX: rain.");
+    expect(persist).toHaveBeenCalledWith(shot.id, expect.objectContaining({ sound: "SFX: rain.", origin: "auto", updatedAt: 7 }));
   });
 });

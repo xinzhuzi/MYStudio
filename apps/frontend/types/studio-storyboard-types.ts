@@ -251,6 +251,9 @@ export interface StoryboardH3DescEn {
   videoDesc: string;
   /** 英文动作(源=shotSemantics.action 或 actionIn+actionOut;源为空=空串)。 */
   action: string;
+  /** 英文音效(源=sound;源为空=空串)。1201 实弹追加:仅旁白镜的 sound 中文被模型当
+   *  人声念出,故纳入英译;缺省(旧两项物料)=空串。 */
+  sound?: string;
   /** 中文源指纹 = sha256Text(JSON.stringify({ videoDesc, action }))(64 hex);
    *  与当前中文源不匹配=物料过期,派发前须重译。 */
   sourceSha256: string;

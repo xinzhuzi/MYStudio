@@ -161,7 +161,7 @@ function buildShotWorkflowFromTemplate(source: H3WorkflowTemplate, input: ShotH3
     cameraMove: semantics?.cameraMove,
     shotSize: semantics?.shotSize,
     lines: shot.lines,
-    sound: shot.sound,
+    sound: en?.sound || shot.sound,
     durationSec,
     voiceMood: input.voiceMood,
   }, policy);
@@ -413,7 +413,7 @@ function buildShotRefWorkflowFromTemplate(source: H3WorkflowTemplate, input: Sho
     cameraMove: semantics?.cameraMove,
     shotSize: semantics?.shotSize,
     lines: shot.lines,
-    sound: shot.sound,
+    sound: en?.sound || shot.sound,
     durationSec,
     storyboardPictureIndex: 1,
     characters,
