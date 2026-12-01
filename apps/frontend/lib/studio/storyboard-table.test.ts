@@ -707,7 +707,7 @@ describe("explicit production scene association", () => {
   it("clears previous evidence when fresh generated unheaded rows replace old shots", () => {
     const fresh = toStoryboardItems(parseStoryboardTable(row(1, "金水塾馆"), "chapter-001").rows, "chapter-001", []);
     const old: StoryboardItem = { ...fresh[0]!, sourceEvidence: { source: "old-import", sourcePath: "old/source.md" } };
-    const state = { storyboards: [old], continuityAssetVersions: [], updateStoryboard: () => {}, rebuildTracks: () => {}, startMediaTask: () => "task", finishMediaTask: () => {} };
+    const state = { storyboards: [old], continuityAssetVersions: [], videoCandidates: [], updateStoryboard: () => {}, rebuildTracks: () => {}, startMediaTask: () => "task", finishMediaTask: () => {} };
     const actions = createStoryboardSliceActions(
       update => Object.assign(state, typeof update === "function" ? update(state) : update),
       () => state,
@@ -721,7 +721,7 @@ describe("explicit production scene association", () => {
     const first = { ...items[0]!, sourceEvidence: { source: "storyboard-table", scene: { index: 4, name: "金水塾馆入馆" } } };
     const next = { ...first, sourceEvidence: { source: "storyboard-table", scene: { index: 5, name: "金水塾馆点验" } } };
     expect(storyboardSourceFingerprint(first)).not.toBe(storyboardSourceFingerprint(next));
-    const state = { storyboards: [{ ...first, mediaRef: { kind: "image" as const, path: "project-file://old.png" }, sourceFingerprint: storyboardSourceFingerprint(first) }], continuityAssetVersions: [], updateStoryboard: () => {}, rebuildTracks: () => {}, startMediaTask: () => "task", finishMediaTask: () => {} };
+    const state = { storyboards: [{ ...first, mediaRef: { kind: "image" as const, path: "project-file://old.png" }, sourceFingerprint: storyboardSourceFingerprint(first) }], continuityAssetVersions: [], videoCandidates: [], updateStoryboard: () => {}, rebuildTracks: () => {}, startMediaTask: () => "task", finishMediaTask: () => {} };
     const actions = createStoryboardSliceActions(
       update => Object.assign(state, typeof update === "function" ? update(state) : update),
       () => state,
