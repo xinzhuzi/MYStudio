@@ -264,6 +264,10 @@ export async function handleWorkbenchOpen(
   options: { dataRoot?: string; media?: MediaBridgeServer; now?: () => number } = {},
 ): Promise<{ ok: boolean; message: string }> {
   const context = await buildWorkbenchChapterContext(projectId, episodeId, options);
+  // P6 第四轮定谳(1201 §11):buildWorkbenchMediaWhitelist 此前全仓零调用,mediaUrls 恒 []——
+  // 页面逐片段校验「素材不在本章白名单内」19 处全拒、恒空态。白名单须在附媒体会话前填入
+  // (会话按白名单逐条登记 capability URL 并回填 context.mediaUrls)。
+  context.mediaUrls = buildWorkbenchMediaWhitelist(context.chapterProject, context.chapterAudio);
   await attachWorkbenchMediaSession(context, options);
   const reply = await sidecarFetch("/comfy/bridge/workbench/context", { method: "POST", body: context });
   if (reply.status !== 200) {

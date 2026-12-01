@@ -68,6 +68,8 @@ export const WORKBENCH_MESSAGES = Object.freeze({
   SAVE: "save",
   /** 第四期 P4:宿主 → 页面:导出状态流转(页面轮询面经本件代理转发) */
   EXPORT_STATUS: "export-status",
+  /** 第四期 P6(1201 定谳):页面 → 宿主:监听已挂好(就绪握手;宿主收到才投上下文) */
+  READY: "ready",
 });
 
 /** P4 导出终态(状态轮询停止条件;与宿主 main-workbench-export-pure 对齐) */
@@ -149,6 +151,9 @@ export function readPageMessage(event, iframeWindow) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   if (data.source !== WORKBENCH_MESSAGES.PAGE_SOURCE) return null;
   switch (data.type) {
+    case WORKBENCH_MESSAGES.READY:
+      // 1201 P6 就绪握手:页面→宿主,无载荷
+      return { type: WORKBENCH_MESSAGES.READY };
     case WORKBENCH_MESSAGES.DIRTY:
       return { type: WORKBENCH_MESSAGES.DIRTY, dirty: data.dirty === true };
     case WORKBENCH_MESSAGES.SAVED: {
@@ -505,10 +510,34 @@ export function createWorkbenchHost(deps) {
       }, Number(deps.saveTimeoutMs) > 0 ? Number(deps.saveTimeoutMs) : DEFAULT_SAVE_TIMEOUT_MS);
     };
 
+    // 就绪握手状态(1201 P6 第四轮定谳):页面回声 ready 前到达的上下文挂起于此
+    let pageReady = false;
+    let pendingContext = null;
+    const deliverContextWhenReady = (context) => {
+      if (!pageReady) {
+        pendingContext = context;
+        return;
+      }
+      try {
+        iframe.contentWindow?.postMessage(
+          { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.CONTEXT, context },
+          targetOrigin(),
+        );
+      } catch (error) { /* stub 容错 */ }
+    };
+
     const onMessage = (event) => {
       const message = readPageMessage(event, iframe.contentWindow);
       if (!message) return;
-      if (message.type === WORKBENCH_MESSAGES.DIRTY) guard.setDirty(message.dirty);
+      if (message.type === WORKBENCH_MESSAGES.READY) {
+        pageReady = true;
+        if (pendingContext) {
+          const context = pendingContext;
+          pendingContext = null;
+          deliverContextWhenReady(context);
+        }
+      }
+      else if (message.type === WORKBENCH_MESSAGES.DIRTY) guard.setDirty(message.dirty);
       else if (message.type === WORKBENCH_MESSAGES.SAVED) guard.handleSaved(message);
       else if (message.type === WORKBENCH_MESSAGES.CLOSE_REQUEST) close();
       else if (message.type === WORKBENCH_MESSAGES.SAVE) {
@@ -536,12 +565,9 @@ export function createWorkbenchHost(deps) {
         try {
           await bridge.openWorkbenchAction(projectId, episodeId);
           const context = await bridge.fetchContext();
-          try {
-            iframe.contentWindow?.postMessage(
-              { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.CONTEXT, context },
-              targetOrigin(),
-            );
-          } catch (error) { /* stub 容错 */ }
+          // P6 第四轮定谳(1201 §11):页面在 useEffect 里才挂监听,重开时上下文 t+10ms 即到会
+          // 落在监听之前而丢。就绪握手:页面回声 ready 后才投;上下文先到则挂起待 ready。
+          deliverContextWhenReady(context);
         } catch (error) {
           toast(`工作台上下文就绪失败(${error?.message || error})`, "error");
         }

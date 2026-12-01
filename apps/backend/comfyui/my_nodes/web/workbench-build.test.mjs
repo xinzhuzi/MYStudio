@@ -591,3 +591,14 @@ test("H3 版本钉:源码包已安装的 remotion 系与仓库钉版一致(装�
   }
   assert.deepEqual(problems, []);
 });
+
+// ── 1201 P6 第四轮定谳:上下文投递时序丢消息(页面 useEffect 才挂监听,loader 取到即投) ──
+
+test("H4 就绪握手:页面 attachPageBridge 挂好监听后立刻回声 ready(宿主收到才投上下文)", () => {
+  const bridge = stripComments(mustRead(path.join(SRC, "bridge.ts")));
+  const listenAt = bridge.indexOf('window.addEventListener("message", onMessage)');
+  assert.ok(listenAt > -1, "bridge.ts 须挂 message 监听");
+  const readyAt = bridge.indexOf('type: "ready"');
+  assert.ok(readyAt > -1, "bridge.ts 须回声 ready(P6 第四轮定谳:无握手则上下文落在监听挂上之前而丢)");
+  assert.ok(readyAt > listenAt, "ready 回声须在监听挂上之后");
+});

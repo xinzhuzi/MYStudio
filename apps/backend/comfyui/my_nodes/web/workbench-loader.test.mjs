@@ -292,10 +292,12 @@ test("C1 消息协议:只认本 iframe 窗口 + 固定来源标记 + 已知类�
     CONTEXT: "context",
     SAVE: "save",
     EXPORT_STATUS: "export-status", // P4 导出状态流转(宿主 → 页面)
+    READY: "ready", // P6(1201)就绪握手:页面监听挂好 → 宿主才投上下文
   });
   const mine = {};
   const foreign = {};
   const page = (data) => readPageMessage({ source: mine, data }, mine);
+  assert.deepEqual(page({ source: "manying-workbench-page", type: "ready" }), { type: "ready" }, "ready 无载荷,归一为 {type}(P6 就绪握手)");
   assert.deepEqual(page({ source: "manying-workbench-page", type: "dirty", dirty: true }), { type: "dirty", dirty: true });
   assert.deepEqual(page({ source: "manying-workbench-page", type: "dirty" }), { type: "dirty", dirty: false });
   assert.deepEqual(page({ source: "manying-workbench-page", type: "saved", requestId: "r1", ok: true }), { type: "saved", requestId: "r1", ok: true });
@@ -571,6 +573,12 @@ test("E6 打开零写入:承载件不写浏览器存储;save 存盘只经宿主�
   assert.match(src, /import \{[^}]*BRIDGE_URL[^}]*\} from "\.\/bridge-action\.js"/, "从 bridge-action 导入 BRIDGE_URL");
   assert.ok((src.match(/bridgeFetch\(`\$\{BRIDGE_URL\}\/comfy\/bridge\/workbench/g) || []).length >= 2, "上下文/导出状态轮询走 sidecar 绝对地址");
   assert.match(src, /bridgeFetch\(`\$\{BRIDGE_URL\}\/comfy\/bridge\/workbench\/project`/, "存盘暂存 POST 走 sidecar 绝对地址");
+  // P6 第四轮定谳(1201 §11):loader 取到上下文即 postMessage,而页面在 useEffect 里才挂监听——
+  // 重开时上下文已暂存 t+10ms 即到,消息落在监听挂上之前而丢,页面恒空态。须就绪握手:
+  // 收到页面 ready 才投递;上下文先到则挂起待 ready。
+  assert.ok(/READY:\s*"ready"/.test(src), "消息常量须含页面→宿主的 READY");
+  assert.match(src, /message\.type === WORKBENCH_MESSAGES\.READY/, "loader 须处理页面 ready 回声");
+  assert.match(src, /deliverContextWhenReady|pendingContext/, "上下文须按就绪握手投递(未就绪则挂起)");
 });
 
 // ── H 第四期 P4 导出(通道 b):壳栏入口 → 存盘管线 → workbench-export ────────

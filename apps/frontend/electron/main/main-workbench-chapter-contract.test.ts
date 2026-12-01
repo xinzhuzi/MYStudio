@@ -21,6 +21,22 @@ import { describe, expect, it } from "vitest";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(path.join(HERE, "main-workbench-chapter.ts"), "utf8");
 
+describe("P6 第四轮定谳·素材白名单接线(1201:buildWorkbenchMediaWhitelist 全仓零调用,mediaUrls 恒空)", () => {
+  it("handleWorkbenchOpen 在附媒体会话前把白名单填进 context.mediaUrls", () => {
+    const fnAt = src.indexOf("export async function handleWorkbenchOpen");
+    expect(fnAt).toBeGreaterThan(-1);
+    const body = src.slice(fnAt, src.indexOf("\n}\n", fnAt) + 3);
+    const fillAt = body.indexOf("context.mediaUrls = buildWorkbenchMediaWhitelist(");
+    const attachAt = body.indexOf("await attachWorkbenchMediaSession(context");
+    expect(fillAt, "白名单必须被装配进上下文").toBeGreaterThan(-1);
+    expect(attachAt, "白名单填充先于附会话(会话按白名单登记 capability URL)").toBeGreaterThan(fillAt);
+  });
+  it("buildWorkbenchMediaWhitelist 至少有一处非定义调用点", () => {
+    const uses = [...src.matchAll(/buildWorkbenchMediaWhitelist\(/g)].map((m) => m.index ?? -1);
+    expect(uses.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe("P6 装机验收·媒体桥装配(源码契约钉;1201 定谳:workbenchMedia 全仓无赋值点)", () => {
   const mainSrc = readFileSync(path.join(HERE, "main.ts"), "utf8");
   it("main.ts 构造工作台专用 MediaBridgeServer 并经 bindWorkbenchChapterRuntime 传入", () => {

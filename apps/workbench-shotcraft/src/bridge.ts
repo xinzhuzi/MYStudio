@@ -83,6 +83,10 @@ export function attachPageBridge(handlers: { onContext: ContextHandler; onSaved:
   };
   window.addEventListener("message", onMessage);
   const parentWindow = window.parent !== window ? window.parent : null;
+  // 1201 P6 第四轮定谳:宿主取到上下文即投递,而本监听在 useEffect 里才挂上——重开时上下文
+  // 已暂存、t+10ms 即到,落在监听之前而丢,页面恒空态。就绪握手:挂好监听立刻回声 ready,
+  // 宿主收到才投递(上下文先到则挂起待 ready)。
+  parentWindow?.postMessage({ source: PAGE_SOURCE, type: "ready" }, "*");
   return {
     detach: () => window.removeEventListener("message", onMessage),
     sendDirty: (dirty: boolean) => {

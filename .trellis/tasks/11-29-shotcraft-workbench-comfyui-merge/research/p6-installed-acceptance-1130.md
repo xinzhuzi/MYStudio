@@ -272,3 +272,98 @@ snap-before.json vs snap-after.json(12 面、40310 条目,相对路径+size+mtim
 - **首实例 09:02 自退=已取证,非产品缺陷**:应用自己的诊断日志(`logs/diagnostics/diagnostics-2026-12-01.jsonl`)时间线——09:00:05 首实例「Renderer finished loading」→**09:02:30「sidecar image-gen 退出 code=0 signal=null」**→09:04:45 第二实例启动。退出码 0、无信号、全日志无 `Renderer process gone` 崩溃记录=被外部按 PID 优雅收走的形态(验收操作痕迹:同一时段内有包装器/脚本按序收实例),不是崩溃。按铁律 10 以应用自身日志定谳,不再追。
 - **「清第一轮 Chrome 残留」指令作废(主会话误判,已更正)**:那组 `Chrome for Testing` 进程实属 `~/.fanqie-publisher` 工具链(父进程链 51242 在、7 小时前起),与验收无关;收官工作流草稿里对应指令已改为「一律不碰」并重发运行(dwfrun-1549eb15)。教训:判「残留」先查父进程链与启动者,不凭进程名与时刻相近归属(同根并行错题集「按进程状态批量终止没核归属」)。
 - **悬空实例已收**:验收员被额度停摆(10:32)后遗留的 9777 实例(PID 16378,父进程已为 launchd)主会话 11:0x 按 PID 优雅退出(1 秒退、端口释放、无残留漫影进程)。
+
+---
+
+## 11. 第四轮·终验(1201 12:17–12:35,四修包 asar 527f2614…;§1–§10 一字不动,本节为追加)
+
+> 新包=`/Applications/漫影工作室.app/Contents/Resources/app.asar` sha256 前 16 位 **527f2614e09ecd1d**(12:11),含 0bc9ead81(preload 别名)+ 4e5659f61(媒体桥装配)+ **b3f048e10(loader BRIDGE_URL 前缀)+ b8c1de97d(toast 静默)**。读数员=第四轮验收役(独立会话);章=**chapter-001**(画布启动即在此章);驱动=CDP 9777 仓内配方自起,用完按 PID 优雅退出。读数件均在 `/tmp/p6-ac/`(本役前缀 `r11-`/`canvas-r11-`/`snap11-`/`app6.log`/逐帧目录 `r11-frames-open{1,2}/`)。token 只报前 8 位 `e6b1d72a…`。本节未作 git 提交、未删任何文件、未写 IP/MA、未手拷文件进引擎家。
+
+### 11.0 发车前核对与实例
+
+- 端口与进程:9777/17001/17595/17596/17600 全 0 listener;无漫影/引擎/sidecar 进程;`Chrome for Testing`(PID 51242,9222,fanqie-publisher)与 hermes python(PID 43487,55343,11-29 起)**全程未动**;环境变量 `REMOTE_DEBUGGING*` 缺席。【来源:lsof;ps;启动脚本自检】
+- 部署链复核:包内源码位 `Resources/backend/comfyui/my_nodes/web/` 与仓库**逐字节相同**(loader sha16 `5bbe14a9…`、ui-feedback `f9e82c7f…`;git 工作区该两件无改动);特征计数(loader)`BRIDGE_URL}/comfy/bridge/workbench`=3、相对路径 `bridgeFetch("/comfy/bridge/workbench`=0、`top: true`=1;(ui-feedback)`top = false`=1。在服位发车前仍为 **06:08:55 旧版**(32168B/5271B;前缀 0、相对 3、top 0)。【来源:shasum/cmp/grep -c】
+- 存盘三道锁:外接盘在位;`audit` 对照 `20261201-110748-p6-r3` →「登记 12404 | 盘上 12404 | 缺失 0 | 未登记 0 | 一致」(12:19:21)——现有快照即当前态的精确映像,**未另拷新快照去替换它**;另把 `store/editing.json`(sha16 `bde91ef6…`)只读复制到 `/tmp/p6-ac/r11-backup-editing-pre-launch.json` 作行外安全副本(不在存盘目录内)。【来源:r11-guard-audit-pre.log】
+- 实例:pid=**42165**,12:21:15 起,仅 `--remote-debugging-port=9777`,stdout/stderr → `/tmp/p6-ac/app6.log`(全程 2 行:仅 DevTools listening)。进画布=宿主真实鼠标:项目卡「道劫」(12:22:00)→「进入工作流」(12:24:20;按钮 1464,138 119×32 命中)→ 引擎起(PID 43737@17001;sidecar 日志 `POST /comfy/engine/start -> 200` ×1)→ guest 目标 12:24:36 出现。如实记:第一次按截图估的坐标 (1585,161) 落在按钮间隙(命中元素=外层 `gap-2` 容器),未生效,改按 `<button>` 文本定位+命中测试后才命中。【来源:launch6.txt;r11-clickxy/r11-hostbtn 输出】
+- 画布基线(12:25:26):7×MyStage+1×MarkdownNote,七节点 `myOriginEpisodeId=chapter-001`、`myOriginProjectId=49dce4c1…`;`performance.timeOrigin=1796099074893`;serialize sha16 `e7d6c31f08630ce6`(raw=stripped,84728B);ds {scale 0.273, 19, 207};「打开工作台」按钮已启用;调试键 `manying.workbench.debugOpen="1"` **启动首读已在(第三轮遗留,本役未写、收尾未移除)**;localStorage 键 25。【来源:canvas-r11-base.json】
+
+### 11.1 A. 节点包同步 —— 过
+
+- **在服位换新版**(磁盘):`custom_nodes/my-nodes/web/workbench-loader.js` mtime **12-01 12:11:32**(copytree 保留包内 mtime;发车前 06:08:55)、32230B、sha16 `5bbe14a9…`=包内(cmp IDENTICAL);`ui-feedback.js` 12:11:32、5567B、`f9e82c7f…`=包内。特征:loader 前缀 3/相对 0/`top: true` 1;ui-feedback `top = false` 1。无 `.my-nodes.tmp/previous` 残留。【来源:r11-A-sync.txt】
+- **引擎 HTTP 腿对外服务的字节**:`GET http://127.0.0.1:17001/extensions/my-nodes/workbench-loader.js` → 200,Content-Length 32230,sha 同包内,`Cache-Control: no-cache`、ETag、Last-Modified 04:11:33 GMT;`ui-feedback.js` → 200,5567B 同。【来源:curl -D】
+- **guest 实际加载的字节**:资源条目 `/extensions/my-nodes/workbench-loader.js` transferSize 11021(走网络非缓存)、decodedBodySize **32230**(旧版 32168);`ui-feedback.js` 2906/**5567**(旧版 5271);guest 内 `fetch`(no-store 与默认缓存策略各一)两次 sha 均=包内。【来源:r11-served.json】
+- 件数:在服位 71 = 包内 69(含 9 个 `*.test.mjs` 随拷)+ 运行位额外保留 2 件(`workbench/assets/index-G7KkYb33.mjs`、`index-HhyZ7X0b.css` 旧产物)。
+- 日志面:同步成功不打日志(代码:engine_manager.py:2081 `my_nodes_drifted()` 为真才 `sync_my_nodes()`,仅失败打「my-nodes 补同步失败」);sidecar 日志全程无该失败行。应用家与仓内均未找到名为 `engine-sync.log` 的文件,以磁盘位+HTTP 腿+guest 加载字节三面为证。
+
+### 11.2 B. 工作台打开带上下文 —— **未过**(修复③过;页面断在第三轮断点 B;重开另有时序丢消息)
+
+**开#1**(点击 12:25:37.412,真实鼠标 23×7px 命中 `BUTTON.ms-btn`):
+- guest 网络(实捕):`POST http://127.0.0.1:17595/comfy/bridge/actions` 200(12:25:37.405);`GET http://127.0.0.1:17595/comfy/bridge/workbench` ×8——**前 7 次 404**(37.424→41.036,≈600ms 间隔)、**第 8 次 200**;引擎 origin(17001)**0 次**(上轮 25 次全 404 落 17001)。【来源:r11-open1-log.json guest-log ×7/Network 事件】
+- sidecar 日志(无时间戳,按行序):L264 `POST /comfy/bridge/actions` 200 → L265 `OPTIONS /comfy/bridge/workbench` 204 → L266–275 **`GET /comfy/bridge/workbench` 404 ×7** → L280 `GET /comfy/bridge/actions` 200 → **L281 `POST /comfy/bridge/workbench/context` 200** → L282 `POST /comfy/bridge/actions/ack` 200 → **L283 `GET /comfy/bridge/workbench` 200**。【来源:image-gen-20261201-122118.log】
+- 宿主:diagnostics L139 `comfyAction.dispatch {itemId:1, kind:"workbench-open", originEpisodeId:"chapter-001"}` @04:25:41.354Z;info toast 原文「工作台上下文已就绪(revision 基线 27)」@04:25:41.403Z;主进程新 LISTEN `127.0.0.1:59580`(工作台媒体桥;12:30:56 实读,开层前 12:24:37 快照无此口)。
+- **「上下文就绪失败」toast 不再出现**(guest 自绘/官方 toast 0 条;上轮 15s 必现)。
+- 上下文体(sidecar,经 guest 自己的 bridgeFetch 读):200、originEpisodeId=chapter-001、baseRevision=27、83 clips(19 storyboardVideo+64 text)/2 轨/1920×1080@30、**`mediaUrls=[]`(0)、`chapterAudio=[]`(0)**、exportStatus=null。【来源:r11-bridge-open1.json】
+- **页面**:iframe t+319ms complete → **t+4.23s(04:25:41.640Z)guest 未捕获异常**,原文首行「Error: 本章工程有 19 处工作台承载不了的内容,不可译(未做任何半开):」+19 行「片段「sb-chapter-001-0NN」(video-use-sb-chapter-001-0NN-K)的素材不在本章白名单内: /Users/zhengbingjin/Project/IP/MA/remotion/outputs/shots/chapter-001/sb-chapter-001-0NN/current.mp4」,抛自 `index-BZWeP0om.mjs:118:576`;此后到 t+26s 各检查点(1.5/5/10/16/25s)**恒空态「No chapter loaded…」,hasTimeline=0、clip=0、`.btn-play` 无、媒体元素 0**;页面无任何说明文字(截图 r11-guest-open1-empty.png)。【来源:r11-open1-log.json】
+
+**开#2**(关层后重开;点击 12:31:51.358):
+- `GET :17595/comfy/bridge/workbench` → **200 一次即中(t+10ms,12:31:51.367;sidecar L494)**——读到的是**开#1 暂存的旧上下文**(宿主到 04:31:56.355Z 才派发 itemId:2,sidecar L927 `POST actions`/L937 `POST context` 都在其后);loader 随即 postMessage 给 iframe,而 iframe 到 t+304ms 才 complete → 本次**无异常、无 toast**(Runtime.exceptionThrown 0),页面恒空态到 t+26s。【来源:r11-open2-log.json;sidecar 日志】
+- **探针 B**(验收员代发,非产品路径;页面载入后把同一协议消息补发一次,12:33:33.633):页面监听器正常处理并抛**逐字相同**的「不可译」异常(19 行,同抛点)→ 证明开#2 是**消息早于页面监听器挂上而丢失**,不是监听器坏。【来源:r11-probe-b-log.json】
+
+**断点精确定位(文件:行+实读):**
+1. **白名单恒空(=第三轮 §9.4 断点 B,本包未修)**:`apps/frontend/electron/main/main-workbench-chapter.ts:175-176` 上下文恒 `chapterAudio: [], mediaUrls: []`;`:182` `buildWorkbenchMediaWhitelist` **全仓无调用点**(`git grep` 仅定义一处;该文件自 4e5659f61 后无提交);`:266-268` `handleWorkbenchOpen` 直接暂存。实读=sidecar 上下文 `mediaUrlsLen 0`。
+2. **页面侧错误无承接面**:`apps/workbench-shotcraft/src/bridge.ts:58-59`(`forwardProject` 失败即 `throw`,监听器内无 catch;`:84` 直接挂 `message`);拒在 `apps/frontend/lib/studio/workbench-chapter/forward-clip.ts:39-43`(`resolveMedia(path)` 缺映射即拒),文案在 `forward.ts:74`。头注 bridge.ts:46「由 App 呈现为空态与说明」——**说明面不存在**,用户只见「No chapter loaded」。
+3. **新断点 C(时序,本包随修复③显露)**:页面在 React `useEffect` 内才挂监听(`apps/workbench-shotcraft/src/App.tsx:90-114`);loader 取到上下文即 `postMessage`(`workbench-loader.js:537-544`),不等 iframe 载入、无 ready 握手、无重发 → 上下文已暂存时(每次重开)必丢。(推演、未实测:首开若宿主算得快于 iframe 载入亦然。)
+4. **附:上下文暂存关层不失效**——重开先读到上一开的旧上下文(sidecar L494 早于 L927/L937),与 3 叠加。
+
+### 11.3 D. AC13⑦ 点验项 1「iframe 载入会不会闪全屏『正在加载 ComfyUI 界面』遮罩」—— **未过(会闪;两次开帧级实证)**
+
+- 开#1:宿主 DOM 无间隔轮询 194873 次、命中 373 次,页面时钟 1796099137396→7462(**66ms**;点击 t0 .303 → +93ms~+159ms);`Page.startScreencast` 8.1s 共 811 帧(帧距 8–17ms):**idx 10(.421)层开、仅压暗背板;idx 11–15(.435→.470,连续 5 帧)整面遮罩可见**(转圈+「正在加载 ComfyUI 界面…」+「连接引擎冷启动约 20-30 秒,界面就绪后自动进入」);idx 16(.478)已是工作台页面。【来源:r11-frames-open1/;r11-open1-mask-sheet.png;013.jpg 全帧】
+- 开#2:轮询 193466 次、命中 93 次,**28ms**(+91ms~+119ms);808 帧:**idx 10–11(.379→.389,连续 2 帧)遮罩可见**,idx 9(.375)层开无字、idx 12(.397)已是页面。【来源:r11-frames-open2/;r11-open2-mask-sheet-a/b.png】
+- 成因同 §9.2:`ComfyCanvasStudio.tsx:229` `did-start-loading` 即 `setWebviewLoading(true)`(该文件末次提交 6bca1706a 12-01 06:07,本包未改)。承载面不受影响(见 11.7)。
+
+### 11.4 C. AC13⑥ 播放子项 / ⑦ OffthreadVideo 同源 iframe 播放 —— **未量**
+
+- 两次打开页面恒空态:hasTimeline=0、clip=0、`.btn-play` 无、媒体元素 0、无取流——播放无从执行;同根因 11.2。【来源:r11-open{1,2}-log.json wb-page/wb-checkpoint】
+
+### 11.5 E. toast 可见性 —— **可见=过**(截图+层级+像素差);字面判据「elementFromPoint 命中自身」**不成立**(命中层底栏;成因=自绘条 `pointer-events:none`,不是被盖)
+
+- 触发:12:29:12.057 真实鼠标点壳栏「导出成片」(`BUTTON.ov-wb-export` 74×30 命中)→ t+15.0s(04:29:27.081Z)guest **自绘报错条**原文「工作台未响应导出存盘请求(没有可导出的工程?)」;官方 toast(`.p-toast-message`)0 条(=top 模式跳过上游委托,修复④行为);宿主 toast 0。【来源:r11-export1-log.json】
+- 元素实读:`DIV[data-my-feedback-kind="error"]`,rect 1619,1000 285×35(fixed,right/bottom 16),**z-index 100000**,直挂 `BODY`;`.ov-mask` z-index **99998**(fixed,直挂 BODY);**`pointer-events: none`**;color rgb(242,193,198);font-size 12px;在屏实见 04:29:27.081→30.612(3.5s;设计 3.6s 自移除),窗末元素 0。
+- `document.elementFromPoint(中心)` = **`DIV.ov-wb-actions`**(工作台层底栏容器;非自身、也非 IFRAME——toast 压在层底栏上方,不在 iframe 区)。诊断(仅一处、非持久:把该瞬时元素 pointerEvents 瞬置 auto 测一次、随即复原,内联还原 `"none"`):命中**自身** → 栈序在最上,只是对命中测试透明。
+- 截图:裁片×2(r11-export1-toast-clip-1.png)与全幅(r11-export1-toast-full-1.png)肉眼可见;像素差(对点击前基线 r11-export1-baseline.png):全幅变化像素(>24)10051,其中 **94.6% 落在 toast 矩形内**(矩形内 23.8% 像素变化=文字与描边),矩形外 ±30px 环带 0.8%。
+- 观察(不下结论):自绘条字号 12px,在 1920×1050 窗内偏小。
+
+### 11.6 F. 导出实弹 —— **未过**(产品路径断在第一跳;前置门本体经探针 C 实读=可读拒)
+
+- **产品路径**:页面空态无工程 → 不回 SAVE → t+15.0s 上述超时 toast;46s 窗内 sidecar 上下文 `exportStatus` 恒 null(点击前+16/30/44s 四点)、动作队列恒 `items: []`、sidecar 日志无 `POST /comfy/bridge/workbench/project`、diagnostics 无 workbench-export 派发(仅 2 条 workbench-open)。**链未达前置门**;未产生拒答 toast。
+- **探针 C**(验收员直调同一 IPC,非产品路径;12:30:56.834):发前先核数据前置——chapter-001 存盘工程 19 条 storyboardVideo clip **0/19** 带 remotionJobId/remotionEvidenceSha256/remotionInputHash/outputVersion(evidence 键仅 sourceFingerprint/storyboardId/subtitleAuthority)。宿主运行时 `window.electronAPI.comfyWorkbench={bridgeAction}` 在(别名复核过);回执 118ms **逐字**:`{"ok":false,"message":"前置清单 1/2 项未满足: ① 本章工程已存盘且可编译、全镜 current slot 身份一致(当前章节镜头不是 Remotion current StoryboardShot: video-use-sb-chapter-001-001-0)"}`;sidecar `exportStatus` 随后 `{"state":"precheck-failed","progress":0,"message":同上}`(sidecar L830 `POST /comfy/bridge/workbench/export-status` 200)。与 §9.4 探针 C 逐字相同。【来源:r11-probe-c-log.json】
+- **无新 ChapterVideo job / 数据面零变化**:`store/editing.json` sha16 `bde91ef6…` 发车前=导出前=探针后=收摊后(应用 12:22:01 进画布时原样重写一次,mtime 变、内容同,size 315357B);chapter-001 rev 27、chapter-002 rev 2;`remotion/jobs` 44=44 且无 12:21 后新文件,chapter-001 `current.json` 仍 `chapter:c75dfbed…` succeeded(10-31);`exports/chapter-001` 两件(792,002,445B 11-30 21:28 + .srt 4356B)未动;`bridge-inbox/workbench` 恒不存在;LISTEN 探针前后一致(无 Studio 代理口)。【来源:r11-store-{pre-launch,pre-probe-c,post-probe-c,post-quit}.json】
+- **原有成片记录子项**:同 §9(未动)。
+
+### 11.7 G. AC-P4 ①② 与 AC13 ①–⑥ 复确认
+
+- **AC-P4① 全程不进 Studio —— 过**:app6.log 2 行(仅 DevTools listening);diagnostics-2026-12-01.jsonl 140→145 行,本实例 L126–L140(15 行)+退出段 L141–L145 读全,`Studio addJob`/`ensureSession`/`chapter-video`/`remotion-studio` **全文件 0 命中**;LISTEN 多次快照(12:22:19/12:24:37/12:30:56/12:31:01):主进程 17596+9777(+工作台媒体桥 59580)、sidecar 17595/17600、引擎 17001,**无 Studio 代理口**;sidecar 日志 1196 行全量分类无 5xx/Traceback。
+- **AC-P4② 不离开 ComfyUI —— 过**:timeOrigin 五点实读(12:25:26/12:28:58/12:31:40/12:31:49/12:33:48)恒 **1796099074893**;宿主视图文本恒「音频参考驱动 5 分镜视频生成 · 4/6 · 缺:分配角色音色」;宿主 webview 元素 epoch 标记 `r11-1796099137299` 开前/开态/拖后/两次关后恒在。
+- **AC13①未重载 —— 过**(timeOrigin+epoch 同上);**②工作流同一份 —— 过**(serialize sha16 `e7d6c31f08630ce6`、raw=stripped、84728B 五点相等;8 节点 id/key/pos/size/ep/`_` 标记逐一与基线相等);**③视口 —— 过**(ds {0.273,19,207} 五点相等);**④无另开/切换/重载 —— 过**(`openStageWorkflow`/`openShotVideo` 全文件 0 命中;serialize 恒定;引擎 `user/default/workflows` 面零差);**⑤打开零写入 —— 过(语义面)**:snap11-before(12:25:27)vs snap11-after(12:33:49),12 面 40304→40306 条,窗=两开→拖动→导出点击→探针 C→探针 B→两关:**11 面零新增零修改零删除**(ipma.store 39162、ipma.remotion 523、引擎六面、bridge-inbox、App remotion-studio、Session Storage、IndexedDB);webview Local Storage 文件级 7 条差=leveldb 压实轮换(`008614.log`→`008620.ldb/008621.log/008622.ldb`+MANIFEST/LOG/目录 mtime),**键级 25=25 且与第三轮收窗后全键集逐一相等**,无工作台新键、无 `shotcraft-workbench-project-v1`;**⑥挂机探针 —— 过**:开#1 连续开 **6 分 11 秒**(12:25:37→12:31:48),其间 12:31:40 真实鼠标拖动一次(8 步,(900,608)→(956,640)),拖后 timeOrigin/epoch/serialize/ds 全同、加载遮罩 false、guest 未被重建。播放子项未量(11.4)。【来源:canvas-r11-*.json;snap11-*.json;r11-ls-keys-after.json vs r9-ls-keys-after.json;r11-drag.mjs 输出】
+
+### 11.8 H. 收摊
+
+- 12:34:29.914 `SIGTERM 42165` → 12:34:30.317 退出(+403ms);应用自身日志 L145「sidecar image-gen 退出 code=0 signal=null」;sidecar 日志「收到退出信号,收摊:放端口 → 停引擎 → 释放锁」「shutdown complete」「[exit] code=0」;实例树 9 个 PID 全收;**9777/17001/17595/17596/17600/59580 全 0 listener**;漫影/sidecar/引擎进程 0;Singleton 锁无;fanqie Chrome(51242)与 hermes python(43487)未动。【来源:r11-quit.out;lsof;ps】
+- 收尾 `store_snapshot_guard.py audit`:「登记 12404 | 盘上 12404 | 缺失 0 | 未登记 0 | 结论: 一致」(对照 110748-p6-r3;应用未在驾)。本轮零存盘写,未另拷新快照(现有快照=当前态)。【来源:r11-guard-audit-post.log】
+- **遗留(非本役引入,未动)**:guest localStorage 调试键 `manying.workbench.debugOpen="1"`(同 §9.6);`/tmp/p6-ac/r11-*` 读数件与 811+808 帧留档。
+- 旁证观察(不在清单内,未深究):sidecar 日志 `POST /comfy/bridge/reference -> 400` ×41(画布装载期,与工作台无关);diagnostics 启动时 TTS 运行时 `/health` `fetch failed` ×2(127.0.0.1:17593)。
+- 来源面观察(预读,未实测):装机 asar 渲染层宿主消费腿为 `item.kind === "workbench-open" || … "workbench-save" || … "workbench-export"`(asar 字节实读),而 **HEAD 版 ComfyCanvasStudio.tsx:282 无 `workbench-export`**——工作区该件有 05:53 的未提交改动(+53/−3,P5a `workbench-open-studio` 在途),即 **12:11 包=工作区态构建,非 HEAD**;包内 loader/ui-feedback 两件与 HEAD 一致(11.0)。
+
+### 11.9 第四轮汇总与修复面清单(供修复役,均超出验收役权限)
+
+- **四层修复复核**:①preload 别名=**过**(探针 C 运行时实读);②媒体桥装配=**过**(主进程 59580 在驾;`POST /comfy/bridge/workbench/context` 200 ×2);③loader BRIDGE_URL 前缀=**过**(请求落 17595;404×7 后 200;「上下文就绪失败」toast 消失);④toast 静默=**过**(top 模式自绘条 z 100000,截图可见;字面 `elementFromPoint` 判据因 `pointer-events:none` 不成立,如实记)。
+- **AC13/AC-P2**:七条中 **6 条过**(①②③④⑤⑥,⑥ 的播放子项未量);**⑦ 未过**——点验项 1 **会闪**(两次开帧级实证 5 帧/2 帧),OffthreadVideo **未量**。
+- **AC-P4**:四条中 **2 条过**(①②);**③ 未过**(产品路径断在第一跳=页面空态);④ 记档=数据面不全绿(0/19 证据字段;前置门本体经探针 C 可读拒、不入队、不落盘)。
+- 修复面:
+  - **A(承 §9.7 B,未修)** 上下文 `mediaUrls` 恒空:`handleWorkbenchOpen` 用 `buildWorkbenchMediaWhitelist(chapterProject, chapterAudio)` 填 `context.mediaUrls` 再登记 capability URL;素材文件不在盘上时(shots/chapter-001 19 目录 0 文件)的可读拒需设计。
+  - **B(新)时序丢消息**:loader 应等页面 ready(页面挂好监听后回一条 ready)或等 iframe `load` 再 postMessage,并/或页面侧补「错过上下文即向宿主索取」;同时上下文暂存应在关层时吊销/重开时先清,避免先读到旧上下文。
+  - **C(承 §9.7 C,未修)** 页面侧 forward 不可译的错误要有说明面(bridge.ts:59 现为未捕获异常,用户只见「No chapter loaded」)。
+  - **D(承 §9.7 D,未修)** 宿主加载遮罩同源 iframe 导航即闪(28–66ms)。
+  - **E(新,判据层面)** 自绘 toast 条 `pointer-events:none`:验收判据若坚持「elementFromPoint 命中自身」则永不成立,建议改判「层级+截图像素」或给自绘条开 pointer-events;另字号 12px 偏小。
+  - **F(承 §8.6 B / §9.7 F)** 验收章证据链重建 + slot 输出文件已被清空(不得手写数据)。
+  - **G(已修,复核通过)** preload 别名、媒体桥装配、loader BRIDGE_URL 前缀、toast top 模式。
