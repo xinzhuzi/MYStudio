@@ -46,9 +46,9 @@ P1 源码落位与构建 → P2 画布内打开 → P3 素材喂入与双向翻�
 - [ ] **AC14(R12·真机)** **默认路线**:从点开「后期制作」节点到成片导出完成,进的是并入的工作台,全程不打开 Remotion Studio、不离开 ComfyUI 页面;成片登记为该章成片,原有成片记录与质检结果可查。
 - [ ] **AC15(R12·真机)** 「后期制作」节点上有「Remotion Studio」按钮;点击后 Studio 打开且可按其现有方式编辑(默认在 ComfyUI 页面内打开);不点它时,任何步骤都不会自动进入 Studio。
 - [ ] **AC-P1 构建**:判据=附 P1 的 AC-P1 四条(构建两跑产物逐文件哈希一致;产物在引擎 `/extensions/my-nodes/workbench/index.html` 可达——URL 根=WEB_DIRECTORY 即 `my_nodes/web/`,目录名 `web` 不进 URL(引擎 `server.py:1354` 挂载、`nodes.py:2299-2302`;初稿把段名误当 URL 段,1130 复核裁定更正);保留卡闭集与剔除项零残留的契约测试;`my_nodes/` 下零 `node_modules`)。
-- [ ] **AC-P2 承载**=AC13 原文,读数按附 P2「AC-P2=AC13 原文,读数定死如下」七条量。
+- [ ] **AC-P2 承载**=AC13 原文,读数按附 P2「AC-P2=AC13 原文,读数定死如下」七条量。**〔1201 第三轮实况(不勾):①–⑤ 过;⑥ 挂机探针过、「一次播放」子项未量;⑦ 遮罩点验更正为「会闪(34ms)」、OffthreadVideo 未量。见附 P2 七条注与 research §9〕**
 - [ ] **AC-P3 翻译**:判据=附 P3 的 AC-P3 五条(**全字段**往返零差异,只豁免 `updatedAt`/`revision`;样本=C17 的 2026-07 件+一份现行契约样本;编辑用例、fail-closed、存盘竞争、零存盘写与工程体完整到达)。初稿「C17 §4 判据照抄成自动测试」会把有损翻译器判绿,作废(附 F3)。
-- [ ] **AC-P4 导出**=AC14 原文,读数按附 P4「AC-P4=AC14 原文,读数定死」四条量;受 U3 闸门约束。
+- [ ] **AC-P4 导出**=AC14 原文,读数按附 P4「AC-P4=AC14 原文,读数定死」四条量;受 U3 闸门约束。**〔1201 第三轮实况(不勾):①② 过;③ 未过——前置门本体工作正常(可读拒、不入队)但产品路径未达、数据面欠账,候用户裁;④ 记档(数据面不全绿)。见附 P4 四条注与 research §9〕**
 - [ ] **AC-P5 退役**=AC15 原文 + 退役清单逐件核对(没执行的退役项如实留空,不勾)。**退役边界待 U1 裁定**:自制 `WorkbenchTab` 页是人审等区块的唯一入口,第三期未开工前整页不能删(附 F6);`vsc:*` 配方与 `ATTRIBUTION-vsc.md` 留仓;profile 目录退役前先实核份数并备份到外接盘(初稿「两份」未实核到,盘上只见一份)。
 
 ## 开工前置
@@ -141,14 +141,14 @@ P1 源码落位与构建 → P2 画布内打开 → P3 素材喂入与双向翻�
   - 〔评修〕**脏数据守卫。** 工作台是可编辑面;壳的三种关闭途径(✕、Esc、点遮罩,`overlay.js:162-171`)在页面报「有未存改动」时不得直接拆层,先经 postMessage 让页面存盘或让用户确认放弃。
   - 〔评修〕**键盘。** iframe 内的按键不会冒泡到父文档,所以冲突方向与原稿相反:焦点在工作台里时,画布快捷键本就不会触发,也不存在「在工作台容器内拦断冒泡」的做法(父页拦不到 iframe 内的事件)。要点验的是两件:焦点回到父页而浮层仍开着时,Delete、Ctrl+S 这类画布快捷键会不会改工作流;工作台内的 ⌘S、空格是否被页面自己 `preventDefault`。
   - 打开零写入:本阶段只载页面,不建会话、不写任何文件。
-- AC-P2=AC13 原文,读数定死如下:
-  - 页面未重载:`performance.timeOrigin` 在打开前、打开后、关闭后三次相等;宿主 `webviewEpoch` 不变。
-  - 工作流同一份:`app.graph._nodes` 的 `id` 序列与各节点 `pos`、`size` 逐一相等;`app.graph.serialize()` 去时间戳后字节相等。
-  - 视口不变:`canvas.ds` 的 `scale`、`offset` 相等。
-  - 无「另开画布/切换工作流/重载」:宿主 `openStageWorkflowIntoCanvas` 与 `openShotVideoWorkflowIntoCanvas` 零调用,引擎 `userdata` 工作流目录零写入。
-  - **「不产生任何文件写入」的量程**(原稿未定):对三面做打开前后的快照比对(相对路径、size、mtime),要求零新增、零修改。①引擎家 `custom_nodes/my-nodes/`、`user/default/workflows/`、`input/`、`output/`、`temp/`;②App 数据目录与 IP/MA 的章节数据面:`_p/<projectId>/editing`、`remotion/`、`remotion-studio/`、`<comfyui-home>/bridge-inbox/`;③webview 分区的 `Local Storage/`、`Session Storage/`、`IndexedDB/`。HTTP 磁盘缓存不在量程内——任何页面载入都会写缓存,AC13 的意图是不写工程、工作流与存盘。
-  - **自动复活探针不触发**(F7):工作台打开后挂机 70s 以上(三轮),其间做一次拖动与一次播放;`webviewEpoch` 不变,宿主日志无 guest 死亡计数。
-  - 点验项(评审未验,如实记):iframe 载入会不会触发宿主的 `did-start-loading` 而闪出全屏「正在加载 ComfyUI 界面」遮罩(`ComfyCanvasStudio.tsx:180`);Remotion `OffthreadVideo` 在同源 iframe 内的播放(C17 ③ 是在顶层页测的)。
+- AC-P2=AC13 原文,读数定死如下(**1201 第三轮勾选态**;读数见 `research/p6-installed-acceptance-1130.md` §5/§8.1/§9.2):
+  - [x] 页面未重载:`performance.timeOrigin` 在打开前、打开后、关闭后三次相等;宿主 `webviewEpoch` 不变。——过(§5.①;三轮各自恒定,第三轮五点恒 1796094900363.8)。
+  - [x] 工作流同一份:`app.graph._nodes` 的 `id` 序列与各节点 `pos`、`size` 逐一相等;`app.graph.serialize()` 去时间戳后字节相等。——过(§5.②;第三轮 serialize sha 恒 3dd3795840b36722)。
+  - [x] 视口不变:`canvas.ds` 的 `scale`、`offset` 相等。——过(§5.③)。
+  - [x] 无「另开画布/切换工作流/重载」:宿主 `openStageWorkflowIntoCanvas` 与 `openShotVideoWorkflowIntoCanvas` 零调用,引擎 `userdata` 工作流目录零写入。——过(§5.④;第三轮 serialize 恒定、引擎六面零写入,§9.5/§9.6)。
+  - [x] **「不产生任何文件写入」的量程**(原稿未定):对三面做打开前后的快照比对(相对路径、size、mtime),要求零新增、零修改。①引擎家 `custom_nodes/my-nodes/`、`user/default/workflows/`、`input/`、`output/`、`temp/`;②App 数据目录与 IP/MA 的章节数据面:`_p/<projectId>/editing`、`remotion/`、`remotion-studio/`、`<comfyui-home>/bridge-inbox/`;③webview 分区的 `Local Storage/`、`Session Storage/`、`IndexedDB/`。HTTP 磁盘缓存不在量程内——任何页面载入都会写缓存,AC13 的意图是不写工程、工作流与存盘。——过(§5.⑤/§8.5/§9.6:第三轮 11 面零差;webview Local Storage 仅 leveldb 文件级 1 条差、键级 25=25 零新增;IP/MA store 仅锁文件 mtime)。
+  - [ ] **自动复活探针不触发**(F7):工作台打开后挂机 70s 以上(三轮),其间做一次拖动与一次播放;`webviewEpoch` 不变,宿主日志无 guest 死亡计数。——〔1201 第三轮实况:**挂机探针过**(首开挂机 11 分 41 秒含一次真实鼠标拖动,拖后 timeOrigin/宿主 webview epoch 标记/serialize sha/`canvas.ds` 四项恒定、加载遮罩 false,§9.2;research 口径计为「过(播放子项未量)」=六过之一);**「一次播放」子项仍未量**(三次打开页面恒空态,clip=0、无播放键,§9.2)——按「未执行不勾」留空,待上下文链修通后补量〕
+  - [ ] 点验项(评审未验,如实记):iframe 载入会不会触发宿主的 `did-start-loading` 而闪出全屏「正在加载 ComfyUI 界面」遮罩(`ComfyCanvasStudio.tsx:180`);Remotion `OffthreadVideo` 在同源 iframe 内的播放(C17 ③ 是在顶层页测的)。——〔1201 第三轮实况:点验项 1 **会闪——更正 §5.⑦「不闪」**:三次打开均捕到 `did-start-loading` 遮罩(打开#1/#2 各 1 次命中;打开#3 无间隔轮询 163 次命中、首末相距 34ms),成因=宿主 webview `did-start-loading` 即 `setWebviewLoading(true)`(`ComfyCanvasStudio.tsx:229`),上轮 120ms 轮询粒度捕不到;承载面不受影响(timeOrigin/epoch 不变);修复面 D=工作台打开期间忽略子帧 loading,或接受并记档(§9.7)。点验项 2 OffthreadVideo **仍未量**(页面媒体元素 0)。读数 §9.2〕
 
 **P3 素材喂入与章节工程双向翻译**
 - 白名单(闭合):
@@ -191,11 +191,11 @@ P1 源码落位与构建 → P2 画布内打开 → P3 素材喂入与双向翻�
   - 成片回传:全片二进制不走动作队列。新增二进制上传路由进落盘收件箱(量级先例是 `/comfy/bridge/writeback` 的 `videoB64`,`apps/backend/image_gen/server.py:999-1050`),新增一个 kind,消费端按章成片入账,不走媒体库入库分支。
   - 入账前必须过同一套成片质检(`npm run video:final-output-qc`),登记来源标「浏览器内渲染」;质检不过不入账——否则与 AC14 的「质检结果可查」相抵。
   - 转正门槛(即 C22「可行」里没测的三项):装机 App 的网页视图内 `canRenderMediaOnWeb` 全绿;一章 1080p 全长实渲的速度与峰值内存可接受;与通道 b 的同工程出片做画质对拍。达标之后是否改默认,按 U4。
-- AC-P4=AC14 原文,读数定死:
-  - 全程不进 Studio:主进程日志全程没有 `[chapter-video] Studio addJob`,没有 `ensureSession` 调用,没有 Studio 代理端口监听。
-  - 不离开 ComfyUI:`performance.timeOrigin` 不变,宿主没切页签。
-  - 成片入账:持久队列出现 ChapterVideo job 并 `succeeded`;任务档 `output.mp4`、`result.json` 与证据齐;成片登记可查;质检结果可查;原有成片记录仍在。
-  - 验收章的前置清单四项在开工前核实并记档。C17 §7-6 记本机无 H3 单镜 mp4:需先有三采成品,或改用「静图加配音」的现行章。
+- AC-P4=AC14 原文,读数定死(**1201 第三轮勾选态**;读数见 `research/p6-installed-acceptance-1130.md` §6/§8/§9;验收章=chapter-001):
+  - [x] 全程不进 Studio:主进程日志全程没有 `[chapter-video] Studio addJob`,没有 `ensureSession` 调用,没有 Studio 代理端口监听。——过(§6.①/§8.4/§9.5:三轮 `Studio addJob`/`ensureSession`/`chapter-video` 各 0 命中;主进程 LISTEN 仅 17596+9777+工作台媒体桥临时口,无 Studio 代理口)。
+  - [x] 不离开 ComfyUI:`performance.timeOrigin` 不变,宿主没切页签。——过(§6.②/§8.4/§9.5:三轮 timeOrigin 各自恒定、宿主视图恒画布、epoch 标记在)。
+  - [ ] 成片入账:持久队列出现 ChapterVideo job 并 `succeeded`;任务档 `output.mp4`、`result.json` 与证据齐;成片登记可查;质检结果可查;原有成片记录仍在。——**未过,候用户裁(1201 第三轮)**:(a) **前置门本体工作正常**——探针 C 直调同一 IPC 发 workbench-export,回执「前置清单 1/2 项未满足: ① 本章工程已存盘且可编译、全镜 current slot 身份一致(当前章节镜头不是 Remotion current StoryboardShot: video-use-sb-chapter-001-001-0)」,可读拒、不入队、不落盘,上下文 `exportStatus=precheck-failed`(§9.4);(b) **但产品 UI 路径未达该门**——loader 取上下文用相对路径落引擎 origin 404(`workbench-loader.js:310`)、`buildWorkbenchMediaWhitelist` 全仓无调用点致 `mediaUrls` 恒空,页面三次打开恒空态,导出断在第一跳「工作台未响应导出存盘请求」(§9.1/§9.3/§9.4 探针 B);(c) **数据面欠账**——chapter-001 存盘工程 19 镜 0/19 带现行契约 evidence 字段、slot 输出 0 文件(§8.3/§9.7),换章解不开;无新 ChapterVideo job。(b)(c) 均属修复面/数据重建面,验收役无权动,留用户裁定;修复面 A–F 见 §9.7。子项「原有成片记录仍在」=过(`exports/chapter-001` 两件未动,§9.3)。
+  - [ ] 验收章的前置清单四项在开工前核实并记档。C17 §7-6 记本机无 H3 单镜 mp4:需先有三采成品,或改用「静图加配音」的现行章。——**已核实记档,数据面不全绿,不计过**:chapter-002(§6.④)与 chapter-001(§8.3/§9.7)两章同态——存盘工程在(chapter-001 rev 27)、章 manifest 在(rev 59)、hyperframes runtime 目录在(链内探针未达),但「可编译+全镜 slot 身份一致」不满足(evidence 字段缺现行契约绑定、slot 输出已清空);拒答抛点实读为 `main-chapter-projection.ts:198`(前两轮所引 :204-207 行号已漂,§9.4)。
 
 **P5 Remotion Studio 按钮与旧件退役(AC15 的腿)**
 - 〔评修〕拆成两笔:**P5a 增量,P5b 退役**;P5b 受闸门约束。
