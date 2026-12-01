@@ -602,3 +602,32 @@ test("H4 就绪握手:页面 attachPageBridge 挂好监听后立刻回声 ready(
   assert.ok(readyAt > -1, "bridge.ts 须回声 ready(P6 第四轮定谳:无握手则上下文落在监听挂上之前而丢)");
   assert.ok(readyAt > listenAt, "ready 回声须在监听挂上之后");
 });
+
+// ── 1201 P6 U-P6-1(a) 呈现层:宿主打开失败说明进页面空态(不再只进 12px 右下 toast) ──
+
+test("H5 空态说明面(U-P6-1(a) 呈现层):桥受理宿主 open-failed、前向不可译不再裸 throw;App 把说明按纯文本多行渲染进空态,只存组件态", () => {
+  const bridge = stripComments(mustRead(path.join(SRC, "bridge.ts")));
+  const app = stripComments(mustRead(path.join(SRC, "App.tsx")));
+  // 桥:宿主 open-failed → onOpenFailed(message 原文)
+  const failedAt = bridge.indexOf('data.type === "open-failed"');
+  assert.ok(failedAt > -1, "bridge.ts 须受理宿主的 open-failed(1201:拒答原文经此进空态)");
+  assert.match(bridge.slice(failedAt, failedAt + 600), /handlers\.onOpenFailed\(\{ message \}\)/);
+  // 桥:前向不可译(铁律三:不可译不静默丢、不半开)→ 拒因交说明面,不再在监听器里裸 throw
+  // (第四轮 §9.4/§11.2 实读:裸 throw 的后果=用户只见「No chapter loaded」)
+  const forwardAt = bridge.indexOf("if (!forward.success) {");
+  assert.ok(forwardAt > -1, "bridge.ts:前向被拒须分流");
+  assert.match(bridge.slice(forwardAt, forwardAt + 400), /handlers\.onOpenFailed\(\{ message: forward\.message \}\)/);
+  assert.doesNotMatch(bridge, /throw new Error\(forward\.message\)/, "不可译不得只抛给控制台");
+  assert.match(bridge, /onOpenFailed: OpenFailedHandler/, "onOpenFailed 是必需口(不设=说明静默丢)");
+  // App:说明只存组件态(浏览器存储写入点不变,见 C3);空态把它渲染出来
+  assert.match(app, /onOpenFailed: \(failure\) => \{\s*setOpenFailure\(failure\.message\);\s*\}/);
+  assert.match(app, /onContext: \(ctx\) => \{\s*setOpenFailure\(null\);/, "后续上下文到达即清说明");
+  assert.match(app, /if \(!project\) return <WorkbenchEmpty failure=\{openFailure\} \/>;/, "空态接说明");
+  const empty = app.slice(app.indexOf("const WorkbenchEmpty"), app.indexOf("export const App"));
+  assert.match(empty, /failure\?: string \| null/, "WorkbenchEmpty 收 failure");
+  assert.match(empty, /<pre\s+className="empty-failure"/, "说明用 pre 承载(保留换行)");
+  assert.match(empty, /whiteSpace: "pre-wrap"/, "多行清单保留换行、长路径可折行");
+  assert.match(empty, /\{detail\}\s*<\/pre>/, "宿主原文按纯文本渲染(React 转义,不当 HTML)");
+  assert.doesNotMatch(empty, /dangerouslySetInnerHTML/);
+  assert.match(empty, /detail \? \(/, "有说明才渲染说明块");
+});

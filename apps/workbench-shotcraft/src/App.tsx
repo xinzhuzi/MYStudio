@@ -53,14 +53,51 @@ const startSplit = (
   window.addEventListener("pointerup", up, { once: true });
 };
 
-/** 空态:没有本章上下文时不回落任何示例工程,只说明从哪里打开 */
-const WorkbenchEmpty: React.FC = () => {
+/** 空态:没有本章上下文时不回落任何示例工程,只说明从哪里打开。
+ *  failure=宿主给的打开失败原因(1201 U-P6-1(a):素材盘上缺失的可读拒清单等)——原文多行显示
+ *  (保留换行、长路径可折行、可选中复制、过长可滚动),按纯文本渲染;有说明时不再显示
+ *  「请从节点打开」那句(用户正是从节点打开的)。说明只存组件态,不落任何浏览器存储。 */
+const WorkbenchEmpty: React.FC<{ failure?: string | null }> = ({ failure }) => {
   const t = useT();
+  const detail = failure?.trim() ?? "";
   return (
     <div className="app">
-      <div className="empty-state" role="status">
+      <div
+        className="empty-state"
+        role="status"
+        style={detail ? { justifyContent: "flex-start", overflow: "auto" } : undefined}
+      >
         <div className="empty-title">{t("empty.title")}</div>
-        <p>{t("empty.body")}</p>
+        {detail ? (
+          <pre
+            className="empty-failure"
+            style={{
+              margin: 0,
+              flex: "none",
+              width: "100%",
+              maxWidth: 760,
+              maxHeight: "56vh",
+              overflow: "auto",
+              boxSizing: "border-box",
+              padding: "12px 14px",
+              textAlign: "left",
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
+              fontFamily: "inherit",
+              fontSize: 13,
+              lineHeight: 1.65,
+              color: "var(--text)",
+              background: "var(--panel)",
+              border: "1px solid var(--line)",
+              borderRadius: "var(--r-s)",
+              userSelect: "text",
+            }}
+          >
+            {detail}
+          </pre>
+        ) : (
+          <p>{t("empty.body")}</p>
+        )}
         <p className="dim">{t("empty.note")}</p>
       </div>
     </div>
@@ -74,6 +111,8 @@ export const App: React.FC = () => {
   useEffect(() => applyLocaleToDocument(locale), [locale]);
   // P3 桥:上下文载入/存盘回执/脏状态(工作台工程数据只经宿主桥进出)
   const [context, setContext] = useState<ChapterContext | null>(null);
+  // 打开失败说明(1201 U-P6-1(a) 呈现层):宿主可读拒清单等,呈现在空态;只存组件态
+  const [openFailure, setOpenFailure] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const lastSavedPastLength = useRef(0);
   const project = useStore((s) => s.project);
@@ -90,6 +129,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const bridge = attachPageBridge({
       onContext: (ctx) => {
+        setOpenFailure(null);
         setContext(ctx);
         // 载入本章工程:撤销栈清零(上下文载入不是用户编辑),脏基线归零
         useStore.setState({ project: ctx.project, past: [], future: [], selectedClipId: null, playhead: 0 });
@@ -107,6 +147,9 @@ export const App: React.FC = () => {
         const project = useStore.getState().project;
         if (!project) return;
         bridgeRef.current?.sendSave(requestId, project);
+      },
+      onOpenFailed: (failure) => {
+        setOpenFailure(failure.message);
       },
     });
     bridgeRef.current = bridge;
@@ -153,8 +196,8 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // 没有本章上下文:空态与说明,不显示任何编辑面(无数据不开演示)
-  if (!project) return <WorkbenchEmpty />;
+  // 没有本章上下文:空态与说明(含宿主给的打开失败原因),不显示任何编辑面(无数据不开演示)
+  if (!project) return <WorkbenchEmpty failure={openFailure} />;
 
   return (
     <div className="app">

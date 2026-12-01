@@ -26,7 +26,10 @@
  *     宿主 → 页面 {source:"manying-workbench-host", type:"save-requested", requestId, exportAfterSave?:true}
  *                   {source:"manying-workbench-host", type:"context", context}
  *                   {source:"manying-workbench-host", type:"export-status", requestId, status}
- *   只认本工作台 iframe 窗口发来的、来源标记对得上的已知类型消息。
+ *                   {source:"manying-workbench-host", type:"open-failed", message}(1201 U-P6-1(a):
+ *                     打开失败说明——宿主可读拒的逐条清单/取上下文失败原因,页面呈现在空态)
+ *   只认本工作台 iframe 窗口发来的、来源标记对得上的已知类型消息(页面 → 宿主方向恒五型;
+ *   宿主 → 页面的类型从页面方向发来一律不认,见 readPageMessage)。
  * - 第四期 P4 导出(通道 b):壳栏「导出成片」先走 P3 存盘管线(save-requested 带
  *   exportAfterSave,页面按原 requestId 回 SAVE;页面侧零改动),存盘回执 ok 后发
  *   workbench-export 动作(note=saveId,宿主读存盘工程+前置清单+持久队列),再轮询
@@ -70,6 +73,9 @@ export const WORKBENCH_MESSAGES = Object.freeze({
   EXPORT_STATUS: "export-status",
   /** 第四期 P6(1201 定谳):页面 → 宿主:监听已挂好(就绪握手;宿主收到才投上下文) */
   READY: "ready",
+  /** 第四期 P6(1201 U-P6-1(a) 呈现层):宿主 → 页面:打开失败说明(message=宿主可读拒的逐条清单
+   *  或取上下文失败原因;页面呈现在空态,多行可读、含处置建议——不再只进 12px 右下提示条) */
+  OPEN_FAILED: "open-failed",
 });
 
 /** P4 导出终态(状态轮询停止条件;与宿主 main-workbench-export-pure 对齐) */
@@ -510,31 +516,40 @@ export function createWorkbenchHost(deps) {
       }, Number(deps.saveTimeoutMs) > 0 ? Number(deps.saveTimeoutMs) : DEFAULT_SAVE_TIMEOUT_MS);
     };
 
-    // 就绪握手状态(1201 P6 第四轮定谳):页面回声 ready 前到达的上下文挂起于此
+    // 就绪握手状态(1201 P6 第四轮定谳):页面回声 ready 前到达的宿主投递挂起于此
+    // (一次打开只产生一个结果:上下文,或打开失败说明——单槽够用)
     let pageReady = false;
-    let pendingContext = null;
-    const deliverContextWhenReady = (context) => {
+    let pendingDelivery = null;
+    const deliverWhenReady = (post) => {
       if (!pageReady) {
-        pendingContext = context;
+        pendingDelivery = post;
         return;
       }
-      try {
-        iframe.contentWindow?.postMessage(
-          { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.CONTEXT, context },
-          targetOrigin(),
-        );
-      } catch (error) { /* stub 容错 */ }
+      try { post(); } catch (error) { /* stub 容错 */ }
     };
+    const deliverContextWhenReady = (context) => deliverWhenReady(() => {
+      iframe.contentWindow?.postMessage(
+        { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.CONTEXT, context },
+        targetOrigin(),
+      );
+    });
+    /** 打开失败说明 → 页面空态(1201 U-P6-1(a) 呈现层):与上下文同一就绪握手口 */
+    const deliverOpenFailedWhenReady = (message) => deliverWhenReady(() => {
+      iframe.contentWindow?.postMessage(
+        { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.OPEN_FAILED, message },
+        targetOrigin(),
+      );
+    });
 
     const onMessage = (event) => {
       const message = readPageMessage(event, iframe.contentWindow);
       if (!message) return;
       if (message.type === WORKBENCH_MESSAGES.READY) {
         pageReady = true;
-        if (pendingContext) {
-          const context = pendingContext;
-          pendingContext = null;
-          deliverContextWhenReady(context);
+        if (pendingDelivery) {
+          const post = pendingDelivery;
+          pendingDelivery = null;
+          deliverWhenReady(post);
         }
       }
       else if (message.type === WORKBENCH_MESSAGES.DIRTY) guard.setDirty(message.dirty);
@@ -559,20 +574,33 @@ export function createWorkbenchHost(deps) {
     win.addEventListener("message", onMessage);
     iframe.addEventListener("load", () => { try { iframe.focus(); } catch (error) { /* stub 容错 */ } });
     // P3 上下文管线:open 动作(宿主现算+暂存)→ 轮询取 → postMessage 给页面
-    // (fire-and-forget;失败走 toast,页面保持空态可读)
+    // (fire-and-forget;失败说明投给页面空态 + 提示条,页面保持空态可读)
     if (projectId && episodeId) {
       void (async () => {
         try {
           const reply = await bridge.openWorkbenchAction(projectId, episodeId);
-          // U-P6-1(a)(1201 第五轮定谳):宿主可读拒(素材盘上缺失等)回 ok:false+message——
-          // 必须在此抛出走 toast;不检查回执就去取上下文会 15s 超时并误报「宿主未消费」。
-          if (!reply?.ok) throw new Error(reply?.message || "宿主拒绝了打开工作台的请求");
+          if (!reply?.ok) {
+            // U-P6-1(a)(1201 第五轮定谳):宿主可读拒(素材盘上缺失等)回 ok:false+message——
+            // 绝不继续取上下文(否则 15s 超时并误报「宿主未消费 workbench-open?」)。
+            // 呈现层(1201 续):拒答原文经 open-failed 投给页面空态(多行可读、含处置建议);
+            // 提示条只留一句指路——12px 右下条装不下逐条清单、3.6s 即逝。
+            const rejected = typeof reply?.message === "string" && reply.message.trim()
+              ? reply.message
+              : "宿主拒绝了打开工作台的请求";
+            deliverOpenFailedWhenReady(rejected);
+            toast("工作台未能打开:原因见工作台内说明", "error");
+            return;
+          }
           const context = await bridge.fetchContext();
           // P6 第四轮定谳(1201 §11):页面在 useEffect 里才挂监听,重开时上下文 t+10ms 即到会
           // 落在监听之前而丢。就绪握手:页面回声 ready 后才投;上下文先到则挂起待 ready。
           deliverContextWhenReady(context);
         } catch (error) {
-          toast(`工作台上下文就绪失败(${error?.message || error})`, "error");
+          // 宿主侧打开失败的其它形态(取上下文超时/HTTP 错/动作提交抛错):同一说明面——
+          // 原因投给页面空态,提示条照报(不只靠 3.6s 即逝的条)
+          const message = `工作台上下文就绪失败(${error?.message || error})`;
+          deliverOpenFailedWhenReady(message);
+          toast(message, "error");
         }
       })();
     }

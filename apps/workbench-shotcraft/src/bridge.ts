@@ -9,6 +9,10 @@
  *  - 发 DIRTY:工程被编辑后通知宿主守卫。
  *
  * 本件零浏览器存储写(铁律一;P1 契约钉)。零外部依赖。
+ *
+ * 「打开失败说明面」(1201 U-P6-1(a) 呈现层):宿主 open 被拒(素材盘上缺失的可读拒清单)、
+ * 取上下文失败、以及本件前向不可译——原因原文一律经 onOpenFailed 交 App 呈现在空态
+ * (多行可读、含处置建议),不半开、不静默(铁律三),不再只留在控制台或 12px 提示条。
  */
 import { forwardProject } from "../../frontend/lib/studio/workbench-chapter/forward";
 import type { ChapterProject, WorkbenchChapterContext, WorkbenchMediaEntry } from "../../frontend/lib/studio/workbench-chapter/chapter-shapes";
@@ -31,6 +35,8 @@ export interface ChapterContext {
 
 export type ContextHandler = (context: ChapterContext) => void;
 export type SavedHandler = (reply: { requestId: string; ok: boolean; message: string }) => void;
+/** 打开失败说明(宿主可读拒清单 / 取上下文失败 / 前向不可译的拒因;原文多行) */
+export type OpenFailedHandler = (failure: { message: string }) => void;
 
 function isChapterContext(value: unknown): value is WorkbenchChapterContext {
   if (!value || typeof value !== "object") return false;
@@ -43,9 +49,15 @@ function isChapterContext(value: unknown): value is WorkbenchChapterContext {
 
 /**
  * 装载页面↔宿主消息面。返回卸载函数与动作口(保存/脏状态)。
- * 加载失败(不可译)抛可读错误——由 App 呈现为空态与说明,绝不半开。
+ * 加载失败(不可译)不半开:拒因经 onOpenFailed 交 App 呈现为空态说明(铁律三:不静默丢)。
  */
-export function attachPageBridge(handlers: { onContext: ContextHandler; onSaved: SavedHandler; onSaveRequested: (requestId: string) => void }): {
+export function attachPageBridge(handlers: {
+  onContext: ContextHandler;
+  onSaved: SavedHandler;
+  onSaveRequested: (requestId: string) => void;
+  /** 必需口:没有它,打开失败的原因就没人承接(用户只见「No chapter loaded」) */
+  onOpenFailed: OpenFailedHandler;
+}): {
   detach: () => void;
   sendDirty: (dirty: boolean) => void;
   sendSave: (requestId: string, project: ProjectData) => void;
@@ -53,10 +65,23 @@ export function attachPageBridge(handlers: { onContext: ContextHandler; onSaved:
   const onMessage = (event: MessageEvent) => {
     const data = event.data as { source?: unknown; type?: unknown } | null;
     if (!data || typeof data !== "object" || data.source !== HOST_SOURCE) return;
+    if (data.type === "open-failed") {
+      // 1201 U-P6-1(a) 呈现层:宿主打开失败的原因原文(多行、含处置建议)→ 空态说明面
+      const failed = data as { message?: unknown };
+      const message = typeof failed.message === "string" ? failed.message.trim() : "";
+      if (!message) return; // 空说明无从展示(与来源/类型不对的消息同样不认)
+      handlers.onOpenFailed({ message });
+      return;
+    }
     if (data.type === "context" && isChapterContext((data as { context?: unknown }).context)) {
       const context = (data as { context: WorkbenchChapterContext }).context;
       const forward = forwardProject(context.chapterProject, context.mediaUrls);
-      if (!forward.success) throw new Error(forward.message);
+      if (!forward.success) {
+        // 铁律三(不可译不静默丢):绝不半开——逐条拒因交给说明面,由 App 呈现在空态
+        // (此前是监听器内裸 throw:控制台有、页面只见空态)
+        handlers.onOpenFailed({ message: forward.message });
+        return;
+      }
       handlers.onContext({
         originProjectId: context.originProjectId,
         originEpisodeId: context.originEpisodeId,

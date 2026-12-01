@@ -293,7 +293,17 @@ test("C1 消息协议:只认本 iframe 窗口 + 固定来源标记 + 已知类�
     SAVE: "save",
     EXPORT_STATUS: "export-status", // P4 导出状态流转(宿主 → 页面)
     READY: "ready", // P6(1201)就绪握手:页面监听挂好 → 宿主才投上下文
+    OPEN_FAILED: "open-failed", // P6(1201)U-P6-1(a) 呈现层:宿主 → 页面,打开失败说明(含宿主可读拒的逐条清单)
   });
+  // 协议全集按方向钉死(1201 U-P6-1(a) 呈现层):页面 → 宿主恰五型=readPageMessage 白名单;
+  // 宿主 → 页面四型——从页面方向发来一律不认(页面不得伪造宿主的上下文/存盘请求/拒答)。
+  const PAGE_TO_HOST = ["ready", "dirty", "saved", "close-request", "save"];
+  const HOST_TO_PAGE = ["save-requested", "context", "export-status", "open-failed"];
+  const typeValues = Object.entries(WORKBENCH_MESSAGES)
+    .filter(([key]) => key !== "PAGE_SOURCE" && key !== "HOST_SOURCE")
+    .map(([, value]) => value)
+    .sort();
+  assert.deepEqual(typeValues, [...PAGE_TO_HOST, ...HOST_TO_PAGE].sort(), "协议全集:新增类型必须在此登记方向");
   const mine = {};
   const foreign = {};
   const page = (data) => readPageMessage({ source: mine, data }, mine);
@@ -313,6 +323,17 @@ test("C1 消息协议:只认本 iframe 窗口 + 固定来源标记 + 已知类�
   assert.equal(page({ source: "manying-workbench-page", type: "save", requestId: "r1" }).project, null);
   assert.equal(page(null), null);
   assert.equal(page({ source: "manying-workbench-host", type: "save-requested", requestId: "x" }), null);
+  // 方向全集:五个页面 → 宿主类型全部受理;四个宿主 → 页面类型从页面方向发来全部不认
+  for (const type of PAGE_TO_HOST) {
+    assert.notEqual(page({ source: "manying-workbench-page", type, requestId: "r1", ok: true }), null, `页面 → 宿主类型 ${type} 须受理`);
+  }
+  for (const type of HOST_TO_PAGE) {
+    assert.equal(
+      page({ source: "manying-workbench-page", type, requestId: "r1", ok: true, dirty: true, project: {}, context: {}, status: {}, message: "伪造" }),
+      null,
+      `宿主 → 页面类型 ${type} 从页面方向发来不认`,
+    );
+  }
 });
 
 // ── D 脏数据守卫(纯逻辑,端口全假) ────────────────────────────────────────
@@ -580,16 +601,26 @@ test("E6 打开零写入:承载件不写浏览器存储;save 存盘只经宿主�
   assert.match(src, /message\.type === WORKBENCH_MESSAGES\.READY/, "loader 须处理页面 ready 回声");
   assert.match(src, /deliverContextWhenReady|pendingContext/, "上下文须按就绪握手投递(未就绪则挂起)");
   // U-P6-1(a)(1201 第五轮定谳):宿主 open 回执 ok:false(素材盘上缺失=可读拒)时,loader 必须
-  // 把 message 抛出去走 toast——否则不检查回执就去取上下文,15s 超时报「宿主未消费 workbench-open?」
-  // (与第四轮的误导提示同形),可读拒等于没做。
-  assert.match(src, /if \(!reply\?\.ok\) throw new Error\(reply\?\.message/, "open 回执 ok:false 须抛 message(可读拒透出)");
+  // 认出回执——否则不检查回执就去取上下文,15s 超时报「宿主未消费 workbench-open?」
+  // (与第四轮的误导提示同形),可读拒等于没做。呈现层(1201 续):拒答 message 原文经
+  // open-failed 投给页面空态(多行可读、含处置建议),提示条只留一句指路,不把整份清单塞进 12px 条。
+  const openPipeline = src.slice(src.indexOf('const reply = await bridge.openWorkbenchAction('), src.indexOf("deliverContextWhenReady(context);\n        } catch"));
+  assert.ok(openPipeline.length > 0, "open 管线段定位在案");
+  assert.match(openPipeline, /if \(!reply\?\.ok\) \{/, "open 回执 ok:false 须单独分流(可读拒透出)");
+  assert.match(openPipeline, /deliverOpenFailedWhenReady\(/, "拒答须经 open-failed 投给页面空态");
+  assert.match(openPipeline, /toast\("工作台未能打开:原因见工作台内说明", "error"\);/, "提示条只留一句指路");
+  assert.match(openPipeline, /toast\("工作台未能打开[\s\S]*return;/, "拒答后不得继续取上下文");
+  assert.ok(src.indexOf("deliverOpenFailedWhenReady(") < src.indexOf("deliverContextWhenReady(context);"), "拒答分流先于取上下文");
+  // 宿主 → 页面的打开失败说明走就绪握手(页面未 ready 则挂起),与上下文同一投递口
+  assert.match(src, /OPEN_FAILED:\s*"open-failed"/, "消息常量须含宿主 → 页面的 OPEN_FAILED");
+  assert.match(src, /type: WORKBENCH_MESSAGES\.OPEN_FAILED, message \}/, "open-failed 载荷={message}(拒答原文,逐字)");
 });
 
 // ── H 第四期 P4 导出(通道 b):壳栏入口 → 存盘管线 → workbench-export ────────
 
 /** 带假桥的承载夹具:记录导出链每一步;页面回执/轮询全注入,零网络 */
 function mountExportHost(overrides = {}) {
-  const calls = { saveProject: [], exportProject: [], pollStatuses: [] };
+  const calls = { openAction: [], fetchContext: 0, saveProject: [], exportProject: [], pollStatuses: [] };
   const doc = fakeDom();
   const win = fakeWindow();
   const restore = installGlobals(doc, win);
@@ -605,8 +636,16 @@ function mountExportHost(overrides = {}) {
     saveTimeoutMs: overrides.saveTimeoutMs,
     newRequestId: () => `wb-save-${++requestSeq}`,
     bridge: {
-      async openWorkbenchAction() { return { ok: true, message: "opened" }; },
-      async fetchContext() { return overrides.context ?? { exportStatus: null }; },
+      async openWorkbenchAction(projectId, episodeId) {
+        calls.openAction.push({ projectId, episodeId });
+        if (overrides.openAction) return overrides.openAction(projectId, episodeId);
+        return { ok: true, message: "opened" };
+      },
+      async fetchContext() {
+        calls.fetchContext += 1;
+        if (overrides.fetchContextError) throw new Error(overrides.fetchContextError);
+        return overrides.context ?? { exportStatus: null };
+      },
       async saveProject(projectId, episodeId, project) {
         calls.saveProject.push({ projectId, episodeId, project });
         if (overrides.saveFails) throw new Error(overrides.saveFails);
@@ -747,6 +786,96 @@ test("H5 导出纪律:动作 kind 串与白名单一致;导出零浏览器存储
   assert.match(src, /postActionAwaitable\("workbench-export", String\(saveId \?\? ""\)/, "导出动作 note=saveId");
   assert.doesNotMatch(src, /\.setItem\(/, "导出入口不写浏览器存储");
   assert.match(src, /\$\{BRIDGE_URL\}\/comfy\/bridge\/workbench`/, "导出状态轮询走上下文端点(1201:必带 BRIDGE_URL 前缀落 sidecar)");
+});
+
+// ── J 1201 U-P6-1(a) 呈现层:open 被拒/打开失败 → 说明投给页面空态(不只走 12px 右下 toast) ──
+
+/** 宿主可读拒的逐条清单样例(main-workbench-chapter assertWorkbenchMediaPresent 同形:多行、含处置建议) */
+const REJECT_MESSAGE = [
+  "本章有 2/2 条素材盘上不存在或为空,工作台无法打开:",
+  "  · sb-chapter-001-001(video;盘上不存在)",
+  "  · sb-chapter-001-002(video;盘上不存在)",
+  "素材路径:/data/remotion/outputs/shots/…",
+  "处置:在产品里重跑本章分镜渲染队列补齐 slot 输出,或改用素材齐全的章节。",
+].join("\n");
+
+const openFailedPosts = (cw) => cw.posted.filter((p) => p.message.type === "open-failed");
+
+test("J1 open 被拒:宿主回执 ok:false 的 message 原文(多行)经 open-failed 投给页面,不取上下文;提示条只留一句指路", async () => {
+  // 页面已 ready,拒答后到 → 立即投递
+  let resolveOpen;
+  await withExportHost({ openAction: () => new Promise((resolve) => { resolveOpen = resolve; }) }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    fx.pageSays({ source: "manying-workbench-page", type: "ready" });
+    resolveOpen({ ok: false, message: REJECT_MESSAGE });
+    await fx.settle(); await fx.settle();
+    assert.equal(fx.calls.fetchContext, 0, "回执 ok:false 绝不去取上下文(否则 15s 超时误报「宿主未消费」)");
+    const failed = openFailedPosts(cw);
+    assert.equal(failed.length, 1, "拒答恰投一次");
+    assert.equal(failed[0].message.source, "manying-workbench-host");
+    assert.equal(failed[0].message.message, REJECT_MESSAGE, "拒答原文逐字(多行)投给页面,由空态承接");
+    assert.equal(failed[0].targetOrigin, "http://127.0.0.1:17001");
+    assert.equal(cw.posted.some((p) => p.message.type === "context"), false, "拒答后没有上下文可投");
+    const errors = fx.toasts.filter((toast) => toast.kind === "error");
+    assert.equal(errors.length, 1);
+    assert.match(errors[0].message, /工作台未能打开/, "提示条一句指路");
+    assert.equal(errors[0].message.includes("\n"), false, "多行清单不再塞进 12px 提示条");
+    assert.ok(fx.layer(), "层保持打开:页面空态承接说明");
+  });
+  // 拒答先到、页面未 ready → 挂起;ready 回声后才投(与上下文同一就绪握手)
+  await withExportHost({ openAction: async () => ({ ok: false, message: REJECT_MESSAGE }) }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    await fx.settle(); await fx.settle();
+    assert.equal(openFailedPosts(cw).length, 0, "页面未 ready:挂起不投");
+    assert.equal(fx.calls.fetchContext, 0);
+    fx.pageSays({ source: "manying-workbench-page", type: "ready" });
+    assert.equal(openFailedPosts(cw).length, 1, "ready 后投递");
+    assert.equal(openFailedPosts(cw)[0].message.message, REJECT_MESSAGE);
+    assert.equal(cw.posted.some((p) => p.message.type === "context"), false);
+  });
+});
+
+test("J2 打开失败的其它形态也进同一说明面:回执 ok:false 无 message → 兜底句;取上下文抛错/超时 → 原因原文;提示条照报", async () => {
+  await withExportHost({ openAction: async () => ({ ok: false }) }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    fx.pageSays({ source: "manying-workbench-page", type: "ready" });
+    await fx.settle(); await fx.settle();
+    assert.equal(openFailedPosts(cw).length, 1);
+    assert.match(openFailedPosts(cw)[0].message.message, /宿主拒绝了打开工作台的请求/);
+    assert.equal(fx.calls.fetchContext, 0);
+  });
+  await withExportHost({ fetchContextError: "工作台上下文暂存超时未就绪(宿主未消费 workbench-open?)" }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    fx.pageSays({ source: "manying-workbench-page", type: "ready" });
+    await fx.settle(); await fx.settle();
+    assert.equal(fx.calls.fetchContext, 1);
+    assert.equal(cw.posted.some((p) => p.message.type === "context"), false);
+    const failed = openFailedPosts(cw);
+    assert.equal(failed.length, 1);
+    assert.match(failed[0].message.message, /工作台上下文就绪失败\(工作台上下文暂存超时未就绪/);
+    assert.equal(fx.toasts.at(-1).kind, "error");
+    assert.match(fx.toasts.at(-1).message, /工作台上下文就绪失败/);
+  });
+});
+
+test("J3 打开成功路径不受影响:ok:true → 取上下文 → 经就绪握手投 context,零 open-failed、零 error toast", async () => {
+  const context = { originEpisodeId: "chapter-001", chapterProject: { clips: [] }, mediaUrls: [], chapterAudio: [] };
+  await withExportHost({ context }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    fx.pageSays({ source: "manying-workbench-page", type: "ready" });
+    await fx.settle(); await fx.settle();
+    assert.equal(fx.calls.fetchContext, 1);
+    assert.equal(openFailedPosts(cw).length, 0);
+    const posted = cw.posted.filter((p) => p.message.type === "context");
+    assert.equal(posted.length, 1);
+    assert.equal(posted[0].message.context, context);
+    assert.equal(fx.toasts.length, 0);
+  });
 });
 
 // ── I 第四期 P5a:Remotion Studio 跨源承载层(C8/C19) ────────────────────────
