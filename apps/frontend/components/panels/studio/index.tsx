@@ -45,7 +45,8 @@ export function StudioView() {
   // 逐镜按分镜表自动配置配音物料(张嘴镜喂 AudioLock 声线克隆,画外镜走 mixed 档)。
   const [h3AudioRefDrive, setH3AudioRefDrive] = useState(false);
   // 导演台 p3 视频导入(1115 实弹 FR,App 侧):引擎 /my_daoyan/chapter_videos 清单
-  // →逐镜下载 exports/{章}/{镜}/daoyan-p3.mp4 →updateStoryboard 挂当前视频;
+  // →逐镜下载 exports/{章}/{镜}/daoyan-p3.mp4 →候选先落(1201 候选门:登记待审
+  // 候选+机检,在役零写,人审通过才提升);
   // unmatched 不落库只报告(D-1:章自动视频 continuityPolicy=required,自动新增
   // 无 continuityState 的分镜会毒化整章编译)。最小面:busy+run 两个键。
   const [daoyanImportBusy, setDaoyanImportBusy] = useState(false);
@@ -67,7 +68,7 @@ export function StudioView() {
           storyboards: viewModel.chapterStoryboards,
         })
           .then((result) => {
-            const summary = [`已导入 ${result.updated} 镜`];
+            const summary = [`已登记待审 ${result.updated} 镜`];
             if (result.unchanged > 0) summary.push(`${result.unchanged} 镜同片已跳过`);
             if (result.skippedUnmatched.length > 0) {
               summary.push(
@@ -81,7 +82,7 @@ export function StudioView() {
             if (result.failed.length > 0) toast.warning(`导演台视频导入:${summary.join(",")}`);
             else {
               toast.success(`导演台视频导入:${summary.join(",")}`);
-              toast.info("已导入的镜需重新视觉审核后方可入章成片");
+              toast.info("新片先落待审候选:请走工作台「视频人审」区逐镜通过后才入章成片(驳回后可重导)");
             }
           })
           .catch((error: unknown) => {
