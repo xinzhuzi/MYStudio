@@ -60,6 +60,10 @@ LOCAL_TOKEN_ENV = "MANYING_LOCAL_IMAGE_TOKEN"
 
 # 第四期 P3:工作台工程体暂存上限(2 MiB;超限 413 绝不截断)与暂存目录名
 WORKBENCH_PROJECT_MAX_BYTES = 2 * 1024 * 1024
+# 1201 第三期 T2/T3:画布侧结构化载荷暂存(/comfy/bridge/stage/<段>:人审载荷/文档
+# 全文)同帽 2 MiB——读体前按 Content-Length 拒 413,绝不截断(与 bridge_actions
+# .STAGE_STASH_MAX_BYTES 同值;此件不 import comfyui 包,故本处独立声明)。
+STAGE_STASH_MAX_BYTES = 2 * 1024 * 1024
 # bridge 回写令牌单源(swap 阶段1 原为双侧固定串+启动 assert 防漂移):
 # comfyui/bridge_contract.BRIDGE_TOKEN 现与本函数读同一 env 变量,
 # 单源即 env 名,双侧各改各的 env 名=回写全拒,天然自暴露。
@@ -543,6 +547,17 @@ class Handler(BaseHTTPRequestHandler):
                     413,
                     f"工作台工程体 {length} 字节超过上限 {WORKBENCH_PROJECT_MAX_BYTES}(绝不截断,拒绝保存)",
                     "bridge-workbench-project-too-large",
+                )
+                return
+        # 1201 第三期 T2/T3:/comfy/bridge/stage/<段> 画布侧结构化载荷暂存同款前置
+        # 拒收(人审载荷/文档全文;读体前按 Content-Length 拒 413,绝不截断)。
+        elif path.startswith("/comfy/bridge/stage/"):
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length > STAGE_STASH_MAX_BYTES:
+                self._send_error_json(
+                    413,
+                    f"画布暂存载荷 {length} 字节超过上限 {STAGE_STASH_MAX_BYTES}(绝不截断)",
+                    "bridge-stage-stash-too-large",
                 )
                 return
         try:
@@ -1191,6 +1206,37 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_error_json(404, "工作台暂存件不存在(已消费或未提交)", "bridge-workbench-project-missing")
                     return
                 self._send_json(payload)
+                return
+            if method == "POST" and path == "/comfy/bridge/stage/review":
+                # 1201 第三期 T2:画布内图片人审载荷暂存(结构化 JSON ≤2 MiB,超限 413
+                # 绝不截断)→ 原子落 <comfyui-home>/bridge-inbox/stage/storyboard-review/
+                # <saveId>.json → 回 saveId;页面随后发 storyboard-review 动作(note=saveId),
+                # 宿主取件校验身份后调既有唯一写入口 reviewStoryboardImage(载荷不经 note)。
+                from comfyui import bridge_actions
+                try:
+                    reply = bridge_actions.stash_stage_payload("storyboard-review", payload)
+                except ValueError as exc:
+                    oversize = "超过" in str(exc)
+                    self._send_error_json(
+                        413 if oversize else 400, str(exc),
+                        "bridge-stage-review-too-large" if oversize else "bridge-stage-review-invalid",
+                    )
+                    return
+                self._send_json(reply)
+                return
+            if method == "GET" and path == "/comfy/bridge/stage/review":
+                # 宿主按 saveId 取人审暂存件(取件即摘除=同 saveId 重复动作幂等空回执);
+                # 404=件不存在(已消费/无此件)
+                from comfyui import bridge_actions
+                try:
+                    stash = bridge_actions.read_stage_payload("storyboard-review", q("saveId"))
+                except ValueError as exc:
+                    self._send_error_json(400, str(exc), "bridge-stage-review-invalid")
+                    return
+                if stash is None:
+                    self._send_error_json(404, "人审暂存件不存在(已消费或未提交)", "bridge-stage-review-missing")
+                    return
+                self._send_json(stash)
                 return
             if method == "POST" and path == "/comfy/bridge/writebacks/ack":
                 ids = payload.get("ids")
