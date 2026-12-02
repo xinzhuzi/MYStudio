@@ -1638,3 +1638,184 @@ test("F-3b 边界(行为例): 没有清单可回(新开清单即失败)=失败�
   assert.match(calls.at(-1).body, /data-shot-id="" data-idx="2"/);
   closeDetail();
 });
+
+// ── 1203 评审(补修轮)①:返回钮边界残留——对齐兜底渲染出的清单也是「用户刚才看到的那份」(行为例)──
+// 根因:showRequest 入口把 listReturnHTML(current)(上一份清单 A)存进 current.degradeHTML;本次请求若走
+// 对齐兜底且对不上镜(引擎在浮层开着时恢复→引擎清单 B 行数≠载荷行数),屏上渲染的是 B,而
+// degradeHTML 仍是 A → 从 B 下钻再点「◀ 返回镜清单」,回到的是屏上从没显示过的 A。
+
+/** 共用前置:引擎停开整章表→节点载荷清单 A(19 行,无 id)在场 → 引擎恢复 → 点首行走对齐兜底 →
+ *  屏上渲染引擎清单 B(21 行,≠载荷 19:对齐不放行,带换代警示)。 */
+async function reachAlignedFallbackListB() {
+  const { showRequest, resolveDetailRequest, closeDetail } = detailT1;
+  closeDetail();
+  const rows = Array.from({ length: 19 }, (_item, i) => payloadRow(i + 1));
+  const shotsB = Array.from({ length: 21 }, (_item, i) => ({
+    id: `sb-c1-${String(i + 1).padStart(3, "0")}`, index: i + 1, title: `新分镜 ${i + 1}`,
+    lines: "台词", duration: 10, state: "ready",
+  }));
+  const engine = { up: false };
+  let fetches = 0;
+  const fetchShotDetail = async (params) => {
+    fetches += 1;
+    if (!engine.up) throw new TypeError("Failed to fetch");
+    return params.shot_id ? { shot: { id: params.shot_id, columns: [] } } : { shots: shotsB, count: 21 };
+  };
+  const { calls, renderShell } = renderSpy();
+  const opened = { mode: "chapterTable", projectId: "p1", chapter: "chapter-001", payload: { tableRows: rows } };
+  assert.equal(await showRequest(opened,
+    { fetchTable: engineDown, fetchList: engineDown, fetchShotDetail, renderShell }), true);
+  const listA = calls.at(-1).body;
+  assert.equal(rowCount(listA), 19); // 清单 A:节点载荷 19 行(无 id)
+  engine.up = true; // 引擎恢复(浮层开着)
+  const listRequest = { ...opened, mode: "chapterShots", needAlign: false, fromList: false };
+  const fallback = resolveDetailRequest({ ...listRequest, act: "shot-detail", shotId: "" });
+  assert.equal(fallback.needAlign, true);
+  assert.equal(await showRequest(fallback, { fetchShotDetail, renderShell }), true);
+  const listB = calls.at(-1).body;
+  assert.equal(calls.at(-1).title, "整章镜清单");
+  assert.equal(rowCount(listB), 21, "屏上=引擎清单 B(21 行)");
+  assert.match(listB, /表\/分片换代不一致/);
+  assert.notEqual(listB, listA);
+  return { calls, renderShell, fetchShotDetail, listA, listB, fallback, engine, fetchCount: () => fetches };
+}
+
+test("评审①(行为例): 对齐兜底渲染出行数不同的清单 B→从 B 下钻进单镜→点「返回镜清单」回到 B(屏上刚才那份),不是入口那份 A;零复取", async () => {
+  const { showRequest, resolveDetailRequest, returnToList, closeDetail } = detailT1;
+  const state = await reachAlignedFallbackListB();
+  // ③ 从 B 点第 3 行(引擎清单行带 id)进单镜
+  const drill = resolveDetailRequest({ ...state.fallback, act: "shot-detail", shotId: "sb-c1-003" });
+  assert.equal(drill.mode, "shot");
+  assert.equal(await showRequest(drill,
+    { fetchShotDetail: state.fetchShotDetail, renderShell: state.renderShell }), true);
+  assert.match(state.calls.at(-1).body, /data-act="back-list"/);
+  // ④ 点「返回镜清单」:回到 B——屏上刚才那份(含换代警示),不是 A;回放零复取
+  const before = state.fetchCount();
+  assert.equal(returnToList({ renderShell: state.renderShell, fetchShotDetail: state.fetchShotDetail }), true);
+  assert.equal(state.calls.at(-1).title, "整章镜清单");
+  assert.equal(state.calls.at(-1).body, state.listB, "返回=屏上刚才那份 B"); // ← 修前红:回到的是 A
+  assert.notEqual(state.calls.at(-1).body, state.listA);
+  assert.equal(state.fetchCount(), before, "返回=回放,零复取");
+  closeDetail();
+});
+
+test("评审①·失败面(行为例): 对齐兜底渲染出清单 B 后引擎再停→从 B 点行:失败面带返回钮→返回到 B(不是 A);零复取", async () => {
+  const { showRequest, resolveDetailRequest, returnToList, closeDetail } = detailT1;
+  const state = await reachAlignedFallbackListB();
+  state.engine.up = false; // 引擎再停
+  const drill = resolveDetailRequest({ ...state.fallback, act: "shot-detail", shotId: "sb-c1-003" });
+  assert.equal(await showRequest(drill,
+    { fetchShotDetail: state.fetchShotDetail, renderShell: state.renderShell }), false);
+  assert.match(state.calls.at(-1).body, /data-act="back-list"/);
+  assert.match(state.calls.at(-1).body, /引擎不可达/);
+  const before = state.fetchCount();
+  assert.equal(returnToList({ renderShell: state.renderShell, fetchShotDetail: state.fetchShotDetail }), true);
+  assert.equal(state.calls.at(-1).body, state.listB, "返回=屏上刚才那份 B"); // ← 修前红:回到的是 A
+  assert.equal(state.fetchCount(), before, "返回=回放,零复取");
+  closeDetail();
+});
+
+// ── 1203 评审(补修轮)②:点行没传行下标(onRootClick 的 shot-detail 分支;行为例=真点击链)──────
+// 根因:onRootClick 拼 shot-detail 请求只带行上的 data-shot-id、不带 data-idx,而 resolveDetailRequest
+// 用 Number(input.idx)||0 当 alignIndex——载荷行无 id 走对齐兜底时恒对齐到第 0 行(镜号从 1 起,
+// 永远对不上):行数相符也只渲染清单,进不去点的这一镜。
+// 真点击链=真 onRootClick(测试面直调)→真 resolveDetailRequest→真 showRequest 对齐兜底→真取数
+// (全局 fetch 替身收参数);只有事件目标是替身(属性取自已渲染清单里那一行,缺的属性如实 null)。
+
+/** 已渲染 HTML 的第 n 行 → 替身行元素(getAttribute 只认行上真有的属性) */
+function rowElement(html, n, rowPattern) {
+  const tags = html.match(rowPattern) || [];
+  assert.ok(tags[n - 1], `第 ${n} 行在已渲染 HTML 里`);
+  const attrs = Object.fromEntries(
+    [...tags[n - 1].matchAll(/data-([\w-]+)="([^"]*)"/g)].map((m) => [`data-${m[1]}`, m[2]]));
+  return { getAttribute: (name) => (Object.hasOwn(attrs, name) ? attrs[name] : null) };
+}
+
+/** 点击替身:事件目标只认 [data-act] 委托(与 onRootClick 的 closest 用法一致) */
+const clickOn = (el) => ({ target: { closest: (selector) => (selector === "[data-act]" ? el : null) } });
+
+/** 全局 fetch 替身:真点击链里 showRequest 的取数不可注入。记每次 shot_detail 的参数;
+ *  清单=shots,单镜=按 shot_id 回;拿到单镜取数即兑现 shotAsked(没进单镜=测试侧超时判红)。 */
+function stubShotDetailFetch(shots) {
+  const asked = [];
+  let announceShot;
+  const shotAsked = new Promise((resolve) => { announceShot = resolve; });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const params = Object.fromEntries(new URL(String(url), "http://stub").searchParams);
+    asked.push(params);
+    if (params.shot_id) announceShot(params.shot_id);
+    return { ok: true, status: 200, json: async () => (params.shot_id
+      ? { shot: { id: params.shot_id, columns: [] } } : { shots, count: shots.length }) };
+  };
+  return { asked, shotAsked, restore: () => { globalThis.fetch = realFetch; } };
+}
+
+/** 点第 3 行后的取数序列:对齐兜底先取清单,对上的镜=第 3 镜 */
+const ROW3_ASKED = [
+  { project: "p1", chapter: "chapter-001" },
+  { project: "p1", chapter: "chapter-001", shot_id: "sb-c1-003" },
+];
+
+test("评审②(行为例·真点击链): 整页载荷清单(行无 id)点第 3 行→对齐下标取行上 data-idx=3→进的是第 3 镜(不是只渲清单)", async () => {
+  const { showRequest, handleRootClickForTests, closeDetail } = detailT1;
+  assert.equal(typeof handleRootClickForTests, "function");
+  closeDetail();
+  const rows = Array.from({ length: 19 }, (_item, i) => payloadRow(i + 1));
+  const shots = Array.from({ length: 19 }, (_item, i) => ({
+    id: `sb-c1-${String(i + 1).padStart(3, "0")}`, index: i + 1,
+  }));
+  const { calls, renderShell } = renderSpy();
+  await showRequest({ mode: "chapterTable", projectId: "p1", chapter: "chapter-001", payload: { tableRows: rows } },
+    { fetchTable: engineDown, fetchList: engineDown, fetchShotDetail: engineDown, renderShell });
+  assert.equal(rowCount(calls.at(-1).body), 19); // 节点载荷清单在场(行无 id,data-idx=镜号)
+  const stub = stubShotDetailFetch(shots);
+  try {
+    handleRootClickForTests(clickOn(rowElement(calls.at(-1).body, 3,
+      /<div class="dt-row" data-act="shot-detail"[^>]*>/g)));
+    const shotId = await Promise.race([stub.shotAsked, new Promise((_resolve, reject) => {
+      setTimeout(() => reject(new Error("没进单镜(对齐兜底没对上镜,只渲染了清单)")), 2000);
+    })]);
+    await new Promise((resolve) => setTimeout(resolve, 0)); // 未 await 的下钻链收尾
+    assert.equal(shotId, "sb-c1-003", "点第 3 行进的是第 3 镜");
+    assert.deepEqual(stub.asked, ROW3_ASKED);
+  } finally {
+    stub.restore();
+    closeDetail();
+  }
+});
+
+test("评审②(行为例·真点击链): 表格态行无 id 点第 3 行=同一条对齐链(data-idx=3)——与整页清单态入口一致", async () => {
+  const { showRequest, handleRootClickForTests, closeDetail } = detailT1;
+  assert.equal(typeof handleRootClickForTests, "function");
+  closeDetail();
+  const rows = Array.from({ length: 19 }, (_item, i) => payloadRow(i + 1));
+  const shots = Array.from({ length: 19 }, (_item, i) => ({
+    id: `sb-c1-${String(i + 1).padStart(3, "0")}`, index: i + 1,
+  }));
+  // 整章真表:19 行、行无 id(表行带 data-idx=镜号);载荷 tableRows 同 19 行=对齐的行数基准
+  const table = { labels: ["镜号", "场景"], rows: rows.map((row) => ({ index: row.index, id: "", values: [row.index, row.scene] })) };
+  const { calls, renderShell } = renderSpy();
+  assert.equal(await showRequest({ mode: "chapterTable", projectId: "p1", chapter: "chapter-001", payload: { tableRows: rows } },
+    { fetchTable: async () => table, fetchShotDetail: engineDown, renderShell }), true);
+  assert.match(calls.at(-1).body, /data-live="shot-table"/);
+  const stub = stubShotDetailFetch(shots);
+  try {
+    handleRootClickForTests(clickOn(rowElement(calls.at(-1).body, 3, /<tr data-act="shot-detail"[^>]*>/g)));
+    const shotId = await Promise.race([stub.shotAsked, new Promise((_resolve, reject) => {
+      setTimeout(() => reject(new Error("没进单镜(对齐兜底没对上镜,只渲染了清单)")), 2000);
+    })]);
+    await new Promise((resolve) => setTimeout(resolve, 0)); // 未 await 的下钻链收尾
+    assert.equal(shotId, "sb-c1-003", "表格态点第 3 行进的是第 3 镜");
+    assert.deepEqual(stub.asked, ROW3_ASKED);
+  } finally {
+    stub.restore();
+    closeDetail();
+  }
+});
+
+test("评审② 源码契约: onRootClick 的 shot-detail 分支把行上的 data-idx 一并带进单源分派", () => {
+  const click = fnBody(DETAIL_SRC, "onRootClick");
+  const shotBranch = click.slice(click.indexOf('"shot-detail"'), click.indexOf('"asset-detail"'));
+  assert.match(shotBranch, /idx: actEl\.getAttribute\("data-idx"\) \|\| ""/);
+});

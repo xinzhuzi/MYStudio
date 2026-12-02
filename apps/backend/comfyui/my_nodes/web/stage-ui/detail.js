@@ -616,7 +616,8 @@ const TITLES = {
 };
 
 let root = null;      // 内容宿主(挂统一壳层 body 内;点击/change 委托在本件)
-let current = null; // {request, listData, degradeHTML};degradeHTML=回得去的清单(下钻时接入,见 listReturnHTML)
+let current = null; // {request, listData, degradeHTML};degradeHTML=回得去的清单(下钻时接入,见 listReturnHTML;
+// 降级清单/对齐兜底清单渲染出时同步成那份已渲染 HTML——返回恒回到用户刚才看到的那份)
 /** 整章表格态(1201 第三期 T1):{data, sort:{col,dir}|null, selectedId, seq}。
  *  排序态与选中行只住内存(P0 零浏览器持久化);浮层关闭即清。seq=在途单镜
  *  回包的对号(连点两行/已返回=过期回包丢弃)。 */
@@ -1129,8 +1130,13 @@ export async function showRequest(request, deps = {}) {
         const id = alignShotId(data, rowCount, request.alignIndex);
         // 对上镜=从清单下钻(fromList):单镜详情带「返回镜清单」、读取失败也有返回钮
         if (id) return showRequest({ ...request, mode: "shot", shotId: id, needAlign: false, fromList: true });
-        render(TITLES.chapterShots, sub,
-          chapterListHTML(data, { mismatch: data.count !== rowCount }));
+        const html = chapterListHTML(data, { mismatch: data.count !== rowCount });
+        // 1203 评审①(返回钮边界残留):本次请求自己渲染出一份清单=屏上这份就是用户刚才看到的,
+        // 回得去的清单同步成这份已渲染 HTML。此前 degradeHTML 仍是入口那份旧载荷清单(引擎在
+        // 浮层开着时恢复→对不上镜渲染出行数不同的新清单),从新清单下钻再点返回,回到的是屏上
+        // 从没显示过的旧清单。
+        current.degradeHTML = html;
+        render(TITLES.chapterShots, sub, html);
         return true;
       }
       render(TITLES.chapterShots, sub, chapterListHTML(data));
@@ -1291,9 +1297,13 @@ function onRootClick(event) {
     // 直拼对象进 showRequest 漏 mode——mode 停留 chapterShots,点行重渲清单,
     // 单镜详情进不去,真机两次实锤)。分派得 mode=shot+fromList=真,
     // 「◀ 返回镜清单」钮可回(current.listData 在清单态已缓存)。
+    // 1203 评审②:行上的 data-idx 一并带进分派——载荷行无 id 走对齐兜底时 resolveDetailRequest
+    // 拿它当 alignIndex(此前不带=恒 0;镜号从 1 起,永远对不上,行数相符也只渲染清单、进不去点的
+    // 这一镜)。表格态与整页清单态同一分支,两条入口一致。
     const next = resolveDetailRequest({ ...(current?.request || {}),
       act: "shot-detail",
-      shotId: actEl.getAttribute("data-shot-id") || "" });
+      shotId: actEl.getAttribute("data-shot-id") || "",
+      idx: actEl.getAttribute("data-idx") || "" });
     // 1201 第三期 T1:表格态=左表右详情(右栏原位填充);清单态=整页单镜(既有)
     if (next && tableState && next.mode === "shot") {
       void showTableSelection(next);
@@ -1335,6 +1345,10 @@ function onRootClick(event) {
       actEl.getAttribute("data-note") || "");
   }
 }
+
+/** 测试面:root 的 click 委托处理直调(openDetail 把 onRootClick 挂在内容宿主上;行为例给
+ *  {target:{closest}} 替身即走真分派链,零 DOM——未开浮层时 renderShell 空转、取数走全局 fetch)。 */
+export { onRootClick as handleRootClickForTests };
 
 function onRootInput(event) {
   const target = event.target;
