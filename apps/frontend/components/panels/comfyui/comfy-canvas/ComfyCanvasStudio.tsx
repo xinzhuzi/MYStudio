@@ -344,6 +344,12 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
             originProjectId: item.originProjectId ?? "",
             originEpisodeId: item.originEpisodeId ?? "",
           }).then((reply) => {
+            // 1202 第四期收尾(c):打开被拒时整段可读清单在工作台页面内(loader 同句指引),宿主
+            // toast 不再把多行清单重复一遍;存盘/导出回执照旧整句透出
+            if (item.kind === "workbench-open" && reply?.ok === false) {
+              toast.error("工作台未能打开:原因见工作台内说明");
+              return;
+            }
             if (reply?.message) toast.info(reply.message);
           }).catch((error: unknown) => {
             toast.error(error instanceof Error ? error.message : "工作台动作执行失败");

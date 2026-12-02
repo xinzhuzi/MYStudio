@@ -755,6 +755,42 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     }
   });
 
+  it("第四期收尾(c):workbench-open 被拒的多行清单宿主 toast 不重复——只留一句指引(清单在工作台内)", async () => {
+    // 1201 第六轮验收 §13.5 观察:打开被拒时工作台页面内已有整段可读清单,宿主 sonner toast 把同一份
+    // 多行清单再念一遍。宿主只留与 loader 同句的一句指引;存盘/导出回执照旧整句透出。
+    const rejectList = ["本章有 3/3 条素材盘上不存在,工作台无法打开:", "1. workflow-images/a.png", "2. workflow-images/b.png", "3. audio/c.mp3"].join("\n");
+    const bridgeAction = vi.fn(async () => ({ ok: false, message: rejectList }));
+    (window as unknown as { electronAPI?: unknown }).electronAPI = {
+      comfyWorkbench: { bridgeAction },
+    };
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) =>
+        cursor === 0
+          ? { cursor: 0, queueId: "open-reject", items: [
+              { id: 22, kind: "workbench-open", note: "b".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+            ] }
+          : { cursor, items: [] }),
+      ackBridgeActions: vi.fn(async () => 1),
+    } as ComfyEngineClient;
+    try {
+      render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn() }} />);
+      const webview = (await waitFor(() => {
+        const el = document.querySelector("[data-comfy-canvas-webview]") as
+          (HTMLElement & { executeJavaScript?: (code: string) => Promise<unknown> }) | null;
+        if (!el) throw new Error("webview 未挂");
+        return el;
+      }, { timeout: 10000 }))!;
+      webview.dispatchEvent(new Event("dom-ready"));
+      await waitFor(() => expect(toasts.error).toHaveBeenCalledWith("工作台未能打开:原因见工作台内说明"), { timeout: 10000 });
+      // 整段清单不再经宿主 toast 重复
+      expect(toasts.info).not.toHaveBeenCalledWith(rejectList);
+      expect(toasts.error).not.toHaveBeenCalledWith(rejectList);
+    } finally {
+      delete (window as { electronAPI?: unknown }).electronAPI;
+    }
+  });
+
   it("P5a 导出:openRemotionStudioIntoCanvas → ensureSession(章身份+editing revision)→ executeJavaScript 交 loader 跨源承载", async () => {
     // 直测宿主半边(桥接线由下方 U2 用例走全链钉死):身份取当前项目/章+editing 存盘
     // revision;会话地址经 webview.executeJavaScript 交给 loader 的 __myWorkbenchOpenStudioLayer
