@@ -20,17 +20,37 @@ function loadExtension() {
   // backend my_nodes/tests/test_human_review_gate_queue.py。
   const hasVideoOutputInScope = vi.fn(() => false);
   const assertHumanReviewForQueue = vi.fn();
+  // F-9(1202 晚整改;测试侧,非产品 bug):1128 二期 R4 起 theme.js 的确认/提示改经
+  // ui-feedback.js 的 myConfirm/myToast(theme.js:91 import)。装配剥离 import 行后两名悬空:
+  // 绑定钮回调的 try 里 myConfirm 先抛 ReferenceError → catch 里 myToast 又抛 → 用例红
+  // (2/11,ReferenceError: myToast is not defined)。这里把**真** ui-feedback.js 装进同一上下文
+  // (零手写行为桩;无官方服务时真回落=window.confirm(message||title) / 自绘提示条),再把
+  // myToast 包一层只记录、照转真实现的观测套(catch 路径的失败提示可断言)。
   const context = vm.createContext({
     app, api, window: { confirm, alert: vi.fn() }, fetch: fetchMock, Date, URLSearchParams, bridgeFetch,
     hasVideoOutputInScope, assertHumanReviewForQueue,
   });
+  const feedbackSource = readFileSync(resolve("backend/comfyui/my_nodes/web/ui-feedback.js"), "utf8")
+    .replace(/\bexport (?=(?:const|let|async|function)\b)/g, "");
+  // 装进块级严格作用域再只挂两名到全局:ui-feedback 顶层有个 `const api = …`(反馈 API 表),
+  // 不包块会盖住本上下文的 ComfyUI `api`(theme.js:173 的 api.queuePrompt 就读空)
+  vm.runInContext(`"use strict"; {\n${feedbackSource}\nglobalThis.myConfirm = myConfirm; globalThis.myToast = myToast;\n}`, context);
+  const toasts: Array<{ message: string; kind: string }> = [];
+  vm.runInContext(`globalThis.__toastCalls = [];
+    const __realMyToast = globalThis.myToast;
+    globalThis.myToast = (message, options) => {
+      globalThis.__toastCalls.push({ message: String(message), kind: String((options && options.kind) || "info") });
+      return __realMyToast(message, options);
+    };`, context);
   const source = readFileSync(resolve("backend/comfyui/my_nodes/web/theme.js"), "utf8")
     .replace(/^import .*;$/gm, "")
     .replace(/export\s*\{[^}]+\};/g, "")
     .replace(/\bexport (?=(?:const|let|async|function)\b)/g, "");
   vm.runInContext(`${source}\nglobalThis.originTools = { applyShotToSelection };`, context);
   for (const extension of extensions) extension.setup?.();
-  return { api, queue, node, extensions, fetchMock, confirm, tools: context.originTools as { applyShotToSelection: (id: string, label: string, project: string) => { ok: boolean } } };
+  return { api, queue, node, extensions, fetchMock, confirm,
+    toasts: (context as unknown as { __toastCalls: typeof toasts }).__toastCalls,
+    tools: context.originTools as { applyShotToSelection: (id: string, label: string, project: string) => { ok: boolean } } };
 }
 
 describe("Comfy writeback explicit project origin", () => {
@@ -78,7 +98,7 @@ describe("Comfy writeback explicit project origin", () => {
   });
 
   it("lets a standalone empty-target node explicitly bind the displayed project", async () => {
-    const { extensions, confirm } = loadExtension();
+    const { extensions, confirm, toasts } = loadExtension();
     const widgets: Array<{ name: string; value: string; callback?: () => Promise<void>; options?: unknown }> = [{ name: "meta", value: '{"seed":4}' }, { name: "shot_target", value: "" }];
     class Node {
       widgets = widgets;
@@ -94,10 +114,11 @@ describe("Comfy writeback explicit project origin", () => {
     expect(JSON.parse(widgets[0].value)).toMatchObject({ seed: 4, originProjectId: "project-a" });
     expect(button?.name).toContain("project-a");
     expect(button?.options).toMatchObject({ serialize: false });
+    expect(toasts).toEqual([]); // 成功路零失败提示(F-9:确认走真 myConfirm 的 window.confirm 回落)
   });
 
   it("rejects a stale binding snapshot and preserves existing node metadata", async () => {
-    const { extensions, node, fetchMock } = loadExtension();
+    const { extensions, node, fetchMock, confirm, toasts } = loadExtension();
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ originProjectId: "old-project", updatedAt: Date.now() - 20000, staleAfterMs: 900000 }) });
     let bind: (() => Promise<void>) | undefined;
     class Node {
@@ -108,5 +129,8 @@ describe("Comfy writeback explicit project origin", () => {
     (new Node() as Node & { onNodeCreated: () => void }).onNodeCreated();
     await bind?.();
     expect(node.widgets[1].value).toBe('{"seed":3}');
+    // 快照过期=不弹确认、绑定不改,且失败须现形(经真 myToast 报可读原因),不是无声吞掉
+    expect(confirm).not.toHaveBeenCalled();
+    expect(toasts).toEqual([{ message: "项目快照已过期，请打开漫影画布刷新后再绑定", kind: "error" }]);
   });
 });
