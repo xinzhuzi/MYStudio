@@ -31,6 +31,13 @@ import type {
  *  canvas=画布内编辑浮层(1201 第三期 T3,经桥动作 stage-doc-save 进宿主)。 */
 export type WorkflowNodeDocumentSaveSource = "node_editor" | "canvas";
 
+/** 非文档型落空提示(三型可写文档之外的节点):提示级不是保存失败。 */
+export const STRUCTURED_NODE_NOTICE = "该节点是结构化数据，请进入对应阶段编辑。";
+
+/** 是否「非文档型落空」提示(F-7,1202 晚整改):App 面按 info 级提示,不升成 error。 */
+export function isStructuredNodeNotice(error: unknown): boolean {
+  return error instanceof Error && error.message === STRUCTURED_NODE_NOTICE;
+}
 
 /**
  * 三型可写文档的保存管线(1201 第三期 T3 抽出;App 编辑浮层与画布内编辑共用一份——
@@ -174,7 +181,7 @@ export async function saveWorkflowNodeDocument(input: {
         speakerFallbacks.length ? `，${speakerFallbacks.length} 条群演台词归旁白` : ""}`,
     };
   }
-  throw new Error("该节点是结构化数据，请进入对应阶段编辑。");
+  throw new Error(STRUCTURED_NODE_NOTICE);
 }
 
 export function useWorkflowNodeEditor({
@@ -381,7 +388,9 @@ export function useWorkflowNodeEditor({
       return;
     }
     // 1201 第三期 T3:三型保存经抽出的共用管线 saveWorkflowNodeDocument(画布内编辑
-    // 同走);本 hook 只管呈现——成功 toast+关编辑器,失败 toast 原因+留编辑器(行为零变化)
+    // 同走);本 hook 只管呈现——成功 toast+关编辑器,失败 toast 原因+留编辑器(行为零变化)。
+    // F-7(1202 晚整改):非文档型落空=提示(info 级),与抽管线前 App 面同句同级;管线抛错
+    // 只为让画布侧也拿到同一句,App 面不把它升成 error(R-C「App 面零变化」)
     try {
       const result = await saveWorkflowNodeDocument({
         kind: editingWorkflowNodeId,
@@ -395,7 +404,9 @@ export function useWorkflowNodeEditor({
       toast.success(result.message);
       setEditingWorkflowNodeId(null);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "保存失败");
+      const message = error instanceof Error ? error.message : "保存失败";
+      if (isStructuredNodeNotice(error)) toast.info(message);
+      else toast.error(message);
     }
   }, [
     editingWorkflowNodeId,

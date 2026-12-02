@@ -513,6 +513,24 @@ describe("saveWorkflowNodeDocument(第三期 T3:App 编辑浮层与画布内编�
     expect(saveScriptPlan).not.toHaveBeenCalled();
   });
 
+  it("F-7(1202 晚整改)App 面非文档型落空=toast.info 提示(与 T3 抽管线前同级:R-C「App 面零变化」),不是 toast.error;编辑器留着、零落库", async () => {
+    const saveAgentWorkData = vi.fn();
+    const structuredNode = { ...storyboardFlowModel.nodes[1]!, id: "assets" as const, label: "剧本资产", targetStage: "assets" as const };
+    const { result } = renderHook(() => useWorkflowNodeEditor({
+      productionFlowModel: { ...flowModel, nodes: [...flowModel.nodes, structuredNode] },
+      projectId: "project-1",
+      productionEpisodeId: "chapter-1",
+      saveAgentWorkData: saveAgentWorkData as never,
+      saveScriptPlan: vi.fn(),
+    }));
+    act(() => result.current.openNodeEditor("assets"));
+    await act(async () => { await result.current.saveWorkflowNodeEdit(); });
+    expect(toasts.info).toHaveBeenLastCalledWith("该节点是结构化数据，请进入对应阶段编辑。");
+    expect(toasts.error).not.toHaveBeenCalled();
+    expect(result.current.editingWorkflowNodeId).toBe("assets"); // 提示后编辑器留着(与抽管线前一致)
+    expect(saveAgentWorkData).not.toHaveBeenCalled();
+  });
+
   it("F-6(1202 晚整改;主会话代裁 D-8 备选 α)画布来源的 storyboardTable JSON 输入=可读拒绝、零写;App 的 JSON(Remotion 分镜源数据)模式照旧可存", async () => {
     useStudioStore.setState({ storyboards: [], agentWorkData: [] });
     // JSON 由真分镜表经 App 同一格式化器派生(=openNodeJson 的 canonical 预填口径),必过 JSON 校验。
