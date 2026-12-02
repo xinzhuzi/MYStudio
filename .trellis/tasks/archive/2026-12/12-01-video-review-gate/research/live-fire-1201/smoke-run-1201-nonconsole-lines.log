@@ -1,0 +1,22 @@
+
+> manying-studio@0.0.3 smoke:workflow:background:project
+> node ./build/smoke/run-visible-workflow-smoke.mjs --background --real-project
+
+[background-run] stale clone sweep (startup sweep): scanned=0 removed=0 kept=0 skipped=0
+[real-project] engine routing config was not found (/Users/zhengbingjin/Library/Application Support/漫影工作室/comfyui/remote-engine.json); the smoke app will fall back to local engine discovery
+[real-project] cloned python runtime (clonefile) for sidecar; engine routing missing(local discovery), manifest copied, remote token copied
+[real-project] cloned storyboards trimmed to chapter chapter-001: 47416 -> 19 (bridge snapshot push has a 500-shot server cap)
+[real-project] 引用的资源在盘上缺失 628 条(存盘陈引用,已跳过,不拦冒烟);例:project-file://49dce4c1-64b1-42de-85c2-9f266698aec4/workflow-images/chapter-001/image-flow-1787916502071-895x1r/up4x-gen-1787916502072-quevzc-%E5%88%86%E9%95%9C-1-%E6%88%90%E5%9B%BE-%E5%B8%A71-2-1788079516161-gol7i5.png | project-file://49dce4c1-64b1-42de-85c2-9f266698aec4/workflow-images/chapter-001/image-flow-1787916502071-895x1r/up4x-gen-1787916502072-74foe9-%E5%88%86%E9%95%9C-1-%E6%88%90%E5%9B%BE-%E5%B8%A72-2-1788034844677-57vloy.png | project-file://49dce4c1-64b1-42de-85c2-9f266698aec4/workflow-images/chapter-001/image-flow-1787916502071-895x1r/up4x-gen-1787916502072-quevzc-%E5%88%86%E9%95%9C-1-%E6%88%90%E5%9B%BE-%E5%B8%A71-2-1788034818937-gg44g2.png
+[visible-run] no running MYStudio instance detected; proceeding without prekill
+[visible-run] sidecar prewarm ready
+[visible-run] stage manuals start 风格与导演
+[visible-run] stage manuals ready=true storyboards=19 videoCandidates=7
+[visible-run] stage novel start 小说导入
+visible step-by-step workflow run timed out after 245000ms; finalPageState=null | runtimeProblems[21155]=["Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)","Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)","Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)","Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)","Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)","Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)","Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)","Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)","Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)","Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)","Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)","Failed to load resource: the server responded with a status of 400 (Bad Request) (http://127.0.0.1:17595/comfy/bridge/reference)"]
+[visible-run] report written /Users/zhengbingjin/Project/Github/MYStudio/apps/output/automation/background-workflow-project-report.json
+[background-run] terminated smoke app: pid=37594
+[background-run] clone kept (MYSTUDIO_SMOKE_KEEP_CLONE=1) for downstream seeding: /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-tDiFoz (project=道劫, chapter=chapter-001, storyboards=19); report=/Users/zhengbingjin/Project/Github/MYStudio/apps/output/automation/background-workflow-project-report.json
+[background-run] clone: remote-image-token.txt scrubbed (live credential; process exit)
+[background-run] clone: Chromium cache/storage scrubbed (cached bridge config carries the token; process exit)
+[background-run] clone kept (MYSTUDIO_SMOKE_KEEP_CLONE=1; process exit): /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-tDiFoz
+EXIT=1

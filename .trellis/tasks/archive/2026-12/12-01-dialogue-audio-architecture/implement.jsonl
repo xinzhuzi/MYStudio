@@ -1,7 +1,7 @@
 {"file": ".trellis/tasks/12-01-dialogue-audio-architecture/prd.md", "reason": "需求 R1-R8/状态面与转移表/候裁点"}
 {"file": ".trellis/tasks/12-01-dialogue-audio-architecture/design.md", "reason": "决策/接口契约/精确规则/落账混音规则"}
 {"file": ".trellis/tasks/12-01-dialogue-audio-architecture/research/grill-log.md", "reason": "拷问记录:已修冲突/假设账本/未压测项"}
-{"file": ".trellis/tasks/12-01-ch001-issues-rootfix/research/source-chain-1201.md", "reason": "源头实查与存量库读数"}
+{"file": ".trellis/tasks/archive/2026-12/12-01-ch001-issues-rootfix/research/source-chain-1201.md", "reason": "源头实查与存量库读数"}
 {"file": ".trellis/spec/frontend/editing-audio-subtitles.md", "reason": "Unified narrator predicate 约束(两层共用判定源)"}
 {"file": ".trellis/spec/guides/daojie-manual-code-contract-guide.md", "reason": "改 storyboard-table.ts 生成规则须跑的契约测试"}
 {"file": ".trellis/spec/guides/implementation-planning-discipline-guide.md", "reason": "实施计划纪律"}

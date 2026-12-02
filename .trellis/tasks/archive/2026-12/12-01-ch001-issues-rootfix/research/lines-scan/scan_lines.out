@@ -1,0 +1,118 @@
+== 分片文件数: 2058
+bad_json                     0
+shots                        47416
+shots_no_lines               0
+shots_with_lines             47416
+shots_empty_marker           0
+lines                        47419
+line_narrator_label          3686
+line_role_plain              134
+line_role_mood               41649
+line_prefix_vo               1699
+line_suffix_vo               42
+line_suffix_huawai           198
+line_nocolon                 11
+label_with_offword           13043
+shots_cur_full               43720
+shots_cur_ambient            3696
+shots_new_full               41781
+shots_new_ambient            5635
+shots_policy_changed         1939
+shots_with_continuation      0
+shots_mixed_speakers         1
+== 有分镜行的章节数: 2056
+== 视频镜 audioMix × h3AudioPolicy 分布:
+    ('h3-baked', 'full') 14
+    ('mixed', 'full') 3
+    ('undefined', 'ambient') 2
+== 说话人标签 top40:
+     11798  晏燎（…）
+      3686  旁白
+      1671  鲁械（…）
+      1429  游鸦（…）
+      1422  旁白（…）
+      1066  诸葛策（…）
+       883  独孤剑尘（…）
+       855  巫千面（…）
+       854  苏慕云（…）
+       605  酆明尘（…）
+       561  玄清子（…）
+       518  郁澄心（…）
+       516  绯樱（…）
+       506  苏无忌（…）
+       494  计燃真（…）
+       452  墨凝符（…）
+       429  柳念漪（…）
+       363  赵衡（…）
+       356  元芳（…）
+       292  武灵犀（…）
+       275  南宫拳（…）
+       275  苏霸霸（…）
+       251  审鸣判（…）
+       238  郦明德（…）
+       236  喻明漪（…）
+       230  龙御枢（…）
+       209  端木风（…）
+       208  叶知秋（…）
+       201  熊抱抱（…）
+       198  迟谢慈（…）
+       197  林悟真（…）
+       196  关镇岳（…）
+       190  公输炮（…）
+       175  V.S.（…）
+       171  王散手（…）
+       168  百里明夷（…）
+       164  阙凝时（…）
+       158  泠歌（…）
+       151  许灵姝（…）
+       128  荡乾坤（…）
+== 情绪括注 top30:
+      1021  （平静）
+       946  （低）
+       572  （OS、沉）
+       527  （冷）
+       520  （沉）
+       431  （平）
+       396  （OS、低沉）
+       338  （低声）
+       324  （低沉）
+       290  （沙哑）
+       282  （哑）
+       282  （OS、冷）
+       262  （OS、低）
+       245  （轻）
+       242  （OS、沉静）
+       221  （淡）
+       216  （缓）
+       193  （急）
+       191  （沉稳）
+       163  （OS、凝重）
+       155  （低哑）
+       155  （OS、静）
+       155  （哑声）
+       144  （沉声）
+       140  （平淡）
+       126  （郑重）
+       125  （一字一顿）
+       118  （OS、平静）
+       111  （凝重）
+       101  （平直）
+== 前缀式画外记法例: [('chapter-003', 21, 'V.S.（老婆子、念叨）'), ('chapter-004', 19, 'V.S.（舱内声音、平）'), ('chapter-004', 22, 'V.S.（舱内声音、无起伏）'), ('chapter-007', 6, 'V.S.（领阵师兄、低）'), ('chapter-008', 3, 'V.S.（灰袍人、淡）'), ('chapter-010', 3, 'V.S.（众冤魂、哀）'), ('chapter-010', 8, 'V.S.（众冤魂、细碎）'), ('chapter-012', 4, 'V.S.（冤魂、断续）')]
+== 后缀式画外记法例: [('chapter-1090', 23, '晏燎（沉、OS）'), ('chapter-1160', 15, '巫千面（震撼、转OS）'), ('chapter-1160', 16, '巫千面（紧绷、转OS）'), ('chapter-1160', 17, '巫千面（屏息、转OS）'), ('chapter-1160', 19, '巫千面（惊骇转颤、OS）'), ('chapter-1160', 21, '巫千面（寒意、转OS）'), ('chapter-1160', 22, '巫千面（郑重、一字一顿OS）'), ('chapter-1160', 23, '巫千面（凝重转苍凉、OS）')]
+== 续行例: []
+== 口径会变的镜(前15):
+    ('chapter-003', 21, ['prefix_vo'])
+    ('chapter-004', 19, ['prefix_vo'])
+    ('chapter-004', 22, ['prefix_vo'])
+    ('chapter-007', 6, ['prefix_vo'])
+    ('chapter-008', 3, ['prefix_vo'])
+    ('chapter-010', 3, ['prefix_vo'])
+    ('chapter-010', 8, ['prefix_vo'])
+    ('chapter-012', 4, ['prefix_vo'])
+    ('chapter-014', 11, ['prefix_vo'])
+    ('chapter-014', 12, ['prefix_vo'])
+    ('chapter-014', 13, ['prefix_vo'])
+    ('chapter-014', 24, ['prefix_vo'])
+    ('chapter-015', 6, ['suffix_huawai'])
+    ('chapter-015', 7, ['suffix_huawai'])
+    ('chapter-015', 13, ['suffix_huawai'])

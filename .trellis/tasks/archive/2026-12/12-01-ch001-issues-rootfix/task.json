@@ -1,0 +1,29 @@
+{
+  "id": "ch001-issues-rootfix",
+  "name": "ch001-issues-rootfix",
+  "title": "第一章成片役全部问题·应用侧根治总纲(15 条问题台账/源头实查/分期与顺序)",
+  "description": "承接第一章成片役(11-28-ch001-video-campaign 及 11-30-ch001-baked-audio-subtitle-sync)交接清单「全部问题清单-任务提示词」的 15 条问题:逐条定归属与处置、按实查更正源头结论(谁说话 bug=全库 9337 镜带画外/旁白记法却被应用判成张嘴;首章 4 行为剧本改版丢标记)、父任务持总纲与验收矩阵,子任务 A=应用台词通道与音频架构改造(谁说话判定单一真源/描述英译/音频档位自动分流),子任务 B=视频出片候选门(先候选后人审再提升);P6 由在途任务 11-30-single-shot-ref-audio 承接",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P1",
+  "creator": "xinzhuzi",
+  "assignee": "xinzhuzi",
+  "createdAt": "2026-12-01",
+  "completedAt": "2026-12-02",
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-01-dialogue-audio-architecture",
+    "12-01-video-review-gate"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "1201 收尾状态:AC7 已勾附证(A/B 评审均 READY,未勾项归属已写各 task.json notes);台账 P1–P5/P13/P7/P14 已标「已实施(1201 工作流),候用户终验」;总报告 research/rootfix-execution-report-1201.md 已落;父任务保持 planning 候 AC3/AC9/AC10/AC11 用户终验与归档令,候裁点仍开放:U-A2/U-P2/U-A3/U-P10/U-P11。 ‖ 1201 21:3x:两机存盘分叉已闭合(受控导入 Win,清单同哈希);U-A5/U-A6 落地 ba1156e6d;a-s10/a-s12-v2 用户令提升为正式分镜(S12 mixed);装机包重打并验;B 剩 3 AC 归 Windows 亲操作,父任务归档随 B。 ‖ 1201 23:1x:B 12/12 闭合(UI 全链=Mac 装机版·官方冒烟克隆,L6 如实未做 UI 实弹);两机存盘再对齐(5b43a100,受控推 4 分片);新发现 N1–N6 登记 prd「执行中新发现」节(N1 打包后冒烟门红/N2 CDP 崩跨平台/N5/N6 候裁归属);父任务随 A/B 闭合。 ‖ 1201 23:3x:父 7/7 AC;状态置 review——随子 B 归档而归档(同令执行);新发现 N1/N2/N5/N6 候用户裁归属(见 prd「执行中新发现」节)。 ‖ 1201 23:4x:B 漏入库 4 件已补提交(ab0a5a3f0/61cfd2e11)。 ‖ 1202 08:5x:用户令「做完就归档」→随子 B 归档;前置检查见 B research/archive_precheck_20261202.md;父 implement.md 收官台账=1202 补建。",
+  "meta": {}
+}
