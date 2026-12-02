@@ -1238,6 +1238,36 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._send_json(stash)
                 return
+            if method == "POST" and path == "/comfy/bridge/stage/doc":
+                # 1201 第三期 T3:画布内文档编辑保存的载荷暂存(与 T2 人审暂存同管线不同段:
+                # 结构化 JSON ≤2 MiB,超限 413 绝不截断)→ 原子落 bridge-inbox/stage/stage-doc-save/
+                # <saveId>.json → 回 saveId;页面随后发 stage-doc-save 动作(note=saveId),宿主取件
+                # 校验身份后调既有三型保存管线(scriptPlan 审计不过即拦、分镜表校验不过禁存)。
+                from comfyui import bridge_actions
+                try:
+                    reply = bridge_actions.stash_stage_payload("stage-doc-save", payload)
+                except ValueError as exc:
+                    oversize = "超过" in str(exc)
+                    self._send_error_json(
+                        413 if oversize else 400, str(exc),
+                        "bridge-stage-doc-too-large" if oversize else "bridge-stage-doc-invalid",
+                    )
+                    return
+                self._send_json(reply)
+                return
+            if method == "GET" and path == "/comfy/bridge/stage/doc":
+                # 宿主按 saveId 取文档暂存件(取件即摘除);404=件不存在(已消费/无此件)
+                from comfyui import bridge_actions
+                try:
+                    stash = bridge_actions.read_stage_payload("stage-doc-save", q("saveId"))
+                except ValueError as exc:
+                    self._send_error_json(400, str(exc), "bridge-stage-doc-invalid")
+                    return
+                if stash is None:
+                    self._send_error_json(404, "文档暂存件不存在(已消费或未提交)", "bridge-stage-doc-missing")
+                    return
+                self._send_json(stash)
+                return
             if method == "POST" and path == "/comfy/bridge/writebacks/ack":
                 ids = payload.get("ids")
                 if not isinstance(ids, list) or any(type(item_id) is not int or not 0 < item_id <= 2 ** 53 - 1 for item_id in ids):

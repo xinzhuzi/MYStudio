@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
+import { auditDirectorPlanStructure, formatDirectorPlanAuditError } from "@/lib/studio/director-plan";
 import { useStudioStore } from "@/stores/studio/studio-store";
+// 1201 第三期 T3:toast 面桩(断言 App 编辑浮层路径的文案零变化;既有例不断言 toast,桩化无扰)
+const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }));
+vi.mock("sonner", () => ({ toast: toasts }));
 import { parseStoryboardTable, serializeStoryboardTable, toStoryboardItems } from "@/lib/studio/storyboard-table";
 import { formatStoryboardJson } from "@/lib/studio/storyboard-json";
 import type { StoryboardItem } from "@/types/studio";
-import { useWorkflowNodeEditor } from "./useWorkflowNodeEditor";
+import { saveWorkflowNodeDocument, useWorkflowNodeEditor } from "./useWorkflowNodeEditor";
 import {
   PRODUCTION_FLOW_EDGES,
   type ProductionFlowModel,
@@ -13,6 +17,7 @@ import {
 
 afterEach(() => {
   useStudioStore.getState().resetStudioWorkflow();
+  vi.clearAllMocks();
 });
 
 const flowModel: ProductionFlowModel = {
@@ -329,5 +334,180 @@ describe("useWorkflowNodeEditor", () => {
     expect(restored[0]?.prompt).toBe(draft[0]?.prompt);
     expect(restored.map(item => item.sourceEvidence)).toEqual(original.map(item => item.sourceEvidence));
     expect(reparsed.rows.map(item => item.sceneIndex)).toEqual([4, 5]);
+  });
+});
+
+// ── 1201 第三期 T3(R7;U-P8①):三型保存管线抽成可复用函数 ──────────────────
+// 画布内编辑(stage-ui/doc.js → 桥动作 stage-doc-save → 宿主取件)与 App 编辑浮层
+// (ScriptEditorDialog)共用同一管线:审计/校验不变式只此一份,拒绝原因与 App 面同源。
+const VALID_DIRECTOR_PLAN = [
+  "<scriptPlan>",
+  "# 《剑主夜访道口镇 EP01》导演创作规划",
+  "",
+  "## ① 主题立意与叙事核心",
+  "核心主题：在被宗门火印压低的道口镇里，落魄剑修用一寸不暴露实力的动作看见穷苦少年的命数。情感主线从码头压迫，到客栈旧痛，再到塾馆微光和灵舟逼近，形成压迫、微燃、倒计时三层递进。离场感受应是苍凉、紧迫、意难平。",
+  "",
+  "## ② 视觉风格与画面基调",
+  "构图以偏侧留白和纵深层叠为主，角色常被压在画面边缘，空间像旧宣纸上的冷灰水痕。码头用队列和藤筐形成斜向压迫，客栈用门框和柜台制造牢笼感，塾馆用角落和水缸突出少年被忽视的位置。镜头运动以定镜、缓推、缓拉为主，禁止无目的环绕和炫技变焦。",
+  "",
+  "## ③ 叙事结构与节奏规划",
+  "叙事采用起承转合：Sc1 建立码头压迫和独孤的隐性救人，Sc2 收入客栈断剑和铜钱线索，Sc3 让晏燎暗红灵气成为全章微光，Sc4 用残卷裂纹和灵舟压境完成钩子。节奏先慢压，再短促点燃，最后把希望和追杀同时推到门口。",
+  "",
+  "## ④ 分场景情绪与画面意图",
+  "",
+  "### Sc 1-1 金水河码头 晨/外",
+  "- **情绪目标**：观众先看见人被制度压扁，再看见灰衫客只动一寸就救下小杂役；他像河岸枯木，不出声，却能让灾祸偏开半寸。",
+  "- **氛围方向**：压迫、窒息、冷漠。",
+  "- **镜头意图**：",
+  "  - 大远景展示藤筐、矿石和苦力队列，让码头像一台吞人的机器。",
+  "  - 中景跟住独孤草鞋滑半寸，矿石砸空，观众只看到物理结果，不看到他暴露实力。",
+  "  - 鞋尖拨朽木救人保持中远距离，避免英雄化，突出他仍选择隐藏。",
+  "- **空间叙事**：前景朽木栈道，中景赵四与小杂役，背景金水河雾中船影，三层都在压向人。",
+  "- **连续性锚点**：独孤灰衫、草鞋、背后油布剑包贯穿后续场次；小杂役恐惧姿态和赵四鞭梢方向不能错位。",
+  "",
+  "### Sc 1-2 悦来客栈 夜/内",
+  "- **情绪目标**：铜钱落柜和断剑揭布把他的贫困与旧案同时推出来，观众第一次靠近他的秘密。",
+  "- **氛围方向**：戒备、逼仄、旧痛翻涌。",
+  "- **镜头意图**：",
+  "  - 柜台正反打压低独孤位置，表现他在人间规则里没有余地。",
+  "  - 上楼脚步避开木板响声，与码头避矿石形成同一套肉身本能。",
+  "  - 三层油布被揭开，断剑断口进入大特写，旧案线索由道具承担。",
+  "- **空间叙事**：柜台、楼梯、斗室层层收紧，门框和木墙让角色无处可退。",
+  "- **连续性锚点**：断剑位置、账册线索、铜钱数量和油布剑包状态必须进入后续分镜表。",
+  "",
+  "## ⑤ 声音方向",
+  "逐场声音要服务压迫和微光：Sc1 用苦力号子、矿石碎裂、鞭梢破空构成底噪，独孤救人瞬间压低其他声源，只留矿石砸空；Sc2 用算盘、铜钱落柜、木梯轻响和断剑低鸣建立旧案感；Sc3 用孩童压低的呼吸、水缸闷响和枯枝折断声点出晏燎命数；Sc4 用更鼓、缆绳绷断、寒铁震鸣和窗棂响声完成倒计时。",
+  "",
+  "## ⑥ 转场与视觉连续性",
+  "Sc1 到 Sc2 以矿石裂纹的墨痕硬切到客栈柜台账册，保留压迫质感；Sc2 到 Sc3 用断剑断口形状接塾馆门框，暗示旧伤寻找新因；Sc3 到 Sc4 用晏燎掌心余温接残卷新裂纹，形成希望与杀机同源。视觉连续性锚点包括独孤灰衫和油布剑包、断剑断口、铜钱和账册、晏燎湿草鞋与暗红灵气。",
+  "- Sc 1 → Sc 2：风格词=水墨晕染；氛围词=战斗",
+  "",
+  "## ⑦ 衍生资产预划清单",
+  "| 资产名 | 衍生状态 | 原因/出现段落 |",
+  "|---|---|---|",
+  "| 独孤剑尘 | 灰衫入镇态 | Sc1-Sc4 连续出镜 |",
+  "</scriptPlan>",,
+].join("\n");
+
+const WEAK_DIRECTOR_PLAN = [
+  "<scriptPlan>",
+  "## 分场汇总表",
+  "| 场次 | 场景名 | 台词条数 | 台词字数 | 情绪浓度 | 情绪基调（含 X→Y） |",
+  "|---|---|---|---:|---:|---:|---|",
+  "| Sc1 | 金水河码头 | 7 | 35 | 7 | 压迫→隐忍 |",
+  "## 逐场注意事项",
+  "- **Sc1**：独孤救人但不暴露身份。",
+  "## 场间过渡",
+  "| 场间 | 过渡方式 | 说明 |",
+  "|---|---|---|",
+  "| Sc1 → Sc2 | 硬切 | 进入客栈 |",
+  "</scriptPlan>",
+].join("\n");
+
+const VALID_STORYBOARD_TABLE = [
+  "## 场4：金水塾馆入馆",
+  "| 1 | 空房 | 金水塾馆 | [] | 10 | 中景 | 静止 | 静止 | — | — | 平静 | 无台词 | 无 | [] | {\"sceneViewpointId\":\"room\",\"personFree\":true,\"visibleCharacters\":[],\"visibleProps\":[],\"actionIn\":\"静止\",\"actionOut\":\"静止\"} |",
+].join("\n");
+
+describe("saveWorkflowNodeDocument(第三期 T3:App 编辑浮层与画布内编辑共用的保存管线)", () => {
+  it("script:原文逐字经 saveAgentWorkData('scriptDraft') 落本章(不 trim 不重排);成功文案与 App 面同款", async () => {
+    const saveAgentWorkData = vi.fn();
+    const saveScriptPlan = vi.fn();
+    const text = "  # 第一场\n\n  缩进保留  \n\n";
+    const result = await saveWorkflowNodeDocument({
+      kind: "script", text, episodeId: "chapter-1", projectId: "project-1",
+      saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan, source: "canvas",
+    });
+    expect(result.message).toBe("剧本已保存");
+    expect(saveAgentWorkData).toHaveBeenCalledTimes(1);
+    expect(saveAgentWorkData.mock.calls[0]).toEqual([
+      "scriptDraft", text, "chapter-1", { sourceId: "chapter-1", revision: 1 },
+    ]);
+    expect(saveScriptPlan).not.toHaveBeenCalled();
+  });
+
+  it("scriptPlan:结构审计不过即拦——拒绝原因=审计文案(与 App 面同源),零落库", async () => {
+    const saveAgentWorkData = vi.fn();
+    const saveScriptPlan = vi.fn();
+    await expect(saveWorkflowNodeDocument({
+      kind: "scriptPlan", text: WEAK_DIRECTOR_PLAN, episodeId: "chapter-1", projectId: "project-1",
+      saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan, source: "canvas",
+    })).rejects.toThrow(formatDirectorPlanAuditError(auditDirectorPlanStructure(WEAK_DIRECTOR_PLAN)));
+    expect(saveAgentWorkData).not.toHaveBeenCalled();
+    expect(saveScriptPlan).not.toHaveBeenCalled();
+  });
+
+  it("scriptPlan:合格文本→saveAgentWorkData('directorPlan')+saveScriptPlan 落库(原文不改写)", async () => {
+    const saveAgentWorkData = vi.fn();
+    const saveScriptPlan = vi.fn();
+    const result = await saveWorkflowNodeDocument({
+      kind: "scriptPlan", text: VALID_DIRECTOR_PLAN, episodeId: "chapter-1", projectId: "project-1",
+      saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan,
+    });
+    expect(saveAgentWorkData).toHaveBeenCalledWith(
+      "directorPlan", VALID_DIRECTOR_PLAN, "chapter-1", { sourceId: "chapter-1", revision: 1 });
+    expect(saveScriptPlan).toHaveBeenCalledTimes(1);
+    expect(saveScriptPlan.mock.calls[0]![0].sceneIntents).toHaveLength(2); // 样本两场(Sc 1-1/1-2)
+    expect(result.message).toMatch(/^导演规划已保存/);
+  });
+
+  it("storyboardTable:分镜表校验不过禁存——拒绝原因可读,零落库", async () => {
+    const saveAgentWorkData = vi.fn();
+    const saveScriptPlan = vi.fn();
+    await expect(saveWorkflowNodeDocument({
+      kind: "storyboardTable", text: "这不是一张分镜表", episodeId: "chapter-1", projectId: "project-1",
+      saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan, source: "canvas",
+    })).rejects.toThrow(/分镜表不可保存/);
+    expect(saveAgentWorkData).not.toHaveBeenCalled();
+    expect(useStudioStore.getState().storyboards).toEqual([]);
+  });
+
+  it("storyboardTable:合格分镜表→落库并替换本章分镜", async () => {
+    useStudioStore.setState({ storyboards: [] });
+    const saveAgentWorkData = vi.fn();
+    const result = await saveWorkflowNodeDocument({
+      kind: "storyboardTable", text: VALID_STORYBOARD_TABLE, episodeId: "chapter-1", projectId: "project-1",
+      saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan: vi.fn(), source: "canvas",
+    });
+    expect(saveAgentWorkData).toHaveBeenCalledWith(
+      "storyboardTable", VALID_STORYBOARD_TABLE, "chapter-1", { sourceId: "chapter-1", revision: 1 });
+    expect(useStudioStore.getState().storyboards).toHaveLength(1);
+    expect(result.message).toBe("分镜表已保存：1 条分镜");
+  });
+
+  it("缺项目=拒(与 App 面同文案);非文档型=拒;审计不过的拒绝是可读 Error(画布侧原样回显)", async () => {
+    await expect(saveWorkflowNodeDocument({
+      kind: "script", text: "x", episodeId: "chapter-1",
+      saveAgentWorkData: vi.fn() as never, saveScriptPlan: vi.fn(),
+    })).rejects.toThrow("请先选择项目，再保存章节 JSON");
+    await expect(saveWorkflowNodeDocument({
+      kind: "assets" as never, text: "x", episodeId: "chapter-1", projectId: "project-1",
+      saveAgentWorkData: vi.fn() as never, saveScriptPlan: vi.fn(),
+    })).rejects.toThrow("该节点是结构化数据，请进入对应阶段编辑。");
+  });
+
+  it("App 编辑浮层路径行为零变化:saveWorkflowNodeEdit 经同一管线(成功 toast+关编辑器;审计不过 toast 审计文案+留编辑器)", async () => {
+    const saveAgentWorkData = vi.fn();
+    const saveScriptPlan = vi.fn();
+    const { result } = renderHook(() => useWorkflowNodeEditor({
+      productionFlowModel: { ...flowModel, nodes: [...flowModel.nodes, storyboardFlowModel.nodes[1]!] },
+      projectId: "project-1",
+      productionEpisodeId: "chapter-1",
+      saveAgentWorkData: saveAgentWorkData as never,
+      saveScriptPlan,
+    }));
+    act(() => result.current.openNodeEditor("script"));
+    act(() => result.current.setWorkflowNodeDraft("新剧本\n\n第二段"));
+    await act(async () => { await result.current.saveWorkflowNodeEdit(); });
+    expect(toasts.success).toHaveBeenLastCalledWith("剧本已保存");
+    expect(result.current.editingWorkflowNodeId).toBeNull();
+
+    act(() => result.current.openNodeEditor("scriptPlan"));
+    act(() => result.current.setWorkflowNodeDraft(WEAK_DIRECTOR_PLAN));
+    await act(async () => { await result.current.saveWorkflowNodeEdit(); });
+    expect(toasts.error).toHaveBeenLastCalledWith(formatDirectorPlanAuditError(auditDirectorPlanStructure(WEAK_DIRECTOR_PLAN)));
+    expect(result.current.editingWorkflowNodeId).toBe("scriptPlan");
+    expect(saveAgentWorkData).toHaveBeenCalledTimes(1); // 仅剧本那一次
+    expect(saveScriptPlan).not.toHaveBeenCalled();
   });
 });

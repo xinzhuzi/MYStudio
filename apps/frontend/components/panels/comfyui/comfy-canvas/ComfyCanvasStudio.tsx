@@ -161,6 +161,9 @@ export interface ComfyCanvasStudioProps {
     /** 1201 第三期 T2(R6;1126 令):画布内图片人审(note=暂存 saveId)。宿主钩取件校验后
      *  调既有唯一写入口;只经桥动作消费映射触达=仅用户本人点击生效,无自动调用路径 */
     onStoryboardReview?: (saveId: string) => void | Promise<void>;
+    /** 1201 第三期 T3(R7;U-P8①):画布内文档编辑保存(note=暂存 saveId)。宿主钩取件校验后
+     *  调既有三型保存管线;只经桥动作消费映射触达 */
+    onStageDocSave?: (saveId: string) => void | Promise<void>;
   };
   /** 老画布节点模型(viewModel.productionFlowNodes;v4 内容全量喂入) */
   stageFlowNodes?: ProductionFlowNodeModel[];
@@ -320,6 +323,8 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           "open-shot-image": [actions?.onOpenShotImage],
           // 1201 第三期 T2:画布内图片人审(note=暂存 saveId;kind 豁免去重逐次送达)
           "storyboard-review": [actions?.onStoryboardReview],
+          // 1201 第三期 T3:画布内文档编辑保存(note=暂存 saveId;kind 豁免去重逐次送达)
+          "stage-doc-save": [actions?.onStageDocSave],
           "compare-frames": [actions?.onCompareFrames],
           "compare-video": [actions?.onCompareVideo],
           "keyframe-extract": [actions?.onKeyframeExtract],

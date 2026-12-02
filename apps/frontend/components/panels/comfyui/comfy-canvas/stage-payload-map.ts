@@ -13,6 +13,7 @@ import type { ProductionFlowNodeModel } from "../../studio/workflow-node-model-s
 import type { StoryboardItem } from "@/types/studio";
 import { shotPreviewName, shotPreviewNameForId } from "@/lib/comfyui/storyboard/storyboard-overview-comfy";
 import { storyboardImageHumanApproved } from "@/lib/studio/storyboard-image-review-gate";
+import { resolveDocumentEpisodeId, resolveWorkflowNodeDocumentText } from "@/lib/studio/workflow-node-document-text";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import {
   remotionProductionStageActions,
@@ -75,14 +76,28 @@ function buildProgress(
  *  载荷 workbenchAvailable=false(节点显示「本机暂未开放」且「打开工作台」不可点)。
  *  options.storyboards=人审结论位的分镜源(1201 第三期 T2):缺省读 studio store 当前
  *  分镜——磁贴人审角标 tiles[].humanApproved 不在节点模型里,按镜 id 查分镜后与 5s
- *  快照同一函数现算(storyboardImageHumanApproved);测试可注入。 */
+ *  快照同一函数现算(storyboardImageHumanApproved);测试可注入。
+ *  options.state/episodeId=存盘原文的 store 快照与章身份(1201 第三期 T3):载荷 docText
+ *  不在节点模型里(模型只有归一化重排版的 previewLines),经解析单源
+ *  resolveWorkflowNodeDocumentText 现算;缺省读 studio store、章身份按当前章真源定位;
+ *  测试可注入。 */
 export function mapProductionFlowNodesToStagePayloads(
   nodes: ProductionFlowNodeModel[],
-  options?: { workbenchCell?: WorkbenchPlatformCell; storyboards?: StoryboardItem[] },
+  options?: {
+    workbenchCell?: WorkbenchPlatformCell;
+    storyboards?: StoryboardItem[];
+    state?: ReturnType<typeof useStudioStore.getState>;
+    episodeId?: string;
+  },
 ): StageNodePayload[] {
   const byKey = new Map(nodes.map((node) => [node.id as PipelineStageKey, node]));
-  const shotById = new Map((options?.storyboards ?? useStudioStore.getState().storyboards ?? [])
+  const store = options?.state ?? useStudioStore.getState();
+  const shotById = new Map((options?.storyboards ?? store.storyboards ?? [])
     .map((item) => [item.id, item]));
+  // 1201 第三期 T3(U-P8 补充裁定:从载荷带原文,不照抄重排版):三型载荷带存盘原文;
+  // 章定位不了=空串(不拿别章草稿冒充);恒为字符串(空串≠老载荷缺键)
+  const docEpisodeId = resolveDocumentEpisodeId(store, options?.episodeId);
+  const DOC_TEXT_KEYS = new Set(["script", "scriptPlan", "storyboardTable"]);
   /** 磁贴人审结论位:查不到的镜按未审(fail-closed,与硬门缺快照即拦同向) */
   const humanApprovedOf = (shotId?: string): boolean => {
     const shot = shotId ? shotById.get(shotId) : undefined;
@@ -141,6 +156,8 @@ export function mapProductionFlowNodesToStagePayloads(
       metrics: node.metrics.map(String),
       ...(node.previewTitle ? { previewTitle: node.previewTitle } : {}),
       ...(node.previewLines?.length ? { previewLines: wrapLines(node.previewLines) } : {}),
+      ...(DOC_TEXT_KEYS.has(key)
+        ? { docText: resolveWorkflowNodeDocumentText(store, key, docEpisodeId) } : {}),
       ...(key === "storyboardTable" && node.tableRows?.length ? {
         // 结构化两行制表行直喂引擎(零 md 回流解析;全量行,禁截断)
         tableRows: node.tableRows.map((row) => ({

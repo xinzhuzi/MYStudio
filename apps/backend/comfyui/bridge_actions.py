@@ -68,6 +68,10 @@ ALLOWED_KINDS = (
     #  singleAppearancePassed,reasons} 不走 note 编码——经 /comfy/bridge/stage/review
     #  文件暂存(驳回原因可含分隔符/长文,note 2000 字上限会截断)
     "storyboard-review",
+    # 1201 第三期 T3(R7):画布内文档编辑保存(note=文档暂存 saveId;宿主取件校验后调抽出的
+    #  三型保存管线——scriptPlan 结构审计不过即拦、分镜表校验不过禁存)。载荷 {stageKey,text}
+    #  走 /comfy/bridge/stage/doc 文件暂存(文档全文必超 note 2000 字上限)
+    "stage-doc-save",
 )
 CAP = 20
 
@@ -80,6 +84,8 @@ DEDUPE_EXEMPT_KINDS = frozenset({
     # 1201 第三期 T2(U-P5①):审核是写操作不是状态同步——逐镜逐次点击都必须送达;
     # 不豁免=逐镜连点/两镜同拍连审丢中间次=审错镜风险
     "storyboard-review",
+    # 1201 第三期 T3(U-P8①):每次保存都必须送达(同章连续保存=不同 saveId,去重会吞保存)
+    "stage-doc-save",
 })
 
 
@@ -291,8 +297,25 @@ def _validate_storyboard_review(payload: dict) -> None:
         raise ValueError("人审暂存件 reasons 须为字符串数组")
 
 
+_STAGE_DOC_KEYS = ("script", "scriptPlan", "storyboardTable")  # 编辑器状态机可写集合(与 App 面一致)
+
+
+def _validate_stage_doc_save(payload: dict) -> None:
+    """T3 文档载荷:身份两项非空串;stageKey 限三型可写文档(只读型/未知型拒收——宿主保存
+    管线也只认这三型);text 为字符串(空串合法=清空文档也是一次保存;缺字段/非串拒收)。"""
+    for key in ("projectId", "episodeId"):
+        value = payload.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"文档暂存件缺有效 {key}")
+    if payload.get("stageKey") not in _STAGE_DOC_KEYS:
+        raise ValueError(f"文档暂存件 stageKey 须为 {'/'.join(_STAGE_DOC_KEYS)}")
+    if not isinstance(payload.get("text"), str):
+        raise ValueError("文档暂存件 text 须为字符串")
+
+
 _STAGE_STASH_SECTIONS = {
     "storyboard-review": _validate_storyboard_review,
+    "stage-doc-save": _validate_stage_doc_save,
 }
 
 

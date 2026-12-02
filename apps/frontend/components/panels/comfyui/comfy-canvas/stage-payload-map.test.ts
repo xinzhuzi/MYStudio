@@ -202,6 +202,7 @@ describe("mapProductionFlowNodesToStagePayloads · C23 平台开关(workbenchAva
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { buildStageNodePayloadFromState } from "@/lib/comfyui/storyboard/storyboard-pipeline-comfy";
 import type { StoryboardItem } from "@/types/studio";
+import { resolveWorkflowNodeDocumentText } from "@/lib/studio/workflow-node-document-text";
 
 function reviewedShot(id: string, index: number, approved: boolean): StoryboardItem {
   return {
@@ -272,5 +273,89 @@ describe("mapProductionFlowNodesToStagePayloads · 磁贴 humanApproved(第三�
     // 生产夹具多一枚查不到的镜(sb-404=模型里有、分镜里没有),对拍只取两路共有的镜
     const production = tilesOf({ storyboards }).filter((tile) => tile.id !== "sb-404");
     expect(production.map((tile) => tile.humanApproved)).toEqual(fallback.map((tile) => tile.humanApproved));
+  });
+});
+
+// ── 1201 第三期 T3(R7;U-P8 补充裁定:从载荷带原文,不照抄重排版)────────────────
+// 画布内编辑浮层的预填取载荷 docText(App 存盘原文);载荷 previewLines 是归一化重排版,
+// 不能当原文。F8 两路纪律:生产路径(本映射器)与回落构建器(buildStageNodePayloadFromState)
+// 都必须带,且与 App 编辑器同一解析单源(resolveWorkflowNodeDocumentText)。
+describe("mapProductionFlowNodesToStagePayloads · docText(第三期 T3:载荷带存盘原文)", () => {
+  const RAW_SCRIPT = "# 第一场\n\n  缩进行  \n\n# 第二场\n";
+  const RAW_PLAN = "<scriptPlan>\n## ① 主题立意与叙事核心\n原文规划\n</scriptPlan>";
+  const RAW_TABLE = "## 场1:码头\n| 1 | 空房 | 码头 | [] | 10 | 中景 |\n";
+  const snapshot = (overrides: Record<string, unknown> = {}) => ({
+    agentWorkData: [
+      { key: "scriptDraft", episodeId: "chapter-1", data: RAW_SCRIPT, updatedAt: 2 },
+      { key: "directorPlan", episodeId: "chapter-1", data: RAW_PLAN, updatedAt: 2 },
+      { key: "storyboardTable", episodeId: "chapter-1", data: RAW_TABLE, updatedAt: 2 },
+    ],
+    novelChapters: [], scriptPlans: [], entityExtractions: [], productionTracks: [],
+    videoCandidates: [], storyboards: [], activeChapterId: "chapter-1",
+    ...overrides,
+  });
+  const docNodes = (): ProductionFlowNodeModel[] => [
+    node("script", { previewLines: ["# 第一场", "缩进行", "# 第二场"] }),
+    node("scriptPlan", { previewLines: ["<scriptPlan>", "## ① 主题立意与叙事核心", "原文规划"] }),
+    node("storyboardTable", { previewLines: ["## 场1:码头", "| 1 | … |"] }),
+    node("assets"),
+  ];
+  const byKey = (payloads: { key: string; docText?: string; previewLines?: string[] }[]) =>
+    new Map(payloads.map((p) => [p.key, p]));
+
+  it("生产路径:三型载荷带 docText=存盘原文(逐字含空行/缩进,≠重排版的 previewLines);只读型不带", () => {
+    const map = byKey(mapProductionFlowNodesToStagePayloads(docNodes(), { state: snapshot() as never, episodeId: "chapter-1" }));
+    expect(map.get("script")!.docText).toBe(RAW_SCRIPT);
+    expect(map.get("scriptPlan")!.docText).toBe(RAW_PLAN);
+    expect(map.get("storyboardTable")!.docText).toBe(RAW_TABLE);
+    // 重排版的 previewLines 照旧(节点正文仍照它渲染:wrapLines 段间补空行=在役语义),只是不当原文用
+    expect(map.get("script")!.previewLines).toEqual(["# 第一场", "", "缩进行", "", "# 第二场"]);
+    expect(map.get("script")!.docText).not.toBe(map.get("script")!.previewLines!.join("\n"));
+    expect(map.get("assets")!.docText).toBeUndefined();
+  });
+
+  it("回落构建器:docText 与生产路径逐字同值(F8 两路纪律);与 App 编辑器同一解析单源", () => {
+    const fallback = byKey(buildStageNodePayloadFromState(snapshot() as never));
+    const production = byKey(mapProductionFlowNodesToStagePayloads(docNodes(), { state: snapshot() as never }));
+    for (const key of ["script", "scriptPlan", "storyboardTable"]) {
+      expect(fallback.get(key)!.docText).toBe(production.get(key)!.docText);
+    }
+    expect(fallback.get("script")!.docText).toBe(RAW_SCRIPT);
+    // App 编辑器预填=同一函数:逐字相等
+    expect(resolveWorkflowNodeDocumentText(snapshot() as never, "script", "chapter-1")).toBe(fallback.get("script")!.docText);
+  });
+
+  it("docText 恒为字符串:无原文=空串(编辑器据此区分「原文为空」与「老载荷未带」)", () => {
+    const empty = snapshot({ agentWorkData: [] });
+    const map = byKey(mapProductionFlowNodesToStagePayloads(docNodes(), { state: empty as never }));
+    for (const key of ["script", "scriptPlan", "storyboardTable"]) expect(map.get(key)!.docText).toBe("");
+    const fallback = byKey(buildStageNodePayloadFromState(empty as never));
+    for (const key of ["script", "scriptPlan", "storyboardTable"]) expect(fallback.get(key)!.docText).toBe("");
+  });
+
+  it("章身份:无草稿无当前章=定位不了→docText 空串不抛;有草稿=按 D7 由最新草稿定章;显式章身份优先", () => {
+    // 定位不了:既无草稿也无当前章——不猜章、不抛,三型原文皆空
+    const lost = snapshot({ activeChapterId: undefined, agentWorkData: [] });
+    const lostMap = byKey(mapProductionFlowNodesToStagePayloads(docNodes(), { state: lost as never }));
+    for (const key of ["script", "scriptPlan", "storyboardTable"]) expect(lostMap.get(key)!.docText).toBe("");
+    // D7:无当前章但有草稿→章身份取最新草稿的章(resolveProductionEpisodeId 单源),原文即该章
+    const byDraft = snapshot({ activeChapterId: undefined, agentWorkData: [
+      { key: "scriptDraft", episodeId: "chapter-9", data: "九章草稿", updatedAt: 1 },
+    ] });
+    expect(byKey(mapProductionFlowNodesToStagePayloads(docNodes(), { state: byDraft as never })).get("script")!.docText).toBe("九章草稿");
+    // 显式章身份优先于缺省定位(缺省定位得 chapter-1,显式给 chapter-9 → 取九章原文)
+    const explicit = byKey(mapProductionFlowNodesToStagePayloads(
+      docNodes(), { state: byDraft as never, episodeId: "chapter-9" }));
+    expect(explicit.get("script")!.docText).toBe("九章草稿");
+  });
+
+  it("T2 人审位不受 docText 选项影响(storyboards 注入语义不变)", () => {
+    const approved = { id: "sb-1", index: 1, mediaRef: { kind: "image", path: "project-file://p/a.png" },
+      imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: "a".repeat(64) } } as never;
+    const [tile] = mapProductionFlowNodesToStagePayloads(
+      [node("storyboard", { storyboardTiles: [{ id: "sb-1", index: 1, title: "S01", state: "ready" }] })],
+      { storyboards: [approved] },
+    ).find((p) => p.key === "storyboard")!.tiles!;
+    expect(tile.humanApproved).toBe(true);
   });
 });

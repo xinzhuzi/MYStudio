@@ -1,0 +1,164 @@
+// Copyright (c) 2025 hotflow2024
+// Licensed under AGPL-3.0-or-later. See LICENSE details.
+// Commercial licensing available. See COMMERCIAL_LICENSE.md.
+/**
+ * 画布内文档视图与编辑浮层契约钉(stage-ui/doc,1201 第三期 T3;R7;U-P8①)。
+ * 跑法:node --test apps/backend/comfyui/my_nodes/web/stage-ui/doc.test.mjs
+ * (后缀必须是 .mjs:引擎前端会把扩展目录下的 .js 当插件脚本加载,测试件一被
+ * 加载就报错;同目录惯例见 web/*.test.mjs)
+ *
+ * 钉面:预填原文解析(载荷带 docText=App 存盘原文,不照抄重排版的 previewLines)、
+ * 文档视图 HTML、保存钮/读回校验纯函数、编辑器 HTML、统一壳与关闭守卫源码契约
+ * (画布内确认,非原生框;零浏览器持久化;写路唯一发起点=用户点击保存)、
+ * stage-node.js 入口契约(script/scriptPlan「全文」与三型「编辑」本地开浮层)。
+ * 真机点验项(AC-T3-1 md 成型截图/timeOrigin、AC-T3-2 保存后 ≤10s 保鲜回注、
+ * AC-T3-3 App 面回归)另由验收员量。
+ *
+ * 双 runner 适配(detail.test.mjs 头注同口径)。
+ */
+const { test } = await import(process.env.VITEST ? "vitest" : "node:test");
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const stripComments = (source) => source
+  .replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+const doc = await import("./doc.js");
+const DOC_SRC = readFileSync(path.resolve(HERE, "./doc.js"), "utf8");
+const DOC_CODE = stripComments(DOC_SRC);
+const STAGE_NODE_SRC = readFileSync(path.resolve(HERE, "../stage-node.js"), "utf8");
+
+/** 按花括号配对截出函数体(detail.test.mjs 同款) */
+function fnBody(src, name) {
+  const start = src.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `${name} 在案`);
+  const open = src.indexOf("{", start);
+  let depth = 0;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === "{") depth += 1;
+    else if (src[i] === "}" && (depth -= 1) === 0) return src.slice(start, i + 1);
+  }
+  throw new Error(`${name} 函数体未闭合`);
+}
+
+test("T3 resolveEditorPrefill: 载荷带原文 docText=预填原文(U-P8 补充裁定:不照抄重排版);老载荷无 docText=回落并如实标注来源", () => {
+  const { resolveEditorPrefill } = doc;
+  assert.equal(typeof resolveEditorPrefill, "function");
+  // 原文含空行/缩进;previewLines 是归一化重排版——必须取原文
+  const original = "# 第一场\n\n  独孤剑尘(低声):\n  你来了。\n\n# 第二场\n";
+  const payload = { docText: original, previewLines: ["# 第一场", "", "独孤剑尘(低声):", "你来了。", "", "# 第二场"] };
+  assert.deepEqual(resolveEditorPrefill(payload), { text: original, source: "docText" });
+  // 老载荷(无 docText 字段):回落 previewLines 接回,来源如实标注(不冒充原文)
+  const legacy = { previewLines: ["# 第一场", "", "正文"] };
+  assert.deepEqual(resolveEditorPrefill(legacy), { text: "# 第一场\n\n正文", source: "previewLines" });
+  assert.deepEqual(resolveEditorPrefill({}), { text: "", source: "none" });
+  assert.deepEqual(resolveEditorPrefill(null), { text: "", source: "none" });
+  // 空串原文≠缺字段:App 原文就是空=可编辑(空文本域)
+  assert.deepEqual(resolveEditorPrefill({ docText: "", previewLines: ["占位"] }), { text: "", source: "docText" });
+  // 非串 docText(坏载荷)=按缺字段处理
+  assert.equal(resolveEditorPrefill({ docText: 7, previewLines: ["x"] }).source, "previewLines");
+});
+
+test("T3 docViewHTML: 走 markdown 渲染器(禁裸排);空文档=可读空态", () => {
+  const { docViewHTML } = doc;
+  assert.equal(typeof docViewHTML, "function");
+  const html = docViewHTML({ docText: "# 第一场\n\n正文有 <b>尖括号</b>", previewLines: ["# 第一场", "正文"] });
+  assert.match(html, /class="dc-doc ms-md"/);
+  // 首帧纯文本回落/markdown 成型两态都不得把源文当 HTML 执行
+  assert.doesNotMatch(html, /<b>尖括号<\/b>/);
+  assert.match(html, /第一场/);
+  // 空文档:可读空态,不摆空白页
+  assert.match(docViewHTML({}), /class="dc-empty"/);
+  assert.match(docViewHTML({}), /暂无/);
+});
+
+test("T3 saveButtonState/readBackState: 保存钮=有改动且非提交中才可用;读回校验三态", () => {
+  const { saveButtonState, readBackState } = doc;
+  assert.equal(typeof saveButtonState, "function");
+  assert.equal(typeof readBackState, "function");
+  assert.equal(saveButtonState({ dirty: false, busy: false }), false);
+  assert.equal(saveButtonState({ dirty: true, busy: false }), true);
+  assert.equal(saveButtonState({ dirty: true, busy: true }), false);
+  assert.equal(readBackState("a", "a"), "match");
+  assert.equal(readBackState("a", "b"), "mismatch");
+  assert.equal(readBackState("a", undefined), "unavailable"); // 载荷未带原文=无从比对
+  assert.equal(readBackState("a", null), "unavailable");
+  assert.equal(readBackState("", ""), "match");
+});
+
+test("T3 editorHTML: 文本域+保存钮(初始禁用=未改动)+状态行+来源标注;老载荷=可读提示+旧入口兜底", () => {
+  const { editorHTML } = doc;
+  assert.equal(typeof editorHTML, "function");
+  const html = editorHTML({ kind: "scriptPlan", source: "docText" });
+  assert.match(html, /<textarea[^>]*data-live="doc-text"/);
+  assert.match(html, /data-act="doc-save"[^>]*\sdisabled/);
+  assert.match(html, /data-live="doc-status"/);
+  assert.match(html, /data-dirty="false"/);
+  assert.match(html, /存盘原文/); // 来源标注:预填=App 存盘原文
+  assert.doesNotMatch(html, /doc-legacy-edit/);
+  // 坏 kind 不浮层(可写集合外的型无编辑器)
+  assert.equal(editorHTML({ kind: "assets", source: "docText" }), "");
+  assert.equal(editorHTML({ kind: "storyboard", source: "docText" }), "");
+});
+
+test("T3 legacyNoticeHTML: 老载荷(未带原文)=不照抄重排版,给旧入口(App 编辑浮层)兜底", () => {
+  const { legacyNoticeHTML } = doc;
+  assert.equal(typeof legacyNoticeHTML, "function");
+  const html = legacyNoticeHTML({ kind: "script", source: "previewLines" });
+  assert.match(html, /data-live="doc-legacy"/);
+  assert.match(html, /未携带存盘原文/);
+  assert.match(html, /data-act="doc-legacy-edit"/);
+  assert.doesNotMatch(html, /<textarea/);
+});
+
+test("T3 open/close 契约: 统一壳承载铺满;无 DOM 环境=false;关闭守卫=画布内确认(非原生框);零浏览器持久化、零 setInterval", () => {
+  const { openDocView, openDocEditor, closeDoc, DOC_LAYER_ID } = doc;
+  assert.equal(typeof openDocView, "function");
+  assert.equal(typeof openDocEditor, "function");
+  assert.equal(DOC_LAYER_ID, "my-stage-doc");
+  assert.equal(openDocView({ kind: "script", payload: { docText: "x" } }), false);
+  assert.equal(openDocEditor({ kind: "script", payload: { docText: "x" } }), false);
+  assert.equal(closeDoc(), false);
+  assert.match(DOC_CODE, /from "\.\/overlay\.js"/);
+  assert.match(DOC_CODE, /maximized: true/);
+  assert.match(DOC_CODE, /beforeClose/);
+  // 「保存并关闭」=保存成功后的程序性关闭,必须越过守卫(守卫会把 busy 态误判成「保存进行中」
+  // 而拦下=关不掉;自检实测抓出,钉死)
+  assert.match(DOC_CODE, /overlayClose\(DOC_LAYER_ID, \{ force: true \}\)/);
+  assert.equal(fnBody(DOC_SRC, "closeDoc").includes("{ force: true }"), false); // 用户手动关闭仍过守卫
+  // 原生框清零+零浏览器持久化(草稿只住内存;P0 三铁律)
+  assert.doesNotMatch(DOC_CODE, /window\.confirm|window\.alert|window\.prompt/);
+  assert.doesNotMatch(DOC_CODE, /localStorage|sessionStorage|indexedDB/);
+  assert.doesNotMatch(DOC_CODE, /setInterval\(/);
+  // 写路:暂存 POST+可等待动作(统一走 bridge-action.js);全文件恰一处
+  assert.match(DOC_CODE, /from "\.\.\/bridge-action\.js"/);
+  assert.match(DOC_CODE, /\/comfy\/bridge\/stage\/doc/);
+  assert.equal((DOC_CODE.match(/postActionAwaitable\("stage-doc-save"/g) || []).length, 1);
+  // 旧入口兜底仍走既有桥动作 edit-doc(在役入口不替换,只作老载荷兜底);兜底态必须带
+  // 项目/章身份——postAction 对缺来源的动作直接劝返,缺身份=死钮(自检实测抓出,钉死)
+  assert.match(DOC_CODE, /postAction\("edit-doc"/);
+  // (openDocEditor 的参数表带 `= {}` 缺省花括号,花括号配对截体会截停在参数表——直接对源码整段匹配)
+  assert.match(DOC_CODE, /mode: "legacy", kind, payload,\s*projectId: String\(input\.projectId \|\| ""\), episodeId: String\(input\.episodeId \|\| ""\),/);
+  assert.match(DOC_CODE, /postAction\("edit-doc", state\.kind, button, state\.projectId \|\| undefined, state\.episodeId \|\| undefined\)/);
+});
+
+test("T3 stage-node 入口契约: script/scriptPlan「全文」与三型「编辑」本地开浮层(不再过桥);详情五型入口不变", () => {
+  assert.match(STAGE_NODE_SRC, /import \{ openDocEditor, openDocView \} from "\.\/stage-ui\/doc\.js"/);
+  const wire = fnBody(STAGE_NODE_SRC, "wireActions");
+  assert.match(wire, /openDocFor\(node, note, "view"\)/);
+  assert.match(wire, /openDocFor\(node, note, "edit"\)/);
+  // 详情五型(assets/storyboard/storyboardTable/remotionProduction/workbench)仍走 openDetail
+  assert.match(wire, /if \(kind0 === "view-doc"\) \{\s*const note = button\.dataset\.note \|\| "";\s*if \(DOC_VIEW_LABELS\[note\]\) \{/);
+  assert.match(wire, /openDetail\(\{ kind: button\.dataset\.note, \.\.\.detailContext\(node\) \}\)/);
+  const menu = STAGE_NODE_SRC.slice(
+    STAGE_NODE_SRC.indexOf("getExtraMenuOptions"),
+    STAGE_NODE_SRC.indexOf("onNodeCreated"),
+  );
+  assert.match(menu, /openDocFor\(this, action\.noteKey, "view"\)/);
+  assert.match(menu, /openDocFor\(this, action\.noteKey, "edit"\)/);
+  // 读回校验取数口:传给编辑器的是「节点现载荷的 docText」(保鲜链回注后即翻新)
+  assert.match(fnBody(STAGE_NODE_SRC, "openDocFor"), /docText/);
+});

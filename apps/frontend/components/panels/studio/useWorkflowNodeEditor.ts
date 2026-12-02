@@ -19,16 +19,152 @@ import {
   formatStoryboardJson,
   validateStoryboardJson,
 } from "@/lib/studio/storyboard-json";
-import {
-  formatScriptPlanContext,
-  latestAgentWork,
-  resolveProductionEpisodeId,
-  resolveScriptTextForEpisode,
-} from "./workflow-helpers";
+import { latestAgentWork, resolveProductionEpisodeId } from "./workflow-helpers";
+// 1201 第三期 T3:三型「存盘原文」解析单源(lib 层;画布载荷 docText 两路构建器同用)
+import { resolveWorkflowNodeDocumentText } from "@/lib/studio/workflow-node-document-text";
 import type {
   ProductionFlowModel,
   ProductionFlowNodeId,
 } from "./workflow-node-model";
+
+/** 保存写入来源(审计日志留痕):node_editor=App 编辑浮层(ScriptEditorDialog);
+ *  canvas=画布内编辑浮层(1201 第三期 T3,经桥动作 stage-doc-save 进宿主)。 */
+export type WorkflowNodeDocumentSaveSource = "node_editor" | "canvas";
+
+/**
+ * 三型可写文档的保存管线(1201 第三期 T3 抽出;App 编辑浮层与画布内编辑共用一份——
+ * 审计/校验不变式不复制,R-B 根修不叠层):
+ *   script         → saveAgentWorkData("scriptDraft")(原文逐字,不 trim 不重排)
+ *   scriptPlan     → auditDirectorPlanStructure 不过即拦(抛 Error,message=审计文案,
+ *                    与 App 面同源)→ parseDirectorPlan → saveAgentWorkData("directorPlan")
+ *                    + saveScriptPlan
+ *   storyboardTable→ validateStoryboardJson / parseStoryboardTable 校验不过禁存
+ *                    (canonical JSON 模式=Remotion 分镜源数据,不可存)
+ * 成功回 {message}(=App 面 toast 文案);失败抛 Error(message 可直接回显)。本函数零
+ * toast、零 React 状态:调用方决定怎么呈现(App 面 toast+关编辑器;画布面回显状态行)。
+ */
+export async function saveWorkflowNodeDocument(input: {
+  kind: ProductionFlowNodeId;
+  text: string;
+  episodeId: string;
+  projectId?: string;
+  saveAgentWorkData: ReturnType<typeof useStudioStore.getState>["saveAgentWorkData"];
+  saveScriptPlan: (plan: ScriptPlan) => void;
+  jsonMode?: "canonical" | "remotion" | null;
+  source?: WorkflowNodeDocumentSaveSource;
+}): Promise<{ message: string }> {
+  const { kind, text, episodeId, projectId, saveAgentWorkData, saveScriptPlan } = input;
+  const jsonMode = input.jsonMode ?? null;
+  const source: WorkflowNodeDocumentSaveSource = input.source ?? "node_editor";
+  if (!projectId) throw new Error("请先选择项目，再保存章节 JSON");
+  const store = useStudioStore.getState();
+  const chapterIdentity = store.novelChapters.find((chapter) => chapter.id === episodeId);
+  const sourceIdentity = {
+    sourceId: chapterIdentity?.sourceId ?? episodeId,
+    revision: chapterIdentity?.revision ?? 1,
+  };
+  if (kind === "script") {
+    saveAgentWorkData("scriptDraft", text, episodeId, sourceIdentity);
+    return { message: "剧本已保存" };
+  }
+  if (kind === "scriptPlan") {
+    const operationId = createOperationId("director-plan-edit");
+    let blockedLogged = false;
+    try {
+      const audit = auditDirectorPlanStructure(text);
+      await logEvent({
+        level: audit.passed ? "info" : "warn",
+        category: "workflow",
+        operationId,
+        message: "directorPlan.audit.first",
+        context: { episodeId, source, audit: summarizeDirectorPlanAudit(audit) },
+      });
+      if (!audit.passed) {
+        await logEvent({
+          level: "error",
+          category: "workflow",
+          operationId,
+          message: "directorPlan.writeback.blocked",
+          context: {
+            episodeId, source, phase: "manual_edit_audit", audit: summarizeDirectorPlanAudit(audit),
+          },
+        });
+        blockedLogged = true;
+        throw new Error(formatDirectorPlanAuditError(audit));
+      }
+      const { plan, warnings } = parseDirectorPlan(text, episodeId, sourceIdentity);
+      saveAgentWorkData("directorPlan", text, episodeId, sourceIdentity);
+      saveScriptPlan(plan);
+      await logEvent({
+        level: "info",
+        category: "workflow",
+        operationId,
+        message: "directorPlan.writeback.saved",
+        context: {
+          episodeId, source, audit: summarizeDirectorPlanAudit(audit),
+          derivedAssetPlanCount: plan.derivedAssetPlan.length,
+          sceneIntentCount: plan.sceneIntents.length,
+        },
+      });
+      return {
+        message: warnings.length ? `导演规划已保存（提示 ${warnings.length} 条）` : "导演规划已保存",
+      };
+    } catch (error) {
+      if (!blockedLogged) {
+        await logEvent({
+          level: "error",
+          category: "workflow",
+          operationId,
+          message: "directorPlan.writeback.blocked",
+          context: { episodeId, source, phase: "exception", error: captureError(error) },
+        });
+      }
+      throw error instanceof Error ? error : new Error("导演规划保存失败");
+    }
+  }
+  if (kind === "storyboardTable") {
+    const jsonResult = validateStoryboardJson(text, episodeId, projectId);
+    if (jsonResult.items) {
+      saveAgentWorkData(
+        "storyboardTable",
+        serializeStoryboardTable(jsonResult.items),
+        episodeId,
+        sourceIdentity,
+      );
+      useStudioStore.getState().replaceStoryboardsForEpisode(episodeId, jsonResult.items);
+      return { message: `分镜表已保存：${jsonResult.items.length} 条分镜` };
+    }
+    if (jsonMode === "canonical") {
+      throw new Error(`Remotion 分镜源数据不可保存: ${jsonResult.error ?? "JSON 格式无效"}`);
+    }
+    const parsed = parseStoryboardTable(text.trim(), episodeId, {
+      requireShotSemantics: true,
+    });
+    if (parsed.errors.length > 0 || parsed.rows.length === 0) {
+      throw new Error(`分镜表不可保存: ${parsed.errors.join("；") || "没有分镜"}`);
+    }
+    saveAgentWorkData("storyboardTable", text, episodeId, sourceIdentity);
+    const workflowStore = useStudioStore.getState();
+    const characters = workflowStore.entityExtractions.find(
+      (item) => item.episodeId === episodeId,
+    )?.characters ?? [];
+    const chapter = workflowStore.novelChapters.find((item) => item.id === episodeId);
+    const speakerFallbacks: string[] = [];
+    const items = toStoryboardItems(parsed.rows, episodeId, characters, {
+      sourceId: chapter?.sourceId ?? episodeId,
+      revision: chapter?.revision ?? 1,
+    }, {
+      unknownSpeaker: "narrator",
+      onSpeakerFallback: (_storyboardId, speaker) => speakerFallbacks.push(speaker),
+    });
+    workflowStore.replaceStoryboardsForEpisode(episodeId, items);
+    return {
+      message: `分镜表已保存：${items.length} 条分镜${
+        speakerFallbacks.length ? `，${speakerFallbacks.length} 条群演台词归旁白` : ""}`,
+    };
+  }
+  throw new Error("该节点是结构化数据，请进入对应阶段编辑。");
+}
 
 export function useWorkflowNodeEditor({
   productionFlowModel,
@@ -71,23 +207,12 @@ export function useWorkflowNodeEditor({
     (nodeId: ProductionFlowNodeId, jsonMode = workflowNodeJsonMode) => {
       const store = useStudioStore.getState();
       const episodeId = resolveProductionEpisodeId(store, productionEpisodeId);
+      // 1201 第三期 T3:三型原文走解析单源(与画布载荷 docText 同一函数=预填保真)
       if (nodeId === "script") {
-        return (
-          latestAgentWork(store.agentWorkData, "scriptDraft", episodeId) ||
-          resolveScriptTextForEpisode(store, episodeId)
-        );
+        return resolveWorkflowNodeDocumentText(store, "script", episodeId);
       }
       if (nodeId === "scriptPlan") {
-        const rawDirectorPlan = latestAgentWork(
-          store.agentWorkData,
-          "directorPlan",
-          episodeId,
-        );
-        if (rawDirectorPlan) return rawDirectorPlan;
-        const plan = store.scriptPlans.find(
-          (item) => item.episodeId === episodeId,
-        );
-        return plan ? formatScriptPlanContext(plan) : "";
+        return resolveWorkflowNodeDocumentText(store, "scriptPlan", episodeId);
       }
       if (nodeId === "storyboardTable") {
         if (jsonMode === "canonical") {
@@ -111,12 +236,7 @@ export function useWorkflowNodeEditor({
             revision: chapter?.revision ?? 1,
           }, { unknownSpeaker: "narrator" }));
         }
-        return latestAgentWork(
-          store.agentWorkData,
-          "storyboardTable",
-          episodeId,
-          { allowUnscopedFallback: false },
-        );
+        return resolveWorkflowNodeDocumentText(store, "storyboardTable", episodeId);
       }
       if (nodeId === "storyboard" && jsonMode === "remotion") {
         return formatRemotionStoryboardJson({
@@ -241,153 +361,31 @@ export function useWorkflowNodeEditor({
       toast.error("请先选择项目，再保存章节 JSON");
       return;
     }
-    const store = useStudioStore.getState();
     // D6:严格版不可定位抛错 → toast 现形(动作面不静默猜章)
     let episodeId: string;
     try {
-      episodeId = resolveProductionEpisodeId(store, productionEpisodeId);
+      episodeId = resolveProductionEpisodeId(useStudioStore.getState(), productionEpisodeId);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
       return;
     }
-    const chapterIdentity = store.novelChapters.find((chapter) => chapter.id === episodeId);
-    const sourceIdentity = {
-      sourceId: chapterIdentity?.sourceId ?? episodeId,
-      revision: chapterIdentity?.revision ?? 1,
-    };
-    const text = workflowNodeDraft.trim();
-    if (editingWorkflowNodeId === "script") {
-      saveAgentWorkData("scriptDraft", workflowNodeDraft, episodeId, sourceIdentity);
-      toast.success("剧本已保存");
-      setEditingWorkflowNodeId(null);
-      return;
-    }
-    if (editingWorkflowNodeId === "scriptPlan") {
-      const operationId = createOperationId("director-plan-edit");
-      let blockedLogged = false;
-      try {
-        const audit = auditDirectorPlanStructure(workflowNodeDraft);
-        await logEvent({
-          level: audit.passed ? "info" : "warn",
-          category: "workflow",
-          operationId,
-          message: "directorPlan.audit.first",
-          context: {
-            episodeId,
-            source: "node_editor",
-            audit: summarizeDirectorPlanAudit(audit),
-          },
-        });
-        if (!audit.passed) {
-          await logEvent({
-            level: "error",
-            category: "workflow",
-            operationId,
-            message: "directorPlan.writeback.blocked",
-            context: {
-              episodeId,
-              source: "node_editor",
-              phase: "manual_edit_audit",
-              audit: summarizeDirectorPlanAudit(audit),
-            },
-          });
-          blockedLogged = true;
-          throw new Error(formatDirectorPlanAuditError(audit));
-        }
-        const { plan, warnings } = parseDirectorPlan(
-          workflowNodeDraft,
-          episodeId,
-          sourceIdentity,
-        );
-        saveAgentWorkData("directorPlan", workflowNodeDraft, episodeId, sourceIdentity);
-        saveScriptPlan(plan);
-        await logEvent({
-          level: "info",
-          category: "workflow",
-          operationId,
-          message: "directorPlan.writeback.saved",
-          context: {
-            episodeId,
-            source: "node_editor",
-            audit: summarizeDirectorPlanAudit(audit),
-            derivedAssetPlanCount: plan.derivedAssetPlan.length,
-            sceneIntentCount: plan.sceneIntents.length,
-          },
-        });
-        toast.success(
-          warnings.length
-            ? `导演规划已保存（提示 ${warnings.length} 条）`
-            : "导演规划已保存",
-        );
-        setEditingWorkflowNodeId(null);
-      } catch (error) {
-        if (!blockedLogged) {
-          await logEvent({
-            level: "error",
-            category: "workflow",
-            operationId,
-            message: "directorPlan.writeback.blocked",
-            context: {
-              episodeId,
-              source: "node_editor",
-              phase: "exception",
-              error: captureError(error),
-            },
-          });
-        }
-        toast.error(
-          error instanceof Error ? error.message : "导演规划保存失败",
-        );
-      }
-      return;
-    }
-    if (editingWorkflowNodeId === "storyboardTable") {
-      const jsonResult = validateStoryboardJson(workflowNodeDraft, episodeId, projectId);
-      if (jsonResult.items) {
-        saveAgentWorkData(
-          "storyboardTable",
-          serializeStoryboardTable(jsonResult.items),
-          episodeId,
-          sourceIdentity,
-        );
-        useStudioStore.getState().replaceStoryboardsForEpisode(episodeId, jsonResult.items);
-        toast.success(`分镜表已保存：${jsonResult.items.length} 条分镜`);
-        setEditingWorkflowNodeId(null);
-        return;
-      }
-      if (workflowNodeJsonMode === "canonical") {
-        toast.error(`Remotion 分镜源数据不可保存: ${jsonResult.error ?? "JSON 格式无效"}`);
-        return;
-      }
-      const parsed = parseStoryboardTable(text, episodeId, {
-        requireShotSemantics: true,
+    // 1201 第三期 T3:三型保存经抽出的共用管线 saveWorkflowNodeDocument(画布内编辑
+    // 同走);本 hook 只管呈现——成功 toast+关编辑器,失败 toast 原因+留编辑器(行为零变化)
+    try {
+      const result = await saveWorkflowNodeDocument({
+        kind: editingWorkflowNodeId,
+        text: workflowNodeDraft,
+        episodeId,
+        projectId,
+        saveAgentWorkData,
+        saveScriptPlan,
+        jsonMode: workflowNodeJsonMode,
       });
-      if (parsed.errors.length > 0 || parsed.rows.length === 0) {
-        toast.error(`分镜表不可保存: ${parsed.errors.join("；") || "没有分镜"}`);
-        return;
-      }
-      saveAgentWorkData("storyboardTable", workflowNodeDraft, episodeId, sourceIdentity);
-      const workflowStore = useStudioStore.getState();
-      const characters = workflowStore.entityExtractions.find(
-        (item) => item.episodeId === episodeId,
-      )?.characters ?? [];
-      const chapter = workflowStore.novelChapters.find((item) => item.id === episodeId);
-      const speakerFallbacks: string[] = [];
-      const items = toStoryboardItems(parsed.rows, episodeId, characters, {
-        sourceId: chapter?.sourceId ?? episodeId,
-        revision: chapter?.revision ?? 1,
-      }, {
-        unknownSpeaker: "narrator",
-        onSpeakerFallback: (_storyboardId, speaker) => speakerFallbacks.push(speaker),
-      });
-      workflowStore.replaceStoryboardsForEpisode(episodeId, items);
-      toast.success(
-        `分镜表已保存：${items.length} 条分镜${speakerFallbacks.length ? `，${speakerFallbacks.length} 条群演台词归旁白` : ""}`,
-      );
+      toast.success(result.message);
       setEditingWorkflowNodeId(null);
-      return;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "保存失败");
     }
-    toast.info("该节点是结构化数据，请进入对应阶段编辑。");
   }, [
     editingWorkflowNodeId,
     projectId,

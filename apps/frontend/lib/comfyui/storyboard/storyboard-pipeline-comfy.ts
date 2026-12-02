@@ -18,6 +18,8 @@
 import { shotPreviewName, shotPreviewVersion } from "./storyboard-overview-comfy";
 import { parseStoryboardTable } from "@/lib/studio/storyboard-table";
 import { storyboardImageHumanApproved } from "@/lib/studio/storyboard-image-review-gate";
+// 1201 第三期 T3:三型「存盘原文」解析单源(载荷 docText;与 App 编辑器预填同一函数)
+import { resolveDocumentEpisodeId, resolveWorkflowNodeDocumentText } from "@/lib/studio/workflow-node-document-text";
 import { buildStudioFlowData, type StudioFlowData } from "@/lib/studio/studio-flow-data";
 import type { StoryboardItem } from "@/types/studio";
 import type { useStudioStore } from "@/stores/studio/studio-store";
@@ -57,6 +59,11 @@ export interface StageNodePayload {
   previewTitle?: string;
   /** 正文行(生成器已按节点宽换行;≤60 行,超限尾行指路阶段面板) */
   previewLines?: string[];
+  /** 1201 第三期 T3(U-P8 补充裁定:从载荷带原文,不照抄重排版):可写文档三型
+   *  (script/scriptPlan/storyboardTable)的 App 存盘原文,逐字不重排;画布内编辑浮层
+   *  的预填取它(previewLines 是归一化重排版,不能当原文)。两路构建器都必须带;恒为
+   *  字符串(无原文=空串;老载荷缺此键=编辑器走原入口兜底)。 */
+  docText?: string;
   /** 分镜 tiles(全量;preview=引擎 input 缩略图名 my-shot-*.jpg) */
   tiles?: {
     /** 分镜 id(磁贴行点击 data-shot-id 用,引擎 storyboard-panel 读
@@ -225,6 +232,8 @@ export function buildStageNodePayload(input: {
   entityExtractions: unknown[];
   storyboards: StoryboardItem[];
   flowData: StudioFlowData;
+  /** 三型存盘原文(1201 第三期 T3;由 buildStageNodePayloadFromState 经解析单源算出传入) */
+  docText?: { script?: string; scriptPlan?: string; storyboardTable?: string };
 }, options?: { workbenchCell?: WorkbenchPlatformCell }): StageNodePayload[] {
   const shots = input.storyboards.slice().sort((a, b) => a.index - b.index);
   const images = shots.filter((item) => item.mediaRef?.kind === "image" && item.mediaRef.path).length;
@@ -255,12 +264,17 @@ export function buildStageNodePayload(input: {
   return [
     payload("script", "剧本", "章节剧本与正文台词输入。", hasScript ? "ready" : "empty",
       scriptChars ? [`${scriptChars} 字`] : [],
-      { previewTitle: "剧本内容", previewLines: wrapFullText(input.flowData.script || "暂无剧本内容") }),
+      {
+        previewTitle: "剧本内容",
+        previewLines: wrapFullText(input.flowData.script || "暂无剧本内容"),
+        docText: input.docText?.script ?? "",
+      }),
     payload("scriptPlan", "导演规划", "场次、节奏、镜头策略和声音方向。", input.scriptPlans.length ? "ready" : "empty",
       input.scriptPlans.length ? [`${input.scriptPlans.length} 份规划`] : ["待运行导演规划"],
       {
         previewTitle: "导演规划",
         previewLines: wrapFullText(planText || "暂无导演规划"),
+        docText: input.docText?.scriptPlan ?? "",
         actions: [{
           kind: "generate-director-plan",
           label: input.scriptPlans.length ? "重新生成导演规划" : "生成导演规划",
@@ -305,6 +319,7 @@ export function buildStageNodePayload(input: {
             }))
           : undefined,
         previewLines: tableRows.length ? undefined : wrapFullText(tableText || "暂无分镜表"),
+        docText: input.docText?.storyboardTable ?? "",
         actions: [{
           kind: "generate-storyboard-table",
           label: tableRows.length ? "重新生成分镜表" : "生成分镜表",
@@ -412,12 +427,19 @@ export function buildStageNodePayloadFromState(state: StudioSnapshot): StageNode
     productionTracks: state.productionTracks ?? [],
     videoCandidates: state.videoCandidates ?? [],
   });
+  // 1201 第三期 T3:三型存盘原文(解析单源;章定位不了=空串,不拿别章草稿冒充)
+  const docEpisodeId = resolveDocumentEpisodeId(state);
   return buildStageNodePayload({
     novelChapters: state.novelChapters,
     scriptPlans: state.scriptPlans,
     entityExtractions: state.entityExtractions,
     storyboards: state.storyboards,
     flowData,
+    docText: {
+      script: resolveWorkflowNodeDocumentText(state, "script", docEpisodeId),
+      scriptPlan: resolveWorkflowNodeDocumentText(state, "scriptPlan", docEpisodeId),
+      storyboardTable: resolveWorkflowNodeDocumentText(state, "storyboardTable", docEpisodeId),
+    },
   });
 }
 

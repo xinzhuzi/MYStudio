@@ -26,6 +26,10 @@ import { useStoryboardBatchGeneration } from "./image-workflow/use-storyboard-ba
 import { useStoryboardH3VideoBatch } from "./image-workflow/use-storyboard-h3-video-batch";
 import { useStoryboardAssetBinding } from "./use-storyboard-asset-binding";
 import { useChapterPipelineOrchestrator } from "./useChapterPipelineOrchestrator";
+// 1201 第三期 T3(R7):画布内文档编辑保存钩——取件(sidecar 暂存)/三型保存管线/可写文档型判据
+import { saveWorkflowNodeDocument } from "./useWorkflowNodeEditor";
+import { isWorkflowNodeDocumentKind } from "@/lib/studio/workflow-node-document-text";
+import { resolveProductionEpisodeId } from "@/lib/studio/workflow-helpers";
 // 1201 第三期 T2(R6):画布内图片人审钩——取件(sidecar 暂存)/分镜图源判据/读盘字节
 import { comfySidecarRequest } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import { storyboardImageSource } from "@/lib/studio/storyboard-image-review-gate";
@@ -46,6 +50,9 @@ export function StudioView() {
   // 1201 第三期 T2(R6;C11/1126 令):图片级人审唯一写入口(与旧页 WorkbenchTab 同一入口,
   // 一致性由同一 store 保证)。本组件内只在下方桥动作钩 onStoryboardReview 里调用。
   const reviewStoryboardImage = useStudioStore((state) => state.reviewStoryboardImage);
+  // 1201 第三期 T3:文档保存管线的落库入口(视图模型只透出 saveAgentWorkData;与 App 编辑器
+  // 同一 store 动作 saveScriptPlan)
+  const saveScriptPlan = useStudioStore((state) => state.saveScriptPlan);
   // 文档弹窗(09-13:环节节点「全文」按钮 → NodeDocViewer 老控件重新接线)
   const [docNodeId, setDocNodeId] = useState<string | null>(null);
   const docNode = docNodeId
@@ -397,6 +404,36 @@ export function StudioView() {
         reasons: stash.reasons as string[],
         imageBase64,
         evidencePath: source,
+      });
+    },
+    // 1201 第三期 T3(R7;U-P8①):画布内文档编辑保存的宿主半边。链路=用户在画布编辑浮层点
+    // 「保存」→ 页面暂存 {stageKey,text}(/comfy/bridge/stage/doc;文档全文必超 note 2000 字上限)
+    // → 桥动作 stage-doc-save(note=saveId)→ 本钩:取件(取件即吊销=暂存件是唯一中间面,零 App
+    // 之外的写入)→ 校验项目/章与当前一致 → 既有三型保存管线 saveWorkflowNodeDocument(与 App
+    // 编辑浮层 ScriptEditorDialog 同一函数:scriptPlan 结构审计不过即拦、分镜表校验不过禁存;
+    // 拒绝原因=Error.message 经动作结果环原样回显画布,不静默)。
+    onStageDocSave: async (saveId: string) => {
+      const stash = await comfySidecarRequest<{
+        projectId?: unknown; episodeId?: unknown; stageKey?: unknown; text?: unknown;
+      }>("GET", "/comfy/bridge/stage/doc", { query: { saveId } });
+      const projectId = viewModel.projectId ?? "";
+      if (!projectId) throw new Error("请先选择项目，再保存章节 JSON");
+      // 章身份与 App 编辑器同口径(D6:定位不了=抛错现形,不猜章)
+      const episodeId = resolveProductionEpisodeId(useStudioStore.getState(), viewModel.productionEpisodeId);
+      if (stash.projectId !== projectId || stash.episodeId !== episodeId) {
+        throw new Error(`文档暂存件的项目/章节与当前不一致(件:${String(stash.projectId)}/${String(stash.episodeId)};`
+          + `当前:${projectId}/${episodeId}),已拒绝`);
+      }
+      if (!isWorkflowNodeDocumentKind(stash.stageKey)) throw new Error("文档暂存件 stageKey 无效(非可写文档型)");
+      if (typeof stash.text !== "string") throw new Error("文档暂存件 text 无效");
+      await saveWorkflowNodeDocument({
+        kind: stash.stageKey,
+        text: stash.text,
+        episodeId,
+        projectId,
+        saveAgentWorkData: viewModel.saveAgentWorkData,
+        saveScriptPlan,
+        source: "canvas",
       });
     },
     onCompareFrames: (shotId: string) => {

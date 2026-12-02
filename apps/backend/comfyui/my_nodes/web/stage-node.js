@@ -15,6 +15,8 @@ import { myToast } from "./ui-feedback.js";
 // 本文件只做壳(头区/动作/组稿器/速查卡/轮询/高度)与按 payload.key 分发。
 import { esc, liveBadgesHTML, onMarkdownReady, renderMarkdown } from "./stage-ui/common.js";
 import { openDetail } from "./stage-ui/detail.js";
+// 1201 第三期 T3(R7):script/scriptPlan「全文」与三型「编辑」本地开文档浮层(不再过桥)
+import { openDocEditor, openDocView } from "./stage-ui/doc.js";
 import scriptUI from "./stage-ui/script.js";
 import directorPlanUI from "./stage-ui/director-plan.js";
 import assetsUI from "./stage-ui/assets.js";
@@ -285,7 +287,8 @@ const STATUS_COLOR = Object.fromEntries(
 // 阶段直达型(09-13/14 用户裁定):衍生资产/分镜表/分镜面板/单镜生产/后期制作
 // =「详情」标签(1115 起五型本地开详情浮层,不再回 App 阶段页),不开弹窗——
 // 分镜表弹窗重且慢,分镜内容本就归分镜面板。
-// 真文档型(script/scriptPlan)才保留「全文」弹窗。
+// 真文档型(script/scriptPlan)的「全文」与可编辑三型的「编辑」:1201 第三期 T3 起
+// 本地开文档浮层(stage-ui/doc.js,铺满画布),不再过桥回 App 弹窗。
 // 按钮经桥动作回宿主,note=环节 key(宿主寻节点/路由)。
 const DOC_VIEWER_KEYS = new Set([
   "script", "scriptPlan", "assets", "storyboardTable",
@@ -589,6 +592,21 @@ function openWorkbenchFor(node) {
   });
 }
 
+/** 1201 第三期 T3(R7):文档型入口本地开浮层——mode=view(script/scriptPlan「全文」铺满
+ *  文档视图)/edit(三型「编辑」铺满文本域,保存走桥动作回 App 存储,见 doc.js)。
+ *  读回校验取数口=节点现载荷的 docText(宿主 5s 保鲜链回注新载荷后即翻新)。 */
+function openDocFor(node, kind, mode) {
+  const payloadOf = () => node?.properties?.myStage ?? node?.properties?.manyingStage ?? null;
+  const input = {
+    kind,
+    payload: payloadOf(),
+    projectId: node?.properties?.myOriginProjectId || "",
+    episodeId: node?.properties?.myOriginEpisodeId || "",
+    readBack: () => payloadOf()?.docText,
+  };
+  return mode === "edit" ? openDocEditor(input) : openDocView(input);
+}
+
 function wireActions(node, el) {
   el.addEventListener("click", (event) => {
     // 技能胶囊:点开/收起详情(09-13 用户裁定),1128 B1:只重排正文滚动区,外框不变
@@ -630,11 +648,27 @@ function wireActions(node, el) {
       return;
     }
     // 1115 详情入 ComfyUI:五型 view-doc(标签=「详情」)本地开浮层,
-    // 不再 postAction 回 App 阶段页;真文档型(script/scriptPlan「全文」)
-    // 照旧过桥(NodeDocViewer 弹窗保留)
-    if (kind0 === "view-doc" && DOC_VIEW_LABELS[button.dataset.note || ""]) {
-      openDetail({ kind: button.dataset.note, ...detailContext(node) });
-      return;
+    // 不再 postAction 回 App 阶段页。
+    if (kind0 === "view-doc") {
+      const note = button.dataset.note || "";
+      if (DOC_VIEW_LABELS[note]) {
+        openDetail({ kind: button.dataset.note, ...detailContext(node) });
+        return;
+      }
+      // 1201 第三期 T3:真文档型 script/scriptPlan「全文」也本地开铺满文档视图
+      // (宿主 NodeDocViewer 弹窗不再是画布入口;其钩子保留作存量画布兜底)
+      if (note === "script" || note === "scriptPlan") {
+        openDocFor(node, note, "view");
+        return;
+      }
+    }
+    // 1201 第三期 T3:三型「编辑」本地开铺满文本域浮层(保存=暂存→桥动作→宿主保存管线)
+    if (kind0 === "edit-doc") {
+      const note = button.dataset.note || "";
+      if (DOC_EDITOR_KEYS.has(note)) {
+        openDocFor(node, note, "edit");
+        return;
+      }
     }
     const kind = button.dataset.kind || "";
     // 第四期 P5a:「更多」下拉(C8)——Remotion Studio 入口收在此处,不是 postAction 动作本体
@@ -1017,10 +1051,22 @@ app.registerExtension({
             });
             continue;
           }
-          if (action.kind === "view-doc" && DOC_VIEW_LABELS[action.noteKey]) {
+          if (action.kind === "view-doc" && (DOC_VIEW_LABELS[action.noteKey]
+            || action.noteKey === "script" || action.noteKey === "scriptPlan")) {
             options.push({
               content: `漫影 · ${action.label}`,
-              callback: () => { try { openDetail({ kind: action.noteKey, ...detailContext(this) }); } catch (error) { /* 浮层失败静默 */ } },
+              callback: () => { try {
+                if (DOC_VIEW_LABELS[action.noteKey]) openDetail({ kind: action.noteKey, ...detailContext(this) });
+                else openDocFor(this, action.noteKey, "view"); // 1201 第三期 T3:全文本地铺满
+              } catch (error) { /* 浮层失败静默 */ } },
+            });
+            continue;
+          }
+          // 1201 第三期 T3:三型「编辑」菜单项本地开编辑浮层(与 DOM 面板同款,双入口一致)
+          if (action.kind === "edit-doc" && DOC_EDITOR_KEYS.has(action.noteKey)) {
+            options.push({
+              content: `漫影 · ${action.label}`,
+              callback: () => { try { openDocFor(this, action.noteKey, "edit"); } catch (error) { /* 浮层失败静默 */ } },
             });
             continue;
           }

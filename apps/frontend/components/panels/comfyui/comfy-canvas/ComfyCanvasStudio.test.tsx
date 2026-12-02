@@ -1893,3 +1893,129 @@ describe("第三期 T2 画布内图片人审(宿主半边)", () => {
     expect(canvas.match(/onStoryboardReview/g)?.length).toBe(2); // 类型声明 1 + 映射 1
   });
 });
+
+// ── 1201 第三期 T3(R7;U-P8①):画布内文档编辑保存——宿主半边 ─────────────────
+// 画布编辑浮层「保存」→ 暂存 → postActionAwaitable("stage-doc-save", saveId) → 本件
+// handlerFor 消费映射 → StudioView.onStageDocSave:取件、校验身份 → 既有三型保存管线
+// saveWorkflowNodeDocument(与 App 编辑浮层同一函数;scriptPlan 结构审计不过即拦、分镜表
+// 校验不过禁存)。零 App 之外的写入:桥暂存件是唯一中间面,宿主取件即吊销。
+describe("第三期 T3 画布内文档编辑保存(宿主半边)", () => {
+  // 代码面(剥注释):源码契约只数真代码
+  const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const mountCanvas = async (
+    sidebarActions: NonNullable<Parameters<typeof ComfyCanvasStudio>[0]>["sidebarActions"],
+    items: unknown[],
+  ) => {
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) =>
+        cursor === 0 ? { cursor: 0, queueId: "stage-doc", items } : { cursor, items: [] }),
+      ackBridgeActions: vi.fn(async () => items.length),
+    } as ComfyEngineClient;
+    render(<ComfyCanvasStudio sidebarActions={sidebarActions} />);
+    const webview = (await waitFor(() => {
+      const el = document.querySelector("[data-comfy-canvas-webview]") as HTMLElement | null;
+      if (!el) throw new Error("webview 未挂");
+      return el;
+    }, { timeout: 10000 }))!;
+    webview.dispatchEvent(new Event("dom-ready"));
+  };
+
+  it("stage-doc-save 动作 → 分发宿主 onStageDocSave(note=saveId 透传);同 kind 连发逐次送达(豁免去重)", async () => {
+    const onStageDocSave = vi.fn(async (_saveId: string) => undefined);
+    await mountCanvas(
+      { onGenerateImages: vi.fn(), onGenerateVideos: vi.fn(), onStageDocSave },
+      [
+        { id: 1, kind: "stage-doc-save", note: "e".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+        { id: 2, kind: "stage-doc-save", note: "f".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+      ],
+    );
+    await waitFor(() => expect(onStageDocSave).toHaveBeenCalledTimes(2), { timeout: 10000 });
+    expect(onStageDocSave).toHaveBeenNthCalledWith(1, "e".repeat(32));
+    expect(onStageDocSave).toHaveBeenNthCalledWith(2, "f".repeat(32));
+  });
+
+  it("宿主未提供保存钩=滞留可见不吞;钩抛错(审计/校验不过)=失败原因可见不静默", async () => {
+    await mountCanvas({ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn() }, [
+      { id: 9, kind: "stage-doc-save", note: "a".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+    ]);
+    await waitFor(() => expect(toasts.error).toHaveBeenCalled(), { timeout: 10000 });
+    expect(String(toasts.error.mock.calls.at(-1)?.[0])).toContain("stage-doc-save");
+
+    toasts.error.mockClear();
+    cleanup();
+    const auditMessage = "导演规划结构不合格：缺少固定二级标题";
+    await mountCanvas({
+      onGenerateImages: vi.fn(), onGenerateVideos: vi.fn(),
+      onStageDocSave: vi.fn(async () => { throw new Error(auditMessage); }),
+    }, [
+      { id: 10, kind: "stage-doc-save", note: "b".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+    ]);
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(auditMessage), { timeout: 10000 });
+  });
+
+  it("源码契约:宿主保存钩=取件→校验身份→既有保存管线;钩体零定时器;宿主侧全文分支与 NodeDocViewer 挂点保留(存量画布兜底)", () => {
+    const source = readFileSync(resolve(process.cwd(), "frontend/components/panels/studio/index.tsx"), "utf8");
+    const code = strip(source);
+    const marker = "onStageDocSave: async (saveId: string) => {";
+    expect(code).toContain(marker);
+    const start = code.indexOf(marker);
+    const bodyOpen = code.indexOf("{", start);
+    let depth = 0;
+    let bodyEnd = -1;
+    for (let i = bodyOpen; i < code.length; i += 1) {
+      if (code[i] === "{") depth += 1;
+      else if (code[i] === "}" && (depth -= 1) === 0) { bodyEnd = i + 1; break; }
+    }
+    const body = code.slice(start, bodyEnd);
+    expect(body).toContain("/comfy/bridge/stage/doc");     // 取件:sidecar 暂存(取件即吊销)
+    expect(body).toMatch(/saveWorkflowNodeDocument\(/);     // 既有保存管线,不另写保存器
+    expect(body).toMatch(/stash\.projectId !== |projectId.*stash\.projectId/); // 身份校验
+    expect(body).not.toMatch(/setInterval|setTimeout|requestAnimationFrame|\.subscribe\(|useEffect/);
+    expect(body).not.toMatch(/saveAgentWorkData\(\s*"/);    // 钩内零直写:落库只经保存管线
+    // 宿主侧 script/scriptPlan「全文」分支保留(kept-modified 存量画布仍可能发 view-doc)
+    expect(source).toContain("setDocNodeId(stageKey);");
+    expect(source).toContain("<NodeDocViewer");
+    const canvas = readFileSync(resolve(process.cwd(), "frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx"), "utf8");
+    expect(canvas).toContain('"stage-doc-save": [actions?.onStageDocSave]');
+  });
+
+  it("保存管线单源:落库/审计/替换分镜只在 saveWorkflowNodeDocument 内(App 编辑浮层与画布钩共用,零第二保存器)", () => {
+    const editor = strip(readFileSync(resolve(process.cwd(), "frontend/components/panels/studio/useWorkflowNodeEditor.ts"), "utf8"));
+    const marker = "export async function saveWorkflowNodeDocument(";
+    const start = editor.indexOf(marker);
+    expect(start).toBeGreaterThan(-1);
+    // 签名的参数表自带花括号(input: {…}):先跳过整个参数表与返回类型,再取函数体的开花括号
+    const paramsOpen = editor.indexOf("(", start);
+    const stack: string[] = [];
+    let paramsEnd = -1;
+    for (let i = paramsOpen; i < editor.length; i += 1) {
+      const ch = editor[i];
+      if (ch === "(" || ch === "{" || ch === "[") stack.push(ch);
+      else if (ch === ")" || ch === "}" || ch === "]") {
+        stack.pop();
+        if (stack.length === 0) { paramsEnd = i; break; }
+      }
+    }
+    expect(paramsEnd).toBeGreaterThan(paramsOpen);
+    // 返回类型 Promise<{ message: string }> 也带花括号:体开花括号=签名结尾那个 "{"
+    const signatureTail = "): Promise<{ message: string }> {";
+    const tailAt = editor.indexOf(signatureTail, paramsEnd);
+    expect(tailAt).toBe(paramsEnd); // 参数表收尾的 ")" 即签名结尾段的起点
+    const bodyOpen = tailAt + signatureTail.length - 1;
+    let depth = 0;
+    let bodyEnd = -1;
+    for (let i = bodyOpen; i < editor.length; i += 1) {
+      if (editor[i] === "{") depth += 1;
+      else if (editor[i] === "}" && (depth -= 1) === 0) { bodyEnd = i + 1; break; }
+    }
+    const body = editor.slice(start, bodyEnd);
+    expect(body).toContain("throw new Error"); // 确认截到的是函数体(不是参数表)
+    const outside = editor.slice(0, start) + editor.slice(bodyEnd);
+    for (const call of ["saveAgentWorkData\\(", "auditDirectorPlanStructure\\(", "replaceStoryboardsForEpisode\\(", "saveScriptPlan\\(", "parseDirectorPlan\\("]) {
+      const re = new RegExp(call, "g");
+      expect(body.match(re)?.length ?? 0, call).toBeGreaterThan(0);
+      expect(outside.match(re) ?? [], `${call} 不得出现在管线之外`).toEqual([]);
+    }
+  });
+});

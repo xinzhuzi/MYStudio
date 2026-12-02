@@ -634,3 +634,111 @@ class TestStageReviewRoutes:
         assert sent[-1][0] == 413 and sent[-1][1]["error"]["code"] == "bridge-stage-stash-too-large"
         assert "绝不截断" in sent[-1][1]["error"]["message"]
         assert server.STAGE_STASH_MAX_BYTES == 2 * 1024 * 1024
+
+
+# ── 1201 第三期 T3(R7;U-P8①):画布内文档编辑保存写路 ─────────────────────────
+# kind stage-doc-save(note=文档暂存 saveId)进白名单且豁免去重(每次保存都必须送达);
+# 结构化载荷 {stageKey,text} 不走 note(文档全文必超 NOTE_CAP 2000),经
+# /comfy/bridge/stage/doc 文件暂存(≤2MiB,超限 413 绝不截断)→ saveId → 动作 note。
+
+def _doc_payload(**overrides):
+    payload = {
+        "projectId": "project-a",
+        "episodeId": "chapter-001",
+        "stageKey": "scriptPlan",
+        "text": "<scriptPlan>\n## 分场汇总表\n</scriptPlan>",
+    }
+    payload.update(overrides)
+    return payload
+
+
+class TestStageDocSaveKind:
+    def test_doc_save_kind_allowed_and_dedupe_exempt(self):
+        assert "stage-doc-save" in bridge_actions.ALLOWED_KINDS
+        assert "stage-doc-save" in bridge_actions.DEDUPE_EXEMPT_KINDS
+        notes = ["c" * 32, "d" * 32, "c" * 32]  # 连续保存(同章同 kind)逐次送达
+        replies = [bridge_actions.submit("stage-doc-save", note, origin_project_id="project-a",
+                                         origin_episode_id="chapter-001") for note in notes]
+        assert [reply["duplicate"] for reply in replies] == [False, False, False]
+        items = [item for item in bridge_actions.list_since(0)["items"] if item["kind"] == "stage-doc-save"]
+        assert [item["note"] for item in items] == notes
+
+
+class TestStageDocStash:
+    @pytest.mark.parametrize("stage_key", ["script", "scriptPlan", "storyboardTable"])
+    def test_three_writable_kinds_stash_and_read_once(self, tmp_path, monkeypatch, stage_key):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        payload = _doc_payload(stageKey=stage_key)
+        reply = bridge_actions.stash_stage_payload("stage-doc-save", payload)
+        assert set(reply) == {"saveId", "bytes"}
+        assert bridge_actions.read_stage_payload("stage-doc-save", reply["saveId"]) == payload
+        assert bridge_actions.read_stage_payload("stage-doc-save", reply["saveId"]) is None
+
+    def test_long_document_arrives_intact(self, tmp_path, monkeypatch):
+        """剧本全文 >2000 字(note 上限)=暂存的立项理由;逐字到达不截断。"""
+        _patch_stage_dir(monkeypatch, tmp_path)
+        text = ("第一场 夜 街外\n" + "台词语录。\n" * 900)  # ~4500 字
+        reply = bridge_actions.stash_stage_payload("stage-doc-save", _doc_payload(stageKey="script", text=text))
+        assert bridge_actions.read_stage_payload("stage-doc-save", reply["saveId"])["text"] == text
+        assert reply["bytes"] > 2000
+
+    @pytest.mark.parametrize(("overrides", "match"), [
+        ({"stageKey": "storyboard"}, "stageKey"),     # 只读型不可写
+        ({"stageKey": "assets"}, "stageKey"),
+        ({"stageKey": ""}, "stageKey"),
+        ({"text": 123}, "text"),
+        ({"text": None}, "text"),
+        ({"episodeId": ""}, "episodeId"),
+        ({"projectId": " "}, "projectId"),
+    ])
+    def test_invalid_payload_rejected(self, tmp_path, monkeypatch, overrides, match):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        with pytest.raises(ValueError, match=match):
+            bridge_actions.stash_stage_payload("stage-doc-save", _doc_payload(**overrides))
+        assert list((tmp_path / "stage").rglob("*.json")) == []
+
+    def test_empty_text_is_valid(self, tmp_path, monkeypatch):
+        """清空文档也是一次合法保存(App 编辑器允许存空串);空串≠缺字段。"""
+        _patch_stage_dir(monkeypatch, tmp_path)
+        reply = bridge_actions.stash_stage_payload("stage-doc-save", _doc_payload(text=""))
+        assert bridge_actions.read_stage_payload("stage-doc-save", reply["saveId"])["text"] == ""
+
+    def test_over_2mib_rejected_never_truncated(self, tmp_path, monkeypatch):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        with pytest.raises(ValueError, match="超过"):
+            bridge_actions.stash_stage_payload("stage-doc-save", _doc_payload(text="文" * (2 * 1024 * 1024)))
+        assert list((tmp_path / "stage").rglob("*.json")) == []
+
+    def test_sections_are_isolated(self, tmp_path, monkeypatch):
+        """同管线不同段:文档段与人审段互不可读(同 saveId 也读不到别的段)。"""
+        _patch_stage_dir(monkeypatch, tmp_path)
+        doc_id = bridge_actions.stash_stage_payload("stage-doc-save", _doc_payload())["saveId"]
+        assert bridge_actions.read_stage_payload("storyboard-review", doc_id) is None
+
+
+class TestStageDocRoutes:
+    def test_doc_stash_post_then_host_get_consumes(self, tmp_path, monkeypatch):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        stub, sent = _sidecar_stub()
+        stub._comfy("POST", "/comfy/bridge/stage/doc", _doc_payload(), {})
+        assert sent[-1][0] == 200 and set(sent[-1][1]) == {"saveId", "bytes"}
+        save_id = sent[-1][1]["saveId"]
+        stub._comfy("GET", "/comfy/bridge/stage/doc", {}, {"saveId": [save_id]})
+        assert sent[-1][0] == 200 and sent[-1][1]["stageKey"] == "scriptPlan"
+        stub._comfy("GET", "/comfy/bridge/stage/doc", {}, {"saveId": [save_id]})
+        assert sent[-1][0] == 404 and sent[-1][1]["error"]["code"] == "bridge-stage-doc-missing"
+
+    def test_doc_stash_invalid_is_400_and_oversize_is_413(self, tmp_path, monkeypatch):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        stub, sent = _sidecar_stub()
+        stub._comfy("POST", "/comfy/bridge/stage/doc", _doc_payload(stageKey="assets"), {})
+        assert sent[-1][0] == 400 and sent[-1][1]["error"]["code"] == "bridge-stage-doc-invalid"
+        huge = _doc_payload(text="文" * (2 * 1024 * 1024))
+        stub._comfy("POST", "/comfy/bridge/stage/doc", huge, {})
+        assert sent[-1][0] == 413 and sent[-1][1]["error"]["code"] == "bridge-stage-doc-too-large"
+
+    def test_doc_stash_get_malformed_save_id_is_400(self, tmp_path, monkeypatch):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        stub, sent = _sidecar_stub()
+        stub._comfy("GET", "/comfy/bridge/stage/doc", {}, {"saveId": ["../escape"]})
+        assert sent[-1][0] == 400 and sent[-1][1]["error"]["code"] == "bridge-stage-doc-invalid"
