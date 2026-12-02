@@ -1,0 +1,14 @@
+[19:41:49] ════ W2 4a 重放开始  2026-12-02 19:41:49  驱动 pid 32374 ════
+[19:41:49] ── 硬前置(起应用前)──
+[19:41:50]    装机包指纹(前): 2026-12-02 19:36:44 286496683 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a
+[19:41:50] STOP: 包指纹与本段开工亲读(3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6)不同(停手条件 3)
+[19:41:50] (异常退出路径:补做收尾)
+[19:41:50] ── 收尾读数(应用已退)──
+[19:41:50]    装机包指纹(收尾): 2026-12-02 19:36:44 286496683 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a (与本段开工相同)
+[19:41:50]    在用输入目录 /Users/zhengbingjin/Project/IP/漫影工作室/comfyui/input:mtime 504 行,与本段开工前 diff 为空
+[19:41:50]    假名件是否落进在用输入目录: ls: /Users/zhengbingjin/Project/IP/漫影工作室/comfyui/input/w2-replay-probe.png: No such file or directory
+[19:41:51]    端口: 17001 [] 17595 [] 9333 [];漫影进程 0 个;命令行带克隆路径的进程 0 个
+diag_lines: no such file or directory: 
+diag_lines: no such file or directory: 
+[19:41:51]    diagnostics:  行(本段新增 0 行),gone=0
+driver exit=1

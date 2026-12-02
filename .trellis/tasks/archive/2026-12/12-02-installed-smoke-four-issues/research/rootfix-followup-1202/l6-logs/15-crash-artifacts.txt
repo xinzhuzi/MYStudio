@@ -1,0 +1,31 @@
+=== crash artifacts (read-only)  2026-12-02 13:54:10 ===
+--- DiagnosticReports newer than 13:20 ---
+/Library/Logs/DiagnosticReports
+/Library/Logs/DiagnosticReports/node_2026-12-02-132208_zhengbingjindeMac-Studio.diag
+/Library/Logs/DiagnosticReports/node_2026-12-02-135312_zhengbingjindeMac-Studio.diag
+count:        3
+--- clone: dmp / Crashpad (maxdepth 4) ---
+(end)
+--- system log ReportCrash/crashreporterd around crash 2 (13:47:29–13:47:50) ---
+Timestamp                       Thread     Type        Activity             PID    TTL  
+--- system log: 漫影 Helper renderer exit hints around crash 2 (13:47:30–13:47:40; narrow) ---
+2026-12-02 13:47:36.017427+0800 0x500d75a  Default     0x0                  690    0    CommCenter: [com.apple.CommCenter:CSIAppInfo.AppActObserver] Application exited: <private>,<private>; pid 81518
+2026-12-02 13:47:36.017520+0800 0x13f4     Default     0x0                  477    5    loginwindow: [com.apple.loginwindow.logging:Standard] -[ApplicationManager handleCASEvent:withData:] | kLSNotifyApplicationExitedIncludingSubordinateProcesses for asn: LSASN:{0x0-0x517b176}
+2026-12-02 13:47:36.179240+0800 0x500d958  Default     0x0                  544    0    com.apple.CodeSigningHelper: (libxpc.dylib) [com.apple.xpc:connection] [0x7b6f1a0000] invalidated because the client process (pid 404) either cancelled the connection or exited
+2026-12-02 13:47:36.179292+0800 0x500d958  Default     0x0                  544    0    com.apple.CodeSigningHelper: (libxpc.dylib) [com.apple.xpc:connection] [0x7b6f1a0140] invalidated because the client process (pid 404) either cancelled the connection or exited
+2026-12-02 13:47:36.201999+0800 0x500d958  Default     0x0                  544    0    com.apple.CodeSigningHelper: (libxpc.dylib) [com.apple.xpc:connection] [0x7b6f1a0000] invalidated because the client process (pid 404) either cancelled the connection or exited
+2026-12-02 13:47:36.202234+0800 0x500d5e3  Default     0x0                  544    0    com.apple.CodeSigningHelper: (libxpc.dylib) [com.apple.xpc:connection] [0x7b6f1a0140] invalidated because the client process (pid 404) either cancelled the connection or exited
+2026-12-02 13:47:36.234470+0800 0x500d700  Default     0x0                  373    0    configd: (libxpc.dylib) [com.apple.xpc:connection] [0x7ab90c5cc0] invalidated because the client process (pid 81656) either cancelled the connection or exited
+2026-12-02 13:47:36.234561+0800 0x500d4b7  Default     0x0                  373    0    configd: (libxpc.dylib) [com.apple.xpc:connection] [0x7ab90c7ac0] invalidated because the client process (pid 81658) either cancelled the connection or exited
+2026-12-02 13:47:37.102036+0800 0x500d6ae  Default     0x0                  535    0    mobileactivationd: (libxpc.dylib) [com.apple.xpc:connection] [0x74bed04f00] invalidated because the client process (pid 1185) either cancelled the connection or exited
+2026-12-02 13:47:37.109782+0800 0x500d6ad  Default     0x0                  1185   0    devicecheckd: (libxpc.dylib) [com.apple.xpc:connection] [0x7c7b1d30c0] invalidated because the client process (pid 88333) either cancelled the connection or exited
+2026-12-02 13:47:38.739385+0800 0x500d514  Default     0x0                  436    0    cfprefsd: (libxpc.dylib) [com.apple.xpc:connection] [0x775d235cc0] invalidated because the client process (pid 82144) either cancelled the connection or exited
+2026-12-02 13:47:38.739444+0800 0x500a28a  Default     0x0                  648    0    cfprefsd: (libxpc.dylib) [com.apple.xpc:connection] [0x79dd224000] invalidated because the client process (pid 82144) either cancelled the connection or exited
+--- HEAD now ---
+2995a7254 2026-12-02 13:35:58 +0800 chore: 在途脚本与文档入库(qi21 超分门迁移役脚本 8 件 + 冒烟聚焦测试 + 错题集两条 + 归档档裁定记录 + 提示词参考字幕;12
+4bd7005ee 2026-12-02 13:34:56 +0800 fix(comfyui): Windows 引擎/sidecar 优雅退出补完——广播 Ctrl-C 后先脱离目标控制台再等句柄 + SIGBREA
+288b82b84 2026-12-02 13:33:38 +0800 feat(sidecar): 第三期 T2 补——画布人审载荷暂存路由 POST/GET /comfy/bridge/stage/review + 
+--- my files tracked by git? ---
+0
+.gitignore:33:.tmp/	.tmp/rootfix-followup-1202/l6-readings.md
+2026-12-02 13:54:12

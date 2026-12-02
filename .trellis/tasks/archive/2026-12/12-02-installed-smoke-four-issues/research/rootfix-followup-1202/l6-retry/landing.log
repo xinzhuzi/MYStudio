@@ -1,0 +1,48 @@
+[22:29:59] ════ L6-retry ② 落点改工作台页 开始  2026-12-02 22:29:59  驱动 pid 7868  证据目录 /Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/l6-retry/landing-222959 ════
+[22:29:59]    克隆: /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-4wVKss
+[22:29:59] ── 硬前置(起应用前)──
+[22:30:00]    装机包指纹(前): 2026-12-02 19:36:44 286496683 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a
+   pgrep ComfyUI|comfyui 原样命中: 
+[22:30:00]    ComfyUI 引擎进程: 无(pgrep 原样命中 0 行,均非引擎)
+[22:30:01]    17001/17595/9333 无监听;无漫影/ComfyUI 进程;remote-engine.json 不存在;在用输入目录 /Users/zhengbingjin/Project/IP/漫影工作室/comfyui/input:505 行(mtime 基线已落盘)
+[22:30:01]    diagnostics: 33 行,gone=1;sidecar 日志: image-gen-20261202-221154.log image-gen-20261202-222531.log 
+[22:30:01]    克隆收件箱(未 ack 的回写项): (空)
+[22:30:01]    隔离: /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-4wVKss/project-locations.json 不存在 ✓
+[22:30:01] ── 起应用(后台模式,窗口不显示)──
+[22:30:01]    2026-12-02 22:30:01 起;克隆主进程 PID 7948
+[22:30:02]    page target 出现(起后约 1 秒): [('page', '')]
+[22:30:03]    装机包指纹(起后): 2026-12-02 19:36:44 286496683 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a (与前相同)
+[22:30:04]    本克隆漫影进程(主进程+Helper,带本克隆 --user-data-dir): 3 个,主进程 7948 在列=yes | 不带本克隆 --user-data-dir 的漫影进程(应为 0): 0 个
+[22:30:04] ── 预热(页内求值:setup + 轮询 status 到 running;每次调用 25 秒闹钟、页内最多等 20 秒,最多 4 次)──
+[22:30:05]    prewarm(第 1 次成) → {"running":true,"setupStage":"ready","ms":615}
+[22:30:05]    sidecar 日志 /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-4wVKss/logs/sidecars/image-gen-20261202-223004.log(3 行);17595 监听: python3.1 8098;17001 监听行数: 0
+[22:30:05] ── 进项目(DOM 域定位 + 真鼠标;零求值)──
+[22:30:06]    首页落点: {"t":"2026-12-02T14:30:06.044Z","cmd":"snap","stage":null,"present":{".studio-sidebar":true,"[data-workflow-orb]":true,".dashboard-project-card":true},"sent":{"DOM":5,"Input":0}}
+[22:30:06]    真鼠标点[项目名 道劫] (272.6640625,670.5) ← .dashboard-project-card h3
+[22:30:14]    进了项目(侧栏导航按钮够数): {"t":"2026-12-02T14:30:14.884Z","cmd":"waitcount","found":"button.studio-nav-button","count":10,"ms":8340,"sent":{"DOM":46,"Input":0}}
+[22:30:15]    真鼠标点[显示侧栏] (94,20) ← button[aria-label="显示侧栏"]
+[22:30:16]    真鼠标点[MY 工作流] (27.5,192.25) ← button.studio-nav-button
+[22:30:17]    ★ T0 面板挂上(22:30:17;此时 sidecar 日志 6 行): {"t":"2026-12-02T14:30:17.570Z","cmd":"waitdom","found":"[data-workflow-active-stage]","nodeId":16,"ms":614,"sent":{"DOM":2,"Input":0}}
+[22:30:18]    落点阶段(DOM 域读): storyboard
+[22:30:18]    挂载后快照: {"t":"2026-12-02T14:30:18.203Z","cmd":"snap","stage":"storyboard","present":{".studio-sidebar":false,"[data-workflow-orb]":true},"sent":{"DOM":5,"Input":0}}
+[22:30:18] ── 落点是 storyboard → 真鼠标点悬浮球切到「视频工作台」(格 O 的做法)──
+[22:30:18]    真鼠标点[悬浮球] (1352,852) ← [data-workflow-orb]
+[22:30:18]    stages 区出现? rc=0 {"t":"2026-12-02T14:30:18.783Z","cmd":"waitdom","found":"[data-orb-section=\"stages\"]","nodeId":17,"ms":22,"sent":{"DOM":2,"Input":0}}
+[22:30:18]    [data-orb-section=stages] data-state: open
+[22:30:20]    真鼠标点[阶段 workbench] (1228,707.5) ← [data-orb-stage-item="workbench"]
+[22:30:25]    等阶段变 workbench: rc=0 {"t":"2026-12-02T14:30:25.532Z","cmd":"waitdom","found":"[data-workflow-active-stage=\"workbench\"]","nodeId":22,"ms":4529,"sent":{"DOM":2,"Input":0}}
+[22:30:25]    切换后快照: {"t":"2026-12-02T14:30:25.755Z","cmd":"snap","stage":"workbench","present":{".studio-sidebar":true,"[data-workflow-orb]":true},"sent":{"DOM":5,"Input":0}}
+[22:30:25]    确认快照: {"t":"2026-12-02T14:30:25.938Z","cmd":"snap","stage":"workbench","present":{".studio-sidebar":true,"[data-workflow-orb]":true},"sent":{"DOM":5,"Input":0}}
+[22:30:25] ── 确认落在 workbench + 侧栏在 DOM;持有 60 秒让阶段写回存盘(只读文件判崩,不碰 CDP)──
+[22:31:26]    窗口满 60 秒,diagnostics 没有新的 gone(gone=1)
+[22:31:26]    持有结束快照: {"t":"2026-12-02T14:31:26.572Z","cmd":"snap","stage":"workbench","present":{".studio-sidebar":true,"[data-workflow-orb]":true},"sent":{"DOM":5,"Input":0}}
+   收尾核对: 本格新增 gone 的 reason=- → crashed=0 
+[22:31:26] ── 本格 sidecar 日志条数: lines=9060 writebacks=14 ack=0 ref200=0 ref400=8979 actionsGet=14 actionsPost=0 actionsAck=0
+[22:31:26] ── 结束克隆主进程 7948(SIGTERM;这是本脚本自己起的进程)──
+[22:31:28]    收摊: 17595 0 行;9333 0 行;克隆进程 0 个;装机包里的漫影进程 0 个
+[22:31:28] ── 收尾读数(应用已退)──
+[22:31:28]    装机包指纹(收尾): 2026-12-02 19:36:44 286496683 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a (与本格开工相同)
+[22:31:28]    在用输入目录 mtime: 505 行,与本格开工前 diff 为空
+[22:31:29]    17001 0 行;17595 0 行;9333 0 行;装机包里的漫影进程 0 个;克隆进程 0 个
+[22:31:29]    diagnostics: 49 行(本格新增 16 行),gone=1
+[22:31:29] ════ SUMMARY landing: crashed=0 landing=storyboard switched=yes switch_to_workbench_s=8 hold_s=60 confirm={"t":"2026-12-02T14:30:25.938Z","cmd":"snap","stage":"workbench","present":{".studio-sidebar":true,"[data-workflow-orb]":true},"sent":{"DOM":5,"Input":0}} evals_pre_mount=1 evals_post_mount=0 dom_cmds_post_mount=10 ════

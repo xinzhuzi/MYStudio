@@ -1,0 +1,9 @@
+[ {
+   "description": "",
+   "devtoolsFrontendUrl": "/devtools/inspector.html?ws=127.0.0.1:9333/devtools/page/395D5B0C99DDFC2639DA2208D80EDCE2",
+   "id": "395D5B0C99DDFC2639DA2208D80EDCE2",
+   "title": "漫影工作室",
+   "type": "page",
+   "url": "file:///Applications/%E6%BC%AB%E5%BD%B1%E5%B7%A5%E4%BD%9C%E5%AE%A4.app/Contents/Resources/app.asar/out/renderer/renderer/index.html",
+   "webSocketDebuggerUrl": "ws://127.0.0.1:9333/devtools/page/395D5B0C99DDFC2639DA2208D80EDCE2"
+} ]

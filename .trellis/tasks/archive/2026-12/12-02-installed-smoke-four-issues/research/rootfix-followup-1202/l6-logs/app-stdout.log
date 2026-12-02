@@ -1,0 +1,42 @@
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/c984d5f3-3f9b-4390-a378-0035b77e2e52
+Error occurred in handler for 'assets:batch-match': Error: spawn E2BIG
+    at ChildProcess.spawn (node:internal/child_process:458:11)
+    at spawn (node:child_process:813:9)
+    at execFile (node:child_process:349:17)
+    at execFile (node:child_process:245:21)
+    at execFile (node:electron/js2c/node_init:1:4958)
+    at runSqliteJsonProcess (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:171904:16)
+    at runSqliteJson$1 (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:171836:27)
+    at batchMatchAssets (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:187924:21)
+    at /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:188669:21
+    at /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:188590:26 {
+  errno: -7,
+  code: 'E2BIG',
+  syscall: 'spawn'
+}
+Error occurred in handler for 'assets:batch-match': Error: spawn E2BIG
+    at ChildProcess.spawn (node:internal/child_process:458:11)
+    at spawn (node:child_process:813:9)
+    at execFile (node:child_process:349:17)
+    at execFile (node:child_process:245:21)
+    at execFile (node:electron/js2c/node_init:1:4958)
+    at runSqliteJsonProcess (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:171904:16)
+    at runSqliteJson$1 (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:171836:27)
+    at batchMatchAssets (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:187924:21)
+    at /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:188669:21
+    at /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:188590:26 {
+  errno: -7,
+  code: 'E2BIG',
+  syscall: 'spawn'
+}
+[45108:1202/133108.167041:ERROR:electron/shell/renderer/oom_stack_trace.cc:148] 
+<--- Near heap limit --->
+Heap: used=2212.9MB limit=4192.0MB
+
+<--- Last few GCs --->
+
+[45108:0x12c009b0000]   398162 ms: Mark-Compact (reduce) 2212.9 (2291.8) -> 2212.4 (2226.6) MB, pooled: 0.0 MB, 70.64 / 0.00 ms (average mu = 0.809, current mu = 0.144) last resort; GC in old space requested
+[45108:0x12c009b0000]   398232 ms: Mark-Compact (reduce) 2212.4 (2226.6) -> 2212.2 (2223.3) MB, pooled: 0.0 MB, 69.67 / 0.00 ms (average mu = 0.654, current mu = 0.000) last resort; GC in old space requested
+
+[45108:1202/133108.319129:ERROR:third_party/blink/renderer/bindings/core/v8/v8_initializer.cc:975] V8 javascript OOM (CALL_AND_RETRY_LAST).

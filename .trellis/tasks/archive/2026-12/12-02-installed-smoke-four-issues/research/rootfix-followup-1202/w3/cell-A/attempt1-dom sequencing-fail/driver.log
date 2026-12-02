@@ -1,0 +1,48 @@
+[14:22:53] ════ W3 格 A 开始  2026-12-02 14:22:53  驱动 pid 31250 ════
+[14:22:53] ── 硬前置(起应用前)──
+[14:22:53]    装机包指纹(前): 2026-12-02 13:04:38 286472685 3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6
+   pgrep ComfyUI|comfyui 原样命中: 30965 /bin/zsh -c . '/Users/zhengbingjin/.zcode/cli/exec/shell-snapshots/snapshot-zsh-1796180360927-3lsr1m.sh' 2>/dev/null || true
+   pgrep ComfyUI|comfyui 原样命中: . '/Users/zhengbingjin/.zcode/cli/exec/bash-startup/sess_dwf-dwfrun-47a96467-6f42-4cad-aff9-7dc9ee8914eb-actor_4_1/embedded-search-startup-ece10396eb339e47.sh'
+   pgrep ComfyUI|comfyui 原样命中: cd /Users/zhengbingjin/Project/Github/MYStudio && date '+NOW %H:%M:%S' && [ -z "$(git diff --cached --name-only)" ] && [ "$(git rev-parse --short HEAD)" = "2995a7254" ] && paths=(apps/backend/comfyui/bridge_actions.py apps/backend/comfyui/tests/test_bridge_actions.py apps/backend/image_gen/server.py apps/backend/comfyui/my_nodes/web/stage-node.js apps/backend/comfyui/my_nodes/web/stage-ui/doc.js apps/backend/comfyui/my_nodes/web/stage-ui/doc.test.mjs apps/frontend/components/panels/comfyui/comfy-canvas/stage-payload-map.ts apps/frontend/components/panels/comfyui/comfy-canvas/stage-payload-map.
+   pgrep ComfyUI|comfyui 原样命中: __zcode_status=$?
+   pgrep ComfyUI|comfyui 原样命中: if [ "$__zcode_status" -eq 0 ]; then pwd -P > '/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/zcode-42e7ad51-4dba-4a1b-9bd1-887d7f5e5794-cwd'; fi
+   pgrep ComfyUI|comfyui 原样命中: exit "$__zcode_status"
+   pgrep ComfyUI|comfyui 原样命中: 30974 /bin/zsh -c . '/Users/zhengbingjin/.zcode/cli/exec/shell-snapshots/snapshot-zsh-1796180360927-3lsr1m.sh' 2>/dev/null || true
+   pgrep ComfyUI|comfyui 原样命中: . '/Users/zhengbingjin/.zcode/cli/exec/bash-startup/sess_dwf-dwfrun-47a96467-6f42-4cad-aff9-7dc9ee8914eb-actor_4_1/embedded-search-startup-ece10396eb339e47.sh'
+   pgrep ComfyUI|comfyui 原样命中: cd /Users/zhengbingjin/Project/Github/MYStudio && date '+NOW %H:%M:%S' && [ -z "$(git diff --cached --name-only)" ] && [ "$(git rev-parse --short HEAD)" = "2995a7254" ] && paths=(apps/backend/comfyui/bridge_actions.py apps/backend/comfyui/tests/test_bridge_actions.py apps/backend/image_gen/server.py apps/backend/comfyui/my_nodes/web/stage-node.js apps/backend/comfyui/my_nodes/web/stage-ui/doc.js apps/backend/comfyui/my_nodes/web/stage-ui/doc.test.mjs apps/frontend/components/panels/comfyui/comfy-canvas/stage-payload-map.ts apps/frontend/components/panels/comfyui/comfy-canvas/stage-payload-map.
+   pgrep ComfyUI|comfyui 原样命中: __zcode_status=$?
+   pgrep ComfyUI|comfyui 原样命中: if [ "$__zcode_status" -eq 0 ]; then pwd -P > '/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/zcode-42e7ad51-4dba-4a1b-9bd1-887d7f5e5794-cwd'; fi
+   pgrep ComfyUI|comfyui 原样命中: exit "$__zcode_status"
+   pgrep ComfyUI|comfyui 原样命中: 30975 /Applications/Xcode.app/Contents/Developer/usr/bin/git commit -F .tmp/phase3-1202/logs/t3-commit-msg.txt -- apps/backend/comfyui/bridge_actions.py apps/backend/comfyui/tests/test_bridge_actions.py apps/backend/image_gen/server.py apps/backend/comfyui/my_nodes/web/stage-node.js apps/backend/comfyui/my_nodes/web/stage-ui/doc.js apps/backend/comfyui/my_nodes/web/stage-ui/doc.test.mjs apps/frontend/components/panels/comfyui/comfy-canvas/stage-payload-map.ts apps/frontend/components/panels/comfyui/comfy-canvas/stage-payload-map.test.ts apps/frontend/lib/comfyui/storyboard/storyboard-pipeline-
+[14:22:53]    ComfyUI 引擎进程: 无(pgrep 原样命中 13 行,均非引擎)
+[14:22:54]    17001/17595/9333 无监听;无漫影/ComfyUI 进程;remote-engine.json 不存在;在用输入目录 /Users/zhengbingjin/Project/IP/漫影工作室/comfyui/input:504 行(mtime 基线已落盘)
+[14:22:54]    diagnostics: 55 行,gone=3;sidecar 日志: image-gen-20261202-125125.log image-gen-20261202-132443.log image-gen-20261202-134628.log 
+[14:22:54]    克隆收件箱(未 ack 的回写项 = 各格共有的混杂变量): 00000001.json 00000002.json 
+[14:22:54]    git status --porcelain 32 行
+[14:22:54] ── 起应用(后台模式,窗口不显示)──
+[14:22:54]    2026-12-02 14:22:54 起;克隆主进程 PID 31350
+[14:22:56]    page target 出现(起后约 2 秒): [('page', '漫影工作室')]
+[14:22:56]    克隆进程: 31350 /Applications/漫影工作室.app/Contents/MacOS/漫影工作室 --remote-debugging-;
+[14:22:56]    装机包指纹(起后): 2026-12-02 13:04:38 286472685 3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6 (与前相同)
+[14:22:56] ── 预热(页内 1 次求值:setup + 轮询 status 到 running)──
+[14:22:57]    prewarm → {"running":true,"setupStage":"ready","ms":615}
+[14:22:58]    sidecar 日志 /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/logs/sidecars/image-gen-20261202-142256.log(3 行);17595 监听: python3.1 31476;17001 监听行数: 0
+[14:22:58] ── 进项目(DOM 域定位 + 真鼠标;零求值)──
+[14:22:58]    首页落点: {"t":"2026-12-02T06:22:58.175Z","cmd":"snap","stage":null,"present":{".studio-sidebar":true,"[data-workflow-orb]":true,".dashboard-project-card":true},"sent":{"DOM":5,"Input":0}}
+[14:22:58]    真鼠标点[项目名 道劫] (272.6640625,670.5) ← .dashboard-project-card h3
+[14:22:58]    进了项目: {"t":"2026-12-02T06:22:58.717Z","cmd":"waitdom","found":"button[aria-label=\"显示侧栏\"]","nodeId":30,"ms":4,"sent":{"DOM":2,"Input":0}}
+[14:22:59]    真鼠标点[显示侧栏] (94,20) ← button[aria-label="显示侧栏"]
+[14:23:04] STOP(格 A): 点不到[MY 工作流] ← button.studio-nav-button: {"t":"2026-12-02T06:23:03.721Z","cmd":"box","css":"button.studio-nav-button","text":"MY 工作流","nodeId":0,"found":false,"matches":2,"sent":{"DOM":4,"Input":0}}
+[14:23:04] (异常退出路径:补做收尾)
+[14:23:04] ── 本格 sidecar 日志条数: lines=4 writebacks=0 ack=0 ref200=0 ref400=0 refOther=0'
+[14:23:04]    崩溃物读数落盘: /Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/w3/cell-A/crash-artifacts.txt(46 行)
+[14:23:04] ── kill 克隆主进程 31350 ──
+i=3
+[14:23:06]    收摊: 17595 0 行;9333 0 行;克隆路径进程 0 个;漫影进程 0 个
+[14:23:06] ── 收尾读数(应用已退)──
+[14:23:06]    装机包指纹(收尾): 3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6 (与本格开工相同)
+[14:23:06]    在用输入目录 mtime: 504 行,与本格开工前 diff 为空
+[14:23:07]    17001 0 行;17595 0 行;9333 0 行;漫影进程 0 个;克隆路径进程 0 个
+[14:23:07]    diagnostics: 67 行(本格新增 12 行),gone=3
+[14:23:07] ════ SUMMARY 格 A: crashed=0 landing= t0=n/a t_crash=none evals_pre_mount=1 evals_post_mount=0 dom_cmds_post_mount=0  ════
+driver exit=1

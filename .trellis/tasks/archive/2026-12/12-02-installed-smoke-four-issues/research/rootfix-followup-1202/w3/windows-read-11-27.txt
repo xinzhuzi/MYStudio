@@ -1,0 +1,117 @@
+=== 2026-11-27 (first 90 lines) ===
+1 2026-11-27T06:43:53.218Z debug network HTTP request started
+2 2026-11-27T06:43:53.268Z debug network HTTP request started
+3 2026-11-27T06:43:53.278Z error network HTTP request errored
+4 2026-11-27T06:43:53.266Z error network HTTP request errored
+5 2026-11-27T06:43:55.258Z info runtime Renderer finished loading
+6 2026-11-27T06:43:55.667Z info runtime [App] Startup maintenance started
+7 2026-11-27T06:43:55.673Z info runtime [App] Startup maintenance finished
+8 2026-11-27T06:45:23.406Z error runtime Renderer process gone | {"reason":"crashed","exitCode":-2147483645}
+9 2026-11-27T06:50:44.292Z error network HTTP request errored
+10 2026-11-27T06:50:44.282Z debug network HTTP request started
+11 2026-11-27T06:50:44.293Z debug network HTTP request started
+12 2026-11-27T06:50:44.294Z error network HTTP request errored
+13 2026-11-27T06:50:44.688Z info runtime Renderer finished loading
+14 2026-11-27T06:50:45.071Z info runtime [App] Startup maintenance started
+15 2026-11-27T06:50:45.078Z info runtime [App] Startup maintenance finished
+16 2026-11-27T06:52:07.667Z error runtime Renderer process gone | {"reason":"crashed","exitCode":-2147483645}
+17 2026-11-27T07:15:22.664Z debug network HTTP request started
+18 2026-11-27T07:15:22.698Z error network HTTP request errored
+19 2026-11-27T07:15:22.687Z error network HTTP request errored
+20 2026-11-27T07:15:22.690Z debug network HTTP request started
+21 2026-11-27T07:15:23.982Z info runtime Renderer finished loading
+22 2026-11-27T07:15:24.436Z info runtime [App] Startup maintenance started
+23 2026-11-27T07:15:24.446Z info runtime [App] Startup maintenance finished
+24 2026-11-27T07:21:56.463Z error runtime Renderer process gone | {"reason":"crashed","exitCode":-2147483645}
+25 2026-11-27T07:28:34.684Z debug network HTTP request started
+26 2026-11-27T07:28:34.701Z debug network HTTP request started
+27 2026-11-27T07:28:34.703Z error network HTTP request errored
+28 2026-11-27T07:28:34.699Z error network HTTP request errored
+29 2026-11-27T07:28:35.971Z info runtime Renderer finished loading
+30 2026-11-27T07:28:36.391Z info runtime [App] Startup maintenance started
+31 2026-11-27T07:28:36.402Z info runtime [App] Startup maintenance finished
+32 2026-11-27T07:34:40.259Z error runtime Renderer process gone | {"reason":"crashed","exitCode":-2147483645}
+33 2026-11-27T07:38:16.605Z debug network HTTP request started
+34 2026-11-27T07:38:16.622Z error network HTTP request errored
+35 2026-11-27T07:38:16.627Z error network HTTP request errored
+36 2026-11-27T07:38:16.625Z debug network HTTP request started
+37 2026-11-27T07:38:17.802Z info runtime Renderer finished loading
+38 2026-11-27T07:38:18.231Z info runtime [App] Startup maintenance started
+39 2026-11-27T07:38:18.243Z info runtime [App] Startup maintenance finished
+40 2026-11-27T07:40:00.776Z error runtime Renderer process gone | {"reason":"crashed","exitCode":-2147483645}
+41 2026-11-27T07:41:25.741Z debug network HTTP request started
+42 2026-11-27T07:41:25.751Z error network HTTP request errored
+43 2026-11-27T07:41:25.754Z error network HTTP request errored
+44 2026-11-27T07:41:25.753Z debug network HTTP request started
+45 2026-11-27T07:41:26.936Z info runtime Renderer finished loading
+46 2026-11-27T07:41:27.312Z info runtime [App] Startup maintenance started
+47 2026-11-27T07:41:27.317Z info runtime [App] Startup maintenance finished
+48 2026-11-27T08:46:31.399Z error runtime Renderer process gone | {"reason":"crashed","exitCode":-2147483645}
+49 2026-11-27T08:48:21.468Z debug network HTTP request started
+50 2026-11-27T08:48:21.479Z error network HTTP request errored
+51 2026-11-27T08:48:21.481Z error network HTTP request errored
+52 2026-11-27T08:48:21.480Z debug network HTTP request started
+53 2026-11-27T08:48:22.144Z info runtime Renderer finished loading
+54 2026-11-27T08:48:22.523Z info runtime [App] Startup maintenance started
+55 2026-11-27T08:48:22.529Z info runtime [App] Startup maintenance finished
+56 2026-11-27T08:49:06.400Z error runtime Renderer process gone | {"reason":"crashed","exitCode":-2147483645}
+57 2026-11-27T08:49:49.816Z debug network HTTP request started
+58 2026-11-27T08:49:49.829Z debug network HTTP request started
+59 2026-11-27T08:49:49.828Z error network HTTP request errored
+60 2026-11-27T08:49:49.830Z error network HTTP request errored
+61 2026-11-27T08:49:50.120Z info runtime Renderer finished loading
+62 2026-11-27T08:49:50.507Z info runtime [App] Startup maintenance started
+63 2026-11-27T08:49:50.517Z info runtime [App] Startup maintenance finished
+64 2026-11-27T08:50:18.457Z error runtime Renderer process gone | {"reason":"crashed","exitCode":-2147483645}
+65 2026-11-27T08:50:57.194Z debug network HTTP request started
+66 2026-11-27T08:50:57.204Z error network HTTP request errored
+67 2026-11-27T08:50:57.205Z debug network HTTP request started
+68 2026-11-27T08:50:57.207Z error network HTTP request errored
+69 2026-11-27T08:50:57.480Z info runtime Renderer finished loading
+70 2026-11-27T08:50:57.872Z info runtime [App] Startup maintenance started
+71 2026-11-27T08:50:57.878Z info runtime [App] Startup maintenance finished
+72 2026-11-27T08:51:35.937Z error runtime Renderer process gone | {"reason":"crashed","exitCode":-2147483645}
+73 2026-11-27T08:57:14.737Z debug network HTTP request started
+74 2026-11-27T08:57:14.748Z error network HTTP request errored
+75 2026-11-27T08:57:14.749Z debug network HTTP request started
+76 2026-11-27T08:57:14.750Z error network HTTP request errored
+77 2026-11-27T08:57:15.021Z info runtime Renderer finished loading
+78 2026-11-27T08:57:15.414Z info runtime [App] Startup maintenance started
+79 2026-11-27T08:57:15.419Z info runtime [App] Startup maintenance finished
+80 2026-11-27T08:58:25.245Z error runtime Renderer process gone | {"reason":"crashed","exitCode":-2147483645}
+81 2026-11-27T10:32:05.978Z debug network HTTP request started
+82 2026-11-27T10:32:05.991Z error network HTTP request errored
+83 2026-11-27T10:32:05.988Z error network HTTP request errored
+84 2026-11-27T10:32:05.990Z debug network HTTP request started
+85 2026-11-27T10:32:07.442Z info runtime Renderer finished loading
+86 2026-11-27T10:32:07.826Z info runtime [App] Startup maintenance started
+87 2026-11-27T10:32:07.832Z info runtime [App] Startup maintenance finished
+88 2026-11-27T11:18:47.637Z debug network HTTP request started
+89 2026-11-27T11:18:47.636Z error network HTTP request errored
+90 2026-11-27T11:18:47.640Z error network HTTP request errored
+=== 2026-11-25 (lines 100-125) ===
+100 2026-11-25T22:07:38.884Z error network HTTP request errored
+101 2026-11-25T22:07:38.874Z debug network HTTP request started
+102 2026-11-25T22:07:38.887Z error network HTTP request errored
+103 2026-11-25T22:07:39.526Z info runtime Renderer finished loading
+104 2026-11-25T22:07:39.909Z info runtime [App] Startup maintenance started
+105 2026-11-25T22:07:39.915Z info runtime [App] Startup maintenance finished
+106 2026-11-25T22:30:50.293Z error network HTTP request errored
+107 2026-11-25T22:30:50.280Z debug network HTTP request started
+108 2026-11-25T22:30:50.295Z debug network HTTP request started
+109 2026-11-25T22:30:50.297Z error network HTTP request errored
+110 2026-11-25T22:35:41.743Z error network HTTP request errored
+111 2026-11-25T22:35:41.744Z debug network HTTP request started
+112 2026-11-25T22:35:41.733Z debug network HTTP request started
+113 2026-11-25T22:35:41.745Z error network HTTP request errored
+114 2026-11-25T22:35:42.000Z info runtime Renderer finished loading
+115 2026-11-25T22:35:42.381Z info runtime [App] Startup maintenance started
+116 2026-11-25T22:35:42.386Z info runtime [App] Startup maintenance finished
+117 2026-11-25T22:36:11.684Z error runtime Renderer process gone | {"reason":"crashed","exitCode":-2147483645}
+118 2026-11-25T23:27:46.940Z error network HTTP request errored
+119 2026-11-25T23:27:46.930Z debug network HTTP request started
+120 2026-11-25T23:27:46.942Z debug network HTTP request started
+121 2026-11-25T23:27:46.943Z error network HTTP request errored
+122 2026-11-25T23:27:47.809Z info runtime Renderer finished loading
+123 2026-11-25T23:27:48.224Z info runtime [App] Startup maintenance started
+124 2026-11-25T23:27:48.229Z info runtime [App] Startup maintenance finished

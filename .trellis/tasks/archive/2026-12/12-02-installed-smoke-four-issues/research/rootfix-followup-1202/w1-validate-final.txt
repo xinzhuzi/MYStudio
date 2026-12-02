@@ -1,0 +1,11 @@
+[0;34m=== Validating Context Files ===[0m
+Target dir: /Users/zhengbingjin/Project/Github/MYStudio/.trellis/tasks/12-02-installed-smoke-four-issues
+
+  [0;31mimplement.jsonl: ✗ (0 curated entries — sub-agents would get zero spec context)[0m
+    Curate it:  python3 .trellis/scripts/task.py add-context <task> implement <path> "<why>"
+    Intentionally empty? Bypass at start: task.py start <task> --allow-empty-context
+  [0;31mcheck.jsonl: ✗ (0 curated entries — sub-agents would get zero spec context)[0m
+    Curate it:  python3 .trellis/scripts/task.py add-context <task> check <path> "<why>"
+    Intentionally empty? Bypass at start: task.py start <task> --allow-empty-context
+
+[0;31m✗ Validation failed (2 errors)[0m

@@ -1,0 +1,42 @@
+=== 崩溃物读数(只读) 2026-12-02 22:31:26 ===
+--- diagnostics: 本格新增的 Renderer process gone 行 ---
+--- 克隆里 dmp / Crashpad / Crash Reports(maxdepth 4)---
+(以上为空 = 没有)
+--- 应用 stderr 里的崩溃原文(V8 OOM / E2BIG 行)---
+3:Error occurred in handler for 'assets:batch-match': Error: spawn E2BIG
+15:  code: 'E2BIG',
+18:Error occurred in handler for 'assets:batch-match': Error: spawn E2BIG
+30:  code: 'E2BIG',
+(app-stdout.log 共 32 行)
+--- 采样器(每 2 秒)---
+[22:30:04] SAMP gone=1 diag=40 sc=20261202-222531.log:5 | gpu-process#7962=103MB utility#7964=52MB renderer#8012=358MB 
+[22:30:07] SAMP gone=1 diag=40 sc=20261202-223004.log:3 | gpu-process#7962=114MB utility#7964=52MB renderer#8012=593MB main#8098=37MB utility#8159=45MB 
+[22:30:09] SAMP gone=1 diag=40 sc=20261202-223004.log:4 | gpu-process#7962=114MB utility#7964=52MB renderer#8012=927MB main#8098=51MB utility#8159=45MB 
+[22:30:12] SAMP gone=1 diag=40 sc=20261202-223004.log:4 | gpu-process#7962=114MB utility#7964=52MB renderer#8012=2121MB main#8098=51MB utility#8159=44MB 
+[22:30:15] SAMP gone=1 diag=40 sc=20261202-223004.log:4 | gpu-process#7962=114MB utility#7964=52MB renderer#8012=2824MB main#8098=51MB utility#8159=44MB 
+[22:30:17] SAMP gone=1 diag=42 sc=20261202-223004.log:12 | gpu-process#7962=132MB utility#7964=52MB renderer#8012=1535MB main#8098=52MB utility#8159=45MB 
+[22:30:20] SAMP gone=1 diag=44 sc=20261202-223004.log:61 | gpu-process#7962=183MB utility#7964=54MB renderer#8012=3312MB main#8098=55MB utility#8159=45MB 
+[22:30:23] SAMP gone=1 diag=44 sc=20261202-223004.log:64 | gpu-process#7962=139MB utility#7964=54MB renderer#8012=4002MB main#8098=55MB utility#8159=45MB 
+[22:30:25] SAMP gone=1 diag=44 sc=20261202-223004.log:79 | gpu-process#7962=161MB utility#7964=54MB renderer#8012=5102MB main#8098=55MB utility#8159=45MB 
+[22:30:28] SAMP gone=1 diag=44 sc=20261202-223004.log:364 | gpu-process#7962=180MB utility#7964=54MB renderer#8012=5378MB main#8098=56MB utility#8159=45MB 
+[22:30:31] SAMP gone=1 diag=44 sc=20261202-223004.log:734 | gpu-process#7962=181MB utility#7964=54MB renderer#8012=6110MB main#8098=57MB utility#8159=45MB 
+[22:30:33] SAMP gone=1 diag=44 sc=20261202-223004.log:1070 | gpu-process#7962=182MB utility#7964=54MB renderer#8012=5783MB main#8098=58MB utility#8159=45MB 
+[22:30:36] SAMP gone=1 diag=44 sc=20261202-223004.log:1370 | gpu-process#7962=182MB utility#7964=55MB renderer#8012=6606MB main#8098=58MB utility#8159=45MB 
+[22:30:39] SAMP gone=1 diag=44 sc=20261202-223004.log:1758 | gpu-process#7962=185MB utility#7964=55MB renderer#8012=6076MB main#8098=59MB utility#8159=45MB 
+[22:30:41] SAMP gone=1 diag=44 sc=20261202-223004.log:2113 | gpu-process#7962=186MB utility#7964=55MB renderer#8012=5607MB main#8098=60MB utility#8159=45MB 
+[22:30:44] SAMP gone=1 diag=44 sc=20261202-223004.log:2514 | gpu-process#7962=190MB utility#7964=55MB renderer#8012=5218MB main#8098=60MB utility#8159=45MB 
+[22:30:47] SAMP gone=1 diag=44 sc=20261202-223004.log:2879 | gpu-process#7962=188MB utility#7964=55MB renderer#8012=6208MB main#8098=60MB utility#8159=45MB 
+[22:30:49] SAMP gone=1 diag=44 sc=20261202-223004.log:3305 | gpu-process#7962=192MB utility#7964=55MB renderer#8012=5811MB main#8098=60MB utility#8159=45MB 
+[22:30:52] SAMP gone=1 diag=44 sc=20261202-223004.log:3691 | gpu-process#7962=188MB utility#7964=56MB renderer#8012=5452MB main#8098=60MB utility#8159=45MB 
+[22:30:55] SAMP gone=1 diag=44 sc=20261202-223004.log:4167 | gpu-process#7962=191MB utility#7964=56MB renderer#8012=6380MB main#8098=60MB utility#8159=45MB 
+[22:30:57] SAMP gone=1 diag=44 sc=20261202-223004.log:4534 | gpu-process#7962=189MB utility#7964=56MB renderer#8012=6026MB main#8098=60MB utility#8159=45MB 
+[22:31:00] SAMP gone=1 diag=44 sc=20261202-223004.log:4986 | gpu-process#7962=194MB utility#7964=56MB renderer#8012=5700MB main#8098=60MB utility#8159=45MB 
+[22:31:03] SAMP gone=1 diag=44 sc=20261202-223004.log:5363 | gpu-process#7962=191MB utility#7964=56MB renderer#8012=5416MB main#8098=60MB utility#8159=45MB 
+[22:31:06] SAMP gone=1 diag=44 sc=20261202-223004.log:5856 | gpu-process#7962=191MB utility#7964=56MB renderer#8012=5249MB main#8098=60MB utility#8159=45MB 
+[22:31:08] SAMP gone=1 diag=44 sc=20261202-223004.log:6262 | gpu-process#7962=190MB utility#7964=56MB renderer#8012=6242MB main#8098=60MB utility#8159=45MB 
+[22:31:11] SAMP gone=1 diag=44 sc=20261202-223004.log:6736 | gpu-process#7962=191MB utility#7964=56MB renderer#8012=6031MB main#8098=61MB utility#8159=45MB 
+[22:31:14] SAMP gone=1 diag=44 sc=20261202-223004.log:7179 | gpu-process#7962=193MB utility#7964=56MB renderer#8012=5887MB main#8098=61MB utility#8159=45MB 
+[22:31:16] SAMP gone=1 diag=44 sc=20261202-223004.log:7644 | gpu-process#7962=193MB utility#7964=57MB renderer#8012=5966MB main#8098=61MB utility#8159=45MB 
+[22:31:19] SAMP gone=1 diag=44 sc=20261202-223004.log:8117 | gpu-process#7962=192MB utility#7964=57MB renderer#8012=5629MB main#8098=61MB utility#8159=45MB 
+[22:31:21] SAMP gone=1 diag=44 sc=20261202-223004.log:8562 | gpu-process#7962=192MB utility#7964=57MB renderer#8012=5669MB main#8098=61MB utility#8159=45MB 
+[22:31:24] SAMP gone=1 diag=44 sc=20261202-223004.log:8788 | gpu-process#7962=178MB utility#7964=57MB renderer#8012=6165MB main#8098=61MB utility#8159=45MB 

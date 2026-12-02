@@ -1,0 +1,3 @@
+[22:25:31] SAMP gone=1 diag=28 sc=20261202-221154.log:25246 | gpu-process#2675=110MB utility#2676=51MB renderer#2706=382MB 
+[22:25:31] !! 出现不带本克隆 --user-data-dir 的漫影进程(用户开了生产应用/别人的实例)→ 立刻 kill 克隆主进程 2662;对方: 2675 /Applications/漫影工作室.app/Contents/Frameworks/漫影工作室 Helper.app/Contents/MacOS/漫影工作室 Helper --type=gpu-process --user-data-dir=/private/var/folders/1k/2665d1m;2676 /Applications/漫影工作室.app/Contents/Frameworks/漫影工作室 Helper.app/Contents/MacOS/漫影工作室 Helper --type=utility --utility-sub-type=network.mojom.NetworkService --l;
+[22:25:32] !! 17595 的监听进程不是本克隆的 sidecar → 立刻 kill 克隆主进程 2662;pid=2860 ppid= cmd=

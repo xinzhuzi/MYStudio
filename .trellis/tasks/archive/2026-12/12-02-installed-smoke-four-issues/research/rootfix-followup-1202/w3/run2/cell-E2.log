@@ -1,0 +1,49 @@
+[19:21:48] ════ W3 格 E2 开始  2026-12-02 19:21:48  驱动 pid 40835 ════
+[19:21:48] ── 硬前置(起应用前)──
+[19:21:49]    装机包指纹(前): 2026-12-02 13:04:38 286472685 3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6
+   pgrep ComfyUI|comfyui 原样命中: 
+[19:21:49]    ComfyUI 引擎进程: 无(pgrep 原样命中 0 行,均非引擎)
+[19:21:50]    17001/17595/9333 无监听;无漫影/ComfyUI 进程;remote-engine.json 不存在;在用输入目录 /Users/zhengbingjin/Project/IP/漫影工作室/comfyui/input:504 行(mtime 基线已落盘)
+[19:21:50]    diagnostics: 185 行,gone=7;sidecar 日志: image-gen-20261202-125125.log image-gen-20261202-132443.log image-gen-20261202-134628.log image-gen-20261202-142256.log image-gen-20261202-142520.log image-gen-20261202-162509.log image-gen-20261202-163318.log image-gen-20261202-185043.log image-gen-20261202-185702.log image-gen-20261202-190550.log image-gen-20261202-191114.log image-gen-20261202-191700.log 
+[19:21:50]    克隆收件箱(未 ack 的回写项 = 各格共有的混杂变量): 00000001.json 00000002.json ;inbox-hold: 00000001.json 00000002.json 
+[19:21:50]    git status --porcelain 17 行
+[19:21:50] ── 起应用(后台模式,窗口不显示)──
+[19:21:50]    2026-12-02 19:21:50 起;克隆主进程 PID 40914
+[19:21:51]    page target 出现(起后约 1 秒): [('page', '漫影工作室')]
+[19:21:51]    克隆进程: 40914 /Applications/漫影工作室.app/Contents/MacOS/漫影工作室 --remote-debugging-;
+[19:21:52]    装机包指纹(起后): 2026-12-02 13:04:38 286472685 3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6 (与前相同)
+[19:21:52]    堆/DOM 被动读数已开(每 2 秒;Performance.*/Memory.* 域)
+[19:21:52] ── 预热(页内求值:setup + 轮询 status 到 running;每次调用 25 秒闹钟、页内最多等 20 秒,最多 4 次)──
+[19:21:53]    prewarm(第 1 次成) → {"running":true,"setupStage":"ready","ms":609}
+[19:21:53]    sidecar 日志 /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/logs/sidecars/image-gen-20261202-192152.log(3 行);17595 监听: python3.1 41025;17001 监听行数: 0
+[19:21:53] ── 进项目(DOM 域定位 + 真鼠标;零求值)──
+[19:21:53]    首页落点: {"t":"2026-12-02T11:21:53.741Z","cmd":"snap","stage":null,"present":{".studio-sidebar":true,"[data-workflow-orb]":true,".dashboard-project-card":true},"sent":{"DOM":5,"Input":0}}
+[19:21:54]    真鼠标点[项目名 道劫] (272.6640625,670.5) ← .dashboard-project-card h3
+[19:21:54]    进了项目(侧栏导航按钮够数): {"t":"2026-12-02T11:21:54.608Z","cmd":"waitcount","found":"button.studio-nav-button","count":10,"ms":352,"sent":{"DOM":4,"Input":0}}
+[19:21:55]    真鼠标点[显示侧栏] (94,20) ← button[aria-label="显示侧栏"]
+[19:21:56]    真鼠标点[MY 工作流] (27.5,192.25) ← button.studio-nav-button
+[19:21:56]    ★ T0 面板挂上(19:21:56;此时 sidecar 日志 3 行): {"t":"2026-12-02T11:21:56.896Z","cmd":"waitdom","found":"[data-workflow-active-stage]","nodeId":22,"ms":202,"sent":{"DOM":2,"Input":0}}
+[19:21:57]    落点阶段(DOM 域读): workbench
+[19:21:57]    挂载后快照(DOM 域,非求值): {"t":"2026-12-02T11:21:57.765Z","cmd":"snap","stage":"workbench","present":{".studio-sidebar":true,"[data-workflow-orb]":true},"sent":{"DOM":5,"Input":0}}
+[19:21:58]    真鼠标点[悬浮球] (1352,852) ← [data-workflow-orb]
+[19:21:58]    stages 区出现? rc=0 {"t":"2026-12-02T11:21:58.345Z","cmd":"waitdom","found":"[data-orb-section=\"stages\"]","nodeId":17,"ms":37,"sent":{"DOM":2,"Input":0}}
+[19:21:58]    [data-orb-section=stages] data-state rc=0: open
+[19:21:59]    真鼠标点[阶段 storyboard] (1228,655.5) ← [data-orb-stage-item="storyboard"]
+[19:22:00]    切到 storyboard: rc=0 {"t":"2026-12-02T11:22:00.008Z","cmd":"waitdom","found":"[data-workflow-active-stage=\"storyboard\"]","nodeId":16,"ms":479,"sent":{"DOM":2,"Input":0}}
+[19:22:00]    切换后快照: {"t":"2026-12-02T11:22:00.154Z","cmd":"snap","stage":"storyboard","present":{".studio-sidebar":false,"[data-workflow-orb]":true},"sent":{"DOM":5,"Input":0}}
+[19:22:00]    ★ T0 重设为切到 storyboard 的时刻(19:22:00;此时 sidecar 日志 50 行)
+[19:23:30]    窗口满 90s,diagnostics 没有新的 gone(gone=7)
+[19:23:30]    [窗口满] DOM 域读数 rc=0: {"t":"2026-12-02T11:23:30.877Z","cmd":"snap","stage":"storyboard","present":{".studio-sidebar":false,"[data-workflow-orb]":true,"[data-orb-stage-item=\"workbench\"]":false},"sent":{"DOM":6,"Input":0}}
+   收尾核对: 本格新增 gone 的 reason=- → crashed=0 
+[19:23:30] ── 本格 sidecar 日志条数: lines=203 writebacks=20 ack=1 ref200=0 ref400=98 refOther=0'
+[19:23:30]    崩溃物读数落盘: /Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/w3/run2/cell-E2/crash-artifacts.txt(229 行)
+[19:23:31] ── kill 克隆主进程 40914 ──
+[19:23:37]    残留克隆进程(命令行带克隆路径,是克隆自己的)→ 逐个 kill: 43902 /bin/zsh -c . '/Users/zhengbingjin/.zcode/cli/exec/shell-snapshots/snapshot-zsh-1796208351330-atdu4u.sh' 2>/dev/null || true\012. '/Us
+[19:23:38]    收摊: 17595 0 行;9333 0 行;克隆路径进程 0 个;漫影进程 0 个
+[19:23:38] ── 收尾读数(应用已退)──
+[19:23:39]    装机包指纹(收尾): 3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6 (与本格开工相同)
+[19:23:39]    在用输入目录 mtime: 504 行,与本格开工前 diff 为空
+[19:23:40]    17001 0 行;17595 0 行;9333 0 行;漫影进程 0 个;克隆路径进程 0 个
+[19:23:40]    diagnostics: 209 行(本格新增 24 行),gone=7
+[19:23:40] ════ SUMMARY 格 E2: crashed=0 landing=workbench sidebar_in_dom=True orb=True t0=19:22:00 t_crash=none evals_pre_mount=1 evals_post_mount=0 dom_cmds_post_mount=9  ════
+driver exit=0

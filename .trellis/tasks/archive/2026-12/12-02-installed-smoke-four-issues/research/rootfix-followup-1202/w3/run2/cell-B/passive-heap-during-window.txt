@@ -1,0 +1,7 @@
+=== 格 B 窗口内的被动堆读数(Performance.*/Memory.* 域,非求值;18:59:48)===
+18:59:48 rc=0 {'jsHeapUsedMB': 1339, 'jsHeapTotalMB': 1455, 'nodes': 430, 'documents': 4, 'jsEventListeners': 342, 'taskDurationS': 0.001602, 'error': None}
+18:59:51 rc=0 {'jsHeapUsedMB': 2689, 'jsHeapTotalMB': 2782, 'nodes': 1728, 'documents': 4, 'jsEventListeners': 1640, 'taskDurationS': 0.00744, 'error': None}
+18:59:54 rc=0 {'jsHeapUsedMB': 2397, 'jsHeapTotalMB': 2516, 'nodes': 1275, 'documents': 4, 'jsEventListeners': 1204, 'taskDurationS': 0.0033, 'error': None}
+18:59:58 rc=0 {'jsHeapUsedMB': 2113, 'jsHeapTotalMB': 2231, 'nodes': 1040, 'documents': 4, 'jsEventListeners': 955, 'taskDurationS': 0.002841, 'error': None}
+19:00:01 rc=0 {'jsHeapUsedMB': 1884, 'jsHeapTotalMB': 2004, 'nodes': 898, 'documents': 4, 'jsEventListeners': 954, 'taskDurationS': 0.003763, 'error': None}
+19:00:04 rc=0 {'jsHeapUsedMB': 1569, 'jsHeapTotalMB': 1689, 'nodes': 640, 'documents': 4, 'jsEventListeners': 554, 'taskDurationS': 0.02171, 'error': None}

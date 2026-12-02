@@ -1,0 +1,17 @@
+ M .trellis/tasks/12-01-stage-canvas-phase3-migration/prd.md
+ M .trellis/tasks/12-01-stage-canvas-phase3-migration/task.json
+ M docs/错题集/Agent运维错题集.md
+ M docs/错题集/README.md
+ M docs/错题集/作图错题集.md
+?? hyperframes-worker.cjs
+?? index.cjs
+?? index.html
+?? main-workbench-export-Ct_YzqDe.cjs
+?? remotion-browser-worker-service-BKxlgizq.cjs
+?? remotion-browser-worker.cjs
+?? remotion-render-output-DDhvFnKP.cjs
+?? remotion-render-worker.cjs
+?? timing-CwrcyBho.cjs
+?? transition-policy-DeC5rYSU.cjs
+?? uncaught-exception-guard-CYsp40vI.cjs
+?? video-workflow-CNJXjO6d.cjs

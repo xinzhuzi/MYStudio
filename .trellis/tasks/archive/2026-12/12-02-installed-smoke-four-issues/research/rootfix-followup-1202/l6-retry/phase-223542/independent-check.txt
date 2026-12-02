@@ -1,0 +1,18 @@
+=== 独立复核 2026-12-02 22:37:07 ===
+--- 四份分片快照 sha256(编辑前=提升后 / 编辑后 / 改回后 / 基线)---
+f073c43b073a70e1a54b5ea4582b11fe3658e20f955b586bcbf813d698df7c27  before.json
+59f6f6caf7a821c123a76711fe8891dbbf841b20da94eace353292406766886d  after-promote.json
+802048c1342b991869b627cd73e84221635598962c3f67c9c71ed11784c58bc6  after-edit.json
+59f6f6caf7a821c123a76711fe8891dbbf841b20da94eace353292406766886d  after-revert.json
+--- 克隆盘上现状:登记的 chapter-001 分镜分片 + sha256 ---
+  chapters/chapter-001/storyboards-001-264ed40c.json     491518 bytes  mtime 22:36:12  sha256 59f6f6caf7a821c123a76711fe8891dbbf841b20da94eace353292406766886d
+  chapters/chapter-001/storyboards-002-c52fe1ea.json     495641 bytes  mtime 22:35:57  sha256 c5073eeeb627cad3661dcb25588ff8fa2b9b5c2d8ccaa5d6083ea41a1a196767
+  chapters/chapter-001/storyboards-003-bbffd83e.json      85445 bytes  mtime 22:35:57  sha256 62a10195d2233eb047a86f823747caf0f3f4cc6d21c12b093633eaef22dc9930
+  core-71b2d718.json                                      17236 bytes  mtime 22:35:57  sha256 425db8f5432ec7aacc0c3f3b2ad84973f8fa30cff95d65a2a1624a1b26a7f94b workflowStage='workbench'
+  on-disk chapter-001 storyboards-*: ['storyboards-001-264ed40c.json', 'storyboards-002-c52fe1ea.json', 'storyboards-003-bbffd83e.json']
+--- 整份分片 diff:编辑前(提升后) vs 编辑后——差异路径 ---
+差异处数: 1
+  $.state.storyboards[id=sb-chapter-001-008].audioMix: 'mixed' → 'tts-stack'
+顶层键: ['state', 'version'] | state 键数: 1 | 本分片分镜数: 8 ['sb-chapter-001-001', 'sb-chapter-001-002', 'sb-chapter-001-003', 'sb-chapter-001-004', 'sb-chapter-001-005', 'sb-chapter-001-006', 'sb-chapter-001-007', 'sb-chapter-001-008']
+--- 编辑后 vs 改回后:整份分片是否与编辑前逐字节相同 ---
+after-promote.json ≡ after-revert.json(cmp 相同)

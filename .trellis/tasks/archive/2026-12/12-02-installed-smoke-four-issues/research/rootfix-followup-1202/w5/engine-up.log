@@ -1,0 +1,6 @@
+20:22:45 生产 sidecar pid=63990
+20:22:45 引擎现状: http 200 state=stopped running=False port=17001
+20:22:45 启动任务 157509c4609a 已受理,等终态(≤150 秒)
+20:22:59 启动任务终态: {"id": "157509c4609a", "kind": "engine-start", "status": "complete", "progress": 100, "step": "queued", "message": "ComfyUI 引擎已就绪", "error": null, "result": {"port": 17001, "adopted": false, "message": "ComfyUI 引擎已就绪"}, "tail": [], "createdAt": 1796214165730, "updatedAt": 1796214178217}
+20:22:59 状态 {"http": 200, "state": "running", "p17001": true}
+20:22:59 引擎就绪(17001 在听,status=running)

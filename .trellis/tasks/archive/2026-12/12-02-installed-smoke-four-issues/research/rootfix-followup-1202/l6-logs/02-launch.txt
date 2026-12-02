@@ -1,0 +1,29 @@
+=== W4 step3 launch (pre-check + launch) ===
+2026-12-02 13:24:17
+--- pre: asar ---
+3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6  /Applications/漫影工作室.app/Contents/Resources/app.asar
+--- pre: 17001 ---
+rc=1
+--- pre: pgrep 漫影 ---
+rc=1
+--- pre: pgrep ComfyUI ---
+rc=1
+--- pre: 17595 / 9333 ---
+rc=1
+rc=1
+--- launch at 2026-12-02 13:24:28 ---
+cmd: MYSTUDIO_SMOKE_BACKGROUND=1 /Applications/漫影工作室.app/Contents/MacOS/漫影工作室 --remote-debugging-port=9333 --user-data-dir=/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG
+launcher pid: 45049
+cdp page target appeared after ~3s
+--- json/list ---
+[('page', '漫影工作室', 'file:///Applications/%E6%BC%AB%E5%BD%B1%E5%B7%A5%E4%BD%9C%E5%AE%A4.app/Contents/')]
+--- pgrep clone ---
+45049 /Applications/漫影工作室.app/Contents/MacOS/漫影工作室 --remote-debugging-port=9333 --user-data-dir=/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG
+--- 17595 ---
+rc=1
+--- post-launch asar at 2026-12-02 13:24:31 ---
+2026-12-02 13:04:38 286472685
+3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6  /Applications/漫影工作室.app/Contents/Resources/app.asar
+--- app-stdout.log (head) ---
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/c984d5f3-3f9b-4390-a378-0035b77e2e52

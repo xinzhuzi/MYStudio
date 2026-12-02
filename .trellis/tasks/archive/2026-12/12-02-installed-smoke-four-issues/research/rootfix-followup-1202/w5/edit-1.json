@@ -1,0 +1,14 @@
+{
+ "edit": "1",
+ "prompt": "保持版式不变：左侧仍是头肩特写，右侧仍是同一人物的正、侧、背三幅全身图；面部、墨黑长发与发髻、灰褐色粗布旧衣、腰带、腰间葫芦与草药、鞋、姿势与透明底全部保持原样。把三幅全身图里左臂的前臂和手去掉：左臂只保留到上臂，上臂末端是缠着渗出暗红血渍的白布断端，断端以下是空的，左侧袖管空瘪地垂落；右臂与右手保持原样。",
+ "promptChars": 154,
+ "elapsedSec": 1294.0,
+ "pngBytes": 8895498,
+ "pngSha256": "18bbacaa6f0f0466b5d16ca235c41bd0a23bee1af79bef99e5debb50ffb781b4",
+ "width": 3833,
+ "height": 2152,
+ "colorType": 6,
+ "reference": "/Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/w5/edit-ref-768.jpg",
+ "referenceOf": "/Users/zhengbingjin/Project/IP/MA/three-artifacts/duanbi-frontview-1202/cand-1.png",
+ "finishedAt": "2026-12-02 23:11:29"
+}

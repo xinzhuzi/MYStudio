@@ -1,0 +1,41 @@
+=== W4 step1 / W2 step1 pre-readings (before launching app) ===
+2026-12-02 13:15:52
+--- asar ---
+2026-12-02 13:04:38 286472685 /Applications/漫影工作室.app/Contents/Resources/app.asar
+3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6  /Applications/漫影工作室.app/Contents/Resources/app.asar
+--- 17001 ---
+rc=1
+--- pgrep 漫影 ---
+rc=1
+--- pgrep ComfyUI ---
+rc=1
+--- 17595 ---
+rc=1
+--- 9333 ---
+rc=1
+--- engine input dir ---
+IN=/Users/zhengbingjin/Project/IP/漫影工作室/comfyui/input
+     504
+my-shot lines: 39  my-asset lines: 465
+e0c6aac68c23516f0c659b744e045c8c78c593f94f4cf5e16d693bbf4c5972d3  /Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/l6-engine-input-before.txt
+diff vs 12:49 baseline rc=0
+--- remote-engine.json ---
+ls: /Users/zhengbingjin/Library/Application Support/漫影工作室/comfyui/remote-engine.json: No such file or directory
+rc=1
+--- A1 production manifest ---
+2026-12-01 23:43:28 5950313 /Users/zhengbingjin/Project/IP/MA/store/studio-workflow/manifest.json
+1b5e7f785730cd45a4fd8ad73fc69052e83d23631439f44dca52c256bf6e84b8  /Users/zhengbingjin/Project/IP/MA/store/studio-workflow/manifest.json
+--- N1 names ---
+   12404
+155ce8b87917f7e654e7f51957d4591a1b937ca8031c5ae5f6a3b1c81a24d113  /Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/manifest-names-before.txt
+--- audit ---
+存盘: /Users/zhengbingjin/Project/IP/MA/store/studio-workflow | 应用未在驾
+对照快照: /Volumes/郑冰津/MA/快照/20261202-131313-human-approve-post
+清单登记 12404 | 盘上实际 12404 | 登记了但文件不在 0 | 盘上有但未登记 0
+结论: 一致
+audit rc=0
+--- t0 ---
+1796188553 2026-12-02 13:15:53 /Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/t0
+--- newer than t0 in production studio-workflow (expect 0) ---
+       0
+2026-12-02 13:15:53

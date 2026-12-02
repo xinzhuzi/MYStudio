@@ -1,0 +1,175 @@
+=== W3 第二轮 开工前读数 + 收件箱挪存  2026-12-02 18:49:52 ===
+--- 装机包指纹(前) ---
+2026-12-02 13:04:38 286472685 /Applications/漫影工作室.app/Contents/Resources/app.asar
+3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6  /Applications/漫影工作室.app/Contents/Resources/app.asar
+--- 端口(应全空) ---
+port 17001:
+  rc=0
+port 17595:
+  rc=0
+port 9333:
+  rc=0
+--- 漫影进程(按可执行路径) ---
+(以上为空 = 无)
+--- 命令行带克隆路径的进程(上一轮留下的克隆应用进程?) ---
+(以上为空 = 无,不需要结束任何进程)
+--- ComfyUI|comfyui 原样命中 ---
+(以上为空 = 无)
+--- remote-engine.json ---
+ls: /Users/zhengbingjin/Library/Application Support/漫影工作室/comfyui/remote-engine.json: No such file or directory
+--- 在用输入目录 mtime 基线 ---
+inputDir=/Users/zhengbingjin/Project/IP/漫影工作室/comfyui/input
+行数 504  sha256 e0c6aac68c23516f0c659b744e045c8c78c593f94f4cf5e16d693bbf4c5972d3
+与上一轮基线(w3/engine-input-before.txt)diff:
+  (diff 为空)
+--- 生产清单哈希 A1(只读) ---
+1b5e7f785730cd45a4fd8ad73fc69052e83d23631439f44dca52c256bf6e84b8  /Users/zhengbingjin/Project/IP/MA/store/studio-workflow/manifest.json
+2026-12-01 23:43:28 5950313
+--- git status ---
+行数 17
+ M .trellis/tasks/12-01-stage-canvas-phase3-migration/prd.md
+ M .trellis/tasks/12-01-stage-canvas-phase3-migration/task.json
+ M docs/错题集/Agent运维错题集.md
+ M docs/错题集/README.md
+ M docs/错题集/作图错题集.md
+?? hyperframes-worker.cjs
+?? index.cjs
+?? index.html
+?? main-workbench-export-Ct_YzqDe.cjs
+?? remotion-browser-worker-service-BKxlgizq.cjs
+?? remotion-browser-worker.cjs
+?? remotion-render-output-DDhvFnKP.cjs
+?? remotion-render-worker.cjs
+?? timing-CwrcyBho.cjs
+?? transition-policy-DeC5rYSU.cjs
+?? uncaught-exception-guard-CYsp40vI.cjs
+?? video-workflow-CNJXjO6d.cjs
+HEAD dfb248178 2026-12-02 17:01:05 feat(stage-ui): 第三期 R8(T4)——画布内预看成片:统一壳铺满+原生 video+当前版/上一版切换(版本清单三源并集只读+独立媒体桥会话+宿主暂存独立槽;主会话 1202 当场裁定口径)
+--- 克隆诊断文件 ---
+行数 110
+16:{"timestamp":"2026-12-02T04:54:41.932Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+33:{"timestamp":"2026-12-02T05:31:08.759Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+50:{"timestamp":"2026-12-02T05:47:34.174Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+77:{"timestamp":"2026-12-02T06:25:45.143Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+92:{"timestamp":"2026-12-02T08:25:32.746Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+105:{"timestamp":"2026-12-02T08:37:19.816Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"killed","exitCode":15}}
+--- 克隆 sidecar 日志 ---
+total 5552
+drwxr-xr-x  9 zhengbingjin  staff      288 Dec  2 16:33 .
+drwxr-xr-x  4 zhengbingjin  staff      128 Dec  2 12:51 ..
+-rw-r--r--  1 zhengbingjin  staff  2111866 Dec  2 12:55 image-gen-20261202-125125.log
+-rw-r--r--  1 zhengbingjin  staff   706322 Dec  2 13:38 image-gen-20261202-132443.log
+-rw-r--r--  1 zhengbingjin  staff     2693 Dec  2 13:53 image-gen-20261202-134628.log
+-rw-r--r--  1 zhengbingjin  staff      381 Dec  2 14:23 image-gen-20261202-142256.log
+-rw-r--r--  1 zhengbingjin  staff     2193 Dec  2 14:25 image-gen-20261202-142520.log
+-rw-r--r--  1 zhengbingjin  staff     2057 Dec  2 16:25 image-gen-20261202-162509.log
+-rw-r--r--  1 zhengbingjin  staff      381 Dec  2 16:37 image-gen-20261202-163318.log
+--- 克隆存盘里记的阶段 ---
+total 11176
+drwxr-xr-x    17 zhengbingjin  staff      544 Dec  2 16:25 .
+drwxr-xr-x    15 zhengbingjin  staff      480 Dec  2 16:25 ..
+-rw-r--r--     1 zhengbingjin  staff     4223 Dec  2 12:51 README.md
+-rw-r--r--     1 zhengbingjin  staff   473671 Dec  2 12:54 agent-runs-002-d57cfc65.json
+-rw-r--r--     1 zhengbingjin  staff   514011 Dec  2 12:54 agent-runs-003-2221a229.json
+-rw-r--r--     1 zhengbingjin  staff   518551 Dec  2 12:54 agent-runs-004-2ea9741a.json
+-rw-r--r--     1 zhengbingjin  staff   358836 Dec  2 12:54 agent-runs-005-1e780a97.json
+-rw-r--r--     1 zhengbingjin  staff  2352088 Dec  2 12:51 agent-runs-7b4902e0.json
+-rw-r--r--     1 zhengbingjin  staff   487268 Dec  2 12:54 agent-runs-e5a08c2d.json
+-rw-r--r--     1 zhengbingjin  staff   211486 Dec  2 12:54 assets-versions-2b96d2f1.json
+drwxr-xr-x  4127 zhengbingjin  staff   132064 Dec  2 12:51 chapters
+-rw-r--r--     1 zhengbingjin  staff    17234 Dec  2 12:54 core-7406c5c6.json
+-rw-r--r--     1 zhengbingjin  staff    17236 Dec  2 12:51 core-d58a511e.json
+-rw-r--r--     1 zhengbingjin  staff    17075 Dec  2 12:54 image-workflows-shared-001-8a2c2c7c.json
+-rw-r--r--     1 zhengbingjin  staff   656799 Dec  2 12:51 manifest.json
+-rw-r--r--     1 zhengbingjin  staff    57353 Dec  2 16:25 materials-fbf4659a.json
+-rw-r--r--     1 zhengbingjin  staff     3214 Dec  2 12:54 video-candidates-shared-001-c15a94e9.json
+=== 挪存前:收件箱 ===
+total 90288
+drwxr-xr-x  5 zhengbingjin  staff       160 Dec  2 13:31 .
+drwxr-xr-x  8 zhengbingjin  staff       256 Dec  2 16:25 ..
+-rw-r--r--  1 zhengbingjin  staff        13 Dec  2 13:31 .sequence.json
+-rw-r--r--  1 zhengbingjin  staff  26587646 Dec  2 13:31 00000001.json
+-rw-r--r--  1 zhengbingjin  staff  19630134 Dec  2 13:31 00000002.json
+a863127e5315d63fae7182d03ee93671aaf01005bceb28c47a525bdccda8260e  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/comfyui/bridge-inbox/00000001.json
+5a7630d9c7ede99957131f58ad80565e91df5ff9c9ecc88b34de5963f9b98416  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/comfyui/bridge-inbox/00000002.json
+af0343023c8a712b456d1955e28d5edc9d24b93c94de1473e6e19fd6b17476f7  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/comfyui/bridge-inbox/.sequence.json
+sequence 内容: {"lastId": 2}
+
+=== 补:端口 lsof 自身退出码(上面那段的 rc 是管道里 cut 的,不作数)  18:50:09 ===
+port 17001 lsof rc=1 (1 = 无监听)
+port 17595 lsof rc=1 (1 = 无监听)
+port 9333 lsof rc=1 (1 = 无监听)
+
+=== 挪存(移动,不删除)  2026-12-02 18:50:10 ===
+mkdir /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/inbox-hold
+mkdir rc=0
+mv 00000001.json 00000002.json → inbox-hold/
+mv rc=0
+--- 挪存后:收件箱 ---
+total 8
+drwxr-xr-x  3 zhengbingjin  staff   96 Dec  2 18:50 .
+drwxr-xr-x  8 zhengbingjin  staff  256 Dec  2 16:25 ..
+-rw-r--r--  1 zhengbingjin  staff   13 Dec  2 13:31 .sequence.json
+--- 挪存后:inbox-hold ---
+total 90280
+drwxr-xr-x   4 zhengbingjin  staff       128 Dec  2 18:50 .
+drwx------  14 zhengbingjin  staff       448 Dec  2 18:50 ..
+-rw-r--r--   1 zhengbingjin  staff  26587646 Dec  2 13:31 00000001.json
+-rw-r--r--   1 zhengbingjin  staff  19630134 Dec  2 13:31 00000002.json
+--- 哈希对拍(应与挪存前相同)---
+a863127e5315d63fae7182d03ee93671aaf01005bceb28c47a525bdccda8260e  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/inbox-hold/00000001.json
+5a7630d9c7ede99957131f58ad80565e91df5ff9c9ecc88b34de5963f9b98416  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/inbox-hold/00000002.json
+af0343023c8a712b456d1955e28d5edc9d24b93c94de1473e6e19fd6b17476f7  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/comfyui/bridge-inbox/.sequence.json
+sequence 内容(应不变): {"lastId": 2}
+
+=== 格 E 前置:两条放回收件箱(拷贝放回,inbox-hold 留底;原路径原名)  2026-12-02 19:16:48 ===
+起前硬前置:
+3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6  /Applications/漫影工作室.app/Contents/Resources/app.asar
+port 17001 lsof rc=1
+port 17595 lsof rc=1
+port 9333 lsof rc=1
+(漫影进程:以上为空 = 无)
+(克隆路径进程:以上为空 = 无)
+--- 放回前:收件箱 ---
+total 8
+drwxr-xr-x  3 zhengbingjin  staff   96 Dec  2 18:50 .
+drwxr-xr-x  8 zhengbingjin  staff  256 Dec  2 19:16 ..
+-rw-r--r--  1 zhengbingjin  staff   13 Dec  2 13:31 .sequence.json
+--- 留底件哈希 ---
+a863127e5315d63fae7182d03ee93671aaf01005bceb28c47a525bdccda8260e  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/inbox-hold/00000001.json
+5a7630d9c7ede99957131f58ad80565e91df5ff9c9ecc88b34de5963f9b98416  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/inbox-hold/00000002.json
+cp 1 rc=0
+cp 2 rc=0
+--- 放回后:收件箱 ---
+total 90288
+drwxr-xr-x  5 zhengbingjin  staff       160 Dec  2 19:16 .
+drwxr-xr-x  8 zhengbingjin  staff       256 Dec  2 19:16 ..
+-rw-r--r--  1 zhengbingjin  staff        13 Dec  2 13:31 .sequence.json
+-rw-r--r--  1 zhengbingjin  staff  26587646 Dec  2 13:31 00000001.json
+-rw-r--r--  1 zhengbingjin  staff  19630134 Dec  2 13:31 00000002.json
+--- 放回件哈希(应与留底件、与 18:50 挪存前相同)---
+a863127e5315d63fae7182d03ee93671aaf01005bceb28c47a525bdccda8260e  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/comfyui/bridge-inbox/00000001.json
+5a7630d9c7ede99957131f58ad80565e91df5ff9c9ecc88b34de5963f9b98416  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/comfyui/bridge-inbox/00000002.json
+af0343023c8a712b456d1955e28d5edc9d24b93c94de1473e6e19fd6b17476f7  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/comfyui/bridge-inbox/.sequence.json
+sequence 内容: {"lastId": 2}
+
+=== 格 E′(驱动里的格名 E2)前置:两条再拷贝放回收件箱  2026-12-02 19:21:40 ===
+背景: 格 E(落点 workbench)里应用已把两条落账并 ack(收件箱被应用清空);E′ 要在分镜阶段页上测「风暴下取回 46 MB」,故再从 inbox-hold 拷贝放回。
+起前硬前置:
+3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6  /Applications/漫影工作室.app/Contents/Resources/app.asar
+port 17001 lsof rc=1
+port 17595 lsof rc=1
+port 9333 lsof rc=1
+(漫影进程:以上为空 = 无)
+(克隆路径进程:以上为空 = 无)
+cp 1 rc=0
+cp 2 rc=0
+total 90288
+drwxr-xr-x  5 zhengbingjin  staff       160 Dec  2 19:21 .
+drwxr-xr-x  8 zhengbingjin  staff       256 Dec  2 19:18 ..
+-rw-r--r--  1 zhengbingjin  staff        13 Dec  2 19:17 .sequence.json
+-rw-r--r--  1 zhengbingjin  staff  26587646 Dec  2 13:31 00000001.json
+-rw-r--r--  1 zhengbingjin  staff  19630134 Dec  2 13:31 00000002.json
+a863127e5315d63fae7182d03ee93671aaf01005bceb28c47a525bdccda8260e  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/comfyui/bridge-inbox/00000001.json
+5a7630d9c7ede99957131f58ad80565e91df5ff9c9ecc88b34de5963f9b98416  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/comfyui/bridge-inbox/00000002.json
+sequence 内容: {"lastId": 2}

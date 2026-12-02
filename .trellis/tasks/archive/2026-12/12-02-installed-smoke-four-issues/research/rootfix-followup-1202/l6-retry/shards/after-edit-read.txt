@@ -1,0 +1,24 @@
+read_at: 2026-12-02 22:36:09
+store: /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-4wVKss/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/studio-workflow
+manifest.version: 11 | registered shards: 10350 | manifest sha256: 98d26be1ea164427a2338ee74cbf7d737387b299008cece0cf01dde2ecba0d33
+sb-chapter-001-008 occurrences in registered storyboard shards: 1
+shard: chapters/chapter-001/storyboards-001-6afe63f3.json
+  file: bytes=491522 mtime=2026-12-02 22:36:08 sha256=802048c1342b991869b627cd73e84221635598962c3f67c9c71ed11784c58bc6
+  outputVersion = 25
+  h3DurationUs = 7323688
+  h3AudioPolicy = "full"
+  audioMix = "tts-stack"
+  mediaRef = {"kind": "video", "path": "project-file://49dce4c1-64b1-42de-85c2-9f266698aec4/remotion/outputs/shots/chapter-001/sb-chapter-001-008/h3/full_v2_1796222153336.mp4"}
+  videoReview = {"candidateId": "h3-sb-chapter-001-008-2", "checklist": {"dialogueAligned": true, "handsNormal": true, "noFakeText": true, "offscreenNoTalkingMouth": true, "peopleCountCorrect": true, "propsCountCorrect": true}, "contentSha256": "5e68b5c20be60571fce98475627fadf257244569313322876fd3cb57e05cefb1", "reviewedAt": 1796222163622, "status": "approved", "videoPath": "project-file://49dce4c1-64b1-42de-85c2-9f266698aec4/remotion/outputs/shots/chapter-001/sb-chapter-001-008/h3/full_v2_1796222153336.mp4"}
+  videoReview FourFields:
+    status = "approved"
+    contentSha256 = "5e68b5c20be60571fce98475627fadf257244569313322876fd3cb57e05cefb1"
+    videoPath = "project-file://49dce4c1-64b1-42de-85c2-9f266698aec4/remotion/outputs/shots/chapter-001/sb-chapter-001-008/h3/full_v2_1796222153336.mp4"
+    reviewedAt = 1796222163622
+  videoReview allKeys: ['candidateId', 'checklist', 'contentSha256', 'reviewedAt', 'status', 'videoPath']
+cand[video-candidates-shared-001-26fb6f64.json]: {"createdAt": 1796222157531, "filePath": "project-file://49dce4c1-64b1-42de-85c2-9f266698aec4/remotion/outputs/shots/chapter-001/sb-chapter-001-008/h3/full_v2_1796222153336.mp4", "id": "h3-sb-chapter-001-008-2", "meta": {"bridgeItemId": 1, "contentSha256": "5e68b5c20be60571fce98475627fadf257244569313322876fd3cb57e05cefb1", "humanReview": {"checklist": {"dialogueAligned": true, "handsNormal": true, "noFakeText": true, "offscreenNoTalkingMouth": true, "peopleCountCorrect": true, "propsCountCorrect": true}, "reasons": [], "reviewedAt": 1796222163622, "status": "approved"}, "landingDurationUs": 7323688, "machineCheck": {"checkedAt": 1796222157700, "decodable": true, "expectedFrameCount": 175, "frameCount": 175, "frameCountEstimated": false, "hasAudio": true, "issues": [], "status": "passed"}, "originProjectId": "49dce4c1-64b1-42de-85c2-9f266698aec4", "policy": "full", "storyboardId": "sb-chapter-001-008"}, "outputVersion": 1, "provider": "h3-comfyui", "sourceFingerprint": "{\"filePath\":\"project-file://49dce4c1-64b1-42de-85c2-9f266698aec4/remotion/outputs/shots/chapter-001/sb-chapter-001-008/h3/full_v2_1796222153336.mp4\",\"provider\":\"h3-comfyui\",\"trackId\":\"\"}", "stale": false, "state": "ready", "trackId": ""}
+cand[video-candidates-shared-001-26fb6f64.json]: {"createdAt": 1796222158246, "filePath": "project-file://49dce4c1-64b1-42de-85c2-9f266698aec4/remotion/outputs/shots/chapter-001/sb-chapter-001-008/h3/full_v3_1796222153517.mp4", "id": "h3-sb-chapter-001-008-3", "meta": {"bridgeItemId": 2, "contentSha256": "804a7f0b3f3089a2425d2dfe6d20af1adca6ee376b1a5c97e6bb3873bbef2517", "landingDurationUs": 7323688, "machineCheck": {"checkedAt": 1796222158408, "decodable": true, "expectedFrameCount": 175, "frameCount": 175, "frameCountEstimated": false, "hasAudio": true, "issues": [], "status": "passed"}, "originProjectId": "49dce4c1-64b1-42de-85c2-9f266698aec4", "policy": "full", "storyboardId": "sb-chapter-001-008"}, "outputVersion": 1, "provider": "h3-comfyui", "sourceFingerprint": "{\"filePath\":\"project-file://49dce4c1-64b1-42de-85c2-9f266698aec4/remotion/outputs/shots/chapter-001/sb-chapter-001-008/h3/full_v3_1796222153517.mp4\",\"provider\":\"h3-comfyui\",\"trackId\":\"\"}", "stale": false, "state": "pending-review", "trackId": ""}
+S08 candidates in registered video-candidates shards: 2
+on-disk chapter-001 storyboard shards: 3 -> ['storyboards-001-6afe63f3.json', 'storyboards-002-c52fe1ea.json', 'storyboards-003-bbffd83e.json']
+unregistered (on disk but not in manifest): []
+copied: /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-4wVKss/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/studio-workflow/chapters/chapter-001/storyboards-001-6afe63f3.json -> /Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/l6-retry/shards/after-edit.json (sha256 src=802048c1342b991869b627cd73e84221635598962c3f67c9c71ed11784c58bc6 copy=802048c1342b991869b627cd73e84221635598962c3f67c9c71ed11784c58bc6 same=True)

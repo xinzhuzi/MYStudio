@@ -1,0 +1,34 @@
+
+  {"timestamp":"2026-12-01T14:13:05.138Z","level":"info","category":"runtime","message":"Renderer finished loading","co
+ntext":{"url":"file:///E:/IP/manying-studio/resources/app.asar/out/renderer/renderer/index.html"}}
+  {"timestamp":"2026-12-01T14:13:05.522Z","level":"info","category":"runtime","message":"[App] Startup maintenance star
+ted"}
+  {"timestamp":"2026-12-01T14:13:05.531Z","level":"info","category":"runtime","message":"[App] Startup maintenance fini
+shed","durationMs":9}
+  {"timestamp":"2026-12-01T14:15:42.053Z","level":"warn","category":"runtime","message":"Renderer console message","con
+text":{"consoleLevel":2,"message":{"promptLength":150,"promptHash":"1b6406d7","promptPreview":"[StudioWorkflowShardedSt
+orage] studio-workflow/README.md 与权威模板不一�?md5: 现场=5f834d597d4c44e46465626812f19327 模板=2ec8a0f9c1"
+,"truncated":true},"line":1160,"sourceId":"file:///E:/IP/manying-studio/resources/app.asar/out/renderer/assets/project-
+storage-elABVNbs.js"}}
+  {"timestamp":"2026-12-01T14:15:42.128Z","level":"warn","category":"runtime","message":"Renderer console message","con
+text":{"consoleLevel":2,"message":{"promptLength":138,"promptHash":"dd095b25","promptPreview":"[StudioWorkflowShardedSt
+orage] 项目�?README.md 与权威模板不一�?md5: 现场=fe0a75c6fc4333fbdcec5dfff82c670d 模板=557944eb4e609a94b1
+2bc1","truncated":true},"line":1160,"sourceId":"file:///E:/IP/manying-studio/resources/app.asar/out/renderer/assets/pro
+ject-storage-elABVNbs.js"}}
+  {"timestamp":"2026-12-01T14:15:42.137Z","level":"warn","category":"runtime","message":"Renderer console message","con
+text":{"consoleLevel":2,"message":{"promptLength":142,"promptHash":"f09c032d","promptPreview":"[StudioWorkflowShardedSt
+orage] backups/README.md 与权威模板不一�?md5: 现场=7584fe5f1058dfcfb2c8c66250e19b40 模板=259c09bf229e259b6f"
+,"truncated":true},"line":1160,"sourceId":"file:///E:/IP/manying-studio/resources/app.asar/out/renderer/assets/project-
+storage-elABVNbs.js"}}
+> {"timestamp":"2026-12-01T14:15:56.615Z","level":"error","category":"runtime","message":"Renderer process gone","conte
+xt":{"reason":"crashed","exitCode":-2147483645}}
+  {"timestamp":"2026-12-01T14:28:33.203Z","level":"debug","category":"network","operationId":"tts-http-9827ac8c-aba9-43
+88-b73e-c8f0962c80f0","requestId":"req-8b685baf-a4f0-4906-8d55-b61b6919b938","message":"HTTP request started","context"
+:{"endpointFamily":"tts-runtime","providerName":"Manying Local TTS","method":"GET","baseUrlHost":"127.0.0.1:17593","pat
+hTemplate":"/health"}}
+  {"timestamp":"2026-12-01T14:28:33.215Z","level":"debug","category":"network","operationId":"tts-http-daea8db2-8497-48
+94-9a3d-dda58643dfb2","requestId":"req-77396219-ff15-4025-8564-520fbda23569","message":"HTTP request started","context"
+:{"endpointFamily":"tts-runtime","providerName":"Manying Local TTS","method":"GET","baseUrlHost":"127.0.0.1:17593","pat
+hTemplate":"/health"}}
+
+

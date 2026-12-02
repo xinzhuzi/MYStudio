@@ -1,0 +1,136 @@
+=== 崩溃物读数(只读) 格 B  2026-12-02 16:25:38 ===
+--- diagnostics: 全部 Renderer process gone 行 ---
+16:{"timestamp":"2026-12-02T04:54:41.932Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+33:{"timestamp":"2026-12-02T05:31:08.759Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+50:{"timestamp":"2026-12-02T05:47:34.174Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+77:{"timestamp":"2026-12-02T06:25:45.143Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+92:{"timestamp":"2026-12-02T08:25:32.746Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+--- diagnostics: 本格新增行里第一条 gone 之前的 30 行(各截 260 字)---
+{"timestamp":"2026-12-02T08:25:07.384Z","level":"debug","category":"network","operationId":"tts-http-271b2305-8228-4dd1-a62a-39e0b9efa81e","requestId":"req-886d2706-dcb0-48f4-8ee3-016bec19eb0a","message":"HTTP request started","context":{"endpointFamily":"tts-
+{"timestamp":"2026-12-02T08:25:07.399Z","level":"error","category":"network","operationId":"tts-http-271b2305-8228-4dd1-a62a-39e0b9efa81e","requestId":"req-886d2706-dcb0-48f4-8ee3-016bec19eb0a","message":"HTTP request errored","context":{"endpointFamily":"tts-
+{"timestamp":"2026-12-02T08:25:07.400Z","level":"debug","category":"network","operationId":"tts-http-6a6f6c87-31da-4db1-a85a-0f146617af9a","requestId":"req-41606560-40da-4868-8b5c-20b87596da8e","message":"HTTP request started","context":{"endpointFamily":"tts-
+{"timestamp":"2026-12-02T08:25:07.401Z","level":"error","category":"network","operationId":"tts-http-6a6f6c87-31da-4db1-a85a-0f146617af9a","requestId":"req-41606560-40da-4868-8b5c-20b87596da8e","message":"HTTP request errored","context":{"endpointFamily":"tts-
+{"timestamp":"2026-12-02T08:25:07.966Z","level":"info","category":"runtime","message":"Renderer finished loading","context":{"url":"file:///Applications/%E6%BC%AB%E5%BD%B1%E5%B7%A5%E4%BD%9C%E5%AE%A4.app/Contents/Resources/app.asar/out/renderer/renderer/index.h
+{"timestamp":"2026-12-02T08:25:08.301Z","level":"info","category":"runtime","message":"[App] Startup maintenance started"}
+{"timestamp":"2026-12-02T08:25:08.305Z","level":"info","category":"runtime","message":"[App] Startup maintenance finished","durationMs":5}
+{"timestamp":"2026-12-02T08:25:21.762Z","level":"debug","category":"asset","operationId":"asset-batch-match-48bab55d-4bd1-43ea-a21a-6626d679b303","message":"Asset batch-match started","context":{"type":"role","namesCount":11657,"namesPreview":["独孤剑尘","晏燎","赵四"
+{"timestamp":"2026-12-02T08:25:21.769Z","level":"error","category":"asset","operationId":"asset-batch-match-48bab55d-4bd1-43ea-a21a-6626d679b303","message":"Asset batch-match failed","context":{"type":"role","namesCount":11657,"namesPreview":["独孤剑尘","晏燎","赵四",
+{"timestamp":"2026-12-02T08:25:32.746Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+--- gone 之前按 level/category/message 计数(前 20)---
+2 ('debug', 'network', 'HTTP request started')
+2 ('error', 'network', 'HTTP request errored')
+1 ('info', 'runtime', 'Renderer finished loading')
+1 ('info', 'runtime', '[App] Startup maintenance started')
+1 ('info', 'runtime', '[App] Startup maintenance finished')
+1 ('debug', 'asset', 'Asset batch-match started')
+1 ('error', 'asset', 'Asset batch-match failed')
+CRASH_UTC 2026-12-02T08:25:32.746Z
+--- 克隆里 dmp / Crashpad / Crash Reports(maxdepth 4)---
+(以上为空 = 没有)
+--- 克隆 logs 目录 ---
+/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/logs/sidecars:
+total 5544
+-rw-r--r--  1 zhengbingjin  staff     1905 Dec  2 16:25 image-gen-20261202-162509.log
+-rw-r--r--  1 zhengbingjin  staff     2193 Dec  2 14:25 image-gen-20261202-142520.log
+-rw-r--r--  1 zhengbingjin  staff      381 Dec  2 14:23 image-gen-20261202-142256.log
+-rw-r--r--  1 zhengbingjin  staff     2693 Dec  2 13:53 image-gen-20261202-134628.log
+-rw-r--r--  1 zhengbingjin  staff   706322 Dec  2 13:38 image-gen-20261202-132443.log
+-rw-r--r--  1 zhengbingjin  staff  2111866 Dec  2 12:55 image-gen-20261202-125125.log
+
+/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/logs:
+total 0
+drwxr-xr-x  8 zhengbingjin  staff  256 Dec  2 16:25 sidecars
+drwxr-xr-x  3 zhengbingjin  staff   96 Dec  2 12:51 diagnostics
+--- sidecar 日志崩点前 30 行(崩点 = diagnostics 记 gone 时日志共 29 行)---
+[start] python -m image_gen.main --port 17595 pid=61555
+[out] [image-sidecar] listening on http://127.0.0.1:17595
+[out] [image-sidecar] "GET /health HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/status HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /health HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/status HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/remote HTTP/1.1" 200 -
+[out] [image-sidecar] "POST /comfy/bridge/storyboards HTTP/1.1" 200 -
+[out] [image-sidecar] "POST /comfy/engine/start HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/remote HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/jobs/35c18c053572 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/plugins HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/writebacks?cursor=0&include_image=1 HTTP/1.1" 200 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "GET /comfy/jobs/35c18c053572 HTTP/1.1" 200 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "GET /comfy/engine/status HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/status HTTP/1.1" 200 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+--- 本格 sidecar 日志条数 ---
+lines=29 writebacks=1 ack=0 ref200=0 ref400=13 refOther=0'
+--- 应用 stdout/stderr 里的崩溃原文(app-stdout.log;V8 OOM / E2BIG 行)---
+3:Error occurred in handler for 'assets:batch-match': Error: spawn E2BIG
+15:  code: 'E2BIG',
+18:[61505:1202/162532.363791:ERROR:electron/shell/renderer/oom_stack_trace.cc:148] 
+19:<--- Near heap limit --->
+20:Heap: used=2785.5MB limit=4192.0MB
+22:<--- Last few GCs --->
+27:[61505:1202/162532.426428:ERROR:third_party/blink/renderer/bindings/core/v8/v8_initializer.cc:975] V8 javascript OOM (CALL_AND_RETRY_LAST).
+(app-stdout.log 共 27 行,全文另存本格目录)
+--- 采样器(每秒:gone/diag 行数/sidecar 行数/各进程 RSS)---
+[16:25:08] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=99MB utility#61477=49MB renderer#61505=336MB 
+[16:25:10] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=100MB utility#61477=52MB renderer#61505=421MB main#61555=36MB 
+[16:25:11] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=571MB main#61555=36MB utility#61623=45MB 
+[16:25:12] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=708MB main#61555=36MB utility#61623=45MB 
+[16:25:14] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=899MB main#61555=50MB utility#61623=45MB 
+[16:25:15] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=1487MB main#61555=50MB utility#61623=45MB 
+[16:25:17] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=2117MB main#61555=50MB utility#61623=44MB 
+[16:25:18] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=2187MB main#61555=50MB utility#61623=44MB 
+[16:25:19] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=105MB utility#61477=52MB renderer#61505=2826MB main#61555=50MB utility#61623=44MB 
+[16:25:20] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=123MB utility#61477=52MB renderer#61505=2837MB main#61555=50MB utility#61623=44MB 
+[16:25:22] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=123MB utility#61477=52MB renderer#61505=1507MB main#61555=51MB utility#61623=44MB 
+[16:25:23] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=130MB utility#61477=53MB renderer#61505=2668MB main#61555=296MB utility#61623=44MB 
+[16:25:24] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=121MB utility#61477=53MB renderer#61505=3749MB main#61555=297MB utility#61623=44MB 
+[16:25:26] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=124MB utility#61477=53MB renderer#61505=3875MB main#61555=297MB utility#61623=44MB 
+[16:25:27] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=124MB utility#61477=53MB renderer#61505=4596MB main#61555=298MB utility#61623=44MB 
+[16:25:28] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=120MB utility#61477=53MB renderer#61505=5391MB main#61555=298MB utility#61623=44MB 
+[16:25:30] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=126MB utility#61477=53MB renderer#61505=5756MB main#61555=298MB utility#61623=44MB 
+[16:25:31] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=126MB utility#61477=53MB renderer#61505=6537MB main#61555=299MB utility#61623=44MB 
+[16:25:32] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=126MB utility#61477=53MB main#61505=5842MB main#61555=300MB utility#61623=45MB 
+[16:25:33] SAMP gone=5 diag=92 sc=0 | gpu-process#61476=115MB utility#61477=53MB main#61555=300MB utility#61623=45MB 
+[16:25:35] SAMP gone=5 diag=92 sc=0 | gpu-process#61476=114MB utility#61477=53MB main#61555=300MB utility#61623=45MB 
+[16:25:36] SAMP gone=5 diag=92 sc=0 | gpu-process#61476=114MB utility#61477=53MB main#61555=300MB utility#61623=45MB 
+[16:25:37] SAMP gone=5 diag=92 sc=0 | gpu-process#61476=114MB utility#61477=53MB main#61555=301MB utility#61623=45MB 
+--- 堆/DOM 被动读数(每 2 秒)---
+{"t":"2026-12-02T08:25:09.027Z","cmd":"metrics","jsHeapUsedMB":59,"jsHeapTotalMB":107,"nodes":430,"documents":4,"jsEventListeners":603,"layouts":1,"recalcStyles":1,"taskDurationS":0.001369,"scriptDurationS":0.000055,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T08:25:11.148Z","cmd":"metrics","jsHeapUsedMB":216,"jsHeapTotalMB":255,"nodes":432,"documents":4,"jsEventListeners":7659,"layouts":1,"recalcStyles":1,"taskDurationS":0.001254,"scriptDurationS":0.000036,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T08:25:13.271Z","cmd":"metrics","jsHeapUsedMB":398,"jsHeapTotalMB":445,"nodes":432,"documents":4,"jsEventListeners":12267,"layouts":1,"recalcStyles":1,"taskDurationS":0.001231,"scriptDurationS":0.000046,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T08:25:16.047Z","cmd":"metrics","jsHeapUsedMB":1544,"jsHeapTotalMB":1601,"nodes":444,"documents":4,"jsEventListeners":21235,"layouts":0,"recalcStyles":0,"taskDurationS":0.022616,"scriptDurationS":0.000011,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T08:25:18.172Z","cmd":"metrics","jsHeapUsedMB":1685,"jsHeapTotalMB":1728,"nodes":445,"documents":4,"jsEventListeners":8599,"layouts":0,"recalcStyles":0,"taskDurationS":0.00042,"scriptDurationS":0.000005,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T08:25:20.295Z","cmd":"metrics","jsHeapUsedMB":827,"jsHeapTotalMB":959,"nodes":816,"documents":4,"jsEventListeners":229,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T08:25:22.492Z","cmd":"metrics","jsHeapUsedMB":924,"jsHeapTotalMB":1019,"nodes":942,"documents":4,"jsEventListeners":306,"layouts":0,"recalcStyles":2,"taskDurationS":0.001266,"scriptDurationS":0.000329,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T08:25:29.706Z","cmd":"metrics","jsHeapUsedMB":1819,"jsHeapTotalMB":1977,"nodes":282,"documents":4,"jsEventListeners":195,"layouts":0,"recalcStyles":1,"taskDurationS":0.023539,"scriptDurationS":0.000096,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+--- ~/Library/Logs/DiagnosticReports 最近 10 行 ---
+total 1144
+drwx------  31 zhengbingjin  _analyticsusers     992 Dec  2 12:49 .
+-rw-------@  1 zhengbingjin  _analyticsusers   53376 Dec  2 12:49 proactive_event_tracker-com_apple_Trial-com_apple_triald_2026-12-02-124906_zhengbingjindeMac-Studio.diag
+-rw-------@  1 zhengbingjin  _analyticsusers    1195 Dec  2 11:06 SFA-pcs.json_2026-12-02-110611_zhengbingjindeMac-Studio.diag
+-rw-------@  1 zhengbingjin  _analyticsusers     435 Dec  2 11:06 SFA-networking.json_2026-12-02-110608_zhengbingjindeMac-Studio.diag
+drwxrwx---  27 zhengbingjin  _analyticsusers     864 Dec  2 05:09 Retired
+-rw-------@  1 zhengbingjin  _analyticsusers     466 Dec  1 23:06 SFA-rootNetworking.json_2026-12-01-230622_zhengbingjindeMac-Studio.diag
+-rw-------@  1 zhengbingjin  _analyticsusers     435 Dec  1 23:06 SFA-networking.json_2026-12-01-230622_zhengbingjindeMac-Studio.diag
+-rw-------@  1 zhengbingjin  _analyticsusers     472 Dec  1 23:06 SFA-swtransparency.json_2026-12-01-230620_zhengbingjindeMac-Studio.diag
+-rw-------@  1 zhengbingjin  _analyticsusers   57747 Dec  1 12:48 proactive_event_tracker-com_apple_Trial-com_apple_triald_2026-12-01-124840_zhengbingjindeMac-Studio.diag
+--- 两个 DiagnosticReports 目录里比起应用时刻新的文件 ---
+(以上为空 = 没有)
+--- 系统日志 ReportCrash/crashreporterd [2026-12-02 16:25:27 ~ 2026-12-02 16:25:47](窄谓词)---
+Timestamp                       Thread     Type        Activity             PID    TTL  
+--- 采样器见过的渲染进程(renderer#pid=RSS)--- renderer#61505=1487MB renderer#61505=1507MB renderer#61505=2117MB renderer#61505=2187MB renderer#61505=2668MB renderer#61505=2826MB renderer#61505=2837MB renderer#61505=336MB renderer#61505=3749MB renderer#61505=3875MB renderer#61505=421MB renderer#61505=4596MB renderer#61505=5391MB renderer#61505=571MB renderer#61505=5756MB renderer#61505=6537MB renderer#61505=708MB renderer#61505=899MB 
+--- 系统日志里提到渲染进程 pid 61505 的行 [2026-12-02 16:25:27 ~ 2026-12-02 16:25:47] ---
+2026-12-02 16:25:32.639919+0800 0x507eba9  Default     0x0                  711    0    fontd: (libxpc.dylib) [com.apple.xpc:connection] [0x76e04dcdc0] invalidated because the client process (pid 61505) either cancelled the connection or exited
+2026-12-02 16:25:40.564852+0800 0x507fa87  Default     0x0                  62550  0    log: [com.apple.log:] log run noninteractively, parent: 61383 (zsh), args: '/usr/bin/log' 'show' '--start' '2026-12-02 16:25:27' '--end' '2026-12-02 16:25:47' '--predicate' 'eventMessage CONTAINS '61505''

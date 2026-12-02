@@ -1,0 +1,23 @@
+{
+ "tag": "after",
+ "time": "2026-12-02 21:26:14",
+ "asarSha256_16": "7267be467230668b",
+ "manifestSha256": "ed1154f5ae2189b41fe67e16a3f73d8593cfee2b45877dc0e8917d4b747a19e7",
+ "manifestMtime": "20:10:35",
+ "storeFiles": 12411,
+ "storeBytes": 592831261,
+ "auditExit": 0,
+ "auditTail": [
+  "结论: 一致"
+ ],
+ "snapshots": [
+  "20261202-202820-p3-1202-r15-post | copy | 校验 过 | 文件 12409 | 登记 12404 盘上 12404 登记缺失 0 | 未锁"
+ ],
+ "ports": {
+  "17595": [],
+  "17001": [],
+  "9333": []
+ },
+ "appMainProcs": [],
+ "userIdleSec": 654.9
+}

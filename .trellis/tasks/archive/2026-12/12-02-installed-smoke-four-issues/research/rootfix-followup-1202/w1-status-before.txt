@@ -1,0 +1,34 @@
+ M .trellis/tasks/12-01-stage-canvas-phase3-migration/prd.md
+ M .trellis/tasks/12-01-stage-canvas-phase3-migration/task.json
+ M .trellis/tasks/archive/2026-12/12-01-dialogue-audio-architecture/prd.md
+ M apps/build/scripts/arch-layer-gate-baseline.json
+ M apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.test.tsx
+ M apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx
+ M apps/frontend/components/panels/studio/NativeRemotionStudioHost.tsx
+ M apps/frontend/components/panels/studio/index.tsx
+ M apps/frontend/components/panels/studio/useChapterAutoVideoActions.ts
+ M docs/错题集/Agent运维错题集.md
+ M docs/错题集/README.md
+ M docs/错题集/作图错题集.md
+?? apps/build/scripts/qi21_upscale_canvas_acceptance.mjs
+?? apps/build/scripts/qi21_upscale_gate_migrate.py
+?? apps/build/scripts/qi21_upscale_installed_api_probe.py
+?? apps/build/scripts/qi21_upscale_installed_ui_probe.py
+?? apps/build/scripts/qi21_upscale_postrestart_probe.py
+?? apps/build/scripts/qi21_upscale_windows_acceptance.py
+?? apps/build/scripts/qi21_upscale_windows_i2i_acceptance.py
+?? apps/build/scripts/qi21_upscale_windows_templates.py
+?? apps/build/smoke/smoke-focus.test.mjs
+?? docs/comfyui-kb/参考_提示词工程/大熊H3提示词解析/transcripts/
+?? hyperframes-worker.cjs
+?? index.cjs
+?? index.html
+?? main-workbench-export-Ct_YzqDe.cjs
+?? remotion-browser-worker-service-BKxlgizq.cjs
+?? remotion-browser-worker.cjs
+?? remotion-render-output-DDhvFnKP.cjs
+?? remotion-render-worker.cjs
+?? timing-CwrcyBho.cjs
+?? transition-policy-DeC5rYSU.cjs
+?? uncaught-exception-guard-CYsp40vI.cjs
+?? video-workflow-CNJXjO6d.cjs

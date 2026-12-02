@@ -1,0 +1,77 @@
+=== W3 第二轮收尾读数  2026-12-02 19:26:05 ===
+--- 克隆应用进程(命令行带 --user-data-dir=<克隆> 的主进程;任意位置带克隆路径的进程)---
+(以上为空 = 无)
+(以上为空 = 无;本条命令自己不含克隆路径字面量以外的东西)
+--- 漫影主进程/Helper(按可执行路径)---
+(以上为空 = 无)
+--- 驱动脚本进程 ---
+(以上为空 = 无)
+--- 端口 ---
+port 17595 lsof rc=1 (1 = 无监听)
+port 9333 lsof rc=1 (1 = 无监听)
+port 17001 lsof rc=1 (1 = 无监听)
+--- 装机包指纹(收尾)---
+2026-12-02 13:04:38 286472685
+3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6  /Applications/漫影工作室.app/Contents/Resources/app.asar
+--- 生产清单哈希 A1(只读;L6 记的是 1b5e7f78…)---
+1b5e7f785730cd45a4fd8ad73fc69052e83d23631439f44dca52c256bf6e84b8  /Users/zhengbingjin/Project/IP/MA/store/studio-workflow/manifest.json
+--- 生产存盘 -newer t0(L6 的 t0,13:15:53)---
+4
+--- 整个 IP/MA/store -newer t0 ---
+4
+--- 在用输入目录 mtime(与开工前基线对拍)---
+行数 504
+diff rc=0 (0 = 无差)
+--- remote-engine.json ---
+ls: /Users/zhengbingjin/Library/Application Support/漫影工作室/comfyui/remote-engine.json: No such file or directory
+--- 克隆收件箱最终状态 ---
+/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/comfyui/bridge-inbox/:
+total 8
+drwxr-xr-x  3 zhengbingjin  staff   96 Dec  2 19:21 .
+drwxr-xr-x  8 zhengbingjin  staff  256 Dec  2 19:23 ..
+-rw-r--r--  1 zhengbingjin  staff   13 Dec  2 19:21 .sequence.json
+
+/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/inbox-hold/:
+total 90280
+drwxr-xr-x   4 zhengbingjin  staff       128 Dec  2 18:50 .
+drwx------  14 zhengbingjin  staff       448 Dec  2 19:23 ..
+-rw-r--r--   1 zhengbingjin  staff  26587646 Dec  2 13:31 00000001.json
+-rw-r--r--   1 zhengbingjin  staff  19630134 Dec  2 13:31 00000002.json
+sequence: {"lastId": 2}
+a863127e5315d63fae7182d03ee93671aaf01005bceb28c47a525bdccda8260e  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/inbox-hold/00000001.json
+5a7630d9c7ede99957131f58ad80565e91df5ff9c9ecc88b34de5963f9b98416  /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/inbox-hold/00000002.json
+--- 克隆存盘记的阶段(登记的 core 分片)---
+core-d58a511e.json 19:22:00 workflowStage= storyboard | 顶层键: ['activeChapterId', 'episodeOutlines', 'eventGraph', 'projectMemoryRecords', 'sceneSegments', 'seriesBible', 'sourceBible', 'workflowConfig']
+--- 克隆标记 ---
+-rw-r--r--  1 zhengbingjin  staff  28 Dec  2 12:51 /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/.mystudio-smoke-keep-clone
+--- 克隆 diagnostics 最终 ---
+     209
+16:{"timestamp":"2026-12-02T04:54:41.932Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+33:{"timestamp":"2026-12-02T05:31:08.759Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+50:{"timestamp":"2026-12-02T05:47:34.174Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+77:{"timestamp":"2026-12-02T06:25:45.143Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+92:{"timestamp":"2026-12-02T08:25:32.746Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+105:{"timestamp":"2026-12-02T08:37:19.816Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"killed","exitCode":15}}
+134:{"timestamp":"2026-12-02T11:02:20.942Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+--- 系统崩溃报告目录里比起应用以来(18:50)新的文件 ---
+(以上为空 = 没有)
+--- 克隆里 dmp / Crashpad ---
+(以上为空 = 没有)
+--- git status 对拍 ---
+diff rc=0 (0 = 与开工前相同,17 行)
+HEAD dfb248178 2026-12-02 17:01:05
+
+=== store_snapshot_guard.py audit  2026-12-02 19:28:35 ===
+命令: python3 -I -B /Users/zhengbingjin/Project/Github/MYStudio/apps/build/scripts/store_snapshot_guard.py audit
+存盘: /Users/zhengbingjin/Project/IP/MA/store/studio-workflow | 应用未在驾
+对照快照: /Volumes/郑冰津/MA/快照/20261202-191951-fix-1201-s16-pre
+清单登记 12404 | 盘上实际 12404 | 登记了但文件不在 0 | 盘上有但未登记 0
+结论: 一致
+AUDIT_EXIT=0
+
+=== 归拢  2026-12-02 19:28:54 ===
+final/diagnostics-final.jsonl 209 行 sha256 ce15eb55ff7890a0b86732b28ec5bc72bdc6f87c95f55ac490aeb1a9150036d5
+源件 209 行 sha256 ce15eb55ff7890a0b86732b28ec5bc72bdc6f87c95f55ac490aeb1a9150036d5
+--- 生产存盘外部写入的因果(只读) ---
+audit 对照快照: /Volumes/郑冰津/MA/快照/20261202-191951-fix-1201-s16-pre(别的会话 19:19:51 拍的写前快照);IP/MA/backups/store 下 19:20 后新增 32 件;19:25:59 与 19:27:27 两次改写 chapters/chapter-001/storyboards-002-278b5f72.json。
+本会话 19:23:38 之后没有起过任何应用,19:24:3x–19:26:04 之间没跑任何命令;本会话没有写 /Users/zhengbingjin/Project/IP/MA 的任何文件。

@@ -1,0 +1,26 @@
+ M .trellis/tasks/12-01-stage-canvas-phase3-migration/prd.md
+ M .trellis/tasks/12-01-stage-canvas-phase3-migration/task.json
+ M apps/backend/comfyui/bridge_actions.py
+ M apps/backend/comfyui/my_nodes/web/stage-node.js
+ M apps/backend/comfyui/tests/test_bridge_actions.py
+ M apps/backend/image_gen/server.py
+ M apps/frontend/components/panels/studio/useWorkflowNodeEditor.test.tsx
+ M apps/frontend/components/panels/studio/useWorkflowNodeEditor.ts
+ M docs/错题集/Agent运维错题集.md
+ M docs/错题集/README.md
+?? apps/backend/comfyui/my_nodes/web/stage-ui/doc.js
+?? apps/backend/comfyui/my_nodes/web/stage-ui/doc.test.mjs
+?? apps/frontend/lib/studio/workflow-node-document-text.test.ts
+?? apps/frontend/lib/studio/workflow-node-document-text.ts
+?? hyperframes-worker.cjs
+?? index.cjs
+?? index.html
+?? main-workbench-export-Ct_YzqDe.cjs
+?? remotion-browser-worker-service-BKxlgizq.cjs
+?? remotion-browser-worker.cjs
+?? remotion-render-output-DDhvFnKP.cjs
+?? remotion-render-worker.cjs
+?? timing-CwrcyBho.cjs
+?? transition-policy-DeC5rYSU.cjs
+?? uncaught-exception-guard-CYsp40vI.cjs
+?? video-workflow-CNJXjO6d.cjs

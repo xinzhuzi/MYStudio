@@ -1,0 +1,39 @@
+[21:27:21] ════ W2 4a 重放开始  2026-12-02 21:27:21  驱动 pid 28665 ════
+[21:27:21] ── 硬前置(起应用前)──
+[21:27:22]    装机包指纹(前): 2026-12-02 19:36:44 286496683 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a
+[21:27:22]    pgrep ComfyUI|comfyui 原样命中 0 行,均非引擎
+[21:27:23]    17001/17595/9333 无监听;无漫影/ComfyUI 进程;remote-engine.json(生产/克隆)不存在;输入目录基线 505 行
+[21:27:23]    diagnostics: diagnostics-2026-12-02.jsonl 209 行,gone=7;sidecar 日志 13 份
+[21:27:23]    克隆收件箱(未 ack 的回写项): (空=无)
+[21:27:23] ── 起应用(后台模式,窗口不显示;只停首页)──
+[21:27:23]    2026-12-02 21:27:23 起;克隆主进程 PID 28734
+[21:27:24]    page target 出现(起后约 1 秒): [('page', '漫影工作室')]
+[21:27:25]    装机包指纹(起后): 2026-12-02 19:36:44 286496683 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a(与前相同)
+[21:27:25] ── 预热(页内求值:setup + 轮询 status 到 running;每次调用 25 秒闹钟、页内最多等 20 秒,最多 4 次)──
+[21:27:25]    prewarm(第 1 次成) → {"running":true,"setupStage":"ready","ms":612}
+[21:27:26]    sidecar 日志 image-gen-20261202-212725.log(3 行);17595 监听: [python3.1 28821;];17001 监听行数: 0
+[21:27:26] ── 确认停在首页(DOM 域读数,零求值;不进项目、不挂工作流面板)──
+[21:27:26]    首页落点 rc=0: {"t":"2026-12-02T13:27:26.550Z","cmd":"snap","stage":null,"present":{".studio-sidebar":true,"[data-workflow-orb]":true,".dashboard-project-card":true},"sent":{"DOM":5,"Input":0}}
+[21:27:26] ── 取令牌(页内 localImageToken();只记长度)──
+[21:27:26]    令牌已取: len=36
+[21:27:26] ── W2 第 4a 重放(两条 curl;照计划原文,令牌经 -H 传入、不落盘不打印)──
+png bytes=132 md5=5537c1bd277668ccd7383c6a4c20c0da
+[21:27:26]    探针图: 64x64 纯色 PNG(base64 177 字符): iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAS0lEQVR42u3PQQkAAAgAsetfWiP4FgYrsKZeS0BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEDgsqnc8OJg6Ln3AAAAAElFTkSuQmCC
+[21:27:26]    请求体(不含令牌)已存 request-1.json(221 字节)/ request-2.json(192 字节)
+[21:27:26]    #1(带 name=w2-replay-probe.png) 发出时刻 21:27:26 http=400 curl_rc=0 应答 185 字节: {"error": {"message": "参考图上传失败(引擎不可达或拒收):<urlopen error [Errno 61] Connection refused>;请确认引擎在运行", "code": "comfy-op-error"}, "status": 400}
+[21:27:26]    #2(对照,不带 name)       发出时刻 21:27:26 http=400 curl_rc=0 应答 112 字节: {"error": {"message": "参考图上传缺少 name/imageB64", "code": "bridge-reference-invalid"}, "status": 400}
+[21:27:26] ── 结束克隆应用主进程 28734(TERM)──
+[21:27:26]    起杀前登记的主进程子孙 pid: 28746 28747 28776 28821
+[21:27:27]    主进程 28734 已退(不在)
+[21:27:28]    收摊: 17595 监听 [];9333 监听 [];17001 监听 [];漫影进程 0 个;命令行带克隆路径的进程 0 个
+[21:27:28] ── 收尾读数(应用已退)──
+[21:27:28]    装机包指纹(收尾): 2026-12-02 19:36:44 286496683 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a (与本段开工相同)
+[21:27:28]    在用输入目录 /Users/zhengbingjin/Project/IP/漫影工作室/comfyui/input:mtime 505 行,与本段开工前 diff 为空
+[21:27:28]    假名件是否落进在用输入目录: ls: /Users/zhengbingjin/Project/IP/漫影工作室/comfyui/input/w2-replay-probe.png: No such file or directory
+[21:27:29]    端口: 17001 [] 17595 [] 9333 [];漫影进程 0 个;命令行带克隆路径的进程 0 个
+[21:27:29]    diagnostics: 221 行(本段新增 12 行),gone=7
+[21:27:29]    本段 sidecar 日志 image-gen-20261202-212725.log: 8 行;bridge/reference 访问行:
+      4:[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+      5:[out] [image-sidecar] "POST /comfy/bridge/reference HTTP/1.1" 400 -
+[21:27:29]    已把本段 sidecar 日志拷到 /Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/w2-replay/image-gen-20261202-212725.log(8 行)
+[21:27:29] ════ W2 4a 重放结束  2026-12-02 21:27:29  http1=400 http2=400 ════

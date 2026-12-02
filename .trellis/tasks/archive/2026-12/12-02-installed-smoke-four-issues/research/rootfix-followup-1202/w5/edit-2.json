@@ -1,0 +1,14 @@
+{
+ "edit": "2",
+ "prompt": "保持版式不变：左侧仍是头肩特写，右侧仍是同一人物的正、侧、背三幅全身图；面部、墨黑长发与发髻、灰褐色粗布旧衣、腰带、腰间葫芦与草药、鞋、姿势与透明底全部保持原样。他只有一只手，就是拿草药的那只。正视图（中间那幅全身图）里，画面右边那条手臂是断臂：从肩膀往下只画到上臂的一半，上臂末端是缠着渗出暗红血渍的白布断端；断端下面没有前臂也没有手，只剩空瘪的袖管垂到腰间，袖口里面是空的。画面左边那条手臂完好，手里拿着草药。背视图（最右那幅）保持原样：画面左边那条手臂只到上臂为止，没有前臂和手，画面右边的手里拿着草药。",
+ "promptChars": 255,
+ "elapsedSec": 1244.3,
+ "pngBytes": 7994516,
+ "pngSha256": "f3405646c6c1524dd78813e6fd8628e5eabc25d8f19a7f0a6da86845659b2a42",
+ "width": 3833,
+ "height": 2152,
+ "colorType": 6,
+ "reference": "/Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/w5/edit-ref-2-768.jpg",
+ "referenceOf": "/Users/zhengbingjin/Project/IP/MA/three-artifacts/duanbi-frontview-1202/edit-1.png",
+ "finishedAt": "2026-12-02 23:36:59"
+}

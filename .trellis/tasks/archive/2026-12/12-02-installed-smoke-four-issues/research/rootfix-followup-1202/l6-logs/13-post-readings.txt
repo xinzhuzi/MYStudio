@@ -1,0 +1,33 @@
+=== W4 step13 post readings (clone main process still alive, renderer crashed twice)  2026-12-02 13:52:10 ===
+--- package fingerprint after both sessions ---
+2026-12-02 13:04:38 286472685 /Applications/漫影工作室.app/Contents/Resources/app.asar
+3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6  /Applications/漫影工作室.app/Contents/Resources/app.asar
+--- [13.1] production manifest hash (A1 = 1b5e7f785730cd45a4fd8ad73fc69052e83d23631439f44dca52c256bf6e84b8) ---
+2026-12-01 23:43:28 5950313
+1b5e7f785730cd45a4fd8ad73fc69052e83d23631439f44dca52c256bf6e84b8  /Users/zhengbingjin/Project/IP/MA/store/studio-workflow/manifest.json
+--- [13.2] registered names vs N1 ---
+   12404
+diff rc=0 (0 = 登记名集合逐行相同)
+155ce8b87917f7e654e7f51957d4591a1b937ca8031c5ae5f6a3b1c81a24d113  /Users/zhengbi
+155ce8b87917f7e654e7f51957d4591a1b937ca8031c5ae5f6a3b1c81a24d113  /Users/zhengbi
+--- [13.3] audit (clone main process still up → 预期印「应用在驾」) ---
+存盘: /Users/zhengbingjin/Project/IP/MA/store/studio-workflow | 应用在驾
+对照快照: /Volumes/郑冰津/MA/快照/20261202-131313-human-approve-post
+清单登记 12404 | 盘上实际 12404 | 登记了但文件不在 0 | 盘上有但未登记 0
+结论: 一致
+audit rc=0
+--- [13.4] files newer than t0 under production studio-workflow (expect 0) ---
+       0
+--- [13.4b] files newer than t0 under whole production store (supplementary) ---
+count:        0
+--- [13.5] engine in-use input dir mtimes vs baseline ---
+IN=/Users/zhengbingjin/Project/IP/漫影工作室/comfyui/input
+     504
+diff rc=0 (0 = 与起应用前基线无差)
+diff vs 12:49 baseline rc=0
+w2-replay/probe or other new files in IN newer than t0:
+count:        0
+--- [13.6] 17001 / clone procs ---
+17001 rc=1
+comfy rc=1
+2026-12-02 13:52:12

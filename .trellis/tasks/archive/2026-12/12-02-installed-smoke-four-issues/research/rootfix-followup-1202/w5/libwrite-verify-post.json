@@ -1,0 +1,20 @@
+{
+ "time": "2026-12-02 23:43:22",
+ "charactersShaAfterAppLaunchQuit": "c0e6fb9eb4efcefdec37aec454398d6b98f8e6ebf430048ce4bfbcbc8bbcbfb8",
+ "charactersUnchangedByApp": true,
+ "storeFiles": [
+  27839,
+  27839
+ ],
+ "manifestSha": "ed1154f5ae2189b41fe67e16a3f73d8593cfee2b45877dc0e8917d4b747a19e7",
+ "audit": [
+  "结论: 一致"
+ ],
+ "auditExit": 0,
+ "ports": {
+  "17595": [],
+  "17001": [],
+  "9333": []
+ },
+ "appMainProcs": []
+}

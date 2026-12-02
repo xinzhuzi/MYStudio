@@ -1,0 +1,425 @@
+=== 崩溃物读数(只读) 格 C  2026-12-02 19:10:52 ===
+--- diagnostics: 全部 Renderer process gone 行 ---
+16:{"timestamp":"2026-12-02T04:54:41.932Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+33:{"timestamp":"2026-12-02T05:31:08.759Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+50:{"timestamp":"2026-12-02T05:47:34.174Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+77:{"timestamp":"2026-12-02T06:25:45.143Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+92:{"timestamp":"2026-12-02T08:25:32.746Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+105:{"timestamp":"2026-12-02T08:37:19.816Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"killed","exitCode":15}}
+134:{"timestamp":"2026-12-02T11:02:20.942Z","level":"error","category":"runtime","message":"Renderer process gone","context":{"reason":"crashed","exitCode":5}}
+--- diagnostics: 本格新增行里第一条 gone 之前的 30 行(各截 260 字)---
+(本格新增行里没有 gone;打印本格最后 15 行)
+{"timestamp":"2026-12-02T11:05:49.246Z","level":"debug","category":"network","operationId":"tts-http-d0c719aa-0464-4d56-8bf5-61c95d226f4c","requestId":"req-9f0d505f-bcdc-4c8e-a184-c1e5fa18ced3","message":"HTTP request started","context":{"endpointFamily":"tts-
+{"timestamp":"2026-12-02T11:05:49.259Z","level":"debug","category":"network","operationId":"tts-http-d7a390f9-d6c5-40b6-b26f-50cc1ae723e5","requestId":"req-1615b4ec-0356-441c-baee-05ea2f3a7130","message":"HTTP request started","context":{"endpointFamily":"tts-
+{"timestamp":"2026-12-02T11:05:49.263Z","level":"error","category":"network","operationId":"tts-http-d7a390f9-d6c5-40b6-b26f-50cc1ae723e5","requestId":"req-1615b4ec-0356-441c-baee-05ea2f3a7130","message":"HTTP request errored","context":{"endpointFamily":"tts-
+{"timestamp":"2026-12-02T11:05:49.258Z","level":"error","category":"network","operationId":"tts-http-d0c719aa-0464-4d56-8bf5-61c95d226f4c","requestId":"req-9f0d505f-bcdc-4c8e-a184-c1e5fa18ced3","message":"HTTP request errored","context":{"endpointFamily":"tts-
+{"timestamp":"2026-12-02T11:05:49.850Z","level":"info","category":"runtime","message":"Renderer finished loading","context":{"url":"file:///Applications/%E6%BC%AB%E5%BD%B1%E5%B7%A5%E4%BD%9C%E5%AE%A4.app/Contents/Resources/app.asar/out/renderer/renderer/index.h
+{"timestamp":"2026-12-02T11:05:50.182Z","level":"info","category":"runtime","message":"[App] Startup maintenance started"}
+{"timestamp":"2026-12-02T11:05:50.187Z","level":"info","category":"runtime","message":"[App] Startup maintenance finished","durationMs":5}
+--- 克隆里 dmp / Crashpad / Crash Reports(maxdepth 4)---
+(以上为空 = 没有)
+--- 克隆 logs 目录 ---
+/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/logs/sidecars:
+total 20600
+-rw-r--r--  1 zhengbingjin  staff      228 Dec  2 19:05 image-gen-20261202-190550.log
+-rw-r--r--  1 zhengbingjin  staff  3920815 Dec  2 19:02 image-gen-20261202-185702.log
+-rw-r--r--  1 zhengbingjin  staff  3775675 Dec  2 18:55 image-gen-20261202-185043.log
+-rw-r--r--  1 zhengbingjin  staff      381 Dec  2 16:37 image-gen-20261202-163318.log
+-rw-r--r--  1 zhengbingjin  staff     2057 Dec  2 16:25 image-gen-20261202-162509.log
+-rw-r--r--  1 zhengbingjin  staff     2193 Dec  2 14:25 image-gen-20261202-142520.log
+-rw-r--r--  1 zhengbingjin  staff      381 Dec  2 14:23 image-gen-20261202-142256.log
+-rw-r--r--  1 zhengbingjin  staff     2693 Dec  2 13:53 image-gen-20261202-134628.log
+-rw-r--r--  1 zhengbingjin  staff   706322 Dec  2 13:38 image-gen-20261202-132443.log
+-rw-r--r--  1 zhengbingjin  staff  2111866 Dec  2 12:55 image-gen-20261202-125125.log
+
+/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/logs:
+total 0
+drwxr-xr-x  12 zhengbingjin  staff  384 Dec  2 19:05 sidecars
+drwxr-xr-x   3 zhengbingjin  staff   96 Dec  2 12:51 diagnostics
+--- 本格 sidecar 日志条数 ---
+lines=4 writebacks=0 ack=0 ref200=0 ref400=0 refOther=0'
+--- 应用 stdout/stderr 里的崩溃原文(app-stdout.log;V8 OOM / E2BIG 行)---
+(app-stdout.log 共 2 行,全文另存本格目录)
+--- 采样器(每秒:gone/diag 行数/sidecar 行数/各进程 RSS)---
+[19:05:50] SAMP gone=7 diag=146 sc=20261202-185702.log:57636 | gpu-process#6534=99MB utility#6535=49MB renderer#6580=320MB 
+[19:05:52] SAMP gone=7 diag=146 sc=20261202-190550.log:3 | gpu-process#6534=99MB utility#6535=49MB renderer#6580=412MB main#6633=36MB 
+[19:05:53] SAMP gone=7 diag=146 sc=20261202-190550.log:3 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=544MB main#6633=36MB 
+[19:05:54] SAMP gone=7 diag=146 sc=20261202-190550.log:3 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=642MB main#6633=36MB 
+[19:05:56] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=99MB utility#6535=52MB renderer#6580=716MB main#6633=51MB 
+[19:05:57] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1748MB main#6633=51MB 
+[19:05:58] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1748MB main#6633=51MB 
+[19:05:59] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1749MB main#6633=51MB 
+[19:06:01] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1755MB main#6633=51MB 
+[19:06:02] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1770MB main#6633=51MB 
+[19:06:03] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1791MB main#6633=51MB 
+[19:06:05] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=99MB utility#6535=52MB renderer#6580=1808MB main#6633=51MB 
+[19:06:06] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=99MB utility#6535=52MB renderer#6580=1428MB main#6633=51MB 
+[19:06:07] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1445MB main#6633=51MB 
+[19:06:09] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=99MB utility#6535=52MB renderer#6580=1462MB main#6633=51MB 
+[19:06:10] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=99MB utility#6535=52MB renderer#6580=1480MB main#6633=51MB 
+[19:06:11] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1502MB main#6633=51MB 
+[19:06:13] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1138MB main#6633=51MB 
+[19:06:14] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1139MB main#6633=51MB 
+[19:06:15] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1140MB main#6633=51MB 
+[19:06:17] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1141MB main#6633=51MB 
+[19:06:18] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1135MB main#6633=51MB 
+[19:06:20] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1137MB main#6633=51MB 
+[19:06:21] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=1138MB main#6633=51MB 
+[19:06:22] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:06:24] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:06:25] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:06:26] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:06:28] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:06:29] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:06:30] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:06:32] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:06:33] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:06:34] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:06:36] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:06:37] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:06:38] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:06:40] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:06:41] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:06:42] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:06:44] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:06:45] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:06:46] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:06:48] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:06:49] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:06:50] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:06:52] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:06:53] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:06:54] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:06:56] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:06:57] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=891MB main#6633=51MB 
+[19:06:58] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:07:00] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:07:01] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:07:02] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=892MB main#6633=51MB 
+[19:07:03] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:07:05] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:06] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:07:07] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:07:09] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:07:10] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:11] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:07:13] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:07:14] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:07:15] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:17] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:07:18] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:07:19] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:07:21] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:07:22] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:24] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:25] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:07:26] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:07:27] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:29] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:30] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:07:31] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:07:33] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:07:34] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:07:35] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:37] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:07:38] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:07:39] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:41] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:07:42] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:07:43] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:07:45] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:46] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:07:47] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:07:49] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:07:50] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:07:52] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:53] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:07:54] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:07:56] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:07:57] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:07:58] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:08:00] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:08:01] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:08:02] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:08:04] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:08:05] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=892MB main#6633=51MB 
+[19:08:06] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=100MB utility#6535=52MB renderer#6580=895MB main#6633=51MB 
+[19:08:07] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=891MB main#6633=51MB 
+[19:08:09] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=891MB main#6633=51MB 
+[19:08:10] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=893MB main#6633=51MB 
+[19:08:11] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=894MB main#6633=51MB 
+[19:08:13] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:08:14] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=891MB main#6633=51MB 
+[19:08:15] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=892MB main#6633=51MB 
+[19:08:17] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=893MB main#6633=51MB 
+[19:08:18] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=893MB main#6633=51MB 
+[19:08:19] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:08:21] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:08:22] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:08:24] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:08:25] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:08:26] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:08:28] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:08:29] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:08:30] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:08:32] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:08:33] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:08:34] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:08:36] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:08:37] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:08:38] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:08:40] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:08:41] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:08:42] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:08:44] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:08:45] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:08:46] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:08:48] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:08:49] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:08:50] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:08:52] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:08:53] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:08:55] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:08:56] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:08:57] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:08:59] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:09:00] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:09:01] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:03] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:09:04] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:09:05] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:09:07] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:08] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:09] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:09:11] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:09:12] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:09:13] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:09:15] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:16] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:09:17] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:09:19] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:09:20] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:21] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:09:23] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=890MB main#6633=51MB 
+[19:09:24] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:09:26] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:09:27] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:28] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:09:30] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:09:31] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:09:32] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:34] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:09:35] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:09:36] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:09:38] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:09:39] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:41] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:09:42] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:09:43] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:09:45] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:46] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:47] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:09:49] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:09:50] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:51] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:53] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:09:54] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:09:56] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:57] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:09:58] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:00] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:10:01] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:02] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:10:04] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:05] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:10:06] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:08] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:10:09] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:10] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:10:12] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:13] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:10:14] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:16] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:10:17] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:18] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=885MB main#6633=51MB 
+[19:10:20] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:21] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:10:22] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:24] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:25] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:10:27] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:28] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:10:29] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:31] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:32] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:10:33] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:35] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:36] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:37] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:39] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:40] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:41] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:43] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:44] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:45] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:47] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=889MB main#6633=51MB 
+[19:10:48] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=886MB main#6633=51MB 
+[19:10:49] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=887MB main#6633=51MB 
+[19:10:51] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+[19:10:52] SAMP gone=7 diag=146 sc=20261202-190550.log:4 | gpu-process#6534=101MB utility#6535=52MB renderer#6580=888MB main#6633=51MB 
+--- 堆/DOM 被动读数(每 2 秒)---
+{"t":"2026-12-02T11:05:50.698Z","cmd":"metrics","jsHeapUsedMB":58,"jsHeapTotalMB":104,"nodes":430,"documents":4,"jsEventListeners":3398,"layouts":1,"recalcStyles":2,"taskDurationS":0.002662,"scriptDurationS":0.000843,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:05:52.829Z","cmd":"metrics","jsHeapUsedMB":183,"jsHeapTotalMB":245,"nodes":430,"documents":4,"jsEventListeners":6745,"layouts":0,"recalcStyles":0,"taskDurationS":0.000417,"scriptDurationS":0.000003,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:05:54.949Z","cmd":"metrics","jsHeapUsedMB":322,"jsHeapTotalMB":376,"nodes":430,"documents":4,"jsEventListeners":5473,"layouts":0,"recalcStyles":0,"taskDurationS":0.000289,"scriptDurationS":0.000001,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:05:57.088Z","cmd":"metrics","jsHeapUsedMB":845,"jsHeapTotalMB":998,"nodes":442,"documents":4,"jsEventListeners":10365,"layouts":0,"recalcStyles":0,"taskDurationS":0.005424,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:05:59.211Z","cmd":"metrics","jsHeapUsedMB":862,"jsHeapTotalMB":998,"nodes":442,"documents":4,"jsEventListeners":187,"layouts":0,"recalcStyles":0,"taskDurationS":0.00002,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:01.347Z","cmd":"metrics","jsHeapUsedMB":854,"jsHeapTotalMB":998,"nodes":443,"documents":4,"jsEventListeners":197,"layouts":0,"recalcStyles":0,"taskDurationS":0.000015,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:03.489Z","cmd":"metrics","jsHeapUsedMB":869,"jsHeapTotalMB":998,"nodes":443,"documents":4,"jsEventListeners":197,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:05.603Z","cmd":"metrics","jsHeapUsedMB":884,"jsHeapTotalMB":1009,"nodes":443,"documents":4,"jsEventListeners":197,"layouts":0,"recalcStyles":1,"taskDurationS":0.000899,"scriptDurationS":0.00078,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:07.729Z","cmd":"metrics","jsHeapUsedMB":873,"jsHeapTotalMB":1011,"nodes":443,"documents":4,"jsEventListeners":197,"layouts":0,"recalcStyles":0,"taskDurationS":0.000015,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:09.851Z","cmd":"metrics","jsHeapUsedMB":888,"jsHeapTotalMB":1011,"nodes":443,"documents":4,"jsEventListeners":197,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:11.966Z","cmd":"metrics","jsHeapUsedMB":879,"jsHeapTotalMB":1011,"nodes":443,"documents":4,"jsEventListeners":197,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:14.107Z","cmd":"metrics","jsHeapUsedMB":345,"jsHeapTotalMB":418,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:16.230Z","cmd":"metrics","jsHeapUsedMB":362,"jsHeapTotalMB":418,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:18.465Z","cmd":"metrics","jsHeapUsedMB":335,"jsHeapTotalMB":404,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:20.627Z","cmd":"metrics","jsHeapUsedMB":352,"jsHeapTotalMB":404,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:22.749Z","cmd":"metrics","jsHeapUsedMB":344,"jsHeapTotalMB":404,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:24.881Z","cmd":"metrics","jsHeapUsedMB":340,"jsHeapTotalMB":403,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:27.007Z","cmd":"metrics","jsHeapUsedMB":357,"jsHeapTotalMB":403,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:29.142Z","cmd":"metrics","jsHeapUsedMB":330,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:31.258Z","cmd":"metrics","jsHeapUsedMB":346,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:33.397Z","cmd":"metrics","jsHeapUsedMB":363,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:35.523Z","cmd":"metrics","jsHeapUsedMB":334,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000008,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:37.643Z","cmd":"metrics","jsHeapUsedMB":350,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:39.781Z","cmd":"metrics","jsHeapUsedMB":340,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000011,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:41.904Z","cmd":"metrics","jsHeapUsedMB":339,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000015,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:44.050Z","cmd":"metrics","jsHeapUsedMB":356,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:46.195Z","cmd":"metrics","jsHeapUsedMB":348,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":2,"taskDurationS":0.001912,"scriptDurationS":0.000962,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:48.318Z","cmd":"metrics","jsHeapUsedMB":345,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.000582,"scriptDurationS":0.00004,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:50.438Z","cmd":"metrics","jsHeapUsedMB":363,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:52.564Z","cmd":"metrics","jsHeapUsedMB":336,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.00001,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:54.709Z","cmd":"metrics","jsHeapUsedMB":354,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:56.853Z","cmd":"metrics","jsHeapUsedMB":348,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.000458,"scriptDurationS":0.000021,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:06:58.972Z","cmd":"metrics","jsHeapUsedMB":344,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:01.106Z","cmd":"metrics","jsHeapUsedMB":363,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:03.235Z","cmd":"metrics","jsHeapUsedMB":332,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:05.370Z","cmd":"metrics","jsHeapUsedMB":351,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":1,"taskDurationS":0.000196,"scriptDurationS":0.00004,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:07.507Z","cmd":"metrics","jsHeapUsedMB":345,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:09.627Z","cmd":"metrics","jsHeapUsedMB":340,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.000565,"scriptDurationS":0.000028,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:11.772Z","cmd":"metrics","jsHeapUsedMB":358,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000008,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:13.911Z","cmd":"metrics","jsHeapUsedMB":351,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":1,"taskDurationS":0.000861,"scriptDurationS":0.000763,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:16.037Z","cmd":"metrics","jsHeapUsedMB":347,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000018,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:18.172Z","cmd":"metrics","jsHeapUsedMB":339,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000654,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:20.308Z","cmd":"metrics","jsHeapUsedMB":335,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000011,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:22.450Z","cmd":"metrics","jsHeapUsedMB":352,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000004,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:24.585Z","cmd":"metrics","jsHeapUsedMB":342,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.00063,"scriptDurationS":0.000033,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:26.709Z","cmd":"metrics","jsHeapUsedMB":341,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000047,"scriptDurationS":0.000006,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:28.854Z","cmd":"metrics","jsHeapUsedMB":357,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:30.973Z","cmd":"metrics","jsHeapUsedMB":331,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:33.098Z","cmd":"metrics","jsHeapUsedMB":349,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:35.238Z","cmd":"metrics","jsHeapUsedMB":341,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.00005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:37.359Z","cmd":"metrics","jsHeapUsedMB":336,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000012,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:39.499Z","cmd":"metrics","jsHeapUsedMB":354,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000004,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:41.631Z","cmd":"metrics","jsHeapUsedMB":345,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:43.774Z","cmd":"metrics","jsHeapUsedMB":340,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000008,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:45.913Z","cmd":"metrics","jsHeapUsedMB":357,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:48.027Z","cmd":"metrics","jsHeapUsedMB":330,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:50.211Z","cmd":"metrics","jsHeapUsedMB":348,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.000711,"scriptDurationS":0.000042,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:52.356Z","cmd":"metrics","jsHeapUsedMB":364,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:54.498Z","cmd":"metrics","jsHeapUsedMB":338,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:56.630Z","cmd":"metrics","jsHeapUsedMB":355,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:07:58.770Z","cmd":"metrics","jsHeapUsedMB":347,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:00.908Z","cmd":"metrics","jsHeapUsedMB":343,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:03.031Z","cmd":"metrics","jsHeapUsedMB":360,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:05.169Z","cmd":"metrics","jsHeapUsedMB":353,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.000364,"scriptDurationS":0.00002,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:07.296Z","cmd":"metrics","jsHeapUsedMB":331,"jsHeapTotalMB":405,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000004,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:09.416Z","cmd":"metrics","jsHeapUsedMB":349,"jsHeapTotalMB":405,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:11.555Z","cmd":"metrics","jsHeapUsedMB":342,"jsHeapTotalMB":405,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:13.689Z","cmd":"metrics","jsHeapUsedMB":335,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000012,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:15.827Z","cmd":"metrics","jsHeapUsedMB":353,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000049,"scriptDurationS":0.000009,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:17.974Z","cmd":"metrics","jsHeapUsedMB":346,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:20.089Z","cmd":"metrics","jsHeapUsedMB":339,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000008,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:22.245Z","cmd":"metrics","jsHeapUsedMB":355,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":2,"taskDurationS":0.001846,"scriptDurationS":0.000807,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:24.374Z","cmd":"metrics","jsHeapUsedMB":344,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:26.519Z","cmd":"metrics","jsHeapUsedMB":337,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000056,"scriptDurationS":0.000009,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:28.658Z","cmd":"metrics","jsHeapUsedMB":352,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000008,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:30.792Z","cmd":"metrics","jsHeapUsedMB":341,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000008,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:32.916Z","cmd":"metrics","jsHeapUsedMB":341,"jsHeapTotalMB":400,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000012,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:35.039Z","cmd":"metrics","jsHeapUsedMB":356,"jsHeapTotalMB":400,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:37.158Z","cmd":"metrics","jsHeapUsedMB":330,"jsHeapTotalMB":400,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:39.284Z","cmd":"metrics","jsHeapUsedMB":347,"jsHeapTotalMB":400,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000008,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:41.412Z","cmd":"metrics","jsHeapUsedMB":363,"jsHeapTotalMB":400,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:43.545Z","cmd":"metrics","jsHeapUsedMB":336,"jsHeapTotalMB":400,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.000593,"scriptDurationS":0.00003,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:45.676Z","cmd":"metrics","jsHeapUsedMB":353,"jsHeapTotalMB":400,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000009,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:47.796Z","cmd":"metrics","jsHeapUsedMB":345,"jsHeapTotalMB":400,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:49.920Z","cmd":"metrics","jsHeapUsedMB":341,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000018,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:52.056Z","cmd":"metrics","jsHeapUsedMB":359,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:54.183Z","cmd":"metrics","jsHeapUsedMB":351,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:56.325Z","cmd":"metrics","jsHeapUsedMB":344,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:08:58.457Z","cmd":"metrics","jsHeapUsedMB":361,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:00.581Z","cmd":"metrics","jsHeapUsedMB":331,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:02.716Z","cmd":"metrics","jsHeapUsedMB":349,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:04.839Z","cmd":"metrics","jsHeapUsedMB":341,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000004,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:06.973Z","cmd":"metrics","jsHeapUsedMB":335,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:09.106Z","cmd":"metrics","jsHeapUsedMB":353,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:11.231Z","cmd":"metrics","jsHeapUsedMB":344,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:13.369Z","cmd":"metrics","jsHeapUsedMB":340,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:15.494Z","cmd":"metrics","jsHeapUsedMB":356,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:17.631Z","cmd":"metrics","jsHeapUsedMB":347,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:19.764Z","cmd":"metrics","jsHeapUsedMB":340,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:21.900Z","cmd":"metrics","jsHeapUsedMB":356,"jsHeapTotalMB":402,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:24.031Z","cmd":"metrics","jsHeapUsedMB":329,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:26.164Z","cmd":"metrics","jsHeapUsedMB":345,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:28.301Z","cmd":"metrics","jsHeapUsedMB":361,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:30.429Z","cmd":"metrics","jsHeapUsedMB":333,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.0007,"scriptDurationS":0.000039,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:32.566Z","cmd":"metrics","jsHeapUsedMB":350,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:34.697Z","cmd":"metrics","jsHeapUsedMB":341,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:36.904Z","cmd":"metrics","jsHeapUsedMB":340,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000016,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:39.080Z","cmd":"metrics","jsHeapUsedMB":358,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:41.206Z","cmd":"metrics","jsHeapUsedMB":330,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000011,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:43.344Z","cmd":"metrics","jsHeapUsedMB":347,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.000768,"scriptDurationS":0.000041,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:45.472Z","cmd":"metrics","jsHeapUsedMB":363,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000009,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:47.611Z","cmd":"metrics","jsHeapUsedMB":335,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.000633,"scriptDurationS":0.00003,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:49.749Z","cmd":"metrics","jsHeapUsedMB":352,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000004,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:51.880Z","cmd":"metrics","jsHeapUsedMB":344,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000004,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:54.074Z","cmd":"metrics","jsHeapUsedMB":342,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:56.215Z","cmd":"metrics","jsHeapUsedMB":361,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:09:58.347Z","cmd":"metrics","jsHeapUsedMB":334,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.00001,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:00.474Z","cmd":"metrics","jsHeapUsedMB":352,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:02.607Z","cmd":"metrics","jsHeapUsedMB":345,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:04.739Z","cmd":"metrics","jsHeapUsedMB":345,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:06.875Z","cmd":"metrics","jsHeapUsedMB":363,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000008,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:09.016Z","cmd":"metrics","jsHeapUsedMB":337,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:11.141Z","cmd":"metrics","jsHeapUsedMB":355,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:13.281Z","cmd":"metrics","jsHeapUsedMB":347,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:15.411Z","cmd":"metrics","jsHeapUsedMB":346,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.000541,"scriptDurationS":0.000046,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:17.553Z","cmd":"metrics","jsHeapUsedMB":339,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:19.691Z","cmd":"metrics","jsHeapUsedMB":336,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:21.816Z","cmd":"metrics","jsHeapUsedMB":355,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:23.945Z","cmd":"metrics","jsHeapUsedMB":348,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000019,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:26.073Z","cmd":"metrics","jsHeapUsedMB":342,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:28.190Z","cmd":"metrics","jsHeapUsedMB":361,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:30.319Z","cmd":"metrics","jsHeapUsedMB":333,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:32.461Z","cmd":"metrics","jsHeapUsedMB":351,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000007,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:34.595Z","cmd":"metrics","jsHeapUsedMB":342,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":1,"taskDurationS":0.000565,"scriptDurationS":0.000027,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:36.726Z","cmd":"metrics","jsHeapUsedMB":339,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:38.863Z","cmd":"metrics","jsHeapUsedMB":355,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":1,"recalcStyles":2,"taskDurationS":0.001932,"scriptDurationS":0.000889,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:40.994Z","cmd":"metrics","jsHeapUsedMB":345,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000056,"scriptDurationS":0.00001,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:43.138Z","cmd":"metrics","jsHeapUsedMB":343,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000008,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:45.275Z","cmd":"metrics","jsHeapUsedMB":359,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:47.392Z","cmd":"metrics","jsHeapUsedMB":330,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000006,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:49.533Z","cmd":"metrics","jsHeapUsedMB":347,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000005,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+{"t":"2026-12-02T11:10:51.660Z","cmd":"metrics","jsHeapUsedMB":339,"jsHeapTotalMB":401,"nodes":430,"documents":4,"jsEventListeners":173,"layouts":0,"recalcStyles":0,"taskDurationS":0.000004,"scriptDurationS":0,"sent":{"DOM":0,"Input":0,"Performance":null,"Memory":null}}
+--- ~/Library/Logs/DiagnosticReports 最近 10 行 ---
+total 1056
+drwx------  30 zhengbingjin  _analyticsusers     960 Dec  2 17:06 .
+-rw-------@  1 zhengbingjin  _analyticsusers   53376 Dec  2 12:49 proactive_event_tracker-com_apple_Trial-com_apple_triald_2026-12-02-124906_zhengbingjindeMac-Studio.diag
+-rw-------@  1 zhengbingjin  _analyticsusers    1195 Dec  2 11:06 SFA-pcs.json_2026-12-02-110611_zhengbingjindeMac-Studio.diag
+-rw-------@  1 zhengbingjin  _analyticsusers     435 Dec  2 11:06 SFA-networking.json_2026-12-02-110608_zhengbingjindeMac-Studio.diag
+drwxrwx---  27 zhengbingjin  _analyticsusers     864 Dec  2 05:09 Retired
+-rw-------@  1 zhengbingjin  _analyticsusers     466 Dec  1 23:06 SFA-rootNetworking.json_2026-12-01-230622_zhengbingjindeMac-Studio.diag
+-rw-------@  1 zhengbingjin  _analyticsusers     435 Dec  1 23:06 SFA-networking.json_2026-12-01-230622_zhengbingjindeMac-Studio.diag
+-rw-------@  1 zhengbingjin  _analyticsusers     472 Dec  1 23:06 SFA-swtransparency.json_2026-12-01-230620_zhengbingjindeMac-Studio.diag
+-rw-------@  1 zhengbingjin  _analyticsusers   57747 Dec  1 12:48 proactive_event_tracker-com_apple_Trial-com_apple_triald_2026-12-01-124840_zhengbingjindeMac-Studio.diag
+--- 两个 DiagnosticReports 目录里比起应用时刻新的文件 ---
+(以上为空 = 没有)

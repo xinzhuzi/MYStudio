@@ -1,0 +1,6 @@
+19:50:26 生产 sidecar pid=33256(令牌已取,不记录)
+20:11:15 候选 1(应用默认固定指令)完成 1248.5 秒 3833x2152 颜色类型=RGBA 原片 9571798 字节 → /Users/zhengbingjin/Project/IP/MA/three-artifacts/duanbi-frontview-1202/raw/cand-1.png
+20:20:33 候选 2 失败: HTTP None RemoteDisconnected('Remote end closed connection without response')
+20:20:34 候选 3 失败: HTTP None UnicodeEncodeError('latin-1', 'Bearer 17595 上没有监听的 sidecar 进程', 13, 19, 'ordinal not in range(256)')
+20:20:34 候选 4 失败: HTTP None UnicodeEncodeError('latin-1', 'Bearer 17595 上没有监听的 sidecar 进程', 13, 19, 'ordinal not in range(256)')
+20:20:34 出图结束;没出成: ['2', '3', '4']

@@ -1,0 +1,5 @@
+20:23:11 生产 sidecar pid=63990(令牌已取,不记录)
+20:44:00 候选 2(固定指令 + 素材库主体句)完成 1248.7 秒 3833x2152 颜色类型=RGBA 原片 10000036 字节 → /Users/zhengbingjin/Project/IP/MA/three-artifacts/duanbi-frontview-1202/raw/cand-2.png
+21:04:46 候选 3(固定指令 + 断臂位置强调)完成 1245.0 秒 3833x2152 颜色类型=RGBA 原片 9532312 字节 → /Users/zhengbingjin/Project/IP/MA/three-artifacts/duanbi-frontview-1202/raw/cand-3.png
+21:25:12 候选 4(固定指令 + 面容发型衣着强调)完成 1225.4 秒 3833x2152 颜色类型=RGBA 原片 9051801 字节 → /Users/zhengbingjin/Project/IP/MA/three-artifacts/duanbi-frontview-1202/raw/cand-4.png
+21:25:12 出图结束;没出成: 无

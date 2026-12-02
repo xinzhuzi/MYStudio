@@ -1,0 +1,13 @@
+# l6-retry 克隆出处(1202 rootfix-followup;W4 第 2 步「留克隆那一跑」的重做——旧克隆 msLYUG 已于 21:31 被主会话删除)
+clone: /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-4wVKss
+保留标记: /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-4wVKss/.mystudio-smoke-keep-clone(在场,28 字节,2026-12-02 22:11:30 建)
+装机包: /Applications/漫影工作室.app/Contents/Resources/app.asar  mtime=2026-12-02 19:36:44  bytes=286496683
+包指纹(跑前 2026-12-02 22:11:26): 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a
+包指纹(跑后 2026-12-02 22:16:04): 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a
+两次相同 → 本段读数只对这一个包成立(与 W3 分格、L6 前两次用的 3eb1eab8… 不是同一个包)。
+冒烟命令: cd /Users/zhengbingjin/Project/Github/MYStudio/apps && MYSTUDIO_SMOKE_KEEP_CLONE=1 MYSTUDIO_SMOKE_APP_BIN=/Applications/漫影工作室.app/Contents/MacOS/漫影工作室 npm run smoke:workflow:background:project
+起跑 2026-12-02 22:11:26;结束 2026-12-02 22:16:04;退出码 1(预期内:约 245 秒超时,smoke.log)
+smoke.log 第 25092 行 terminated smoke app: pid=89013;第 25093、25096 行 clone kept
+出口钩子照例抹掉了克隆自己的 comfyui/remote-image-token.txt 与 Chromium/(第 25094、25095 行)
+应用已退核对(22:17:38): 无漫影进程;17001、17595、9333 均无监听
+输出日志: /Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/l6-retry/smoke.log(25096 行)

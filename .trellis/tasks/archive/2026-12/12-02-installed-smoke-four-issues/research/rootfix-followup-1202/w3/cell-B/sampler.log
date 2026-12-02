@@ -1,0 +1,25 @@
+[16:25:08] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=99MB utility#61477=49MB renderer#61505=336MB 
+[16:25:10] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=100MB utility#61477=52MB renderer#61505=421MB main#61555=36MB 
+[16:25:11] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=571MB main#61555=36MB utility#61623=45MB 
+[16:25:12] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=708MB main#61555=36MB utility#61623=45MB 
+[16:25:14] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=899MB main#61555=50MB utility#61623=45MB 
+[16:25:15] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=1487MB main#61555=50MB utility#61623=45MB 
+[16:25:17] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=2117MB main#61555=50MB utility#61623=44MB 
+[16:25:18] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=104MB utility#61477=52MB renderer#61505=2187MB main#61555=50MB utility#61623=44MB 
+[16:25:19] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=105MB utility#61477=52MB renderer#61505=2826MB main#61555=50MB utility#61623=44MB 
+[16:25:20] SAMP gone=4 diag=89 sc=0 | gpu-process#61476=123MB utility#61477=52MB renderer#61505=2837MB main#61555=50MB utility#61623=44MB 
+[16:25:22] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=123MB utility#61477=52MB renderer#61505=1507MB main#61555=51MB utility#61623=44MB 
+[16:25:23] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=130MB utility#61477=53MB renderer#61505=2668MB main#61555=296MB utility#61623=44MB 
+[16:25:24] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=121MB utility#61477=53MB renderer#61505=3749MB main#61555=297MB utility#61623=44MB 
+[16:25:26] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=124MB utility#61477=53MB renderer#61505=3875MB main#61555=297MB utility#61623=44MB 
+[16:25:27] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=124MB utility#61477=53MB renderer#61505=4596MB main#61555=298MB utility#61623=44MB 
+[16:25:28] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=120MB utility#61477=53MB renderer#61505=5391MB main#61555=298MB utility#61623=44MB 
+[16:25:30] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=126MB utility#61477=53MB renderer#61505=5756MB main#61555=298MB utility#61623=44MB 
+[16:25:31] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=126MB utility#61477=53MB renderer#61505=6537MB main#61555=299MB utility#61623=44MB 
+[16:25:32] SAMP gone=4 diag=91 sc=0 | gpu-process#61476=126MB utility#61477=53MB main#61505=5842MB main#61555=300MB utility#61623=45MB 
+[16:25:33] SAMP gone=5 diag=92 sc=0 | gpu-process#61476=115MB utility#61477=53MB main#61555=300MB utility#61623=45MB 
+[16:25:35] SAMP gone=5 diag=92 sc=0 | gpu-process#61476=114MB utility#61477=53MB main#61555=300MB utility#61623=45MB 
+[16:25:36] SAMP gone=5 diag=92 sc=0 | gpu-process#61476=114MB utility#61477=53MB main#61555=300MB utility#61623=45MB 
+[16:25:37] SAMP gone=5 diag=92 sc=0 | gpu-process#61476=114MB utility#61477=53MB main#61555=301MB utility#61623=45MB 
+[16:25:39] SAMP gone=5 diag=92 sc=0 | gpu-process#61476=114MB utility#61477=53MB main#61555=301MB utility#61623=45MB 
+[16:25:40] SAMP gone=5 diag=92 sc=0 | gpu-process#61476=114MB utility#61477=53MB main#61555=301MB utility#61623=45MB 

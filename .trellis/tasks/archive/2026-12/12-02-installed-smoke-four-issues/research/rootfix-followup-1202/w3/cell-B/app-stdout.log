@@ -1,0 +1,27 @@
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/00cf74ab-6bec-4d41-bd83-545373ec1b09
+Error occurred in handler for 'assets:batch-match': Error: spawn E2BIG
+    at ChildProcess.spawn (node:internal/child_process:458:11)
+    at spawn (node:child_process:813:9)
+    at execFile (node:child_process:349:17)
+    at execFile (node:child_process:245:21)
+    at execFile (node:electron/js2c/node_init:1:4958)
+    at runSqliteJsonProcess (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:171904:16)
+    at runSqliteJson$1 (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:171836:27)
+    at batchMatchAssets (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:187924:21)
+    at /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:188669:21
+    at /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:188590:26 {
+  errno: -7,
+  code: 'E2BIG',
+  syscall: 'spawn'
+}
+[61505:1202/162532.363791:ERROR:electron/shell/renderer/oom_stack_trace.cc:148] 
+<--- Near heap limit --->
+Heap: used=2785.5MB limit=4192.0MB
+
+<--- Last few GCs --->
+
+[61505:0x13c009b0000]    24531 ms: Mark-Compact (reduce) 2785.5 (2955.2) -> 2784.6 (2844.5) MB, pooled: 0.0 MB, 27.00 / 0.00 ms (average mu = 0.945, current mu = 0.176) last resort; GC in old space requested
+[61505:0x13c009b0000]    24560 ms: Mark-Compact (reduce) 2784.6 (2844.5) -> 2784.6 (2806.5) MB, pooled: 0.0 MB, 29.74 / 0.00 ms (average mu = 0.894, current mu = 0.001) last resort; GC in old space requested
+
+[61505:1202/162532.426428:ERROR:third_party/blink/renderer/bindings/core/v8/v8_initializer.cc:975] V8 javascript OOM (CALL_AND_RETRY_LAST).

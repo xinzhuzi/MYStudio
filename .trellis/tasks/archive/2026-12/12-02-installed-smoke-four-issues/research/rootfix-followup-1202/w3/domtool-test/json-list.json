@@ -1,0 +1,33 @@
+[ {
+   "description": "",
+   "devtoolsFrontendUrl": "https://chrome-devtools-frontend.appspot.com/serve_rev/@1de57fa19722fa6d6841d4f596c394d015580656/inspector.html?ws=127.0.0.1:9444/devtools/page/D09D7ACB929A1A87AE91154917C3DF12",
+   "id": "D09D7ACB929A1A87AE91154917C3DF12",
+   "title": "page.html",
+   "type": "page",
+   "url": "file:///Users/zhengbingjin/Project/Github/MYStudio/.tmp/rootfix-followup-1202/w3/domtool-test/page.html",
+   "webSocketDebuggerUrl": "ws://127.0.0.1:9444/devtools/page/D09D7ACB929A1A87AE91154917C3DF12"
+}, {
+   "description": "",
+   "devtoolsFrontendUrl": "https://chrome-devtools-frontend.appspot.com/serve_rev/@1de57fa19722fa6d6841d4f596c394d015580656/inspector.html?ws=127.0.0.1:9444/devtools/page/CEECE4F31A5865AFA57B876ACD8CB3FF",
+   "id": "CEECE4F31A5865AFA57B876ACD8CB3FF",
+   "title": "Omnibox Popup",
+   "type": "browser_ui",
+   "url": "chrome://omnibox-popup.top-chrome/",
+   "webSocketDebuggerUrl": "ws://127.0.0.1:9444/devtools/page/CEECE4F31A5865AFA57B876ACD8CB3FF"
+}, {
+   "description": "",
+   "devtoolsFrontendUrl": "https://chrome-devtools-frontend.appspot.com/serve_rev/@1de57fa19722fa6d6841d4f596c394d015580656/worker_app.html?ws=127.0.0.1:9444/devtools/page/243E4E50BEC54EB9476B789079DC8246",
+   "id": "243E4E50BEC54EB9476B789079DC8246",
+   "title": "Service Worker chrome-extension://nkeimhogjdpnpccoofpliimaahmaaome/thunk.js",
+   "type": "service_worker",
+   "url": "chrome-extension://nkeimhogjdpnpccoofpliimaahmaaome/thunk.js",
+   "webSocketDebuggerUrl": "ws://127.0.0.1:9444/devtools/page/243E4E50BEC54EB9476B789079DC8246"
+}, {
+   "description": "",
+   "devtoolsFrontendUrl": "https://chrome-devtools-frontend.appspot.com/serve_rev/@1de57fa19722fa6d6841d4f596c394d015580656/worker_app.html?ws=127.0.0.1:9444/devtools/page/C00045B73F0349DF5C43A9FEDD2EA49E",
+   "id": "C00045B73F0349DF5C43A9FEDD2EA49E",
+   "title": "Service Worker chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js",
+   "type": "service_worker",
+   "url": "chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js",
+   "webSocketDebuggerUrl": "ws://127.0.0.1:9444/devtools/page/C00045B73F0349DF5C43A9FEDD2EA49E"
+} ]

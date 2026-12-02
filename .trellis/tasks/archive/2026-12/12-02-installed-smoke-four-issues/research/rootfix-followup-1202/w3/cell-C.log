@@ -1,0 +1,32 @@
+[16:33:15] ════ W3 格 C 开始  2026-12-02 16:33:15  驱动 pid 69446 ════
+[16:33:15] ── 硬前置(起应用前)──
+[16:33:15]    装机包指纹(前): 2026-12-02 13:04:38 286472685 3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6
+   pgrep ComfyUI|comfyui 原样命中: 
+[16:33:15]    ComfyUI 引擎进程: 无(pgrep 原样命中 0 行,均非引擎)
+[16:33:16]    17001/17595/9333 无监听;无漫影/ComfyUI 进程;remote-engine.json 不存在;在用输入目录 /Users/zhengbingjin/Project/IP/漫影工作室/comfyui/input:504 行(mtime 基线已落盘)
+[16:33:16]    diagnostics: 97 行,gone=5;sidecar 日志: image-gen-20261202-125125.log image-gen-20261202-132443.log image-gen-20261202-134628.log image-gen-20261202-142256.log image-gen-20261202-142520.log image-gen-20261202-162509.log 
+[16:33:16]    克隆收件箱(未 ack 的回写项 = 各格共有的混杂变量): 00000001.json 00000002.json 
+[16:33:16]    git status --porcelain 16 行
+[16:33:16] ── 起应用(后台模式,窗口不显示)──
+[16:33:16]    2026-12-02 16:33:16 起;克隆主进程 PID 69522
+[16:33:18]    page target 出现(起后约 2 秒): [('page', '漫影工作室')]
+[16:33:18]    克隆进程: 69522 /Applications/漫影工作室.app/Contents/MacOS/漫影工作室 --remote-debugging-;
+[16:33:18]    装机包指纹(起后): 2026-12-02 13:04:38 286472685 3eb1eab85bbc5fa3fd44cfb874940e3ae83c3b3773cc4bf725b4d3615c2a6ac6 (与前相同)
+[16:33:18]    堆/DOM 被动读数已开(每 2 秒;Performance.*/Memory.* 域)
+[16:33:18] ── 预热(页内 1 次求值:setup + 轮询 status 到 running)──
+[16:33:19]    prewarm → {"running":true,"setupStage":"ready","ms":606}
+[16:33:19]    sidecar 日志 /var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-msLYUG/logs/sidecars/image-gen-20261202-163318.log(3 行);17595 监听: python3.1 69622;17001 监听行数: 0
+[16:33:20]    停首页(不进项目): {"t":"2026-12-02T08:33:20.036Z","cmd":"snap","stage":null,"present":{".studio-sidebar":true,"[data-workflow-orb]":true,".dashboard-project-card":true},"sent":{"DOM":5,"Input":0}}
+[16:33:28]    求值进度 10/120 ok=10 bad=0(16:33:28)
+[16:33:39]    求值进度 20/120 ok=20 bad=0(16:33:39)
+[16:33:48]    求值进度 30/120 ok=30 bad=0(16:33:48)
+[16:33:58]    求值进度 40/120 ok=40 bad=0(16:33:58)
+[16:34:09]    求值进度 50/120 ok=50 bad=0(16:34:09)
+[16:34:18]    求值进度 60/120 ok=60 bad=0(16:34:18)
+[16:34:28]    求值进度 70/120 ok=70 bad=0(16:34:28)
+[16:34:39]    求值进度 80/120 ok=80 bad=0(16:34:39)
+[16:34:48]    求值进度 90/120 ok=90 bad=0(16:34:48)
+[16:34:58]    求值进度 100/120 ok=100 bad=0(16:34:58)
+[16:35:08]    求值进度 110/120 ok=110 bad=0(16:35:08)
+[16:35:18]    求值进度 120/120 ok=120 bad=0(16:35:18)
+[16:35:19]    求值发完: 共 120 次,ok=120 bad=0
