@@ -1010,7 +1010,7 @@ describe("desktop build scripts", () => {
     expect(workflowRunner).toContain("documentHasFocus");
     expect(workflowRunner).toContain("focusSamples");
     expect(workflowRunner).toContain("foregroundViolation");
-    expect(focusHelper).toContain('spawnSync("/usr/bin/lsappinfo", ["front"]');
+    expect(focusHelper).toContain('run("/usr/bin/lsappinfo", ["front"]'); // 9c20e3331 起焦点助手改依赖注入 run(...);仍用 lsappinfo、不引 osascript
     expect(focusHelper).toContain('"pid"');
     expect(focusHelper).toContain('"bundlepath"');
     expect(focusHelper).not.toContain("osascript");
