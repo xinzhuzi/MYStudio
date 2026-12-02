@@ -314,3 +314,42 @@ T1 分镜表(R5)→ T2 分镜图与人审(R6)→ T3 全文/编辑(R7)→〔1202 
 
 - prd:Goal 增 R8 一项并加实况注;「范围外」R8 划掉改记并入;「范围内」加 T4;Acceptance Criteria 13→18 条、改勾选态并逐条尾注;阶段划分头注;T1/T2/T3 各加「施工实况」与子项勾选态,T2 白名单加 U-P10 带标注补正;新增「T4/R8」节(缘起/白名单/做法/AC 量法/施工实况);Verification 表四行加 1202 读数并增终门一行;起草缺口 §1/§4 销账;新增本节。**「用户裁定」节、「待用户裁定点(U-P1–U-P9)」表与各阶段白名单/做法原文一字未动**;「开工前置」节(含主会话在途改动)未动。
 - task.json:notes 追加进度;status 仍 `in_progress`(commit 字段留空,候真机验收后收官再补)。
+
+## 1202 晚·真机读数、评审一轮未过与整改清单(主会话补记)
+
+### 真机读数(装机版 dfb248178 / asar 7267be467230668b)
+
+- 验收员原文全文=`research/real-machine-acceptance-1202.md`(通知逐条截断,记账员照录因此有缺,以该件为准)。
+- 态:装机重做过(`build-mac.sh` exit=0,19:36–19:40);第四期呈现层三条过(含收尾(c) `7630814a6` 的真机复量:宿主 toast 恰 1 条同句指引);回归 AC13①–⑤、AC-P4①② 过;AC13⑦ 遮罩仍闪(59ms/2ms)。
+- 第三期:AC-T1-1/T1-2 过、AC-T1-3 未量;AC-T2-1/T2-2 过、AC-T2-3「仅本人点击」过(落库禁点未量;本章 19/19 已审无待审样本)、AC-T2-4 部分、AC-T2-5 未量、AC-T2-6 零发出过/正向渲染未量(无配对数据)、AC-T2-7 机器例过;AC-T3-1 过、AC-T3-2 两项过两项未量、AC-T3-3 过(App 面回归未量);**AC-R8-1…5 未过**(成片清单推送 HTTP 400,见 F-1)。
+- 存盘:验收员经 App 保存管线写入 2 条 scriptDraft 历史条目(AC-T3-2 测保存与复原,净内容不变),未外部直写;audit 五次一致 12404/12404。动过 Mac 存盘,Mac→Win 推送待安排(他会话亦在写)。
+
+### 主会话代裁(1202;**候用户追认,可否决**)
+
+| 编号 | 代裁内容 | 依据 |
+|---|---|---|
+| D-1 | **U-P10=B**:`shot_detail` 只读扩展 `keyframeUrls`/`videoVersions`,T2 白名单补正加 daoyan 三件(`daoyan_data.py`/`daoyan_server.py`/`tests/test_daoyan_server.py`) | T2 施工中经 escalate 裁定(①=B);prd.md:173 已带标注 |
+| D-2 | **T3 白名单补正 5 件** + 做法「预填=载荷 docText 原文」(U-P8 补充裁定):`stage-payload-map.ts`(+test)、`storyboard-pipeline-comfy.ts`、新件 `workflow-node-document-text.ts`(+test) | 技术方向成立(评审一轮认可),此前缺落档 |
+| D-3 | **R8 并入本任务为 T4**:白名单=`dfb248178` 的 15 件,含第四期 P3/P4 白名单件 `main.ts`、`main-workbench-chapter.ts`——R-D「第四期白名单件不改」在这两件上放行,改动面仅 IPC kind 白名单+分发+装配 | R8 勘察原文在派单里被截断(只嵌前 6000 字),主会话当场裁定口径 |
+| D-4 | `620e16c5e` + `288b82b84` 记为**同一回退单元**(hunk 级分离提交所致;单笔不自洽属已知,不 squash) | 用户 1202 令「之前改造的代码可以提交」后的分离提交形态;两笔已推送 |
+| D-5 | **AC-T3-2 读回校验基准**改写为「节点现载荷 docText == 已存文本」(节点正文是归一化重排版,原量法字面不可量——`research/gap-verify-1201.md:48` 早已指出) | 评审一轮 |
+| D-6 | 第四期收尾评审残留(关闭守卫收不到回执/拒答态英文注/页面侧前向拒时导出键仍启用/禁用键 title 可达性/`reviveOutputMissing` 缺 plan 守卫/队列文件 799 行)**只记录不修**;遮罩闪屏(AC13⑦)另役 | 用户 1202 八项裁定第 3 项「第四期工作台不用你管」 |
+
+### 整改清单(评审第二轮=末轮;逐项 TDD 先红后绿;独立提交)
+
+| # | 项 | 位置 | 改法 | 验收 |
+|---|---|---|---|---|
+| F-1 | **R8 成片清单 400** | `apps/frontend/electron/main/main-final-video.ts:176-181`(statServable 回浮点 `mtimeMs`)、`:277`(原样发出);`apps/backend/comfyui/bridge_actions.py:427-429`(要求 `isinstance(mtime, int)`) | 取整为整数毫秒;补一条「真宿主载荷形状喂真 sidecar 校验器」的跨语言机器例(先见红) | 机器例绿;真机 AC-R8-1…5 |
+| F-2 | **T2/T3 回执对号缺陷**(连点两镜,后一镜可能把前一次回执当自己的,失败也显示成成功) | `stage-ui/detail.js:862-872,909`;`stage-ui/doc.js:357`;`apps/backend/comfyui/bridge_sidepanel.py:68-75` | 回执带对号键(lastActions 环项带 note=saveId,或照 R8 的 requestId 槽);丢弃 `at<提交时刻` 的回执;补连审两镜机器例 | 机器例绿 |
+| F-3 | **T1 降级死胡同**(引擎停时降级清单点行必败且无返回) | `stage-ui/detail.js:948-955,:997-1000` | catch 分支在降级清单在场时渲「返回」钮并用 readableLoadError,或降级行禁点并给可读说明;补机器例 | 机器例绿;真机停引擎点验 |
+| F-4 | R8 IPC 白名单/分发零测试 | `main-workbench-chapter.ts:541-545,606-607` | 补契约例:`final-video-open` 收、未知 kind 仍拒、分发到 `handleFinalVideoOpen` 且 note=requestId 透传 | 机器例绿 |
+| F-5 | R8 零写只测了非生产分支;当前版登记失败时上一版冒充 current | `main-final-video.ts:109-126,:264-290` | 补「标记在场」夹具的零写对拍例;登记失败如实降级不冒充当前版;真机加打开耗时读数 | 机器例绿;真机耗时 |
+| F-6 | storyboardTable 读回恒 mismatch(落库的是序列化文本) | `useWorkflowNodeEditor.ts:126-134`;`stage-ui/doc.js:315-327` | JSON 分支按序列化后文本比对(基准见 D-5) | 机器例绿 |
+| F-7 | App 面行为微变(info→error) | `useWorkflowNodeEditor.ts:166,387` | 非文档型落空分支恢复 toast.info 级(R-C「App 面零变化」) | 机器例绿 |
+| F-8 | 宿主钩零行为例 | `studio/index.tsx:379`(onStoryboardReview)/`:415`(onStageDocSave) | 钩体抽成可注入函数(comfySidecarRequest/读盘/写入口注入),补异项目章拒、镜不在章拒、参数一致的行为例 | 机器例绿 |
+| F-9 | 既有红 `comfy-writeback-origin.test.ts` 2/11(测试 vm 未注入 myToast,`theme.js:223` catch 路径) | `apps/frontend/lib/comfyui/comfy/comfy-writeback-origin.test.ts` | 测试侧补注入(非产品 bug);30 分钟内修不完则如实记录不动 | 该件 11/11 |
+| F-10 | 收官门未见读数 | — | 整改提交后跑 `npm run test:all -- --skip-release`,读数落档 | exit=0 或既有红逐件定性 |
+| F-11 | GitNexus 读数零记录 | — | 每笔提交前 impact(改前)+detect_changes(staged,取旗标)读数写进提交说明与本档;索引先刷新 | 记录 |
+
+- **只记录不改**:`director_chapter001_media_publication_1027.offline.test.ts` 81 红(读生产库对 10-26 冻结快照,既有,非本役);`ComfyCanvasStudio.tsx` 845 行超硬线 800(开工前已 834,拆分属独立重构);`main.ts` 757 行、`main-workbench-chapter.ts` 612 行 WARN 级。
+- **整轮流程**:整改施工 → 评审第二轮(末轮) → 静默门(键鼠空闲≥120s 且无漫影实例)→ `build-mac.sh` 整链 → 真机复验(AC-R8-1…5、F-3 停引擎降级、AC13①–⑤ 与 AC-P4①② 不回归)→ 记账(按读数改写 18 条 AC 勾选态)。

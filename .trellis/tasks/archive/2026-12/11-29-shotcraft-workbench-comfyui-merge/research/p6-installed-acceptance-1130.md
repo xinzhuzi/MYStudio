@@ -680,6 +680,7 @@ snap-before.json vs snap-after.json(12 面、40310 条目,相对路径+size+mtim
 ### 14.3 第六轮 §13.11 C③(宿主 toast 重复清单)与数据面现值
 
 - **C③ 处置(账面,非量测)**:修复=7630814a6(1202 16:31,第四期收尾(c):workbench-open 被拒时宿主只 toast 与 loader 同句的「工作台未能打开:原因见工作台内说明」,存盘/导出回执照旧整句透出;TDD 新例先红后绿,整件 74→75)。装机 asar 内该句字节计数=1(14.0)。**真机未复量**——提交说明自记「未做真机点验,验收员按第六轮 §13.5 同项复核」;14.1 的 1202 读数只记「导出键点击窗内宿主 toast 0」,没有打开时刻宿主 toast 文本的读数,**C③ 记「已入库、装机特征在、真机待复核」**。
+- **【主会话 1202 晚更正·C③ 真机已复量=过】** 验收员返回全文(主会话从运行库 `dwf_node.result_json` 取出;记账员拿到的是截断件,故上文写成「未复量」)原文:「③宿主 toast——过:恰 1 条,type=error,文本『工作台未能打开:原因见工作台内说明』(17 字、1 行),open#1 存活 11:46:15.815Z→11:46:19.934Z、open#2 11:48:50.809Z→11:48:54.946Z;22 行清单不再进 toast(清单只在工作台内);guest 自绘错误条同句(z 100000,12px)亦只此一句」。全文落第三期任务档 `12-01-stage-canvas-phase3-migration/research/real-machine-acceptance-1202.md`。同批读数另两条:C① 导出键过(禁用+悬停提示,点击后 16 秒窗内零 toast 零存盘请求)、C② 空态标题过;附带观察:打开后约 4.7s 探测期标题仍是英文「No chapter loaded」、pre 之外仍有 1 句英文 dim 说明(评审一轮已记)、宿主 loading 遮罩闪现 59ms/2ms(AC13⑦ 仍未过)。
 - **数据面现值(记账员 20:5x 只读实读;不在主代理量测窗内;本役零写 IP/MA)**:
   - chapter-001 分镜三片(`store/studio-workflow/chapters/chapter-001/storyboards-00{1,2,3}-*.json`,mtime 均 **12-02 20:10:06**)19 镜:`visualReview.status` = **approved ×19**(reviewer=human;reviewedAt 分三批 **13:12:59**(10 镜)/**16:59:05**(7 镜)/**19:27:25**(2 镜));`imageReview.status` = approved ×19(11-29 12:13 至 12-02 02:55);`videoReview` 字段 19 镜均无。
   - slot 输出 `remotion/outputs/shots/chapter-001/sb-chapter-001-0NN/current.mp4` `test -s` **仍 0/19**;`remotion/jobs` **44 件、12-02 零新增**(今日无任何新渲染入队);`store/editing.json` sha16 **bde91ef67440f800**(=第六轮 §13.9 同值,存盘工程 rev 27 未变),mtime 19:43:29。
@@ -692,7 +693,7 @@ snap-before.json vs snap-after.json(12 面、40310 条目,相对路径+size+mtim
 | 装机重做(dfb248178 包) | **过** | 14.0(exit 0;asar==构建产物;冒烟+Launch Services+签名) |
 | C① 导出键 | **过** | 14.1(e55018276) |
 | C② 空态标题 | **过** | 14.2(e55018276) |
-| C③ 宿主 toast 重复 | **已入库·装机特征在·真机待复核** | 14.3(7630814a6) |
+| C③ 宿主 toast 重复 | **过**(真机 1202 19:46/19:48 两次打开复量:恰 1 条同句指引) | 14.3(7630814a6;主会话更正) |
 | AC13(顶层) | **勾(乙)**:七条六过(§13.3);⑦ 遮罩闪屏未过(66ms/28ms,`ComfyCanvasStudio.tsx:229`,未修)、OffthreadVideo 产品路径未量;⑥「一次播放」子项产品路径未量 | 第六轮 §13.3;**1202 包未复测七条** |
 | AC-P2 七条 | 维持第六轮勾选态(①–⑤ 勾;⑥⑦ 不勾) | §13.3 |
 | AC14(顶层) | **不勾**:①② 过;③ 未过(代码链路通、数据面候人审;存盘工程 rev 27 与任何新渲 slot 四重身份失配=设计如此);④ 记档 | 第六轮 §13.7/§13.8;§14.3 现值 |
