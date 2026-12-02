@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { ComfyCanvasStudio, buildCanvasFitScript, buildOverviewOpenScript } from "./ComfyCanvasStudio";
+import { ComfyCanvasStudio, buildCanvasFitScript, buildOverviewOpenScript, openRemotionStudioIntoCanvas } from "./ComfyCanvasStudio";
+import type { WebviewElement } from "./comfy-canvas-open-workflow";
 import { createMockComfyEngineClient } from "@/components/panels/settings/comfy-engine/mock-comfy-engine-client";
 import { resetComfyEngineAutoStartStateForTests, useComfyEngineSettings } from "@/components/panels/settings/comfy-engine/useComfyEngineSettings";
 import type { ComfyEngineClient, ComfyEngineStatus } from "@/components/panels/settings/comfy-engine/comfy-engine-contract";
@@ -88,6 +89,27 @@ vi.mock("@/stores/project/project-store", () => ({ useProjectStore: {
   getState: () => projectState,
   subscribe: (listener: (state: { activeProjectId: string }) => void) => { projectListeners.add(listener); return () => projectListeners.delete(listener); },
 } }));
+// P5a:editing store 面(Studio 会话身份取 editing 存盘 revision)
+const editingState = vi.hoisted(() => ({
+  editingProjects: {} as Record<string, { projectId?: string; revision?: number }>,
+  currentEditingProjectIdByEpisode: {} as Record<string, string>,
+}));
+const rehydrateMock = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@/stores/editing/editing-store", () => ({
+  useEditingStore: {
+    getState: () => editingState,
+    persist: { rehydrate: rehydrateMock },
+  },
+}));
+// 1201 台词通道役(12-01-dialogue-audio-architecture Task 4):画布直开入口接了派发门
+// (缺英译→自动翻译,D7=无模型拒派)。jsdom 无 textCompletion,不桩则单镜入口用例必被
+// 门拦;桩=翻译恒成功(合法 JSON、无中文),与批量入口 use-storyboard-h3-video-batch.test 同款。
+vi.mock("@/components/panels/studio/image-workflow/h3-desc-en-runtime", () => ({
+  defaultEnsureDeps: () => ({
+    translate: async () => JSON.stringify({ videoDesc: "Stone bridge on a rainy night.", action: "Rain falls; ripples spread." }),
+    persist: () => {},
+  }),
+}));
 
 afterEach(() => {
   cleanup();
@@ -693,6 +715,123 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     ]), { timeout: 10000 });
     // h3 发车档位经 note 透传(载荷 noteKey → data-note → 桥 note)
     expect(handlers.onH3Start).toHaveBeenCalledWith("480p");
+  });
+
+  it("P4 导出:workbench-export 动作 → comfyWorkbench.bridgeAction(kind/note=saveId/origin 透传)", async () => {
+    const bridgeAction = vi.fn(async () => ({ ok: true, message: "导出已入队: job-1" }));
+    (window as unknown as { electronAPI?: unknown }).electronAPI = {
+      comfyWorkbench: { bridgeAction },
+    };
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) =>
+        cursor === 0
+          ? { cursor: 0, queueId: "export-kind", items: [
+              { id: 21, kind: "workbench-export", note: "a".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+            ] }
+          : { cursor, items: [] }),
+      ackBridgeActions: vi.fn(async () => 2),
+    } as ComfyEngineClient;
+    try {
+      render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn() }} />);
+      const webview = (await waitFor(() => {
+        const el = document.querySelector("[data-comfy-canvas-webview]") as
+          (HTMLElement & { executeJavaScript?: (code: string) => Promise<unknown> }) | null;
+        if (!el) throw new Error("webview 未挂");
+        return el;
+      }, { timeout: 10000 }))!;
+      webview.dispatchEvent(new Event("dom-ready"));
+      await waitFor(() => expect(bridgeAction).toHaveBeenCalledTimes(1), { timeout: 10000 });
+      expect(bridgeAction).toHaveBeenCalledWith({
+        kind: "workbench-export",
+        note: "a".repeat(32),
+        originProjectId: "project-a",
+        originEpisodeId: "episode-1",
+      });
+    } finally {
+      delete (window as { electronAPI?: unknown }).electronAPI;
+    }
+  });
+
+  it("P5a 导出:openRemotionStudioIntoCanvas → ensureSession(章身份+editing revision)→ executeJavaScript 交 loader 跨源承载", async () => {
+    // 直测宿主半边(桥接线由下方 U2 用例走全链钉死):身份取当前项目/章+editing 存盘
+    // revision;会话地址经 webview.executeJavaScript 交给 loader 的 __myWorkbenchOpenStudioLayer
+    storeState.activeChapterId = "chapter-001";
+    editingState.editingProjects = { "ep-1": { projectId: "project-a", revision: 3 } };
+    editingState.currentEditingProjectIdByEpisode = { "chapter-001": "ep-1" };
+    const ensureSession = vi.fn(async () => ({
+      status: "ready" as const,
+      sessionId: "sess-1",
+      url: "http://127.0.0.1:17007/static-mystudio-probe",
+      projectId: "project-a",
+      chapterId: "chapter-001",
+      revision: 3,
+    }));
+    (window as unknown as { remotionStudio?: unknown }).remotionStudio = {
+      ensureSession,
+      onEditingUpdated: vi.fn(() => () => undefined),
+    };
+    try {
+      const exec = vi.fn(async () => true);
+      await openRemotionStudioIntoCanvas({ executeJavaScript: exec } as unknown as WebviewElement);
+      expect(ensureSession).toHaveBeenCalledTimes(1);
+      expect(ensureSession).toHaveBeenCalledWith({ projectId: "project-a", chapterId: "chapter-001", revision: 3 });
+      expect(exec).toHaveBeenCalledTimes(1);
+      const script = String((exec.mock.calls as unknown as string[][])[0]?.[0] ?? "");
+      expect(script).toContain("__myWorkbenchOpenStudioLayer");
+      expect(script).toContain("static-mystudio-probe");
+      expect(toasts.success).toHaveBeenCalledWith("Remotion Studio 已在画布内打开");
+    } finally {
+      delete (window as unknown as { remotionStudio?: unknown }).remotionStudio;
+      storeState.activeChapterId = undefined;
+      editingState.editingProjects = {};
+      editingState.currentEditingProjectIdByEpisode = {};
+    }
+  });
+
+  it("P5a U2:装机版(ensureSession blocked)点击给与今天一致的明确提示,不静默半开", async () => {
+    storeState.activeChapterId = "chapter-001";
+    editingState.editingProjects = { "ep-1": { projectId: "project-a", revision: 2 } };
+    editingState.currentEditingProjectIdByEpisode = { "chapter-001": "ep-1" };
+    const ensureSession = vi.fn(async () => ({
+      status: "blocked" as const,
+      projectId: "project-a",
+      chapterId: "chapter-001",
+      revision: 2,
+      message: "Remotion Studio 仅开发版可用（安装包不携带 Studio/bundler 运行时）；请使用预览播放器或渲染队列成片",
+    }));
+    (window as unknown as { remotionStudio?: unknown }).remotionStudio = {
+      ensureSession,
+      onEditingUpdated: vi.fn(() => () => undefined),
+    };
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) =>
+        cursor === 0
+          ? { cursor: 0, queueId: "studio-blocked", items: [
+              { id: 32, kind: "workbench-open-studio", originProjectId: "project-a", originEpisodeId: "chapter-001" },
+            ] }
+          : { cursor, items: [] }),
+      ackBridgeActions: vi.fn(async () => 2),
+    } as ComfyEngineClient;
+    try {
+      render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn() }} />);
+      const webview = (await waitFor(() => {
+        const el = document.querySelector("[data-comfy-canvas-webview]") as HTMLElement | null;
+        if (!el) throw new Error("webview 未挂");
+        return el;
+      }, { timeout: 10000 }))!;
+      webview.dispatchEvent(new Event("dom-ready"));
+      await waitFor(() => expect(ensureSession).toHaveBeenCalled(), { timeout: 10000 });
+      await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(
+        expect.stringContaining("仅开发版可用"),
+      ), { timeout: 10000 });
+    } finally {
+      delete (window as unknown as { remotionStudio?: unknown }).remotionStudio;
+      storeState.activeChapterId = undefined;
+      editingState.editingProjects = {};
+      editingState.currentEditingProjectIdByEpisode = {};
+    }
   });
 
   it("旧载荷兜底(1121 bug2):enqueue-remotion-shots 归一分发 onGenerateVideos,不滞留队列", async () => {

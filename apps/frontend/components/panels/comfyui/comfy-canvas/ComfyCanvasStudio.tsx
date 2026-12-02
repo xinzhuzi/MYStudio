@@ -32,6 +32,7 @@ import { mapProductionFlowNodesToStagePayloads } from "./stage-payload-map";
 import type { ProductionFlowNodeModel } from "../../studio/workflow-node-model-schema";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
+import { useEditingStore } from "@/stores/editing/editing-store";
 
 /** 漫影登录遮蔽脚本(09-10 云端收编):真源=引擎侧扩展
  * my_nodes/web/my_login_cloak.js(随 custom_nodes 分发,ComfyUI
@@ -58,6 +59,48 @@ export {
   buildCanvasFitScript,
 } from "./comfy-canvas-webview-scripts";
 export { buildOverviewOpenScript } from "./comfy-canvas-open-workflow";
+
+/**
+ * 第四期 P5a:Remotion Studio 画布内打开(桥 kind=workbench-open-studio 的宿主半边)。
+ * 宿主调既有 window.remotionStudio.ensureSession(身份=当前项目/章+editing 存盘 revision)
+ * → 会话地址经 webview.executeJavaScript 交给 loader 的 __myWorkbenchOpenStudioLayer,
+ * 在统一壳挂跨源 iframe(同 openShotVideoWorkflowIntoCanvas 的注入范式)。
+ * U2 裁定①:装机版按钮保留、点击给与今天一致的明确提示(remotion-studio-start-options.ts
+ * 的「仅开发版可用」文案经 ensureSession 失败消息透出),不静默半开。
+ */
+export async function openRemotionStudioIntoCanvas(node: WebviewElement | null): Promise<void> {
+  const projectId = useProjectStore.getState().activeProjectId;
+  const episodeId = tryResolveProductionEpisodeId(useStudioStore.getState()) ?? "episode-1";
+  if (!window.remotionStudio) {
+    toast.error("原生 Remotion Studio 仅在桌面应用中可用");
+    return;
+  }
+  const editing = useEditingStore.getState();
+  const currentId = editing.currentEditingProjectIdByEpisode[episodeId];
+  const project = currentId ? editing.editingProjects[currentId] : undefined;
+  const revision = project && project.projectId === projectId ? project.revision : 0;
+  if (!projectId || !Number.isInteger(revision) || revision <= 0) {
+    toast.error("当前章节尚未生成可编辑 revision");
+    return;
+  }
+  try {
+    const reply = await window.remotionStudio.ensureSession({ projectId, chapterId: episodeId, revision });
+    if (reply.status !== "ready") {
+      toast.error(reply.message || "Remotion Studio 会话启动失败");
+      return;
+    }
+    if (!node || typeof node.executeJavaScript !== "function") {
+      toast.error("画布 webview 未就绪,无法承载 Remotion Studio");
+      return;
+    }
+    await node.executeJavaScript(
+      `window.__myWorkbenchOpenStudioLayer && window.__myWorkbenchOpenStudioLayer(${JSON.stringify(reply.url)})`,
+    );
+    toast.success("Remotion Studio 已在画布内打开");
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "Remotion Studio 会话启动失败");
+  }
+}
 
 export interface ComfyCanvasStudioProps {
   /**
@@ -277,9 +320,10 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           "keyframe-extract": [actions?.onKeyframeExtract],
           "set-audio-mix": [actions?.onSetAudioMix],
         };
-        // 第四期 P3:工作台打开/存盘(宿主件;不经 sidebarActions 钩——动作自带
-        // origin 身份,note=saveId 透传;打开零写入,存盘走宿主互斥锁)
-        if (item.kind === "workbench-open" || item.kind === "workbench-save") {
+        // 第四期 P3/P4:工作台打开/存盘/导出(宿主件;不经 sidebarActions 钩——动作自带
+        // origin 身份,note=saveId 透传;打开零写入,存盘走宿主互斥锁,导出经存盘工程
+        // +前置清单+持久队列)
+        if (item.kind === "workbench-open" || item.kind === "workbench-save" || item.kind === "workbench-export") {
           const electronAPI = (window as unknown as {
             electronAPI?: { comfyWorkbench?: { bridgeAction: (payload: { kind: string; note: string; originProjectId: string; originEpisodeId: string }) => Promise<{ ok: boolean; message: string }> } };
           }).electronAPI;
@@ -303,6 +347,12 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
         const node = webviewRef.current;
         if (item.kind === "open-shot-video" && node?.executeJavaScript) {
           return () => openShotVideoWorkflowIntoCanvas(node, client, item.note, isActive);
+        }
+        // 第四期 P5a:Remotion Studio 画布内打开(节点「更多」经桥;宿主调 ensureSession
+        // →跨源 iframe 交 loader 承载;U2=装机版按钮保留,点击给 dev-only 提示,不静默半开)。
+        // webview 在闭包运行时取(动作派发时 webview 可能尚未挂,ref 到时已就位)
+        if (item.kind === "workbench-open-studio") {
+          return () => { void openRemotionStudioIntoCanvas(webviewRef.current); };
         }
         return undefined;
       },

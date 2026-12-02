@@ -7,7 +7,8 @@ import { WorkbenchTab } from "./WorkbenchTab";
 import { ScriptAssetManagementTab } from "./ScriptAssetManagementTab";
 import { ComfyCanvasSwap } from "../comfyui/comfy-canvas/ComfyCanvasSwap";
 import { useStudioViewModel } from "./useStudioViewModel";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useEditingStore } from "@/stores/editing/editing-store";
 import { toast } from "sonner";
 import { importDaoyanChapterVideos } from "@/lib/comfyui/storyboard/daoyan-video-import";
 import { importH3OrphanVideos, scanH3OrphanVideos } from "@/lib/comfyui/h3/h3-orphan-importer";
@@ -28,6 +29,16 @@ import { useChapterPipelineOrchestrator } from "./useChapterPipelineOrchestrator
 
 export function StudioView() {
   const viewModel = useStudioViewModel();
+  // 第四期 P5a:onEditingUpdated → rehydrate 订阅迁到宿主侧常驻(原在
+  // NativeRemotionStudioHost.tsx:42-48,只随旧页 Studio 区块挂载)——画布内
+  // Remotion Studio(P5a)编辑后,宿主在此常驻重水合,面板在哪个 tab 都同步。
+  useEffect(() => {
+    if (!window.remotionStudio?.onEditingUpdated) return;
+    return window.remotionStudio.onEditingUpdated((event) => {
+      if (event.projectId !== viewModel.projectId || event.chapterId !== viewModel.productionEpisodeId) return;
+      void useEditingStore.persist.rehydrate();
+    });
+  }, [viewModel.projectId, viewModel.productionEpisodeId]);
   // 文档弹窗(09-13:环节节点「全文」按钮 → NodeDocViewer 老控件重新接线)
   const [docNodeId, setDocNodeId] = useState<string | null>(null);
   const docNode = docNodeId

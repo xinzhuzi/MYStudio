@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { RemotionStudioEnsureSessionReply } from "@/electron/ipc/studio/remotion-studio-ipc";
-import { useEditingStore } from "@/stores/editing/editing-store";
 
 type NativeRemotionStudioHostProps = {
   projectId?: string;
@@ -39,13 +38,9 @@ export function NativeRemotionStudioHost({ projectId, chapterId, revision }: Nat
     return () => { canceled = true; };
   }, [projectId, chapterId, revision]);
 
-  useEffect(() => {
-    if (!window.remotionStudio?.onEditingUpdated) return;
-    return window.remotionStudio.onEditingUpdated((event) => {
-      if (event.projectId !== projectId || event.chapterId !== chapterId) return;
-      void useEditingStore.persist.rehydrate();
-    });
-  }, [projectId, chapterId]);
+  // 第四期 P5a:onEditingUpdated → rehydrate 订阅迁到宿主侧常驻(StudioView,
+  // components/panels/studio/index.tsx)——本件保留会话壳职责(P5a 白名单:承载
+  // 逻辑迁到画布内那一层时仍以它为宿主侧的会话壳),订阅不再在此重复挂。
 
   if (state.status === "ready") {
     return <iframe title="原生 Remotion Studio" src={state.session.url} className="h-[72vh] w-full rounded-lg border border-border bg-background" />;

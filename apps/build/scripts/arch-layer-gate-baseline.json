@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-23T23:39:53.018Z",
+  "generatedAt": "2026-11-30T20:21:16.852Z",
   "entries": [
     "electron/main/main.ts",
     "electron/rendering/plugins/remotion/browser/remotion-browser-worker.ts",
@@ -839,6 +839,14 @@
     {
       "file": "lib/studio/voice-assigner.ts",
       "kind": "type-only"
+    },
+    {
+      "file": "lib/studio/workbench-chapter/chapter-shapes.ts",
+      "kind": "type-only"
+    },
+    {
+      "file": "lib/studio/workbench-chapter/samples.ts",
+      "kind": "none"
     },
     {
       "file": "lib/studio/workbench-view-model.ts",
