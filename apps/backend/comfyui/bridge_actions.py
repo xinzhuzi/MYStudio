@@ -16,6 +16,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 _LOCK = threading.Lock()
 _STATE: dict = {"actions": [], "nextId": 1, "queueId": uuid.uuid4().hex}
@@ -72,6 +73,11 @@ ALLOWED_KINDS = (
     #  三型保存管线——scriptPlan 结构审计不过即拦、分镜表校验不过禁存)。载荷 {stageKey,text}
     #  走 /comfy/bridge/stage/doc 文件暂存(文档全文必超 note 2000 字上限)
     "stage-doc-save",
+    # 1201 第三期 R8(T4;主会话 1202 当场裁定):画布内预看成片(note=requestId 对号)。
+    # 宿主按三源并集(productionPlan 登记行/exports/<章> 实盘/remotion 章 job 单槽记录)只读
+    # 解析 1–2 个成片版本,开独立媒体桥会话出能力 URL,推进内存独立槽
+    # (POST /comfy/bridge/final-video);页面 GET 同路由取件后在统一壳内原生 video 播放。
+    "final-video-open",
 )
 CAP = 20
 
@@ -86,6 +92,8 @@ DEDUPE_EXEMPT_KINDS = frozenset({
     "storyboard-review",
     # 1201 第三期 T3(U-P8①):每次保存都必须送达(同章连续保存=不同 saveId,去重会吞保存)
     "stage-doc-save",
+    # 1201 第三期 R8:每次打开都必须送达(note=不同 requestId,去重会吞掉第二次打开)
+    "final-video-open",
 })
 
 
@@ -157,6 +165,7 @@ def reset_for_tests() -> None:
         _STATE.pop("workbenchContext", None)
         _STATE.pop("workbenchContextStashedAt", None)
         _STATE.pop("workbenchExportStatus", None)
+        _STATE.pop("finalVideo", None)
 
 
 # ── 第四期 P3:工作台上下文暂存(内存) ──────────────────────────────────────
@@ -360,3 +369,97 @@ def read_stage_payload(section: str, save_id: str) -> dict | None:
             return None
         target.unlink(missing_ok=True)
     return payload if isinstance(payload, dict) else None
+
+
+# ── 1201 第三期 R8(T4;主会话 1202 当场裁定):预看成片版本清单·内存独立槽 ──────────
+# 方向与 T2/T3 的文件暂存相反——这是「宿主 → 页面」的回程:宿主解析成片版本清单并开好
+# 独立媒体桥会话后,POST /comfy/bridge/final-video 推进本槽;页面 GET 同路由按
+# projectId/episodeId(身份)+requestId(对号)取件,取件即摘(页面不会拿到上一轮的旧清单;
+# 宿主晚到的推送被下一次打开覆盖=单槽)。与工作台上下文槽物理隔开(_STATE["finalVideo"]),
+# 互不吊销。载荷只放 1–2 个版本的媒体桥能力 URL+显示名+mtime+size,几十 KB 级上限;
+# URL 只收回环 http(s) 能力 URL(形如 http://127.0.0.1:<port>/<token>/<assetId>)——
+# 本槽是给画布页喂 <video src> 的唯一入口,不放行其它 scheme/主机。
+# 读不到成片时宿主推「失败暂存」{…,failed:{message}}(照第四期 openFailed 先例),
+# 页面据此即时报可读失败,不必等到超时。
+
+FINAL_VIDEO_STASH_MAX_BYTES = 64 * 1024
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _is_loopback_capability_url(url) -> bool:
+    """媒体桥能力 URL 形状校验:回环 http(s) + 恰两段路径 /<token>/<assetId>,无 query。"""
+    if not isinstance(url, str) or not url:
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or parts.hostname not in _LOOPBACK_HOSTS:
+        return False
+    if parts.query or parts.fragment or parts.username or parts.password:
+        return False
+    segments = [seg for seg in parts.path.split("/") if seg]
+    return len(segments) == 2
+
+
+def _validate_final_video(payload: dict) -> None:
+    for key in ("projectId", "episodeId", "requestId"):
+        value = payload.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"成片清单暂存件缺有效 {key}")
+    versions = payload.get("versions")
+    failed = payload.get("failed")
+    if versions is None:
+        if not isinstance(failed, dict) or not isinstance(failed.get("message"), str) or not failed["message"].strip():
+            raise ValueError("成片清单暂存件既无版本也无 failed.message(读不到成片须给可读原因)")
+        return
+    if not isinstance(versions, list) or not 1 <= len(versions) <= 2:
+        raise ValueError("成片清单暂存件 versions 须为 1..2 个版本")
+    current_count = 0
+    for version in versions:
+        if not isinstance(version, dict):
+            raise ValueError("成片清单暂存件 versions 项须为对象")
+        if not _is_loopback_capability_url(version.get("url")):
+            raise ValueError("成片清单暂存件 url 须为回环 http(s) 媒体桥能力 URL(/<token>/<assetId>)")
+        label = version.get("label")
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError("成片清单暂存件 version 缺有效 label(显示名)")
+        mtime = version.get("mtime")
+        if isinstance(mtime, bool) or not isinstance(mtime, int) or mtime < 0:
+            raise ValueError("成片清单暂存件 version mtime 须为非负整数(毫秒时间戳)")
+        size = version.get("size")
+        if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+            raise ValueError("成片清单暂存件 version size 须为正整数(字节)")
+        if not isinstance(version.get("current"), bool):
+            raise ValueError("成片清单暂存件 version current 须为布尔")
+        current_count += int(version["current"])
+    if current_count != 1:
+        raise ValueError("成片清单暂存件须恰有一个 current=true 的版本(当前版)")
+
+
+def stash_final_video(payload: dict) -> None:
+    """宿主推:校验形状 + 几十 KB 级上限 → 覆盖式写入内存独立槽。"""
+    if not isinstance(payload, dict):
+        raise ValueError("成片清单暂存件必须是 JSON 对象")
+    _validate_final_video(payload)
+    size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    if size > FINAL_VIDEO_STASH_MAX_BYTES:
+        raise ValueError(f"成片清单暂存件 {size} 字节超过上限 {FINAL_VIDEO_STASH_MAX_BYTES}")
+    with _LOCK:
+        _STATE["finalVideo"] = dict(payload)
+
+
+def read_final_video(project_id: str, episode_id: str, request_id: str) -> dict | None:
+    """页面取:身份+requestId 全对号才给且取件即摘;任一不符/未就绪=None(路由回 404)。
+    不对号的取件不摘槽(真正对号的那次仍取得到)。"""
+    if not all(isinstance(value, str) and value.strip() for value in (project_id, episode_id, request_id)):
+        raise ValueError("成片清单取件缺 projectId/episodeId/requestId")
+    with _LOCK:
+        stash = _STATE.get("finalVideo")
+        if not isinstance(stash, dict):
+            return None
+        if (stash.get("projectId") != project_id or stash.get("episodeId") != episode_id
+                or stash.get("requestId") != request_id):
+            return None
+        _STATE["finalVideo"] = None
+        return stash

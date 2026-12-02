@@ -742,3 +742,181 @@ class TestStageDocRoutes:
         stub, sent = _sidecar_stub()
         stub._comfy("GET", "/comfy/bridge/stage/doc", {}, {"saveId": ["../escape"]})
         assert sent[-1][0] == 400 and sent[-1][1]["error"]["code"] == "bridge-stage-doc-invalid"
+
+
+# ── 1201 第三期 R8(T4;主会话 1202 当场裁定):画布内预看成片——宿主暂存独立槽 ──
+# kind final-video-open(note=requestId 对号)进白名单且豁免去重(每次打开都必须送达);
+# 版本清单(1–2 个版本的媒体桥能力 URL+显示名+mtime+size)由宿主经
+# POST /comfy/bridge/final-video 推进内存独立槽,页面 GET /comfy/bridge/final-video
+# ?requestId=&projectId=&episodeId= 取:身份+requestId 对号才给,取件即摘;404=未就绪/不对号。
+# 全程只读(宿主不写 exports/、不写 job 记录、不写存盘);槽载荷几十 KB 级上限。
+# 读不到成片时宿主推「失败暂存」{failed:{message}}(照第四期 openFailed 先例),页面免等超时。
+
+def _fv_payload(**overrides):
+    payload = {
+        "projectId": "project-a",
+        "episodeId": "chapter-001",
+        "requestId": "0f1e2d3c-4b5a-4968-8777-66554433aabb",
+        "versions": [
+            {"url": "http://127.0.0.1:43110/" + "a" * 64 + "/fv-0-1a2b",
+             "label": "道劫EP01-断剑为谁而鸣-4K.mp4", "mtime": 1761900000000, "size": 755000000,
+             "current": True},
+            {"url": "http://127.0.0.1:43110/" + "a" * 64 + "/fv-1-3c4d",
+             "label": "道劫EP01-断剑为谁而鸣-1080P.mp4", "mtime": 1761800000000, "size": 321000000,
+             "current": False},
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+class TestFinalVideoOpenKind:
+    def test_kind_allowed_and_dedupe_exempt(self):
+        assert "final-video-open" in bridge_actions.ALLOWED_KINDS
+        assert "final-video-open" in bridge_actions.DEDUPE_EXEMPT_KINDS
+        # 同章连开两次(不同 requestId)逐次送达——去重会吞掉第二次打开
+        first = bridge_actions.submit("final-video-open", "req-1", origin_project_id="project-a",
+                                      origin_episode_id="chapter-001")
+        second = bridge_actions.submit("final-video-open", "req-2", origin_project_id="project-a",
+                                       origin_episode_id="chapter-001")
+        assert first["duplicate"] is False and second["duplicate"] is False
+
+
+class TestFinalVideoSlot:
+    def test_push_then_read_once_bound_to_identity_and_request(self):
+        bridge_actions.stash_final_video(_fv_payload())
+        assert bridge_actions.read_final_video("project-a", "chapter-001", _fv_payload()["requestId"]) \
+            == _fv_payload()
+        # 取件即摘:再取=未就绪(页面不会拿到上一轮的旧清单)
+        assert bridge_actions.read_final_video("project-a", "chapter-001", _fv_payload()["requestId"]) is None
+
+    def test_read_requires_exact_identity_and_request(self):
+        bridge_actions.stash_final_video(_fv_payload())
+        rid = _fv_payload()["requestId"]
+        assert bridge_actions.read_final_video("project-b", "chapter-001", rid) is None  # 异项目
+        assert bridge_actions.read_final_video("project-a", "chapter-002", rid) is None  # 异章
+        assert bridge_actions.read_final_video("project-a", "chapter-001", "other-request") is None  # 不对号
+        # 不对号的取件不摘槽:真正对号的那次仍取得到
+        assert bridge_actions.read_final_video("project-a", "chapter-001", rid) is not None
+
+    def test_slot_is_single_and_overwritten_by_next_push(self):
+        bridge_actions.stash_final_video(_fv_payload())
+        bridge_actions.stash_final_video(_fv_payload(requestId="r2"))
+        assert bridge_actions.read_final_video("project-a", "chapter-001", _fv_payload()["requestId"]) is None
+        assert bridge_actions.read_final_video("project-a", "chapter-001", "r2") is not None
+
+    def test_at_most_two_versions(self):
+        with pytest.raises(ValueError, match="1..2"):
+            bridge_actions.stash_final_video(_fv_payload(versions=[]))
+        with pytest.raises(ValueError, match="1..2"):
+            bridge_actions.stash_final_video(_fv_payload(versions=_fv_payload()["versions"] * 2))
+        one = _fv_payload(versions=_fv_payload()["versions"][:1])
+        bridge_actions.stash_final_video(one)
+        assert bridge_actions.read_final_video("project-a", "chapter-001", one["requestId"]) == one
+
+    @pytest.mark.parametrize("url", [
+        "file:///Users/x/secret.mp4",                  # 只许 http(s)
+        "http://192.168.0.9:8000/tok/a.mp4",           # 非回环主机
+        "http://127.0.0.1:43110/only-token",           # 不是 /<token>/<assetId> 两段
+        "javascript:alert(1)",
+    ])
+    def test_non_loopback_capability_urls_rejected(self, url):
+        with pytest.raises(ValueError, match="url"):
+            bridge_actions.stash_final_video(_fv_payload(versions=[{**_fv_payload()["versions"][0], "url": url}]))
+
+    @pytest.mark.parametrize(("overrides", "match"), [
+        ({"projectId": ""}, "projectId"),
+        ({"episodeId": ""}, "episodeId"),
+        ({"requestId": ""}, "requestId"),
+        ({"versions": [{"url": _fv_payload()["versions"][0]["url"], "label": "x.mp4",
+                        "mtime": "昨天", "size": 1, "current": True}]}, "mtime"),
+        ({"versions": [{"url": _fv_payload()["versions"][0]["url"], "label": "x.mp4",
+                        "mtime": 1, "size": -1, "current": True}]}, "size"),
+        ({"versions": [{"url": _fv_payload()["versions"][0]["url"], "label": "x.mp4",
+                        "mtime": 1, "size": 1, "current": "yes"}]}, "current"),
+        ({"versions": [{"url": _fv_payload()["versions"][0]["url"], "mtime": 1, "size": 1, "current": True}]}, "label"),
+    ])
+    def test_invalid_payload_rejected(self, overrides, match):
+        with pytest.raises(ValueError, match=match):
+            bridge_actions.stash_final_video(_fv_payload(**overrides))
+        # 拒收不落槽
+        assert bridge_actions.read_final_video("project-a", "chapter-001", _fv_payload()["requestId"]) is None
+
+    def test_exactly_one_current_flag(self):
+        two_current = [_fv_payload()["versions"][0], {**_fv_payload()["versions"][1], "current": True}]
+        with pytest.raises(ValueError, match="current"):
+            bridge_actions.stash_final_video(_fv_payload(versions=two_current))
+        none_current = [{**v, "current": False} for v in _fv_payload()["versions"]]
+        with pytest.raises(ValueError, match="current"):
+            bridge_actions.stash_final_video(_fv_payload(versions=none_current))
+
+    def test_payload_over_cap_rejected(self):
+        big = _fv_payload(versions=[{**_fv_payload()["versions"][0],
+                                     "label": "片" * (bridge_actions.FINAL_VIDEO_STASH_MAX_BYTES + 1)}])
+        with pytest.raises(ValueError, match="超过"):
+            bridge_actions.stash_final_video(big)
+
+    def test_failed_stash_shape(self):
+        """读不到成片:宿主推失败暂存(无 versions),页面据此即时报可读失败。"""
+        failed = _fv_payload(versions=None, failed={"message": "本章尚无成片:请先导出"})
+        bridge_actions.stash_final_video(failed)
+        assert bridge_actions.read_final_video("project-a", "chapter-001", failed["requestId"]) == failed
+        with pytest.raises(ValueError, match="failed"):
+            bridge_actions.stash_final_video(_fv_payload(versions=None))  # 既无版本也无失败原因
+
+    def test_reset_for_tests_clears_slot(self):
+        bridge_actions.stash_final_video(_fv_payload())
+        bridge_actions.reset_for_tests()
+        assert bridge_actions.read_final_video("project-a", "chapter-001", _fv_payload()["requestId"]) is None
+
+
+class TestFinalVideoRoutes:
+    def test_host_push_then_page_get_consumes(self):
+        stub, sent = _sidecar_stub()
+        stub._comfy("POST", "/comfy/bridge/final-video", _fv_payload(), {})
+        assert sent[-1][0] == 200 and sent[-1][1] == {"stashed": True}
+        stub._comfy("GET", "/comfy/bridge/final-video", {}, {
+            "projectId": ["project-a"], "episodeId": ["chapter-001"], "requestId": [_fv_payload()["requestId"]]})
+        assert sent[-1][0] == 200 and sent[-1][1]["requestId"] == _fv_payload()["requestId"]
+        # 取件即摘:再取 404
+        stub._comfy("GET", "/comfy/bridge/final-video", {}, {
+            "projectId": ["project-a"], "episodeId": ["chapter-001"], "requestId": [_fv_payload()["requestId"]]})
+        assert sent[-1][0] == 404 and sent[-1][1]["error"]["code"] == "bridge-final-video-missing"
+
+    def test_page_get_mismatch_is_404(self):
+        stub, sent = _sidecar_stub()
+        bridge_actions.stash_final_video(_fv_payload())
+        stub._comfy("GET", "/comfy/bridge/final-video", {}, {
+            "projectId": ["project-b"], "episodeId": ["chapter-001"], "requestId": [_fv_payload()["requestId"]]})
+        assert sent[-1][0] == 404 and sent[-1][1]["error"]["code"] == "bridge-final-video-missing"
+        # 缺参=400(不把缺参当「未就绪」让页面白等)
+        stub._comfy("GET", "/comfy/bridge/final-video", {}, {})
+        assert sent[-1][0] == 400 and sent[-1][1]["error"]["code"] == "bridge-final-video-invalid"
+
+    def test_host_push_invalid_is_400_and_oversize_is_400(self):
+        stub, sent = _sidecar_stub()
+        stub._comfy("POST", "/comfy/bridge/final-video", _fv_payload(requestId=""), {})
+        assert sent[-1][0] == 400 and sent[-1][1]["error"]["code"] == "bridge-final-video-invalid"
+        big = _fv_payload(versions=[{**_fv_payload()["versions"][0],
+                                     "label": "片" * (bridge_actions.FINAL_VIDEO_STASH_MAX_BYTES + 1)}])
+        stub._comfy("POST", "/comfy/bridge/final-video", big, {})
+        # 裁定口径:超限 400(绝不截断)
+        assert sent[-1][0] == 400 and sent[-1][1]["error"]["code"] == "bridge-final-video-too-large"
+
+    def test_post_body_over_guard_rejected_before_reading(self):
+        """do_POST 读体前按 Content-Length 粗拒:大包不进内存、不读体。"""
+        from image_gen import server
+
+        stub, sent = _sidecar_stub()
+        stub._authorized = lambda: True
+        stub.headers = {"Content-Length": str(server.FINAL_VIDEO_BODY_GUARD_BYTES + 1)}
+        stub.path = "/comfy/bridge/final-video"
+
+        class _NoRead:
+            def read(self, *_args, **_kwargs):
+                raise AssertionError("超限请求体不得被读取")
+
+        stub.rfile = _NoRead()
+        stub.do_POST()
+        assert sent[-1][0] == 400 and sent[-1][1]["error"]["code"] == "bridge-final-video-too-large"
+        assert server.FINAL_VIDEO_BODY_GUARD_BYTES > bridge_actions.FINAL_VIDEO_STASH_MAX_BYTES

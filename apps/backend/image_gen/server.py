@@ -64,6 +64,9 @@ WORKBENCH_PROJECT_MAX_BYTES = 2 * 1024 * 1024
 # 全文)同帽 2 MiB——读体前按 Content-Length 拒 413,绝不截断(与 bridge_actions
 # .STAGE_STASH_MAX_BYTES 同值;此件不 import comfyui 包,故本处独立声明)。
 STAGE_STASH_MAX_BYTES = 2 * 1024 * 1024
+# 1201 第三期 R8:成片版本清单槽(/comfy/bridge/final-video)载荷粗门——精帽 64 KiB 在
+# bridge_actions.FINAL_VIDEO_STASH_MAX_BYTES 入段校验;此处含 JSON 开销的读体前粗门。
+FINAL_VIDEO_BODY_GUARD_BYTES = 256 * 1024
 # bridge 回写令牌单源(swap 阶段1 原为双侧固定串+启动 assert 防漂移):
 # comfyui/bridge_contract.BRIDGE_TOKEN 现与本函数读同一 env 变量,
 # 单源即 env 名,双侧各改各的 env 名=回写全拒,天然自暴露。
@@ -558,6 +561,17 @@ class Handler(BaseHTTPRequestHandler):
                     413,
                     f"画布暂存载荷 {length} 字节超过上限 {STAGE_STASH_MAX_BYTES}(绝不截断)",
                     "bridge-stage-stash-too-large",
+                )
+                return
+        # 1201 第三期 R8:成片版本清单槽载荷几十 KB 级——读体前按 Content-Length 粗拒
+        # (精帽 64 KiB 在入段校验;此处 256 KiB 含 JSON 开销的粗门只防大包进内存)。
+        elif path == "/comfy/bridge/final-video":
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length > FINAL_VIDEO_BODY_GUARD_BYTES:
+                self._send_error_json(
+                    400,
+                    f"成片清单暂存件 {length} 字节超过上限 {FINAL_VIDEO_BODY_GUARD_BYTES}(绝不截断)",
+                    "bridge-final-video-too-large",
                 )
                 return
         try:
@@ -1265,6 +1279,36 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 if stash is None:
                     self._send_error_json(404, "文档暂存件不存在(已消费或未提交)", "bridge-stage-doc-missing")
+                    return
+                self._send_json(stash)
+                return
+            if method == "POST" and path == "/comfy/bridge/final-video":
+                # 1201 第三期 R8(T4;主会话 1202 当场裁定):宿主推成片版本清单进内存独立槽
+                # (1–2 个版本的媒体桥能力 URL+显示名+mtime+size;或读不到成片的失败暂存
+                # {failed:{message}})。几十 KB 级上限,超限 400(裁定口径;绝不截断)。
+                from comfyui import bridge_actions
+                try:
+                    bridge_actions.stash_final_video(payload)
+                except ValueError as exc:
+                    self._send_error_json(
+                        400, str(exc),
+                        "bridge-final-video-too-large" if "超过" in str(exc) else "bridge-final-video-invalid",
+                    )
+                    return
+                self._send_json({"stashed": True})
+                return
+            if method == "GET" and path == "/comfy/bridge/final-video":
+                # 页面取(画布→sidecar 一律 bridgeFetch 带令牌):身份+requestId 全对号才给且
+                # 取件即摘;未就绪/不对号=404(页面有界重试,不留常驻轮询);缺参=400
+                from comfyui import bridge_actions
+                try:
+                    stash = bridge_actions.read_final_video(
+                        q("projectId"), q("episodeId"), q("requestId"))
+                except ValueError as exc:
+                    self._send_error_json(400, str(exc), "bridge-final-video-invalid")
+                    return
+                if stash is None:
+                    self._send_error_json(404, "成片清单未就绪或不对号(宿主尚未推送)", "bridge-final-video-missing")
                     return
                 self._send_json(stash)
                 return

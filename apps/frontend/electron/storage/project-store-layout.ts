@@ -41,7 +41,8 @@ export const MOVABLE_STORE_SEGMENTS: readonly string[] = [
 const MOVABLE_STORE_SEGMENT_SET = new Set(MOVABLE_STORE_SEGMENTS);
 
 export const STORE_LAYOUT_DIR = "store";
-const LAYOUT_MARKER_FILE = "_store-layout-v1.json";
+/** 布局标记文件名(导出供只读消费方判定「已迁移」:标记在场时 ensureProjectStoreLayout 只剩 existsSync) */
+export const LAYOUT_MARKER_FILE = "_store-layout-v1.json";
 
 export function isMovableStoreSegment(segment: string): boolean {
   return MOVABLE_STORE_SEGMENT_SET.has(segment);

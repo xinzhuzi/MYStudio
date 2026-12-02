@@ -8,6 +8,9 @@ import {bindHostedStudioRuntime, disposeHostedStudio, hostedStudioIpc, persistSt
 import {isBackgroundSmoke, MAIN_DIST, RENDERER_DIST} from "./main-env";
 import {bindWindowRuntime, createWindow, getWin, setDisposeRemotionRuntime, setStopComfyCloudRelay, setStopImageGenSidecar, stopLocalSidecars, typedPackageMetadata} from "./main-window";
 import {bindWorkbenchChapterRuntime, bindWorkbenchBroadcastWindows, registerWorkbenchChapterIpcHandlers} from "./main-workbench-chapter";
+// 1201 第三期 R8:画布内预看成片宿主件(第二个 MediaBridgeServer 实例在本件构造,经 bind 注入)
+import {bindFinalVideoRuntime, disposeFinalVideo} from "./main-final-video";
+import { LOCAL_IMAGE_BASE_URL } from "@rendering/plugins/image_gen/image-gen-runtime-controller";
 import { COMFY_CLOUD_RELAY_ENV, createComfyCloudRelay } from "../ipc/ai/comfy-cloud-relay";
 import { comfyApiTakeoverEnv } from "../ipc/ai/comfy-api-takeover";
 import {bindNativeBridgeRuntime, buildManagedVideoUseChapterRun, nativeStudioQueueBridge} from "./main-native-bridge";
@@ -367,6 +370,16 @@ bindWorkbenchChapterRuntime({
 })
 bindWorkbenchBroadcastWindows(() => BrowserWindow.getAllWindows())
 registerWorkbenchChapterIpcHandlers()
+// 1201 第三期 R8(主会话 1202 裁定):画布内预看成片——独立媒体桥第二实例(照 :362 成例在
+// 本件构造、经 bind 注入;不开在 workbenchChapterMedia 上,免被工作台「再开即吊销」连坐)。
+// 控制令牌与 sidecar 基址同工作台宿主件一源;App 退出在 setDisposeRemotionRuntime 收口。
+const finalVideoMedia = new MediaBridgeServer()
+bindFinalVideoRuntime({
+  media: finalVideoMedia,
+  getControlToken: () => imageGenRuntimeController.getControlToken(),
+  baseUrl: LOCAL_IMAGE_BASE_URL,
+  getDataDir,
+})
 
 // 漫影云中继(09-10 云端收编):引擎「漫影 云端生图」节点 → 127.0.0.1:17596
 // → 渲染层既有云链单源(generateImage)。ComfyUI 自带云端 API 节点/登录随
@@ -595,6 +608,8 @@ bindHostedStudioRuntime(nativeStudioQueueBridge)
 setDisposeRemotionRuntime(async () => {
   await hostedStudioIpc.dispose()
   await disposeHostedStudio()
+  // 1201 第三期 R8:预看成片独立媒体桥会话随 App 退出吊销并关服(不留活端口)
+  await disposeFinalVideo()
   remotionQueueIpc.dispose()
   remotionChapterManifestIpc.dispose()
   await remotionPreview.dispose()

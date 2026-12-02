@@ -333,7 +333,12 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
         // 第四期 P3/P4:工作台打开/存盘/导出(宿主件;不经 sidebarActions 钩——动作自带
         // origin 身份,note=saveId 透传;打开零写入,存盘走宿主互斥锁,导出经存盘工程
         // +前置清单+持久队列)
-        if (item.kind === "workbench-open" || item.kind === "workbench-save" || item.kind === "workbench-export") {
+        // 1201 第三期 R8:预看成片 final-video-open(note=requestId 透传)同通道进主进程
+        // (不另起通道)——成片版本清单与可读原因由宿主推进暂存槽、画布浮层回显,宿主
+        // 只在推暂存失败(回执带原因)时 toast
+        const viaWorkbenchChannel = item.kind === "workbench-open" || item.kind === "workbench-save"
+          || item.kind === "workbench-export" || item.kind === "final-video-open";
+        if (viaWorkbenchChannel) {
           const electronAPI = (window as unknown as {
             electronAPI?: { comfyWorkbench?: { bridgeAction: (payload: { kind: string; note: string; originProjectId: string; originEpisodeId: string }) => Promise<{ ok: boolean; message: string }> } };
           }).electronAPI;
@@ -344,6 +349,10 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
             originProjectId: item.originProjectId ?? "",
             originEpisodeId: item.originEpisodeId ?? "",
           }).then((reply) => {
+            if (item.kind === "final-video-open") {
+              if (reply?.message) toast.info(reply.message);
+              return;
+            }
             // 1202 第四期收尾(c):打开被拒时整段可读清单在工作台页面内(loader 同句指引),宿主
             // toast 不再把多行清单重复一遍;存盘/导出回执照旧整句透出
             if (item.kind === "workbench-open" && reply?.ok === false) {
@@ -352,7 +361,9 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
             }
             if (reply?.message) toast.info(reply.message);
           }).catch((error: unknown) => {
-            toast.error(error instanceof Error ? error.message : "工作台动作执行失败");
+            toast.error(error instanceof Error
+              ? error.message
+              : (item.kind === "final-video-open" ? "预看成片动作执行失败" : "工作台动作执行失败"));
           });
         }
         const [handler, message] = handlers[item.kind] ?? [];

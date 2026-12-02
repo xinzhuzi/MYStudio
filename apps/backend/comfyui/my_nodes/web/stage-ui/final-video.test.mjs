@@ -1,0 +1,178 @@
+// Copyright (c) 2025 hotflow2024
+// Licensed under AGPL-3.0-or-later. See LICENSE details.
+// Commercial licensing available. See COMMERCIAL_LICENSE.md.
+/**
+ * 画布内预看成片契约钉(stage-ui/final-video,1201 第三期 R8/T4;主会话 1202 当场裁定)。
+ * 跑法:node --test apps/backend/comfyui/my_nodes/web/stage-ui/final-video.test.mjs
+ * (后缀必须是 .mjs:引擎前端会把扩展目录下的 .js 当插件脚本加载,测试件一被
+ * 加载就报错;同目录惯例见 web/*.test.mjs)
+ *
+ * 钉面(裁定口径逐条):
+ *  - 入口本地化:节点「打开预看成片」(载荷 action kind open-final-video 零改)在
+ *    stage-node 改本地动作,不再 postAction 过桥(旧路=宿主 toast/外部播放器);
+ *  - 等待有上限 ≤10s:postActionAwaitable 当触发,未就绪按秒有界重试,零常驻轮询
+ *    (无 setInterval);超时/宿主失败暂存=浮层内可读失败,不静默;
+ *  - 画布→sidecar 一律 bridgeFetch(带令牌);零浏览器持久化;
+ *  - 当前版/上一版切换:仅一版=切换钮置灰+可读原因;
+ *  - 统一壳铺满+原生 video(跨源 Range 由媒体桥能力 URL 供给)。
+ * 真机点验项(AC-R8-1…5)另由验收员量。
+ *
+ * 双 runner 适配(detail.test.mjs 头注同口径)。
+ */
+const { test } = await import(process.env.VITEST ? "vitest" : "node:test");
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const stripComments = (source) => source
+  .replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+const fv = await import("./final-video.js");
+const FV_SRC = readFileSync(path.resolve(HERE, "./final-video.js"), "utf8");
+const FV_CODE = stripComments(FV_SRC);
+const STAGE_NODE_SRC = readFileSync(path.resolve(HERE, "../stage-node.js"), "utf8");
+
+const stashOf = (versions, failed) => ({ projectId: "p1", episodeId: "chapter-001", requestId: "r-1", versions, failed });
+const CURRENT = { url: "http://127.0.0.1:43110/aaaa/fv-0-1", label: "current.mp4", mtime: 1761900000000, size: 755000000, current: true };
+const PREVIOUS = { url: "http://127.0.0.1:43110/aaaa/fv-1-9", label: "v2.mp4", mtime: 1761800000000, size: 321000000, current: false };
+
+test("R8 playbackState: 当前版=current 标记件(缺标记取首件),上一版=另一件;仅一版=无上一版+可读原因", () => {
+  const { playbackState } = fv;
+  assert.equal(typeof playbackState, "function");
+  const two = playbackState(stashOf([PREVIOUS, CURRENT]));
+  assert.equal(two.current, CURRENT);
+  assert.equal(two.previous, PREVIOUS);
+  assert.equal(two.previousUnavailableReason, "");
+  const one = playbackState(stashOf([CURRENT]));
+  assert.equal(one.current, CURRENT);
+  assert.equal(one.previous, null);
+  assert.match(one.previousUnavailableReason, /没有上一版/);
+  // 无 current 标记(坏件)取首件;空清单/坏形状=null
+  assert.equal(playbackState(stashOf([{ ...CURRENT, current: false }])).current.url, CURRENT.url);
+  assert.equal(playbackState(stashOf([])), null);
+  assert.equal(playbackState(stashOf(null)), null);
+  assert.equal(playbackState(null), null);
+});
+
+test("R8 格式化:字节数/时间可读(显示名旁给人看的量)", () => {
+  const { formatBytes, formatTime } = fv;
+  assert.equal(formatBytes(755000000), "720.0 MB");
+  assert.equal(formatBytes(321 * 1024 * 1024), "321.0 MB");
+  assert.equal(formatBytes(4096), "4.0 KB");
+  assert.equal(formatBytes(0), "0 B");
+  assert.equal(formatBytes(-1), "—");
+  assert.equal(typeof formatTime(1761900000000), "string");
+  assert.ok(formatTime(1761900000000).length >= 10);
+  assert.equal(formatTime(undefined), "—");
+});
+
+test("R8 playerHTML: 原生 video(controls,不自动播)+当前版/上一版切换钮;仅一版=上一版置灰+可读原因;URL/显示名转义", () => {
+  const { playerHTML, playbackState } = fv;
+  const two = playerHTML(playbackState(stashOf([CURRENT, PREVIOUS])), "current");
+  assert.match(two, /<video[^>]*controls/);
+  assert.doesNotMatch(two, /autoplay/);
+  assert.match(two, /src="http:\/\/127\.0\.0\.1:43110\/aaaa\/fv-0-1"/);
+  assert.match(two, /data-act="fv-switch" data-version="previous"/);
+  assert.match(two, /data-act="fv-switch" data-version="current"[^>]*aria-pressed="true"/);
+  assert.match(two, /v2\.mp4/);
+  // 切到上一版:video 源随之换,钮态对调
+  const prev = playerHTML(playbackState(stashOf([CURRENT, PREVIOUS])), "previous");
+  assert.match(prev, /src="http:\/\/127\.0\.0\.1:43110\/aaaa\/fv-1-9"/);
+  assert.match(prev, /data-version="previous"[^>]*aria-pressed="true"/);
+  // 仅一版:上一版钮 disabled + 可读原因
+  const one = playerHTML(playbackState(stashOf([CURRENT])), "current");
+  assert.match(one, /data-act="fv-switch" data-version="previous"[^>]*\sdisabled/);
+  assert.match(one, /没有上一版/);
+  // 显示名进属性/文本前转义
+  const evil = playerHTML(playbackState(stashOf([{ ...CURRENT, label: '<img src=x onerror="alert(1)">' }])), "current");
+  assert.doesNotMatch(evil, /<img src=x/);
+});
+
+test("R8 可读面:读取中/失败暂存/超时——失败不摆空播放器", () => {
+  const { loadingHTML, failedHTML } = fv;
+  assert.match(loadingHTML(), /data-live="fv-loading"/);
+  const failed = failedHTML("本章尚无可播放的成片:请先导出");
+  assert.match(failed, /data-live="fv-failed"/);
+  assert.match(failed, /本章尚无可播放的成片/);
+  assert.doesNotMatch(failed, /<video/);
+  assert.match(failedHTML('<b onclick="x()">'), /&lt;b onclick/);
+});
+
+test("R8 waitForFinalVideoStash: 未就绪(404)按秒有界重试,就绪即回;到上限回 null;宿主失败暂存原样回;取件出错如实抛", async () => {
+  const { waitForFinalVideoStash, FINAL_VIDEO_WAIT_TIMEOUT_MS, FINAL_VIDEO_RETRY_INTERVAL_MS } = fv;
+  assert.ok(FINAL_VIDEO_WAIT_TIMEOUT_MS <= 10000, "等待上限 ≤10s(裁定)");
+  assert.ok(FINAL_VIDEO_RETRY_INTERVAL_MS >= 200);
+  const identity = { projectId: "p1", episodeId: "chapter-001", requestId: "r-1" };
+  // 假时钟:sleep 推进虚拟时间
+  const clock = () => {
+    let now = 1_000_000;
+    return { now: () => now, sleep: async (ms) => { now += ms; } };
+  };
+  // 第 3 次才就绪
+  {
+    const c = clock(); let calls = 0;
+    const stash = stashOf([CURRENT]);
+    const out = await waitForFinalVideoStash(identity, { ...c, fetchStash: async () => { calls += 1; return calls < 3 ? null : stash; } });
+    assert.equal(out, stash);
+    assert.equal(calls, 3);
+  }
+  // 一直未就绪:到上限回 null,重试次数有界(不留常驻循环)
+  {
+    const c = clock(); let calls = 0;
+    const out = await waitForFinalVideoStash(identity, { ...c, fetchStash: async () => { calls += 1; return null; } });
+    assert.equal(out, null);
+    assert.ok(calls <= Math.ceil(FINAL_VIDEO_WAIT_TIMEOUT_MS / FINAL_VIDEO_RETRY_INTERVAL_MS) + 1, `calls=${calls}`);
+    assert.ok(calls >= 3, `calls=${calls}`);
+  }
+  // 宿主失败暂存:原样回(由调用方回显)
+  {
+    const c = clock(); const failed = stashOf(undefined, { message: "本章尚无可播放的成片" });
+    assert.equal(await waitForFinalVideoStash(identity, { ...c, fetchStash: async () => failed }), failed);
+  }
+  // 取件出错(非 404):如实抛,不当「未就绪」白等
+  {
+    const c = clock(); let calls = 0;
+    await assert.rejects(
+      () => waitForFinalVideoStash(identity, { ...c, fetchStash: async () => { calls += 1; throw new Error("HTTP 500"); } }),
+      /HTTP 500/);
+    assert.equal(calls, 1);
+  }
+});
+
+test("R8 open/close 契约: 统一壳承载铺满;无 DOM 环境=false;零浏览器持久化、零 setInterval;画布→sidecar 一律 bridgeFetch;写路唯一触发=本地动作", async () => {
+  const { openFinalVideo, closeFinalVideo, FINAL_VIDEO_LAYER_ID } = fv;
+  assert.equal(typeof openFinalVideo, "function");
+  assert.equal(typeof closeFinalVideo, "function");
+  assert.equal(FINAL_VIDEO_LAYER_ID, "my-stage-final-video");
+  assert.equal(await openFinalVideo({ projectId: "p1", episodeId: "chapter-001" }), false);
+  assert.equal(closeFinalVideo(), false);
+  assert.match(FV_CODE, /from "\.\/overlay\.js"/);
+  assert.match(FV_CODE, /maximized: true/);
+  assert.match(FV_CODE, /from "\.\.\/bridge-action\.js"/);
+  assert.match(FV_CODE, /bridgeFetch\(`\$\{BRIDGE_URL\}\/comfy\/bridge\/final-video\?\$\{query\}`\)/);
+  assert.equal((FV_CODE.match(/postActionAwaitable\("final-video-open", requestId, projectId, episodeId\)/g) || []).length, 1);
+  assert.match(FV_CODE, /projectId, episodeId, requestId/); // 取件带身份+对号
+  assert.doesNotMatch(FV_CODE, /localStorage|sessionStorage|indexedDB/);
+  assert.doesNotMatch(FV_CODE, /setInterval\(/);
+  assert.doesNotMatch(FV_CODE, /window\.open\(|openPath/); // 不唤外部播放器
+});
+
+test("R8 stage-node 入口契约: 「打开预看成片」改本地动作(DOM 钮+右键菜单双入口),不再 postAction 过桥", () => {
+  assert.match(STAGE_NODE_SRC, /import \{ openFinalVideo \} from "\.\/stage-ui\/final-video\.js"/);
+  const wire = STAGE_NODE_SRC.slice(
+    STAGE_NODE_SRC.indexOf("function wireActions("), STAGE_NODE_SRC.indexOf("// ── 第四期 P5a"));
+  assert.match(wire, /kind0 === "open-final-video"/);
+  assert.match(wire, /openFinalVideoFor\(node\)/);
+  const menu = STAGE_NODE_SRC.slice(
+    STAGE_NODE_SRC.indexOf("getExtraMenuOptions"),
+    STAGE_NODE_SRC.indexOf("onNodeCreated"),
+  );
+  assert.match(menu, /action\.kind === "open-final-video"/);
+  assert.match(menu, /openFinalVideoFor\(this\)/);
+  // 载荷动作 kind 不改(模板/装配零改):stage-node 代码面(剥注释)里不出现桥 kind
+  // final-video-open——该 kind 只由 final-video.js 发,节点包只做本地分派
+  assert.equal((stripComments(STAGE_NODE_SRC).match(/final-video-open/g) || []).length, 0);
+  assert.match(stripComments(FV_SRC), /final-video-open/);
+});

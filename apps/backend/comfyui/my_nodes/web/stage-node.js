@@ -17,6 +17,8 @@ import { esc, liveBadgesHTML, onMarkdownReady, renderMarkdown } from "./stage-ui
 import { openDetail } from "./stage-ui/detail.js";
 // 1201 第三期 T3(R7):script/scriptPlan「全文」与三型「编辑」本地开文档浮层(不再过桥)
 import { openDocEditor, openDocView } from "./stage-ui/doc.js";
+// 1201 第三期 R8(T4):「打开预看成片」改本地动作,直开画布内预看成片浮层(不再过桥)
+import { openFinalVideo } from "./stage-ui/final-video.js";
 import scriptUI from "./stage-ui/script.js";
 import directorPlanUI from "./stage-ui/director-plan.js";
 import assetsUI from "./stage-ui/assets.js";
@@ -607,6 +609,17 @@ function openDocFor(node, kind, mode) {
   return mode === "edit" ? openDocEditor(input) : openDocView(input);
 }
 
+/** 1201 第三期 R8(T4):「打开预看成片」本地动作——直开画布内预看成片浮层(统一壳铺满+
+ *  原生 video,当前版/上一版切换)。旧路(postAction open-final-video → 宿主 toast/外部
+ *  播放器,数据源 finalPath 从未赋值)不再从新载荷走;载荷 action kind open-final-video
+ *  零改,DOM 钮与右键菜单同款(双入口一致)。 */
+function openFinalVideoFor(node) {
+  return openFinalVideo({
+    projectId: node?.properties?.myOriginProjectId || "",
+    episodeId: node?.properties?.myOriginEpisodeId || "",
+  });
+}
+
 function wireActions(node, el) {
   el.addEventListener("click", (event) => {
     // 技能胶囊:点开/收起详情(09-13 用户裁定),1128 B1:只重排正文滚动区,外框不变
@@ -669,6 +682,12 @@ function wireActions(node, el) {
         openDocFor(node, note, "edit");
         return;
       }
+    }
+    // 1201 第三期 R8(T4):「打开预看成片」=本地动作(统一壳铺满原生 video;版本清单经
+    // 桥动作 final-video-open 由宿主只读解析后推进暂存槽,页面有界等待取件),不过桥
+    if (kind0 === "open-final-video") {
+      void openFinalVideoFor(node);
+      return;
     }
     const kind = button.dataset.kind || "";
     // 第四期 P5a:「更多」下拉(C8)——Remotion Studio 入口收在此处,不是 postAction 动作本体
@@ -1098,6 +1117,15 @@ app.registerExtension({
         // 如 h3-start 的档位。付费类组稿器为 DOM 面板专属,菜单直发同空
         // 补充要求语义)
         for (const action of payload.actions || []) {
+          // 1201 第三期 R8:「打开预看成片」菜单项本地直开(与 DOM 面板同款,双入口一致)
+          if (action.kind === "open-final-video") {
+            options.push({
+              content: `漫影 · ${action.label}`,
+              disabled: Boolean(action.disabled),
+              callback: () => { if (!action.disabled) void openFinalVideoFor(this); },
+            });
+            continue;
+          }
           options.push({
             content: `漫影 · ${action.label}`,
             disabled: Boolean(action.disabled),

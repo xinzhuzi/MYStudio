@@ -538,6 +538,12 @@ export async function handleWorkbenchBridgeAction(input: {
     const { handleWorkbenchExport } = await import("./main-workbench-export");
     return handleWorkbenchExport(input.originProjectId, input.originEpisodeId);
   }
+  if (input.kind === "final-video-open") {
+    // 1201 第三期 R8(主会话 1202 裁定):画布内预看成片——不另起 IPC 通道,挂在现有通道;
+    // note=requestId(页面生成,暂存槽对号用)。宿主件 main-final-video(独立媒体桥会话)
+    const { handleFinalVideoOpen } = await import("./main-final-video");
+    return handleFinalVideoOpen(input.originProjectId, input.originEpisodeId, input.note);
+  }
   throw new Error(`工作台桥动作未知: ${input.kind}`);
 }
 
@@ -597,7 +603,8 @@ function validateActionPayload(payload: unknown): { kind: string; note: string; 
   if (!payload || typeof payload !== "object") throw new Error("工作台桥动作载荷必须是对象");
   const record = payload as Record<string, unknown>;
   const kind = String(record.kind ?? "");
-  if (kind !== "workbench-open" && kind !== "workbench-save" && kind !== "workbench-export") throw new Error(`工作台桥动作未知: ${kind}`);
+  if (kind !== "workbench-open" && kind !== "workbench-save" && kind !== "workbench-export"
+    && kind !== "final-video-open") throw new Error(`工作台桥动作未知: ${kind}`); // final-video-open=第三期 R8 预看成片
   const originProjectId = String(record.originProjectId ?? "");
   const originEpisodeId = String(record.originEpisodeId ?? "");
   if (!originProjectId.trim() || !originEpisodeId.trim()) throw new Error("工作台桥动作缺来源项目/章节");

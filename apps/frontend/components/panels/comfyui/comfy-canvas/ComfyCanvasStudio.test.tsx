@@ -2055,3 +2055,68 @@ describe("第三期 T3 画布内文档编辑保存(宿主半边)", () => {
     }
   });
 });
+
+// ── 1201 第三期 R8(T4;主会话 1202 裁定):画布内预看成片——渲染层分发面 ──────────────
+// 桥动作 final-video-open(note=requestId)经既有 comfy-workbench:bridge-action 通道进
+// 主进程(不另起通道);版本清单由宿主推进暂存槽、画布浮层回显,宿主只在推暂存失败时 toast。
+describe("第三期 R8 预看成片(渲染层分发)", () => {
+  const mountWithActions = async (items: unknown[]) => {
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) =>
+        cursor === 0 ? { cursor: 0, queueId: "final-video", items } : { cursor, items: [] }),
+      ackBridgeActions: vi.fn(async () => items.length),
+    } as ComfyEngineClient;
+    render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn() }} />);
+    const webview = (await waitFor(() => {
+      const el = document.querySelector("[data-comfy-canvas-webview]") as HTMLElement | null;
+      if (!el) throw new Error("webview 未挂");
+      return el;
+    }, { timeout: 10000 }))!;
+    webview.dispatchEvent(new Event("dom-ready"));
+  };
+
+  it("final-video-open 动作 → comfyWorkbench.bridgeAction(kind/note=requestId/origin 透传);回执空串不弹 toast", async () => {
+    const bridgeAction = vi.fn(async () => ({ ok: true, message: "" }));
+    (window as unknown as { electronAPI?: unknown }).electronAPI = { comfyWorkbench: { bridgeAction } };
+    try {
+      await mountWithActions([
+        { id: 31, kind: "final-video-open", note: "req-1202-a", originProjectId: "project-a", originEpisodeId: "episode-1" },
+      ]);
+      await waitFor(() => expect(bridgeAction).toHaveBeenCalledTimes(1), { timeout: 10000 });
+      expect(bridgeAction).toHaveBeenCalledWith({
+        kind: "final-video-open", note: "req-1202-a", originProjectId: "project-a", originEpisodeId: "episode-1",
+      });
+      expect(toasts.info).not.toHaveBeenCalled();
+    } finally {
+      delete (window as { electronAPI?: unknown }).electronAPI;
+    }
+  });
+
+  it("宿主回执带原因(推暂存失败)=toast 透出;IPC 抛错=可读失败不静默", async () => {
+    const failing = vi.fn(async () => ({ ok: false, message: "成片清单读取失败:sidecar down" }));
+    (window as unknown as { electronAPI?: unknown }).electronAPI = { comfyWorkbench: { bridgeAction: failing } };
+    try {
+      await mountWithActions([
+        { id: 32, kind: "final-video-open", note: "req-1202-b", originProjectId: "project-a", originEpisodeId: "episode-1" },
+      ]);
+      await waitFor(() => expect(toasts.info).toHaveBeenCalledWith("成片清单读取失败:sidecar down"), { timeout: 10000 });
+    } finally {
+      delete (window as { electronAPI?: unknown }).electronAPI;
+    }
+  });
+
+  it("无 comfyWorkbench 通道(旧宿主)=动作滞留可见(不吞不误执行)", async () => {
+    await mountWithActions([
+      { id: 33, kind: "final-video-open", note: "req-1202-c", originProjectId: "project-a", originEpisodeId: "episode-1" },
+    ]);
+    await waitFor(() => expect(toasts.error).toHaveBeenCalled(), { timeout: 10000 });
+    expect(String(toasts.error.mock.calls.at(-1)?.[0])).toContain("final-video-open");
+  });
+
+  it("旧钩 onOpenFinalVideo 保留不删(零删除;待装机验收后清死钩)——映射仍在且不再被新画布路径触达", () => {
+    const source = readFileSync(resolve(process.cwd(), "frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx"), "utf8");
+    expect(source).toContain('"open-final-video": [actions?.onOpenFinalVideo]');
+    expect(source).toContain('"final-video-open"');
+  });
+});
