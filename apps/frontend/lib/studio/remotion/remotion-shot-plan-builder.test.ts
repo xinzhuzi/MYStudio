@@ -446,6 +446,97 @@ describe("buildRemotionShotPlans", () => {
     }
   });
 
+  it("1202:recovers a blank keyframe image SHA-256 too (video shots keep their storyboard image in keyframes[0])", async () => {
+    const payload = new Uint8Array([1, 2, 3, 4]);
+    const digest = await crypto.subtle.digest("SHA-256", payload);
+    const expected = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const item = storyboard(0);
+    item.mediaRef = { kind: "video", path: "project-file://project-a/shots/0.mp4", contentSha256: HASH_A };
+    // 两帧(编译产物只在多帧时携带 shot.keyframes,便于断言补算后的值);两帧都缺哈希
+    item.keyframes = [
+      { frameId: "shot-0-kf-1", inUs: 0, mediaRef: { kind: "image", path: "project-file://project-a/shots/0.png", contentSha256: "" } },
+      { frameId: "shot-0-kf-2", inUs: 500_000, mediaRef: { kind: "image", path: "project-file://project-a/shots/0-b.png", contentSha256: "" } },
+    ] as unknown as NonNullable<StoryboardItem["keyframes"]>;
+    const readUrls: string[] = [];
+    vi.stubGlobal("window", {
+      projectFiles: {
+        readAsBase64: async (url: string) => {
+          readUrls.push(url);
+          return {
+            success: true,
+            base64: `data:image/png;base64,${Buffer.from(payload).toString("base64")}`,
+            mimeType: "image/png",
+            size: payload.length,
+          };
+        },
+      },
+    });
+    try {
+      const result = await buildRemotionShotPlans({
+        projectId: "project-a",
+        chapterId: "chapter-001",
+        chapterRevision: 1,
+        renderSettings: {
+          width: 1080,
+          height: 1920,
+          fps: 30,
+          codec: "h264",
+          subtitleMode: "burn-in",
+          loudnessLufs: -14,
+          truePeakDbtp: -1.5,
+        },
+        storyboards: [item],
+        continuityPolicy: "skip",
+      });
+      expect(result.success).toBe(true);
+      if (!result.success) return;
+      // 已有哈希的 mediaRef(视频)不读盘;只有两帧关键帧图读盘补算
+      expect(readUrls).toHaveLength(2);
+      expect(readUrls[0]).toContain("shots/0.png");
+      expect(readUrls[1]).toContain("shots/0-b.png");
+      expect(result.plans[0]?.shot.keyframes?.map((frame) => frame.source.contentSha256)).toEqual([expected, expected]);
+      // 不改入参(原对象里仍是空串)
+      expect(item.keyframes?.map((frame) => frame.mediaRef.contentSha256)).toEqual(["", ""]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("1202:still blocks keyframes[i].source when the keyframe file cannot be read", async () => {
+    const item = storyboard(0);
+    item.keyframes = [{
+      frameId: "shot-0-kf-1",
+      inUs: 0,
+      mediaRef: { kind: "image", path: "project-file://project-a/shots/kf-missing.png", contentSha256: "" },
+    }] as unknown as NonNullable<StoryboardItem["keyframes"]>;
+    vi.stubGlobal("window", {
+      projectFiles: { readAsBase64: async () => ({ success: false, error: "not found" }) },
+    });
+    try {
+      const result = await buildRemotionShotPlans({
+        projectId: "project-a",
+        chapterId: "chapter-001",
+        chapterRevision: 1,
+        renderSettings: {
+          width: 1080,
+          height: 1920,
+          fps: 30,
+          codec: "h264",
+          subtitleMode: "burn-in",
+          loudnessLufs: -14,
+          truePeakDbtp: -1.5,
+        },
+        storyboards: [item],
+        continuityPolicy: "skip",
+      });
+      expect(result.success).toBe(false);
+      if (result.success) return;
+      expect(result.issues.some((issue) => issue.path.includes("keyframes[0].source") && issue.message.includes("SHA-256"))).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("still blocks media.fingerprint when the referenced file cannot be read", async () => {
     const item = storyboard(0);
     item.mediaRef = { kind: "image", path: "project-file://project-a/shots/0.png", contentSha256: "" };

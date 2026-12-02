@@ -356,6 +356,11 @@ function decodePart(value: string): string {
  * render-shot-slots 的 normalizeMediaRef 同语义：构建前按实际文件补算
  * 缺失的 SHA-256；文件读不到则保持原样，由 toProjectMediaReference
  * 报 media.fingerprint 兜底。
+ *
+ * 1202:关键帧图同样补算——镜出了视频后分镜图住在 keyframes[0]，应用要求每帧
+ * 带哈希（validateShotAudio/`keyframes[i].source 缺少有效 SHA-256`），而离线
+ * 落库的分镜行关键帧恒无哈希，此前只补 mediaRef，整章在应用内编译不过。
+ * 只补图片类引用（关键帧里的视频引用不读盘哈希）。
  */
 async function recoverMissingMediaFingerprints(
   storyboards: StoryboardItem[],
@@ -363,15 +368,26 @@ async function recoverMissingMediaFingerprints(
 ): Promise<StoryboardItem[]> {
   const bridge = typeof window === "undefined" ? undefined : window.projectFiles;
   if (!bridge?.readAsBase64) return storyboards;
+  const recover = async <T extends { path: string; contentSha256?: string }>(ref: T): Promise<T> => {
+    if (!ref.path.trim() || isValidSha256Hex(ref.contentSha256)) return ref;
+    const relativePath = parseProjectRelativePath(projectId, ref.path);
+    if (!relativePath) return ref;
+    const contentSha256 = await computeProjectFileSha256(bridge, buildProjectFileUrl(projectId, relativePath));
+    return contentSha256 ? { ...ref, contentSha256 } : ref;
+  };
   return Promise.all(storyboards.map(async (storyboard) => {
     const media = storyboard.mediaRef;
-    if (!media?.path.trim() || isValidSha256Hex(media.contentSha256)) return storyboard;
-    const relativePath = parseProjectRelativePath(projectId, media.path);
-    if (!relativePath) return storyboard;
-    const contentSha256 = await computeProjectFileSha256(bridge, buildProjectFileUrl(projectId, relativePath));
-    return contentSha256
-      ? { ...storyboard, mediaRef: { ...media, contentSha256 } }
-      : storyboard;
+    const mediaRef = media ? await recover(media) : media;
+    let keyframes = storyboard.keyframes;
+    if (keyframes?.length) {
+      const frames = await Promise.all(keyframes.map(async (frame) => {
+        const ref = frame.mediaRef?.kind === "image" ? await recover(frame.mediaRef) : frame.mediaRef;
+        return ref === frame.mediaRef ? frame : { ...frame, mediaRef: ref };
+      }));
+      if (frames.some((frame, index) => frame !== keyframes?.[index])) keyframes = frames;
+    }
+    if (mediaRef === storyboard.mediaRef && keyframes === storyboard.keyframes) return storyboard;
+    return { ...storyboard, mediaRef, keyframes };
   }));
 }
 

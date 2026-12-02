@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { comfyImageUrlToB64 } from "@/lib/comfyui/comfy/comfy-execute";
-import { storyboardImageReviewIssues } from "@/lib/studio/storyboard-image-review-gate";
+import { storyboardImageReviewIssues, storyboardImageSource } from "@/lib/studio/storyboard-image-review-gate";
 import {
   continuityAssetSafeReviewEvidencePaths,
   isContinuityAssetVersionApproved,
@@ -175,11 +175,11 @@ export function VisualContinuityReviewPanel({
   );
   const totalShots = ordered.length;
   // 1125 图片人审硬门:出视频判据=storyboardImageReviewIssues 为空;徽标计数
-  // 只含有图镜(无图镜不属本门,但另一头被「无首帧」拦)。
-  const imageShots = ordered.filter((item) => item.mediaRef?.kind === "image" && item.mediaRef.path?.trim());
+  // 只含有分镜图的镜(1202:含视频镜——分镜图=关键帧首图;无图镜不属本门,另一头被「无首帧」拦)。
+  const imageShots = ordered.filter((item) => storyboardImageSource(item));
   const imageApprovedCount = imageShots.filter((item) => storyboardImageReviewIssues(item).length === 0).length;
   const selectedImageIssues = storyboardImageReviewIssues(selected);
-  const selectedImagePath = selected.mediaRef?.kind === "image" ? selected.mediaRef.path?.trim() : undefined;
+  const selectedImagePath = storyboardImageSource(selected);
 
   const submitImageReview = async (status: "approved" | "rejected") => {
     if (!onReviewImage || !selectedImagePath || imageReviewBusy) return;
@@ -271,7 +271,7 @@ export function VisualContinuityReviewPanel({
               "h-8 min-w-10 rounded-lg border px-2 text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-warning/40",
               item.id === selected.id
                 ? "border-warning bg-warning text-warning-foreground"
-                : storyboardImageReviewIssues(item).length === 0 && item.mediaRef?.kind === "image"
+                : storyboardImageReviewIssues(item).length === 0 && storyboardImageSource(item)
                   ? "border-success/70 bg-success/40 text-success/80"
                   : item.imageReview?.status === "rejected"
                     ? "border-destructive/70 bg-destructive/40 text-destructive/80"

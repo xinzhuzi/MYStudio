@@ -20,6 +20,7 @@ import type {
 } from "@/types/studio-storyboard-types";
 import type { VlmReviewArtifactV1 } from "@/types/contracts/vlm-review-workflow";
 import { sha256FromBase64Image } from "@/lib/studio/image-content-hash";
+import { storyboardImageSource } from "@/lib/studio/storyboard-image-review-gate";
 import { buildH3VideoPromotionUpdates } from "@/lib/comfyui/h3/h3-shot-landing";
 import { videoChecklistRequiredKeys } from "@/lib/studio/storyboard-video-review-gate";
 import { createStudioWorkflowId } from "./studio-store-runtime";
@@ -342,7 +343,9 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
     ): Promise<void> => {
       const storyboard = get().storyboards.find((item) => item.id === id);
       if (!storyboard) throw new Error(`分镜 ${id} 不存在`);
-      if (storyboard.mediaRef?.kind !== "image" || !storyboard.mediaRef.path?.trim()) {
+      // 1202:人审对象=分镜图源(图片镜 mediaRef/视频镜 keyframes[0]),与人审门同一判据;
+      // 此前只认 mediaRef 是图的镜,视频镜换了定稿图无处过审。
+      if (!storyboardImageSource(storyboard)) {
         throw new Error(`分镜 ${id} 没有待人审的分镜图`);
       }
       const reasons = input.reasons.map((reason) => reason.trim()).filter(Boolean);

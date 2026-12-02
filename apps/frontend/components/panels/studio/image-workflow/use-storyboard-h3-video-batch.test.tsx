@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import process from "node:process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoryboardItem } from "@/types/studio";
+import { storyboardImageSource } from "@/lib/studio/storyboard-image-review-gate";
 import { sha256FromBase64Image } from "@/lib/studio/image-content-hash";
 import { h3DescEnSourceSha256 } from "@/lib/comfyui/h3/h3-desc-en";
 
@@ -91,8 +92,9 @@ function shot(partial: Partial<StoryboardItem>): StoryboardItem {
     state: "idle",
     ...partial,
   } as StoryboardItem;
-  // 1125 人审硬门:image 镜缺省视为已人审(门禁专属测试显式传 imageReview 键拆防)
-  if (!("imageReview" in partial) && base.mediaRef?.kind === "image" && base.mediaRef.path) {
+  // 1125 人审硬门:有分镜图的镜(image 镜/1202 起含关键帧首图是图的视频镜)缺省视为已人审
+  // (门禁专属测试显式传 imageReview 键拆防)
+  if (!("imageReview" in partial) && storyboardImageSource(base)) {
     base.imageReview = { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: REVIEWED_FRAME_SHA };
   }
   return base;
@@ -1546,6 +1548,21 @@ describe("1201 候选门:待审镜不重复入队 + 重掷解挡", () => {
       shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1",
     })).rejects.toThrow(/英文画面描述/); // 到达派发门=首帧已取到+字节对账未崩(video 镜跳过)
     expect(readB64Mock).toHaveBeenCalledWith("kf0.png"); // 首帧=keyframes[0]
+    expect(comfyJsonMock).not.toHaveBeenCalled();
+  });
+
+  it("1202:视频镜的关键帧首图未过人审 → 图片人审硬门先拦(不读首帧、零入队)", async () => {
+    seedShots([
+      shot({
+        id: "a", index: 1, mediaRef: { kind: "video", path: "project-file://proj-1/media/ai-video/v1.mp4" },
+        keyframes: [{ id: "kf-1", mediaRef: { kind: "image", path: "kf0.png" } }],
+        imageReview: undefined,
+      } as unknown as Partial<StoryboardItem>),
+    ]);
+    await expect(runStoryboardH3ShotVideoStep({
+      shot: useStudioStore.getState().storyboards[0]!, tier: "480p", originProjectId: "proj-1",
+    })).rejects.toThrow(/分镜图未通过人审/);
+    expect(readB64Mock).not.toHaveBeenCalled();
     expect(comfyJsonMock).not.toHaveBeenCalled();
   });
 

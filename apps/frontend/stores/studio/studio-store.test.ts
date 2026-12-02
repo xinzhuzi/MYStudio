@@ -2660,6 +2660,44 @@ describe("reviewStoryboardImage(图片级人审硬门)", () => {
     });
   }
 
+  it("1202:视频镜按关键帧首图过审(此前报「没有待人审的分镜图」);无分镜图的视频镜仍拒", async () => {
+    // 关键帧唯一写入口=setStoryboardKeyframes(addStoryboard 不收 keyframes);之后 mediaRef 换成在役视频(=出片后的形态)
+    const withFrame = useStudioStore.getState().addStoryboard({
+      id: "vid-review-1",
+      episodeId: "chapter-001",
+      index: 2,
+      prompt: "已出视频的镜头",
+    });
+    useStudioStore.getState().setStoryboardKeyframes(withFrame, [
+      { frameId: "vid-review-1-kf-1", inUs: 0, mediaRef: { kind: "image", path: "project-file://p1/frames/vid-review-1.png" } },
+    ], "plan");
+    useStudioStore.getState().updateStoryboard(withFrame, { mediaRef: { kind: "video", path: "project-file://p1/videos/vid-review-1.mp4" } });
+    expect(useStudioStore.getState().storyboards.find((item) => item.id === withFrame)?.mediaRef?.kind).toBe("video");
+    expect(useStudioStore.getState().storyboards.find((item) => item.id === withFrame)?.keyframes?.[0]?.mediaRef?.kind).toBe("image");
+    await useStudioStore.getState().reviewStoryboardImage(withFrame, {
+      status: "approved",
+      singleAppearancePassed: true,
+      reasons: [],
+      imageBase64: "aGVsbG8=",
+      evidencePath: "project-file://p1/frames/vid-review-1.png",
+    });
+    expect(useStudioStore.getState().storyboards.find((item) => item.id === withFrame)?.imageReview)
+      .toMatchObject({ status: "approved", evidencePath: "project-file://p1/frames/vid-review-1.png" });
+    const bare = useStudioStore.getState().addStoryboard({
+      id: "vid-review-2",
+      episodeId: "chapter-001",
+      index: 3,
+      prompt: "没有分镜图的视频镜头",
+      mediaRef: { kind: "video", path: "project-file://p1/videos/vid-review-2.mp4" },
+    });
+    await expect(useStudioStore.getState().reviewStoryboardImage(bare, {
+      status: "approved",
+      singleAppearancePassed: true,
+      reasons: [],
+      imageBase64: "aGVsbG8=",
+    })).rejects.toThrow("没有待人审的分镜图");
+  });
+
   it("批准落库:哈希绑定审核字节,勾选必填", async () => {
     const id = addImageShot();
     const base64 = "aGVsbG8=";
