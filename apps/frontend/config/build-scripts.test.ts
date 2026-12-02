@@ -1011,6 +1011,7 @@ describe("desktop build scripts", () => {
     expect(workflowRunner).toContain("focusSamples");
     expect(workflowRunner).toContain("foregroundViolation");
     expect(focusHelper).toContain('run("/usr/bin/lsappinfo", ["front"]'); // 9c20e3331 起焦点助手改依赖注入 run(...);仍用 lsappinfo、不引 osascript
+    expect(focusHelper).toContain("run = spawnSync"); // D-10 补钉(1203):依赖注入的默认执行器仍是 spawnSync——换掉它=换返回形状({status,stdout,stderr}),上行调用点字面量锁不住
     expect(focusHelper).toContain('"pid"');
     expect(focusHelper).toContain('"bundlepath"');
     expect(focusHelper).not.toContain("osascript");
