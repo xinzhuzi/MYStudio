@@ -456,6 +456,20 @@ function errorHTML(message) {
   return `<div class="dt-warn">${esc(message || "详情读取失败")}</div>`;
 }
 
+/** 返回钮(按来路):table=返回整章表(T1 表格态右栏);list=返回镜清单(降级清单/整章清单下钻)。
+ *  纯函数,单镜详情正文与读取失败面共用一份。 */
+function backButtonHTML(back) {
+  if (back === "table") return `<button type="button" class="dt-back" data-act="back-table">◀ 返回整章表</button>`;
+  if (back === "list") return `<button type="button" class="dt-back" data-act="back-list">◀ 返回镜清单</button>`;
+  return "";
+}
+
+/** 单镜读取失败面(F-3,1202 晚整改):降级清单在场=带返回钮(back-list 回放已渲染清单,
+ *  不复取——引擎停时也回得去);原因一律 readableLoadError(不吐裸 Failed to fetch)。 */
+export function shotLoadFailureHTML({ back, error } = {}) {
+  return `<div class="dt-shot-view">${backButtonHTML(back === "list" ? "list" : "")}${errorHTML(readableLoadError(error))}</div>`;
+}
+
 // ── 浮层壳(body 外挂自持 DOM;data-act 委托=picker.js 同款) ────────────
 
 const OVERLAY_STYLES = `
@@ -758,11 +772,7 @@ function requireCtx(request) {
  *  1201 第三期 T2:视图走零内边距层的弹性宿主(图列才有确定高度可占满);人审态
  *  初值=未知,开浮层后由 refreshReviewBar 自拉快照回填(F10)。 */
 function shotPaneHTML(shot, back, review = {}) {
-  const backHTML = back === "table"
-    ? `<button type="button" class="dt-back" data-act="back-table">◀ 返回整章表</button>`
-    : (back === "list"
-      ? `<button type="button" class="dt-back" data-act="back-list">◀ 返回镜清单</button>` : "");
-  return `<div class="dt-shot-view">${backHTML}${shotHTML(shot, review)
+  return `<div class="dt-shot-view">${backButtonHTML(back)}${shotHTML(shot, review)
     }<div class="dt-act-status" data-live="act-status"></div></div>`;
 }
 
@@ -1133,7 +1143,11 @@ async function showRequest(request) {
     }
     return false;
   } catch (error) {
-    renderShell(TITLES[request.mode] || "详情", sub, errorHTML(error?.message));
+    // F-3(1202 晚整改):降级清单在场(引擎停时的镜清单/载荷清单)点行必败——此前这里只渲
+    // errorHTML(error.message):裸串且无返回钮,清单已被「读取中」顶掉=死胡同。现渲
+    // 「返回镜清单」钮(回放已渲染清单,不复取,引擎停时也回得去)+ 说人话的原因。
+    const back = request.mode === "shot" && current?.degradeHTML ? "list" : "";
+    renderShell(TITLES[request.mode] || "详情", sub, shotLoadFailureHTML({ back, error }));
     return false;
   }
 }

@@ -1435,3 +1435,38 @@ test("F-2 写路源码契约: 人审提交与文档保存都经 submitWithReceip
   assert.doesNotMatch(DETAIL_SRC, /localStorage|sessionStorage|indexedDB/);
   assert.doesNotMatch(DOC_SRC, /localStorage|sessionStorage|indexedDB/);
 });
+
+// ── 1202 晚整改 F-3:T1 降级死胡同(引擎停时降级清单点行必败且无返回)──────────────
+// 根因:降级清单(镜清单路由/节点载荷清单)在场时点行→showRequest(shot)先把浮层换成「读取中」
+// →引擎停→catch 只渲 errorHTML(error.message):裸串(Failed to fetch)且没有返回钮——
+// 降级清单已不在屏上,只能关浮层重开。
+test("F-3 shotLoadFailureHTML(纯函数): 降级清单在场=带「返回镜清单」钮(back-list 回放已渲染清单,不复取);原因一律说人话", () => {
+  const { shotLoadFailureHTML } = detailT1;
+  assert.equal(typeof shotLoadFailureHTML, "function");
+  const degraded = shotLoadFailureHTML({ back: "list", error: new TypeError("Failed to fetch") });
+  assert.match(degraded, /data-act="back-list"/);
+  assert.match(degraded, /◀ 返回镜清单/);
+  assert.match(degraded, /引擎不可达\(未启动或网络不通\)/);
+  assert.doesNotMatch(degraded, /Failed to fetch/); // 裸串不进用户面
+  // 非降级来路(整页单镜/清单态正常下钻)不出返回钮;非网络错保留原 message
+  const plain = shotLoadFailureHTML({ back: "", error: new TypeError("Failed to fetch") });
+  assert.doesNotMatch(plain, /back-list/);
+  assert.match(plain, /引擎不可达/);
+  const http = shotLoadFailureHTML({ back: "list", error: new Error("HTTP 500") });
+  assert.match(http, /HTTP 500/);
+  // 消息转义(不把错误串当 HTML 执行)
+  assert.match(shotLoadFailureHTML({ back: "", error: new Error("<b>x</b>") }), /&lt;b&gt;x&lt;\/b&gt;/);
+});
+
+test("F-3 showRequest catch 分支源码契约: 单镜读取失败且降级清单在场=渲返回钮+可读原因;不再渲裸 error.message", () => {
+  const show = fnBody(DETAIL_SRC, "showRequest");
+  const catchAt = show.lastIndexOf("} catch (error) {");
+  assert.ok(catchAt > -1, "showRequest 有 catch 分支");
+  const catchBody = show.slice(catchAt);
+  assert.match(catchBody, /const back = request\.mode === "shot" && current\?\.degradeHTML \? "list" : "";/);
+  assert.match(catchBody, /renderShell\(TITLES\[request\.mode\] \|\| "详情", sub, shotLoadFailureHTML\(\{ back, error \}\)\)/);
+  assert.doesNotMatch(catchBody, /errorHTML\(error\?\.message\)/);
+  // 返回钮的既有处理不变:降级清单在场=回放已渲染 HTML(不复取,引擎停时也回得去)
+  const click = fnBody(DETAIL_SRC, "onRootClick");
+  assert.match(click, /if \(current\?\.degradeHTML\) \{\s*renderShell\(TITLES\.chapterShots, current\.request\.chapter \|\| "", current\.degradeHTML\);/);
+});
