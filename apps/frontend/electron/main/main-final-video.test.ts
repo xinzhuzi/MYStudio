@@ -22,6 +22,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MediaBridgeServer } from "@rendering/plugins/remotion/media-bridge/media-bridge-server";
+import type { MediaBridgeSession } from "@rendering/plugins/remotion/media-bridge/media-bridge-session";
+import { LAYOUT_MARKER_FILE, STORE_LAYOUT_DIR } from "../storage/project-store-layout";
+import { writeStudioWorkflowStore } from "../storage/studio-workflow-store-io";
 import {
   bindFinalVideoRuntime,
   disposeFinalVideo,
@@ -379,5 +382,94 @@ describe("F-1 跨语言契约:真宿主载荷(真 fs.stat)喂真 sidecar 校验�
     expect(pushes).toHaveLength(1);
     expect(reply.ok).toBe(false);
     expect(failedOf(pushes[0]!).message).toContain("尚无可播放的成片");
+  });
+});
+
+// ── F-5(1202 晚整改):R8 零写对拍补「标记在场」夹具;当前版登记失败不冒充 ───────────
+
+/** 媒体桥替身:真 MediaBridgeServer 全程承办,只让指定路径的登记失败
+ *  (模拟 statServable 通过之后、register 之前文件被换走/变空/变不可读的竞态) */
+function mediaRefusing(media: MediaBridgeServer, refusedPath: string): MediaBridgeServer {
+  // 版本清单里的路径是 realpath(os.tmpdir() 的 /var → /private/var),按真身比对
+  const refusedReal = fs.realpathSync.native(refusedPath);
+  const delegate = {
+    listen: (): Promise<void> => media.listen(),
+    createSession: (): MediaBridgeSession => {
+      const session = media.createSession();
+      const register = session.register.bind(session);
+      session.register = (assetId: string, absolutePath: string) => {
+        if (fs.realpathSync.native(absolutePath) === refusedReal) throw new Error(`媒体桥素材不可读或为空: ${absolutePath}`);
+        register(assetId, absolutePath);
+      };
+      return session;
+    },
+    buildUrls: (session: MediaBridgeSession, assetIds: readonly string[]) => media.buildUrls(session, assetIds),
+    revokeSession: (session: MediaBridgeSession) => media.revokeSession(session),
+    close: () => media.close(),
+  };
+  return delegate as unknown as MediaBridgeServer;
+}
+
+function bindWithMedia(nextMedia: MediaBridgeServer): void {
+  resetFinalVideoRuntimeForTests();
+  bindFinalVideoRuntime({
+    media: nextMedia, getControlToken: () => "control-token-test", baseUrl: "http://127.0.0.1:17595",
+    getDataDir: () => dataRoot, fetch: fakeFetch as unknown as typeof fetch,
+  });
+}
+
+describe("F-5(1202 晚整改)R8 全程零写(生产分支)与当前版如实", () => {
+  it("源①缺省读口零写·生产分支:布局标记在场走共享读口读分片 store——打开前后文件树(mtime+size)逐字不变,登记行为当前版", async () => {
+    const registered = writeVideo("exports/chapter-001/registered.mp4", 10);
+    // 已迁移布局(真实项目即此形态):store/ 目录 + 标记在场 + 分片 store(用仓内写入器落盘=真布局)。
+    // 此前零写对拍只测了「标记缺席→只读旧单文件」分支,生产分支(共享读口)无零写读数。
+    const storeDir = path.join(projectRoot, STORE_LAYOUT_DIR);
+    fs.mkdirSync(storeDir, { recursive: true });
+    const marker = path.join(storeDir, LAYOUT_MARKER_FILE);
+    fs.writeFileSync(marker, JSON.stringify({ migratedAt: "2026-11-01T00:00:00.000Z", version: 1 }));
+    writeStudioWorkflowStore(dataRoot, PROJECT_ID, JSON.stringify({ version: 3, state: { agentWorkData: [
+      { key: "productionPlan", episodeId: EPISODE, updatedAt: 1, data: `本地成片输出: ${registered}` },
+      { key: "productionPlan", episodeId: "chapter-002", updatedAt: 2, data: "本地成片输出: /elsewhere.mp4" },
+    ] } }));
+    expect(fs.existsSync(path.join(storeDir, "studio-workflow", "manifest.json"))).toBe(true); // 前置:确是分片 store
+    const before = snapshotTree();
+    const markerBefore = fs.readFileSync(marker, "utf8");
+
+    await handleFinalVideoOpen(PROJECT_ID, EPISODE, "req-prod-zero-write");
+
+    expect(versionsOf(pushes[0]!)).toHaveLength(1);
+    expect(versionsOf(pushes[0]!)[0]).toMatchObject({ label: "registered.mp4", current: true });
+    expect(snapshotTree()).toEqual(before);
+    expect(fs.readFileSync(marker, "utf8")).toBe(markerBefore);
+  });
+
+  it("当前版登记失败=如实失败暂存(点名当前版与原因),不拿上一版冒充当前版;会话吊销不留活口", async () => {
+    writeVideo("exports/chapter-001/older.mp4", 10);
+    const current = writeVideo("exports/chapter-001/current.mp4", 20);
+    bindWithMedia(mediaRefusing(media, current));
+
+    const reply = await handleFinalVideoOpen(PROJECT_ID, EPISODE, "req-current-fails");
+
+    expect(reply.ok).toBe(false);
+    expect(pushes).toHaveLength(1);
+    expect("versions" in pushes[0]!).toBe(false); // 不发「上一版当当前版」的版本清单
+    const failed = failedOf(pushes[0]!).message;
+    expect(failed).toContain("current.mp4");
+    expect(failed).toContain("媒体桥素材不可读或为空");
+    expect(failed).toContain("older.mp4");
+    expect(() => media.port).toThrow(); // 刚开的会话已吊销、服务器已关
+  });
+
+  it("上一版登记失败=只给当前版(current=true 的仍是真当前版),不虚报上一版", async () => {
+    const older = writeVideo("exports/chapter-001/older.mp4", 10);
+    writeVideo("exports/chapter-001/current.mp4", 20);
+    bindWithMedia(mediaRefusing(media, older));
+
+    const reply = await handleFinalVideoOpen(PROJECT_ID, EPISODE, "req-previous-fails");
+
+    expect(reply).toEqual({ ok: true, message: "" });
+    const versions = versionsOf(pushes[0]!);
+    expect(versions.map((version) => [version.label, version.current])).toEqual([["current.mp4", true]]);
+    expect((await statusOf(versions[0]!.url)).status).toBe(200);
   });
 });

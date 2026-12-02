@@ -264,34 +264,46 @@ export async function handleFinalVideoOpen(
     await revokeFinalVideoSession(deps);
     await deps.media.listen();
     const next = deps.media.createSession();
-    // 白名单只登记解析出的这一两件成片(逐件 fail-closed:登记失败=跳过该件)
+    // 白名单只登记解析出的这一两件成片(逐件 fail-closed:登记失败=跳过该件,留痕原因)
     const stashVersions: FinalVideoStashVersion[] = [];
+    /** playable 下标 → 登记失败原因(F-5:当前版登记失败须如实报,不许拿上一版冒充) */
+    const registrationFailures = new Map<number, string>();
     for (const [index, version] of playable.entries()) {
       const assetId = `fv-${index}-${Math.abs(hashString(version.path)).toString(16)}`;
       try {
         next.register(assetId, version.path);
-      } catch {
+      } catch (error) {
+        registrationFailures.set(index, error instanceof Error ? error.message : String(error));
         continue;
       }
       const capability = deps.media.buildUrls(next, [assetId])[0];
-      if (!capability?.url) continue;
+      if (!capability?.url) {
+        registrationFailures.set(index, "媒体桥未给出能力 URL");
+        continue;
+      }
+      // 「当前版」只认清单首件(登记的当前路径/最新件):不按「登记成功的第一件」事后指认
       stashVersions.push({
         url: capability.url,
         label: displayLabel(version),
         mtime: version.mtimeMs,
         size: version.size,
-        current: false,
+        current: index === 0,
       });
     }
-    if (!stashVersions.length) {
+    // F-5(1202 晚整改):当前版登记失败(含能力 URL 缺失)=如实失败暂存。载荷须恰有一个
+    // current=true——此前把登记成功的首件(其实是上一版)事后标成 current=上一版冒充当前版。
+    const currentFailure = registrationFailures.get(0);
+    if (currentFailure !== undefined) {
       await deps.media.revokeSession(next);
+      const currentLabel = displayLabel(playable[0]!);
+      const previousNote = playable.length > 1 && !registrationFailures.has(1)
+        ? `;盘上另有上一版「${displayLabel(playable[1]!)}」可播,但未拿它冒充当前版` : "";
       await pushFinalVideoStash(deps, {
         ...identity,
-        failed: { message: noFinalVideoMessage(skipped) },
+        failed: { message: `当前版成片「${currentLabel}」无法登记到媒体桥:${currentFailure}${previousNote}。请确认该文件完好(存在、非空、可读)后重试` },
       });
       return { ok: false, message: "" };
     }
-    stashVersions[0]!.current = true;
     session = next;
     await pushFinalVideoStash(deps, { ...identity, versions: stashVersions });
     return { ok: true, message: "" };
