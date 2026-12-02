@@ -3,7 +3,7 @@
   "name": "stage-canvas-phase3-migration",
   "title": "第三期:分镜表/分镜图片与人审/全文编辑迁入 ComfyUI 画布(详设评审稿候裁)",
   "description": "承接 archive/2026-11/11-28-stage-canvas-assets-branch-ui 的第三期(R5 分镜表铺满表格视图+紧凑列表去截断;R6 分镜图整幅显示+人审迁入画布(仅用户本人点击生效)+对比迁入画布;R7 剧本/导演规划全文与编辑迁入画布,保存走桥动作回 App 存储)。1201 勘察+详设评审稿写入 prd.md;同日评审 8 条 issues 修订落实(改动处标〔评修〕),候用户裁点 U-P1–U-P9;R8 预看成片勘察未覆盖=起草缺口。候裁与 C6 过审前不开工。",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -12,7 +12,7 @@
   "assignee": "xinzhuzi",
   "createdAt": "2026-12-01",
   "completedAt": null,
-  "branch": null,
+  "branch": "main",
   "base_branch": "main",
   "worktree_path": null,
   "commit": null,
@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "1201 立项+同日评审修订:候用户裁点 U-P1–U-P9(R5 表格载体与列集/整章取数面/C7 翻案连带/量法口径;R6 审核 kind 去重与仅本人点击保真/人审态与载体/对比方案;R7 编辑保存通道与 scriptPlan 审计;U-P9=评审新增 Python 测试落点与域门二选一);R8 预看成片勘察未覆盖=起草缺口;候裁+过审前未开工。评审 8 条 issues 落实:F8 补 stage-payload-map.ts(+test)进 T2 白名单、F9 域门错位、F10 详情条改浮层自拉 bridgeFetch、AC-T2-1 补竖幅 contain 断言、compare.test.mjs 补白名单、机器门改 stage-ui glob、引文行号校准五处、P0 bridgeFetch 记存量 bridgePost 例外;改动处标〔评修〕。规划日基线(1201 实跑):stage-ui glob node --test 51/51 绿(detail 46+measure-sync 5)、my_nodes 域 995 passed 1 skipped、engines 域 1287 passed 2 skipped 7 subtests,均 exit 0(见 prd Verification)。",
+  "notes": "1201 立项+同日评审修订:候用户裁点 U-P1–U-P9(R5 表格载体与列集/整章取数面/C7 翻案连带/量法口径;R6 审核 kind 去重与仅本人点击保真/人审态与载体/对比方案;R7 编辑保存通道与 scriptPlan 审计;U-P9=评审新增 Python 测试落点与域门二选一);R8 预看成片勘察未覆盖=起草缺口;候裁+过审前未开工。评审 8 条 issues 落实:F8 补 stage-payload-map.ts(+test)进 T2 白名单、F9 域门错位、F10 详情条改浮层自拉 bridgeFetch、AC-T2-1 补竖幅 contain 断言、compare.test.mjs 补白名单、机器门改 stage-ui glob、引文行号校准五处、P0 bridgeFetch 记存量 bridgePost 例外;改动处标〔评修〕。规划日基线(1201 实跑):stage-ui glob node --test 51/51 绿(detail 46+measure-sync 5)、my_nodes 域 995 passed 1 skipped、engines 域 1287 passed 2 skipped 7 subtests,均 exit 0(见 prd Verification)。\n[1202 施工与记账] T1–T4 代码全部入库、机器门全绿:T1 7b426defc(分镜表「详情」=画布内铺满真表格:整章 16 列一次取+全列横滚+首列冻结+表头排序+左表右详情;紧凑列表画面首句去截断;U-P1①/U-P2②/U-P3①/U-P4①)、T2 620e16c5e+288b82b84(磁贴整幅+独立人审角标;画布内图片人审桥走既有唯一写入口 reviewStoryboardImage、仅用户本人点击生效;对比迁入画布;U-P5①/U-P6 全①/U-P7①;取数面 U-P10 主会话代裁=B,登记待用户裁)、T3 8a8220793(全文铺满文档视图+铺满文本域编辑,暂存+saveId+可等待动作复用三型保存管线;预填=App 存盘原文;U-P8①+补充裁定)、T4/R8 dfb248178(画布内预看成片:统一壳铺满+原生 video+当前版/上一版切换;主会话 1202 当场裁定并入本任务;重要改动闸待独立评审)。九裁点 1202 用户「4 全按建议」再次确认(同目录 decisions-1202.md)。终门(在盘日志 .tmp/phase3-1202/logs/final-*,记账员读尾未复跑):stage-ui glob 87/87、workbench 两测试件 73/73、test:related 7 件 159 例、typecheck exit 0、my_nodes 997 passed 1 skipped、engines 1396 passed 2 skipped 7 subtests。装机=dfb248178 包(1202 19:36,asar sha256 前 16 位 7267be467230668b,build-mac.sh exit 0、装机冒烟过;comfy webview 冒烟项 no-engine skipped)。AC 共 18 条(原 13+R8 5):勾 1(AC-T1-3,量法=机器例);其余 17 条真机项未量、留空不虚勾——装机版真机验收未做(T2 落库/≤10s 翻转须用户本人点击,会话禁代点;R8 五项待验收员)。施工偏差六条(U-P10 登记;hunk 级分离提交;T1 并入上一轮未提交改动;test.tsx 既有红对齐;磁贴人审态口径;GitNexus 索引落后 freshness exit=1、刷新两次未落地、detect-changes PARTIAL=需主会话处理)全文见 prd「1202 施工实况与待验收」。status 仍 in_progress(代码入库、真机未验);账面:prd 增 R8(T4)节(白名单/做法/AC 量法/施工实况)、Goal/范围内外随 R8 并入更新、AC 清单 13→18 条改勾选态与尾注、T1/T2/T3 各加施工实况与子项勾选态、Verification 表加终门读数、起草缺口 §1/§4 销账;U-P1–P9 裁点表与各阶段白名单/做法原文未动。",
   "meta": {}
 }

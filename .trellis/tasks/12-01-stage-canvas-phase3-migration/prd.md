@@ -23,8 +23,9 @@
 1. **分镜表**:「详情」打开画布内铺满真表格——全部列横向滚动、首列冻结、可按列排序,点行进单镜详情(左表右详情),不离开画布;节点内紧凑列表镜号、场景、画面首句完整可见,不截断。
 2. **分镜图片与人审**:磁贴按分镜画幅显示整幅(横幅图不裁切),占位字只在无图时出现;单镜详情=大图占满可用高度、保持原画幅(object-fit:contain)、右侧信息与动作;人审通过/驳回(含原因)在画布内完成,**仅用户本人点击生效**,结果与 App 数据一致,未审镜画布一眼可辨;「对比两帧/对比上一版」在画布内完成,不再弹 App 窗口。
 3. **全文/编辑**:script/scriptPlan「全文」=画布内铺满文档视图;三型「编辑」=画布内文本域+保存,保存走桥动作回 App 存储,保存后节点内容与 App 数据一致(读回校验)。
+4. 〔1202 并入〕**预看成片**(R8;原列范围外/起草缺口 §1,主会话 1202 当场裁定并入本任务为 T4):单镜视频生产节点「打开预看成片」在画布内铺满播放器、当前版/上一版切换;不再唤起系统外部播放器(归档 design.md:269-270 方向段)。
 
-**全部 AC(下方 Acceptance Criteria,共 13 条)通过。**
+**全部 AC(下方 Acceptance Criteria,共 18 条:T1 3+T2 7+T3 3+R8 5;R8 五条为 1202 并入后增补)通过。**〔1202 施工实况:T1–T4 代码全部入库,机器门全绿;**装机版真机验收未做**——18 条里只有 AC-T1-3(其量法=机器例)勾,其余 17 条真机项未量、留空不虚勾,见文末「1202 施工实况与待验收」〕
 
 ## R 现状与证据(1201 勘察;行号经起草会话 1201 工作树实读复核,勘察与现码不符处如实记)
 
@@ -65,30 +66,35 @@
 
 ## 范围内
 
-T1 分镜表(R5)→ T2 分镜图与人审(R6)→ T3 全文/编辑(R7)。顺序可按裁点结果调整;**人审(T2)是第四期 P5b 退役的闸门依赖,优先级最高**。
+T1 分镜表(R5)→ T2 分镜图与人审(R6)→ T3 全文/编辑(R7)→〔1202 并入〕T4 预看成片(R8)。顺序可按裁点结果调整;**人审(T2)是第四期 P5b 退役的闸门依赖,优先级最高**。
 
 ## 范围外
 
-- **R8 预看成片**(画布内铺满播放器、当前版/上一版切换;归档 design.md:269-270)——勘察未覆盖=起草缺口(§1),本档不写其施工面;候补勘察后并入本任务或另立(候裁时定)。
+- ~~**R8 预看成片**(画布内铺满播放器、当前版/上一版切换;归档 design.md:269-270)——勘察未覆盖=起草缺口(§1),本档不写其施工面;候补勘察后并入本任务或另立(候裁时定)。~~〔1202 更新:**已并入本任务为 T4**——主会话 1202 当场裁定口径,施工提交 dfb248178;白名单/做法/AC 量法见阶段划分「T4/R8」节;无独立勘察件,结论以提交说明为准〕
 - 第五期控件收编(R11);WorkbenchTab 整页退役(第四期 P5b 闸门,依赖本任务 T2 过验);App 侧 NodeDocViewer/ScriptEditorDialog/ShotImageCompareDialog/ShotVideoCompareDialog 组件本体删除(画布入口迁走后 App 页面是否仍用,退役另裁;本任务只改画布侧入口)。
 - ComfyUI 原生界面与 ComfyUI 前端包本体;工作流模板与布局(本任务零改模板)。
 - 他会话在途件:第四期任务档及其白名单件本档不改。
 
-## Acceptance Criteria(勾选框全空,候施工;量法在下方 T1/T2/T3 各阶段「AC 量法定死」)
+## Acceptance Criteria(勾选态=1202 施工实况;量法在下方 T1/T2/T3/T4 各阶段「AC 量法定死」。**施工只做了机器门与本机合成页浏览器自检(非装机版真机验收)**:真机点验项由各阶段提交说明逐条登记「待验收员」;没量的留空不虚勾,已量的在条目尾注依据)
 
-- [ ] **AC-T1-1 铺满真表格**(R5)——按 T1 量法。
-- [ ] **AC-T1-2 紧凑列表去截断**(R5)——按 T1 量法。
-- [ ] **AC-T1-3 取数面与降级**(R5)——按 T1 量法。
-- [ ] **AC-T2-1 磁贴整幅+占位条件**(R6)——按 T2 量法。
-- [ ] **AC-T2-2 详情大图左图右信息**(R6)——按 T2 量法。
-- [ ] **AC-T2-3 人审写路与仅本人点击**(R6/1126 令)——按 T2 量法。
-- [ ] **AC-T2-4 指纹与契约不降格**(R6)——按 T2 量法。
-- [ ] **AC-T2-5 人审态显示、未审一眼可辨**(R6)——按 T2 量法。
-- [ ] **AC-T2-6 对比迁入画布**(R6)——按 T2 量法。
-- [ ] **AC-T2-7 人审硬门零放松**(R6)——按 T2 量法。
-- [ ] **AC-T3-1 全文铺满文档视图**(R7)——按 T3 量法。
-- [ ] **AC-T3-2 编辑保存与读回校验**(R7)——按 T3 量法。
-- [ ] **AC-T3-3 零旁路与零持久化**(R7)——按 T3 量法。
+- [ ] **AC-T1-1 铺满真表格**(R5)——按 T1 量法。〔1202:机器例+合成页自检过(`detail.test.mjs:897/:1014/:1035`;铺满几何 calc(100vw-48px)、溢出态首列/表头横纵滚后贴边 1px、排序升/降、双栏 852/656、返回撤栏);**真机未量**(装机版几何/横滚/冻结实测/timeOrigin,提交 7b426defc 自记待验收员)〕
+- [ ] **AC-T1-2 紧凑列表去截断**(R5)——按 T1 量法。〔1202:机器例过(`detail.test.mjs:788` firstSentence 分句、`:802` 60 字×40 镜首句 textContent 全等+超长场景名/镜号不截断、`:843` 仅 `.main--wrap` 解除截断且 C7 尺寸上限零改);**真机未量**(DOM scrollWidth==clientWidth 与截图;U-P4① 超限回落态=真机点验项)〕
+- [x] **AC-T1-3 取数面与降级**(R5)——按 T1 量法(其量法=机器例)。〔1202:过——整章一次取 `detail.test.mjs:942`(表格态清单路由零请求)、路由失败→可读提示+清单模式 `:965`、引擎停(两路皆拒)→可读提示+载荷清单可用/无载荷=可读错误零空表 `:988`;`GET /my_daoyan/shot_table` 200/非法章 400/缺项目 404(`test_daoyan_server.py`,engines 域终门 1396 passed);远端态/Windows 未验如实标「未验」。装机版引擎实跑未量(随真机验收顺带复核)〕
+- [ ] **AC-T2-1 磁贴整幅+占位条件**(R6)——按 T2 量法。〔1202:机器例过(有图磁贴无 `.ph`/无图有、人审角标独立元素挂态,`detail.test.mjs:1054`);合成页 704px→5 列/300px→2 列、横竖样本整幅在框内;**真机未量**(DOM 读数+截图双证,提交 620e16c5e 自记待验收员)〕
+- [ ] **AC-T2-2 详情大图左图右信息**(R6)——按 T2 量法。〔1202:合成页自检修掉「图只缩不放」缺陷后占满可用高度、320px 上限退役;**真机未量**(图占满高度)〕
+- [ ] **AC-T2-3 人审写路与仅本人点击**(R6/1126 令)——按 T2 量法。〔1202:机器例过——`reviewStoryboardImage` 调用方白名单(WorkbenchTab 旧 UI+画布钩,无第三处)、宿主人审钩零轮询/定时/订阅、同 kind 连发逐次送达(`ComfyCanvasStudio.test.tsx:1803/:1869/:1899`);**落库全链真机未量**——须用户本人点击(1126 令),会话禁代点〕
+- [ ] **AC-T2-4 指纹与契约不降格**(R6)——按 T2 量法。〔1202:机器例部分过——写入口校验既有例全绿;`human-review-gate.js` 自 T1 之前至 HEAD 零改;`storyboard-image-review-gate.ts` T2 提交自身零改,但 T1→T2 之间经他会话 ec7ede610(图片人审硬门覆盖视频镜)改过 +23/−8;「contentSha256=存盘原图字节哈希、与 App 面同一张图同指纹」按施工=同一读盘管道 `readStoryboardImageB64`+同一写入口,**真机未量**——留空〕
+- [ ] **AC-T2-5 人审态显示、未审一眼可辨**(R6)——按 T2 量法。〔1202:合成页角标恒显、人审条三态与钮可用性;**真机未量**(截图;画布通过后 ≤10s 翻转须用户本人点击)〕
+- [ ] **AC-T2-6 对比迁入画布**(R6)——按 T2 量法。〔1202:机器例过——`detail.test.mjs:1197` compare-local 点击直开、不再发 compare-frames/compare-video;`compare.test.mjs` 整件;合成页对比零桥动作、Esc 只关栈顶;量法尾项「App 窗口零弹出(timeOrigin 一致)」真机未单独量(由零桥动作推出)——**保守留空**〕
+- [ ] **AC-T2-7 人审硬门零放松**(R6)——按 T2 量法。〔1202:硬门对账机器例照跑(既有例全绿,门文件见 AC-T2-4 注);**真机未量**(画布审过的镜发车被硬门认可、未审镜仍拦;App 面与画布面互认)〕
+- [ ] **AC-T3-1 全文铺满文档视图**(R7)——按 T3 量法。〔1202:机器例+合成页过(`doc.test.mjs`:入口本地化契约、md 成型零桥调用、空文档可读空态);**真机未量**(md 成型截图/timeOrigin,提交 8a8220793 自记待验收员)〕
+- [ ] **AC-T3-2 编辑保存与读回校验**(R7)——按 T3 量法。〔1202:机器例过——保存管线抽函数+预填原文解析单源 20/20、scriptPlan 审计拒绝原样回显且改动位保留、storyboardTable 校验不过禁存、合成页暂存→动作(note=saveId)→回执→读回一致;**真机未量**(保存后 ≤10s 保鲜回注一致、真存盘落库)〕
+- [ ] **AC-T3-3 零旁路与零持久化**(R7)——按 T3 量法。〔1202:机器例过(草稿只住内存、零 localStorage/sessionStorage/IndexedDB 契约断言;桥暂存件取件即吊销;App 的 saveWorkflowNodeEdit 改调同管线,特征例重构前后同绿);**真机未量**(App 面编辑浮层回归,提交自记待验收员)〕
+- [ ] **AC-R8-1 真成片可播**(R8,1202 并入)——按 T4 量法。〔1202:机器例+合成页过(跨源原生 `<video>` readyState 4、媒体桩 Range 206);**装机版未量**〕
+- [ ] **AC-R8-2 当前版/上一版切换**(R8)——按 T4 量法。〔1202:合成页切上一版换源可播、仅一版置灰+可读原因;**装机版未量**〕
+- [ ] **AC-R8-3 全程零写三样对拍**(R8)——按 T4 量法。〔1202:机器例过(主进程编排零写对拍;合成页零存储写);**装机版三面快照对拍未量**〕
+- [ ] **AC-R8-4 旧 URL 失效**(R8)——按 T4 量法。〔1202:机器例过(再开一次=先吊销上一个会话,旧 URL 被拒,`main-final-video.test.ts`);**装机版未量**〕
+- [ ] **AC-R8-5 不再触外部播放器与「暂无成片」toast**(R8)——按 T4 量法。〔1202:机器例过(入口本地化,不再 postAction 过桥);**装机版未量**〕
 
 ## P0 约束(全程有效)
 
@@ -132,7 +138,7 @@ T1 分镜表(R5)→ T2 分镜图与人审(R6)→ T3 全文/编辑(R7)。顺序�
 | U-P8 | **R7 编辑保存通道与 scriptPlan 审计**(T3) | ①暂存+saveId+可等待动作(第四期 P3 落地范式):文本 POST 暂存(≤2MiB,413 拒绝不截断)→saveId→postActionAwaitable→宿主取件→调既有 saveWorkflowNodeEdit 同管线;scriptPlan 审计(auditDirectorPlanStructure 不过即拦)与分镜表校验照走。②纯动作 note 直带文本——note 2000 字静默截断(`bridge_actions.py:78`),剧本全文必截断(F4 定谳)。③画布侧另写保存函数绕开 saveWorkflowNodeEdit——审计/校验/replaceStoryboardsForEpisode 等不变式全要复制=叠层 | ①(含审计照拦) | ①整条管线今天在役(`workbench-loader.js:317-332/:514-528`),复用=R-B;②被 NOTE_CAP 直接否;③破「保存后节点内容与 App 数据一致」(审计与校验是 App 数据不变式的一部分);读回校验=保存回执后 5s 保鲜链回注(kept-modified 时 __myStagePatch 热补丁,`stage-node.js:726-768`) |
 | U-P9 | 〔评修〕**Python 新测试落点与域门**(T1/T2) | ①新测试落 `apps/backend/comfyui/my_nodes/tests/` 且 T1 白名单路径改写,Verification 单跑 my_nodes 域不变——daoyan_data/daoyan_server 模块就在 my_nodes/,测试随模块;但 bridge_actions.py 在 comfyui/ 根、其测试现状在 engines 域,T2 的 `test_bridge_actions.py` 改动仍不被 my_nodes 门跑到。②Verification 补 engines 域门(1201 修订基线:1287 passed 2 skipped 7 subtests passed,exit 0,本会话实跑),现有 test_daoyan_server/test_bridge_actions 与新测试全被跑到;代价=收官门多跑一个域(实测 38.85s) | ② | engines 域收集 `backend/comfyui/tests`、my_nodes 域收集 `backend/comfyui/my_nodes/tests`(run-python-tests.mjs buildDomains 实读,F9);test_daoyan_server.py/test_bridge_actions.py 现全在 engines 域、my_nodes/tests 下零 daoyan 测试(1201 实查);T1 与 T2 的 Python 改动面横跨两目录,只跑 my_nodes 域两者都漏;engines 域基线 1201 实跑通过 |
 
-### 阶段划分(三阶段,每阶段独立提交、独立可回退;白名单按建议值写,裁点改选时随裁决增删)
+### 阶段划分(三阶段,每阶段独立提交、独立可回退;白名单按建议值写,裁点改选时随裁决增删)〔1202:增第四阶段 T4/R8(预看成片),见本节末;各阶段「施工实况」与 AC 勾选态为 1202 收官记账追加,白名单/做法原文未动〕
 
 **T1 分镜表(R5;依赖 U-P1/U-P2/U-P3/U-P4)**
 
@@ -148,10 +154,11 @@ T1 分镜表(R5)→ T2 分镜图与人审(R6)→ T3 全文/编辑(R7)。顺序�
   - 点行=既有 shot-detail 下钻过 resolveDetailRequest 单源(`detail.js:505-514`);「左表右详情」=表格态双栏布局(表格区+详情栏);返回钮回表格态(既有 back-list `:498-504` 扩展)。
   - 数据(U-P2②):新 GET 路由一次取整章 16 列(纯函数复用 `_shot_columns` 不复制);失败降级=现清单模式(chapterShots 现有数据面)+可读提示,不静默空表。**远端/平台量面矩阵**(照第四期 P6 样式):Mac 本机引擎=主量面;路由读引擎机 App home(`daoyan_server.py:48-52`),Windows 布局未覆盖=路由带 error 字段降级(现码同款);远端态未验前开关置不可用/降级提示,如实标「未验」,不静默空表。
   - 紧凑列表:画面首句=画面描述第一句(分句符 。!?;与换行),完整渲染不 ellipsis(允许多行);场景与镜号同不截断;台词/动作/音效/资产 sub 行截断语义保留(PRD 只要求三项完整可见)。缺 id 行号对齐兜底保持(`detail.js:85-90`)。
-- AC 量法定死:
-  - [ ] **AC-T1-1** 打开「分镜表→详情」=铺满态浮层(宽=calc(100vw-48px),`overlay.js:51`);16 列逐列 scrollIntoView 可达(横向滚动断言);首列冻结(sticky 断言+横滚后镜号列仍可见);表头点击排序升/降切换(渲染序断言);点行进左表右详情单镜视图,返回回表;全程 `performance.timeOrigin` 前后一致(未离开画布)。载体与列集按 U-P1 裁定值量。
-  - [ ] **AC-T1-2** 60 字画面描述样本×40 镜:渲染后「画面首句」textContent 与源文首句全等、无 ellipsis 生效(scrollWidth==clientWidth);超长场景名样本同断言;量高路径按 U-P4 裁定口径(①时另验超限回落态不新增截断)。
-  - [ ] **AC-T1-3** 整章一次取(U-P2 裁定面);停引擎后打开表格=可读降级提示+清单模式可用(机器例);远端态矩阵按 T1 做法声明,未验面如实标「未验」。
+- AC 量法定死(勾选态=1202 施工实况;依据见上方 Acceptance Criteria 同名条):
+  - [ ] **AC-T1-1** 打开「分镜表→详情」=铺满态浮层(宽=calc(100vw-48px),`overlay.js:51`);16 列逐列 scrollIntoView 可达(横向滚动断言);首列冻结(sticky 断言+横滚后镜号列仍可见);表头点击排序升/降切换(渲染序断言);点行进左表右详情单镜视图,返回回表;全程 `performance.timeOrigin` 前后一致(未离开画布)。载体与列集按 U-P1 裁定值量。——〔1202:机器例+合成页过;真机未量,留空〕
+  - [ ] **AC-T1-2** 60 字画面描述样本×40 镜:渲染后「画面首句」textContent 与源文首句全等、无 ellipsis 生效(scrollWidth==clientWidth);超长场景名样本同断言;量高路径按 U-P4 裁定口径(①时另验超限回落态不新增截断)。——〔1202:机器例过(`detail.test.mjs:788/:802/:843`);真机 DOM scrollWidth==clientWidth 与截图、超限回落态未量,留空〕
+  - [x] **AC-T1-3** 整章一次取(U-P2 裁定面);停引擎后打开表格=可读降级提示+清单模式可用(机器例);远端态矩阵按 T1 做法声明,未验面如实标「未验」。〔1202:过(其量法=机器例;`detail.test.mjs:942/:965/:988/:1014`,路由例 200/400/404)〕
+- **施工实况(1202;记账员照录提交说明 7b426defc,未复跑)**:提交 `7b426defc`(1202 11:49)7 件、+755/−19——`daoyan_data.py`(+20,`chapter_shot_table` 纯函数聚合)/`daoyan_server.py`(25 行改动,`GET /my_daoyan/shot_table?project=&chapter=`)/`stage-node.js`(+6,`.main--wrap`)/`stage-ui/detail.js`(374 行改动,chapterTable 模式)/`detail.test.mjs`(279 行改动)/`stage-ui/storyboard-table.js`(29 行改动,`firstSentence()`)/`tests/test_daoyan_server.py`(41 行改动)。白名单实落与闭合清单一致(测试落点=engines 域,U-P9②)。TDD 先红后绿:stage-ui glob 62 例红=12 failed|50 passed→绿 62/62;Python 新测试对 HEAD 版模块跑=4 failed→engines 域 1331 passed 2 skipped、my_nodes 域 997 passed 1 skipped。合成页自检(非装机版真机验收):铺满几何、只发 1 次 shot_table、溢出态首列/表头贴边 1px、排序升/降、双栏 852/656、返回撤栏、降级三态、Esc 后态清零。**如实记**:daoyan 三件开工时已带上一轮未提交的 T1 Python 侧改动(mtime 1201 22:38–23:02),经施工员阅读核对后并入本提交。
 
 **T2 分镜图与人审(R6;依赖 U-P5/U-P6/U-P7;第四期 P5b 闸门依赖本阶段)**
 
@@ -163,6 +170,7 @@ T1 分镜表(R5)→ T2 分镜图与人审(R6)→ T3 全文/编辑(R7)。顺序�
   - 桥:`apps/backend/comfyui/bridge_actions.py` 及 `test_bridge_actions.py`(新审核 kind,ALLOWED_KINDS+DEDUPE_EXEMPT 随 U-P5);`apps/backend/image_gen/server.py`(审核载荷暂存路由,路由名施工定,照 bridge_inbox 原子落盘范式)
   - 宿主:`apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx` 及测试(handler 映射)、`apps/frontend/components/panels/studio/index.tsx`(新 sidebarActions 钩)
   - `apps/backend/comfyui/my_nodes/web/bridge-action.js`:预期零改动(postAction/postActionAwaitable 已够);施工若需新增随件,带标注补正(第四期 P3 白名单补正先例)
+  - 〔1202 施工带标注补正·**U-P10 登记,主会话可否决**〕T2 白名单外动了 daoyan 三件 `apps/backend/comfyui/my_nodes/daoyan_data.py`/`daoyan_server.py`/`apps/backend/comfyui/tests/test_daoyan_server.py`:对比取数面(PRD 明写的未裁点,起草缺口 §4)经 escalate 由主会话代裁走 **B**——`shot_detail` 只读扩展两个可选字段 `keyframeUrls`(生效帧序列图 URL)/`videoVersions`(本镜轨 H3 候选,createdAt 降序+current 标记),存量分片缺 keyframes/无候选=空数组,零新增引擎写入。决定性理由(施工员):ec7ede610 把视频镜人审源定为 keyframes[0],不回该字段视频镜在画布内无法过审。远端引擎态注意:字段在引擎侧现算,远端引擎若是旧构建则不回这组字段——对比钮恒渲染(`detail.js:194`),浮层内如实说明无对比面,不静默。
 - 做法:
   - 磁贴:repeat(6,1fr)/aspect-ratio:3/4 改按宽度自适应列数横幅画幅;img 按画幅整幅显示(AC 按「横幅样本图整幅可见不裁左右」量);占位字 `.ph` 只在无图磁贴渲染(模板条件,CSS 不动)。
   - 〔评修〕人审态渲染:磁贴独立人审角标(新元素,data 属性挂态,不 hover 恒显)+详情浮层人审条;磁贴数据源=tiles.humanApproved(5s tick 回注,两路装配见白名单);**详情浮层数据源=浮层自拉 `bridgeFetch("/comfy/bridge/storyboards")`(打开浮层时+人审回执后各拉一次)——页面 2s 轮询有守卫空转(`stage-node.js:779-781`,queue 活位仅单镜生产节点渲染)且数据局部消费不落共享缓存、shot_detail 引擎路由不含 humanApproved(F10),join 不成立,1201 评审定谳;备选=改造轮询器守卫+共享缓存(stage-node.js 改动面随白名单标注),默认不取**;引擎路由 /my_daoyan 零改动。
@@ -170,14 +178,16 @@ T1 分镜表(R5)→ T2 分镜图与人审(R6)→ T3 全文/编辑(R7)。顺序�
   - 审核后态更新:回执+5s 快照翻转;动作反馈走 1128 R4 既有体系(lastActions 终态归因,`stage-node.js:790`)。
   - 对比(U-P7①):详情浮层两钮改本地直开对比浮层;数据=shot_detail imageUrl/videoUrl;**上一版/关键帧引用取数面施工前实核**(App store 的 candidates/关键帧面,浮层只吃 URL——起草缺口 §4);不再发 compare-frames/compare-video;`index.tsx:357-362` 宿主钩子与 App dialog 组件保留不删。
   - WorkbenchTab 零改动(F6);旧页人审面板与画布入口并存,写同一唯一入口,一致性由同一 store 保证。
-- AC 量法定死:
-  - [ ] **AC-T2-1** 16:9 样本图磁贴整幅可见不裁左右(DOM 读数+截图双证);〔评修〕非横幅样本:竖幅(3:4)样本图磁贴 contain 整幅可见不裁切、不溢出磁贴框(与「整幅」目标一致,1201 评审建议口径;DOM 读数+截图);有图磁贴 DOM 无 `.ph` 节点、无图磁贴有(机器断言)。
-  - [ ] **AC-T2-2** 单镜详情=左图右信息;图占满可用高度、保持原画幅(contain);320px 上限语义退役(max-height 不再钉死)。
-  - [ ] **AC-T2-3** 画布通过/驳回→reviewStoryboardImage 落库(imageReview.status/reasons/singleAppearancePassed 与提交一致);grep 契约:reviewStoryboardImage UI 调用点=WorkbenchTab+画布 handler 两处(1201 现数一处+新增一处),无第三处;宿主 handler 无轮询/定时触发路径(代码检索+测试断言)=仅用户本人点击生效;同 kind 重复提交行为按 U-P5 裁定值验。
-  - [ ] **AC-T2-4** contentSha256=存盘原图字节哈希(与 App 面审同一张图同指纹);驳回无原因被拒、通过未确认单次出现被拒(写入口校验,机器例);storyboard-image-review-gate.ts/human-review-gate.js 零改动(既有测试全绿)。
-  - [ ] **AC-T2-5** 未审镜磁贴角标+详情人审条「待审」在画布整图视图下可辨(截图);画布通过后≤10s(两轮 5s 快照)磁贴角标翻转;〔评修〕详情人审条翻转=浮层开时人审回执后浮层重拉快照即翻转(浮层自拉 bridgeFetch 读数,不依赖页面 2s 轮询——F10);App 面同一镜态一致(同 store)。
-  - [ ] **AC-T2-6** 「对比两帧/对比上一版」在画布浮层内完成(compare-frames/compare-video 零发出,宿主钩子零触达);App 窗口零弹出(timeOrigin 一致)。
-  - [ ] **AC-T2-7** 画布审过的镜发车被硬门认可、未审镜仍拦(human-review-gate.js 队列对账机器例照跑);App 面人审与画布面互认(同一 imageReview)。
+- AC 量法定死(勾选态=1202 施工实况;依据见上方 Acceptance Criteria 同名条;**T2 真机链路含「仅用户本人点击」,会话禁代点,须用户亲点后由验收员读数**):
+  - [ ] **AC-T2-1** 16:9 样本图磁贴整幅可见不裁左右(DOM 读数+截图双证);〔评修〕非横幅样本:竖幅(3:4)样本图磁贴 contain 整幅可见不裁切、不溢出磁贴框(与「整幅」目标一致,1201 评审建议口径;DOM 读数+截图);有图磁贴 DOM 无 `.ph` 节点、无图磁贴有(机器断言)。——〔1202:机器断言过、合成页过;真机 DOM 读数+截图未量,留空〕
+  - [ ] **AC-T2-2** 单镜详情=左图右信息;图占满可用高度、保持原画幅(contain);320px 上限语义退役(max-height 不再钉死)。——〔1202:合成页过;真机未量,留空〕
+  - [ ] **AC-T2-3** 画布通过/驳回→reviewStoryboardImage 落库(imageReview.status/reasons/singleAppearancePassed 与提交一致);grep 契约:reviewStoryboardImage UI 调用点=WorkbenchTab+画布 handler 两处(1201 现数一处+新增一处),无第三处;宿主 handler 无轮询/定时触发路径(代码检索+测试断言)=仅用户本人点击生效;同 kind 重复提交行为按 U-P5 裁定值验。——〔1202:grep 契约/无定时路径/豁免去重三面机器例过;**落库全链真机未量(须用户本人点击)**,留空〕
+  - [ ] **AC-T2-4** contentSha256=存盘原图字节哈希(与 App 面审同一张图同指纹);驳回无原因被拒、通过未确认单次出现被拒(写入口校验,机器例);storyboard-image-review-gate.ts/human-review-gate.js 零改动(既有测试全绿)。——〔1202:写入口校验既有例全绿;两门文件 T2 提交零改(`human-review-gate.js` 全窗零改;`storyboard-image-review-gate.ts` 在 T1→T2 之间经他会话 ec7ede610 改过,非本任务所为);同指纹一节真机未量,留空〕
+  - [ ] **AC-T2-5** 未审镜磁贴角标+详情人审条「待审」在画布整图视图下可辨(截图);画布通过后≤10s(两轮 5s 快照)磁贴角标翻转;〔评修〕详情人审条翻转=浮层开时人审回执后浮层重拉快照即翻转(浮层自拉 bridgeFetch 读数,不依赖页面 2s 轮询——F10);App 面同一镜态一致(同 store)。——〔1202:合成页角标恒显、人审条三态;真机截图与 ≤10s 翻转未量,留空〕
+  - [ ] **AC-T2-6** 「对比两帧/对比上一版」在画布浮层内完成(compare-frames/compare-video 零发出,宿主钩子零触达);App 窗口零弹出(timeOrigin 一致)。——〔1202:机器例过(`detail.test.mjs:1197`、`compare.test.mjs`);合成页对比零桥动作;timeOrigin 真机未单独量——保守留空〕
+  - [ ] **AC-T2-7** 画布审过的镜发车被硬门认可、未审镜仍拦(human-review-gate.js 队列对账机器例照跑);App 面人审与画布面互认(同一 imageReview)。——〔1202:硬门对账机器例照跑全绿;真机发车认可/互认未量,留空〕
+- **施工实况(1202;记账员照录提交说明 620e16c5e/288b82b84,未复跑)**:提交 `620e16c5e`(1202 13:30)17 件、+1633/−37——节点包 `bridge_actions.py`、`stage-node.js`、`stage-ui/compare.js`+`compare.test.mjs`(新)、`stage-ui/detail.js`+`detail.test.mjs`、`stage-ui/storyboard-panel.js`,daoyan 三件(U-P10),测试 `test_bridge_actions.py`/`test_daoyan_server.py`,宿主 `ComfyCanvasStudio.tsx`+test、`stage-payload-map.ts`+test、`studio/index.tsx`、`storyboard-pipeline-comfy.ts`;+ 补笔 `288b82b84`(13:33,`image_gen/server.py` 的 `POST/GET /comfy/bridge/stage/review` 与 do_POST 413 前置拒收,hunk 级分离单独入库;两笔之间路由暂缺=页面人审提交回可读 HTTP 404,不影响其余功能)。TDD 先红后绿:stage-ui glob 73 例红=10 failed+compare 整件缺模块→绿 73/73;`test_bridge_actions.py` 74 例红=19 failed→绿;`test_daoyan_server.py` 新 3 例红→绿 24/24;`stage-payload-map` 15 例;`ComfyCanvasStudio` 新 4 例红→绿(全件 70/70)。机器门:engines 域 1354 passed 2 skipped 7 subtests、my_nodes 域 997 passed 1 skipped、`test:related` 324/324(19 件)、typecheck exit 0、workbench 两测试件 73/73。合成页自检抓出并修掉 3 处真缺陷(图只缩不放/滑帘 clip-path 整条赋值被丢弃/叠图露左右右相反);修后磁贴 704px→5 列/300px→2 列、横竖样本整幅在框内、角标恒显、人审条三态与钮可用性、提交链路零存储写、对比零桥动作。
+- **施工口径说明(1202,记账员照录)**:磁贴人审态在生产路径取自 studio store 查表(`stage-payload-map.ts` humanApprovedOf→`storyboardImageHumanApproved`),未给生产流程模型(`ProductionFlowStoryboardTile`)加字段;演示路径构建器同源同值(`storyboard-pipeline-comfy.ts` 两路都带,照 F8 两路纪律)。提交形态经主会话裁为 hunk 级分离:三件此前带他会话 P5a/P4 在途 hunk,对方已先以 28674c075 入库,本笔只含 T2 的 hunk。
 
 **T3 全文/编辑(R7;依赖 U-P8)**
 
@@ -194,10 +204,31 @@ T1 分镜表(R5)→ T2 分镜图与人审(R6)→ T3 全文/编辑(R7)。顺序�
   - 编辑:三型「编辑」本地开铺满文本域浮层(预填现载荷文本);保存=POST 暂存({stageKey,text})→saveId→postActionAwaitable("stage-doc-save",saveId)→宿主取件→调抽出的保存管线(script→saveAgentWorkData("scriptDraft");scriptPlan→审计不过即拦+parseDirectorPlan+saveAgentWorkData("directorPlan")+saveScriptPlan;storyboardTable→validateStoryboardJson/parseStoryboardTable 校验不过禁存)→回执 ok/失败原因;失败原因回显浮层不静默(审计文案与 App 面同源)。
   - 读回校验:保存回执后 5s 保鲜链回注新载荷(整图重注入,kept-modified 时 __myStagePatch 属性级热补丁 `stage-node.js:726-768`)。
   - 零浏览器持久化:编辑草稿不落 localStorage;关闭浮层有未存改动=画布内确认(二期已建机制),不用浏览器原生 confirm。
-- AC 量法定死:
-  - [ ] **AC-T3-1** script/scriptPlan「全文」本地铺满文档视图(md 标题/分隔线/引用成型,`common.js:88-94` 渲染);script/scriptPlan 型 view-doc 桥动作零发出;NodeDocViewer 零挂载;timeOrigin 一致。
-  - [ ] **AC-T3-2** 三型各一例:script 保存后 saveAgentWorkData("scriptDraft") 落盘与浮层文本一致;scriptPlan 审计不过的文本被拒且回显审计错误(构造不通过样本,机器例)、通过样本保存成功且 saveScriptPlan 落库;storyboardTable 校验不过禁存(机器例);保存后≤10s 节点正文与 App 存盘内容字符串一致(保鲜回注)。
-  - [ ] **AC-T3-3** 画布保存链零 App 之外写入(桥暂存件为唯一中间面,宿主消费后吊销);localStorage/sessionStorage/IndexedDB 零新增写(契约断言);App 面编辑浮层行为零变化(App 侧回归)。
+- AC 量法定死(勾选态=1202 施工实况;依据见上方 Acceptance Criteria 同名条):
+  - [ ] **AC-T3-1** script/scriptPlan「全文」本地铺满文档视图(md 标题/分隔线/引用成型,`common.js:88-94` 渲染);script/scriptPlan 型 view-doc 桥动作零发出;NodeDocViewer 零挂载;timeOrigin 一致。——〔1202:机器例+合成页过;真机截图/timeOrigin 未量,留空〕
+  - [ ] **AC-T3-2** 三型各一例:script 保存后 saveAgentWorkData("scriptDraft") 落盘与浮层文本一致;scriptPlan 审计不过的文本被拒且回显审计错误(构造不通过样本,机器例)、通过样本保存成功且 saveScriptPlan 落库;storyboardTable 校验不过禁存(机器例);保存后≤10s 节点正文与 App 存盘内容字符串一致(保鲜回注)。——〔1202:机器例+合成页过;真机落库与 ≤10s 保鲜回注未量,留空〕
+  - [ ] **AC-T3-3** 画布保存链零 App 之外写入(桥暂存件为唯一中间面,宿主消费后吊销);localStorage/sessionStorage/IndexedDB 零新增写(契约断言);App 面编辑浮层行为零变化(App 侧回归)。——〔1202:机器例过;真机 App 面回归未量,留空〕
+- **施工实况(1202;记账员照录提交说明 8a8220793,未复跑)**:提交 `8a8220793`(1202 14:22)16 件、+1591/−176——`bridge_actions.py`、`stage-node.js`、`stage-ui/doc.js`+`doc.test.mjs`(新)、`test_bridge_actions.py`、`image_gen/server.py`(`POST/GET /comfy/bridge/stage/doc`)、`ComfyCanvasStudio.tsx`+test、`stage-payload-map.ts`+test、`studio/index.tsx`、`useWorkflowNodeEditor.ts`+test、`storyboard-pipeline-comfy.ts`、新 lib 件 `lib/studio/workflow-node-document-text.ts`+test。白名单与闭合清单一致,另有带标注补充:预填原文解析单源 `workflow-node-document-text.ts`(新)与 `storyboard-pipeline-comfy.ts`/`stage-payload-map.ts` 两路装配器同加 `docText`——**U-P8 补充裁定(主会话 1202 施工时当场裁:预填保真=从载荷带原文)**,`StageNodePayload` 新增 `docText?:string`;白名单原写「预填现载荷文本」,施工发现 `previewLines` 是归一化重排版、不能当原文,故补数据面,App 编辑器预填与两路载荷同调一个解析单源。TDD 先红后绿:stage-ui glob 80 例红=doc 整件缺模块→绿 80/80;`test_bridge_actions.py` 92 例红=18 failed→绿;`useWorkflowNodeEditor`+解析单源 20 例红=6 failed+整件缺模块→绿;`stage-payload-map` 20 例红=4 failed→绿;`ComfyCanvasStudio` 新 4 例红→绿(74/74)。机器门:engines 域 1372 passed 2 skipped 7 subtests、my_nodes 域 997 passed 1 skipped、`test:related` 353/353(21 件)、typecheck exit 0、workbench 两测试件 73/73。合成页自检抓出并修掉 2 处真缺陷(老载荷兜底态缺项目/章身份→「在 App 中编辑」死钮;「保存并关闭」关不掉)。
+
+**T4/R8 预看成片(1202 并入;主会话 1202 当场裁定口径;提交 dfb248178;本节=起草缺口 §1 的落地记录——无独立勘察件,白名单/做法/AC 量法以提交说明为准,记账员照录)**
+
+- 缘起与入口:第三期定义含 R8(归档 prd.md 范围内「预看成片」,方向段 §8.6 末条),勘察员未覆盖;主会话 1202 当场裁定口径后施工。入口=单镜视频生产节点「打开预看成片」(载荷 action kind `open-final-video` 零改)在 `stage-node.js` 改本地动作,DOM 钮与右键菜单双入口一致,直开新件 `stage-ui/final-video.js`;**不再 postAction 过桥**(旧路=宿主 `onOpenFinalVideo`→系统外部播放器,数据源 `status.finalPath` 从未赋值、点击恒 toast「暂无预看成片」)。宿主旧钩 `onOpenFinalVideo` 零删除保留(待装机验收后清死钩)。
+- 白名单(闭合;按提交 dfb248178 实落 15 件、+1898/−4):
+  - 桥/sidecar:`apps/backend/comfyui/bridge_actions.py`(新 kind `final-video-open` 进 ALLOWED_KINDS+DEDUPE_EXEMPT_KINDS「每次打开都必须送达」;内存独立槽 `stash_final_video`/`read_final_video`,与工作台上下文槽物理隔开;按 projectId/episodeId 绑身份、requestId 对号、取件即摘;载荷只放 1–2 个版本的回环 http(s) 能力 URL+显示名+mtime+size,非回环/非两段路径 URL 拒收,64 KiB 上限)、`apps/backend/image_gen/server.py`(`POST /comfy/bridge/final-video` 宿主推;`GET …?projectId=&episodeId=&requestId=` 页面取,未就绪/不对号 404、缺参 400;读体前按 Content-Length 256 KiB 粗拒)、`apps/backend/comfyui/tests/test_bridge_actions.py`。
+  - 页面:`apps/backend/comfyui/my_nodes/web/stage-node.js`、`stage-ui/final-video.js`(新)、`stage-ui/final-video.test.mjs`(新)。
+  - 渲染层:`apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx` 及 `.test.tsx`(`final-video-open` 并入 `comfyWorkbench.bridgeAction` 通道分发;回执带原因才 toast)。
+  - 主进程:`apps/frontend/electron/main/main-final-video-pure.ts`(+test;版本清单纯函数)、`main-final-video.ts`(+test;编排,零 Electron import,fetch/存盘读口可注入)、`main-workbench-chapter.ts`(`validateActionPayload` 白名单+`handleWorkbenchBridgeAction` 分发;不另起 IPC 通道)、`main.ts`(构造第二个 `MediaBridgeServer` 实例,经 `bindFinalVideoRuntime` 注入)、`apps/frontend/electron/storage/project-store-layout.ts`(导出 `LAYOUT_MARKER_FILE` 供「全程只读」判定)。
+- 做法(照录提交说明):
+  - 页面(`final-video.js`):统一壳铺满,先出「读取中」;发桥动作 `final-video-open`(note=requestId)当触发;按 projectId/episodeId/requestId **有界等待**宿主清单(≤10s:动作受理后 GET 一次,未就绪按秒重试;零常驻轮询/零 setInterval;浮层关闭即作废在途等待);取件即摘。当前版/上一版两钮切换(显示名·mtime·size),仅一版=上一版置灰+可读原因;原生 `<video controls>`(不自动播),切换只换源不重建层。超时/宿主失败暂存=浮层内可读失败,不摆空播放器。画布→sidecar 一律 `bridgeFetch`(带令牌);零浏览器持久化。
+  - 主进程:**三源并集全程只读**——①`agentWorkData.productionPlan`「本地成片输出: <path>」登记行;②`<项目根>/exports/<章>/` 直接子成片文件(子目录逐镜 p3 片不收);③`remotion jobs/chapter/<章>/current.json` 单槽记录的 outputPath(相对 `<项目根>/remotion`)。realpath 去重;逐件 fail-closed(存在·是文件·size>0·可读,与 `assertServableFile` 同口径);排序按 mtime;③/① 登记的当前路径在盘则恒为当前版(③ 比 ① 权威),上一版=次新的另一件。**独立媒体桥**:第二个 `MediaBridgeServer`(不开在 `workbenchChapterMedia` 上,免被「再开即吊销」连坐);白名单只登记解析出的 1–2 件成片,绝不登记目录;每次打开先吊销上一个会话(同时只有一个活的);App 退出随 `setDisposeRemotionRuntime` 收口。**自检抓出并修掉**:源①缺省读口经 `readStudioWorkflowStore` 在未迁移布局上会触发 store 布局迁移(改名+落标记)——改「布局标记在场才走共享读口,否则只读旧单文件」,「全程只读」无条件成立。
+  - 读不到成片:宿主推失败暂存 `{failed:{message}}`(照第四期 openFailed 先例),浮层内可读。
+- AC 量法定死(真机点验项 **AC-R8-1…5**,量面=装机器上的真成片;**五条 1202 均未量**,施工提交自记「登记待验收员」;条目细目按提交说明展开):
+  - [ ] **AC-R8-1** 装机器上的真成片在画布内浮层可播(原生 `<video>` 经独立媒体桥能力 URL 取流,Range 206;不自动播)。〔1202:机器例+合成页过(跨源桩 readyState 4、duration 4s、seek 10ms);装机版未量,留空〕
+  - [ ] **AC-R8-2** 当前版/上一版切换可播(切换只换源不重建层;仅一版=上一版置灰+可读原因)。〔1202:合成页过;装机版未量,留空〕
+  - [ ] **AC-R8-3** 全程零写三样对拍。〔「三样」的三个比对面以验收员口径为准——此处比照第四期 AC-P2⑤ 列出:打开/切换/关闭前后 IP/MA 存盘面、引擎家、webview 存储三面零新增零修改;含「未迁移布局不触发 store 布局迁移」。1202:机器例过(真 `MediaBridgeServer` 端到端零写对拍、未迁移布局不触发迁移);装机版三面快照未量,留空〕
+  - [ ] **AC-R8-4** 旧 URL 失效(再开一次=先吊销上一个会话,旧能力 URL 被拒)。〔1202:机器例过;装机版未量,留空〕
+  - [ ] **AC-R8-5** 不再触外部播放器与「暂无成片」toast(旧路 `onOpenFinalVideo` 零触达)。〔1202:机器例过(入口本地化);装机版未量,留空〕
+- **施工实况(1202;记账员照录提交说明 dfb248178 与在盘日志,未复跑)**:提交 `dfb248178`(1202 17:01)。TDD 先红后绿:`test_bridge_actions.py` 116 例红=23 failed→绿 116/116;stage-ui glob 87 例红=final-video 整件缺模块→绿 87/87;`main-final-video-pure` 12 例红=整件缺模块→绿;`main-final-video` 编排 10 例红=整件缺模块→绿;`ComfyCanvasStudio` 新 4 例红=3 failed→绿(79/79)。终门(在盘日志 `.tmp/phase3-1202/logs/final-*.log`,记账员读尾):stage-ui glob **87/87**、workbench 两测试件 **73/73**、`test:related` **7 件 159 例全过**、typecheck **exit 0**、my_nodes 域 **997 passed 1 skipped**、engines 域 **1396 passed 2 skipped 7 subtests**;pre-commit 钩子 typecheck+lint+design-lint 绿(`r8-commit.log`)。本机合成页浏览器自检(**非装机版真机验收**):跨源原生 video readyState 4、媒体桩 Range 206、动作 note=requestId、有界重试 3 次取件、切上一版换源可播、仅一版置灰+可读原因、失败暂存即时回显、宿主不推约 9.4s 后回可读超时、零存储写。**重要改动闸(提交说明自记,未销)**:动到 IPC kind 白名单与媒体桥会话(接口契约/鉴权相邻面)——**待独立评审**。GitNexus:提交前 freshness exit=1(索引落后 19→25 件),detect-changes PARTIAL(见文末「1202 施工实况与待验收」§GitNexus)。装机:dfb248178 包已于 1202 19:36 装机(asar sha256 前 16 位 7267be467230668b,装机冒烟过;asar 内 `final-video-open` ×7、`comfy/bridge/final-video` ×2,记账员只读复核同值);comfy webview 冒烟项为 no-engine skipped,**装机版画布内 R8 五项仍未量**。
 
 ### 里程碑与回退
 
@@ -211,15 +242,17 @@ T1 分镜表(R5)→ T2 分镜图与人审(R6)→ T3 全文/编辑(R7)。顺序�
 | my_nodes 网页扩展 | 〔评修〕`cd apps/backend/comfyui/my_nodes/web/stage-ui && node --test *.test.mjs`(glob 全量:detail+measure-sync+新件 doc.test.mjs/compare.test.mjs——measure-sync 钉的正是 T1/T2/T3 都改的 stage-node.js 契约,1130 A-a/A-c+调用点白名单,F6) | **1201 修订基线 51/51 绿(detail 46+measure-sync 5,本会话实跑)**;改版处逐例更新,全 pass 0 fail |
 | my_nodes Python | `cd apps && npm run test:py -- --domain my_nodes` | **1201 基线 995 passed 1 skipped,exit 0(本会话实跑)**;改后无新增失败;〔评修〕该域只收集 `backend/comfyui/my_nodes/tests`(F9)——落点随 U-P9,落②时下行 engines 门同跑 |
 | 〔评修〕engines Python(U-P9 落②生效) | `cd apps && npm run test:py -- --domain engines` | **1201 修订基线 1287 passed 2 skipped 7 subtests passed,exit 0(本会话实跑,38.85s)**;改后无新增失败;覆盖 `backend/comfyui/tests/` 下的 test_daoyan_server.py/test_bridge_actions.py 与 T1/T2 新测试 |
-| 前端 TS | `cd apps && npm run test:related -- <改动文件>`;`npm run typecheck`;收官 `npm run test:all -- --skip-release` | exit 0 + quality-gate-report.json(基线开工前记录,1201 未跑) |
-| gitnexus 仓规 | 动手前 impact(P0 列的在役符号);提交前 detect-changes | 报告落任务档;HIGH/CRITICAL 先报告再动手 |
-| 真机(Mac 本机引擎,装机版目标验收) | T1/T2/T3 真机读数落任务档 `research/` | AC-T1-1…AC-T3-3 读数表与截图 |
+| 前端 TS | `cd apps && npm run test:related -- <改动文件>`;`npm run typecheck`;收官 `npm run test:all -- --skip-release` | exit 0 + quality-gate-report.json(基线开工前记录,1201 未跑)。〔1202:各阶段提交时 `test:related` 读数(提交说明自记)=T2 324/324(19 件)、T3 353/353(21 件)、T4 终门 159/159(7 件,在盘日志记账员读尾);typecheck 各次 exit 0;**收官门 `test:all --skip-release` 未见在盘读数,未跑**〕 |
+| gitnexus 仓规 | 动手前 impact(P0 列的在役符号);提交前 detect-changes | 报告落任务档;HIGH/CRITICAL 先报告再动手。〔1202:T1 impact openDetail/submitBridgeAction/docButtons=LOW(索引落后 HEAD 4 提交);T4 终门 freshness exit=1(索引建立后 25 件变过:改 15/新增 10)、`detect-changes --scope compare --base-ref 7b426defc~1`=PARTIAL(doc/final-video/main-final-video 等新件无符号映射;affected processes 10;risk unknown)——**不是干净的收口读数**,索引刷新两次未落地,见文末 §GitNexus〕 |
+| 真机(Mac 本机引擎,装机版目标验收) | T1/T2/T3 真机读数落任务档 `research/` | AC-T1-1…AC-T3-3 读数表与截图。〔1202:**未执行**——T1–T4 装机版读数为零,`research/` 下无 AC 读数件(仅 `gap-verify-1201.md`);AC-R8-1…5 同列待验收员;T2 落库/翻转项须用户本人点击〕 |
 | 工作流模板 | 本任务零改模板(不预期);若施工连带,照第四期门补跑 preflight_gate+test:workflow+布局不动点 | — |
+| 〔1202 终门读数〕T4 提交 dfb248178 前后全门(在盘日志 `.tmp/phase3-1202/logs/final-*.log`,记账员读尾、未复跑) | 同上各入口 | stage-ui glob **87/87**;workbench 两测试件 **73/73**;`test:related` **7 件 159 例全过**;typecheck **exit 0**;my_nodes 域 **997 passed 1 skipped**(超 S0 基线×2 警告,不拦门);engines 域 **1396 passed 2 skipped 7 subtests**(44.13s,超 S0 基线×2 警告,不拦门) |
 
 ## 开工前置
 
-- [ ] 用户裁 U-P1–U-P9(未裁对应阶段不开工)。
-- [ ] 用户过审本 PRD+详设(C6 逐期过审)。
+- [x] 用户裁 U-P1–U-P9(未裁对应阶段不开工)。——1201 22:30 用户令「你给我继续做完」(前一轮已列九点建议并请其「全按建议」或指出改动),按全按建议值落定:U-P1①(16 列)/U-P2②/U-P3①/U-P4①/U-P5①/U-P6 全①/U-P7①/U-P8①/U-P9②。
+- [x] 用户过审本 PRD+详设(C6 逐期过审)。——同上令,视为过审并批准开工;阶段边界逐段报进度。
+- 白名单路径更正(1201 实查):`storyboard-table.js` 实位=`apps/backend/comfyui/my_nodes/web/stage-ui/storyboard-table.js`(T1 白名单原写漏 `stage-ui/`)。
 - [ ] 读全归档档 design.md §8.4–§8.6 与本档「R 现状与证据」。
 - [ ] 〔评修〕stage-ui 全 test.mjs 契约例(detail 46+measure-sync 5=51,1201 修订基线)与本任务改版处对应盘点,落任务档(F6)。
 - [ ] test:related/typecheck 规划日基线记录(1201 未跑,如实留)。
@@ -227,7 +260,57 @@ T1 分镜表(R5)→ T2 分镜图与人审(R6)→ T3 全文/编辑(R7)。顺序�
 
 ## 起草缺口(如实记)
 
-1. **R8 预看成片未勘察。** 第三期定义含它(归档 prd.md 范围内「分镜表/分镜图片/全文编辑/预看成片/人审迁入画布」;方向段 §8.6 末条),但勘察员只交付 R5/R6/R7 三件。本档范围外,候补勘察后并入或另立。
+1. **R8 预看成片未勘察。** 第三期定义含它(归档 prd.md 范围内「分镜表/分镜图片/全文编辑/预看成片/人审迁入画布」;方向段 §8.6 末条),但勘察员只交付 R5/R6/R7 三件。本档范围外,候补勘察后并入或另立。〔1202 销账:已并入本任务为 T4 并施工落地(dfb248178),见阶段划分「T4/R8」节;仍无独立勘察件——白名单/做法/AC 量法以提交说明为准〕
 2. **R7 勘察件在交付中被截断**(reusable/openQuestions/evidence 尾段缺失)。承重代码起草会话已补读实核(上文行号),U-P8 证据链补齐;R7 是否还有勘察员未列出的开放问题未知,开工前确认。
 3. **test:related/typecheck 基线 1201 未跑**(改动面未定,非本档必跑);开工前按最终白名单记录。
-4. **T2「对比上一版」的上一版/关键帧引用取数面未追到落地。** 现行 compare-video 由 App 侧 ShotVideoCompareDialog 吃 videoCandidates(`index.tsx:525`);画布浮层的取数路径(快照附带/新引擎路由/宿主暂存)勘察与起草都未实核,施工前先查清并落任务档,不猜。
+4. **T2「对比上一版」的上一版/关键帧引用取数面未追到落地。** 现行 compare-video 由 App 侧 ShotVideoCompareDialog 吃 videoCandidates(`index.tsx:525`);画布浮层的取数路径(快照附带/新引擎路由/宿主暂存)勘察与起草都未实核,施工前先查清并落任务档,不猜。〔1202 落定=**U-P10**(PRD 明写的未裁点,`research/gap-verify-1201.md` §2.4 二选一):施工经 escalate 由主会话代裁走 B——`shot_detail` 只读扩展可选字段 `keyframeUrls`/`videoVersions`;**登记为建议、主会话可否决**,详见 T2 白名单带标注补正〕
+
+## 1202 施工实况与待验收(收官记账 1202 晚;读数=各阶段提交说明与在盘日志,记账员照录、未复跑;**真机=装机版读数为零**)
+
+### 时间序与提交
+
+| 阶段 | 提交 | 时点 | 裁定值/备注 |
+|---|---|---|---|
+| T1 分镜表(R5) | `7b426defc` | 1202 11:49 | U-P1①/U-P2②/U-P3①/U-P4① |
+| T2 分镜图与人审(R6) | `620e16c5e` + 补笔 `288b82b84` | 13:30 / 13:33 | U-P5①/U-P6 全①/U-P7①;取数面 U-P10 主会话代裁=B(**登记,可否决**) |
+| T3 全文/编辑(R7) | `8a8220793` | 14:22 | U-P8①;预填保真按 U-P8 补充裁定=从载荷带原文(主会话施工时当场裁) |
+| T4/R8 预看成片 | `dfb248178` | 17:01 | 主会话 1202 当场裁定口径;**重要改动闸待独立评审** |
+| 装机 | — | 19:36 | dfb248178 包,asar sha256 前 16 位 7267be467230668b,`build-mac.sh` exit 0;asar 内第三期特征 `stage-doc-save` ×1、`final-video-open` ×7、`comfy/bridge/stage/doc` ×1、`comfy/bridge/final-video` ×2(主代理读数,记账员只读复核同值);comfy webview 冒烟项 no-engine skipped |
+
+### 勾选态小结(18 条)
+
+- **勾 1 条**:AC-T1-3(其量法=机器例,已全过)。
+- **留空 17 条**:AC-T1-1/T1-2、AC-T2-1…7、AC-T3-1…3、AC-R8-1…5——每条尾注分列「已过部分(机器例/合成页)」与「未量部分(装机版真机)」。保守取舍如实记:AC-T2-4、AC-T2-6 的机器例部分已过,因量法各含一项真机读数(同一张图同指纹 / timeOrigin)而留空,未勾。
+- `task.json` status 仍 `in_progress`:代码全部入库、机器门全绿,**真机验收未做**。
+
+### 施工偏差与需裁点(照录施工役回报)
+
+1. 【需用户裁定·登记】**U-P10(建议)**:T2 对比取数面走 B——`shot_detail` 只读扩展可选字段 `keyframeUrls`/`videoVersions`,因此动了 daoyan 三件(`daoyan_data.py`/`daoyan_server.py`/`tests/test_daoyan_server.py`),超出 T2 闭合白名单;经 escalate 由主会话代裁(①=B)。远端引擎态注意:字段在引擎侧现算,远端引擎若是旧构建则不回这组字段——对比钮恒渲染(`detail.js:194`),浮层内如实说明无对比面,不静默。**主会话可否决。**
+2. 【需主会话知情】提交形态经 escalate 裁为 b=hunk 级分离:`288b82b84` 只含本役在 `apps/backend/image_gen/server.py` 的 +46 行(私有索引提交),他会话同文件的 SIGBREAK hunk 原样留在工作区,后由他会话自行落在 `4bd7005ee`;共享索引每次提交后已对齐(记账员 1202 20:4x 实读 `git diff --cached` 为空)。
+3. 【需主会话知情】开工时 daoyan 三件已带本任务上一轮未提交的 T1 Python 改动(chapter_shot_table 与路由),施工役阅读核对后并入 T1 提交 `7b426defc`。
+4. 【需主会话知情】`ComfyCanvasStudio.test.tsx` 首例「pushes origin…」在本役之前就红(自 `7d21949f6` 起组件恒传第 5 参 lastActions,断言仍 4 参)——T2 把断言对齐到 5 参(`:167`),属既有红的对齐,非 T2 引入。
+5. 【口径说明】T2 磁贴人审态在生产路径取自 studio store 查表(`stage-payload-map.ts:102` humanApprovedOf→`storyboardImageHumanApproved`),未给生产流程模型加字段;演示路径构建器同源同值(`storyboard-pipeline-comfy.ts:355`)。
+6. 【未完成·需主会话处理】GitNexus 图检查不是干净的收口读数——见下节。
+
+### GitNexus(照录施工役回报;记账员补读在盘日志)
+
+- `python3 apps/build/scripts/gitnexus_freshness_check.py --strict` exit=1(「索引建立之后有 25 个文件变过(改 15 / 新增 10)」,列出的正是本役改动件)。【照录】
+- 索引刷新两次都没落地:第 1 次被他链 analyze 占锁(pid 63587)拦住;第 2 次(后台)日志到 `Incremental: changed=15, added=10` 与 atomic-incremental staged 后进程【施工役回报在此截断,后续未述】。【照录】
+- 在盘日志(记账员读):`.tmp/phase3-1202/logs/final-gitnexus-freshness.log`(17:03)与 `final-gitnexus-freshness2.log`(18:35)同文=25 件变过、exit=1;`final-detect-changes.txt`(17:03)=`detect-changes --scope compare --base-ref 7b426defc~1` PARTIAL(66 files / 391 symbols / affected processes 10 / risk unknown;doc.js、final-video.js、main-final-video*.ts、workflow-node-document-text*.ts 等无符号映射),exit=1;`final-gitnexus-detect-changes.log`(18:36)同为 PARTIAL。
+- 记账员:**未做第三次索引刷新**(同一思路两击停,留主会话);本役两笔文档提交前只跑 `detect-changes --scope staged`,读数见各自提交说明。
+
+### 真机待验收清单(交验收员;装机包=dfb248178 / asar 7267be467230668b)
+
+1. AC-T1-1、AC-T1-2(含 U-P4① 超限回落态点验)。
+2. AC-T2-1、AC-T2-2(DOM 读数+截图双证)。
+3. AC-T2-3、AC-T2-5 的落库与 ≤10s 翻转、AC-T2-4 的同指纹、AC-T2-7 的硬门对账——**通过/驳回须用户本人点击**(1126 令,会话禁代点),验收员只读数。
+4. AC-T2-6 的 timeOrigin 一致。
+5. AC-T3-1、AC-T3-2(真存盘落库与 ≤10s 保鲜回注)、AC-T3-3(App 面编辑浮层回归)。
+6. AC-R8-1…5(装机器上的真成片)。
+7. T4 重要改动闸(IPC kind 白名单+媒体桥会话=接口契约/鉴权相邻面)的**独立评审**未做。
+8. 收官门 `npm run test:all -- --skip-release` 未见在盘读数;发车前照第四期「验收方法更正」先只读核数据面,避免空转。
+
+### 账面(本笔)
+
+- prd:Goal 增 R8 一项并加实况注;「范围外」R8 划掉改记并入;「范围内」加 T4;Acceptance Criteria 13→18 条、改勾选态并逐条尾注;阶段划分头注;T1/T2/T3 各加「施工实况」与子项勾选态,T2 白名单加 U-P10 带标注补正;新增「T4/R8」节(缘起/白名单/做法/AC 量法/施工实况);Verification 表四行加 1202 读数并增终门一行;起草缺口 §1/§4 销账;新增本节。**「用户裁定」节、「待用户裁定点(U-P1–U-P9)」表与各阶段白名单/做法原文一字未动**;「开工前置」节(含主会话在途改动)未动。
+- task.json:notes 追加进度;status 仍 `in_progress`(commit 字段留空,候真机验收后收官再补)。
