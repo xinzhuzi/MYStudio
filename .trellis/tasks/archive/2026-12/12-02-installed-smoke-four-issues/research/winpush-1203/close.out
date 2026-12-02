@@ -1,0 +1,9 @@
+APP_COUNT_BEFORE 4
+STOP main pid=7236 name=manying-studio.exe
+APP_COUNT_AFTER 0
+OTHER python count=3
+OTHER pythonw count=2
+OTHER node count=3
+SIDECAR_ALIVE 0
+ENGINE_ALIVE 0
+CLOSE_DONE

@@ -1,0 +1,18 @@
+{
+ "root": "E:\\IP\\MA",
+ "baselineCharsSha": "253d171cc815b4ec8bc48e9e1dbfdaa29cb85fa596181cb0932d155a10ed9344",
+ "files": [
+  {
+   "pkg": "f0001.bin",
+   "rel": "workflow-images/assets/character/char_1789369182124_g41cy9n-断臂散修-1796226037588.png",
+   "size": 2133276,
+   "sha256": "45bba82a180ebf12d8dc8bedf4d38c7bdd3b035fb581d7b679fbc044728b78be"
+  },
+  {
+   "pkg": "f0002.bin",
+   "rel": "store/characters.json",
+   "size": 670378,
+   "sha256": "c0e6fb9eb4efcefdec37aec454398d6b98f8e6ebf430048ce4bfbcbc8bbcbfb8"
+  }
+ ]
+}
