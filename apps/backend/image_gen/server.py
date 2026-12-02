@@ -1734,11 +1734,34 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def _shutdown_signals() -> list:
-    """优雅退出信号集(Windows 无 SIGHUP 常量,守卫注册)。"""
+    """优雅退出信号集(Windows 无 SIGHUP 常量,守卫注册)。
+
+    Windows 上 CTRL_BREAK 与控制台关闭事件都由 CPython 映射成 SIGBREAK;
+    SIGBREAK 未装处理器时 CPython 走默认终止(退出码 0xC000013A,锁不释放),
+    所以必须把它并进同一优雅收摊路径。
+    """
     sigs = [signal.SIGTERM, signal.SIGINT]
     if hasattr(signal, "SIGHUP"):
         sigs.append(signal.SIGHUP)
+    if hasattr(signal, "SIGBREAK"):
+        sigs.append(signal.SIGBREAK)
     return sigs
+
+
+def _install_shutdown_signal_handlers(stop_requested, log=print) -> list:
+    """把退出信号绑到优雅收摊;单路注册失败不拦其余信号。"""
+    installed: list = []
+
+    def _handler(*_args) -> None:
+        _handle_shutdown_signal(stop_requested)
+
+    for sig in _shutdown_signals():
+        try:
+            signal.signal(sig, _handler)
+            installed.append(sig)
+        except (OSError, ValueError) as exc:  # noqa: BLE001 — 非主线程/平台不支持
+            log(f"[image-sidecar] 注册退出信号 {sig!r} 失败: {exc}")
+    return installed
 
 
 def request_runtime_shutdown(log=print) -> None:
@@ -1852,8 +1875,7 @@ def run(host: str = "127.0.0.1", port: int = 17595) -> None:
     print(f"[image-sidecar] listening on http://{host}:{port}", flush=True)
     # serve_forever 挪进工作线程、主线程等信号:信号处理器在主线程执行,
     # 若在 serve_forever 所属线程里调 server.shutdown() 会自死锁。
-    for sig in _shutdown_signals():
-        signal.signal(sig, lambda *_: _handle_shutdown_signal(_runtime_stop_requested))
+    _install_shutdown_signal_handlers(_runtime_stop_requested)
     # poll_interval 收紧到 0.1s:收到信号后 shutdown() 最长等一轮轮询才放端口,
     # 默认 0.5s 会撞上 Electron 侧回收器 TERM 后 ~300ms 的端口复验窗,被误升级
     # SIGKILL、废掉整条优雅收摊路径。

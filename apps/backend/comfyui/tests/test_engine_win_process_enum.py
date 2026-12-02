@@ -618,6 +618,21 @@ def test_windows_ctrl_c_detaches_helper_console_before_attach(monkeypatch):
     assert kernel.terminated == []
 
 
+def test_windows_ctrl_c_detaches_engine_console_before_waiting(monkeypatch):
+    # 实弹(1128 ctrl-detach 实验):目标为控制台根进程,其退出即关闭控制台,
+    # 仍挂着的进程会收到 CTRL_CLOSE_EVENT 被杀(ignore Ctrl-C 不覆盖 close)。
+    # 广播后必须立即脱离目标控制台,再等句柄退出。
+    kernel = _FakeKernel32(wait_results=(258, 258, 0))
+    _install_windows_kernel(monkeypatch, kernel)
+    namespace = {}
+    exec(em._WINDOWS_CTRL_C_SOURCE, namespace)
+
+    assert namespace["_send_ctrl_c"](410, 0, pid_created=111) is True
+    assert kernel.console_calls == ["free", "attach", "ignore", "generate", "free", "restore"]
+    assert kernel.freed == 2
+    assert kernel.generated == [(0, 0)]
+
+
 def test_windows_ctrl_c_waits_for_bound_descendants(monkeypatch):
     kernel = _FakeKernel32(
         wait_results=(258, 258, 258, 0, 0),

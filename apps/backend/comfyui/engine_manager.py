@@ -557,6 +557,15 @@ def _send_ctrl_c(root_pid, grace_s=None, pid_created=None, process_handle=None,
         if not kernel32.GenerateConsoleCtrlEvent(0, 0):
             return False
         state["broadcast"] = True
+        # The target is normally this console's root process. When it exits the
+        # console closes and every still-attached process is terminated with
+        # CTRL_CLOSE_EVENT (ignoring Ctrl-C does not cover close). Detach before
+        # waiting on the handles, or the waiter dies with the target's console.
+        kernel32.FreeConsole()
+        attached = False
+        if ignored:
+            kernel32.SetConsoleCtrlHandler(None, False)
+            ignored = False
         if grace_s is None:
             return True
         deadline = time.monotonic() + float(grace_s)

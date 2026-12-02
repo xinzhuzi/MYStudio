@@ -875,6 +875,42 @@ class ShutdownSequenceTests(unittest.TestCase):
         self.assertIn(signal.SIGINT, sigs)
         if hasattr(signal, "SIGHUP"):
             self.assertIn(signal.SIGHUP, sigs)
+        if hasattr(signal, "SIGBREAK"):
+            self.assertIn(signal.SIGBREAK, sigs)
+
+    def test_install_shutdown_signal_handlers_binds_every_reported_signal(self) -> None:
+        stop_requested = Mock()
+        installed: list = []
+
+        def fake_signal(sig, handler) -> None:
+            installed.append(sig)
+            handler(sig, None)
+
+        logged: list[str] = []
+        with patch.object(server, "request_runtime_shutdown") as request_stop, \
+                patch.object(server.signal, "signal", fake_signal):
+            bound = server._install_shutdown_signal_handlers(stop_requested, log=logged.append)
+
+        self.assertEqual(bound, server._shutdown_signals())
+        self.assertEqual(installed, bound)
+        self.assertEqual(request_stop.call_count, len(bound))
+        stop_requested.set.assert_called()
+        self.assertEqual(logged, [])
+
+    def test_install_shutdown_signal_handlers_survives_unsupported_signal(self) -> None:
+        stop_requested = Mock()
+        logged: list[str] = []
+
+        def fake_signal(sig, _handler) -> None:
+            if sig == server._shutdown_signals()[0]:
+                raise ValueError("signal only works in main thread")
+
+        with patch.object(server, "request_runtime_shutdown"), \
+                patch.object(server.signal, "signal", fake_signal):
+            bound = server._install_shutdown_signal_handlers(stop_requested, log=logged.append)
+
+        self.assertEqual(len(bound), len(server._shutdown_signals()) - 1)
+        self.assertTrue(logged)
 
 
 class CancelRouteTests(unittest.TestCase):
