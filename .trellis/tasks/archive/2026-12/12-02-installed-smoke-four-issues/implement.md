@@ -68,6 +68,7 @@ Covers: 用户 1202 八项裁定(见 prd §4.1);本档=执行时间线、收官�
 | 源码仓收录范围 | 本任务目录里 **< 1 MB 的件**经 `commit_gate.sh` 入库(文档、读数、脚本、小日志);≥ 1 MB 的原始大日志(`smoke-run.log`、`l6-retry/smoke.log`、三格 `image-gen-*.log` 等)与图片副本(`w5/cand-*.png`、`w5/contact-sheet.png`、`w5/look/*.png`)**不进源码仓**,留在盘上本目录与外接盘第二份;图片正本已在数据家备份仓 `cd594a78257d`。现盘 `.trellis/tasks/` 全部入库件合计 37 MB,本役不把 70 MB 整树压进源码仓 |
 | 不进源码仓的脚本证据(29 件) | 证据树里的 `.py` / `.mjs` / `.js` / `.ts` / `.html`(`w5/*.py`、`l6-retry/l6r_*.py`、`sync_evidence.py`、`formalize.py`、`w3-cells.mjs`、`console_hook.mjs`、`w3/run2/summarize_cells.py`、`w3/domtool-test/page.html`、工作流脚本副本):GitNexus `detect-changes --scope staged` 对它们报 PARTIAL(索引不含 `.trellis/` 下的源码样文件,映射不到符号;按规矩 PARTIAL 不算干净检查),所以不入源码仓;留在盘上本目录 + 外接盘第二份 + 工具目录 `.zcode/workflow-drafts/rootfix-followup-1202-tools/`(27 件) |
 | 工具补件(A 路) | `.zcode/workflow-drafts/rootfix-followup-1202-tools/`:`w5__w5_edit.py`、`w5__w5_edit_run.sh`、`w5__w5_edit_finish.py`、`w5__w5_edit_wrap.sh`、`w5__w5_libwrite.py`、`w5__verify_libwrite.js`、`sync_evidence.py` |
+| 工作夹处置(1203 00:1x) | `.tmp/rootfix-followup-1202/`(72.5 MB)**已删**:删前逐件核过 407 件在两处证据位都有同 sha 的同路径件、`w5/` 脚本在工具目录都有同 sha 件、无进程在用,带路径断言删。**本档与 prd 里写的 `.tmp/rootfix-followup-1202/…` 路径,一律读作本目录 `research/rootfix-followup-1202/…`(或外接盘同名夹)** |
 | 数据来源记录 | `/Users/zhengbingjin/Project/IP/MA/数据来源记录.md`(候选图条目) |
 | 第三期裁定 | `.trellis/tasks/12-01-stage-canvas-phase3-migration/decisions-1202.md` |
 
