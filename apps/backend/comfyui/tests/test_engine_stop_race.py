@@ -12,6 +12,7 @@ _lock 下摘旧引用,守卫/启动线程照常 spawn+转正=「停止后引擎�
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import threading
 import time
@@ -21,6 +22,9 @@ import pytest
 
 from comfyui import engine_manager as em
 from comfyui import manifest as cm
+from comfyui import plugin_manager as pm
+
+_REAL_STOP_ENGINE_PROC = em._stop_engine_proc
 
 
 @pytest.fixture(autouse=True)
@@ -75,6 +79,21 @@ class FakeProc:
 
     def poll(self):
         return 0 if self.stopped else None
+
+
+class _WindowsManagedProc:
+    pid = 410
+    _mystudio_pid_created = 111
+
+    def __init__(self):
+        self.stopped = False
+
+    def poll(self):
+        return 0 if self.stopped else None
+
+    def wait(self, timeout):
+        self.stopped = True
+        return 0
 
 
 def _stub_spawn_path(monkeypatch, mgr, popen, *, bridge=False, token_mismatch=False):
@@ -260,13 +279,18 @@ def test_stop_reaps_adopted_windows_engine_with_bound_identity(home, monkeypatch
     os_stub = SimpleNamespace(**vars(em.os))
     os_stub.name = "nt"
     monkeypatch.setattr(em, "os", os_stub)
+    def send_ctrl_c(pid, **kwargs):
+        sent.append((pid, kwargs.get("pid_created")))
+        alive[0] = False
+        return True
+
     monkeypatch.setattr(em, "_pid_alive", lambda pid, created=None: alive[0])
-    monkeypatch.setattr(em, "_windows_send_ctrl_c", lambda pid: sent.append((pid, alive.__setitem__(0, False))))
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", send_ctrl_c)
     monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
     monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: False)
 
     assert mgr.stop() == {"running": False, "stopped": True}
-    assert sent == [(410, None)]
+    assert sent == [(410, 111)]
     assert released == [True]
     assert mgr._adopted_pid is None
     assert mgr._running_port is None
@@ -282,7 +306,7 @@ def test_stop_retains_adopted_engine_and_lock_after_graceful_timeout(home, monke
     os_stub.name = "nt"
     monkeypatch.setattr(em, "os", os_stub)
     monkeypatch.setattr(em, "_pid_alive", lambda pid, created=None: True)
-    monkeypatch.setattr(em, "_windows_send_ctrl_c", lambda pid: False)
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", lambda pid, **kwargs: False)
     monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
     monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: True)
 
@@ -291,6 +315,209 @@ def test_stop_retains_adopted_engine_and_lock_after_graceful_timeout(home, monke
     assert mgr._adopted_pid == 411
     assert mgr._adopted_created == 222
     assert mgr._running_port == 17001
+
+
+def test_windows_managed_stop_retains_lock_while_descendant_survives_root(home, monkeypatch):
+    mgr = em.EngineManager()
+    proc = _WindowsManagedProc()
+    mgr._proc = proc
+    mgr._running_port = 17001
+    alive = {411}
+    released = []
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "os", os_stub)
+    monkeypatch.setattr(em, "STOP_TERM_WAIT_S", 0)
+    monkeypatch.setattr(em, "_stop_engine_proc", _REAL_STOP_ENGINE_PROC)
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, created=None: pid in alive)
+    monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: False)
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+
+    def send(pid, *, descendant_identities, state, **kwargs):
+        proc.stopped = True
+        descendant_identities.append((411, 444))
+        state["tree_bound"] = True
+        state["broadcast"] = True
+        return False
+
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", send)
+
+    assert mgr.stop()["stopped"] is False
+    assert proc._mystudio_pending_descendants == [(411, 444)]
+    assert mgr._proc is proc
+    assert released == []
+    assert mgr.stop()["stopped"] is False
+    assert mgr._proc is proc
+    assert released == []
+    alive.clear()
+    assert mgr.stop()["stopped"] is True
+    assert mgr._proc is None
+    assert released == [True]
+
+
+def test_windows_managed_stop_keeps_unbound_tree_fail_closed(home, monkeypatch):
+    mgr = em.EngineManager()
+    proc = _WindowsManagedProc()
+    mgr._proc = proc
+    mgr._running_port = 17001
+    sent = []
+    released = []
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "os", os_stub)
+    monkeypatch.setattr(em, "STOP_TERM_WAIT_S", 0)
+    monkeypatch.setattr(em, "_stop_engine_proc", _REAL_STOP_ENGINE_PROC)
+    monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: False)
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+
+    def send(pid, *, state, **kwargs):
+        sent.append(pid)
+        proc.stopped = True
+        return False
+
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", send)
+
+    assert mgr.stop()["stopped"] is False
+    assert proc._mystudio_stop_unresolved is True
+    assert mgr.stop()["stopped"] is False
+    assert sent == [410]
+    assert mgr._proc is proc
+    assert released == []
+
+
+def test_windows_managed_stop_keeps_root_exited_without_tree_proof(home, monkeypatch):
+    mgr = em.EngineManager()
+    proc = _WindowsManagedProc()
+    proc.stopped = True  # 根进程已退,但从未拿到子孙快照
+    mgr._proc = proc
+    mgr._running_port = 17001
+    released = []
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "os", os_stub)
+    monkeypatch.setattr(em, "STOP_TERM_WAIT_S", 0)
+    monkeypatch.setattr(em, "_stop_engine_proc", _REAL_STOP_ENGINE_PROC)
+    monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: False)
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+    monkeypatch.setattr(em, "_windows_send_ctrl_c",
+                        lambda *a, **k: pytest.fail("根已退且无树证据时不得再盲发 Ctrl-C"))
+
+    assert mgr.stop()["stopped"] is False
+    assert proc._mystudio_tree_bound is False
+    assert proc._mystudio_stop_unresolved is True
+    assert mgr._proc is proc
+    assert released == []
+
+
+def test_windows_adopted_stop_retains_lock_while_descendant_survives_root(home, monkeypatch):
+    mgr = em.EngineManager()
+    mgr._adopted_pid = 410
+    mgr._adopted_created = 111
+    mgr._running_port = 17001
+    alive = {410, 411}
+    released = []
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "os", os_stub)
+    monkeypatch.setattr(em, "STOP_TERM_WAIT_S", 0)
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, created=None: pid in alive)
+    monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: False)
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+
+    def send(pid, *, descendant_identities, state, **kwargs):
+        state["tree_bound"] = True
+        state["broadcast"] = True
+        if pid == 410:
+            alive.remove(410)
+            descendant_identities.append((411, 444))
+        return False
+
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", send)
+
+    assert mgr.stop()["stopped"] is False
+    assert mgr._adopted_descendants == [(411, 444)]
+    assert mgr._adopted_pid == 410
+    assert released == []
+    assert mgr.stop()["stopped"] is False
+    assert mgr._adopted_pid == 410
+    assert released == []
+    alive.clear()
+    assert mgr.stop()["stopped"] is True
+    assert mgr._adopted_pid is None
+    assert released == [True]
+
+
+def test_failed_start_keeps_adopted_descendant_ownership(home, monkeypatch):
+    mgr = em.EngineManager()
+    mgr._adopted_pid = 410
+    mgr._adopted_created = 111
+    mgr._adopted_descendants = [(411, 444)]
+    mgr._running_port = 17001
+    released = []
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, created=None: pid == 411)
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+
+    with pytest.raises(RuntimeError, match="manifest"):
+        with mgr._start_attempt(1):
+            raise RuntimeError("manifest write failed")
+    assert mgr._adopted_pid == 410
+    assert mgr._adopted_descendants == [(411, 444)]
+    assert mgr._running_port == 17001
+    assert released == []
+
+
+def test_failed_start_keeps_retired_descendant_ownership(home, monkeypatch):
+    mgr = em.EngineManager()
+    mgr._retired_descendants = [(411, 444)]
+    mgr._running_port = 17001
+    released = []
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, created=None: pid == 411)
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+
+    with pytest.raises(RuntimeError, match="manifest"):
+        with mgr._start_attempt(1):
+            raise RuntimeError("manifest write failed")
+    assert mgr._retired_descendants == [(411, 444)]
+    assert mgr._running_port == 17001
+    assert released == []
+
+
+def test_windows_orphan_retirement_persists_pending_descendants(home, monkeypatch):
+    mgr = em.EngineManager()
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "os", os_stub)
+    monkeypatch.setattr(em, "_port_listener_pids", lambda port: [410])
+    monkeypatch.setattr(em, "_windows_process_created", lambda pid: 111)
+    monkeypatch.setattr(em, "_pid_is_home_engine", lambda pid: True)
+
+    def terminate(_pids, *, pid_created, state):
+        assert pid_created == {410: 111}
+        state.update({"pending": [(411, 444)], "unresolved": False})
+        return False
+
+    monkeypatch.setattr(em, "_terminate_pids", terminate)
+
+    assert mgr._retire_orphan_engine(17001) is False
+    assert mgr._retired_descendants == [(411, 444)]
+    assert mgr._retired_stop_unresolved is False
+
+
+def test_start_sync_propagates_my_nodes_safety_error(home, monkeypatch):
+    mgr = em.EngineManager()
+    spawned = []
+    _stub_spawn_path(monkeypatch, mgr, lambda *args, **kwargs: spawned.append(True) or FakeProc())
+    monkeypatch.setattr(pm, "my_nodes_drifted", lambda: True)
+
+    def unsafe_sync():
+        raise pm.MyNodesSafetyError("运行位不可含链接")
+
+    monkeypatch.setattr(pm, "sync_my_nodes", unsafe_sync)
+
+    with pytest.raises(pm.MyNodesSafetyError, match="运行位不可含链接"):
+        mgr.start_sync()
+    assert spawned == []
+    assert mgr._proc is None
 
 
 def test_restart_flow_still_works_after_stop_generation(home, monkeypatch):
@@ -643,6 +870,43 @@ def test_start_rejects_health_response_when_process_dies(home, monkeypatch, fast
     with pytest.raises(em.EngineOpError, match="退出"):
         mgr.start_sync()
     assert mgr._proc is None
+
+
+def test_windows_stop_retains_ledger_only_adoption_and_lock(home, monkeypatch):
+    mgr = em.EngineManager()
+    lock_path = em.engine_lock_path()
+    lock_path.write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+    mgr._running_port = 17001
+    monkeypatch.setattr(em.os, "name", "nt")
+    monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: True)
+    released = []
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+
+    assert mgr.stop() == {"running": True, "stopped": False}
+    assert mgr._running_port == 17001
+    assert released == []
+    assert lock_path.exists()
+
+
+def test_failed_start_keeps_live_adopted_engine_ownership(home, monkeypatch):
+    mgr = em.EngineManager()
+    lock_path = em.engine_lock_path()
+    lock_path.write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+    mgr._adopted_pid = 410
+    mgr._adopted_created = 111
+    mgr._running_port = 17001
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, created: True)
+    released = []
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+
+    with pytest.raises(RuntimeError, match="manifest"):
+        with mgr._start_attempt(1):
+            raise RuntimeError("manifest write failed")
+    assert mgr._adopted_pid == 410
+    assert mgr._adopted_created == 111
+    assert mgr._running_port == 17001
+    assert released == []
+    assert lock_path.exists()
 
 
 def test_restart_does_not_claim_to_restart_adopted_external_process(home, monkeypatch):

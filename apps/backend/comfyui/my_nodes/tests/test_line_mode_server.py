@@ -1,9 +1,8 @@
 # 产线显存档位自动切换(line_mode_server)单测(2026-11-01,1101 自动化改版;
 # 评审修回:限频/自愈/复查路径改测真实语义,不再用抛桩冒充真实行为)。
-# 加载纪律:importlib.util.spec_from_file_location 直载模块文件(不 import
-# my_nodes 包,test_my_qi21_api_pe.py:4-10 同款禁令);全部用例跑在测试进程
-# 内同步驱动 _Switcher._run_sequence(不起 daemon 线程),MODE/action/result
-# 全部重定向 tmp_path,零触碰真实 Windows 路径与网络。
+# 加载纪律:以临时包名直载模块与同级 helper,不 import my_nodes 包;
+# 全部用例跑在测试进程内同步驱动 _Switcher._run_sequence(不起 daemon 线程),
+# MODE/action/result 全部重定向 tmp_path,零触碰真实 Windows 路径与网络。
 #
 # 覆盖边界如实声明(评审#8③):本文件证的是切换器单模块语义——「切换不伤
 # 在途渲染」的端到端(触发提交自身渲染与 /free 并发、装载窗口对向提交竞态、
@@ -23,8 +22,15 @@ from pathlib import Path
 import pytest
 
 _NODE = Path(__file__).resolve().parents[1] / "line_mode_server.py"
-_spec = importlib.util.spec_from_file_location("line_mode_server_uut", _NODE)
+_package_name = "_mystudio_line_mode_server_uut"
+_package = types.ModuleType(_package_name)
+_package.__path__ = [str(_NODE.parent)]
+sys.modules[_package_name] = _package
+_spec = importlib.util.spec_from_file_location(
+    f"{_package_name}.line_mode_server", _NODE
+)
 lm = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = lm
 _spec.loader.exec_module(lm)
 
 _APPS = Path(__file__).resolve().parents[4]
@@ -368,7 +374,7 @@ def test_stale_switching_pid_dead(mode_env):
         assert (m["mode"], m["state"]) == ("none", "none")
         # pid 活:不动
         lm._write_mode_atomic({"mode": "video", "state": "switching", "pid": 1234,
-                               "steps_done": [], "degraded_steps": []})
+                               "pid_created": 111, "steps_done": [], "degraded_steps": []})
         lm._pid_alive = lambda pid, pid_created=None: True  # type: ignore[assignment]
         lm._recover_stale_switching()
         assert _read(mode_env.mode)["state"] == "switching"
@@ -388,10 +394,22 @@ def test_stale_switching_checks_bound_creation_time(mode_env, monkeypatch):
     assert _read(mode_env.mode)["state"] == "none"
 
 
+def test_stale_switching_missing_creation_identity_recovers(mode_env, monkeypatch):
+    lm._write_mode_atomic({"mode": "video", "state": "switching", "pid": 1234,
+                           "steps_done": [], "degraded_steps": []})
+    monkeypatch.setattr(lm, "_pid_alive", lambda *_args: pytest.fail("无创建身份不得按 pid 判活"))
+
+    lm._recover_stale_switching()
+
+    assert _read(mode_env.mode)["state"] == "none"
+
+
 class _FakeLineModeKernel32:
-    def __init__(self, *, wait_result=258, open_error=0):
+    def __init__(self, *, wait_result=258, open_error=0, created=111, creation_result=1):
         self.wait_result = wait_result
         self.open_error = open_error
+        self.created = created
+        self.creation_result = creation_result
         self.opened = []
         self.closed = []
 
@@ -403,12 +421,20 @@ class _FakeLineModeKernel32:
             assert timeout == 0
             return self.wait_result
 
+        def get_process_times(handle, creation, *_args):
+            if not self.creation_result:
+                return 0
+            creation._obj.dwLowDateTime = self.created & 0xFFFFFFFF
+            creation._obj.dwHighDateTime = self.created >> 32
+            return 1
+
         def close_handle(handle):
             self.closed.append(handle)
             return 1
 
         self.OpenProcess = open_process
         self.WaitForSingleObject = wait_for_single_object
+        self.GetProcessTimes = get_process_times
         self.CloseHandle = close_handle
 
 
@@ -423,7 +449,7 @@ def test_line_mode_pid_alive_closes_live_process_handle(monkeypatch):
     _install_line_mode_windows_kernel(monkeypatch, kernel)
 
     assert lm._pid_alive(501) is True
-    assert kernel.opened == [(0x00100000, 501)]
+    assert kernel.opened == [(0x00101000, 501)]
     assert kernel.closed == [1401]
 
 
@@ -435,12 +461,20 @@ def test_line_mode_pid_alive_reports_signaled_process_dead(monkeypatch):
     assert kernel.closed == [1402]
 
 
-def test_line_mode_pid_alive_access_denied_is_conservatively_alive(monkeypatch):
+def test_line_mode_pid_alive_access_denied_fails_closed(monkeypatch):
     kernel = _FakeLineModeKernel32(open_error=5)
     _install_line_mode_windows_kernel(monkeypatch, kernel, open_error=5)
 
-    assert lm._pid_alive(503) is True
+    assert lm._pid_alive(503) is False
     assert kernel.closed == []
+
+
+def test_line_mode_unknown_creation_time_fails_closed(monkeypatch):
+    kernel = _FakeLineModeKernel32(creation_result=0)
+    _install_line_mode_windows_kernel(monkeypatch, kernel)
+
+    assert lm._pid_alive(504, 111) is False
+    assert kernel.closed == [1404]
 
 
 def test_legacy_schema_trusts_mode(mode_env):

@@ -81,7 +81,11 @@ def local_token() -> str:
 _progress_state: dict[str, dict] = {}
 _progress_lock = threading.Lock()
 _runtime_stop_requested = threading.Event()
-_shutdown_request_lock = threading.Lock()
+_runtime_shutdown_complete = threading.Event()
+_shutdown_via_http = threading.Event()
+_shutdown_response_sent = threading.Event()
+_runtime_shutdown_result: tuple[bool, list[str]] | None = None
+_shutdown_request_lock = threading.RLock()
 _shutdown_request_started = False
 
 
@@ -521,8 +525,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send_error_json(HTTPStatus.FORBIDDEN, "无效本地令牌", "invalid_local_token")
             return
         if path == "/shutdown":
+            _shutdown_via_http.set()
             request_runtime_shutdown()
-            self._send_json({"ok": True, "shutdown": True}, HTTPStatus.OK)
+            engine_stopped, events = _wait_for_runtime_shutdown()
+            payload = {"ok": engine_stopped, "shutdown": True, "engine_stopped": engine_stopped, "events": events}
+            try:
+                self._send_json(payload, HTTPStatus.OK if engine_stopped else HTTPStatus.SERVICE_UNAVAILABLE)
+            finally:
+                _shutdown_response_sent.set()
             return
         # 第四期 P3:工作台工程体上限 2 MiB——读体前按 Content-Length 拒 413,
         # 绝不截断(F4:工程体不经动作 note,走本路由文件暂存)。
@@ -1709,6 +1719,19 @@ def _handle_shutdown_signal(stop_requested, log=print) -> None:
     stop_requested.set()
 
 
+def _wait_for_runtime_shutdown(timeout: float = 30.0) -> tuple[bool, list[str]]:
+    if not _runtime_shutdown_complete.wait(timeout):
+        return False, ["shutdown-timeout"]
+    result = _runtime_shutdown_result
+    return result if result is not None else (False, ["shutdown-result-missing"])
+
+
+def _publish_runtime_shutdown(engine_stopped: bool, events: list[str]) -> None:
+    global _runtime_shutdown_result
+    _runtime_shutdown_result = (engine_stopped, list(events))
+    _runtime_shutdown_complete.set()
+
+
 def _shutdown_sequence(server, log=print) -> list[str]:
     """先放端口,再停引擎;仅确认停止成功才释放锁,失败保留所有权。"""
     events: list[str] = []
@@ -1723,7 +1746,11 @@ def _shutdown_sequence(server, log=print) -> list[str]:
         from comfyui.engine_manager import engine_manager
 
         result = engine_manager().stop()
-        engine_stopped = isinstance(result, dict) and result.get("stopped") is True
+        engine_stopped = (
+            isinstance(result, dict)
+            and result.get("stopped") is True
+            and result.get("running") is False
+        )
         if engine_stopped:
             events.append("engine-stopped")
         else:
@@ -1747,13 +1774,34 @@ def _shutdown_sequence(server, log=print) -> list[str]:
             release_engine_lock()
         except Exception as exc:  # noqa: BLE001
             log(f"[image-sidecar] 退出时释放引擎锁失败: {exc}")
+    _publish_runtime_shutdown(engine_stopped, events)
     return events
 
 
+def _retain_runtime_ownership(log=print) -> None:
+    while True:
+        try:
+            from comfyui.engine_manager import engine_manager, release_engine_lock
+
+            result = engine_manager().stop()
+            if (isinstance(result, dict) and result.get("stopped") is True
+                    and result.get("running") is False):
+                release_engine_lock()
+                return
+            log("[image-sidecar] 引擎仍未停止;sidecar 继续持有 engine.lock 并重试")
+        except Exception as exc:  # noqa: BLE001
+            log(f"[image-sidecar] 停机重试异常;继续持有 engine.lock: {exc}")
+        time.sleep(1.0)
+
+
 def run(host: str = "127.0.0.1", port: int = 17595) -> None:
-    global _shutdown_request_started
+    global _shutdown_request_started, _runtime_shutdown_result
     _shutdown_request_started = False
+    _runtime_shutdown_result = None
     _runtime_stop_requested.clear()
+    _runtime_shutdown_complete.clear()
+    _shutdown_via_http.clear()
+    _shutdown_response_sent.clear()
     server = ThreadingHTTPServer((host, port), Handler)
     print(f"[image-sidecar] listening on http://{host}:{port}", flush=True)
     # serve_forever 挪进工作线程、主线程等信号:信号处理器在主线程执行,
@@ -1773,6 +1821,10 @@ def run(host: str = "127.0.0.1", port: int = 17595) -> None:
     _runtime_stop_requested.wait()
     print("[image-sidecar] 收到退出信号,收摊:放端口 → 停引擎 → 释放锁", flush=True)
     _shutdown_sequence(server)
+    if _shutdown_via_http.is_set():
+        _shutdown_response_sent.wait(5.0)
+    if _runtime_shutdown_result is None or not _runtime_shutdown_result[0]:
+        _retain_runtime_ownership()
     print("[image-sidecar] shutdown complete", flush=True)
 
 

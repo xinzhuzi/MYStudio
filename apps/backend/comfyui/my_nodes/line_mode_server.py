@@ -46,6 +46,9 @@ import threading
 import time
 import uuid
 
+from .windows_process_identity import pid_alive as _pid_alive
+from .windows_process_identity import process_created as _windows_process_created
+
 _installed = False
 _logs_dir = None
 
@@ -192,79 +195,19 @@ def _parse_mode_legacy_compatible(raw: dict | None) -> dict:
     return out
 
 
-def _windows_process_created(pid) -> int | None:
-    if not isinstance(pid, int) or pid <= 0:
-        return None
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        class FileTime(ctypes.Structure):
-            _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        kernel32.OpenProcess.restype = wintypes.HANDLE
-        kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, ctypes.POINTER(FileTime),
-                                             ctypes.POINTER(FileTime), ctypes.POINTER(FileTime),
-                                             ctypes.POINTER(FileTime)]
-        kernel32.GetProcessTimes.restype = wintypes.BOOL
-        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        kernel32.CloseHandle.restype = wintypes.BOOL
-        handle = kernel32.OpenProcess(0x1000, False, pid)
-        if not handle:
-            return None
-        try:
-            created = FileTime()
-            if not kernel32.GetProcessTimes(handle, ctypes.byref(created), None, None, None):
-                return None
-            return (created.dwHighDateTime << 32) | created.dwLowDateTime
-        finally:
-            kernel32.CloseHandle(handle)
-    except Exception:
-        return None
-
-
-def _pid_alive(pid, pid_created=None) -> bool:
-    """Windows 进程句柄探活;非 Windows/无效 pid=死,权限不足保守视为活。"""
-    if os.name != "nt" or not isinstance(pid, int) or pid <= 0:
-        return False
-    if pid_created is not None and _windows_process_created(pid) != pid_created:
-        return False
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        kernel32.OpenProcess.restype = wintypes.HANDLE
-        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-        kernel32.WaitForSingleObject.restype = wintypes.DWORD
-        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        kernel32.CloseHandle.restype = wintypes.BOOL
-        handle = kernel32.OpenProcess(0x00100000, False, pid)
-        if not handle:
-            return ctypes.get_last_error() == 5
-        try:
-            return kernel32.WaitForSingleObject(handle, 0) != 0
-        finally:
-            kernel32.CloseHandle(handle)
-    except Exception:
-        return True
-
 
 def _recover_stale_switching() -> None:
     """崩溃恢复:MODE 停在 switching 且 pid 已死→回退 none(遗留半程不悬空)。
 
-    pid 活着(其他引擎实例在切)→不动,留给持有者;pid 字段缺失按死处理
-    (无人会再写它)。
+    pid 活着(其他引擎实例在切)→不动,留给持有者;pid 或创建身份缺失按死处理
+    (无人会再写它,且无法证明 pid 未被复用)。
     """
     raw = _read_mode()
     if not raw or raw.get("state") != "switching":
         return
     pid = raw.get("pid")
     pid_created = raw.get("pid_created") if isinstance(raw.get("pid_created"), int) else None
-    if _pid_alive(pid, pid_created):
+    if isinstance(pid_created, int) and pid_created > 0 and _pid_alive(pid, pid_created):
         _log(f"崩溃恢复跳过:state=switching 但 pid={pid} 仍活(他实例持有)")
         return
     _write_mode_atomic({

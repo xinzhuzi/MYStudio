@@ -23,7 +23,7 @@ function makeController(overrides: { modelCacheDir?: () => string } = {}) {
 }
 
 describe("Windows sidecar graceful shutdown", () => {
-  function makeWindowsController(exitOnShutdown: boolean) {
+  function makeWindowsController(exitOnShutdown: boolean, engineStopped: boolean | undefined = true) {
     mkdirSync(join(storageDir, "python", "bin"), { recursive: true });
     writeFileSync(join(storageDir, "python", "bin", "python3"), "#!/bin/sh\n", "utf-8");
     const proc = Object.assign(new EventEmitter(), {
@@ -46,17 +46,22 @@ describe("Windows sidecar graceful shutdown", () => {
         proc.exitCode = 0;
         queueMicrotask(() => proc.emit("exit", 0, null));
       }
-      return { ok: true, status: 200 } as Response;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: engineStopped, shutdown: true, engine_stopped: engineStopped }),
+      } as Response;
     });
+    const spawnProcess = vi.fn(() => proc) as unknown as typeof spawn;
     const controller = createImageGenRuntimeController({
       storageBasePath: () => storageDir,
       backendRoot: "/fake/backend",
       platform: "win32",
       fetchImpl: fetchImpl as typeof fetch,
       shutdownWaitMs: exitOnShutdown ? 1_000 : 10,
-      spawnProcess: vi.fn(() => proc) as unknown as typeof spawn,
+      spawnProcess,
     });
-    return { controller, proc, fetchImpl };
+    return { controller, proc, fetchImpl, spawnProcess: vi.mocked(spawnProcess) };
   }
 
   it("requests authenticated shutdown and waits for the bound child without kill", async () => {
@@ -71,6 +76,89 @@ describe("Windows sidecar graceful shutdown", () => {
     expect(controller.status()).toMatchObject({ running: false, setupStage: "idle" });
   });
 
+  it("retries a refused shutdown within the total deadline without killing the child", async () => {
+    mkdirSync(join(storageDir, "python", "bin"), { recursive: true });
+    writeFileSync(join(storageDir, "python", "bin", "python3"), "#!/bin/sh\n", "utf-8");
+    const proc = Object.assign(new EventEmitter(), {
+      pid: 9202,
+      exitCode: null as number | null,
+      signalCode: null as NodeJS.Signals | null,
+      kill: vi.fn(() => true),
+    });
+    let healthChecks = 0;
+    let shutdownChecks = 0;
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      if (String(input).endsWith("/health")) {
+        healthChecks += 1;
+        return { ok: healthChecks > 2 } as Response;
+      }
+      shutdownChecks += 1;
+      if (shutdownChecks === 1) throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+      proc.exitCode = 0;
+      queueMicrotask(() => proc.emit("exit", 0, null));
+      return { ok: true, status: 200, json: async () => ({ engine_stopped: true }) } as Response;
+    });
+    const controller = createImageGenRuntimeController({
+      storageBasePath: () => storageDir,
+      backendRoot: "/fake/backend",
+      platform: "win32",
+      fetchImpl: fetchImpl as typeof fetch,
+      shutdownWaitMs: 500,
+      spawnProcess: vi.fn(() => proc) as unknown as typeof spawn,
+    });
+
+    expect((await controller.setup()).setupStage).toBe("ready");
+    const started = Date.now();
+    await controller.stop();
+
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(shutdownChecks).toBe(2);
+    expect(proc.kill).not.toHaveBeenCalled();
+    expect(controller.status()).toMatchObject({ running: false, setupStage: "idle" });
+  });
+
+  it("retries an in-flight 503 shutdown and releases ownership after confirmation", async () => {
+    const { controller, proc, fetchImpl } = makeWindowsController(true);
+    expect((await controller.setup()).setupStage).toBe("ready");
+    let shutdownCalls = 0;
+    fetchImpl.mockImplementation(async (input: string | URL | Request) => {
+      if (String(input).endsWith("/health")) return { ok: true } as Response;
+      shutdownCalls += 1;
+      if (shutdownCalls === 1) return { ok: false, status: 503 } as Response;
+      proc.exitCode = 0;
+      queueMicrotask(() => proc.emit("exit", 0, null));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ engine_stopped: true }),
+      } as Response;
+    });
+
+    await controller.stop();
+
+    expect(shutdownCalls).toBe(2);
+    expect(proc.kill).not.toHaveBeenCalled();
+    expect(controller.status()).toMatchObject({ running: false, setupStage: "idle" });
+  });
+
+  it("does not retry a definitive shutdown rejection or release ownership", async () => {
+    const { controller, proc, fetchImpl } = makeWindowsController(false);
+    expect((await controller.setup()).setupStage).toBe("ready");
+    fetchImpl.mockImplementation(async (input: string | URL | Request) => (
+      String(input).endsWith("/health")
+        ? { ok: true } as Response
+        : { ok: false, status: 401 } as Response
+    ));
+
+    await controller.stop();
+
+    const shutdownCalls = fetchImpl.mock.calls.filter(([input]) => String(input).endsWith("/shutdown"));
+    expect(shutdownCalls).toHaveLength(1);
+    expect(proc.kill).not.toHaveBeenCalled();
+    expect(controller.status()).toMatchObject({ running: true, setupStage: "failed" });
+    expect(controller.status().setupMessage).toContain("禁止硬杀");
+  });
+
   it("reports a timeout but never escalates to kill", async () => {
     const { controller, proc } = makeWindowsController(false);
     expect((await controller.setup()).setupStage).toBe("ready");
@@ -78,6 +166,129 @@ describe("Windows sidecar graceful shutdown", () => {
     expect(proc.kill).not.toHaveBeenCalled();
     expect(controller.status().setupMessage).toContain("禁止硬杀");
     expect(controller.status().running).toBe(true);
+  });
+
+  it("does not probe an unbound service after the total shutdown budget expires", async () => {
+    let healthChecks = 0;
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      if (String(input).endsWith("/health")) {
+        healthChecks += 1;
+        return { ok: true } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ engine_stopped: true }),
+      } as Response;
+    });
+    const controller = createImageGenRuntimeController({
+      storageBasePath: () => storageDir,
+      backendRoot: "/fake/backend",
+      platform: "win32",
+      fetchImpl: fetchImpl as typeof fetch,
+      shutdownWaitMs: 20,
+      inventoryScanner: async () => [],
+    });
+
+    expect((await controller.setup()).setupStage).toBe("ready");
+    healthChecks = 0;
+    const started = Date.now();
+    await controller.stop();
+
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(healthChecks).toBe(1);
+    expect(controller.status()).toMatchObject({ running: true, setupStage: "failed" });
+  });
+
+  it("does not probe after a non-retryable shutdown rejection", async () => {
+    let healthChecks = 0;
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      if (String(input).endsWith("/health")) {
+        healthChecks += 1;
+        return { ok: true } as Response;
+      }
+      return { ok: false, status: 410 } as Response;
+    });
+    const controller = createImageGenRuntimeController({
+      storageBasePath: () => storageDir,
+      backendRoot: "/fake/backend",
+      platform: "win32",
+      fetchImpl: fetchImpl as typeof fetch,
+      shutdownWaitMs: 20,
+      inventoryScanner: async () => [],
+    });
+
+    expect((await controller.setup()).setupStage).toBe("ready");
+    healthChecks = 0;
+    await controller.stop();
+
+    expect(healthChecks).toBe(0);
+    expect(controller.status()).toMatchObject({ running: true, setupStage: "failed" });
+  });
+
+  it("does not equate child exit with a successful engine stop", async () => {
+    const { controller } = makeWindowsController(true, false);
+    expect((await controller.setup()).setupStage).toBe("ready");
+    await controller.stop();
+    expect(controller.status()).toMatchObject({ running: false, setupStage: "failed" });
+    expect(controller.status().setupMessage).toContain("禁止硬杀");
+  });
+
+  it("invalidates the first health probe when stop wins before spawn", async () => {
+    mkdirSync(join(storageDir, "python", "bin"), { recursive: true });
+    writeFileSync(join(storageDir, "python", "bin", "python3"), "#!/bin/sh\n", "utf-8");
+    let releaseHealth!: (response: Response) => void;
+    let healthProbeStarted!: () => void;
+    const started = new Promise<void>((resolve) => { healthProbeStarted = resolve; });
+    let healthCalls = 0;
+    const spawnProcess = vi.fn(() => Object.assign(new EventEmitter(), {
+      pid: 9201,
+      exitCode: null,
+      signalCode: null,
+      kill: vi.fn(),
+    })) as unknown as typeof spawn;
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/health")) {
+        healthCalls += 1;
+        if (healthCalls === 1) {
+          healthProbeStarted();
+          return new Promise<Response>((resolve) => { releaseHealth = resolve; });
+        }
+        return { ok: false } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, shutdown: true, engine_stopped: true }),
+      } as Response;
+    });
+    const controller = createImageGenRuntimeController({
+      storageBasePath: () => storageDir,
+      backendRoot: "/fake/backend",
+      platform: "win32",
+      fetchImpl: fetchImpl as typeof fetch,
+      shutdownWaitMs: 10,
+      spawnProcess,
+    });
+
+    const setupPromise = controller.setup();
+    await started;
+    await controller.stop();
+    releaseHealth({ ok: false } as Response);
+    expect((await setupPromise).setupStage).not.toBe("ready");
+    expect(spawnProcess).not.toHaveBeenCalled();
+    expect(controller.status().setupStage).toBe("idle");
+  });
+
+  it("creates the Windows sidecar without a console window", async () => {
+    const { controller, spawnProcess } = makeWindowsController(true);
+    await controller.setup();
+    expect(spawnProcess).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Array),
+      expect.objectContaining({ windowsHide: true }),
+    );
   });
 });
 
@@ -358,9 +569,8 @@ describe("setup 风暴止血(单飞+指数退避+stop 中止)", () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     await controller.stop();
     const status = await inFlight;
-    expect(status.setupStage).toBe("failed");
-    expect(status.setupMessage).toContain("中止");
-    // 只允许最初那一次 spawn:stop 后不得回收重生
+    expect(status.setupStage).toBe("idle");
+    expect(status.setupMessage).toBeUndefined();
     expect(spawned).toHaveLength(1);
   });
 });

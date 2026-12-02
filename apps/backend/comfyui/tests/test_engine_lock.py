@@ -137,6 +137,19 @@ def test_lock_checks_forward_process_creation_identity(home, monkeypatch):
     assert checks == [("alive", 4321, 77), ("manager", 4321, 77)] * 2
 
 
+def test_windows_lock_requires_known_creation_identity(home, monkeypatch):
+    from contextlib import nullcontext
+
+    path = em.engine_lock_path()
+    monkeypatch.setattr(em.os, "name", "nt")
+    monkeypatch.setattr(em, "engine_lock_path", lambda: path)
+    monkeypatch.setattr(em, "_engine_lock_guard", nullcontext)
+    monkeypatch.setattr(em, "_windows_process_created", lambda pid: None)
+
+    assert em.acquire_engine_lock("unknown-identity") is False
+    assert not path.exists()
+
+
 def test_lock_acquisition_is_serialized_before_metadata_publication(home, monkeypatch):
     """Two callers observing an empty file must not both become the owner."""
     import threading

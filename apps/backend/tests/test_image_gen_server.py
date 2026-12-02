@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import signal
 import tempfile
+import threading
 import unittest
 from io import BytesIO
 from email.message import Message
@@ -590,10 +591,16 @@ class ShutdownSequenceTests(unittest.TestCase):
     def setUp(self) -> None:
         server._shutdown_request_started = False
         server._runtime_stop_requested.clear()
+        server._runtime_shutdown_complete.clear()
+        server._shutdown_via_http.clear()
+        server._shutdown_response_sent.clear()
 
     def tearDown(self) -> None:
         server._shutdown_request_started = False
         server._runtime_stop_requested.clear()
+        server._runtime_shutdown_complete.clear()
+        server._shutdown_via_http.clear()
+        server._shutdown_response_sent.clear()
 
     class _FakeServer:
         def __init__(self, calls: list) -> None:
@@ -606,15 +613,19 @@ class ShutdownSequenceTests(unittest.TestCase):
             self._calls.append("server_close")
 
     class _FakeManager:
-        def __init__(self, calls: list, fail: bool = False, stopped: bool = True) -> None:
+        def __init__(self, calls: list, fail: bool = False, stopped: bool = True,
+                     result: dict | None = None) -> None:
             self._calls = calls
             self._fail = fail
             self._stopped = stopped
+            self._result = result
 
         def stop(self) -> dict:
             self._calls.append("engine_stop")
             if self._fail:
                 raise RuntimeError("boom")
+            if self._result is not None:
+                return self._result
             return {"running": not self._stopped, "stopped": self._stopped}
 
     class _FakeSshService:
@@ -638,9 +649,10 @@ class ShutdownSequenceTests(unittest.TestCase):
 
         self.assertEqual(events, ["port-released", "engine-stopped", "ssh-stopped"])
         self.assertEqual(calls, ["shutdown", "server_close", "engine_stop", "ssh_stop", "release_lock"])
+        self.assertEqual(server._wait_for_runtime_shutdown(0), (True, events))
 
     def test_shutdown_survives_engine_stop_failure(self) -> None:
-        """停引擎抛错:不弃守后续步,保留引擎锁,进程仍能干净退出。"""
+        """停引擎抛错:不弃守后续步,保留引擎锁,由主线程持续持有所有权。"""
         calls: list = []
         logged: list = []
         manager = self._FakeManager(calls, fail=True)
@@ -656,6 +668,123 @@ class ShutdownSequenceTests(unittest.TestCase):
         self.assertEqual(events, ["port-released", "engine-stop-failed", "ssh-stopped"])
         self.assertEqual(calls, ["shutdown", "server_close", "engine_stop", "ssh_stop"])
         self.assertTrue(any("停引擎失败" in line for line in logged))
+        self.assertEqual(server._wait_for_runtime_shutdown(0), (False, events))
+
+    def test_shutdown_rejects_inconsistent_stopped_while_running_result(self) -> None:
+        calls: list = []
+        manager = self._FakeManager(calls, result={"running": True, "stopped": True})
+
+        with patch("comfyui.engine_manager.engine_manager", return_value=manager), \
+                patch("comfyui.engine_manager.release_engine_lock") as release, \
+                patch("remote_ssh.service.ssh_service", return_value=self._FakeSshService(calls)):
+            events = server._shutdown_sequence(self._FakeServer(calls), log=lambda *_: None)
+
+        self.assertIn("engine-stop-failed", events)
+        release.assert_not_called()
+        self.assertEqual(server._wait_for_runtime_shutdown(0), (False, events))
+
+    def test_authenticated_shutdown_route_reports_engine_stop_failure(self) -> None:
+        handler = _StatusHandler.__new__(_StatusHandler)
+        handler.path = "/shutdown"
+        handler.headers = Message()
+        handler.headers["X-Manying-Image-Token"] = "token-1"
+        with patch.object(server, "local_token", return_value="token-1"), \
+                patch.object(server, "request_runtime_shutdown") as request_stop, \
+                patch.object(server, "_wait_for_runtime_shutdown", return_value=(False, ["engine-stop-failed"])):
+            handler.do_POST()
+        request_stop.assert_called_once()
+        self.assertEqual(handler.response, (
+            {"ok": False, "shutdown": True, "engine_stopped": False, "events": ["engine-stop-failed"]},
+            HTTPStatus.SERVICE_UNAVAILABLE,
+        ))
+
+    def test_reentrant_shutdown_signal_does_not_deadlock(self) -> None:
+        calls: list[str] = []
+        done = threading.Event()
+
+        class _Manager:
+            def request_shutdown(self) -> None:
+                calls.append("guard-disabled")
+                server.request_runtime_shutdown(log=lambda *_: None)
+
+        def signal() -> None:
+            with patch("comfyui.engine_manager.engine_manager", return_value=_Manager()):
+                server.request_runtime_shutdown(log=lambda *_: None)
+            done.set()
+
+        thread = threading.Thread(target=signal, daemon=True)
+        thread.start()
+        self.assertTrue(done.wait(1), "shutdown signal handler deadlocked")
+        self.assertEqual(calls, ["guard-disabled"])
+
+    def test_ownership_retention_retries_until_engine_stops(self) -> None:
+        calls: list = []
+        manager = self._FakeManager(calls, stopped=False)
+
+        def stop() -> dict:
+            calls.append("engine_stop")
+            return {"running": len(calls) < 3, "stopped": len(calls) >= 3}
+
+        manager.stop = stop
+        with patch("comfyui.engine_manager.engine_manager", return_value=manager), \
+                patch("comfyui.engine_manager.release_engine_lock", lambda: calls.append("release_lock")), \
+                patch.object(server.time, "sleep", lambda _seconds: None):
+            server._retain_runtime_ownership(log=lambda *_: None)
+
+        self.assertEqual(calls, ["engine_stop", "engine_stop", "engine_stop", "release_lock"])
+
+    def test_run_waits_for_http_shutdown_response_before_exit(self) -> None:
+        fake_server = Mock()
+        stop_requested = Mock()
+        via_http = Mock()
+        via_http.is_set.return_value = True
+        response_sent = Mock()
+        shutdown = Mock(side_effect=lambda _server: server._publish_runtime_shutdown(
+            True, ["engine-stopped"]))
+
+        with patch.object(server, "ThreadingHTTPServer", return_value=fake_server), \
+                patch.object(server, "_runtime_stop_requested", stop_requested), \
+                patch.object(server, "_shutdown_via_http", via_http), \
+                patch.object(server, "_shutdown_response_sent", response_sent), \
+                patch.object(server, "_shutdown_signals", return_value=[]), \
+                patch.object(server.threading, "Thread"), \
+                patch.object(server, "_shutdown_sequence", shutdown), \
+                patch.object(server, "_retain_runtime_ownership") as retain:
+            server.run()
+
+        shutdown.assert_called_once_with(fake_server)
+        response_sent.wait.assert_called_once_with(5.0)
+        retain.assert_not_called()
+
+    def test_run_retains_ownership_when_shutdown_fails(self) -> None:
+        fake_server = Mock()
+        stop_requested = Mock()
+        via_http = Mock()
+        via_http.is_set.return_value = False
+
+        events: list[str] = []
+        shutdown = Mock(side_effect=lambda _server: server._publish_runtime_shutdown(
+            False, ["engine-stop-failed"]))
+
+        def retain() -> None:
+            events.append("ownership-retained")
+
+        def printed(*args, **_kwargs) -> None:
+            if args and "shutdown complete" in str(args[0]):
+                events.append("complete")
+
+        with patch.object(server, "ThreadingHTTPServer", return_value=fake_server), \
+                patch.object(server, "_runtime_stop_requested", stop_requested), \
+                patch.object(server, "_shutdown_via_http", via_http), \
+                patch.object(server, "_shutdown_signals", return_value=[]), \
+                patch.object(server.threading, "Thread"), \
+                patch.object(server, "_shutdown_sequence", shutdown), \
+                patch.object(server, "_retain_runtime_ownership", side_effect=retain) as retain_mock, \
+                patch("builtins.print", side_effect=printed):
+            server.run()
+
+        retain_mock.assert_called_once_with()
+        self.assertEqual(events, ["ownership-retained", "complete"])
 
     def test_shutdown_retains_lock_when_engine_survives_stop(self) -> None:
         calls: list = []
@@ -680,10 +809,14 @@ class ShutdownSequenceTests(unittest.TestCase):
         handler.headers = Message()
         handler.headers["X-Manying-Image-Token"] = "token-1"
         with patch.object(server, "local_token", return_value="token-1"), \
-                patch.object(server, "request_runtime_shutdown") as request_stop:
+                patch.object(server, "request_runtime_shutdown") as request_stop, \
+                patch.object(server, "_wait_for_runtime_shutdown", return_value=(True, ["engine-stopped"])):
             handler.do_POST()
         request_stop.assert_called_once()
-        self.assertEqual(handler.response, ({"ok": True, "shutdown": True}, HTTPStatus.OK))
+        self.assertEqual(handler.response, (
+            {"ok": True, "shutdown": True, "engine_stopped": True, "events": ["engine-stopped"]},
+            HTTPStatus.OK,
+        ))
 
     def test_shutdown_signal_disables_engine_guard_before_waking_main_thread(self) -> None:
         calls: list[str] = []

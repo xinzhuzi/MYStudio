@@ -571,3 +571,55 @@
 
 范围:PRD 16 条勾选+证据指针抽检(7/7 物在:ui-walkthrough/r2/r3/r10/p5 读数、c17-report、班长参照图)、implement.md 全记录节通读、任务目录零未提交、役内提交链 44 笔、Mac 装机特征串(B4 根治×3/字阶拆句×19)、双机三件哈希(AC10 记录在案)。
 发现并已修:①第二期 AC16–18 勾在 design.md 而 PRD 无指路→补指路行;②「风险文件/开工复查」两节被后补记录挤到中部→移至文末。无事实性冲突;AC11 候实弹、AC13–15 属第四期未开工,账实相符。
+
+## Windows 生命周期回归测试模块与固定流程(2026-12-01)
+
+原则:回归不再按改动新开散测文件;每个用例必须归入既有领域模块,复用该模块的夹具/构造器;一次生命周期修复至少覆盖「身份绑定」「所有权保留」「拒绝外部写入」三类断言。新增用例先在旧实现上验红(或记录无法验红的真实原因),再随修复转绿。
+
+| 模块 | 职责 | 本役新增/改写用例 |
+|---|---|---|
+| `apps/backend/comfyui/tests/test_engine_win_process_enum.py` | Windows 进程身份、Ctrl-C 绑定、`_terminate_pids` | `test_windows_terminate_pids_empty_identity_is_unresolved` |
+| `apps/backend/comfyui/tests/test_engine_stop_race.py` | 管理器 stop/锁所有权/启动竞态 | 共享 `_WindowsManagedProc`;`test_windows_managed_stop_keeps_root_exited_without_tree_proof` |
+| `apps/backend/comfyui/tests/test_engine_orphan_watchdog.py` | spawn 会话、看门狗、句柄身份绑定 | Windows spawn 参数化用例改验 `_windows_process_created_from_handle` 且禁止按 pid 重查 |
+| `apps/backend/comfyui/tests/test_engine_lock.py` | 锁身份与失败关闭 | 无新增,回归必跑 |
+| `apps/backend/comfyui/tests/test_my_sync.py` | my-nodes 同步与外部写入防护 | `test_sync_rejects_linked_custom_nodes_parent` |
+| `apps/backend/tests/test_image_gen_server.py` | Python sidecar 停机顺序与锁保留 | 无新增,回归必跑 |
+| `apps/frontend/electron/rendering/plugins/image_gen/image-gen-runtime-controller.test.ts` | Electron sidecar 停机状态机 | 503 在途重试用例;原 503「终态」两例改 401/410 非重试终态 |
+
+固定执行顺序:
+
+1. 先跑改动所属模块(示例为本役最小集):`cd apps/backend && python3 -m pytest comfyui/tests/test_engine_stop_race.py comfyui/tests/test_engine_win_process_enum.py comfyui/tests/test_engine_orphan_watchdog.py comfyui/tests/test_my_sync.py comfyui/tests/test_engine_lock.py tests/test_image_gen_server.py -q`
+2. 再跑 frontend 同模块: `cd apps && npm test -- electron/rendering/plugins/image_gen/image-gen-runtime-controller.test.ts --run`
+3. 静态门: `npm run typecheck`、`npm run lint`。
+4. 全量回归: `npm test`;仅在用户明确要求打包时进入 `apps/build/packaging/build-mac.sh`。
+5. 门禁不因「改动小」降级;同模块新增失败必须回到第 1 步定位,不得用跨模块重跑掩盖。
+
+## 1128 生命周期收口复核(2026-12-01)
+
+| 门 | 结果 |
+|---|---|
+| Python 生命周期四模块 | 121 passed(`test_engine_stop_race`/`test_engine_win_process_enum`/`test_engine_orphan_watchdog`/`test_my_sync`) |
+| Python comfyui 全量 | 1319 passed,2 skipped(排除 `test_flux3_daojie_workflow_contract.py`:该例依赖未随隔离工作树生成的 `.trellis/tasks/10-16-flux3-daojie-ten-types/research/object-info-after.json`) |
+| Python 锁 + sidecar 停机 | 83 passed,59 subtests passed;5 条失败均为既有 upscale 契约旧红(HEAD 测试与本役实现均未改该线) |
+| Electron sidecar 控制器 | 23 passed(含 503 在途→200 重试新例) |
+| ESLint | 通过 |
+| TypeScript typecheck | 通过(2026-12-01 依赖件已由他会话落 HEAD:`d68be1c3c`/`e2861cf7d`) |
+| 前端全量 Vitest | 主树 1019 文件通过/9 失败;失败=chapter001 离线战役数据 5 件、ComfyCanvas/写回与安装产物内 workbench-build(他在制/产物)、`build-scripts`(他会话未跟踪 `smoke-focus.test.mjs` 干扰)、`main-ipc-contract`(HEAD 纯净快照同样 210≠209,既有) |
+| GitNexus | 本地索引增量刷新后严格新鲜;`store.json` 指针仍指全局库,严格检查需临时旁路指针;`detect-changes --scope all`=14 文件/221 符号/3 执行流,medium,无 partial/truncated |
+
+## Mac 打包与提交实录(2026-12-02)
+
+隔离工作树 `/tmp/mystudio-1128-final3`(基 `e03de676b`,已合入 HEAD 的 `local-image-upscale*`/`fixed-voice-profiles`/`mac-development-signing.mjs`)按固定流程五步走完:
+
+| 门 | 结果 |
+|---|---|
+| Python 生命周期六模块 | 204 passed / 5 failed(upscale 契约旧红);同一 5 红在 HEAD 纯净快照复现,本役无回归 |
+| Electron sidecar 控制器 | 23 passed |
+| ESLint / typecheck | 通过 / 通过 |
+| 全量 Vitest(主树) | 1019 passed/9 failed,失败均归因既有或他在制,见上表 |
+| `MANYYING_ALLOW_APP_LAUNCH=1 bash apps/build/packaging/build-mac.sh` | 模板同步门 2 passed/7 subtests;electron-vite exit 0;electron-builder 签名 Apple Development `2S7LD6C28T`;装机 asar 双向一致 `2ec85f25136d9abd902d1ba71a266ac05d5afff45a471b8d8032d9c9bfb8fb15`;桌面冒烟通过(routes=6、whiteRatio=0.000、workflowE2E/assetVoiceFlow=ok、webview skipped=无引擎环境);Launch Services 双击验证通过;冒烟后签名复核通过 |
+| GitNexus `detect-changes --scope all` | 26 文件/253 符号/13 执行流,risk high(引擎管理器为中枢符号,本役有专项用例+装机冒烟兜底);未出现 partial/truncated |
+
+注:`/Applications/漫影工作室.app` 于 2026-12-02 09:47 被另一会话再次覆盖(装机 asar 现为 `94f145bf…`),本役装机门禁在其覆盖前一刻已双向一致并通过冒烟。
+
+提交范围(显式路径,不 `git add -A`、不改写、不推送):14 个代码路径 + 本档。

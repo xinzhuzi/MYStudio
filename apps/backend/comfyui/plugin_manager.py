@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import stat
 import tempfile
 import threading
 import time
@@ -1725,12 +1726,46 @@ MY_DIR = "my-nodes"
 LEGACY_MY_DIR = "manying-nodes"
 
 
+class MyNodesSafetyError(EngineOpError):
+    """my-nodes 路径身份或类型不安全；启动不得降级继续。"""
+
+
 def my_source_dir() -> Path:
     return Path(__file__).resolve().parent / "my_nodes"
 
 
 def _my_nodes_ignored(rel: Path) -> bool:
     return "__pycache__" in rel.parts or rel.suffix == ".pyc" or "tests" in rel.parts
+
+
+def _my_nodes_is_link(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    return bool(stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & reparse)
+
+
+def _my_nodes_link(root: Path) -> Path | None:
+    candidates = [root]
+    if root.is_dir() and not _my_nodes_is_link(root):
+        candidates.extend(root.rglob("*"))
+    for item in candidates:
+        if _my_nodes_is_link(item):
+            return item
+    return None
+
+
+def _my_nodes_link_in_ancestry(path: Path, root: Path) -> Path | None:
+    current = path.absolute()
+    root = root.absolute()
+    while True:
+        if _my_nodes_is_link(current):
+            return current
+        if current == root or current.parent == current:
+            return None
+        current = current.parent
 
 
 def sync_my_nodes() -> dict:
@@ -1740,14 +1775,27 @@ def sync_my_nodes() -> dict:
     与 *.pyc 不进引擎。同时摘除改名前旧目录 manying-nodes(双份注册防线)。
     """
     source = my_source_dir()
+    linked = _my_nodes_link(source)
+    if linked is not None:
+        raise MyNodesSafetyError(f"my_nodes 源码位不可含链接:{linked}")
     if not (source / "__init__.py").is_file():
         raise EngineOpError(f"my_nodes 源码位缺失:{source}")
     target = cm.custom_nodes_dir() / MY_DIR
-    if target.is_symlink():
-        raise EngineOpError(f"my_nodes 运行位不可为符号链接:{target}")
+    engine_root = cm.engine_source_dir()
+    # 运行位祖先(custom_nodes 及以上)也必须是实目录;junction/链接会把
+    # 暂存目录写到引擎家之外。
+    linked = _my_nodes_link_in_ancestry(target.parent, engine_root)
+    if linked is not None:
+        raise MyNodesSafetyError(f"my_nodes 运行位祖先不可含链接:{linked}")
+    linked = _my_nodes_link(target)
+    if linked is not None:
+        raise MyNodesSafetyError(f"my_nodes 运行位不可含链接:{linked}")
     if target.exists() and not target.is_dir():
-        raise EngineOpError(f"my_nodes 运行位须为目录:{target}")
+        raise MyNodesSafetyError(f"my_nodes 运行位须为目录:{target}")
     target.parent.mkdir(parents=True, exist_ok=True)
+    linked = _my_nodes_link_in_ancestry(target.parent, engine_root)
+    if linked is not None:
+        raise MyNodesSafetyError(f"my_nodes 运行位祖先不可含链接:{linked}")
     token = uuid.uuid4().hex
     tmp = target.parent / f".{MY_DIR}.tmp-{token}"
     backup = target.parent / f".{MY_DIR}.previous-{token}"
@@ -1756,13 +1804,15 @@ def sync_my_nodes() -> dict:
     def copy_extras(current: Path, rel: Path = Path()) -> None:
         for item in current.iterdir():
             item_rel = rel / item.name
-            if _my_nodes_ignored(item_rel) or item.is_symlink():
+            if _my_nodes_ignored(item_rel):
                 continue
+            if _my_nodes_link(item) is not None:
+                raise MyNodesSafetyError(f"my_nodes 运行位不可含链接:{item}")
             managed = source / item_rel
             destination = tmp / item_rel
             if managed.exists():
                 if managed.is_dir() != item.is_dir():
-                    raise EngineOpError(f"my_nodes 托管路径类型冲突:{item_rel}")
+                    raise MyNodesSafetyError(f"my_nodes 托管路径类型冲突:{item_rel}")
                 if managed.is_dir():
                     copy_extras(item, item_rel)
                 continue
@@ -1774,9 +1824,15 @@ def sync_my_nodes() -> dict:
                 shutil.copy2(item, destination)
 
     try:
-        shutil.copytree(source, tmp, ignore=ignore)
+        shutil.copytree(source, tmp, ignore=ignore, symlinks=True)
+        linked = _my_nodes_link(tmp)
+        if linked is not None:
+            raise MyNodesSafetyError(f"my_nodes 暂存位不可含链接:{linked}")
         if target.is_dir():
             copy_extras(target)
+        linked = _my_nodes_link(tmp)
+        if linked is not None:
+            raise MyNodesSafetyError(f"my_nodes 暂存位不可含链接:{linked}")
         if target.exists():
             target.rename(backup)
         try:
@@ -1823,7 +1879,9 @@ def my_nodes_drifted() -> bool:
     if not (source / "__init__.py").is_file():
         return False  # 源码位缺失交给 sync_my_nodes 报错,这里不拦启动
     target = cm.custom_nodes_dir() / MY_DIR
-    if not (target / "__init__.py").is_file() or target.is_symlink():
+    if _my_nodes_link(source) is not None or _my_nodes_link(target) is not None:
+        return True
+    if not (target / "__init__.py").is_file():
         return True
 
     for item in sorted(source.rglob("*")):

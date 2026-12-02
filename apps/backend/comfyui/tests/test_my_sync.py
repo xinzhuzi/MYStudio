@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+import stat
+from types import SimpleNamespace
+
 import pytest
 
 from comfyui import manifest as cm
@@ -24,6 +27,9 @@ def test_sync_copies_source_into_custom_nodes(home):
     target = home / "ComfyUI" / "custom_nodes" / pm.MY_DIR
     assert (target / "__init__.py").is_file()
     assert (target / "nodes" / "my_prompt.py").is_file()
+    assert (target / "windows_process_identity.py").read_bytes() == (
+        pm.my_source_dir() / "windows_process_identity.py"
+    ).read_bytes()
     # 登录遮蔽扩展(09-10 云端收编):缺席=引擎侧封登录入口失效
     assert (target / "web" / "my_login_cloak.js").is_file()
     assert result["copied"] >= 4
@@ -105,6 +111,77 @@ def test_sync_rejects_managed_path_type_conflict(home):
         pm.sync_my_nodes()
 
     assert extra.read_text(encoding="utf-8") == "keep\n"
+    assert not list(target.parent.glob(f".{pm.MY_DIR}.tmp-*"))
+
+
+def test_sync_rejects_source_symlink_without_touching_target(home, tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "__init__.py").write_text("source\n", encoding="utf-8")
+    external = tmp_path / "external.py"
+    external.write_text("external\n", encoding="utf-8")
+    (source / "linked.py").symlink_to(external)
+    monkeypatch.setattr(pm, "my_source_dir", lambda: source)
+    target = home / "ComfyUI" / "custom_nodes" / pm.MY_DIR
+
+    with pytest.raises(pm.EngineOpError, match="源码位不可含链接"):
+        pm.sync_my_nodes()
+
+    assert external.read_text(encoding="utf-8") == "external\n"
+    assert not target.exists()
+    assert pm.my_nodes_drifted() is True
+
+
+def test_sync_rejects_nested_target_symlink_and_preserves_extras(home, tmp_path):
+    target = home / "ComfyUI" / "custom_nodes" / pm.MY_DIR
+    target.mkdir(parents=True)
+    extra = target / "keep.txt"
+    extra.write_text("keep\n", encoding="utf-8")
+    external = tmp_path / "external"
+    external.mkdir()
+    (external / "payload.py").write_text("external\n", encoding="utf-8")
+    (target / "nodes").symlink_to(external, target_is_directory=True)
+
+    with pytest.raises(pm.EngineOpError, match="运行位不可含链接"):
+        pm.sync_my_nodes()
+
+    assert extra.read_text(encoding="utf-8") == "keep\n"
+    assert (external / "payload.py").read_text(encoding="utf-8") == "external\n"
+    assert not list(target.parent.glob(f".{pm.MY_DIR}.tmp-*"))
+    assert pm.my_nodes_drifted() is True
+
+
+def test_sync_rejects_linked_custom_nodes_parent(home, tmp_path):
+    external = tmp_path / "external"
+    external.mkdir()
+    custom_nodes = home / "ComfyUI" / "custom_nodes"
+    custom_nodes.parent.mkdir(parents=True)
+    custom_nodes.symlink_to(external, target_is_directory=True)
+
+    with pytest.raises(pm.EngineOpError, match="运行位祖先不可含链接"):
+        pm.sync_my_nodes()
+
+    assert not (external / pm.MY_DIR).exists()
+    assert not list(external.glob(f".{pm.MY_DIR}.tmp-*"))
+
+
+def test_sync_rejects_windows_reparse_point(home, monkeypatch):
+    target = home / "ComfyUI" / "custom_nodes" / pm.MY_DIR
+    target.mkdir(parents=True)
+    linked = target / "junction"
+    linked.mkdir()
+    original_lstat = type(home).lstat
+
+    def lstat(path):
+        if path == linked:
+            return SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x400)
+        return original_lstat(path)
+
+    monkeypatch.setattr(type(home), "lstat", lstat)
+
+    with pytest.raises(pm.EngineOpError, match="运行位不可含链接"):
+        pm.sync_my_nodes()
+    assert linked.is_dir()
     assert not list(target.parent.glob(f".{pm.MY_DIR}.tmp-*"))
 
 

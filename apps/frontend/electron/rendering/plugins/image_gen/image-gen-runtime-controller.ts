@@ -11,7 +11,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolveVideoWorkflowRuntimePaths } from "@rendering/plugins/video-workflow/video-workflow-runtime";
@@ -132,9 +132,10 @@ export function createImageGenRuntimeController(deps: ControllerDeps) {
   const now = deps.now ?? Date.now;
   const platform = deps.platform ?? process.platform;
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const shutdownWaitMs = deps.shutdownWaitMs ?? 15_000;
+  const shutdownWaitMs = deps.shutdownWaitMs ?? 45_000;
 
   let child: ChildProcess | null = null;
+  let stopInFlight: Promise<void> | null = null;
   // 09-09 进程风暴根修:外部进程占死 17595 时,上游(批量生成/画布执行)每秒级
   // 重试 prepare 而主进程无任何节流——每次全量 spawn(python 解释器+模型
   // inventory 各一遍),实弹 10 分钟堆出 840 个 python、系统 load 657 烫机。
@@ -230,17 +231,19 @@ export function createImageGenRuntimeController(deps: ControllerDeps) {
     };
   }
 
-  async function fetchHealth(): Promise<boolean> {
+  async function fetchHealth(timeoutMs = 2000): Promise<boolean> {
+    if (timeoutMs <= 0) return false;
     // healthPort 仅测试注入(见 ControllerDeps 注释);生产路径恒走 17595 固定口
     const healthPort = deps.healthPort ?? LOCAL_IMAGE_PORT;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 2000);
       const response = await fetchImpl(`http://127.0.0.1:${healthPort}/health`, { signal: controller.signal });
-      clearTimeout(timer);
       return response.ok;
     } catch {
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -317,90 +320,83 @@ export function createImageGenRuntimeController(deps: ControllerDeps) {
     });
   }
 
-  async function startServer(): Promise<boolean> {
-    const epoch = setupEpoch;
+  function trackSidecarChild(proc: ChildProcess, label: string): void {
+    child = proc;
+    captureSidecarOutput({ module: "image-gen", child: proc, label });
+    proc.on("exit", () => {
+      if (child !== proc) return;
+      child = null;
+      state.running = false;
+    });
+  }
+
+  async function startServer(epoch: number): Promise<boolean> {
+    if (epoch !== setupEpoch) return false;
     if (await fetchHealth()) {
+      if (epoch !== setupEpoch) return false;
       state.running = true;
       return true;
     }
+    if (epoch !== setupEpoch) return false;
     const paths = getPaths();
     if (!fs.existsSync(paths.pythonExecutable)) {
       state.setupMessage = "共享 Python 3.12 未安装，请先完成 Python 运行环境配置";
       return false;
     }
-    // Fail fast when the fixed port is already taken by a foreign process —
-    // the sidecar deliberately uses a fixed port so the provider baseUrl stays
-    // stable across sessions.
     const portProbe = await findFreePort().catch(() => null);
-    void portProbe; // existence probe only; bind failure surfaces via health poll
+    if (epoch !== setupEpoch) return false;
+    void portProbe;
+    const spawnOptions: SpawnOptions = {
+      cwd: deps.backendRoot,
+      env: buildEnv(),
+      stdio: ["ignore", "pipe", "pipe"],
+      ...(platform === "win32" ? { windowsHide: true } : {}),
+    };
+    let spawned: ChildProcess;
     try {
-      child = spawnProcess(
+      spawned = spawnProcess(
         paths.pythonExecutable,
         ["-m", "image_gen.main", "--host", "127.0.0.1", "--port", String(LOCAL_IMAGE_PORT)],
-        { cwd: deps.backendRoot, env: buildEnv(), stdio: ["ignore", "pipe", "pipe"] },
+        spawnOptions,
       );
-      // 生图 sidecar 启动失败/运行期报错的证据进 logs/sidecars/image-gen-*
-      captureSidecarOutput({
-        module: "image-gen",
-        child,
-        label: `python -m image_gen.main --port ${LOCAL_IMAGE_PORT}`,
-      });
-      child.on("exit", () => {
-        child = null;
-        state.running = false;
-      });
+      trackSidecarChild(spawned, `python -m image_gen.main --port ${LOCAL_IMAGE_PORT}`);
     } catch (error) {
       state.setupMessage = `本地图片服务启动失败: ${error instanceof Error ? error.message : String(error)}`;
       return false;
     }
-    // Health poll up to 30s.
     for (let attempt = 0; attempt < 60; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 500));
-      if (epoch !== setupEpoch) {
-        state.setupMessage = "本地图片服务启动已中止";
-        return false;
-      }
-      if (await fetchHealth()) {
+      if (epoch !== setupEpoch) return false;
+      const healthy = await fetchHealth();
+      if (epoch !== setupEpoch) return false;
+      if (healthy) {
         state.running = true;
         return true;
       }
-      // 子进程已秒退(典型=固定端口被孤儿占住 bind 失败)——剩余轮询注定空转,直接进回收
-      if (!child || child.exitCode !== null) break;
-    }
-    // stop() 已介入:不再回收重生,直接失败
-    if (epoch !== setupEpoch) {
-      state.setupMessage = "本地图片服务启动已中止";
-      return false;
+      if (spawned.exitCode !== null || spawned.signalCode !== null) break;
     }
     // 超时的最常见根因=孤儿 sidecar 占死端口：回收后整体重试一次
+    if (epoch !== setupEpoch) return false;
     if (platform !== "win32" && await reclaimOrphanSidecarPort()) {
+      if (epoch !== setupEpoch) return false;
       try {
-        child = spawnProcess(
+        const retry = spawnProcess(
           paths.pythonExecutable,
           ["-m", "image_gen.main", "--host", "127.0.0.1", "--port", String(LOCAL_IMAGE_PORT)],
-          { cwd: deps.backendRoot, env: buildEnv(), stdio: ["ignore", "pipe", "pipe"] },
+          spawnOptions,
         );
-        captureSidecarOutput({
-          module: "image-gen",
-          child,
-          label: `python -m image_gen.main --port ${LOCAL_IMAGE_PORT} (reclaimed)`,
-        });
-        child.on("exit", () => {
-          child = null;
-          state.running = false;
-        });
+        trackSidecarChild(retry, `python -m image_gen.main --port ${LOCAL_IMAGE_PORT} (reclaimed)`);
         let retryDiedEarly = false;
         for (let attempt = 0; attempt < 60; attempt += 1) {
           await new Promise((resolve) => setTimeout(resolve, 500));
-          if (epoch !== setupEpoch) {
-            state.setupMessage = "本地图片服务启动已中止";
-            return false;
-          }
-          if (await fetchHealth()) {
+          if (epoch !== setupEpoch) return false;
+          const healthy = await fetchHealth();
+          if (epoch !== setupEpoch) return false;
+          if (healthy) {
             state.running = true;
             return true;
           }
-          if (!child || child.exitCode !== null) {
+          if (retry.exitCode !== null || retry.signalCode !== null) {
             retryDiedEarly = true;
             break;
           }
@@ -414,26 +410,28 @@ export function createImageGenRuntimeController(deps: ControllerDeps) {
         return false;
       }
     }
+    if (epoch !== setupEpoch) return false;
     state.setupMessage = "本地图片服务健康检查超时";
     return false;
   }
 
   async function setup(): Promise<ImageGenRuntimeStatus> {
-    // 单飞:并发 prepare/setup(批量生成/画布执行/设置页)只跑一份,其余共享结果
     if (setupInFlight) return setupInFlight;
+    if (stopInFlight) return status();
     const atGate = now();
     if (atGate < nextSetupAllowedAt) {
-      // 退避窗口内:直接复用失败结论,零 spawn 零 lsof 零 inventory——上游
-      // 哪怕每秒重试也只是拿到同一份失败状态,进程堆积从根上不可能发生
       state.setupStage = "failed";
       const waitSeconds = Math.max(1, Math.ceil((nextSetupAllowedAt - atGate) / 1000));
       state.setupMessage = `本地图片服务启动失败,${waitSeconds} 秒后自动重试(连续失败 ${consecutiveSetupFailures} 次,已限流)`;
       return status();
     }
-    setupInFlight = (async (): Promise<ImageGenRuntimeStatus> => {
+    const epoch = setupEpoch;
+    const pending = (async (): Promise<ImageGenRuntimeStatus> => {
       state.setupStage = "checking";
       state.setupMessage = "正在检查本地图片生成服务…";
-      if (await fetchHealth()) {
+      const healthy = await fetchHealth();
+      if (epoch !== setupEpoch) return status();
+      if (healthy) {
         state.setupStage = "ready";
         state.setupMessage = "本地图片服务已就绪";
         state.running = true;
@@ -442,9 +440,11 @@ export function createImageGenRuntimeController(deps: ControllerDeps) {
         await scanModelInventory();
         return status();
       }
+      if (epoch !== setupEpoch) return status();
       state.setupStage = "starting-server";
       state.setupMessage = "正在启动本地图片生成服务…";
-      const started = await startServer();
+      const started = await startServer(epoch);
+      if (epoch !== setupEpoch) return status();
       if (!started) {
         state.setupStage = "failed";
         registerSetupFailure();
@@ -457,14 +457,15 @@ export function createImageGenRuntimeController(deps: ControllerDeps) {
       await scanModelInventory();
       return status();
     })();
+    setupInFlight = pending;
     const releaseSetup = () => {
-      setupInFlight = null;
+      if (setupInFlight === pending) setupInFlight = null;
     };
-    setupInFlight.then(releaseSetup, releaseSetup);
-    return setupInFlight;
+    pending.then(releaseSetup, releaseSetup);
+    return pending;
   }
 
-  function waitForChildExit(target: ChildProcess): Promise<boolean> {
+  function waitForChildExit(target: ChildProcess, timeoutMs: number): Promise<boolean> {
     if (target.exitCode !== null || target.signalCode !== null) return Promise.resolve(true);
     return new Promise((resolve) => {
       let settled = false;
@@ -476,66 +477,99 @@ export function createImageGenRuntimeController(deps: ControllerDeps) {
         resolve(exited);
       };
       const onExit = () => finish(true);
-      const timer = setTimeout(() => finish(false), shutdownWaitMs);
+      const timer = setTimeout(() => finish(false), Math.max(0, timeoutMs));
       target.once("exit", onExit);
     });
   }
 
-  async function waitForServiceExit(): Promise<boolean> {
-    const deadline = Date.now() + shutdownWaitMs;
-    do {
-      if (!(await fetchHealth())) return true;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    } while (Date.now() < deadline);
-    return !(await fetchHealth());
+  async function waitForServiceExit(deadline: number): Promise<boolean> {
+    while (true) {
+      const remaining = deadline - now();
+      if (remaining <= 0) return false;
+      if (!(await fetchHealth(remaining))) return true;
+      const afterProbe = deadline - now();
+      if (afterProbe <= 0) return false;
+      await new Promise((resolve) => setTimeout(resolve, Math.min(100, afterProbe)));
+    }
   }
 
-  async function stop(): Promise<void> {
-    // 作废在途 setup 的健康轮询与回收后重生
+  function stop(): Promise<void> {
+    if (stopInFlight) return stopInFlight;
     setupEpoch += 1;
     const target = child;
-    child = null;
-    if (platform === "win32") {
-      let stopped = target ? target.exitCode !== null || target.signalCode !== null : false;
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), Math.max(1, Math.min(5_000, shutdownWaitMs)));
-        try {
-          const response = await fetchImpl(`${LOCAL_IMAGE_BASE_URL}/shutdown`, {
-            method: "POST",
-            headers: { "X-Manying-Image-Token": getControlToken() },
-            signal: controller.signal,
-          });
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        } finally {
-          clearTimeout(timer);
+    const deadline = now() + shutdownWaitMs;
+    const operation = (async (): Promise<void> => {
+      if (platform === "win32") {
+        let engineStopped = false;
+        let stopError: string | undefined;
+        while (now() < deadline) {
+          const remaining = Math.max(1, deadline - now());
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), remaining);
+          try {
+            const response = await fetchImpl(`${LOCAL_IMAGE_BASE_URL}/shutdown`, {
+              method: "POST",
+              headers: { "X-Manying-Image-Token": getControlToken() },
+              signal: controller.signal,
+            });
+            if (response.status === 503) {
+              // 503 = sidecar 仍在等待引擎退出,不是终态;在同一总预算内重试。
+              stopError = "HTTP 503";
+            } else if (!response.ok) {
+              stopError = `HTTP ${response.status}`;
+              break;
+            } else {
+              const payload = await response.json() as { engine_stopped?: unknown };
+              if (payload.engine_stopped !== true) {
+                stopError = "sidecar 未确认引擎已停止";
+                break;
+              }
+              engineStopped = true;
+              break;
+            }
+          } catch (error) {
+            stopError = error instanceof Error ? error.message : String(error);
+          } finally {
+            clearTimeout(timer);
+          }
+          const retryDelay = Math.min(100, Math.max(0, deadline - now()));
+          if (retryDelay > 0) {
+            await new Promise((resolve) => setTimeout(resolve, retryDelay));
+          }
         }
-        stopped = target ? await waitForChildExit(target) : await waitForServiceExit();
-      } catch (error) {
-        state.setupMessage = `本地图片服务优雅退出请求失败,已保留进程供诊断: ${error instanceof Error ? error.message : String(error)}`;
+        const remaining = Math.max(0, deadline - now());
+        const exited = engineStopped
+          ? target
+            ? await waitForChildExit(target, remaining)
+            : await waitForServiceExit(deadline)
+          : target
+            ? target.exitCode !== null || target.signalCode !== null
+            : false;
+        if (engineStopped && exited) {
+          if (child === target) child = null;
+          state.running = false;
+          state.setupStage = "idle";
+          state.setupMessage = undefined;
+        } else {
+          state.running = !exited;
+          state.setupStage = "failed";
+          state.setupMessage = stopError
+            ? `本地图片服务优雅退出失败: ${stopError}; 未释放引擎所有权,禁止硬杀`
+            : `本地图片服务未在 ${shutdownWaitMs}ms 内完成退出,已保留进程与引擎锁,禁止硬杀`;
+        }
+        return;
       }
-      if (stopped) {
-        state.running = false;
-        state.setupStage = "idle";
-        state.setupMessage = undefined;
-      } else {
-        state.running = target ? target.exitCode === null && target.signalCode === null : true;
-        state.setupStage = "failed";
-        state.setupMessage = `本地图片服务未在 ${shutdownWaitMs}ms 内退出,已保留进程与引擎锁,禁止硬杀`;
-      }
-      return;
-    }
-    if (target) {
-      target.kill();
-    }
-    state.running = false;
-    state.setupStage = "idle";
-    state.setupMessage = undefined;
-    // 本会话若只是复用了外部 image_gen 服务(fetchHealth 直通路径,常见=前会话
-    // 遗留/手工终端启动),这里一并回收——否则它孤儿化占死 17595,下一会话
-    // setup 必然 EADDRINUSE(09-09 风暴的种子)。reclaim 只杀命令行含
-    // image_gen.main 的监听者,不会误伤无关进程。
-    await reclaimOrphanSidecarPort();
+      if (target) target.kill();
+      if (child === target) child = null;
+      state.running = false;
+      state.setupStage = "idle";
+      state.setupMessage = undefined;
+      await reclaimOrphanSidecarPort();
+    })();
+    stopInFlight = operation.finally(() => {
+      stopInFlight = null;
+    });
+    return stopInFlight;
   }
 
   async function downloadModel(modelName: string): Promise<{ accepted: boolean; message: string }> {
