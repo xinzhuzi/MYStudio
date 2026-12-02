@@ -16,10 +16,93 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(path.join(HERE, "main-workbench-chapter.ts"), "utf8");
+
+// ── F-4(1202 晚整改):R8 IPC 白名单/分发的行为例(此前零测试)──────────────────
+// 本件其余各段是源码串契约;这一段走真注册面:mock electron 只为拿住 ipcMain.handle 注册的
+// 处理器,处理器本体=真 main-workbench-chapter 的 validateActionPayload + handleWorkbenchBridgeAction。
+// 唯一被替换的是 ./main-final-video(其行为另有 main-final-video.test.ts 整件):记下分发实参。
+vi.mock("electron", () => ({
+  ipcMain: { handle: vi.fn() },
+  app: { getPath: vi.fn(() => "/tmp/x"), getName: vi.fn(() => "x"), isReady: vi.fn(() => true), on: vi.fn(), whenReady: vi.fn(async () => undefined) },
+  BrowserWindow: { getAllWindows: vi.fn(() => []) },
+}));
+vi.mock("./main-final-video", () => ({ handleFinalVideoOpen: vi.fn() }));
+
+import { ipcMain } from "electron";
+import { handleFinalVideoOpen } from "./main-final-video";
+import { registerWorkbenchChapterIpcHandlers } from "./main-workbench-chapter";
+
+type BridgeActionHandler = (event: unknown, payload: unknown) => Promise<unknown>;
+const WORKBENCH_CHANNEL = "comfy-workbench:bridge-action";
+
+/** 经真注册面取处理器(ipcMain.handle 的注册实参,不是手写替身) */
+function registeredHandler(): BridgeActionHandler {
+  registerWorkbenchChapterIpcHandlers();
+  const call = vi.mocked(ipcMain.handle).mock.calls.find(([channel]) => channel === WORKBENCH_CHANNEL);
+  expect(call, `IPC 通道 ${WORKBENCH_CHANNEL} 须被注册`).toBeDefined();
+  return call![1] as BridgeActionHandler;
+}
+
+describe("F-4 R8 IPC 白名单/分发(行为例;1202 晚整改:此前零测试)", () => {
+  const origin = { originProjectId: "project-a", originEpisodeId: "chapter-001" };
+
+  beforeEach(() => {
+    vi.mocked(ipcMain.handle).mockClear();
+    vi.mocked(handleFinalVideoOpen).mockReset();
+    vi.mocked(handleFinalVideoOpen).mockResolvedValue({ ok: true, message: "" });
+  });
+
+  it("注册面:单通道 comfy-workbench:bridge-action 经 ipcMain.handle 注册(不另起 R8 专用通道)", () => {
+    const handler = registeredHandler();
+    expect(typeof handler).toBe("function");
+    const channels = vi.mocked(ipcMain.handle).mock.calls.map(([channel]) => channel);
+    expect(channels.filter((channel) => channel.includes("final-video"))).toEqual([]);
+  });
+
+  it("final-video-open 收:分发到 handleFinalVideoOpen,来源项目/章与 note=requestId 原样透传,回执原样回 IPC 调用方", async () => {
+    const handler = registeredHandler();
+    const reply = await handler({}, { kind: "final-video-open", note: "req-7f3a", ...origin });
+    expect(vi.mocked(handleFinalVideoOpen).mock.calls).toEqual([["project-a", "chapter-001", "req-7f3a"]]);
+    expect(reply).toEqual({ ok: true, message: "" });
+  });
+
+  it("final-video-open 缺 note=空串透传(不传 undefined);宿主件抛错=原样拒绝到 IPC 调用方(不吞成成功)", async () => {
+    const handler = registeredHandler();
+    await handler({}, { kind: "final-video-open", ...origin });
+    expect(vi.mocked(handleFinalVideoOpen).mock.calls).toEqual([["project-a", "chapter-001", ""]]);
+    vi.mocked(handleFinalVideoOpen).mockRejectedValueOnce(new Error("预看成片桥动作缺来源项目/requestId"));
+    await expect(handler({}, { kind: "final-video-open", ...origin })).rejects.toThrow(/缺来源项目\/requestId/);
+  });
+
+  it("未知 kind 仍拒:IPC 白名单外的 kind(含合法桥 kind 与形近名)一律「工作台桥动作未知」,不分发", async () => {
+    const handler = registeredHandler();
+    for (const kind of ["final-video-close", "final-video", "storyboard-review", "workbench-open-studio", "open-final-video", "", "__proto__"]) {
+      await expect(handler({}, { kind, note: "x", ...origin }), `kind=${JSON.stringify(kind)}`).rejects.toThrow(/工作台桥动作未知/);
+    }
+    expect(vi.mocked(handleFinalVideoOpen)).not.toHaveBeenCalled();
+  });
+
+  it("缺来源项目/章节=拒;非对象载荷=拒;均不分发", async () => {
+    const handler = registeredHandler();
+    await expect(handler({}, { kind: "final-video-open", note: "x", originProjectId: "  ", originEpisodeId: "chapter-001" }))
+      .rejects.toThrow(/缺来源项目\/章节/);
+    await expect(handler({}, { kind: "final-video-open", note: "x", originProjectId: "project-a" }))
+      .rejects.toThrow(/缺来源项目\/章节/);
+    for (const bad of [null, undefined, "final-video-open", 7]) {
+      await expect(handler({}, bad), `payload=${String(bad)}`).rejects.toThrow(/载荷必须是对象/);
+    }
+    expect(vi.mocked(handleFinalVideoOpen)).not.toHaveBeenCalled();
+  });
+
+  it("白名单闭合(源码钉):IPC 只收 workbench-open/workbench-save/workbench-export/final-video-open 四 kind;分发实参=(来源项目,章,note)", () => {
+    expect(src).toMatch(/kind !== "workbench-open" && kind !== "workbench-save" && kind !== "workbench-export"\s*&& kind !== "final-video-open"\) throw new Error\(`工作台桥动作未知: \$\{kind\}`\)/);
+    expect(src).toContain("return handleFinalVideoOpen(input.originProjectId, input.originEpisodeId, input.note);");
+  });
+});
 
 describe("P6 第四轮定谳·素材白名单接线(1201:buildWorkbenchMediaWhitelist 全仓零调用,mediaUrls 恒空)", () => {
   it("handleWorkbenchOpen 在附媒体会话前把白名单填进 context.mediaUrls", () => {
