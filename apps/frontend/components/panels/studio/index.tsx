@@ -26,14 +26,13 @@ import { useStoryboardBatchGeneration } from "./image-workflow/use-storyboard-ba
 import { useStoryboardH3VideoBatch } from "./image-workflow/use-storyboard-h3-video-batch";
 import { useStoryboardAssetBinding } from "./use-storyboard-asset-binding";
 import { useChapterPipelineOrchestrator } from "./useChapterPipelineOrchestrator";
-// 1201 第三期 T3(R7):画布内文档编辑保存钩——取件(sidecar 暂存)/三型保存管线/可写文档型判据
-import { saveWorkflowNodeDocument } from "./useWorkflowNodeEditor";
-import { isWorkflowNodeDocumentKind } from "@/lib/studio/workflow-node-document-text";
-import { resolveProductionEpisodeId } from "@/lib/studio/workflow-helpers";
 // 1201 第三期 T2(R6):画布内图片人审钩——取件(sidecar 暂存)/分镜图源判据/读盘字节
 import { comfySidecarRequest } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import { storyboardImageSource } from "@/lib/studio/storyboard-image-review-gate";
 import { readStoryboardImageB64 } from "@/lib/comfyui/storyboard/storyboard-overview-sync";
+// F-8(1202 晚整改):人审钩体与文档保存钩体抽到 canvas-stage-hooks(取件→校验→读盘→写入口 /
+// 取件→校验项目章→三型保存管线;依赖全可注入;人审写入口由本件注入)
+import { runCanvasStageDocSave, runCanvasStoryboardReview } from "./canvas-stage-hooks";
 
 export function StudioView() {
   const viewModel = useStudioViewModel();
@@ -376,34 +375,19 @@ export function StudioView() {
     // 原图字节,不是画布缩略图)。本钩只经桥动作消费映射触达(ComfyCanvasStudio
     // handlerFor),无轮询/定时/订阅/自动调用路径——仅用户本人点击生效;调用方白名单
     // 测试钉在 ComfyCanvasStudio.test.tsx。
+    // F-8(1202 晚整改):钩体抽成可注入函数 runCanvasStoryboardReview(取件/校验/读盘/写入
+    // 全可注入;行为例=异项目章拒/镜不在章拒/参数一致见 canvas-stage-hooks.test.ts)。写入口
+    // 在此以回调注入——本件仍是该写入口在画布侧的唯一调用点。
     onStoryboardReview: async (saveId: string) => {
-      const stash = await comfySidecarRequest<{
-        projectId?: unknown; episodeId?: unknown; shotId?: unknown;
-        status?: unknown; singleAppearancePassed?: unknown; reasons?: unknown;
-      }>("GET", "/comfy/bridge/stage/review", { query: { saveId } });
-      const projectId = viewModel.projectId ?? "";
-      const episodeId = viewModel.productionEpisodeId;
-      // 消费腿已按 origin 拦过异项目/异章动作;此处再核暂存件身份===当前项目章(防件与动作错位)
-      if (stash.projectId !== projectId || stash.episodeId !== episodeId) {
-        throw new Error(`人审暂存件的项目/章节与当前不一致(件:${String(stash.projectId)}/${String(stash.episodeId)};`
-          + `当前:${projectId}/${episodeId}),已拒绝`);
-      }
-      const shot = viewModel.chapterStoryboards.find((item) => item.id === stash.shotId);
-      if (!shot) throw new Error(`镜 ${String(stash.shotId)} 不在当前章分镜(章/分片换代?请重开工作流)`);
-      if (stash.status !== "approved" && stash.status !== "rejected") throw new Error("人审暂存件 status 无效");
-      if (typeof stash.singleAppearancePassed !== "boolean"
-        || !Array.isArray(stash.reasons) || !stash.reasons.every((reason) => typeof reason === "string")) {
-        throw new Error("人审暂存件形状无效(勾选/原因)");
-      }
-      const source = storyboardImageSource(shot);
-      if (!source) throw new Error(`镜 ${shot.id} 没有可人审的分镜图`);
-      const imageBase64 = await readStoryboardImageB64(source);
-      await reviewStoryboardImage(shot.id, {
-        status: stash.status,
-        singleAppearancePassed: stash.singleAppearancePassed,
-        reasons: stash.reasons as string[],
-        imageBase64,
-        evidencePath: source,
+      await runCanvasStoryboardReview({
+        saveId,
+        request: comfySidecarRequest,
+        projectId: viewModel.projectId ?? "",
+        episodeId: viewModel.productionEpisodeId,
+        storyboards: viewModel.chapterStoryboards,
+        imageSource: storyboardImageSource,
+        readImage: readStoryboardImageB64,
+        write: (shotId, review) => reviewStoryboardImage(shotId, review),
       });
     },
     // 1201 第三期 T3(R7;U-P8①):画布内文档编辑保存的宿主半边。链路=用户在画布编辑浮层点
@@ -412,28 +396,16 @@ export function StudioView() {
     // 之外的写入)→ 校验项目/章与当前一致 → 既有三型保存管线 saveWorkflowNodeDocument(与 App
     // 编辑浮层 ScriptEditorDialog 同一函数:scriptPlan 结构审计不过即拦、分镜表校验不过禁存;
     // 拒绝原因=Error.message 经动作结果环原样回显画布,不静默)。
+    // F-8(1202 晚整改):钩体抽到 canvas-stage-hooks.runCanvasStageDocSave(可注入=有行为例);
+    // 本钩只做接线:取件路由、身份校验、保存管线全在抽出件内。
     onStageDocSave: async (saveId: string) => {
-      const stash = await comfySidecarRequest<{
-        projectId?: unknown; episodeId?: unknown; stageKey?: unknown; text?: unknown;
-      }>("GET", "/comfy/bridge/stage/doc", { query: { saveId } });
-      const projectId = viewModel.projectId ?? "";
-      if (!projectId) throw new Error("请先选择项目，再保存章节 JSON");
-      // 章身份与 App 编辑器同口径(D6:定位不了=抛错现形,不猜章)
-      const episodeId = resolveProductionEpisodeId(useStudioStore.getState(), viewModel.productionEpisodeId);
-      if (stash.projectId !== projectId || stash.episodeId !== episodeId) {
-        throw new Error(`文档暂存件的项目/章节与当前不一致(件:${String(stash.projectId)}/${String(stash.episodeId)};`
-          + `当前:${projectId}/${episodeId}),已拒绝`);
-      }
-      if (!isWorkflowNodeDocumentKind(stash.stageKey)) throw new Error("文档暂存件 stageKey 无效(非可写文档型)");
-      if (typeof stash.text !== "string") throw new Error("文档暂存件 text 无效");
-      await saveWorkflowNodeDocument({
-        kind: stash.stageKey,
-        text: stash.text,
-        episodeId,
-        projectId,
+      await runCanvasStageDocSave({
+        saveId,
+        request: comfySidecarRequest,
+        projectId: viewModel.projectId ?? "",
+        productionEpisodeId: viewModel.productionEpisodeId,
         saveAgentWorkData: viewModel.saveAgentWorkData,
         saveScriptPlan,
-        source: "canvas",
       });
     },
     onCompareFrames: (shotId: string) => {

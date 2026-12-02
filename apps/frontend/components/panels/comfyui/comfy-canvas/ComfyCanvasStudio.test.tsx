@@ -1957,6 +1957,18 @@ describe("第三期 T2 画布内图片人审(宿主半边)", () => {
     const body = source.slice(start, bodyEnd);
     expect(body).not.toMatch(/setInterval|setTimeout|requestAnimationFrame|\.subscribe\(/);
     expect(body).not.toMatch(/useEffect/);
+    // F-8(1202 晚整改;主会话代裁 D-9:只改指不变弱):钩体接的是抽出的函数 runCanvasStoryboardReview
+    // (全文件只有钩体这一处触达);取件路由/异项目章拒/镜不在章拒/参数一致的行为例在
+    // canvas-stage-hooks.test.ts,此处钉抽出件的源码形状
+    expect(body.match(/runCanvasStoryboardReview\(/g)?.length).toBe(1);
+    expect(code.match(/runCanvasStoryboardReview\(/g)?.length).toBe(1);
+    expect(code).toMatch(/import \{[^}]*\brunCanvasStoryboardReview\b[^}]*\} from "\.\/canvas-stage-hooks";/);
+    const hooks = readFileSync(resolve(process.cwd(), "frontend/components/panels/studio/canvas-stage-hooks.ts"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    expect(hooks).toContain("export async function runCanvasStoryboardReview(");
+    expect(hooks.match(/"\/comfy\/bridge\/stage\/review"/g)?.length).toBe(1); // 取件路由(文档路由被用;取件即吊销)
+    expect(hooks).toMatch(/stash\.projectId !== projectId \|\| stash\.episodeId !== episodeId/); // 异项目 stash 被拒
+    expect(hooks).not.toMatch(/setInterval|setTimeout|requestAnimationFrame|\.subscribe\(|useEffect/); // 抽出件零定时器
     // 写入口在钩体内恰一次;全文件写调用也恰这一处(旧页人审面板走 WorkbenchTab 的 onReviewImage)
     expect(body.match(/reviewStoryboardImage\(/g)?.length).toBe(1);
     expect(code.match(/(?<!\.)reviewStoryboardImage\(/g)?.length).toBe(1);
@@ -2033,7 +2045,7 @@ describe("第三期 T3 画布内文档编辑保存(宿主半边)", () => {
     await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(auditMessage), { timeout: 10000 });
   });
 
-  it("源码契约:宿主保存钩=取件→校验身份→既有保存管线;钩体零定时器;宿主侧全文分支与 NodeDocViewer 挂点保留(存量画布兜底)", () => {
+  it("源码契约(F-8 改指抽出模块,只改指不变弱): index.tsx 保存钩只接线到 runCanvasStageDocSave;取件路由/身份校验/既有保存管线在 canvas-stage-hooks 内恰一次且 source=canvas;两件零定时器;宿主侧全文分支与 NodeDocViewer 挂点保留(存量画布兜底)", () => {
     const source = readFileSync(resolve(process.cwd(), "frontend/components/panels/studio/index.tsx"), "utf8");
     const code = strip(source);
     const marker = "onStageDocSave: async (saveId: string) => {";
@@ -2047,11 +2059,33 @@ describe("第三期 T3 画布内文档编辑保存(宿主半边)", () => {
       else if (code[i] === "}" && (depth -= 1) === 0) { bodyEnd = i + 1; break; }
     }
     const body = code.slice(start, bodyEnd);
-    expect(body).toContain("/comfy/bridge/stage/doc");     // 取件:sidecar 暂存(取件即吊销)
-    expect(body).toMatch(/saveWorkflowNodeDocument\(/);     // 既有保存管线,不另写保存器
-    expect(body).toMatch(/stash\.projectId !== |projectId.*stash\.projectId/); // 身份校验
+    // 薄断言:钩体接的是抽出的函数(全文件只有钩体这一处触达;import 自抽出模块)
+    expect(body.match(/runCanvasStageDocSave\(/g)?.length).toBe(1);
+    expect(code.match(/runCanvasStageDocSave\(/g)?.length).toBe(1);
+    expect(code).toMatch(/import \{[^}]*\brunCanvasStageDocSave\b[^}]*\} from "\.\/canvas-stage-hooks";/);
     expect(body).not.toMatch(/setInterval|setTimeout|requestAnimationFrame|\.subscribe\(|useEffect/);
     expect(body).not.toMatch(/saveAgentWorkData\(\s*"/);    // 钩内零直写:落库只经保存管线
+    // 三条保证改指新模块(行为例=canvas-stage-hooks.test.ts:参数一致/异项目章拒;此处钉源码形状)
+    const hooks = strip(readFileSync(resolve(process.cwd(), "frontend/components/panels/studio/canvas-stage-hooks.ts"), "utf8"));
+    const fnMarker = "export async function runCanvasStageDocSave(";
+    expect(hooks).toContain(fnMarker);
+    const fnStart = hooks.indexOf(fnMarker);
+    const fnOpen = hooks.indexOf("{", fnStart);
+    let fnDepth = 0;
+    let fnEnd = -1;
+    for (let i = fnOpen; i < hooks.length; i += 1) {
+      if (hooks[i] === "{") fnDepth += 1;
+      else if (hooks[i] === "}" && (fnDepth -= 1) === 0) { fnEnd = i + 1; break; }
+    }
+    const fn = hooks.slice(fnStart, fnEnd);
+    expect(fn).toContain("throw new Error"); // 确认截到的是函数体
+    expect(fn).toContain("/comfy/bridge/stage/doc");     // 取件:sidecar 暂存(文档路由被用;取件即吊销)
+    expect(fn).toMatch(/stash\.projectId !== projectId \|\| stash\.episodeId !== episodeId/); // 异项目 stash 被拒
+    expect(fn).toMatch(/saveWorkflowNodeDocument\(/);     // 既有保存管线,不另写保存器
+    expect(fn).toMatch(/source: "canvas"/);                // 画布来源(F-6 的画布 JSON 可读拒绝靠它)
+    expect(fn).not.toMatch(/setInterval|setTimeout|requestAnimationFrame|\.subscribe\(|useEffect/);
+    expect(fn).not.toMatch(/saveAgentWorkData\(\s*"/);   // 抽出件零直写
+    expect(hooks.match(/saveWorkflowNodeDocument\(/g)?.length).toBe(1); // 模块内恰一处管线调用
     // 宿主侧 script/scriptPlan「全文」分支保留(kept-modified 存量画布仍可能发 view-doc)
     expect(source).toContain("setDocNodeId(stageKey);");
     expect(source).toContain("<NodeDocViewer");
