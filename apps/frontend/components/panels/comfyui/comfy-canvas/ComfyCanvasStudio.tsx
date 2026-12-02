@@ -32,7 +32,6 @@ import { mapProductionFlowNodesToStagePayloads } from "./stage-payload-map";
 import type { ProductionFlowNodeModel } from "../../studio/workflow-node-model-schema";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
-import { useEditingStore } from "@/stores/editing/editing-store";
 
 /** 漫影登录遮蔽脚本(09-10 云端收编):真源=引擎侧扩展
  * my_nodes/web/my_login_cloak.js(随 custom_nodes 分发,ComfyUI
@@ -47,6 +46,7 @@ import { useEditingStore } from "@/stores/editing/editing-store";
  * 宿主设 window.MY_ACCOUNT_URL(旧名 MANYING_ACCOUNT_URL 仍兼容;见该文件头注)。 */
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
 import { openStageWorkflowIntoCanvas, openShotVideoWorkflowIntoCanvas } from "./comfy-canvas-open-workflow";
+import { openRemotionStudioIntoCanvas, pushBridgeActionResult } from "./comfy-canvas-bridge-actions";
 import {
   WEBVIEW_SELECTION_CSS,
   buildSignInCloakScript,
@@ -59,48 +59,8 @@ export {
   buildCanvasFitScript,
 } from "./comfy-canvas-webview-scripts";
 export { buildOverviewOpenScript } from "./comfy-canvas-open-workflow";
-
-/**
- * 第四期 P5a:Remotion Studio 画布内打开(桥 kind=workbench-open-studio 的宿主半边)。
- * 宿主调既有 window.remotionStudio.ensureSession(身份=当前项目/章+editing 存盘 revision)
- * → 会话地址经 webview.executeJavaScript 交给 loader 的 __myWorkbenchOpenStudioLayer,
- * 在统一壳挂跨源 iframe(同 openShotVideoWorkflowIntoCanvas 的注入范式)。
- * U2 裁定①:装机版按钮保留、点击给与今天一致的明确提示(remotion-studio-start-options.ts
- * 的「仅开发版可用」文案经 ensureSession 失败消息透出),不静默半开。
- */
-export async function openRemotionStudioIntoCanvas(node: WebviewElement | null): Promise<void> {
-  const projectId = useProjectStore.getState().activeProjectId;
-  const episodeId = tryResolveProductionEpisodeId(useStudioStore.getState()) ?? "episode-1";
-  if (!window.remotionStudio) {
-    toast.error("原生 Remotion Studio 仅在桌面应用中可用");
-    return;
-  }
-  const editing = useEditingStore.getState();
-  const currentId = editing.currentEditingProjectIdByEpisode[episodeId];
-  const project = currentId ? editing.editingProjects[currentId] : undefined;
-  const revision = project && project.projectId === projectId ? project.revision : 0;
-  if (!projectId || !Number.isInteger(revision) || revision <= 0) {
-    toast.error("当前章节尚未生成可编辑 revision");
-    return;
-  }
-  try {
-    const reply = await window.remotionStudio.ensureSession({ projectId, chapterId: episodeId, revision });
-    if (reply.status !== "ready") {
-      toast.error(reply.message || "Remotion Studio 会话启动失败");
-      return;
-    }
-    if (!node || typeof node.executeJavaScript !== "function") {
-      toast.error("画布 webview 未就绪,无法承载 Remotion Studio");
-      return;
-    }
-    await node.executeJavaScript(
-      `window.__myWorkbenchOpenStudioLayer && window.__myWorkbenchOpenStudioLayer(${JSON.stringify(reply.url)})`,
-    );
-    toast.success("Remotion Studio 已在画布内打开");
-  } catch (error) {
-    toast.error(error instanceof Error ? error.message : "Remotion Studio 会话启动失败");
-  }
-}
+// 1203 超线文件拆分:P5a openRemotionStudioIntoCanvas 纯搬进 ./comfy-canvas-bridge-actions,此处转发导出(引用面不变)。
+export { openRemotionStudioIntoCanvas } from "./comfy-canvas-bridge-actions";
 
 export interface ComfyCanvasStudioProps {
   /**
@@ -278,23 +238,8 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
     await consumeComfyBridgeActions({
       client, projectId, episodeId, isActive,
       onError: (error) => toast.error(error instanceof Error ? error.message : "制作动作执行失败"),
-      onResult: (item, ok, message) => {
-        const ring = lastActionsRef.current;
-        // 1202 晚整改 F-2(主会话代裁 D-7):回执带对号键=动作 note(人审/文档保存=暂存 saveId),
-        // 画布侧据此把回执对回自己那一次提交(此前只按 kind+时刻认领,连审两镜会串台)。
-        // HTTP 推送原样透传整项(comfy-sidecar-bridge pushBridgeStoryboards)。
-        const entry: BridgeLastAction = {
-          kind: item.kind,
-          ok,
-          message,
-          at: Date.now(),
-          note: item.note,
-          originProjectId: item.originProjectId ?? undefined,
-          originEpisodeId: item.originEpisodeId ?? undefined,
-        };
-        ring.push(entry);
-        if (ring.length > 20) ring.splice(0, ring.length - 20);
-      },
+      // 1203 超线文件拆分:onResult 体(环项构造+对号键 note 透传+20 条环宽)纯搬进 pushBridgeActionResult
+      onResult: (item, ok, message) => pushBridgeActionResult(lastActionsRef.current, item, ok, message),
       handlerFor: (item) => {
         if (myScope === "models") return undefined;
         const actions = sidebarActionsRef.current;
