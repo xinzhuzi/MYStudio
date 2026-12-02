@@ -53,5 +53,21 @@ export default defineConfig({
   ],
   test: {
     setupFiles: [path.resolve(configDir, 'vitest.setup.ts')],
+    // exclude 一经填写即整体替换 vitest 默认(不叠加),默认项须原样重述。
+    // release/** / out/**(1203):打包产物里的测试副本会被当真测试扫到——07:02 全量 25 败中
+    // 23 败来自 mac-arm64 包内 workbench-build.test.mjs 副本(31 例 23 败;源码件同例全绿);
+    // release/build/** 下被扫到的测试副本共 22 件。apps/build/ 下的测试照跑不受影响:
+    // `**/{…,build,…}.config.*` 只匹配 build.config.* 这类文件名,不匹配 build/ 目录。
+    // 注:装机 vitest 4.1.11 的默认排除只有 **/node_modules/** 与 **/.git/**;下面前五个是
+    // vitest ≤3.x 时代的默认项,照 1203 单原样保留(对现有测试件零命中)。
+    exclude: [
+      '**/node_modules/**',
+      '**/dist/**',
+      '**/cypress/**',
+      '**/.{idea,git,cache,output,temp}/**',
+      '**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build,tsconfigConfig,vitest}.config.*',
+      'release/**',
+      'out/**',
+    ],
   },
 });
