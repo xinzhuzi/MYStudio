@@ -855,8 +855,15 @@ function sidecarError(data, status) {
 }
 
 /**
- * 等宿主回执(1128 R4 动作结果环:lastActions 终态随 5s 快照下发;本浮层自拉快照,
- * 同 kind 且 at≥提交时刻的最早一条=本次回执)。这是读结果的轮询,不是写触发。
+ * 等宿主回执(1128 R4 动作结果环:lastActions 终态随 5s 快照下发;本浮层自拉快照)。
+ * 这是读结果的轮询,不是写触发。
+ * 对号(F-2,1202 晚整改):
+ *  - 调用方给了 options.note(=暂存 saveId;宿主环项透传动作 note,主会话代裁 D-7;sidecar
+ *    _clean_last_actions 保留)→ 只认同 note 的回执:同 kind 的别笔回执一律不认领,连审两镜
+ *    各得各的回执、同 kind 可并发在途(U-P5① 逐次点击都必须送达)。环项不带 note=无从对号,
+ *    不拿时刻冒认(宁可如实「结果未知」)。
+ *  - 调用方没给 note → 按时刻认领:取 at≥提交时刻(**严格**;此前「提交时刻−1s」余量会领走
+ *    上一笔的回执)的最早一条。
  * @returns {Promise<{ok:boolean,message:string,at:number}|null>} 超时=null
  */
 export async function waitForActionReceipt(kind, since, options = {}) {
@@ -864,20 +871,144 @@ export async function waitForActionReceipt(kind, since, options = {}) {
   const intervalMs = Number(options.intervalMs ?? 1000);
   const sleep = options.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const fetchSnapshot = options.fetchSnapshot || fetchReviewSnapshot;
-  const deadline = Date.now() + timeoutMs;
+  const now = options.now || Date.now;
+  const note = typeof options.note === "string" ? options.note : "";
+  const deadline = now() + timeoutMs;
   for (;;) {
     let data = null;
     try { data = await fetchSnapshot(); } catch (error) { data = null; }
-    const hit = (Array.isArray(data?.lastActions) ? data.lastActions : [])
-      .filter((item) => item && item.kind === kind && Number(item.at) >= since)
-      .sort((a, b) => Number(a.at) - Number(b.at))[0];
+    const sameKind = (Array.isArray(data?.lastActions) ? data.lastActions : [])
+      .filter((item) => item && item.kind === kind);
+    const hit = note
+      ? sameKind.filter((item) => item.note === note).sort((a, b) => Number(a.at) - Number(b.at))[0]
+      : sameKind.filter((item) => Number(item.at) >= since).sort((a, b) => Number(a.at) - Number(b.at))[0];
     if (hit) return { ok: hit.ok === true, message: String(hit.message || ""), at: Number(hit.at) || 0 };
-    if (Date.now() >= deadline) return null;
+    if (now() >= deadline) return null;
     await sleep(intervalMs);
   }
 }
 
-/** 人审提交(唯一调用点=onRootClick 的 data-act="storyboard-review" 分支=用户本人点击) */
+// ── 1202 晚整改 F-2:回执对号(按 note 精确对号+结局未知两次只读)────────────────
+// 根因:动作结果环项此前不带对号键(宿主环项构造只带 kind/ok/message/at/origin),画布侧只按
+// 「同 kind 且 at≥提交时刻−1s 取最早」认领——连审两镜时后一镜把前一次回执当自己的(前一笔
+// 成功、后一笔失败=后一笔显示成成功)。现:宿主环项带 note(D-7,ComfyCanvasStudio.tsx)→ 画布
+// 按 note 对号,同 kind 可并发在途,不拒任何一次点击;时刻认领只留给没带 note 的提交且恒严格
+// (不减免 1s)。超时未回执(结局未知)的那笔记在内存里:下次同 kind 提交前只读两次定它的结局
+// (快照一次、动作队列一次),见其回执或它已被宿主消费才放行(零定时器;只住内存=零浏览器
+// 持久化)。写路的唯一发起点仍是用户点击(submitWithReceipt 只被点击 handler 的提交函数调用)。
+
+/** kind → 结局未知(超时未回执/发出后异常)的提交 [{since:number, note:string}](只住内存) */
+const uncertainSubmissions = new Map();
+
+let submissionSeq = 0;
+
+/** 一次性读动作队列里本 kind 在途动作的 note(同 bridgeFetch 令牌;只在「结局未知」态的下一次
+ *  点击里读一次——零定时器零常驻轮询;读不到=回 null,调用方按「仍在途」保守处理)。 */
+async function pendingActionNotes(kind) {
+  const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/actions?cursor=0`);
+  if (!response.ok) return null;
+  const data = await response.json().catch(() => null);
+  if (!Array.isArray(data?.items)) return null;
+  return new Set(data.items.filter((item) => item && item.kind === kind && typeof item.note === "string")
+    .map((item) => item.note));
+}
+
+/** 测试注入面:清对号态(不触任何 DOM/网络) */
+export function resetReceiptStateForTests() {
+  uncertainSubmissions.clear();
+}
+
+function markUncertain(kind, submission) {
+  const list = uncertainSubmissions.get(kind) ?? [];
+  list.push(submission);
+  uncertainSubmissions.set(kind, list);
+}
+
+/**
+ * 结局未知清场:本 kind 有超时未回执的提交时,只读两次定它们的结局(各至多一次,零定时器):
+ *  ① 快照:环项带 note 按 note 认、不带 note 按 at≥其起点认(严格),已到=结局已明;
+ *  ② 动作队列:那笔(note=saveId)仍在队列=宿主还没消费(可能离线/当前不在本项目章);
+ *     已不在队列=宿主已消费(回执被挤出 20 环或宿主重启)=放行;队列读不到=保守不放。
+ *  仍有结局未明的=不放行(不给「晚到的旧回执被新提交认领」留门),调 onRefused 给可读原因。
+ * @returns {Promise<boolean>} true=可以提交
+ */
+export async function clearUncertainSubmissions(kind, label, onRefused, options = {}) {
+  const held = uncertainSubmissions.get(kind);
+  if (!held || held.length === 0) return true;
+  const fetchSnapshot = options.fetchSnapshot || fetchReviewSnapshot;
+  let data = null;
+  try { data = await fetchSnapshot(); } catch (error) { data = null; }
+  const sameKind = (Array.isArray(data?.lastActions) ? data.lastActions : [])
+    .filter((item) => item && item.kind === kind);
+  const keyedRing = sameKind.some((item) => typeof item.note === "string");
+  let pending = null;
+  let queueRead = false;
+  const settled = async (submission) => {
+    const byNote = keyedRing && sameKind.some((item) => item.note === submission.note);
+    const byTime = !keyedRing && sameKind.some((item) => Number(item.at) >= submission.since);
+    if (byNote || byTime) return true;
+    if (!queueRead) {
+      queueRead = true;
+      try { pending = await (options.pendingNotes || pendingActionNotes)(kind); } catch (error) { pending = null; }
+    }
+    return pending !== null && !pending.has(submission.note);
+  };
+  const remaining = [];
+  for (const submission of held) {
+    if (!(await settled(submission))) remaining.push(submission);
+  }
+  if (remaining.length > 0) {
+    uncertainSubmissions.set(kind, remaining);
+    onRefused(`上一笔${label}结果未知(宿主尚未回执),在其回执前不能提交新的${label};请稍后再点`);
+    return false;
+  }
+  uncertainSubmissions.delete(kind);
+  return true;
+}
+
+/**
+ * 一次「写动作+等回执」的对号骨架(T2 人审/T3 文档保存共用;依赖全注入=可机器例):
+ *  结局未知清场 → onClaimed(token) → ① stash()(页面暂存,回 note=saveId)→ ② post(note)
+ *  (可等待动作)→ ③ waitForActionReceipt(kind, 提交时刻, {note})→ 回执到=结清;超时=记为结局未知。
+ *  ②起(动作可能已入队)的任何异常=记为结局未知;②前的异常(暂存都没成)=无事。
+ *  同 kind 可并发在途(回执按 note 对号),不拒任何一次点击。零定时器(重试节奏只来自注入的
+ *  sleep;收尾恒调 onSettled(token),token=本次提交的令牌,调用方据此让忙态各归各)。
+ * @returns {Promise<{submitted:false}|{submitted:true,receipt:object|null}>}
+ */
+export async function submitWithReceipt(input) {
+  const { kind, label, stash, post, onRefused = () => {} } = input;
+  const receiptOptions = {
+    fetchSnapshot: input.fetchSnapshot, sleep: input.sleep, now: input.now,
+    timeoutMs: input.timeoutMs, intervalMs: input.intervalMs, pendingNotes: input.pendingNotes,
+  };
+  if (!(await clearUncertainSubmissions(kind, label, onRefused, receiptOptions))) return { submitted: false };
+  const token = `${kind}:${(input.now || Date.now)()}:${++submissionSeq}`;
+  let posted = false;
+  let note = "";
+  let submittedAt = 0;
+  try {
+    input.onClaimed?.(token);
+    note = String(await stash());
+    submittedAt = (input.now || Date.now)();
+    posted = true;
+    await post(note);
+    const receipt = await waitForActionReceipt(kind, submittedAt, { ...receiptOptions, note });
+    // 回执到=这笔结清;超时=结局未知(下次同 kind 提交前先两次只读定它的结局)
+    if (!receipt) markUncertain(kind, { since: submittedAt, note });
+    return { submitted: true, receipt };
+  } catch (error) {
+    if (posted) markUncertain(kind, { since: submittedAt, note });
+    throw error;
+  } finally {
+    input.onSettled?.(token);
+  }
+}
+
+/** 人审提交(唯一调用点=onRootClick 的 data-act="storyboard-review" 分支=用户本人点击)。
+ *  F-2(1202 晚整改):经 submitWithReceipt 对号骨架(按 note 精确对号;同 kind 可并发在途,
+ *  不拒任何一次点击——U-P5① 逐次点击都必须送达;超时=结局未知,下次提交前两次只读)。
+ *  提交期间用户换镜=不往别镜的人审条上写状态、不改别镜的 busy(gone() 守卫;回执后
+ *  refreshReviewBar 翻的是当下镜自己的态)。 */
 async function submitStoryboardReview(status) {
   const request = current?.request || {};
   const { projectId, chapter } = request;
@@ -889,40 +1020,47 @@ async function submitStoryboardReview(status) {
   const single = root?.querySelector?.('[data-live="review-single"]')?.checked === true;
   const reasons = status === "approved" ? [] : [String(
     root?.querySelector?.('[data-live="review-reason"]')?.value || "").trim()];
-  setReviewBusy(true, "提交中…");
+  const gone = () => currentShotId() !== shotId;
+  let outcome;
   try {
-    // ① 结构化载荷暂存(≤2 MiB;不走 note 编码——驳回原因可含分隔符/长文)
-    const stashed = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/stage/review`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        projectId, episodeId: chapter, shotId, status, singleAppearancePassed: single, reasons,
-      }),
+    outcome = await submitWithReceipt({
+      kind: "storyboard-review", label: "人审",
+      onRefused: (message) => { if (!gone()) setReviewStatus(message, true); },
+      onClaimed: () => { if (!gone()) setReviewBusy(true, "提交中…"); },
+      onSettled: () => { if (!gone()) setReviewBusy(false); },
+      // ① 结构化载荷暂存(≤2 MiB;不走 note 编码——驳回原因可含分隔符/长文)
+      stash: async () => {
+        const stashed = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/stage/review`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            projectId, episodeId: chapter, shotId, status, singleAppearancePassed: single, reasons,
+          }),
+        });
+        const stashData = await stashed.json().catch(() => ({}));
+        if (!stashed.ok || !stashData?.saveId) throw new Error(sidecarError(stashData, stashed.status));
+        return String(stashData.saveId);
+      },
+      // ② 可等待动作(note=saveId;审核 kind 豁免去重,逐次送达)
+      post: (saveId) => postActionAwaitable("storyboard-review", saveId, projectId, chapter),
     });
-    const stashData = await stashed.json().catch(() => ({}));
-    if (!stashed.ok || !stashData?.saveId) throw new Error(sidecarError(stashData, stashed.status));
-    const { saveId } = stashData;
-    // ② 可等待动作(note=saveId;审核 kind 豁免去重,逐次送达)
-    const submittedAt = Date.now();
-    await postActionAwaitable("storyboard-review", saveId, projectId, chapter);
-    // ③ 等宿主回执(宿主 5s tick 消费,结果随快照下发;1s 时钟余量防同机取整误判)
-    const receipt = await waitForActionReceipt("storyboard-review", submittedAt - 1000);
-    if (!receipt) {
-      setReviewStatus("已提交,但宿主 20 秒内未回执(请确认宿主在线;不会自动重发)", true);
-    } else if (receipt.ok) {
-      setReviewStatus(status === "approved" ? "人审已记录:通过" : "人审已记录:驳回");
-    } else {
-      setReviewStatus(`人审提交失败:${receipt.message || "未知原因"}`, true);
-    }
-    // ④ 回执后重拉快照,人审条翻态(F10)
-    await refreshReviewBar();
-    return true;
   } catch (error) {
-    setReviewStatus(`人审提交失败:${readableBridgeError(error)}`, true);
+    if (!gone()) setReviewStatus(`人审提交失败:${readableBridgeError(error)}`, true);
     return false;
-  } finally {
-    setReviewBusy(false);
   }
+  if (!outcome.submitted) return false;
+  // ③ 宿主回执(宿主 5s tick 消费,结果随快照下发;对号见 waitForActionReceipt)
+  const receipt = outcome.receipt;
+  if (!receipt) {
+    if (!gone()) setReviewStatus("已提交,但宿主 20 秒内未回执(结果未知;在其回执前不能提交新的人审;不会自动重发)", true);
+  } else if (receipt.ok) {
+    if (!gone()) setReviewStatus(status === "approved" ? "人审已记录:通过" : "人审已记录:驳回");
+  } else {
+    if (!gone()) setReviewStatus(`人审提交失败:${receipt.message || "未知原因"}`, true);
+  }
+  // ④ 回执后重拉快照,人审条翻态(F10;refreshReviewBar 自带「期间已换镜=不误写」守卫)
+  await refreshReviewBar();
+  return true;
 }
 
 async function showRequest(request) {

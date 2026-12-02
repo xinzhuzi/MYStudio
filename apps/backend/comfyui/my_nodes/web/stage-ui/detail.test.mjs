@@ -1206,3 +1206,232 @@ test("T2 对比入口本地化:compare-local 点击直开对比浮层;不再发 
     .replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, ""); // 代码面(剥注释)
   assert.doesNotMatch(compareSrc, /my-image-ab-compare|my-video-ab-compare|addDOMWidget|abCompare/i);
 });
+
+// ── 1202 晚整改 F-2:回执对号(连审两镜不串台;失败不显示成成功)────────────────
+// 根因:动作结果环项此前不带对号键(宿主环项只带 kind/ok/message/at/origin),画布侧
+// waitForActionReceipt 只按「同 kind 且 at≥提交时刻−1s 取最早」认领——连审两镜时后一镜
+// 会把前一次回执当自己的(前一笔成功、后一笔失败=后一笔显示成成功)。
+// 修法(主会话代裁 D-7):宿主环项带 note(=暂存 saveId)→ 画布按 note 精确对号;同 kind 可
+// 并发在途,不拒任何一次点击(U-P5① 逐次点击都必须送达);at≥提交时刻(严格)与「结局未知
+// 两次只读」保留。
+
+test("F-2 waitForActionReceipt: 环项带对号键 note 时按 note 精确对号——后一镜领自己的失败回执,不被前一镜的成功顶替", async () => {
+  const { waitForActionReceipt } = detailT1;
+  // 前一镜(save-aaa)通过在前;后一镜(save-bbb)失败在后。旧实现按 at≥since 取最早=领到 save-aaa 的成功
+  const snapshot = { lastActions: [
+    { kind: "storyboard-review", ok: true, message: "", at: 5000, note: "save-aaa" },
+    { kind: "storyboard-review", ok: false, message: "镜 sb-2 不在当前章分镜", at: 5010, note: "save-bbb" },
+    { kind: "stage-doc-save", ok: true, message: "", at: 5020, note: "save-bbb" }, // 别 kind 同 note 不认
+  ] };
+  const options = { fetchSnapshot: async () => snapshot, sleep: async () => {} };
+  const mine = await waitForActionReceipt("storyboard-review", 4000, { ...options, note: "save-bbb" });
+  assert.equal(mine.ok, false);
+  assert.equal(mine.message, "镜 sb-2 不在当前章分镜");
+  const earlier = await waitForActionReceipt("storyboard-review", 4000, { ...options, note: "save-aaa" });
+  assert.equal(earlier.ok, true);
+});
+
+test("F-2 waitForActionReceipt: 提交带 note 而环项不带 note=无从对号,不拿时刻冒认(如实超时);调用方没给 note → 严格 at≥提交时刻(−1s 余量退役)", async () => {
+  const { waitForActionReceipt } = detailT1;
+  let clock = 10000;
+  // 假时钟:sleep 推进时钟(真实节奏仍由注入的 sleep 掌握,零真定时器)
+  const unkeyed = { lastActions: [{ kind: "storyboard-review", ok: true, message: "", at: 10001 }] };
+  const keyed = await waitForActionReceipt("storyboard-review", 10000, {
+    fetchSnapshot: async () => unkeyed, sleep: async (ms) => { clock += ms; }, now: () => clock,
+    timeoutMs: 3000, intervalMs: 1000, note: "save-aaa",
+  });
+  assert.equal(keyed, null, "环项没有对号键=不认领(宁可如实「结果未知」,不拿时刻冒认别笔的成功)");
+  clock = 10000;
+  const stale = { lastActions: [{ kind: "storyboard-review", ok: true, message: "", at: 9999 }] };
+  const noNoteStale = await waitForActionReceipt("storyboard-review", 10000, {
+    fetchSnapshot: async () => stale, sleep: async (ms) => { clock += ms; }, now: () => clock,
+    timeoutMs: 3000, intervalMs: 1000,
+  });
+  assert.equal(noNoteStale, null, "at=9999<提交时刻 10000 的回执不得被认领(旧 −1s 余量会领走)");
+  const noNoteFresh = await waitForActionReceipt("storyboard-review", 10000, {
+    fetchSnapshot: async () => unkeyed, sleep: async () => {},
+  });
+  assert.equal(noNoteFresh.ok, true, "没带 note 的提交按严格时刻认领 at≥提交时刻 的回执");
+  // 旧调用形态「提交时刻−1000」在源码里退役(两处调用点都改为严格提交时刻+带 note)
+  const DETAIL_CODE = DETAIL_SRC.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  assert.doesNotMatch(DETAIL_CODE, /submittedAt - 1000/);
+  assert.doesNotMatch(readFileSync(path.resolve(HERE, "./doc.js"), "utf8"), /submittedAt - 1000/);
+});
+
+test("F-2 连审两镜(机器例;D-7): 前一镜在途时后一镜照常提交——两笔点击各得各的回执;前笔成功+后笔失败=后笔显示失败(不被顶替);零拒点", async () => {
+  const { submitWithReceipt, resetReceiptStateForTests } = detailT1;
+  assert.equal(typeof submitWithReceipt, "function");
+  resetReceiptStateForTests();
+  let clock = 10000;
+  const polls = [];   // 每次快照拉取的应答(函数=可挂起的应答)
+  const log = [];
+  const refused = [];
+  const tokens = { claimed: [], settled: [] };
+  const fetchSnapshot = async () => {
+    const next = polls.shift();
+    return typeof next === "function" ? next() : (next ?? { lastActions: [] });
+  };
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const base = {
+    kind: "storyboard-review", label: "人审", fetchSnapshot,
+    sleep: async (ms) => { clock += ms; }, // 假时钟:sleep 推进时钟
+    now: () => clock, timeoutMs: 60000, intervalMs: 1,
+    onRefused: (message) => refused.push(message),
+    onClaimed: (token) => { tokens.claimed.push(token); },
+    onSettled: (token) => { tokens.settled.push(token); },
+  };
+  // 镜 A:提交后停在快照拉取上(宿主尚未回执)
+  let releaseA;
+  const parkedA = new Promise((resolve) => { releaseA = resolve; });
+  polls.push(() => parkedA);
+  const pendingA = submitWithReceipt({ ...base,
+    stash: async () => { log.push("stash:A"); return "save-aaa"; },
+    post: async (note) => { log.push(`post:${note}`); } });
+  await settle(); await settle(); await settle();
+  assert.deepEqual(log, ["stash:A", "post:save-aaa"], "镜 A 已提交并停在等回执");
+  // 镜 B(连审:A 在途时点):照常提交,不等 A、不被拒
+  let releaseB;
+  const parkedB = new Promise((resolve) => { releaseB = resolve; });
+  polls.push(() => parkedB);
+  const pendingB = submitWithReceipt({ ...base,
+    stash: async () => { log.push("stash:B"); return "save-bbb"; },
+    post: async (note) => { log.push(`post:${note}`); } });
+  await settle(); await settle(); await settle();
+  assert.deepEqual(log, ["stash:A", "post:save-aaa", "stash:B", "post:save-bbb"], "两笔点击都已送达(逐次点击都必须送达)");
+  assert.deepEqual(refused, [], "带对号键的动作不被单飞闸拒");
+  // A 的成功回执先到(带 note):只被 A 认领;B 仍在等
+  releaseA({ lastActions: [{ kind: "storyboard-review", ok: true, message: "", at: clock, note: "save-aaa" }] });
+  const resultA = await pendingA;
+  assert.equal(resultA.submitted, true);
+  assert.equal(resultA.receipt.ok, true);
+  // B 的失败回执到:A 的成功仍在环里,B 只认自己的
+  releaseB({ lastActions: [
+    { kind: "storyboard-review", ok: true, message: "", at: clock, note: "save-aaa" },
+    { kind: "storyboard-review", ok: false, message: "镜 sb-2 不在当前章分镜", at: clock + 5, note: "save-bbb" }] });
+  const resultB = await pendingB;
+  assert.equal(resultB.submitted, true);
+  assert.equal(resultB.receipt.ok, false, "后一镜的失败回执不得被前一镜的成功顶替");
+  assert.equal(resultB.receipt.message, "镜 sb-2 不在当前章分镜");
+  // 忙态各归各:两笔各有自己的令牌,收尾各自结清(调用方据令牌分清谁的忙)
+  assert.equal(tokens.claimed.length, 2);
+  assert.equal(new Set(tokens.claimed).size, 2);
+  assert.deepEqual([...tokens.settled].sort(), [...tokens.claimed].sort());
+  resetReceiptStateForTests();
+});
+
+test("F-2 超时未回执=结局未知: 再点只读两次(快照一次、动作队列一次)定它的结局——仍在队列=拒并提示;见到那笔回执(按 note)才放开", async () => {
+  const { submitWithReceipt, resetReceiptStateForTests } = detailT1;
+  resetReceiptStateForTests();
+  let clock = 10000;
+  let fetches = 0;
+  const fetchSnapshot = async () => { fetches += 1; return { lastActions: [] }; };
+  let queueReads = 0;
+  // 那笔(note=save-aaa)仍在宿主动作队列里=宿主还没消费
+  const pendingNotes = async () => { queueReads += 1; return new Set(["save-aaa"]); };
+  const refused = [];
+  const stash = async () => "save-aaa";
+  const post = async () => {};
+  const first = await submitWithReceipt({
+    kind: "stage-doc-save", label: "文档保存", fetchSnapshot,
+    sleep: async (ms) => { clock += ms; }, // 假时钟:sleep 推进时钟
+    now: () => clock, timeoutMs: 2000, intervalMs: 1000, stash, post,
+    onRefused: (message) => refused.push(message),
+  });
+  assert.deepEqual(first, { submitted: true, receipt: null }, "超时=无回执(如实,不冒充成功)");
+  // 结局未知期间再点:只读两次(零定时器),仍无回执=拒
+  const before = fetches;
+  const second = await submitWithReceipt({
+    kind: "stage-doc-save", label: "文档保存", fetchSnapshot, pendingNotes,
+    sleep: async (ms) => { clock += ms; },
+    now: () => clock, stash, post, onRefused: (message) => refused.push(message),
+  });
+  assert.deepEqual(second, { submitted: false });
+  assert.equal(fetches - before, 1, "再点只查一次快照,零定时器");
+  assert.equal(queueReads, 1, "快照无回执才读一次动作队列(仍在本 kind 的这次点击里,零定时器)");
+  assert.match(refused[0], /文档保存/);
+  assert.match(refused[0], /结果未知/);
+  // 那笔回执到(带 note)→ 放开
+  const snapshotWithReceipt = async () => ({ lastActions: [{ kind: "stage-doc-save", ok: true, message: "", at: clock - 999, note: "save-aaa" }] });
+  clock += 1000;
+  const third = await submitWithReceipt({
+    kind: "stage-doc-save", label: "文档保存", fetchSnapshot: snapshotWithReceipt,
+    sleep: async (ms) => { clock += ms; },
+    now: () => clock, stash, post,
+  });
+  assert.equal(third.submitted, true);
+  assert.equal(third.receipt.ok, true);
+  resetReceiptStateForTests();
+});
+
+test("F-2 结局未知后那笔已被宿主消费(不在动作队列)→ 放旧占新;新提交只认自己的 note(环里的旧成功回执不认领);队列读不到=保守不放", async () => {
+  const { submitWithReceipt, resetReceiptStateForTests } = detailT1;
+  resetReceiptStateForTests();
+  let clock = 10000;
+  const polls = [];   // 每次快照拉取的应答(函数=届时求值的应答)
+  const fetchSnapshot = async () => {
+    const next = polls.shift();
+    return typeof next === "function" ? next() : (next ?? { lastActions: [] });
+  };
+  const base = { kind: "storyboard-review", label: "人审", fetchSnapshot,
+    sleep: async (ms) => { clock += ms; }, now: () => clock, timeoutMs: 1000, intervalMs: 1000 };
+  const first = await submitWithReceipt({ ...base, stash: async () => "save-aaa", post: async () => {},
+    pendingNotes: async () => new Set(["save-aaa"]) });
+  assert.deepEqual(first, { submitted: true, receipt: null }, "第一笔超时=结局未知");
+  // 队列读不到=保守不放(不拿「读不到」当「已消费」)
+  const refused = [];
+  polls.push({ lastActions: [] });
+  const blind = await submitWithReceipt({ ...base, stash: async () => "save-bbb", post: async () => {},
+    pendingNotes: async () => null, onRefused: (message) => refused.push(message) });
+  assert.deepEqual(blind, { submitted: false });
+  assert.match(refused[0], /结果未知/);
+  // 那笔已被宿主消费(不在队列;回执被挤出 20 环)→ 放旧占新,第二笔照常提交
+  clock += 5000;
+  const posted = [];
+  const stale = { kind: "storyboard-review", ok: true, message: "", at: clock + 1 }; // 旧回执(无键;晚于第二笔提交时刻)
+  polls.push({ lastActions: [] },                 // 清场时的一次快照
+    { lastActions: [stale] },                     // 第二笔等回执:先只看到旧回执=不认领
+    () => ({ lastActions: [stale,                                 // 下一轮:旧回执仍在,第二笔自己的失败回执到了
+      { kind: "storyboard-review", ok: false, message: "镜 sb-2 不在当前章分镜", at: clock + 5, note: "save-bbb" }] }));
+  const second = await submitWithReceipt({ ...base, stash: async () => "save-bbb",
+    post: async (note) => { posted.push(note); }, pendingNotes: async () => new Set() });
+  assert.deepEqual(posted, ["save-bbb"]);
+  assert.equal(second.submitted, true);
+  assert.equal(second.receipt.ok, false, "只认自己的回执(环里别笔的成功回执不认领,哪怕它晚于提交时刻)");
+  assert.equal(second.receipt.message, "镜 sb-2 不在当前章分镜");
+  resetReceiptStateForTests();
+});
+
+test("F-2 写路源码契约: 人审提交与文档保存都经 submitWithReceipt 对号骨架;按 note 对号、零单飞闸、提交时刻不再减 1s;人审提交期间换镜=不往别镜的人审条上写状态", () => {
+  const DOC_SRC = readFileSync(path.resolve(HERE, "./doc.js"), "utf8");
+  const submit = fnBody(DETAIL_SRC, "submitStoryboardReview");
+  assert.match(submit, /await submitWithReceipt\(\{\s*kind: "storyboard-review", label: "人审"/);
+  assert.match(submit, /post: \(saveId\) => postActionAwaitable\("storyboard-review", saveId, projectId, chapter\)/);
+  assert.match(submit, /const gone = \(\) => currentShotId\(\) !== shotId;/);
+  // 首个 await 之后的状态/busy 写入都过 gone() 守卫(不往别镜的人审条上写「已记录/失败」、
+  // 不改别镜的 busy):无守卫的调用只许是提交前(尚无 await)的身份缺失提示这一处
+  const unguarded = submit.split("\n").filter((line) =>
+    /setReviewStatus\(|setReviewBusy\(/.test(line) && !/if \(!gone\(\)\)/.test(line));
+  assert.equal(unguarded.length, 1);
+  assert.match(unguarded[0], /无法提交人审/);
+  // (saveDoc 的参数表带 `= {}` 缺省花括号,花括号配对截体会截停在参数表——按源码区间截)
+  const saveAt = DOC_SRC.indexOf("async function saveDoc(");
+  const save = DOC_SRC.slice(saveAt, DOC_SRC.indexOf("function onRootClick", saveAt));
+  assert.match(save, /await submitWithReceipt\(\{\s*kind: "stage-doc-save", label: "文档保存"/);
+  assert.match(save, /post: \(saveId\) => postActionAwaitable\("stage-doc-save", saveId, projectId, episodeId\)/);
+  // 对号骨架:严格提交时刻、带 note、零常驻定时器(重试节奏只来自注入的 sleep)
+  const skeleton = fnBody(DETAIL_SRC, "submitWithReceipt");
+  assert.match(skeleton, /submittedAt = \(input\.now \|\| Date\.now\)\(\);/);
+  assert.match(skeleton, /waitForActionReceipt\(kind, submittedAt, \{ \.\.\.receiptOptions, note \}\)/);
+  assert.doesNotMatch(skeleton, /setInterval\(|setTimeout\(/);
+  // 单飞闸退役(D-7:带对号键的动作不拒;结局未知清场保留=只读两次,零定时器)
+  assert.doesNotMatch(DETAIL_SRC, /正在等待宿主回执|claimActionSlot|actionSlots/);
+  // (clearUncertainSubmissions 的参数表带 `= {}` 缺省花括号,花括号配对截体会截停在参数表——按源码区间截)
+  const clearAt = DETAIL_SRC.indexOf("export async function clearUncertainSubmissions(");
+  assert.ok(clearAt >= 0);
+  const clear = DETAIL_SRC.slice(clearAt, DETAIL_SRC.indexOf("/**", clearAt));
+  assert.doesNotMatch(clear, /setInterval\(|setTimeout\(/);
+  assert.match(clear, /Number\(item\.at\) >= submission\.since/);
+  // 零浏览器持久化(对号态只住内存)
+  assert.doesNotMatch(DETAIL_SRC, /localStorage|sessionStorage|indexedDB/);
+  assert.doesNotMatch(DOC_SRC, /localStorage|sessionStorage|indexedDB/);
+});

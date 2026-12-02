@@ -162,3 +162,22 @@ test("T3 stage-node 入口契约: script/scriptPlan「全文」与三型「编�
   // 读回校验取数口:传给编辑器的是「节点现载荷的 docText」(保鲜链回注后即翻新)
   assert.match(fnBody(STAGE_NODE_SRC, "openDocFor"), /docText/);
 });
+
+test("F-2(1202 晚整改)文档保存回执对号: 保存经 detail.js 的对号骨架 submitWithReceipt;被拒(结局未知清场不放)=不置 busy、不暂存、状态行可读提示;超时如实「结果未知」", () => {
+  // (saveDoc 的参数表带 `= {}` 缺省花括号,花括号配对截体会截停在参数表——对代码面整段匹配)
+  assert.match(DOC_CODE, /import \{ submitWithReceipt \} from "\.\/detail\.js";/);
+  assert.doesNotMatch(DOC_CODE, /waitForActionReceipt\(/); // 等回执收进对号骨架,doc.js 不再直调
+  const saveAt = DOC_CODE.indexOf("async function saveDoc(");
+  const save = DOC_CODE.slice(saveAt, DOC_CODE.indexOf("function onRootClick", saveAt));
+  assert.match(save, /await submitWithReceipt\(\{\s*kind: "stage-doc-save", label: "文档保存",/);
+  assert.match(save, /post: \(saveId\) => postActionAwaitable\("stage-doc-save", saveId, projectId, episodeId\)/);
+  assert.match(save, /onRefused: \(message\) => setStatus\(message, "error"\)/);
+  // 提交中(busy)只在闸批下之后置位(onClaimed):被闸拒的保存不得把编辑器锁成「提交中」
+  assert.match(save, /onClaimed: \(\) => \{\s*state\.busy = true;/);
+  const claimAt = save.indexOf("await submitWithReceipt(");
+  const busyAt = save.indexOf("state.busy = true");
+  assert.ok(claimAt >= 0 && busyAt > claimAt, "busy 置位须在对号骨架调用之内(onClaimed)");
+  // 超时=如实「结果未知」(不冒充已保存);被拒/超时都 return false(不前移基线、不关层)
+  assert.match(save, /结果未知/);
+  assert.match(save, /if \(!outcome\.submitted\) return false;/);
+});

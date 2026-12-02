@@ -1826,6 +1826,49 @@ describe("第三期 T2 画布内图片人审(宿主半边)", () => {
     expect(onStoryboardReview).toHaveBeenNthCalledWith(2, "b".repeat(32));
   });
 
+  it("F-2(1202 晚整改;D-7)回执环项带对号键 note=提交时的 note:动作结果随快照下发时逐条带 note(画布侧据此把回执对回自己那一次提交)", async () => {
+    const polls = captureActionPolls();
+    const push = vi.fn(async (..._args: unknown[]) => true);
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) =>
+        cursor === 0
+          ? { cursor: 0, queueId: "stage-review-note", items: [
+              { id: 1, kind: "storyboard-review", note: "a".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+              { id: 2, kind: "storyboard-review", note: "b".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+            ] }
+          : { cursor, items: [] }),
+      ackBridgeActions: vi.fn(async () => 2),
+      pushBridgeStoryboards: push as unknown as ComfyEngineClient["pushBridgeStoryboards"],
+    } as ComfyEngineClient;
+    render(<ComfyCanvasStudio sidebarActions={{
+      onGenerateImages: vi.fn(), onGenerateVideos: vi.fn(),
+      onStoryboardReview: vi.fn(async (saveId: string) => {
+        if (saveId === "b".repeat(32)) throw new Error("镜 sb-2 不在当前章分镜");
+      }),
+    }} />);
+    const webview = (await waitFor(() => {
+      const el = document.querySelector("[data-comfy-canvas-webview]") as
+        (HTMLElement & { executeJavaScript?: (code: string) => Promise<unknown> }) | null;
+      if (!el) throw new Error("webview 未挂");
+      return el;
+    }, { timeout: 10000 }))!;
+    webview.dispatchEvent(new Event("dom-ready"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith([], "episode-1", [], "project-a", []), { timeout: 10000 });
+    // 动作已消费后手动打 5s 快照 tick(动作结果环随快照下发),直到环里有两条结果
+    const ringOf = (call: unknown[]) => call[4] as Array<{ kind: string; ok: boolean; message: string; note?: string }>;
+    await waitFor(async () => {
+      await act(async () => { polls.forEach((poll) => poll()); });
+      expect(push.mock.calls.some((call) => ringOf(call).length >= 2)).toBe(true);
+    }, { timeout: 10000, interval: 300 });
+    const ring = ringOf(push.mock.calls.filter((call) => ringOf(call).length >= 2).at(-1)!);
+    expect(ring.filter((item) => item.kind === "storyboard-review").map((item) => [item.note, item.ok, item.message]))
+      .toEqual([
+        ["a".repeat(32), true, ""],
+        ["b".repeat(32), false, "镜 sb-2 不在当前章分镜"],
+      ]);
+  });
+
   it("宿主未提供人审钩=动作滞留队列不派发(不吞不误执行);钩抛错=失败面可见不静默", async () => {
     (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
       ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),

@@ -27,6 +27,8 @@ QUEUE_STATUS = ("pending", "blocked", "ready", "running", "succeeded", "failed",
 # 「最近动作结果」,画布 2s 轮询同端点读取归因到发起节点。环容 20 条 FIFO。
 LAST_ACTIONS_CAP = 20
 LAST_ACTION_MESSAGE_CAP = 200
+# 1202 晚整改 F-2:回执对号键上限(动作 note=暂存 saveId 32 位十六进制 / requestId;留裕量)
+LAST_ACTION_NOTE_CAP = 200
 
 
 def _clean_queue(raw) -> list:
@@ -51,7 +53,10 @@ def _clean_queue(raw) -> list:
 
 def _clean_last_actions(raw) -> list:
     """动作结果环清洗:kind 白名单同 bridge_actions.ALLOWED_KINDS;message 截
-    200 字;环容 20 条 FIFO(超容截最旧)。缺省字段按零值补齐(ok=False/at=0)。"""
+    200 字;环容 20 条 FIFO(超容截最旧)。缺省字段按零值补齐(ok=False/at=0)。
+    1202 晚整改 F-2:环项带对号键 note(=动作 note,如 T2 人审/T3 文档保存的暂存
+    saveId;非空串才带、截 200)——画布侧据此把回执对回自己那一次提交;缺 note 的
+    旧宿主零改(键不出现,环项形状不变)。"""
     if not isinstance(raw, list):
         return []
     clean: list = []
@@ -65,14 +70,18 @@ def _clean_last_actions(raw) -> list:
             at = int(item.get("at") or 0)
         except (TypeError, ValueError):
             at = 0
-        clean.append({
+        entry = {
             "kind": kind,
             "ok": bool(item.get("ok")),
             "message": str(item.get("message") or "")[:LAST_ACTION_MESSAGE_CAP],
             "at": at,
             "originProjectId": str(item.get("originProjectId") or "")[:64],
             "originEpisodeId": str(item.get("originEpisodeId") or "")[:64],
-        })
+        }
+        note = item.get("note")
+        if isinstance(note, str) and note:
+            entry["note"] = note[:LAST_ACTION_NOTE_CAP]
+        clean.append(entry)
     return clean[-LAST_ACTIONS_CAP:]
 
 

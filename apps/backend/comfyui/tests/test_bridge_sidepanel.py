@@ -158,3 +158,24 @@ def test_last_actions_do_not_touch_queue_semantics():
     assert snap["queue"] == [{"index": 3, "status": "running", "progress": 0.45}]
     assert [entry["kind"] for entry in snap["lastActions"]] == ["generate-videos"]
     bridge_sidepanel.reset_for_tests()
+
+
+def test_last_actions_keep_note_as_correlation_key():
+    """F-2(1202 晚整改):动作结果环项带对号键 note(=动作 note,如 T2 人审/T3 文档保存的
+    暂存 saveId)——画布侧据此把回执对回自己那一次提交(连审两镜不再把前一次回执当自己的)。
+    缺 note 的旧宿主零改:键不出现(环项形状与此前逐键相同)。"""
+    bridge_sidepanel.update([], {"lastActions": [
+        {"kind": "storyboard-review", "ok": True, "message": "", "at": 100, "note": "a" * 32},
+        {"kind": "stage-doc-save", "ok": False, "message": "审计不过", "at": 101, "note": "b" * 32},
+        {"kind": "view-doc", "ok": True, "at": 102},                      # 旧宿主不带 note
+        {"kind": "edit-doc", "ok": True, "at": 103, "note": "x" * 500},   # 截 200
+        {"kind": "view-doc", "ok": True, "at": 104, "note": 7},           # 非串=不带
+        {"kind": "view-doc", "ok": True, "at": 105, "note": ""},          # 空串=不带
+    ]})
+    kept = bridge_sidepanel.snapshot()["lastActions"]
+    assert kept[0]["note"] == "a" * 32
+    assert kept[1]["note"] == "b" * 32
+    assert "note" not in kept[2]
+    assert kept[3]["note"] == "x" * 200
+    assert "note" not in kept[4] and "note" not in kept[5]
+    bridge_sidepanel.reset_for_tests()

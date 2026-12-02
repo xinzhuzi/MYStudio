@@ -280,14 +280,20 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
       onError: (error) => toast.error(error instanceof Error ? error.message : "制作动作执行失败"),
       onResult: (item, ok, message) => {
         const ring = lastActionsRef.current;
-        ring.push({
+        // 1202 晚整改 F-2(主会话代裁 D-7):回执带对号键=动作 note(人审/文档保存=暂存 saveId),
+        // 画布侧据此把回执对回自己那一次提交(此前只按 kind+时刻认领,连审两镜会串台)。
+        // note 是既有共享类型 BridgeLastAction 之外的附加键(该类型件不在放行范围):就地以交叉类型
+        // 声明,零 as 断言;HTTP 推送原样透传整项(comfy-sidecar-bridge pushBridgeStoryboards)。
+        const entry: BridgeLastAction & { note?: string } = {
           kind: item.kind,
           ok,
           message,
           at: Date.now(),
+          note: item.note,
           originProjectId: item.originProjectId ?? undefined,
           originEpisodeId: item.originEpisodeId ?? undefined,
-        });
+        };
+        ring.push(entry);
         if (ring.length > 20) ring.splice(0, ring.length - 20);
       },
       handlerFor: (item) => {

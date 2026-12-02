@@ -34,7 +34,8 @@
 import { esc, onMarkdownReady, renderMarkdown } from "./common.js";
 import { open as overlayOpen, close as overlayClose } from "./overlay.js";
 import { BRIDGE_URL, bridgeFetch, postAction, postActionAwaitable } from "../bridge-action.js";
-import { waitForActionReceipt } from "./detail.js";
+// F-2(1202 晚整改):保存回执对号骨架(同 kind 单飞闸+按 note/提交时刻对号;住 detail.js 与读回快照同件)
+import { submitWithReceipt } from "./detail.js";
 
 /** doc 在统一壳里的层 id */
 export const DOC_LAYER_ID = "my-stage-doc";
@@ -326,7 +327,10 @@ async function verifyReadBack(savedText, attempts = 15) {
   return "pending";
 }
 
-/** 保存(唯一调用点=用户点击「保存/保存并关闭」):暂存→可等待动作→等回执→读回校验 */
+/** 保存(唯一调用点=用户点击「保存/保存并关闭」):对号骨架(占闸→暂存→可等待动作→等回执)→读回校验。
+ *  F-2(1202 晚整改):经 detail.js 的 submitWithReceipt——同 kind 单飞闸(前一笔在途/结局未知时
+ *  不重复提交,不把前一次回执当自己的)+ 按 note(=saveId)/提交时刻对号;被闸拒=不置 busy、
+ *  不暂存,状态行给可读原因。 */
 async function saveDoc({ closeAfter = false } = {}) {
   if (state?.mode !== "editor" || state.busy) return false;
   const textarea = textareaEl();
@@ -337,55 +341,65 @@ async function saveDoc({ closeAfter = false } = {}) {
     return false;
   }
   const text = textarea.value;
-  state.busy = true;
-  syncEditorChrome();
-  setStatus("保存中…");
+  let outcome;
   try {
-    // ① 结构化载荷暂存(≤2 MiB;统一走 bridge-action.js bridgeFetch,令牌陈旧自愈)
-    const stashed = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/stage/doc`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectId, episodeId, stageKey: kind, text }),
+    outcome = await submitWithReceipt({
+      kind: "stage-doc-save", label: "文档保存",
+      onRefused: (message) => setStatus(message, "error"),
+      onClaimed: () => {
+        state.busy = true;
+        syncEditorChrome();
+        setStatus("保存中…");
+      },
+      onSettled: () => {
+        if (state) {
+          state.busy = false;
+          syncEditorChrome();
+        }
+      },
+      // ① 结构化载荷暂存(≤2 MiB;统一走 bridge-action.js bridgeFetch,令牌陈旧自愈)
+      stash: async () => {
+        const stashed = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/stage/doc`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectId, episodeId, stageKey: kind, text }),
+        });
+        const stashData = await stashed.json().catch(() => ({}));
+        if (!stashed.ok || !stashData?.saveId) throw new Error(sidecarError(stashData, stashed.status));
+        return String(stashData.saveId);
+      },
+      // ② 可等待动作(note=saveId;每次保存都必须送达=kind 豁免去重)
+      post: (saveId) => postActionAwaitable("stage-doc-save", saveId, projectId, episodeId),
     });
-    const stashData = await stashed.json().catch(() => ({}));
-    if (!stashed.ok || !stashData?.saveId) throw new Error(sidecarError(stashData, stashed.status));
-    const { saveId } = stashData;
-    // ② 可等待动作(note=saveId;每次保存都必须送达=kind 豁免去重)
-    const submittedAt = Date.now();
-    await postActionAwaitable("stage-doc-save", saveId, projectId, episodeId);
-    // ③ 等宿主回执(审计/校验不过的拒绝原因原样回显,与 App 面同源)
-    const receipt = await waitForActionReceipt("stage-doc-save", submittedAt - 1000);
-    if (!receipt) {
-      setStatus("已提交，但宿主 20 秒内未回执（请确认宿主在线；不会自动重发）", "error");
-      return false;
-    }
-    if (!receipt.ok) {
-      setStatus(`保存被拒：${receipt.message || "未知原因"}`, "error");
-      return false;
-    }
-    // ④ 已存:基线前移(此后无改动=不许再保存),读回校验
-    state.baseline = text;
-    setStatus("已保存", "ok");
-    if (closeAfter) {
-      // 保存成功后的关闭=程序性关闭:此刻 busy 仍为真(在 finally 才清),若走带守卫的
-      // closeDoc 会被 guardClose 当「保存进行中」拦下=「保存并关闭」关不掉(自检实测
-      // 抓出)。守卫要保的「未存改动」此刻已不存在(基线已前移),故走壳的 force 关闭。
-      state.dirty = false;
-      state.busy = false;
-      overlayClose(DOC_LAYER_ID, { force: true });
-    } else {
-      void verifyReadBack(text);
-    }
-    return true;
   } catch (error) {
     setStatus(`保存失败：${readableError(error)}`, "error");
     return false;
-  } finally {
-    if (state) {
-      state.busy = false;
-      syncEditorChrome();
-    }
   }
+  if (!outcome.submitted) return false;
+  // ③ 宿主回执(审计/校验不过的拒绝原因原样回显,与 App 面同源;对号见 waitForActionReceipt)
+  const receipt = outcome.receipt;
+  if (!receipt) {
+    setStatus("已提交，但宿主 20 秒内未回执（结果未知；在其回执前不能再次保存；不会自动重发）", "error");
+    return false;
+  }
+  if (!receipt.ok) {
+    setStatus(`保存被拒：${receipt.message || "未知原因"}`, "error");
+    return false;
+  }
+  // ④ 已存:基线前移(此后无改动=不许再保存),读回校验
+  state.baseline = text;
+  setStatus("已保存", "ok");
+  if (closeAfter) {
+    // 保存成功后的关闭=程序性关闭:若走带守卫的 closeDoc 会被 guardClose 当「保存进行中」
+    // 拦下=「保存并关闭」关不掉(自检实测抓出)。守卫要保的「未存改动」此刻已不存在
+    // (基线已前移),故走壳的 force 关闭。
+    state.dirty = false;
+    state.busy = false;
+    overlayClose(DOC_LAYER_ID, { force: true });
+  } else {
+    void verifyReadBack(text);
+  }
+  return true;
 }
 
 function onRootClick(event) {
