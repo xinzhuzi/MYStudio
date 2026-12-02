@@ -543,10 +543,19 @@ describe("saveWorkflowNodeDocument(第三期 T3:App 编辑浮层与画布内编�
     ));
     expect(validateStoryboardJson(jsonText, "chapter-1", "project-1").items).not.toBeNull(); // 前提:确是能过 JSON 校验的输入
     const saveAgentWorkData = vi.fn();
-    await expect(saveWorkflowNodeDocument({
+    const rejection: unknown = await saveWorkflowNodeDocument({
       kind: "storyboardTable", text: jsonText, episodeId: "chapter-1", projectId: "project-1",
       saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan: vi.fn(), source: "canvas",
-    })).rejects.toThrow(/画布文本域只接受分镜表文本/);
+    }).catch((error: unknown) => error);
+    expect(rejection).toBeInstanceOf(Error);
+    const reason = (rejection as Error).message;
+    // 前两句保留:只接受分镜表文本;JSON 读回校验恒不一致的技术原因
+    expect(reason).toContain("画布文本域只接受分镜表文本");
+    expect(reason).toContain("画布读回校验对它恒不一致");
+    // 1203 主会话裁(方案②;用户令「按照你的建议去做完」):只改文案不指路——末句如实陈述
+    // (App 侧没有可见的分镜表 JSON 编辑入口),不再暗示「去别处改」
+    expect(reason).toContain("分镜 JSON（Remotion 分镜源数据）目前没有直接编辑的入口");
+    expect(reason).not.toContain("不在画布改");
     expect(saveAgentWorkData).not.toHaveBeenCalled();
     expect(useStudioStore.getState().storyboards).toEqual([]); // replaceStoryboardsForEpisode 零触达
     // App 的 JSON 模式(jsonMode=canonical;source 缺省=node_editor)零变化:照旧可存
