@@ -7,7 +7,9 @@ import { useStudioStore } from "@/stores/studio/studio-store";
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }));
 vi.mock("sonner", () => ({ toast: toasts }));
 import { parseStoryboardTable, serializeStoryboardTable, toStoryboardItems } from "@/lib/studio/storyboard-table";
-import { formatStoryboardJson } from "@/lib/studio/storyboard-json";
+import { formatStoryboardJson, validateStoryboardJson } from "@/lib/studio/storyboard-json";
+// F-6(1202 晚整改):读回校验基准 D-5=节点现载荷 docText(与本函数同源解析)== 已存文本
+import { resolveWorkflowNodeDocumentText } from "@/lib/studio/workflow-node-document-text";
 import type { StoryboardItem } from "@/types/studio";
 import { saveWorkflowNodeDocument, useWorkflowNodeEditor } from "./useWorkflowNodeEditor";
 import {
@@ -509,5 +511,47 @@ describe("saveWorkflowNodeDocument(第三期 T3:App 编辑浮层与画布内编�
     expect(result.current.editingWorkflowNodeId).toBe("scriptPlan");
     expect(saveAgentWorkData).toHaveBeenCalledTimes(1); // 仅剧本那一次
     expect(saveScriptPlan).not.toHaveBeenCalled();
+  });
+
+  it("F-6(1202 晚整改;主会话代裁 D-8 备选 α)画布来源的 storyboardTable JSON 输入=可读拒绝、零写;App 的 JSON(Remotion 分镜源数据)模式照旧可存", async () => {
+    useStudioStore.setState({ storyboards: [], agentWorkData: [] });
+    // JSON 由真分镜表经 App 同一格式化器派生(=openNodeJson 的 canonical 预填口径),必过 JSON 校验。
+    // 根因:此分支落库的是重新序列化后的分镜表文本,画布读回校验(节点现载荷 docText==已存文本,
+    // 基准 D-5)对它恒 mismatch——状态行恒报「尚未回注」=误报。故画布来源改可读拒绝、不落任何写。
+    const parsed = parseStoryboardTable(VALID_STORYBOARD_TABLE, "chapter-1", { requireShotSemantics: true });
+    expect(parsed.errors).toEqual([]);
+    const jsonText = formatStoryboardJson(toStoryboardItems(
+      parsed.rows, "chapter-1", [], { sourceId: "chapter-1", revision: 1 }, { unknownSpeaker: "narrator" },
+    ));
+    expect(validateStoryboardJson(jsonText, "chapter-1", "project-1").items).not.toBeNull(); // 前提:确是能过 JSON 校验的输入
+    const saveAgentWorkData = vi.fn();
+    await expect(saveWorkflowNodeDocument({
+      kind: "storyboardTable", text: jsonText, episodeId: "chapter-1", projectId: "project-1",
+      saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan: vi.fn(), source: "canvas",
+    })).rejects.toThrow(/画布文本域只接受分镜表文本/);
+    expect(saveAgentWorkData).not.toHaveBeenCalled();
+    expect(useStudioStore.getState().storyboards).toEqual([]); // replaceStoryboardsForEpisode 零触达
+    // App 的 JSON 模式(jsonMode=canonical;source 缺省=node_editor)零变化:照旧可存
+    const result = await saveWorkflowNodeDocument({
+      kind: "storyboardTable", text: jsonText, episodeId: "chapter-1", projectId: "project-1",
+      saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan: vi.fn(), jsonMode: "canonical",
+    });
+    expect(result.message).toBe("分镜表已保存：1 条分镜");
+    expect(saveAgentWorkData).toHaveBeenCalledTimes(1);
+    expect(useStudioStore.getState().storyboards).toHaveLength(1);
+  });
+
+  it("F-6(1202 晚整改)画布来源的分镜表文本=原文逐字落库;读回基准 D-5(节点现载荷 docText==已存文本)对被接受的输入恒精确", async () => {
+    useStudioStore.setState({ storyboards: [], agentWorkData: [] });
+    const text = `  ${VALID_STORYBOARD_TABLE}\n`; // 带首尾空白:仍须逐字
+    const result = await saveWorkflowNodeDocument({
+      kind: "storyboardTable", text, episodeId: "chapter-1", projectId: "project-1",
+      saveAgentWorkData: useStudioStore.getState().saveAgentWorkData, saveScriptPlan: vi.fn(), source: "canvas",
+    });
+    expect(result.message).toBe("分镜表已保存：1 条分镜");
+    // 节点现载荷 docText(画布 readBack 的取数口,与本断言同源解析)=== 画布已存文本
+    // → 画布 readBackState(精确相等)恒 "match":状态行不再误报「尚未回注」
+    const current = resolveWorkflowNodeDocumentText(useStudioStore.getState(), "storyboardTable", "chapter-1");
+    expect(current).toBe(text);
   });
 });

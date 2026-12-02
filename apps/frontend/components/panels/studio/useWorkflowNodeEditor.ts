@@ -31,6 +31,7 @@ import type {
  *  canvas=画布内编辑浮层(1201 第三期 T3,经桥动作 stage-doc-save 进宿主)。 */
 export type WorkflowNodeDocumentSaveSource = "node_editor" | "canvas";
 
+
 /**
  * 三型可写文档的保存管线(1201 第三期 T3 抽出;App 编辑浮层与画布内编辑共用一份——
  * 审计/校验不变式不复制,R-B 根修不叠层):
@@ -39,7 +40,8 @@ export type WorkflowNodeDocumentSaveSource = "node_editor" | "canvas";
  *                    与 App 面同源)→ parseDirectorPlan → saveAgentWorkData("directorPlan")
  *                    + saveScriptPlan
  *   storyboardTable→ validateStoryboardJson / parseStoryboardTable 校验不过禁存
- *                    (canonical JSON 模式=Remotion 分镜源数据,不可存)
+ *                    (canonical JSON 模式=Remotion 分镜源数据,不可存);画布来源的 JSON
+ *                    输入=可读拒绝零写(F-6,1202 晚整改;D-8)
  * 成功回 {message}(=App 面 toast 文案);失败抛 Error(message 可直接回显)。本函数零
  * toast、零 React 状态:调用方决定怎么呈现(App 面 toast+关编辑器;画布面回显状态行)。
  */
@@ -125,6 +127,15 @@ export async function saveWorkflowNodeDocument(input: {
   if (kind === "storyboardTable") {
     const jsonResult = validateStoryboardJson(text, episodeId, projectId);
     if (jsonResult.items) {
+      // F-6(1202 晚整改;主会话代裁 D-8 备选 α):画布来源的 JSON 输入=可读拒绝、零写。此分支
+      // 落库的是重新序列化后的分镜表文本,画布读回校验(节点现载荷 docText==已存文本,基准
+      // D-5)对它恒 mismatch——状态行恒报「尚未回注」=误报。拒绝原因经动作结果环原样回显画布
+      // (状态行「保存被拒：…」);App 的 JSON(Remotion 分镜源数据)模式不变。
+      if (source === "canvas") {
+        throw new Error("画布文本域只接受分镜表文本（与 App 工作台节点「编辑」浮层同一格式），"
+          + "不接受 JSON（Remotion 分镜源数据）：JSON 保存的是重新序列化后的分镜表，画布读回校验对它恒不一致。"
+          + "请粘贴分镜表文本保存；分镜 JSON 不在画布改");
+      }
       saveAgentWorkData(
         "storyboardTable",
         serializeStoryboardTable(jsonResult.items),

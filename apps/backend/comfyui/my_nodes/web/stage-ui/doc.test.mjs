@@ -180,4 +180,11 @@ test("F-2(1202 晚整改)文档保存回执对号: 保存经 detail.js 的对号
   // 超时=如实「结果未知」(不冒充已保存);被拒/超时都 return false(不前移基线、不关层)
   assert.match(save, /结果未知/);
   assert.match(save, /if \(!outcome\.submitted\) return false;/);
+  // F-6(1202 晚整改;备选 α,主会话代裁 D-8):宿主拒绝(审计/校验不过、画布 JSON 输入)的回执=
+  // 状态行「保存被拒：…」并 return false——在基线前移与读回校验之前(被拒的保存不进读回,
+  // 不会误报「尚未回注」);被接受的输入才进读回,读回对它恒精确
+  const refuseAt = save.indexOf("setStatus(`保存被拒：");
+  const readBackAt = save.indexOf("verifyReadBack(text)");
+  assert.ok(refuseAt >= 0 && readBackAt > refuseAt, "拒绝分支须在读回校验之前");
+  assert.match(save, /if \(!receipt\.ok\) \{\s*setStatus\(`保存被拒：\$\{receipt\.message \|\| "未知原因"\}`, "error"\);\s*return false;\s*\}/);
 });
