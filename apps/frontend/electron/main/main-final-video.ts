@@ -46,7 +46,7 @@ export interface FinalVideoStashVersion {
   url: string;
   /** 显示名(文件名;remotion 单槽件附「当前槽」说明) */
   label: string;
-  /** 文件 mtime(ms) */
+  /** 文件 mtime(整数毫秒;sidecar 校验器要求非负整数——宿主侧 statServable 取整,不许放松校验) */
   mtime: number;
   /** 文件字节数 */
   size: number;
@@ -172,13 +172,17 @@ export function collectFinalVideoCandidates(
   return candidates;
 }
 
-/** fail-closed 取数(与 media-bridge-session.assertServableFile 同口径):不是文件/空/不可读→null */
+/** fail-closed 取数(与 media-bridge-session.assertServableFile 同口径):不是文件/空/不可读→null。
+ *  mtime 取整为整数毫秒(F-1,1202 晚整改):fs 的 mtimeMs 带亚毫秒小数(1202 真机实文件
+ *  1796175889398.1418),原样 JSON 发出=浮点,sidecar 成片清单校验器要求非负整数毫秒 →
+ *  POST /comfy/bridge/final-video 400、画布内预看成片打不开(AC-R8-1…5 未过的根因)。
+ *  在入口处取整:版本清单模型与发出的载荷同源同为整数(排序同毫秒件按路径定序,结果仍确定)。 */
 function statServable(absolutePath: string): { mtimeMs: number; size: number } | null {
   try {
     const stat = fs.statSync(absolutePath);
     if (!stat.isFile() || stat.size <= 0) return null;
     fs.accessSync(absolutePath, fs.constants.R_OK);
-    return { mtimeMs: stat.mtimeMs, size: stat.size };
+    return { mtimeMs: Math.round(stat.mtimeMs), size: stat.size };
   } catch {
     return null;
   }

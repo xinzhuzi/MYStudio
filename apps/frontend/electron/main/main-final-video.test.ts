@@ -12,11 +12,15 @@
  *  - 再开一次=先吊销上一个会话(旧 URL 失效;同时只有一个活的);
  *  - App 退出 dispose 收口;
  *  - 全程零写:打开前后 exports/ 文件清单+mtime、job 记录内容逐字不变。
+ *  - F-1(1202 晚整改)跨语言契约:宿主真 POST 体喂真 Python 校验器(bridge_actions.
+ *    stash_final_video 子进程),真机实文件形状(浮点 mtime)须被受理——见下方 sidecarFetch。
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { MediaBridgeServer } from "@rendering/plugins/remotion/media-bridge/media-bridge-server";
 import {
   bindFinalVideoRuntime,
@@ -42,6 +46,63 @@ function fakeFetch(input: string | URL | Request, init?: RequestInit): Promise<R
     expect((init.headers as Record<string, string>)["X-Manying-Image-Token"]).toBe("control-token-test");
     pushes.push(JSON.parse(String(init.body)) as FinalVideoStashPayload);
     return Promise.resolve(new Response(JSON.stringify({ stashed: true }), { status: 200 }));
+  }
+  throw new Error(`测试不该发别的请求: ${url}`);
+}
+
+// ── F-1(1202 晚整改)跨语言契约:真宿主载荷喂真 sidecar 校验器 ─────────────────
+// 1202 真机未过根因:宿主 statServable 回的 fs.StatStats.mtimeMs 带亚毫秒小数(实文件
+// 1796175889398.1418),原样 JSON 发出=浮点;sidecar bridge_actions._validate_final_video
+// 要求整数毫秒 → POST /comfy/bridge/final-video 400。此前两边各写各的手写夹具(本件
+// writeVideo 落整秒 mtime=整数值;test_bridge_actions.py 手写 1761900000000),谁都没量到
+// 接缝(错题集 TOOL-20/27:手写回执=假绿)。本段把宿主真 POST 体(真 fs.stat → 真编排 →
+// 真 JSON.stringify)原样喂真 Python 校验器:子进程跑的就是 sidecar 路由那一行的全部逻辑
+// (json.loads 体 → bridge_actions.stash_final_video;ValueError=路由回 400)。
+// 载荷禁手写:只许由 handleFinalVideoOpen 对真文件产出。
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const BACKEND_ROOT = path.resolve(HERE, "../../../backend");
+const PYTHON = process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3");
+const SIDECAR_VALIDATOR = [
+  "import json, sys",
+  "sys.path.insert(0, sys.argv[1])",
+  "from comfyui import bridge_actions",
+  "bridge_actions.reset_for_tests()",
+  "payload = json.loads(sys.stdin.buffer.read().decode('utf-8'))",
+  "try:",
+  "    bridge_actions.stash_final_video(payload)",
+  "except ValueError as exc:",
+  "    print('REJECT ' + str(exc))",
+  "    sys.exit(3)",
+  "print('ACCEPT')",
+].join("\n");
+
+interface SidecarVerdict { status: 200 | 400; detail: string }
+let verdicts: SidecarVerdict[] = [];
+
+/** 宿主 POST 体(原样字节)→ 真 sidecar 校验器裁决:退出 0=受理(200)/3=拒收(400+原因) */
+function sidecarVerdict(body: string): SidecarVerdict {
+  const run = spawnSync(PYTHON, ["-c", SIDECAR_VALIDATOR, BACKEND_ROOT], {
+    input: body, encoding: "utf8", timeout: 30_000,
+  });
+  // 校验器起不来=契约量不了,一律红(不 skip 判绿)
+  if (run.error) throw new Error(`真 sidecar 校验器(${PYTHON})起不来,跨语言契约无法量:${run.error.message}`);
+  if (run.status === 0) return { status: 200, detail: String(run.stdout).trim() };
+  if (run.status === 3) return { status: 400, detail: String(run.stdout).trim() };
+  throw new Error(`真 sidecar 校验器异常退出(exit ${run.status}):${run.stderr || run.stdout}`);
+}
+
+/** 假 fetch 的「真 sidecar」版:载荷照记,回码由真 Python 校验器裁决(拒收=400,同真路由) */
+function sidecarFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const url = String(input);
+  if (url.endsWith("/comfy/bridge/final-video") && init?.method === "POST") {
+    expect((init.headers as Record<string, string>)["X-Manying-Image-Token"]).toBe("control-token-test");
+    const body = String(init.body);
+    pushes.push(JSON.parse(body) as FinalVideoStashPayload);
+    const verdict = sidecarVerdict(body);
+    verdicts.push(verdict);
+    return Promise.resolve(new Response(JSON.stringify(verdict.status === 200
+      ? { stashed: true }
+      : { error: { message: verdict.detail, code: "bridge-final-video-invalid" } }), { status: verdict.status }));
   }
   throw new Error(`测试不该发别的请求: ${url}`);
 }
@@ -106,6 +167,7 @@ beforeEach(() => {
   projectRoot = path.join(dataRoot, "_p", PROJECT_ID);
   fs.mkdirSync(projectRoot, { recursive: true });
   pushes = [];
+  verdicts = [];
   media = new MediaBridgeServer();
   bindFinalVideoRuntime({
     media,
@@ -264,5 +326,58 @@ describe("handleFinalVideoOpen(预看成片宿主半边)", () => {
 
   it("章 id 带路径分隔符=拒(不拿它拼目录)", async () => {
     await expect(handleFinalVideoOpen(PROJECT_ID, "../etc", "req-9")).rejects.toThrow(/章/);
+  });
+});
+
+describe("F-1 跨语言契约:真宿主载荷(真 fs.stat)喂真 sidecar 校验器(bridge_actions.stash_final_video)", () => {
+  /** 装配「真 sidecar」版 fetch:载荷由宿主真路径产出,受理与否由真 Python 校验器裁决 */
+  function bindSidecarBackedRuntime() {
+    resetFinalVideoRuntimeForTests();
+    bindFinalVideoRuntime({
+      media, getControlToken: () => "control-token-test", baseUrl: "http://127.0.0.1:17595",
+      getDataDir: () => dataRoot, fetch: sidecarFetch as unknown as typeof fetch,
+    });
+  }
+
+  it("真机实文件形状(mtime 带亚毫秒小数):宿主首推被真校验器受理,mtime 为整数毫秒,不重推失败暂存", async () => {
+    // 1202 真机读数:实文件 mtimeMs=1796175889398.1418(浮点)。显式落同形 mtime,并先证
+    // 真 fs.stat 给的确实是浮点——本件其余例的 writeVideo 落整秒 mtime(=整数值,JSON 出来
+    // 就是整数),恰好测不到这条接缝
+    const video = writeVideo("exports/chapter-001/real-mtime.mp4", 1796175889.3981418);
+    const realMtime = fs.statSync(video).mtimeMs;
+    expect(Number.isInteger(realMtime), "前置:真 fs.stat 的 mtimeMs 须带亚毫秒小数(否则本例量不到浮点路径)").toBe(false);
+    bindSidecarBackedRuntime();
+
+    const reply = await handleFinalVideoOpen(PROJECT_ID, EPISODE, "req-xlang-1");
+
+    expect(verdicts[0], "宿主首推须被真 sidecar 校验器受理").toEqual({ status: 200, detail: "ACCEPT" });
+    expect(pushes, "首推受理=没有第二次「失败暂存」推送").toHaveLength(1);
+    expect(reply).toEqual({ ok: true, message: "" });
+    const [version] = versionsOf(pushes[0]!);
+    expect(Number.isInteger(version!.mtime)).toBe(true);
+    expect(version!.mtime).toBe(Math.round(realMtime));
+  });
+
+  it("自然写入的文件(不设 mtime):发出的 mtime 恒为整数毫秒且=真 stat 取整,真校验器受理", async () => {
+    const video = path.join(projectRoot, "exports", EPISODE, "natural.mp4");
+    fs.mkdirSync(path.dirname(video), { recursive: true });
+    fs.writeFileSync(video, Buffer.alloc(4096, 1));
+    const realMtime = fs.statSync(video).mtimeMs;
+    bindSidecarBackedRuntime();
+
+    await handleFinalVideoOpen(PROJECT_ID, EPISODE, "req-xlang-2");
+
+    expect(verdicts).toEqual([{ status: 200, detail: "ACCEPT" }]);
+    expect(pushes).toHaveLength(1);
+    expect(versionsOf(pushes[0]!)[0]!.mtime).toBe(Math.round(realMtime));
+  });
+
+  it("读不到成片的失败暂存同样过真校验器(失败如实到页面,不被 400 吞成页面超时)", async () => {
+    bindSidecarBackedRuntime();
+    const reply = await handleFinalVideoOpen(PROJECT_ID, EPISODE, "req-xlang-3");
+    expect(verdicts).toEqual([{ status: 200, detail: "ACCEPT" }]);
+    expect(pushes).toHaveLength(1);
+    expect(reply.ok).toBe(false);
+    expect(failedOf(pushes[0]!).message).toContain("尚无可播放的成片");
   });
 });
