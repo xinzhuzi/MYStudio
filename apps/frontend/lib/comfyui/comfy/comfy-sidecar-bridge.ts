@@ -634,6 +634,9 @@ export type BridgeLastAction = {
   ok: boolean;
   message: string;
   at: number;
+  /** 对号键=动作 note(F-2,1202 晚整改;D-7):人审/文档保存=暂存 saveId,以及画布来源的拒绝原因等
+   *  附注——宿主环项透传,经动作结果环原样回显画布,画布侧据此把回执对回自己那一次提交。 */
+  note?: string;
   originProjectId?: string;
   originEpisodeId?: string;
 };

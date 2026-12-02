@@ -282,9 +282,8 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
         const ring = lastActionsRef.current;
         // 1202 晚整改 F-2(主会话代裁 D-7):回执带对号键=动作 note(人审/文档保存=暂存 saveId),
         // 画布侧据此把回执对回自己那一次提交(此前只按 kind+时刻认领,连审两镜会串台)。
-        // note 是既有共享类型 BridgeLastAction 之外的附加键(该类型件不在放行范围):就地以交叉类型
-        // 声明,零 as 断言;HTTP 推送原样透传整项(comfy-sidecar-bridge pushBridgeStoryboards)。
-        const entry: BridgeLastAction & { note?: string } = {
+        // HTTP 推送原样透传整项(comfy-sidecar-bridge pushBridgeStoryboards)。
+        const entry: BridgeLastAction = {
           kind: item.kind,
           ok,
           message,
