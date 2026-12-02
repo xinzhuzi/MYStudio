@@ -22,6 +22,7 @@
  * - 消息协议(与页面约定;本阶段只立宿主侧,页面侧随 P3 接上):
  *     页面 → 宿主 {source:"manying-workbench-page", type:"dirty", dirty:boolean}
  *                   {source:"manying-workbench-page", type:"saved", requestId, ok, error?}
+ *                     (存盘回执;空态没有工程可存时,页面也用它对导出触发的存盘请求即时回绝)
  *                   {source:"manying-workbench-page", type:"close-request"}
  *     宿主 → 页面 {source:"manying-workbench-host", type:"save-requested", requestId, exportAfterSave?:true}
  *                   {source:"manying-workbench-host", type:"context", context}
@@ -31,10 +32,14 @@
  *   只认本工作台 iframe 窗口发来的、来源标记对得上的已知类型消息(页面 → 宿主方向恒五型;
  *   宿主 → 页面的类型从页面方向发来一律不认,见 readPageMessage)。
  * - 第四期 P4 导出(通道 b):壳栏「导出成片」先走 P3 存盘管线(save-requested 带
- *   exportAfterSave,页面按原 requestId 回 SAVE;页面侧零改动),存盘回执 ok 后发
- *   workbench-export 动作(note=saveId,宿主读存盘工程+前置清单+持久队列),再轮询
- *   上下文端点把导出状态 {state,progress,message,finalPath} 以 export-status 消息
- *   转给页面(页面零 fetch;终态 toast 收口)。
+ *   exportAfterSave,页面按原 requestId 回 SAVE),存盘回执 ok 后发 workbench-export
+ *   动作(note=saveId,宿主读存盘工程+前置清单+持久队列),再轮询上下文端点把导出状态
+ *   {state,progress,message,finalPath} 以 export-status 消息转给页面(页面零 fetch;终态 toast 收口)。
+ * - 导出键随打开结果翻态(1202 第六轮 C,第六轮验收 §13.7/§13.11 C):上下文送达前 /
+ *   打开被拒或失败 / 缺项目章标识 = 禁用(title 说明何时可导出)。此前可读拒空态下导出键
+ *   照样可点,点了只发一个注定无人应的存盘请求,等满存盘窗口(15s)才报「未响应」——与页面
+ *   已写明的拒因不呼应。两头修:拒答态点键(程序触发)立即一句可读提示,不发存盘请求;
+ *   空态没有工程时页面即时回绝(saved ok:false),宿主立即提示并撤计时器。
  * - 键盘:iframe 内的按键不会冒泡到父文档——焦点在工作台里时画布快捷键本就不触发;
  *   焦点回到父页而浮层仍开着时的画布快捷键属真机点验项(AC-P2),本件不做拦断。
  * - open 的结果通道(1201 评审修订 P0):workbench-open 动作 POST /comfy/bridge/actions 回的是
@@ -88,6 +93,16 @@ export const WORKBENCH_MESSAGES = Object.freeze({
 export const EXPORT_TERMINAL_STATES = Object.freeze(new Set(["precheck-failed", "succeeded", "failed", "rejected"]));
 /** 壳栏导出入口文案 */
 export const WORKBENCH_EXPORT_BUTTON_LABEL = "导出成片";
+/** 导出键说明,随打开结果翻态(禁用不是只有属性:title 说清何时可导出、为何不可):
+ *  waiting=上下文送达前;ready=上下文已送达;blocked=打开被拒或失败;no-origin=缺项目/章标识 */
+export const WORKBENCH_EXPORT_TITLES = Object.freeze({
+  ready: "先存盘再导出:前置清单全过才入持久队列",
+  waiting: "本章工作台载入后可导出成片",
+  blocked: "本章工作台未能打开,没有可导出的工程(原因见工作台内说明)",
+  "no-origin": "缺少项目/章节标识,无法导出",
+});
+/** 拒答态点导出键(程序触发;禁用键用户点不动)的即时提示:一句指路,不重复页面里的多行清单 */
+export const WORKBENCH_EXPORT_BLOCKED_TOAST = "导出未开始:本章工作台未能打开,没有可导出的工程(原因见工作台内说明)";
 
 /** P3 上下文轮询:open 动作送达宿主到上下文暂存就绪有延迟,404 重试窗口 */
 export const CONTEXT_POLL_TIMEOUT_MS = 15000;
@@ -307,6 +322,7 @@ const GUARD_STYLES = `
 .ov-wb-actions button{pointer-events:auto;cursor:pointer;font-weight:600;font-size:var(--my-fs-secondary);font-family:inherit;
   padding:4px 12px;border-radius:7px;color:#9ec5fe;background:rgba(110,168,254,.13);border:1px solid rgba(110,168,254,.4);}
 .ov-wb-actions button:hover{background:rgba(110,168,254,.22);}
+.ov-wb-actions button:disabled{cursor:not-allowed;opacity:.45;background:rgba(110,168,254,.06);border-color:rgba(110,168,254,.2);}
 `;
 
 function ensureStyles(doc) {
@@ -489,7 +505,22 @@ export function createWorkbenchHost(deps) {
 
     // ── P4 导出(通道 b):壳栏「导出成片」→ 存盘管线 → workbench-export ──────
     const newRequestId = deps.newRequestId ?? defaultNewRequestId;
-    const pendingExportRequestIds = new Set(); // 导出触发的存盘请求(按 requestId 认领)
+    // 导出触发的存盘请求:requestId → 存盘窗口计时器(页面回 SAVE / 即时回绝 / 超时,任一先到即认领撤计时器)
+    const pendingExportRequests = new Map();
+    const claimExportRequest = (requestId) => {
+      const timer = pendingExportRequests.get(requestId);
+      if (!pendingExportRequests.delete(requestId)) return false;
+      timers.clear(timer);
+      return true;
+    };
+    // 导出键随打开结果翻态(1202 第六轮 C):上下文送达前 / 打开被拒或失败 / 缺项目章标识 = 禁用
+    let exportState = projectId && episodeId ? "waiting" : "no-origin";
+    let exportButton = null;
+    const syncExportButton = () => {
+      if (!exportButton) return;
+      exportButton.disabled = exportState !== "ready";
+      exportButton.setAttribute("title", WORKBENCH_EXPORT_TITLES[exportState]);
+    };
     const postSavedToPage = (requestId, ok, message) => {
       try {
         iframe.contentWindow?.postMessage(
@@ -531,8 +562,12 @@ export function createWorkbenchHost(deps) {
         toast("缺少项目/章节标识,无法导出", "error");
         return;
       }
+      if (exportState === "blocked") {
+        // 拒答态(可读拒清单已在页面空态):立即一句指路——不发注定无人应的存盘请求、不挂计时器
+        toast(WORKBENCH_EXPORT_BLOCKED_TOAST, "error");
+        return;
+      }
       const requestId = newRequestId();
-      pendingExportRequestIds.add(requestId);
       let posted = false;
       try {
         iframe.contentWindow?.postMessage(
@@ -542,16 +577,15 @@ export function createWorkbenchHost(deps) {
         posted = true;
       } catch (error) { /* 页面窗口不可用 */ }
       if (!posted) {
-        pendingExportRequestIds.delete(requestId);
         toast("工作台页面未就绪,无法导出", "error");
         return;
       }
-      // 页面未在存盘窗口内回 SAVE(如空态没有可导出的工程):报可读超时,不静默
-      timers.set(() => {
+      // 兜底:页面在存盘窗口内既不回 SAVE 也不回绝(空态下页面本应即时回绝,1202 第六轮 C)→ 到点报可读超时,不静默
+      pendingExportRequests.set(requestId, timers.set(() => {
         if (!current) return;
-        if (!pendingExportRequestIds.delete(requestId)) return;
+        if (!claimExportRequest(requestId)) return;
         toast("工作台未响应导出存盘请求(没有可导出的工程?)", "error");
-      }, Number(deps.saveTimeoutMs) > 0 ? Number(deps.saveTimeoutMs) : DEFAULT_SAVE_TIMEOUT_MS);
+      }, Number(deps.saveTimeoutMs) > 0 ? Number(deps.saveTimeoutMs) : DEFAULT_SAVE_TIMEOUT_MS));
     };
 
     // 就绪握手状态(1201 P6 第四轮定谳):页面回声 ready 前到达的宿主投递挂起于此
@@ -566,10 +600,16 @@ export function createWorkbenchHost(deps) {
       try { post(); } catch (error) { /* stub 容错 */ }
     };
     const deliverContextWhenReady = (context) => deliverWhenReady(() => {
-      iframe.contentWindow?.postMessage(
-        { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.CONTEXT, context },
-        targetOrigin(),
-      );
+      try {
+        iframe.contentWindow?.postMessage(
+          { source: WORKBENCH_MESSAGES.HOST_SOURCE, type: WORKBENCH_MESSAGES.CONTEXT, context },
+          targetOrigin(),
+        );
+      } finally {
+        // 上下文已交页面(页面自此刻起才有工程,导出才有物可存):导出键启用。就绪握手前不启用——
+        // 那时投递挂起,点键发出的存盘请求会落在页面监听挂上之前而丢。
+        exportState = "ready"; syncExportButton();
+      }
     });
     /** 打开失败说明 → 页面空态(1201 U-P6-1(a) 呈现层):与上下文同一就绪握手口 */
     const deliverOpenFailedWhenReady = (message) => deliverWhenReady(() => {
@@ -591,14 +631,23 @@ export function createWorkbenchHost(deps) {
         }
       }
       else if (message.type === WORKBENCH_MESSAGES.DIRTY) guard.setDirty(message.dirty);
-      else if (message.type === WORKBENCH_MESSAGES.SAVED) guard.handleSaved(message);
+      else if (message.type === WORKBENCH_MESSAGES.SAVED) {
+        // 导出触发的存盘被页面即时回绝(空态没有工程,页面回 saved ok:false):立即给可读提示、
+        // 撤计时器,不再等满存盘窗口才报「未响应」(1202 第六轮 C)。别的 requestId 仍走关闭守卫。
+        if (message.ok !== true && pendingExportRequests.has(message.requestId)) {
+          claimExportRequest(message.requestId);
+          toast(`导出未开始:${message.error || "工作台没有可导出的工程"}`, "error");
+          return;
+        }
+        guard.handleSaved(message);
+      }
       else if (message.type === WORKBENCH_MESSAGES.CLOSE_REQUEST) close();
       else if (message.type === WORKBENCH_MESSAGES.SAVE) {
         // P3 存盘:工程体经文件暂存路由(≤2MiB,绝不截断)+ workbench-save 动作;
         // 回执 postMessage 回页面。打开零写入纪律不破:写只发生在宿主互斥锁段。
         // P4 导出附带:壳「导出成片」触发的存盘(save-requested 带 exportAfterSave,
         // 按 requestId 认领)在回执 ok 后接 workbench-export 动作(note=saveId)。
-        const exportAfterSave = pendingExportRequestIds.delete(message.requestId);
+        const exportAfterSave = claimExportRequest(message.requestId);
         bridge.saveProject(projectId, episodeId, message.project)
           .then(async (reply) => {
             postSavedToPage(message.requestId, reply.ok, reply.message);
@@ -627,10 +676,13 @@ export function createWorkbenchHost(deps) {
             // 提示条只留一句指路——12px 右下条装不下逐条清单、3.6s 即逝
             deliverOpenFailedWhenReady(failed);
             toast("工作台未能打开:原因见工作台内说明", "error");
+            // 没有可导出的工程:导出键保持禁用并指路(点键兜底见 requestExportSave)
+            exportState = "blocked"; syncExportButton();
             return;
           }
           // P6 第四轮定谳(1201 §11):页面在 useEffect 里才挂监听,重开时结果 t+10ms 即到会
           // 落在监听之前而丢。就绪握手:页面回声 ready 后才投;结果先到则挂起待 ready。
+          // (导出键在投递成功那一刻启用,见 deliverContextWhenReady)
           deliverContextWhenReady(stash);
         } catch (error) {
           // 宿主侧打开失败的其它形态(动作提交失败/取结果超时/HTTP 错):同一说明面——
@@ -638,6 +690,7 @@ export function createWorkbenchHost(deps) {
           const message = `工作台上下文就绪失败(${error?.message || error})`;
           deliverOpenFailedWhenReady(message);
           toast(message, "error");
+          exportState = "blocked"; syncExportButton();
         }
       })();
     }
@@ -663,19 +716,21 @@ export function createWorkbenchHost(deps) {
       },
     });
     current.body = handle.body;
-    // P4 导出入口:壳栏「导出成片」(先存盘再走前置清单入持久队列;头部协议注)
+    // P4 导出入口:壳栏「导出成片」(先存盘再走前置清单入持久队列;头部协议注)。
+    // 建出来即按本次打开的翻态定禁用与 title(上下文送达前/拒答/缺章标识=禁用)。
     try {
       exportBar = doc.createElement("div");
       exportBar.className = "ov-wb-actions";
-      const exportButton = doc.createElement("button");
-      exportButton.type = "button";
-      exportButton.className = "ov-wb-export";
-      exportButton.textContent = WORKBENCH_EXPORT_BUTTON_LABEL;
-      exportButton.setAttribute("title", "先存盘再导出:前置清单全过才入持久队列");
-      exportButton.addEventListener("click", () => requestExportSave());
-      exportBar.append(exportButton);
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.className = "ov-wb-export";
+      button.textContent = WORKBENCH_EXPORT_BUTTON_LABEL;
+      button.addEventListener("click", () => requestExportSave());
+      exportBar.append(button);
       handle.body.append(exportBar);
       current.exportBar = exportBar;
+      exportButton = button;
+      syncExportButton();
     } catch (error) { /* stub 容错:导出入口摆不出来不拦承载 */ }
     try { iframe.focus(); } catch (error) { /* stub 容错 */ }
     return true;

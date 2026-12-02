@@ -4,7 +4,9 @@
  * 页面零网络动作(P0 过桥纪律):素材/工程体全部经 postMessage 交给宿主 loader,
  * loader 用 bridgeFetch/可等待动作提交走 sidecar 与宿主。页面自身只做:
  *  - 收 CONTEXT:章节工程(EditingProjectV1 JSON)前向翻译为工作台工程并载入;
- *  - 收 SAVE_REQUESTED(脏数据守卫)/用户保存 → 发 SAVE(工作台工程 JSON);
+ *  - 收 SAVE_REQUESTED(脏数据守卫/导出前置)/用户保存 → 发 SAVE(工作台工程 JSON);
+ *  - 空态没有工程可存(1202 第六轮 C)→ 发 SAVED ok:false 即时回绝:此前不回话,宿主
+ *    (loader)要等满存盘窗口(15s)才报「未响应导出存盘请求」;
  *  - 收 SAVED:回执转 UI 状态;
  *  - 发 DIRTY:工程被编辑后通知宿主守卫。
  *
@@ -37,6 +39,8 @@ export type ContextHandler = (context: ChapterContext) => void;
 export type SavedHandler = (reply: { requestId: string; ok: boolean; message: string }) => void;
 /** 打开失败说明(宿主可读拒清单 / 取上下文失败 / 前向不可译的拒因;原文多行) */
 export type OpenFailedHandler = (failure: { message: string }) => void;
+/** 空态没有工程可存时,对宿主存盘请求的即时回绝原因。宿主提示条是中文面(宿主应用行文恒为中文),这里恒给中文。 */
+export const SAVE_DECLINED_NO_PROJECT = "本章工作台未载入工程,没有可导出的内容";
 
 function isChapterContext(value: unknown): value is WorkbenchChapterContext {
   if (!value || typeof value !== "object") return false;
@@ -61,6 +65,8 @@ export function attachPageBridge(handlers: {
   detach: () => void;
   sendDirty: (dirty: boolean) => void;
   sendSave: (requestId: string, project: ProjectData) => void;
+  /** 空态没有工程可存:即时回绝(saved ok:false + 原因),不让宿主等满存盘窗口才报「未响应」 */
+  sendSaveDeclined: (requestId: string, reason: string) => void;
 } {
   const onMessage = (event: MessageEvent) => {
     const data = event.data as { source?: unknown; type?: unknown } | null;
@@ -119,6 +125,10 @@ export function attachPageBridge(handlers: {
     },
     sendSave: (requestId: string, project: ProjectData) => {
       parentWindow?.postMessage({ source: PAGE_SOURCE, type: "save", requestId, project }, "*");
+    },
+    // 复用页面→宿主的 saved 回执(宿主 loader 既有读口:readPageMessage SAVED),不新增消息类型
+    sendSaveDeclined: (requestId: string, reason: string) => {
+      parentWindow?.postMessage({ source: PAGE_SOURCE, type: "saved", requestId, ok: false, error: reason }, "*");
     },
   };
 }

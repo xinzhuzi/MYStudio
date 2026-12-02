@@ -16,8 +16,12 @@
  *  P2 来源标记不对 / 非对象 / 缺 message:不认,不伪造说明
  *  P3 铁律三(不可译不静默丢):context 前向被拒 → 不抛、不半开,拒因经 onOpenFailed 透出
  *  P4 说明之后收到可译上下文:照常载入;detach 后不再受理
+ *  P5 桥留「即时回绝」口 sendSaveDeclined(空态没有工程可存时用):回 saved ok:false + requestId + 原因
  *  R1(1201 评审修订)渲染级:真渲染 App,派发 open-failed → 空态 pre 逐字含换行与「处置:」、
  *     隐去「请从节点打开」句、零浏览器存储写、无编辑面(此前只有源码正则钉)
+ *  R2(1202 第六轮 C)拒答态标题=中文可读标题(与宿主行文同语),不再是英文「No chapter loaded」
+ *  R3(1202 第六轮 C)空态下宿主请求存盘(导出前置)→ 页面即时回绝,不发 save、不让宿主等满 15s;
+ *     之后收到可译上下文再请求存盘则照常回 save
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { attachPageBridge, HOST_SOURCE, PAGE_SOURCE } from "../../../../workbench-shotcraft/src/bridge";
@@ -42,6 +46,20 @@ const REJECT_MESSAGE = [
 ].join("\n");
 
 const hostSays = (data: unknown) => window.dispatchEvent(new MessageEvent("message", { data }));
+
+/** jsdom 里 window.parent === window,桥因此没有可发的父窗口;换成带 postMessage 桩的父窗口,用完还原。 */
+const stubParentWindow = () => {
+  const own = Object.getOwnPropertyDescriptor(window, "parent");
+  const parent = { postMessage: vi.fn() };
+  Object.defineProperty(window, "parent", { value: parent, configurable: true, writable: true });
+  return {
+    parent,
+    restore: () => {
+      if (own) Object.defineProperty(window, "parent", own);
+      else delete (window as { parent?: unknown }).parent;
+    },
+  };
+};
 
 /** 最小章节上下文:一条片段;kind 决定可译与否(白名单空 → 带素材路径的片段不可译) */
 const contextWith = (source: Record<string, unknown>) => ({
@@ -153,6 +171,26 @@ describe("页面桥·打开失败说明面(1201 U-P6-1(a) 呈现层)", () => {
     hostSays({ source: HOST_SOURCE, type: "open-failed", message: "迟到的说明" });
     expect(handlers.onOpenFailed).toHaveBeenCalledTimes(1);
   });
+
+  it("P5 桥留即时回绝口 sendSaveDeclined:回 saved ok:false + requestId + 原因到父窗口(空态没有工程可存时不静默)", () => {
+    const { parent, restore } = stubParentWindow();
+    try {
+      const bridge = attachPageBridge({
+        onContext: vi.fn(),
+        onSaved: vi.fn(),
+        onSaveRequested: vi.fn(),
+        onOpenFailed: vi.fn(),
+      });
+      bridge.sendSaveDeclined("exp-1", "本章工作台未载入工程,没有可导出的内容");
+      expect(parent.postMessage).toHaveBeenCalledWith(
+        { source: PAGE_SOURCE, type: "saved", requestId: "exp-1", ok: false, error: "本章工作台未载入工程,没有可导出的内容" },
+        "*",
+      );
+      bridge.detach();
+    } finally {
+      restore();
+    }
+  });
 });
 
 describe("页面空态·渲染级(1201 评审修订:真渲染 App,补源码正则钉不到的 DOM 事实)", () => {
@@ -187,8 +225,9 @@ describe("页面空态·渲染级(1201 评审修订:真渲染 App,补源码正�
       expect(pre?.textContent).toContain("\n  · sb-chapter-001-001(video;盘上不存在)");
       expect(pre?.textContent).toContain("处置:在产品里重跑本章分镜渲染队列补齐 slot 输出");
       const empty = container.querySelector(".empty-state");
-      // 标题仍在;有说明时隐去「请从节点打开」句;铁律一提示仍在
-      expect(empty?.textContent).toContain("No chapter loaded");
+      // 拒答态标题=中文可读标题(第六轮 C:此前仍是英文「No chapter loaded」,与中文清单混排)
+      expect(empty?.querySelector(".empty-title")?.textContent).toBe("本章工作台未能打开");
+      // 有说明时隐去「请从节点打开」句;铁律一提示仍在
       expect(empty?.textContent).not.toContain(EMPTY_BODY);
       expect(empty?.textContent).toContain("never saves chapter data to the browser");
       // 无数据不开演示:空态没有任何编辑面
@@ -201,6 +240,85 @@ describe("页面空态·渲染级(1201 评审修订:真渲染 App,补源码正�
         root.unmount();
       });
       setItem.mockRestore();
+      container.remove();
+    }
+  });
+
+  it("R2 拒答态标题=中文可读标题(与宿主的中文清单同语),不再是英文「No chapter loaded」;默认空态与说明之后载入上下文时标题照旧走界面语言", async () => {
+    localStorage.clear();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(createElement(App));
+      });
+      const title = () => container.querySelector(".empty-title")?.textContent;
+      // 默认空态(没有打开失败说明):标题照旧(界面语言,默认英文)
+      expect(title()).toBe("No chapter loaded");
+      await act(async () => {
+        hostSays({ source: HOST_SOURCE, type: "open-failed", message: REJECT_MESSAGE });
+      });
+      expect(title()).toBe("本章工作台未能打开");
+      expect(container.querySelector(".empty-state")?.textContent).not.toContain("No chapter loaded");
+      expect(setItem).not.toHaveBeenCalled();
+      expect(localStorage.length).toBe(0);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      setItem.mockRestore();
+      container.remove();
+    }
+  });
+
+  it("R3 空态下宿主请求存盘(导出前置)→ 页面即时回绝 saved ok:false(带 requestId 与原因),不发 save;之后收到可译上下文再请求存盘则照常回 save;零浏览器存储写", async () => {
+    localStorage.clear();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const { parent, restore: restoreParent } = stubParentWindow();
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const posted = (type: string) => parent.postMessage.mock.calls.map(([data]) => data as { type?: string }).filter((data) => data?.type === type);
+    try {
+      await act(async () => {
+        root.render(createElement(App));
+      });
+      parent.postMessage.mockClear();
+      await act(async () => {
+        hostSays({ source: HOST_SOURCE, type: "save-requested", requestId: "exp-1", exportAfterSave: true });
+      });
+      // 即时回绝:消息当场发出(此前不回话,宿主要等满 15s 存盘窗口才报「未响应」)
+      expect(posted("saved")).toEqual([
+        { source: PAGE_SOURCE, type: "saved", requestId: "exp-1", ok: false, error: "本章工作台未载入工程,没有可导出的内容" },
+      ]);
+      expect(posted("save")).toEqual([]);
+      // 空态没有可存的工程,不得半开
+      expect(container.querySelector(".topbar, .timeline")).toBeNull();
+      // 可译上下文到达后再请求存盘:照常回 SAVE(工程体),不再回绝
+      await act(async () => {
+        hostSays({ source: HOST_SOURCE, type: "context", context: contextWith({ kind: "text", text: "字幕", evidence: {} }) });
+      });
+      expect(container.querySelector(".topbar")).not.toBeNull();
+      parent.postMessage.mockClear();
+      await act(async () => {
+        hostSays({ source: HOST_SOURCE, type: "save-requested", requestId: "exp-2" });
+      });
+      expect(posted("saved")).toEqual([]);
+      expect(posted("save")).toHaveLength(1);
+      const save = posted("save")[0] as { source?: string; type?: string; requestId?: string; project?: { tracks?: Array<{ clips?: unknown[] }> } };
+      expect(save).toMatchObject({ source: PAGE_SOURCE, type: "save", requestId: "exp-2" });
+      expect(save.project?.tracks?.reduce((count, track) => count + (track.clips?.length ?? 0), 0)).toBeGreaterThan(0);
+      // 铁律一:零浏览器存储写(回绝与存盘都只经 postMessage)
+      expect(setItem).not.toHaveBeenCalled();
+      expect(localStorage.length).toBe(0);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      setItem.mockRestore();
+      restoreParent();
       container.remove();
     }
   });

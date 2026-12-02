@@ -109,6 +109,9 @@ const EN = {
   "empty.body": "Open this chapter's workbench from the Post-production node on the canvas.",
   "empty.note":
     "The workbench shows this chapter's assets only, never saves chapter data to the browser, and saves edits through the app.",
+  // 拒答态标题(宿主拒绝/未能打开本章工作台时的空态标题)。宿主行文恒为中文(可读拒清单等),
+  // App 在拒答态固定取中文条目与之同语,不随界面语言把标题混排成英文/俄文;三语照常备齐。
+  "empty.failedTitle": "This chapter's workbench could not be opened",
 
   "error.badProject": "Received data is not a valid workbench project.",
   "error.unknownCard": "Received data contains clips the workbench cannot carry: {ids}",
@@ -182,6 +185,7 @@ const ZH: Record<StringKey, string> = {
   "empty.title": "未接入章节数据",
   "empty.body": "请从画布的「后期制作」节点打开本章工作台。",
   "empty.note": "工作台只显示本章素材，不向浏览器保存任何章节数据；改动一律经应用存盘。",
+  "empty.failedTitle": "本章工作台未能打开",
 
   "error.badProject": "收到的数据不是合法的工作台工程。",
   "error.unknownCard": "收到的数据里有工作台承载不了的片段：{ids}",
@@ -255,6 +259,7 @@ const RU: Record<StringKey, string> = {
   "empty.body": "Откройте монтажный стол этой главы из узла постобработки на холсте.",
   "empty.note":
     "Монтажный стол показывает материалы только этой главы, ничего не сохраняет в браузере; правки сохраняются через приложение.",
+  "empty.failedTitle": "Монтажный стол этой главы не удалось открыть",
 
   "error.badProject": "Полученные данные не являются корректным проектом монтажного стола.",
   "error.unknownCard": "В полученных данных есть клипы, которые монтажный стол не может обработать: {ids}",

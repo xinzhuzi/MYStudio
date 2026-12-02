@@ -1071,6 +1071,142 @@ test("J6 缺省真桥:只有 404/旧暂存、本次结果迟迟不到 → 有界
   });
 });
 
+// ── K 第六轮呈现微瑕(§13.5 观察 / §13.11 C):可读拒空态下「导出成片」仍可点,点了 15s 后才报 ──
+//
+// 页面已写明拒因,导出键却还能点:点了只发一个注定无人应的存盘请求,等满存盘窗口(15s)才报
+// 「未响应」——与页面拒因不呼应。改法两头:①导出键随打开结果翻态(拒答=禁用,title 指路;
+// 上下文送达=启用);②空态没有工程时页面即时回绝(saved ok:false),宿主立即给可读提示、撤超时。
+
+const OK_STASH = { openId: "open-1", originProjectId: "proj-01", originEpisodeId: "chapter-001", chapterProject: { clips: [] }, mediaUrls: [], chapterAudio: [] };
+const REJECT_STASH = { originProjectId: "proj-01", originEpisodeId: "chapter-001", baseRevision: 0, mediaUrls: [], openId: "open-1", openFailed: { message: REJECT_MESSAGE } };
+
+test("K1 导出键翻态:打开中=禁用(title 载入后可导出);拒答=保持禁用(title 指路),点键立即一句可读提示——不发 save-requested、不挂超时;上下文送达=启用", async () => {
+  // 拒答态(第六轮产品路径同形:素材盘上缺失的可读拒)
+  await withExportHost({ context: REJECT_STASH }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    const button = fx.exportButton();
+    assert.ok(button, "壳栏有「导出成片」按钮");
+    assert.equal(button.textContent, WORKBENCH_EXPORT_BUTTON_LABEL);
+    assert.equal(button.disabled, true, "打开中(页面空态):禁用");
+    assert.match(button.getAttribute("title") ?? "", /载入后/, "禁用态 title 说明何时可导出");
+    fx.pageSays(PAGE_READY);
+    await settleAll();
+    assert.equal(openFailedPosts(cw).length, 1, "拒答已投给页面空态");
+    assert.equal(button.disabled, true, "拒答态:保持禁用");
+    assert.match(button.getAttribute("title") ?? "", /未能打开/, "拒答态 title 指路");
+    const postedBefore = cw.posted.length;
+    fx.toasts.length = 0;
+    // 程序触发(真浏览器里禁用键用户点不动;这里是兜底:点了也不许发无人应的存盘请求)
+    button.dispatch("click");
+    assert.equal(cw.posted.length, postedBefore, "拒答态点键:不发 save-requested");
+    assert.equal(fx.timers.size, 0, "不挂存盘窗口计时器");
+    assert.equal(fx.toasts.length, 1, "立即提示,不等 15s");
+    assert.equal(fx.toasts[0].kind, "error");
+    assert.match(fx.toasts[0].message, /导出未开始/);
+    assert.match(fx.toasts[0].message, /未能打开/, "与页面拒因呼应");
+    assert.equal(fx.toasts[0].message.includes("\n"), false, "一句指路,不重复页面里的多行清单");
+    await fx.settle(); await fx.settle();
+    assert.equal(fx.calls.saveProject.length, 0);
+    assert.equal(fx.calls.exportProject.length, 0, "不入导出");
+  });
+  // 成功路径:上下文送达后导出键启用,说明回到常态
+  await withExportHost({ context: OK_STASH }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    const button = fx.exportButton();
+    assert.equal(button.disabled, true, "打开中:禁用");
+    await settleAll();
+    assert.equal(contextPosts(cw).length, 0, "页面未 ready:上下文挂着");
+    assert.equal(button.disabled, true, "上下文没送达前仍禁用");
+    fx.pageSays(PAGE_READY);
+    await settleAll();
+    assert.equal(contextPosts(cw).length, 1);
+    assert.equal(button.disabled, false, "上下文送达:启用");
+    assert.match(button.getAttribute("title") ?? "", /先存盘再导出/, "启用态 title 回到常态说明");
+  });
+});
+
+test("K2 打开失败的其它形态(取结果超时/抛错)同属拒答态:导出键禁用、title 指路", async () => {
+  await withExportHost({ fetchContextError: "工作台上下文暂存超时未就绪(宿主未消费 workbench-open?)" }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    fx.pageSays(PAGE_READY);
+    await settleAll();
+    assert.equal(openFailedPosts(cw).length, 1, "失败原因已投页面");
+    assert.equal(fx.exportButton().disabled, true);
+    assert.match(fx.exportButton().getAttribute("title") ?? "", /未能打开/);
+  });
+});
+
+test("K3 页面即时回绝:导出触发的存盘请求被页面以 saved ok:false 回绝(空态没有工程)→ 立即 toast 可读提示、撤超时,不接存盘与导出动作", async () => {
+  await withExportHost({ saveTimeoutMs: 15000 }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    fx.exportButton().dispatch("click");
+    assert.equal(cw.posted[0].message.type, "save-requested");
+    assert.equal(cw.posted[0].message.exportAfterSave, true);
+    assert.equal(fx.timers.size, 1, "照常挂存盘窗口计时器兜底");
+    fx.pageSays({
+      source: "manying-workbench-page",
+      type: "saved",
+      requestId: cw.posted[0].message.requestId,
+      ok: false,
+      error: "本章工作台未载入工程,没有可导出的内容",
+    });
+    assert.equal(fx.timers.size, 0, "回绝即撤计时器");
+    assert.equal(fx.toasts.length, 1, "立即提示,不等 15s");
+    assert.equal(fx.toasts[0].kind, "error");
+    assert.match(fx.toasts[0].message, /^导出未开始:本章工作台未载入工程,没有可导出的内容$/);
+    await fx.settle(); await fx.settle();
+    assert.equal(fx.calls.saveProject.length, 0, "不接存盘");
+    assert.equal(fx.calls.exportProject.length, 0, "不接导出");
+    // 认领已撤:迟到的 SAVE 不接导出动作
+    fx.pageSays({ source: "manying-workbench-page", type: "save", requestId: cw.posted[0].message.requestId, project: {} });
+    await fx.settle(); await fx.settle();
+    assert.equal(fx.calls.exportProject.length, 0);
+  });
+});
+
+test("K4 回绝只认导出触发的 requestId:别的 requestId 的 saved ok:false 仍走关闭守卫(存盘失败保持打开),不误当导出回绝", async () => {
+  await withExportHost({ saveTimeoutMs: 15000 }, async (fx) => {
+    fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" });
+    const cw = attachContentWindow(fx.iframe());
+    fx.exportButton().dispatch("click");
+    const exportRequestId = cw.posted[0].message.requestId;
+    fx.toasts.length = 0;
+    fx.pageSays({ source: "manying-workbench-page", type: "saved", requestId: "wb-guard-9", ok: false, error: "基线过期" });
+    assert.equal(fx.timers.size, 1, "导出计时器不受影响");
+    assert.equal(fx.toasts.length, 0, "关闭守卫没在等的 requestId:不理");
+    // 导出请求照旧等页面;窗口到点仍按超时兜底报
+    fx.timers.fireFirst();
+    assert.match(fx.toasts[0].message, /工作台未响应导出存盘请求/);
+    assert.equal(exportRequestId, "wb-save-1");
+  });
+});
+
+test("K5 缺项目/章标识:导出键禁用(title 说明),点键立即报「缺少项目/章节标识,无法导出」,不发 save-requested、不挂计时器", async () => {
+  await withExportHost({ context: OK_STASH }, async (fx) => {
+    fx.host.open({});
+    const cw = attachContentWindow(fx.iframe());
+    const button = fx.exportButton();
+    assert.equal(button.disabled, true, "没有章标识:页面永远空态,禁用");
+    assert.match(button.getAttribute("title") ?? "", /缺少项目\/章节标识/);
+    const postedBefore = cw.posted.length;
+    fx.toasts.length = 0;
+    button.dispatch("click");
+    assert.equal(fx.toasts.length, 1);
+    assert.match(fx.toasts[0].message, /缺少项目\/章节标识,无法导出/);
+    assert.equal(cw.posted.length, postedBefore, "不发 save-requested");
+    assert.equal(fx.timers.size, 0, "不挂计时器");
+  });
+});
+
+test("K6 导出键禁用态有可见样式(禁用不是只有属性):样式表含 .ov-wb-actions button:disabled 规则", () => {
+  const src = readFileSync(path.join(HERE, "workbench-loader.js"), "utf8");
+  assert.match(src, /\.ov-wb-actions button:disabled\{/, "禁用态要有样式规则(opacity/cursor),否则禁用键看起来与可用无异");
+});
+
 // ── I 第四期 P5a:Remotion Studio 跨源承载层(C8/C19) ────────────────────────
 
 test("I1 Studio 层:openStudioLayer 挂独立层(跨源 iframe src=会话地址,标题/层 id 在案);非 http(s) 地址拒", () => {

@@ -9,7 +9,9 @@
  *
  * 钉面:
  *  A 保留卡闭集(运行期):注册表恰三张;原型继承名(toString / constructor)查不到卡
- *  D 铁律二:初始态没有工程;没有本章上下文时一切编辑都是空操作;App 渲染空态与说明
+ *  D 铁律二:初始态没有工程;没有本章上下文时一切编辑都是空操作;App 渲染空态与说明;
+ *    拒答态呈现(渲染级):宿主 open-failed 的多行原因进空态 DOM、标题为中文可读标题、
+ *    空态下宿主请求存盘即时回绝不静默(1202 第六轮 C)
  *  E 铁律三(P1 部分):闭集外的卡建不出 clip;载入件含闭集外片段则整件拒收、状态不变
  *  C 铁律一(运行期):空态挂载/卸载零浏览器存储写;载入工程并编辑后,浏览器存储里只有 UI 偏好键、
  *    没有任何章节数据
@@ -161,6 +163,69 @@ test("D3 铁律二:App 没有本章上下文时渲染空态与说明,不出现�
   expect(container.querySelector(".inspector")).toBeNull();
   expect(container.querySelector("input, select, textarea, button")).toBeNull();
   await unmount();
+});
+
+// ── D 铁律二·拒答态呈现(渲染级;1201 晚记的缺口:此前只有源码正则钉) ──────
+
+const HOST_SOURCE = "manying-workbench-host";
+const PAGE_SOURCE = "manying-workbench-page";
+const hostSays = async (data: unknown) => {
+  await act(async () => {
+    window.dispatchEvent(new MessageEvent("message", { data }));
+  });
+};
+
+test("D4 铁律二·拒答态呈现:派发宿主 open-failed → 多行原因原文进空态 DOM(纯文本 pre)、标题换成中文可读标题、无编辑面、零浏览器存储写", async () => {
+  const message = [
+    "本章有 2/2 条素材盘上不存在或为空,工作台无法打开:",
+    "  · sb-chapter-001-001(video;盘上不存在)",
+    "  · sb-chapter-001-002(video;盘上不存在)",
+    "处置:在产品里重跑本章分镜渲染队列补齐 slot 输出,或改用素材齐全的章节。",
+  ].join("\n");
+  await mount();
+  expect(container.querySelector(".empty-title")?.textContent).toBe("No chapter loaded");
+  await hostSays({ source: HOST_SOURCE, type: "open-failed", message });
+  // 多行原因原文进 DOM:逐字、保留换行、纯文本(无子元素,React 转义)
+  const pre = container.querySelector("pre.empty-failure");
+  expect(pre?.textContent).toBe(message);
+  expect(pre?.children.length).toBe(0);
+  expect(pre?.textContent?.split("\n")).toHaveLength(4);
+  // 标题:拒答态用中文可读标题(与宿主的中文原因同语),不再是「No chapter loaded」
+  const title = container.querySelector(".empty-title");
+  expect(title?.textContent).toBe("本章工作台未能打开");
+  expect(container.querySelector(".empty-state")?.textContent).not.toContain("No chapter loaded");
+  // 无数据不开演示:拒因不是工程,空态没有任何编辑面
+  expect(useStore.getState().project).toBeNull();
+  expect(container.querySelector(".topbar, .timeline, .inspector, .library")).toBeNull();
+  expect(container.querySelector("input, select, textarea, button, video, audio")).toBeNull();
+  // 铁律一:拒因只存组件态
+  expect(setItem).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(0);
+});
+
+test("D5 铁律二·空态下宿主请求存盘(导出前置)→ 页面即时回绝 saved ok:false,不发 save;零浏览器存储写", async () => {
+  // jsdom 里 window.parent === window,桥没有可发的父窗口:换成带 postMessage 桩的父窗口
+  const ownParent = Object.getOwnPropertyDescriptor(window, "parent");
+  const parent = { postMessage: vi.fn() };
+  Object.defineProperty(window, "parent", { value: parent, configurable: true, writable: true });
+  try {
+    await mount();
+    parent.postMessage.mockClear();
+    await hostSays({ source: HOST_SOURCE, type: "save-requested", requestId: "exp-1", exportAfterSave: true });
+    // 此前页面不回话:宿主等满存盘窗口(15s)才报「未响应导出存盘请求」
+    expect(parent.postMessage).toHaveBeenCalledTimes(1);
+    expect(parent.postMessage).toHaveBeenCalledWith(
+      { source: PAGE_SOURCE, type: "saved", requestId: "exp-1", ok: false, error: "本章工作台未载入工程,没有可导出的内容" },
+      "*",
+    );
+    expect(useStore.getState().project).toBeNull();
+    expect(container.querySelector(".topbar, .timeline")).toBeNull();
+    expect(setItem).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+  } finally {
+    if (ownParent) Object.defineProperty(window, "parent", ownParent);
+    else delete (window as { parent?: unknown }).parent;
+  }
 });
 
 // ── E 铁律三(P1 部分):闭集外的卡进不了工程 ───────────────────────────────

@@ -8,8 +8,8 @@ import { PreviewPanel } from "./preview/PreviewPanel";
 import { Timeline } from "./timeline/Timeline";
 import { useStore } from "./store";
 import { seekTo, togglePlay } from "./playerRef";
-import { applyLocaleToDocument, LOCALES, useLocale, useT, type Locale } from "./i18n";
-import { attachPageBridge, type ChapterContext } from "./bridge";
+import { applyLocaleToDocument, LOCALES, STRINGS, useLocale, useT, type Locale } from "./i18n";
+import { attachPageBridge, SAVE_DECLINED_NO_PROJECT, type ChapterContext } from "./bridge";
 
 const isEditable = (el: EventTarget | null) =>
   el instanceof HTMLElement &&
@@ -56,7 +56,9 @@ const startSplit = (
 /** 空态:没有本章上下文时不回落任何示例工程,只说明从哪里打开。
  *  failure=宿主给的打开失败原因(1201 U-P6-1(a):素材盘上缺失的可读拒清单等)——原文多行显示
  *  (保留换行、长路径可折行、可选中复制、过长可滚动),按纯文本渲染;有说明时不再显示
- *  「请从节点打开」那句(用户正是从节点打开的)。说明只存组件态,不落任何浏览器存储。 */
+ *  「请从节点打开」那句(用户正是从节点打开的)。说明只存组件态,不落任何浏览器存储。
+ *  标题(1202 第六轮 C):有说明=拒答态,取中文可读标题——宿主的拒因行文恒为中文(可读拒清单
+ *  经宿主主进程写就),标题与之同语,不再把英文「No chapter loaded」与中文清单混排;默认空态照旧走界面语言。 */
 const WorkbenchEmpty: React.FC<{ failure?: string | null }> = ({ failure }) => {
   const t = useT();
   const detail = failure?.trim() ?? "";
@@ -67,7 +69,7 @@ const WorkbenchEmpty: React.FC<{ failure?: string | null }> = ({ failure }) => {
         role="status"
         style={detail ? { justifyContent: "flex-start", overflow: "auto" } : undefined}
       >
-        <div className="empty-title">{t("empty.title")}</div>
+        <div className="empty-title">{detail ? STRINGS.zh["empty.failedTitle"] : t("empty.title")}</div>
         {detail ? (
           <pre
             className="empty-failure"
@@ -145,7 +147,12 @@ export const App: React.FC = () => {
       onSaveRequested: (requestId) => {
         // 守卫存盘路径:同 requestId 回发 SAVE(整份工作台工程;宿主互斥锁落盘)
         const project = useStore.getState().project;
-        if (!project) return;
+        // 空态没有工程(宿主打开被拒/上下文未到):即时回绝(1202 第六轮 C)。此前不回话,宿主要
+        // 等满存盘窗口(15s)才报「未响应导出存盘请求」,与空态已写明的拒因不呼应
+        if (!project) {
+          bridgeRef.current?.sendSaveDeclined(requestId, SAVE_DECLINED_NO_PROJECT);
+          return;
+        }
         bridgeRef.current?.sendSave(requestId, project);
       },
       onOpenFailed: (failure) => {

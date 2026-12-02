@@ -631,3 +631,27 @@ test("H5 空态说明面(U-P6-1(a) 呈现层):桥受理宿主 open-failed、前�
   assert.doesNotMatch(empty, /dangerouslySetInnerHTML/);
   assert.match(empty, /detail \? \(/, "有说明才渲染说明块");
 });
+
+// ── 1202 第六轮 C(§13.5 观察 / §13.11 C):可读拒空态的呈现微瑕 ──────────────
+//
+// 行为例在两处 jsdom 渲染件(源码包 src/workbench.contract.test.tsx D4/D5、仓库
+// frontend/lib/studio/workbench-chapter/page-bridge.contract.test.ts R1–R3),本件只钉源码面与产物面。
+
+test("H6 拒答态呈现(第六轮 C):空态标题在有打开失败说明时取中文可读标题(empty.failedTitle 三语在案);页面留即时回绝口 sendSaveDeclined;入库产物带这两句(产物不落后于源码)", () => {
+  const i18n = mustRead(path.join(SRC, "i18n.ts"));
+  assert.equal((i18n.match(/"empty\.failedTitle":/g) ?? []).length, 3, "empty.failedTitle 须三语都有(界面 chrome 文案三语都必须有)");
+  assert.match(i18n, /"empty\.failedTitle": "本章工作台未能打开"/);
+  const app = mustRead(path.join(SRC, "App.tsx"));
+  const empty = app.slice(app.indexOf("const WorkbenchEmpty"), app.indexOf("export const App"));
+  assert.match(empty, /detail \? STRINGS\.zh\["empty\.failedTitle"\] : t\("empty\.title"\)/, "拒答态标题取中文(与宿主的中文原因同语);默认空态照旧走界面语言");
+  const bridge = stripComments(mustRead(path.join(SRC, "bridge.ts")));
+  assert.match(bridge, /sendSaveDeclined: \(requestId: string, reason: string\) =>/, "桥须留即时回绝口");
+  assert.match(bridge, /type: "saved", requestId, ok: false, error: reason/, "即时回绝复用页面→宿主的 saved 回执(ok:false),不新增消息类型");
+  assert.match(stripComments(app), /sendSaveDeclined\(requestId, SAVE_DECLINED_NO_PROJECT\)/, "空态下宿主请求存盘不得静默(此前不回话,宿主等满 15s 才报)");
+  // 产物契约:入库产物带新标题与回绝原因
+  const bundles = artifactFiles().filter((p) => p.endsWith(".mjs"));
+  assert.equal(bundles.length, 1, "入库产物须恰有一个脚本件");
+  const bundle = mustRead(bundles[0]);
+  assert.ok(bundle.includes("本章工作台未能打开"), "入库产物须带拒答态中文标题(产物落后于源码:跑 npm run build)");
+  assert.ok(bundle.includes("本章工作台未载入工程,没有可导出的内容"), "入库产物须带即时回绝原因(产物落后于源码:跑 npm run build)");
+});
