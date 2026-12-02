@@ -668,3 +668,45 @@ IP/MA 成为只进不退 git 仓,私有远端 zhuhaichenjin/MA;7 段首推 56,61
 ### Next Steps
 
 - 未推送(本会话 5 笔,推送按用户令);共用 terminateSpawnedApp 的其他调用方未逐一真机实跑,smoke-desktop 下次打包时验到;第二块画布 30 秒未就绪属另案任务 11-29-smoke-second-canvas-coldstart-timeout
+
+
+## Session 159: 成片役根治收口:审片门 UI 全链(装机版·冒烟克隆)+两机存盘对齐+B 代码补入库+归档 B 与父任务
+<!-- trellis-session: v=2 fp=2cdf4628ecf592e4 -->
+
+**Date**: 2026-12-02
+**Task**: 成片役根治收口:审片门 UI 全链(装机版·冒烟克隆)+两机存盘对齐+B 代码补入库+归档 B 与父任务
+**Branch**: `main`
+
+### Summary
+
+12-01-video-review-gate 12/12 与父 12-01-ch001-issues-rootfix 7/7 归档:Windows CDP 评估崩渲染进程(1127 硬墙第 6 次)后改走 Mac 装机版+官方冒烟克隆,审片门 UI 全链亲跑;发现并补交 B 漏入库的 4 件;更正「走查零写存盘」并受控推送两机对齐;执行中新发现 N1–N6 登记父 PRD 候裁
+
+### Main Changes
+
+- B 补入库:导演台 p3 导入候选先落(daoyan-video-import)、use-task-center 夹具补 videoUnreviewed、continuity-helpers 注释——此前只在工作树未进 git 却已随两个包进装机版(ab0a5a3f0);导演台导入提示改待审指引(61cfd2e11,按 hunk 单独暂存不裹挟第四期 P5a)
+- 装机版 UI 全链:官方冒烟克隆(MYSTUDIO_SMOKE_BACKGROUND 不弹窗)+回写收件箱正门 POST /comfy/bridge/writeback→待审→驳回废片(对比/截帧放大/原因必填)→五项全勾才可「通过提升」→在役引用切到候选文件(outputVersion 23→24,videoReview approved)→「回退为在役」;生产库零写
+- 两机存盘再对齐:21:27 在生产项目走查时应用自写 4 分片(S01 h3DescEn 等)→Mac→Win 受控推送 v2i-store,两机清单同哈希 5b43a100;更正此前「零写存盘」表述
+- 归档 12-01-video-review-gate+12-01-ch001-issues-rootfix(9b03a6022,60 件,引用随迁 16 处;research/backup-1201 源码备份不入库);新发现 N1(打包后规范门命令二在 21:00 包上红)/N2(CDP 评估崩跨平台)/N5/N6 登记父 PRD 候裁
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ab0a5a3f0` | feat(video-review-gate): 1201 第七入口「导演台 p3 导入」候选先落补入库——此前只在工作树未进 git(已随 21:00/22:07 两个包进装机版,HEAD 仍是直落旧写法)。daoyan-video-import:落账改走 landH3ShotVideo 真身(登记 pending-review 候选+机检,在役 mediaRef/outputVersion/h3DurationUs 零写,人审通过才提升);policy 恒 full、provider 沿用 h3-comfyui;幂等=storyboardId+filePath+contentSha256 三对拍→unchanged,同 path 不同 sha=p3 重出落新候选(旧候选保留);deps 注入面 updateStoryboard→landVideo。use-task-center.test 夹具补 videoUnreviewed:0(HEAD 的 TS2741 即缺此字段,字段自 c85844df6)。studio-store-continuity-helpers:mergeStor |
+| `61cfd2e11` | chore(video-review-gate): 导演台导入提示改为待审指引(「已登记待审 N 镜」/「新片先落待审候选:请走工作台视频人审区逐镜通过后才入章成片」)——同文件第四期 P5a 的在途 hunk(useEffect 重水合/导入 useEditingStore)属他会话未收,按 hunk 单独暂存不裹挟 |
+
+### Testing
+
+- [OK] 定向测试 12 件 377 例绿(1202 待归档的树上现跑);studio-store -t videoReview 3/3
+- [OK] UI 全链读数:两支候选经回写正门 4–8 秒落待审、机检 175/175(废片也过=须人审);提升后 videoReview.contentSha256=候选哈希;废片仍 rejected
+- [OK] store_snapshot_guard audit 一致;C1 清账机检:任务档对拍 warn(候令/候窗已列明),唯一红=他会话在途件 65 件(逐类定性);本战役 6 条 run 全终态
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- B 实弹 L6 真实通用编辑补做(候窗:带 AI 模型配置的测试环境)
+- Windows 装机版 UI 全链亲验(NOT PERFORMED:CDP 评估崩渲染进程;候坐机亲操作或 N2 根因查清)
+- 候用户裁:N1/N2/N5/N6 立项与归属;U-P2 S09/S10 假字;U-P11 断臂散修补图候窗
