@@ -34,7 +34,8 @@
 import { esc, onMarkdownReady, renderMarkdown } from "./common.js";
 import { open as overlayOpen, close as overlayClose } from "./overlay.js";
 import { BRIDGE_URL, bridgeFetch, postAction, postActionAwaitable } from "../bridge-action.js";
-// F-2(1202 晚整改):保存回执对号骨架(同 kind 单飞闸+按 note/提交时刻对号;住 detail.js 与读回快照同件)
+// F-2(1202 晚整改):保存回执对号骨架(同 kind 可并发在途;按 note 精确对号;仅结局未知时下次提交前
+// 两次只读;住 detail.js 与读回快照同件)
 import { submitWithReceipt } from "./detail.js";
 
 /** doc 在统一壳里的层 id */
@@ -327,10 +328,10 @@ async function verifyReadBack(savedText, attempts = 15) {
   return "pending";
 }
 
-/** 保存(唯一调用点=用户点击「保存/保存并关闭」):对号骨架(占闸→暂存→可等待动作→等回执)→读回校验。
- *  F-2(1202 晚整改):经 detail.js 的 submitWithReceipt——同 kind 单飞闸(前一笔在途/结局未知时
- *  不重复提交,不把前一次回执当自己的)+ 按 note(=saveId)/提交时刻对号;被闸拒=不置 busy、
- *  不暂存,状态行给可读原因。 */
+/** 保存(唯一调用点=用户点击「保存/保存并关闭」):对号骨架(暂存→可等待动作→等回执)→读回校验。
+ *  F-2(1202 晚整改;D-7):经 detail.js 的 submitWithReceipt——同 kind 可并发在途(不拒任何一次
+ *  点击);按 note(=saveId)精确对号,不把别笔回执当自己的;仅结局未知(上一笔超时未回执)时
+ *  下次提交前两次只读定它的结局,仍未明才拒;被拒=不置 busy、不暂存,状态行给可读原因。 */
 async function saveDoc({ closeAfter = false } = {}) {
   if (state?.mode !== "editor" || state.busy) return false;
   const textarea = textareaEl();

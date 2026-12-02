@@ -1467,6 +1467,17 @@ test("F-3 shotLoadFailureHTML(纯函数): 降级清单在场=带「返回镜清�
   assert.match(shotLoadFailureHTML({ back: "", error: new Error("<b>x</b>") }), /&lt;b&gt;x&lt;\/b&gt;/);
 });
 
+test("评审意见(b,1203) showTableSelection catch 源码契约: 表格态右栏单镜读取失败=说人话的 readableLoadError,不渲裸 error.message;全件零裸串", () => {
+  const sel = fnBody(DETAIL_SRC, "showTableSelection");
+  const catchAt = sel.lastIndexOf("} catch (error) {");
+  assert.ok(catchAt > -1, "showTableSelection 有 catch 分支");
+  const catchBody = sel.slice(catchAt);
+  assert.match(catchBody, /pane\.innerHTML = errorHTML\(readableLoadError\(error\)\);/);
+  assert.doesNotMatch(catchBody, /errorHTML\(error\?\.message\)/); // 裸 Failed to fetch 不进右栏
+  // 整件:用户面的读取失败原因一律过 readableLoadError(showRequest 的 catch 早已如此)
+  assert.doesNotMatch(DETAIL_SRC, /errorHTML\(error\?\.message\)/);
+});
+
 test("F-3/F-3b showRequest catch 分支源码契约: 下钻读取失败且「有清单可回」(shot 与 chapterShots 对齐兜底两种下钻)=渲返回钮+可读原因;不再渲裸 error.message;返回=只回放不复取", () => {
   // (showRequest 的参数表带 `= {}` 缺省花括号,花括号配对截体会截停在参数表——按源码区间截)
   const show = sliceFn("export async function showRequest(", "function applyTableSort(");

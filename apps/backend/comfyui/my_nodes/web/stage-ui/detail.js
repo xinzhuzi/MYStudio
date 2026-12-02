@@ -1234,7 +1234,7 @@ async function showTableSelection(next) {
     void refreshReviewBar(); // 人审态:开浮层时自拉一次(F10)
   } catch (error) {
     if (!tableState || tableState.seq !== token) return true;
-    pane.innerHTML = errorHTML(error?.message);
+    pane.innerHTML = errorHTML(readableLoadError(error)); // 引擎停=说人话,不吐裸 Failed to fetch
   }
   return true;
 }
