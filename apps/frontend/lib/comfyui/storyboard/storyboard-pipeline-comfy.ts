@@ -17,6 +17,7 @@
 
 import { shotPreviewName, shotPreviewVersion } from "./storyboard-overview-comfy";
 import { parseStoryboardTable } from "@/lib/studio/storyboard-table";
+import { storyboardImageHumanApproved } from "@/lib/studio/storyboard-image-review-gate";
 import { buildStudioFlowData, type StudioFlowData } from "@/lib/studio/studio-flow-data";
 import type { StoryboardItem } from "@/types/studio";
 import type { useStudioStore } from "@/stores/studio/studio-store";
@@ -64,6 +65,10 @@ export interface StageNodePayload {
     index: number; title: string; preview?: string;
     /** 分镜图版本戳(1201:引擎 storyboard-panel 给 <img> 拼 &v= 破同名文件缓存) */
     previewVersion?: string;
+    /** 1201 第三期 T2(U-P6①):图片人审硬门结论位——磁贴独立人审角标的数据源;与
+     *  5s 快照 shots[].humanApproved 同源现算(storyboardImageHumanApproved)。两路
+     *  构建器都必须带(F8:漏生产路径=主路径角标恒不亮) */
+    humanApproved?: boolean;
     hasImage: boolean; hasVideo: boolean; lines?: string; state?: string;
   }[];
   /** 分镜表行(照老画布表格预览全字段;解析自 storyboardTable 正文) */
@@ -331,6 +336,8 @@ export function buildStageNodePayload(input: {
           preview: shotPreviewName(item),
           // 1201:版本戳随载荷(与生产映射器同补,两路构建器同口径)
           ...(shotPreviewVersion(item) ? { previewVersion: shotPreviewVersion(item) } : {}),
+          // 1201 第三期 T2:人审结论位(与生产映射器同补,两路构建器同口径)
+          humanApproved: storyboardImageHumanApproved(item),
           hasImage: item.mediaRef?.kind === "image" && Boolean(item.mediaRef.path),
           hasVideo: item.mediaRef?.kind === "video" && Boolean(item.mediaRef.path),
           lines: item.lines || "",

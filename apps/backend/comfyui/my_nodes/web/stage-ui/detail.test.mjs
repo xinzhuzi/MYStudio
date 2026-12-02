@@ -152,7 +152,7 @@ test("shotHTML 绑定参考列:值随列数据直渲;缺席=空列退化「—�
 
 // ── 1120 分镜面板退役迁引擎:单镜动作面(桥动作钮 HTML 契约) ───────────
 
-test("shotHTML 单镜动作面:五类桥动作钮+混音下拉,note=镜 id 编码", () => {
+test("shotHTML 单镜动作面:三类桥动作钮+对比两钮本地直开+混音下拉,note=镜 id 编码", () => {
   const shot = {
     id: "sb-c1-001", state: "ready", imageReady: true,
     imageUrl: "/x/a.png", videoUrl: "/x/v.mp4",
@@ -174,11 +174,11 @@ test("shotHTML 单镜动作面:五类桥动作钮+混音下拉,note=镜 id 编�
   assert.match(html, /data-note="sb-c1-001\|uniform\|3"/);
   assert.match(html, /存为关键帧/);
   assert.match(html, /自动抽帧/);
-  // 版本对双钮(note=shotId)
-  assert.match(html, /data-kind="compare-frames"/);
-  assert.match(html, /data-kind="compare-video"/);
-  assert.match(html, /对比两帧/);
-  assert.match(html, /对比上一版/);
+  // 1201 第三期 T2(U-P7①):对比两钮改本地直开对比浮层,不再发 compare-frames/compare-video
+  assert.doesNotMatch(html, /data-kind="compare-frames"/);
+  assert.doesNotMatch(html, /data-kind="compare-video"/);
+  assert.match(html, /data-act="compare-local" data-mode="frames"[^>]*>对比两帧/);
+  assert.match(html, /data-act="compare-local" data-mode="video"[^>]*>对比上一版/);
   // 混音下拉三值+当前值选中(note 编码在 change 侧拼 shotId|value)
   assert.match(html, /data-act="audio-mix"/);
   assert.match(html, /data-shot-id="sb-c1-001"/);
@@ -199,8 +199,11 @@ test("shotHTML 单镜动作面降级:无视频=截帧/混音隐藏,进图工作�
   };
   const html = shotHTML(shot);
   assert.match(html, /data-kind="open-shot-image"/);
-  assert.match(html, /data-kind="compare-frames"/);
-  assert.match(html, /data-kind="compare-video"/);
+  // 1201 第三期 T2:对比入口本地直开(无视频镜也可进——有无对比面由浮层如实说明)
+  assert.match(html, /data-act="compare-local" data-mode="frames"/);
+  assert.match(html, /data-act="compare-local" data-mode="video"/);
+  assert.doesNotMatch(html, /data-kind="compare-frames"/);
+  assert.doesNotMatch(html, /data-kind="compare-video"/);
   assert.doesNotMatch(html, /data-kind="keyframe-extract"/);
   assert.doesNotMatch(html, /data-act="audio-mix"/);
   // 缺 id(换代兜底):零动作面(桥 note 无从编码)
@@ -1040,4 +1043,166 @@ test("T1 样式契约:横向滚动容器+首列 sticky 冻结+表头吸顶;表�
   // 表格态用壳的零内边距层:内滚动归本件两栏,两栏撑满铺满浮层
   assert.match(DETAIL_SRC, /flush: true/);
   assert.match(rule(".dt-flush{"), /min-height:0/);
+});
+
+// ── 1201 第三期 T2(R6):分镜图整幅+人审态渲染+左图右信息+对比本地化 ──────────
+// 裁定值:U-P5①(审核 kind 豁免去重)/U-P6 全①(复用 reviewStoryboardImage;磁贴吃
+// humanApproved;独立角标层)/U-P7①(浮层内嵌读 mediaRef,零引擎写入)。
+// AC-T2-1 的 DOM 读数/截图、AC-T2-2 的图占满高度、AC-T2-3/5 的真机链路=真机点验项;
+// 本段钉纯函数面与源码契约。
+
+test("T2 磁贴:有图磁贴无 .ph 占位、无图磁贴有;人审角标独立元素按 humanApproved 挂态(不 hover 恒显)", () => {
+  const ui = storyboardPanelUI;
+  const html = ui.render({ key: "storyboard", tiles: [
+    { index: 1, id: "sb-1", title: "S01", preview: "my-shot-sb-1.jpg", hasImage: true, hasVideo: false, humanApproved: true },
+    { index: 2, id: "sb-2", title: "S02", preview: "my-shot-sb-2.jpg", hasImage: true, hasVideo: false, humanApproved: false },
+    { index: 3, id: "sb-3", title: "S03", hasImage: false, hasVideo: false },
+  ] });
+  const tiles = html.split('<div class="ms-tile"').slice(1);
+  assert.equal(tiles.length, 3);
+  // 占位字只在无图磁贴渲染(模板条件;1201 前恒渲染)
+  assert.doesNotMatch(tiles[0], /class="ph"/);
+  assert.doesNotMatch(tiles[1], /class="ph"/);
+  assert.match(tiles[2], /<span class="ph">S03<\/span>/);
+  // 人审角标:独立元素、data 属性挂态(U-P6① 载体①:不动现三色状态点语义)
+  assert.match(tiles[0], /<span class="ms-tile-review" data-approved="true"[^>]*>/);
+  assert.match(tiles[1], /<span class="ms-tile-review" data-approved="false"[^>]*>/);
+  assert.match(tiles[1], />待审</); // 未审一眼可辨
+  // 无分镜图的镜不属本门=无角标;现状态点 .sd 照旧(三色语义不动)
+  assert.doesNotMatch(tiles[2], /ms-tile-review/);
+  for (const tile of tiles) assert.match(tile, /<i class="sd" style="background:#(6ea8fe|4ec9a8|7d8ba1)"><\/i>/);
+  // 老载荷(无 humanApproved 字段):有图磁贴按未审显示(fail-closed,与硬门同向)
+  const legacy = ui.render({ key: "storyboard", tiles: [
+    { index: 1, id: "sb-1", title: "S01", preview: "x.jpg", hasImage: true, hasVideo: false },
+  ] });
+  assert.match(legacy, /ms-tile-review" data-approved="false"/);
+  // 视频镜(分镜图=关键帧首图)同样挂角标
+  const video = ui.render({ key: "storyboard", tiles: [
+    { index: 1, id: "sb-1", title: "S01", preview: "x.jpg", hasImage: false, hasVideo: true, humanApproved: true },
+  ] });
+  assert.match(video, /ms-tile-review" data-approved="true"/);
+});
+
+test("T2 磁贴样式契约:按宽度自适应列数的横幅画幅+图 contain 整幅;3/4 竖幅与 cover 退役;角标恒显", () => {
+  const rule = (anchor) => STAGE_NODE_SRC.slice(STAGE_NODE_SRC.indexOf(anchor)).split("}")[0];
+  assert.match(rule(".ms-tiles{"), /grid-template-columns:repeat\(auto-fill,minmax\(\d+px,1fr\)\)/);
+  assert.doesNotMatch(STAGE_NODE_SRC, /repeat\(6,1fr\)/);
+  assert.match(rule(".ms-tile{"), /aspect-ratio:16\/9/);
+  assert.doesNotMatch(STAGE_NODE_SRC, /aspect-ratio:3\/4/);
+  assert.match(rule(".ms-tile img{"), /object-fit:contain/);
+  // 角标:左上角独立层,不依赖 hover,不挡右上状态点
+  const badge = rule(".ms-tile .ms-tile-review{");
+  assert.match(badge, /left:3px/);
+  assert.match(badge, /top:3px/);
+  assert.doesNotMatch(badge, /opacity:0/);
+  assert.match(rule('.ms-tile .ms-tile-review[data-approved="true"]{'), /#4ec9a8/);
+  assert.match(rule('.ms-tile .ms-tile-review[data-approved="false"]{'), /#f5cd6d/);
+  // 尺寸上限与 syncSize 零改动(C7/U-P3①,承 T1 钉)
+  assert.match(fnBody(STAGE_NODE_SRC, "syncSize"), /targetW \* 1\.15/);
+});
+
+test("T2 单镜详情=左图右信息:图列+信息列两栏;图 contain 占满可用高度,320px 上限退役;无图镜单栏", () => {
+  const shot = { id: "sb-c1-001", state: "ready", imageUrl: "/x/a.png",
+    columns: [["镜号", 1], ["画面描述", "塾馆巷口"], ["台词", "背囊里，归元又是一烫。"]] };
+  const html = shotHTML(shot);
+  assert.match(html, /class="dt-shot dt-shot--media"/);
+  assert.match(html, /<div class="dt-shot-media"><img class="dt-shot-img"/);
+  assert.match(html, /<div class="dt-shot-info">/);
+  assert.ok(html.indexOf("dt-shot-media") < html.indexOf("dt-shot-info"), "图在左、信息在右");
+  // 16 列/台词/徽章/动作面都落在信息列里
+  const info = html.slice(html.indexOf('class="dt-shot-info"'));
+  assert.match(info, /<dt>画面描述<\/dt>/);
+  assert.match(info, /<dt>台词<\/dt>/);
+  assert.match(info, /dt-badges/);
+  assert.match(info, /dt-act-row/);
+  const noImage = shotHTML({ id: "sb-c1-002", columns: [["镜号", 2]] });
+  assert.match(noImage, /class="dt-shot"/);
+  assert.doesNotMatch(noImage, /dt-shot-media/);
+  const rule = (anchor) => DETAIL_SRC.slice(DETAIL_SRC.indexOf(anchor)).split("}")[0];
+  assert.match(rule(".dt-shot--media{"), /grid-template-columns:minmax\(0,1\.1fr\) minmax\(0,1fr\)/);
+  assert.match(rule(".dt-shot-media{"), /min-height:0/);
+  // 图盒撑满图列(宽高 100%)+contain:放大到列允许的最大尺寸且保持原画幅
+  // (自检实测:max-width/max-height 只缩不放,小图不放大=「占满可用高度」不成立)
+  assert.match(rule(".dt-shot-media img{"), /object-fit:contain/);
+  assert.match(rule(".dt-shot-media img{"), /width:100%;height:100%/);
+  assert.doesNotMatch(DETAIL_SRC, /max-height:320px/);
+  // 信息列自己滚(图列不随长文被推走)
+  assert.match(rule(".dt-shot-info{"), /overflow:auto/);
+});
+
+test("T2 人审条:有图镜出条(状态+勾选+原因+两钮,初始禁用);通过须勾选、驳回须原因;无图镜不出条", () => {
+  const pending = shotHTML({ id: "sb-c1-001", state: "ready", imageUrl: "/x/a.png", columns: [["镜号", 1]] },
+    { humanApproved: false });
+  assert.match(pending, /<div class="dt-review" data-live="review-bar" data-state="pending"/);
+  assert.match(pending, /待审/);
+  assert.match(pending, /<input type="checkbox" data-live="review-single"/);
+  assert.match(pending, /具名角色各只出现一次/);
+  assert.match(pending, /<input class="dt-review-reason" type="text" data-live="review-reason"/);
+  assert.match(pending, /data-act="storyboard-review" data-status="approved"[^>]*\sdisabled/);
+  assert.match(pending, /data-act="storyboard-review" data-status="rejected"[^>]*\sdisabled/);
+  assert.match(pending, /data-live="review-status"/);
+  const approved = shotHTML({ id: "sb-c1-001", imageUrl: "/x/a.png", columns: [["镜号", 1]] },
+    { humanApproved: true });
+  assert.match(approved, /data-live="review-bar" data-state="approved"/);
+  assert.match(approved, />已通过</);
+  // 状态未知(快照未取到/宿主章不一致)=如实「未知」,不冒充待审
+  const unknown = shotHTML({ id: "sb-c1-001", imageUrl: "/x/a.png", columns: [["镜号", 1]] },
+    { humanApproved: null });
+  assert.match(unknown, /data-state="unknown"/);
+  assert.match(unknown, /未知/);
+  assert.doesNotMatch(shotHTML({ id: "sb-c1-002", columns: [["镜号", 2]] }), /dt-review/);
+  // 人审条/勾选/原因不落任何浏览器存储(源码契约)
+  assert.doesNotMatch(DETAIL_SRC, /localStorage|sessionStorage|indexedDB/);
+});
+
+test("T2 人审条钮可用性(纯函数):通过=勾选才可用;驳回=原因非空才可用;提交中两钮皆禁", () => {
+  const { reviewButtonsState } = detailT1;
+  assert.equal(typeof reviewButtonsState, "function");
+  assert.deepEqual(reviewButtonsState({ single: false, reason: "", busy: false }),
+    { approve: false, reject: false });
+  assert.deepEqual(reviewButtonsState({ single: true, reason: "", busy: false }),
+    { approve: true, reject: false });
+  assert.deepEqual(reviewButtonsState({ single: false, reason: "  眼神不对 ", busy: false }),
+    { approve: false, reject: true });
+  assert.deepEqual(reviewButtonsState({ single: true, reason: "x", busy: true }),
+    { approve: false, reject: false });
+});
+
+test("T2 人审写路源码契约:暂存 POST+快照读取统一走 bridgeFetch;动作唯一发起点=点击 handler;可等待提交", () => {
+  assert.match(DETAIL_SRC,
+    /import \{[^}]*\bbridgeFetch\b[^}]*\bpostActionAwaitable\b[^}]*\} from "\.\.\/bridge-action\.js"/);
+  assert.match(DETAIL_SRC, /\/comfy\/bridge\/stage\/review/);
+  // 快照读取(人审态数据源,F10:浮层自拉,不依赖页面 2s 轮询)
+  assert.match(DETAIL_SRC, /bridgeFetch\(`\$\{BRIDGE_URL\}\/comfy\/bridge\/storyboards`\)/);
+  // 写路:postActionAwaitable("storyboard-review") 代码面恰一处(剥注释后数),且在
+  // submitStoryboardReview 内
+  const DETAIL_CODE = DETAIL_SRC.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  assert.equal((DETAIL_CODE.match(/postActionAwaitable\("storyboard-review"/g) || []).length, 1);
+  const submit = fnBody(DETAIL_SRC, "submitStoryboardReview");
+  assert.match(submit, /postActionAwaitable\("storyboard-review", saveId/);
+  // 载荷结构化暂存(status/singleAppearancePassed/reasons),不走 note 编码
+  assert.match(submit, /singleAppearancePassed/);
+  assert.match(submit, /reasons/);
+  // 唯一触发面=用户点击 handler(onRootClick 的 data-act 分支);提交函数全文件恰一处调用
+  assert.equal((DETAIL_SRC.match(/submitStoryboardReview\(/g) || []).length, 2); // 定义 1 + 调用 1
+  const click = fnBody(DETAIL_SRC, "onRootClick");
+  assert.match(click, /act === "storyboard-review"/);
+  assert.match(click, /submitStoryboardReview\(/);
+  // 回执后重拉快照翻人审条(F10〔评修〕)
+  const refresh = fnBody(DETAIL_SRC, "refreshReviewBar");
+  assert.match(fnBody(DETAIL_SRC, "submitStoryboardReview"), /refreshReviewBar\(/);
+  assert.equal(typeof refresh, "string");
+});
+
+test("T2 对比入口本地化:compare-local 点击直开对比浮层;不再发 compare-frames/compare-video(AC-T2-6)", () => {
+  const click = fnBody(DETAIL_SRC, "onRootClick");
+  assert.match(click, /act === "compare-local"/);
+  assert.match(click, /openCompare\(/);
+  // detail.js 全文件零 compare-frames/compare-video 桥 kind 发出
+  assert.doesNotMatch(DETAIL_SRC, /submitBridgeAction\("compare-(frames|video)"/);
+  assert.doesNotMatch(DETAIL_SRC, /data-kind="compare-(frames|video)"/);
+  // 对比件不 import 节点件本体(U-P7①:不造 A-B 引用落 temp,零引擎写入)
+  const compareSrc = readFileSync(path.resolve(HERE, "./compare.js"), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, ""); // 代码面(剥注释)
+  assert.doesNotMatch(compareSrc, /my-image-ab-compare|my-video-ab-compare|addDOMWidget|abCompare/i);
 });

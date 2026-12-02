@@ -33,6 +33,11 @@
         imageReady,imageUrl,videoUrl,revision,stale,...}}(chapter_payload
         的 160/80 截断仅驾驶舱用,此处独立装配;图/视频 URL 走
         chapter_image 同款引擎可显示路径)
+      1201 第三期 T2(U-P10 主会话代裁=B)只读扩展两可选字段:
+        keyframeUrls  生效帧序列的图 URL(对比两帧;视频镜的人审受审图=首帧)
+        videoVersions 本镜轨 H3 视频候选史(createdAt 降序,current 标记;对比上一版)
+      存量分片缺 keyframes/无候选=空数组;零新增引擎写入(只读 storyboards 分片
+      与同目录同信封的 video-candidates-*.json;字节仍走 chapter_image 路)。
 
 1115 分镜面板「导入导演台视频」数据源:
   GET /my_daoyan/chapter_videos?chapter=<v>[&project=<pid>]

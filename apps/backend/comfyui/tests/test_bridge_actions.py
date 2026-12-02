@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 
 import pytest
 
@@ -461,3 +462,175 @@ class TestWorkbenchOpenStudioKind:
         second = bridge_actions.submit("workbench-open-studio", "", origin_project_id="project-a", origin_episode_id="episode-1")
         assert first["duplicate"] is False
         assert second["duplicate"] is False
+
+
+# ── 1201 第三期 T2(R6):画布内图片人审写路 ─────────────────────────────────
+# U-P5①:新 kind 进 ALLOWED_KINDS 且进 DEDUPE_EXEMPT_KINDS(审核是写操作不是状态
+# 同步,逐镜逐次点击都必须送达——不豁免=连点/两镜同拍连审丢中间次=审错镜);
+# 结构化载荷 {shotId,status,singleAppearancePassed,reasons} 不走 note 编码,经
+# /comfy/bridge/stage/review 文件暂存(≤2MiB,超限 413 绝不截断)→ saveId → 动作 note。
+
+def _review_payload(**overrides):
+    payload = {
+        "projectId": "project-a",
+        "episodeId": "chapter-001",
+        "shotId": "sb-c1-001",
+        "status": "approved",
+        "singleAppearancePassed": True,
+        "reasons": [],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _fake_stage_dir(tmp_path, section):
+    """monkeypatch 替身:对齐真实 _stage_stash_dir(段)的 mkdir 副作用。"""
+    directory = tmp_path / "stage" / section
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def _patch_stage_dir(monkeypatch, tmp_path):
+    monkeypatch.setattr(bridge_actions, "_stage_stash_dir",
+                        lambda section: _fake_stage_dir(tmp_path, section))
+
+
+class TestStoryboardReviewKind:
+    def test_review_kind_allowed_and_dedupe_exempt(self):
+        assert "storyboard-review" in bridge_actions.ALLOWED_KINDS
+        assert "storyboard-review" in bridge_actions.DEDUPE_EXEMPT_KINDS
+        notes = ["a" * 32, "b" * 32, "a" * 32]  # 两镜同拍连审 + 同镜重审
+        replies = [bridge_actions.submit("storyboard-review", note, origin_project_id="project-a",
+                                         origin_episode_id="chapter-001") for note in notes]
+        assert [reply["duplicate"] for reply in replies] == [False, False, False]
+        # 类用例不吃模块级 setup_function,队列里可能残留前面类的项——按 kind 取本例的
+        items = [item for item in bridge_actions.list_since(0)["items"] if item["kind"] == "storyboard-review"]
+        assert [item["note"] for item in items] == notes  # 逐次送达,saveId 原样透传
+
+    def test_review_kind_requires_origin(self):
+        with pytest.raises(ValueError, match="来源章节"):
+            bridge_actions.submit("storyboard-review", "a" * 32, origin_project_id="project-a")
+
+
+class TestStageReviewStash:
+    def test_stash_returns_save_id_and_writes_atomically(self, tmp_path, monkeypatch):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        payload = _review_payload(status="rejected", singleAppearancePassed=False, reasons=["眼神不对"])
+        reply = bridge_actions.stash_stage_payload("storyboard-review", payload)
+        assert set(reply) == {"saveId", "bytes"}
+        assert re.fullmatch(r"[0-9a-f]{32}", reply["saveId"])
+        target = tmp_path / "stage" / "storyboard-review" / f"{reply['saveId']}.json"
+        assert json.loads(target.read_text(encoding="utf-8")) == payload
+        assert not list(target.parent.glob("*.tmp"))  # 原子写无临时残留
+
+    def test_long_reason_arrives_intact(self, tmp_path, monkeypatch):
+        """驳回原因 >2000 字(note 上限)=结构化暂存的立项理由;完整到达不截断。"""
+        _patch_stage_dir(monkeypatch, tmp_path)
+        reason = "驳" * 3000
+        reply = bridge_actions.stash_stage_payload(
+            "storyboard-review", _review_payload(status="rejected", reasons=[reason]))
+        stored = bridge_actions.read_stage_payload("storyboard-review", reply["saveId"])
+        assert stored["reasons"] == [reason]
+        assert reply["bytes"] > 2000
+
+    @pytest.mark.parametrize(("overrides", "match"), [
+        ({"shotId": ""}, "shotId"),
+        ({"shotId": 7}, "shotId"),
+        ({"episodeId": ""}, "episodeId"),
+        ({"projectId": None}, "projectId"),
+        ({"status": "pending"}, "status"),
+        ({"singleAppearancePassed": "yes"}, "singleAppearancePassed"),
+        ({"reasons": "原因"}, "reasons"),
+        ({"reasons": [1]}, "reasons"),
+    ])
+    def test_invalid_payload_rejected_and_not_written(self, tmp_path, monkeypatch, overrides, match):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        with pytest.raises(ValueError, match=match):
+            bridge_actions.stash_stage_payload("storyboard-review", _review_payload(**overrides))
+        assert list((tmp_path / "stage").rglob("*.json")) == []  # 拒收件不落盘
+
+    def test_over_2mib_rejected_never_truncated(self, tmp_path, monkeypatch):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        huge = _review_payload(status="rejected", reasons=["x" * (2 * 1024 * 1024 + 1)])
+        with pytest.raises(ValueError, match="超过"):
+            bridge_actions.stash_stage_payload("storyboard-review", huge)
+        assert list((tmp_path / "stage").rglob("*.json")) == []
+
+    def test_read_consumes_once_and_scoped_to_section(self, tmp_path, monkeypatch):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        payload = _review_payload()
+        save_id = bridge_actions.stash_stage_payload("storyboard-review", payload)["saveId"]
+        assert bridge_actions.read_stage_payload("storyboard-review", save_id) == payload
+        assert bridge_actions.read_stage_payload("storyboard-review", save_id) is None  # 取件即摘除
+
+    def test_read_rejects_malformed_save_id_and_unknown_section(self, tmp_path, monkeypatch):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        with pytest.raises(ValueError, match="saveId"):
+            bridge_actions.read_stage_payload("storyboard-review", "../escape")
+        with pytest.raises(ValueError, match="暂存段"):
+            bridge_actions.read_stage_payload("no-such-section", "a" * 32)
+        with pytest.raises(ValueError, match="暂存段"):
+            bridge_actions.stash_stage_payload("no-such-section", _review_payload())
+        with pytest.raises(ValueError, match="JSON 对象"):
+            bridge_actions.stash_stage_payload("storyboard-review", [1, 2])
+
+
+def _sidecar_stub():
+    from image_gen.server import Handler
+
+    stub = Handler.__new__(Handler)
+    sent: list[tuple[int, dict]] = []
+    stub._send_json = lambda payload, status=200: sent.append((int(status), payload))
+    stub._send_error_json = lambda status, message, code="error": sent.append(
+        (int(status), {"error": {"message": message, "code": code}}))
+    return stub, sent
+
+
+class TestStageReviewRoutes:
+    def test_review_stash_post_then_host_get_consumes(self, tmp_path, monkeypatch):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        stub, sent = _sidecar_stub()
+        stub._comfy("POST", "/comfy/bridge/stage/review", _review_payload(status="rejected", reasons=["重出"]), {})
+        assert sent[-1][0] == 200 and set(sent[-1][1]) == {"saveId", "bytes"}
+        save_id = sent[-1][1]["saveId"]
+        stub._comfy("GET", "/comfy/bridge/stage/review", {}, {"saveId": [save_id]})
+        assert sent[-1][0] == 200 and sent[-1][1]["shotId"] == "sb-c1-001"
+        assert sent[-1][1]["reasons"] == ["重出"]
+        # 取件即摘除:再取=404(宿主消费一次;重复动作幂等空回执)
+        stub._comfy("GET", "/comfy/bridge/stage/review", {}, {"saveId": [save_id]})
+        assert sent[-1][0] == 404 and sent[-1][1]["error"]["code"] == "bridge-stage-review-missing"
+
+    def test_review_stash_invalid_is_400_and_oversize_is_413(self, tmp_path, monkeypatch):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        stub, sent = _sidecar_stub()
+        stub._comfy("POST", "/comfy/bridge/stage/review", {"projectId": "project-a"}, {})
+        assert sent[-1][0] == 400 and sent[-1][1]["error"]["code"] == "bridge-stage-review-invalid"
+        huge = _review_payload(status="rejected", reasons=["x" * (2 * 1024 * 1024 + 1)])
+        stub._comfy("POST", "/comfy/bridge/stage/review", huge, {})
+        assert sent[-1][0] == 413 and sent[-1][1]["error"]["code"] == "bridge-stage-review-too-large"
+
+    def test_review_stash_get_malformed_save_id_is_400(self, tmp_path, monkeypatch):
+        _patch_stage_dir(monkeypatch, tmp_path)
+        stub, sent = _sidecar_stub()
+        stub._comfy("GET", "/comfy/bridge/stage/review", {}, {"saveId": ["../escape"]})
+        assert sent[-1][0] == 400 and sent[-1][1]["error"]["code"] == "bridge-stage-review-invalid"
+
+    def test_post_body_over_cap_rejected_before_reading(self):
+        """do_POST 读体前按 Content-Length 拒 413:绝不读体、绝不截断。"""
+        from image_gen import server
+
+        stub, sent = _sidecar_stub()
+        stub._authorized = lambda: True
+        stub.headers = {"Content-Length": str(2 * 1024 * 1024 + 1)}
+        stub.path = "/comfy/bridge/stage/review"
+
+        class _NoRead:
+            def read(self, *_args, **_kwargs):
+                raise AssertionError("超限请求体不得被读取")
+
+        stub.rfile = _NoRead()
+        stub.do_POST()
+        # 前置拒收=段无关的通用码(读体前,尚不知是哪一段的载荷)
+        assert sent[-1][0] == 413 and sent[-1][1]["error"]["code"] == "bridge-stage-stash-too-large"
+        assert "绝不截断" in sent[-1][1]["error"]["message"]
+        assert server.STAGE_STASH_MAX_BYTES == 2 * 1024 * 1024

@@ -131,10 +131,20 @@ const STYLES = `
 .ms-md th{background:var(--my-hover);font-weight:600;}
 .ms-lines>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 2px;}
 .ms-lines>div:nth-child(even){background:var(--my-hover);}
-.ms-tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;}
-.ms-tile{position:relative;aspect-ratio:3/4;border-radius:6px;overflow:hidden;
+/* 1201 第三期 T2(R6):磁贴按宽度自适应列数的横幅画幅(原固定六列 3/4 竖幅);
+   图 contain 整幅显示(原 cover 裁左右)——横幅样本整幅可见不裁左右,竖幅样本
+   contain 不裁切不溢出磁贴框 */
+.ms-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:5px;}
+.ms-tile{position:relative;aspect-ratio:16/9;border-radius:6px;overflow:hidden;
   background:var(--my-hover);border:1px solid var(--my-hover-2);}
-.ms-tile img{width:100%;height:100%;object-fit:cover;display:block;}
+.ms-tile img{width:100%;height:100%;object-fit:contain;display:block;}
+/* 1201 第三期 T2(U-P6① 载体①):磁贴独立人审角标——左上角恒显(右上三色状态点
+   语义不动);待审=琥珀、已审=青绿,整图视图下未审镜一眼可辨 */
+.ms-tile .ms-tile-review{position:absolute;left:3px;top:3px;z-index:1;padding:0 5px;border-radius:999px;
+  font-size:var(--my-fs-minor);font-weight:600;line-height:16px;pointer-events:none;
+  background:rgba(10,16,28,.84);border:1px solid rgba(255,255,255,.14);}
+.ms-tile .ms-tile-review[data-approved="false"]{color:#f5cd6d;border-color:rgba(245,205,109,.55);}
+.ms-tile .ms-tile-review[data-approved="true"]{color:#4ec9a8;border-color:rgba(78,201,168,.5);}
 .ms-tile .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   font-size:var(--my-fs-minor);color:rgba(178,188,204,.75);}
 .ms-tile .sd{position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;

@@ -63,6 +63,11 @@ ALLOWED_KINDS = (
     "workbench-export",
     # 第四期 P5a:Remotion Studio 画布内打开(note 空;宿主 ensureSession→跨源 iframe)
     "workbench-open-studio",
+    # 1201 第三期 T2(R6):画布内图片人审(note=审核载荷暂存 saveId;宿主取件校验后调
+    #  既有唯一写入口 reviewStoryboardImage)。载荷结构化 {shotId,status,
+    #  singleAppearancePassed,reasons} 不走 note 编码——经 /comfy/bridge/stage/review
+    #  文件暂存(驳回原因可含分隔符/长文,note 2000 字上限会截断)
+    "storyboard-review",
 )
 CAP = 20
 
@@ -72,6 +77,9 @@ DEDUPE_EXEMPT_KINDS = frozenset({
     "open-shot-image", "compare-frames", "compare-video",
     # P3/P4/P5a:每次打开/存盘/导出都必须送达(save 的 note=不同 saveId)
     "workbench-open", "workbench-save", "workbench-export", "workbench-open-studio",
+    # 1201 第三期 T2(U-P5①):审核是写操作不是状态同步——逐镜逐次点击都必须送达;
+    # 不豁免=逐镜连点/两镜同拍连审丢中间次=审错镜风险
+    "storyboard-review",
 })
 
 
@@ -245,6 +253,83 @@ def read_workbench_project(save_id: str) -> dict | None:
     if not isinstance(save_id, str) or not re.fullmatch(r"[0-9a-f]{32}", save_id or ""):
         raise ValueError("工作台暂存 saveId 无效")
     target = _workbench_stash_dir() / f"{save_id}.json"
+    with _LOCK:
+        try:
+            payload = json.loads(target.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        target.unlink(missing_ok=True)
+    return payload if isinstance(payload, dict) else None
+
+
+# ── 1201 第三期 T2/T3:画布侧结构化载荷暂存(文件,原子写;宿主按 saveId 取件)────
+# 与工作台工程体暂存同管线不同段:页面 POST /comfy/bridge/stage/<段>(≤2 MiB,超限
+# 413 绝不截断)→ 原子落 <comfyui-home>/bridge-inbox/stage/<段>/<saveId>.json → 回
+# saveId;页面随后发对应动作(note=saveId),宿主按段取件、校验身份一致后执行。
+# 幂等:同一 saveId 重复提交动作=宿主取不到件(已消费)即回执「已应用」。
+# 各段载荷形状由本段校验器钉死(结构化载荷不走 note 编码——驳回原因/文档全文
+# 可含分隔符与长文,NOTE_CAP 会截断)。零存盘写:暂存件是中间面,宿主消费即摘除。
+
+STAGE_STASH_MAX_BYTES = 2 * 1024 * 1024
+_STAGE_STASH_DIR = "stage"
+
+
+def _validate_storyboard_review(payload: dict) -> None:
+    """T2 人审载荷:身份三项非空串;status 二值;单次出现勾选为布尔;reasons 字符串数组。
+    (通过须勾选/驳回须填原因的业务不变式仍在写入口 reviewStoryboardImage 把关,
+    本处只钉形状。)"""
+    for key in ("projectId", "episodeId", "shotId"):
+        value = payload.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"人审暂存件缺有效 {key}")
+    if payload.get("status") not in ("approved", "rejected"):
+        raise ValueError("人审暂存件 status 须为 approved/rejected")
+    if type(payload.get("singleAppearancePassed")) is not bool:
+        raise ValueError("人审暂存件 singleAppearancePassed 须为布尔")
+    reasons = payload.get("reasons")
+    if not isinstance(reasons, list) or any(not isinstance(item, str) for item in reasons):
+        raise ValueError("人审暂存件 reasons 须为字符串数组")
+
+
+_STAGE_STASH_SECTIONS = {
+    "storyboard-review": _validate_storyboard_review,
+}
+
+
+def _stage_stash_dir(section: str) -> Path:
+    from comfyui import manifest as cm
+    directory = cm.comfy_home() / "bridge-inbox" / _STAGE_STASH_DIR / section
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def stash_stage_payload(section: str, payload: dict) -> dict:
+    """页面暂存:按段校验形状+2 MiB 帽(绝不截断)→ 原子写 → {saveId, bytes}。"""
+    from comfyui.bridge_inbox import _write_atomic
+    validator = _STAGE_STASH_SECTIONS.get(str(section or ""))
+    if validator is None:
+        raise ValueError(f"未知的暂存段:{section}")
+    if not isinstance(payload, dict):
+        raise ValueError("暂存载荷必须是 JSON 对象")
+    validator(payload)
+    serialized = json.dumps(payload, ensure_ascii=False)
+    size = len(serialized.encode("utf-8"))
+    if size > STAGE_STASH_MAX_BYTES:
+        raise ValueError(f"暂存载荷 {size} 字节超过上限 {STAGE_STASH_MAX_BYTES}(绝不截断)")
+    save_id = uuid.uuid4().hex
+    with _LOCK:
+        _write_atomic(_stage_stash_dir(section) / f"{save_id}.json", payload)
+    return {"saveId": save_id, "bytes": size}
+
+
+def read_stage_payload(section: str, save_id: str) -> dict | None:
+    """宿主按段+saveId 取暂存件;消费后摘除(重复动作=幂等空回执)。
+    件只认自己的段:别的段同 saveId 读不到。"""
+    if str(section or "") not in _STAGE_STASH_SECTIONS:
+        raise ValueError(f"未知的暂存段:{section}")
+    if not isinstance(save_id, str) or not re.fullmatch(r"[0-9a-f]{32}", save_id or ""):
+        raise ValueError("暂存 saveId 无效")
+    target = _stage_stash_dir(section) / f"{save_id}.json"
     with _LOCK:
         try:
             payload = json.loads(target.read_text(encoding="utf-8"))

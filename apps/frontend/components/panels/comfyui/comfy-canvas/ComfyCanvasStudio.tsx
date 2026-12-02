@@ -158,6 +158,9 @@ export interface ComfyCanvasStudioProps {
     /** 1130 音频参考驱动开关(单镜音频参考物料 T4):画布角落开关勾选回传宿主,
      *  宿主持 state 并随出视频派发透传 audioRefDrive(缺省关=现行为零变) */
     onH3AudioRefDriveToggle?: (value: boolean) => void;
+    /** 1201 第三期 T2(R6;1126 令):画布内图片人审(note=暂存 saveId)。宿主钩取件校验后
+     *  调既有唯一写入口;只经桥动作消费映射触达=仅用户本人点击生效,无自动调用路径 */
+    onStoryboardReview?: (saveId: string) => void | Promise<void>;
   };
   /** 老画布节点模型(viewModel.productionFlowNodes;v4 内容全量喂入) */
   stageFlowNodes?: ProductionFlowNodeModel[];
@@ -315,6 +318,8 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           "auto-bind-assets": [actions?.onAutoBindAssets, "节点指令:自动绑定分镜素材"],
           // 1120 单镜动作面(引擎 shot-detail 浮层;note=shotId 编码透传)
           "open-shot-image": [actions?.onOpenShotImage],
+          // 1201 第三期 T2:画布内图片人审(note=暂存 saveId;kind 豁免去重逐次送达)
+          "storyboard-review": [actions?.onStoryboardReview],
           "compare-frames": [actions?.onCompareFrames],
           "compare-video": [actions?.onCompareVideo],
           "keyframe-extract": [actions?.onKeyframeExtract],

@@ -32,6 +32,13 @@ import { esc, renderMarkdown, inputImg, badge } from "./common.js";
 // 不承载手工 DOM)。detail 四模式默认铺满(保 AC7/R3 成果);内容段样式
 // 留本件并按 §9.1.3 升档;关闭三途径/Esc 栈顶语义归壳。
 import { open as overlayOpen, close as overlayClose } from "./overlay.js";
+// 1201 第三期 T2(R6):新增写面(人审暂存 POST/快照读取/可等待动作)统一走
+// bridge-action.js(P0:令牌双读 401/403 作废重取;存量 bridgePost 是 1128 既有例外,
+// 留给老动作面不动)。本件顶层只读 window 的守卫已齐,node --test 直跑可 import
+// (workbench-loader 同款先例)。
+import { BRIDGE_URL, bridgeFetch, postActionAwaitable } from "../bridge-action.js";
+// 1201 第三期 T2(U-P7①):对比两帧/上一版改画布内浮层本地直开(不再过桥)
+import { openCompare } from "./compare.js";
 
 /** detail 在统一壳里的层 id(下钻/返回原位更新复用同层) */
 const DETAIL_LAYER_ID = "my-stage-detail";
@@ -112,15 +119,60 @@ export function chapterListHTML(data, options = {}) {
   return `${warn}<div class="dt-list" data-live="detail-list">${rows}</div>`;
 }
 
-export function shotHTML(shot) {
+/** 人审态三值→条态(1201 第三期 T2):true=已通过/false=待审/null|undefined=未知
+ *  (快照未取到、宿主当前章≠本浮层章、镜不在快照——如实「未知」,不冒充待审)。 */
+function reviewStateOf(humanApproved) {
+  if (humanApproved === true) return "approved";
+  if (humanApproved === false) return "pending";
+  return "unknown";
+}
+const REVIEW_STATE_TEXT = { approved: "已通过", pending: "待审", unknown: "未知" };
+
+/** 人审条两钮可用性(纯函数;UI 启用规则——业务不变式「通过须勾选/驳回须填原因」
+ *  仍在写入口 reviewStoryboardImage 把关,画布侧只透传不重复实现):
+ *  通过=勾选「具名角色各只出现一次」才可用;驳回=原因非空(去空白)才可用;提交中皆禁。 */
+export function reviewButtonsState({ single, reason, busy }) {
+  if (busy) return { approve: false, reject: false };
+  return { approve: single === true, reject: Boolean(String(reason ?? "").trim()) };
+}
+
+/** 人审条(1201 第三期 T2/R6):状态位数据=宿主 5s 快照 humanApproved(浮层自拉,
+ *  F10);通过/驳回只由用户本人点击触发(1126 令),全链无自动写面。 */
+function reviewBarHTML(humanApproved) {
+  const state = reviewStateOf(humanApproved);
+  return `
+      <div class="dt-review" data-live="review-bar" data-state="${state}" data-busy="false">
+        <span class="dt-review-state"><i class="dt-review-dot"></i>图片人审:<b data-live="review-state-text">${REVIEW_STATE_TEXT[state]}</b></span>
+        <label class="dt-review-check"><input type="checkbox" data-live="review-single">具名角色各只出现一次</label>
+        <input class="dt-review-reason" type="text" data-live="review-reason" maxlength="200"
+          placeholder="驳回原因(驳回必填)" aria-label="驳回原因">
+        <button type="button" class="dt-btn dt-btn--review dt-btn--ok" data-act="storyboard-review" data-status="approved"
+          disabled title="通过人审(须先勾选「具名角色各只出现一次」)">通过</button>
+        <button type="button" class="dt-btn dt-btn--review dt-btn--fail" data-act="storyboard-review" data-status="rejected"
+          disabled title="驳回(须填写原因)">驳回</button>
+        <div class="dt-act-status" data-live="review-status"></div>
+      </div>`;
+}
+
+/**
+ * 单镜详情正文。1201 第三期 T2(R6):左图右信息——图列占满可用高度保持原画幅
+ * (contain),信息列(列值/台词/徽章/动作面/人审条)自己滚;无图镜=单栏。
+ * 图源=分镜图(图片镜 mediaRef;视频镜=关键帧首图,亦是视频镜的审核所见)。
+ * @param {object} options {humanApproved:boolean|null} 人审态(缺=未知)
+ */
+export function shotHTML(shot, options = {}) {
   const columns = Array.isArray(shot?.columns) ? shot.columns : [];
   const rows = columns.map(([label, value]) => `
     <div class="dt-col"><dt>${esc(label)}</dt><dd>${
       MD_COLUMNS.has(label) && value ? renderMarkdown(String(value))
         : esc(value ?? "—")}</dd></div>`).join("");
-  const image = shot?.imageUrl
-    ? `<img class="dt-shot-img" src="${esc(shot.imageUrl)}" alt="分镜图"
-         onerror="this.style.display='none'">` : "";
+  const sourceImage = String(shot?.imageUrl || "")
+    || (Array.isArray(shot?.keyframeUrls) ? String(shot.keyframeUrls[0] || "") : "");
+  const image = sourceImage
+    ? `<div class="dt-shot-media"><img class="dt-shot-img" src="${esc(sourceImage)}" alt="分镜图"
+         onerror="this.style.display='none'"></div>` : "";
+  // 人审条只对「有分镜图且有镜 id」的镜出(写入口按镜 id 落库;无 id 无从编码)
+  const review = sourceImage && shot?.id ? reviewBarHTML(options.humanApproved ?? null) : "";
   const video = shot?.videoUrl
     ? `<button type="button" class="dt-btn" data-act="shot-video"
          data-url="${esc(shot.videoUrl)}" data-title="${esc(shot.id || "")}">▶ 单镜视频</button>` : "";
@@ -136,14 +188,19 @@ export function shotHTML(shot) {
   const actBtn = (kind, label, note, title) => `
       <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
         data-kind="${esc(kind)}" data-note="${esc(note)}"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</button>`;
+  // 1201 第三期 T2(U-P7①):对比两钮=本地动作,直开画布内对比浮层(不再发
+  // compare-frames/compare-video 桥动作、不弹 App 窗口);有无对比面由浮层如实说明
+  const localBtn = (mode, label, title) => `
+      <button type="button" class="dt-btn dt-btn--act" data-act="compare-local" data-mode="${esc(mode)}"
+        title="${esc(title)}">${esc(label)}</button>`;
   const actions = shot?.id ? `
     <div class="dt-act-row">
       ${actBtn("open-shot-image", "进入图工作流", shotId, "打开本镜图片工作流(编辑/生成)")}
       ${actBtn("generate-shot-image", "重出本镜", shotId, "重出本镜画面(当前画面入库为历史版本)")}
       ${shot?.videoUrl ? actBtn("keyframe-extract", "存为关键帧", `${shotId}|single|0`, "当前画面存为本镜关键帧") : ""}
       ${shot?.videoUrl ? actBtn("keyframe-extract", "自动抽帧", `${shotId}|uniform|3`, "均匀抽 3 帧回灌关键帧") : ""}
-      ${actBtn("compare-frames", "对比两帧", shotId, "左右对比本镜第 1、2 帧关键帧")}
-      ${actBtn("compare-video", "对比上一版", shotId, "当前版与上一版并排对比")}
+      ${localBtn("frames", "对比两帧", "在画布内滑帘对比本镜第 1、2 帧关键帧")}
+      ${localBtn("video", "对比上一版", "在画布内并排对比当前版与上一版")}
       ${shot?.videoUrl ? `
       <label class="dt-mix"><span>混音</span>
         <select class="dt-select" data-act="audio-mix" data-shot-id="${shotId}">
@@ -153,13 +210,16 @@ export function shotHTML(shot) {
         </select></label>` : ""}
     </div>` : "";
   return `
-    <div class="dt-shot">
-      <div class="dt-shot-head"><b>#${String(columns.find(([l]) => l === "镜号")?.[1] ?? "").padStart(2, "0")}</b>
-        <code>${esc(shot?.id || "")}</code>${badges ? `<span class="dt-badges">${badges}</span>` : ""}</div>
+    <div class="dt-shot${image ? " dt-shot--media" : ""}" data-live="shot-view" data-shot-id="${esc(shot?.id || "")}">
       ${image}
-      <dl class="dt-cols">${rows}</dl>
-      ${video}
-      ${actions}
+      <div class="dt-shot-info">
+        <div class="dt-shot-head"><b>#${String(columns.find(([l]) => l === "镜号")?.[1] ?? "").padStart(2, "0")}</b>
+          <code>${esc(shot?.id || "")}</code>${badges ? `<span class="dt-badges">${badges}</span>` : ""}</div>
+        ${review}
+        <dl class="dt-cols">${rows}</dl>
+        ${video}
+        ${actions}
+      </div>
     </div>`;
 }
 
@@ -420,8 +480,39 @@ const OVERLAY_STYLES = `
 .dt-shot-head code{font-size:var(--my-fs-secondary);color:rgba(160,172,190,.8);
   background:rgba(255,255,255,.06);border-radius:4px;padding:1px 6px;}
 .dt-badges{display:flex;gap:4px;align-items:center;}
-.dt-shot-img{width:100%;max-height:320px;object-fit:contain;border-radius:10px;
-  background:rgba(0,0,0,.35);margin-bottom:12px;border:1px solid rgba(110,168,254,.2);}
+/* 1201 第三期 T2(R6):单镜详情=左图右信息——图列占满可用高度、保持原画幅
+   (contain),320px 上限语义退役;信息列自己滚(长文/动作面不把图推走);无图镜=单栏。
+   .dt-shot-view 是「单镜视图」的弹性宿主:表格右栏与整页单镜共用一份正文 */
+.dt-shot-view{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding:14px 16px 16px;}
+.dt-shot{flex:1 1 auto;min-height:0;}
+.dt-shot--media{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;}
+.dt-shot-media{min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;
+  border-radius:10px;background:rgba(0,0,0,.35);border:1px solid rgba(110,168,254,.2);overflow:hidden;}
+.dt-shot-media img{display:block;width:100%;height:100%;object-fit:contain;}
+.dt-shot-info{min-height:0;min-width:0;overflow:auto;padding-right:2px;}
+/* 1201 第三期 T2(R6):人审条——状态位=宿主快照 humanApproved(已通过/待审/未知);
+   通过/驳回只由用户本人点击触发;驳回原因输入框与勾选框是 pointer-events:auto 的表单件 */
+.dt-review{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 10px;padding:8px 10px;
+  border-radius:8px;background:rgba(110,168,254,.07);border:1px solid rgba(110,168,254,.22);}
+.dt-review-state{display:inline-flex;align-items:center;gap:6px;font-size:var(--my-fs-body);font-weight:600;
+  color:rgba(226,232,242,.92);}
+.dt-review-dot{flex:none;width:8px;height:8px;border-radius:50%;background:#7d8ba1;}
+.dt-review[data-state="pending"] .dt-review-dot{background:#f5cd6d;box-shadow:0 0 6px rgba(245,205,109,.7);}
+.dt-review[data-state="approved"] .dt-review-dot{background:#4ec9a8;box-shadow:0 0 6px rgba(78,201,168,.7);}
+.dt-review-check{display:inline-flex;align-items:center;gap:4px;font-size:var(--my-fs-secondary);
+  color:rgba(226,232,242,.88);pointer-events:auto;cursor:pointer;}
+.dt-review-check input{margin:0;pointer-events:auto;cursor:pointer;}
+.dt-review-reason{pointer-events:auto;flex:1 1 180px;min-width:0;height:26px;padding:0 8px;
+  font-weight:400;font-size:var(--my-fs-secondary);font-family:inherit;color:rgba(226,232,242,.92);
+  background:rgba(0,0,0,.3);border:1px solid rgba(110,168,254,.35);border-radius:6px;outline:none;}
+.dt-review-reason:focus{border-color:rgba(110,168,254,.7);}
+.dt-btn--ok{color:#4ec9a8;background:rgba(78,201,168,.13);border-color:rgba(78,201,168,.5);}
+.dt-btn--ok:hover{background:rgba(78,201,168,.22);}
+.dt-btn--fail{color:#e06c75;background:rgba(224,108,117,.13);border-color:rgba(224,108,117,.5);}
+.dt-btn--fail:hover{background:rgba(224,108,117,.22);}
+.dt-btn--review{margin-top:0;height:26px;padding:0 12px;}
+.dt-btn--review:disabled{opacity:.38;cursor:not-allowed;}
+.dt-review .dt-act-status{flex-basis:100%;margin-top:0;}
 .dt-cols{display:flex;flex-direction:column;gap:0;margin:0;}
 .dt-col{display:flex;gap:12px;padding:6px 2px;border-bottom:1px dashed rgba(110,168,254,.12);}
 .dt-col dt{flex:none;width:64px;font-size:var(--my-fs-secondary);font-weight:600;color:#9ec5fe;}
@@ -663,13 +754,175 @@ function requireCtx(request) {
   return true;
 }
 
-/** 单镜详情正文(清单下钻整页与表格右栏共用一份;返回钮按来路)。 */
-function shotPaneHTML(shot, back) {
+/** 单镜详情正文(清单下钻整页与表格右栏共用一份;返回钮按来路)。
+ *  1201 第三期 T2:视图走零内边距层的弹性宿主(图列才有确定高度可占满);人审态
+ *  初值=未知,开浮层后由 refreshReviewBar 自拉快照回填(F10)。 */
+function shotPaneHTML(shot, back, review = {}) {
   const backHTML = back === "table"
     ? `<button type="button" class="dt-back" data-act="back-table">◀ 返回整章表</button>`
     : (back === "list"
       ? `<button type="button" class="dt-back" data-act="back-list">◀ 返回镜清单</button>` : "");
-  return `${backHTML}${shotHTML(shot)}<div class="dt-act-status" data-live="act-status"></div>`;
+  return `<div class="dt-shot-view">${backHTML}${shotHTML(shot, review)
+    }<div class="dt-act-status" data-live="act-status"></div></div>`;
+}
+
+// ── 1201 第三期 T2(R6):画布内图片人审写路 ────────────────────────────────
+// 链路:用户本人点击「通过/驳回」→ 暂存 POST(结构化载荷,bridgeFetch)→ saveId →
+// postActionAwaitable("storyboard-review", saveId)→ 宿主取件校验身份 → 读存盘原图
+// 字节 → 既有唯一写入口 reviewStoryboardImage → 回执(1128 R4 动作结果环,随 5s 快照
+// 下发)→ 浮层自拉快照翻人审条。全链无定时器/轮询触发写:写路的唯一发起点是
+// onRootClick 的点击分支(P0/1126 令;waitForActionReceipt 只是读回执)。
+
+function reviewBarEl() {
+  return root?.querySelector?.('[data-live="review-bar"]') || null;
+}
+
+function setReviewStatus(text, isError = false) {
+  const el = root?.querySelector?.('[data-live="review-status"]');
+  if (!el) return;
+  el.textContent = text;
+  el.style.color = isError ? "#e06c75" : "";
+}
+
+/** 两钮可用性重算(reviewButtonsState 单源):勾选/输入/提交中都走这里 */
+function syncReviewButtons() {
+  const bar = reviewBarEl();
+  if (!bar) return;
+  const state = reviewButtonsState({
+    single: bar.querySelector('[data-live="review-single"]')?.checked === true,
+    reason: bar.querySelector('[data-live="review-reason"]')?.value,
+    busy: bar.dataset.busy === "true",
+  });
+  for (const button of bar.querySelectorAll('[data-act="storyboard-review"]')) {
+    button.disabled = button.getAttribute("data-status") === "approved" ? !state.approve : !state.reject;
+  }
+}
+
+function setReviewBusy(busy, text) {
+  const bar = reviewBarEl();
+  if (bar) bar.dataset.busy = busy ? "true" : "false";
+  syncReviewButtons();
+  if (text) setReviewStatus(text);
+}
+
+function currentShotId() {
+  return String(root?.querySelector?.('[data-live="shot-view"]')?.getAttribute?.("data-shot-id") || "");
+}
+
+function paintReviewState(humanApproved) {
+  const bar = reviewBarEl();
+  if (!bar) return;
+  const state = reviewStateOf(humanApproved);
+  bar.dataset.state = state;
+  const text = bar.querySelector('[data-live="review-state-text"]');
+  if (text) text.textContent = REVIEW_STATE_TEXT[state];
+}
+
+/** 宿主 5s 快照(令牌双读自愈;浮层自拉——页面 2s 轮询有守卫空转且数据局部消费,F10)。 */
+async function fetchReviewSnapshot() {
+  const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/storyboards`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+/** 快照→本镜人审态:宿主当前章≠本浮层章、镜不在快照、请求失败=null(未知,不冒充待审) */
+async function humanApprovedFromSnapshot(shotId, chapter) {
+  try {
+    const data = await fetchReviewSnapshot();
+    if (chapter && data?.currentEpisodeId && data.currentEpisodeId !== chapter) return null;
+    const hit = (Array.isArray(data?.shots) ? data.shots : [])
+      .find((item) => item && item.id === shotId);
+    return hit ? hit.humanApproved === true : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+/** 人审条翻态:开浮层与人审回执后各拉一次(F10);期间已换镜=不误写 */
+async function refreshReviewBar() {
+  const shotId = currentShotId();
+  if (!shotId) return null;
+  const value = await humanApprovedFromSnapshot(shotId, current?.request?.chapter);
+  if (!root || currentShotId() !== shotId) return value;
+  paintReviewState(value);
+  return value;
+}
+
+function sidecarError(data, status) {
+  if (typeof data?.error === "string") return data.error;
+  if (typeof data?.error?.message === "string") return data.error.message;
+  return `HTTP ${status}`;
+}
+
+/**
+ * 等宿主回执(1128 R4 动作结果环:lastActions 终态随 5s 快照下发;本浮层自拉快照,
+ * 同 kind 且 at≥提交时刻的最早一条=本次回执)。这是读结果的轮询,不是写触发。
+ * @returns {Promise<{ok:boolean,message:string,at:number}|null>} 超时=null
+ */
+export async function waitForActionReceipt(kind, since, options = {}) {
+  const timeoutMs = Number(options.timeoutMs ?? 20000);
+  const intervalMs = Number(options.intervalMs ?? 1000);
+  const sleep = options.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const fetchSnapshot = options.fetchSnapshot || fetchReviewSnapshot;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    let data = null;
+    try { data = await fetchSnapshot(); } catch (error) { data = null; }
+    const hit = (Array.isArray(data?.lastActions) ? data.lastActions : [])
+      .filter((item) => item && item.kind === kind && Number(item.at) >= since)
+      .sort((a, b) => Number(a.at) - Number(b.at))[0];
+    if (hit) return { ok: hit.ok === true, message: String(hit.message || ""), at: Number(hit.at) || 0 };
+    if (Date.now() >= deadline) return null;
+    await sleep(intervalMs);
+  }
+}
+
+/** 人审提交(唯一调用点=onRootClick 的 data-act="storyboard-review" 分支=用户本人点击) */
+async function submitStoryboardReview(status) {
+  const request = current?.request || {};
+  const { projectId, chapter } = request;
+  const shotId = currentShotId();
+  if (!shotId || !projectId || !chapter) {
+    setReviewStatus("此工作流未绑定来源项目与章节/镜,无法提交人审", true);
+    return false;
+  }
+  const single = root?.querySelector?.('[data-live="review-single"]')?.checked === true;
+  const reasons = status === "approved" ? [] : [String(
+    root?.querySelector?.('[data-live="review-reason"]')?.value || "").trim()];
+  setReviewBusy(true, "提交中…");
+  try {
+    // ① 结构化载荷暂存(≤2 MiB;不走 note 编码——驳回原因可含分隔符/长文)
+    const stashed = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/stage/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectId, episodeId: chapter, shotId, status, singleAppearancePassed: single, reasons,
+      }),
+    });
+    const stashData = await stashed.json().catch(() => ({}));
+    if (!stashed.ok || !stashData?.saveId) throw new Error(sidecarError(stashData, stashed.status));
+    const { saveId } = stashData;
+    // ② 可等待动作(note=saveId;审核 kind 豁免去重,逐次送达)
+    const submittedAt = Date.now();
+    await postActionAwaitable("storyboard-review", saveId, projectId, chapter);
+    // ③ 等宿主回执(宿主 5s tick 消费,结果随快照下发;1s 时钟余量防同机取整误判)
+    const receipt = await waitForActionReceipt("storyboard-review", submittedAt - 1000);
+    if (!receipt) {
+      setReviewStatus("已提交,但宿主 20 秒内未回执(请确认宿主在线;不会自动重发)", true);
+    } else if (receipt.ok) {
+      setReviewStatus(status === "approved" ? "人审已记录:通过" : "人审已记录:驳回");
+    } else {
+      setReviewStatus(`人审提交失败:${receipt.message || "未知原因"}`, true);
+    }
+    // ④ 回执后重拉快照,人审条翻态(F10)
+    await refreshReviewBar();
+    return true;
+  } catch (error) {
+    setReviewStatus(`人审提交失败:${readableBridgeError(error)}`, true);
+    return false;
+  } finally {
+    setReviewBusy(false);
+  }
 }
 
 async function showRequest(request) {
@@ -679,6 +932,7 @@ async function showRequest(request) {
     request,
     listData: current?.listData || null,
     degradeHTML: request.mode === "shot" ? (current?.degradeHTML || null) : null,
+    shot: request.mode === "shot" ? (current?.shot || null) : null, // 对比浮层的配对数据源
   };
   const sub = request.chapter || "";
   renderShell(TITLES[request.mode] || "详情", sub, loadingHTML());
@@ -722,7 +976,9 @@ async function showRequest(request) {
         shot_id: request.shotId,
       });
       const back = request.fromList && (current.listData || current.degradeHTML) ? "list" : "";
-      renderShell(TITLES.shot, sub, shotPaneHTML(data.shot, back));
+      current.shot = data.shot || null;
+      renderShell(TITLES.shot, sub, shotPaneHTML(data.shot, back), { flush: true });
+      void refreshReviewBar(); // 人审态:浮层开时自拉一次(F10)
       return true;
     }
     if (request.mode === "asset") {
@@ -801,7 +1057,9 @@ async function showTableSelection(next) {
       project: next.projectId, chapter: next.chapter, shot_id: next.shotId,
     });
     if (!tableState || tableState.seq !== token) return true; // 已换行/已返回:过期回包丢弃
+    current.shot = data.shot || null;
     pane.innerHTML = shotPaneHTML(data.shot, "table");
+    void refreshReviewBar(); // 人审态:开浮层时自拉一次(F10)
   } catch (error) {
     if (!tableState || tableState.seq !== token) return true;
     pane.innerHTML = errorHTML(error?.message);
@@ -872,6 +1130,22 @@ function onRootClick(event) {
       assetName: actEl.getAttribute("data-asset-name") || null });
     return;
   }
+  // 1201 第三期 T2:人审写路唯一发起点=用户本人点击(通过/驳回;1126 令)
+  if (act === "storyboard-review") {
+    void submitStoryboardReview(
+      actEl.getAttribute("data-status") === "approved" ? "approved" : "rejected");
+    return;
+  }
+  // 1201 第三期 T2(U-P7①):对比两帧/上一版本地直开画布内浮层(AC-T2-6:不再发
+  // compare-frames/compare-video,宿主钩子零触达,App 窗口零弹出)
+  if (act === "compare-local") {
+    openCompare({
+      mode: actEl.getAttribute("data-mode") || "frames",
+      shot: current?.shot || null,
+      sub: `${current?.request?.chapter || ""} ${current?.shot?.id || ""}`.trim(),
+    });
+    return;
+  }
   if (act === "shot-video") {
     const video = window.DaoyanVideo;
     if (video?.open) video.open(actEl.getAttribute("data-url") || "",
@@ -885,9 +1159,21 @@ function onRootClick(event) {
   }
 }
 
+function onRootInput(event) {
+  const target = event.target;
+  if (!target || !target.closest) return;
+  // 1201 第三期 T2:驳回原因输入→两钮可用性重算(驳回须原因);输入态不落盘(P0)
+  if (target.closest('[data-live="review-reason"]')) syncReviewButtons();
+}
+
 function onRootChange(event) {
   const target = event.target;
   if (!target || !target.closest) return;
+  // 1201 第三期 T2:人审勾选→两钮可用性重算(通过须勾选)
+  if (target.closest('[data-live="review-single"]')) {
+    syncReviewButtons();
+    return;
+  }
   const select = target.closest('select[data-act="audio-mix"]');
   if (select) {
     void submitBridgeAction("set-audio-mix",
@@ -909,6 +1195,8 @@ export function openDetail(input) {
     root.addEventListener("click", onRootClick);
     // 1120 单镜动作面:混音下拉走 change(select 点击不选值)
     root.addEventListener("change", onRootChange);
+    // 1201 第三期 T2:人审原因输入走 input(逐字重算两钮可用性)
+    root.addEventListener("input", onRootInput);
   }
   if (!requireCtx(request)) return true;
   void showRequest(request);

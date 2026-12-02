@@ -10,7 +10,10 @@
  * actions 逐字透传=与老画布 100% 同口径。autoOpen 与保鲜链共用。
  */
 import type { ProductionFlowNodeModel } from "../../studio/workflow-node-model-schema";
+import type { StoryboardItem } from "@/types/studio";
 import { shotPreviewName, shotPreviewNameForId } from "@/lib/comfyui/storyboard/storyboard-overview-comfy";
+import { storyboardImageHumanApproved } from "@/lib/studio/storyboard-image-review-gate";
+import { useStudioStore } from "@/stores/studio/studio-store";
 import {
   remotionProductionStageActions,
   resolveWorkbenchAvailability,
@@ -69,12 +72,22 @@ function buildProgress(
 
 /** ProductionFlowNodeModel[] → StageNodePayload[](七环节逐字段映射)。
  *  options.workbenchCell=C23 平台格(已验平台 × 已验引擎态);调用方没传=workbench
- *  载荷 workbenchAvailable=false(节点显示「本机暂未开放」且「打开工作台」不可点)。 */
+ *  载荷 workbenchAvailable=false(节点显示「本机暂未开放」且「打开工作台」不可点)。
+ *  options.storyboards=人审结论位的分镜源(1201 第三期 T2):缺省读 studio store 当前
+ *  分镜——磁贴人审角标 tiles[].humanApproved 不在节点模型里,按镜 id 查分镜后与 5s
+ *  快照同一函数现算(storyboardImageHumanApproved);测试可注入。 */
 export function mapProductionFlowNodesToStagePayloads(
   nodes: ProductionFlowNodeModel[],
-  options?: { workbenchCell?: WorkbenchPlatformCell },
+  options?: { workbenchCell?: WorkbenchPlatformCell; storyboards?: StoryboardItem[] },
 ): StageNodePayload[] {
   const byKey = new Map(nodes.map((node) => [node.id as PipelineStageKey, node]));
+  const shotById = new Map((options?.storyboards ?? useStudioStore.getState().storyboards ?? [])
+    .map((item) => [item.id, item]));
+  /** 磁贴人审结论位:查不到的镜按未审(fail-closed,与硬门缺快照即拦同向) */
+  const humanApprovedOf = (shotId?: string): boolean => {
+    const shot = shotId ? shotById.get(shotId) : undefined;
+    return shot ? storyboardImageHumanApproved(shot) : false;
+  };
   const keys: PipelineStageKey[] = [
     "script", "scriptPlan", "assets", "storyboardTable", "storyboard", "remotionProduction", "workbench",
   ];
@@ -171,6 +184,8 @@ export function mapProductionFlowNodesToStagePayloads(
           // 版本戳随载荷,引擎侧给 <img> 拼 &v= 破同名文件缓存。
           preview: tile.id && tile.previewSource ? shotPreviewNameForId(tile.id) : undefined,
           ...(tile.previewVersion ? { previewVersion: tile.previewVersion } : {}),
+          // 1201 第三期 T2(U-P6①/F8):人审结论位——生产路径也必须带,漏此一路=主路径磁贴角标恒不亮
+          humanApproved: humanApprovedOf(tile.id),
           hasImage: Boolean(tile.mediaPath),
           hasVideo: false,
           ...(tile.lines ? { lines: String(tile.lines) } : {}),

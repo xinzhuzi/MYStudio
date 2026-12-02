@@ -588,6 +588,70 @@ def _video_url(pid: str, media_ref) -> str:
             f"&rel={quote(rel, safe='')}")
 
 
+def _effective_keyframes(shot) -> list:
+    """生效帧序列(App effectiveKeyframes 同语义,只读镜像):keyframes 非空按序;
+    缺=单图时代数据由 mediaRef 合成单帧;mediaRef 也缺=空(该镜尚无任何画面)。"""
+    frames = shot.get("keyframes")
+    if isinstance(frames, list) and frames:
+        return [frame for frame in frames if isinstance(frame, dict)]
+    media = shot.get("mediaRef")
+    return [{"mediaRef": media}] if isinstance(media, dict) else []
+
+
+def _keyframe_urls(pid: str, shot) -> list:
+    """关键帧图 URL(1201 第三期 T2 对比两帧/视频镜人审的取数面):只收 kind=image
+    且路径可定位的帧,顺序=帧序;字节仍走 chapter_image 既有路。"""
+    urls = []
+    for frame in _effective_keyframes(shot):
+        url = _media_url(pid, frame.get("mediaRef"))
+        if url:
+            urls.append(url)
+    return urls
+
+
+def video_candidates(chapter_dir: Path) -> list:
+    """video-candidates 分片并集(与 storyboards 分片同目录同信封;按 id 并集,
+    后文件胜=最新态)。只读:引擎不写该域。"""
+    merged: dict = {}
+    for shard in sorted(chapter_dir.glob("video-candidates-*.json")):
+        data = _read_json(shard)
+        if not isinstance(data, dict):
+            continue
+        for item in ((data.get("state") or {}).get("videoCandidates") or []):
+            if isinstance(item, dict) and item.get("id"):
+                merged[str(item["id"])] = item
+    return [merged[key] for key in sorted(merged)]
+
+
+def _video_versions(pid: str, shot, chapter_dir: Path) -> list:
+    """本镜视频版本史(1201 第三期 T2 对比上一版的取数面;口径照 App 面
+    shot-compare-dialogs 的配对判据):同轨(trackId)、provider=h3-comfyui、filePath
+    可定位的候选,createdAt 降序(非数按 0);current=与当前 mediaRef(kind=video)
+    同路径。无轨/无候选=空数组(可选字段,存量章不报错)。"""
+    track_id = shot.get("trackId")
+    if not track_id:
+        return []
+    media = shot.get("mediaRef") if isinstance(shot.get("mediaRef"), dict) else {}
+    current_path = str(media.get("path") or "") if media.get("kind") == "video" else ""
+    rows = []
+    for item in video_candidates(chapter_dir):
+        if item.get("provider") != "h3-comfyui" or item.get("trackId") != track_id:
+            continue
+        file_path = str(item.get("filePath") or "")
+        url = _video_url(pid, {"path": file_path, "kind": "video"})
+        if not url:
+            continue
+        created = item.get("createdAt")
+        rows.append({
+            "id": str(item.get("id")),
+            "createdAt": created,
+            "url": url,
+            "current": bool(current_path) and file_path == current_path,
+        })
+    rows.sort(key=lambda row: -(created if isinstance(created := row["createdAt"], (int, float)) and not isinstance(created, bool) else 0))
+    return rows
+
+
 def shot_detail(location: Path, chapter: str, shot_id: str = "",
                 pid: str = "") -> dict:
     """单镜 16 列全量/整章镜 id 清单(1115 详情浮层数据源,纯函数注入可测)。
@@ -619,6 +683,10 @@ def shot_detail(location: Path, chapter: str, shot_id: str = "",
                 "imageReady": _image_ready(s),
                 "imageUrl": _media_url(pid, s.get("mediaRef")),
                 "videoUrl": _video_url(pid, s.get("mediaRef")),
+                # 1201 第三期 T2(U-P10 主会话代裁=B):对比两帧/上一版与视频镜人审
+                # 的取数面——可选字段,存量分片缺 keyframes/无候选=空数组
+                "keyframeUrls": _keyframe_urls(pid, s),
+                "videoVersions": _video_versions(pid, s, cdir),
                 "revision": s.get("revision"),
                 "stale": bool(s.get("stale")),
                 "speaker": s.get("speaker"),

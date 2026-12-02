@@ -503,6 +503,146 @@ def test_chapter_shot_table_sixteen_columns_one_fetch(tmp_path):
     assert ds.chapter_shot_table(root, "../etc", "p1").get("error")
 
 
+# ══ 1201 第三期 T2(U-P10 主会话代裁=B):单镜详情只读扩展——对比/视频镜人审取数面 ══
+# keyframeUrls(生效帧序列的图 URL)/videoVersions(本镜轨的 H3 视频候选史)=可选字段:
+# 存量分片缺 keyframes/无候选=空数组不报错;零新增引擎写入(只读 storyboards 分片与
+# 同目录同信封的 video-candidates-*.json,字节仍走 chapter_image 路)。
+
+def _add_keyframes_and_candidates(root):
+    """夹具增补:S1 两帧关键帧;S3(视频镜)关键帧首图+同轨三条候选+异轨一条。"""
+    cdir = root / "store" / "studio-workflow" / "chapters" / "chapter-001"
+
+    def rewrite(name, mutate):
+        shard = json.loads((cdir / name).read_text(encoding="utf-8"))
+        mutate(shard["state"]["storyboards"][0])
+        (cdir / name).write_text(json.dumps(shard, ensure_ascii=False),
+                                 encoding="utf-8")
+
+    def first(shot):
+        shot["keyframes"] = [
+            {"frameId": "sb-c1-001-kf-1", "inUs": 0,
+             "mediaRef": {"kind": "image", "path": "project-file://p1/workflow-images/c1/sb1.png"}},
+            {"frameId": "sb-c1-001-kf-2", "inUs": 1500000,
+             "mediaRef": {"kind": "image", "path": "project-file://p1/workflow-images/c1/sb1-k2.png"}},
+        ]
+
+    def third(shot):
+        shot["trackId"] = "track-3"
+        shot["keyframes"] = [
+            {"frameId": "sb-c1-003-kf-1", "inUs": 0,
+             "mediaRef": {"kind": "image", "path": "project-file://p1/workflow-images/c3/poster.png"}},
+        ]
+
+    rewrite("storyboards-001-aaa.json", first)
+    rewrite("storyboards-002-bbb.json", third)
+    (cdir / "video-candidates-001-aaa.json").write_text(json.dumps({
+        "state": {"videoCandidates": [
+            {"id": "h3-sb-c1-003-1", "trackId": "track-3", "provider": "h3-comfyui",
+             "filePath": "project-file://p1/media/ai-video/2026-11/s3-old.mp4", "createdAt": 100},
+            {"id": "h3-sb-c1-003-2", "trackId": "track-3", "provider": "h3-comfyui",
+             "filePath": "project-file://p1/media/ai-video/2026-11/s3.mp4", "createdAt": 300},
+        ]}, "version": 0}, ensure_ascii=False), encoding="utf-8")
+    (cdir / "video-candidates-002-bbb.json").write_text(json.dumps({
+        "state": {"videoCandidates": [
+            {"id": "other-track", "trackId": "track-9", "provider": "h3-comfyui",
+             "filePath": "project-file://p1/media/ai-video/2026-11/x.mp4", "createdAt": 250},
+            {"id": "h3-sb-c1-003-mid", "trackId": "track-3", "provider": "h3-comfyui",
+             "filePath": "project-file://p1/media/ai-video/2026-11/s3-mid.mp4", "createdAt": 200},
+            # 异 provider / 缺 filePath:不进本镜版本史
+            {"id": "not-h3", "trackId": "track-3", "provider": "other",
+             "filePath": "project-file://p1/media/ai-video/2026-11/y.mp4", "createdAt": 400},
+            {"id": "no-path", "trackId": "track-3", "provider": "h3-comfyui", "createdAt": 350},
+        ]}, "version": 0}, ensure_ascii=False), encoding="utf-8")
+
+
+def test_shot_detail_keyframe_urls_follow_effective_frames(tmp_path):
+    """keyframeUrls=生效帧序列(effectiveKeyframes 同语义):有 keyframes 按序;
+    缺 keyframes 的单图时代数据由 mediaRef 合成单帧;无画面=空数组。"""
+    root = _mk_shard_project(tmp_path)
+    # 存量分片(未增补):S1 无 keyframes → 由 mediaRef 合成单帧;S2 无画面 → 空
+    legacy = ds.shot_detail(root, "chapter-001", "sb-c1-001", "p1")["shot"]
+    assert legacy["keyframeUrls"] == [legacy["imageUrl"]]
+    bare = ds.shot_detail(root, "chapter-001", "sb-c1-002", "p1")["shot"]
+    assert bare["keyframeUrls"] == [] and bare["videoVersions"] == []
+    _add_keyframes_and_candidates(root)
+    shot = ds.shot_detail(root, "chapter-001", "sb-c1-001", "p1")["shot"]
+    assert shot["keyframeUrls"] == [
+        "/my_daoyan/chapter_image?project=p1&rel=workflow-images%2Fc1%2Fsb1.png",
+        "/my_daoyan/chapter_image?project=p1&rel=workflow-images%2Fc1%2Fsb1-k2.png",
+    ]
+    # 既有字段不回归:imageUrl 仍是 mediaRef(不是关键帧首图)
+    assert shot["imageUrl"] == "/my_daoyan/chapter_image?project=p1&rel=workflow-images%2Fc1%2Fsb1.png"
+    assert shot["videoUrl"] == ""
+
+
+def test_shot_detail_video_versions_history_and_current_flag(tmp_path):
+    """videoVersions=本镜轨 H3 候选(createdAt 降序,current 标记=当前 mediaRef);
+    视频镜的 keyframeUrls=关键帧首图(=视频镜的人审受审图,ec7ede610 判据同源)。"""
+    root = _mk_shard_project(tmp_path)
+    _add_keyframes_and_candidates(root)
+    shot = ds.shot_detail(root, "chapter-001", "sb-c1-003", "p1")["shot"]
+    assert shot["videoUrl"] == "/my_daoyan/chapter_image?project=p1&rel=media%2Fai-video%2F2026-11%2Fs3.mp4"
+    assert shot["keyframeUrls"] == [
+        "/my_daoyan/chapter_image?project=p1&rel=workflow-images%2Fc3%2Fposter.png"]
+    versions = shot["videoVersions"]
+    assert [(v["id"], v["current"]) for v in versions] == [
+        ("h3-sb-c1-003-2", True),    # 300 当前版
+        ("h3-sb-c1-003-mid", False),  # 200
+        ("h3-sb-c1-003-1", False),    # 100
+    ]
+    assert versions[1]["url"] == "/my_daoyan/chapter_image?project=p1&rel=media%2Fai-video%2F2026-11%2Fs3-mid.mp4"
+    assert versions[1]["createdAt"] == 200
+    # 异 provider/缺 filePath/异轨(含更新的 250/350/400)一律不进本镜版本史
+    # 图片镜(S1)无候选史=空数组
+    first = ds.shot_detail(root, "chapter-001", "sb-c1-001", "p1")["shot"]
+    assert first["videoVersions"] == []
+
+
+def test_shot_detail_route_carries_compare_fields(tmp_path, monkeypatch):
+    """路由面:GET shot_detail?shot_id= 回 keyframeUrls/videoVersions(与既有字段同包)。"""
+    root = _mk_shard_project(tmp_path)
+    _add_keyframes_and_candidates(root)
+    home = _mk_app_home(tmp_path, projects=[{"id": "p1", "name": "道劫", "location": str(root)}],
+                        active="p1", locations={"p1": str(root)})
+    monkeypatch.setenv("MYSTUDIO_APP_HOME", str(home))
+    routes: dict = {}
+    aiohttp = types.ModuleType("aiohttp")
+
+    class _Web:
+        @staticmethod
+        def json_response(data, status=200):
+            return _Resp(data, status)
+
+        @staticmethod
+        def Response(body=None, content_type=None):
+            return _Resp({"body": body, "ctype": content_type})
+
+    aiohttp.web = _Web()
+
+    class _Routes:
+        def get(self, path):
+            def deco(fn):
+                routes[path] = fn
+                return fn
+            return deco
+
+        post = get
+
+    server = types.ModuleType("server")
+    server.PromptServer = types.SimpleNamespace(
+        instance=types.SimpleNamespace(routes=_Routes()))
+    monkeypatch.setitem(sys.modules, "aiohttp", aiohttp)
+    monkeypatch.setitem(sys.modules, "server", server)
+    monkeypatch.setattr(ds, "_installed", False)
+    ds.install()
+    out = asyncio.run(routes["/my_daoyan/shot_detail"](
+        _Req({"project": "p1", "chapter": "chapter-001", "shot_id": "sb-c1-003"})))
+    assert out.status == 200
+    assert len(out.payload["shot"]["keyframeUrls"]) == 1
+    assert len(out.payload["shot"]["videoVersions"]) == 3
+    assert len(out.payload["shot"]["columns"]) == 16  # 既有 16 列不回归
+
+
 def test_shot_detail_video_media_whitelist(tmp_path):
     """chapter_image 视频扩:media/ai-video/*.mp4 可读;白名单外语义不变。"""
     root = _mk_shard_project(tmp_path)

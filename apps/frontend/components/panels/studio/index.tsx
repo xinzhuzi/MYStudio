@@ -26,6 +26,10 @@ import { useStoryboardBatchGeneration } from "./image-workflow/use-storyboard-ba
 import { useStoryboardH3VideoBatch } from "./image-workflow/use-storyboard-h3-video-batch";
 import { useStoryboardAssetBinding } from "./use-storyboard-asset-binding";
 import { useChapterPipelineOrchestrator } from "./useChapterPipelineOrchestrator";
+// 1201 第三期 T2(R6):画布内图片人审钩——取件(sidecar 暂存)/分镜图源判据/读盘字节
+import { comfySidecarRequest } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
+import { storyboardImageSource } from "@/lib/studio/storyboard-image-review-gate";
+import { readStoryboardImageB64 } from "@/lib/comfyui/storyboard/storyboard-overview-sync";
 
 export function StudioView() {
   const viewModel = useStudioViewModel();
@@ -39,6 +43,9 @@ export function StudioView() {
       void useEditingStore.persist.rehydrate();
     });
   }, [viewModel.projectId, viewModel.productionEpisodeId]);
+  // 1201 第三期 T2(R6;C11/1126 令):图片级人审唯一写入口(与旧页 WorkbenchTab 同一入口,
+  // 一致性由同一 store 保证)。本组件内只在下方桥动作钩 onStoryboardReview 里调用。
+  const reviewStoryboardImage = useStudioStore((state) => state.reviewStoryboardImage);
   // 文档弹窗(09-13:环节节点「全文」按钮 → NodeDocViewer 老控件重新接线)
   const [docNodeId, setDocNodeId] = useState<string | null>(null);
   const docNode = docNodeId
@@ -353,6 +360,43 @@ export function StudioView() {
         ...buildStoryboardItemOpenContext(shot),
         sourceStage: "storyboard",
         sourceStageLabel: "分镜画布",
+      });
+    },
+    // 1201 第三期 T2(R6):画布内图片人审写路的宿主半边。链路=用户本人在画布详情浮层
+    // 点「通过/驳回」→ 页面暂存结构化载荷(/comfy/bridge/stage/review)→ 桥动作
+    // storyboard-review(note=saveId)→ 本钩:取件 → 校验项目/章/镜与当前一致 → 读分镜图源
+    // (storyboardImageSource,与人审门同一判据)存盘字节 → reviewStoryboardImage(指纹=存盘
+    // 原图字节,不是画布缩略图)。本钩只经桥动作消费映射触达(ComfyCanvasStudio
+    // handlerFor),无轮询/定时/订阅/自动调用路径——仅用户本人点击生效;调用方白名单
+    // 测试钉在 ComfyCanvasStudio.test.tsx。
+    onStoryboardReview: async (saveId: string) => {
+      const stash = await comfySidecarRequest<{
+        projectId?: unknown; episodeId?: unknown; shotId?: unknown;
+        status?: unknown; singleAppearancePassed?: unknown; reasons?: unknown;
+      }>("GET", "/comfy/bridge/stage/review", { query: { saveId } });
+      const projectId = viewModel.projectId ?? "";
+      const episodeId = viewModel.productionEpisodeId;
+      // 消费腿已按 origin 拦过异项目/异章动作;此处再核暂存件身份===当前项目章(防件与动作错位)
+      if (stash.projectId !== projectId || stash.episodeId !== episodeId) {
+        throw new Error(`人审暂存件的项目/章节与当前不一致(件:${String(stash.projectId)}/${String(stash.episodeId)};`
+          + `当前:${projectId}/${episodeId}),已拒绝`);
+      }
+      const shot = viewModel.chapterStoryboards.find((item) => item.id === stash.shotId);
+      if (!shot) throw new Error(`镜 ${String(stash.shotId)} 不在当前章分镜(章/分片换代?请重开工作流)`);
+      if (stash.status !== "approved" && stash.status !== "rejected") throw new Error("人审暂存件 status 无效");
+      if (typeof stash.singleAppearancePassed !== "boolean"
+        || !Array.isArray(stash.reasons) || !stash.reasons.every((reason) => typeof reason === "string")) {
+        throw new Error("人审暂存件形状无效(勾选/原因)");
+      }
+      const source = storyboardImageSource(shot);
+      if (!source) throw new Error(`镜 ${shot.id} 没有可人审的分镜图`);
+      const imageBase64 = await readStoryboardImageB64(source);
+      await reviewStoryboardImage(shot.id, {
+        status: stash.status,
+        singleAppearancePassed: stash.singleAppearancePassed,
+        reasons: stash.reasons as string[],
+        imageBase64,
+        evidencePath: source,
       });
     },
     onCompareFrames: (shotId: string) => {

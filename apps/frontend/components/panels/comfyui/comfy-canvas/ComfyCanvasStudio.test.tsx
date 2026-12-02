@@ -3,8 +3,8 @@
 
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { relative, resolve, sep } from "node:path";
 import { ComfyCanvasStudio, buildCanvasFitScript, buildOverviewOpenScript, openRemotionStudioIntoCanvas } from "./ComfyCanvasStudio";
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
 import { createMockComfyEngineClient } from "@/components/panels/settings/comfy-engine/mock-comfy-engine-client";
@@ -164,7 +164,9 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
       pushBridgeStoryboards: push,
     };
     render(<ComfyCanvasStudio />);
-    await waitFor(() => expect(push).toHaveBeenCalledWith([], "episode-1", [], "project-a"), { timeout: 10000 });
+    // 1202 第三期 T2 施工时对齐:组件自 7d21949f6(1128 R4 反馈体系)起恒传第 5 参
+    // lastActions(动作结果环,空环=[])——本断言此前停在 4 参=既存红,随实现补齐
+    await waitFor(() => expect(push).toHaveBeenCalledWith([], "episode-1", [], "project-a", []), { timeout: 10000 });
   });
   it("状态查询不到=「确认中」,绝不误报未安装/渲染安装按钮(09-10 实弹根修)", async () => {
     const client = stubClient({ installed: true, state: "ready", serviceRunning: false, port: 17001 });
@@ -1753,5 +1755,141 @@ describe("ComfyCanvasStudio 音频参考驱动开关(1130 T4 评审①修)", () 
     const { container } = render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn() }} />);
     await waitFor(() => expect(container.querySelector("[data-comfy-canvas-webview]")).not.toBeNull());
     expect(container.querySelector("[data-comfy-canvas-audio-ref-drive]")).toBeNull();
+  });
+});
+
+// ── 1201 第三期 T2(R6;C11/1126 令):画布内图片人审——宿主半边 ────────────────
+// 人审只有用户本人点击生效:画布动作只是触发,写路径唯一可达于用户点击 handler
+// (画布详情浮层 data-act="storyboard-review")→ 暂存 → postActionAwaitable → 本件
+// handlerFor 的消费映射 → StudioView.onStoryboardReview(取件校验后调既有唯一写入口
+// reviewStoryboardImage)。全链无第二调用方、无自动写面——调用方白名单钉在下方。
+describe("第三期 T2 画布内图片人审(宿主半边)", () => {
+  it("storyboard-review 动作 → 分发宿主 onStoryboardReview(note=saveId 透传);同 kind 连发逐次送达(豁免去重)", async () => {
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) =>
+        cursor === 0
+          ? { cursor: 0, queueId: "stage-review", items: [
+              { id: 1, kind: "storyboard-review", note: "a".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+              { id: 2, kind: "storyboard-review", note: "b".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+            ] }
+          : { cursor, items: [] }),
+      ackBridgeActions: vi.fn(async () => 2),
+    } as ComfyEngineClient;
+    const onStoryboardReview = vi.fn(async (_saveId: string) => undefined);
+    render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn(), onStoryboardReview }} />);
+    const webview = (await waitFor(() => {
+      const el = document.querySelector("[data-comfy-canvas-webview]") as
+        (HTMLElement & { executeJavaScript?: (code: string) => Promise<unknown> }) | null;
+      if (!el) throw new Error("webview 未挂");
+      return el;
+    }, { timeout: 10000 }))!;
+    webview.dispatchEvent(new Event("dom-ready"));
+    await waitFor(() => expect(onStoryboardReview).toHaveBeenCalledTimes(2), { timeout: 10000 });
+    expect(onStoryboardReview).toHaveBeenNthCalledWith(1, "a".repeat(32));
+    expect(onStoryboardReview).toHaveBeenNthCalledWith(2, "b".repeat(32));
+  });
+
+  it("宿主未提供人审钩=动作滞留队列不派发(不吞不误执行);钩抛错=失败面可见不静默", async () => {
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) => ({ cursor, queueId: "stage-review-none", items: [
+        { id: 7, kind: "storyboard-review", note: "c".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+      ] })),
+      ackBridgeActions: vi.fn(async () => 0),
+    } as ComfyEngineClient;
+    render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn() }} />);
+    const webview = (await waitFor(() => {
+      const el = document.querySelector("[data-comfy-canvas-webview]") as HTMLElement | null;
+      if (!el) throw new Error("webview 未挂");
+      return el;
+    }, { timeout: 10000 }))!;
+    webview.dispatchEvent(new Event("dom-ready"));
+    await waitFor(() => expect(toasts.error).toHaveBeenCalled(), { timeout: 10000 });
+    expect(String(toasts.error.mock.calls.at(-1)?.[0])).toContain("storyboard-review");
+
+    toasts.error.mockClear();
+    cleanup();
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) => ({ cursor, queueId: "stage-review-fail", items: [
+        { id: 8, kind: "storyboard-review", note: "d".repeat(32), originProjectId: "project-a", originEpisodeId: "episode-1" },
+      ] })),
+      ackBridgeActions: vi.fn(async () => 1),
+    } as ComfyEngineClient;
+    render(<ComfyCanvasStudio sidebarActions={{
+      onGenerateImages: vi.fn(), onGenerateVideos: vi.fn(),
+      onStoryboardReview: vi.fn(async () => { throw new Error("分镜 sb-1 没有可人审的分镜图"); }),
+    }} />);
+    const webview2 = (await waitFor(() => {
+      const el = document.querySelector("[data-comfy-canvas-webview]") as HTMLElement | null;
+      if (!el) throw new Error("webview 未挂");
+      return el;
+    }, { timeout: 10000 }))!;
+    webview2.dispatchEvent(new Event("dom-ready"));
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith("分镜 sb-1 没有可人审的分镜图"), { timeout: 10000 });
+  });
+
+  it("仅本人点击·调用方白名单:reviewStoryboardImage 的引用面恒为既定清单(WorkbenchTab 旧 UI 调用点+画布人审钩+定义/类型/装配),无第三处写调用", () => {
+    const frontendRoot = resolve(process.cwd(), "frontend");
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\.|\.spec\.|__tests__/.test(full)) files.push(full);
+      }
+    };
+    walk(frontendRoot);
+    const referencing = files
+      .filter((file) => /\breviewStoryboardImage\b/.test(readFileSync(file, "utf8")))
+      .map((file) => relative(frontendRoot, file).split(sep).join("/"))
+      .sort();
+    // 清单即白名单:1201 现数=WorkbenchTab 一处 UI 调用点(:82 选择器/:875 传给旧页
+    // 人审面板);本阶段新增=components/panels/studio/index.tsx 的画布人审钩;其余为
+    // 定义(storyboard-slice)/类型(studio-store-types)/装配(studio-store)/仅注释提及
+    // (studio-storyboard-types)。多出任何一件=出现第三处写调用面,须停下重审
+    expect(referencing).toEqual([
+      "components/panels/studio/WorkbenchTab.tsx",
+      "components/panels/studio/index.tsx",
+      "stores/studio/storyboard-slice.ts",
+      "stores/studio/studio-store-types.ts",
+      "stores/studio/studio-store.ts",
+      "types/studio-storyboard-types.ts",
+    ]);
+  });
+
+  it("仅本人点击·宿主人审钩无轮询/定时/订阅触发路径:写入口只在 onStoryboardReview 钩体内调用一次,钩体零定时器", () => {
+    const source = readFileSync(resolve(process.cwd(), "frontend/components/panels/studio/index.tsx"), "utf8");
+    // 代码面(剥注释):计数只数真代码,说明文字里点到函数名不算
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    expect(code).toContain('onStoryboardReview: async (saveId: string) => {');
+    // 按花括号配对截出钩体
+    const start = source.indexOf("onStoryboardReview: async (saveId: string) => {");
+    const bodyOpen = source.indexOf("{", start);
+    let depth = 0;
+    let bodyEnd = -1;
+    for (let i = bodyOpen; i < source.length; i += 1) {
+      if (source[i] === "{") depth += 1;
+      else if (source[i] === "}" && (depth -= 1) === 0) { bodyEnd = i + 1; break; }
+    }
+    expect(bodyEnd).toBeGreaterThan(bodyOpen);
+    const body = source.slice(start, bodyEnd);
+    expect(body).not.toMatch(/setInterval|setTimeout|requestAnimationFrame|\.subscribe\(/);
+    expect(body).not.toMatch(/useEffect/);
+    // 写入口在钩体内恰一次;全文件写调用也恰这一处(旧页人审面板走 WorkbenchTab 的 onReviewImage)
+    expect(body.match(/reviewStoryboardImage\(/g)?.length).toBe(1);
+    expect(code.match(/(?<!\.)reviewStoryboardImage\(/g)?.length).toBe(1);
+    // 钩是 sidebarActions 对象的直接成员,该对象只传给两个画布挂载点(不进任何 effect);
+    // 画布侧只经 handlerFor 消费映射触达(ComfyCanvasStudio)
+    const actionsOpen = code.indexOf("const sidebarActions = {");
+    expect(actionsOpen).toBeGreaterThan(-1);
+    expect(code.indexOf("onStoryboardReview: async (saveId: string) => {")).toBeGreaterThan(actionsOpen);
+    expect(code.match(/sidebarActions=\{sidebarActions\}/g)?.length).toBe(2);
+    const canvas = readFileSync(resolve(process.cwd(), "frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx"), "utf8");
+    expect(canvas).toContain('"storyboard-review": [actions?.onStoryboardReview]');
+    // 映射件内只有这一处触达(消费映射本身;零自动调用)
+    expect(canvas.match(/onStoryboardReview/g)?.length).toBe(2); // 类型声明 1 + 映射 1
   });
 });

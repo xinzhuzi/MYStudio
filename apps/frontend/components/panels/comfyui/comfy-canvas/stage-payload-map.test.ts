@@ -193,3 +193,84 @@ describe("mapProductionFlowNodesToStagePayloads · C23 平台开关(workbenchAva
     expect(relabeled.title).toBe("后期制作");
   });
 });
+
+// ── 1201 第三期 T2(R6;U-P6① 磁贴态①):磁贴人审角标数据面 ──────────────────
+// 磁贴独立人审角标吃 tiles[].humanApproved——与 5s 快照 shots[].humanApproved 同源
+// 现算(storyboardImageHumanApproved:approved+单次出现确认+指纹齐全才为真)。
+// F8:两路构建器都必须带——生产路径(本映射器)与回落构建器(buildStageNodePayloadFromState)
+// 只透传一路=画布主路径磁贴角标恒不亮。
+import { useStudioStore } from "@/stores/studio/studio-store";
+import { buildStageNodePayloadFromState } from "@/lib/comfyui/storyboard/storyboard-pipeline-comfy";
+import type { StoryboardItem } from "@/types/studio";
+
+function reviewedShot(id: string, index: number, approved: boolean): StoryboardItem {
+  return {
+    id, index, episodeId: "chapter-001",
+    mediaRef: { kind: "image", path: `project-file://p/workflow-images/${id}.png` },
+    ...(approved ? {
+      imageReview: {
+        status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true,
+        contentSha256: "a".repeat(64),
+      },
+    } : {}),
+  } as unknown as StoryboardItem;
+}
+
+describe("mapProductionFlowNodesToStagePayloads · 磁贴 humanApproved(第三期 T2)", () => {
+  const tilesOf = (options?: Parameters<typeof mapProductionFlowNodesToStagePayloads>[1]) =>
+    mapProductionFlowNodesToStagePayloads([
+      node("storyboard", {
+        storyboardTiles: [
+          { id: "sb-1", index: 1, title: "S01", state: "ready", mediaPath: "project-file://p/1.png",
+            previewSource: "project-file://p/workflow-images/sb-1.png" },
+          { id: "sb-2", index: 2, title: "S02", state: "ready", mediaPath: "project-file://p/2.png",
+            previewSource: "project-file://p/workflow-images/sb-2.png" },
+          { id: "sb-404", index: 3, title: "S03", state: "ready" },
+        ],
+      }),
+    ], options).find((p) => p.key === "storyboard")!.tiles!;
+
+  it("生产路径:tiles[].humanApproved 按镜 id 现算(已审=真/待审=假/查不到的镜=假),其余磁贴字段不回归", () => {
+    const tiles = tilesOf({
+      storyboards: [reviewedShot("sb-1", 1, true), reviewedShot("sb-2", 2, false)],
+    });
+    expect(tiles.map((tile) => [tile.id, tile.humanApproved])).toEqual([
+      ["sb-1", true], ["sb-2", false], ["sb-404", false],
+    ]);
+    expect(tiles[0].preview).toBe("my-shot-sb-1.jpg");
+    expect(tiles[2].preview).toBeUndefined();
+  });
+
+  it("生产路径缺省取 studio store 当前分镜(调用方不注入也带角标位)", () => {
+    const previous = useStudioStore.getState().storyboards;
+    useStudioStore.setState({ storyboards: [reviewedShot("sb-1", 1, true)] as never });
+    try {
+      expect(tilesOf().map((tile) => tile.humanApproved)).toEqual([true, false, false]);
+    } finally {
+      useStudioStore.setState({ storyboards: previous } as never);
+    }
+  });
+
+  it("驳回/缺单次确认/缺指纹一律为假(门禁同判据,VLM/自动结论永不计批准)", () => {
+    const rejected = reviewedShot("sb-1", 1, true);
+    rejected.imageReview = { ...rejected.imageReview!, status: "rejected" };
+    const noSingle = reviewedShot("sb-1", 1, true);
+    noSingle.imageReview = { ...noSingle.imageReview!, singleAppearancePassed: false };
+    const noSha = reviewedShot("sb-1", 1, true);
+    noSha.imageReview = { ...noSha.imageReview!, contentSha256: "" };
+    for (const shot of [rejected, noSingle, noSha]) {
+      expect(tilesOf({ storyboards: [shot] })[0].humanApproved).toBe(false);
+    }
+  });
+
+  it("回落构建器同源同值:buildStageNodePayloadFromState 的 tiles[].humanApproved 与生产路径一致(F8 两路都必须带)", () => {
+    const storyboards = [reviewedShot("sb-1", 1, true), reviewedShot("sb-2", 2, false)];
+    const fallback = buildStageNodePayloadFromState({
+      storyboards, novelChapters: [], scriptPlans: [], entityExtractions: [],
+    } as never).find((p) => p.key === "storyboard")!.tiles!;
+    expect(fallback.map((tile) => [tile.id, tile.humanApproved])).toEqual([["sb-1", true], ["sb-2", false]]);
+    // 生产夹具多一枚查不到的镜(sb-404=模型里有、分镜里没有),对拍只取两路共有的镜
+    const production = tilesOf({ storyboards }).filter((tile) => tile.id !== "sb-404");
+    expect(production.map((tile) => tile.humanApproved)).toEqual(fallback.map((tile) => tile.humanApproved));
+  });
+});
