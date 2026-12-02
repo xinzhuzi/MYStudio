@@ -636,3 +636,66 @@ snap-before.json vs snap-after.json(12 面、40310 条目,相对路径+size+mtim
   - **D(新,验收方法)** diagnostics 不记 openStageWorkflow,AC13④「无另开/切换」的机器证据应取引擎日志 `[MY开单]`;IP/MA 在验收窗内存在他会话写者(13.10),零写入比对须剔除外来件。
   - **E(方法面,承 §12.11 F)** 「数据面重建后应全绿」的预期未应验于数据面:发车前只读 `test -s` 19 件即可预知本轮产品路径仍开不了工作台——建议下次发车前先跑这一步,避免空转一轮。
   - **F(已修,本轮复核通过)** preload 别名、媒体桥装配、loader BRIDGE_URL 前缀、toast top 模式、素材白名单接线、就绪握手、U-P6-1(a) 可读拒+呈现层、openId 对号。
+
+## 14. 1202 装机重做与呈现复核(第七轮;dfb248178 包 asar 7267be46…;§1–§13 一字不动,本节为追加)
+
+> **来源与分工(先读)**:本节 14.0/14.1/14.2 的读数=**主代理 1202 晚回报,由收官记账员照录入库**(逐条标【照录】);记账员未参与量测、未做真机操作,只另做了只读复核并逐条标【记账员复核】(装机 asar 与构建产物的 sha256/cmp、asar 内五串字节计数、`codesign` 与 defaults 指纹、打包日志逐行)。§14.3 的数据面现值是记账员 20:5x 只读实读,不在主代理量测窗内。本节未作 git 提交以外的写操作、**未写 IP/MA、未删文件**。
+>
+> **结论先行**:①装机重做过(exit 0;装机 asar=构建产物,逐字节相同;装机冒烟与 Launch Services 启动验证过;签名与证书指纹一致);②第六轮 §13.11 C 的三处呈现问题——导出键(过)、空态标题(过)两处 1202 真机复核过,宿主 toast 重复清单一处已入库、装机 asar 特征在、真机未复量;③AC13 顶层按(乙)口径结案勾选(七条=六过,⑦ 遮罩闪屏未过如实留注),AC14 顶层不勾(③ 代码链路通、数据面候人审;④ 记档),AC15 顶层不勾(第六轮未量)。**本节没有重测 AC13 ①–⑦ 七条与 AC-P4 四条**:那两条的读数仍是第六轮 §13.3/§13.7/§13.8 的(包=353478db…),本节只证明 1202 包(dfb248178)装机链成立并复核呈现两处。
+
+### 14.0 装机重做(打包链唯一入口 `apps/build/packaging/build-mac.sh`)—— 过(exit 0)
+
+【照录】
+- 缘起:原 13:04 包非 dfb248178,主代理授权重装。
+- 执行时刻 2026-12-02 **19:36:21→19:40:25**;命令 `MANYYING_ALLOW_APP_LAUNCH=1 zsh apps/build/packaging/build-mac.sh`(仓库根)。
+- 静默窗 19:35:17:HID 空闲 152s、连续两探无「漫影工作室」进程、无 build-desktop.mjs/install-and-smoke.mjs/electron-builder 链;未用手动拷贝/局部构建/冒烟预杀开关/绕过。
+- **HEAD=dfb248178**(dfb2481781c646448525b1a12d8c94447a7a397c;20:34 复核未前进);**exit=0**。
+- 装机 asar sha256 前 16 位 **7267be467230668b**(全值 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a,== `apps/release/build/mac-arm64/mac-arm64/漫影工作室.app/Contents/Resources/app.asar`,cmp 全同;286,496,683 B,mtime 19:36;20:39 复核仍同)。
+- 冒烟结果:日志 L98「Desktop smoke passed … workflowE2E=ok, assetVoiceFlow=ok, scriptAssetGenerationVoiceFlow=ok, pluginSettings=ok, webviewStartup=skipped(no-engine env, …)」、L104「Installed app verified: smoke passed and app opens via Launch Services」、L9「packaged app matches the selected development signing identity」、L105「installed signature matches after smoke and Launch Services startup」。
+- 签名复核:`codesign -dvv` Authority=Apple Development: zhuzibaijiasheidetianxia@gmail.com (2S7LD6C28T)、TeamIdentifier=YP3DC9ZQ9W,`codesign --verify --deep --strict` exit 0,defaults `com.my.manying-studio.build MacDevelopmentSigningCertificateSHA1`=1CBD97974CA484ED534353BB1F651CFC8EC03973 == electron-builder 日志 L12 identityHash。
+- 五串在装机 asar 内字节计数「工作台未能打开:原因见工作台内说明」/stage-doc-save/final-video-open/comfy/bridge/stage/doc/comfy/bridge/final-video = **1/1/7/1/2**(首串=第四期收尾(c) 7630814a6 的宿主一句指引;后四串=第三期 T3/R8 特征,见第三期任务档)。
+- 装机 Resources/backend 与构建产物 `diff -rq` 空。
+- 日志路径 `.tmp/phase3-1202/logs/packaging-rerun-193621.log`(107 行,全文已读)。
+- 装机前/后 audit 均一致 12404/12404。
+- 偏差(如实记):①重建产物 asar 哈希与 18:57 件相同(同 HEAD 确定性重建,并非新哈希;与 13:04 旧包 3eb1eab85bbc5fa3 不同);②冒烟为无引擎环境,comfy webview 真启动一项 skipped(L97),由本役自起实例的真机读数补证;③日志 L51「Failed to process backups/README.md: SyntaxError … is not valid JSON」为非致命行(冒烟扫 backups 目录把 .md 当 JSON 解析),后续 exit 仍为 0;④装机前/后 audit 均一致 12404/12404。
+
+【记账员复核】(2026-12-02 20:50–20:5x,只读)
+- `shasum -a 256`:装机 asar 与构建产物两件均 = 7267be467230668b70ae868fa93c7651f86a7fd140db0e669322d47ca257715a;`cmp` 输出 identical;两件 286,496,683 B;装机件 mtime 19:36:44。
+- 装机 asar 字节计数(python 只读 `bytes.count`):同五串 = 1/1/7/1/2。
+- `apps/release/build-logs/electron-builder-20261202113621792.log` L12:identityHash=1CBD97974CA484ED534353BB1F651CFC8EC03973(identityName=Apple Development…,provisioningProfile=none);`defaults read com.my.manying-studio.build MacDevelopmentSigningCertificateSHA1` 同值。
+- `codesign -dvv /Applications/漫影工作室.app`:Authority=Apple Development: zhuzibaijiasheidetianxia@gmail.com (2S7LD6C28T),TeamIdentifier=YP3DC9ZQ9W,Identifier=com.my.manying-studio;`codesign --verify --deep --strict` exit 0。
+- `packaging-rerun-193621.log`:`wc -l`=107,全文读。L10/L19「No running MYStudio instance detected; proceeding without prekill」(=未用预杀);L9 同上;L12「Installed app.asar hash verified: 7267be46…257715a」;L51–58 backups/README.md 解析栈(非致命);L97 comfy webview check skipped(no-engine env);L98 Desktop smoke passed(webviewStartup=skipped(no-engine env, markers=none));L104 Installed app verified;L105 installed signature matches;**L107 `EXIT=0`**。
+- **未复核(只照录)**:静默窗探针读数、`diff -rq`、audit 12404/12404、18:57 件与 13:04 旧包哈希——记账员未重跑。
+
+### 14.1 第六轮 §13.11 C①:可读拒空态下「导出成片」键 —— 过(禁用+悬停提示,不再「点了 15 秒才报」)
+
+【照录】缺素材章(chapter-001,19/19 video 盘上不存在)拒答态下 `button.ov-wb-export`「导出成片」**disabled=true**,title=「本章工作台未能打开,没有可导出的工程(原因见工作台内说明)」,opacity 0.45、cursor not-allowed,rect [1809,989,74,30];两次打开(19:46:11.130 / 19:48:45.868 真实点击「打开工作台」)读数逐字一致;对该键真实点击(19:47:46.433)后 16 秒窗内:宿主 toast 0、guest toast 0、无 `POST /comfy/bridge/workbench/project`(窗内 15 条桥请求全是 GET/OPTIONS workbench、actions、storyboards 轮询),sidecar ctx exportStatus=null、actions 队列=[]——禁用+悬停提示,不再「点了 15 秒才报」。
+- 对应修复=e55018276(1202 11:13,第四期收尾(a):loader 导出键随打开结果翻态+页面即时回绝);第六轮对照读数=§13.7(旧包:键可点,t+15.0s 才报「工作台未响应导出存盘请求」)。
+
+### 14.2 第六轮 §13.11 C②:拒答态空态标题 —— 过(中文可读标题)
+
+【照录】拒答态空态标题=「本章工作台未能打开」(zh,17px,rgb(245,245,247),role=status),两次打开一致;其下 `pre.empty-failure` 830 字/22 行整份可见(scrollH 496=clientH 496,不需滚动),首行「本章有 19/19 条素材盘上不存在或为空,工作台无法打开:」,末两行给素材路径目录与处置。
+- 对应修复=e55018276(收尾(b):空态标题在拒答态取中文可读标题,新键 empty.failedTitle 三语备齐);第六轮对照读数=§13.5(旧包:标题仍英文「No chapter loaded」,与中文清单混排)。
+
+### 14.3 第六轮 §13.11 C③(宿主 toast 重复清单)与数据面现值
+
+- **C③ 处置(账面,非量测)**:修复=7630814a6(1202 16:31,第四期收尾(c):workbench-open 被拒时宿主只 toast 与 loader 同句的「工作台未能打开:原因见工作台内说明」,存盘/导出回执照旧整句透出;TDD 新例先红后绿,整件 74→75)。装机 asar 内该句字节计数=1(14.0)。**真机未复量**——提交说明自记「未做真机点验,验收员按第六轮 §13.5 同项复核」;14.1 的 1202 读数只记「导出键点击窗内宿主 toast 0」,没有打开时刻宿主 toast 文本的读数,**C③ 记「已入库、装机特征在、真机待复核」**。
+- **数据面现值(记账员 20:5x 只读实读;不在主代理量测窗内;本役零写 IP/MA)**:
+  - chapter-001 分镜三片(`store/studio-workflow/chapters/chapter-001/storyboards-00{1,2,3}-*.json`,mtime 均 **12-02 20:10:06**)19 镜:`visualReview.status` = **approved ×19**(reviewer=human;reviewedAt 分三批 **13:12:59**(10 镜)/**16:59:05**(7 镜)/**19:27:25**(2 镜));`imageReview.status` = approved ×19(11-29 12:13 至 12-02 02:55);`videoReview` 字段 19 镜均无。
+  - slot 输出 `remotion/outputs/shots/chapter-001/sb-chapter-001-0NN/current.mp4` `test -s` **仍 0/19**;`remotion/jobs` **44 件、12-02 零新增**(今日无任何新渲染入队);`store/editing.json` sha16 **bde91ef67440f800**(=第六轮 §13.9 同值,存盘工程 rev 27 未变),mtime 19:43:29。
+  - **如实记**:结案口径(主会话)写「chapter-001 19 镜 visualReview 全 pending,产品人审硬门拒入队」——那是主会话下判断时点的读数;记账员读到的是**今日 13:12–19:27 之间已由人审逐镜通过 19/19**,「全 pending」现已不成立。**但数据面并未因此恢复**:今日零入队、零重渲、slot 仍 0/19、工程仍是 rev 27。写者与所走入口未核(非本役所为;reviewer=human 与 1126 令「人审只有用户本人点击生效」相符,但记账员没有、也无权代点)。
+
+### 14.4 第七轮汇总与 AC 态(结案口径=(乙),详见 prd.md「1202 结案」节)
+
+| 项 | 态 | 依据 |
+|---|---|---|
+| 装机重做(dfb248178 包) | **过** | 14.0(exit 0;asar==构建产物;冒烟+Launch Services+签名) |
+| C① 导出键 | **过** | 14.1(e55018276) |
+| C② 空态标题 | **过** | 14.2(e55018276) |
+| C③ 宿主 toast 重复 | **已入库·装机特征在·真机待复核** | 14.3(7630814a6) |
+| AC13(顶层) | **勾(乙)**:七条六过(§13.3);⑦ 遮罩闪屏未过(66ms/28ms,`ComfyCanvasStudio.tsx:229`,未修)、OffthreadVideo 产品路径未量;⑥「一次播放」子项产品路径未量 | 第六轮 §13.3;**1202 包未复测七条** |
+| AC-P2 七条 | 维持第六轮勾选态(①–⑤ 勾;⑥⑦ 不勾) | §13.3 |
+| AC14(顶层) | **不勾**:①② 过;③ 未过(代码链路通、数据面候人审;存盘工程 rev 27 与任何新渲 slot 四重身份失配=设计如此);④ 记档 | 第六轮 §13.7/§13.8;§14.3 现值 |
+| AC-P4 四条 | 维持第六轮勾选态(①② 勾;③④ 不勾) | §13.7/§13.8 |
+| AC15(顶层)/AC-P5 | **不勾**:第六轮未量(research 全文无 AC15/AC-P5 量测读数,仅 §11.8 来源面观察一条);AC15 按 U2=①在开发版量,P5a 入口已入库(04d6792a4/28674c075),P5b 退役闸门依赖第三期 T2 过验 | grep 全文;prd 附 P5 |
+| 仍欠(移交,不随结案销账) | 遮罩闪屏(缺口 C/B);数据面重渲+章节工程重建后才能量 AC-P4③;U-P6-2 α 装机确认(8976bbb98 补 retry 口后仍未被触达);章共享音频接线产品路径未量;Windows/远端量面未验;P5b 未执行 | §13.11;prd「1202 结案」节 |
