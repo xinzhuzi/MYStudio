@@ -373,6 +373,15 @@ test("1128 浮层壳样式契约:面板铺满画布区(四周各留 24px),旧的
 // ── 1128 N1/N2/B4 修复钉(源码契约;阶段 A/r2-r3 读数实锤) ────────────
 
 // 按花括号配对截出函数体(只用于无嵌套字符串花括号的短函数)
+/** 按两个锚点截源码区间(签名带缺省花括号时 fnBody 会截停在参数表,用这个) */
+function sliceFn(startAnchor, endAnchor) {
+  const start = DETAIL_SRC.indexOf(startAnchor);
+  assert.ok(start >= 0, `${startAnchor} 在案`);
+  const end = DETAIL_SRC.indexOf(endAnchor, start);
+  assert.ok(end > start, `${endAnchor} 在 ${startAnchor} 之后`);
+  return DETAIL_SRC.slice(start, end);
+}
+
 function fnBody(src, name) {
   const start = src.indexOf(`function ${name}(`);
   assert.ok(start >= 0, `${name} 在案`);
@@ -1458,15 +1467,163 @@ test("F-3 shotLoadFailureHTML(纯函数): 降级清单在场=带「返回镜清�
   assert.match(shotLoadFailureHTML({ back: "", error: new Error("<b>x</b>") }), /&lt;b&gt;x&lt;\/b&gt;/);
 });
 
-test("F-3 showRequest catch 分支源码契约: 单镜读取失败且降级清单在场=渲返回钮+可读原因;不再渲裸 error.message", () => {
-  const show = fnBody(DETAIL_SRC, "showRequest");
+test("F-3/F-3b showRequest catch 分支源码契约: 下钻读取失败且「有清单可回」(shot 与 chapterShots 对齐兜底两种下钻)=渲返回钮+可读原因;不再渲裸 error.message;返回=只回放不复取", () => {
+  // (showRequest 的参数表带 `= {}` 缺省花括号,花括号配对截体会截停在参数表——按源码区间截)
+  const show = sliceFn("export async function showRequest(", "function applyTableSort(");
   const catchAt = show.lastIndexOf("} catch (error) {");
   assert.ok(catchAt > -1, "showRequest 有 catch 分支");
   const catchBody = show.slice(catchAt);
-  assert.match(catchBody, /const back = request\.mode === "shot" && current\?\.degradeHTML \? "list" : "";/);
-  assert.match(catchBody, /renderShell\(TITLES\[request\.mode\] \|\| "详情", sub, shotLoadFailureHTML\(\{ back, error \}\)\)/);
+  // F-3b:两种下钻都认;「有清单可回」由 listReturnHTML 判(降级 HTML 或现清单数据)
+  assert.match(catchBody, /const back = \(request\.mode === "shot" \|\| request\.needAlign === true\) && listReturnHTML\(current\) \? "list" : "";/);
+  assert.match(catchBody, /render\(TITLES\[request\.mode\] \|\| "详情", sub, shotLoadFailureHTML\(\{ back, error \}\)\)/);
   assert.doesNotMatch(catchBody, /errorHTML\(error\?\.message\)/);
-  // 返回钮的既有处理不变:降级清单在场=回放已渲染 HTML(不复取,引擎停时也回得去)
+  assert.doesNotMatch(catchBody, /request\.mode === "shot" && current\?\.degradeHTML/); // 旧判据(对 chapterShots 恒空)退役
+  // 下钻时把「回得去的清单」接过来(存成 degradeHTML);对齐兜底对上镜后进单镜也标 fromList
+  assert.match(show, /const carry = request\.mode === "shot" \|\| request\.needAlign === true;\s*const returnHTML = carry \? listReturnHTML\(current\) : "";\s*current = \{[\s\S]*?degradeHTML: returnHTML \|\| null,/);
+  assert.match(show, /if \(id\) return showRequest\(\{ \.\.\.request, mode: "shot", shotId: id, needAlign: false, fromList: true \}\);/);
+  // 返回钮的处理:只回放(两路都不复取——函数体内零 showRequest 调用),点钮分支只调 returnToList
+  const ret = sliceFn("export function returnToList(", "function onRootClick(event) {");
+  assert.match(ret, /const html = listReturnHTML\(current\);/);
+  assert.match(ret, /if \(!current \|\| !html\) return false;/);
+  assert.match(ret, /render\(TITLES\.chapterShots, current\.request\.chapter \|\| "", html\);/);
+  assert.doesNotMatch(ret, /showRequest\(|fetchShotDetail\(|fetch\(/);
   const click = fnBody(DETAIL_SRC, "onRootClick");
-  assert.match(click, /if \(current\?\.degradeHTML\) \{\s*renderShell\(TITLES\.chapterShots, current\.request\.chapter \|\| "", current\.degradeHTML\);/);
+  assert.match(click, /if \(act === "back-list"\) \{\s*returnToList\(\);\s*return;\s*\}/);
+  // 回得去的清单=纯函数,两路都只用内存里已有的
+  const listReturn = fnBody(DETAIL_SRC, "listReturnHTML");
+  assert.match(listReturn, /state\.degradeHTML/);
+  assert.match(listReturn, /chapterListHTML\(state\.listData\)/);
+  assert.doesNotMatch(listReturn, /fetch|showRequest\(/);
+});
+
+// ── 1203 真机复验整改 F-3b:「有清单可回」就给「◀ 返回镜清单」(行为例,复现真机形态)────────
+// 根因(research/real-machine-acceptance-1202-r2.md D.3/D.4):生产载荷 tableRows 十字段不带 id
+// (stage-payload-map.ts:162-172)→ payloadListHTML 的 data-shot-id 为空 → 点行经
+// resolveDetailRequest 走「旧行缺 id」对齐兜底 mode:"chapterShots"+needAlign(不是 mode:"shot")
+// → catch 只认 mode==="shot" 且 degradeHTML 在场,对它恒给空;残留②同根:引擎在时开整章镜清单
+// (current.listData 在、degradeHTML 空)→ 杀引擎 → 点行,单镜失败面无钮、清单被顶掉。
+// 下列例=真 showRequest(渲染/取数注入)+真 resolveDetailRequest+真 returnToList,不是源码串契约。
+
+/** 引擎停(真机=fetch 抛 TypeError Failed to fetch) */
+const engineDown = async () => { throw new TypeError("Failed to fetch"); };
+
+/** 真机载荷行形状(evidence-r2-1203/storyboardTable-payload-rows.json row0 十一字段,无 id) */
+function payloadRow(index) {
+  return {
+    index, scene: "金水河码头", title: `铅灰雾浮在金水河面上 ${index}`,
+    description: "铅灰雾浮在金水河面上,雾底压着几十盏风灯", shotSize: "大远景",
+    cameraMove: "极缓推(自河面雾带推向高台)", duration: 10, lines: "赵四(凶横):手脚麻利些。",
+    action: "赵四一脚踩断锚立于高台", sound: "音效:江风声", assets: "赵四、青盐鞭、灵矿",
+  };
+}
+
+/** 渲染替身:记每次 renderShell 的(标题,正文);不碰 DOM */
+function renderSpy() {
+  const calls = [];
+  const renderShell = (title, sub, body) => { calls.push({ title, sub, body }); return body; };
+  return { calls, renderShell };
+}
+
+const rowCount = (html) => (html.match(/data-act="shot-detail"/g) || []).length;
+
+test("F-3b 真机形态(行为例): 引擎停→整章表降级为载荷清单(行无 id)→点首行走对齐兜底 chapterShots→失败面带「◀ 返回镜清单」;返回=清单在场、零复取", async () => {
+  const { showRequest, resolveDetailRequest, returnToList, closeDetail } = detailT1;
+  assert.equal(typeof showRequest, "function");
+  closeDetail(); // 清上一例的内存态(与关浮层同口:current/tableState 置空)
+  const rows = Array.from({ length: 19 }, (_item, i) => payloadRow(i + 1));
+  const { calls, renderShell } = renderSpy();
+  let fetches = 0;
+  const down = async () => { fetches += 1; throw new TypeError("Failed to fetch"); };
+  const opened = { mode: "chapterTable", projectId: "p1", chapter: "chapter-001", payload: { tableRows: rows } };
+  // ① 开整章表:表格路由/清单路由皆拒 → 节点载荷清单在场(19 行)
+  assert.equal(await showRequest(opened,
+    { fetchTable: down, fetchList: down, fetchShotDetail: down, renderShell }), true);
+  assert.equal(calls.at(-1).title, "整章镜清单");
+  assert.match(calls.at(-1).body, /data-live="table-degrade"/);
+  assert.equal(rowCount(calls.at(-1).body), 19);
+  assert.match(calls.at(-1).body, /data-shot-id="" data-idx="1"/); // 载荷行无 id:不编造
+  // ② 点首行=onRootClick 的 shot-detail 分支:清单态 request(降级后 current.request 的形状)
+  //    + 行上的 data-shot-id(空)过单源分派 → 真机形态:mode:"chapterShots"+needAlign
+  const listRequest = { ...opened, mode: "chapterShots", needAlign: false, fromList: false };
+  const next = resolveDetailRequest({ ...listRequest, act: "shot-detail", shotId: "" });
+  assert.equal(next.mode, "chapterShots");
+  assert.equal(next.needAlign, true);
+  assert.equal(await showRequest(next, { fetchShotDetail: down, renderShell }), false);
+  const face = calls.at(-1);
+  assert.match(face.body, /data-act="back-list"/); // ← 修前红:此形态失败面恒无返回钮
+  assert.match(face.body, /◀ 返回镜清单/);
+  assert.match(face.body, /引擎不可达\(未启动或网络不通\)/);
+  assert.doesNotMatch(face.body, /Failed to fetch/);
+  // ③ 点「返回镜清单」:清单在场(回放内存里的,不复取——引擎仍停,复取必败)
+  const before = fetches;
+  assert.equal(returnToList({ renderShell, fetchShotDetail: down }), true);
+  const back = calls.at(-1);
+  assert.equal(back.title, "整章镜清单");
+  assert.equal(rowCount(back.body), 19, "返回后 19 行载荷清单在场");
+  assert.match(back.body, /data-live="table-degrade"/);
+  assert.equal(fetches, before, "返回=回放,零复取");
+  assert.doesNotMatch(back.body, /data-act="back-list"/); // 回到清单本身,不套返回钮
+  // ④ 回到清单后再点另一行:失败面仍有返回钮(清单态没被上一次下钻吃掉)
+  const again = resolveDetailRequest({ ...listRequest, act: "shot-detail", shotId: "" });
+  assert.equal(await showRequest(again, { fetchShotDetail: down, renderShell }), false);
+  assert.match(calls.at(-1).body, /data-act="back-list"/);
+  closeDetail();
+});
+
+test("F-3b 残留②(行为例): 引擎在时开整章镜清单(行带 id)→引擎停→点行:单镜失败面带返回钮;返回=清单回放、零复取", async () => {
+  const { showRequest, resolveDetailRequest, returnToList, closeDetail } = detailT1;
+  closeDetail();
+  const shots = Array.from({ length: 19 }, (_item, i) => ({
+    id: `sb-chapter-001-${String(i + 1).padStart(3, "0")}`, index: i + 1, title: `分镜 ${i + 1}`,
+    lines: "台词", duration: 10, state: "ready",
+  }));
+  let engineUp = true;
+  let fetches = 0;
+  const fetchShotDetail = async (params) => {
+    fetches += 1;
+    if (!engineUp) throw new TypeError("Failed to fetch");
+    return params.shot_id ? { shot: { id: params.shot_id, columns: [] } } : { shots, count: 19 };
+  };
+  const { calls, renderShell } = renderSpy();
+  const listRequest = { mode: "chapterShots", projectId: "p1", chapter: "chapter-001", payload: null };
+  assert.equal(await showRequest(listRequest, { fetchShotDetail, renderShell }), true);
+  assert.equal(rowCount(calls.at(-1).body), 19); // 引擎在:整章镜清单在场,行带 shot id
+  assert.match(calls.at(-1).body, /data-shot-id="sb-chapter-001-001"/);
+  engineUp = false; // 杀引擎
+  const next = resolveDetailRequest({ ...listRequest, act: "shot-detail", shotId: "sb-chapter-001-001" });
+  assert.equal(next.mode, "shot");
+  assert.equal(next.fromList, true);
+  assert.equal(await showRequest(next, { fetchShotDetail, renderShell }), false);
+  assert.match(calls.at(-1).body, /data-act="back-list"/); // ← 修前红:degradeHTML 空=无钮
+  assert.match(calls.at(-1).body, /◀ 返回镜清单/);
+  assert.match(calls.at(-1).body, /引擎不可达\(未启动或网络不通\)/);
+  // 返回:回放已取到的清单(零复取——引擎仍停)
+  const before = fetches;
+  assert.equal(returnToList({ renderShell, fetchShotDetail }), true);
+  assert.equal(calls.at(-1).title, "整章镜清单");
+  assert.equal(rowCount(calls.at(-1).body), 19, "返回后 19 行清单在场");
+  assert.match(calls.at(-1).body, /data-shot-id="sb-chapter-001-001"/);
+  assert.equal(fetches, before, "返回=回放,零复取");
+  closeDetail();
+});
+
+test("F-3b 边界(行为例): 没有清单可回(新开清单即失败)=失败面不给返回钮、返回键不渲;载荷行本就带 id 时 data-shot-id 带上它(没有的行留空,不编造)", async () => {
+  const { showRequest, returnToList, closeDetail } = detailT1;
+  closeDetail();
+  const { calls, renderShell } = renderSpy();
+  assert.equal(await showRequest({ mode: "chapterShots", projectId: "p1", chapter: "chapter-001", payload: null },
+    { fetchShotDetail: engineDown, renderShell }), false);
+  assert.doesNotMatch(calls.at(-1).body, /back-list/); // 没有清单可回:不给
+  assert.match(calls.at(-1).body, /引擎不可达\(未启动或网络不通\)/);
+  const rendered = calls.length;
+  returnToList({ renderShell });
+  assert.equal(calls.length, rendered, "没有可回的清单:不渲任何东西");
+  closeDetail();
+  // 载荷行自带原生行键(row.id):data-shot-id 带上它;没有的行留空(不拿 index/title 编造)
+  const rows = [{ ...payloadRow(1), id: "sb-native-1" }, payloadRow(2)];
+  await showRequest({ mode: "chapterTable", projectId: "p1", chapter: "chapter-001", payload: { tableRows: rows } },
+    { fetchTable: engineDown, fetchList: engineDown, fetchShotDetail: engineDown, renderShell });
+  assert.match(calls.at(-1).body, /data-shot-id="sb-native-1" data-idx="1"/);
+  assert.match(calls.at(-1).body, /data-shot-id="" data-idx="2"/);
+  closeDetail();
 });

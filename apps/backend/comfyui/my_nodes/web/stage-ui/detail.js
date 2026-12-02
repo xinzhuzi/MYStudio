@@ -456,6 +456,15 @@ function errorHTML(message) {
   return `<div class="dt-warn">${esc(message || "详情读取失败")}</div>`;
 }
 
+/** 回得去的清单(F-3b,1203 真机复验整改;纯函数):降级清单的已渲染 HTML 在场=回放它;否则
+ *  现清单数据(镜清单路由取到的 shots)在=经 chapterListHTML 回放;都没有=""(没有清单可回,
+ *  失败面不给返回钮)。两路都只用内存里已有的,不复取——引擎停时也回得去。 */
+export function listReturnHTML(state) {
+  if (typeof state?.degradeHTML === "string" && state.degradeHTML) return state.degradeHTML;
+  const shots = Array.isArray(state?.listData?.shots) ? state.listData.shots : [];
+  return shots.length ? chapterListHTML(state.listData) : "";
+}
+
 /** 返回钮(按来路):table=返回整章表(T1 表格态右栏);list=返回镜清单(降级清单/整章清单下钻)。
  *  纯函数,单镜详情正文与读取失败面共用一份。 */
 function backButtonHTML(back) {
@@ -464,8 +473,9 @@ function backButtonHTML(back) {
   return "";
 }
 
-/** 单镜读取失败面(F-3,1202 晚整改):降级清单在场=带返回钮(back-list 回放已渲染清单,
- *  不复取——引擎停时也回得去);原因一律 readableLoadError(不吐裸 Failed to fetch)。 */
+/** 下钻读取失败面(F-3,1202 晚整改;F-3b,1203 真机复验整改):有清单可回=带「返回镜清单」钮
+ *  (back=回放内存里的清单,不复取——引擎停时也回得去;shot 与 chapterShots 对齐兜底两种下钻
+ *  都适用);原因一律 readableLoadError(不吐裸 Failed to fetch)。 */
 export function shotLoadFailureHTML({ back, error } = {}) {
   return `<div class="dt-shot-view">${backButtonHTML(back === "list" ? "list" : "")}${errorHTML(readableLoadError(error))}</div>`;
 }
@@ -606,7 +616,7 @@ const TITLES = {
 };
 
 let root = null;      // 内容宿主(挂统一壳层 body 内;点击/change 委托在本件)
-let current = null; // {request, listData, degradeHTML}
+let current = null; // {request, listData, degradeHTML};degradeHTML=回得去的清单(下钻时接入,见 listReturnHTML)
 /** 整章表格态(1201 第三期 T1):{data, sort:{col,dir}|null, selectedId, seq}。
  *  排序态与选中行只住内存(P0 零浏览器持久化);浮层关闭即清。seq=在途单镜
  *  回包的对号(连点两行/已返回=过期回包丢弃)。 */
@@ -1073,24 +1083,31 @@ async function submitStoryboardReview(status) {
   return true;
 }
 
-async function showRequest(request) {
-  // degradeHTML(降级清单的已渲染 HTML)只随下钻进单镜时带过去——返回清单
-  // 回放它不复取(引擎不可达时也回得去);新开其它模式即清
+export async function showRequest(request, deps = {}) {
+  // 可注入缝(F-3b 行为例用):渲染与取数可替换;生产恒走真函数
+  const render = deps.renderShell || renderShell;
+  const fetchDetail = deps.fetchShotDetail || fetchShotDetail;
+  // 回得去的清单(F-3b):本请求若从清单下钻(清单行点进单镜,或载荷行无 id 走对齐兜底
+  // chapterShots+needAlign),先把「清单」接过来存成 degradeHTML——降级清单已渲染的 HTML,
+  // 或现清单数据经 chapterListHTML 的回放;下钻失败时失败面据此给「返回镜清单」(回放不复取,
+  // 引擎不可达时也回得去)。新开其它模式即清。
+  const carry = request.mode === "shot" || request.needAlign === true;
+  const returnHTML = carry ? listReturnHTML(current) : "";
   current = {
     request,
     listData: current?.listData || null,
-    degradeHTML: request.mode === "shot" ? (current?.degradeHTML || null) : null,
+    degradeHTML: returnHTML || null,
     shot: request.mode === "shot" ? (current?.shot || null) : null, // 对比浮层的配对数据源
   };
   const sub = request.chapter || "";
-  renderShell(TITLES[request.mode] || "详情", sub, loadingHTML());
+  render(TITLES[request.mode] || "详情", sub, loadingHTML());
   try {
     if (request.mode === "chapterTable") {
       // 1201 第三期 T1:整章 16 列一次取;失败四级降级(loadChapterTableView)
-      const view = await loadChapterTableView(request);
+      const view = await loadChapterTableView(request, deps);
       if (view.view === "table") {
         tableState = { data: view.table, sort: null, selectedId: "", seq: 0 };
-        renderShell(TITLES.chapterTable, sub,
+        render(TITLES.chapterTable, sub,
           chapterSplitHTML(view.html, ""), { flush: true });
         return true;
       }
@@ -1099,33 +1116,34 @@ async function showRequest(request) {
       current.request = { ...request, mode: "chapterShots", needAlign: false, fromList: false };
       current.listData = view.list;
       current.degradeHTML = view.view === "error" ? null : view.html;
-      renderShell(TITLES.chapterShots, sub, view.html);
+      render(TITLES.chapterShots, sub, view.html);
       return view.view !== "error";
     }
     if (request.mode === "chapterShots") {
-      const data = await fetchShotDetail(
+      const data = await fetchDetail(
         { project: request.projectId, chapter: request.chapter });
       current.listData = data;
       if (request.needAlign) {
         const rowCount = request.rowCount
           || (request.payload?.tableRows || request.payload?.tiles || []).length;
         const id = alignShotId(data, rowCount, request.alignIndex);
-        if (id) return showRequest({ ...request, mode: "shot", shotId: id, needAlign: false });
-        renderShell(TITLES.chapterShots, sub,
+        // 对上镜=从清单下钻(fromList):单镜详情带「返回镜清单」、读取失败也有返回钮
+        if (id) return showRequest({ ...request, mode: "shot", shotId: id, needAlign: false, fromList: true });
+        render(TITLES.chapterShots, sub,
           chapterListHTML(data, { mismatch: data.count !== rowCount }));
         return true;
       }
-      renderShell(TITLES.chapterShots, sub, chapterListHTML(data));
+      render(TITLES.chapterShots, sub, chapterListHTML(data));
       return true;
     }
     if (request.mode === "shot") {
-      const data = await fetchShotDetail({
+      const data = await fetchDetail({
         project: request.projectId, chapter: request.chapter,
         shot_id: request.shotId,
       });
       const back = request.fromList && (current.listData || current.degradeHTML) ? "list" : "";
       current.shot = data.shot || null;
-      renderShell(TITLES.shot, sub, shotPaneHTML(data.shot, back), { flush: true });
+      render(TITLES.shot, sub, shotPaneHTML(data.shot, back), { flush: true });
       void refreshReviewBar(); // 人审态:浮层开时自拉一次(F10)
       return true;
     }
@@ -1133,21 +1151,23 @@ async function showRequest(request) {
       const assets = request.payload?.assets || [];
       const asset = request.assetName
         ? assets.find((a) => a.name === request.assetName) : null;
-      renderShell(TITLES.asset, "", request.assetName
+      render(TITLES.asset, "", request.assetName
         ? assetHTML(asset) : assetOverviewHTML(request.payload));
       return true;
     }
     if (request.mode === "workbench") {
-      renderShell(TITLES.workbench, "", workbenchHTML(request.payload));
+      render(TITLES.workbench, "", workbenchHTML(request.payload));
       return true;
     }
     return false;
   } catch (error) {
-    // F-3(1202 晚整改):降级清单在场(引擎停时的镜清单/载荷清单)点行必败——此前这里只渲
-    // errorHTML(error.message):裸串且无返回钮,清单已被「读取中」顶掉=死胡同。现渲
-    // 「返回镜清单」钮(回放已渲染清单,不复取,引擎停时也回得去)+ 说人话的原因。
-    const back = request.mode === "shot" && current?.degradeHTML ? "list" : "";
-    renderShell(TITLES[request.mode] || "详情", sub, shotLoadFailureHTML({ back, error }));
+    // F-3(1202 晚整改)+F-3b(1203 真机复验整改):下钻读取失败——此前只认 mode==="shot" 且
+    // degradeHTML 在场:载荷行无 id 走 chapterShots 对齐兜底时恒给空(真机未过),引擎取到清单
+    // 后再停(清单数据在、降级 HTML 空)单镜失败面也无钮。现只要「有清单可回」(降级清单已渲染
+    // 的 HTML,或现清单数据可经 chapterListHTML 回放)就给「返回镜清单」(回放不复取,引擎停时
+    // 也回得去)+ 说人话的原因;没有清单可回(新开即失败)不给。
+    const back = (request.mode === "shot" || request.needAlign === true) && listReturnHTML(current) ? "list" : "";
+    render(TITLES[request.mode] || "详情", sub, shotLoadFailureHTML({ back, error }));
     return false;
   }
 }
@@ -1233,6 +1253,19 @@ function closeTableSelection() {
   return true;
 }
 
+/** 返回镜清单(「◀ 返回镜清单」钮的唯一处理;单镜详情与读取失败面同一个钮):回放内存里已有的
+ *  清单——降级清单已渲染的 HTML,或现清单数据经 chapterListHTML(F-3b:两路都不复取,引擎停时
+ *  也回得去;此前现清单那一路会重取,引擎停时返回即再败)。没有可回的清单=不渲、回 false。 */
+export function returnToList(deps = {}) {
+  const render = deps.renderShell || renderShell;
+  const html = listReturnHTML(current);
+  if (!current || !html) return false;
+  current.request = { ...current.request, mode: "chapterShots", needAlign: false, fromList: false };
+  current.shot = null;
+  render(TITLES.chapterShots, current.request.chapter || "", html);
+  return true;
+}
+
 function onRootClick(event) {
   const target = event.target;
   if (!target || !target.closest) return;
@@ -1250,15 +1283,7 @@ function onRootClick(event) {
     return;
   }
   if (act === "back-list") {
-    // 降级清单态:回放已渲染清单(不复取——引擎不可达时也回得去)
-    if (current?.degradeHTML) {
-      renderShell(TITLES.chapterShots, current.request.chapter || "", current.degradeHTML);
-      return;
-    }
-    if (current?.listData) {
-      showRequest({ ...current.request, mode: "chapterShots",
-        needAlign: false, fromList: false });
-    }
+    returnToList();
     return;
   }
   if (act === "shot-detail") {
