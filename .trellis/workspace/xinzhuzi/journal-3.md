@@ -710,3 +710,44 @@ IP/MA 成为只进不退 git 仓,私有远端 zhuhaichenjin/MA;7 段首推 56,61
 - B 实弹 L6 真实通用编辑补做(候窗:带 AI 模型配置的测试环境)
 - Windows 装机版 UI 全链亲验(NOT PERFORMED:CDP 评估崩渲染进程;候坐机亲操作或 N2 根因查清)
 - 候用户裁:N1/N2/N5/N6 立项与归属;U-P2 S09/S10 假字;U-P11 断臂散修补图候窗
+
+
+## Session 160: 成片役后续收口(1202-1203):四问题排查归档 + 第 6 项替代验证补做 + 断臂散修正视图 A 路入库
+<!-- trellis-session: v=2 fp=3f9163b650b90593 -->
+
+**Date**: 2026-12-03
+**Task**: 成片役后续收口(1202-1203):四问题排查归档 + 第 6 项替代验证补做 + 断臂散修正视图 A 路入库
+**Branch**: `main`
+
+### Summary
+
+用户 1202 八项裁定全部落地记档;任务 12-02-installed-smoke-four-issues 归档入库。第 6 项替代验证 22:41 补做成立(视频工作台落点);断臂散修正视图经局部指令编辑第二次改对,按应用写法写进角色库,独立核对 7 项全过,数据家备份仓已推。
+
+### Main Changes
+
+- 四问题排查:只查不改;①②同一条因果链(面板 5 秒 tick 上传风暴→引擎不在 400 无退避→渲染进程 V8 堆耗尽),③只能靠悬浮球,④一行修法;修法四条标建议待派单
+- 第 6 项替代验证补做(执行子代理 + 主会话亲核四份分片快照):普通编辑 set-audio-mix 只改 audioMix 一处,videoReview 四字段三份逐字相同,生产零写四读数;读数只对包 7267be46…;新克隆已删
+- 断臂散修正视图:候选 1-4 与编辑 1 不入选(多视图 i2i 补全断肢 / 编辑 1 正视图没改对),编辑 2(参考=编辑 1,按画面左右定位)过审;角色库写入照应用写法(characters.json 该角色 4 处差异 + workflow-images/assets/character 新图),写前整份备份两份;应用起退一轮认
+- 落位:证据整树 402 件两份(任务档 research/ + 外接盘);工具 27 件 .zcode/workflow-drafts/rootfix-followup-1202-tools/;数据来源记录第二十二/二十三节;数据家备份仓 cd594a78257d(30 件 142.1 MB,ma_git_sync.py 按路径推);源码仓只收 <1MB 件 363 件
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `36713b127` | docs(trellis): 成片役后续任务档归档入库(12-02-installed-smoke-four-issues)——四问题排查(只查不改:面板 5 秒 tick 上传风暴→引擎不在 400 无退避→渲染进程 V8 堆耗尽;画布阶段页只能靠悬浮球离开;驳回行缺镜号一行修法;修法四条标建议未实施)+第 6 项替代验证补做完成(视频工作台落点,普通编辑不改写 videoReview,读数只对包 7267be46…)+断臂散修正视图:候选 1-4 与编辑 1 不入选留档,编辑 2 按应用写法写进角色库(逐叶比对 4 处差异、应用起退一轮认、独立核对 7 项全过)+用户 1202 八项裁定与待办 17 条;归档前置核对 A1-A5;证据 <1MB 件 363 件入本档,≥1MB 大日志/图片副本与 29 件脚本证据不入源码仓(留盘上+外接盘+工具目录),图片正本在数据家备份仓 cd594a78257d;错题集追加文案留档候 docs/错题集 三件落账。机器门:task.py validate 绿;archive --no-commit --skip-branch-validation |
+
+### Testing
+
+- [OK] [OK] task.py validate 绿(多次);archive --no-commit --skip-branch-validation 绿;GitNexus detect-changes --scope staged 363 件零索引符号重叠、非 PARTIAL(exit 0)
+- [OK] [OK] 角色库写入:逐叶比对恰 4 处差异、读回一致、store_snapshot_guard audit rc=0、应用级核对(fileStorage/projectFiles 两座桥)、独立核对员 7 项全过
+- [OK] [OK] 出图窗口生产零写:清单 sha ed1154f5… 前后同、store 下零文件改动;编辑图装机 output_gate pass
+- [OK] [NOTE] commit_gate 报 RED:提交 36713b127 窗口内并行会话暂存的 12-01-stage-canvas-phase3-migration/prd.md(3 行)被带入;内容已入库未丢,归属错位;处置候用户裁(未 reset)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 用户本人过目入库的 edit-2(不满意=应用退出时把 backups/store/duanbi-frontview-1202/characters.json.20261202-234037.before 拷回)
+- 候令:四条修法建议派单;Windows 侧角色库受控推送;Windows 装机版审片界面亲验;待办 16(提升会重置 visualReview)候裁;错题集追加文案候 docs/错题集 三件落账

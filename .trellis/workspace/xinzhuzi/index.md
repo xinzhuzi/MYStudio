@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 159
-- **Last Active**: 2026-12-02
+- **Total Sessions**: 160
+- **Last Active**: 2026-12-03
 <!-- @@@/auto:current-status -->
 
 ---
@@ -22,7 +22,7 @@
 | `journal-1104-h3-4k-tessera.md` | ~64 | Archived |
 | `journal-1104-h3-multisample-shootout.md` | ~63 | Archived |
 | `journal-1104-h3-multisample-shoutout.md` | ~10 | Archived |
-| `journal-3.md` | ~712 | Active |
+| `journal-3.md` | ~753 | Active |
 | `journal-2.md` | ~1987 | Archived |
 | `journal-1.md` | ~1997 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -34,6 +34,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 160 | 2026-12-03 | 成片役后续收口(1202-1203):四问题排查归档 + 第 6 项替代验证补做 + 断臂散修正视图 A 路入库 | `36713b127` | `main` |
 | 159 | 2026-12-02 | 成片役根治收口:审片门 UI 全链(装机版·冒烟克隆)+两机存盘对齐+B 代码补入库+归档 B 与父任务 | `ab0a5a3f0`, `61cfd2e11` | `main` |
 | 158 | 2026-11-30 | 冒烟克隆泄漏收尾(出口自删+删前留证+启动清扫+共用 terminateSpawnedApp 根修)并归档 403 役 | `8bd87fb1e`, `29007f8d7`, `db57f1add`, `655220ca7` | `main` |
 | 157 | 2026-11-28 | Sage 役终局:全线维持现状裁定+归档 11-28-sage-node-usage | - | `main` |
