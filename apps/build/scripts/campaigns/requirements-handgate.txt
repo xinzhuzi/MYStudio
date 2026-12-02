@@ -1,0 +1,5 @@
+# 手部机检门 hand_gate_1024.py 的运行依赖(1202 重建时实装版本;python 3.9 venv)。
+# 用法见 hand_gate_1024.py 文件头;禁住 /tmp(错题集运维册 SRC-32)。
+mediapipe==1.2.3
+numpy==2.0.2
+pillow==11.3.0
