@@ -11,8 +11,6 @@ import { DEFAULT_CONCURRENCY, MAX_QUEUE_CONCURRENCY, QUEUE_SCHEMA_VERSION } from
 import type { RemotionQueueChapterInput, RemotionQueueChapterSceneInput, RemotionQueueEnqueueResult, RemotionQueueEventV1, RemotionQueueNotification, RemotionQueueOptions, RemotionQueueShotInput, RemotionQueueStateItem, RemotionQueueSwitchResult } from "./remotion-queue-contract";
 import { asBlocked, asOutputMissingStale, asReady, asStale, invalid, isRecord, optionalString, sameJobIdentity, succeededOutputMissing, targetChapterId, transitionOrThrow } from "./remotion-queue-utils";
 
-
-
 export class RemotionRenderQueue {
   private readonly jobs = new Map<string, RemotionQueueStateItem>();
   private readonly listeners = new Set<(notification: RemotionQueueNotification) => void>();
@@ -261,6 +259,7 @@ export class RemotionRenderQueue {
     await this.init();
     const item = this.jobs.get(jobId);
     if (!item) return invalid(`未找到 Remotion job: ${jobId}`);
+    if (item.job.status === "succeeded" && succeededOutputMissing(this.options, item.job)) return this.reviveOutputMissing(item);
     if (!["failed", "canceled", "stale", "blocked"].includes(item.job.status)) {
       return { accepted: false, job: item.job, reason: item.job.status === "succeeded" ? "already-succeeded" : "duplicate-active" };
     }
@@ -269,6 +268,19 @@ export class RemotionRenderQueue {
       : transitionOrThrow(item.job, { status: "queued", at: this.now() });
     await this.commit({ ...item, job: next });
     this.suspendedJobIds.delete(jobId);
+    this.schedulePump();
+    return { accepted: true, job: next, reused: false };
+  }
+
+  /** U-P6-2 α 收尾·retry 的复活口,同 enqueue 的复活语义:succeeded→stale(output-missing)→ready,
+   * 章类按依赖转 blocked(依赖齐后自动渲);以 succeeded 为前置态提交——并发的 retry/enqueue 复活只成一次。 */
+  private async reviveOutputMissing(item: RemotionQueueStateItem): Promise<RemotionQueueEnqueueResult> {
+    const deps = item.kind === "shot" ? { allSucceeded: true, failedJobId: undefined } : this.getDependencyStatus(item.dependencyJobIds);
+    const revived = asOutputMissingStale(item.job, this.now());
+    const next = deps.failedJobId ? asBlocked(revived, this.now(), { code: "chapter-dependency-failed", message: `依赖 shot job 失败: ${deps.failedJobId}`, stage: "S5" })
+      : deps.allSucceeded ? asReady(revived) : asBlocked(revived, this.now(), { code: "chapter-dependencies-pending", message: "等待当前章全部 required shot 成功", stage: "S5" });
+    if (!await this.commit({ ...item, job: next }, ["succeeded"])) return this.duplicateEnqueue(item.job);
+    this.noteRevived(item.job);
     this.schedulePump();
     return { accepted: true, job: next, reused: false };
   }
@@ -782,9 +794,6 @@ export class RemotionRenderQueue {
     }
   }
 }
-
-
-
 export { DEFAULT_CONCURRENCY, MAX_QUEUE_CONCURRENCY, QUEUE_SCHEMA_VERSION, resolveHardwareQueueConcurrency } from "./remotion-queue-contract";
 export type { RemotionQueueChapterInput, RemotionQueueChapterSceneInput, RemotionQueueEnqueueResult, RemotionQueueEventV1, RemotionQueueExecutor, RemotionQueueNotification, RemotionQueueOptions, RemotionQueuePersistence, RemotionQueueShotInput, RemotionQueueSnapshotV1, RemotionQueueStateItem, RemotionQueueSwitchResult, RemotionQueueWorkItem } from "./remotion-queue-contract";
 export { asBlocked, asOutputMissingStale, asReady, createRemotionQueueFilePersistence, createRemotionQueueOutputExistsProbe, migrateQueueEventsFileIfNeeded, sameJobIdentity, succeededOutputMissing, targetChapterId } from "./remotion-queue-utils";
