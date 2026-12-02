@@ -192,7 +192,8 @@ def test_install_routes_shape(tmp_path, monkeypatch):
                            "/my_daoyan/input_media",
                            "/my_daoyan/upload_audio",
                            "/my_daoyan/shot_detail",
-                           "/my_daoyan/chapter_videos"}  # 1115 详情+章成片清单路由计入
+                           "/my_daoyan/chapter_videos",  # 1115 详情+章成片清单路由计入
+                           "/my_daoyan/shot_table"}  # 1201 第三期 T1 整章 16 列
 
     # projects:200+activeProjectId
     out = asyncio.run(routes["/my_daoyan/projects"](_Req({})))
@@ -482,6 +483,26 @@ def test_shot_detail_chapter_list_mode(tmp_path):
     assert data["shots"][0]["title"] == _LONG_PROMPT[:18]  # 清单行短标题
 
 
+def test_chapter_shot_table_sixteen_columns_one_fetch(tmp_path):
+    """1201 第三期 T1:整章一次取 16 列(铺满表格数据面,列集与单镜同源)。"""
+    root = _mk_shard_project(tmp_path)
+    data = ds.chapter_shot_table(root, "chapter-001", "p1")
+    assert not data.get("error") and data["count"] == 3
+    # 表头=单镜 16 列 label(同一 _shot_columns 单源,不在渲染端拼第二套)
+    single = ds.shot_detail(root, "chapter-001", "sb-c1-001", "p1")
+    assert data["labels"] == [c[0] for c in single["shot"]["columns"]]
+    assert len(data["labels"]) == 16
+    rows = data["rows"]
+    assert [r["id"] for r in rows] == ["sb-c1-001", "sb-c1-002", "sb-c1-003"]
+    # 行值与单镜逐列一致、零截断(300 字画面描述全量)
+    assert rows[0]["values"] == [c[1] for c in single["shot"]["columns"]]
+    assert rows[0]["values"][2] == _LONG_PROMPT
+    assert rows[0]["imageReady"] is True and rows[1]["imageReady"] is False
+    assert rows[1]["state"] == "pending"
+    # 非法章
+    assert ds.chapter_shot_table(root, "../etc", "p1").get("error")
+
+
 def test_shot_detail_video_media_whitelist(tmp_path):
     """chapter_image 视频扩:media/ai-video/*.mp4 可读;白名单外语义不变。"""
     root = _mk_shard_project(tmp_path)
@@ -566,6 +587,19 @@ def test_install_shot_detail_route_and_print(tmp_path, monkeypatch, capsys):
     noproj = asyncio.run(routes["/my_daoyan/shot_detail"](
         _Req({"project": "zz", "chapter": "chapter-001"})))
     assert noproj.status == 404 and noproj.payload["error"]
+
+    # 1201 第三期 T1:shot_table 整章 16 列路由(200/非法章 400/缺项目 404)
+    assert "/my_daoyan/shot_table" in out
+    tbl = asyncio.run(routes["/my_daoyan/shot_table"](
+        _Req({"project": "p1", "chapter": "chapter-001"})))
+    assert tbl.status == 200 and tbl.payload["count"] == 3
+    assert len(tbl.payload["labels"]) == 16
+    bad = asyncio.run(routes["/my_daoyan/shot_table"](
+        _Req({"project": "p1", "chapter": "../etc"})))
+    assert bad.status == 400 and bad.payload["error"]
+    nop = asyncio.run(routes["/my_daoyan/shot_table"](
+        _Req({"project": "zz", "chapter": "chapter-001"})))
+    assert nop.status == 404 and nop.payload["error"]
 
 
 # ══ 1115 分镜面板「导入导演台视频」:chapter_videos 章成片清单 ═══════
@@ -709,9 +743,10 @@ def test_install_chapter_videos_route_and_print(tmp_path, monkeypatch,
                  "/my_daoyan/logs", "/my_daoyan/chapter_data",
                  "/my_daoyan/chapter_image", "/my_daoyan/import_storyboard",
                  "/my_daoyan/input_media", "/my_daoyan/upload_audio",
-                 "/my_daoyan/shot_detail", "/my_daoyan/chapter_videos"):
+                 "/my_daoyan/shot_detail", "/my_daoyan/chapter_videos",
+                 "/my_daoyan/shot_table"):
         assert name in printed, name
-    assert "(10)" in printed
+    assert "(11)" in printed
     assert not printed.rstrip("\n").endswith("、")
 
     # 伪输出根注入(folder_paths 惰性位)

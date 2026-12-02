@@ -21,6 +21,10 @@
  *               不走新路由——引擎不复刻 asset-file:// 解析,防漂移)
  *   workbench   轨道概览+finalExport 徽章/逐镜队列(载荷直渲:数据已在
  *               workbench/remotionProduction 注入块,不走 shot_detail)
+ *   chapterTable 1201 第三期 T1(R5):整章铺满真表(分镜表「详情」)——16 列一次取
+ *               (/my_daoyan/shot_table 引擎直读)、全列横滚+首列冻结+表头排序;
+ *               点行=左表右详情(右栏原位填充,下钻过 resolveDetailRequest 单源);
+ *               取数失败降级=清单模式+可读提示,不静默空表
  * 真文档型(script/scriptPlan「全文」)不进本浮层——仍走宿主 NodeDocViewer。
  */
 import { esc, renderMarkdown, inputImg, badge } from "./common.js";
@@ -66,9 +70,11 @@ export function resolveDetailRequest(input) {
   if (input?.act === "asset-detail") {
     return { mode: "asset", assetName: input.assetName || null, ...ctx };
   }
-  if (kind === "storyboardTable" || kind === "storyboard") {
-    return { mode: "chapterShots", ...ctx };
+  if (kind === "storyboardTable") {
+    // 1201 第三期 T1(U-P1①/U-P2②):分镜表「详情」=整章铺满真表
+    return { mode: "chapterTable", ...ctx };
   }
+  if (kind === "storyboard") return { mode: "chapterShots", ...ctx };
   if (kind === "assets") {
     return { mode: "asset", assetName: null, ...ctx };
   }
@@ -214,6 +220,174 @@ export function workbenchHTML(payload) {
   return parts.join("");
 }
 
+// ── 1201 第三期 T1(R5):整章铺满真表(纯函数面;U-P1①/U-P2②)────────────
+// 列集不在渲染端拼:表头=shot_table 路由回的 labels(引擎 _shot_columns 单源)。
+// 排序态/选中态只住内存(P0 零浏览器持久化:刷新即失)。
+
+/** 表格排序态流转:首点=升;同列再点=降⇄升;换列=升。 */
+export function nextSort(sort, col) {
+  if (sort && Number(sort.col) === Number(col) && sort.dir === "asc") {
+    return { col: Number(col), dir: "desc" };
+  }
+  return { col: Number(col), dir: "asc" };
+}
+
+function ariaSortOf(sort, col) {
+  if (!sort || Number(sort.col) !== Number(col)) return "none";
+  return sort.dir === "desc" ? "descending" : "ascending";
+}
+
+const TABLE_COLLATOR = new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" });
+
+/** 单元格可比形态:数字/「N 秒」→ 数;null/undefined/空串=缺值。 */
+function tableCellKey(value) {
+  if (value == null || value === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const text = String(value).trim();
+  if (!text) return null;
+  const num = Number.parseFloat(text);
+  return Number.isFinite(num) && /^-?\d/.test(text) ? num : text;
+}
+
+/** 整章表按列排序(纯函数,不改入参):数值列按数序、文本列本地化序(数字感知);
+ *  缺值恒沉底(与升降无关);同值保原序。无排序/越界列=原序。 */
+export function sortTableRows(rows, sort) {
+  const list = Array.isArray(rows) ? rows : [];
+  const col = Number(sort?.col);
+  if (!sort || !Number.isInteger(col) || col < 0) return list.slice();
+  const sign = sort.dir === "desc" ? -1 : 1;
+  return list
+    .map((row, position) => ({ row, position, key: tableCellKey(row?.values?.[col]) }))
+    .sort((a, b) => {
+      if (a.key === null || b.key === null) {
+        if (a.key === b.key) return a.position - b.position;
+        return a.key === null ? 1 : -1;
+      }
+      if (typeof a.key === "number" && typeof b.key === "number") {
+        return (a.key - b.key) * sign || a.position - b.position;
+      }
+      return TABLE_COLLATOR.compare(String(a.key), String(b.key)) * sign
+        || a.position - b.position;
+    })
+    .map((entry) => entry.row);
+}
+
+function tableCellHTML(label, value) {
+  if (value == null || value === "") return "<td>—</td>";
+  // 长文列(画面/视频描述是 md 风格源)走 markdown;其余列纯转义(与 shotHTML 同口径)
+  return `<td>${MD_COLUMNS.has(label) ? renderMarkdown(String(value)) : esc(value)}</td>`;
+}
+
+function tableRowsHTML(table, sort, selectedId) {
+  const labels = Array.isArray(table?.labels) ? table.labels : [];
+  const rows = sortTableRows(table?.rows, sort);
+  if (!rows.length) {
+    // 真空章(未生成分镜)=可读空态行,不挂下钻属性
+    return `<tr class="dt-empty-row"><td class="dt-sticky">—</td><td colspan="${Math.max(1, labels.length)}">本章暂无分镜（尚未生成分镜表）</td></tr>`;
+  }
+  return rows.map((row) => {
+    const values = Array.isArray(row?.values) ? row.values : [];
+    const index = Number(row?.index ?? values[0]) || 0;
+    const id = String(row?.id ?? "");
+    const selected = Boolean(selectedId) && id === selectedId;
+    const cells = labels.map((label, i) => (i === 0
+      ? `<td class="dt-sticky">#${String(index).padStart(2, "0")}</td>`
+      : tableCellHTML(label, values[i]))).join("");
+    return `
+      <tr data-act="shot-detail" data-shot-id="${esc(id)}" data-idx="${index}"${
+      selected ? ' class="is-selected" aria-selected="true"' : ""}>${cells}</tr>`;
+  }).join("");
+}
+
+/** 整章真表 HTML:表头=labels 单源(逐列可排序,aria-sort 如实);首列(镜号)
+ *  sticky 冻结;行=下钻入口(既有 shot-detail 通道)。 */
+export function chapterTableHTML(table, options = {}) {
+  const labels = Array.isArray(table?.labels) ? table.labels : [];
+  const sort = options.sort || null;
+  const head = labels.map((label, i) => `
+        <th${i === 0 ? ' class="dt-sticky"' : ""} data-sort="${i}" aria-sort="${ariaSortOf(sort, i)}"
+          scope="col">${esc(label)}<span class="dt-sort" aria-hidden="true"></span></th>`).join("");
+  return `
+    <table class="dt-table" data-live="shot-table">
+      <thead><tr>${head}</tr></thead>
+      <tbody data-live="shot-table-body">${tableRowsHTML(table, sort, options.selectedId || "")}</tbody>
+    </table>`;
+}
+
+/** 左表右详情双栏:左=表格滚动区,右=单镜详情栏(原位填充);无右栏=单栏整表。 */
+export function chapterSplitHTML(tableHTML, paneHTML) {
+  const right = paneHTML
+    ? `<div class="dt-split-right" data-live="shot-pane">${paneHTML}</div>` : "";
+  return `<div class="dt-split${right ? "" : " dt-split--only"}">`
+    + `<div class="dt-split-left" data-live="shot-table-pane">${tableHTML}</div>${right}</div>`;
+}
+
+/** 节点载荷清单(第三级降级:引擎不可达时零网络可用;字段=tableRows 十字段) */
+function payloadListHTML(rows) {
+  const body = rows.map((row) => `
+    <div class="dt-row" data-act="shot-detail" data-shot-id="${esc(row.id || "")}" data-idx="${Number(row.index) || 0}">
+      <span class="dt-idx">#${String(Number(row.index) || 0).padStart(2, "0")}</span>
+      <span class="dt-main">${esc(row.title || `分镜 ${row.index}`)}
+        <small>「${esc(row.lines || "—")}」</small></span>
+      <span class="dt-meta">${row.duration != null ? `${esc(row.duration)}s` : "—"} · ${esc(row.shotSize || "—")}</span>
+    </div>`).join("");
+  return `<div class="dt-list" data-live="detail-list">${body}</div>`;
+}
+
+function degradeNoticeHTML(message) {
+  return `<div class="dt-warn" data-live="table-degrade">${esc(message)}</div>`;
+}
+
+/** 取数失败说人话:网络 TypeError→引擎不可达;其余取 message。 */
+function readableLoadError(error) {
+  if (error instanceof TypeError) return "引擎不可达(未启动或网络不通)";
+  const text = String(error?.message ?? error ?? "").trim();
+  return text && text !== "[object Object]" ? text : "未知错误";
+}
+
+/**
+ * 整章表格视图取数与降级(纯函数面,fetcher 可注入):
+ * ① /my_daoyan/shot_table 一次取整章 16 列 → table;
+ * ② 失败 → 现清单模式(shot_detail 无 shot_id 数据面)+可读提示 → list;
+ * ③ 清单路由也失败(引擎停)→ 节点载荷 tableRows 清单+可读提示 → payloadList;
+ * ④ 连载荷都没有 → 可读错误面 → error。四级都不摆空表(AC-T1-3)。
+ * @returns {Promise<{view:string, table?:object, list?:object, notice:string, html:string}>}
+ */
+export async function loadChapterTableView(request, deps = {}) {
+  const fetchTable = deps.fetchTable || fetchShotTable;
+  const fetchList = deps.fetchList || fetchShotDetail;
+  const ctx = { project: request.projectId, chapter: request.chapter };
+  let tableReason = "";
+  try {
+    const table = await fetchTable(ctx);
+    if (!table || table.error || !Array.isArray(table.rows)) {
+      throw new Error(table?.error || "整章表格数据缺行");
+    }
+    return { view: "table", table, list: null, notice: "", html: chapterTableHTML(table) };
+  } catch (error) {
+    tableReason = readableLoadError(error);
+  }
+  const notice = `整章 16 列表格暂不可读(${tableReason}),已降级为镜清单`;
+  try {
+    const list = await fetchList(ctx);
+    if (!list || list.error || !Array.isArray(list.shots)) {
+      throw new Error(list?.error || "镜清单数据缺行");
+    }
+    return { view: "list", table: null, list, notice,
+      html: degradeNoticeHTML(notice) + chapterListHTML(list) };
+  } catch (error) {
+    const rows = request.payload?.tableRows;
+    if (Array.isArray(rows) && rows.length) {
+      const both = `${notice};镜清单路由亦不可读(${readableLoadError(error)}),改用节点载荷清单`;
+      return { view: "payloadList", table: null, list: null, notice: both,
+        html: degradeNoticeHTML(both) + payloadListHTML(rows) };
+    }
+    return { view: "error", table: null, list: null, notice: "", html: errorHTML(
+      `整章分镜表暂不可读:表格路由(${tableReason});镜清单路由(${
+        readableLoadError(error)})。请确认引擎已启动后重新打开「详情」`) };
+  }
+}
+
 function loadingHTML() {
   return `<div class="dt-empty">详情读取中…</div>`;
 }
@@ -277,6 +451,38 @@ const OVERLAY_STYLES = `
 .dt-asset-cover span{font-size:34px;opacity:.5;}
 .dt-asset-head b{font-size:15px;color:#f5cd6d;}
 .dt-export{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+/* 1201 第三期 T1(R5):整章铺满真表——表格态走统一壳零内边距层(flush),
+   本件自持两栏撑满(全链 flex/min-height:0,不依赖百分比高);左栏=表格滚动区
+   (全列横滚),首列 sticky 冻结、表头吸顶;右栏=单镜详情(原位填充) */
+.dt-flush{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;}
+.dt-split{flex:1 1 auto;min-height:0;min-width:0;display:grid;
+  grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;padding:14px 16px 16px;}
+.dt-split--only{grid-template-columns:minmax(0,1fr);}
+.dt-split-left{min-height:0;min-width:0;overflow:auto;border:1px solid rgba(110,168,254,.18);
+  border-radius:10px;background:rgba(0,0,0,.18);}
+.dt-split-right{min-height:0;min-width:0;overflow:auto;padding-left:4px;}
+.dt-table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;
+  font-size:var(--my-fs-body);line-height:1.6;}
+.dt-table th,.dt-table td{border-bottom:1px solid rgba(110,168,254,.14);
+  border-right:1px solid rgba(110,168,254,.1);padding:5px 9px;text-align:left;
+  vertical-align:top;white-space:normal;overflow-wrap:anywhere;scroll-margin-left:76px;}
+.dt-table th{position:sticky;top:0;z-index:3;background:#121c2e;color:#9ec5fe;
+  font-weight:600;white-space:nowrap;cursor:pointer;user-select:none;pointer-events:auto;}
+.dt-table th:first-child,.dt-table td:first-child{position:sticky;left:0;z-index:2;
+  background:#121c2e;white-space:nowrap;}
+.dt-table th:first-child{z-index:4;}
+.dt-table tbody td{max-width:340px;color:rgba(226,232,242,.9);}
+.dt-table tbody td p{margin:0 0 4px;}
+.dt-table tbody td p:last-child{margin-bottom:0;}
+.dt-table tbody tr{cursor:pointer;pointer-events:auto;}
+.dt-table tbody tr:hover td{background:rgba(110,168,254,.1);}
+.dt-table tbody tr:hover td:first-child{background:#1a2a44;}
+.dt-table tbody tr.is-selected td{background:rgba(110,168,254,.2);}
+.dt-table tbody tr.is-selected td:first-child{background:#1f3356;}
+.dt-table th[aria-sort="ascending"] .dt-sort::after{content:"▲";}
+.dt-table th[aria-sort="descending"] .dt-sort::after{content:"▼";}
+.dt-table th[aria-sort="none"] .dt-sort::after{content:"⇅";opacity:.45;}
+.dt-table .dt-empty-row td{text-align:center;color:rgba(160,172,190,.65);padding:22px 10px;}
 `;
 
 function ensureStyles() {
@@ -291,10 +497,15 @@ function ensureStyles() {
 const TITLES = {
   chapterShots: "整章镜清单", shot: "单镜详情",
   asset: "资产详情", workbench: "轨道概览",
+  chapterTable: "整章分镜表",
 };
 
 let root = null;      // 内容宿主(挂统一壳层 body 内;点击/change 委托在本件)
-let current = null; // {request, listData}
+let current = null; // {request, listData, degradeHTML}
+/** 整章表格态(1201 第三期 T1):{data, sort:{col,dir}|null, selectedId, seq}。
+ *  排序态与选中行只住内存(P0 零浏览器持久化);浮层关闭即清。seq=在途单镜
+ *  回包的对号(连点两行/已返回=过期回包丢弃)。 */
+let tableState = null;
 
 // ── 1120 分镜面板退役迁引擎:单镜动作面桥提交 ─────────────────────────
 // 1128 N1 修复:桥地址与令牌改经引擎同源路由 /my_bridge/config 现取
@@ -389,22 +600,27 @@ async function submitBridgeAction(kind, note) {
   }
 }
 
-function renderShell(title, sub, body) {
+function renderShell(title, sub, body, options = {}) {
   if (!root) return "";
   // 统一壳承载(1128 二期 R4):同 id 原位更新标题/副题/内容,不重建层;
-  // detail 四模式恒铺满(maximized:true,保 AC7/R3 成果);Esc/✕/遮罩关闭归壳
+  // detail 四模式恒铺满(maximized:true,保 AC7/R3 成果);Esc/✕/遮罩关闭归壳。
+  // 1201 第三期 T1:表格态走零内边距层(flush)——内滚动归本件两栏,铺满不塌
+  const flush = Boolean(options.flush);
   overlayOpen({
     id: DETAIL_LAYER_ID,
     title: String(title || ""),
     sub: String(sub || ""),
     content: root,
     maximized: true,
+    flush,
     onClose: () => {
       current = null;
+      tableState = null;
       if (root && root.remove) { try { root.remove(); } catch (error) { /* stub 容错 */ } }
       root = null;
     },
   });
+  root.classList.toggle("dt-flush", flush);
   root.innerHTML = body;
   return root.innerHTML;
 }
@@ -428,6 +644,15 @@ async function fetchShotDetail(params) {
   return data;
 }
 
+/** 整章 16 列一次取(1201 第三期 T1;引擎直读路由,无令牌,同 fetchShotDetail 范式) */
+async function fetchShotTable(params) {
+  const query = new URLSearchParams(params);
+  const response = await fetch(`/my_daoyan/shot_table?${query.toString()}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  return data;
+}
+
 function requireCtx(request) {
   if (request.mode === "asset" || request.mode === "workbench") return true; // 载荷直渲分支
   if (!request.projectId || !request.chapter) {
@@ -438,11 +663,43 @@ function requireCtx(request) {
   return true;
 }
 
+/** 单镜详情正文(清单下钻整页与表格右栏共用一份;返回钮按来路)。 */
+function shotPaneHTML(shot, back) {
+  const backHTML = back === "table"
+    ? `<button type="button" class="dt-back" data-act="back-table">◀ 返回整章表</button>`
+    : (back === "list"
+      ? `<button type="button" class="dt-back" data-act="back-list">◀ 返回镜清单</button>` : "");
+  return `${backHTML}${shotHTML(shot)}<div class="dt-act-status" data-live="act-status"></div>`;
+}
+
 async function showRequest(request) {
-  current = { request, listData: current?.listData || null };
+  // degradeHTML(降级清单的已渲染 HTML)只随下钻进单镜时带过去——返回清单
+  // 回放它不复取(引擎不可达时也回得去);新开其它模式即清
+  current = {
+    request,
+    listData: current?.listData || null,
+    degradeHTML: request.mode === "shot" ? (current?.degradeHTML || null) : null,
+  };
   const sub = request.chapter || "";
   renderShell(TITLES[request.mode] || "详情", sub, loadingHTML());
   try {
+    if (request.mode === "chapterTable") {
+      // 1201 第三期 T1:整章 16 列一次取;失败四级降级(loadChapterTableView)
+      const view = await loadChapterTableView(request);
+      if (view.view === "table") {
+        tableState = { data: view.table, sort: null, selectedId: "", seq: 0 };
+        renderShell(TITLES.chapterTable, sub,
+          chapterSplitHTML(view.html, ""), { flush: true });
+        return true;
+      }
+      tableState = null;
+      // 降级=现清单模式:下钻/返回走既有链路(mode 切 chapterShots)
+      current.request = { ...request, mode: "chapterShots", needAlign: false, fromList: false };
+      current.listData = view.list;
+      current.degradeHTML = view.view === "error" ? null : view.html;
+      renderShell(TITLES.chapterShots, sub, view.html);
+      return view.view !== "error";
+    }
     if (request.mode === "chapterShots") {
       const data = await fetchShotDetail(
         { project: request.projectId, chapter: request.chapter });
@@ -464,10 +721,8 @@ async function showRequest(request) {
         project: request.projectId, chapter: request.chapter,
         shot_id: request.shotId,
       });
-      const back = request.fromList && current.listData
-        ? `<button type="button" class="dt-back" data-act="back-list">◀ 返回镜清单</button>` : "";
-      const actStatus = `<div class="dt-act-status" data-live="act-status"></div>`;
-      renderShell(TITLES.shot, sub, back + shotHTML(data.shot) + actStatus);
+      const back = request.fromList && (current.listData || current.degradeHTML) ? "list" : "";
+      renderShell(TITLES.shot, sub, shotPaneHTML(data.shot, back));
       return true;
     }
     if (request.mode === "asset") {
@@ -489,13 +744,107 @@ async function showRequest(request) {
   }
 }
 
+// ── 1201 第三期 T1:表格态交互(排序/左表右详情/返回;态只住内存)──────────
+
+/** 表头点击排序:只重排 tbody 与 aria-sort,表内滚动位原样保留。 */
+function applyTableSort(col) {
+  if (!tableState || !root) return false;
+  tableState.sort = nextSort(tableState.sort, col);
+  for (const th of root.querySelectorAll("th[data-sort]")) {
+    th.setAttribute("aria-sort", ariaSortOf(tableState.sort, Number(th.getAttribute("data-sort"))));
+  }
+  const body = root.querySelector('[data-live="shot-table-body"]');
+  if (body) body.innerHTML = tableRowsHTML(tableState.data, tableState.sort, tableState.selectedId);
+  return true;
+}
+
+function ensureTablePane() {
+  const split = root?.querySelector?.(".dt-split");
+  if (!split) return null;
+  let pane = split.querySelector('[data-live="shot-pane"]');
+  if (!pane) {
+    pane = document.createElement("div");
+    pane.className = "dt-split-right";
+    pane.setAttribute("data-live", "shot-pane");
+    split.append(pane);
+  }
+  split.classList.remove("dt-split--only");
+  return pane;
+}
+
+function markSelectedRow(shotId) {
+  for (const tr of root.querySelectorAll("tr[data-shot-id]")) {
+    const hit = Boolean(shotId) && tr.getAttribute("data-shot-id") === shotId;
+    tr.classList.toggle("is-selected", hit);
+    if (hit) tr.setAttribute("aria-selected", "true");
+    else tr.removeAttribute("aria-selected");
+  }
+}
+
+/**
+ * 表格态点行=左表右详情:表不动(排序/滚动位保留),右栏原位填充单镜详情。
+ * 来路请求已过 resolveDetailRequest 单源(onRootClick);无表格态=回落整页
+ * 单镜(清单链路同款)。
+ */
+async function showTableSelection(next) {
+  const pane = tableState ? ensureTablePane() : null;
+  if (!pane || !tableState) {
+    showRequest(next);
+    return true;
+  }
+  const token = ++tableState.seq;
+  tableState.selectedId = next.shotId;
+  markSelectedRow(next.shotId);
+  pane.innerHTML = loadingHTML();
+  try {
+    const data = await fetchShotDetail({
+      project: next.projectId, chapter: next.chapter, shot_id: next.shotId,
+    });
+    if (!tableState || tableState.seq !== token) return true; // 已换行/已返回:过期回包丢弃
+    pane.innerHTML = shotPaneHTML(data.shot, "table");
+  } catch (error) {
+    if (!tableState || tableState.seq !== token) return true;
+    pane.innerHTML = errorHTML(error?.message);
+  }
+  return true;
+}
+
+/** 返回整章表:右栏撤下、选中行清、在途单镜回包作废;表内滚动位原样保留。 */
+function closeTableSelection() {
+  if (!tableState || !root) return false;
+  tableState.selectedId = "";
+  tableState.seq += 1;
+  markSelectedRow("");
+  const split = root.querySelector(".dt-split");
+  if (split) {
+    split.querySelector('[data-live="shot-pane"]')?.remove();
+    split.classList.add("dt-split--only");
+  }
+  return true;
+}
+
 function onRootClick(event) {
   const target = event.target;
   if (!target || !target.closest) return;
   // 遮罩空白/✕/Esc 关闭归统一壳(1128 二期 R4);此处只管内容动作
+  // 1201 第三期 T1:表头点击排序(列下标=data-sort)
+  const sortEl = target.closest("th[data-sort]");
+  if (sortEl) {
+    applyTableSort(Number(sortEl.getAttribute("data-sort")));
+    return;
+  }
   const actEl = target.closest("[data-act]");
   const act = actEl?.getAttribute("data-act") || "";
+  if (act === "back-table") {
+    closeTableSelection();
+    return;
+  }
   if (act === "back-list") {
+    // 降级清单态:回放已渲染清单(不复取——引擎不可达时也回得去)
+    if (current?.degradeHTML) {
+      renderShell(TITLES.chapterShots, current.request.chapter || "", current.degradeHTML);
+      return;
+    }
     if (current?.listData) {
       showRequest({ ...current.request, mode: "chapterShots",
         needAlign: false, fromList: false });
@@ -510,6 +859,11 @@ function onRootClick(event) {
     const next = resolveDetailRequest({ ...(current?.request || {}),
       act: "shot-detail",
       shotId: actEl.getAttribute("data-shot-id") || "" });
+    // 1201 第三期 T1:表格态=左表右详情(右栏原位填充);清单态=整页单镜(既有)
+    if (next && tableState && next.mode === "shot") {
+      void showTableSelection(next);
+      return;
+    }
     if (next) showRequest(next);
     return;
   }

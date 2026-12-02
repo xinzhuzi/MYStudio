@@ -43,8 +43,10 @@ const assetsUI = (await import("./assets.js")).default;
 
 test("resolveDetailRequest: view-doc 五型分派(详情型进浮层,script 不进)", () => {
   const ctx = { projectId: "p1", chapter: "chapter-001", payload: {} };
+  // 1201 第三期 T1(U-P1①/U-P2②):分镜表「详情」进整章表格模式(铺满真表);
+  // 分镜面板「详情」仍是整章镜清单(磁贴点选直进单镜,表格非其主路径)
   assert.equal(resolveDetailRequest({ kind: "storyboardTable", ...ctx }).mode,
-    "chapterShots");
+    "chapterTable");
   assert.equal(resolveDetailRequest({ kind: "storyboard", ...ctx }).mode,
     "chapterShots");
   assert.equal(resolveDetailRequest({ kind: "assets", ...ctx }).mode, "asset");
@@ -763,4 +765,279 @@ test("P2-承载 ①:承载地址与 P1 入库产物对得上(节点包网页目�
   const relToWebRoot = path.relative(path.resolve(HERE, ".."), path.join(artifactDir, "index.html")).split(path.sep).join("/");
   assert.equal(WORKBENCH_PAGE_PATH, `/extensions/my-nodes/${relToWebRoot}`);
   assert.equal(WORKBENCH_LAYER_ID, "my-workbench");
+});
+
+// ── 1201 第三期 T1(铺满真表格+紧凑列表去截断;R5)────────────────────────
+// 裁定值:U-P1①(自绘真表 16 列)/U-P2②(整章聚合端点)/U-P3①(不翻 C7)/
+// U-P4①(实渲染量法;超限回落态=真机点验项,不在机器钉)。
+// 纯函数面直 import;stage-node.js 不可直 import,走源码串(D4/D5 同款口径)。
+// 真机点验项(AC-T1-1 铺满几何/横滚可达/冻结实测/timeOrigin、AC-T1-2 DOM
+// scrollWidth==clientWidth 与截图)另由验收员量,本段钉可机器化的那一半。
+
+const detailT1 = await import("./detail.js");
+const storyboardTableMod = await import("./storyboard-table.js");
+
+const unescapeHtml = (text) => text.replace(
+  /&(amp|lt|gt|quot|#39);/g,
+  (whole, key) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[key] || whole),
+);
+
+test("T1 firstSentence: 画面首句按 。！？!?；; 与换行切(含句末标点);无分句符=全文;空=空串", () => {
+  const { firstSentence } = storyboardTableMod;
+  assert.equal(typeof firstSentence, "function");
+  assert.equal(firstSentence("巷口夜街，人流行进。塾馆门开，少年入画。"), "巷口夜街，人流行进。");
+  assert.equal(firstSentence("雷声炸响！众人回头？无人应；风起"), "雷声炸响！");
+  assert.equal(firstSentence("刀光落下!血溅三尺?"), "刀光落下!");
+  assert.equal(firstSentence("首行画面\n次行续写"), "首行画面");
+  assert.equal(firstSentence("首行画面\r\n次行续写"), "首行画面");
+  assert.equal(firstSentence("无分句符的整段画面描述"), "无分句符的整段画面描述");
+  assert.equal(firstSentence(""), "");
+  assert.equal(firstSentence(null), "");
+  assert.equal(firstSentence(undefined), "");
+});
+
+test("T1 紧凑行:60 字画面描述×40 镜——画面首句 textContent 与源文首句全等;超长场景名/镜号不截断;sub 行保留", () => {
+  const ui = storyboardTableMod.default;
+  const { firstSentence } = storyboardTableMod;
+  const rows = Array.from({ length: 40 }, (_, i) => {
+    const head = `第${i + 1}镜画面塾馆巷口夜街人流行进灯火摇曳`;
+    return {
+      index: i + 1, id: `sb-c1-${String(i + 1).padStart(3, "0")}`,
+      scene: `001-0${(i % 9) + 1} 超长场景名样本${"长".repeat(30)}`,
+      title: `${head}。${"尾句续写".repeat(10)}`, // 60 字样本:首句+长尾
+      lines: "台词一", action: "入画 → 出画", sound: "风", assets: "独孤剑尘",
+      shotSize: "全景", cameraMove: "缓移", duration: 6,
+    };
+  });
+  const html = ui.render({ key: "storyboardTable", tableRows: rows });
+  const firsts = [...html.matchAll(/<span class="first">([^<]*)<\/span>/g)]
+    .map((m) => unescapeHtml(m[1]));
+  assert.equal(firsts.length, 40);
+  rows.forEach((row, i) => assert.equal(
+    firsts[i], firstSentence(row.title), `镜 ${row.index} 画面首句与源文首句全等`));
+  // 首句元素 textContent 纯净:不以文本省略号截断(「还有下文」标记走 CSS 伪元素)
+  for (const first of firsts) assert.ok(!first.includes("…"), "首句 textContent 不掺省略号");
+  // 场景与镜号:原样整串渲染(超长场景名不被模板截短)
+  const scenes = [...html.matchAll(/<span class="scene">([^<]*)<\/span>/g)]
+    .map((m) => unescapeHtml(m[1]));
+  assert.deepEqual(scenes, rows.map((row) => row.scene));
+  assert.match(html, /<span class="idx">#40<\/span>/);
+  // sub 行(台词/动作/音效/资产)仍渲染——截断交给 .ms-row .sub 原规则(下一例钉)
+  assert.equal((html.match(/<span class="sub">/g) || []).length, 40);
+  // 有后续句=「还有下文」类(40/40);单句描述不标
+  assert.equal((html.match(/class="main main--wrap is-more"/g) || []).length, 40);
+  const single = ui.render({ key: "storyboardTable", tableRows: [
+    { index: 1, scene: "001-01", title: "仅一句", lines: "" },
+  ] });
+  assert.match(single, /class="main main--wrap"/);
+  assert.doesNotMatch(single, /is-more/);
+  // 行点击属性(下钻入口)不回退
+  assert.match(html, /data-act="shot-detail"/);
+  assert.match(html, /data-shot-id="sb-c1-040"/);
+  assert.match(html, /data-idx="40"/);
+});
+
+test("T1 源码契约:stage-node.js 仅 .main--wrap 解除截断——.main/.sub 原规则保留;尺寸上限与 syncSize 零改动(C7/U-P3①)", () => {
+  const rule = (src, anchor) => src.slice(src.indexOf(anchor)).split("}")[0];
+  assert.ok(STAGE_NODE_SRC.includes(".ms-row .main--wrap{"), "首句字段专用规则在案");
+  const wrap = rule(STAGE_NODE_SRC, ".ms-row .main--wrap{");
+  assert.match(wrap, /white-space:normal/);
+  assert.doesNotMatch(wrap, /text-overflow/);
+  assert.doesNotMatch(wrap, /overflow:hidden/);
+  // 其它型的 .ms-row 行(单镜队列/轨道名)仍单行省略;sub 行截断语义保留(PRD 只要求三项完整)
+  const main = rule(STAGE_NODE_SRC, ".ms-row .main{");
+  assert.match(main, /white-space:nowrap/);
+  assert.match(main, /text-overflow:ellipsis/);
+  const sub = rule(STAGE_NODE_SRC, ".ms-row .sub{");
+  assert.match(sub, /white-space:nowrap/);
+  assert.match(sub, /overflow:hidden/);
+  assert.match(sub, /text-overflow:ellipsis/);
+  // C7 不翻:尺寸约束三档与 syncSize 趋方/硬帽逻辑原样
+  assert.match(THEME_SRC, /maxSize:\s*720,/);
+  assert.match(THEME_SRC, /hardMax:\s*760,/);
+  const sync = fnBody(STAGE_NODE_SRC, "syncSize");
+  assert.match(sync, /Math\.min\(SIZE\.hardMax/);
+  assert.match(sync, /Math\.min\(SIZE\.maxSize, Math\.max\(w, h\)\)/);
+  assert.match(sync, /targetW \* 1\.15/);
+});
+
+test("T1 sortTableRows/nextSort: 表头点击升/降切换;数值列按数序、空值恒沉底、同值保原序", () => {
+  const { sortTableRows, nextSort } = detailT1;
+  assert.equal(typeof sortTableRows, "function");
+  assert.equal(typeof nextSort, "function");
+  const rows = [
+    { id: "a", index: 10, values: [10, "场2", "", "6 秒"] },
+    { id: "b", index: 2, values: [2, "场10", "乙", "12 秒"] },
+    { id: "c", index: 1, values: [1, null, "甲", null] },
+  ];
+  // 无排序=原序(表格不重排)
+  assert.deepEqual(sortTableRows(rows, null).map((r) => r.id), ["a", "b", "c"]);
+  // 镜号列(数值):升 1,2,10 / 降 10,2,1
+  assert.deepEqual(sortTableRows(rows, { col: 0, dir: "asc" }).map((r) => r.id), ["c", "b", "a"]);
+  assert.deepEqual(sortTableRows(rows, { col: 0, dir: "desc" }).map((r) => r.id), ["a", "b", "c"]);
+  // 时长列「N 秒」按数值;空值(null)恒沉底,与升降无关
+  assert.deepEqual(sortTableRows(rows, { col: 3, dir: "asc" }).map((r) => r.id), ["a", "b", "c"]);
+  assert.deepEqual(sortTableRows(rows, { col: 3, dir: "desc" }).map((r) => r.id), ["b", "a", "c"]);
+  // 文本列本地化序(numeric:场2<场10)
+  assert.deepEqual(sortTableRows(rows, { col: 1, dir: "asc" }).map((r) => r.id), ["a", "b", "c"]);
+  // nextSort:首点=升;同列再点=降⇄升;换列=升
+  assert.deepEqual(nextSort(null, 2), { col: 2, dir: "asc" });
+  assert.deepEqual(nextSort({ col: 2, dir: "asc" }, 2), { col: 2, dir: "desc" });
+  assert.deepEqual(nextSort({ col: 2, dir: "desc" }, 2), { col: 2, dir: "asc" });
+  assert.deepEqual(nextSort({ col: 2, dir: "desc" }, 5), { col: 5, dir: "asc" });
+  // 越界列=不排序(原序)
+  assert.deepEqual(sortTableRows(rows, { col: 99, dir: "asc" }).map((r) => r.id), ["a", "b", "c"]);
+  // 纯函数:入参不被改写
+  assert.deepEqual(rows.map((r) => r.id), ["a", "b", "c"]);
+});
+
+test("T1 chapterTableHTML: 16 列表头=labels 单源,首列 sticky 类+表头可排序,行带 shot-detail+shot-id,排序/选中态如实", () => {
+  const { chapterTableHTML } = detailT1;
+  assert.equal(typeof chapterTableHTML, "function");
+  const labels = ["镜号", "场次", "画面描述", "视频描述", "时长", "景别", "运镜", "动作",
+    "朝向", "空间关系", "情绪", "台词", "旁白", "音效", "关联资产", "绑定参考"];
+  const table = { chapter: "chapter-001", count: 2, labels, rows: [
+    { id: "sb-c1-001", index: 1,
+      values: [1, "001-01", "巷口夜街。", "人流行进", "6 秒", "全景", "缓移", "入画 → 出画",
+        "正面", "中轴", "紧绷", "台词一", "", "风", "独孤剑尘", "①夜街(场景)"] },
+    { id: "sb-c1-002", index: 2,
+      values: [2, "001-01", "客栈内。", null, "8 秒", null, null, null, null, null, null, null, null, null, null, null] },
+  ] };
+  const html = chapterTableHTML(table, { sort: { col: 4, dir: "desc" }, selectedId: "sb-c1-002" });
+  assert.match(html, /<table/);
+  const heads = [...html.matchAll(/<th[^>]*data-sort="(\d+)"[^>]*>([^<]*)/g)];
+  assert.equal(heads.length, 16);
+  assert.deepEqual(heads.map((m) => m[2]), labels);
+  // 首列(镜号)sticky 冻结:表头 1 + 每行单元格(2 行)
+  assert.equal((html.match(/class="dt-sticky"/g) || []).length, 1 + 2);
+  // 排序态:当前列 aria-sort=descending,其余 none
+  assert.match(html, /<th[^>]*data-sort="4"[^>]*aria-sort="descending"/);
+  assert.equal((html.match(/aria-sort="none"/g) || []).length, 15);
+  // 行=下钻入口(既有 shot-detail 通道);选中行如实标记
+  assert.match(html, /<tr[^>]*data-act="shot-detail"[^>]*data-shot-id="sb-c1-001"/);
+  assert.match(html, /<tr[^>]*class="is-selected"[^>]*>/);
+  // md 列走 markdown;空值退化「—」,不吐 null/undefined
+  assert.match(html, /入画 → 出画/);
+  assert.doesNotMatch(html, />null<|undefined/);
+  assert.match(html, /<td>/);
+  // 渲染序如实按排序(时长降:8 秒在前)
+  assert.ok(html.indexOf("sb-c1-002") < html.indexOf("sb-c1-001"));
+});
+
+test("T1 chapterSplitHTML: 左表右详情双栏(右栏 data-live=shot-pane);无右栏=单栏态", () => {
+  const { chapterSplitHTML } = detailT1;
+  assert.equal(typeof chapterSplitHTML, "function");
+  const split = chapterSplitHTML("<table></table>", "<b>pane</b>");
+  assert.match(split, /^<div class="dt-split">/);
+  assert.match(split, /<div class="dt-split-left" data-live="shot-table-pane"><table><\/table><\/div>/);
+  assert.match(split, /<div class="dt-split-right" data-live="shot-pane"><b>pane<\/b><\/div>/);
+  const only = chapterSplitHTML("<table></table>", "");
+  assert.match(only, /^<div class="dt-split dt-split--only">/);
+  assert.doesNotMatch(only, /shot-pane/);
+});
+
+test("T1 loadChapterTableView: 整章 16 列一次取(表格态;清单路由零请求);路由回 error 字段=不可用", async () => {
+  const { loadChapterTableView } = detailT1;
+  assert.equal(typeof loadChapterTableView, "function");
+  const calls = [];
+  const table = { labels: Array.from({ length: 16 }, (_, i) => `列${i}`),
+    rows: [{ id: "a", index: 1, values: [] }] };
+  const view = await loadChapterTableView({ projectId: "p1", chapter: "chapter-001", payload: {} }, {
+    fetchTable: async (query) => { calls.push(["table", query]); return table; },
+    fetchList: async () => { calls.push(["list"]); return {}; },
+  });
+  assert.equal(view.view, "table");
+  assert.equal(view.table, table);
+  assert.match(view.html, /<table/);
+  assert.deepEqual(calls, [["table", { project: "p1", chapter: "chapter-001" }]]);
+  // 路由回 error 字段=不可用(走降级,不当空表)
+  const errored = await loadChapterTableView({ projectId: "p1", chapter: "chapter-001", payload: {} }, {
+    fetchTable: async () => ({ error: "项目 p1 不在册" }),
+    fetchList: async () => ({ count: 0, shots: [] }),
+  });
+  assert.equal(errored.view, "list");
+  assert.match(errored.html, /项目 p1 不在册/);
+});
+
+test("T1 loadChapterTableView 降级:表格路由失败→可读提示+清单模式(现数据面),不静默空表", async () => {
+  const { loadChapterTableView } = detailT1;
+  const listCalls = [];
+  const view = await loadChapterTableView({ projectId: "p1", chapter: "chapter-001", payload: {} }, {
+    fetchTable: async () => { throw new Error("HTTP 500"); },
+    fetchList: async (query) => {
+      listCalls.push(query);
+      return { count: 1, shots: [{ index: 1, id: "sb-c1-001", title: "巷口夜街", lines: "台词一", duration: 6, state: "ready" }] };
+    },
+  });
+  assert.equal(view.view, "list");
+  assert.deepEqual(listCalls, [{ project: "p1", chapter: "chapter-001" }]);
+  // 可读降级提示(带原因)+清单行仍在(点行下钻照旧)
+  assert.match(view.html, /data-live="table-degrade"/);
+  assert.equal(typeof view.notice, "string");
+  assert.match(view.notice, /整章 16 列表格暂不可读/);
+  assert.match(view.notice, /HTTP 500/);
+  assert.match(view.html, /已降级为镜清单/);
+  assert.match(view.html, /data-act="shot-detail"/);
+  assert.match(view.html, /data-shot-id="sb-c1-001"/);
+  assert.doesNotMatch(view.html, /<table/); // 不摆空表
+});
+
+test("T1 loadChapterTableView 降级:引擎停(两路皆拒)→可读提示+载荷清单可用;无载荷=可读错误,零空表", async () => {
+  const { loadChapterTableView } = detailT1;
+  const down = async () => { throw new TypeError("Failed to fetch"); };
+  const request = { projectId: "p1", chapter: "chapter-001", payload: { tableRows: [
+    { index: 1, id: "sb-c1-001", scene: "001-01", title: "巷口夜街", lines: "台词一",
+      duration: 6, shotSize: "全景", cameraMove: "缓移" },
+  ] } };
+  const view = await loadChapterTableView(request, { fetchTable: down, fetchList: down });
+  assert.equal(view.view, "payloadList");
+  assert.match(view.html, /data-live="table-degrade"/);
+  assert.match(view.html, /引擎不可达/); // 网络错误说人话,不吐 Failed to fetch
+  assert.match(view.html, /data-act="shot-detail"/);
+  assert.match(view.html, /data-shot-id="sb-c1-001"/);
+  assert.match(view.html, /巷口夜街/);
+  assert.doesNotMatch(view.html, /<table/);
+  // 无载荷清单:可读错误面,仍不摆空表
+  const bare = await loadChapterTableView(
+    { projectId: "p1", chapter: "chapter-001", payload: {} },
+    { fetchTable: down, fetchList: down });
+  assert.equal(bare.view, "error");
+  assert.match(bare.html, /dt-warn/);
+  assert.match(bare.html, /整章分镜表暂不可读/);
+  assert.match(bare.html, /引擎不可达/);
+  assert.doesNotMatch(bare.html, /<table/);
+});
+
+test("T1 源码契约:整章取数走 /my_daoyan/shot_table 引擎直读;点行下钻过单源分派进左表右详情;返回回表;零浏览器持久化", () => {
+  assert.match(DETAIL_SRC, /\/my_daoyan\/shot_table\?/);
+  assert.match(DETAIL_SRC, /maximized: true/); // 恒铺满(AC-T1-1)
+  // 点行下钻:表格态也过 resolveDetailRequest 单源(N2 同款纪律)
+  const click = fnBody(DETAIL_SRC, "onRootClick");
+  const shotBranch = click.slice(
+    click.indexOf('"shot-detail"'), click.indexOf('"asset-detail"'));
+  assert.match(shotBranch, /resolveDetailRequest\(/);
+  assert.match(shotBranch, /showTableSelection\(/);
+  // 返回回表(表格态)与返回清单(清单态)两口都在
+  assert.match(DETAIL_SRC, /data-act="back-table"/);
+  assert.match(click, /"back-table"/);
+  assert.match(fnBody(DETAIL_SRC, "closeTableSelection"), /dt-split--only/);
+  // 表头排序点击口;表头序号=列下标
+  assert.match(click, /th\[data-sort\]/);
+  // 排序态/选中态零浏览器持久化(P0:表格/排序态不落盘,刷新即失)
+  assert.doesNotMatch(DETAIL_SRC, /localStorage|sessionStorage|indexedDB/);
+  // 标题表收表格模式
+  assert.match(DETAIL_SRC, /chapterTable: "整章分镜表"/);
+});
+
+test("T1 样式契约:横向滚动容器+首列 sticky 冻结+表头吸顶;表格态走零内边距层自持两栏", () => {
+  const rule = (anchor) => DETAIL_SRC.slice(DETAIL_SRC.indexOf(anchor)).split("}")[0];
+  assert.match(DETAIL_SRC,
+    /\.dt-table th:first-child,\.dt-table td:first-child\{position:sticky;left:0;/);
+  assert.match(rule(".dt-table th:first-child,.dt-table td:first-child{"), /white-space:nowrap/);
+  assert.match(rule(".dt-table th{"), /position:sticky;top:0/);
+  assert.match(rule(".dt-split-left{"), /overflow:auto/);
+  assert.match(rule(".dt-table{"), /width:max-content/);
+  // 表格态用壳的零内边距层:内滚动归本件两栏,两栏撑满铺满浮层
+  assert.match(DETAIL_SRC, /flush: true/);
+  assert.match(rule(".dt-flush{"), /min-height:0/);
 });

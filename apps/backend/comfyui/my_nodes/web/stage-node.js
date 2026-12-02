@@ -148,6 +148,12 @@ const STYLES = `
 .ms-row .idx{color:var(--my-accent-soft);font-weight:600;flex:none;min-width:30px;font-family:var(--font-mono,var(--font-mono,ui-monospace,Menlo,monospace));}
 .ms-row .main{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .ms-row .main .scene{color:var(--my-text-2);margin-right:6px;}
+/* 1201 第三期 T1(R5):分镜表紧凑行的画面首句字段解除单行省略——镜号/场景/
+   首句完整可见、允许多行(U-P3①:节点尺寸上限与 syncSize 零改动,内容长走
+   正文滚动);其它型的 .ms-row 行与 sub 行截断语义不变。「还有下文」标记走
+   伪元素:首句元素 textContent 保持=源文首句(AC-T1-2 量法) */
+.ms-row .main--wrap{white-space:normal;overflow:visible;overflow-wrap:anywhere;}
+.ms-row .main--wrap.is-more .first::after{content:"…";color:var(--my-text-2);}
 .ms-row .sub{display:block;font-size:var(--my-fs-secondary);color:rgba(160,172,190,.8);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;}
 .ms-row .meta{flex:none;color:var(--my-text-2);font-size:var(--my-fs-secondary);font-family:var(--font-mono,var(--font-mono,ui-monospace,Menlo,monospace));}

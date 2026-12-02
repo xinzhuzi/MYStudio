@@ -20,6 +20,10 @@
       → {ok,name,size,error?}(参考音频落 input/,白名单+50MB 帽)
   → {ok,text?,error?}(智谱 /api/anthropic messages 线 LLM 扩写;
         缺 key=200+ok:False 明示)
+1201 第三期 T1(铺满分镜表):
+  GET /my_daoyan/shot_table?project=<pid>&chapter=<v>
+      → {chapter,count,labels(16 列,与单镜同源),rows:[{id,index,values,
+        state,imageReady}...]}(整章一次取,零截断)
 1115 详情入 ComfyUI(derived-asset-detail):
   GET /my_daoyan/shot_detail?project=<pid>&chapter=<v>[&shot_id=<id>]
       → 无 shot_id:{chapter,count,shots:[{index,id,title,duration,
@@ -101,6 +105,7 @@ from .daoyan_data import (
     _media_url,
     _video_url,
     shot_detail,
+    chapter_shot_table,
 )
 
 _installed = False
@@ -481,6 +486,21 @@ def install() -> None:
             except Exception as error:  # noqa: BLE001
                 return web.json_response({"error": str(error)}, status=500)
 
+        @PromptServer.instance.routes.get("/my_daoyan/shot_table")
+        async def _shot_table(request):  # noqa: ANN202 - aiohttp handler
+            try:
+                pid = request.rel_url.query.get("project", "")
+                chapter = request.rel_url.query.get("chapter", "")
+                loc = _project_location_path(_app_home(), pid)
+                if loc is None:
+                    return web.json_response(
+                        {"error": f"项目 {pid} 不在册"}, status=404)
+                data = chapter_shot_table(loc, chapter, pid)
+                return web.json_response(
+                    data, status=400 if data.get("error") else 200)
+            except Exception as error:  # noqa: BLE001
+                return web.json_response({"error": str(error)}, status=500)
+
         @PromptServer.instance.routes.get("/my_daoyan/chapter_videos")
         async def _chapter_videos(request):  # noqa: ANN202 - aiohttp handler
             try:
@@ -501,11 +521,12 @@ def install() -> None:
         # 1115 print 修正:与实际 add_route 清单一一对齐(八存量+shot_detail
         # +chapter_videos;旧 print 悬「、」且漏 chapter_data/chapter_image/
         # import_storyboard)
-        print("[daoyan] 面板路由已挂载(10):/my_daoyan/projects、"
+        print("[daoyan] 面板路由已挂载(11):/my_daoyan/projects、"
               "/my_daoyan/chapters、/my_daoyan/logs、/my_daoyan/chapter_data、"
               "/my_daoyan/chapter_image、/my_daoyan/import_storyboard、"
               "/my_daoyan/input_media、/my_daoyan/upload_audio、"
-              "/my_daoyan/shot_detail、/my_daoyan/chapter_videos", flush=True)
+              "/my_daoyan/shot_detail、/my_daoyan/chapter_videos、"
+              "/my_daoyan/shot_table", flush=True)
     except Exception as error:  # noqa: BLE001 - 引擎侧任何失败不挡装载
         print(f"[daoyan] 面板路由挂载失败(不影响节点与出图):{error}",
               flush=True)

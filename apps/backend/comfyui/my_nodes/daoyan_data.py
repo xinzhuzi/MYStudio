@@ -627,3 +627,23 @@ def shot_detail(location: Path, chapter: str, shot_id: str = "",
                 "audioMix": s.get("audioMix"),
             }}
     return {"error": f"镜 {shot_id} 不在分片并集(表/分片换代?请重开工作流)"}
+
+
+def chapter_shot_table(location: Path, chapter: str, pid: str = "") -> dict:
+    """整章 16 列一次取(1201 第三期 T1 铺满表格数据面)。
+
+    列集与单镜详情同源 _shot_columns(label 单源,渲染端零拼);零截断。
+    """
+    if not chapter or not valid_chapter(chapter):
+        return {"error": "非法 chapter 参数"}
+    cdir = location / "store" / "studio-workflow" / "chapters" / chapter
+    shots = merge_storyboards(cdir)
+    labels = [label for label, _ in _shot_columns({})]
+    rows = [{
+        "id": s.get("id"), "index": s.get("index"),
+        "values": [value for _, value in _shot_columns(s)],
+        "state": s.get("state"),
+        "imageReady": _image_ready(s),
+    } for s in shots]
+    return {"chapter": chapter, "count": len(rows),
+            "labels": labels, "rows": rows}
