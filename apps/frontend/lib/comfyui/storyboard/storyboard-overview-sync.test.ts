@@ -95,6 +95,39 @@ describe("syncStoryboardOverviewToLibrary(09-10 批9:图片带)", () => {
     expect(imported).toHaveLength(0); // 09-14 通用化:主线零落盘,画布侧模板注入
   });
 
+  it("1201 修复:视频镜(keyframes[0] 存定稿图)上传主缩略,源=关键帧首图;关键帧/审定戳变化触发重传", async () => {
+    const videoShot = (path: string, sha?: string) => ({
+      ...shot("S01-01", 1, { kind: "video", path: "project-file://v.mp4" }),
+      keyframes: [{ frameId: "k1", inUs: 0, mediaRef: { kind: "image", path } }],
+      ...(sha ? { imageReview: { status: "approved", contentSha256: sha } } : {}),
+    } as unknown as StoryboardItem);
+    const read: string[] = [];
+    const { uploads } = makeDeps();
+    const deps = {
+      readImageB64: async (url: string) => { read.push(url); return "cmF3"; },
+      uploadPreview: async (name: string, b64: string) => { uploads.push({ name, b64 }); return true; },
+    };
+    storeState.storyboards = [videoShot("project-file://final-a.png")];
+    await syncStoryboardOverviewToLibrary(deps);
+    // 旧缺陷:主缩略只在 mediaRef.kind==="image" 时上传,视频镜零上传→分镜面板渲染旧文件
+    expect(read).toEqual(["project-file://final-a.png"]);
+    expect(uploads.map((u) => u.name)).toEqual(["my-shot-S01-01.jpg"]);
+
+    // 关键帧首图换成新定稿(路径变)→ 重传
+    storeState.storyboards = [videoShot("project-file://final-b.png")];
+    await syncStoryboardOverviewToLibrary(deps);
+    expect(read).toEqual(["project-file://final-a.png", "project-file://final-b.png"]);
+
+    // 同路径但审定内容戳变(局部修件后重新过审)→ 重传
+    storeState.storyboards = [videoShot("project-file://final-b.png", "a".repeat(64))];
+    await syncStoryboardOverviewToLibrary(deps);
+    expect(read).toHaveLength(3);
+
+    // 内容没变 → 指纹守卫照旧:零动作
+    await syncStoryboardOverviewToLibrary(deps);
+    expect(read).toHaveLength(3);
+  });
+
   it("读图失败不阻断导入(该镜退化为文字卡);指纹守卫=同指纹第二次零动作", async () => {
     storeState.storyboards = [shot("S01-01", 1, { kind: "image", path: "project-file://a.png" })];
     const first = makeDeps();

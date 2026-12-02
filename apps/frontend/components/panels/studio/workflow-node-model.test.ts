@@ -89,6 +89,42 @@ describe("production workflow node model", () => {
     ]);
   });
 
+  it("1201:视频镜磁贴带分镜图源与版本戳(previewSource=keyframes[0],与缩略上传同源)", () => {
+    const final = "project-file://p/workflow-images/chapter-001/S11-final.png";
+    const storyboards = [{
+      id: "sb-011",
+      episodeId: "chapter-001",
+      index: 11,
+      trackKey: "track-1",
+      trackId: "track-1",
+      duration: 9,
+      prompt: "第十一镜",
+      videoDesc: "第十一镜",
+      assetIds: [],
+      state: "ready",
+      mediaRef: { kind: "video", path: "project-file://p/videos-4k/s11.mp4" },
+      keyframes: [{ frameId: "sb-011-kf-1", inUs: 0, mediaRef: { kind: "image", path: final } }],
+      imageReview: { status: "approved", contentSha256: "a".repeat(64) },
+    }] as unknown as StoryboardItem[];
+    const model = buildProductionFlowModel({
+      episodeId: "chapter-001",
+      agentWorkData: [],
+      entityExtractions: [],
+      scriptPlans: [],
+      storyboards,
+      imageWorkflows: [],
+      productionTracks: [],
+      videoCandidates: [],
+    });
+    const tile = model.nodes.find((node) => node.id === "storyboard")?.storyboardTiles?.[0];
+    expect(tile).toMatchObject({
+      id: "sb-011",
+      mediaPath: "project-file://p/videos-4k/s11.mp4",
+      previewSource: final,
+    });
+    expect(tile?.previewVersion).toMatch(/^[0-9a-f]{8}$/);
+  });
+
   it("keeps the Remotion production scope chapter-local and requires a matching current slot", () => {
     const slot = makeCurrentSlot();
     const storyboards = [

@@ -276,7 +276,7 @@ test("storyboard-table 渲染:行带 shot-detail+shot-id+idx 退化位", () => {
   assert.match(legacy, /data-idx="2"/);
 });
 
-test("storyboard-panel 渲染:磁贴带 shot-detail+shot-id+idx", () => {
+test("storyboard-panel 渲染:磁贴带 shot-detail+shot-id+idx;1201:预览 URL 带版本戳破同名缓存", () => {
   const html = storyboardPanelUI.render({
     key: "storyboard",
     tiles: [{ index: 3, id: "sb-c1-003", title: "S03", preview: "p.jpg" }],
@@ -284,6 +284,15 @@ test("storyboard-panel 渲染:磁贴带 shot-detail+shot-id+idx", () => {
   assert.match(html, /data-act="shot-detail"/);
   assert.match(html, /data-shot-id="sb-c1-003"/);
   assert.match(html, /data-idx="3"/);
+  // 1201:磁贴预览=引擎 input 固定名文件(my-shot-<id>.jpg),同名覆写后 <img> 的 URL 不变=
+  // 浏览器继续拿缓存旧图;载荷带 previewVersion 时 URL 拼 &v=<戳>,戳变=新 URL=重新取图
+  const versioned = storyboardPanelUI.render({
+    key: "storyboard",
+    tiles: [{ index: 3, id: "sb-c1-003", title: "S03", preview: "my-shot-sb-c1-003.jpg", previewVersion: "1a2b3c4d" }],
+  });
+  assert.match(versioned, /\/view\?filename=my-shot-sb-c1-003\.jpg&subfolder=&type=input&v=1a2b3c4d"/);
+  // 无版本戳(老载荷):URL 原样,不多拼参数
+  assert.match(html, /\/view\?filename=p\.jpg&subfolder=&type=input"/);
 });
 
 test("assets 渲染:卡带 asset-detail+asset-name", () => {

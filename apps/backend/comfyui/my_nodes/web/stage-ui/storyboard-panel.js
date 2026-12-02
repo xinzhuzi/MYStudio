@@ -10,7 +10,8 @@ export default {
   render(payload) {
     const tiles = (payload.tiles || []).map((tile) => {
       const state = tile.hasVideo ? "#6ea8fe" : tile.hasImage ? "#4ec9a8" : "#7d8ba1";
-      const media = tile.preview ? inputImg(tile.preview) : "";
+      // 1201:预览带版本戳(宿主按分镜图内容下发),同名覆写后换 URL 破缓存
+      const media = tile.preview ? inputImg(tile.preview, tile.previewVersion) : "";
       return `<div class="ms-tile" data-act="shot-detail" data-shot-id="${esc(tile.id || "")}" data-idx="${Number(tile.index) || 0}" title="${esc(tile.title)}${tile.lines ? "\n" + esc(tile.lines) : ""}">
         ${media}<span class="ph">${esc(tile.title)}</span>
         <i class="sd" style="background:${state}"></i>

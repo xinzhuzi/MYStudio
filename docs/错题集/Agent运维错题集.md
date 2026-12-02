@@ -447,8 +447,67 @@
 - **正解**:①凡「长间隔后恢复」(离开/空转/限额重置/被催继续),第一动作重做撞面三查:`git log --since=<上次查的时刻> -- <任务路径>`、任务目录 mtime、对方会话尾段;②动态工作流发车前把三查读数写进发车说明,间隔超过 30 分钟一律重查;③同一任务已有他方提交时,本会话的运行应改为「独立评审+缺陷修复」定位,不再重做实现、不抢 GPU,并把结果写交接记录给对方;④车道白名单挡住正确修法时要升级而不是硬绕(本例施工员停手升级=对的做法,保留)。
 - **产出**:独立评审缺陷修复 `1849e238d`(占位行不计旁白);交接记录=任务 research/independent-review-7b5a060b.md。
 
+### SRC-28 把 Mac 上跑通的合成脚本搬到 Windows,五个环境假设没逐条核:进程被会话带走、PATH 无 ffmpeg、精简版缺滤镜、旧遗留分片覆盖在册镜〔1201〕
+
+- **错在哪**:用户令在 Windows 上合成整片。连踩五坑,每个都是「在 Mac 上成立、在 Windows 的 SSH 非交互会话里不成立」的假设:①`start /b` 与 `Start-Process` 起的合成进程随 SSH 会话结束被杀(两次各编出一小段就断,日志无报错——静默中断);②非交互 SSH 的 PATH 没有 ffmpeg(`where` 只见商店别名 `WindowsApps\ffmpeg.exe`),`ffprobe` 根本不存在;③应用自带 Remotion 的 ffmpeg 是精简构建:无 `s16le` 裸流封装器、无 `trim`/`overlay` 滤镜(此前探滤镜时它俩没列出,我没当回事就上了);④Windows 盘上有**不在册的旧名分片**(`storyboards-002-0a85ee27`,10-28 遗留、绑着早不存在的 wav),合成脚本用 glob 扫目录后扫到它,把在册的 S08 覆盖成「wav 不在盘」;⑤控制台 GBK 打不出 `✓`,`print` 直接 UnicodeEncodeError。
+- **错因**:移植=「换路径就能跑」的心态,没有把每个外部依赖(进程生命周期/PATH/工具构建/数据目录内容/控制台编码)当成一条要在目标机实测的假设;④最险——Mac 上旧分片早被应用清掉所以从没撞过,同一份代码在 Windows 上读到的是另一份数据;「glob 目录」而不是「按清单读」本身就是违反存盘铁律(只认清单登记)的写法,只是以前碰巧没出事。
+- **正解**:①跨机移植先列「环境假设清单」逐条在目标机核(进程怎么起才脱离会话、每个可执行文件的绝对路径与 `exists`、`-filters/-formats/-encoders` 实测、输入目录里有无不该在的文件、输出编码);②SSH 会话里要长跑的进程恒用计划任务(`Register-ScheduledTask`+`Start-ScheduledTask`,完事 `Unregister`),`Start-Process` 不算脱离;③Windows 上 ffmpeg 用 gyan 全功能版绝对路径(`%LOCALAPPDATA%\Microsoft\WindowsApps\ffmpeg.exe`),ffprobe 用应用自带 Remotion 的(`app.asar.unpacked\node_modules\@remotion\compositor-win32-x64-msvc\ffprobe.exe`);Remotion 的 ffmpeg.exe 是精简版只够 Remotion 自己用,勿拿来合成;④**凡读 studio-workflow 分片一律按 manifest.json 登记取,禁 glob 目录**——盘上可能有不在册的旧遗留件(合成脚本 Mac/Win 两版均已改);⑤Python 脚本开头 `sys.stdout.reconfigure(encoding="utf-8")`;含中文的脚本/文件名经 scp 传 Windows 会被编码搞坏,路径用通配符在远端解析。
+- **出处**:任务 11-30-ch001-baked-audio-subtitle-sync(prd「1201 晚」追加节);台账 数据来源记录.md 第十八节;脚本 `IP/MA/backups/store/ch001-video-campaign-1128/scripts/assemble_drama_v3_win_1201.py`。
+
+### SRC-29 同步与对账只盯「我管的那一类文件」:分片改名后脚本写死旧名,剪辑工程(字幕)在 Windows 停在老版〔1201〕
+
+- **错在哪**:两件同根。①应用每保存一次就按内容重算分片名(`storyboards-001-4a5d8fb0→8a9f3c75→278b5f72`,一天三改);我的提升/验证/推送脚本里写死了旧名,应用一保存就 `FileNotFoundError`;对账脚本读到过渡态,还误报「Windows 上分片绑着旧 wav」(实为 Mac 那边文件刚被改名,Windows 是对的)。②用户令「在 Windows 上面合成」,脚本在 Windows 上干跑出来 **19 镜 0 条字幕**——Windows 的 `store/editing.json`(剪辑工程,字幕时间的真源)是 10-28 的老版,只有 19 个视频片、0 条字幕;此前十几次 Mac→Win 推送只推了 studio-workflow 分片与视频/图,**从没把 editing.json 列入同步范围**——因为推送清单是按「我这次改过的东西」列的,剪辑工程是应用管的另一类文件,我既没改它,也没想到它也是合成的输入。
+- **错因**:①把「文件名」当稳定标识——分片名的定义就是内容哈希,应用一保存就变,脚本里任何写死的分片名都是下一次保存后的地雷;②同步范围按「谁改的」划(我改的才推),不是按「下游消费什么」划——合成要读分镜分片+视频+配音+**剪辑工程**,第四样因为「不是我改的」从来没进清单,直到换机合成才暴露。
+- **正解**:①读分片一律按 manifest.json 现行登记解析路径(清单→名→文件),脚本里不出现分片名常量;探测与写入之间不假设名不变(写入前再解析一次)。②同步/对账的清单按**消费方的输入集**列:换机跑之前先列出目标脚本读的每一个文件,在目标机逐个核「在不在、是不是 Mac 现行版」,缺一类补一类(本役漏的是 `store/editing.json`);③干跑出来「字幕 0 条」这类数量异常,先当「输入缺了一类」查,不当「本来就没有」放行。
+- **出处**:任务 11-30-ch001-baked-audio-subtitle-sync(prd「1201 晚」追加节);台账 数据来源记录.md 第十八节;与 SRC-28④(glob 读到不在册旧分片)同根=「没按清单取」。
+
 ---
-## 七、指针（不重复收录的相邻册）
+
+### SRC-30 替换锚的不变量写错两轮误拦;「查册」脚本靠关键词碰巧命中〔1201〕
+
+- **错在哪**:①离线批量把台词块换成画外音时,我给替换锚写的不变量是「分镜 lines 里的每一段台词都必须出现在旧提示词里」——S15 的 lines 含旁白行(「灵根驳杂」，像石头砸进深潭…),而应用的 H3 提示词**只注角色行、旁白行归外挂 TTS 不进 `<d>` 块**,于是 S15 被判「旧提示词缺台词段」静默跳过,整镜没重做;第一轮修(剥引号+分段匹配)还是错,第二轮才改成正确的不变量「**旧提示词里实际携带的台词块,在新提示词里完整保留**」——以旧产物为基准,不以「我以为旧的该有什么」为基准。②用户问「都落实到错题集了吗」,我写了个关键词核对脚本:SRC-16 明明完整在册,脚本因为关键词里的全角标点没对上报「缺/不全」;另四条靠单词碰撞(「f14」「守望」「留档」「撞号」)报了假「在册」。
+- **错因**:①写校验时没读应用装配器的真实口径(`renderDialogue`:full 政策只注角色行),拿「台词=lines 全部」的想象当规范;锚失败后的第一反应是修匹配细节(剥标点),不是回去读源码确认「旧提示词里到底有什么」——同一思路连修两次才停。②核对「在不在册」用子串匹配,不是读条目逐要素核对;「与绿结果矛盾先疑自己的工具」这条规矩,在「查自己有没有漏」的场景里又忘了用。
+- **正解**:①写替换锚之前先从**旧产物**里解析出「它实际包含什么」(本例:正则抽出 `[Chinese]…</d>` 块),不变量写成「旧的 ⊆ 新的」,不写成「新的 ⊇ 我以为旧的该有的」;锚失败先读源码/旧产物再改;同一锚连错两次即停手读源码(同根「同一思路失败两次就停」)。②核对类脚本按条目逐要素比对并输出命中的原文片段;凡判「在册」必须能贴出对应句子,贴不出就是未入册。
+- **出处**:任务 11-30-ch001-baked-audio-subtitle-sync(design §6、prd「重大 bug」节);战役档 decisions-1128 第十号「S15 锚两修」。
+
+---
+
+### SRC-31 分镜面板缩略图:同步链对「视频镜」失明,上一代旧文件冒充最新;用户先疑索引,真因是读侧没跟写侧改〔1201〕
+
+- **错在哪**:用户看片时发现「分镜面板上面的图片不是最新的,你是不是索引又没有搞好啊」。实查(代码+盘上实物):引擎清单 `inputDir`=`comfyui/input` 里,首章 **S01–S11 的面板缩略图 `my-shot-sb-chapter-001-0NN.jpg` 文件时间停在 10-27 13:00**(10 月那一代分镜图),现役定稿图全是 11-29;S11 面板渲染的是一张「一群孩子、好几个重复晏燎」的旧图([面板缩略图 vs 现役定稿图](证据/1201-首章三镜/12-panel-stale-thumbnail-vs-approved-s11.jpg))。三处断点:①`shotPreviewName()` 只在 `mediaRef.kind==="image"` 时给缩略图名——而 19 镜出视频后 mediaRef 全是视频、**最新分镜图只落 `keyframes[0]`**(I1 镜像规则与 1120 件二修复的刻意设计),于是主缩略图**从不上传**;②磁贴载荷 `stage-payload-map.ts` 却**无条件**写预览名,引擎按固定名去 input 目录取图→取到上一代图片镜留下的旧文件;③保鲜指纹只含 `mediaRef.path`,不含关键帧/审定戳,换图不触发重传;引擎侧 `<img>` URL 不带版本,同名覆写后浏览器仍可拿缓存。
+- **错因**:①**写侧改了读侧没跟**:两次写侧修复(视频镜新图只落 keyframes、不回写 mediaRef)都只查了各自的消费面,没全仓搜「谁还在读 `mediaRef.kind`/`keyframes` 取图」——跨层契约断在缩略图这一层没人知道;②上传侧与载荷侧的「预览名」各算各的(一个按条件返回空,一个无条件写),没有单一来源;③单测把错误现状钉成了预期(`storyboard-overview-comfy.test.ts`「视频镜/无图镜=空串」),测试绿= bug 被保护;④缓存键(固定文件名)与内容版本脱钩;⑤用户说「索引」我就先往素材索引(`materials-*`)去找,探子回报也先否了索引——真因不在索引,但「用户给的归因」与「真因」要分开验证,两头都查完再答。
+- **正解**:①取图单一来源:`shotPreviewSource()`(图片镜=mediaRef,视频镜=`effectiveKeyframes()[0]`),**上传与载荷共用**,禁止两处各算;②指纹纳入「源路径+版本戳(路径+`imageReview.contentSha256`)」,同路径换图(重新过审)也重传;③载荷带 `previewVersion`,引擎侧 `inputImg(name, version)` 拼 `&v=<戳>` 破缓存,载荷 JSON 随之变化才不会被「相同即跳过重渲染」短路;④无图镜不引用预览文件名;⑤**凡改「数据落在哪个字段」,必全仓搜读侧**(`rg "mediaRef?.kind"`、`rg "keyframes"`),逐个消费面对一遍,列入改动清单;⑥单测钉业务不变式(「视频镜也有分镜图要上屏」),不钉实现细节;改规则时先改测试让它红。实弹:首章 19 镜经新契约解析 19/19 得到预览名与版本戳、源文件全在盘(旧契约 19/19 空名);vitest 5 件 56 绿、引擎侧 node --test 46 绿、tsc 0 错。**报备未改的同源隐患**:磁贴 `hasVideo:false` 硬编码(视频镜态点恒绿,回落构建器却是蓝点);`daoyan_data.merge_storyboards` 绕过 manifest 直接 glob 分片目录(本机当前无孤儿分片,未触发)。
+- **出处**:任务 11-30-ch001-baked-audio-subtitle-sync prd「1202 追加」;改动件 `apps/frontend/lib/comfyui/storyboard/storyboard-overview-comfy.ts`/`storyboard-overview-sync.ts`/`storyboard-pipeline-comfy.ts`、`components/panels/studio/workflow-node-model-{schema,node-builders}.ts`、`components/panels/comfyui/comfy-canvas/stage-payload-map.ts`、`apps/backend/comfyui/my_nodes/web/stage-ui/{common,storyboard-panel}.js`;探子链路报告留任务档 research。
+
+---
+
+### SRC-32 手部机检门的脚本、venv、模型全住 /tmp:重启即清,四天后要用时已经不存在——「工具建成≠防线在岗」再犯〔1201〕
+
+- **错在哪**:1024 定谳「手崩五层防线」,门禁 `hand_gate_1024.py`(mediapipe)/修件 `hand_repair_1024.py` 的运行环境是 `/tmp/handgate-venv` 与 `/tmp/hand_landmarker.task`。1201 修 S11 断桩手要跑机检门时实查:venv、模型、连同脚本本身(`apps/build/scripts/` 下也没有)**三样都不在盘上**——/tmp 重启即清(1123 已刻碑),防线在 1126/1129/1201 三次手部事故里一次都没上过岗。本次只能靠人眼原分辨率两张图复核,机检=UNVERIFIED。
+- **错因**:把「一次性跑通」当「建成」:工具、依赖、模型没有进仓库、没有进 `apps/build/scripts/`,没有登记到任何发车前清单;写进记忆的「门禁在 apps/build/scripts/hand_gate_1024.py」与现实脱节,没人核过它还在不在。
+- **正解**:①防线三件套(脚本/依赖声明/模型)一律进仓库与装机家,禁住 /tmp;②「建了门」的验收标准=下次事故复盘时能原地复跑,写记忆时附「复查命令」,接手先核在不在;③手部修件验收在机检门缺位期间必须如实写「机检 UNVERIFIED,人眼复核 N 张原分辨率图」,不得写「过门禁」。
+- **出处**:记忆档 hand-collapse-prevention-1024(门禁位置陈述已失效,待更正);本次 `ls /tmp/handgate-venv /tmp/hand_landmarker.task apps/build/scripts/hand_gate_1024.py` 三查均空。
+
+---
+
+### SRC-33 把「长初始化」误判成「挂死」,凭瞬时读数签名两次取消任务;第三次同样的读数 22 分钟后自己过了〔1202;本条初稿的「自旋死等/dwm 挤显存」结论当场翻案〕
+
+- **错在哪**:H3 三采单镜的段A 采样器「Model Initializing」耗时波动极大(当夜实测:S08 6:25、S11 第三次约 22 分钟、S19 29:52、S18 数分钟内),发车工具轮询上限 2700 秒小于「初始化+采样」。S19 超时后按 prompt_id 接续捞回(这一步对)。轮到 S11:第一次等了 72 分钟,我采样 `nvidia-smi dmon`(SM 99%、显存带宽 3–7%、功耗 64W)+Windows 显存计数(引擎进程专用 22.9GB+共享 15–17GB;dwm 3.7GB),**断言「GPU 自旋死等、dwm 挤占显存致 H3 装不进」**,`/interrupt` 取消;清缓存后干净引擎重发,11 分钟见同样读数又取消——还把这个结论写进了错题集、记忆、台账、任务档。随后做判别探针(S08 别镜同环境)6 分 25 秒通过初始化;趁热第三次发 S11,**同样的读数签名下约 22 分钟后初始化完成、全片出成**。所谓「签名」就是这个阶段的长相:初始化期间 GPU 本来就是 SM 高、带宽低、功耗低;清场后整卡专用显存只剩 1.0GB 也早说明 dwm 3.7GB 不是常驻占用——归因当时就站不住,我没回头核。另:接续函数 `waitHistory` 只认「已完成」,我发 `/interrupt` 后 ComfyUI 记 `completed=false/status=error`,接续进程不退出,空转到手动杀。
+- **错因**:①拿「瞬时读数长什么样」当「会不会完成」的证据——读数只能描述状态,不能预测终止;「上次等很久过了」与「这次读数一样」两个事实里,我选了支持「死等」的那个;②把清场后的反证(专用显存 1.0GB)漏看,没对「dwm 常驻 3.7GB」做一次前后对账就下了结论,还把未证结论扩散到四处档案;③第二次只等 11 分钟(< 当夜已知的 6:25~29:52 区间上限)就取消,样本不足;④`/interrupt` 后没核自己的后台进程退了没有。
+- **正解**:①判「卡死」的唯一硬证据=**同类任务在相同条件下的通过时间被显著超过**(取当夜/历史最长值的 2 倍作阈值),瞬时读数只用来写现状、不写 prognosis;拿不准先做**别镜判别探针**(同环境发一支已知能过的镜,看它过不过初始化),探针过=环境没病=原任务多半只是慢;②写进档案前对每个归因做一次「反证对账」(本例:清场后显存总量),反证在手还写结论=造错题;③工具轮询超时(2700 秒)小于现实最坏值时长镜必被误判超时——用 `--resume-stage-a=<prompt_id>` 接续,别把「工具超时」当「引擎失败」;④`/interrupt`/`/free` 清场后必核自己的后台进程已退(接续函数遇 `completed===false` 立即抛);⑤被推翻的结论要当场在四处档案同步翻案(本条即翻案注,记忆/台账/任务档同批更正)。
+- **出处**:任务 11-30-ch001-baked-audio-subtitle-sync prd「1202 追加」;读数与三次发车日志 `IP/MA/backups/store/ch001-video-campaign-1128/fix-1201/logs/cand-s11*.log`;工具 `.zcode/workflow-drafts/f-h3-video-batch-ff.ts`(waitHistory 已补中断态)。
+
+### SRC-34 离线改合成脚本/改存盘行,两处都「只验了自己关心的那一镜」:新分支判定过宽误伤同类镜;换配音绑定漏写配套配音任务〔1202〕
+
+- **错在哪**:①给两份合成脚本加「张嘴镜+旁白同镜」分支(S15 旁白补声)时,判定写成「落账 mixed + 政策 full」。首章 S04/S08/S17 也是 mixed+full(只有角色行、片内纯环境声、台词全靠外挂配音),会被拉进新分支并因「拆不出旁白行」报错中止。验证只在「只含 S15 一镜」的副本上做过,所以没暴露;真库写入前做全部 19 镜对拍才查出来——而此时 Windows 侧的合成脚本已经准备照这份逻辑跑。②离线换 S15 的配音绑定(voice binding+audioRef+audioMix),没动行上的 `ttsJob`:任务仍是旧版本/旧指纹。应用两道闸(`shot-plan.ts` validateStoryboardTtsBinding、`chapter-auto-video.ts` validateCanonicalVoiceWriteback)要求「配音任务=分镜版本=绑定指纹」三者相等,写后状态会被应用判成不一致(直接编译被拦、一键成片自动重配把这段切片换掉)。这一条是独立评审读应用源码查出来的,我自己的三道门都没覆盖。
+- **错因**:①把「这一镜满足的条件」直接当成「这一类镜」的判定,没有先在全集上数一遍还有谁满足;验证范围跟着改动范围走(只验改的那镜),而不是跟着**判定条件的命中面**走。②把存盘行当成一组互不相关的键来写:实际 voice 绑定、audioRef、ttsJob、ttsGenerationId 是应用整组维护的一致性字段——应用自己的「导入已有音频」(`use-first-shot-preview-actions.ts` legacy-storyboard-audio-import)也是整组写;离线写只换了其中两件。
+- **正解**:①改任何「按条件分支」的逻辑,先在全集上列出命中面(逐镜表:mix/policy/台词行类型);验证必须是「全集改前 vs 改后对拍」——没打算动的镜逐镜逐字相同(`fix-1201/tools/plan_regress.py`:真库现状 19 镜全等,S15 提升后只有 S15 变;Mac、Windows 两份脚本都测),并把整条流水线(含混音段的下标记账)在提升后的副本根上实跑一遍(`compose_film_copy.py`+`verify_film_audio.py`:逐镜响度只有改动镜不同)。②离线写应用维护的字段组,照应用同场景的写法整组写;**验证用应用自己的校验函数跑写入结果**(`tools/app_validate_s15.ts` 调 `buildRemotionShotPlans→compileRemotionShotPlan`,并按 validateCanonicalVoiceWriteback 逐条断言;反例「只换绑定不写任务」必被拦),不是只核自己写的键。③提升工具的硬门补齐绑定件自身一致性(bindingId 构成/bindingFingerprint 按应用口径重算/内容寻址路径/audioRef 精确镜像/绑定版本=分片版本/镜长按行上在役片实测),反例 16 条(`tools/gate_tests_s15.py`)。
+- **出处**:任务 11-30-ch001-baked-audio-subtitle-sync prd「1202 追加」;证据 `IP/MA/backups/store/ch001-video-campaign-1128/fix-1201/logs/{plan-regress-s15,app-validate-s15-*,gate-tests-s15,verify-film-audio-copy-preview}.log`;工具同目录 `tools/`。
+
+---
+
+---
+# 七、指针（不重复收录的相邻册）
 
 - **作图域全部错误**（规格真源/参考图/提示词/配方/修件/验收看图/落库/汇报，113 条）：同目录 [作图错题集](作图错题集.md)。
 - **词族层面的错**（毁风格词/致噪词）：同目录 [12-毁风格词错题集](12-毁风格词错题集.md)；`docs/comfyui-kb/Q2-1致噪词黑名单-0925.md`。

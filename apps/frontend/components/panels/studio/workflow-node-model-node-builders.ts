@@ -1,4 +1,5 @@
 import type { StoryboardItem } from "@/types/studio";
+import { shotPreviewSource, shotPreviewVersion } from "@/lib/comfyui/storyboard/storyboard-overview-comfy";
 import type {
   RemotionRenderJobV1,
   RemotionStageStatus,
@@ -292,6 +293,9 @@ export function buildStoryboardTiles(
         item.mediaRef?.kind === "image" || item.mediaRef?.kind === "video"
           ? item.mediaRef.path
           : undefined,
+      // 1201:分镜图源与版本戳随磁贴下发给载荷映射器(与缩略上传同源取图)
+      previewSource: shotPreviewSource(item) || undefined,
+      previewVersion: shotPreviewVersion(item) || undefined,
       title: item.videoDesc || item.prompt || `分镜 ${item.index}`,
       lines: item.lines,
       state: item.state,

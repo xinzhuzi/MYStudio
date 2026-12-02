@@ -15,7 +15,7 @@
  * label/status/metrics 降档映射,见任务 research)。
  */
 
-import { shotPreviewName } from "./storyboard-overview-comfy";
+import { shotPreviewName, shotPreviewVersion } from "./storyboard-overview-comfy";
 import { parseStoryboardTable } from "@/lib/studio/storyboard-table";
 import { buildStudioFlowData, type StudioFlowData } from "@/lib/studio/studio-flow-data";
 import type { StoryboardItem } from "@/types/studio";
@@ -61,7 +61,10 @@ export interface StageNodePayload {
     /** 分镜 id(磁贴行点击 data-shot-id 用,引擎 storyboard-panel 读
      * tile.id;两路构建器都必须带——1125 修复:生产映射丢此字段致行点击哑) */
     id?: string;
-    index: number; title: string; preview?: string; hasImage: boolean; hasVideo: boolean; lines?: string; state?: string;
+    index: number; title: string; preview?: string;
+    /** 分镜图版本戳(1201:引擎 storyboard-panel 给 <img> 拼 &v= 破同名文件缓存) */
+    previewVersion?: string;
+    hasImage: boolean; hasVideo: boolean; lines?: string; state?: string;
   }[];
   /** 分镜表行(照老画布表格预览全字段;解析自 storyboardTable 正文) */
   tableRows?: {
@@ -326,6 +329,8 @@ export function buildStageNodePayload(input: {
           // 09-14 用户裁定:磁贴只放标号——描述不铺字(悬停 tooltip 走 lines)
           title: `S${String(item.index).padStart(2, "0")}`,
           preview: shotPreviewName(item),
+          // 1201:版本戳随载荷(与生产映射器同补,两路构建器同口径)
+          ...(shotPreviewVersion(item) ? { previewVersion: shotPreviewVersion(item) } : {}),
           hasImage: item.mediaRef?.kind === "image" && Boolean(item.mediaRef.path),
           hasVideo: item.mediaRef?.kind === "video" && Boolean(item.mediaRef.path),
           lines: item.lines || "",

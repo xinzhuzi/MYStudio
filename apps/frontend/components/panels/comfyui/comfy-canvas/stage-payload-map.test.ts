@@ -11,6 +11,7 @@ import { mapProductionFlowNodesToStagePayloads } from "./stage-payload-map";
 import type {
   ProductionFlowNodeModel,
   ProductionFlowRemotionShot,
+  ProductionFlowStoryboardTile,
 } from "../../studio/workflow-node-model-schema";
 
 function node(id: string, extra: Partial<ProductionFlowNodeModel> = {}): ProductionFlowNodeModel {
@@ -91,14 +92,24 @@ describe("mapProductionFlowNodesToStagePayloads(1121 修复:生产路径动作�
     expect(storyboard.tiles![0].id).toBe("sb-1");
   });
 
-  it("磁贴预览名与上传名同源(1125:my-shot-,不再有 manying-shot-)", () => {
-    const byKey = new Map(mapProductionFlowNodesToStagePayloads(sevenNodes()).map((p) => [p.key, p]));
-    const tile = byKey.get("storyboard")!.tiles![0]!;
-    expect(tile.preview).toBe("my-shot-sb-1.jpg");
-    expect(tile.preview).toBe(shotPreviewName({
-      id: "sb-1",
-      mediaRef: { kind: "image", path: "project-file://p/x.png" },
-    } as never));
+  it("磁贴预览名与上传名同源(1125:my-shot-,不再有 manying-shot-);1201:有分镜图才有预览名+带版本戳", () => {
+    const map = (tiles: ProductionFlowStoryboardTile[]) => mapProductionFlowNodesToStagePayloads([
+      node("storyboard", { storyboardTiles: tiles }),
+    ]).find((p) => p.key === "storyboard")!.tiles!;
+    const final = "project-file://p/workflow-images/chapter-001/S01-final.png";
+    // 视频镜:分镜图在 previewSource(=keyframes[0]),与上传侧同源;版本戳随载荷
+    const [videoTile] = map([{
+      id: "sb-1", index: 1, title: "S01", state: "ready",
+      mediaPath: "project-file://v.mp4", previewSource: final, previewVersion: "1a2b3c4d",
+    }]);
+    expect(videoTile.preview).toBe("my-shot-sb-1.jpg");
+    expect(videoTile.previewVersion).toBe("1a2b3c4d");
+    expect(videoTile.preview).toBe(shotPreviewName({ id: "sb-1", mediaRef: { kind: "image", path: final } } as never));
+    // 无任何分镜图的镜:不再引用预览文件名(旧缺陷:无条件写名→渲染引擎 input 里
+    // 上一代图片镜留下的旧文件;上传侧对无图镜返回空名,两端口径不对称)
+    const [bareTile] = map([{ id: "sb-2", index: 2, title: "S02", state: "ready" }]);
+    expect(bareTile.preview).toBeUndefined();
+    expect(bareTile.previewVersion).toBeUndefined();
   });
 
   it("动作禁用语义随数据:零分镜禁生成类/全就绪禁再生成,停止类常驻", () => {

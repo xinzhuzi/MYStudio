@@ -166,7 +166,11 @@ export function mapProductionFlowNodesToStagePayloads(
           id: tile.id,
           // 09-14 用户裁定:磁贴只放标号(原 tile.title=描述铺字,弃用)
           title: `S${String(tile.index).padStart(2, "0")}`,
-          preview: tile.id ? shotPreviewNameForId(tile.id) : undefined,
+          // 1201 修复:有分镜图源才引用预览文件名(与上传侧同源)——此前无条件写名,
+          // 无图镜/视频镜(上传侧返回空名)也会渲染引擎 input 里上一代留下的旧文件;
+          // 版本戳随载荷,引擎侧给 <img> 拼 &v= 破同名文件缓存。
+          preview: tile.id && tile.previewSource ? shotPreviewNameForId(tile.id) : undefined,
+          ...(tile.previewVersion ? { previewVersion: tile.previewVersion } : {}),
           hasImage: Boolean(tile.mediaPath),
           hasVideo: false,
           ...(tile.lines ? { lines: String(tile.lines) } : {}),

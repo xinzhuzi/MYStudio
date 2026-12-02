@@ -204,6 +204,11 @@ export interface ProductionFlowStoryboardTile {
   id: string;
   index: number;
   mediaPath?: string;
+  /** 分镜图源路径(1201:图片镜=mediaRef,视频镜=关键帧首图;与缩略上传同源)。
+   *  磁贴载荷据它决定是否引用预览文件名——无图镜不引用,免得渲染引擎 input 里的旧文件。 */
+  previewSource?: string;
+  /** 分镜图版本戳(1201:随载荷下发,引擎侧给 <img> 拼 &v= 破同名文件缓存) */
+  previewVersion?: string;
   title: string;
   lines?: string;
   state: StoryboardItem["state"];

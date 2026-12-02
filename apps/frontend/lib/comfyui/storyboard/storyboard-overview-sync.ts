@@ -14,7 +14,13 @@
  */
 
 import { comfyImageUrlToB64 } from "@/lib/comfyui/comfy/comfy-execute";
-import { shotPreview2Name, shotPreview2Source, shotPreviewName } from "@/lib/comfyui/storyboard/storyboard-overview-comfy";
+import {
+  shotPreview2Name,
+  shotPreview2Source,
+  shotPreviewName,
+  shotPreviewSource,
+  shotPreviewVersion,
+} from "@/lib/comfyui/storyboard/storyboard-overview-comfy";
 import { buildStageNodePayloadFromState } from "@/lib/comfyui/storyboard/storyboard-pipeline-comfy";
 import { prepareReferenceImageForTransfer } from "@/lib/ai/image-transfer";
 import { shardContentStamp } from "@/lib/storage/studio-workflow-shards";
@@ -27,7 +33,12 @@ function overviewFingerprint(storyboards: StoryboardItem[]): string {
     storyboards
       // 09-12 深审修复:ttsJob 进指纹——环节节点的「配音✓」徽章随配音完成
       // 保鲜;漏掉它=配音后库文件陈旧,节点队列显示未配音。
-      .map((item) => [item.id, item.index, item.episodeId, item.mediaRef?.path ?? null, item.ttsJob?.status ?? null])
+      // 1201 修复:分镜图源路径与版本戳(关键帧首图+审定内容戳)进指纹——视频镜换
+      // 定稿图时 mediaRef 不变,旧指纹看不出变化=缩略图不重传。
+      .map((item) => [
+        item.id, item.index, item.episodeId, item.mediaRef?.path ?? null, item.ttsJob?.status ?? null,
+        shotPreviewSource(item), shotPreviewVersion(item), shotPreview2Source(item),
+      ])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   );
 }
@@ -67,8 +78,11 @@ async function uploadShotPreviews(storyboards: StoryboardItem[], deps: OverviewS
     // 双帧上传(09-14 用户裁定:每镜多张图都上屏):帧1=my-shot-<id>.jpg,
     // 帧2=my-shot-<id>-k2.jpg(回接后每镜常 2 帧);best-effort 同款
     const jobs: Array<[string, string]> = [];
+    // 1201 修复:主缩略源=shotPreviewSource(图片镜 mediaRef/视频镜关键帧首图),
+    // 与磁贴载荷同一取源;此前只取 mediaRef.path,视频镜零上传。
+    const source1 = shotPreviewSource(storyboard);
     const name1 = shotPreviewName(storyboard);
-    if (name1) jobs.push([name1, storyboard.mediaRef?.path ?? ""]);
+    if (name1) jobs.push([name1, source1]);
     const name2 = shotPreview2Name(storyboard);
     const source2 = shotPreview2Source(storyboard);
     if (name2 && source2) jobs.push([name2, source2]);

@@ -30,9 +30,13 @@ export function liveBadgesHTML(status, progress) {
   return "";
 }
 
-/** 引擎 input 缩略图 <img>(晚到限次重试契约=window.__myImgRetry,宿主注入) */
-export function inputImg(filename) {
-  return `<img src="/view?filename=${encodeURIComponent(filename)}&subfolder=&type=input" alt=""
+/** 引擎 input 缩略图 <img>(晚到限次重试契约=window.__myImgRetry,宿主注入)。
+ *  version(1201):内容版本戳——缩略图是同名覆写的固定名文件,URL 不变浏览器会
+ *  继续拿缓存旧图;带戳时 URL 拼 &v=<戳>,戳变=新 URL=重新取图;无戳=URL 原样。 */
+export function inputImg(filename, version) {
+  const stamp = String(version ?? "").trim();
+  const v = stamp ? `&v=${encodeURIComponent(stamp)}` : "";
+  return `<img src="/view?filename=${encodeURIComponent(filename)}&subfolder=&type=input${v}" alt=""
      onerror="window.__myImgRetry && window.__myImgRetry(this)">`;
 }
 
