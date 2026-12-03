@@ -75,6 +75,12 @@ function makeClient(items: Array<{ id: number; imageB64?: string; videoB64?: str
   return { client, calls };
 }
 
+/** 可拨的时钟:落账失败后的退避窗按它计(实现首个窗 5 秒,翻倍,封顶 60 秒)。 */
+function makeClock(start = 1_000_000) {
+  let now = start;
+  return { now: () => now, advance: (ms: number) => { now += ms; } };
+}
+
 function makeDeps(overrides: Partial<ConsumeComfyBridgeWritebacksDeps> = {}): {
   deps: ConsumeComfyBridgeWritebacksDeps;
   applied: Array<{ storyboardId: string; url: string; itemId: number }>;
@@ -195,15 +201,210 @@ describe("consumeComfyBridgeWritebacks", () => {
       { id: 4, imageB64: "aGk=" },
     ]);
     const persist = vi.fn().mockResolvedValue({ url: null });
-    const { deps } = makeDeps({ client, persist });
+    const clock = makeClock();
+    const { deps } = makeDeps({ client, persist, now: clock.now });
 
     await consumeComfyBridgeWritebacks(deps);
     expect(calls.acks).toEqual([]);
     expect(persist).toHaveBeenCalledTimes(1);
+    // 1203 落账失败后退避:下一拍落在退避窗(首窗 5 秒)内不取件,拨过窗才从原游标重试
+    clock.advance(5_000);
     persist.mockResolvedValue({ url: "project-file://project-1/media/ai-image/retry.png" });
     await consumeComfyBridgeWritebacks(deps);
     expect(calls.cursor).toBe(0);
     expect(calls.acks).toEqual([4]);
+  });
+
+  it("1203 落账失败后退避:退避窗内下一拍不取件,拨过窗才取;窗内已落账项的 ack 重试照跑", async () => {
+    const { client, calls } = makeClient([
+      { id: 1, imageB64: "aGk=" },
+      { id: 2, imageB64: "aGk=" },
+    ]);
+    const clock = makeClock();
+    const get = vi.spyOn(client, "getBridgeWritebacks");
+    const confirm = client.ackBridgeWritebacks;
+    // 第一轮:项 1 落账成功、项 2 落账失败(进退避);项 1 的 ack 第一次失败、第二次才成
+    const ack = vi.fn<typeof client.ackBridgeWritebacks>()
+      .mockResolvedValueOnce(null)
+      .mockImplementation(confirm);
+    client.ackBridgeWritebacks = ack;
+    let persistCalls = 0;
+    const { deps } = makeDeps({
+      client,
+      now: clock.now,
+      persist: async () => {
+        persistCalls += 1;
+        if (persistCalls === 1) return { url: "project-file://project-1/media/ai-image/one.png" };
+        throw new Error("磁盘满");
+      },
+    });
+    await consumeComfyBridgeWritebacks(deps);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(ack).toHaveBeenCalledTimes(1);
+    await consumeComfyBridgeWritebacks(deps); // 退避窗内:ack 重试跑(第 2 次,成),但不取件
+    expect(ack).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledTimes(1);
+    clock.advance(4_999);
+    await consumeComfyBridgeWritebacks(deps); // 还差 1ms:仍不取
+    expect(get).toHaveBeenCalledTimes(1);
+    clock.advance(1);
+    await consumeComfyBridgeWritebacks(deps); // 拨过首窗(5 秒):取
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(calls.exactAcks).toEqual([[1]]); // 只确认过项 1;失败项 2 始终没被 ack
+  });
+
+  it("1203 退避序列 5/10/20/40/60/60 秒(封顶 60)", async () => {
+    const { client } = makeClient([{ id: 3, imageB64: "aGk=" }]);
+    const clock = makeClock();
+    const get = vi.spyOn(client, "getBridgeWritebacks");
+    const { deps } = makeDeps({ client, now: clock.now, persist: async () => { throw new Error("磁盘满"); } });
+    await consumeComfyBridgeWritebacks(deps);
+    expect(get).toHaveBeenCalledTimes(1);
+    for (const [attempt, waitMs] of [5_000, 10_000, 20_000, 40_000, 60_000, 60_000].entries()) {
+      clock.advance(waitMs - 1);
+      await consumeComfyBridgeWritebacks(deps);
+      expect(get, `第 ${attempt + 2} 次尝试:窗还差 1ms`).toHaveBeenCalledTimes(attempt + 1);
+      clock.advance(1);
+      await consumeComfyBridgeWritebacks(deps);
+      expect(get, `第 ${attempt + 2} 次尝试:拨过 ${waitMs}ms 窗`).toHaveBeenCalledTimes(attempt + 2);
+    }
+  });
+
+  it("1203 一轮成功后退避清零:下一拍立即照常取件", async () => {
+    const { client } = makeClient([
+      { id: 3, imageB64: "aGk=", shotTarget: "S01" },
+      { id: 4, imageB64: "aGk=", shotTarget: "S01" },
+    ]);
+    const clock = makeClock();
+    const get = vi.spyOn(client, "getBridgeWritebacks");
+    let fail = true;
+    const { deps } = makeDeps({
+      client,
+      now: clock.now,
+      persist: async () => {
+        if (fail) throw new Error("磁盘满");
+        return { url: "project-file://project-1/media/ai-image/ok.png" };
+      },
+    });
+    await consumeComfyBridgeWritebacks(deps);
+    fail = false;
+    clock.advance(5_000);
+    expect(await consumeComfyBridgeWritebacks(deps)).toMatchObject({ landed: 2 });
+    expect(get).toHaveBeenCalledTimes(2);
+    await consumeComfyBridgeWritebacks(deps); // 成功过一轮:没有退避窗,立即取件
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  it("1203 因活动项目切走而失败:不进退避,切回原项目下一拍即处理", async () => {
+    let active = "project-1";
+    const { client, calls } = makeClient([{ id: 1, imageB64: "aGk=" }]);
+    const clock = makeClock();
+    const get = vi.spyOn(client, "getBridgeWritebacks");
+    let switched = false;
+    const persist = vi.fn(async () => {
+      if (!switched) {
+        switched = true;
+        active = "project-2"; // 落盘期间项目被切走 → 落盘后对账失败
+      }
+      return { url: "project-file://project-1/media/ai-image/x.png" };
+    });
+    const { deps, notified } = makeDeps({ client, persist, now: clock.now, projectId: () => active });
+    await consumeComfyBridgeWritebacks(deps);
+    expect(notified.filter((entry) => entry.kind === "error")).toHaveLength(1);
+    active = "project-1";
+    await consumeComfyBridgeWritebacks(deps); // 没拨表:切回来就该立即处理
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(persist).toHaveBeenCalledTimes(2);
+    expect(calls.acks).toEqual([1]);
+  });
+
+  it("1203 退避按项目隔离:别的项目的轮询不受牵连", async () => {
+    let active = "project-1";
+    const { client, calls } = makeClient([
+      { id: 1, imageB64: "aGk=", meta: { originProjectId: "project-1" } },
+      { id: 2, imageB64: "aGk=", meta: { originProjectId: "project-2" } },
+    ]);
+    const clock = makeClock();
+    const get = vi.spyOn(client, "getBridgeWritebacks");
+    const { deps } = makeDeps({
+      client,
+      now: clock.now,
+      projectId: () => active,
+      persist: async (_b64, _title, options) => {
+        if (options.projectId === "project-1") throw new Error("磁盘满");
+        return { url: "project-file://project-2/media/ai-image/two.png" };
+      },
+    });
+    await consumeComfyBridgeWritebacks(deps); // project-1 的项 1 失败 → 退避只记 project-1
+    expect(get).toHaveBeenCalledTimes(1);
+    active = "project-2";
+    await consumeComfyBridgeWritebacks(deps); // project-2 的轮询照常取件并落账项 2
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(calls.acks).toEqual([2]);
+    active = "project-1";
+    await consumeComfyBridgeWritebacks(deps); // 回到 project-1:仍在它自己的退避窗内
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("1203 退避计数不跨项目继承:A 连续失败到封顶后切到 B,B 首次失败必提示、首窗仍从 5 秒起", async () => {
+    let active = "project-1";
+    const { client } = makeClient([
+      { id: 1, imageB64: "aGk=" },
+      { id: 2, imageB64: "aGk=", meta: { originProjectId: "project-2" } },
+    ]);
+    const clock = makeClock();
+    const get = vi.spyOn(client, "getBridgeWritebacks");
+    const { deps, notified } = makeDeps({
+      client,
+      now: clock.now,
+      projectId: () => active,
+      persist: async () => { throw new Error("磁盘满"); }, // 两个项目同一条失败文案
+    });
+    for (const waitMs of [0, 5_000, 10_000, 20_000, 40_000]) {
+      clock.advance(waitMs);
+      await consumeComfyBridgeWritebacks(deps);
+    }
+    expect(get).toHaveBeenCalledTimes(5); // project-1 已连续失败 5 次,退避到封顶 60 秒
+    active = "project-2";
+    // 只数落账失败的提示:别的项目的项(project-1 的项 1)另有一条「保留待原项目」提示,不在此列
+    const diskFull = () => notified.filter((entry) => entry.kind === "error" && entry.detail === "磁盘满");
+    const diskFullBefore = diskFull().length;
+    await consumeComfyBridgeWritebacks(deps); // project-2 首次失败
+    expect(get).toHaveBeenCalledTimes(6);
+    // 首次必提示:同文案也不能被 project-1 留下的去重状态吞掉
+    expect(diskFull(), "project-2 首次失败的提示").toHaveLength(diskFullBefore + 1);
+    clock.advance(4_999);
+    await consumeComfyBridgeWritebacks(deps);
+    expect(get, "project-2 的首窗是 5 秒,不继承 project-1 的 60 秒").toHaveBeenCalledTimes(6);
+    clock.advance(1);
+    await consumeComfyBridgeWritebacks(deps);
+    expect(get).toHaveBeenCalledTimes(7);
+  });
+
+  it("1203 提示去重:同一条失败首次必提示,之后每第 5 次连续失败再提示;失败内容变了再提示", async () => {
+    const { client } = makeClient([{ id: 3, imageB64: "aGk=" }]);
+    const clock = makeClock();
+    let message = "磁盘满";
+    const { deps, notified } = makeDeps({
+      client,
+      now: clock.now,
+      persist: async () => { throw new Error(message); },
+    });
+    const errors = () => notified.filter((entry) => entry.kind === "error");
+    const waits = [5_000, 10_000, 20_000, 40_000, 60_000];
+    await consumeComfyBridgeWritebacks(deps); // 第 1 次:提示
+    expect(errors()).toHaveLength(1);
+    for (let attempt = 2; attempt <= 10; attempt += 1) {
+      clock.advance(waits[Math.min(attempt, 6) - 2]);
+      await consumeComfyBridgeWritebacks(deps);
+      // 累计提示数 = 第 1 次 + 第 5 次 + 第 10 次(每第 5 次连续失败再提示一次)
+      expect(errors(), `第 ${attempt} 次失败后`).toHaveLength(1 + (attempt >= 5 ? 1 : 0) + (attempt >= 10 ? 1 : 0));
+    }
+    message = "权限不足";
+    clock.advance(60_000);
+    await consumeComfyBridgeWritebacks(deps); // 第 11 次:内容变了 → 提示
+    expect(errors()).toHaveLength(4);
+    expect(errors()[3]).toMatchObject({ detail: "权限不足" });
   });
 
   it("重叠消费只持久化和回写一次", async () => {
@@ -420,10 +621,13 @@ describe("consumeComfyBridgeWritebacks", () => {
       .mockResolvedValueOnce({ url: "project-file://project-1/media/one.png" })
       .mockResolvedValueOnce({ url: null })
       .mockResolvedValue({ url: "project-file://project-1/media/retry.png" });
-    const { deps } = makeDeps({ client, persist });
+    const clock = makeClock();
+    const { deps } = makeDeps({ client, persist, now: clock.now });
     await consumeComfyBridgeWritebacks(deps);
     expect(persist).toHaveBeenCalledTimes(2);
     expect(calls.acks).toEqual([1]);
+    // 1203 落账失败后退避:拨过首窗(5 秒)失败项才重试
+    clock.advance(5_000);
     await consumeComfyBridgeWritebacks(deps);
     expect(calls.cursor).toBe(0);
     expect(calls.acks).toEqual([1, 3]);

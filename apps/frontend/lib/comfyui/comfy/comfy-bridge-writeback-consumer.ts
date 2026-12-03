@@ -58,6 +58,8 @@ export interface ConsumeComfyBridgeWritebacksDeps {
     isProjectCurrent: () => boolean;
   }) => Promise<{ url: string | null }>;
   notify: (kind: "storyboard" | "media" | "memory" | "error", detail: string) => void;
+  /** 退避计时用的时钟(缺省 Date.now);测试拨表用。 */
+  now?: () => number;
 }
 
 /**
@@ -151,10 +153,34 @@ let pendingAck: number[] = [];
 const warnedRetainedItems = new Set<number>();
 let consuming = false;
 
+// 1203 成片役后续(问题②次级修法):落账失败后的退避与提示去重。失败项不 ack、收件箱持久,
+// 但画布每 5 秒一拍都会把收件箱全部载荷(实测单条 46MB)原样取回再试,并弹一条错误提示——
+// 等于每拍一次整包下载加一条 toast,没有上限。这里 5 秒起翻倍、封顶 60 秒(名义值:下一拍才复查,
+// 按 5 秒拍点实际间隔约 9/14/23/41/64 秒,仍封顶);退避按项目记
+// (因切项目而失败的不退避,切回原项目下一拍即处理);同一条失败首次必提示,之后只在
+// 失败内容变化或每第 5 次连续失败时再提示。
+const RETRY_BACKOFF_BASE_MS = 5_000;
+const RETRY_BACKOFF_MAX_MS = 60_000;
+const RETRY_NOTIFY_EVERY = 5;
+let retryBackoffMs = 0;
+let retryNotBefore = 0;
+let retryAttempts = 0;
+let retryLastDetail = "";
+let retryProjectId: string | null = null;
+
+function resetRetryBackoff(): void {
+  retryBackoffMs = 0;
+  retryNotBefore = 0;
+  retryAttempts = 0;
+  retryLastDetail = "";
+  retryProjectId = null;
+}
+
 export function resetComfyBridgeCursorForTests(): void {
   pendingAck = [];
   warnedRetainedItems.clear();
   consuming = false;
+  resetRetryBackoff();
 }
 
 export async function consumeComfyBridgeWritebacks(
@@ -209,7 +235,9 @@ async function consumeComfyBridgeWritebacksOnce(
         else if (kind === "memory") toast.warning("ComfyUI 画布出图仅内存预览(无活动项目,未能落盘)");
         else toast.error(`ComfyUI 画布回写消费失败:${detail}`);
       }),
+    now: deps.now ?? (() => Date.now()),
   };
+  const now = resolved.now ?? (() => Date.now());
   const projectId = resolved.projectId();
   let projectChanged = false;
   const unsubscribe = useProjectStore.subscribe((state, previous) => {
@@ -223,11 +251,20 @@ async function consumeComfyBridgeWritebacksOnce(
     if (!(await retryBridgeAck(resolved)) || !projectId || !isProjectCurrent()) {
       return { processed: 0, landed: 0 };
     }
+    // 退避窗内不取件(已落账项的 ack 重试上面已经跑过);窗按项目记,别的项目不受牵连。
+    if (retryProjectId === projectId && now() < retryNotBefore) {
+      return { processed: 0, landed: 0 };
+    }
     // Retained foreign/legacy items may have lower IDs than this project's last
     // success. Re-read pending items, and acknowledge only completed exact IDs.
     const reply = await resolved.client.getBridgeWritebacks(0).catch(() => null);
-    if (!reply || reply.items.length === 0) return { processed: 0, landed: 0 };
+    if (!reply) return { processed: 0, landed: 0 };
+    if (reply.items.length === 0) {
+      resetRetryBackoff();
+      return { processed: 0, landed: 0 };
+    }
     let landed = 0;
+    let failed = false;
     const completedIds: number[] = [];
     for (const item of reply.items) {
       try {
@@ -340,10 +377,29 @@ async function consumeComfyBridgeWritebacksOnce(
         }
         completedIds.push(item.id);
       } catch (error) {
-        resolved.notify("error", error instanceof Error ? error.message : String(error));
+        const detail = error instanceof Error ? error.message : String(error);
+        if (isProjectCurrent()) {
+          // 当前项目内的落账失败:进退避;提示按「首次必出,之后内容变化或每第 5 次连续失败再出」去重。
+          // 计数按项目从零记:不继承别的项目留下的次数、文案与退避窗
+          if (retryProjectId !== projectId) resetRetryBackoff();
+          retryAttempts += 1;
+          const shouldNotify =
+            retryAttempts === 1 || detail !== retryLastDetail || retryAttempts % RETRY_NOTIFY_EVERY === 0;
+          retryLastDetail = detail;
+          if (shouldNotify) resolved.notify("error", detail);
+          retryBackoffMs = Math.min(RETRY_BACKOFF_MAX_MS, retryBackoffMs ? retryBackoffMs * 2 : RETRY_BACKOFF_BASE_MS);
+          retryNotBefore = now() + retryBackoffMs;
+          retryProjectId = projectId;
+        } else {
+          // 因活动项目切走而失败:提示照旧、不退避(切回原项目下一拍即处理)
+          resolved.notify("error", detail);
+        }
+        failed = true;
         break; // 落账失败即停:不 ack,下次轮询从该项重试(收件箱持久)
       }
     }
+    // 一轮无失败即清退避——但只清本项目记下的那份:别的项目的成功一轮说明不了本项目的失败项
+    if (!failed && (retryProjectId === null || retryProjectId === projectId)) resetRetryBackoff();
     if (completedIds.length > 0) {
       pendingAck = completedIds;
       await retryBridgeAck(resolved);
