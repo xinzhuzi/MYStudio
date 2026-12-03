@@ -146,6 +146,13 @@ async function readElectronItem(name: string): Promise<string | null> {
   return source;
 }
 
+// Multi-file writers own failure handling for the entire generation, not individual writes.
+export async function writeFileStorageItem(name: string, value: string): Promise<void> {
+  if (unreadableKeys.has(name)) throw new Error(`读取尚未恢复，已阻止覆盖：${name}`);
+  if (isElectron()) await confirmedWrite(name, value);
+  else getBrowserStorage()?.setItem(name, value);
+}
+
 export const fileStorage: StateStorage = {
   getItem: async (name: string): Promise<string | null> => {
     try {
@@ -160,11 +167,8 @@ export const fileStorage: StateStorage = {
       throw error;
     }
   },
-  setItem: (name: string, value: string): Promise<void> => persistWithStatus(name, async () => {
-    if (unreadableKeys.has(name)) throw new Error(`读取尚未恢复，已阻止覆盖：${name}`);
-    if (isElectron()) await confirmedWrite(name, value);
-    else getBrowserStorage()?.setItem(name, value);
-  }),
+  setItem: (name: string, value: string): Promise<void> =>
+    persistWithStatus(name, () => writeFileStorageItem(name, value)),
   removeItem: (name: string): Promise<void> => persistWithStatus(name, async () => {
     if (unreadableKeys.has(name)) throw new Error(`读取尚未恢复，已阻止移除：${name}`);
     if (isElectron()) {

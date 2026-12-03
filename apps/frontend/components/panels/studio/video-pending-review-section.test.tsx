@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // 视频待审区+审片弹窗测试(1201 候选门,design §7;AC3/AC12 的测试面)。
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StoryboardItem, VideoCandidate } from "@/types/studio";
 import { ShotCandidateReviewDialog } from "./shot-compare-dialogs";
@@ -190,8 +190,8 @@ describe("ShotCandidateReviewDialog(审片弹窗)", () => {
 });
 
 describe("VideoPendingReviewSection(视频待审区)", () => {
-  it("⑦approved 历史候选显示「回退为在役」且点击调 onRestoreVideo;驳回行显示原因;空态显示 0", async () => {
-    const storyboards = [shot()];
+  it("已审和驳回记录显示各自的镜号，并保留回退操作和驳回原因", async () => {
+    const storyboards = [shot(), shot({ id: "sb-7", index: 7 })];
     const approved = candidate({
       id: "h3-sb-1-0",
       state: "ready",
@@ -204,7 +204,7 @@ describe("VideoPendingReviewSection(视频待审区)", () => {
       id: "h3-sb-1-2",
       state: "rejected",
       meta: {
-        policy: "ambient", storyboardId: "sb-1",
+        policy: "ambient", storyboardId: "sb-7",
         humanReview: { status: "rejected", reviewedAt: 2, reasons: ["构图漂移"], checklist: FULL_CHECKLIST },
       },
     });
@@ -221,7 +221,10 @@ describe("VideoPendingReviewSection(视频待审区)", () => {
     await waitFor(() => {
       expect(onRestoreVideo).toHaveBeenCalledWith("sb-1", "h3-sb-1-0");
     });
-    expect(screen.getByText(/构图漂移/)).toBeTruthy();
+    expect(within(screen.getByText("已审").parentElement!).getByText("S01")).toBeTruthy();
+    const rejectedRow = within(screen.getByText("已驳回").parentElement!);
+    expect(rejectedRow.getByText("S07")).toBeTruthy();
+    expect(rejectedRow.getByText(/构图漂移/)).toBeTruthy();
     // 无 pending 候选时徽标=0
     expect(screen.getByTestId("video-pending-count")).toHaveProperty("textContent", "0");
   });

@@ -87,7 +87,6 @@ image-gen-runtime-status
 image-gen-runtime-stop
 image-host-upload
 image-probe-size
-mcp-server-commands-sync
 mcp-server-disconnect
 mcp-server-test
 move-image

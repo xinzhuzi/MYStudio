@@ -413,7 +413,7 @@ const videoPipelineLogIpc = registerVideoPipelineLogIpcHandlers({
 })
 bindRuntimeControllerRoots(() => [ttsRuntimeController.getModelCacheDir()])
 const seedvr2Ipc = registerSeedVr2IpcHandlers()
-const mcpIpc = registerMcpIpcHandlers()
+const mcpIpc = registerMcpIpcHandlers({ getWindow: getWin })
 // 单镜截帧(09-15 teman-absorption P1a):主进程 ffmpeg 抽帧入项目数据区
 // (media/storyboard-keyframes),复用共享工具链 env;A/B 对比器帧对齐探测同通道。
 const shotKeyframeIpc = registerShotKeyframeIpcHandlers({ getDataDir })

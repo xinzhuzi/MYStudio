@@ -22,6 +22,7 @@ const hoisted = vi.hoisted(() => {
 });
 
 vi.mock("./indexed-db-storage", () => ({
+  writeFileStorageItem: hoisted.setItem,
   fileStorage: {
     getItem: hoisted.getItem,
     setItem: hoisted.setItem,
@@ -43,6 +44,7 @@ vi.mock("@/stores/app/app-settings-store", () => ({
 }));
 
 import { createStudioWorkflowShardedStorage, __resetModuleStorageWriteLockForTests } from "./project-storage";
+import { clearPersistenceFailure, getPersistenceFailures } from "./persistence-status";
 
 interface FileStorageBridgeForTest {
   getItem: (key: string) => Promise<string | null>;
@@ -195,6 +197,7 @@ describe("createStudioWorkflowShardedStorage", () => {
 
   afterEach(() => {
     (globalThis as unknown as WindowWithBridge).window = undefined;
+    for (const { key } of getPersistenceFailures()) clearPersistenceFailure(key);
   });
 
   it("setItem shards the envelope, writes manifest last, and getItem merges back losslessly", async () => {
@@ -852,30 +855,102 @@ describe("createStudioWorkflowShardedStorage", () => {
     }
   });
 
-  it("空态守卫扩展：保存值含分镜目标 imageWorkflow 不算空工作区（T4）——读链损坏后含分镜工作流的保存不被误拒", async () => {
+  it("分片读取不完整时，非空编辑也不能覆盖旧清单", async () => {
     await storage.setItem("studio-workflow-store", buildPersistedValue());
-    // 制造读链损坏（分片缺失 → hydrationDamaged 置位）
-    const manifest = JSON.parse(hoisted.files.get("_p/proj-1/studio-workflow/manifest")!) as { shards: string[] };
+    const key = "_p/proj-1/studio-workflow/manifest";
+    const before = hoisted.files.get(key)!;
+    const manifest = JSON.parse(before) as { shards: string[] };
     hoisted.files.delete(`_p/proj-1/studio-workflow/${manifest.shards[0]!.replace(/\.json$/, "")}`);
     await storage.getItem("studio-workflow-store");
 
-    // 章节/分镜/任务为空但带分镜目标工作流 → 非空态，空态拒写守卫不触发（走正常分片写）
-    const valueWithStoryboardWorkflow = JSON.stringify({
-      state: {
-        novelChapters: [],
-        storyboards: [],
-        mediaTasks: [],
-        imageWorkflows: [
-          { id: "wf-sb-1", target: { kind: "storyboard", id: "sb-1" }, nodes: [], edges: [] },
-        ],
-      },
+    hoisted.setItem.mockClear();
+    await storage.setItem("studio-workflow-store", JSON.stringify({
+      state: { imageWorkflows: [{ id: "wf-sb-1", target: { kind: "storyboard", id: "sb-1" }, nodes: [], edges: [] }] },
       version: 10,
+    }));
+
+    expect(hoisted.setItem).not.toHaveBeenCalled();
+    expect(hoisted.files.get(key)).toBe(before);
+    expect(getPersistenceFailures()).toContainEqual(expect.objectContaining({ operation: "read" }));
+  });
+
+  it("一个项目的分片损坏不会阻塞另一个项目保存", async () => {
+    const firstKey = "_p/proj-1/studio-workflow/manifest";
+    const secondKey = "_p/proj-2/studio-workflow/manifest";
+    const initial = buildPersistedValue();
+    await storage.setItem("studio-workflow-store", initial);
+    const before = hoisted.files.get(firstKey)!;
+    const { shards } = JSON.parse(before) as { shards: string[] };
+    hoisted.files.delete(`_p/proj-1/studio-workflow/${shards[0]!.replace(/\.json$/, "")}`);
+    await storage.getItem("studio-workflow-store");
+
+    const second = JSON.parse(initial);
+    second.state.activeProjectId = "proj-2";
+    await storage.setItem("studio-workflow-store", JSON.stringify(second));
+
+    expect(hoisted.files.get(firstKey)).toBe(before);
+    expect(hoisted.files.has(secondKey)).toBe(true);
+  });
+
+  it("无清单项目恢复读取后可以再次保存", async () => {
+    hoisted.getItem.mockRejectedValueOnce(new Error("temporary manifest read failure"));
+    await expect(storage.getItem("studio-workflow-store")).resolves.toBeNull();
+    expect(getPersistenceFailures()).toHaveLength(1);
+    await expect(storage.getItem("studio-workflow-store")).resolves.toBeNull();
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+    expect(hoisted.files.has("_p/proj-1/studio-workflow/manifest")).toBe(true);
+    expect(getPersistenceFailures()).toHaveLength(0);
+  });
+
+  it("清单发布失败后只报告整次保存失败，不能重试单个清单", async () => {
+    const key = "_p/proj-1/studio-workflow/manifest";
+    const initial = buildPersistedValue();
+    await storage.setItem("studio-workflow-store", initial);
+    const before = hoisted.files.get(key);
+    const write = hoisted.setItem.getMockImplementation()!;
+    hoisted.setItem.mockImplementation(async (name, value) => {
+      if (name === key) throw new Error("manifest write failed");
+      return write(name, value);
     });
-    await storage.setItem("studio-workflow-store", valueWithStoryboardWorkflow);
-    const manifestAfter = JSON.parse(hoisted.files.get("_p/proj-1/studio-workflow/manifest")!) as {
-      shards: string[];
-    };
-    expect(manifestAfter.shards.some((name) => name.startsWith("image-workflows"))).toBe(true);
+    try {
+      await expect(storage.setItem("studio-workflow-store", initial.replace("镜头一", "编辑后的镜头")))
+        .rejects.toThrow("manifest write failed");
+      expect(hoisted.files.get(key)).toBe(before);
+      expect(getPersistenceFailures()).toEqual([
+        expect.objectContaining({ key: `write:${key}`, operation: "write" }),
+      ]);
+      expect(getPersistenceFailures()[0]?.retry).toBeUndefined();
+    } finally {
+      hoisted.setItem.mockImplementation(write);
+    }
+    await storage.setItem("studio-workflow-store", initial);
+    expect(hoisted.files.get(key)).toBe(before);
+    expect(getPersistenceFailures()).toHaveLength(0);
+  });
+
+  it("旧清单读取失败时不发布新一代，未编辑章节仍可重新读取", async () => {
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+    const key = "_p/proj-1/studio-workflow/manifest";
+    const before = hoisted.files.get(key)!;
+    const writer = createStudioWorkflowShardedStorage("studio-workflow-store");
+    const current = await writer.getItem("studio-workflow-store");
+    const read = hoisted.getItem.getMockImplementation()!;
+    hoisted.getItem.mockImplementation(async (name) => {
+      if (name === key) throw new Error("manifest unavailable");
+      return read(name);
+    });
+    hoisted.setItem.mockClear();
+    try {
+      await expect(writer.setItem("studio-workflow-store", current!)).rejects.toThrow("manifest unavailable");
+      expect(hoisted.setItem).not.toHaveBeenCalled();
+      expect(hoisted.files.get(key)).toBe(before);
+    } finally {
+      hoisted.getItem.mockImplementation(read);
+    }
+    const manifest = JSON.parse(before);
+    hoisted.files.set(key, JSON.stringify({ ...manifest, activeChapterId: "chapter-002" }));
+    const reopened = await writer.getItem("studio-workflow-store");
+    expect(JSON.parse(reopened!).state.storyboards).toContainEqual(expect.objectContaining({ id: "sb-2" }));
   });
 
   // P3(10-15 livefire18)写侧压实(A 清存量):章归属数组域按条目 id 去重 keep-last

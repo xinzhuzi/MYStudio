@@ -752,8 +752,6 @@ declare global {
         | { ok: true; serverName?: string; tools: { name: string; description?: string }[] }
         | { ok: false; error: string }
       >;
-      /** 0924 安全收口 H4:设置页登记命令清单推送主进程(testServer 白名单真源) */
-      syncRegisteredCommands: (commands: string[]) => Promise<{ ok: boolean }>;
       disconnect: (serverId: string) => Promise<{ ok: boolean }>;
     };
     seedvr2Restore?: {

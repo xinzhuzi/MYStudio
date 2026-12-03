@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import re
+import sys
 import tempfile
 import threading
 import time
@@ -600,17 +601,33 @@ def _resolve_key_path(key_path: str) -> str | None:
     return None
 
 
-# ── 按域分住的实现(1124 超线文件拆分)─────────────────────────────────────────
-# SSHService 的方法按域逐字搬到下列模块的类里,再混入组合成一个类,对外接口不变;留在本类里的
-# 只有类文档串与 upgrade_engine_torch。各域模块须在本文件的模块级定义之后导入。
-from .service_connection import SSHServiceConnection
-from .service_engine_sync import EngineSyncMixin
-from .service_torch import TorchUpgradeMixin
-from .service_remote_app import RemoteAppMixin
+# Compose after module initialization so each mixin can independently import its
+# shared service dependencies. Keep one class object for all public callers.
+_service_type_lock = threading.Lock()
 
 
-class SSHService(SSHServiceConnection, EngineSyncMixin, TorchUpgradeMixin, RemoteAppMixin):
-    """paramiko 同步 SSH 客户端(线程安全;所有对外调用异常不外溢成崩溃)。"""
+def __getattr__(name: str):
+    if name != "SSHService":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    with _service_type_lock:
+        service_type = globals().get(name)
+        if service_type is None:
+            from .service_connection import SSHServiceConnection
+            from .service_engine_sync import EngineSyncMixin
+            from .service_torch import TorchUpgradeMixin
+            from .service_remote_app import RemoteAppMixin
+
+            class SSHService(SSHServiceConnection, EngineSyncMixin, TorchUpgradeMixin, RemoteAppMixin):
+                """Thread-safe synchronous SSH client."""
+
+                upgrade_engine_torch = _TorchUpgradeEntryPoint.upgrade_engine_torch
+
+            SSHService.__qualname__ = name
+            globals()[name] = service_type = SSHService
+        return service_type
+
+
+class _TorchUpgradeEntryPoint:
 
     def upgrade_engine_torch(self, target: str, channel: str = "cu132", *, expected_host: str | None = None) -> str:
         global _REMOTE_TORCH_JOB_ID
@@ -670,19 +687,22 @@ class SSHService(SSHServiceConnection, EngineSyncMixin, TorchUpgradeMixin, Remot
 
 # ── 单例与模块级入口 ────────────────────────────────────────────────────
 
-_service: SSHService | None = None
+# Module-qualified annotations resolve the lazy class during introspection too.
+_this_module = sys.modules[__name__]
+_service: _this_module.SSHService | None = None
 _service_lock = threading.Lock()
 # SFTP 限时操作的专用单线程池(refresh/peek 共用;daemon:超时不拖进程退出,
 # 泄漏线程由池复用——单 worker 串行化同一 client 上的 SFTP 会话)
 _sftp_pool: concurrent.futures.ThreadPoolExecutor | None = None
 
 
-def ssh_service() -> SSHService:
+def ssh_service() -> _this_module.SSHService:
     """进程级单例(照 comfyui.engine_manager.engine_manager 范式)。"""
     global _service
     with _service_lock:
         if _service is None:
-            _service = SSHService()
+            service_type = globals().get("SSHService") or __getattr__("SSHService")
+            _service = service_type()
         return _service
 
 
@@ -706,7 +726,7 @@ def reset_for_tests() -> None:
     with _service_lock:
         if _service is not None:
             _service.stop()
-        _service = SSHService()
+        _service = _this_module.SSHService()
     if _sftp_pool is not None:
         _sftp_pool.shutdown(wait=False)
         _sftp_pool = None

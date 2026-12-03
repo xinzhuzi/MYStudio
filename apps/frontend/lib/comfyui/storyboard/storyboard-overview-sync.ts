@@ -25,6 +25,8 @@ import { buildStageNodePayloadFromState } from "@/lib/comfyui/storyboard/storybo
 import { prepareReferenceImageForTransfer } from "@/lib/ai/image-transfer";
 import { shardContentStamp } from "@/lib/storage/studio-workflow-shards";
 import { getComfyEngineClient } from "../comfy/comfy-engine-client";
+import { getRemoteEngine, getRemoteEngineWriteState, probeEngineUrl } from "../comfy/comfy-sidecar-bridge";
+import { getRemoteEngineVersion } from "@/lib/studio/engine-line/resolve-engine-base-url";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import type { StoryboardItem } from "@/types/studio";
 
@@ -44,6 +46,12 @@ function overviewFingerprint(storyboards: StoryboardItem[]): string {
 }
 
 let lastSyncedFingerprint = "";
+let syncInFlight = false;
+let engineGeneration = 0;
+let remoteEngineVersion = getRemoteEngineVersion();
+let remoteEngineWriteVersion = getRemoteEngineWriteState().version;
+let retryDelayMs = 0;
+let retryAfter = 0;
 
 // 产物 schema 戳:生成器输出结构升级(如 09-12 节点标题栏改环节名)时递增——
 // 指纹只看内容,内容没变就不会重写库文件,老库拿不到新 schema;戳参与指纹
@@ -61,6 +69,24 @@ export interface OverviewSyncDeps {
   readImageB64?: (url: string) => Promise<string | null>;
   /** 上传引擎 input 目录;默认引擎客户端(引擎须在运行) */
   uploadPreview?: (name: string, imageB64: string) => Promise<boolean>;
+  isEngineReady?: () => Promise<boolean>;
+}
+
+type OverviewUploadDeps = OverviewSyncDeps & { stopUploads?: () => boolean };
+
+async function isOverviewEngineReady(): Promise<boolean> {
+  const client = getComfyEngineClient();
+  if (!client) return false;
+  try {
+    const remote = await getRemoteEngine();
+    if (remote.source === "settings" || remote.source === "env") {
+      return Boolean(remote.effective) && (await probeEngineUrl(remote.effective)).ok;
+    }
+    const status = await client.getEngineStatus();
+    return status.serviceRunning && Boolean(status.port);
+  } catch {
+    return false;
+  }
 }
 
 export function readStoryboardImageB64(url: string): Promise<string> {
@@ -68,7 +94,7 @@ export function readStoryboardImageB64(url: string): Promise<string> {
 }
 
 /** 缩略上传 best-effort:失败只计数不阻断导入(节点退化为纯文字卡) */
-async function uploadShotPreviews(storyboards: StoryboardItem[], deps: OverviewSyncDeps): Promise<number> {
+async function uploadShotPreviews(storyboards: StoryboardItem[], deps: OverviewUploadDeps): Promise<number> {
   const readImageB64 = deps.readImageB64 ?? ((url) => readStoryboardImageB64(url).catch(() => null));
   const uploadPreview =
     deps.uploadPreview ??
@@ -87,6 +113,7 @@ async function uploadShotPreviews(storyboards: StoryboardItem[], deps: OverviewS
     const source2 = shotPreview2Source(storyboard);
     if (name2 && source2) jobs.push([name2, source2]);
     for (const [name, sourcePath] of jobs) {
+      if (deps.stopUploads?.()) return uploaded;
       if (!sourcePath) continue;
       const raw = await readImageB64(sourcePath);
       if (!raw) continue;
@@ -110,8 +137,10 @@ async function uploadShotPreviews(storyboards: StoryboardItem[], deps: OverviewS
  * 资产时互相覆盖会串图;URL 定名同图恒同名,重传幂等零串扰。 */
 export async function ensureStageAssetCoversUploaded(
   payloads: import("./storyboard-pipeline-comfy").StageNodePayload[],
-  deps: OverviewSyncDeps = {},
+  deps: OverviewUploadDeps = {},
 ) {
+  const generation = currentEngineGeneration();
+  const stopUploads = () => generation !== currentEngineGeneration() || getRemoteEngineWriteState().pending || deps.stopUploads?.();
   const readImageB64 = deps.readImageB64 ?? ((url) => readStoryboardImageB64(url).catch(() => null));
   const uploadPreview =
     deps.uploadPreview ??
@@ -119,6 +148,7 @@ export async function ensureStageAssetCoversUploaded(
   for (const payload of payloads) {
     if (!payload.assets?.length) continue;
     for (const asset of payload.assets) {
+      if (stopUploads()) return payloads;
       const url = asset.cover;
       if (!url || url.startsWith("my-asset-")) continue;
       const cached = assetCoverNameCache.get(url);
@@ -133,7 +163,9 @@ export async function ensureStageAssetCoversUploaded(
         const prepared = await prepareReferenceImageForTransfer(dataUrl);
         const pure = prepared.slice(prepared.indexOf(",") + 1);
         const name = `my-asset-${shardContentStamp(url)}.jpg`;
+        if (stopUploads()) return payloads;
         if (await uploadPreview(name, pure)) {
+          if (stopUploads()) return payloads;
           assetCoverNameCache.set(url, name);
           asset.cover = name;
         }
@@ -146,6 +178,8 @@ export async function ensureStageAssetCoversUploaded(
 }
 
 export async function syncStoryboardOverviewToLibrary(deps: OverviewSyncDeps = {}): Promise<boolean> {
+  const generation = currentEngineGeneration();
+  if (syncInFlight || getRemoteEngineWriteState().pending || Date.now() < retryAfter) return false;
   const state = useStudioStore.getState();
   const storyboards = state.storyboards;
   // 10-14 livefire17 P1:空章不再整腿早退——空表=零缩略(uploadShotPreviews([])
@@ -162,29 +196,79 @@ export async function syncStoryboardOverviewToLibrary(deps: OverviewSyncDeps = {
     state.productionTracks.length,
   ]);
   if (fingerprint === lastSyncedFingerprint) return true;
-  await uploadShotPreviews(storyboards, deps);
-  // 09-11 旧画布迁移:保鲜产物升级为分镜流程链工作流(七环节+分镜网格),
-  // 落位「0_工作流主线/」;旧「分镜总览 ·」文件不动不删
-  // 09-12 stage-node-content-parity:富内容载荷(节点内容对齐老画布)随保鲜同生成
-  // v4:组件层载荷优先(老画布模型全量映射);资产封面本地上传为引擎 input 缩略
-  const rawPayloads = deps.buildPayloads?.() ?? buildStageNodePayloadFromState(state);
-  await ensureStageAssetCoversUploaded(rawPayloads, deps);
-  // 09-14 通用化改造(零文件形态):不再向引擎 userdata 导入主线 JSON——
-  // 保鲜职责收敛为「缩略/封面上传 + 指纹」;环节载荷由画布侧打开时经
-  // buildStageInjections 对仓库通用模板(repo: 只读)现注入,4125 章零落盘。
-  lastSyncedFingerprint = fingerprint;
-  return true;
+  syncInFlight = true;
+  try {
+    const checkReady = deps.isEngineReady ?? (deps.uploadPreview ? undefined : isOverviewEngineReady);
+    if (checkReady && !await checkReady()) return false;
+    if (generation !== currentEngineGeneration()) return false;
+    let uploadFailed = false;
+    const stopUploads = () => uploadFailed || generation !== currentEngineGeneration();
+    const uploadDeps: OverviewUploadDeps = {
+      ...deps,
+      stopUploads,
+      uploadPreview: async (name, imageB64) => {
+        if (stopUploads()) return false;
+        try {
+          const accepted = deps.uploadPreview
+            ? await deps.uploadPreview(name, imageB64)
+            : (await getComfyEngineClient()?.uploadBridgeReference(name, imageB64))?.accepted === true;
+          if (accepted) return true;
+        } catch {
+          // A transport failure stops this round without retrying other images.
+        }
+        uploadFailed = true;
+        if (generation === currentEngineGeneration()) {
+          retryDelayMs = Math.min(60_000, retryDelayMs ? retryDelayMs * 2 : 5_000);
+          retryAfter = Date.now() + retryDelayMs;
+        }
+        return false;
+      },
+    };
+    await uploadShotPreviews(storyboards, uploadDeps);
+    if (uploadDeps.stopUploads?.()) return false;
+    // 09-11 旧画布迁移:保鲜产物升级为分镜流程链工作流(七环节+分镜网格),
+    // 落位「0_工作流主线/」;旧「分镜总览 ·」文件不动不删
+    // 09-12 stage-node-content-parity:富内容载荷(节点内容对齐老画布)随保鲜同生成
+    // v4:组件层载荷优先(老画布模型全量映射);资产封面本地上传为引擎 input 缩略
+    const rawPayloads = deps.buildPayloads?.() ?? buildStageNodePayloadFromState(state);
+    await ensureStageAssetCoversUploaded(rawPayloads, uploadDeps);
+    if (uploadDeps.stopUploads?.()) return false;
+    // 09-14 通用化改造(零文件形态):不再向引擎 userdata 导入主线 JSON——
+    // 保鲜职责收敛为「缩略/封面上传 + 指纹」;环节载荷由画布侧打开时经
+    // buildStageInjections 对仓库通用模板(repo: 只读)现注入,4125 章零落盘。
+    lastSyncedFingerprint = fingerprint;
+    retryDelayMs = 0;
+    retryAfter = 0;
+    return true;
+  } finally {
+    syncInFlight = false;
+  }
 }
 
-export function resetOverviewSyncForTests(): void {
+function currentEngineGeneration(): number {
+  const version = getRemoteEngineVersion();
+  const writeVersion = getRemoteEngineWriteState().version;
+  if (version !== remoteEngineVersion || writeVersion !== remoteEngineWriteVersion) {
+    remoteEngineVersion = version;
+    remoteEngineWriteVersion = writeVersion;
+    invalidateOverviewSyncForEngineStart();
+  }
+  return engineGeneration;
+}
+
+function resetOverviewSyncState(): void {
   lastSyncedFingerprint = "";
+  retryDelayMs = 0;
+  retryAfter = 0;
   assetCoverNameCache.clear();
 }
 
-/** 引擎就绪瞬失效保鲜指纹(09-12 真跑根修):冷启动窗口(视图先挂载、引擎
- * 后启动)跑过的保鲜把上传失败也随指纹缓存——镜缩略/资产封面从此被短路
- * 跳过,资产卡卡成字牌到内容下次变化。组件在引擎假→真瞬调用,下轮 5s
- * tick(或组件同步触发的立即补跑)整轮重传。 */
+export function resetOverviewSyncForTests(): void {
+  resetOverviewSyncState();
+}
+
+/** 引擎重新就绪后，不沿用旧引擎的指纹、封面缓存和退避。 */
 export function invalidateOverviewSyncForEngineStart(): void {
-  lastSyncedFingerprint = "";
+  engineGeneration += 1;
+  resetOverviewSyncState();
 }

@@ -9,6 +9,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createHttpComfyEngineClient,
+  getRemoteEngineWriteState,
+  setRemoteEngine,
   setComfySidecarLivenessProbeForTests,
   createHttpComfyWorkflowLibraryTransport,
   isElectronRenderer,
@@ -123,6 +125,23 @@ afterEach(() => {
 describe("isElectronRenderer", () => {
   it("jsdom/浏览器 UA(不含 Electron)→ false,契约入口保持 undefined", () => {
     expect(isElectronRenderer()).toBe(false);
+  });
+});
+
+describe("remote engine configuration writes", () => {
+  it.each([200, 400])("tracks pending writes until HTTP %s settles", async (status) => {
+    let finish!: (response: Response) => void;
+    router.fetchMock.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const before = getRemoteEngineWriteState();
+    const write = setRemoteEngine("http://127.0.0.1:17000");
+    const result = status === 200 ? expect(write).resolves.toMatchObject({ cleared: false }) : expect(write).rejects.toThrow();
+    expect(getRemoteEngineWriteState()).toEqual({ version: before.version + 1, pending: true });
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    finish(new Response(JSON.stringify(status === 200
+      ? { url: "http://127.0.0.1:17000", cleared: false }
+      : { error: { message: "Fixture rejected" } }), { status }));
+    await result;
+    expect(getRemoteEngineWriteState()).toEqual({ version: before.version + 2, pending: false });
   });
 });
 

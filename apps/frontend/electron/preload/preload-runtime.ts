@@ -328,10 +328,11 @@ contextBridge.exposeInMainWorld('remotionQueue', {
   },
 })
 
-contextBridge.exposeInMainWorld('comfyWorkbench', {
+export const comfyWorkbench = {
   bridgeAction: (payload: { kind: string; note: string; originProjectId: string; originEpisodeId: string }): Promise<{ ok: boolean; message: string }> =>
     ipcRenderer.invoke('comfy-workbench:bridge-action', payload) as Promise<{ ok: boolean; message: string }>,
-})
+}
+contextBridge.exposeInMainWorld('comfyWorkbench', comfyWorkbench)
 
 contextBridge.exposeInMainWorld('remotionStudio', {
   ensureSession: async (request: RemotionStudioEnsureSessionRequest): Promise<RemotionStudioEnsureSessionReply> => {
@@ -478,9 +479,6 @@ contextBridge.exposeInMainWorld('mcpRuntime', {
     | { ok: true; serverName?: string; tools: { name: string; description?: string }[] }
     | { ok: false; error: string }
   > => ipcRenderer.invoke('mcp-server-test', config),
-  // 0924 安全收口 H4:设置页登记命令清单推送主进程(testServer 白名单真源)
-  syncRegisteredCommands: (commands: string[]): Promise<{ ok: boolean }> =>
-    ipcRenderer.invoke('mcp-server-commands-sync', commands),
   disconnect: (serverId: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('mcp-server-disconnect', serverId),
 })

@@ -9,6 +9,7 @@ connect 配方(accept-new+免密 key+禁 agent)。**全 mock paramiko**(C7:
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import threading
@@ -21,6 +22,46 @@ from unittest.mock import patch
 from remote_ssh import config as ssh_config
 from remote_ssh import service as ssh_service_mod
 from remote_ssh.service import SSHServiceError, ssh_service
+
+
+class TestSSHServiceImports(unittest.TestCase):
+    def test_reset_for_tests_can_initialize_the_service_from_a_cold_import(self) -> None:
+        backend = Path(__file__).resolve().parents[1]
+        script = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from remote_ssh import service
+assert 'SSHService' not in vars(service)
+service.reset_for_tests()
+assert isinstance(service.ssh_service(), service.SSHService)
+"""
+        completed = subprocess.run(
+            [sys.executable, "-IB", "-c", script, str(backend)],
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_runtime_mixins_import_in_any_order(self) -> None:
+        backend = Path(__file__).resolve().parents[1]
+        script = """
+import importlib
+import sys
+from typing import get_type_hints
+sys.path.insert(0, sys.argv[1])
+importlib.import_module('remote_ssh.' + sys.argv[2])
+from remote_ssh.service import ssh_service
+service_type = get_type_hints(ssh_service)['return']
+from remote_ssh.service import SSHService
+assert service_type is SSHService is importlib.import_module('remote_ssh.service').SSHService
+assert isinstance(ssh_service(), SSHService)
+"""
+        for module in ("service", "service_connection", "service_engine_sync", "service_torch", "service_remote_app"):
+            with self.subTest(module=module):
+                completed = subprocess.run(
+                    [sys.executable, "-IB", "-c", script, str(backend), module],
+                    capture_output=True, text=True, timeout=15,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
 
 
 # ── fake paramiko(注入 sys.modules 即被惰性导入命中)────────────────────

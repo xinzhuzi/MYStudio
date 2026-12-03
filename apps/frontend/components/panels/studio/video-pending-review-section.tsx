@@ -66,7 +66,7 @@ export function VideoPendingReviewSection({
   const autoMachineCheck = onAutoMachineCheck
     ?? ((candidateId: string) => runH3VideoCandidateMachineCheck(candidateId));
 
-  const { pendingRows, reviewedRows, rejectedRows } = useMemo(() => {
+  const { storyboardById, pendingRows, reviewedRows, rejectedRows } = useMemo(() => {
     const storyboardById = new Map(storyboards.map((item) => [item.id, item]));
     const inChapter = videoCandidates.filter((candidate) =>
       candidate.provider === "h3-comfyui"
@@ -78,11 +78,18 @@ export function VideoPendingReviewSection({
       return (leftShot?.index ?? 0) - (rightShot?.index ?? 0);
     };
     return {
+      storyboardById,
       pendingRows: inChapter.filter((candidate) => candidate.state === "pending-review").sort(sortByShot),
       reviewedRows: inChapter.filter((candidate) => candidate.state === "ready").sort(sortByShot),
       rejectedRows: inChapter.filter((candidate) => candidate.state === "rejected").sort(sortByShot),
     };
   }, [storyboards, videoCandidates]);
+
+  const shotLabel = (candidate: VideoCandidate) => {
+    const storyboardId = candidate.meta?.storyboardId;
+    const shot = typeof storyboardId === "string" ? storyboardById.get(storyboardId) : undefined;
+    return `S${String(shot?.index ?? 0).padStart(2, "0")}`;
+  };
 
   const openCandidate = [...pendingRows, ...reviewedRows, ...rejectedRows]
     .find((candidate) => candidate.id === openCandidateId) ?? null;
@@ -97,11 +104,10 @@ export function VideoPendingReviewSection({
         <span className="text-muted-foreground" data-testid="video-pending-count">{pendingRows.length}</span>
       </div>
       {pendingRows.map((candidate) => {
-        const shot = storyboards.find((item) => item.id === candidate.meta?.storyboardId);
         const badge = machineBadge(candidate);
         return (
           <div key={candidate.id} className="flex items-center gap-2 text-xs" data-video-pending-row={candidate.id}>
-            <span>S{String(shot?.index ?? 0).padStart(2, "0")}</span>
+            <span>{shotLabel(candidate)}</span>
             <span className={badge.className} data-machine-badge={candidate.id}>{badge.label}</span>
             <Button
               size="sm"
@@ -119,6 +125,7 @@ export function VideoPendingReviewSection({
         const reason = humanReview?.reasons?.[0];
         return (
           <div key={candidate.id} className="flex items-center gap-2 text-xs text-muted-foreground" data-video-rejected-row={candidate.id}>
+            <span>{shotLabel(candidate)}</span>
             <span>已驳回</span>
             {reason ? <span>原因:{reason}</span> : null}
           </div>
@@ -129,6 +136,7 @@ export function VideoPendingReviewSection({
           <summary className="cursor-pointer text-muted-foreground">已审历史({reviewedRows.length})</summary>
           {reviewedRows.map((candidate) => (
             <div key={candidate.id} className="flex items-center gap-2 py-0.5" data-video-reviewed-row={candidate.id}>
+              <span>{shotLabel(candidate)}</span>
               <span>已审</span>
               {onRestoreVideo ? (
                 <Button

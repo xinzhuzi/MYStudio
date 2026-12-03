@@ -165,7 +165,14 @@ export class MediaBridgeServer {
       res.writeHead(405).end();
       return;
     }
-    const route = parseRoute(req.url ?? "");
+    let route: ParsedRoute | undefined;
+    try {
+      route = parseRoute(req.url ?? "");
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+      res.writeHead(400).end();
+      return;
+    }
     if (!route) {
       res.writeHead(404).end();
       return;

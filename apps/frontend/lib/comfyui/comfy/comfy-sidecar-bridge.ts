@@ -1468,14 +1468,28 @@ export async function getRemoteEngine(): Promise<ComfyRemoteEngineStatus> {
   );
 }
 
+let remoteEngineWrites = 0;
+let remoteEngineWriteVersion = 0;
+
+export function getRemoteEngineWriteState(): { version: number; pending: boolean } {
+  return { version: remoteEngineWriteVersion, pending: remoteEngineWrites > 0 };
+}
+
 export async function setRemoteEngine(
   url: string,
 ): Promise<{ url: string | null; cleared: boolean }> {
-  return comfySidecarRequest<{ url: string | null; cleared: boolean }>(
-    "POST",
-    "/comfy/engine/remote",
-    { body: { url } },
-  );
+  remoteEngineWrites += 1;
+  remoteEngineWriteVersion += 1;
+  try {
+    return await comfySidecarRequest<{ url: string | null; cleared: boolean }>(
+      "POST",
+      "/comfy/engine/remote",
+      { body: { url } },
+    );
+  } finally {
+    remoteEngineWrites -= 1;
+    remoteEngineWriteVersion += 1;
+  }
 }
 
 // GET /comfy/engine/probe?url=…(11-02「测试连接」):引擎探活走 sidecar 服务端代理——
