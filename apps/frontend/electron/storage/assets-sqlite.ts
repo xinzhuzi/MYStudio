@@ -345,8 +345,8 @@ export function runSqliteSync(dbPath: string, sql: string) {
   runSqliteInput(dbPath, sql, { maxBuffer: 50 * 1024 * 1024 });
 }
 
-export async function runSqliteJson<T>(dbPath: string, query: string): Promise<T> {
-  const { stdout } = await runSqliteJsonProcess(dbPath, query);
+export async function runSqliteJson<T>(dbPath: string, query: string, options?: { stdin?: boolean }): Promise<T> {
+  const { stdout } = await runSqliteJsonProcess(dbPath, query, options?.stdin === true);
   const trimmed = stdout.trim();
   if (!trimmed) return [] as T;
   return JSON.parse(trimmed) as T;
@@ -411,13 +411,24 @@ export function runSqliteSyncProcess(args: string[], options: { input?: string; 
   throw lastError;
 }
 
-async function runSqliteJsonProcess(dbPath: string, query: string) {
+async function runSqliteJsonProcess(dbPath: string, query: string, stdin: boolean) {
   let lastError: unknown;
   for (let attempt = 0; attempt <= SQLITE_LOCK_RETRY_DELAYS_MS.length; attempt++) {
     try {
-      return await execFileAsync(sqliteCliExecutable(), ["-cmd", `.timeout ${SQLITE_BUSY_TIMEOUT_MS}`, "-json", dbPath, query], {
+      const args = ["-cmd", `.timeout ${SQLITE_BUSY_TIMEOUT_MS}`, "-json", dbPath];
+      const child = execFileAsync(sqliteCliExecutable(), stdin ? ["-bail", ...args] : [...args, query], {
         maxBuffer: 20 * 1024 * 1024,
       });
+      if (!stdin) return await child;
+      const stream = child.child.stdin!;
+      const written = new Promise<void>((resolve, reject) => {
+        stream.once("error", reject);
+        stream.end(`${query}\n`, resolve);
+      });
+      const [exited, input] = await Promise.allSettled([child, written]);
+      if (exited.status === "rejected") throw exited.reason;
+      if (input.status === "rejected") throw input.reason;
+      return exited.value;
     } catch (error) {
       lastError = error;
       if (!isSqliteLockedError(error) || attempt === SQLITE_LOCK_RETRY_DELAYS_MS.length) break;

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import {
   getDbPath, runSqliteJson, runSqliteJsonSync, resolveManagedAssetPathOrUndefined,
-  getThumbUrl, escapeSql,
+  getThumbUrl, escapeSql, escapeSqlLike,
 } from "./assets-sqlite";
 import path from "node:path";
 import { assetNameContainsQuery, assetNameMatchesQuery } from "../../lib/studio/asset-names";
@@ -86,10 +86,18 @@ export async function batchMatchAssets(type: StudioAssetKind, names: string[]): 
   const result = new Map<string, StudioAssetSummary>();
   if (!names.length) return result;
 
-  const conditions = names.map(buildAssetNameCandidateCondition).join(' OR ');
-  const query = `SELECT * FROM assets WHERE type='${escapeSql(type)}' AND (${conditions});`;
+  // Send names as rows, not a deep OR tree or a single process argument.
+  const requested = [...new Set(names)].map((name) => (
+    `('${escapeSql(name)}','%${escapeSqlLike(name)}%')`
+  )).join(",");
+  const query = `WITH requested(name, pattern) AS (VALUES ${requested})
+    SELECT * FROM assets WHERE type='${escapeSql(type)}' AND EXISTS (
+      SELECT 1 FROM requested WHERE assets.name = requested.name
+        OR assets.name LIKE requested.pattern ESCAPE '\\'
+        OR assets.remark LIKE requested.pattern ESCAPE '\\'
+    );`;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rows = await runSqliteJson<any[]>(dbPath, query);
+  const rows = await runSqliteJson<any[]>(dbPath, query, { stdin: true });
 
   for (const name of names) {
     const exact = pickBestAssetNameMatch(rows, name);

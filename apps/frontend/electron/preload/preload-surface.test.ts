@@ -55,7 +55,7 @@ describe("preload IPC surface", () => {
   });
 
   it("exposes the workbench bridge top-level and mirrors it under electronAPI (P6 装机验收 shim)", () => {
-    expect(preloadSource).toContain("exposeInMainWorld('comfyWorkbench'");
+    expect(preloadSource).toContain("exposeInMainWorld('comfyWorkbench', comfyWorkbench)");
     expect(preloadSource).toContain("ipcRenderer.invoke('comfy-workbench:bridge-action', payload)");
     // 顶层命名空间是类型契约(Window.comfyWorkbench)的正身;electronAPI 下是兼容别名——
     // 装机宿主消费腿(ComfyCanvasStudio handlerFor 内联转型)读 electronAPI.comfyWorkbench,
@@ -64,8 +64,7 @@ describe("preload IPC surface", () => {
     expect(start).toBeGreaterThan(-1);
     const next = preloadSource.indexOf("contextBridge.exposeInMainWorld", start + 10);
     const electronApiBlock = preloadSource.slice(start, next === -1 ? undefined : next);
-    expect(electronApiBlock).toContain("comfyWorkbench: {");
-    expect(electronApiBlock).toContain("comfy-workbench:bridge-action");
+    expect(electronApiBlock).toContain("comfyWorkbench,");
   });
   it("does not expose the removed products.json export channel", () => {
     // 用正则字面量而不是 toContain 字符串:收尾 grep 以「PRODUCT_IPC 的 export 成员」为模式,字符串写法会被自己命中

@@ -442,6 +442,21 @@ describe("资产名分夹落盘(R1:role/scene/tool 名夹层,clip/audio 平铺�
 });
 
 describe("asset alias matching", () => {
+  it("matches names across a chapter-scale batch without dropping either end", async () => {
+    initTempAssetsStorage();
+    const first = addAsset({ type: "tool", name: "铜钱;古钱", description: "圆形方孔钱" });
+    const last = addAsset({ type: "tool", name: "旧木箱", description: "木制道具" });
+    const names = Array.from({ length: 11_657 }, (_, i) => `占位资产名称-${i}`);
+    names[0] = "古钱";
+    names[names.length - 1] = "旧木箱";
+
+    const matches = await batchMatchAssets("tool", names);
+
+    expect([...matches].map(([name, asset]) => [name, asset.id])).toEqual([
+      ["古钱", first.id],
+      ["旧木箱", last.id],
+    ]);
+  });
   it("matches assets by semicolon-separated secondary names", async () => {
     initTempAssetsStorage();
     const asset = addAsset({

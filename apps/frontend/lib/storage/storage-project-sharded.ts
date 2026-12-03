@@ -2,7 +2,8 @@ import readmeTemplate from '@/assets/docs/studio-workflow/README.md?raw';
 import { isSafeProjectId, getActiveProjectId, type ProjectFilesTextBridge } from "./project-storage";
 import projectReadmeTemplate from '@/assets/docs/project/README.md?raw';
 import backupsReadmeTemplate from '@/assets/docs/backups/README.md?raw';
-import { fileStorage } from "./indexed-db-storage";
+import { fileStorage, writeFileStorageItem } from "./indexed-db-storage";
+import { clearPersistenceFailure, reportPersistenceFailure } from "./persistence-status";
 import { STUDIO_WORKFLOW_SHARD_DIR, StudioWorkflowDomainGeneration, StudioWorkflowShardManifest, md5Utf8, mergeStudioWorkflowShards, parseStudioWorkflowShardManifest, planStudioWorkflowShards } from "./studio-workflow-shards";
 import { createStorageWriteLock, type StorageLockBridge } from "./storage-write-lock";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -114,12 +115,17 @@ export function createStudioWorkflowShardedStorage(
   // 周期性硬重置强制丢弃整代,让 GC 能收走上代字符串(增量写会退化为全量
   // 一次,代价是一次性 IO,换来堆不单边驻留)。
   const CACHE_HARD_RESET_EVERY = 100;
-  // 读链损坏标志：manifest 在场但分片缺失/损坏（getItem 已 throw）→ 本会话后续
-  // 空工作区保存视为事故形态拒绝；健康读链上的合法重置（resetStudioWorkflow）不受影响
-  let hydrationDamaged = false;
-  // 10-20 韧性:readMergedShards 遇悬空引用跳片不抛,但部分态水合仍须视作损坏
-  // (空态覆写守卫照拒盲写)——经此旗传递给 getItem
-  let pendingReadDamage = false;
+  // 部分水合只供预览；按项目保留写阻断，直到该项目完整重读。
+  const damagedProjects = new Set<string>();
+  const damageKey = (pid: string) => `read:${shardFileKeyPrefix(pid)}`;
+  const markReadDamage = (pid: string) => {
+    damagedProjects.add(pid);
+    reportPersistenceFailure({ key: damageKey(pid), operation: 'read', message: '工作流存盘读取不完整，已阻止覆盖。' });
+  };
+  const clearReadDamage = (pid: string) => {
+    damagedProjects.delete(pid);
+    clearPersistenceFailure(damageKey(pid));
+  };
   // 裸 process.env 在 dev 渲染层不存在（vite 不注入 process，生产构建期被整体替换）
   // → 适配器创建即抛 ReferenceError → zustand persist 静默失忆（dev 项目加载为空，
   // 2026-08-25 实证）。运行时探测，dev 缺 process 时走默认值。
@@ -148,9 +154,9 @@ export function createStudioWorkflowShardedStorage(
     return Number.POSITIVE_INFINITY;
   };
 
-  const readMergedShards = async (pid: string): Promise<string | null> => {
+  const readMergedShards = async (pid: string, onMissing: () => void): Promise<string | null> => {
     const manifestRaw = await fileStorage.getItem(`${shardFileKeyPrefix(pid)}/manifest`);
-    if (!manifestRaw) return null;
+    if (manifestRaw === null) return null;
     const manifest = parseStudioWorkflowShardManifest(manifestRaw);
     if (!manifest) {
       throw new Error('studio-workflow manifest 无法解析');
@@ -165,21 +171,16 @@ export function createStudioWorkflowShardedStorage(
         return shardName.split('/')[1] === active;
       });
       const contents: string[] = [];
-      let missing = 0;
       for (const shardName of wanted) {
         const raw = await fileStorage.getItem(shardKeyForFile(pid, shardName));
         if (typeof raw !== 'string') {
-          // 10-20 韧性定谳:悬空引用(名在 manifest、文件已亡)不再整链抛异常——
-          // 旧例 throw→getItem 回退旧单文件(null)→空水合→激活章白屏(用户实报)。
-          // 改跳过该碎片继续合并(部分态可用水合);损坏标记仍置位(空态覆写守卫
-          // 照拒盲写),且下一代保存的孤儿清理不再按名找回该死片。
-          missing += 1;
+          // 仍允许预览可读分片；该项目不得用部分态发布新清单。
+          onMissing();
           console.warn(`[StudioWorkflowShardedStorage] 分片缺失，跳过（部分态水合）: ${shardName}`);
           continue;
         }
         contents.push(raw);
       }
-      if (missing > 0) pendingReadDamage = true;
       const merged = mergeStudioWorkflowShards(contents);
       const mergedChapters = merged.state.novelChapters;
       const novelChapters = manifest.chapterIndex.map((entry) => {
@@ -200,17 +201,15 @@ export function createStudioWorkflowShardedStorage(
       });
     }
     const contents: string[] = [];
-    let missingAll = 0;
     for (const shardName of manifest.shards) {
       const raw = await fileStorage.getItem(shardKeyForFile(pid, shardName));
       if (typeof raw !== 'string') {
-        missingAll += 1;
+        onMissing();
         console.warn(`[StudioWorkflowShardedStorage] 分片缺失，跳过（部分态水合）: ${shardName}`);
         continue;
       }
       contents.push(raw);
     }
-    if (missingAll > 0) pendingReadDamage = true;
     const merged = mergeStudioWorkflowShards(contents);
     // 1114 章序修复：无 chapterIndex 的旧版 manifest 同类乱序风险，合并态同排序
     if (Array.isArray(merged.state.novelChapters)) {
@@ -247,48 +246,52 @@ export function createStudioWorkflowShardedStorage(
     const pid = getActiveProjectId();
     if (!pid) {
       console.warn(`[StudioWorkflowShardedStorage] No activeProjectId, falling back to legacy key: ${name}`);
-      return fileStorage.getItem(name);
+      try {
+        return await fileStorage.getItem(name);
+      } catch (error) {
+        console.error('[StudioWorkflowShardedStorage] 旧单文件读取失败，按空工作区预览:', error);
+        return null;
+      }
     }
 
+    let missing = false;
+    let noManifest = false;
     try {
-      const merged = await readMergedShards(pid);
+      const merged = await readMergedShards(pid, () => {
+        if (!missing) markReadDamage(pid);
+        missing = true;
+      });
+      if (missing) {
+        const legacySnapshot = await fileStorage.getItem(`_p/${pid}/${storeName}`);
+        return legacySnapshot || merged;
+      }
       if (merged !== null) {
-        if (pendingReadDamage) {
-          // 有死片(悬空引用):损坏标记恒置位(空态覆写守卫照拒);水合内容优先级=
-          // 旧单文件全量快照 > 分片部分态(不半合并的旧契约在 legacy 在场时保留)
-          // > 绝不回 null(空水合=激活章白屏,10-20 用户实报)
-          pendingReadDamage = false;
-          hydrationDamaged = true;
-          const legacySnapshot = await fileStorage.getItem(`_p/${pid}/${storeName}`);
-          if (legacySnapshot) return legacySnapshot;
-          return merged;
-        }
-        hydrationDamaged = false;
+        clearReadDamage(pid);
         return merged;
       }
+      noManifest = true;
     } catch (error) {
-      hydrationDamaged = true;
-      pendingReadDamage = false;
+      markReadDamage(pid);
       console.error('[StudioWorkflowShardedStorage] 分片读取失败，回退旧单文件:', error);
     }
 
-    const projectKey = `_p/${pid}/${storeName}`;
-    const projectData = await fileStorage.getItem(projectKey);
-    if (projectData) return projectData;
-    return fileStorage.getItem(name);
+    try {
+      const projectData = await fileStorage.getItem(`_p/${pid}/${storeName}`);
+      const legacy = projectData || await fileStorage.getItem(name) || null;
+      if (noManifest) {
+        if (legacy) JSON.parse(legacy);
+        clearReadDamage(pid);
+      }
+      return legacy;
+    } catch (error) {
+      markReadDamage(pid);
+      console.error('[StudioWorkflowShardedStorage] 旧单文件读取失败，按空工作区预览:', error);
+      return null;
+    }
   };
 
   return {
-    getItem: (name: string): Promise<string | null> =>
-      // 兜底（11-04）：未预期异常（桥 reject 等）绝不让 getItem 抛出——zustand 5
-      // 的 catch 路径不置位 hasHydrated，一旦 reject 整会话保存被水合守卫恒拒。
-      // 降级为空水合（返回 null）并置读链损坏位：空态覆写守卫继续拦盲写，旧分片保命。
-      readItem(name).catch((error) => {
-        hydrationDamaged = true;
-        pendingReadDamage = false;
-        console.error('[StudioWorkflowShardedStorage] getItem 未预期异常，按空水合降级（读链损坏位已置）:', error);
-        return null;
-      }),
+    getItem: readItem,
 
     setItem: async (name: string, value: string): Promise<void> => {
       const dataProjectId = extractStudioWorkflowDataProjectId(value);
@@ -308,8 +311,9 @@ export function createStudioWorkflowShardedStorage(
         );
       }
 
+      if (damagedProjects.has(pid)) return;
       await serializeWrite(async () => {
-        let skipOrphanCleanup = false;
+        if (damagedProjects.has(pid)) return;
         // 项目写锁守卫(D41):「持锁才写」fail-closed——他例新鲜锁→拒写留痕;
         // 同进程所有适配器共享 moduleStorageWriteLock(进程=实例语义)
         const lockVerdict = await moduleStorageWriteLock.ensure(pid);
@@ -321,9 +325,20 @@ export function createStudioWorkflowShardedStorage(
         // rehydrate 窗口）时，任何覆写都是在盲写未知磁盘状态——空态+误建 free 图
         // 这类保存会把 manifest.chapterIndex/activeChapterId 写空（项目 UI 空壳）。
         // 拒写无损：水合完成后下一次 setState 触发的保存会写回完整态。
+        const manifestKey = `${shardFileKeyPrefix(pid)}/manifest`;
+        const saveFailureKey = `write:${manifestKey}`;
+        let diskManifest: StudioWorkflowShardManifest | null;
+        try {
+          const raw = await fileStorage.getItem(manifestKey);
+          diskManifest = raw === null ? null : parseStudioWorkflowShardManifest(raw);
+          if (raw !== null && !diskManifest) throw new Error('工作流清单内容异常（manifest readback invalid）');
+        } catch (error) {
+          reportPersistenceFailure({ key: saveFailureKey, operation: 'write', message: '无法确认现有工作流清单，未保存本次修改。' });
+          console.error('[StudioWorkflowShardedStorage] 未能确认旧清单，拒绝发布新清单:', error);
+          throw error;
+        }
+        if (damagedProjects.has(pid)) return;
         if (options.isHydrated && !options.isHydrated() && !options.allowEmptyOverwrite) {
-          const diskManifestRaw = await fileStorage.getItem(`${shardFileKeyPrefix(pid)}/manifest`);
-          const diskManifest = diskManifestRaw ? parseStudioWorkflowShardManifest(diskManifestRaw) : null;
           if (diskManifest && diskManifest.shards.length > 0) {
             console.error('[StudioWorkflowShardedStorage] 拒绝未水合覆写：store 水合未完成（启动/切项目竞态）而磁盘分片库非空(' + diskManifest.shards.length + ' 片)，本次保存丢弃' + (options.onHydrationSaveDropped ? '（已布防水合完成后自动补写合并态，属启动常态非事故）' : ''));
             options.onHydrationSaveDropped?.();
@@ -354,35 +369,6 @@ export function createStudioWorkflowShardedStorage(
         if (domainCachePidMismatch) domainCache = canIncremental ? new Map() : null;
         let plan;
         try {
-          // 空态覆写守卫（script-store 同款事故形态）：value 无任何章/分镜/任务而磁盘
-          // manifest 存在且非空 → 这是读链损坏后的空 hydrate，拒写防整库覆写
-          try {
-            const probe = JSON.parse(value) as { state?: Record<string, unknown> };
-            const st = probe.state ?? {};
-            // imageWorkflows 纳入空态判定（T4）：只认「分镜目标工作流」为实质内容——
-            // 水合竞态误建的 free 图（target.kind="free"）不算，否则反而把守卫翻空
-            const hasStoryboardWorkflow = (Array.isArray(st.imageWorkflows) ? st.imageWorkflows : [])
-              .some((item) => {
-                if (!item || typeof item !== "object") return false;
-                const target = (item as Record<string, unknown>).target;
-                return Boolean(target && typeof target === "object"
-                  && (target as Record<string, unknown>).kind === "storyboard");
-              });
-            const isEmptyWorkspace = (Array.isArray(st.novelChapters) ? st.novelChapters.length === 0 : true)
-              && (Array.isArray(st.storyboards) ? st.storyboards.length === 0 : true)
-              && (Array.isArray(st.mediaTasks) ? st.mediaTasks.length === 0 : true)
-              && !hasStoryboardWorkflow;
-            if (isEmptyWorkspace && hydrationDamaged) {
-              const diskManifestRaw = await fileStorage.getItem(`${shardFileKeyPrefix(pid)}/manifest`);
-              const diskManifest = diskManifestRaw ? parseStudioWorkflowShardManifest(diskManifestRaw) : null;
-              if (diskManifest && diskManifest.shards.length > 0 && !options.allowEmptyOverwrite) {
-                console.error('[StudioWorkflowShardedStorage] 拒绝空态覆写：磁盘分片库非空(' + diskManifest.shards.length + ' 片)而保存值为空工作区——读链可能损坏，需人工核查');
-                return;
-              }
-            }
-          } catch (error) {
-            if (error instanceof SyntaxError) throw error; // value 本身坏→走既有回退
-          }
           plan = planStudioWorkflowShards(value, {
             getLiveState: canIncremental ? options.getLiveState : undefined,
             itemCache,
@@ -397,11 +383,6 @@ export function createStudioWorkflowShardedStorage(
           try {
             const activeId = plan.manifest.activeChapterId ?? null;
             if (plan.manifest.chapterIndex !== undefined) {
-              const diskManifestRaw = previousGeneration
-                ? null
-                : await fileStorage.getItem(`${shardFileKeyPrefix(pid)}/manifest`);
-              const diskManifest = previousGeneration?.manifest
-                ?? (diskManifestRaw ? parseStudioWorkflowShardManifest(diskManifestRaw) : null);
               if (diskManifest) {
                 const listed = new Set(plan.manifest.shards);
                 // 激活章「按域缺则保留」守卫(10-20 ch1 两轮回收事件根修,二阶):
@@ -441,12 +422,17 @@ export function createStudioWorkflowShardedStorage(
               }
             }
           } catch (error) {
-            // 数据安全：抄录失败时必须跳过本次孤儿清理——否则未并入 manifest 的
-            // 归档章分片会被清理当孤儿删除（丢他章数据）
-            skipOrphanCleanup = true;
-            console.error('[StudioWorkflowShardedStorage] 归档章分片名抄录失败，本次跳过孤儿清理（下次保存重试）:', error);
+            reportPersistenceFailure({ key: saveFailureKey, operation: 'write', message: '无法保留归档章节，未保存本次修改。' });
+            console.error('[StudioWorkflowShardedStorage] 归档章分片名抄录失败，拒绝发布新清单:', error);
+            return;
           }
         } catch (error) {
+          if (diskManifest) {
+            reportPersistenceFailure({ key: saveFailureKey, operation: 'write', message: '无法生成工作流分片，未保存本次修改。' });
+            console.error('[StudioWorkflowShardedStorage] 分片规划失败，保留旧清单:', error);
+            domainCache = null;
+            return;
+          }
           console.error('[StudioWorkflowShardedStorage] 分片规划失败，回退旧单文件写:', error);
           await fileStorage.setItem(`_p/${pid}/${storeName}`, value);
           previousGeneration = null;
@@ -470,20 +456,28 @@ export function createStudioWorkflowShardedStorage(
         // 该章新文件。名同内容异（指纹碰撞，概率 ~2^-32）按变更处理原地重写。
         // 应用重启/切项目后缓存为空 → 首次保存退化为全量，正确性不受影响。
         // manifest 最后原子换新——中途崩溃时旧 manifest 仍指向完整旧代。
-        const previous = previousGeneration && previousGeneration.pid === pid
+        const previous = previousGeneration?.pid === pid && diskManifest
+          && JSON.stringify(previousGeneration.manifest) === JSON.stringify(diskManifest)
           ? previousGeneration
           : null;
-        for (const file of plan.files) {
-          if (previous && previous.filesByName.get(file.name) === file.content) continue;
-          await fileStorage.setItem(shardKeyForFile(pid, file.name), file.content);
+        try {
+          for (const file of plan.files) {
+            if (damagedProjects.has(pid)) return;
+            if (previous && previous.filesByName.get(file.name) === file.content) continue;
+            await writeFileStorageItem(shardKeyForFile(pid, file.name), file.content);
+          }
+          if (damagedProjects.has(pid)) return;
+          const manifestContent = JSON.stringify(plan.manifest, null, 2);
+          if (!diskManifest || JSON.stringify(plan.manifest) !== JSON.stringify(diskManifest)) {
+            await writeFileStorageItem(manifestKey, manifestContent);
+          }
+        } catch (error) {
+          // A manifest retry cannot run on its own after the referenced shards are recycled.
+          reportPersistenceFailure({ key: saveFailureKey, operation: 'write', message: '工作流保存失败，旧清单仍保留；请在存储恢复后重新保存。' });
+          console.error('[StudioWorkflowShardedStorage] 分片写入失败，未发布新清单:', error);
+          throw error;
         }
-        const manifestContent = JSON.stringify(plan.manifest, null, 2);
-        const previousManifestContent = previous
-          ? JSON.stringify(previous.manifest, null, 2)
-          : null;
-        if (manifestContent !== previousManifestContent) {
-          await fileStorage.setItem(`${prefix}/manifest`, manifestContent);
-        }
+        clearPersistenceFailure(saveFailureKey);
         // 内存护栏:硬重置当次不重建 previousGeneration,让上一代字符串彻底
         // 失引、GC 可回收;下次保存走全量路径(previous=null),行为仍正确。
         if (!hardResetCaches) {
@@ -515,11 +509,7 @@ export function createStudioWorkflowShardedStorage(
 
         // 清理未被 manifest 列出的孤儿分片（上一代 stamp 文件；章文件在 chapters/ 子目录，
         // 用现有 listDirs+listKeys IPC 组合嵌套扫描，不新增 readdir 通道）
-        if (skipOrphanCleanup) {
-          console.warn('[StudioWorkflowShardedStorage] 孤儿清理已跳过（归档抄录未确认）');
-        }
         try {
-          if (skipOrphanCleanup) throw new Error('skip');
           const bridge = typeof window !== 'undefined' ? window.fileStorage : undefined;
           if (bridge?.listKeys && bridge?.listDirs) {
             const listed = new Set<string>(plan.manifest.shards.map((fileName) => fileName.replace(/\.json$/, '')));

@@ -3,6 +3,24 @@
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { notifyRemoteEngineChanged } from "@/lib/studio/engine-line/resolve-engine-base-url";
+
+const engine = vi.hoisted(() => ({
+  remote: vi.fn(async () => ({ source: "env", url: null, effective: "http://127.0.0.1:19999" })),
+  probe: vi.fn(async (_url: string) => ({ ok: false })),
+  status: vi.fn(async () => ({ serviceRunning: true, port: 17000 })),
+  upload: vi.fn(async () => ({ accepted: true })),
+  write: { version: 0, pending: false },
+}));
+vi.mock("@/lib/comfyui/comfy/comfy-sidecar-bridge", async (importOriginal) => ({
+  ...await importOriginal<Record<string, unknown>>(),
+  getRemoteEngine: engine.remote,
+  getRemoteEngineWriteState: () => ({ ...engine.write }),
+  probeEngineUrl: engine.probe,
+}));
+vi.mock("@/lib/comfyui/comfy/comfy-engine-client", () => ({
+  getComfyEngineClient: () => ({ getEngineStatus: engine.status, uploadBridgeReference: engine.upload }),
+}));
 
 const storeState = vi.hoisted(() => ({
   storyboards: [] as unknown[],
@@ -149,13 +167,114 @@ describe("syncStoryboardOverviewToLibrary(09-10 批9:图片带)", () => {
     expect(uploads).toHaveLength(0); // 零缩略:uploadShotPreviews([]) 零循环
   });
 
-  it("09-12 真跑根修:冷引擎期上传失败不钉死——就绪失效指纹后整轮重传", async () => {
+  it("同一时刻只跑一轮上传，引擎重启前的轮次不能写回指纹", async () => {
+    storeState.storyboards = [shot("S01-01", 1, { kind: "image", path: "project-file://a.png" })];
+    const { deps, uploads } = makeDeps();
+    let uploadStarted!: () => void;
+    let releaseUpload!: () => void;
+    const started = new Promise<void>((resolve) => { uploadStarted = resolve; });
+    const uploadGate = new Promise<void>((resolve) => { releaseUpload = resolve; });
+    const first = syncStoryboardOverviewToLibrary({
+      ...deps,
+      uploadPreview: async (name, b64) => {
+        uploadStarted();
+        await uploadGate;
+        return deps.uploadPreview(name, b64);
+      },
+    });
+    await started;
+    const overlapping = syncStoryboardOverviewToLibrary(deps);
+    notifyRemoteEngineChanged();
+    releaseUpload();
+    await expect(overlapping).resolves.toBe(false);
+    await expect(first).resolves.toBe(false);
+    expect(uploads).toHaveLength(1);
+    await expect(syncStoryboardOverviewToLibrary(deps)).resolves.toBe(true);
+    expect(uploads).toHaveLength(2);
+  });
+
+  it("配置写入开始即作废旧轮，写入完成后才允许新轮上传", async () => {
+    storeState.storyboards = [shot("S01-01", 1, { kind: "image", path: "project-file://a.png" })];
+    let finishRead!: (value: string) => void;
+    const read = new Promise<string>((resolve) => { finishRead = resolve; });
+    const uploadPreview = vi.fn(async () => true);
+    const oldRound = syncStoryboardOverviewToLibrary({ readImageB64: () => read, uploadPreview });
+    engine.write.pending = true;
+    engine.write.version += 1;
+    try {
+      finishRead("cmF3");
+      await expect(oldRound).resolves.toBe(false);
+      await expect(syncStoryboardOverviewToLibrary({ uploadPreview })).resolves.toBe(false);
+      expect(uploadPreview).not.toHaveBeenCalled();
+    } finally {
+      engine.write.pending = false;
+      engine.write.version += 1;
+    }
+    await expect(syncStoryboardOverviewToLibrary({ readImageB64: async () => "cmF3", uploadPreview })).resolves.toBe(true);
+    expect(uploadPreview).toHaveBeenCalledOnce();
+  });
+
+  it("环境变量远端不可达时，即使本机健康也不读图或上传", async () => {
+    storeState.storyboards = [shot("S01-01", 1, { kind: "image", path: "project-file://a.png" })];
+    const readImageB64 = vi.fn(async () => "cmF3");
+    await expect(syncStoryboardOverviewToLibrary({ readImageB64 })).resolves.toBe(false);
+    expect(engine.probe).toHaveBeenCalledWith("http://127.0.0.1:19999");
+    expect(engine.status).not.toHaveBeenCalled();
+    expect(readImageB64).not.toHaveBeenCalled();
+    expect(engine.upload).not.toHaveBeenCalled();
+    engine.probe.mockResolvedValueOnce({ ok: true });
+    await expect(syncStoryboardOverviewToLibrary({ readImageB64 })).resolves.toBe(true);
+    expect(engine.upload).toHaveBeenCalledOnce();
+  });
+
+  it("引擎未就绪时不读图也不发上传，就绪后提交同一批", async () => {
+    storeState.storyboards = [shot("S01-01", 1, { kind: "image", path: "project-file://a.png" })];
+    const readImageB64 = vi.fn(async () => "cmF3");
+    const uploadPreview = vi.fn(async () => true);
+    const isEngineReady = vi.fn(async () => false);
+    const deps = { isEngineReady, readImageB64, uploadPreview };
+    for (let tick = 0; tick < 3; tick++) {
+      await expect(syncStoryboardOverviewToLibrary(deps)).resolves.toBe(false);
+    }
+    expect(readImageB64).not.toHaveBeenCalled();
+    expect(uploadPreview).not.toHaveBeenCalled();
+    isEngineReady.mockResolvedValue(true);
+    invalidateOverviewSyncForEngineStart();
+    await expect(syncStoryboardOverviewToLibrary(deps)).resolves.toBe(true);
+    expect(uploadPreview).toHaveBeenCalledOnce();
+  });
+
+  it("首个上传失败就暂停整批，退避窗口过后再试同一份内容", async () => {
+    storeState.storyboards = [
+      shot("S01-01", 1, { kind: "image", path: "project-file://a.png" }),
+      shot("S01-02", 2, { kind: "image", path: "project-file://b.png" }),
+    ];
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    const readImageB64 = vi.fn(async () => "cmF3");
+    const uploadPreview = vi.fn(async () => true).mockResolvedValueOnce(false);
+    const deps = { readImageB64, uploadPreview };
+    try {
+      await expect(syncStoryboardOverviewToLibrary(deps)).resolves.toBe(false);
+      expect(readImageB64).toHaveBeenCalledOnce();
+      expect(uploadPreview).toHaveBeenCalledOnce();
+      clock.mockReturnValue(5_999);
+      await expect(syncStoryboardOverviewToLibrary(deps)).resolves.toBe(false);
+      expect(uploadPreview).toHaveBeenCalledOnce();
+      clock.mockReturnValue(6_000);
+      await expect(syncStoryboardOverviewToLibrary(deps)).resolves.toBe(true);
+      expect(uploadPreview).toHaveBeenCalledTimes(3);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("引擎就绪转换立即解除上一次失败的退避", async () => {
     storeState.storyboards = [shot("S01-01", 1, { kind: "image", path: "project-file://a.png" })];
     storeState.entityExtractions = [] as unknown[];
-    // 第一轮=引擎冷(上传全败),库导入成功→指纹仍缓存(旧缺陷:从此跳过)
+    // 上传失败不能把本轮标成已同步。
     const cold = makeDeps();
     cold.deps.uploadPreview = async () => false;
-    await expect(syncStoryboardOverviewToLibrary(cold.deps)).resolves.toBe(true);
+    await expect(syncStoryboardOverviewToLibrary(cold.deps)).resolves.toBe(false);
     expect(cold.imported).toHaveLength(0); // 零文件形态
 
     // 同指纹第二次:零动作(指纹守卫仍成立)
@@ -197,6 +316,30 @@ describe("ensureStageAssetCoversUploaded(09-12 v4:autoOpen/保鲜共享封面转
     await ensureStageAssetCoversUploaded(second, again.deps);
     expect(again.uploads).toHaveLength(0);
     expect(second[0].assets?.[0].cover).toBe(uploads[0].name);
+  });
+
+  it("自动打开画布的旧封面晚返回，不缓存给切换后的引擎", async () => {
+    const cover = "asset-file://role/dugu.png?thumb=1";
+    let markStarted!: () => void;
+    let finish!: (accepted: boolean) => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    const reply = new Promise<boolean>((resolve) => { finish = resolve; });
+    const oldPayload = assetPayload(cover);
+    const { deps, uploads } = makeDeps();
+    const oldRound = ensureStageAssetCoversUploaded(oldPayload, {
+      ...deps,
+      uploadPreview: () => { markStarted(); return reply; },
+    });
+    await started;
+    notifyRemoteEngineChanged();
+    finish(true);
+    await oldRound;
+    expect(oldPayload[0].assets?.[0].cover).toBe(cover);
+
+    const newPayload = assetPayload(cover);
+    await ensureStageAssetCoversUploaded(newPayload, deps);
+    expect(uploads).toHaveLength(1);
+    expect(newPayload[0].assets?.[0].cover).toBe(uploads[0].name);
   });
 
   it("已是引擎文件名/无 cover/上传失败:保留原值不阻断(字牌降级契约)", async () => {

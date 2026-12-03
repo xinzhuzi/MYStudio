@@ -89,6 +89,44 @@ describe("MediaBridgeServer", () => {
     expect(res.body.equals(payload)).toBe(true);
   });
 
+  it("returns 400 when route decoding fails", () => {
+    const res = { setHeader: vi.fn(), writeHead: vi.fn().mockReturnThis(), end: vi.fn() };
+    const decode = vi.spyOn(globalThis, "decodeURIComponent").mockImplementationOnce(() => {
+      throw new URIError("synthetic decoding failure");
+    });
+    try {
+      Reflect.get(server, "handle").call(server, { url: "/session/clip" }, res);
+      expect(res.writeHead).toHaveBeenCalledWith(400);
+      expect(res.end).toHaveBeenCalledOnce();
+    } finally {
+      decode.mockRestore();
+    }
+  });
+
+  it.each([undefined, "bytes=0-4"])("closes only the failed response (range %s) and still serves the next request", async (range) => {
+    const session = server.createSession();
+    session.register("a1", filePath);
+    const requestPath = new URL(server.buildUrls(session, ["a1"])[0].url).pathname;
+    const source = new PassThrough();
+    source.on("error", () => {}); // Keep the synthetic error inside the test even with the old handler.
+    const res = Object.assign(new PassThrough(), {
+      setHeader: vi.fn(),
+      writeHead: vi.fn(),
+    });
+    res.on("error", () => {});
+    const createStream = vi.spyOn(fs, "createReadStream").mockReturnValueOnce(source as unknown as fs.ReadStream);
+    try {
+      Reflect.get(server, "handle").call(server, { url: requestPath, headers: { range } }, res);
+      const failure = new Promise<void>((resolve) => source.once("error", resolve));
+      source.destroy(new Error("synthetic media read failure"));
+      await failure;
+      expect(res.destroyed).toBe(true);
+      expect((await request(server.port, requestPath)).body.equals(payload)).toBe(true);
+    } finally {
+      createStream.mockRestore();
+    }
+  });
+
   it("answers HEAD without a body", async () => {
     const session = server.createSession();
     session.register("a1", filePath);

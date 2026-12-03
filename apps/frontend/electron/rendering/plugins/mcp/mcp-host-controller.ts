@@ -1,19 +1,7 @@
 // MCP 最小宿主(主进程,09-01-mcp-settings-section):短生命周期连接测试。
 // connect → listTools → close,10s 超时;不做常驻会话(工具消费是后续任务)。
 //
-// 0924 安全收口 H4:「renderer 已被攻破」威胁模型下,stdio 探测不再裸透传
-// 渲染层给的 command/args/env(此前=被攻破的渲染层可直接 spawn 任意命令并
-// 继承主进程全部环境变量)。新策略:
-//   · command 白名单——仅放行 MCP 设置页已登记的命令(主进程侧持久注册表,
-//     由设置页经 mcp-server-commands-sync 推送同步);未登记的绝对路径命令
-//     须用户原生对话框逐次确认(dialog 由 mcp-ipc 注入,宿主保持可测)。
-//     取舍:登记数据真源在渲染层 localStorage(主进程读不到),注册表由
-//     渲染层推送——被完全攻破的渲染层仍可先 sync 再 test。该残余与「设置页
-//     本就允许用户登记任意命令」的产品语义一致;收口增量=任意命令+全量 env
-//     继承收敛为「登记面内命令 + 白名单 env + 未登记命令可见原生确认」。
-//   · env 白名单——子进程不再整包继承 process.env(内含各 API key 等机密),
-//     仅传 PATH/HOME 等基础运行变量,再叠加服务器条目显式声明的 env。
-//     取舍:需要额外环境变量的服务器须在设置页该条目的 env 里显式声明。
+// 本地命令必须由主进程 IPC 完成授权；子进程仅继承基础运行环境。
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -40,14 +28,6 @@ export interface McpToolSummary {
 export type McpServerProbeReply =
   | { ok: true; serverName?: string; tools: McpToolSummary[] }
   | { ok: false; error: string };
-
-/** 宿主依赖注入(mcp-ipc 装配;缺省=fail-closed,便于单测与复用)。 */
-export interface McpHostControllerDeps {
-  /** 命令是否在设置页登记白名单内(主进程侧注册表)。 */
-  isRegisteredCommand?: (command: string) => boolean;
-  /** 未登记的绝对路径命令的原生确认(缺省=一律拒绝)。 */
-  confirmUnregisteredCommand?: (command: string) => Promise<boolean>;
-}
 
 const TEST_TIMEOUT_MS = 10_000;
 
@@ -109,13 +89,7 @@ function friendlyError(
   if (/timed?\s?out|timeout|abort/i.test(message)) {
     return "连接超时（10 秒），服务没有响应";
   }
-  if (transport === "http") return "连接失败：服务返回错误或拒绝连接";
-  return `连接失败：${message.slice(0, 120)}`;
-}
-
-function isAbsoluteCommandPath(command: string): boolean {
-  // POSIX 绝对路径或 Windows 盘符路径;裸命令名(npx 等)不算
-  return command.startsWith("/") || /^[A-Za-z]:[\\/]/.test(command);
+  return transport === "http" ? "连接失败：服务返回错误或拒绝连接" : "连接失败：请检查本地 MCP 命令和配置";
 }
 
 function buildTransport(config: McpServerProbeConfig) {
@@ -149,29 +123,15 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 export interface McpHostController {
-  testConnection: (config: McpServerProbeConfig) => Promise<McpServerProbeReply>;
+  testConnection: (config: McpServerProbeConfig, stdioAuthorized?: boolean) => Promise<McpServerProbeReply>;
   dispose: () => void;
 }
 
-export function createMcpHostController(deps: McpHostControllerDeps = {}): McpHostController {
+export function createMcpHostController(): McpHostController {
   return {
-    async testConnection(config) {
-      // 命令白名单(仅 stdio;http 探测无子进程,不适用)
-      if (config.transport === "stdio") {
-        const command = config.command?.trim() ?? "";
-        if (!command) {
-          return { ok: false, error: "缺少启动命令" };
-        }
-        const registered = deps.isRegisteredCommand?.(command) ?? false;
-        if (!registered) {
-          if (!isAbsoluteCommandPath(command)) {
-            return { ok: false, error: "该命令未在 MCP 设置页登记，仅支持已登记命令或绝对路径命令" };
-          }
-          const confirmed = await deps.confirmUnregisteredCommand?.(command);
-          if (!confirmed) {
-            return { ok: false, error: "用户未确认该命令，已取消测试" };
-          }
-        }
+    async testConnection(config, stdioAuthorized = false) {
+      if (config.transport === "stdio" && !stdioAuthorized) {
+        return { ok: false, error: "未授权本地 MCP 命令" };
       }
       const client = new Client({ name: "manying-studio-mcp-probe", version: "0.1.0" });
       try {

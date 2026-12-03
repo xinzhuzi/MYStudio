@@ -1,16 +1,6 @@
-// MCP 服务器配置 IPC(09-01-mcp-settings-section)。
-// 通道名用字符串字面量注册(IPC 契约测试按字面量扫描);handler 一律 fail-closed。
-//
-// 0924 安全收口 H4:mcp-server-test 的 command 白名单真源=本文件持久化的
-// 登记注册表(userData/mcp-command-allowlist.json)。设置页在服务器条目
-// 增改后经 mcp-server-commands-sync 推送 stdio 命令清单;主进程不回读
-// 渲染层 localStorage(读不到,也信不过)。注册表由渲染层推送的残余取舍
-// 见 mcp-host-controller.ts 头注。
-
-import fs from "node:fs";
-import path from "node:path";
-import { app, dialog, ipcMain } from "electron";
-
+// MCP probes from the application window. Renderer settings are not execution grants.
+import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import { isTrustedSenderFrame } from "../trusted-sender";
 import {
   createMcpHostController,
   type McpHostController,
@@ -18,71 +8,85 @@ import {
   type McpServerProbeReply,
 } from "@rendering/plugins/mcp/mcp-host-controller";
 
+type StdioConfig = { transport: "stdio"; command: string; args: string[]; env: Record<string, string> };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function normalizeStdio(config: Record<string, unknown>): StdioConfig | null {
+  if (typeof config.command !== "string" || !config.command.trim()) return null;
+  const args = config.args === undefined ? [] : config.args;
+  if (!Array.isArray(args) || args.some((arg: unknown) => typeof arg !== "string")) return null;
+  const env = config.env === undefined ? {} : config.env;
+  if (!isRecord(env)) return null;
+  const entries = Object.entries(env).sort(([left], [right]) => left.localeCompare(right));
+  if (!entries.every((entry): entry is [string, string] => /^[A-Za-z_][A-Za-z_0-9]*$/.test(entry[0])
+    && typeof entry[1] === "string" && !entry[1].includes("\0"))) return null;
+  const command = config.command.trim();
+  // One line per JSON-quoted argument; reject invisible controls that can misrepresent the prompt.
+  // eslint-disable-next-line no-control-regex -- Do not allow invisible controls in the consent prompt.
+  if ([command, ...args].some((part) => /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(part))) return null;
+  if (JSON.stringify([command, args, entries.map(([key]) => key)]).length > 4096) return null;
+  return { transport: "stdio", command, args: [...args], env: Object.fromEntries(entries) };
+}
+
 export interface RegisterMcpIpcOptions {
   controller?: McpHostController;
-  /** 注册表落盘位置(默认 userData/mcp-command-allowlist.json;测试可注入)。 */
-  allowlistPath?: () => string;
+  getWindow: () => BrowserWindow | null | undefined;
 }
 
-function defaultAllowlistPath(): string {
-  // 懒求值:注册发生在 app ready 后,届时 userData 才稳定
-  return path.join(app.getPath("userData"), "mcp-command-allowlist.json");
-}
+export function registerMcpIpcHandlers(options: RegisterMcpIpcOptions): { dispose: () => void } {
+  const controller = options.controller ?? createMcpHostController();
+  const grants = new WeakMap<Electron.WebFrameMain, string>();
+  const confirming = new WeakSet<Electron.WebFrameMain>();
+  const trusted = (event: IpcMainInvokeEvent) =>
+    options.getWindow()?.webContents === event.sender && isTrustedSenderFrame(event);
 
-function readRegisteredCommands(pathProvider: () => string): Set<string> {
-  try {
-    const raw = JSON.parse(fs.readFileSync(pathProvider(), "utf8")) as { commands?: unknown };
-    if (Array.isArray(raw.commands)) {
-      return new Set(raw.commands.filter((item): item is string => typeof item === "string" && item.trim() !== ""));
+  ipcMain.handle('mcp-server-test', async (event, config: unknown): Promise<McpServerProbeReply> => {
+    const frame = event.senderFrame;
+    if (!frame || !trusted(event)) return { ok: false, error: "拒绝来自非应用主窗口的 MCP 请求" };
+    if (!isRecord(config)) return { ok: false, error: "无效的 MCP 连接配置" };
+    if (config.transport === "http" && typeof config.url === "string") {
+      return controller.testConnection({ transport: "http", url: config.url, ...(config.headers === undefined ? {} : { headers: config.headers as Record<string, string> }) });
     }
-  } catch {
-    // 缺文件/坏 JSON=空注册表(fail-closed,全走原生确认分支)
-  }
-  return new Set();
-}
+    if (config.transport !== "stdio") return { ok: false, error: "无效的 MCP 连接配置" };
+    const snapshot = normalizeStdio(config);
+    if (!snapshot) return { ok: false, error: "本地 MCP 命令、参数或环境变量格式无效" };
 
-function writeRegisteredCommands(pathProvider: () => string, commands: string[]): void {
-  fs.mkdirSync(path.dirname(pathProvider()), { recursive: true });
-  fs.writeFileSync(pathProvider(), `${JSON.stringify({ commands }, null, 2)}\n`, "utf8");
-}
-
-export function registerMcpIpcHandlers(options: RegisterMcpIpcOptions = {}): {
-  dispose: () => void;
-} {
-  const pathProvider = options.allowlistPath ?? defaultAllowlistPath;
-  // 设置页推送登记命令清单(整体替换;条目增改/导入/删除后都会重推)
-  ipcMain.handle('mcp-server-commands-sync', (_event, commands: unknown): { ok: boolean } => {
-    if (!Array.isArray(commands) || commands.some((item) => typeof item !== "string")) {
-      return { ok: false };
+    const sourceUrl = frame.url;
+    const key = JSON.stringify([sourceUrl, snapshot.command, snapshot.args, snapshot.env]);
+    if (grants.get(frame) !== key) {
+      const window = options.getWindow();
+      if (!window || !trusted(event) || confirming.has(frame)) return { ok: false, error: "无法确认本地 MCP 命令" };
+      confirming.add(frame);
+      grants.delete(frame);
+      try {
+        const names = Object.keys(snapshot.env).join(", ") || "（无）";
+        const { response } = await dialog.showMessageBox(window, {
+          type: "warning",
+          buttons: ["允许测试", "取消"],
+          cancelId: 1,
+          defaultId: 1,
+          noLink: true,
+          message: "允许启动本地 MCP 命令？",
+          detail: `命令：${JSON.stringify(snapshot.command)}\n参数：${snapshot.args.length} 项（值不显示）\n环境变量名称：${names}\n\n仅在确认这是你刚刚发起的测试时允许。`,
+        });
+        if (response !== 0 || !trusted(event) || event.senderFrame !== frame || frame.url !== sourceUrl) {
+          return { ok: false, error: "未授权本地 MCP 命令" };
+        }
+        grants.set(frame, key);
+      } catch {
+        return { ok: false, error: "无法确认本地 MCP 命令" };
+      } finally {
+        confirming.delete(frame);
+      }
     }
-    const unique = [...new Set(commands.map((item) => item.trim()).filter(Boolean))];
-    writeRegisteredCommands(pathProvider, unique);
-    return { ok: true };
+    return controller.testConnection(snapshot, true);
   });
-  const controller = options.controller ?? createMcpHostController({
-    isRegisteredCommand: (command) => readRegisteredCommands(pathProvider).has(command),
-    confirmUnregisteredCommand: async (command) => {
-      // 原生确认=主进程对话框,渲染层无法伪造;未登记的绝对路径命令逐次过闸
-      const result = await dialog.showMessageBox({
-        type: "warning",
-        buttons: ["允许测试", "取消"],
-        defaultId: 1,
-        cancelId: 1,
-        noLink: true,
-        message: "测试未登记的 MCP 服务器命令",
-        detail: `即将在本机启动并连接：\n${command}\n\n请确认该命令来源可信。`,
-      });
-      return result.response === 0;
-    },
-  });
-  ipcMain.handle('mcp-server-test', (_event, config: McpServerProbeConfig) =>
-    controller.testConnection(config),
-  );
-  // 短生命周期宿主暂无常驻会话;通道保留给后续常驻版,先回空操作保持契约稳定
-  ipcMain.handle('mcp-server-disconnect', () => ({ ok: true as const }));
+  ipcMain.handle('mcp-server-disconnect', (event) => ({ ok: trusted(event) }));
   return {
     dispose: () => {
-      ipcMain.removeHandler('mcp-server-commands-sync');
       ipcMain.removeHandler('mcp-server-test');
       ipcMain.removeHandler('mcp-server-disconnect');
       controller.dispose();

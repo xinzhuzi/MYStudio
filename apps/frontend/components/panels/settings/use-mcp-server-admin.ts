@@ -25,18 +25,6 @@ export function useMcpServerAdmin() {
   const [jsonText, setJsonText] = useState("");
   const [jsonError, setJsonError] = useState<string | null>(null);
 
-  // 0924 安全收口 H4:登记的 stdio 命令清单推送主进程持久注册表——
-  // mcp-server-test 的命令白名单真源(渲染层 localStorage 主进程读不到,
-  // 故由本页在条目增改/导入/删除后重推;非 Electron 环境为空操作)。
-  useEffect(() => {
-    const commands = servers
-      .filter(
-        (server) => server.transport === "stdio" && server.command?.trim(),
-      )
-      .map((server) => server.command!.trim());
-    void window.mcpRuntime?.syncRegisteredCommands?.(commands);
-  }, [servers]);
-
   // 依赖整个 servers 引用(增/改/删都换新数组):仅依赖 length 会漏掉"编辑不改长度"的刷新,
   // 导致「复制/导出」送出陈旧配置
   useEffect(() => setJsonText(exportMcpServersJson()), [servers]);

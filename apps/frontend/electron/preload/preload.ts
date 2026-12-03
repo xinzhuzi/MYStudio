@@ -2,7 +2,7 @@ import { ipcRenderer, contextBridge, type IpcRendererEvent } from 'electron'
 // c6ece0e 拆分后 vite 构建入口仍只有本文件:不引回 runtime 侧,其 29 个桥
 // (ttsRuntime/studioAssets/mystudioSmoke/imageGenRuntime 生命周期等)整体缺席
 // 打包产物。两侧桥名零交集,side-effect 装配安全。
-import './preload-runtime'
+import { comfyWorkbench } from './preload-runtime'
 import type { ModelTestRequest, ModelTestResult } from '../../lib/ai/model-test'
 import type { TextCompletionRequest, TextCompletionResult } from '../../lib/ai/text-completion'
 import type { ImageRequestPayload, ImageRequestResult } from '../../types/api-image-request'
@@ -209,10 +209,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // preload-runtime.ts:331);这里镜像一份——P6 装机验收定谳宿主消费腿(ComfyCanvasStudio handlerFor
   // 内联转型)读 electronAPI.comfyWorkbench,无别名则装机端 undefined、工作台动作与导出全链断。
   // 宿主侧改读顶层后此别名可退役(耐久修记账在第四期任务档)。
-  comfyWorkbench: {
-    bridgeAction: (payload: { kind: string; note: string; originProjectId: string; originEpisodeId: string }): Promise<{ ok: boolean; message: string }> =>
-      ipcRenderer.invoke('comfy-workbench:bridge-action', payload) as Promise<{ ok: boolean; message: string }>,
-  },
+  comfyWorkbench,
   saveFileDialog: (options: { localPath: string, defaultPath: string, filters: { name: string, extensions: string[] }[] }) =>
     ipcRenderer.invoke('save-file-dialog', options),
   openPath: (targetPath: string) => ipcRenderer.invoke('app-open-path', targetPath),
