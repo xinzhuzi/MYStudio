@@ -790,3 +790,40 @@ IP/MA 成为只进不退 git 仓,私有远端 zhuhaichenjin/MA;7 段首推 56,61
 ### Next Steps
 
 - 候窗:缩略图同步链修复的 Windows 装机(下次 deploy-dual 窗,候用户令)
+
+
+## Session 162: 第一章成片役补检与二次收口:剩余件清理、归档上级战役与单镜音频参考两个任务
+<!-- trellis-session: v=2 fp=475b6e5aeb3ecba8 -->
+
+**Date**: 2026-12-03
+**Task**: 第一章成片役补检与二次收口:剩余件清理、归档上级战役与单镜音频参考两个任务
+**Branch**: `main`
+
+### Summary
+
+用户问「没有其他问题了吗」后补检四项全过(清理后真实项目冒烟全绿/引用零新增悬空/归档无断链/无残留);存量发现=存盘 484 条引用指向 8 月与 10-27 老版分镜图(非本役造成);用户选项答复后再清 Windows 剩余三件 1.86 GB 与 audio-fix-1130 旧片备份 527 MB,并归档 11-28-ch001-video-campaign 与 11-30-single-shot-ref-audio
+
+### Main Changes
+
+- Windows E:\IP\tmp:ch001-assemble-win(正式位合成中间件,retiming-report.md 回传核字节后删)+1129 推送包两件,L3 锁内白名单删 1.86 GB
+- Mac audio-fix-1130:8 支带旁白旧片+11 个提升前备份夹共 33 件 527 MB,证据回执 36 件留下
+- 归档 11-28-ch001-video-campaign(55 步骤框按证据补勾,欠账 0/候窗 1)与 11-30-single-shot-ref-audio(AC1–9 全勾,错题集补运维册 SRC-57、README 计数 134);旧路径引用 38 处随迁;提交 5837c4257(45 件)
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5837c4257` | docs(trellis): 归档 11-28-ch001-video-campaign 与 11-30-single-shot-ref-audio——首章成片战役上级任务(R1–R7/AC1–13 全闭合,两机成片 c0de2baf… 经用户 1203 验收「可以,都通过」;implement.md 55 步骤框按证据补勾,两处未按原步、两处被后续裁定取代均行内写明,欠账 0/候窗 1=缩略图修复 Windows 装机)与单镜音频参考物料任务(f183a9cd3,AC1–9 全勾,用户 1202 裁定 S03 候选不提升;候窗=装机打包面);两档归档预检 archive_precheck_20261203.md 与 C1 清账原件;指向旧任务路径的 38 处引用随迁;错题集运维册补 SRC-57(单镜音频参考役四坑,此前漏写)+README 计数 134;≥1 MB 抽帧图与 research 脚本按口径不入库(1203) |
+
+### Testing
+
+- [OK] 清理后真实项目冒烟 SMOKE_EXIT=0(七阶段 ready、19/19,克隆里跑);本章图片目录引用悬空删前删后同为 488、新增 0
+- [OK] 提交经 husky 钩子 typecheck+lint+design-lint 绿(首轮被他会话在途 TS 件打红,等其修好后再提交,未绕过);detect-changes 无索引符号重叠
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 候窗:缩略图同步链修复的 Windows 装机;音频参考驱动开关装机面(Mac 未亲验/Win 未验)
