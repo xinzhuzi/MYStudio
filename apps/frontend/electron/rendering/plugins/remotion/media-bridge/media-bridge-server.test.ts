@@ -2,7 +2,8 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MediaBridgeServer } from "./media-bridge-server";
 
 interface FetchResult {
@@ -36,6 +37,23 @@ function request(
     }
     req.on("error", reject);
     req.end();
+  });
+}
+
+/** 限时等流的 close(到点仍开着=断言红,不挂到用例超时):读句柄泄漏的形态正是「流留在半途、close 不来」。 */
+async function waitForClose(
+  stream: { once(event: "close", listener: () => void): unknown; off(event: "close", listener: () => void): unknown },
+): Promise<"closed" | "open"> {
+  return new Promise((resolve) => {
+    const onClosed = () => {
+      clearTimeout(timer);
+      resolve("closed");
+    };
+    const timer = setTimeout(() => {
+      stream.off("close", onClosed);
+      resolve("open");
+    }, 2000);
+    stream.once("close", onClosed);
   });
 }
 
@@ -151,5 +169,118 @@ describe("MediaBridgeServer", () => {
     await server.close();
     expect(s1.isRevoked).toBe(true);
     expect(s2.isRevoked).toBe(true);
+  });
+
+  // ── 1203 预看成片「读句柄」:响应中断 / 读流出错两条路径,读流与响应都要拆掉 ───────────
+  // 画布 <video> 每次打开发两条 Range、缓冲够后自行中止。旧实现 .pipe(res) 在响应中断时只 unpipe:
+  // 读流停在半途的暂停态、fd 不关(每中止一条多留一个读句柄,到进程退出才释放);读流出错时响应也不拆。
+  it.each([undefined, "bytes=0-4"])("destroys the read stream when the response aborts (range %s)", async (range) => {
+    const session = server.createSession();
+    session.register("a1", filePath);
+    const requestPath = new URL(server.buildUrls(session, ["a1"])[0].url).pathname;
+    const source = new PassThrough();
+    const res = Object.assign(new PassThrough(), {
+      setHeader: vi.fn(),
+      writeHead: vi.fn(),
+    });
+    const createStream = vi.spyOn(fs, "createReadStream").mockReturnValueOnce(source as unknown as fs.ReadStream);
+    try {
+      Reflect.get(server, "handle").call(server, { url: requestPath, headers: { range } }, res);
+      res.destroy();
+      expect(await waitForClose(source)).toBe("closed");
+      expect(source.destroyed).toBe(true);
+    } finally {
+      createStream.mockRestore();
+    }
+  });
+
+  it.each([undefined, "bytes=0-4"])("destroys the response when the read stream fails (range %s)", async (range) => {
+    const session = server.createSession();
+    session.register("a1", filePath);
+    const requestPath = new URL(server.buildUrls(session, ["a1"])[0].url).pathname;
+    const source = new PassThrough();
+    const res = Object.assign(new PassThrough(), {
+      setHeader: vi.fn(),
+      writeHead: vi.fn(),
+    });
+    source.on("error", () => {}); // Keep the synthetic error inside the test even with the old handler.
+    res.on("error", () => {});
+    const createStream = vi.spyOn(fs, "createReadStream").mockReturnValueOnce(source as unknown as fs.ReadStream);
+    try {
+      Reflect.get(server, "handle").call(server, { url: requestPath, headers: { range } }, res);
+      source.destroy(new Error("synthetic media read failure"));
+      expect(await waitForClose(res)).toBe("closed");
+      expect(res.destroyed).toBe(true);
+      expect(source.destroyed).toBe(true);
+    } finally {
+      createStream.mockRestore();
+    }
+  });
+
+  it.each([undefined, "bytes=0-"])("releases the real read stream when the client disconnects mid-body (range %s)", async (range) => {
+    // 真 socket + 真文件:稀疏大文件保证客户端读到首块就断开时服务端还没发完(200 走整文件流,206 走 Range 流)
+    fs.truncateSync(filePath, 64 * 1024 * 1024);
+    const session = server.createSession();
+    session.register("a1", filePath);
+    const requestPath = new URL(server.buildUrls(session, ["a1"])[0].url).pathname;
+    const realCreateReadStream = fs.createReadStream;
+    let opened: fs.ReadStream | undefined;
+    const createStream = vi.spyOn(fs, "createReadStream").mockImplementation(((...args: unknown[]) => {
+      opened = (realCreateReadStream as (...inner: unknown[]) => fs.ReadStream)(...args);
+      return opened;
+    }) as unknown as typeof fs.createReadStream);
+    try {
+      await new Promise<void>((resolve) => {
+        const req = http.request(
+          { host: "127.0.0.1", port: server.port, path: requestPath, headers: range ? { range } : {} },
+          (message) => {
+            message.on("error", () => {});
+            message.once("data", () => {
+              message.destroy();
+              resolve();
+            });
+          },
+        );
+        req.on("error", () => {});
+        req.end();
+      });
+      expect(opened).toBeDefined();
+      expect(await waitForClose(opened!)).toBe("closed");
+    } finally {
+      createStream.mockRestore();
+    }
+  });
+
+  it("does not open a read stream for HEAD requests", async () => {
+    const session = server.createSession();
+    session.register("a1", filePath);
+    const createStream = vi.spyOn(fs, "createReadStream");
+    try {
+      const full = await request(server.port, `/${session.token}/a1`, { method: "HEAD" });
+      const part = await request(server.port, `/${session.token}/a1`, { method: "HEAD", range: "bytes=0-4" });
+      expect(createStream).not.toHaveBeenCalled();
+      expect([full.status, part.status]).toEqual([200, 206]);
+      expect(part.headers["content-range"]).toBe(`bytes 0-4/${payload.length}`);
+      expect([full.body.length, part.body.length]).toEqual([0, 0]);
+    } finally {
+      createStream.mockRestore();
+    }
+  });
+
+  it("streams a multi-chunk file byte-identically on full GET and Range 206", async () => {
+    // 3 MiB+123 字节(64 KiB 一块=49 块,末块不满),每 4 KiB 写入自身偏移:截断/错位/错序都比对得出
+    const big = Buffer.alloc(3 * 1024 * 1024 + 123);
+    for (let offset = 0; offset + 4 <= big.length; offset += 4096) big.writeUInt32BE(offset, offset);
+    fs.writeFileSync(filePath, big);
+    const session = server.createSession();
+    session.register("a1", filePath);
+    const full = await request(server.port, `/${session.token}/a1`);
+    expect(full.status).toBe(200);
+    expect(full.headers["content-length"]).toBe(String(big.length));
+    expect(full.body.equals(big)).toBe(true);
+    const part = await request(server.port, `/${session.token}/a1`, { range: "bytes=1000000-2999999" });
+    expect(part.status).toBe(206);
+    expect(part.headers["content-range"]).toBe(`bytes 1000000-2999999/${big.length}`);
+    expect(part.body.equals(big.subarray(1000000, 3000000))).toBe(true);
   });
 });

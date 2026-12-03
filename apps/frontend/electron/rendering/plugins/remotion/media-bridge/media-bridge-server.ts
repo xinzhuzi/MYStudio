@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import { AddressInfo } from "node:net";
+import { pipeline } from "node:stream";
 import { MediaBridgeSession, createSessionToken } from "./media-bridge-session";
 import { resolveContentType } from "./media-content-type";
 
@@ -215,7 +216,7 @@ export class MediaBridgeServer {
         return;
       }
       res.writeHead(206);
-      fs.createReadStream(absolutePath, { start: range.start, end: range.end }).pipe(res);
+      pipeline(fs.createReadStream(absolutePath, { start: range.start, end: range.end }), res, () => {});
       return;
     }
 
@@ -225,6 +226,6 @@ export class MediaBridgeServer {
       return;
     }
     res.writeHead(200);
-    fs.createReadStream(absolutePath).pipe(res);
+    pipeline(fs.createReadStream(absolutePath), res, () => {});
   }
 }
