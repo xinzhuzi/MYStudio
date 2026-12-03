@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/12-03-canvas-bridge-followups/research/source-excerpts-1203.md", "reason": "真源原文摘录:第三期收尾件 §2–§3、§10、§12 与 r5 真机读数;需求里每个前值的出处"}
+{"file": ".trellis/tasks/12-03-canvas-bridge-followups/research/code-locations-1203.md", "reason": "现码落点(路径:行)与今日核对:动作消费链、付费钩在途锁、媒体桥关服、画布取件重试、日志去向;评审之后已变的四处;量法建议"}
+{"file": ".trellis/tasks/12-03-canvas-bridge-followups/research/r5-findings-triage.md", "reason": "收尾件 §10/§12 遗留项逐条归属:哪些进本任务、哪些已绿、哪些交主会话;防漏"}
+{"file": "docs/engineering/TESTING_ENTRYPOINTS.md", "reason": "按改动类型选最小相关检查的入口表(需求档「验证口径」的机器例部分)"}
+{"file": ".trellis/spec/guides/live-store-no-direct-write-guide.md", "reason": "真机验收要起应用:存盘只经 App 写、IP/MA 禁直写、快照三道锁、盘不在不许写存盘"}
