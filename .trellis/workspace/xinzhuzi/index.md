@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 162
+- **Total Sessions**: 163
 - **Last Active**: 2026-12-03
 <!-- @@@/auto:current-status -->
 
@@ -22,7 +22,7 @@
 | `journal-1104-h3-4k-tessera.md` | ~64 | Archived |
 | `journal-1104-h3-multisample-shootout.md` | ~63 | Archived |
 | `journal-1104-h3-multisample-shoutout.md` | ~10 | Archived |
-| `journal-3.md` | ~829 | Active |
+| `journal-3.md` | ~868 | Active |
 | `journal-2.md` | ~1987 | Archived |
 | `journal-1.md` | ~1997 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -34,6 +34,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 163 | 2026-12-03 | 第一章成片线相关任务归档:分镜收尾老账四件(11-25-ch001-closeout-regen-thumb-video)按证据收口归档 | `cce47d24d` | `main` |
 | 162 | 2026-12-03 | 第一章成片役补检与二次收口:剩余件清理、归档上级战役与单镜音频参考两个任务 | `5837c4257` | `main` |
 | 161 | 2026-12-03 | 第一章成片役收官:S05–S07 同场一致性修复验收通过、役毕清理、任务归档 | `9ff5b22a7` | `main` |
 | 160 | 2026-12-03 | 成片役后续收口(1202-1203):四问题排查归档 + 第 6 项替代验证补做 + 断臂散修正视图 A 路入库 | `36713b127` | `main` |

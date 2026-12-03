@@ -827,3 +827,42 @@ IP/MA 成为只进不退 git 仓,私有远端 zhuhaichenjin/MA;7 段首推 56,61
 ### Next Steps
 
 - 候窗:缩略图同步链修复的 Windows 装机;音频参考驱动开关装机面(Mac 未亲验/Win 未验)
+
+
+## Session 163: 第一章成片线相关任务归档:分镜收尾老账四件(11-25-ch001-closeout-regen-thumb-video)按证据收口归档
+<!-- trellis-session: v=2 fp=5bb22204d5725381 -->
+
+**Date**: 2026-12-03
+**Task**: 第一章成片线相关任务归档:分镜收尾老账四件(11-25-ch001-closeout-regen-thumb-video)按证据收口归档
+**Branch**: `main`
+
+### Summary
+
+用户令「相关做完的内容，就给我归档吧」:活动列表里与首章这条线相关的只剩 11-25-ch001-closeout-regen-thumb-video。33 个未勾步骤逐个对证据后归档(25 行补勾、8 行没做保持未勾标候令);修复面在 HEAD、装机包实物 12/12;视频段 1128 已移交 11-28 战役做完;数据家零写。
+
+### Main Changes
+
+- 归档任务 11-25-ch001-closeout-regen-thumb-video → archive/2026-12;提交 cce47d24d 共 20 件:任务档 15 件入库(research 下 3 个脚本按口径不入库)、指向旧路径的 23 处引用随迁 13 件(含 11-28 战役档三件、11-16 prd 回链、对齐脚本头注契约出处)
+- implement.md 33 个未勾步骤对证据:15 步当时做过而正文漏勾、6 步(Task 10 视频试发与批量)1128 移交 11-28-ch001-video-campaign 后做完、4 步做过但没按原步全过、8 行没做保持未勾并标候令;prd AC11/AC12 带移交与时长容差注,新增「收官」节与 implement.md「收官台账」;归档预检 research/archive_precheck_20261203.md
+- 记忆:战役档 ch001-closeout-four-items-1125 退役到 memory-backup-1201/retired-1203-ch001/,两条耐久教训并入 standard-wording-no-dialect 与 installed-app-copy-lag-verify-after-swap,终态指针并入 h3-video-line-current;入链 3 处改指;索引断链 0
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `cce47d24d` | docs(trellis): 归档 11-25-ch001-closeout-regen-thumb-video——分镜收尾老账四件任务(R1–R8/AC1–AC12 闭合:单姿判据/丢槽即拒发/磁贴名单源/同名覆盖=476e5b10 在 HEAD、装机包实物 12/12;R2 节点面被 1128 首章恢复与重出取代;R6 副本 299 个已删;R8 视频段 1128 移交 11-28 战役做完并经用户 1203 验收,AC11/AC12 时长容差按其帧数判据裁定结案);implement.md 33 个未勾步骤对证据后 25 行补勾、8 行保持未勾标候令(AC13 两项真应用人审等);归档预检 archive_precheck_20261203.md;指向活动区旧路径的 23 处引用随迁(含 11-28 战役档三件、11-16 prd 回链、对齐脚本头注契约出处);research 脚本 3 件按口径不入库(1203) |
+
+### Testing
+
+- [OK] task.py validate 归档前后各退出 0;campaign_closeout_audit:①任务档对拍=候令 8(合法悬置) ②工作树红=并行会话在途件(78 件) ③④绿
+- [OK] 归档日读数:七处修复在 HEAD 逐个在位;装机包 12-03 12:01 实物核对 12/12(asar_check_1126.py);verify:installed 两向哈希/手册树/工作台页 EQUAL(冒烟子步被守卫拒跑,总退出 1);复刻件自检 31/31;会话存储测试 14/14;lint:scripts 退出 0;后检 --all=3/19(16 镜只败在时长 ≤0.1 秒容差,分辨率/音轨 19/19);诊断日志显示修复装机后真应用内没跑过重出路径
+- [OK] 路径随迁复扫:旧前缀只剩不改类 10 件 23 处;今日归档四档相对链接断链 0;detect-changes 报 PARTIAL=唯一代码改动是脚本头注一行、无符号受影响(已看 diff 并核该文件符号在索引里);提交走私有索引、钩子未绕过,首轮被他会话在途 TS 测试件打红、19:05 重提过
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 候令:AC13 两项真应用人审(App 内对 S08 重出本镜画面、挂空白图重出看报错)与晏燎镜黑边对照,要用户在应用里看
+- 候令:test:all 整门全绿;三条规范要不要写回 .trellis/spec;push 按用户令(本地未推送 6 笔)
