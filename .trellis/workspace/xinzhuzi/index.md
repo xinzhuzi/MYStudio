@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 164
+- **Total Sessions**: 165
 - **Last Active**: 2026-12-03
 <!-- @@@/auto:current-status -->
 
@@ -22,7 +22,7 @@
 | `journal-1104-h3-4k-tessera.md` | ~64 | Archived |
 | `journal-1104-h3-multisample-shootout.md` | ~63 | Archived |
 | `journal-1104-h3-multisample-shoutout.md` | ~10 | Archived |
-| `journal-3.md` | ~906 | Active |
+| `journal-3.md` | ~947 | Active |
 | `journal-2.md` | ~1987 | Archived |
 | `journal-1.md` | ~1997 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -34,6 +34,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 165 | 2026-12-03 | 首章成片线归档后补检:Windows 装机包实核、规范旧路径、数据家备份同步、记忆索引瘦身 | `a91322bb6` | `main` |
 | 164 | 2026-12-03 | 分镜收尾老账四件归档后的逐条过审:8 行候令与另三档 2 条候窗全部结案 | `1cc5f7ab8` | `main` |
 | 163 | 2026-12-03 | 第一章成片线相关任务归档:分镜收尾老账四件(11-25-ch001-closeout-regen-thumb-video)按证据收口归档 | `cce47d24d` | `main` |
 | 162 | 2026-12-03 | 第一章成片役补检与二次收口:剩余件清理、归档上级战役与单镜音频参考两个任务 | `5837c4257` | `main` |

@@ -904,3 +904,44 @@ IP/MA 成为只进不退 git 仓,私有远端 zhuhaichenjin/MA;7 段首推 56,61
 ### Next Steps
 
 - 仍候发布窗口(非本会话):缩略图修复 edef4f1a2 的 Windows 装机,装完由当轮会话核包内版本
+
+
+## Session 165: 首章成片线归档后补检:Windows 装机包实核、规范旧路径、数据家备份同步、记忆索引瘦身
+<!-- trellis-session: v=2 fp=494950a8991bd9a3 -->
+
+**Date**: 2026-12-03
+**Task**: 首章成片线归档后补检:Windows 装机包实核、规范旧路径、数据家备份同步、记忆索引瘦身
+**Branch**: `main`
+
+### Summary
+
+用户问「还有其他问题吗」后逐面复查:四个归档档 validate 与清账审计全过、存盘 12404/12404 一致、成片与字幕哈希不变。查出并处理:Windows 装机包已带两项修复(两条候窗在包内版本层结案)、单镜音频参考档 AC7 重复行自纠、规范文件 4 处旧路径、数据家备份落后 1169 件(已推)、记忆索引超出加载上限(已瘦身)。
+
+### Main Changes
+
+- Windows 装机包只读实核(另一会话 19:52 经 deploy-dual 装的新包,sha256 65162628…):缩略图修复 edef4f1a2 独有标志 previewVersion 两包各 5 处(修复前源码 0 处)、「音频参考驱动」开关文案两包各 6 处;两档预检候窗项结案,成片役 prd 末条补勾;界面层无人眼看过(用户已裁定不专门验)
+- 自纠:单镜音频参考档 prd 的 AC7 归档补勾时写成两行(一行已勾带注、一行未勾),已并回一行并放回 AC6 之后;清账审计只对拍 implement.md,所以补勾验收条后要另数编号连续无重复
+- 规范文件指向已归档任务的旧路径 4 处改为归档路径:storyboard-video-review-gate.md 1 处(当天归档漏迁)、comfyui-integration.md 3 处(更早归档留下);两件都是未入库的本地件,原件备份在数据家 fix-1201/workspace-audit-1203/spec-pointer-fix-1203/
+- 数据家备份:ma_git_sync.py plan 闸门全过后 push,提交 d4a12a52880a(1169 件:删 341/改 9/新增 823,约 75 MB),远端指针已核验
+- 记忆索引:27,499→24,245 字符。已载不入的尾部 12 行与已载入区 3 行役毕战役原文移 archive-campaigns-index.md(A/B 节);含规则的两行(脏树打包前查启动即执行代码、质量门含发版阶段)挪回「基建/环境事实」节末;此前两份索引都没链的 14 档逐字列进 C 节;记忆卫生规补「加载器另有按字符计的体积上限」更正;备份 memory-backup-1203/MEMORY.{before,after}-slim-1203pm.md
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a91322bb6` | docs(trellis): 首章线归档档补检记账——Windows 装机包内版本实核(缩略图修复 previewVersion 两包各 5 处、音频参考驱动开关各 6 处),两档候窗项结案并勾掉;单镜音频参考档 AC7 重复行并回一行;补检读数入 11-25 预检(1203) |
+
+### Testing
+
+- [OK] 四档 task.py validate 全过;campaign_closeout_audit 四档退出 0;store_snapshot_guard audit 12404/12404 一致;成片 c0de2baf… 与字幕 28243b07… 哈希不变
+- [OK] 记忆索引校验:行集合与链接多重集前后一致、主索引与役毕索引断链 0、孤儿档 0、字符数 24,245 ≤ 24,400
+- [OK] 数据家对存盘零写;Windows 只读(未动任何文件、未起停任何进程)
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- spec/frontend/state-management.md 还有 3 处指向已归档任务的旧路径(10-20-trellis-audit-remediation 2 处、11-26-novel-script-data-alignment 1 处):该文件 1203 20:51 有别的会话在写,未动;待其收笔后按 archive/2026-10、archive/2026-11 路径随迁
+- 记忆索引仍有 9 条规则类条目在役毕索引里载不入(清单见 memory-hygiene-protocol.md 1203 晚节):要让它们回主索引只能逐行重写,月度体检(≈1212)请用户定
