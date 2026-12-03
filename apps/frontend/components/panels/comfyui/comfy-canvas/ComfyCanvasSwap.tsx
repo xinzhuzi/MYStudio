@@ -12,9 +12,19 @@
  * 09-11 用户裁定(沉浸延伸):工作流画布阶段与大模型模块同享沉浸布局,
  * 状态与切换入口已全部归悬浮球——头部标题条(含分镜画布返回)整块退役,
  * 画布即全部;离开画布=悬浮球面板阶段直达。
+ *
+ * 1203 成片役后续·问题③:画布**未运行**的占位页(引擎未起/未装/远端未就绪等)补一个
+ * 「返回」钮(onExitCanvas,可选)——占位页上没有可操作的东西,只靠悬浮球出不去是用户
+ * 实报的毛病。运行态不显示(「画布即全部」不变);不传回调=零变化(大模型模块不经本槽位)。
  */
 
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { ComfyCanvasStudio } from "./ComfyCanvasStudio";
+
+/** 返回钮的防闪延时(毫秒):「未运行」持续这么久才出钮(缘由见组件内注释)。 */
+export const CANVAS_EXIT_SHOW_DELAY_MS = 400;
 
 export function ComfyCanvasSwap({
   autoOpenOverview = false,
@@ -23,6 +33,7 @@ export function ComfyCanvasSwap({
   stageFlowNodes,
   onCanvasRunningChange,
   h3AudioRefDrive,
+  onExitCanvas,
 }: {
   /** 工作流阶段(分镜制作)专用:进入即自动打开本章分镜总览 */
   autoOpenOverview?: boolean;
@@ -69,10 +80,45 @@ export function ComfyCanvasSwap({
   h3AudioRefDrive?: boolean;
   /** 1125 章验收横幅联动:画布就绪态上抛(透传 ComfyCanvasStudio) */
   onCanvasRunningChange?: (running: boolean) => void;
+  /** 1203 问题③:画布未运行的占位页上「返回」钮的回调(去向由宿主定;不传=不渲染该钮) */
+  onExitCanvas?: () => void;
 } = {}) {
+  // 运行态经 ComfyCanvasStudio 既有的 onCanvasRunningChange 得知(挂载首拍即回调)。
+  // 防闪:画布组件挂载时引擎状态还没取到,这一拍报的是「未运行」,状态回来才改口——
+  // 引擎在跑时返回钮会先闪一下。所以「未运行」要持续一小段才出钮,中途改口就不出。
+  const [canvasRunning, setCanvasRunning] = useState<boolean | null>(null);
+  const [exitVisible, setExitVisible] = useState(false);
+  useEffect(() => {
+    if (!onExitCanvas || canvasRunning !== false) {
+      setExitVisible(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setExitVisible(true), CANVAS_EXIT_SHOW_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [canvasRunning, onExitCanvas]);
+  const hostRunningChangeRef = useRef(onCanvasRunningChange);
+  hostRunningChangeRef.current = onCanvasRunningChange;
+  const handleRunningChange = useCallback((running: boolean) => {
+    setCanvasRunning(running);
+    hostRunningChangeRef.current?.(running);
+  }, []);
   return (
-    <div className="flex h-full w-full min-h-0 min-w-0 flex-col" data-comfy-swap="comfy">
-      <ComfyCanvasStudio autoOpenOverview={autoOpenOverview} myScope={myScope} sidebarActions={sidebarActions} stageFlowNodes={stageFlowNodes} onCanvasRunningChange={onCanvasRunningChange} h3AudioRefDrive={h3AudioRefDrive} />
+    <div className="relative flex h-full w-full min-h-0 min-w-0 flex-col" data-comfy-swap="comfy">
+      {exitVisible ? (
+        // 左上角下移一行:让开窗口交通灯(macOS 左上三钮;Windows 三钮在右上)
+        <Button
+          size="sm"
+          variant="ghost"
+          data-comfy-canvas-exit
+          aria-label="返回上一阶段"
+          className="absolute left-3 top-10 z-20"
+          onClick={onExitCanvas}
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          返回
+        </Button>
+      ) : null}
+      <ComfyCanvasStudio autoOpenOverview={autoOpenOverview} myScope={myScope} sidebarActions={sidebarActions} stageFlowNodes={stageFlowNodes} onCanvasRunningChange={onExitCanvas ? handleRunningChange : onCanvasRunningChange} h3AudioRefDrive={h3AudioRefDrive} />
     </div>
   );
 }

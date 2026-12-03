@@ -7,6 +7,7 @@ import { WorkbenchTab } from "./WorkbenchTab";
 import { ScriptAssetManagementTab } from "./ScriptAssetManagementTab";
 import { ComfyCanvasSwap } from "../comfyui/comfy-canvas/ComfyCanvasSwap";
 import { useStudioViewModel } from "./useStudioViewModel";
+import { useCanvasStageExit } from "./workflow-stage/useCanvasStageExit";
 import { useEffect, useMemo, useState } from "react";
 import { useEditingStore } from "@/stores/editing/editing-store";
 import { toast } from "sonner";
@@ -36,6 +37,9 @@ import { runCanvasStageDocSave, runCanvasStoryboardReview } from "./canvas-stage
 
 export function StudioView() {
   const viewModel = useStudioViewModel();
+  // 1203 成片役后续·问题③:画布占位页(引擎未起等)的返回入口——回上一个非画布阶段;
+  // 手册门禁没过时回「风格与导演」(门禁只放行它,保证出得去)。去向判据在 useCanvasStageExit。
+  const exitCanvasStage = useCanvasStageExit(viewModel.activeWorkflowTab, viewModel.handleStageChange);
   // 第四期 P5a:onEditingUpdated → rehydrate 订阅迁到宿主侧常驻(原在
   // NativeRemotionStudioHost.tsx:42-48,只随旧页 Studio 区块挂载)——画布内
   // Remotion Studio(P5a)编辑后,宿主在此常驻重水合,面板在哪个 tab 都同步。
@@ -525,7 +529,7 @@ export function StudioView() {
                     warning),信息不丢;组件本体已删(ChapterAcceptanceBanner)。 */}
                 {/* 09-10 用户裁定:进入工作流阶段即展示本章分镜总览(分镜内容优先);
                     09-11 补裁定:漫影侧栏按模块分内容,工作流模块默认「分镜」页签 */}
-                <ComfyCanvasSwap autoOpenOverview myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} h3AudioRefDrive={h3AudioRefDrive} />
+                <ComfyCanvasSwap autoOpenOverview myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} h3AudioRefDrive={h3AudioRefDrive} onExitCanvas={exitCanvasStage} />
               </div>
             </TabsContent>
 
@@ -534,7 +538,7 @@ export function StudioView() {
               className="m-0 min-h-0 flex-1"
             >
               {/* 分镜画布(资产/单镜图编辑)=分镜生产语境,漫影侧栏默认「分镜」页签 */}
-              <ComfyCanvasSwap myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} h3AudioRefDrive={h3AudioRefDrive} />
+              <ComfyCanvasSwap myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} h3AudioRefDrive={h3AudioRefDrive} onExitCanvas={exitCanvasStage} />
             </TabsContent>
 
             <TabsContent value="workbench" className="m-0">
