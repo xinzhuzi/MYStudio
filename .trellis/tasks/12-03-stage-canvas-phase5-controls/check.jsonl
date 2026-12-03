@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/12-03-stage-canvas-phase5-controls/research/control-inventory-1203.md", "reason": "验收对照基线:每条验收的前值都在 §15(七节点常驻键数 2/3/2/3/7/8/4、停止键 2、行内小钮每镜 1、侧栏键 3、速查卡自动浮、ComfyCanvasStudio.tsx 797 行)"}
+{"file": ".trellis/tasks/12-03-stage-canvas-phase5-controls/research/naming-and-copy-draft.md", "reason": "命名对照初稿与处置表更新稿:AC-13/14/16 逐条核对用的清单;§5 是用户裁定后的回写处,核对以回写后的定值为准"}
+{"file": ".trellis/spec/guides/verification-loop-guide.md", "reason": "六道门的顺序语义与验证报告格式;本地绿不等于装机验收,装机面单列"}
+{"file": ".trellis/spec/frontend/storyboard-image-review-gate.md", "reason": "人审硬门的单一真源:AC-20「不放松、不新增人审写入口」的判据"}
+{"file": ".trellis/spec/frontend/design-spec.md", "reason": "App 侧统一视觉规范与 design-lint 规则:画布外勾选框迁走、App 页签改名等界面改动的核对线"}
