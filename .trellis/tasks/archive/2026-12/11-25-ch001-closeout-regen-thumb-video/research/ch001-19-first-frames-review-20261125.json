@@ -1,0 +1,185 @@
+{
+  "created_local": "2026-11-25 19:06:33",
+  "purpose": "human first-frame review; does not indicate approval",
+  "source_directory": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001",
+  "source_count": 19,
+  "contact_sheet": ".trellis/tasks/archive/2026-12/11-25-ch001-closeout-regen-thumb-video/research/ch001-19-first-frames_thumb.png",
+  "contact_sheet_size_bytes": 638359,
+  "contact_sheet_dimensions": [
+    754,
+    697
+  ],
+  "frames": [
+    {
+      "shot": "S01",
+      "filename": "S01-lens-v3.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S01-lens-v3.png",
+      "width": 3829,
+      "height": 2154,
+      "sha256": "1d71f774fbde30c2c1b45d44e40ad6ba21529b06e4e6d95f742c2d4dd51eebed",
+      "mtime_epoch": 1795139222.3835373
+    },
+    {
+      "shot": "S02",
+      "filename": "S02-lens-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S02-lens-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "7d2374078f2886f0a76e311136e81faef5936587369821a7de7bcbaaded685ce",
+      "mtime_epoch": 1795240570.860802
+    },
+    {
+      "shot": "S03",
+      "filename": "S03-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S03-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "42146484cdf731f4d55d3315e0e5efa9b035fffd52f6bbbb039ffd30b0b6bbb4",
+      "mtime_epoch": 1795545894.591715
+    },
+    {
+      "shot": "S04",
+      "filename": "S04-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S04-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "d42c15b414af3df9ad3217db4c96fa3d1cd75b29d22f8b291a1272a7ff7a7dfe",
+      "mtime_epoch": 1795511888.5825431
+    },
+    {
+      "shot": "S05",
+      "filename": "S05-lens-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S05-lens-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "91db0d3c9ecc7b4ea695f8a4e8dece49cd055184181ae2255d2dd2c7282419d2",
+      "mtime_epoch": 1795423092.1844592
+    },
+    {
+      "shot": "S06",
+      "filename": "S06-lens-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S06-lens-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "072cf5390a7c132b9c4bb4c95b8dedccc6054d155f4f6509d2c214b2101fe668",
+      "mtime_epoch": 1795422581.520655
+    },
+    {
+      "shot": "S07",
+      "filename": "S07-lens-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S07-lens-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "9f108605ab4af3fe24254d8cb18c2597d7bd6ccec8f59bc569967e1b2e948466",
+      "mtime_epoch": 1795407869.6674132
+    },
+    {
+      "shot": "S08",
+      "filename": "S08-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S08-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "14688417f113d89d41205ed771abab24160b24e39f2aef05c547145dc03c7bde",
+      "mtime_epoch": 1795474926.5286922
+    },
+    {
+      "shot": "S09",
+      "filename": "S09-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S09-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "be461d2ce0d8e3a3d5a06a40103069c9c91c2bb690ca4724bfbaa143ef7a8cd4",
+      "mtime_epoch": 1795546416.778504
+    },
+    {
+      "shot": "S10",
+      "filename": "S10-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S10-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "88c3aa4fc82beafc5dbc51c38b3986498f31f925a1edda975785abbed5c1b1f9",
+      "mtime_epoch": 1795479304.5538812
+    },
+    {
+      "shot": "S11",
+      "filename": "S11-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S11-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "a58f352e8606b2b8d7b0dfaf875435f7a00300c0c5214e3e21c3251f2d21e7b8",
+      "mtime_epoch": 1795552742.0250652
+    },
+    {
+      "shot": "S12",
+      "filename": "S12-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S12-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "f5b96dbb866d7182bbcd30a47325b8b3b3e80bd14e9d3adb01f119d4005c2299",
+      "mtime_epoch": 1795577481.1257567
+    },
+    {
+      "shot": "S13",
+      "filename": "S13-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S13-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "07a2bb72a6aa21bfabe770bf8c614a7e1269fc5ef07242bb553f3613ff7f9582",
+      "mtime_epoch": 1795574656.2764423
+    },
+    {
+      "shot": "S14",
+      "filename": "S14-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S14-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "becfa2e53439edd9a19d49bfed5d6249e1258a5f2792e52f87630989ba5b3706",
+      "mtime_epoch": 1795568900.7531295
+    },
+    {
+      "shot": "S15",
+      "filename": "S15-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S15-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "5b9ea99fc9901b8ab273cf9932c9787a7fb65b23a4d1e3abfacef1263601eb1a",
+      "mtime_epoch": 1795577481.7782135
+    },
+    {
+      "shot": "S16",
+      "filename": "S16-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S16-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "126785880ffe0ce99925e659b1f26f4df7b5f7b92c070321bd772d89442f96b3",
+      "mtime_epoch": 1795495579.1174862
+    },
+    {
+      "shot": "S17",
+      "filename": "S17-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S17-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "7b047e1436e5924dffd9c8000ade23d67662a9e9dcf44f39b5b240cdcae77769",
+      "mtime_epoch": 1795476804.8809662
+    },
+    {
+      "shot": "S18",
+      "filename": "S18-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S18-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "49ccfc7db91b198ae2d6905c0eba813fc7666254a336f33438942ce231c92bce",
+      "mtime_epoch": 1795480881.2485905
+    },
+    {
+      "shot": "S19",
+      "filename": "S19-dugu-final.png",
+      "path": "/Users/zhengbingjin/Project/IP/MA/workflow-images/chapter-001/S19-dugu-final.png",
+      "width": 2048,
+      "height": 1152,
+      "sha256": "795b1a38c46f746c37aa7294da9f8c8f86fccdf9ab1dc079683c2978df8d7425",
+      "mtime_epoch": 1795481403.437508
+    }
+  ]
+}

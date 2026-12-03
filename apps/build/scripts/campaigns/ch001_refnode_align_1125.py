@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""ch001 参考节点对齐(R2)——一次性运维脚本(契约:.trellis/tasks/11-25-ch001-closeout-regen-thumb-video/design.md §3.5)。
+"""ch001 参考节点对齐(R2)——一次性运维脚本(契约:.trellis/tasks/archive/2026-12/11-25-ch001-closeout-regen-thumb-video/design.md §3.5)。
 
 用途(做四件事):
   1. 取图:从引擎输入目录取回背面单格(GET /view,build_opener(ProxyHandler({})) 绕本机代理,

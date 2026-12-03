@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/backend/comfyui-integration.md", "reason": "ComfyUI 集成契约:确认口径 fail closed、不假成功;R5 上传读回校验必须守它"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端契约测试与禁用模式:uploads.py 改动与 test_uploads.py 新用例"}
+{"file": ".trellis/spec/backend/error-handling.md", "reason": "EngineOpError 与大白话错误约定:同名覆盖失败要报中文原因"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端静态/单元/冒烟验证约定:裁切判据与拒发的单测"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "共享契约与运行时校验:singlePoseCropRectVertical 返回类型改三态"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "单一真源:磁贴预览名单源函数、文件名标记复用 classifyAssetImageName 的表"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "跨层契约:前端→sidecar→引擎三层的覆盖字段与错误回传"}
+{"file": ".trellis/spec/guides/agent-execution-discipline-guide.md", "reason": "并行派发与路径限定提交纪律"}
+{"file": "docs/engineering/TESTING_ENTRYPOINTS.md", "reason": "按改动类型该跑的测试入口(前端/Python 域)"}
+{"file": ".trellis/tasks/archive/2026-12/11-25-ch001-closeout-regen-thumb-video/research/evidence-1125.md", "reason": "四件老账的事实、行号、复现命令、影响面;实现前必读"}

@@ -39,7 +39,7 @@
 - `.trellis/spec/guides/live-store-no-direct-write-guide.md`:每次写存盘前重读第三节与第六节。
 - `.trellis/spec/guides/development-quality-discipline-guide.md`。
 - 出图提示词写法:`apps/frontend/assets/studio-manuals/art_skills/daojie_ink_guofeng/art_prompt/art_subject_ten_types.md`;错题:`docs/错题集/作图错题集.md`、`docs/错题集/12-毁风格词错题集.md`。
-- 视频段契约:`.trellis/tasks/11-25-ch001-closeout-regen-thumb-video/design.md` §3.7;人审入口与发车入口在同任务 implement.md 的「Task 10」与「复查记录二」(该文件 857 行,只读这两节)。
+- 视频段契约:`.trellis/tasks/archive/2026-12/11-25-ch001-closeout-regen-thumb-video/design.md` §3.7;人审入口与发车入口在同任务 implement.md 的「Task 10」与「复查记录二」(该文件 857 行,只读这两节)。
 - 工具:design 3.8 的清单。
 
 ### 验收对照(每条验收标准对应的验证)
