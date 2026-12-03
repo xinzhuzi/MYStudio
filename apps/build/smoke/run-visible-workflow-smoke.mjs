@@ -1,11 +1,13 @@
 import { spawn, spawnSync } from "node:child_process";
 import {
+  closeSync,
   copyFileSync,
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -3115,6 +3117,15 @@ if (runRealProject) {
   }
 }
 
+// 1203 成片役后续(问题②取证缺口):应用的 stdout/stderr 原先随 stdio:"ignore" 全丢——渲染进程
+// OOM 原文(<--- Near heap limit ---> / V8 javascript OOM)只在 stderr 里,崩完只剩诊断日志一行
+// "Renderer process gone"。落到 <用户数据目录>/logs/app-stdio.log:真项目跑里非 KEEP 场随克隆
+// logs/ 一起留证到 <报告>.logs/,KEEP 场留在克隆里。文件描述符直接交给子进程、不读管道(无背压;
+// 可见模式故意留开的 App 在脚本退出后照常能写),spawn 完父进程关掉自己的副本。
+const appStdioLog = resolve(userDataDir, "logs", "app-stdio.log");
+mkdirSync(dirname(appStdioLog), { recursive: true });
+const appStdioFd = openSync(appStdioLog, "a");
+
 const child = spawn(
   appBin,
   [`--remote-debugging-port=${debugPort}`, `--user-data-dir=${userDataDir}`],
@@ -3122,9 +3133,11 @@ const child = spawn(
     cwd: process.cwd(),
     detached: true,
     env: childEnv,
-    stdio: "ignore",
+    stdio: ["ignore", appStdioFd, appStdioFd],
   },
 );
+closeSync(appStdioFd);
+console.log(`[${runMode}-run] app stdio → ${appStdioLog}`);
 // 登记本跑自起的 App:出口钩子据此判断克隆是否仍被占用,信号出口据此先收它再退。
 spawnedSmokeApp = child;
 let runPassed = false;
@@ -3155,6 +3168,7 @@ try {
     mode: runMode,
     appBin,
     userDataDir,
+    appStdioLog,
     debugPort,
     runRealProject,
     runChapterAutoVideo,
@@ -3373,6 +3387,7 @@ try {
         : "isolated-smoke-project",
       appBin,
       userDataDir,
+      appStdioLog,
       debugPort,
       runRealProject,
       runChapterAutoVideo,

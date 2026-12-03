@@ -1351,3 +1351,109 @@ test("1129 行为:SingletonLock 的 PID 解析与进程表解析(真 fs / 纯函
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("1203 源码契约:App 的 stdout/stderr 落到 <用户数据目录>/logs/app-stdio.log——描述符交子进程、spawn 后父进程关副本、报告记路径(渲染进程 OOM 原文只在 stderr,此前整串 ignore 全丢)", () => {
+  const source = withoutCommentLines(smokeSource);
+  const spawnAt = source.indexOf("const child = spawn(");
+  assert.notEqual(spawnAt, -1, `${SMOKE_SCRIPT} 缺 App spawn`);
+  const spawnBlock = source.slice(spawnAt, source.indexOf("spawnedSmokeApp = child;", spawnAt));
+  // 只钉可观察的边界(路径、顺序、谁交给谁),变量改名不该让契约变红
+  const pathDecl = source.match(
+    /(?:const|let)\s+([\w$]+)\s*=\s*resolve\(\s*userDataDir\s*,\s*"logs"\s*,\s*"app-stdio\.log"\s*\)\s*;/,
+  );
+  assert.ok(
+    pathDecl,
+    "日志路径=<用户数据目录>/logs/app-stdio.log(真项目非 KEEP 场随克隆 logs/ 留证到 <报告>.logs/)",
+  );
+  assert.ok(
+    new RegExp(`mkdirSync\\(dirname\\(${pathDecl[1]}\\),\\s*\\{\\s*recursive:\\s*true\\s*\\}\\)\\s*;`).test(source),
+    "logs/ 不存在时先建目录",
+  );
+  const openDecl = source.match(/(?:const|let)\s+([\w$]+)\s*=\s*openSync\(\s*([\w$]+)\s*,\s*"a"\s*\)\s*;/);
+  assert.ok(openDecl && openDecl[2] === pathDecl[1], "以追加方式打开的就是那份日志");
+  const closeAt = source.indexOf(`closeSync(${openDecl[1]});`);
+  assert.notEqual(closeAt, -1, "spawn 后父进程关自己的描述符副本");
+  // 顺序 open → spawn → closeSync:先关再 spawn=子进程拿到的是已关闭的描述符
+  assert.ok(openDecl.index < spawnAt && spawnAt < closeAt, "顺序须为 open → spawn → closeSync");
+  assert.ok(
+    new RegExp(`stdio:\\s*\\[\\s*"ignore"\\s*,\\s*${openDecl[1]}\\s*,\\s*${openDecl[1]}\\s*\\]`).test(spawnBlock),
+    'stdin 仍 ignore,stdout/stderr 同指一个日志文件描述符;改回整串 "ignore" 即丢崩溃原文',
+  );
+  // 每份报告都带得上日志路径:摊开的那份基础报告里有,或自己列。抛错路径的报告不带
+  // 基础报告——跑挂时正是最需要这份日志的场合
+  const reportCalls = [...source.matchAll(/writeVisibleRunReport\(\{/g)];
+  assert.ok(reportCalls.length >= 2, "至少有成/败两处报告调用");
+  for (const [index, call] of reportCalls.entries()) {
+    const head = source.slice(call.index, call.index + 400);
+    const spread = head.match(/\.\.\.([\w$]+)/);
+    const spreadCarriesPath = spread !== null
+      && new RegExp(`const\\s+${spread[1]}\\s*=\\s*\\{[\\s\\S]{0,400}?\\n\\s+appStdioLog\\s*,?\\s*\\n`).test(source);
+    assert.ok(
+      spreadCarriesPath || /\n\s+appStdioLog\s*,?\s*\n/.test(head),
+      `第 ${index + 1} 处报告须带 appStdioLog 路径`,
+    );
+  }
+});
+
+// 行为例:同一机制真跑一遍——描述符交给子进程、父进程立刻关自己的副本后,子进程的
+// stdout 与 stderr 仍都落进那个文件(不读管道、父进程不在场也照写)。
+test("1203 行为例:stdio [ignore, fd, fd] + 父进程关副本 → 子进程 stdout/stderr 都落到日志文件", async () => {
+  const { spawn } = await import("node:child_process");
+  const { openSync, closeSync, readFileSync } = await import("node:fs");
+  const root = mkdtempSync(join(tmpdir(), "smoke-stdio-contract-"));
+  try {
+    const logPath = join(root, "logs", "app-stdio.log");
+    mkdirSync(dirname(logPath), { recursive: true });
+    const fd = openSync(logPath, "a");
+    const child = spawn(process.execPath, ["-e", "console.log('to-stdout'); console.error('to-stderr');"], {
+      stdio: ["ignore", fd, fd],
+    });
+    closeSync(fd);
+    const exitCode = await new Promise((resolveExit, reject) => {
+      child.once("error", reject);
+      child.once("exit", (code) => resolveExit(code));
+    });
+    assert.equal(exitCode, 0, "子进程正常退出");
+    const log = readFileSync(logPath, "utf8");
+    assert.ok(log.includes("to-stdout"), "stdout 落进文件");
+    assert.ok(log.includes("to-stderr"), "stderr 落进文件");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// 行为例(续):与可见模式冒烟同一种收场——父进程把描述符交出去之后自己先退(不等孙进程),
+// 孙进程晚些时候的 stdout/stderr 照常落进那个文件;孙进程的输出通道是从它父进程继承来的。
+test("1203 行为例:父进程交出描述符后先退,孙进程晚些时候的 stdout/stderr 仍落到日志文件", async () => {
+  const { spawn } = await import("node:child_process");
+  const { openSync, closeSync, readFileSync } = await import("node:fs");
+  const root = mkdtempSync(join(tmpdir(), "smoke-stdio-contract-"));
+  try {
+    const logPath = join(root, "logs", "app-stdio.log");
+    mkdirSync(dirname(logPath), { recursive: true });
+    const fd = openSync(logPath, "a");
+    const parentScript = [
+      "const { spawn } = require('node:child_process');",
+      "const grandchild = spawn(process.execPath, ['-e', \"setTimeout(() => { console.log('late-stdout'); console.error('late-stderr'); }, 300);\"], { stdio: ['ignore', 1, 2] });",
+      "grandchild.unref();",
+      "process.exit(0);",
+    ].join("\n");
+    const parent = spawn(process.execPath, ["-e", parentScript], { stdio: ["ignore", fd, fd] });
+    closeSync(fd);
+    const exitCode = await new Promise((resolveExit, reject) => {
+      parent.once("error", reject);
+      parent.once("exit", (code) => resolveExit(code));
+    });
+    assert.equal(exitCode, 0, "父进程先退且正常退出");
+    // 父进程已经不在:孙进程 300ms 后才写,轮询等它落盘
+    let log = "";
+    for (let attempt = 0; attempt < 40 && !(log.includes("late-stdout") && log.includes("late-stderr")); attempt += 1) {
+      await new Promise((wait) => setTimeout(wait, 100));
+      log = readFileSync(logPath, "utf8");
+    }
+    assert.ok(log.includes("late-stdout"), "父进程退了,孙进程 stdout 照样落进文件");
+    assert.ok(log.includes("late-stderr"), "父进程退了,孙进程 stderr 照样落进文件");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
