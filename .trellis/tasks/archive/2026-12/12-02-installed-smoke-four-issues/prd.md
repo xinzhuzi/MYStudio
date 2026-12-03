@@ -350,7 +350,7 @@
 
 | # | 用户原话 | 含义 | 落在哪 |
 | --- | --- | --- | --- |
-| 1 | 「1: 现在的正式片更好!」 | **S03 音色听判**:现在的正式片更好 → 单镜音频参考的候选**不提升**;候选留在 `/Users/zhengbingjin/Project/IP/MA/three-artifacts/refaudio-1130/candidates/`,不删 | 本档记档。对应任务档 `.trellis/tasks/11-30-single-shot-ref-audio`(别的会话在办,不改它的 `prd.md`/`task.json`) |
+| 1 | 「1: 现在的正式片更好!」 | **S03 音色听判**:现在的正式片更好 → 单镜音频参考的候选**不提升**;候选留在 `/Users/zhengbingjin/Project/IP/MA/three-artifacts/refaudio-1130/candidates/`,不删 | 本档记档。对应任务档 `.trellis/tasks/archive/2026-12/11-30-single-shot-ref-audio`(别的会话在办,不改它的 `prd.md`/`task.json`) |
 | 2 | 「2 不动」 | **S09、S10 画面里的假字**:不动 | 本档记档 |
 | 3 | 「3 第四期工作台 不用你管」 | **第四期工作台导出验收**:不在本次范围,不碰 | 本档记档 |
 | 4 | 「4 全按建议」 | **第三期九裁点 U-P1–U-P9**:全部按其 `prd.md` 裁点表「建议」列执行 | `/Users/zhengbingjin/Project/Github/MYStudio/.trellis/tasks/12-01-stage-canvas-phase3-migration/decisions-1202.md`(新建件;该任务 `prd.md`/`task.json` 有别的会话未提交的改动,不改。回填时现读〔回填亲核〕:该裁定件已被别的会话随提交 `500c94d01` 入库,盘上内容未变) |
@@ -477,7 +477,7 @@
 
 - **只查不改产品代码**(用户第 5 项裁定)。四件事的产出是原因、修法建议、归属;不动任何 `.ts`/`.tsx`/`.py`/`.mjs` 产品件与测试件。
 - **不改第三期任务档**:`/Users/zhengbingjin/Project/Github/MYStudio/.trellis/tasks/12-01-stage-canvas-phase3-migration/prd.md`、`task.json`(别的会话有未提交改动)——裁定只记在同目录新建的 `decisions-1202.md`。
-- **不改 S03 任务档**:`/Users/zhengbingjin/Project/Github/MYStudio/.trellis/tasks/11-30-single-shot-ref-audio/` 的 `prd.md`、`task.json`(别的会话在办)。
+- **不改 S03 任务档**:`/Users/zhengbingjin/Project/Github/MYStudio/.trellis/tasks/archive/2026-12/11-30-single-shot-ref-audio/` 的 `prd.md`、`task.json`(别的会话在办)。
 - 不写 `/Users/zhengbingjin/Project/IP/MA/store`(生产存盘);不动 `IP/MA/workflow-images` 与素材库里的在役件。
 - 不删任何东西(含 S03 候选两件)。
 - 起应用只用冒烟克隆加 `MYSTUDIO_SMOKE_BACKGROUND=1` 后台模式;不在生产数据目录上起应用;17001 有人监听就不起克隆应用。

@@ -8,7 +8,7 @@
 
 | 项 | 用户裁定 | 落在哪 |
 | --- | --- | --- |
-| 1 S03 音色听判 | 现在的正式片更好 → 候选不提升、不删 | W1 记档(候选留在 `/Users/zhengbingjin/Project/IP/MA/three-artifacts/refaudio-1130/candidates/`,亲核两件:`s03-refaudio-cand1.mp4` 31562490 字节、`s19-refaudio-neg1.mp4` 15255698 字节;任务档 `.trellis/tasks/11-30-single-shot-ref-audio` 的 prd.md/task.json 不碰) |
+| 1 S03 音色听判 | 现在的正式片更好 → 候选不提升、不删 | W1 记档(候选留在 `/Users/zhengbingjin/Project/IP/MA/three-artifacts/refaudio-1130/candidates/`,亲核两件:`s03-refaudio-cand1.mp4` 31562490 字节、`s19-refaudio-neg1.mp4` 15255698 字节;任务档 `.trellis/tasks/archive/2026-12/11-30-single-shot-ref-audio` 的 prd.md/task.json 不碰) |
 | 2 S09、S10 假字 | 不动 | W1 记档 |
 | 3 第四期工作台导出验收 | 不在范围 | W1 记档「不碰」 |
 | 4 第三期 U-P1–U-P9 | 全按建议 | W1:第三期任务目录新建裁定件 + 新任务 prd 留指针 |

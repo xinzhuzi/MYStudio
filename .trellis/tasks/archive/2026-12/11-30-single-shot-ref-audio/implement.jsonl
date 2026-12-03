@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/archive/2026-12/11-30-single-shot-ref-audio/design.md", "reason": "节点接线契约/动态注入决策/实弹方案"}
+{"file": ".trellis/spec/guides/verification-loop-guide.md", "reason": "六相验证循环与 VERIFICATION REPORT 口径"}
+{"file": ".trellis/spec/guides/live-store-no-direct-write-guide.md", "reason": "store 禁直写红线(候选制不落存盘)"}
+{"file": ".claude/knowledge/search-sop.md", "reason": "GitNexus 索引刷新与检索 SOP"}
+{"file": ".trellis/tasks/archive/2026-12/11-30-single-shot-ref-audio/implement.md", "reason": "实施顺序与验证命令"}

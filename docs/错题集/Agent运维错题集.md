@@ -416,7 +416,7 @@
 
 - **错在哪**:视频门规范 Known boundary 写台词门工具「位置见父任务 12-01-ch001-issues-rootfix 台账」,评审实测父任务目录 `rg f14` 零命中——指针落空,照它找工具的人白找一轮。
 - **错因**:起草时只给了间接引用,没把指针当成「必须可解析的真实路径」来验;spec 入库前没跑锚点断言。
-- **正解**:①规范/文档里的位置指针恒写真实路径(目录+文件名+范例件名),不写「见某处」;②带锚点的规范入库前跑一次锚点断言(python assert 五节锚点齐,视频门规范已立此例,复跑 spec-ok;本条指针已改写为 `.trellis/tasks/11-30-single-shot-ref-audio/research/` 真实位置)。
+- **正解**:①规范/文档里的位置指针恒写真实路径(目录+文件名+范例件名),不写「见某处」;②带锚点的规范入库前跑一次锚点断言(python assert 五节锚点齐,视频门规范已立此例,复跑 spec-ok;本条指针已改写为 `.trellis/tasks/archive/2026-12/11-30-single-shot-ref-audio/research/` 真实位置)。
 - **出处**:任务 12-01-video-review-gate research/pitfalls-1201.md(spec 指针落空条);`.trellis/spec/frontend/storyboard-video-review-gate.md` Known boundary 1。
 
 ### SRC-23 门类判定只防「工具不在/调用抛」,没防「成功应答缺字段」:probeVideo 成功但无 frameCount 时帧数项静默跳过,status 照判 passed〔1201〕
@@ -659,6 +659,13 @@
 - **错因**:①入口批处理 `echo EXIT=%ERRORLEVEL%>>"日志"` 里数字紧贴 `>>`,cmd 把它当句柄号——这一行永远写不进日志(返回码是 0 还是 7 都一样,`EXIT=` 被打到屏幕上)。模板是照 12-02 存档原件复原的,原件同款写法(那晚的日志里也没有 EXIT 行),而脚本按预演批处理(数字后有空格)的格式假设它会写;「拿假 Windows 把控制流走通」只证明了轮询超时会停机,没证明标记会出现,真 Windows 上也没实弹过。②续写稿改了「输出去哪」却没同步改判据;工具参数凭印象写,没对着上一次成功调用的参数表或源码签名抄。三处同根:先写了预期,没对着实物输出核。
 - **正解**:①轮询一个结束标记之前,先在真机上证明这个标记真会被写出来(最省的办法:用只含那一行的小批处理跑一次看日志;本例红绿小实验 `fix-1201/tools/wincompose/exitline-test-1203/run.out`,1 分钟定谳);批处理里重定向符号前留空格,或写成 `>>"日志" echo EXIT=%ERRORLEVEL%`。②长轮询加「完成旁证」:计划任务 state 回到 Ready、python 进程数回落到基线、产物文件 mtime/字节已变=已结束,就该转入核对,不必等满超时。③续写稿里凡改了数据流(重定向、换变量)的地方,判据同处改;判成败优先读工具自己落的文件(STATUS、日志),不读经过管道的 stdout。
 - **出处**:会话 1203 12:0x–13:1x;`IP/MA/backups/store/ch001-video-campaign-1128/fix-1201/wincompose-121323/official/{run.log,offstat-last.txt,offhash-check.txt,mac-replace.out}`;台账 `IP/MA/数据来源记录.md` 第二十四节;任务档 `11-30-ch001-baked-audio-subtitle-sync/prd.md`「执行记录」节。
+
+### SRC-57 单镜音频参考役四个坑:wav 以为不能走图片上传通道/引擎端口号沿抄示例/二采不重锁参考音频就丢/AudioLock 拿去喂旁白〔1130–1201〕
+
+- **错在哪**:单镜出视频接音频物料(任务 `11-30-single-shot-ref-audio`)期间四处差点走偏:①设计稿把「wav 能否上传」列成实施期风险,还备了「受控直拷引擎 input 目录」的旁路——其实 wav 走既有 `/upload/image` 通道返回 200 就能用,LoadAudio 即时收录,旁路根本用不上;②探活命令沿抄示例里的 `:17001`,探不通就往「引擎挂了」上想,那一轮的正典地址是 `192.168.0.101:17000`;③(设计期读源码查出,没犯成)`LTXVConcatAVLatent` 只在任一侧带 noise_mask 时才合成掩码,段A 出口的 latent 不带掩码,二采会对音频流重新加噪去噪——只在段A 锁一次的参考音频到 p2 就没了;④AudioLock 是精确换音,喂旁白会让画中人物跟着张嘴(S19 负对照抽帧实证)。
+- **错因**:①通道名带「image」就当成图片专用,没看引擎 `store_image_upload` 的实现(无内容类型校验,按文件名落 input 目录);②端口号当常量记,不看当时的监听——1202 又实测到现役引擎可能是应用自管的那只,只听 127.0.0.1:17000,远程要走隧道到本地 17001,同一个端口号前后两义;③④都是只看节点名、没读节点实现就下结论。
+- **正解**:①某种文件能不能走某个上传通道,用一支最小实发一次定,不凭通道名判断;②引擎地址每次按实物探:先看进程命令行的 `--listen/--port`,再分「远程直连」与「隧道本地口」两种投法,读数落任务档 research/;③跨采样段的音频锚,在每个会重新加噪的采样前各锁一次(段A 锁 2012→2032,二采再锁 3003→3043),以节点 execute 源码为准;④旁白一律走 mixed 档(视频环境声+旁白配音在上),不进 AudioLock;负对照的抽帧图留档。
+- **出处**:任务 `11-30-single-shot-ref-audio`(归档于 `.trellis/tasks/archive/2026-12/`)prd「已核实事实」第 4、6 条与 AC3/AC7,`research/t1-upload-channel-1130.md`、`research/t3-canvas-surgery-1130.md`、`research/s19neg-frames/`;提交 `f183a9cd3`;本册 1202「Windows 上现役引擎可能是应用自管的那只」一条。
 
 # 七、指针（不重复收录的相邻册）
 

@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/archive/2026-12/11-28-ch001-video-campaign/research/preaudit_corrections_1128.md", "reason": "验收要复算的数字都在这里(截断秒数、镜长、参考图上限、版本表现状)"}
+{"file": ".trellis/spec/guides/live-store-no-direct-write-guide.md", "reason": "核对写入是否合规:第三节的六步、第六节的三道锁。文件超注入上限会被截断:请自己打开读第三节(49–60 行)与第六节(87–128 行)"}
+{"file": ".trellis/spec/guides/development-quality-discipline-guide.md", "reason": "核对质量纪律:验证只看实际输出、完成被质疑时系统性补检"}
+{"file": ".trellis/tasks/11-25-ch001-closeout-regen-thumb-video/design.md", "reason": "视频门检与后检的契约来源(§3.7)。文件较长:请自己打开读 §3.7"}
+{"file": "docs/错题集/12-毁风格词错题集.md", "reason": "核对期望稿与成图时的毁风格词清单"}
