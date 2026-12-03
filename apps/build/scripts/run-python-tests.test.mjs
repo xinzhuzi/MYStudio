@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { buildDomains, missingOptionalDir } from './run-python-tests.mjs'
+import { buildDomains, missingOptionalDir, rejectAllSkipped } from './run-python-tests.mjs'
 
 const tmpRoots = []
 
@@ -20,6 +20,16 @@ function tempDir() {
 }
 
 describe('run-python-tests 可选目录域', () => {
+  it('选中域全部 skipped(零用例执行)时给出拒绝理由,与平台维度的「拒绝全 skip 判绿」对称', () => {
+    expect(rejectAllSkipped([{ name: 'trellis', status: 'skipped' }])).toContain('拒绝判绿')
+    expect(rejectAllSkipped([
+      { name: 'trellis', status: 'skipped' },
+      { name: 'engines', status: 'passed' },
+    ])).toBeNull()
+    expect(rejectAllSkipped([{ name: 'engines', status: 'failed' }])).toBeNull()
+    expect(rejectAllSkipped([])).toBeNull()
+  })
+
   it('trellis 域声明的可选目录就是它实际跑的测试目录', () => {
     const trellis = buildDomains().find((domain) => domain.name === 'trellis')
     expect(trellis.optionalDir).toBe('.trellis/scripts/tests')

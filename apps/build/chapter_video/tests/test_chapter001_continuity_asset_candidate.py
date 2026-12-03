@@ -20,7 +20,9 @@ class Chapter001ContinuityAssetCandidateTest(unittest.TestCase):
             self.plan = builder.build_review_plan()
         except FileNotFoundError as error:
             # review plan 读本机归档任务里的研究件(.trellis/tasks 不入库,1203 用户裁定);
-            # 干净克隆里整件跳过(先判再建临时目录,跳过时不留垃圾)。
+            # 干净克隆里整件跳过(先判再建临时目录,跳过时不留垃圾)。缺的不是任务档照常抛出。
+            if ".trellis/tasks" not in str(error.filename or ""):
+                raise
             self.skipTest(f"review plan 数据不在本机: {error}")
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)

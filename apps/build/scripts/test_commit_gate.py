@@ -11,6 +11,11 @@
   6. 混合(改件+git rm 删除件均列 pathspec)→ green,两件同笔入库。
   7. 子目录 cwd 调用(锁口径统一回归:ls-files 相对 cwd vs diff 全路径错位)。
 
+任务档拦截组(2026-12-03 用户裁定:.trellis/tasks 不入库):
+  8. pathspec 含未跟踪任务档 → RED、不提交、暂存保留。
+  9. 已跟踪任务档的未暂存修改被 add 暂存后 → RED(锁住 add 之后、提交前那道拦截)。
+  10. 解除跟踪的删除 → green,提交成立且本地文件保留。
+
 全部在 mktemp 临时 git repo 内进行,绝不触碰本仓工作树与暂存区。
 """
 from __future__ import annotations
@@ -130,6 +135,27 @@ class CommitGateTest(unittest.TestCase):
             self.assertIn(".trellis/tasks/demo/prd.md",
                           git(repo, "diff", "--cached", "--name-only").stdout.split(),
                           "既有暂存不得被 unstage")
+
+    def test_tracked_trellis_task_unstaged_modification_red(self):
+        """已跟踪任务档有未暂存修改并被列为 pathspec:add 会把它暂存,提交前那道拦截必须 RED(不提交)。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(Path(tmp))
+            (repo / ".gitignore").write_text(".trellis\n", encoding="utf-8")
+            self.assertEqual(git(repo, "add", "--", ".gitignore").returncode, 0)
+            self.assertEqual(git(repo, "commit", "-qm", "gitignore").returncode, 0)
+            task = repo / ".trellis" / "tasks" / "demo"
+            task.mkdir(parents=True)
+            (task / "prd.md").write_text("v1\n", encoding="utf-8")
+            self.assertEqual(git(repo, "add", "-f", "--", ".trellis/tasks/demo/prd.md").returncode, 0)
+            self.assertEqual(git(repo, "commit", "-qm", "tracked task").returncode, 0)
+            head_before = git(repo, "rev-parse", "HEAD").stdout.strip()
+            (task / "prd.md").write_text("v2\n", encoding="utf-8")  # 跑前未暂存
+
+            proc = run_gate(repo, "-m", "改任务档", "--", ".trellis/tasks/demo/prd.md")
+            self.assertNotEqual(proc.returncode, 0, "任务档的改动被 add 暂存后必须 RED")
+            self.assertIn(".trellis/tasks/demo/prd.md", proc.stdout + proc.stderr, "必须点名任务档路径")
+            self.assertEqual(git(repo, "rev-parse", "HEAD").stdout.strip(), head_before,
+                             "RED 时绝不 commit")
 
     def test_tracked_trellis_task_untracking_deletion_green(self):
         """解除跟踪(删除已跟踪的任务档)放行:任务档消失的那笔提交必须能成立。"""

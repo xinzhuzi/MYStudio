@@ -144,6 +144,14 @@ export function missingOptionalDir(domainConfig) {
   return `${domainConfig.optionalDir} 不存在(本机 Trellis 工具未随仓,任务档不入库)`;
 }
 
+// 可选目录跳过与平台跳过同理:选中的域一个都没真跑 → 返回拒绝理由(调用方抛错,exit 2),
+// 杜绝「--domain trellis 在干净克隆里零用例执行却 exit 0」的假绿;有域真跑过 → null。
+export function rejectAllSkipped(results) {
+  if (results.length === 0) return null;
+  if (results.some((item) => item.status !== "skipped")) return null;
+  return `选中域(${results.map((item) => item.name).join("|")})全部 skipped,零用例执行——拒绝判绿,请核对 --domain 或域目录`;
+}
+
 export function parseArgs(argv = []) {
   const options = { domain: null, jsonReport: false, platform: null, help: false };
   for (let i = 0; i < argv.length; i += 1) {
@@ -290,6 +298,8 @@ export function runPythonTests(options = {}) {
     console.log(`[python-tests] passed ${domainConfig.name} in ${(durationMs / 1000).toFixed(2)}s`);
     results.push(entry);
   }
+  const allSkippedReason = rejectAllSkipped(results);
+  if (allSkippedReason) throw new Error(allSkippedReason);
   const report = createReport(platform, results);
   if (jsonReport) {
     const { filePath, archivePath } = writeDurableJsonReport(REPORT_PATH, report);

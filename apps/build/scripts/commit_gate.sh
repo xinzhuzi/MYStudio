@@ -15,6 +15,8 @@
 #   ⑤ 通过=git commit -m(husky pre-commit 照常);提交后再核一笔:实际入库文件集
 #      ==对账时 staged 集(commit 窗口内被并行塞入=RED 如实报,处置由人裁定)
 #   ⑥ git show HEAD --stat 自动输出(抽验)
+# 另:.trellis/tasks/ 不入库拦截(1203 用户裁定)——跑前与 add 后、提交前各拦一次,见
+#      reject_trellis_tasks();解除跟踪的删除放行。
 # 边界:不 push;不做 GitNexus detect_changes(MCP 环节由 AI 执行,流程文档指认);
 #      退出码 0=提交成立,非 0=RED(未提交或须人工处置)。
 set -euo pipefail

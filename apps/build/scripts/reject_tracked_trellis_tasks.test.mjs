@@ -1,6 +1,7 @@
 // @vitest-environment node
 // reject_tracked_trellis_tasks.sh 的夹具自测(2026-12-03 用户裁定:.trellis 下面的任务不应该上传)。
-// 五条用例全部经命令行这一公共接口(spawnSync 起脚本)断言退出码与输出,不触达脚本内部。
+// 九条用例全部经命令行这一公共接口(spawnSync 起脚本)断言退出码与输出,不触达脚本内部
+// (放行、增改改名拦、删除放行、无 HEAD、子目录调用、裸仓库、索引损坏、非仓库)。
 // 夹具仓库与临时索引都住在临时目录里(GIT_INDEX_FILE 指向另建的索引),真实仓库的索引与对象库不被触碰。
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -124,6 +125,35 @@ describe('reject_tracked_trellis_tasks', () => {
     const result = run(sub, idx)
     expect(result.status).toBe(1)
     expect(result.stderr).toContain(TASK)
+  })
+
+  it('改名进任务档(已跟踪文件移到 .trellis/tasks/)同样拦', () => {
+    const { base, repo } = fixture()
+    const moved = '.trellis/tasks/a.txt'
+    const idx = buildIndex(base, repo, { add: [[moved, 'a\n']], remove: ['a.txt'] })
+    const result = run(repo, idx)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(moved)
+  })
+
+  it('裸仓库(有 .git、无工作树)拒绝,不静默放行', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mystudio-reject-trellis-tasks-'))
+    tmpRoots.push(base)
+    const bare = path.join(base, 'bare.git')
+    fs.mkdirSync(bare)
+    expect(git(bare, {}, 'init', '-q', '--bare').status).toBe(0)
+    const result = run(bare, path.join(base, 'index'))
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('git')
+  })
+
+  it('读不到暂存集(索引损坏)时拒绝,不被吞成放行', () => {
+    const { base, repo } = fixture()
+    const idx = path.join(base, 'corrupt-index')
+    fs.writeFileSync(idx, 'not an index file')
+    const result = run(repo, idx)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('暂存集')
   })
 
   it('不在 git 工作树内时拒绝,不静默放行', () => {

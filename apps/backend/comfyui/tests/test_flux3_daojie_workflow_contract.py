@@ -15,7 +15,9 @@ try:
     SPEC.loader.exec_module(w)
 except FileNotFoundError as error:
     # 被测脚本在导入期读取任务证据件;证据只留本机 .trellis/tasks(任务档不入库,1203
-    # 用户裁定),干净克隆里整件跳过。其余导入异常照常抛出。
+    # 用户裁定),干净克隆里整件跳过。缺的不是任务档(脚本自身路径写错等)照常抛出。
+    if '.trellis/tasks' not in str(error.filename or ''):
+        raise
     pytest.skip(f'flux3 工作流证据件不在本机: {error}', allow_module_level=True)
 
 

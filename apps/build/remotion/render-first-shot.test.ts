@@ -153,7 +153,7 @@ function validHumanApproval(): Record<string, unknown> {
 
 function validBundle(): Record<string, unknown> {
   return {
-    manifestPath: `${process.env.HOME}/Project/Github/MYStudio/apps/.cache/remotion-bundle/manifest.json`,
+    manifestPath: `${APPS_ROOT}/.cache/remotion-bundle/manifest.json`,
     manifestMtimeMs: Date.parse("2026-08-07T00:00:00.000Z"),
     schemaVersion: 2,
     templateId: "mystudio-remotion-v1",
