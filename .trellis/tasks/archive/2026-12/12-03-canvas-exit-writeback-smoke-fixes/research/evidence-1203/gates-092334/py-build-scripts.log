@@ -1,0 +1,9 @@
+
+> manying-studio@0.0.3 test:py
+> node ./build/scripts/run-python-tests.mjs --domain build_scripts
+
+[python-tests] running build_scripts: python3 -m pytest build/scripts/test_build_voice_clone_library.py build/scripts/test_daojie_ma_sync_check.py build/scripts/test_ma_git_sync.py build/scripts/test_mix_voice_audio.py build/scripts/test_commit_gate.py build/scripts/test_preflight_gate.py build/scripts/test_novel_text_audit.py build/scripts/test_novel_store_align.py build/scripts/test_novel_events_import.py build/scripts/test_novel_events_restore.py -q (cwd: apps/)
+..................................................................... [ 63%]
+........................................                                 [100%]
+109 passed, 3 subtests passed in 33.32s
+[python-tests] passed build_scripts in 33.55s

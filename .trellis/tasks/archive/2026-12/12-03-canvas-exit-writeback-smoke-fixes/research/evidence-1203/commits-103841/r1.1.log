@@ -1,0 +1,35 @@
+[commit-gate] 跑前 staged 存证:0 件(HEAD=b4817ecf4ad816824d7815ce673f1f048ef69bb2)
+[commit-gate] 对账 PASS:staged 与 pathspec 双向一致;提交(pre-commit 钩子照常)
+⚠️ GitNexus: 索引建立之后有 6 个文件变过(改 6 / 删 0 / 新增 0),这些改动不在索引里(按文件查不到或查到旧内容,改前影响分析会漏报)
+      apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs
+      apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+      apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasSwap.test.tsx
+      apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasSwap.tsx
+      apps/frontend/electron/rendering/plugins/remotion/media-bridge/media-bridge-server.test.ts
+   刷新(增量,2026-11-24 实测 37 秒;期间查询不受影响): GITNEXUS_FTS_CJK_SEGMENTATION=bigram GITNEXUS_ATOMIC_INCREMENTAL=1 node .gitnexus/run.cjs analyze --embeddings 0 --index-only
+   跑完后再跑一遍本脚本确认完整性(它认得出索引被写坏的特征)。
+   刷新进程必须带 GITNEXUS_FTS_CJK_SEGMENTATION=bigram:索引是用这个设置建的(中文关键词检索),不带的话工具会先做一次全量重建把设置翻回去。
+design-lint:1600 文件 | error 0 | warn 13
+     0E    7W  components/ui/media-preview-modal.tsx
+     0E    3W  components/ui/ab-compare.tsx
+     0E    3W  components/ui/ab-video-compare.tsx
+✅ Pre-commit passed: typecheck + lint + design-lint green
+[main 0f2a10a74] fix(studio): 画布占位页补「返回」钮——引擎未起/未装/远端未就绪时左上角可回上一个非画布阶段(去向按项目记在模块级,熬过 Layout 换分支导致的 StudioView 重挂),手册门禁没过回「风格与导演」;运行态不显示,大模型模块零变化,ComfyCanvasStudio.tsx 零改动;另起真身用例钉住 onCanvasRunningChange 信号口径(1203)
+ 6 files changed, 554 insertions(+), 13 deletions(-)
+ create mode 100644 apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+ create mode 100644 apps/frontend/components/panels/studio/workflow-stage/useCanvasStageExit.test.tsx
+ create mode 100644 apps/frontend/components/panels/studio/workflow-stage/useCanvasStageExit.ts
+[commit-gate] 提交成立(b4817ecf4ad816824d7815ce673f1f048ef69bb2 → 0f2a10a74aa83d58bbb6ce3a3fc47128cd2e1b8b);HEAD 抽验:
+commit 0f2a10a74aa83d58bbb6ce3a3fc47128cd2e1b8b
+Author: cnb <VBKsBn6cyVrALL3PgW5c5A+zhuzibaijiasheidetianxia@noreply.cnb.cool>
+Date:   Thu Dec 3 10:38:41 2026 +0800
+
+    fix(studio): 画布占位页补「返回」钮——引擎未起/未装/远端未就绪时左上角可回上一个非画布阶段(去向按项目记在模块级,熬过 Layout 换分支导致的 StudioView 重挂),手册门禁没过回「风格与导演」;运行态不显示,大模型模块零变化,ComfyCanvasStudio.tsx 零改动;另起真身用例钉住 onCanvasRunningChange 信号口径(1203)
+
+ .../ComfyCanvasStudio.running-signal.test.tsx      | 167 +++++++++++++++++++++
+ .../comfyui/comfy-canvas/ComfyCanvasSwap.test.tsx  | 122 +++++++++++++--
+ .../comfyui/comfy-canvas/ComfyCanvasSwap.tsx       |  50 +++++-
+ apps/frontend/components/panels/studio/index.tsx   |   8 +-
+ .../workflow-stage/useCanvasStageExit.test.tsx     | 160 ++++++++++++++++++++
+ .../studio/workflow-stage/useCanvasStageExit.ts    |  60 ++++++++
+ 6 files changed, 554 insertions(+), 13 deletions(-)

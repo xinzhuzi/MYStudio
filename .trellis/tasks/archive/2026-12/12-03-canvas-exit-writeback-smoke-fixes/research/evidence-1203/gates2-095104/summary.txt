@@ -1,0 +1,13 @@
+[09:51:04] ▶ test:related
+  rc=0 用时 11s
+[09:51:15] ▶ 宽域 vitest
+  rc=0 用时 10s
+[09:51:25] ▶ typecheck
+  rc=0 用时 18s
+[09:51:43] ▶ eslint 定向
+  rc=0 用时 1s
+[09:51:44] ▶ eslint 全仓(钩子同款)
+  rc=0 用时 8s
+[09:51:52] ▶ design-lint 全仓(钩子同款)
+  rc=0 用时 1s
+[09:51:53] DONE

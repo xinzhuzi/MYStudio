@@ -1,0 +1,200 @@
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/06ad147b-d0d5-47bc-b03b-8dfb51131e0b
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1792069263254_vk6r5ywjhn.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1792069263254_vk6r5ywjhn.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1792069263254_d1cztkkds0.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1792069263254_d1cztkkds0.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913124_82l73b.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913124_82l73b.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913126_cp623i.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913126_cp623i.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913119_bov9cb.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913119_bov9cb.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263265_76qw9i0ysp.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263265_76qw9i0ysp.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263275_hlmuge6egv.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263275_hlmuge6egv.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263265_waqswpqj6j.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263265_waqswpqj6j.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263277_e1l4nuhav2.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263277_e1l4nuhav2.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263270_u8nalncqc6.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263270_u8nalncqc6.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263277_8ovou33ofk.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/场景设定图/1792069263277_8ovou33ofk.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/道具设定图/1792056498408_44c34417f5c7.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/道具设定图/1792056498408_44c34417f5c7.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/道具设定图/1792056498408_c921024be949.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/道具设定图/1792056498408_c921024be949.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1792069263254_vk6r5ywjhn.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1792069263254_vk6r5ywjhn.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1792069263254_d1cztkkds0.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1792069263254_d1cztkkds0.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913124_82l73b.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913124_82l73b.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913126_cp623i.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913126_cp623i.png'
+}
+Failed to load project file: Error: ENOENT: no such file or directory, open '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913119_bov9cb.png'
+    at async open (node:internal/fs/promises:1345:25)
+    at async readFile (node:internal/fs/promises:1996:14)
+    at async respondWithFile (/Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173354:59)
+    at async /Applications/漫影工作室.app/Contents/Resources/app.asar/out/main/index.cjs:173386:11
+    at async AsyncFunction.<anonymous> (node:electron/js2c/browser_init:1:66456) {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw/projects/_p/49dce4c1-64b1-42de-85c2-9f266698aec4/store/media/ai-image/角色设定图/1791994913119_bov9cb.png'
+}

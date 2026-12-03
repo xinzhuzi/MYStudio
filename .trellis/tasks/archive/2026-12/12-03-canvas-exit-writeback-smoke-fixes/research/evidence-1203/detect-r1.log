@@ -1,0 +1,35 @@
+
+  GitNexus Detect Changes (1.6.13-rc.96)
+Changes: 6 files, 47 symbols
+Affected processes: 10
+Risk level: high
+
+Changed symbols:
+  Function toasts → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function remoteEngineMock → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function probeEngineUrlMock → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function createHttpComfyWorkflowLibraryTransport → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Property getRemoteEngine → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Property probeEngineUrl → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function storeState → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function getState → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function subscribe → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function projectState → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function getState → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function subscribe → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function getState → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function rehydrate → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+  Function stubClient → apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+... and 32 more
+
+Affected execution flows:
+  • StudioView → IsManualSkillMarkdownPath (5 steps) — changed: StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView
+  • StudioView → ListMock (5 steps) — changed: StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView
+  • StudioView → List (5 steps) — changed: StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView
+  • StudioView → List (5 steps) — changed: StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView
+  • StudioView → ResolveVisibleWorkflowStage (4 steps) — changed: StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView
+  • StudioView → UseChapterStoryboards (3 steps) — changed: StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView
+  • StudioView → Table (10 steps) — changed: StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView
+  • StudioView → ResolveAssetHomeRoot (10 steps) — changed: StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView
+  • StudioView → Resolve (9 steps) — changed: StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView
+  • StudioView → IsValidProjectId (7 steps) — changed: StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView, StudioView

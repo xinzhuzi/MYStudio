@@ -1,0 +1,38 @@
+[start] python -m image_gen.main --port 17595 pid=38471
+[out] [image-sidecar] listening on http://127.0.0.1:17595
+[out] [image-sidecar] "GET /health HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /health HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/remote HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/actions?cursor=0 HTTP/1.1" 200 -
+[out] [image-sidecar] "POST /comfy/bridge/storyboards HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/status HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/writebacks?cursor=0&include_image=1 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/remote HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/plugins HTTP/1.1" 200 -
+[out] [image-sidecar] "POST /comfy/engine/start HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/remote HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/status HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/jobs/fff54fbb2999 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/actions?cursor=0 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/status HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/actions?cursor=0 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/jobs/fff54fbb2999 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/status HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/actions?cursor=0 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /health HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/actions?cursor=0 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/remote HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/status HTTP/1.1" 200 -
+[out] [image-sidecar] "POST /comfy/bridge/storyboards HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/remote HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/writebacks?cursor=0&include_image=1 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/plugins HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/remote HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/actions?cursor=0 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/engine/status HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/actions?cursor=0 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/actions?cursor=0 HTTP/1.1" 200 -
+[out] [image-sidecar] "GET /comfy/bridge/actions?cursor=0 HTTP/1.1" 200 -
+[out] [image-sidecar] 收到退出信号,收摊:放端口 → 停引擎 → 释放锁
+[out] [image-sidecar] shutdown complete
+[exit] code=0 signal=null

@@ -1,0 +1,4 @@
+design-lint:1600 文件 | error 0 | warn 13
+     0E    7W  components/ui/media-preview-modal.tsx
+     0E    3W  components/ui/ab-compare.tsx
+     0E    3W  components/ui/ab-video-compare.tsx

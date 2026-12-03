@@ -1,0 +1,10 @@
+⚠️ GitNexus: 索引建立之后有 6 个文件变过(改 6 / 删 0 / 新增 0),这些改动不在索引里(按文件查不到或查到旧内容,改前影响分析会漏报)
+      apps/build/smoke/run-visible-workflow-smoke-clone-contract.test.mjs
+      apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.running-signal.test.tsx
+      apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasSwap.test.tsx
+      apps/frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasSwap.tsx
+      apps/frontend/electron/rendering/plugins/remotion/media-bridge/media-bridge-server.test.ts
+   刷新(增量,2026-11-24 实测 37 秒;期间查询不受影响): GITNEXUS_FTS_CJK_SEGMENTATION=bigram GITNEXUS_ATOMIC_INCREMENTAL=1 node .gitnexus/run.cjs analyze --embeddings 0 --index-only
+   跑完后再跑一遍本脚本确认完整性(它认得出索引被写坏的特征)。
+   刷新进程必须带 GITNEXUS_FTS_CJK_SEGMENTATION=bigram:索引是用这个设置建的(中文关键词检索),不带的话工具会先做一次全量重建把设置翻回去。
+freshness rc=1

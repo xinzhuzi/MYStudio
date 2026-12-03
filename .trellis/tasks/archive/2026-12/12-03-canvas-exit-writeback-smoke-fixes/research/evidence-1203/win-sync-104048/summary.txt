@@ -1,0 +1,33 @@
+[10:40:48] ── 0 前置:Mac HEAD / 远端 main ──
+[10:40:49]    mac_head=df3eba053735c0dfd05a1fbcac4dfe89bb3b3f2d
+[10:40:49]    origin/main=df3eba053735c0dfd05a1fbcac4dfe89bb3b3f2d
+[10:40:49] ── 1 前置:Windows 状态(应用在不在驾 / 引擎忙不忙 / 仓库)──
+[10:40:49]    win 应用进程数=0
+[10:40:50]    引擎队列 running/pending=0 0
+   500c94d01
+   1
+[10:40:50] ── 2 deploy-dual.sh --skip-mac --skip-push(只装 Windows;那边拉取→构建→停引擎→装机→同步节点与数据→重启引擎→冒烟→桌面拉起应用)──
+[10:43:20]    deploy-dual rc=0
+[deploy-dual 10:40:56] ✅ git pull 后 Win HEAD==Mac HEAD(df3eba053735c0dfd05a1fbcac4dfe89bb3b3f2d)
+[deploy-dual 10:42:49] ✅ Windows 构建成功(110s)
+[deploy-dual 10:42:55] ✅ robocopy 安装成功(exit=3)
+[deploy-dual 10:42:56] ✅ Win 侧 reseed marker 已落: MARKER_OK files=878 tree=d0e7fbbb540a
+[deploy-dual 10:42:57] ✅ my-nodes 已同步到引擎 custom_nodes(exit=3)
+[deploy-dual 10:42:57] ⚠️  my-nodes 引擎侧残留：额外文件数：2
+[deploy-dual 10:42:57] ✅ 道劫数据四件已同步到引擎家 daojie-data(DAOJIE_DATA_SYNCED=0)
+[deploy-dual 10:43:18] ✅ 引擎已就绪(15s)
+[deploy-dual 10:43:18] ✅ 引擎在跑 "comfyui_version": "0.46.3"
+[deploy-dual 10:43:18] ✅ MyQi21SpeedSelect 节点在册
+[deploy-dual 10:43:19] ✅ KSampler 节点在册(cfg4 混动臂依赖)
+[deploy-dual 10:43:19] ✅ Windows 侧令牌已同步到 comfyui 家 remote-image-token.txt(远端代理凭据链最先读它)
+[deploy-dual 10:43:20] ✅ MYStudio 已桌面会话拉起(/IT 用户可见;先杀后拉=单实例)
+[10:43:20] ── 3 部署后核对 ──
+[10:43:21]    win_head=df3eba053735c0dfd05a1fbcac4dfe89bb3b3f2d (== Mac HEAD)
+built  0F9D49567A77AA41EFD0B299BE1D6004E13BD2AC5601E488AFED97730578C2BE
+installed 0F9D49567A77AA41EFD0B299BE1D6004E13BD2AC5601E488AFED97730578C2BE
+   engine "comfyui_version": "0.46.3"
+[10:43:30]    win 应用进程数(B8 桌面拉起后;Electron 多进程,≥1 即在)=3
+[10:43:30] ── 4 清本次部署垫片(E:\IP\tmp 三件,ASCII 名);清前把 Windows 构建日志取回留证 ──
+[10:43:30]    Windows 构建日志取回 0 行 → /Users/zhengbingjin/Project/Github/MYStudio/.tmp/canvas-exit-fixes-1203/win-sync-104048/win-build.log;BUILD_OK=0
+   SHIMS_CLEARED
+[10:43:30] DONE 证据=/Users/zhengbingjin/Project/Github/MYStudio/.tmp/canvas-exit-fixes-1203/win-sync-104048

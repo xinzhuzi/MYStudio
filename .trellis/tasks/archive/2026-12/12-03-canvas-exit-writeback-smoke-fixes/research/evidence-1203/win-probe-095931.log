@@ -1,0 +1,20 @@
+=== 1 SSH ===
+SSH_OK
+=== 2 Win 应用进程数(应为 0;非 0=应用在驾,部署会先杀它) ===
+0
+=== 3 引擎队列(running / pending) ===
+running=0 pending=0
+=== 4 Win 仓库:分支 / HEAD / 脏件数 ===
+main
+500c94d01
+12-02_21:17
+1
+=== 4b Win 脏件清单(前 15) ===
+?? apps/backend/comfyui/my_nodes/web/workbench/assets/index-oZLToRu2.mjs
+=== 5 上次部署垫片残留 / 是否有构建在跑 ===
+deploy-dual-build.done 12-02 21:53 11
+deploy-dual-build.log 12-02 21:53 1799
+building=0
+=== 6 引擎进程(端口 17000 的 python)数 ===
+engine_procs=2
+09:59:34

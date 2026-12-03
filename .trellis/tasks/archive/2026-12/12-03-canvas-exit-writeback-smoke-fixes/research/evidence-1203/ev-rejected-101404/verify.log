@@ -1,0 +1,17 @@
+[10:14:04] ==== 驳回行读数开始;克隆=/var/folders/1k/2665d1ms78vgwtdwp5166gww0000gn/T/mystudio-project-workflow-run-C21Muw 证据=/Users/zhengbingjin/Project/Github/MYStudio/.tmp/canvas-exit-fixes-1203/ev-rejected-101404 ====
+[10:14:05] ── 起应用(后台模式)──
+[10:14:07] ── 进项目 ──
+[10:14:07]    真鼠标点[项目名 道劫] (272.6640625,670.5) ← .dashboard-project-card h3
+[10:14:09]    真鼠标点[显示侧栏] (94,20) ← button[aria-label="显示侧栏"]
+[10:14:10]    真鼠标点[MY 工作流] (27.5,192.25) ← button.studio-nav-button
+[10:14:12]    真鼠标点[悬浮球] (1352,852) ← [data-workflow-orb]
+[10:14:13]    真鼠标点[阶段 workbench] (1228,707.5) ← [data-orb-stage-item="workbench"]
+[10:14:13] ── 读数:待审区 ──
+[10:14:14]    驳回行出现? rc=0 {"t":"2026-12-03T02:14:14.103Z","cmd":"waitdom","found":"[data-video-rejected-row]","nodeId":62,"ms":5,"sent":{"DOM":2,"Input":0}}
+[10:14:14]    驳回行条数: {"t":"2026-12-03T02:14:14.233Z","cmd":"qa","css":"[data-video-rejected-row]","count":1,"nodeIds":[62],"sent":{"DOM":2,"Input":0}}
+[10:14:14]    驳回行 outerHTML: {"t":"2026-12-03T02:14:14.363Z","cmd":"html","css":"[data-video-rejected-row]","count":1,"html":["<div class=\"flex items-center gap-2 text-xs text-muted-foreground\" data-video-rejected-row=\"h3-sb-chapter-001-008-fix-rejected\"><span>S08</span><span>已驳回</span><span>原因:真机验证夹具:驳回行应显示镜号 S08</span></div>"],"sent":{"DOM":3,"Input":0}}
+[10:14:14]    待审计数标记: {"t":"2026-12-03T02:14:14.489Z","cmd":"qa","css":"[data-testid=\"video-pending-count\"]","count":1,"nodeIds":[64],"sent":{"DOM":2,"Input":0}}
+[10:14:14]    待审计数: {"t":"2026-12-03T02:14:14.614Z","cmd":"html","css":"[data-testid=\"video-pending-count\"]","count":1,"html":["<span class=\"text-muted-foreground\" data-testid=\"video-pending-count\">1</span>"],"sent":{"DOM":3,"Input":0}}
+[10:14:15]    截图 10-workbench-rejected-row.png rc=0
+[10:14:18] 已结束克隆主进程 38426
+[10:14:18] ==== 驳回行读数结束 ====

@@ -1,0 +1,53 @@
+[deploy-dual 10:40:50] 双机打包覆盖安装流水线启动
+[deploy-dual 10:40:50] ⏭️  跳过 Mac (--skip-mac)
+[deploy-dual 10:40:50] ════ Phase B: Windows 远程构建+安装+smoke ════
+[deploy-dual 10:40:50] Pulling latest on Windows...
+ create mode 100644 apps/frontend/components/panels/studio/workflow-stage/useCanvasStageExit.test.tsx
+ create mode 100644 apps/frontend/components/panels/studio/workflow-stage/useCanvasStageExit.ts
+[deploy-dual 10:40:56] ✅ git pull 后 Win HEAD==Mac HEAD(df3eba053735c0dfd05a1fbcac4dfe89bb3b3f2d)
+[deploy-dual 10:40:56] Building Windows app...
+[deploy-dual 10:40:56]  构建已后台启动(WMI 域),轮询完成(最长 20 分钟;首次 Windows 构建含下载)...
+[deploy-dual 10:41:58]  ...等待中 60s
+[deploy-dual 10:42:49] ✅ Windows 构建成功(110s)
+[deploy-dual 10:42:49] Stopping engine...
+[deploy-dual 10:42:52]   killed PID 40872
+[deploy-dual 10:42:53]   killed PID 43356
+[deploy-dual 10:42:55] Installing (robocopy /MIR)...
+[deploy-dual 10:42:55] ✅ robocopy 安装成功(exit=3)
+[deploy-dual 10:42:55] Dropping studio-skills reseed marker on Windows...
+[deploy-dual 10:42:56] ✅ Win 侧 reseed marker 已落: MARKER_OK files=878 tree=d0e7fbbb540a
+[deploy-dual 10:42:56] Syncing my-nodes to engine...
+[deploy-dual 10:42:57] ✅ my-nodes 已同步到引擎 custom_nodes(exit=3)
+[deploy-dual 10:42:57] ⚠️  my-nodes 引擎侧残留：额外文件数：2
+  web\workbench\assets\index-Cwj6X7Fe.mjs
+  web\workbench\assets\index-HhyZ7X0b.css
+[deploy-dual 10:42:57] Syncing daojie-data (4 files) to engine home...
+[deploy-dual 10:42:57] ✅ 道劫数据四件已同步到引擎家 daojie-data(DAOJIE_DATA_SYNCED=0)
+[deploy-dual 10:42:57] Starting engine...
+�ɹ�: �������� "EngineDurable"��
+[deploy-dual 10:42:58]  等待引擎启动(重试探测,最长 120s)...
+[deploy-dual 10:43:18] ✅ 引擎已就绪(15s)
+[deploy-dual 10:43:18] Running engine smoke...
+[deploy-dual 10:43:18] ✅ 引擎在跑 "comfyui_version": "0.46.3"
+[deploy-dual 10:43:18] ✅ MyQi21SpeedSelect 节点在册
+[deploy-dual 10:43:19] ✅ KSampler 节点在册(cfg4 混动臂依赖)
+[deploy-dual 10:43:19] Syncing remote sidecar token (B7)...
+[deploy-dual 10:43:19] ✅ Windows 侧令牌已同步到 comfyui 家 remote-image-token.txt(远端代理凭据链最先读它)
+[deploy-dual 10:43:19] Launching MYStudio (B8)...
+�ɹ�: �ɹ������ƻ����� "StartMYStudio"��
+�ɹ�: �������� "StartMYStudio"��
+[deploy-dual 10:43:20] ✅ MYStudio 已桌面会话拉起(/IT 用户可见;先杀后拉=单实例)
+[deploy-dual 10:43:20] ════ Phase C: 双机状态汇报 ════
+
+┌──────────────────────────────────────────────┐
+│           双机部署状态                        │
+├───────────┬──────────────────────────────────┤
+│ Mac       │ df3eba053 fix(smoke): 工作流冒烟把应用 stdout/stderr 落到 <用户数据目录>/logs/app-stdio.log——描述符交子进程、父进程关副本,渲染进程 OOM 原文不再随 stdio:ignore 全丢;成/败报告都记路径(1203)
+│ Windows   │ df3eba053 fix(smoke): 工作流冒烟把应用 stdout/stderr 落到 <用户数据目录>/logs/app-stdio.log——描述符交子进程、父进程关副本,渲染进程 OOM 原文不再随 stdio:ignore 全丢;成/败报告都记路径(1203)
+│ Win 引擎  │ "comfyui_version": "0.46.3"
+│ Mac App   │ 已安装+smoke 绿
+│ Win App   │ 已安装(robocopy /MIR)
+│ Win Nodes │ my-nodes 已同步
+└───────────┴──────────────────────────────────┘
+
+[deploy-dual 10:43:20] 🎉 双机部署完成
