@@ -11,7 +11,12 @@ import pytest
 ROOT=Path(__file__).resolve().parents[4]
 SPEC=importlib.util.spec_from_file_location('flux_workflow',ROOT/'apps/build/scripts/flux3_daojie_workflow.py')
 w=importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(w)
+try:
+    SPEC.loader.exec_module(w)
+except FileNotFoundError as error:
+    # 被测脚本在导入期读取任务证据件;证据只留本机 .trellis/tasks(任务档不入库,1203
+    # 用户裁定),干净克隆里整件跳过。其余导入异常照常抛出。
+    pytest.skip(f'flux3 工作流证据件不在本机: {error}', allow_module_level=True)
 
 
 # Original byte anchors remain distinct from the exact 1127 note-only variants.

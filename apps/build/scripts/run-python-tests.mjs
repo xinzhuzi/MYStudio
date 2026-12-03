@@ -118,6 +118,8 @@ export function buildDomains() {
     {
       // trellis 域 args 向上寻不到 apps/pytest.ini(S1 已知边界),rootdir 不为 apps;
       // 显式 -o cache_dir(绝对路径)兜底,cache 收敛 apps/output/.pytest_cache。
+      // 这套测试随本机 Trellis 工具走(.trellis 不入库,1203 用户裁定):干净克隆里目录不在,
+      // 整域按 skipped 入报告、不拦门。
       name: "trellis",
       cwd: repoRoot,
       executable: "python3",
@@ -130,8 +132,16 @@ export function buildDomains() {
         `cache_dir=${resolve(appsRoot, "output/.pytest_cache")}`,
       ],
       platforms: ["darwin", "linux"],
+      optionalDir: ".trellis/scripts/tests",
     },
   ];
+}
+
+// 可选目录域:目录不在就整域 skipped(不拦门)。返回跳过原因;目录在或域未声明 → null。
+export function missingOptionalDir(domainConfig) {
+  if (!domainConfig.optionalDir) return null;
+  if (existsSync(resolve(domainConfig.cwd, domainConfig.optionalDir))) return null;
+  return `${domainConfig.optionalDir} 不存在(本机 Trellis 工具未随仓,任务档不入库)`;
 }
 
 export function parseArgs(argv = []) {
@@ -227,6 +237,12 @@ export function runPythonTests(options = {}) {
       const reason = `${domainConfig.name} 不在 ${platform} 平台表(允许:${domainConfig.platforms.join("/")})`;
       results.push({ ...common, status: "skipped", durationMs: 0, exitCode: null, reason });
       console.log(`[python-tests] skipped ${domainConfig.name}: ${reason}`);
+      continue;
+    }
+    const optionalReason = missingOptionalDir(domainConfig);
+    if (optionalReason) {
+      results.push({ ...common, status: "skipped", durationMs: 0, exitCode: null, reason: optionalReason });
+      console.log(`[python-tests] skipped ${domainConfig.name}: ${optionalReason}`);
       continue;
     }
     if (domainConfig.requiredFiles) {

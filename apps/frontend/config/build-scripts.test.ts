@@ -94,13 +94,15 @@ describe("desktop build scripts", () => {
     const exitAt = source.indexOf("process.exit(2);", gate);
     expect(exitAt).toBeGreaterThan(gate);
     expect(exitAt).toBeLessThan(firstImport);
-    // 规范门不再引用本探针
-    const spec = readBuildFile("../.trellis/spec/frontend/quality-guidelines.md");
-    // 规范正文不再把本探针列为待执行命令(退役说明段里的反引号提及不算)
-    expect(spec).not.toMatch(/node \.\/build\/smoke\/measure-workflow-zoom-performance\.mjs/);
-    expect(spec).toContain("apps/build/packaging/build-mac.sh");
-    expect(spec).toContain("npm run verify:installed");
-    expect(spec).toContain("smoke:workflow:background:project");
+    // 规范门不再引用本探针(.trellis/spec 不入库;干净克隆里没有规范文件时这半段不判)
+    if (existsSync(resolve(appsRoot, "../.trellis/spec/frontend/quality-guidelines.md"))) {
+      const spec = readBuildFile("../.trellis/spec/frontend/quality-guidelines.md");
+      // 规范正文不再把本探针列为待执行命令(退役说明段里的反引号提及不算)
+      expect(spec).not.toMatch(/node \.\/build\/smoke\/measure-workflow-zoom-performance\.mjs/);
+      expect(spec).toContain("apps/build/packaging/build-mac.sh");
+      expect(spec).toContain("npm run verify:installed");
+      expect(spec).toContain("smoke:workflow:background:project");
+    }
   });
 
 

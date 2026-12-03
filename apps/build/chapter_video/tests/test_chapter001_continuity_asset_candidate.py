@@ -16,9 +16,14 @@ from apps.build.chapter_video.pipeline import gongbi_v2 as v2
 
 class Chapter001ContinuityAssetCandidateTest(unittest.TestCase):
     def setUp(self) -> None:
+        try:
+            self.plan = builder.build_review_plan()
+        except FileNotFoundError as error:
+            # review plan 读本机归档任务里的研究件(.trellis/tasks 不入库,1203 用户裁定);
+            # 干净克隆里整件跳过(先判再建临时目录,跳过时不留垃圾)。
+            self.skipTest(f"review plan 数据不在本机: {error}")
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
-        self.plan = builder.build_review_plan()
         # 归档 plan 的 referencePath 指向已安装应用 userData 里的生产参考图(绝对路径);
         # 生产资产可能已被清理/未生成,缺失时重定向到临时占位 PNG(真 PNG + 重算 SHA),
         # 使测试自包含——契约校验(存在/绝对路径/PNG/SHA 一致)语义不变。

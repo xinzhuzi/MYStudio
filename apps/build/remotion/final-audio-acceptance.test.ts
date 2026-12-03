@@ -126,8 +126,10 @@ describe("forward integration ordering (source contract; never import executable
     expect(s.slice(audio, s.indexOf("const sha256", audio))).toContain("renderSettings: plan.renderSettings");
     expect(s.slice(probe, s.indexOf("const sha256", probe))).not.toContain(".catch(");
   });
-  it("awaits source-plan targets before every staging/succeeded/publish operation", () => {
-    const s = fs.readFileSync(new URL("../scripts/campaigns/storyboard_1027/publish_chapter_slot.ts", import.meta.url), "utf8");
+  // 战役脚本目录被 .gitignore 挡、这一件未入库;干净克隆里没有它时跳过(上面已入库的流水线入口照判)。
+  const slotPublishScript = new URL("../scripts/campaigns/storyboard_1027/publish_chapter_slot.ts", import.meta.url);
+  it.skipIf(!fs.existsSync(slotPublishScript))("awaits source-plan targets before every staging/succeeded/publish operation", () => {
+    const s = fs.readFileSync(slotPublishScript, "utf8");
     const audio = s.indexOf("await acceptFinalAudio({");
     expect(audio).toBeGreaterThan(s.indexOf('fs.readFileSync(SRC_PLAN, "utf8")'));
     expect(s.slice(audio, s.indexOf("// staging", audio))).toContain("filePath: SRC_MP4");

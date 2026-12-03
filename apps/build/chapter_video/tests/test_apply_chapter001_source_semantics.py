@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 # 任务目录归档后移入 .trellis/tasks/archive/<年-月>/;两个位置都兼容。
@@ -15,6 +17,9 @@ RENDERER_PATH = (
     (_ACTIVE_RESEARCH if _ACTIVE_RESEARCH.is_dir() else _ARCHIVED_RESEARCH)
     / "render_chapter001_semantic_storyboard_draft.py"
 )
+# 渲染脚本只留本机 .trellis/tasks(任务档不入库,1203 用户裁定);干净克隆里整件跳过。
+if not RENDERER_PATH.is_file():
+    pytest.skip(f"chapter001 语义渲染脚本不在本机: {RENDERER_PATH}", allow_module_level=True)
 SPEC = importlib.util.spec_from_file_location("chapter001_semantic_renderer", RENDERER_PATH)
 assert SPEC and SPEC.loader
 renderer = importlib.util.module_from_spec(SPEC)

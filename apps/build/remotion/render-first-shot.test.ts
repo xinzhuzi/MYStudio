@@ -1,5 +1,7 @@
 // @vitest-environment node
 
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { validateStoryboardShotCompositionProps } from "@rendering/plugins/remotion/composition/composition-props-validation";
 import type {
@@ -29,9 +31,12 @@ afterAll(() => vi.unstubAllEnvs());
 const CAPABILITY = "http://127.0.0.1:43123/";
 const TOKEN = "a".repeat(64);
 const SHA = "b".repeat(64);
-const OUTPUT_ROOT = `${process.env.HOME}/Project/Github/MYStudio/apps/output/automation/remotion-chapter001-shot001`;
-const CLEAN_OUTPUT_ROOT = `${process.env.HOME}/Project/Github/MYStudio/apps/output/automation/remotion-chapter001-shot001-clean-preview`;
-const A08_ROOT = `${process.env.HOME}/Project/Github/MYStudio/apps/output/automation/chapter001-v2-pilot-shot001-20260721-a08`;
+// 被测代码按自身所在位置推算输出根(../.. = apps/);测试同样按位置推算,不写死本机仓库的绝对路径
+// (1203:此前写死 ~/Project/Github/MYStudio,仓库一换目录这组用例就全挂)。
+const APPS_ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const OUTPUT_ROOT = `${APPS_ROOT}/output/automation/remotion-chapter001-shot001`;
+const CLEAN_OUTPUT_ROOT = `${APPS_ROOT}/output/automation/remotion-chapter001-shot001-clean-preview`;
+const A08_ROOT = `${APPS_ROOT}/output/automation/chapter001-v2-pilot-shot001-20260721-a08`;
 const A08_IMAGE_PATH = `${A08_ROOT}/shot-001.png`;
 const A08_IMAGE_SHA256 = "9e90eb74e24fcd1ba10d0c6c6ff67c6ba6529ffc8cfa87f5c2913519ae3d2839";
 const APPROVED_PRODUCTION_IMAGE_PATH = `${PROJECT_ROOT}/workflow-images/storyboards/chapter-001/approved-revisions/shot-001-9e90eb74e24f.png`;
