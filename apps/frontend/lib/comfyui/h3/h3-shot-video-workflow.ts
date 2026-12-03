@@ -50,7 +50,7 @@ type ShotSemanticsForH3 = StoryboardItem["shotSemantics"] & {
 export interface ShotH3WorkflowInput {
   shot: Pick<
     StoryboardItem,
-    "id" | "index" | "videoDesc" | "prompt" | "duration" | "durationTarget" | "lines" | "sound" | "shotSemantics" | "mediaRef" | "h3DescEn"
+    "id" | "index" | "videoDesc" | "prompt" | "duration" | "durationTarget" | "lines" | "speechMode" | "sound" | "shotSemantics" | "mediaRef" | "h3DescEn"
   >;
   chapterId: string;
   chapterLabel: string;
@@ -163,6 +163,7 @@ function buildShotWorkflowFromTemplate(source: H3WorkflowTemplate, input: ShotH3
     cameraMove: semantics?.cameraMove,
     shotSize: semantics?.shotSize,
     lines: shot.lines,
+    speechMode: shot.speechMode,
     sound: en?.sound || shot.sound,
     durationSec,
     voiceMood: input.voiceMood,
@@ -415,6 +416,7 @@ function buildShotRefWorkflowFromTemplate(source: H3WorkflowTemplate, input: Sho
     cameraMove: semantics?.cameraMove,
     shotSize: semantics?.shotSize,
     lines: shot.lines,
+    speechMode: shot.speechMode,
     sound: en?.sound || shot.sound,
     durationSec,
     storyboardPictureIndex: 1,

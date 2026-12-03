@@ -9,6 +9,7 @@
 // 回调上抛(禁静默吞,design 失败语义)。
 import { dialogueAudioPolicy } from "./h3-shot-prompt";
 import type { ProjectMediaReference, RemotionShotAudioBindingV2 } from "@/types/remotion-workspace";
+import { assertStoryboardSpeech, type StoryboardSpeechValidationInput } from "@/lib/studio/chapter-voiceover";
 
 /** 音频物料解析结果:audioRef 有值=喂组装器 ShotH3SancaiApiWorkflowInput.audioRef
  *  (段A/二采 AudioLock 注入,T2 injectSancaiAudioRef);undefined=回退现状片内声。 */
@@ -21,10 +22,9 @@ export interface ShotAudioRefMaterial {
 export interface ResolveShotAudioRefMaterialInput {
   shot: {
     id: string;
-    lines?: string;
     outputVersion?: number;
     shotAudioBindings?: RemotionShotAudioBindingV2[];
-  };
+  } & StoryboardSpeechValidationInput;
   /** 当前台词指纹(注入;hook 侧走既有 createStoryboardTtsInputFingerprint 管线) */
   resolveInputFingerprint: () => Promise<string>;
   /** 读 binding source 文件 b64(注入;hook 侧 buildProjectFileUrl+comfyImageUrlToB64) */
@@ -56,6 +56,8 @@ export async function resolveShotAudioRefMaterial(
   input: ResolveShotAudioRefMaterialInput,
 ): Promise<ShotAudioRefMaterial> {
   const { shot } = input;
+  assertStoryboardSpeech(shot.speechMode === "none" ? shot : { speechMode: shot.speechMode });
+  if (shot.speechMode === "none") return { sourceNote: "显式无有词声：保留场景声音，不使用配音参考" };
   // 画外镜:旁白不进引擎 AudioLock(AC3 实证 AudioLock 会驱口型),走既有 mixed 档
   if (dialogueAudioPolicy(shot.lines) !== "full") {
     return {

@@ -679,6 +679,8 @@ class Handler(BaseHTTPRequestHandler):
                 reference_image_b64=reference_b64,
                 reference_images_b64=reference_images_b64 or None,
                 use_lora=use_lora,
+                upscale_mode=(payload.get("upscale_mode") if isinstance(payload.get("upscale_mode"), str) else None),
+                asset_kind=(payload.get("asset_kind") if isinstance(payload.get("asset_kind"), str) else None),
                 template=(payload.get("template") if isinstance(payload.get("template"), str) else None),
                 base_type=(payload.get("base_type") if isinstance(payload.get("base_type"), str) else None),
                 checkpoint=(payload.get("checkpoint") if isinstance(payload.get("checkpoint"), str) else None),
@@ -696,7 +698,7 @@ class Handler(BaseHTTPRequestHandler):
                 status = HTTPStatus.CONFLICT
             elif exc.code == "generation-cancelled":
                 status = HTTPStatus.OK
-            elif exc.code == "reference-unsupported":
+            elif exc.code in ("reference-unsupported", "invalid-upscale-mode"):
                 status = HTTPStatus.BAD_REQUEST
             elif exc.code == "bridge-unreachable":
                 status = HTTPStatus.SERVICE_UNAVAILABLE

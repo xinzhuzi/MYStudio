@@ -6,6 +6,7 @@ import { detectLightingTerms, stripLightingTerms } from "@/lib/studio/director-p
 import { VOICE_CPS_MIN } from "@/lib/studio/script-draft-metrics";
 import {
   buildStoryboardVoiceoverItem,
+  assertStoryboardSpeech,
   isInnerMonologueLabel,
   isNarratorSpeaker,
   type VoiceoverCharacterIdentity,
@@ -59,6 +60,8 @@ export interface StoryboardTableRow {
   spatialRelation: string;
   emotion: string;
   lines: string;
+  /** 仅由明确声音意图的受控转换传入；旧表空台词仍回落旁白。 */
+  speechMode?: StoryboardItem["speechMode"];
   sound: string;
   associateAssetsIds: string[];
   shotSemantics?: StoryboardShotSemantics;
@@ -192,7 +195,7 @@ export function parseStoryboardTable(
     }
 
     const row =
-      fields.length === 15
+      fields.length === 16 || fields.length === 15
         ? buildLegacyRow(index, fields, warnings, legacySceneIndexes, errors)
         : fields.length === 14
         ? buildLegacyRow(index, fields, warnings, legacySceneIndexes)
@@ -227,8 +230,16 @@ export function parseStoryboardTable(
             )
           : null;
     if (!row) {
-      errors.push(`列数不符（应为15列、14列、8列或7列，实为${fields.length}）：${line}`);
+      errors.push(`列数不符（应为16列、15列、14列、8列或7列，实为${fields.length}）：${line}`);
       continue;
+    }
+    if (fields.length === 16) {
+      const mode = fields[15];
+      if (mode === "spoken" || mode === "none") row.speechMode = mode;
+      else if (mode !== "" && mode !== "—") {
+        errors.push(`分镜 ${index} speechMode 无效`);
+        continue;
+      }
     }
     // 1117 C2(B2):场头时辰随场块落行(存量场头无时辰段=undefined 零回归)。
     if (currentSceneTimeOfDay && !row.timeOfDay) row.timeOfDay = currentSceneTimeOfDay;
@@ -280,7 +291,7 @@ export function toStoryboardItems(
   if (indexError) throw new Error(indexError);
 
   return rows.map<StoryboardItem>((row) => {
-    const sourceDuration = row.duration > 0
+    const sourceDuration = row.speechMode === "none" || row.duration > 0
       ? row.duration
       : computeDurationSec(extractSpeech(row.lines), resolveSpeed(row.emotion));
     const storyboardId = `sb-${episodeId}-${String(row.index).padStart(3, "0")}`;
@@ -291,6 +302,7 @@ export function toStoryboardItems(
       index: row.index,
       description: row.description,
       lines: row.lines,
+      speechMode: row.speechMode,
       duration: sourceDuration,
       emotion: row.emotion,
       characters,
@@ -299,6 +311,7 @@ export function toStoryboardItems(
     // 1201 U-A5:内心独白(OS 记法)归 narrator 是规则归类,不是「未注册说话人兜底」,不发兜底告警。
     if (
       options.onSpeakerFallback
+      && voiceover.speechMode !== "none"
       && voiceover.speakerId === "narrator"
       && !isNarratorSpeaker(voiceover.speaker)
       && !isInnerMonologueLabel(voiceover.speaker)
@@ -330,7 +343,8 @@ export function toStoryboardItems(
       orientation: row.orientation,
       spatialRelation: row.spatialRelation,
       associateAssetsNames: row.associateAssetsNames,
-      lines: row.lines?.trim() && !["无台词", "无对白", "无", "—", "-"].includes(row.lines.trim()) ? row.lines : `${voiceover.speaker}：${voiceover.line}`,
+      lines: voiceover.speechMode === "none" ? row.lines : row.lines?.trim() && !["无台词", "无对白", "无", "—", "-"].includes(row.lines.trim()) ? row.lines : `${voiceover.speaker}：${voiceover.line}`,
+      ...(voiceover.speechMode ? { speechMode: voiceover.speechMode } : {}),
       speechUtterances: voiceover.speechUtterances,
       speechSpeakerFallback: voiceover.speechSpeakerFallback,
       speaker: voiceover.speaker,
@@ -362,6 +376,7 @@ export function toStoryboardItems(
  */
 export function serializeStoryboardTable(items: readonly StoryboardItem[]): string {
   const ordered = items.slice().sort((left, right) => left.index - right.index);
+  const includeSpeechMode = ordered.some((item) => item.speechMode !== undefined);
   const header = [
     "序号",
     "画面描述",
@@ -378,9 +393,11 @@ export function serializeStoryboardTable(items: readonly StoryboardItem[]): stri
     "音效",
     "关联资产ID",
     "出镜语义JSON",
+    ...(includeSpeechMode ? ["speechMode"] : []),
   ];
   let previousScene: NonNullable<StoryboardItem["sourceEvidence"]>["scene"];
   const rows = ordered.flatMap((item) => {
+    if (item.speechMode !== undefined) assertStoryboardSpeech(item);
     const scene = item.sourceEvidence?.scene;
     // 1117 C2(B1/B2 往返):场头带时辰(有值才带,存量零扰动);场景列投影
     // item.sceneName 优先/sourceEvidence.scene 兜底。
@@ -407,10 +424,11 @@ export function serializeStoryboardTable(items: readonly StoryboardItem[]): stri
       item.orientation,
       item.spatialRelation,
       item.emotion,
-      item.lines || formatSpeakerLine(item),
+      item.lines || (item.speechMode === "none" ? "无有词声" : formatSpeakerLine(item)),
       item.sound,
       formatTableList(item.assetIds),
       item.shotSemantics ? JSON.stringify(item.shotSemantics) : "—",
+      ...(includeSpeechMode ? [item.speechMode ?? "—"] : []),
     ];
     return [...headings, `| ${row.map((value) => escapeTableCell(value)).join(" | ")} |`];
   });
@@ -484,7 +502,7 @@ function buildLegacyRow(
     lines: fields[11]!,
     sound: fields[12]!,
     associateAssetsIds: splitBracketList(fields[13]!),
-    shotSemantics: fields.length === 15
+    shotSemantics: fields.length >= 15
       ? parseShotSemantics(fields[14]!, index, errors ?? [])
       : undefined,
   };
@@ -544,7 +562,7 @@ function buildGroupedRow(
   };
 }
 
-function parseShotSemantics(
+export function parseShotSemantics(
   raw: string,
   index: number,
   errors: string[],

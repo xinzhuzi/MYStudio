@@ -16,6 +16,7 @@ import type {
 import type { RemotionCurrentSlotV1 } from "@/types/remotion-workspace";
 import { validateRemotionCurrentSlot as validateCurrentSlot } from "@/lib/studio/remotion/remotion-slot-validation";
 import { externalNarratorSpokenText } from "@/lib/comfyui/h3/h3-shot-prompt";
+import { assertStoryboardSpeech } from "../chapter-voiceover";
 import { validateEditingProject } from "./validation";
 import { resolveSubtitleAuthority, type SubtitleAuthorityIssue } from "../video-workflow/subtitle-authority";
 import type { SubtitleAuthority } from "@/types/editing";
@@ -114,6 +115,12 @@ export function buildStoryboardEditingProject(
   const storyboards = input.storyboards
     .filter((item) => item.episodeId === input.episodeId)
     .sort((left, right) => left.index - right.index || left.id.localeCompare(right.id));
+  for (const storyboard of storyboards) {
+    assertStoryboardSpeech(storyboard.speechMode === "none" ? storyboard : { speechMode: storyboard.speechMode });
+    if (storyboard.speechMode === "none" && input.voiceDurationsUs?.[storyboard.id] !== undefined) {
+      throw new Error(`分镜 ${storyboard.id} 为显式无有词声，不能携带配音时长`);
+    }
+  }
   const tracks = input.productionTracks.filter(
     (track) => track.episodeId === input.episodeId,
   );
@@ -593,6 +600,7 @@ function isAudioRef(value: StoryboardItem["audioRef"]): value is NonNullable<Sto
 }
 
 function subtitleText(storyboard: StoryboardItem) {
+  if (storyboard.speechMode === "none") return undefined;
   for (const value of [
     storyboard.ttsSpokenText,
     storyboard.line,

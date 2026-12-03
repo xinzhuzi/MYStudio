@@ -59,6 +59,20 @@ function createWriteSerializer(): (action: () => Promise<void>) => Promise<void>
   };
 }
 
+// 同进程适配器共享写锁所有者，但同项目的完整保存仍须互斥。
+const projectWriteTails = new Map<string, Promise<void>>();
+
+async function serializeProjectWrite(pid: string, action: () => Promise<void>): Promise<void> {
+  const run = (projectWriteTails.get(pid) ?? Promise.resolve()).then(action);
+  const tail = run.catch(() => undefined);
+  projectWriteTails.set(pid, tail);
+  try {
+    await run;
+  } finally {
+    if (projectWriteTails.get(pid) === tail) projectWriteTails.delete(pid);
+  }
+}
+
 /**
  * Creates a StateStorage for the studio-workflow store that persists the
  * envelope as ≤512KB domain shards under `_p/{pid}/studio-workflow/`
@@ -82,6 +96,17 @@ interface PreviousShardGeneration {
  *  死等会把 getItem 挂死 → hasHydrated 恒 false → 水合守卫恒拒整会话保存 */
 const PROJECT_HYDRATION_WAIT_TIMEOUT_MS = 10_000;
 
+/** 仅运行时读凭证；不进入信封/分片，也不接受 payload 自报项目归属。 */
+export interface StudioWorkflowReadSource {
+  readonly projectId: string | null;
+  readonly generation: number;
+  readonly kind: 'pending' | 'project-shards' | 'project-legacy' | 'empty' | 'root-legacy' | 'damaged-preview' | 'no-project';
+}
+
+// 同生产回调可被不同适配器实例引用；全模块单调读代防实例间序号碰撞。
+let studioWorkflowReadGeneration = 0;
+const studioWorkflowReadSources = new WeakSet<object>();
+
 export function createStudioWorkflowShardedStorage(
   storeName: string,
   options: {
@@ -99,10 +124,17 @@ export function createStudioWorkflowShardedStorage(
      *  丢弃本次写（窗口期 value 是合并前快照，延后写=盲覆写），回调只负责让 store
      *  在水合完成后用合并态强制再存一次——zustand 置位后不会自动补存，不布防则
      *  窗口期存活于合并态的编辑要等下一次 setState 才落盘，之前退出即丢 */
-    onHydrationSaveDropped?: () => void;
+    onHydrationSaveDropped?: (source?: StudioWorkflowReadSource) => void;
+    /** 生产 Studio 注入；旧通用适配器不启用来源准入。 */
+    onReadSource?: (source: StudioWorkflowReadSource) => void;
+    getReadOwnership?: () => {
+      memory: StudioWorkflowReadSource | null;
+      read: StudioWorkflowReadSource | null;
+    };
   } = {},
 ): StateStorage {
   const serializeWrite = createWriteSerializer();
+  let latestReadGeneration = 0;
   let previousGeneration: PreviousShardGeneration | null = null;
   // CPU 增量缓存（08-18 store-cpu-incremental）：域级复用按 pid 隔离；条目 WeakMap 跨 pid 安全
   const itemCache = new WeakMap<object, string>();
@@ -222,6 +254,20 @@ export function createStudioWorkflowShardedStorage(
 
   /** getItem 主体（薄壳见下）：超时护栏+分片合并+旧单文件回退全链 */
   const readItem = async (name: string): Promise<string | null> => {
+    const generation = ++studioWorkflowReadGeneration;
+    latestReadGeneration = generation;
+    let pid = getActiveProjectId();
+    const publishSource = (kind: StudioWorkflowReadSource['kind']) => {
+      const source: StudioWorkflowReadSource = Object.freeze({ projectId: pid, generation, kind });
+      studioWorkflowReadSources.add(source);
+      if (generation === latestReadGeneration) options.onReadSource?.(source);
+    };
+    const finishRead = (kind: StudioWorkflowReadSource['kind'], value: string | null) => {
+      publishSource(kind);
+      return value;
+    };
+    // 首个 await 前即令同项目旧异步读回失效；project-store 等待后再确认实际路由。
+    publishSource('pending');
     // 等待 project-store 完成 rehydration，确保拿到正确的 activeProjectId。
     // 超时护栏（11-04）：死等会让本读挂死 → zustand 水合不完成 → hasHydrated
     // 恒 false → 水合守卫恒拒整会话保存。
@@ -243,35 +289,46 @@ export function createStudioWorkflowShardedStorage(
       }
     }
 
-    const pid = getActiveProjectId();
+    const resolvedPid = getActiveProjectId();
+    if (pid !== resolvedPid) {
+      pid = resolvedPid;
+      publishSource('pending');
+    }
     if (!pid) {
       console.warn(`[StudioWorkflowShardedStorage] No activeProjectId, falling back to legacy key: ${name}`);
       try {
-        return await fileStorage.getItem(name);
+        return finishRead('no-project', await fileStorage.getItem(name));
       } catch (error) {
         console.error('[StudioWorkflowShardedStorage] 旧单文件读取失败，按空工作区预览:', error);
-        return null;
+        return finishRead('no-project', null);
       }
     }
+    const markCurrentReadDamage = () => {
+      if (generation === latestReadGeneration) markReadDamage(pid!);
+    };
+    const clearCurrentReadDamage = () => {
+      if (generation === latestReadGeneration) clearReadDamage(pid!);
+    };
 
     let missing = false;
     let noManifest = false;
     try {
       const merged = await readMergedShards(pid, () => {
-        if (!missing) markReadDamage(pid);
+        if (!missing) markCurrentReadDamage();
         missing = true;
       });
       if (missing) {
         const legacySnapshot = await fileStorage.getItem(`_p/${pid}/${storeName}`);
-        return legacySnapshot || merged;
+        if (legacySnapshot) JSON.parse(legacySnapshot);
+        return finishRead('damaged-preview', legacySnapshot || merged);
       }
       if (merged !== null) {
-        clearReadDamage(pid);
-        return merged;
+        clearCurrentReadDamage();
+        return finishRead('project-shards', merged);
       }
       noManifest = true;
     } catch (error) {
-      markReadDamage(pid);
+      markCurrentReadDamage();
       console.error('[StudioWorkflowShardedStorage] 分片读取失败，回退旧单文件:', error);
     }
 
@@ -280,13 +337,15 @@ export function createStudioWorkflowShardedStorage(
       const legacy = projectData || await fileStorage.getItem(name) || null;
       if (noManifest) {
         if (legacy) JSON.parse(legacy);
-        clearReadDamage(pid);
+        clearCurrentReadDamage();
       }
-      return legacy;
+      const kind = projectData ? (noManifest ? 'project-legacy' : 'damaged-preview')
+        : legacy ? 'root-legacy' : noManifest ? 'empty' : 'damaged-preview';
+      return finishRead(kind, legacy);
     } catch (error) {
-      markReadDamage(pid);
+      markCurrentReadDamage();
       console.error('[StudioWorkflowShardedStorage] 旧单文件读取失败，按空工作区预览:', error);
-      return null;
+      return finishRead('damaged-preview', null);
     }
   };
 
@@ -295,7 +354,34 @@ export function createStudioWorkflowShardedStorage(
 
     setItem: async (name: string, value: string): Promise<void> => {
       const dataProjectId = extractStudioWorkflowDataProjectId(value);
-      const pid = dataProjectId || getActiveProjectId();
+      const routerPidAtSubmission = getActiveProjectId();
+      const ownership = options.getReadOwnership?.();
+      if (!ownership && !dataProjectId && !routerPidAtSubmission) {
+        // 旧通用无项目路径不求值生产水合 getter，保留根键保存兼容性。
+        await fileStorage.setItem(name, value);
+        return;
+      }
+      const submittedReadSource = ownership?.read ?? undefined;
+      if (ownership) {
+        const { memory, read } = ownership;
+        // 来源准入独立于磁盘清单与 allowEmptyOverwrite；拒写仍为 fulfilled-drop。
+        const trustedMemory = memory && studioWorkflowReadSources.has(memory)
+          && (memory.kind === 'project-shards' || memory.kind === 'project-legacy' || memory.kind === 'empty');
+        const trustedRead = read && studioWorkflowReadSources.has(read);
+        if (!trustedMemory || !trustedRead || !routerPidAtSubmission
+          || memory.projectId !== routerPidAtSubmission || read.projectId !== routerPidAtSubmission
+          || (dataProjectId !== null && dataProjectId !== memory.projectId)) return;
+      }
+      const submittedBeforeHydration = options.isHydrated ? !options.isHydrated() : false;
+      if (ownership) {
+        if (!submittedBeforeHydration && ownership.memory !== ownership.read) return;
+        if (submittedBeforeHydration && !options.allowEmptyOverwrite) {
+          options.onHydrationSaveDropped?.(submittedReadSource);
+          return;
+        }
+      }
+      // 已准入后固定 pid 与入参字符串；排队期间路由切换不改投递目的地。
+      const pid = ownership?.memory?.projectId ?? dataProjectId ?? routerPidAtSubmission;
 
       if (!pid) {
         // No project active, save to legacy location
@@ -312,7 +398,8 @@ export function createStudioWorkflowShardedStorage(
       }
 
       if (damagedProjects.has(pid)) return;
-      await serializeWrite(async () => {
+      // 排队及清单读取后水合可能已完成；提交时的旧快照仍不可覆写恢复态。
+      await serializeWrite(() => serializeProjectWrite(pid, async () => {
         if (damagedProjects.has(pid)) return;
         // 项目写锁守卫(D41):「持锁才写」fail-closed——他例新鲜锁→拒写留痕;
         // 同进程所有适配器共享 moduleStorageWriteLock(进程=实例语义)
@@ -338,10 +425,12 @@ export function createStudioWorkflowShardedStorage(
           throw error;
         }
         if (damagedProjects.has(pid)) return;
-        if (options.isHydrated && !options.isHydrated() && !options.allowEmptyOverwrite) {
+        // 生产来源已在提交时准入；另一项目后发水合不能取消已固定到本项目的快照。
+        // 旧通用适配器仍按原规则在发布前复核当前水合状态。
+        if ((submittedBeforeHydration || (!ownership && options.isHydrated && !options.isHydrated())) && !options.allowEmptyOverwrite) {
           if (diskManifest && diskManifest.shards.length > 0) {
             console.error('[StudioWorkflowShardedStorage] 拒绝未水合覆写：store 水合未完成（启动/切项目竞态）而磁盘分片库非空(' + diskManifest.shards.length + ' 片)，本次保存丢弃' + (options.onHydrationSaveDropped ? '（已布防水合完成后自动补写合并态，属启动常态非事故）' : ''));
-            options.onHydrationSaveDropped?.();
+            options.onHydrationSaveDropped?.(submittedReadSource);
             return;
           }
         }
@@ -584,7 +673,7 @@ export function createStudioWorkflowShardedStorage(
         await ensureStudioWorkflowReadme(pid);
         await ensureProjectRootReadme(pid);
         await ensureBackupsReadme(pid);
-      });
+      }));
     },
 
     removeItem: async (name: string): Promise<void> => {

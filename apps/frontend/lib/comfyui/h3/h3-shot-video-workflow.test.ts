@@ -70,6 +70,32 @@ function nodeWidgets(ui: Record<string, unknown>, id: number): unknown[] {
   return nodes.find((node) => node.id === id)?.widgets_values ?? [];
 }
 
+describe.each(["i2v", "ref", "multiseg"] as const)("explicit speech mode through %s workflow", (kind) => {
+  function assemble(speechMode: unknown, lines: string): string {
+    const input = { shot: makeShot({ speechMode, lines }), chapterId: "c", chapterLabel: "章", policy: "full" as const };
+    if (kind === "multiseg") return String(buildShotH3MultisegApiWorkflow(input).apiGraph["100"].inputs.long_prompt);
+    const result = kind === "ref" ? buildShotH3RefWorkflow({ ...input, refs: [] }) : buildShotH3Workflow(input);
+    return String(nodeWidgets(result.ui, 14)[0]);
+  }
+
+  it("preserves scene sound and closed lips for explicit none", () => {
+    const prompt = assemble("none", "无有词声");
+    expect(prompt).toContain("overall_soundscape: 远处的雨声");
+    expect(prompt).toContain("lips stay closed");
+    expect(prompt).not.toContain("<d>");
+    expect(prompt).not.toContain("无有词声");
+  });
+
+  it.each([
+    ["none", "甲：先走。", "无有词声"],
+    ["mute", "", "speechMode"],
+    [null, "", "speechMode"],
+    [0, "", "speechMode"],
+  ])("rejects persisted mode %s rather than dropping it", (mode, lines, error) => {
+    expect(() => assemble(mode, lines as string)).toThrow(error as string);
+  });
+});
+
 describe.each([
   ["I2V", buildShotH3Workflow],
   ["Ref2VA", (input: Parameters<typeof buildShotH3Workflow>[0]) => buildShotH3RefWorkflow({ ...input, refs: [] })],

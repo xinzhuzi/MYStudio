@@ -1,6 +1,7 @@
 import type { StoryboardItem, StoryboardSourceEvidence } from "@/types/studio";
 import type { CinematicStoryboardItem } from "./cinematic-preset";
 import { validateStoryboardCinematic } from "./cinematic-preset";
+import { assertStoryboardSpeech } from "./chapter-voiceover";
 
 const STORYBOARD_STATES = new Set<StoryboardItem["state"]>([
   "idle",
@@ -36,6 +37,9 @@ const CANONICAL_STORYBOARD_FIELDS = [
   "spatialRelation",
   "associateAssetsNames",
   "lines",
+  "speechMode",
+  "speechUtterances",
+  "speechSpeakerFallback",
   "speaker",
   "speakerId",
   "line",
@@ -80,6 +84,9 @@ export function formatRemotionStoryboardJson(input: {
   episodeId: string;
   items: StoryboardItem[];
 }): string {
+  for (const item of input.items) {
+    if (item.speechMode !== undefined || item.speechUtterances !== undefined || item.speechSpeakerFallback !== undefined) assertStoryboardSpeech(item);
+  }
   return JSON.stringify({
     schemaVersion: 1,
     source: "mystudio-remotion-shot-plan",
@@ -98,6 +105,7 @@ export function formatRemotionStoryboardJson(input: {
         state: item.state,
         stale: item.stale ?? false,
         duration: item.duration,
+        ...(item.speechMode !== undefined ? { speechMode: item.speechMode } : {}),
         sourceFingerprint: item.sourceFingerprint,
         media: redactMediaRef(item.mediaRef),
         audio: redactMediaRef(item.audioRef),
@@ -132,6 +140,7 @@ function redactMediaRef(media: StoryboardItem["mediaRef"] | StoryboardItem["audi
 }
 
 function projectCanonicalStoryboardItem(item: StoryboardItem): Record<string, unknown> {
+  if (item.speechMode !== undefined || item.speechUtterances !== undefined || item.speechSpeakerFallback !== undefined) assertStoryboardSpeech(item);
   const projected: Record<string, unknown> = {};
   for (const field of CANONICAL_STORYBOARD_FIELDS) {
     const value = field === "cinematic"
@@ -238,6 +247,16 @@ export function validateStoryboardJson(raw: string, episodeId: string, projectId
     if (unknownFields.length) return { error: `分镜存在不可编辑字段: ${unknownFields.join(", ")}` };
     const shot = item as Partial<StoryboardItem>;
     if (typeof shot.id !== "string" || !shot.id) return { error: "分镜 id 必须存在" };
+    if (shot.speechSpeakerFallback !== undefined && shot.speechSpeakerFallback !== "narrator") {
+      return { error: `分镜 ${shot.id} speechSpeakerFallback 无效` };
+    }
+    if (shot.speechMode !== undefined || shot.speechUtterances !== undefined || shot.speechSpeakerFallback !== undefined) {
+      try {
+        assertStoryboardSpeech(shot);
+      } catch (error) {
+        return { error: `分镜 ${shot.id} ${error instanceof Error ? error.message : String(error)}` };
+      }
+    }
     if (shot.sourceEvidence !== undefined) {
       const evidence = shot.sourceEvidence;
       if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)

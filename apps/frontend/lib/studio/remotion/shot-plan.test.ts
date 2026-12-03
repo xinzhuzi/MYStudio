@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { StoryboardItem } from "@/types/studio";
 import {
   makeChapterManifestV2,
+  makeShotAudioBindingV2,
   TEST_SHA_A,
   TEST_SHA_B,
   TEST_SHA_C,
@@ -23,6 +24,86 @@ const MEDIA_URL = "http://127.0.0.1:43123/" + "a".repeat(64) + "/media";
 const DEPTH_URL = "http://127.0.0.1:43123/" + "b".repeat(64) + "/depth.png";
 
 describe("Remotion shot plan compiler", () => {
+  it("persists and validates an explicit no-speech image plan without voice or subtitles", async () => {
+    const planInput = await silentInput();
+    const result = await compileRemotionShotPlan(planInput);
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.value).toMatchObject({ speechMode: "none", shot: { durationUs: 2_000_000, audioBindings: [] } });
+    expect(await validateRemotionShotPlan(result.value)).toMatchObject({ success: true });
+    const props = projectStoryboardShotCompositionProps(result.value, () => MEDIA_URL);
+    expect(props).toMatchObject({ success: true, value: { durationInFrames: 60, audioClips: [], subtitles: [] } });
+  });
+  it.each(["lines", "audioRef", "voiceProfileId", "voiceBinding", "subtitleText"] as const)("rejects none + %s before the H3-baked exemption", async (field) => {
+    const planInput = await silentInput();
+    planInput.storyboard.mediaRef = { kind: "video", path: "videos/shot-001.mp4", contentSha256: TEST_SHA_A };
+    planInput.storyboard.audioMix = "h3-baked";
+    if (field === "lines") planInput.storyboard.lines = "旁白：风起。";
+    if (field === "audioRef") planInput.storyboard.audioRef = (await input()).storyboard.audioRef;
+    if (field === "voiceProfileId") planInput.storyboard.voiceProfileId = "old-profile";
+    if (field === "voiceBinding") planInput.shot.audioBindings = (await input()).shot.audioBindings;
+    if (field === "subtitleText") planInput.shot.subtitleText = "无有词声";
+    const result = await compileRemotionShotPlan(planInput);
+    expect(result).toMatchObject({ success: false, issues: expect.arrayContaining([expect.objectContaining({ code: "speech.invalid" })]) });
+  });
+  it.each(["mute", null, 0])("rejects invalid mode %s at compiler, persisted validator and capability projection", async (speechMode) => {
+    const planInput = await input();
+    const legacy = await compileRemotionShotPlan(planInput);
+    expect(legacy.success).toBe(true);
+    if (!legacy.success) return;
+    planInput.storyboard.speechMode = speechMode as StoryboardItem["speechMode"];
+    expect(await compileRemotionShotPlan(planInput)).toMatchObject({ success: false });
+    const forged = { ...legacy.value, speechMode } as typeof legacy.value;
+    expect(await validateRemotionShotPlan(forged)).toMatchObject({ success: false, issues: expect.arrayContaining([expect.objectContaining({ code: "speech.invalid" })]) });
+    const resolve = vi.fn(() => MEDIA_URL);
+    expect(projectStoryboardShotCompositionProps(forged, resolve)).toMatchObject({ success: false });
+    expect(resolve).not.toHaveBeenCalled();
+  });
+  it.each(["voice", "subtitle"] as const)("rejects persisted none + %s before capability resolution", async (conflict) => {
+    const result = await compileRemotionShotPlan(await silentInput());
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    if (conflict === "voice") result.value.shot.audioBindings = (await input()).shot.audioBindings;
+    else result.value.shot.subtitleText = "残留字幕";
+    expect(await validateRemotionShotPlan(result.value)).toMatchObject({ success: false, issues: expect.arrayContaining([expect.objectContaining({ code: "speech.invalid" })]) });
+    const resolve = vi.fn(() => MEDIA_URL);
+    expect(projectStoryboardShotCompositionProps(result.value, resolve)).toMatchObject({ success: false });
+    expect(resolve).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["h3-baked", false, 1], ["mixed", false, H3_MIX_VOLUME], ["tts-stack", true, 1],
+  ] as const)("preserves no-speech SFX and existing video mix %s", async (audioMix, muted, volume) => {
+    const planInput = await silentInput();
+    planInput.storyboard.mediaRef = { kind: "video", path: "videos/shot-001.mp4", contentSha256: TEST_SHA_A };
+    planInput.storyboard.audioMix = audioMix;
+    planInput.storyboard.h3DurationUs = 5_166_666;
+    planInput.shot.audioBindings = [await makeShotAudioBindingV2({ role: "sfx", shotId: planInput.shot.shotId, shotRevision: planInput.shot.revision })];
+    const result = await compileRemotionShotPlan(planInput);
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(await validateRemotionShotPlan(result.value)).toMatchObject({ success: true });
+    const props = projectStoryboardShotCompositionProps(result.value, () => MEDIA_URL);
+    expect(props).toMatchObject({ success: true, value: {
+      durationInFrames: 155, visualClips: [{ muted, volume }],
+      audioClips: [{ kind: "sfx" }], subtitles: [],
+    } });
+  });
+  it("hashes legacy, spoken and none separately without emitting an undefined mode", async () => {
+    const hashes: string[] = [];
+    for (const speechMode of [undefined, "spoken", "none"] as const) {
+      const planInput = await silentInput();
+      planInput.storyboard.lines = "";
+      if (speechMode === undefined) delete planInput.storyboard.speechMode;
+      else planInput.storyboard.speechMode = speechMode;
+      const result = await compileRemotionShotPlan(planInput);
+      expect(result.success).toBe(true);
+      if (!result.success) return;
+      expect(await validateRemotionShotPlan(result.value)).toMatchObject({ success: true });
+      if (speechMode === undefined) expect(result.value).not.toHaveProperty("speechMode");
+      hashes.push(result.value.inputHash);
+    }
+    expect(new Set(hashes).size).toBe(3);
+  });
   it("compiles image and video shots without hard-coded shot counts", async () => {
     const image = await compileRemotionShotPlan(await input());
     expect(image.success).toBe(true);
@@ -580,4 +661,16 @@ async function input() {
     shot,
     storyboard,
   };
+}
+
+async function silentInput() {
+  const result = await input();
+  result.storyboard.speechMode = "none";
+  result.storyboard.lines = "无有词声";
+  delete result.storyboard.audioRef;
+  delete result.storyboard.ttsJob;
+  delete result.storyboard.shotAudioBindings;
+  result.shot.audioBindings = [];
+  delete result.shot.subtitleText;
+  return result;
 }

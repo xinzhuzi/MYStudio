@@ -15,7 +15,9 @@ import { useCharacterLibraryStore } from "@/stores/library/character-library-sto
 import { usePropsLibraryStore } from "@/stores/library/props-library-store";
 import { useSceneStore } from "@/stores/library/scene-store";
 import type { AgentWorkData, ContinuityAssetVersion, EntityExtractionResult, NovelChapter, StoryboardItem } from "@/types/studio";
-import { useStudioStore, armPostHydrationResave } from "./studio-store";
+import { useStudioStore } from "./studio-store";
+import { fileStorage } from "@/lib/storage/indexed-db-storage";
+import { STUDIO_WORKFLOW_PERSIST_VERSION, STUDIO_WORKFLOW_STORAGE_KEY } from "./studio-store-persistence";
 import { storyboardSourceFingerprint } from "./studio-store-continuity-helpers";
 import {
   approvedVisualReview,
@@ -28,11 +30,17 @@ import {
 // 装载器 mock 按 (pid,id) 返回夹具;模块其余导出(分片持久化/共享域判定)保持真身,
 // 既有用例的持久化与 mergeWindow 路径零变化
 const loadStudioChapterWorkspaceMock = vi.hoisted(() => vi.fn());
+const studioStorageAdapter = vi.hoisted(() => ({ current: undefined as import("zustand/middleware").StateStorage | undefined }));
 
 vi.mock("@/lib/storage/project-storage", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/storage/project-storage")>();
   return {
     ...actual,
+    createStudioWorkflowShardedStorage: (...args: Parameters<typeof actual.createStudioWorkflowShardedStorage>) => {
+      const storage = actual.createStudioWorkflowShardedStorage(...args);
+      studioStorageAdapter.current = storage;
+      return storage;
+    },
     loadStudioChapterWorkspace: loadStudioChapterWorkspaceMock,
   };
 });
@@ -44,7 +52,64 @@ vi.mock("sonner", () => ({
   toast: { error: toastErrorMock, success: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }));
 
-afterEach(() => {
+// Keep Zustand's production JSON storage and its real sharded read provenance.
+// Only the browser disk is synthetic; no test supplies an ownership token.
+const productionStorage = useStudioStore.persist.getOptions().storage;
+if (!productionStorage) throw new Error("Production Studio JSON storage missing");
+const pendingStudioSaves: Promise<unknown>[] = [];
+const trackedProductionStorage = {
+  ...productionStorage,
+  setItem: (name: string, value: Parameters<typeof productionStorage.setItem>[1]) => {
+    const pending = Promise.resolve(productionStorage.setItem(name, value));
+    pendingStudioSaves.push(pending);
+    void pending.catch(() => undefined);
+    return pending;
+  },
+};
+
+async function settleStudioSaves() {
+  while (pendingStudioSaves.length > 0) {
+    const results = await Promise.allSettled(pendingStudioSaves.splice(0));
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason;
+    }
+  }
+}
+
+async function prepareStudioProjectFixture(
+  pid: string,
+  state?: Record<string, unknown>,
+  version = STUDIO_WORKFLOW_PERSIST_VERSION,
+  format: "legacy" | "shards" = "legacy",
+) {
+  await settleStudioSaves();
+  window.localStorage.clear();
+  useProjectStore.setState({ activeProjectId: pid });
+  useStudioStore.persist.setOptions({ storage: trackedProductionStorage });
+  if (!state) return;
+  const envelope = JSON.stringify({ state, version });
+  if (format === "legacy") {
+    window.localStorage.setItem(`_p/${pid}/${STUDIO_WORKFLOW_STORAGE_KEY}`, envelope);
+    return;
+  }
+  const plan = planStudioWorkflowShards(envelope);
+  for (const file of plan.files) {
+    window.localStorage.setItem(`_p/${pid}/studio-workflow/${file.name.slice(0, -5)}`, file.content);
+  }
+  window.localStorage.setItem(`_p/${pid}/studio-workflow/manifest`, JSON.stringify(plan.manifest));
+}
+
+async function hydrateEmptyStudioProject(pid: string) {
+  await prepareStudioProjectFixture(pid);
+  await useStudioStore.persist.rehydrate();
+  expect(useStudioStore.persist.hasHydrated()).toBe(true);
+}
+
+beforeEach(() => {
+  useStudioStore.persist.setOptions({ storage: trackedProductionStorage });
+});
+
+afterEach(async () => {
   useStudioStore.getState().resetStudioWorkflow();
   useCharacterLibraryStore.getState().reset();
   useSceneStore.getState().reset();
@@ -53,6 +118,7 @@ afterEach(() => {
     folders: [],
     selectedFolderId: "all",
   });
+  await settleStudioSaves();
 });
 
 describe("studio workflow store", () => {
@@ -162,13 +228,8 @@ describe("studio workflow store", () => {
       workflowConfig: { autoAnalyzeEventsOnImport: true, episodeDurationMin: 7 },
     };
 
-    useStudioStore.persist.setOptions({
-      storage: {
-        getItem: vi.fn(async () => ({ state: persistedState, version: 9 })),
-        setItem: vi.fn(async () => undefined),
-        removeItem: vi.fn(async () => undefined),
-      },
-    });
+    const originalPid = useProjectStore.getState().activeProjectId;
+    await prepareStudioProjectFixture("proj-legacy-hydration", persistedState, 9);
 
     try {
       await expect(useStudioStore.persist.rehydrate()).resolves.toBeUndefined();
@@ -198,6 +259,8 @@ describe("studio workflow store", () => {
     } finally {
       useStudioStore.persist.setOptions(originalOptions);
       useStudioStore.getState().resetStudioWorkflow();
+      await settleStudioSaves();
+      useProjectStore.setState({ activeProjectId: originalPid });
     }
   });
 
@@ -212,13 +275,8 @@ describe("studio workflow store", () => {
         { id: "task-zombie", kind: "storyboardImage", targetId: "t", status: "queued", createdAt: 1, updatedAt: 1 },
       ],
     };
-    useStudioStore.persist.setOptions({
-      storage: {
-        getItem: vi.fn(async () => ({ state: persistedState, version: 9 })),
-        setItem: vi.fn(async () => undefined),
-        removeItem: vi.fn(async () => undefined),
-      },
-    });
+    const originalPid = useProjectStore.getState().activeProjectId;
+    await prepareStudioProjectFixture("proj-legacy-hydration", persistedState, 9);
 
     try {
       await expect(useStudioStore.persist.rehydrate()).resolves.toBeUndefined();
@@ -232,11 +290,14 @@ describe("studio workflow store", () => {
     } finally {
       useStudioStore.persist.setOptions(originalOptions);
       useStudioStore.getState().resetStudioWorkflow();
+      await settleStudioSaves();
+      useProjectStore.setState({ activeProjectId: originalPid });
     }
   });
 
   it("rejects transient image media during legacy and same-version hydration", async () => {
     const originalOptions = useStudioStore.persist.getOptions();
+    const originalPid = useProjectStore.getState().activeProjectId;
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const validGraph = {
       id: "workflow-valid",
@@ -268,20 +329,11 @@ describe("studio workflow store", () => {
     };
 
     try {
-      for (const version of [9, 10]) {
+      for (const version of [9, STUDIO_WORKFLOW_PERSIST_VERSION]) {
         useStudioStore.getState().resetStudioWorkflow();
-        useStudioStore.persist.setOptions({
-          storage: {
-            getItem: vi.fn(async () => ({
-              state: {
-                imageWorkflows: [legacyReferenceGraph, currentGeneratedGraph, validGraph],
-              },
-              version,
-            })),
-            setItem: vi.fn(async () => undefined),
-            removeItem: vi.fn(async () => undefined),
-          },
-        });
+        await prepareStudioProjectFixture("proj-media-hydration", {
+          imageWorkflows: [legacyReferenceGraph, currentGeneratedGraph, validGraph],
+        }, version, "shards");
 
         await expect(useStudioStore.persist.rehydrate()).resolves.toBeUndefined();
         expect(useStudioStore.getState().imageWorkflows.map((graph) => graph.id)).toEqual(["workflow-valid"]);
@@ -292,6 +344,8 @@ describe("studio workflow store", () => {
       warn.mockRestore();
       useStudioStore.persist.setOptions(originalOptions);
       useStudioStore.getState().resetStudioWorkflow();
+      await settleStudioSaves();
+      useProjectStore.setState({ activeProjectId: originalPid });
     }
   });
 
@@ -647,71 +701,93 @@ describe("studio workflow store", () => {
     });
   });
 
-  it("rebuilds scoped project memory from chapter events and purges it by project", () => {
-    const store = useStudioStore.getState();
-    store.replaceNovelText("第1章 雨夜入镇\n独孤剑尘救下晏燎。\n\n第2章 塾馆燃气\n晏燎掌心发热。");
-    store.updateNovelChapter("chapter-001", {
-      eventAnalysis: {
-        chapterLabel: "第1章 雨夜入镇",
-        characters: ["独孤剑尘", "晏燎"],
-        coreEvent: "独孤剑尘入镇并救下晏燎",
-        mainlineRelation: "强（传承启动）",
-        informationDensity: "高",
-        estimatedDurationSec: 50,
-        emotionTags: ["冲突", "悬疑"],
-        rawLine: "",
-      },
-    });
-    store.updateNovelChapter("chapter-002", {
-      eventAnalysis: {
-        chapterLabel: "第2章 塾馆燃气",
-        characters: ["晏燎"],
-        coreEvent: "晏燎掌心发热并牵出残卷线索",
-        mainlineRelation: "强（线索推进）",
-        informationDensity: "高",
-        estimatedDurationSec: 45,
-        emotionTags: ["转折"],
-        rawLine: "",
-      },
-    });
+  it("rebuilds scoped project memory from chapter events and purges it by project", async () => {
+    const originalPid = useProjectStore.getState().activeProjectId;
+    try {
+      await hydrateEmptyStudioProject("project-a");
+      const store = useStudioStore.getState();
+      store.replaceNovelText("第1章 雨夜入镇\n独孤剑尘救下晏燎。\n\n第2章 塾馆燃气\n晏燎掌心发热。");
+      store.updateNovelChapter("chapter-001", {
+        eventAnalysis: {
+          chapterLabel: "第1章 雨夜入镇",
+          characters: ["独孤剑尘", "晏燎"],
+          coreEvent: "独孤剑尘入镇并救下晏燎",
+          mainlineRelation: "强（传承启动）",
+          informationDensity: "高",
+          estimatedDurationSec: 50,
+          emotionTags: ["冲突", "悬疑"],
+          rawLine: "",
+        },
+      });
+      store.updateNovelChapter("chapter-002", {
+        eventAnalysis: {
+          chapterLabel: "第2章 塾馆燃气",
+          characters: ["晏燎"],
+          coreEvent: "晏燎掌心发热并牵出残卷线索",
+          mainlineRelation: "强（线索推进）",
+          informationDensity: "高",
+          estimatedDurationSec: 45,
+          emotionTags: ["转折"],
+          rawLine: "",
+        },
+      });
 
-    useStudioStore.getState().rebuildProjectMemoryFromChapters("project-a");
-    const context = useStudioStore.getState().retrieveProjectMemory({
-      projectId: "project-a",
-      episodeId: "chapter-002",
-      chapterIndex: 2,
-      entities: ["独孤剑尘"],
-      purpose: "production",
-    });
+      useStudioStore.getState().rebuildProjectMemoryFromChapters("project-a");
+      const context = useStudioStore.getState().retrieveProjectMemory({
+        projectId: "project-a",
+        episodeId: "chapter-002",
+        chapterIndex: 2,
+        entities: ["独孤剑尘"],
+        purpose: "production",
+      });
 
-    expect(context.records.map((record) => record.episodeId)).toEqual(["chapter-002", "chapter-001"]);
-    expect(context.markdown).toContain("项目记忆（制作阶段范围检索）");
+      expect(context.records.map((record) => record.episodeId)).toEqual(["chapter-002", "chapter-001"]);
+      expect(context.markdown).toContain("项目记忆（制作阶段范围检索）");
 
-    useStudioStore.getState().purgeProjectMemory("project-a");
-    expect(useStudioStore.getState().eventGraph).toHaveLength(0);
-    expect(useStudioStore.getState().projectMemoryRecords).toHaveLength(0);
+      useStudioStore.getState().purgeProjectMemory("project-a");
+      expect(useStudioStore.getState().eventGraph).toHaveLength(0);
+      expect(useStudioStore.getState().projectMemoryRecords).toHaveLength(0);
+    } finally {
+      try {
+        useStudioStore.getState().resetStudioWorkflow();
+        await settleStudioSaves();
+      } finally {
+        useProjectStore.setState({ activeProjectId: originalPid });
+      }
+    }
   });
 
-  it("keeps chapter ids when creating storyboards from imported chapters", () => {
-    const store = useStudioStore.getState();
+  it("keeps chapter ids when creating storyboards from imported chapters", async () => {
+    const originalPid = useProjectStore.getState().activeProjectId;
+    try {
+      await hydrateEmptyStudioProject("project-a");
+      const store = useStudioStore.getState();
 
-    store.replaceNovelText("第1章 断剑夜访\n独孤剑尘入镇。\n\n第2章 塾馆燃气\n晏燎掌心发热。");
+      store.replaceNovelText("第1章 断剑夜访\n独孤剑尘入镇。\n\n第2章 塾馆燃气\n晏燎掌心发热。");
 
-    // 窗口化 v1：导入锚定首章为激活章，非激活章瘦身为轻索引（无正文）
-    const windowed = useStudioStore.getState();
-    expect(windowed.activeChapterId).toBe("chapter-001");
-    expect(windowed.novelChapters[1]).not.toHaveProperty("sourceText");
+      // 窗口化 v1：导入锚定首章为激活章，非激活章瘦身为轻索引（无正文）
+      const windowed = useStudioStore.getState();
+      expect(windowed.activeChapterId).toBe("chapter-001");
+      expect(windowed.novelChapters[1]).not.toHaveProperty("sourceText");
 
-    useStudioStore.getState().createStoryboardsFromChapters();
-    let state = useStudioStore.getState();
-    expect(state.storyboards.map((item) => item.episodeId)).toEqual(["chapter-001"]);
-    expect(state.productionTracks.map((item) => item.episodeId)).toEqual(["chapter-001"]);
+      useStudioStore.getState().createStoryboardsFromChapters();
+      let state = useStudioStore.getState();
+      expect(state.storyboards.map((item) => item.episodeId)).toEqual(["chapter-001"]);
+      expect(state.productionTracks.map((item) => item.episodeId)).toEqual(["chapter-001"]);
 
-    // 切章后（单测走索引回退）为另一章生成
-    useStudioStore.setState({ activeChapterId: "chapter-002" });
-    useStudioStore.getState().createStoryboardsFromChapters();
-    state = useStudioStore.getState();
-    expect(state.storyboards.map((item) => item.episodeId)).toEqual(["chapter-002"]);
+      // 切章后（单测走索引回退）为另一章生成
+      useStudioStore.setState({ activeChapterId: "chapter-002" });
+      useStudioStore.getState().createStoryboardsFromChapters();
+      state = useStudioStore.getState();
+      expect(state.storyboards.map((item) => item.episodeId)).toEqual(["chapter-002"]);
+    } finally {
+      try {
+        useStudioStore.getState().resetStudioWorkflow();
+        await settleStudioSaves();
+      } finally {
+        useProjectStore.setState({ activeProjectId: originalPid });
+      }
+    }
   });
 
   it("persists image workflows and applies generated node output to storyboard media", () => {
@@ -1729,8 +1805,9 @@ describe("switchChapter 章工作区装载(G1)", () => {
   };
   let originalPid: string | null = null;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     originalPid = useProjectStore.getState().activeProjectId;
+    await hydrateEmptyStudioProject(pid);
     // 章锚 pid 固定,装载器按 (pid,id) 取夹具;无夹具的章(如 ch3)返回 null=回退索引条目(F6 语义)
     useProjectStore.setState({ activeProjectId: pid });
     loadStudioChapterWorkspaceMock.mockImplementation((p: string, chapterId: string) =>
@@ -1927,9 +2004,9 @@ describe("switchChapter 装载失败与装载期写入(A批 R2/R3)", () => {
   };
   let originalPid: string | null = null;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     originalPid = useProjectStore.getState().activeProjectId;
-    useProjectStore.setState({ activeProjectId: pid });
+    await hydrateEmptyStudioProject(pid);
     loadStudioChapterWorkspaceMock.mockImplementation((p: string, chapterId: string) =>
       Promise.resolve(chapterWorkspaces[`${p}/${chapterId}`] ?? null),
     );
@@ -2087,8 +2164,8 @@ describe("switchChapter 重复行压实(P3 读侧去重)", () => {
   const ch2Row: EntityExtractionResult = { id: "ext-c2", episodeId: "c2", characters: [], scenes: [], props: [] };
   const ch1Row: EntityExtractionResult = { id: "ext-c1", episodeId: "c1", characters: [], scenes: [], props: [] };
 
-  beforeEach(() => {
-    useProjectStore.setState({ activeProjectId: pid });
+  beforeEach(async () => {
+    await hydrateEmptyStudioProject(pid);
     loadStudioChapterWorkspaceMock.mockImplementation((_p: string, chapterId: string) =>
       Promise.resolve(
         chapterId === "c1"
@@ -2135,45 +2212,54 @@ describe("switchChapter 重复行压实(P3 读侧去重)", () => {
   });
 
   it("水合窗口期被拒的保存在水合完成后自动补写一次(1104 T2 补存链 store 级)", async () => {
-    // 链路:守卫拒写→onHydrationSaveDropped→armPostHydrationResave 布防→
-    // 水合 getItem resolve→onFinishHydration→fire() 全量态 setState→setItem。
-    // 本用例直接驱动 arm(适配器侧 drop→notify 已有 25/25 用例覆盖),storage
-    // 用可控假件悬住水合窗口,验证真实 store 上的布防去重+补写落盘一次。
+    // 真 I/O 挂门保留真实 read 来源；同一生产适配器的两次拒写通知布防，
+    // JSON storage 仍记录纠正写+合并态补写两次提交（只有后者真正发布）。
     const originalOptions = useStudioStore.persist.getOptions();
     const persistedState = {
       novelChapters: [{ id: "ch-hyd", index: 1, title: "水合章", sourceText: "正文" }],
       storyboards: [],
       mediaTasks: [],
     };
-    let resolveGetItem: ((value: { state: unknown; version: number } | null) => void) | undefined;
-    const setItem = vi.fn(async () => undefined);
-    const removeItem = vi.fn(async () => undefined);
-    const getItem = vi.fn(
-      (_name: string) =>
-        new Promise<{ state: unknown; version: number } | null>((resolve) => {
-          resolveGetItem = resolve;
-        }),
-    );
+    const version = useStudioStore.persist.getOptions().version as number;
+    await prepareStudioProjectFixture(pid, persistedState, version);
+    const adapter = studioStorageAdapter.current;
+    if (!adapter) throw new Error("Production Studio adapter missing");
+    let releaseRead!: () => void;
+    const readGate = new Promise<void>((resolve) => { releaseRead = resolve; });
+    let entered = false;
+    const readItem = fileStorage.getItem;
+    const getItem = vi.spyOn(fileStorage, "getItem").mockImplementation(async (name) => {
+      if (name === `_p/${pid}/studio-workflow/manifest` && !entered) {
+        entered = true;
+        await readGate;
+      }
+      return readItem(name);
+    });
+    const setItem = vi.fn((name: string, value: Parameters<typeof trackedProductionStorage.setItem>[1]) => (
+      trackedProductionStorage.setItem(name, value)
+    ));
+    const onFinishHydration = vi.spyOn(useStudioStore.persist, "onFinishHydration");
+    let rehydrating: Promise<void> | undefined;
     try {
-      useStudioStore.persist.setOptions({
-        storage: { getItem, setItem, removeItem },
-      });
-      const version = useStudioStore.persist.getOptions().version as number;
-      const rehydrating = useStudioStore.persist.rehydrate();
+      useStudioStore.persist.setOptions({ storage: { ...trackedProductionStorage, setItem } });
+      rehydrating = Promise.resolve(useStudioStore.persist.rehydrate());
+      await vi.waitFor(() => expect(entered).toBe(true));
       expect(useStudioStore.persist.hasHydrated()).toBe(false);
 
-      // 窗口期两次布防=一次(armed 去重);适配器每次拒写都会通知,store 侧收敛
-      armPostHydrationResave();
-      armPostHydrationResave();
+      // 真实守卫拒写两次并通知；不自行制造 token，也不直接调用布防函数。
+      const staleEnvelope = JSON.stringify({ state: useStudioStore.getState(), version });
+      await adapter.setItem(STUDIO_WORKFLOW_STORAGE_KEY, staleEnvelope);
+      await adapter.setItem(STUDIO_WORKFLOW_STORAGE_KEY, staleEnvelope);
+      expect(onFinishHydration).toHaveBeenCalledTimes(1); // 两次通知只注册一个补存监听
       expect(setItem).not.toHaveBeenCalled(); // 窗口内不补写
 
-      resolveGetItem!({ state: persistedState, version });
+      releaseRead();
       await rehydrating;
+      await settleStudioSaves();
       expect(useStudioStore.persist.hasHydrated()).toBe(true);
 
-      // 水合完成→两笔落盘:①onRehydrateStorage 纠正写(锚定激活章;生产里它在
-      // hasHydrated 置位前=会被真守卫拒掉再由补写兜住,假 storage 无守卫故直写)
-      // ②补写一次。arm 去重由「恰 2 非 3」证明(破去重=纠正+补写×2=3 笔)。
+      // ①锚定激活章的纠正提交被真守卫拒写；②置位后的合并态补写发布。
+      // 两次通知去重由「恰 2 非 3」证明（重复补写会多出一次 JSON 提交）。
       expect(setItem).toHaveBeenCalledTimes(2);
       const [savedName, savedEnvelope] = setItem.mock.calls[
         setItem.mock.calls.length - 1
@@ -2185,9 +2271,20 @@ describe("switchChapter 重复行压实(P3 读侧去重)", () => {
       expect(savedEnvelope.state.novelChapters?.some((c) => c.id === "ch-hyd")).toBe(true);
       expect(savedEnvelope.state.activeChapterId).toBe("ch-hyd"); // 合并态含纠正写
       expect(typeof savedName).toBe("string");
+      const manifest = JSON.parse(window.localStorage.getItem(`_p/${pid}/studio-workflow/manifest`) ?? "null");
+      expect(manifest).toMatchObject({ version, activeChapterId: "ch-hyd" });
+      expect(manifest.chapterIndex.some((chapter: { id: string }) => chapter.id === "ch-hyd")).toBe(true);
     } finally {
-      useStudioStore.persist.setOptions({ storage: originalOptions.storage });
-      await useStudioStore.persist.rehydrate();
+      try {
+        releaseRead();
+        await rehydrating;
+        await settleStudioSaves();
+      } finally {
+        getItem.mockRestore();
+        onFinishHydration.mockRestore();
+        useStudioStore.persist.setOptions({ storage: originalOptions.storage });
+        await useStudioStore.persist.rehydrate();
+      }
     }
   });
 });
@@ -2223,9 +2320,9 @@ describe("ensureNovelChapterBody 正文真源读回(1127 Task 5)", () => {
   ].join("\n");
   let originalPid: string | null = null;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     originalPid = useProjectStore.getState().activeProjectId;
-    useProjectStore.setState({ activeProjectId: pid });
+    await hydrateEmptyStudioProject(pid);
   });
 
   afterEach(() => {
@@ -2362,9 +2459,9 @@ describe("reconcileActiveChapterText 启动对齐(1127 Task 5)", () => {
   ].join("\n");
   let originalPid: string | null = null;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     originalPid = useProjectStore.getState().activeProjectId;
-    useProjectStore.setState({ activeProjectId: pid });
+    await hydrateEmptyStudioProject(pid);
   });
 
   afterEach(() => {
@@ -2472,9 +2569,9 @@ describe("switchChapter 正文文件对齐(1127 Task 5)", () => {
   ].join("\n");
   let originalPid: string | null = null;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     originalPid = useProjectStore.getState().activeProjectId;
-    useProjectStore.setState({ activeProjectId: pid });
+    await hydrateEmptyStudioProject(pid);
     (window as unknown as { projectFiles?: unknown }).projectFiles = {
       readText: vi.fn().mockResolvedValue({ success: true, text: mirrorMarkdown }),
     };
@@ -2590,9 +2687,9 @@ describe("switchChapter 启动对齐·常态水合(1127 复核修复)", () => {
   ].join("\n");
   let originalPid: string | null = null;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     originalPid = useProjectStore.getState().activeProjectId;
-    useProjectStore.setState({ activeProjectId: pid });
+    await hydrateEmptyStudioProject(pid);
     window.localStorage.clear();
   });
 
@@ -2823,12 +2920,20 @@ describe("reviewStoryboardVideo(视频级人审唯一写入口,1201 候选门)",
     return candidateId;
   }
 
+  type ProbeMediaFixture = Pick<
+    Awaited<ReturnType<NonNullable<Window["studioRenderer"]>["probeMedia"]>>,
+    "path" | "sha256" | "duration" | "streams"
+  >;
+  const mediaBridgeHost = globalThis as unknown as {
+    window: { studioRenderer?: { probeMedia: () => Promise<ProbeMediaFixture> } };
+  };
+
   function stubProbeMedia(sha256: string): void {
-    (globalThis as any).window = { ...(globalThis as any).window, studioRenderer: { probeMedia: async () => ({ path: "/tmp/v.mp4", sha256, duration: 5.166666, streams: ["video", "audio"] }) } };
+    mediaBridgeHost.window = { ...mediaBridgeHost.window, studioRenderer: { probeMedia: async () => ({ path: "/tmp/v.mp4", sha256, duration: 5.166666, streams: ["video", "audio"] }) } };
   }
 
   afterEach(() => {
-    delete (globalThis as any).window?.studioRenderer;
+    delete mediaBridgeHost.window?.studioRenderer;
   });
 
   it("①updateStoryboard 直写 videoReview 被剥离(唯一写入口纪律)", () => {

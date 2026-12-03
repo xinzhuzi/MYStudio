@@ -15,10 +15,15 @@ const storeState = {
   getFilteredArtifacts: () => [],
 };
 
-vi.mock("@/stores/project/project-store", () => ({
-  useProjectStore: (selector: (state: { activeProjectId: string; projects: Array<{ id: string; name: string }> }) => unknown) =>
-    selector({ activeProjectId: "project-1", projects: [{ id: "project-1", name: "项目一" }] }),
-}));
+vi.mock("@/stores/project/project-store", () => {
+  const projectState = { activeProjectId: "project-1", projects: [{ id: "project-1", name: "项目一" }] };
+  return {
+    useProjectStore: Object.assign(
+      (selector: (state: typeof projectState) => unknown) => selector(projectState),
+      { getState: () => projectState },
+    ),
+  };
+});
 
 vi.mock("@/stores/artifacts/artifact-store", () => ({
   useArtifactStore: (selector: (state: typeof storeState) => unknown) => selector(storeState),

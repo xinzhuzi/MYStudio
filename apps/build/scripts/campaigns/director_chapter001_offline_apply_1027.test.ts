@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { it } from 'vitest';
+import { it, vi } from 'vitest';
 import { CHAPTER001_PROJECT_ID as pid, CHAPTER001_REGISTRY_PATH, chapter001Sha256 as sha, type Chapter001Snapshot, type Chapter001ApplyJob } from './director_chapter001_bridge_1026.test';
 import { CHAPTER001_PERSIST_ROOT as root, dryRunChapter001Persistence } from './director_chapter001_persist_1026.test';
 import { fileStorage } from '@/lib/storage/indexed-db-storage';
@@ -94,7 +94,7 @@ export async function preflightChapter001Offline1027(snapshot: Chapter001Snapsho
     return await dryRunChapter001Persistence(snapshot,job,{
       read: file => files.read(file)?.toString('utf8') ?? null,
       realpath: files.realpath,
-    }, media ? {input:media,files} : undefined);
+    }, media ? {input:media,files} : undefined, normalizeStoredJson);
   } finally { fileStorage.setItem = original; preflightRunning = false; }
 }
 function relative(value: string): string {
@@ -129,6 +129,7 @@ export async function applyChapter001Offline1027(snapshotInput: Chapter001Snapsh
   let sealed = false;
   let fatal: Error | undefined;
   let installed = false;
+  let projectRoute: { mockRestore(): void } | undefined;
   const unload: (() => void)[] = [];
   const pending: Promise<unknown>[] = [];
   const oldWindow = (globalThis as unknown as {window?:unknown}).window;
@@ -265,7 +266,11 @@ export async function applyChapter001Offline1027(snapshotInput: Chapter001Snapsh
     fileStorage.getItem = readKey; fileStorage.setItem = writeKey;
     (globalThis as unknown as {window:unknown}).window = {
       addEventListener: (name:string,callback:() => void) => { if (name === 'beforeunload') unload.push(callback); },
-      fileStorage: {exists:async (key:string) => (await readKey(key)) !== null,listKeys:async () => [],listDirs:async () => [],renameItem:async () => false},
+      fileStorage: {
+        getItem: readKey,
+        setItem: async (key:string,raw:string) => { await writeKey(key,raw); return true; },
+        exists:async (key:string) => (await readKey(key)) !== null,listKeys:async () => [],listDirs:async () => [],renameItem:async () => false,
+      },
       projectFiles: {
         readText: async (payload:{projectId:string;relativePath:string}) => {
           demand(payload.projectId === pid && payload.relativePath === lock, 'unexpected production lock read');
@@ -292,6 +297,9 @@ export async function applyChapter001Offline1027(snapshotInput: Chapter001Snapsh
       },
     };
     installed = true; realAdaptersActive = true;
+    // Match the target on the actual router when transitive imports predate mocks.
+    const { useProjectStore } = await vi.importActual<typeof import('@/stores/project/project-store')>('@/stores/project/project-store');
+    projectRoute = vi.spyOn(useProjectStore, 'getState').mockReturnValue({ ...useProjectStore.getState(), activeProjectId: pid });
     const storage = createStudioWorkflowShardedStorage(store,{isHydrated:() => hydrated});
     const loaded = await storage.getItem(store);
     demand(loaded !== null && isDeepStrictEqual(JSON.parse(loaded),snapshot.envelope), 'production hydration mismatch');
@@ -326,7 +334,8 @@ export async function applyChapter001Offline1027(snapshotInput: Chapter001Snapsh
           // Tests alone clear timers with the existing production test cleanup hook.
           sealed = true; realAdaptersActive = false;
           fileStorage.getItem = oldGet; fileStorage.setItem = oldSet;
-          (globalThis as unknown as {window:unknown}).window = oldWindow;
+          try { projectRoute?.mockRestore(); }
+          finally { (globalThis as unknown as {window:unknown}).window = oldWindow; }
         }
       }
       result.dataWrites = mutations.filter(row => row.kind === 'data').length;

@@ -13,6 +13,27 @@ import {
   verifyPlannedTextVerbatim,
 } from "./h3-shot-prompt";
 
+function renderSpeechModeFixture(kind: "i2v" | "ref" | "multiseg", speechMode: unknown, lines: string): string {
+  const fields = { videoDesc: "An empty field.", sound: "Wind over the field.", speechMode: speechMode as "none", lines };
+  if (kind === "i2v") return buildShotH3Prompt({ ...fields, durationSec: 5 }, "full").prompt;
+  if (kind === "ref") return buildShotH3RefPrompt({ ...fields, durationSec: 5 }, "full").prompt;
+  return buildShotH3MultisegPrompt({ ...fields, durationTarget: 20, policy: "full" }).longPrompt;
+}
+
+describe("H3 explicit speech mode boundaries", () => {
+  it.each(["i2v", "ref", "multiseg"] as const)("keeps scene sound and closed lips for none at %s", (kind) => {
+    const prompt = renderSpeechModeFixture(kind, "none", "无有词声");
+    expect(prompt).toContain("overall_soundscape: Wind over the field.");
+    expect(prompt).toContain("lips stay closed");
+    expect(prompt).not.toContain("<d>");
+    expect(prompt).not.toContain("无有词声");
+  });
+  it.each(["i2v", "ref", "multiseg"] as const)("rejects contradictory none text and unknown modes at %s", (kind) => {
+    expect(() => renderSpeechModeFixture(kind, "none", "甲：走。")).toThrow("无有词声");
+    for (const mode of ["mute", null, 0]) expect(() => renderSpeechModeFixture(kind, mode, "")).toThrow("speechMode");
+  });
+});
+
 describe("统一旁白判定源拆行", () => {
   it("混合行:角色/旁白各归各", () => {
     const split = splitDialogueLines("林昭：你来。\n旁白：风起。");

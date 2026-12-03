@@ -11,6 +11,7 @@ from typing import Any, Callable, Iterable
 
 ALIGNMENT_MODEL_REPO = "mlx-community/whisper-large-v3-turbo"
 ALIGNMENT_TOKENIZER_REPO = "openai/whisper-large-v3-turbo"
+_SPEECH_INPUT_FIELDS = ("audioPath", "ttsSpokenText", "audioSha256", "textSha256")
 
 
 class AlignmentError(RuntimeError):
@@ -19,6 +20,25 @@ class AlignmentError(RuntimeError):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+def _speech_mode(shot: dict[str, Any]) -> str | None:
+    if "speechMode" not in shot:
+        return None
+    mode = shot["speechMode"]
+    if mode not in ("spoken", "none"):
+        raise AlignmentError("speech-mode-invalid", "speechMode 必须是 spoken 或 none")
+    return mode
+
+
+def _validate_none_shot(shot: dict[str, Any]) -> int:
+    if any(key in shot for key in _SPEECH_INPUT_FIELDS):
+        raise AlignmentError("none-speech-conflict", "none 镜必须省略音频和文本字段")
+    duration = shot.get("durationUs")
+    if (isinstance(duration, bool) or not isinstance(duration, (int, float))
+            or not (0 < duration <= 9_007_199_254_740_991) or int(duration) != duration):
+        raise AlignmentError("duration-invalid", "none durationUs 必须是正安全整数微秒")
+    return int(duration)
 
 
 def sha256_file(path: Path) -> str:
@@ -380,10 +400,23 @@ def align_chapter(
     if not isinstance(shots, list) or not shots:
         raise AlignmentError("shots-invalid", "至少需要一个 shot")
     aligned_shots: list[dict[str, Any]] = []
+    shot_ids: set[str] = set()
+    has_spoken = False
     for index, shot in enumerate(shots):
         if not isinstance(shot, dict):
             raise AlignmentError("shot-invalid", f"shots[{index}] 必须是对象")
         shot_id = str(shot.get("shotId") or "").strip()
+        if not shot_id or shot_id in shot_ids:
+            raise AlignmentError("shot-identity-invalid", "shotId 必须非空且唯一")
+        shot_ids.add(shot_id)
+        mode = _speech_mode(shot)
+        if mode == "none":
+            duration_us = _validate_none_shot(shot)
+            aligned_shots.append({
+                "shotId": shot_id, "speechMode": "none", "durationS": duration_us / 1_000_000,
+                "words": [], "sentences": [],
+            })
+            continue
         audio_raw = str(shot.get("audioPath") or "").strip()
         text = str(shot.get("ttsSpokenText") or "")
         if not shot_id or not audio_raw or not text.strip():
@@ -411,8 +444,10 @@ def align_chapter(
             tokenizer_path=tokenizer_path,
             model_loader=model_loader,
         )
+        has_spoken = True
         aligned_shots.append({
             "shotId": shot_id,
+            **({"speechMode": mode} if mode is not None else {}),
             "ttsSpokenText": text,
             "audioSha256": actual_audio_sha,
             "textSha256": actual_text_sha,
@@ -421,8 +456,7 @@ def align_chapter(
     return {
         "schemaVersion": 1,
         "status": "ready",
-        "model": ALIGNMENT_MODEL_REPO,
-        "tokenizer": ALIGNMENT_TOKENIZER_REPO,
+        **({"model": ALIGNMENT_MODEL_REPO, "tokenizer": ALIGNMENT_TOKENIZER_REPO} if has_spoken else {}),
         "projectId": request.get("projectId"),
         "chapterId": request.get("chapterId"),
         "revision": request.get("revision"),

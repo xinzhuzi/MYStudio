@@ -29,6 +29,48 @@ function storyboard(index: number, chapterId = "chapter-001"): StoryboardItem & 
 }
 
 describe("buildRemotionShotPlans", () => {
+  it("builds a no-speech shot without interpreting its marker as an owned subtitle cue", async () => {
+    const item = storyboard(0);
+    item.speechMode = "none";
+    item.lines = "无有词声";
+    item.duration = 4;
+    const result = await buildRemotionShotPlans(buildInput([item]));
+    expect(result).toMatchObject({ success: true, plans: [{ speechMode: "none", renderSettings: { subtitleMode: "none" }, shot: { durationUs: 4_000_000, audioBindings: [] } }] });
+    expect(result.plans[0]?.shot.subtitleText).toBeUndefined();
+  });
+  it("includes explicit speech modes in the chapter source hash while leaving legacy mode absent", async () => {
+    const hashes: string[] = [];
+    for (const speechMode of [undefined, "spoken", "none"] as const) {
+      const item = storyboard(0);
+      if (speechMode !== undefined) item.speechMode = speechMode;
+      const result = await buildRemotionShotPlans(buildInput([item]));
+      expect(result.success).toBe(true);
+      if (!result.success) return;
+      if (speechMode === undefined) expect(result.plans[0]).not.toHaveProperty("speechMode");
+      hashes.push(result.sourceSnapshotHash);
+    }
+    expect(new Set(hashes).size).toBe(3);
+  });
+  it.each(["invalid-mode", "none-words", "none-audio", "none-voice-binding", "none-duration"] as const)("rejects %s before recovering media fingerprints", async (conflict) => {
+    const item = storyboard(0);
+    item.speechMode = "none";
+    item.lines = "无有词声";
+    item.mediaRef = { kind: "video", path: "project-file://project-a/shots/0.mp4" };
+    item.audioMix = "h3-baked";
+    if (conflict === "invalid-mode") item.speechMode = "mute" as StoryboardItem["speechMode"];
+    if (conflict === "none-words") item.lines = "旁白：风起。";
+    if (conflict === "none-audio") item.audioRef = { kind: "audio", path: "old.wav" };
+    if (conflict === "none-voice-binding") item.shotAudioBindings = [await makeShotAudioBindingV2({ shotId: item.id })];
+    if (conflict === "none-duration") item.duration = -1;
+    const readAsBase64 = vi.fn(async () => ({ success: false, error: "must not read" }));
+    vi.stubGlobal("window", { projectFiles: { readAsBase64 } });
+    try {
+      await expect(buildRemotionShotPlans(buildInput([item]))).rejects.toThrow(conflict === "invalid-mode" ? "speechMode" : "无有词声");
+      expect(readAsBase64).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("renderSettings 携带 subtitleFont/chapterGrade/subtitleSfxEnabled 通过 manifest 校验（08-20 白名单回归）", async () => {
     // 08-19 字体链注入 subtitleFont、导演定调/字幕音效注入新字段后，App 一键成片经
     // shotValidationManifest 校验曾被"字段不属于当前 schema"全镜阻断——CLI 用硬编码
@@ -568,6 +610,14 @@ describe("buildRemotionShotPlans", () => {
     }
   });
 });
+
+function buildInput(storyboards: StoryboardItem[]): Parameters<typeof buildRemotionShotPlans>[0] {
+  return {
+    projectId: "project-a", chapterId: "chapter-001", chapterRevision: 1,
+    renderSettings: { width: 1080, height: 1920, fps: 30, codec: "h264", subtitleMode: "burn-in", loudnessLufs: -14, truePeakDbtp: -1.5 },
+    storyboards, continuityPolicy: "skip",
+  };
+}
 
 describe("storyboardEffectiveDurationUs(D-1 单源:决策/选择两侧同一条时长)", () => {
   // 动态 import 探测锁:新增导出前静态 import 会 TS2305 全文件带红,探测锁让

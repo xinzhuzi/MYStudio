@@ -8,10 +8,10 @@ import re
 import subprocess
 from pathlib import Path
 from typing import Any
-from .alignment import sha256_file
+from .alignment import _speech_mode, _validate_none_shot, sha256_file
 from . import adapter_shared
 from .adapter_shared import VideoUseAdapterError, _require_absolute_file, _require_sha
-from .adapter_edl import _alignment_for_shot
+from .adapter_edl import _alignment_for_shot, _validate_alignment_identity
 
 
 def _derived_filename(shot_id: str, index: int) -> str:
@@ -114,13 +114,20 @@ def _prepare_derived_inputs(
         shot_id = str(shot.get("shotId") or "").strip()
         if not shot_id:
             raise VideoUseAdapterError("shot-invalid", f"shots[{index - 1}] 缺少 shotId")
+        speech_mode = _speech_mode(shot)
+        none_duration_us = _validate_none_shot(shot) if speech_mode == "none" else None
         source_path = _require_absolute_file(shot.get("videoPath"), f"shot {shot_id} videoPath")
-        audio_path = _require_absolute_file(shot.get("audioPath"), f"shot {shot_id} audioPath")
         declared_source_sha = _require_sha(shot.get("sourceSha256"), f"shot {shot_id} sourceSha256")
         actual_source_sha = sha256_file(source_path)
         if actual_source_sha != declared_source_sha:
             raise VideoUseAdapterError("source-sha-mismatch", f"shot {shot_id} 视频 SHA-256 不匹配")
         source_duration_s = adapter_shared._probe_media_duration(source_path, ffprobe_path, env=env)
+        if none_duration_us is not None:
+            if source_duration_s + (1.0 / 30.0) < none_duration_us / 1_000_000:
+                raise VideoUseAdapterError("input-duration-mismatch", f"shot {shot_id} none 视频短于声明范围")
+            effective_shots.append(shot)
+            continue
+        audio_path = _require_absolute_file(shot.get("audioPath"), f"shot {shot_id} audioPath")
         audio_duration_s = adapter_shared._probe_media_duration(audio_path, ffprobe_path, env=env)
         # A source may be one frame longer than the WAV after Remotion muxing;
         # only a video shorter than the canonical TTS audio needs derivation.
@@ -165,7 +172,8 @@ def _prepare_derived_inputs(
     # Keep the chapter fingerprint tied to the bytes actually consumed by the
     # pinned adapter. Audio/text fingerprints remain unchanged.
     source_fingerprint = [
-        {"shotId": str(shot["shotId"]), "sha256": str(shot["sourceSha256"])}
+        {"shotId": str(shot["shotId"]), "sha256": str(shot["sourceSha256"]),
+         **({"speechMode": shot["speechMode"]} if "speechMode" in shot else {})}
         for shot in effective_shots
     ]
     effective_request["sourceSha256"] = hashlib.sha256(
@@ -199,12 +207,16 @@ def _build_alignment_artifacts(
     request: dict[str, Any],
     alignment: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    _validate_alignment_identity(request, alignment)
     cues: list[dict[str, Any]] = []
     subtitles: list[dict[str, Any]] = []
     timeline_offset_us = 0
     for shot in request["shots"]:
         shot_id = str(shot["shotId"])
         aligned = _alignment_for_shot(alignment, shot_id)
+        if _speech_mode(shot) == "none":
+            timeline_offset_us += _validate_none_shot(shot)
+            continue
         words = aligned["words"]
         word_values = [
             {

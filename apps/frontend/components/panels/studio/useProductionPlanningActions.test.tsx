@@ -13,6 +13,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { aiManager } from "@/lib/ai/ai-manager";
+import * as scriptPrecheckModule from "@/lib/studio/script-precheck";
 import { scriptPlanSourceFingerprint } from "./workflow-helpers";
 import { useCharacterLibraryStore } from "@/stores/library/character-library-store";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -730,13 +731,16 @@ describe("道劫分镜写回审核", () => {
 
 describe("W0 分镜机读检查门(主门写回位)", () => {
   const SEMANTICS = JSON.stringify({ sceneViewpointId: "dock", personFree: true, visibleCharacters: [], visibleProps: [], actionIn: "雨落", actionOut: "雨落" });
-  const boardRows = (rows: Array<{ seconds: number; lines?: string }>) => [
+  const boardRows = (rows: Array<{ seconds: number; lines?: string; speechMode?: "spoken" | "none" }>) => {
+    const explicitMode = rows.some((row) => row.speechMode !== undefined);
+    return [
     "<storyboardTable>",
-    "| 序号 | 画面描述 | 场景 | 关联资产名称 | 时长 | 景别 | 运镜 | 角色动作 | 朝向 | 空间关系 | 情绪 | 台词 | 音效 | 关联资产ID | 出镜语义JSON |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-    ...rows.map((row, offset) => `| ${offset + 1} | 码头雨落 | 码头 | [码头] | ${row.seconds} | 近景 | 静止 | 雨落 | 未设 | 未设 | 未设 | ${row.lines ?? "无台词"} | 未指定 | [scene-dock] | ${SEMANTICS} |`),
+    `| 序号 | 画面描述 | 场景 | 关联资产名称 | 时长 | 景别 | 运镜 | 角色动作 | 朝向 | 空间关系 | 情绪 | 台词 | 音效 | 关联资产ID | 出镜语义JSON |${explicitMode ? " speechMode |" : ""}`,
+    `| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |${explicitMode ? " --- |" : ""}`,
+    ...rows.map((row, offset) => `| ${offset + 1} | 码头雨落 | 码头 | [码头] | ${row.seconds} | 近景 | 静止 | 雨落 | 未设 | 未设 | 未设 | ${row.lines ?? "无台词"} | 未指定 | [scene-dock] | ${SEMANTICS} |${explicitMode ? ` ${row.speechMode ?? "—"} |` : ""}`),
     "</storyboardTable>",
-  ].join("\n");
+    ].join("\n");
+  };
   const sourceText = "码头雨落。甲：走吧。";
   const scriptText = [
     "## 剧情梗概",
@@ -857,5 +861,42 @@ describe("W0 分镜机读检查门(主门写回位)", () => {
       .filter(([key, data]) => key === "supervisionReport" && String(data).includes("分镜机读检查黄线落档"));
     expect(precheckReports.length).toBe(1);
     expect(toast.success).toHaveBeenCalled();
+  });
+
+  it("explicit none reaches W0 and the replacement items through the existing sixteenth column", async () => {
+    setupStrictMode("## 剧情梗概\n1 码头 夜/外 ·约30秒\n甲：走吧。\n## 改编追踪");
+    const replace = vi.fn();
+    useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
+    const precheckSpy = vi.spyOn(scriptPrecheckModule, "runScriptPrecheck");
+    try {
+      vi.mocked(aiManager.textStream)
+        .mockResolvedValueOnce({ success: true, text: boardRows([
+          { seconds: 10, lines: "甲：走吧。" }, { seconds: 12, lines: "无有词声", speechMode: "none" },
+        ]) })
+        .mockResolvedValueOnce({ success: true, text: pass });
+      const { result } = renderPlanningActions();
+      await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
+      expect(precheckSpy).toHaveBeenCalledTimes(1);
+      expect(precheckSpy.mock.calls[0]?.[0].rows[1]).toEqual({ index: 2, duration: 12, lines: "无有词声", speechMode: "none" });
+      expect(replace).toHaveBeenCalledTimes(1);
+      expect(replace.mock.calls[0]?.[1][1]).toMatchObject({ speechMode: "none", durationTarget: 12, lines: "无有词声" });
+    } finally {
+      precheckSpy.mockRestore();
+    }
+  });
+
+  it.each(["cap", "missing"])("explicit none retains the %s rejection before LLM review", async (reason) => {
+    setupStrictMode(reason === "cap" ? "码头雨落，无对白格式正文。" : scriptText);
+    const replace = vi.fn(); const save = vi.fn();
+    useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
+    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: boardRows([
+      { seconds: reason === "cap" ? 196 : 12, lines: "无有词声", speechMode: "none" },
+    ]) });
+    const { result } = renderPlanningActions({ saveAgentWorkData: save });
+    await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
+    expect(replace).not.toHaveBeenCalled();
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+    const reports = save.mock.calls.filter(([key]) => key === "supervisionReport").map(([, data]) => String(data)).join("\n");
+    expect(reports).toContain(reason === "cap" ? "195" : "别回头");
   });
 });

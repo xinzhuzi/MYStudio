@@ -1436,6 +1436,42 @@ describe("runStoryboardH3ShotVideoStep 音频参考驱动(1130 单镜音频参�
 // 运行时依赖走 vi.mock 桩(h3-desc-en-runtime);①物料有效=放行守卫(既有行为
 // 保持),②③④⑤=新增行为(缺失自动翻译/翻译失败拦截/通道冲突拦截/写库失败拦截)。
 describe("runStoryboardH3ShotVideoStep 派发门(12-01:英译物料+通道冲突)", () => {
+  it.each([false, true])("rejects none speech artifacts before reads/translation with audioRefDrive=%s", async (audioRefDrive) => {
+    const item = seededShot({ speechMode: "none", lines: "无有词声", audioRef: { kind: "audio", path: "old.wav" } });
+    await expect(runStoryboardH3ShotVideoStep({ shot: item, tier: "480p", originProjectId: "proj-1", audioRefDrive })).rejects.toThrow("无有词声");
+    expect(readB64Mock).not.toHaveBeenCalled();
+    expect(translateEnMock).not.toHaveBeenCalled();
+    expect(resolveMaterialMock).not.toHaveBeenCalled();
+    expect(runnerMock).not.toHaveBeenCalled();
+    expect(ensureMock).not.toHaveBeenCalled();
+    expect(comfyJsonMock).not.toHaveBeenCalled();
+  });
+  it.each(["mute", null, 0])("rejects invalid speechMode %s before H3 side effects", async (speechMode) => {
+    const item = seededShot({ speechMode: speechMode as StoryboardItem["speechMode"] });
+    await expect(runStoryboardH3ShotVideoStep({ shot: item, tier: "480p", originProjectId: "proj-1" })).rejects.toThrow("speechMode");
+    expect(readB64Mock).not.toHaveBeenCalled();
+    expect(translateEnMock).not.toHaveBeenCalled();
+    expect(comfyJsonMock).not.toHaveBeenCalled();
+  });
+  it("validates the latest stored shot even when the caller holds a clean none snapshot", async () => {
+    const stale = seededShot({ speechMode: "none", lines: "无有词声" });
+    seedShots([{ ...stale, voiceProfileId: "old-profile" }]);
+    await expect(runStoryboardH3ShotVideoStep({ shot: stale, tier: "480p", originProjectId: "proj-1", audioRefDrive: false })).rejects.toThrow("无有词声");
+    expect(readB64Mock).not.toHaveBeenCalled();
+    expect(translateEnMock).not.toHaveBeenCalled();
+    expect(comfyJsonMock).not.toHaveBeenCalled();
+  });
+  it.each([false, true])("keeps legal none on the existing H3 route without TTS with audioRefDrive=%s", async (audioRefDrive) => {
+    const item = seededShot({ speechMode: "none", lines: "无有词声", sound: "Wind over the field." });
+    resolveMaterialMock.mockResolvedValue({ sourceNote: "显式无有词声" });
+    programEngine(["complete"]);
+    programLanding([item.id]);
+    await runStoryboardH3ShotVideoStep({ shot: item, tier: "480p", originProjectId: "proj-1", audioRefDrive, recipeId: "my-h3-i2v-31" });
+    expect(executePostCount()).toBe(1);
+    expect(resolveMaterialMock).toHaveBeenCalledTimes(audioRefDrive ? 1 : 0);
+    expect(runnerMock).not.toHaveBeenCalled();
+    expect(ensureMock).not.toHaveBeenCalled();
+  });
   function seededShot(partial: Partial<StoryboardItem> = {}): StoryboardItem {
     const item = shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" }, ...partial });
     seedShots([item]);

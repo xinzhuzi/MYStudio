@@ -503,7 +503,8 @@ export function useProductionPlanningActions({
           // daojie-generation-audit「196秒在模型调用前拒绝」精神);strict/通用分别按
           // 195/180 帽。下方 inline 审核门(strict 分支)零变化,机读门只在其前插入。
           const precheck = runScriptPrecheck({
-            rows: parsed.rows.map((row) => ({ index: row.index, duration: row.duration, lines: row.lines })),
+            rows: parsed.rows.map((row) => ({ index: row.index, duration: row.duration, lines: row.lines,
+              ...(row.speechMode !== undefined ? { speechMode: row.speechMode } : {}) })),
             scriptVoiceLines: extractScriptVoiceLines(scriptText),
             durationCapSeconds: strict ? DAOJIE_STRICT_DURATION_SECONDS : GENERIC_DURATION_SECONDS,
             ...(strict ? { sourceTextForExemption: sourceText } : {}),

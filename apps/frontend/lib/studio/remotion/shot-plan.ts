@@ -36,11 +36,13 @@ import {
   visualReviewInputFingerprint,
 } from "../visual-continuity";
 import { CINEMATIC_CAMERA_PRESETS } from "../cinematic-preset";
+import { assertStoryboardSpeech } from "../chapter-voiceover";
 
 import {
   issue,
   requiresDialogueAudio,
   storyboardUsesH3BakedAudio,
+  validateShotSpeech,
   validateStoryboardAudioReference,
   validateStoryboardTtsBinding,
   type ShotPlanIssue,
@@ -62,6 +64,7 @@ export interface RemotionShotPlanV1 {
   sourceSnapshotHash: string;
   renderSettings: EditingRenderSettings;
   visualKind: "image" | "video";
+  speechMode?: StoryboardItem["speechMode"];
   /** 仅 video 镜有意义；缺省为 tts-stack。 */
   audioMix?: "h3-baked" | "tts-stack" | "mixed";
   /** 1201 R7：mixed 档且存盘 h3AudioPolicy=full（片内烧了张嘴台词）时为 true——
@@ -146,6 +149,14 @@ export async function compileRemotionShotPlan(
   input: CompileRemotionShotPlanInput,
 ): Promise<ShotPlanResult<RemotionShotPlanV1>> {
   const issues: ShotPlanIssue[] = [];
+  try {
+    assertStoryboardSpeech(input.storyboard.speechMode === "none" ? input.storyboard : { speechMode: input.storyboard.speechMode });
+  } catch (error) {
+    issue(issues, "$.storyboard.speechMode", error instanceof Error ? error.message : "声音合同无效", "speech.invalid");
+    return { success: false, issues };
+  }
+  validateShotSpeech(input.storyboard.speechMode, input.shot, issues);
+  if (issues.length > 0) return { success: false, issues };
   if (!isId(input.projectId)) issue(issues, "$.projectId", "项目 ID 无效");
   if (!isId(input.chapterId)) issue(issues, "$.chapterId", "章节 ID 无效");
   if (!isPositiveInteger(input.chapterRevision)) {
@@ -288,6 +299,7 @@ export async function compileRemotionShotPlan(
     sourceSnapshotHash: input.sourceSnapshotHash,
     renderSettings: input.renderSettings,
     visualKind,
+    ...(input.storyboard.speechMode !== undefined ? { speechMode: input.storyboard.speechMode } : {}),
     ...(audioMix ? { audioMix } : {}),
     ...(dialogueBaked ? { dialogueBaked: true as const } : {}),
     ...(h3DurationUs !== undefined ? { h3DurationUs } : {}),
@@ -301,6 +313,7 @@ export async function compileRemotionShotPlan(
     chapterId: input.chapterId,
     renderSettings: input.renderSettings,
     visualKind,
+    ...(input.storyboard.speechMode !== undefined ? { speechMode: input.storyboard.speechMode } : {}),
     ...(audioMix ? { audioMix } : {}),
     ...(dialogueBaked ? { dialogueBaked: true as const } : {}),
     ...(h3DurationUs !== undefined ? { h3DurationUs } : {}),
@@ -323,6 +336,8 @@ export function projectStoryboardShotCompositionProps(
   depthMapSrc?: string,
 ): ShotPlanResult<StoryboardShotCompositionProps> {
   const issues: ShotPlanIssue[] = [];
+  validateShotSpeech(plan.speechMode, plan.shot, issues);
+  if (issues.length > 0) return { success: false, issues };
   const fps = plan.renderSettings.fps;
   const durationInFrames = plan.visualKind === "video" && plan.h3DurationUs !== undefined
     ? Math.max(1, Math.ceil((plan.h3DurationUs / 1_000_000) * fps))
@@ -333,7 +348,8 @@ export function projectStoryboardShotCompositionProps(
     ? buildCinematicCompositionConfig(plan.cinematic, depthMapSrc, issues)
     : undefined;
   const audioClips: Array<CompositionAudioClipProps & { renderScope: "shot" }> = plan.shot.audioBindings
-    .filter(() => !(plan.visualKind === "video" && audioMix === "h3-baked"))
+    .filter((binding) => !(plan.visualKind === "video" && audioMix === "h3-baked")
+      || (plan.speechMode === "none" && binding.role !== "voice"))
     .map((binding, index) => ({
       clipId: binding.bindingId,
       kind: binding.role,
@@ -423,6 +439,11 @@ export async function validateRemotionShotPlan(
 ): Promise<ShotPlanResult<RemotionShotPlanV1>> {
   const issues: ShotPlanIssue[] = [];
   if (!isRecord(value)) return { success: false, issues: [{ code: "shot-plan.invalid", path: "$", message: "shot plan 必须是对象" }] };
+  try {
+    assertStoryboardSpeech({ speechMode: value.speechMode as StoryboardItem["speechMode"] });
+  } catch (error) {
+    issue(issues, "$.speechMode", error instanceof Error ? error.message : "声音合同无效", "speech.invalid");
+  }
   if (value.schemaVersion !== 1) issue(issues, "$.schemaVersion", "shot plan schemaVersion 必须为 1");
   if (value.target !== "shot") issue(issues, "$.target", "shot plan target 必须为 shot");
   if (!isId(value.projectId)) issue(issues, "$.projectId", "项目 ID 无效");
@@ -471,6 +492,8 @@ export async function validateRemotionShotPlan(
     for (const validationIssue of chapterValidation.issues) issue(issues, validationIssue.path, validationIssue.message, validationIssue.code);
     return { success: false, issues };
   }
+  validateShotSpeech(plan.speechMode, plan.shot, issues);
+  if (issues.length > 0) return { success: false, issues };
   for (let index = 0; index < plan.shot.audioBindings.length; index += 1) {
     const fingerprint = await validateRemotionAudioBindingFingerprint(
       plan.shot.audioBindings[index],
@@ -489,6 +512,7 @@ export async function validateRemotionShotPlan(
     chapterId: plan.chapterId,
     renderSettings: plan.renderSettings,
     visualKind: plan.visualKind,
+    ...(plan.speechMode !== undefined ? { speechMode: plan.speechMode } : {}),
     ...(plan.audioMix ? { audioMix: plan.audioMix } : {}),
     ...(plan.dialogueBaked ? { dialogueBaked: plan.dialogueBaked } : {}),
     ...(plan.h3DurationUs !== undefined ? { h3DurationUs: plan.h3DurationUs } : {}),

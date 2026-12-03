@@ -1,4 +1,5 @@
 import { markContinuityDependentsStale } from "@/lib/studio/visual-continuity";
+import { assertStoryboardSpeech } from "@/lib/studio/chapter-voiceover";
 import type {
   ContinuityAssetVersion,
   ProductionTrack,
@@ -44,7 +45,28 @@ export function invalidateStoryboardsForAssetVersionChanges(
   return next;
 }
 
+/** Source-action guard; conversion must never silently retire existing voice artifacts. */
+export function assertStoryboardSpeechWrite(next: Partial<StoryboardItem>, previous?: Partial<StoryboardItem>): void {
+  assertStoryboardSpeech({ speechMode: next.speechMode });
+  if (next.speechMode !== "none") return;
+  if (previous) {
+    assertStoryboardSpeech({
+      ...previous,
+      speechMode: "none",
+      lines: undefined,
+      speaker: undefined,
+      speakerId: undefined,
+      line: undefined,
+      ttsSpokenText: undefined,
+      voiceStyle: undefined,
+      speechUtterances: undefined,
+    });
+  }
+  assertStoryboardSpeech(next);
+}
+
 export function mergeStoryboardReplacement(previous: StoryboardItem, next: StoryboardItem, staleReason: string): StoryboardItem {
+  assertStoryboardSpeechWrite(next, previous);
   // 1201 候选门:videoReview(视频人审记录)不在本函数的作废面——mediaRef 被旁路
   // 改写时记录仍在,记录 videoPath 与在役 mediaRef.path 失配恰好成为视频门的
   // 拦截面(design §1.3);正常提升路径 mediaRef 与记录同次写入恒一致。
@@ -152,6 +174,7 @@ export function storyboardSourceFingerprint(item: Partial<StoryboardItem>) {
       : undefined,
     lines: item.lines,
     speakerId: item.speakerId,
+    ...(item.speechMode !== undefined ? { speechMode: item.speechMode } : {}),
   });
 }
 
@@ -176,6 +199,7 @@ export function storyboardTextLayerFingerprint(item: Partial<StoryboardItem>) {
     cinematic: (item as { cinematic?: unknown }).cinematic,
     lines: item.lines,
     speakerId: item.speakerId,
+    ...(item.speechMode !== undefined ? { speechMode: item.speechMode } : {}),
   });
 }
 

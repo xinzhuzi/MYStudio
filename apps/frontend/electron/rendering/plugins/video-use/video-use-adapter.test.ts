@@ -1,8 +1,9 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildVideoUseAlignmentArgs, buildVideoUseWorkerArgs, createVideoUseAdapter } from "./video-use-adapter";
+import type { VideoUseChapterRunV1 } from "@rendering/contracts/video-workflow";
 
 describe("video-use adapter", () => {
   it("passes only explicit managed paths to the Python worker", () => {
@@ -122,5 +123,43 @@ describe("video-use adapter", () => {
     expect(call).toBe(2);
     expect(environments[0]?.MANYING_TTS_MODELS_DIR).toBe(path.join(root, "comfyui", "models", "TTS"));
     expect(environments[0]?.VOICEBOX_MODELS_DIR).toBe(path.join(root, "comfyui", "models", "TTS"));
+  });
+
+  it.each([true, false])("all-none skips speech runtime but retains Python alignment and media runtime ready=%s", async (runtimeReady) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-video-none-"));
+    const hash = "a".repeat(64);
+    const run: VideoUseChapterRunV1 = {
+      schemaVersion: 1, projectId: "p", chapterId: "c", revision: 1, mode: "editable-edl", stage: "preparing", timeUnit: "seconds",
+      shots: [{ shotId: "s", videoPath: "/video.mp4", sourceSha256: hash, durationUs: 1_000_000, speechMode: "none" }],
+      sourceSha256: hash, audioSha256: hash, textSha256: hash,
+      featureFlags: { alignment: true, edl: true, subtitles: true, grade: true, preview: true, selfEval: true },
+      runtime: { profileId: "video-use", pythonExecutable: "/python", ffmpegExecutable: "/ffmpeg", ffprobeExecutable: "/ffprobe", packageLockSha256: hash, markerPath: "/profile" },
+      createdAt: 1, updatedAt: 1,
+    };
+    const modelCacheDir = vi.fn(() => { throw new Error("all-none must not resolve models"); });
+    const probeAlignmentRuntime = vi.fn(async () => { throw new Error("all-none must not probe speech runtime"); });
+    const calls: string[][] = [];
+    const adapter = createVideoUseAdapter({
+      storageBasePath: root, backendRoot: "/repo/apps/backend", modelCacheDir, probeAlignmentRuntime,
+      workspaceRootForProject: () => path.join(root, "work"),
+      probeRuntime: async (paths) => ({ state: runtimeReady ? "ready" : "needs-runtime", paths, missing: [], versions: {}, message: "media runtime required" }),
+      execFile: async (_file, args, options) => {
+        calls.push(args);
+        expect(options.env?.MANYING_TTS_MODELS_DIR).toBeUndefined();
+        expect(options.env?.VOICEBOX_MODELS_DIR).toBeUndefined();
+        if (args.includes("--align")) {
+          const out = args[args.indexOf("--output") + 1];
+          await fs.writeFile(out, JSON.stringify({ schemaVersion: 1, status: "ready", projectId: "p", chapterId: "c", revision: 1,
+            shots: [{ shotId: "s", speechMode: "none", durationS: 1, words: [], sentences: [] }] }));
+          return {};
+        }
+        throw Object.assign(new Error("stop after real worker boundary"), { stdout: JSON.stringify({ code: "test-worker-boundary", message: "reached" }) });
+      },
+    });
+    const result = await adapter.runChapter(run);
+    expect(result).toMatchObject({ state: "blocked", code: runtimeReady ? "test-worker-boundary" : "runtime-not-ready" });
+    expect(calls.map((args) => args.includes("--align") ? "align" : "run")).toEqual(runtimeReady ? ["align", "run"] : ["align"]);
+    expect(modelCacheDir).not.toHaveBeenCalled();
+    expect(probeAlignmentRuntime).not.toHaveBeenCalled();
   });
 });

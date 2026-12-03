@@ -152,7 +152,14 @@ async function productionProbe(mode: 'acquire-race' | 'lost-owner' | 'fail-manif
     writes.push({key,owner:lock?.id??'none'}); files.set(key,content);
   });
   (globalThis as unknown as {window:unknown}).window = {
-    fileStorage:{exists:async()=>false,listKeys:async()=>[],listDirs:async()=>[]},
+    fileStorage:{
+      getItem:async (key:string)=>files.get(key)??null,
+      setItem:async (key:string,content:string)=>{
+        if (mode === 'fail-manifest' && key === manifestKey) throw new Error('injected manifest publication failure');
+        writes.push({key,owner:lock?.id??'none'}); files.set(key,content); return true;
+      },
+      exists:async()=>false,listKeys:async()=>[],listDirs:async()=>[],
+    },
     projectFiles:{
       readText:async ({relativePath}:{relativePath:string})=>({success:true,text:relativePath==='store/.storage-write-lock.json'?(lock===null?'null':JSON.stringify(lock)):relativePath==='studio-workflow/README.md'?workflowReadme:relativePath==='README.md'?projectReadme:backupsReadme}),
       writeBinary:async ({bytes}:{bytes:Uint8Array})=>{
@@ -163,7 +170,11 @@ async function productionProbe(mode: 'acquire-race' | 'lost-owner' | 'fail-manif
       },
     },
   };
+  let projectRoute: { mockRestore(): void } | undefined;
   try {
+    // Transitive imports may have cached the real router before the rehearsal mocks.
+    const { useProjectStore } = await vi.importActual<typeof import('@/stores/project/project-store')>('@/stores/project/project-store');
+    projectRoute = vi.spyOn(useProjectStore, 'getState').mockReturnValue({ ...useProjectStore.getState(), activeProjectId: CHAPTER001_PROJECT_ID });
     const storage=createStudioWorkflowShardedStorage('studio-workflow-store',{isHydrated:()=>hydrated});
     const loaded=await storage.getItem('studio-workflow-store');
     expect(loaded).not.toBeNull();
@@ -181,9 +192,12 @@ async function productionProbe(mode: 'acquire-race' | 'lost-owner' | 'fail-manif
     return {writes,failure,oldManifest,currentManifest:files.get(manifestKey),reloaded:JSON.parse(reload!),oldBytesPreserved:[...before].every(([key,raw])=>files.get(key)===raw),manifestKey};
   } finally {
     // Test cleanup only; the blocked real entry never resets or overrides guards.
-    await __resetModuleStorageWriteLockForTests();
-    get.mockRestore(); set.mockRestore();
-    (globalThis as unknown as {window:unknown}).window=oldWindow;
+    try { await __resetModuleStorageWriteLockForTests(); }
+    finally {
+      projectRoute?.mockRestore();
+      get.mockRestore(); set.mockRestore();
+      (globalThis as unknown as {window:unknown}).window=oldWindow;
+    }
   }
 }
 describe('current production locking blockers (synthetic diagnostic evidence)',()=>{

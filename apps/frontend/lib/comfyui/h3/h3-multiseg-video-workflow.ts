@@ -68,6 +68,7 @@ export function buildShotH3MultisegApiWorkflow(input: ShotH3ApiWorkflowInput): S
     videoDesc: en?.videoDesc ?? description,
     durationTarget: durationSec,
     lines: shot.lines,
+    speechMode: shot.speechMode,
     sound: en?.sound || shot.sound,
     policy,
     voiceMood: input.voiceMood,

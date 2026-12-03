@@ -29,6 +29,7 @@ export async function buildEditingSourceSnapshotHash(
         trackId: item.trackId,
         duration: item.duration,
         durationTarget: item.durationTarget,
+        ...(item.speechMode !== undefined ? { speechMode: item.speechMode } : {}),
         line: item.ttsSpokenText ?? item.line ?? item.lines,
         mediaRef: item.mediaRef,
         audioRef: item.audioRef,

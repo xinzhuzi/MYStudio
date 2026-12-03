@@ -327,6 +327,8 @@ export interface StoryboardItem extends StudioStaleEvidence, StudioSourceIdentit
   spatialRelation?: string;
   associateAssetsNames?: string[];
   lines?: string;
+  /** 显式无有词人声；缺省沿用旧旁白回落。环境声/音乐/音效不受此字段静音。 */
+  speechMode?: "spoken" | "none";
   speaker?: string;
   speakerId?: TtsSpeakerId;
   line?: string;

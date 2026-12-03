@@ -76,12 +76,15 @@ export const buildManagedVideoUseChapterRun = (request: VideoWorkflowChapterRunR
     storyboardSourcePolicy: request.storyboardSourcePolicy ?? 'current-ready',
     stage: 'preparing',
     timeUnit: 'seconds',
-    shots: request.shots.map((shot) => ({
-      ...shot,
-      videoPath: resolveStudioSourcePath(shot.videoPath),
-      audioPath: resolveStudioSourcePath(shot.audioPath),
-      ...(imagePathByShotId.get(shot.shotId) ? { imagePath: imagePathByShotId.get(shot.shotId)! } : {}),
-    })),
+    shots: request.shots.map((shot) => {
+      const video = {
+        videoPath: resolveStudioSourcePath(shot.videoPath),
+        ...(imagePathByShotId.get(shot.shotId) ? { imagePath: imagePathByShotId.get(shot.shotId)! } : {}),
+      }
+      return shot.speechMode === 'none'
+        ? { ...shot, ...video }
+        : { ...shot, ...video, audioPath: resolveStudioSourcePath(shot.audioPath) }
+    }),
     ...(request.boundaryIntents ? { boundaryIntents: request.boundaryIntents } : {}),
     sourceSha256: request.sourceSha256,
     audioSha256: request.audioSha256,

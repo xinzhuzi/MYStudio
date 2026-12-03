@@ -92,15 +92,47 @@ function validateShot(value: unknown, index: number, issues: VideoWorkflowValida
     issues.push(issue(path, "必须是对象"));
     return false;
   }
-  for (const key of ["shotId", "videoPath", "audioPath", "ttsSpokenText"] as const) {
+  for (const key of ["shotId", "videoPath"] as const) {
     if (typeof value[key] !== "string" || value[key].length === 0) issues.push(issue(`${path}.${key}`, "必须是非空字符串"));
   }
-  for (const key of ["sourceSha256", "audioSha256", "textSha256"] as const) {
-    if (!isSha256(value[key])) issues.push(issue(`${path}.${key}`, "必须是 64 位小写 SHA-256"));
+  if (!isSha256(value.sourceSha256)) issues.push(issue(`${path}.sourceSha256`, "必须是 64 位小写 SHA-256"));
+  if (value.speechMode !== undefined && value.speechMode !== "spoken" && value.speechMode !== "none") {
+    issues.push(issue(`${path}.speechMode`, "必须是 spoken 或 none"));
   }
-  if (!isFiniteNonNegative(value.durationUs) || value.durationUs <= 0) issues.push(issue(`${path}.durationUs`, "必须是正数微秒"));
+  if (value.speechMode === "none") {
+    for (const key of ["audioPath", "ttsSpokenText", "audioSha256", "textSha256"] as const) {
+      if (key in value) issues.push(issue(`${path}.${key}`, "none 镜必须省略语音字段"));
+    }
+    if (typeof value.durationUs !== "number" || !Number.isSafeInteger(value.durationUs) || value.durationUs <= 0) {
+      issues.push(issue(`${path}.durationUs`, "none 镜必须为正安全整数微秒"));
+    }
+  } else {
+    for (const key of ["audioPath", "ttsSpokenText"] as const) {
+      if (typeof value[key] !== "string" || value[key].length === 0) issues.push(issue(`${path}.${key}`, "必须是非空字符串"));
+    }
+    for (const key of ["audioSha256", "textSha256"] as const) {
+      if (!isSha256(value[key])) issues.push(issue(`${path}.${key}`, "必须是 64 位小写 SHA-256"));
+    }
+    if (!isFiniteNonNegative(value.durationUs) || value.durationUs <= 0) issues.push(issue(`${path}.durationUs`, "必须是正数微秒"));
+  }
   if (value.derivedInput !== undefined) validateDerivedInputEvidence(value.derivedInput, `${path}.derivedInput`, issues);
   return true;
+}
+
+/** Shared by the IPC request and the runtime run boundary. */
+export function validateVideoUseShotInputs(value: unknown): VideoWorkflowValidationResult<VideoUseShotInputV1[]> {
+  const issues: VideoWorkflowValidationIssue[] = [];
+  if (!Array.isArray(value) || value.length === 0) return { success: false, issues: [issue("$.shots", "至少需要一个 shot")] };
+  const ids = new Set<string>();
+  for (let index = 0; index < value.length; index += 1) {
+    const shot: unknown = value[index];
+    validateShot(shot, index, issues);
+    if (isRecord(shot) && typeof shot.shotId === "string") {
+      if (ids.has(shot.shotId)) issues.push(issue(`$.shots[${index}].shotId`, "shotId 不可重复"));
+      ids.add(shot.shotId);
+    }
+  }
+  return result(issues, value as VideoUseShotInputV1[]);
 }
 
 function validateDerivedInputEvidence(value: unknown, path: string, issues: VideoWorkflowValidationIssue[]): value is VideoUseDerivedInputEvidenceV1 {
@@ -150,8 +182,8 @@ export function validateVideoUseChapterRun(value: unknown): VideoWorkflowValidat
   }
   if (!VIDEO_WORKFLOW_STAGES.includes(value.stage as VideoWorkflowStage)) issues.push(issue("$.stage", "阶段无效"));
   if (value.timeUnit !== VIDEO_WORKFLOW_TIME_UNIT) issues.push(issue("$.timeUnit", "video-use 原始 EDL 必须使用 seconds"));
-  if (!Array.isArray(value.shots) || value.shots.length === 0) issues.push(issue("$.shots", "至少需要一个 shot"));
-  else value.shots.forEach((shot, index) => validateShot(shot, index, issues));
+  const shots = validateVideoUseShotInputs(value.shots);
+  if (!shots.success) issues.push(...shots.issues);
   for (const key of ["sourceSha256", "audioSha256", "textSha256"] as const) {
     if (!isSha256(value[key])) issues.push(issue(`$.${key}`, "必须是 64 位小写 SHA-256"));
   }

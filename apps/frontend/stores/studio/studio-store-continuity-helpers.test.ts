@@ -34,6 +34,14 @@ function storyboard(updates: Partial<StoryboardItem> = {}): StoryboardItem {
 }
 
 describe("studio continuity helper contracts", () => {
+  it("distinguishes absent, spoken and none source/text fingerprints while preserving legacy text bytes", () => {
+    const base = storyboard();
+    const modes = [undefined, "spoken", "none"] as const;
+    expect(new Set(modes.map((speechMode) => storyboardSourceFingerprint({ ...base, speechMode }))).size).toBe(3);
+    expect(new Set(modes.map((speechMode) => storyboardTextLayerFingerprint({ ...base, speechMode }))).size).toBe(3);
+    expect(storyboardTextLayerFingerprint(base)).toBe('{"assetIds":["asset-1"],"duration":4,"episodeId":"episode-1","index":1,"prompt":"prompt","trackKey":"track-1","videoDesc":"video"}');
+  });
+
   it("preserves the exact legacy fingerprint when source scene evidence is absent", () => {
     const legacy = '{"assetIds":["asset-1"],"duration":4,"episodeId":"episode-1","index":1,"orderedReferenceManifest":[],"prompt":"prompt","trackKey":"track-1","videoDesc":"video"}';
 

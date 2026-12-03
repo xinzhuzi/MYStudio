@@ -133,7 +133,9 @@ export function buildAttributionContextFromState(state: Record<string, unknown>)
   return buildChapterAttributionContext(state);
 }
 export function chapterKeyOfDomainItem(domainKey: string, item: unknown, context: unknown): string | null {
-  const rule = CHAPTER_DOMAIN_RULES[domainKey];
+  const rule = Object.prototype.hasOwnProperty.call(CHAPTER_DOMAIN_RULES, domainKey)
+    ? CHAPTER_DOMAIN_RULES[domainKey]
+    : undefined;
   if (!rule) return null;
   return rule.chapterKeyOf(item, context as ReturnType<typeof buildChapterAttributionContext>);
 }
@@ -411,8 +413,12 @@ export function planStudioWorkflowShards(
   };
 
   for (const [key, domainValue] of Object.entries(state)) {
-    const chapterRule = CHAPTER_DOMAIN_RULES[key];
-    const flatSlug = ARRAY_DOMAIN_SLUGS[key];
+    const chapterRule = Object.prototype.hasOwnProperty.call(CHAPTER_DOMAIN_RULES, key)
+      ? CHAPTER_DOMAIN_RULES[key]
+      : undefined;
+    const flatSlug = Object.prototype.hasOwnProperty.call(ARRAY_DOMAIN_SLUGS, key)
+      ? ARRAY_DOMAIN_SLUGS[key]
+      : undefined;
     const isArray = Array.isArray(domainValue) && domainValue.length > 0;
     const liveRef = liveState?.[key];
     // 域级复用：live 数组引用与上一代一致 ⇒ 序列化内容一致，直接复用其分片（零序列化）。
@@ -641,12 +647,14 @@ export function mergeStudioWorkflowShards(
       }
     }
     for (const [key, value] of Object.entries(envelope.state as Record<string, unknown>)) {
-      const existing = merged[key];
-      if (Array.isArray(existing) && Array.isArray(value)) {
-        merged[key] = [...existing, ...value];
-      } else {
-        merged[key] = value;
-      }
+      const existing = Object.prototype.hasOwnProperty.call(merged, key) ? merged[key] : undefined;
+      // Preserve every persisted key as data, including __proto__, without invoking inherited setters.
+      Object.defineProperty(merged, key, {
+        value: Array.isArray(existing) && Array.isArray(value) ? [...existing, ...value] : value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
   }
   return { state: merged, version: sawVersion ? version : 0 };

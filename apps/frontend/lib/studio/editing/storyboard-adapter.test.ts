@@ -19,6 +19,49 @@ import {
 import { makeCurrentSlot } from "@/lib/studio/remotion/remotion-workspace-test-fixtures";
 
 describe("storyboard editing adapter", () => {
+  it("keeps explicit no-speech duration and sound hints without voice or subtitle clips", () => {
+    const shot = storyboard(1, { speechMode: "none", lines: "无有词声", ttsSpokenText: undefined, audioRef: undefined, sound: "田埂风声" });
+    const result = buildStoryboardEditingProject(baseInput([shot]));
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.project.tracks.map((track) => track.kind)).toEqual(["video"]);
+    expect(result.project.clips).toHaveLength(1);
+    expect(result.project.clips[0].durationUs).toBe(4_000_000);
+    expect(result.hints.storyboardSounds).toEqual([{ storyboardId: "sb-1", sound: "田埂风声" }]);
+  });
+  it.each(["h3-candidate", "other-candidate", "media-video", "remotion"] as const)("keeps existing video audio policy for none via %s", (sourceKind) => {
+    const shot = storyboard(1, { speechMode: "none", lines: "无有词声", ttsSpokenText: undefined, audioRef: undefined });
+    let result: ReturnType<typeof buildStoryboardEditingProject>;
+    if (sourceKind === "remotion") {
+      shot.id = "shot-001";
+      shot.episodeId = "chapter-001";
+      shot.outputVersion = 1;
+      result = buildStoryboardEditingProject({ ...baseInput([shot]), projectId: "project-a", episodeId: "chapter-001", remotionShotSlots: [makeCurrentSlot()] });
+    } else if (sourceKind === "media-video") {
+      shot.mediaRef = { kind: "video", path: "/ambient.mp4" };
+      result = buildStoryboardEditingProject(baseInput([shot]));
+    } else {
+      result = buildStoryboardEditingProject({ ...baseInput([shot]), productionTracks: [track([shot], "video-1")], videoCandidates: [{ ...candidate("video-1"), provider: sourceKind === "h3-candidate" ? "h3-comfyui" : "model-placeholder" }] });
+    }
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.project.clips.find((clip) => clip.trackId === "editing-1-main-visual")).toMatchObject({ muted: sourceKind === "other-candidate", volume: sourceKind === "other-candidate" ? 0 : 1 });
+    expect(result.project.clips.some((clip) => clip.source.kind === "audio" || clip.source.kind === "text")).toBe(false);
+  });
+
+  it.each([
+    { audioRef: { kind: "audio", path: "/old.wav" } },
+    { ttsSpokenText: "旧旁白" }, { voiceProfileId: "old-profile" },
+  ] satisfies Partial<StoryboardItem>[])("rejects silent speech artifacts without hiding them in H3 mode: %j", (conflict) => {
+    const shot = storyboard(1, { speechMode: "none", lines: "无有词声", ttsSpokenText: undefined, audioRef: undefined,
+      mediaRef: { kind: "video", path: "/ambient.mp4" }, audioMix: "h3-baked", ...conflict });
+    expect(() => buildStoryboardEditingProject(baseInput([shot]))).toThrow("无有词声");
+  });
+
+  it("rejects external voice-duration evidence for a no-speech shot instead of stretching its visual duration", () => {
+    const shot = storyboard(1, { speechMode: "none", lines: "无有词声", ttsSpokenText: undefined, audioRef: undefined });
+    expect(() => buildStoryboardEditingProject({ ...baseInput([shot]), voiceDurationsUs: { [shot.id]: 9_000_000 } })).toThrow("无有词声");
+  });
   it("uses only current Remotion shot slots when the Remotion boundary is supplied", () => {
     const shot = storyboard(1, {
       id: "shot-001",

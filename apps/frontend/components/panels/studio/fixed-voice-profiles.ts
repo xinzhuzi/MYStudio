@@ -20,6 +20,7 @@ import {
 import { getStudioAssetsBridge } from "@/lib/bridge/studio-assets";
 import { aiManager } from "@/lib/ai/ai-manager";
 import { getTtsRuntimeBridge } from "@/lib/bridge/tts-runtime";
+import { assertStoryboardSpeech } from "@/lib/studio/chapter-voiceover";
 import { externalNarratorSpokenText } from "@/lib/comfyui/h3/h3-shot-prompt";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useTtsStore } from "@/stores/tts/tts-store";
@@ -37,9 +38,14 @@ export async function ensureFixedSpeakerProfiles(input: {
   episodeId: string;
   storyboards: StoryboardItem[];
   assertProjectStillActive: () => void;
-}): Promise<Record<TtsSpeakerId, VoiceProfile>> {
+}): Promise<Partial<Record<TtsSpeakerId, VoiceProfile>>> {
   const { projectId, episodeId, storyboards, assertProjectStillActive } = input;
   assertProjectStillActive();
+  for (const storyboard of storyboards) {
+    assertStoryboardSpeech(storyboard.speechMode === "none" ? storyboard : { speechMode: storyboard.speechMode });
+  }
+  const spokenStoryboards = storyboards.filter((storyboard) => storyboard.speechMode !== "none");
+  if (storyboards.length > 0 && spokenStoryboards.length === 0) return {};
   const studioAssets = getStudioAssetsBridge();
   if (!studioAssets?.list) {
     throw new Error("素材读取接口仅在桌面应用中可用");
@@ -58,7 +64,7 @@ export async function ensureFixedSpeakerProfiles(input: {
   );
   const speakerIds = [
     ...new Set(
-      storyboards
+      spokenStoryboards
         .flatMap((storyboard) => storyboard.mediaRef?.kind === "video" ? (externalNarratorSpokenText(storyboard.lines, storyboard.ttsSpokenText ?? "").trim() ? ["narrator" as const] : []) : storyboard.speechUtterances?.map(part => part.speakerId) ?? [storyboard.speakerId])
         .filter((speakerId): speakerId is TtsSpeakerId => Boolean(speakerId)),
     ),
@@ -147,7 +153,7 @@ export async function ensureFixedSpeakerProfiles(input: {
   }
   const resolvedState = useTtsStore.getState();
   const bindings = resolvedState.projects[projectId]?.bindings ?? {};
-  const profiles = {} as Record<TtsSpeakerId, VoiceProfile>;
+  const profiles: Partial<Record<TtsSpeakerId, VoiceProfile>> = {};
   for (const speakerId of speakerIds) {
     const binding = bindings[speakerId];
     const profile = binding

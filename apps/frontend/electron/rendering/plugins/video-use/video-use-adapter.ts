@@ -148,10 +148,9 @@ export function createVideoUseAdapter(options: VideoUseAdapterOptions) {
     return resolved;
   };
 
-  const buildWorkerEnv = (paths: VideoWorkflowRuntimePaths, modelCacheDir: string): NodeJS.ProcessEnv => (
+  const buildWorkerEnv = (paths: VideoWorkflowRuntimePaths, modelCacheDir?: string): NodeJS.ProcessEnv => (
     buildSharedToolchainEnv(paths, {
-      MANYING_TTS_MODELS_DIR: modelCacheDir,
-      VOICEBOX_MODELS_DIR: modelCacheDir,
+      ...(modelCacheDir === undefined ? {} : { MANYING_TTS_MODELS_DIR: modelCacheDir, VOICEBOX_MODELS_DIR: modelCacheDir }),
       MYSTUDIO_VIDEO_USE_UPSTREAM_ROOT: paths.videoUseUpstreamRoot,
       PYTHONPATH: [options.backendRoot, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
     })
@@ -236,10 +235,13 @@ export function createVideoUseAdapter(options: VideoUseAdapterOptions) {
     try {
       fs.mkdirSync(revisionDir, { recursive: true });
       fs.writeFileSync(inputPath, `${JSON.stringify(run, null, 2)}\n`, "utf8");
-      const modelCacheDir = await resolveModelCacheDir(paths);
-      const alignmentRuntime = await probeAlignmentRuntime(paths);
-      if (alignmentRuntime.state !== "ready") {
-        return { state: "blocked", code: "alignment-runtime-not-ready", message: alignmentRuntime.message ?? "原文对齐运行时未就绪", artifactPath: alignmentPath };
+      const hasSpoken = run.shots.some((shot) => shot.speechMode !== "none");
+      const modelCacheDir = hasSpoken ? await resolveModelCacheDir(paths) : undefined;
+      if (hasSpoken) {
+        const alignmentRuntime = await probeAlignmentRuntime(paths);
+        if (alignmentRuntime.state !== "ready") {
+          return { state: "blocked", code: "alignment-runtime-not-ready", message: alignmentRuntime.message ?? "原文对齐运行时未就绪", artifactPath: alignmentPath };
+        }
       }
       const alignment = await runAlignment(inputPath, alignmentPath, paths, modelCacheDir);
       if (alignment.state !== "ready") return alignment;
@@ -288,7 +290,7 @@ export function createVideoUseAdapter(options: VideoUseAdapterOptions) {
     inputPath: string,
     alignmentPath: string,
     paths: VideoWorkflowRuntimePaths,
-    modelCacheDir: string,
+    modelCacheDir?: string,
   ): Promise<VideoUseAlignmentResult> {
     try {
       await runFile(paths.pythonExecutable, buildVideoUseAlignmentArgs({

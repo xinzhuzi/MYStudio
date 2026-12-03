@@ -1,14 +1,17 @@
 import {
+  assertStoryboardSpeech,
   classifyDialogueChannel,
   isNarratorVoicedLabel,
   normalizeTtsSpokenText,
   splitStoryboardSpeechLine,
+  type StoryboardSpeechValidationInput,
 } from "@/lib/studio/chapter-voiceover";
 
 export type H3AudioPolicy = "ambient" | "full" | "bare";
 
 export interface H3PromptInput {
   videoDesc: string;
+  speechMode?: StoryboardSpeechValidationInput["speechMode"];
   action?: string;
   cameraMove?: string;
   shotSize?: string;
@@ -195,6 +198,8 @@ function formatDescription(input: H3PromptInput, policy: H3AudioPolicy, seconds:
 }
 
 export function buildShotH3Prompt(input: H3PromptInput, policy: H3AudioPolicy = "ambient"): H3PromptResult {
+  assertStoryboardSpeech({ speechMode: input.speechMode });
+  if (input.speechMode === "none") assertStoryboardSpeech(input);
   const resolvedPolicy: H3AudioPolicy = policy === "full" || policy === "bare" ? policy : "ambient";
   const lengthFrames = snapH3LengthFrames(input.durationSec);
   const seconds = lengthFrames / 24;
@@ -232,6 +237,8 @@ export interface H3RefPromptInput extends H3PromptInput {
 /** Ref2VA 六节结构(字段名/顺序逐字对齐官方 ref 指南,
  * .agents/skills/h3-prompt-writing/references/ref-en.txt)。 */
 export function buildShotH3RefPrompt(input: H3RefPromptInput, policy: H3AudioPolicy = "ambient"): H3PromptResult {
+  assertStoryboardSpeech({ speechMode: input.speechMode });
+  if (input.speechMode === "none") assertStoryboardSpeech(input);
   const resolvedPolicy: H3AudioPolicy = policy === "full" || policy === "bare" ? policy : "ambient";
   const lengthFrames = snapH3LengthFrames(input.durationSec);
   const seconds = lengthFrames / 24;
@@ -297,6 +304,7 @@ export interface H3MultisegPromptResult {
 
 export interface H3MultisegPromptInput {
   videoDesc: string;
+  speechMode?: StoryboardSpeechValidationInput["speechMode"];
   /** 秒;>40 硬顶抛错(M1:40s 960P 原片≈45MB 逼近 MyShot 64MB 上限)。 */
   durationTarget: number;
   /** policy=full 时逐字入段(仅句边界分配,整句永不跨段,M4)。 */
@@ -372,6 +380,8 @@ function distributeDialogueByDuration<T>(lines: T[], segmentFrames: number[]): T
  *  文案逐字自检门不在本函数(与 i2v 同门:门在派发前对整份 longPrompt 校验,
  *  见 h3-shot-video-workflow.ts assertPlannedTextVerbatimGate)。 */
 export function buildShotH3MultisegPrompt(input: H3MultisegPromptInput): H3MultisegPromptResult {
+  assertStoryboardSpeech({ speechMode: input.speechMode });
+  if (input.speechMode === "none") assertStoryboardSpeech(input);
   if (input.durationTarget > MULTISEG_DURATION_HARD_CAP_S) {
     throw new Error(
       `本镜时长 ${input.durationTarget} 秒超过 multiseg 40 秒硬顶(40s 960P 单镜原片约 45MB,逼近回写 64MB 上限,超限片永远收不回),已拒派——请拆镜或改用单段 I2V 通道`,

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
-from .alignment import sha256_file, sha256_text
+from .alignment import _SPEECH_INPUT_FIELDS, _speech_mode, _validate_none_shot, sha256_file, sha256_text
 from .adapter_shared import VideoUseAdapterError, _require_absolute_file, _require_sha, _seconds, _write_json
 from .adapter_creative import _TRANSITION_EFFECT_IDS, _TRANSITION_MAX_US, _TRANSITION_MIN_US, _bright_centroid, _image_path_for_shot, _mood_for_shot, _registry_deps_ready, _template_for_mood, _transition_enhancement_for
 
@@ -234,6 +235,37 @@ def _validate_alignment_identity(request: dict[str, Any], alignment: dict[str, A
             raise VideoUseAdapterError("alignment-identity-mismatch", f"alignment {key} 与当前章节不一致")
     if not isinstance(alignment.get("shots"), list) or not alignment["shots"]:
         raise VideoUseAdapterError("alignment-invalid", "alignment artifact 缺少 shots")
+    requested = request.get("shots")
+    if not isinstance(requested, list) or not requested:
+        raise VideoUseAdapterError("shots-invalid", "至少需要一个 shot")
+    indexed: list[dict[str, dict[str, Any]]] = []
+    for collection in (requested, alignment["shots"]):
+        by_id: dict[str, dict[str, Any]] = {}
+        for shot in collection:
+            if not isinstance(shot, dict):
+                raise VideoUseAdapterError("shot-invalid", "shot 必须是对象")
+            shot_id = str(shot.get("shotId") or "").strip()
+            if not shot_id or shot_id in by_id:
+                raise VideoUseAdapterError("alignment-shot-identity", "request/raw shotId 必须非空且唯一")
+            _speech_mode(shot)
+            by_id[shot_id] = shot
+        indexed.append(by_id)
+    request_by_id, raw_by_id = indexed
+    if request_by_id.keys() != raw_by_id.keys():
+        raise VideoUseAdapterError("alignment-shot-set-mismatch", "request/raw shotId 集合不一致")
+    for shot_id, shot in request_by_id.items():
+        raw = raw_by_id[shot_id]
+        if (_speech_mode(shot) == "none") != (_speech_mode(raw) == "none"):
+            raise VideoUseAdapterError("alignment-speech-mode-mismatch", f"shot {shot_id} request/raw 模式不一致")
+        if _speech_mode(shot) == "none":
+            duration = _validate_none_shot(shot) / 1_000_000
+            raw_duration = raw.get("durationS")
+            if (any(key in raw for key in _SPEECH_INPUT_FIELDS) or raw.get("words") != []
+                    or raw.get("sentences") != []):
+                raise VideoUseAdapterError("alignment-none-conflict", f"shot {shot_id} none raw 含有词声或缺少空数组")
+            if (isinstance(raw_duration, bool) or not isinstance(raw_duration, (int, float))
+                    or not math.isfinite(raw_duration) or not math.isclose(raw_duration, duration, rel_tol=0, abs_tol=1e-9)):
+                raise VideoUseAdapterError("alignment-duration-mismatch", f"shot {shot_id} none raw 时长不一致")
 def _resolve_grade_for_pinned_upstream(value: Any) -> str:
     """Resolve the adapter grade without invoking the pinned auto analyzer.
 
@@ -250,6 +282,7 @@ def build_edl_payload(
     alignment: dict[str, Any],
     edit_dir: Path,
 ) -> tuple[dict[str, Any], Path]:
+    _validate_alignment_identity(request, alignment)
     shots = request.get("shots")
     if not isinstance(shots, list) or not shots:
         raise VideoUseAdapterError("shots-invalid", "至少需要一个 shot")
@@ -259,6 +292,7 @@ def build_edl_payload(
     sources: dict[str, str] = {}
     ranges: list[dict[str, Any]] = []
     offset = 0.0
+    has_spoken = False
     for index, shot in enumerate(shots):
         if not isinstance(shot, dict):
             raise VideoUseAdapterError("shot-invalid", f"shots[{index}] 必须是对象")
@@ -266,22 +300,31 @@ def build_edl_payload(
         if not shot_id:
             raise VideoUseAdapterError("shot-invalid", f"shots[{index}] 缺少 shotId")
         video_path = _require_absolute_file(shot.get("videoPath"), f"shot {shot_id} videoPath")
-        audio_path = _require_absolute_file(shot.get("audioPath"), f"shot {shot_id} audioPath")
         source_sha = _require_sha(shot.get("sourceSha256"), f"shot {shot_id} sourceSha256")
+        if sha256_file(video_path) != source_sha:
+            raise VideoUseAdapterError("source-sha-mismatch", f"shot {shot_id} 视频 SHA-256 不匹配")
+        duration = _seconds(float(shot.get("durationUs") or 0) / 1_000_000, f"shot {shot_id} durationUs")
+        if _speech_mode(shot) == "none":
+            sources[shot_id] = str(video_path)
+            ranges.append({"source": shot_id, "start": 0.0, "end": duration,
+                           "reason": "MYStudio Remotion shot binding，保留已确认分镜顺序"})
+            # Replace stale transcript content without manufacturing spoken text.
+            _write_json(transcripts_dir / f"{shot_id}.json", {"words": []})
+            offset += duration
+            continue
+        has_spoken = True
+        audio_path = _require_absolute_file(shot.get("audioPath"), f"shot {shot_id} audioPath")
         audio_sha = _require_sha(shot.get("audioSha256"), f"shot {shot_id} audioSha256")
         text = str(shot.get("ttsSpokenText") or "")
         if not text.strip():
             raise VideoUseAdapterError("canonical-text-empty", f"shot {shot_id} ttsSpokenText 为空")
         if text != text.strip():
             raise VideoUseAdapterError("canonical-text-whitespace", f"shot {shot_id} ttsSpokenText 首尾不能有空白")
-        if sha256_file(video_path) != source_sha:
-            raise VideoUseAdapterError("source-sha-mismatch", f"shot {shot_id} 视频 SHA-256 不匹配")
         if sha256_file(audio_path) != audio_sha:
             raise VideoUseAdapterError("audio-sha-mismatch", f"shot {shot_id} 音频 SHA-256 不匹配")
         declared_text_sha = _require_sha(shot.get("textSha256"), f"shot {shot_id} textSha256")
         if sha256_text(text) != declared_text_sha:
             raise VideoUseAdapterError("text-sha-mismatch", f"shot {shot_id} 文本 SHA-256 不匹配")
-        duration = _seconds(float(shot.get("durationUs") or 0) / 1_000_000, f"shot {shot_id} durationUs")
         aligned = _alignment_for_shot(alignment, shot_id)
         if str(aligned.get("ttsSpokenText") or "").strip() != text:
             raise VideoUseAdapterError("alignment-text-drift", f"shot {shot_id} alignment 文本已漂移")
@@ -325,7 +368,7 @@ def build_edl_payload(
         "ranges": ranges,
         "grade": grade,
         "overlays": [],
-        "subtitles": "master.srt",
+        **({"subtitles": "master.srt"} if has_spoken else {}),
         "total_duration_s": round(offset, 6),
     }
     edl_path = edit_dir / "edl.json"

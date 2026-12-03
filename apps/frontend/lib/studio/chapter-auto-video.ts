@@ -61,12 +61,12 @@ export interface ChapterAutoVideoDependencies {
   loadContinuityAssetVersions: () => ContinuityAssetVersion[];
   ensureFixedVoiceProfiles: (
     storyboards: StoryboardItem[],
-  ) => Promise<Record<TtsSpeakerId, VoiceProfile>>;
+  ) => Promise<Partial<Record<TtsSpeakerId, VoiceProfile>>>;
   resolveMediaPath: (mediaPath: string) => Promise<string | null>;
   generateAudio: (
     storyboard: StoryboardItem,
     profile: VoiceProfile,
-    profiles?: Record<TtsSpeakerId, VoiceProfile>,
+    profiles?: Partial<Record<TtsSpeakerId, VoiceProfile>>,
   ) => Promise<{
     audioRef: StoryboardItem["audioRef"];
     shotAudioBinding: RemotionShotAudioBindingV2;
@@ -145,11 +145,19 @@ function auditVoiceoverStoryboards(
   }
   const speakerIds = new Set<TtsSpeakerId>();
   for (const storyboard of episodeStoryboards) {
+    assertStoryboardSpeech({ speechMode: storyboard.speechMode });
     if (expectedIdentity && storyboard.sourceId !== undefined && storyboard.sourceId !== expectedIdentity.sourceId) {
       throw new Error(`分镜 ${storyboard.id} sourceId 与期望不一致: ${storyboard.sourceId}/${expectedIdentity.sourceId}`);
     }
     if (expectedIdentity && storyboard.revision !== undefined && storyboard.revision !== expectedIdentity.revision) {
       throw new Error(`分镜 ${storyboard.id} revision 与期望不一致: ${storyboard.revision}/${expectedIdentity.revision}`);
+    }
+    if (storyboard.speechMode === "none") {
+      assertStoryboardSpeech(storyboard, characters);
+      if (!Number.isFinite(storyboard.durationTarget) || !(Number(storyboard.durationTarget) > 0)) {
+        throw new Error(`分镜 ${storyboard.id} durationTarget 必须为有限正数`);
+      }
+      continue;
     }
     for (const field of [
       "speaker",
@@ -192,6 +200,7 @@ export async function prepareChapterMedia({
   onlyStoryboardIds,
   dependencies,
   onStatus,
+  ensureTtsRuntime = false,
 }: {
   projectId: string;
   episodeId: string;
@@ -200,6 +209,8 @@ export async function prepareChapterMedia({
   onlyStoryboardIds?: string[];
   dependencies: ChapterAutoVideoDependencies;
   onStatus?: (status: ChapterAutoVideoStatus) => void;
+  /** run入口在选镜及声音审计之后惰性启动；独立prepare调用保持原行为。 */
+  ensureTtsRuntime?: boolean;
 }): Promise<PreparedChapterMedia> {
   emit(onStatus, { stage: "planning", detail: "复用或生成导演计划与动态分镜" });
   await dependencies.ensurePlanning();
@@ -231,10 +242,18 @@ export async function prepareChapterMedia({
     dependencies.loadContinuityAssetVersions(),
   );
 
+  const spokenStoryboards = storyboards.filter((storyboard) => storyboard.speechMode !== "none");
+  if (ensureTtsRuntime && spokenStoryboards.length > 0) {
+    try { await startTtsRuntime(); } catch (error) {
+      console.warn("[chapter-auto-video] TTS runtime ensure 失败,交由 prepare 探测报错:", error);
+    }
+  }
   emit(onStatus, { stage: "binding", detail: "复用固定音色并只补缺失 binding" });
-  const profiles = await dependencies.ensureFixedVoiceProfiles(storyboards);
+  const profiles = spokenStoryboards.length > 0
+    ? await dependencies.ensureFixedVoiceProfiles(spokenStoryboards)
+    : undefined;
   for (const speakerId of speakerIds) {
-    if (!profiles[speakerId]) {
+    if (!profiles?.[speakerId]) {
       throw new Error(`speaker ${speakerId} 缺少固定 voice profile`);
     }
   }
@@ -243,6 +262,7 @@ export async function prepareChapterMedia({
   const concurrency = validateTtsConcurrency(dependencies.ttsConcurrency ?? 2);
   const ttsErrors: Record<string, string> = {};
   await runBoundedShotTasks(storyboards, concurrency, async (storyboard) => {
+    if (storyboard.speechMode === "none") return;
     if (dependencies.isTtsCanceled?.(storyboard.id)) {
       ttsErrors[storyboard.id] = "逐镜 TTS 已取消";
       return;
@@ -251,8 +271,10 @@ export async function prepareChapterMedia({
     // 角色台词烧在 H3 镜内,runner 空文本抛错永不触达;静图产线镜不跳过
     // (外挂 TTS 是其唯一音频来源,R4 回归锁)。
     if (hasH3BakedAudio(storyboard) && !externalNarratorText(storyboard)) return;
-    const profile = profiles[hasH3BakedAudio(storyboard) ? "narrator" : storyboard.speakerId!];
     try {
+      if (!profiles) throw new Error(`分镜 ${storyboard.id} 缺少固定 voice profiles`);
+      const profile = profiles[hasH3BakedAudio(storyboard) ? "narrator" : storyboard.speakerId!];
+      if (!profile) throw new Error(`分镜 ${storyboard.id} 缺少固定 voice profile`);
       const generated = await dependencies.generateAudio(storyboard, profile, profiles);
       if (!generated.audioRef?.path) {
         throw new Error(`分镜 ${storyboard.id} TTS 未返回真实音频路径`);
@@ -280,6 +302,10 @@ export async function prepareChapterMedia({
     storyboards = storyboards.filter((item) => wanted.has(item.id));
   }
   for (const storyboard of storyboards) {
+    if (storyboard.speechMode === "none") {
+      assertStoryboardSpeech(storyboard);
+      continue;
+    }
     if (ttsErrors[storyboard.id]) continue;
     // 10-11 R3b:跳过外挂 TTS 的纯对白 H3 镜同样跳过回写校验——它们按设计
     // 没有 canonical voice binding,不得因此进 blocked 计数;静图产线镜
@@ -352,12 +378,7 @@ export async function runChapterAutoVideo({
   try {
     console.error("[chapter-auto-video] runChapterAutoVideo 进入, projectId =", projectId);
     if (!projectId) throw new Error("Remotion 自动成片缺少 projectId");
-    // 1116 P4 墙二根修:TTS sidecar 惰性启动缺口——本链此前从不拉起 runtime,
-    // prepare 的 17593 健康探测必败(1116 两次发车实录:sidecars 无新日志=
-    // spawn 从未发生)。入口幂等 ensure 一次;失败不拦(交由 prepare 探测报具体错)。
-    try { await startTtsRuntime(); } catch (error) {
-      console.warn("[chapter-auto-video] TTS runtime ensure 失败,交由 prepare 探测报错:", error);
-    }
+    // 1116惰性启动保留；由prepare选镜、校验后只为有词目标ensure一次。
     const prepared = await prepareChapterMedia({
       projectId,
       episodeId,
@@ -365,6 +386,7 @@ export async function runChapterAutoVideo({
       onlyStoryboardIds,
       dependencies,
       onStatus,
+      ensureTtsRuntime: true,
     });
 
     const singleShotRun = Boolean(onlyStoryboardIds?.length);

@@ -16,7 +16,7 @@ vi.mock('@/lib/storage/indexed-db-storage', () => ({ fileStorage: {
     memory.writes.push({ key, content, channel:'fileStorage.setItem' }); memory.files.set(key, content);
   },
   // Deliberately no removeItem: cleanup enumeration below is preservation-only.
-} }));
+}, migrateFromLocalStorage: async (_key: string): Promise<void> => undefined }));
 vi.mock('@/stores/project/project-store', () => ({ useProjectStore: {
   getState: () => ({ activeProjectId: '49dce4c1-64b1-42de-85c2-9f266698aec4', projects: [{ id: '49dce4c1-64b1-42de-85c2-9f266698aec4' }] }),
   persist: { hasHydrated: () => true, onFinishHydration: () => () => undefined },
@@ -64,13 +64,13 @@ function fileForKey(key: string): string {
  * Concurrent calls are rejected because the production factory's window and lock are module-scoped.
  */
 let rehearsalRunning = false;
-export async function dryRunChapter001Persistence(snapshot: Chapter001Snapshot, job: Chapter001ApplyJob, source: Chapter001ReadOnlySource = diskSource, media?: {input:MediaPublicationInput1027; files:MediaRead1027}) {
+export async function dryRunChapter001Persistence(snapshot: Chapter001Snapshot, job: Chapter001ApplyJob, source: Chapter001ReadOnlySource = diskSource, media?: {input:MediaPublicationInput1027; files:MediaRead1027}, serializeFileStorageValue: (value: string) => string = value => value) {
   requirePersist(!rehearsalRunning, 'persistence rehearsal already running');
   rehearsalRunning = true;
-  try { return await rehearseChapter001Persistence(snapshot, job, source, media); }
+  try { return await rehearseChapter001Persistence(snapshot, job, source, media, serializeFileStorageValue); }
   finally { rehearsalRunning = false; }
 }
-async function rehearseChapter001Persistence(snapshotInput: Chapter001Snapshot, jobInput: Chapter001ApplyJob, source: Chapter001ReadOnlySource, media?: {input:MediaPublicationInput1027; files:MediaRead1027}) {
+async function rehearseChapter001Persistence(snapshotInput: Chapter001Snapshot, jobInput: Chapter001ApplyJob, source: Chapter001ReadOnlySource, media: {input:MediaPublicationInput1027; files:MediaRead1027} | undefined, serializeFileStorageValue: (value: string) => string) {
   const snapshot = structuredClone(snapshotInput);
   const job = structuredClone(jobInput);
   requirePersist(snapshot.projectId === CHAPTER001_PROJECT_ID && job.projectId === CHAPTER001_PROJECT_ID && snapshot.chapterId === chapter && job.chapterId === chapter, 'project/chapter mismatch');
@@ -129,6 +129,13 @@ async function rehearseChapter001Persistence(snapshotInput: Chapter001Snapshot, 
   const checkPid = (pid: string) => requirePersist(pid === CHAPTER001_PROJECT_ID, 'lock project mismatch');
   (globalThis as unknown as {window: unknown}).window = {
     fileStorage: {
+      getItem: async (key: string) => memory.files.get(key) ?? null,
+      setItem: async (key: string, content: string) => {
+        if (!memory.active) throw new Error('dry-run adapter not active');
+        // The offline preflight explicitly supplies its IPC serialization contract.
+        const stored = serializeFileStorageValue(content);
+        memory.writes.push({ key, content: stored, channel:'fileStorage.setItem' }); memory.files.set(key, stored); return true;
+      },
       exists: async (key: string) => memory.files.has(key),
       // Explicit cleanup no-op: do not enumerate files to the production deleter.
       listKeys: async () => { cleanup.push({ operation: 'listKeys', policy: 'preserved' }); return []; },
@@ -152,7 +159,11 @@ async function rehearseChapter001Persistence(snapshotInput: Chapter001Snapshot, 
       },
     },
   };
+  let projectRoute: { mockRestore(): void } | undefined;
   try {
+    // Transitive imports may have cached the real router before this module's mocks.
+    const { useProjectStore } = await vi.importActual<typeof import('@/stores/project/project-store')>('@/stores/project/project-store');
+    projectRoute = vi.spyOn(useProjectStore, 'getState').mockReturnValue({ ...useProjectStore.getState(), activeProjectId: CHAPTER001_PROJECT_ID });
     const storage = createStudioWorkflowShardedStorage(storeName, {isHydrated: () => hydrated});
     const loaded = await storage.getItem(storeName);
     requirePersist(loaded !== null && isDeepStrictEqual(JSON.parse(loaded), snapshot.envelope), 'production hydration differs from snapshot');
@@ -186,10 +197,13 @@ async function rehearseChapter001Persistence(snapshotInput: Chapter001Snapshot, 
       appliedDiff:applied.diff, media:mediaValidation ? {pins:mediaValidation.pins,frameCount:mediaValidation.frameCount,rendererSha256:mediaValidation.rendererSha256} : undefined, reloaded };
   } finally {
     // No deleteFile supplied: the production release contract writes ts=0 in memory.
-    await __resetModuleStorageWriteLockForTests();
-    (globalThis as unknown as {window: unknown}).window = oldWindow;
-    memory.active = false;
-    memory.files = new Map();
+    try { await __resetModuleStorageWriteLockForTests(); }
+    finally {
+      projectRoute?.mockRestore();
+      (globalThis as unknown as {window: unknown}).window = oldWindow;
+      memory.active = false;
+      memory.files = new Map();
+    }
   }
 }
 

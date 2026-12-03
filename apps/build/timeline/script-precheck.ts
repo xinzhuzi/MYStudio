@@ -30,23 +30,18 @@ import {
 } from "@/lib/studio/script-precheck";
 import type { ScriptVoiceLine } from "@/lib/studio/script-draft-metrics";
 import { extractSpeech } from "@/lib/studio/storyboard-table";
+import { assertStoryboardSpeech, type StoryboardSpeechValidationInput } from "@/lib/studio/chapter-voiceover";
+import type { VideoUseShotInputV1 } from "../../frontend/electron/rendering/contracts/video-workflow";
 import { probeRenderedMedia } from "../remotion/render-smoke-evidence";
 
 /** 阶段 7 buildShotInputs 产物挑字段（run-full-pipeline.ts ShotSlotInfo）。 */
-export interface ScriptPrecheckGateShot {
-  shotId: string;
-  /** 实念文本（r2 真源）——语速字数与实词账的 TTS 侧真源。 */
-  ttsSpokenText: string;
-  /** voice wav；文件缺失→口径B pending（禁止用估计值充数）。 */
-  audioPath: string;
-  audioSha256: string;
-  textSha256: string;
-  /** declared 镜时长（slot evidence 优先, r2 兜底——buildShotInputs 已合并）。 */
-  durationUs: number;
-  sourceSha256: string;
-}
+type PrecheckShotFields = "shotId" | "speechMode" | "ttsSpokenText" | "audioPath"
+  | "audioSha256" | "textSha256" | "durationUs" | "sourceSha256";
+export type ScriptPrecheckGateShot =
+  | Pick<Extract<VideoUseShotInputV1, { speechMode: "none" }>, PrecheckShotFields>
+  | Pick<Exclude<VideoUseShotInputV1, { speechMode: "none" }>, PrecheckShotFields>;
 
-export interface ScriptPrecheckGateStoreStoryboard {
+export interface ScriptPrecheckGateStoreStoryboard extends StoryboardSpeechValidationInput {
   id: string;
   episodeId: string;
   line?: string;
@@ -86,14 +81,27 @@ export interface ScriptPrecheckGateReceipt {
 }
 
 /** inputsSha256 投影（④ + ⑤ 两端共用同一算式；调用方据此独立重哈希对拍）。 */
-export function scriptPrecheckInputsProjection(shots: ScriptPrecheckGateShot[]): {
-  shots: Array<{ shotId: string; textSha256: string; audioSha256: string }>;
-  slots: Array<{ shotId: string; sourceSha256: string }>;
-} {
+export function scriptPrecheckInputsProjection(shots: ScriptPrecheckGateShot[]) {
+  shots.forEach(assertGateShotSpeech);
   return {
-    shots: shots.map((shot) => ({ shotId: shot.shotId, textSha256: shot.textSha256, audioSha256: shot.audioSha256 })),
-    slots: shots.map((shot) => ({ shotId: shot.shotId, sourceSha256: shot.sourceSha256 })),
+    shots: shots.map((shot) => shot.speechMode === "none"
+      ? { shotId: shot.shotId, speechMode: "none" as const }
+      : { shotId: shot.shotId, textSha256: shot.textSha256, audioSha256: shot.audioSha256,
+        ...(shot.speechMode !== undefined ? { speechMode: shot.speechMode } : {}) }),
+    slots: shots.map((shot) => ({ shotId: shot.shotId, sourceSha256: shot.sourceSha256,
+      ...(shot.speechMode !== undefined ? { speechMode: shot.speechMode } : {}) })),
   };
+}
+
+function assertGateShotSpeech(shot: ScriptPrecheckGateShot): void {
+  assertStoryboardSpeech({ speechMode: shot.speechMode });
+  if (shot.speechMode !== "none") return;
+  for (const key of ["audioPath", "ttsSpokenText", "audioSha256", "textSha256"] as const) {
+    if (key in shot) throw new Error(`none 预检镜必须省略 ${key}`);
+  }
+  if (!Number.isSafeInteger(shot.durationUs) || shot.durationUs <= 0) {
+    throw new Error("none 预检镜必须保留正安全整数微秒");
+  }
 }
 
 /** store 行的说话人/类别标签前缀（「甲：」「旁白：」「OS(…)：」等）——行类别取 store line
@@ -116,6 +124,7 @@ function synthesizeRowLines(storeLine: string | undefined, ttsSpokenText: string
 interface ScriptPrecheckShotMeasurement {
   index: number;
   shotId: string;
+  speechMode?: "spoken" | "none";
   /** 本镜 declared 时长（秒）= durationUs/1e6。 */
   declaredSeconds: number;
   /** ttsSpokenText 归一字数（语速双口径共用分子）。 */
@@ -124,16 +133,30 @@ interface ScriptPrecheckShotMeasurement {
   cpsA: number;
   /** 口径B：chars / wav 实长；null=pending（文件缺失或探测失败）。 */
   cpsB: number | null;
-  audioPath: string;
+  audioPath?: string;
   audioProbed: boolean;
   /** 实词账：store 台词（剥标签归一）vs ttsSpokenText（归一）。 */
   storeLine: string | null;
-  verbatimMatch: boolean;
-  storeNormalized: string;
-  ttsNormalized: string;
+  verbatimMatch: boolean | null;
+  storeNormalized?: string;
+  ttsNormalized?: string;
 }
 
 export async function runScriptPrecheckGate(input: ScriptPrecheckGateInput): Promise<ScriptPrecheckGateReceipt> {
+  const storeByShotId = new Map(input.storeStoryboards.map((item) => [item.id, item]));
+  if (storeByShotId.size !== input.storeStoryboards.length) throw new Error("script-precheck-duplicate-store-shot");
+  const shotIds = new Set<string>();
+  for (const shot of input.shots) {
+    assertGateShotSpeech(shot);
+    if (shotIds.has(shot.shotId)) throw new Error("script-precheck-duplicate-shot");
+    shotIds.add(shot.shotId);
+    const store = storeByShotId.get(shot.shotId);
+    if (store) assertStoryboardSpeech({ speechMode: store.speechMode });
+    if ((shot.speechMode === "none") !== (store?.speechMode === "none")) {
+      throw new Error("script-precheck-speech-mode-mismatch");
+    }
+    if (shot.speechMode === "none") assertStoryboardSpeech(store!);
+  }
   const automationDir = path.resolve(input.automationDir);
   const inputsPath = path.join(automationDir, "script-precheck-inputs.json");
   const measurementPath = path.join(automationDir, "script-precheck-measurement.json");
@@ -142,7 +165,7 @@ export async function runScriptPrecheckGate(input: ScriptPrecheckGateInput): Pro
   // ② Evidence destinations cannot alias the source wavs or one another.
   const destinations = [inputsPath, measurementPath, receiptPath];
   if (new Set(destinations).size !== 3) throw new Error("script-precheck-evidence-path-collision");
-  const sourceAudioPaths = [...new Set(input.shots.map((shot) => path.resolve(shot.audioPath)))];
+  const sourceAudioPaths = [...new Set(input.shots.flatMap((shot) => shot.speechMode === "none" ? [] : [path.resolve(shot.audioPath)]))];
   const sourceStats = sourceAudioPaths
     .filter((filePath) => fs.existsSync(filePath))
     .map((filePath) => fs.lstatSync(filePath));
@@ -174,7 +197,12 @@ export async function runScriptPrecheckGate(input: ScriptPrecheckGateInput): Pro
     projectId: input.projectId,
     chapterId: input.chapterId,
     durationCapSeconds: input.durationCapSeconds,
-    shots: input.shots.map((shot) => ({
+    shots: input.shots.map((shot) => shot.speechMode === "none" ? {
+      shotId: shot.shotId,
+      speechMode: "none",
+      durationUs: shot.durationUs,
+      sourceSha256: shot.sourceSha256,
+    } : ({
       shotId: shot.shotId,
       ttsSpokenText: shot.ttsSpokenText,
       audioPath: shot.audioPath,
@@ -182,6 +210,7 @@ export async function runScriptPrecheckGate(input: ScriptPrecheckGateInput): Pro
       textSha256: shot.textSha256,
       durationUs: shot.durationUs,
       sourceSha256: shot.sourceSha256,
+      ...(shot.speechMode !== undefined ? { speechMode: shot.speechMode } : {}),
     })),
     storeStoryboards: input.storeStoryboards,
     scriptVoiceLines: input.scriptVoiceLines,
@@ -189,7 +218,6 @@ export async function runScriptPrecheckGate(input: ScriptPrecheckGateInput): Pro
     binding: { inputsSha256 },
   });
 
-  const storeByShotId = new Map(input.storeStoryboards.map((item) => [item.id, item]));
   const measurements: ScriptPrecheckShotMeasurement[] = [];
   const rows: ScriptPrecheckRowInput[] = [];
   const verbatimRed: string[] = [];
@@ -198,6 +226,13 @@ export async function runScriptPrecheckGate(input: ScriptPrecheckGateInput): Pro
     const index = position + 1;
     const storeEntry = storeByShotId.get(shot.shotId);
     const storeLine = (storeEntry?.lines ?? storeEntry?.line ?? "").trim() || null;
+    if (shot.speechMode === "none") {
+      const declaredSeconds = shot.durationUs / 1_000_000;
+      measurements.push({ index, shotId: shot.shotId, speechMode: "none", declaredSeconds,
+        chars: 0, cpsA: 0, cpsB: null, audioProbed: false, storeLine, verbatimMatch: null });
+      rows.push({ index, duration: declaredSeconds, lines: storeLine ?? "", speechMode: "none" });
+      continue;
+    }
     // 实词账（勾销账的管线形态）：store 台词剥标签归一 vs ttsSpokenText 归一。
     const storeNormalized = storeLine === null ? "" : normalizeLiteral(extractSpeech(storeLine));
     const ttsNormalized = normalizeLiteral(shot.ttsSpokenText);
@@ -236,12 +271,14 @@ export async function runScriptPrecheckGate(input: ScriptPrecheckGateInput): Pro
       verbatimMatch,
       storeNormalized,
       ttsNormalized,
+      ...(shot.speechMode !== undefined ? { speechMode: shot.speechMode } : {}),
     });
     rows.push({
       index,
       duration: declaredSeconds,
       lines: synthesizeRowLines(storeLine ?? undefined, shot.ttsSpokenText),
       ...(audioActualSeconds !== undefined ? { audioActualSeconds } : {}),
+      ...(shot.speechMode !== undefined ? { speechMode: shot.speechMode } : {}),
     });
   }
 

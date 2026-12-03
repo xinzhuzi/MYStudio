@@ -8,6 +8,7 @@ import {
   buildAttributionContextFromState,
   chapterKeyOfDomainItem,
 } from "@/lib/storage/studio-workflow-shards";
+import type { StudioWorkflowReadSource } from "@/lib/storage/storage-project-sharded";
 import { toast } from "sonner";
 import { logEvent } from "@/lib/diagnostics/logger";
 import { mergeNovelChapterWithMirror, type NovelChapterMirror } from "@/lib/studio/novel";
@@ -71,7 +72,7 @@ import type {
   VideoCandidate,
   SceneSegmentRecord,
 } from "@/types/studio";
-import type { StudioWorkflowState, StudioWorkflowStore } from "./studio-store-types";
+import type { StudioWorkflowActions, StudioWorkflowState, StudioWorkflowStore } from "./studio-store-types";
 
 export type { StudioWorkflowState } from "./studio-store-types";
 const initialState: StudioWorkflowState = {
@@ -101,6 +102,24 @@ const initialState: StudioWorkflowState = {
   },
 };
 
+// 跨项目必须创建完整新默认域；JSON 数据默认值不含 action/运行时对象。
+const freshStudioState = (): StudioWorkflowState => JSON.parse(JSON.stringify(initialState)) as StudioWorkflowState;
+let studioOriginalActions: StudioWorkflowActions;
+let studioReadSource: StudioWorkflowReadSource | null = null;
+let studioMemorySource: StudioWorkflowReadSource | null = null;
+let studioHydrationAttempt = 0;
+let studioMergedHydrationAttempt = 0;
+let studioMergeAdmission: { attempt: number; source: StudioWorkflowReadSource } | null = null;
+
+const currentStudioSource = (): StudioWorkflowReadSource | null => {
+  const source = studioMemorySource;
+  return source && source === studioReadSource
+    && (source.kind === 'project-shards' || source.kind === 'project-legacy' || source.kind === 'empty')
+    && source.projectId === useProjectStore.getState().activeProjectId
+    ? source : null;
+};
+const isCurrentStudioSource = (source: StudioWorkflowReadSource): boolean => currentStudioSource() === source;
+
 // 09-06 切章竞态守卫:快切两章时,先发的慢装载后到会把新章工作区整组回写成旧章
 let studioChapterSwitchSeq = 0;
 
@@ -108,46 +127,82 @@ let studioChapterSwitchSeq = 0;
 // 都发生在 hasHydrated 置位前,分片存储的水合守卫必拒这些保存;置位后 zustand 不会
 // 自动补存——窗口期存活于合并态的编辑要等下一次 setState 才落盘,之前退出即丢。
 // 守卫拒写时(onHydrationSaveDropped)布防一次性 onFinishHydration,置位后用全量态
-// setState 触发包装 set 的 setItem 把合并态补写落盘。armed 位防重复;触发前先复位,
+// setState 触发包装 set 的 setItem 把合并态补写落盘。同来源债务防重复;触发前先复位,
 // 补存时 hasHydrated 已 true 守卫放行,至多一次回弹,不成环。
-let studioHydrationResaveArmed = false;
-/** 测试注出口(生产仅 createStudioWorkflowShardedStorage options 引用;同
- *  __resetModuleStorageWriteLockForTests 先例)——store 级补存链用例直接驱动 */
-export const armPostHydrationResave = (): void => {
-  if (studioHydrationResaveArmed) return;
-  studioHydrationResaveArmed = true;
+let studioHydrationResaveDebt: StudioWorkflowReadSource | null = null;
+let studioHydrationResaveUnsubscribe: (() => void) | undefined;
+const cancelPostHydrationResave = () => {
+  studioHydrationResaveDebt = null;
+  studioHydrationResaveUnsubscribe?.();
+  studioHydrationResaveUnsubscribe = undefined;
+};
+/** 保存被丢弃只欠同项目、同读代的合并态；旧 A 债务不得借 B 水合兑现。 */
+export const armPostHydrationResave = (source = studioReadSource ?? undefined): void => {
+  const read = studioReadSource;
+  if (!source?.projectId || !read || source.projectId !== read.projectId
+    || source.generation !== read.generation || source.projectId !== useProjectStore.getState().activeProjectId
+    || read.kind === 'root-legacy' || read.kind === 'damaged-preview' || read.kind === 'no-project') return;
+  if (studioHydrationResaveDebt?.projectId === source.projectId
+    && studioHydrationResaveDebt.generation === source.generation) return;
+  cancelPostHydrationResave();
+  studioHydrationResaveDebt = source;
   const fire = () => {
-    studioHydrationResaveArmed = false;
-    // 补写静默执行(no-console 仅许 warn/error;拒写侧 error 尾注已声明
-    // 「已布防自动补写」,无需第二行日志)
+    const debt = studioHydrationResaveDebt;
+    cancelPostHydrationResave();
+    const current = currentStudioSource();
+    if (!debt || !current || current.projectId !== debt.projectId || current.generation !== debt.generation) return;
     useStudioStore.setState(useStudioStore.getState());
   };
   if (useStudioStore.persist.hasHydrated()) {
     fire();
     return;
   }
-  const unsub = useStudioStore.persist.onFinishHydration(() => {
-    unsub();
-    fire();
-  });
+  studioHydrationResaveUnsubscribe = useStudioStore.persist.onFinishHydration(fire);
 };
 
 export const useStudioStore = create<StudioWorkflowStore>()(
-  persist(
+  persist<StudioWorkflowStore, [], [], unknown>(
     (set, get) => {
       const materialSlice = createMaterialSliceActions(set as never, get as never);
       const configSlice = createConfigSliceActions(set as never);
-      const novelSlice = createNovelSliceActions(set as never, get as never, {
+      const novelMirrors = {
         syncNovelChapterMirrors,
         removeNovelChapterMirrors,
         syncSourceBibleMirror: syncSourceBibleMirrorForActiveProject,
-      }, async (chapter) => {
+      };
+      const loadChapterMirror = async (chapter: NovelChapter) => {
         // 1127 正文真源读回注入:读整份正文文件(novel/chapters/<章>.md,唯一真源)并解析,
         // 供 slice 按 design §1.1 与内存条目合并。注意:studio-workflow 章分片是工作区数据
         // (内容可被导演流程覆写为剧本稿),不是小说正文——正文真源恒为正文文件。
         // pid 缺失/读失败=fail-open 返回 null(loadNovelChapterMirror 内处理)。
         return loadNovelChapterMirrorForActiveProject(chapter);
-      });
+      };
+      // 每次调用独立捕获来源；同步订阅者可在任意 set 后切项目或开启新读代。
+      const createSourceGuardedNovelSlice = (source: StudioWorkflowReadSource) => {
+        const guardedSet: Parameters<typeof createNovelSliceActions>[0] = (update) => {
+          if (isCurrentStudioSource(source)) set(update);
+        };
+        const guardedGet: Parameters<typeof createNovelSliceActions>[1] = () => ({
+          ...get(),
+          // windowHook 经 get() 取得全 store action，不能绕过本次调用的来源守卫。
+          slimNonActiveChapters: () => {
+            if (!isCurrentStudioSource(source)) return false;
+            return get().slimNonActiveChapters();
+          },
+        });
+        const guardedMirrors: Parameters<typeof createNovelSliceActions>[2] = {
+          syncNovelChapterMirrors: (chapters) => {
+            if (isCurrentStudioSource(source)) novelMirrors.syncNovelChapterMirrors(chapters);
+          },
+          removeNovelChapterMirrors: (chapters) => {
+            if (isCurrentStudioSource(source)) novelMirrors.removeNovelChapterMirrors(chapters);
+          },
+          syncSourceBibleMirror: (text) => {
+            if (isCurrentStudioSource(source)) novelMirrors.syncSourceBibleMirror(text);
+          },
+        };
+        return createNovelSliceActions(guardedSet, guardedGet, guardedMirrors, loadChapterMirror);
+      };
       const memorySlice = createMemorySliceActions(set as never, get as never);
       const entitySlice = createEntitySliceActions(set as never);
       const productionSlice = createProductionSliceActions(set as never);
@@ -156,12 +211,16 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       const storyboardSlice = createStoryboardSliceActions(set as never, get as never);
       const runTaskSlice = createRunTaskSliceActions(set as never, get as never);
       const imageWorkflowSlice = createImageWorkflowSliceActions(set as never, get as never);
-      return {
-      ...initialState,
+      const store: StudioWorkflowStore = {
+      ...freshStudioState(),
       addMaterial: materialSlice.addMaterial,
       deleteMaterial: materialSlice.deleteMaterial,
       bindMaterialToStoryboard: materialSlice.bindMaterialToStoryboard,
-      importNovelText: novelSlice.importNovelText,
+      importNovelText: (sourceText) => {
+        const source = currentStudioSource();
+        if (!source) return;
+        createSourceGuardedNovelSlice(source).importNovelText(sourceText);
+      },
 
       // ── 窗口化 v1（08-18-store-chapter-windowing）──
       // 非激活章瘦身为轻索引项（正文保留在章分片/镜像，切章时装载）
@@ -184,7 +243,9 @@ export const useStudioStore = create<StudioWorkflowStore>()(
 
       // 切章：装载目标章工作区（该章分片+shared 桶），保留无章归属条目，前章数据已被各次 set() 落盘
       switchChapter: async (chapterId) => {
-        const pid = useProjectStore.getState().activeProjectId;
+        const source = currentStudioSource();
+        if (!source) return;
+        const pid = source.projectId;
         const current = get();
         if (!current.novelChapters.some((chapter) => chapter.id === chapterId)) return;
         if (current.activeChapterId === chapterId) return;
@@ -202,7 +263,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
             // sourceText 会被判「原创」照常组装），也不翻转激活章（保持在原章）；
             // toast 明示错误。过期装载（期间又有切章）静默，由最新一次装载负责提示。
             console.warn("[StudioStore] 章节工作区装载失败，保持在原章:", error);
-            if (switchSeq === studioChapterSwitchSeq) {
+            if (switchSeq === studioChapterSwitchSeq && isCurrentStudioSource(source)) {
               toast.error(
                 `章节工作区装载失败，已停留在原章：${error instanceof Error ? error.message : String(error)}`,
               );
@@ -210,6 +271,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
             return;
           }
         }
+        if (switchSeq !== studioChapterSwitchSeq || !isCurrentStudioSource(source)) return;
         // G1 前章并入(design §1.3):agentWorkData 按章归属,切到第 N 章会把第 N-1 章
         // scriptDraft 逐出内存(F4),「上一集剧本」原料断链;用同一装载器二次装载目标章的
         // 前一章,仅并入其 agentWorkData(其余域不取,内存增量=前章工作区一小块);
@@ -227,6 +289,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
             }
           }
         }
+        if (switchSeq !== studioChapterSwitchSeq || !isCurrentStudioSource(source)) return;
         // 1127 正文真源对齐（design §1.1）：两次装载之后、第一次 switchSeq 校验之前读
         // 正文文件。多出的这一次 await 在快照 latest 与 seq 校验之前，原有竞态守卫不受
         // 影响（镜像读取期间发起的更新切章会让本次装载在校验处过期早退）。文件读不到
@@ -237,7 +300,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
           switchMirror = await loadNovelChapterMirrorForActiveProject(switchTarget);
         }
         // await 期间又有切章发起:本次装载已过期,不得回写(目标章+前章装载段+镜像读取段均受此守卫)
-        if (switchSeq !== studioChapterSwitchSeq) return;
+        if (switchSeq !== studioChapterSwitchSeq || !isCurrentStudioSource(source)) return;
         // R3（A批）：快照后移——state 快照（:285 的 current）早于两次 await，装载完成后
         // 若仍按过期快照整体覆盖，装载期写入（在途流式落库/用户编辑旧章字段/对目标章的
         // 中途保存）会被回滚。装载完成（且仍是最新一次切章）后取最新 state 按字段合并：
@@ -348,10 +411,10 @@ export const useStudioStore = create<StudioWorkflowStore>()(
           ] as AgentWorkData[],
           imageWorkflows: mergeWindow("imageWorkflows", loaded?.domains.imageWorkflows) as ImageWorkflowGraph[],
         });
-        get().rebuildTracks();
+        if (isCurrentStudioSource(source)) get().rebuildTracks();
         } finally {
           // R1：装载结束（完成/失败/过期早退）清装载中标志——竞速下仅最新一次装载清位
-          if (switchSeq === studioChapterSwitchSeq) {
+          if (switchSeq === studioChapterSwitchSeq && isCurrentStudioSource(source)) {
             set({ chapterSwitchLoading: false });
           }
         }
@@ -360,14 +423,18 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       // 回填并写诊断日志 chapterTextReconciled——随后的一次保存会把激活章的库内分片重写成
       // 与文件一致。无变化/文件缺失/无激活章均不动(fail-open),返回 null。
       reconcileActiveChapterText: async () => {
+        const source = currentStudioSource();
+        if (!source) return null;
         const { novelChapters, activeChapterId } = get();
         if (!activeChapterId) return null;
         const chapter = novelChapters.find((item) => item.id === activeChapterId);
         if (!chapter) return null;
         const mirror = await loadNovelChapterMirrorForActiveProject(chapter);
-        if (!mirror) return null;
+        if (!mirror || !isCurrentStudioSource(source) || get().activeChapterId !== activeChapterId) return null;
+        const latestChapter = get().novelChapters.find((item) => item.id === activeChapterId);
+        if (!latestChapter) return null;
         const { chapter: merged, changed, changedFields } = mergeNovelChapterWithMirror(
-          chapter,
+          latestChapter,
           mirror,
           "file-wins",
         );
@@ -386,11 +453,40 @@ export const useStudioStore = create<StudioWorkflowStore>()(
         });
         return merged;
       },
-      appendNovelText: novelSlice.appendNovelText,
-      replaceNovelText: novelSlice.replaceNovelText,
-      updateNovelChapter: novelSlice.updateNovelChapter,
-      ensureNovelChapterBody: novelSlice.ensureNovelChapterBody,
-      saveSourceBible: novelSlice.saveSourceBible,
+      appendNovelText: (sourceText, sourceName) => {
+        const source = currentStudioSource();
+        if (!source) return;
+        createSourceGuardedNovelSlice(source).appendNovelText(sourceText, sourceName);
+      },
+      replaceNovelText: (sourceText, sourceName) => {
+        const source = currentStudioSource();
+        if (!source) return;
+        createSourceGuardedNovelSlice(source).replaceNovelText(sourceText, sourceName);
+      },
+      updateNovelChapter: (id, updates) => {
+        const source = currentStudioSource();
+        if (!source) return;
+        createSourceGuardedNovelSlice(source).updateNovelChapter(id, updates);
+      },
+      ensureNovelChapterBody: async (chapterId) => {
+        const source = currentStudioSource();
+        if (!source) return null;
+        // slice 在 loader await 后才 set，甚至 null 分支还会返回旧 existing。
+        // 每次调用单独绑定 set，外层 await 后再核一次，覆盖这些微任务边界。
+        const guardedSet: Parameters<typeof createNovelSliceActions>[0] = (update) => {
+          if (isCurrentStudioSource(source)) {
+            (set as unknown as Parameters<typeof createNovelSliceActions>[0])(update);
+          }
+        };
+        const guardedSlice = createNovelSliceActions(guardedSet, get as never, novelMirrors, loadChapterMirror);
+        const chapter = await guardedSlice.ensureNovelChapterBody(chapterId);
+        return isCurrentStudioSource(source) ? chapter : null;
+      },
+      saveSourceBible: (text) => {
+        const source = currentStudioSource();
+        if (!source) return;
+        createSourceGuardedNovelSlice(source).saveSourceBible(text);
+      },
       setWorkflowConfig: configSlice.setWorkflowConfig,
 
       startAgentRun: runTaskSlice.startAgentRun,
@@ -650,20 +746,58 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       registerSceneSegment: sceneSegmentSlice.registerSceneSegment,
       removeSceneSegment: sceneSegmentSlice.removeSceneSegment,
 
-      resetStudioWorkflow: () => set({ ...initialState }),
+      resetStudioWorkflow: () => set(freshStudioState()),
       };
+      studioOriginalActions = Object.fromEntries(
+        Object.entries(store).filter(([, value]) => typeof value === "function"),
+      ) as StudioWorkflowActions;
+      return store;
     },
     {
       name: STUDIO_WORKFLOW_STORAGE_KEY,
-      // getLiveState/isHydrated 延迟求值注入：project-storage 反向 import 会成环，箭头闭包避开（design.md §2）
-      storage: createJSONStorage(() => createStudioWorkflowShardedStorage(STUDIO_WORKFLOW_STORAGE_KEY, {
-        getLiveState: (): unknown => useStudioStore.getState(),
+      // 保存以 createJSONStorage 提交的序列化快照为准，避免排队期间混入后续 live 状态。
+      // isHydrated 延迟求值，避免 project-storage 反向 import 成环。
+      storage: (() => {
+        const storage = createJSONStorage<unknown>(() => createStudioWorkflowShardedStorage(STUDIO_WORKFLOW_STORAGE_KEY, {
         // T4 水合竞态守卫：启动/切项目 rehydrate 窗口内的保存是盲写（空态+误建
         // free 图会清空 manifest 章索引），storage 层 fail-closed 拒写
         isHydrated: (): boolean => useStudioStore.persist.hasHydrated(),
         // T2(11-04)：守卫拒写时布防水合后补存（见 armPostHydrationResave 注释）
         onHydrationSaveDropped: armPostHydrationResave,
-      })),
+        getReadOwnership: () => ({ memory: studioMemorySource, read: studioReadSource }),
+        onReadSource: (source) => {
+          if (studioReadSource && source.generation < studioReadSource.generation) return;
+          if (studioReadSource?.generation !== source.generation) cancelPostHydrationResave();
+          studioReadSource = source;
+          if (source.kind === 'pending') {
+            // 新读代使旧切章失效；即使本轮读失败，也不能留下永久装载中。
+            // 初次自动水合发生于 store 导出前，清瞬态位延后一微任务。
+            queueMicrotask(() => {
+              if (studioReadSource === source && source.projectId === useProjectStore.getState().activeProjectId
+                && useStudioStore.getState().chapterSwitchLoading) {
+                useStudioStore.setState({ chapterSwitchLoading: false });
+              }
+            });
+          }
+        },
+        }));
+        if (!storage) return storage;
+        return {
+          ...storage,
+          getItem: async (name: string) => {
+            const attempt = studioHydrationAttempt;
+            const result = storage.getItem(name);
+            const started = studioReadSource;
+            const envelope = await result;
+            const completed = studioReadSource;
+            if (attempt === studioHydrationAttempt && started && completed
+              && started.generation === completed.generation && completed.kind !== 'pending') {
+              studioMergeAdmission = { attempt, source: completed };
+            }
+            return envelope;
+          },
+        };
+      })(),
       version: STUDIO_WORKFLOW_PERSIST_VERSION,
       // R1（A批）：chapterSwitchLoading 是瞬态位，不落盘——若持久化，「杀进程于切章中」
       // 会在下次启动水合出 true，生成/审核/可编辑被恒禁用且无恢复入口
@@ -673,7 +807,18 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       },
       migrate: (persistedState) => migrateStudioWorkflowState(persistedState),
       merge: (persistedState, currentState) => {
-        const persisted = persistedState && typeof persistedState === "object"
+        const admission = studioMergeAdmission;
+        studioMergeAdmission = null;
+        const source = studioReadSource;
+        if (!admission || admission.attempt !== studioHydrationAttempt || admission.source !== source) return currentState;
+        // latest read 之外还核 router：切到 C 但尚未发起 C 水合时，B 不得回写。
+        if (!source || source.kind === 'pending'
+          || source.projectId !== useProjectStore.getState().activeProjectId) return currentState;
+        const unassigned = source.kind === 'root-legacy' || source.kind === 'no-project';
+        const sameProject = !unassigned && studioMemorySource?.projectId === source.projectId
+          && studioMemorySource.kind !== 'root-legacy' && studioMemorySource.kind !== 'no-project';
+        const base = sameProject ? currentState : { ...freshStudioState(), ...studioOriginalActions };
+        const persisted = !unassigned && persistedState && typeof persistedState === "object"
           ? persistedState as Partial<StudioWorkflowState>
           : {};
         // 存量钳制：单集参考时长上限 3 分钟，老版本写过的超限值（如 8）水合即归一
@@ -691,8 +836,8 @@ export const useStudioStore = create<StudioWorkflowStore>()(
             `[studio-workflow] 水合收割 ${reapedLedgers.reapedCount} 条上一会话中断的任务(queued/running → failed)`,
           );
         }
-        return {
-          ...currentState,
+        const merged = {
+          ...base,
           ...persisted,
           ...(reapedLedgers.agentRuns !== undefined
             ? { agentRuns: reapedLedgers.agentRuns }
@@ -719,22 +864,34 @@ export const useStudioStore = create<StudioWorkflowStore>()(
               }
             : {}),
           imageWorkflows: filterPersistedImageWorkflows(persisted.imageWorkflows),
+          chapterSwitchLoading: false,
+          ...studioOriginalActions,
         };
+        // 构造失败时 Zustand 尚未替换内存，来源也必须保留在上一已合并项目。
+        studioMemorySource = source;
+        studioMergedHydrationAttempt = admission.attempt;
+        return merged;
       },
       // 窗口化 v1：legacy 全量水合后锚定激活章并瘦身（下次保存即写 manifest 轻索引）
-      onRehydrateStorage: () => (state) => {
-        if (!state) return;
+      onRehydrateStorage: () => {
+        const attempt = ++studioHydrationAttempt;
+        studioMergeAdmission = null;
+        return (state) => {
+        const source = currentStudioSource();
+        if (!state || studioMergedHydrationAttempt !== attempt || !source) return;
         if (!state.activeChapterId) {
           const chapters = state.novelChapters ?? [];
           const firstFull = chapters.find((chapter) => typeof chapter.sourceText === "string");
           if (!firstFull) return;
           useStudioStore.setState({ activeChapterId: firstFull.id });
+          if (!isCurrentStudioSource(source)) return;
           useStudioStore.getState().slimNonActiveChapters();
         }
         // 1127 启动对齐（design §1.1 入口 1）：回调末尾一律对激活章做一次正文文件
         // 对齐——常态水合（activeChapterId 随 partialize 持久化）与 legacy 锚定两路
         // 都覆盖（R5/AC7）；无激活章时 action 自身安全早退，零副作用。
-        void useStudioStore.getState().reconcileActiveChapterText();
+        if (isCurrentStudioSource(source)) void useStudioStore.getState().reconcileActiveChapterText();
+        };
       },
     },
   ),

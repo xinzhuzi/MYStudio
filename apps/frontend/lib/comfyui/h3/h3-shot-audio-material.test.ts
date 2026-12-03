@@ -41,6 +41,32 @@ function voiceBinding(partial: Partial<RemotionShotAudioBindingV2>): RemotionSho
 }
 
 describe("resolveShotAudioRefMaterial(物料自动配置管线第 4 段)", () => {
+  it("explicit none resolves without fingerprint, profile generation or source reads", async () => {
+    const resolveInputFingerprint = vi.fn();
+    const readSourceB64 = vi.fn();
+    const generate = vi.fn();
+    const shot = { id: "silent-1", speechMode: "none" as const, lines: "无有词声" };
+    expect(await resolveShotAudioRefMaterial({ shot, resolveInputFingerprint, readSourceB64, generate })).toMatchObject({ sourceNote: expect.stringContaining("无有词声") });
+    expect(resolveInputFingerprint).not.toHaveBeenCalled();
+    expect(readSourceB64).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+  it.each([
+    { speechMode: "none", lines: "甲：走。" },
+    { speechMode: "none", lines: "", audioRef: { kind: "audio", path: "old.wav" } },
+    { speechMode: "none", shotAudioBindings: [voiceBinding({})] },
+    { speechMode: "none", ttsJob: {} },
+    { speechMode: "mute" }, { speechMode: null },
+  ])("rejects contradictory or invalid explicit speech before fallback: %j", async (fields) => {
+    const resolveInputFingerprint = vi.fn();
+    const readSourceB64 = vi.fn();
+    const generate = vi.fn();
+    const shot = { id: "silent-1", ...fields } as unknown as Parameters<typeof resolveShotAudioRefMaterial>[0]["shot"];
+    await expect(resolveShotAudioRefMaterial({ shot, resolveInputFingerprint, readSourceB64, generate })).rejects.toThrow(/无有词声|speechMode/);
+    expect(resolveInputFingerprint).not.toHaveBeenCalled();
+    expect(readSourceB64).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
   it("张嘴镜+指纹匹配=复用既有 binding wav 组 audioRef(最新一条)", async () => {
     const readSourceB64 = vi.fn().mockResolvedValue("d2F2LWJhc2U2NA==");
     const resolveInputFingerprint = vi.fn().mockResolvedValue("fp-current");

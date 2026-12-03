@@ -3,9 +3,11 @@ import { sha256CanonicalJson, sha256Text } from "@/lib/studio/remotion/canonical
 import { validateRemotionCurrentSlot as validateCurrentSlot } from "@/lib/studio/remotion/remotion-slot-validation";
 import type { RemotionCurrentSlotV1 } from "@/types/remotion-workspace";
 import type { StoryboardItem } from "@/types/studio";
+import { assertStoryboardSpeech } from "@/lib/studio/chapter-voiceover";
 import { assembleBoundaryIntents } from "@/lib/studio/video-workflow/boundary-intent-assembly";
 import type { VideoWorkflowChapterRunRequestV1 } from "@rendering/contracts/video-workflow-ipc";
-import type { VideoUseDerivedInputPolicy, VideoUseStoryboardSourcePolicy } from "@rendering/contracts/video-workflow";
+import type { VideoUseDerivedInputPolicy, VideoUseShotInputV1, VideoUseStoryboardSourcePolicy } from "@rendering/contracts/video-workflow";
+import { videoUseShotFingerprintProjection } from "@rendering/contracts/video-use-shot-fingerprints";
 
 export interface BuildVideoWorkflowChapterRunInput {
   projectId: string;
@@ -66,8 +68,12 @@ export async function buildVideoWorkflowChapterRunRequest(
   const storyboardSourcePolicy = input.storyboardSourcePolicy ?? "current-ready";
   const storyboardBlocker = videoWorkflowStoryboardBlocker(storyboards, input.chapterId, storyboardSourcePolicy);
   if (storyboardBlocker) throw new Error(storyboardBlocker);
+  for (const storyboard of storyboards) {
+    assertStoryboardSpeech({ speechMode: storyboard.speechMode });
+    if (storyboard.speechMode === "none") assertStoryboardSpeech(storyboard);
+  }
 
-  const shots = await Promise.all(storyboards.map(async (storyboard) => {
+  const shots = await Promise.all(storyboards.map(async (storyboard): Promise<VideoUseShotInputV1> => {
     const shotRevision = Math.max(1, storyboard.outputVersion ?? 1);
     const slot = input.remotionShotSlots.find((candidate) => candidate.target.kind === "shot"
       && candidate.target.chapterId === input.chapterId
@@ -84,25 +90,30 @@ export async function buildVideoWorkflowChapterRunRequest(
       || slotValidation.value.evidence.renderer.actual !== "remotion") {
       throw new Error(`分镜 ${storyboard.id} 的 current slot 不是成功的 Remotion StoryboardShot`);
     }
+    const durationUs = slotValidation.value.evidence.durationUs > 0
+      ? slotValidation.value.evidence.durationUs
+      : Math.round((storyboard.durationTarget ?? storyboard.duration) * 1_000_000);
+    if (!Number.isSafeInteger(durationUs) || durationUs <= 0) throw new Error(`分镜 ${storyboard.id} 时长无效`);
+    const video = {
+      shotId: storyboard.id,
+      videoPath: buildProjectFileUrl(input.projectId, `remotion/${slot.outputPath}`),
+      sourceSha256: slotValidation.value.evidence.sha256,
+      durationUs,
+    };
+    if (storyboard.speechMode === "none") return { ...video, speechMode: "none" };
     const voice = storyboard.shotAudioBindings?.find((binding) => binding.role === "voice");
     const audioPath = storyboard.audioRef?.path ?? (voice ? buildProjectFileUrl(input.projectId, voice.source.relativePath) : "");
     const audioSha256 = storyboard.audioRef?.contentSha256 ?? voice?.source.contentSha256;
     if (!audioPath || !audioSha256) throw new Error(`分镜 ${storyboard.id} 缺少本地 TTS 音频绑定`);
     const ttsSpokenText = storyboard.ttsSpokenText?.trim() ?? "";
     if (!ttsSpokenText) throw new Error(`分镜 ${storyboard.id} 缺少 ttsSpokenText`);
-    const durationUs = slotValidation.value.evidence.durationUs > 0
-      ? slotValidation.value.evidence.durationUs
-      : Math.round((storyboard.durationTarget ?? storyboard.duration) * 1_000_000);
-    if (!Number.isSafeInteger(durationUs) || durationUs <= 0) throw new Error(`分镜 ${storyboard.id} 时长无效`);
     return {
-      shotId: storyboard.id,
-      videoPath: buildProjectFileUrl(input.projectId, `remotion/${slot.outputPath}`),
+      ...video,
+      ...(storyboard.speechMode === undefined ? {} : { speechMode: storyboard.speechMode }),
       audioPath,
       ttsSpokenText,
-      sourceSha256: slotValidation.value.evidence.sha256,
       audioSha256,
       textSha256: await sha256Text(ttsSpokenText),
-      durationUs,
     };
   }));
 
@@ -125,9 +136,9 @@ export async function buildVideoWorkflowChapterRunRequest(
     storyboardSourcePolicy,
     shots,
     ...(boundaryIntents.length > 0 ? { boundaryIntents } : {}),
-    sourceSha256: await sha256CanonicalJson(shots.map((shot) => ({ shotId: shot.shotId, sha256: shot.sourceSha256 }))),
-    audioSha256: await sha256CanonicalJson(shots.map((shot) => ({ shotId: shot.shotId, sha256: shot.audioSha256 }))),
-    textSha256: await sha256CanonicalJson(shots.map((shot) => ({ shotId: shot.shotId, sha256: shot.textSha256 }))),
+    sourceSha256: await sha256CanonicalJson(videoUseShotFingerprintProjection(shots, "sourceSha256")),
+    audioSha256: await sha256CanonicalJson(videoUseShotFingerprintProjection(shots, "audioSha256")),
+    textSha256: await sha256CanonicalJson(videoUseShotFingerprintProjection(shots, "textSha256")),
     featureFlags: { alignment: true, edl: true, subtitles: true, grade: true, preview: true, selfEval: true },
   };
 }

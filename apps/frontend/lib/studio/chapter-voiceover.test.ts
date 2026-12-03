@@ -11,12 +11,78 @@ import {
   resolveCanonicalSpeakerId,
   splitStoryboardSpeechLine,
   type StoryboardVoiceoverItem,
+  type StoryboardSpeechPlanItem,
 } from "./chapter-voiceover";
 
 const CHARACTERS = [
   { characterId: "char-dugu", name: "独孤剑尘", aliases: ["剑尘"] },
   { characterId: "char-keeper", name: "掌柜", aliases: ["老掌柜"] },
 ];
+
+describe("显式无有词声分镜", () => {
+  it("保留镜源身份和视觉时长，不为静镜补旁白或说话人", () => {
+    const input = {
+      chapterId: "chapter-837", sourceId: "chapter-837", revision: 1,
+      storyboardId: "sb-chapter-837-001", index: 1,
+      description: "风掠过田埂。", lines: "无有词声", duration: 12,
+      characters: [], speechMode: "none" as const,
+    };
+    const item = buildStoryboardVoiceoverItem(input);
+    expect(item).toEqual({
+      chapterId: "chapter-837", sourceId: "chapter-837", revision: 1,
+      storyboardId: "sb-chapter-837-001", index: 1,
+      lines: "无有词声", durationTarget: 12, speechMode: "none",
+    });
+    expect(auditChapterVoiceoverPlan([item], 1, input)).toEqual({
+      passed: true, errors: [], speakerIds: [],
+    });
+  });
+
+  it.each(["旁白：风起。", "风起。"])("none与词句%s矛盾时拒绝建造", (lines) => {
+    const input = { storyboardId: "silent", index: 1, description: "风起。", lines, duration: 4, characters: [], speechMode: "none" as const };
+    expect(() => buildStoryboardVoiceoverItem(input)).toThrow("无有词声");
+  });
+
+  it.each([0, -1, NaN, Infinity])("none不为无效时长%s估算旁白时长", (duration) => {
+    const input = { storyboardId: "silent", index: 1, description: "风起。", duration, characters: [], speechMode: "none" as const };
+    expect(() => buildStoryboardVoiceoverItem(input)).toThrow("duration");
+  });
+
+  it.each([
+    { lines: "旁白：风起。" }, { speaker: "旁白" }, { speakerId: "narrator" as const },
+    { line: "风起。" }, { ttsSpokenText: "风起。" }, { voiceStyle: "沉稳" },
+    { requiresFixedVoice: true as const },
+    { speechUtterances: [{ speaker: "旁白", speakerId: "narrator" as const, text: "风起。" }] },
+    { audioRef: { path: "old.wav" } }, { shotAudioBindings: [{ role: "voice" }] },
+    { ttsJob: { state: "completed" } }, { ttsGenerationId: "old-generation" },
+    { ttsBackend: "old-backend" }, { ttsMocked: false }, { voiceProfileId: "old-profile" },
+    { voiceReferenceAudioPath: "old-ref.wav" }, { voiceMatch: "fixed" as const },
+  ])("none拒绝矛盾语音数据%j", (conflict) => {
+    const input = { speechMode: "none" as const, ...conflict };
+    expect(() => assertStoryboardSpeech(input)).toThrow("无有词声");
+  });
+
+  it("none可保留音效/环境/音乐，不把无有词声等同整轨静音", () => {
+    const input = { speechMode: "none" as const, lines: "无有词声", speechUtterances: [], shotAudioBindings: [{ role: "sfx" }, { role: "ambience" }, { role: "bgm" }] };
+    expect(() => assertStoryboardSpeech(input)).not.toThrow();
+  });
+
+  it("审计不能用none标签掩盖外部伪造的旁白", () => {
+    const item = { storyboardId: "silent", index: 1, speechMode: "none", durationTarget: 4, ttsSpokenText: "风起。" } as unknown as StoryboardSpeechPlanItem;
+    expect(auditChapterVoiceoverPlan([item], 1).passed).toBe(false);
+  });
+
+  it("未知持久化模式拒绝，而非按旧数据回落", () => {
+    const input = { speechMode: "mute" } as unknown as Parameters<typeof assertStoryboardSpeech>[0];
+    expect(() => assertStoryboardSpeech(input)).toThrow("speechMode");
+  });
+
+  it.each(["mute", null, 0])("审计无utterances的旧计划也拒绝非法模式%j", (speechMode) => {
+    const item = buildStoryboardVoiceoverItem({ storyboardId: "legacy", index: 1, description: "风起。", duration: 4, characters: [] });
+    const invalid = { ...item, speechUtterances: undefined, speechMode } as unknown as StoryboardSpeechPlanItem;
+    expect(auditChapterVoiceoverPlan([invalid], 1)).toMatchObject({ passed: false, errors: ["分镜 legacy speechMode 无效"] });
+  });
+});
 
 describe("两层共用的台词切分(12-01-dialogue-audio-architecture R1)", () => {
   it("带标签行:标签=首个冒号前整串,正文=冒号后", () => {

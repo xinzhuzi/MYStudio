@@ -116,6 +116,16 @@ describe('canonical current input data', () => {
   const slot = { projectId: 'p', target: { kind: 'shot', shotId: sb.id, chapterId: 'c', shotRevision: 2 }, job: { inputHash: h }, evidence: { sha256: v, durationUs: 1000000 }, videoPath: path.join(fixtures.root, 'video.mp4') } as unknown as import('@/types/remotion-workspace').RemotionCurrentSlotV1;
   const result = await buildShotInputs(fixtures.root, 'p', 'c', [slot]);
   expect(result.map(s => [s.shotId, s.ttsSpokenText, s.audioSha256])).toEqual([['current', 'current words', h]]);
+  const silent = { id: 'silent', episodeId: 'c', sourceId: 'c', revision: 7, index: 1, duration: 1, outputVersion: 2, speechMode: 'none', lines: '无有词声' } as StoryboardItem;
+  const silentSlot = { ...slot, target: { ...slot.target, shotId: 'silent' } } as typeof slot;
+  fixtures.state.storyboards = [sb, silent]; fixtures.manifest.requiredShotIds = ['silent', 'current'];
+  fixtures.plan.plans = [{ shot: { shotId: 'silent' }, inputHash: h }, { shot: { shotId: 'current' }, inputHash: h }];
+  const mixed = await buildShotInputs(fixtures.root, 'p', 'c', [slot, silentSlot]);
+  expect(mixed.map(s => s.shotId)).toEqual(['silent', 'current']);
+  expect(mixed[0]).toEqual({ shotId: 'silent', videoPath: path.join(fixtures.root, 'video.mp4'), sourceSha256: v, durationUs: 1_000_000, speechMode: 'none' });
+  expect(mixed[1].audioSha256).toBe(h);
+  fixtures.state.storyboards = [sb]; fixtures.manifest.requiredShotIds = ['current'];
+  fixtures.plan.plans = [{ shot: { shotId: 'current' }, inputHash: h }];
   sb.revision = 6;
   await expect(buildShotInputs(fixtures.root, 'p', 'c', [slot])).rejects.toThrow('source identity');
   sb.revision = 7;
@@ -129,5 +139,38 @@ describe('canonical current input data', () => {
   slot.job.inputHash = v; await expect(buildShotInputs(fixtures.root, 'p', 'c', [slot])).rejects.toThrow('lineage'); slot.job.inputHash = h;
   sb.ttsSpokenText = 'stale text'; await expect(buildShotInputs(fixtures.root, 'p', 'c', [slot])).rejects.toThrow('fingerprint'); sb.ttsSpokenText = 'current words';
   fs.writeFileSync(path.join(fixtures.root, 'audio.wav'), 'changed'); await expect(buildShotInputs(fixtures.root, 'p', 'c', [slot])).rejects.toThrow('SHA');
+ });
+});
+
+describe('explicit none current CLI inputs', () => {
+ async function fixture() {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path'); const crypto = await import('node:crypto');
+  fixtures.root = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-none-input-'));
+  const videoPath = path.join(fixtures.root, 'video.mp4'); fs.writeFileSync(videoPath, 'video fixture');
+  const hash = crypto.createHash('sha256').update(fs.readFileSync(videoPath)).digest('hex');
+  const sb = { id: 'silent', episodeId: 'c', sourceId: 'c', revision: 7, index: 1, duration: 1, outputVersion: 2, speechMode: 'none', lines: '无有词声' } as StoryboardItem;
+  fixtures.state = { storyboards: [sb], novelChapters: [{ id: 'c', sourceId: 'c', revision: 7 }] };
+  fixtures.manifest = { revision: 1, requiredShotIds: [sb.id], sourceSnapshotHash: hash };
+  fixtures.plan = { success: true, sourceSnapshotHash: hash, plans: [{ shot: { shotId: sb.id }, inputHash: hash }] };
+  const slot = { projectId: 'p', target: { kind: 'shot', shotId: sb.id, chapterId: 'c', shotRevision: 2 }, job: { inputHash: hash }, evidence: { sha256: hash, durationUs: 1_000_000 }, videoPath } as unknown as import('@/types/remotion-workspace').RemotionCurrentSlotV1;
+  return { sb, slot, videoPath, hash };
+ }
+ it('does not read tts.json or fabricate voice for an all-none chapter', async () => {
+  const { slot, videoPath, hash } = await fixture(); const { buildShotInputs } = await import('./run-full-pipeline');
+  await expect(buildShotInputs(fixtures.root, 'p', 'c', [slot])).resolves.toEqual([
+   { shotId: 'silent', videoPath, sourceSha256: hash, durationUs: 1_000_000, speechMode: 'none' },
+  ]);
+ });
+ it.each(['video-bytes', 'slot-lineage', 'source-identity', 'speech-conflict', 'mode', 'duration'])('still rejects %s without a TTS store', async reason => {
+  const { sb, slot, videoPath } = await fixture(); const { buildShotInputs } = await import('./run-full-pipeline');
+  if (reason === 'video-bytes') (await import('node:fs')).writeFileSync(videoPath, 'changed');
+  if (reason === 'slot-lineage') slot.job.inputHash = 'b'.repeat(64);
+  if (reason === 'source-identity') sb.revision = 6;
+  if (reason === 'speech-conflict') sb.ttsSpokenText = '残留有词声';
+  if (reason === 'mode') sb.speechMode = 'invalid' as StoryboardItem['speechMode'];
+  if (reason === 'duration') slot.evidence.durationUs = 0;
+  const expected = { 'video-bytes': /SHA/, 'slot-lineage': /lineage/, 'source-identity': /source identity/,
+   'speech-conflict': /无有词声/, mode: /speechMode/, duration: /时长/ }[reason];
+  await expect(buildShotInputs(fixtures.root, 'p', 'c', [slot])).rejects.toThrow(expected);
  });
 });

@@ -10,6 +10,7 @@
 // 单镜重生成(runStoryboardH3ShotVideo,D6)=同组装+执行+回收函数的 force 路径。
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
+import { assertStoryboardSpeech } from "@/lib/studio/chapter-voiceover";
 
 import {
   DEFAULT_H3_RECIPE_ID,
@@ -339,6 +340,7 @@ export async function runStoryboardH3ShotVideoStep(input: {
   // 1125 人审硬门(共享步兜底:批量预检+单镜 force 都经此):取 store 最新镜
   // 防批量快照陈旧;未过图片人审=零引擎入队直接抛(组装门语义)。
   const latestShot = useStudioStore.getState().storyboards.find((item) => item.id === shot.id) ?? shot;
+  assertStoryboardSpeech(latestShot.speechMode === "none" ? latestShot : { speechMode: latestShot.speechMode });
   const reviewIssue = storyboardImageReviewIssues(latestShot)[0];
   if (reviewIssue) throw new Error(reviewIssue);
   const state = useStudioStore.getState();

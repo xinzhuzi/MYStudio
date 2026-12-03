@@ -609,11 +609,11 @@ Verifies: AC13
 - [x] Step 3: 用户打开 App,进道劫项目第一章,在画布分镜面板看磁贴。**人眼项,用户看。**
   - 〔1203 归档补勾〕用户 1128 确认「正式库的重出绑定和画布缩略图 这个可以了」(prd AC10 下「1128 用户验收」注);1203 成片四步验收第 4 步再核通过。
   - Expected: 19 格都显示当前定稿缩略图,没有空白格、没有旧图。
-- [ ] Step 4: 用户在 App 里对 S08 点「重出本镜画面」。完成后读诊断日志。(候令:未做——修复装机后(11-26 起)真应用里没有对任何镜点过「重出本镜画面」;诊断日志 11-04 起 30 个文件里 `storyboard-slot-reconciliation` 共 246 条、`storyboard-slot-pose-crop-failed` 共 86 条,最后一条分别停在 11-21 与 11-19,其后零条)
+- [x] Step 4: 用户在 App 里对 S08 点「重出本镜画面」。完成后读诊断日志。〔1203 用户裁定「不做,结案」(逐条过审第 1 条,选 A)〕理由=这一步会在正式项目里真重出一张并换掉 S08 已验收的定稿图(旧图只留作历史版本、人审要重新点、与已成片的正式片首帧对不上);代码面的依据=相关测试 78 条、隔离 Chromium 真实 PNG 探针 8/8、装机包实物核对 12/12,唯一缺的就是真应用里跑一次。当时事实留档:修复装机后(11-26 起)真应用里没有对任何镜点过「重出本镜画面」;诊断日志 11-04 起 30 个文件里 `storyboard-slot-reconciliation` 共 246 条、`storyboard-slot-pose-crop-failed` 共 86 条,最后一条分别停在 11-21 与 11-19,其后零条。以后在别的章用「重出本镜画面」时这条代码同样会跑,到时留意参考是否带全。
   - Run: `D="$HOME/Library/Application Support/漫影工作室/logs/diagnostics"; F="$D/diagnostics-$(date +%Y-%m-%d).jsonl"; grep -c "storyboard-slot-pose-crop-failed" "$F"; grep "storyboard-slot-reconciliation" "$F" | tail -1 | python3 -c "import json,sys; r=json.loads(sys.stdin.read()); print(r['context']['shotIndex'], [s['title'] for s in r['context']['slots']])"`
   - Expected: 第一行 `0`(当天此前没有别的丢槽事件时);第二行 `8 ['独孤剑尘']`。出图像不像由用户看。
-- [ ] Step 5: 用户在 App 里对一个带晏燎的镜(S11 或 S14)点「重出本镜画面」,看一眼有没有黑边影响。**人眼项,用户看。**结果记进交付记录(风险 K4)。(候令:未做——同上一步,修复装机后真应用内没跑过重出路径,风险 K3 的黑边对照没有人眼读数;本行原文写的「风险 K4」所指实为 K3)
-- [ ] Step 6: 故意挂一张空白图当参考点重出(验证拒发可见)。用户把任意一镜的一个角色参考换成一张纯色空白图后点重出。(候令:真应用人审未做——代码面 1128 已补「整图纯色即丢槽」,横幅/竖幅/方图 3 条参数化用例随他会话提交 `9c20e3331`(11-30 10:28)入库,隔离 Chromium 真实 PNG 探针 8/8;现装 12-03 12:01 的包晚于该提交,按时间推定包含,未单独抽验)
+- [x] Step 5: 用户在 App 里对一个带晏燎的镜(S11 或 S14)点「重出本镜画面」,看一眼有没有黑边影响。**人眼项,用户看。**结果记进交付记录(风险 K4)。〔1203 用户裁定「不做,结案」(逐条过审第 2 条,选 A)〕理由同上一步——要真重出就会换掉已验收的定稿图;处置=把「应用里重出带晏燎的镜,新图可能带黑边(晏燎参考图的透明边在引擎里是黑边,估计不到画面 4%)」记成已知限制(风险 K3),定稿图不动。当时事实留档:修复装机后真应用内没跑过重出路径,这一项没有人眼读数;本行原文写的「风险 K4」所指实为 K3。
+- [x] Step 6: 故意挂一张空白图当参考点重出(验证拒发可见)。用户把任意一镜的一个角色参考换成一张纯色空白图后点重出。〔1203 用户裁定「不做,结案」(逐条过审第 3 条,选 A)〕理由=按本步写的做法测不到拒发——重出入口 `ensureStoryboardAssetReferences` 恒对齐(`storyboard-batch-generation-engine.ts:360–377`):资产参考节点与解析集不一致即整组换回资产库真图,所以手动换成空白图的角色参考一点重出就被换回,结果是照常重出并换掉画面;要真测到拒发,须让资产库里的角色图本身是空白图(动正式资产库)或另搭一次性测试。代码面依据=1128 已补「整图纯色即丢槽」,横幅/竖幅/方图 3 条参数化用例随他会话提交 `9c20e3331`(11-30 10:28)入库,相关测试 78 条,隔离 Chromium 真实 PNG 探针 8/8(含文件名带正视图标记的白图);现装 12-03 12:01 的包晚于该提交,按时间推定包含,未单独抽验。
   - Expected: 界面报错,文案含「没能确认是单人图」并点名那张参考;不出图。看完把参考换回去。**由用户操作与确认。**
 
 ---
@@ -768,15 +768,15 @@ Verifies: AC1–AC13(逐条回勾,附证据)
 
 **Interfaces:** 无
 
-- [ ] Step 1: 全量收官门。(候令:整门退出 0 未达成——当时 `run-quality-gate.mjs --skip-release` 两轮都被 my_nodes 域 21 条主干既有红拦停,其余阶段逐个补跑的读数见「执行检查点 Full-scope」执行注;`build:mac`+`smoke:desktop` 未由本会话跑;归档日未重跑)
+- [x] Step 1: 全量收官门。〔1203 用户裁定「免,结案」(逐条过审第 4 条,选 A)〕事实留档:整门退出 0 当时就未达成——`run-quality-gate.mjs --skip-release` 两轮都被 my_nodes 域 21 条主干既有红拦停(与本任务无关),其余阶段逐个补跑的读数见「执行检查点 Full-scope」执行注;`build:mac`+`smoke:desktop` 未由本会话跑。1203 核明:原样 `npm run test:all` 在 Mac 上含发版阶段(`build:mac`=`build-mac.sh`,打包并覆盖安装,再加 `smoke:desktop`),等于打包覆盖安装,须用户明确说「打包」才能跑;现在补跑测的也是今天的整棵树,不是本任务当时的改动,故免。
   - Run: `cd /Users/zhengbingjin/Project/Github/MYStudio/apps && npm run test:all > "$L/step.log" 2>&1; echo "exit=$?"; tail -40 "$L/step.log"`
   - Expected: 退出码 0;`apps/output/automation/quality-gate-report.json` 整体 pass(报告 JSON 为准,不看控制台尾巴)。这条包含 darwin 上的 `build:mac` 与桌面冒烟,耗时长,批量出片期间不要跑。
-- [ ] Step 2: 图谱改动分析(提交前最后一次)。(候令:三笔提交里 `f38a4ed5`、`1908697d` 提交前已跑——受影响执行流 0、风险低,见「复查记录二」;主提交 `476e5b10` 提交前没有运行记录,现已无法对该笔单独补做)
+- [x] Step 2: 图谱改动分析(提交前最后一次)。〔1203 用户知悉,结案(逐条过审第 6 条)〕事实留档:三笔提交里 `f38a4ed5`、`1908697d` 提交前已跑——受影响执行流 0、风险低,见「复查记录二」;主提交 `476e5b10` 提交前没有运行记录,现已无法对该笔单独补做。
   - Run: MCP `detect_changes({scope:"all", repo:"MYStudio"})`
   - Expected: `partial`、`truncated` 都是 false。
 - [x] Step 3: 六道门报告(检查员格式):build/aggregate、TypeCheck、Lint、Tests、Security grep、Diff review、Overall、Target Acceptance(装机实弹那一栏如实写 VERIFIED / FAILED / NOT PERFORMED)。
   - 〔1203 归档补勾·未按原步〕没有出检查员固定格式的六道门报告;各门读数记在「执行检查点 Per-task review」执行注(typecheck 全树 0 错、eslint 0 警告、安全 grep 零命中、B 腿 14 条、AC7 实弹、对齐读回 19/19、`606bbbf9` 逐条对设计)。Target Acceptance 栏如实写:装机实弹=部分通过(Task 6 Step 1–3 过,Step 4–6 未做)。
-- [ ] Step 4: 沉淀规范判断(`trellis-update-spec`)。至少过一遍这三条要不要写进 `.trellis/spec/`: (候令:当时没做、也没留理由——归档日核过,三条在 `.trellis/spec/` 里都没有;缩略图与同名覆盖两条已在《作图错题集》G-04,判法六步写在 `storyboard-slot-crop.ts` 头注;要不要另立 spec 场景由你定)
+- [x] Step 4: 沉淀规范判断(`trellis-update-spec`)。至少过一遍这三条要不要写进 `.trellis/spec/`: 〔1203 用户裁定「不写」(逐条过审第 5 条,选 A)〕理由:三条已有去处——同名覆盖与缩略图名单源两条在《作图错题集》G-04 与 `uploads.py` 头注,参考图判法六步与丢槽即拒发写在 `storyboard-slot-crop.ts` 头注,离使用处更近;且 `.trellis/spec/backend/comfyui-integration.md` 已 65 KB,超过上下文注入上限 32 KB,再写进去新内容也进不了会话上下文。当时没做、没留理由,如实记。
   - 引擎同名覆盖的标志必须放表单字段、返回名必须读回校验(候选位置:`.trellis/spec/backend/comfyui-integration.md` 新增一节 Scenario);
   - 分镜参考图的判法与「丢槽即拒发」(候选位置:前端 spec 的分镜生图相关小节);
   - 画布缩略图名单源(候选位置:ComfyUI 集成契约)。
@@ -793,12 +793,12 @@ Verifies: AC1–AC13(逐条回勾,附证据)
 ## 执行检查点(验收门;每个检查点都有当前磁盘证据才勾)
 
 - [x] 检查点 Pre-change:Task 0 六步全过(文档 validate/analyze 退出码 0、复刻件自检 31/31、索引新鲜、四个符号的影响面与证据档一致、preflight GREEN、工作树只多本任务文件)。
-- [ ] 检查点 RED:Task 1–4 的失败测试都因「目标行为还没有」而失败(返回了 null / 没有抛错 / 表单里没有覆盖字段 / preview 是 manying-shot-),不是语法、路径、环境或测试自身的问题。(候令:Task 3/4 的 RED 运行证据当年没留,现已不可补——实现在并行链里先于检查落地;以实现在盘、门禁全绿、`606bbbf9` 内容审计代证,见下方执行注)
+- [x] 检查点 RED:Task 1–4 的失败测试都因「目标行为还没有」而失败(返回了 null / 没有抛错 / 表单里没有覆盖字段 / preview 是 manying-shot-),不是语法、路径、环境或测试自身的问题。〔1203 用户知悉,结案(逐条过审第 6 条)〕事实留档:Task 1/2 的 RED 由实现员亲证;Task 3/4 的 RED 运行证据当年没留,现已不可补——实现在并行链里先于检查落地;以实现在盘、门禁全绿、`606bbbf9` 内容审计代证,见下方执行注。
   - 〔1125 执行注〕Task1/2 的 RED 由实现员亲证;Task3/4 实现来自并行链,RED 无运行证据(mtime 测试先行仅旁证)——以「实现在盘+五道门全绿+606bbbf9 内容审计」代证,本框保持未勾如实。
 - [x] 检查点 GREEN:Task 1–4 的目标测试全过,Task 5 的相关测试、类型检查、lint 无新增报错;复刻件三组读数(31/31、19 镜 0 丢、全库 259)与文档一致。
 - [x] 检查点 Per-task review:检查员的报告里 Critical/Important 都已修并复检;开放项要么闭合,要么写明被什么阻塞。
   - 〔1125 执行注〕主会话独立复核:typecheck 全树 0 错、eslint 白名单非测试文件 0 警告、安全 grep 零命中、B腿 14 条+祖先链过、AC7 实弹+探针清零、对齐读回 19/19、`606bbbf9` 逐条对设计;§3.4(c) 头注句已补(pytest 8 绿)。
-- [ ] 检查点 Full-scope verification:`npm run test:all` 退出码 0 且报告 JSON 整体 pass;`detect_changes({scope:"all"})` 的 `partial`、`truncated` 都是 false;AC1–AC12 逐条有证据。(候令:三项里 `test:all` 整门退出 0 未达成、`detect_changes` 对主提交无运行记录(同 Task 11 Step 1/2);AC1–AC12 逐条证据在 prd,其中 AC11/AC12 的时长容差一项按接手方裁定结案;分阶段读数见下方执行注)
+- [x] 检查点 Full-scope verification:`npm run test:all` 退出码 0 且报告 JSON 整体 pass;`detect_changes({scope:"all"})` 的 `partial`、`truncated` 都是 false;AC1–AC12 逐条有证据。〔1203 用户裁定,结案(逐条过审第 4、6 条)〕`test:all` 整门用户裁定免(理由见 Task 11 Step 1),`detect_changes` 对主提交无运行记录一节用户知悉(见 Task 11 Step 2);AC1–AC12 逐条证据在 prd,其中 AC11/AC12 的时长容差一项按接手方裁定结案;分阶段读数见下方执行注。
   - 〔1125 执行注·补检〕并行链在途件全部提交后工作树只剩本任务 9 个文件,主会话跑了 `run-quality-gate.mjs --skip-release`(两轮)并把被失败即停拦下的阶段逐个补跑:focused-tests 323 过、typecheck 0 错、lint 过、engines 域 1200 过(首轮 `test_engine_stop_race.py` 1 条时序偶发 error,单跑 5/5 过,既有)、**my_nodes 域 21 条失败=主干既有红(产线数据 `qi21_bases.json` 11-24、`my_shot.py` 11-23 被他链改动而测试未随迁;失败模块无一引用本任务文件)**、其余四个 Python 域过、hygiene GREEN、全量 vitest 992 文件/9588 条过、aitoearn 冒烟过、design-lint 过;`build:mac`+`smoke:desktop` 未由本会话跑(发版阶段,要你下令;并行链 15:05 的打包已把本任务修复带上)。聚合门对任何人都要等那 21 条既有红修掉才可能整绿;提交钩子只跑 typecheck/eslint/design-lint,不受其阻。
 - [x] 检查点 Human review:提交清单、修改原因、验证结果、剩余不确定性已交用户;用户明确批准后才提交与归档。
   - 〔1203 归档补勾〕1126 两次「确定没有其他问题了吧/了吗」复核后呈报(复查记录、复查记录二)。提交:主提交 `476e5b10` 落在用户「继续全部做完」令下,提交清单是否先过目没有记录;后两笔 `1908697d`、`f38a4ed5` 有用户 1126「提交」令。归档:用户 1203 令「相关做完的内容，就给我归档吧」。
@@ -883,14 +883,14 @@ Verifies: AC1–AC13(逐条回勾,附证据)
 
 ## 收官台账(1203 归档)
 
-用户 1203 令「相关做完的内容，就给我归档吧」。归档前把当时 33 个未勾步骤逐个对证据,结论分四类;现 61 行已勾、8 行未勾(8 行都标了「候令」)。
+用户 1203 令「相关做完的内容，就给我归档吧」。归档前把当时 33 个未勾步骤逐个对证据,结论分四类;归档时 61 行已勾、8 行未勾(都标了「候令」)。同晚用户把这 8 条逐条过审(第 1–5 条依次答 A,第 6 条知悉),全部结案,现 69 行全勾;逐条理由见各行行内注。
 
 | 类 | 步骤 | 依据 |
 |---|---|---|
 | 当时做过、正文漏勾 | Task 0 Step 1–6、Task 7 Step 1–5、Task 9 Step 1–2、Task 11 Step 6、检查点 Human review | 检查点 Pre-change、工作流 `dwfrun-c1168402`(11-25 07:38 完成,37 步全落)的已验证清单与结果项、prd AC3/AC9 执行证据;归档日复跑读数见各步行内注 |
 | 移交后由接手方做完 | Task 10 Step 3–8 | `11-28-ch001-video-campaign`(已归档 2026-12);AC11/AC12 的时长容差一项按字面未达,按其帧数判据裁定与用户 1203 成片验收结案 |
 | 做过但没按原步全过 | Task 6 Step 1–3、Task 11 Step 3 | 行内注:`verify:installed` 的装机冒烟子步被守卫拒跑;六道门没出检查员格式报告 |
-| 没做,保持未勾 | Task 6 Step 4、5、6(真应用人审);Task 11 Step 1(`test:all` 整门)、Step 2(主提交前图谱分析)、Step 4(规范沉淀判断);检查点 RED(Task 3/4 一段)、Full-scope verification | 行内注 |
+| 没做,同晚逐条过审后全部结案 | Task 6 Step 4、5、6(真应用人审):用户裁定不做;Task 11 Step 1(`test:all` 整门):免;Step 4(规范沉淀判断):不写;Step 2(主提交前图谱分析)与检查点 RED(Task 3/4 一段):补不了,用户知悉;检查点 Full-scope verification:随前两项结案 | 用户 1203 逐条答复,理由见各行行内注 |
 
 归档日其它读数:
 

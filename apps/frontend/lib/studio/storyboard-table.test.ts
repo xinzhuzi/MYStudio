@@ -13,6 +13,35 @@ import { storyboardSourceFingerprint } from "@/stores/studio/studio-store-contin
 import { mergeStudioWorkflowShards, planStudioWorkflowShards } from "@/lib/storage/studio-workflow-shards";
 import type { StoryboardItem } from "@/types/studio";
 
+describe("显式声音模式表格往返", () => {
+  const shot = (speechMode?: StoryboardItem["speechMode"]): StoryboardItem => ({
+    id: "sb-chapter-837-001", episodeId: "chapter-837", index: 1, trackId: "", trackKey: "837-1",
+    duration: 12, prompt: "风过田埂。", videoDesc: "麦穗摇动。", assetIds: [], state: "idle",
+    shotSemantics: { sceneViewpointId: "field", personFree: true, visibleCharacters: [], visibleProps: [], actionIn: "风起", actionOut: "风过" },
+    speechMode, lines: speechMode === "none" ? "无有词声" : "旁白：风过田埂。",
+  });
+  it.each(["none", "spoken"] as const)("%s导出再导入保留意图和时长", (speechMode) => {
+    const raw = serializeStoryboardTable([shot(speechMode)]);
+    const parsed = parseStoryboardTable(raw, "chapter-837");
+    expect(parsed.errors).toEqual([]);
+    const [item] = toStoryboardItems(parsed.rows, "chapter-837", []);
+    expect(item).toMatchObject({ speechMode, duration: 12, lines: shot(speechMode).lines });
+    if (speechMode === "none") expect(item.speakerId).toBeUndefined();
+  });
+  it("未写lines的none也不能生成旁白占位词", () => {
+    const raw = serializeStoryboardTable([{ ...shot("none"), lines: undefined }]);
+    expect(raw).not.toContain("旁白：无台词");
+    const parsed = parseStoryboardTable(raw, "chapter-837");
+    expect(parsed.errors).toEqual([]);
+    expect(toStoryboardItems(parsed.rows, "chapter-837", [])[0]).toMatchObject({ speechMode: "none", duration: 12 });
+  });
+  it("无显式模式时保持15列表和旧行为", () => {
+    const raw = serializeStoryboardTable([shot()]);
+    expect(raw).not.toContain("speechMode");
+    expect(toStoryboardItems(parseStoryboardTable(raw, "chapter-837").rows, "chapter-837", [])[0].speechMode).toBeUndefined();
+  });
+});
+
 describe("buildStoryboardTableMessages · 资产清单注入", () => {
   it("仅有真实原文的严格道劫分镜使用195秒预算，通用入口保持3分钟", () => {
     const common = { episodeId: "c1", scriptText: "剧本", strictDaojieAdaptation: true };
@@ -317,6 +346,20 @@ describe("studio storyboard table parsing", () => {
         (item) => item.durationTarget,
       ),
     ).toEqual([4.2, 4.8]);
+  });
+
+  it("preserves explicit no-speech rows without inventing narration or estimating voice time", () => {
+    const row = {
+      index: 1, description: "风掠过田埂。", scene: "田间", associateAssetsNames: [],
+      duration: 12, shotSize: "远景", cameraMove: "静止", action: "风动", orientation: "", spatialRelation: "",
+      emotion: "", lines: "无有词声", sound: "风声", associateAssetsIds: [], speechMode: "none" as const,
+    };
+    const item = toStoryboardItems([row], "chapter-837", [], { sourceId: "chapter-837", revision: 1 })[0]!;
+    expect(item).toMatchObject({ speechMode: "none", lines: "无有词声", duration: 12, durationTarget: 12, sound: "风声" });
+    expect(item.speakerId).toBeUndefined();
+    expect(item.ttsSpokenText).toBeUndefined();
+    expect(item.requiresFixedVoice).toBeUndefined();
+    expect(() => toStoryboardItems([{ ...row, duration: 0 }], "chapter-837", [])).toThrow("duration");
   });
 
   it("parses source-defined per-shot visibility instead of inferring the scene cast", () => {

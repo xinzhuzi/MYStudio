@@ -88,6 +88,42 @@ afterEach(() => {
 });
 
 describe("storyboard TTS runner", () => {
+  it.each(["image", "video"] as const)("rejects an invalid %s speech mode before default bridge or injected effects", async (kind) => {
+    const invalid = { ...storyboard, mediaRef: { kind, path: "/media" }, speechMode: "mute" } as unknown as StoryboardItem;
+    const bridgeRead = vi.fn(() => { throw new Error("bridge-touched"); });
+    Object.defineProperty(globalThis, "window", { configurable: true, value: new Proxy({}, { get: bridgeRead }) });
+    await expect(runStoryboardTtsGeneration({ ...scope, storyboard: invalid, profile })).rejects.toThrow("speechMode 无效");
+    expect(bridgeRead).not.toHaveBeenCalled();
+    const deps = dependencies();
+    const onJob = vi.fn();
+    await expect(runStoryboardTtsGeneration({ ...scope, storyboard: invalid, profile, dependencies: deps, onJob })).rejects.toThrow("speechMode 无效");
+    for (const dependency of Object.values(deps)) expect(dependency).not.toHaveBeenCalled();
+    expect(onJob).not.toHaveBeenCalled();
+  });
+  it("rejects explicit no-speech before resolving a default desktop bridge", async () => {
+    const bridgeRead = vi.fn(() => { throw new Error("bridge-touched"); });
+    Object.defineProperty(globalThis, "window", { configurable: true, value: new Proxy({}, { get: bridgeRead }) });
+    const silent = { ...storyboard, speechMode: "none" as const, lines: "无有词声", speaker: undefined, speakerId: undefined, line: undefined, ttsSpokenText: undefined, voiceStyle: undefined, requiresFixedVoice: undefined };
+    await expect(runStoryboardTtsGeneration({ ...scope, storyboard: silent, profile })).rejects.toThrow("无有词声");
+    expect(bridgeRead).not.toHaveBeenCalled();
+  });
+
+  it("rejects no-speech TTS calls without touching injected generation dependencies or jobs", async () => {
+    const deps = dependencies();
+    const onJob = vi.fn();
+    const silent = { ...storyboard, speechMode: "none" as const, lines: "无有词声", speaker: undefined, speakerId: undefined, line: undefined, ttsSpokenText: undefined, voiceStyle: undefined, requiresFixedVoice: undefined };
+    await expect(runStoryboardTtsGeneration({ ...scope, storyboard: silent, profile, dependencies: deps, onJob })).rejects.toThrow("无有词声");
+    for (const dependency of Object.values(deps)) expect(dependency).not.toHaveBeenCalled();
+    expect(onJob).not.toHaveBeenCalled();
+  });
+
+  it("includes explicit spoken intent in a TTS fingerprint while legacy remains stable", async () => {
+    const legacy = await createStoryboardTtsInputFingerprint({ ...scope, storyboard, profile });
+    const spoken = await createStoryboardTtsInputFingerprint({ ...scope, storyboard: { ...storyboard, speechMode: "spoken" }, profile });
+    expect(spoken).not.toBe(legacy);
+    expect(await createStoryboardTtsInputFingerprint({ ...scope, storyboard: { ...storyboard, speechMode: undefined }, profile })).toBe(legacy);
+  });
+
   it.each(["failed", "canceled"] as const)("explicitly restarts a singular %s backend generation", async (status) => {
     const inputFingerprint = await createStoryboardTtsInputFingerprint({ ...scope, storyboard, profile, referenceAudioSha256: "d".repeat(64) });
     const deps = dependencies({ submit: vi.fn(async (payload) => payload.retry

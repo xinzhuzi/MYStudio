@@ -67,14 +67,10 @@ export interface VideoUseFeatureFlagsV1 {
   selfEval: true;
 }
 
-export interface VideoUseShotInputV1 {
+interface VideoUseShotBaseV1 {
   shotId: string;
   videoPath: string;
-  audioPath: string;
-  ttsSpokenText: string;
   sourceSha256: string;
-  audioSha256: string;
-  textSha256: string;
   durationUs: TimelineTimeUs;
   derivedInput?: VideoUseDerivedInputEvidenceV1;
   /** 生成图绝对路径（可选）：overlay 装饰槽内容感知定位（亮度质心）用。 */
@@ -83,6 +79,23 @@ export interface VideoUseShotInputV1 {
    * python 决策层校验存在性与依赖就绪后采用，非法/未就绪回落 mood 路由。 */
   overlayTemplateId?: string;
 }
+
+export type VideoUseShotInputV1 = VideoUseShotBaseV1 & (
+  | {
+    speechMode?: "spoken";
+    audioPath: string;
+    ttsSpokenText: string;
+    audioSha256: string;
+    textSha256: string;
+  }
+  | {
+    speechMode: "none";
+    audioPath?: never;
+    ttsSpokenText?: never;
+    audioSha256?: never;
+    textSha256?: never;
+  }
+);
 
 export interface VideoUseChapterRunV1 {
   schemaVersion: typeof VIDEO_WORKFLOW_SCHEMA_VERSION;

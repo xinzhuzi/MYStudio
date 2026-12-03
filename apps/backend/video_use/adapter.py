@@ -90,6 +90,7 @@ def execute_pinned_adapter(
     render_helper = upstream_root / "helpers" / "render.py"
     timeline_helper = upstream_root / "helpers" / "timeline_view.py"
     preview_path = edit_dir / "preview.mp4"
+    subtitles_burned_in = "subtitles" in edl
     # video-use's upstream renderer creates/keeps the source audio stream, but
     # it has no TTS/extra-audio mixing API.  MYStudio supplies the canonical
     # local WAV later to Remotion, so loudnorm here would only measure the
@@ -97,7 +98,8 @@ def execute_pinned_adapter(
     # preview intact and disable only this unrelated upstream post-process.
     adapter_shared._run_helper(
         render_helper,
-        [str(edl_path), "-o", str(preview_path), "--preview", "--build-subtitles", "--no-loudnorm"],
+        [str(edl_path), "-o", str(preview_path), "--preview",
+         "--build-subtitles" if subtitles_burned_in else "--no-subtitles", "--no-loudnorm"],
         cwd=upstream_root,
         env=env,
     )
@@ -190,7 +192,7 @@ def execute_pinned_adapter(
         "preview": {
             "path": str(preview_path),
             "sha256": sha256_file(preview_path),
-            "subtitlesBurnedIn": True,
+            "subtitlesBurnedIn": subtitles_burned_in,
             "durationS": preview_duration,
         },
         "selfEval": {

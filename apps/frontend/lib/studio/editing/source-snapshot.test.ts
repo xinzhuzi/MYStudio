@@ -3,6 +3,18 @@ import type { EditingSourceSnapshotInput } from "./source-snapshot";
 import { buildEditingSourceSnapshotHash } from "./source-snapshot";
 
 describe("editing source snapshot", () => {
+  it("distinguishes explicit speech modes without changing absent-mode snapshot identity", async () => {
+    const input = fixture();
+    const legacy = await buildEditingSourceSnapshotHash(input);
+    const withMode = (speechMode: "spoken" | "none" | undefined) => ({ ...input, storyboards: input.storyboards.map((shot) => ({ ...shot, speechMode })) });
+    const spoken = await buildEditingSourceSnapshotHash(withMode("spoken"));
+    const none = await buildEditingSourceSnapshotHash(withMode("none"));
+    expect(spoken).not.toBe(legacy);
+    expect(none).not.toBe(legacy);
+    expect(none).not.toBe(spoken);
+    expect(await buildEditingSourceSnapshotHash(withMode(undefined))).toBe(legacy);
+  });
+
   it("is deterministic across input ordering and changes when selected media changes", async () => {
     const input = fixture();
     const reordered = {

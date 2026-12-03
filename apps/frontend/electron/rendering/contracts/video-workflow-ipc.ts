@@ -15,6 +15,7 @@ import {
   validateVideoWorkflowPluginStatus,
   validateHyperFramesOverlayArtifact,
   validateVideoUseChapterArtifact,
+  validateVideoUseShotInputs,
 } from "./video-workflow";
 
 export const VIDEO_WORKFLOW_STATUS_CHANNEL = "video-workflow-plugin-status";
@@ -264,7 +265,8 @@ export function validateVideoWorkflowChapterRunRequest(
   if (record.schemaVersion !== 1) issues.push({ path: "$.schemaVersion", message: "不支持的 schemaVersion" });
   validateChapterIdentity(record, issues);
   if (record.mode !== "editable-edl" && record.mode !== "flat-shot-mp4") issues.push({ path: "$.mode", message: "模式无效" });
-  if (!Array.isArray(record.shots) || record.shots.length === 0) issues.push({ path: "$.shots", message: "至少需要一个 shot" });
+  const shots = validateVideoUseShotInputs(record.shots);
+  if (!shots.success) issues.push(...shots.issues);
   validateSha(record.sourceSha256, "$.sourceSha256", issues);
   validateSha(record.audioSha256, "$.audioSha256", issues);
   validateSha(record.textSha256, "$.textSha256", issues);

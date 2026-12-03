@@ -165,6 +165,7 @@ export async function createStoryboardTtsInputFingerprint(input: {
   const shotRevision = Math.max(1, input.storyboard.outputVersion ?? 1);
   const seed = 41001 + input.storyboard.index;
   return sha256CanonicalJson({
+    ...(input.storyboard.speechMode !== undefined ? { speechMode: input.storyboard.speechMode } : {}),
     ...(input.storyboard.speechUtterances?.length && input.storyboard.mediaRef?.kind !== "video" ? {
       compositionPolicy: "ordered-mono-pcm16-same-rate-v1",
       utterances: input.storyboard.speechUtterances.map((part, index) => {
@@ -209,7 +210,7 @@ export async function runStoryboardTtsGeneration({
   profile,
   profiles,
   utteranceProfiles,
-  dependencies = defaultDependencies(),
+  dependencies: providedDependencies,
   isCanceled = () => false,
   onJob,
 }: {
@@ -232,6 +233,12 @@ export async function runStoryboardTtsGeneration({
   ttsEmotionCapability: TtsEmotionCapability;
   ttsWarning?: string;
 }> {
+  assertStoryboardSpeech({ speechMode: storyboard.speechMode });
+  if (storyboard.speechMode === "none") {
+    assertStoryboardSpeech(storyboard);
+    throw new Error(`分镜 ${storyboard.id} 为显式无有词声，不能提交 TTS`);
+  }
+  const dependencies = providedDependencies ?? defaultDependencies();
   const shotRevision = Math.max(1, storyboard.outputVersion ?? 1);
   if (!storyboard.speakerId?.trim()) {
     throw new Error(`分镜 ${storyboard.id} 缺少 canonical speakerId`);

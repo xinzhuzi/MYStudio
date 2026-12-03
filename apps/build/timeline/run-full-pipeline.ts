@@ -44,11 +44,13 @@ import {
 import { acceptVideoUseArtifact, writeVideoWorkflowJson } from "@rendering/plugins/video-workflow/video-workflow-artifact-store";
 import type {
   VideoUseChapterRunV1,
+  VideoUseShotInputV1,
   HyperFramesOverlayWindowV1,
   RemotionChapterGateInputV1,
   VideoUseBoundaryIntentV1,
 } from "@rendering/contracts/video-workflow";
 import type { VideoWorkflowChapterRunRequestV1 } from "@rendering/contracts/video-workflow-ipc";
+import { videoUseShotFingerprintProjection } from "@rendering/contracts/video-use-shot-fingerprints";
 import type { VideoWorkflowChapterApplyInput } from "@rendering/plugins/video-workflow/video-workflow-chapter-service";
 import { assertStoryboardSpeech, type VoiceoverCharacterIdentity } from "@/lib/studio/chapter-voiceover";
 import { assembleBoundaryIntents } from "@/lib/studio/video-workflow/boundary-intent-assembly";
@@ -184,17 +186,7 @@ async function persistStudioEditingRevision(
 
 // ─── Shot input builder ─────────────────────────────────────────────────
 
-interface ShotSlotInfo {
-  shotId: string;
-  videoPath: string;
-  audioPath: string;
-  ttsSpokenText: string;
-  sourceSha256: string;
-  audioSha256: string;
-  textSha256: string;
-  overlayTemplateId?: string;
-  durationUs: number;
-}
+type ShotSlotInfo = VideoUseShotInputV1;
 
 /** Build exclusively from current persisted source, canonical voice and current render lineage. */
 export async function buildShotInputs(
@@ -207,6 +199,10 @@ export async function buildShotInputs(
   assertCliDuration(store.state, chapterId, storyboards);
   if (!storyboards.length || new Set(storyboards.map(s => s.id)).size !== storyboards.length
     || shotSlots.length !== storyboards.length || new Set(shotSlots.map(s => s.target.kind === "shot" ? s.target.shotId : "")).size !== shotSlots.length) throw new Error("缺失/重复 current shots/slots");
+  for (const sb of storyboards) {
+    assertStoryboardSpeech({ speechMode: sb.speechMode });
+    if (sb.speechMode === "none") assertStoryboardSpeech(sb);
+  }
   const roots = deriveStorageRoots(projectDir);
   const resolveMedia = (mediaPath: string) => {
     // asset-file:// 角色参考音走素材库(export-cli-narrator-input 同根)——
@@ -234,8 +230,7 @@ export async function buildShotInputs(
   const plans = await buildRemotionShotPlans({ projectId, chapterId, chapterRevision: manifest.revision, renderSettings: manifest.renderSettings, storyboards: normalized,
     continuityPolicy: (process.env.MYSTUDIO_CONTINUITY_POLICY as "required" | "if-present" | "skip") || "if-present" });
   if (!plans.success || plans.sourceSnapshotHash !== manifest.sourceSnapshotHash) throw new Error("当前 storyboard/manifest source 或 render plan 已过期");
-  const ttsRaw = JSON.parse(fs.readFileSync(resolveStoreFilePathAny(projectDir, ["tts.json"]), "utf8")) as { state: PersistedTtsState };
-  const tts = ttsRaw.state;
+  let tts: PersistedTtsState | undefined;
   const shots: ShotSlotInfo[] = [];
   for (const sb of normalized) {
     const characters = (store.state.entityExtractions as Array<{ episodeId: string; characters: VoiceoverCharacterIdentity[] }> | undefined)?.find(batch => batch.episodeId === chapterId)?.characters ?? [];
@@ -249,6 +244,16 @@ export async function buildShotInputs(
     const chapter = (store.state.novelChapters as Array<{ id: string; sourceId?: string; revision?: number }> | undefined)?.find(c => c.id === chapterId);
     if (!chapter || sb.sourceId !== (chapter.sourceId ?? chapterId) || !Number.isSafeInteger(sb.revision)
       || (sb.revision ?? 0) <= 0 || sb.revision !== (chapter.revision ?? 1)) throw new Error(`缺少或过期 source identity: ${sb.id}`);
+    const videoPath = resolveRemotionCurrentSlotOutputPath(path.join(projectDir, "remotion"), slot);
+    requireSourceHash(slot.evidence.sha256);
+    if (await hashFileSha256(videoPath) !== slot.evidence.sha256) throw new Error(`on-disk audio/video SHA 不一致: ${sb.id}`);
+    if (sb.speechMode === "none") {
+      if (!Number.isSafeInteger(slot.evidence.durationUs) || slot.evidence.durationUs <= 0) throw new Error(`none 镜时长无效: ${sb.id}`);
+      shots.push({ shotId: sb.id, videoPath, sourceSha256: slot.evidence.sha256,
+        durationUs: slot.evidence.durationUs, speechMode: "none",
+        ...(sb.shotFx?.registryOverlay ? { overlayTemplateId: sb.shotFx.registryOverlay } : {}) });
+      continue;
+    }
     const voices = sb.shotAudioBindings?.filter(b => b.role === "voice") ?? [];
     if (voices.length !== 1) throw new Error(`必须有一条 canonical voice: ${sb.id}`);
     const voice = voices[0];
@@ -260,18 +265,17 @@ export async function buildShotInputs(
       || voice.sourceFingerprint !== voice.source.contentSha256 || voice.source.projectId !== projectId) throw new Error(`voice/job/audioRef identity 不一致: ${sb.id}`);
     requireSourceHash(job.inputFingerprint); requireSourceHash(voice.sourceFingerprint);
     if (!(await validateRemotionAudioBindingFingerprint(voice)).success) throw new Error(`voice binding fingerprint 不一致: ${sb.id}`);
-    const currentTts = await createCliTtsFingerprint({ state: store.state, tts, storyboard: sb, projectId, chapterId, resolveMedia });
+    const currentTtsState = tts ?? (tts = (JSON.parse(fs.readFileSync(resolveStoreFilePathAny(projectDir, ["tts.json"]), "utf8")) as { state: PersistedTtsState }).state);
+    const currentTts = await createCliTtsFingerprint({ state: store.state, tts: currentTtsState, storyboard: sb, projectId, chapterId, resolveMedia });
     if (currentTts.fingerprint !== job.inputFingerprint) throw new Error(`current TTS text/profile fingerprint 已过期: ${sb.id}`);
-    const videoPath = resolveRemotionCurrentSlotOutputPath(path.join(projectDir, "remotion"), slot);
     const audioPath = resolveMedia(sb.audioRef.path);
     const bindingPath = resolveMedia(buildProjectFileUrl(projectId, voice.source.relativePath));
-    if (path.resolve(bindingPath) !== path.resolve(audioPath) || await hashFileSha256(audioPath) !== voice.sourceFingerprint
-      || await hashFileSha256(videoPath) !== slot.evidence.sha256) throw new Error(`on-disk audio/video SHA 不一致: ${sb.id}`);
-    requireSourceHash(slot.evidence.sha256);
+    if (path.resolve(bindingPath) !== path.resolve(audioPath) || await hashFileSha256(audioPath) !== voice.sourceFingerprint) throw new Error(`on-disk audio/video SHA 不一致: ${sb.id}`);
     const ttsSpokenText = sb.ttsSpokenText;
     if (!ttsSpokenText?.trim()) throw new Error(`缺少 current spoken text: ${sb.id}`);
     shots.push({ shotId: sb.id, videoPath, audioPath, ttsSpokenText, sourceSha256: slot.evidence.sha256,
       audioSha256: voice.sourceFingerprint, textSha256: await sha256Text(ttsSpokenText), durationUs: slot.evidence.durationUs,
+      ...(sb.speechMode === undefined ? {} : { speechMode: sb.speechMode }),
       ...(sb.shotFx?.registryOverlay ? { overlayTemplateId: sb.shotFx.registryOverlay } : {}) });
   }
   assertCliDuration(store.state, chapterId, storyboards, false, shots.reduce((sum, shot) => sum + shot.durationUs, 0));
@@ -661,9 +665,9 @@ export async function runFullPipeline(): Promise<Record<string, unknown>> {
     if (externalReview.revision !== expectedReviewRevision) throw new Error("review revision 已过期或不是当前 pending revision");
     nextRevision = Number(externalReview.revision);
   }
-  const sourceSha256 = await sha256CanonicalJson(shotInputs.map((s) => ({ shotId: s.shotId, sha256: s.sourceSha256 })));
-  const audioSha256 = await sha256CanonicalJson(shotInputs.map((s) => ({ shotId: s.shotId, sha256: s.audioSha256 })));
-  const textSha256 = await sha256CanonicalJson(shotInputs.map((s) => ({ shotId: s.shotId, sha256: s.textSha256 })));
+  const sourceSha256 = await sha256CanonicalJson(videoUseShotFingerprintProjection(shotInputs, "sourceSha256"));
+  const audioSha256 = await sha256CanonicalJson(videoUseShotFingerprintProjection(shotInputs, "audioSha256"));
+  const textSha256 = await sha256CanonicalJson(videoUseShotFingerprintProjection(shotInputs, "textSha256"));
 
   // Director-plan boundary intents: parse the structured ⑥ lines, map scene
   // boundaries onto the shot list (storyboard trackKey scene grouping), and
@@ -766,12 +770,12 @@ export async function runFullPipeline(): Promise<Record<string, unknown>> {
     shots: shotInputs.map((s) => ({
       shotId: s.shotId,
       videoPath: s.videoPath,
-      audioPath: s.audioPath,
-      ttsSpokenText: s.ttsSpokenText,
       sourceSha256: s.sourceSha256,
-      audioSha256: s.audioSha256,
-      textSha256: s.textSha256,
       durationUs: s.durationUs,
+      ...(s.speechMode === "none"
+        ? { speechMode: "none" as const }
+        : { audioPath: s.audioPath, ttsSpokenText: s.ttsSpokenText, audioSha256: s.audioSha256, textSha256: s.textSha256,
+          ...(s.speechMode === undefined ? {} : { speechMode: s.speechMode }) }),
       // overlay 内容感知定位用：分镜生成图绝对路径（mediaRef → 注册表解析）
       ...(imagePathByShotId.get(s.shotId) ? { imagePath: imagePathByShotId.get(s.shotId)! } : {}),
     })),

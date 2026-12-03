@@ -1,6 +1,7 @@
 import type { RemotionShotDefinitionV2 } from "@/types/remotion-workspace";
 import type { StoryboardItem } from "@/types/studio";
 import { buildProjectFileUrl } from "@/lib/upscale/project-file-url";
+import { assertStoryboardSpeech } from "../chapter-voiceover";
 
 export type ShotPlanIssue = {
   code: string;
@@ -13,11 +14,28 @@ export function issue(issues: ShotPlanIssue[], path: string, message: string, co
 }
 
 export function requiresDialogueAudio(storyboard: StoryboardItem): boolean {
+  if (storyboard.speechMode === "none") return false;
   return [storyboard.ttsSpokenText, storyboard.line, storyboard.lines]
     .some((value) => {
       const text = value?.trim();
       return Boolean(text && !/^(无|无台词|无对白)$/i.test(text));
     });
+}
+
+export function validateShotSpeech(
+  speechMode: StoryboardItem["speechMode"],
+  shot: RemotionShotDefinitionV2,
+  issues: ShotPlanIssue[],
+): void {
+  try {
+    assertStoryboardSpeech({ speechMode });
+    if (speechMode === "none") {
+      assertStoryboardSpeech({ speechMode, shotAudioBindings: shot.audioBindings });
+      if (shot.subtitleText?.trim()) throw new Error("显式无有词声分镜与字幕矛盾");
+    }
+  } catch (error) {
+    issue(issues, "$.speechMode", error instanceof Error ? error.message : "声音合同无效", "speech.invalid");
+  }
 }
 
 /**

@@ -84,7 +84,8 @@ describe("main-native-bridge 装配冒烟(bind 门语义)", () => {
       chapterId: "c1",
       revision: 3,
       mode: "flat-shot-mp4",
-      shots: [{ shotId: "s1", videoPath: "/tmp/v.mp4", audioPath: "/tmp/a.wav" }],
+      shots: [{ shotId: "s1", videoPath: "/tmp/v.mp4", audioPath: "/tmp/a.wav" },
+        { shotId: "s2", videoPath: "/tmp/none.mp4", speechMode: "none", sourceSha256: "a".repeat(64), durationUs: 1_000_000 }],
       sourceSha256: "0".repeat(64),
       audioSha256: "0".repeat(64),
       textSha256: "0".repeat(64),
@@ -95,5 +96,7 @@ describe("main-native-bridge 装配冒烟(bind 门语义)", () => {
     expect(run.runtime.profileId).toBe("video-use-managed-python-v1");
     expect(run.runtime.packageLockSha256).toBe("0".repeat(64)); // 锁文件缺失回退全零
     expect(run.shots[0]!.videoPath).toBe("/tmp/v.mp4");
+    expect(run.shots[1].speechMode).toBe("none");
+    expect(Object.hasOwn(run.shots[1], "audioPath")).toBe(false);
   });
 });

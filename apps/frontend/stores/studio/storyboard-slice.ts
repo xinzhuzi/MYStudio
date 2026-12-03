@@ -25,6 +25,7 @@ import { buildH3VideoPromotionUpdates } from "@/lib/comfyui/h3/h3-shot-landing";
 import { videoChecklistRequiredKeys } from "@/lib/studio/storyboard-video-review-gate";
 import { createStudioWorkflowId } from "./studio-store-runtime";
 import {
+  assertStoryboardSpeechWrite,
   mergeStoryboardReplacement,
   storyboardSourceFingerprint,
   storyboardTextLayerFingerprint,
@@ -150,6 +151,7 @@ type GetFn = () => StoryboardSliceStore;
 export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
   return {
     addStoryboard: (item: Partial<StoryboardItem> = {}): string => {
+      assertStoryboardSpeechWrite(item);
       const id = item.id ?? createStudioWorkflowId("sb");
       const storyboard: StoryboardItem = {
         id,
@@ -184,6 +186,11 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
         spatialRelation: item.spatialRelation,
         associateAssetsNames: item.associateAssetsNames,
         lines: item.lines,
+        ...(item.speechMode !== undefined ? { speechMode: item.speechMode } : {}),
+        ...(item.speechMode === "none" ? {
+          durationTarget: item.durationTarget,
+          shotAudioBindings: item.shotAudioBindings,
+        } : {}),
         speakerId: item.speakerId,
         sound: item.sound,
       };
@@ -207,6 +214,7 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
                   current.episodeId === episodeId && current.index === item.index,
               );
             if (!previous) {
+              assertStoryboardSpeechWrite(item);
               return {
                 ...item,
                 sourceFingerprint:
@@ -306,9 +314,12 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
       updates: Partial<StoryboardItem>,
     ): void => {
       set((state) => ({
-        storyboards: state.storyboards.map((item) =>
-          item.id === id ? { ...item, ...updates } : item,
-        ),
+        storyboards: state.storyboards.map((item) => {
+          if (item.id !== id) return item;
+          const next = { ...item, ...updates };
+          assertStoryboardSpeechWrite(next, item);
+          return next;
+        }),
       }));
       get().rebuildTracks();
     },

@@ -22,6 +22,7 @@ import {
 import { resolveSubtitleAuthority } from "../video-workflow/subtitle-authority";
 import { buildProjectFileUrl } from "@/lib/upscale/project-file-url";
 import { computeProjectFileSha256, isValidSha256Hex } from "../image-content-hash";
+import { assertStoryboardSpeech } from "../chapter-voiceover";
 
 export interface BuildRemotionShotPlansInput {
   projectId: string;
@@ -51,6 +52,13 @@ export async function buildRemotionShotPlans(
     .filter((storyboard) => storyboard.episodeId === input.chapterId)
     .slice()
     .sort((left, right) => left.index - right.index);
+  for (const storyboard of chapterStoryboards) {
+    assertStoryboardSpeech(storyboard.speechMode === "none" ? storyboard : { speechMode: storyboard.speechMode });
+    if (storyboard.speechMode === "none") {
+      const duration = storyboard.durationTarget ?? storyboard.duration;
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error("显式无有词声分镜必须有正有限时长");
+    }
+  }
   const storyboards = await recoverMissingMediaFingerprints(chapterStoryboards, input.projectId);
   const sourceSnapshotHash = await sha256CanonicalJson({
     schemaVersion: 1,
@@ -62,6 +70,7 @@ export async function buildRemotionShotPlans(
       revision: storyboard.outputVersion ?? 1,
       state: storyboard.state,
       stale: storyboard.stale ?? false,
+      ...(storyboard.speechMode !== undefined ? { speechMode: storyboard.speechMode } : {}),
       ...(storyboard.mediaRef ? { media: storyboard.mediaRef } : {}),
       // C2:关键帧全量入章节内容哈希——换帧 2~4 必须产生新 revision
       ...(storyboard.keyframes?.length ? { keyframes: storyboard.keyframes } : {}),
@@ -85,7 +94,7 @@ export async function buildRemotionShotPlans(
   const subtitleAuthority = resolveSubtitleAuthority(storyboards.map((storyboard) => ({
     intervalId: storyboard.id,
     authority: (storyboard as StoryboardItem & { subtitleAuthority?: SubtitleAuthority }).subtitleAuthority,
-    cues: [storyboard.ttsSpokenText, storyboard.line, storyboard.lines].find((text) => Boolean(text?.trim()))
+    cues: storyboard.speechMode !== "none" && [storyboard.ttsSpokenText, storyboard.line, storyboard.lines].find((text) => Boolean(text?.trim()))
       ? [{ cueId: `${storyboard.id}:subtitle`, text: [storyboard.ttsSpokenText, storyboard.line, storyboard.lines].find((text) => Boolean(text?.trim()))!.trim(), startUs: 0, durationUs: 1 }]
       : [],
   })));

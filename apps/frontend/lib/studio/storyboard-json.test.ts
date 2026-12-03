@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StoryboardItem } from "@/types/studio";
+import { buildStoryboardVoiceoverItem } from "./chapter-voiceover";
 import {
   formatJsonDocument,
   formatRemotionStoryboardJson,
@@ -36,6 +37,48 @@ function makeShot(overrides: Partial<StoryboardItem> = {}): StoryboardItem {
 }
 
 describe("storyboard JSON contracts", () => {
+  it.each([null, false, 0, ""])("rejects supplied non-array speechUtterances %s before export and on import", (speechUtterances) => {
+    const shot = { ...makeShot({ speechMode: "spoken", lines: "旁白：风起。", audioRef: undefined }), speechUtterances } as unknown as StoryboardItem;
+    expect(() => formatStoryboardJson([shot])).toThrow("speechUtterances 无效");
+    expect(() => formatRemotionStoryboardJson({ episodeId: "episode-1", items: [shot] })).toThrow("speechUtterances 无效");
+    expect(validateStoryboardJson(JSON.stringify([shot]), "episode-1").error).toContain("speechUtterances 无效");
+  });
+  it.each([false, true])("round-trips builder ordered speech with narrator fallback=%s", (fallback) => {
+    const plan = buildStoryboardVoiceoverItem({
+      storyboardId: "sb-episode-1-001", index: 1, description: "风雨过田埂。", duration: 12, speechMode: "spoken",
+      lines: fallback ? "旁白：风起。\n捕快：站住。" : "旁白：风起。\n独孤剑尘：借灯。",
+      characters: [{ characterId: "dugu", name: "独孤剑尘", aliases: [] }],
+      ...(fallback ? { unknownSpeaker: "narrator" as const } : {}),
+    });
+    const raw = formatStoryboardJson([makeShot({ ...plan, audioRef: undefined })]);
+    const decoded = validateStoryboardJson(raw, "episode-1");
+    expect(decoded.error).toBeUndefined();
+    expect(decoded.items?.[0]).toMatchObject({
+      speechMode: "spoken", lines: plan.lines, ttsSpokenText: plan.ttsSpokenText,
+      speechUtterances: plan.speechUtterances,
+      ...(fallback ? { speechSpeakerFallback: "narrator" } : {}),
+    });
+  });
+  it.each(["none", "spoken"] as const)("round-trips explicit speechMode %s without adding it to legacy shots", (speechMode) => {
+    const shot = makeShot({ speechMode, audioRef: undefined, lines: speechMode === "none" ? "无有词声" : "旁白：风起。" });
+    const raw = formatStoryboardJson([shot]);
+    expect(validateStoryboardJson(raw, "episode-1")).toMatchObject({ items: [{ speechMode }] });
+    expect(formatRemotionStoryboardJson({ episodeId: "episode-1", items: [shot] })).toContain(`"speechMode": "${speechMode}"`);
+    expect(formatStoryboardJson([makeShot()])).not.toContain("speechMode");
+  });
+
+  it("rejects an unknown speechMode at the editable JSON boundary", () => {
+    const raw = JSON.stringify([{ ...makeShot({ audioRef: undefined }), speechMode: "mute" }]);
+    expect(validateStoryboardJson(raw, "episode-1").error).toContain("speechMode 无效");
+  });
+
+  it("rejects contradictory no-speech data before canonical projection can discard it", () => {
+    const shot = { ...makeShot({ speechMode: "none", audioRef: undefined, lines: "无有词声" }), voiceReferenceAudioPath: "old.wav" };
+    expect(() => formatStoryboardJson([shot])).toThrow("无有词声");
+    const raw = JSON.stringify([makeShot({ speechMode: "none", lines: "无有词声" })]);
+    expect(validateStoryboardJson(raw, "episode-1").error).toContain("无有词声");
+  });
+
   it("formats a valid JSON document and reports syntax errors", () => {
     expect(formatJsonDocument('{"index":1}').value).toBe('{\n  "index": 1\n}');
     expect(formatJsonDocument("{bad").error).toContain("JSON 解析失败");

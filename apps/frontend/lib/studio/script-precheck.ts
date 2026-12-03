@@ -22,6 +22,7 @@
  */
 
 import { STRIP_FOR_COUNT_RE, type ScriptVoiceLine } from "./script-draft-metrics";
+import { assertStoryboardSpeech } from "./chapter-voiceover";
 
 /** 剥「角色：」前缀与旁白标记（与 storyboard-table.ts extractSpeech 逐字同逻辑的内联副本——避免拉入 @/lib/studio/manuals 别名链在 vitest 中不可达）。 */
 function extractSpeech(lines: string): string {
@@ -36,6 +37,7 @@ export interface ScriptPrecheckRowInput {
   index: number;                     // StoryboardTableRow.index（报告定位用）
   duration: number;                  // declared 镜秒（StoryboardTableRow.duration）
   lines: string;                     // 台词列原文（含「角色：」「旁白：」标签）
+  speechMode?: "spoken" | "none";
   audioActualSeconds?: number;       // 口径B：audioRef 绑定 wav 实长（秒）；undefined=记 pending
 }
 export interface ScriptPrecheckInput {
@@ -84,6 +86,16 @@ function classifyRowLines(lines: string): "translation" | "dialogue" | "none" {
   return TRANSLATION_LINE_RE.test(text) ? "translation" : "dialogue";
 }
 
+function precheckRowKind(row: ScriptPrecheckRowInput): "translation" | "dialogue" | "none" {
+  assertStoryboardSpeech({ speechMode: row.speechMode });
+  if (row.speechMode !== "none") return classifyRowLines(row.lines);
+  assertStoryboardSpeech(row);
+  if (!Number.isFinite(row.duration) || row.duration <= 0 || row.audioActualSeconds !== undefined) {
+    throw new Error("none 预检镜必须保留正有限时长且不得携带语音实测");
+  }
+  return "none";
+}
+
 /** ①时长帽：Σduration > cap → RED（合计容差 0，严格大于才 RED）。 */
 export function checkDurationCap(rows: { duration: number }[], cap: number):
   { totalSeconds: number; cap: number; passed: boolean } {
@@ -101,8 +113,8 @@ export function checkSpeechRate(rows: ScriptPrecheckRowInput[]):
   const yellow: string[] = [];
   const pending: string[] = [];
   const measured = rows.map((row) => {
-    const kind = classifyRowLines(row.lines);
-    const chars = normalizeLiteral(extractSpeech(row.lines)).length;
+    const kind = precheckRowKind(row);
+    const chars = row.speechMode === "none" ? 0 : normalizeLiteral(extractSpeech(row.lines)).length;
     const line = kind === "translation" ? SPEECH_CPS_TRANSLATION : SPEECH_CPS_DIALOGUE;
     const bandOf = (cps: number): "green" | "yellow" | "red" =>
       cps > SPEECH_CPS_RED ? "red" : cps > line ? "yellow" : "green";
@@ -135,7 +147,10 @@ export function checkSpeechRate(rows: ScriptPrecheckRowInput[]):
  *  缺一句即 coveredRatio<1 → RED。禁语义匹配。 */
 export function checkDialogueCoverage(scriptVoiceLines: ScriptVoiceLine[], rows: ScriptPrecheckRowInput[]):
   ScriptPrecheckReceipt["checks"]["dialogueCoverage"] {
-  const haystack = normalizeLiteral(rows.map((row) => row.lines).join("\n"));
+  const haystack = normalizeLiteral(rows.filter((row) => {
+    precheckRowKind(row);
+    return row.speechMode !== "none";
+  }).map((row) => row.lines).join("\n"));
   const missing: Array<{ scene: string; speech: string }> = [];
   let total = 0;
   for (const line of scriptVoiceLines) {
@@ -163,7 +178,7 @@ export function checkOsBudget(rows: ScriptPrecheckRowInput[], sourceTextForExemp
   let maxConsecutiveOs = 0;
   const yellow: string[] = [];
   for (const row of rows) {
-    const kind = classifyRowLines(row.lines);
+    const kind = precheckRowKind(row);
     if (kind === "none") continue; // 无台词镜:不计字数、不打断连段游标(透明)
     const chars = normalizeLiteral(extractSpeech(row.lines)).length;
     voiceChars += chars;

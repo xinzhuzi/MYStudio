@@ -1,4 +1,4 @@
-import type { StoryboardSpeechUtterance } from "@/types/studio-storyboard-types";
+import type { StoryboardItem, StoryboardSpeechUtterance } from "@/types/studio-storyboard-types";
 import type { TtsSpeakerId } from "@/types/tts";
 import type { StudioSourceIdentity } from "@/types/studio";
 
@@ -94,6 +94,7 @@ export interface StoryboardVoiceoverInput extends StudioSourceIdentity {
   index: number;
   description: string;
   lines?: string;
+  speechMode?: StoryboardItem["speechMode"];
   duration: number;
   emotion?: string;
   characters: VoiceoverCharacterIdentity[];
@@ -102,6 +103,7 @@ export interface StoryboardVoiceoverInput extends StudioSourceIdentity {
 }
 
 export interface StoryboardVoiceoverItem extends StudioSourceIdentity {
+  speechMode?: "spoken";
   chapterId?: string;
   storyboardId: string;
   index: number;
@@ -117,6 +119,26 @@ export interface StoryboardVoiceoverItem extends StudioSourceIdentity {
   requiresFixedVoice: true;
 }
 
+/** 静镜仍占一条计划，保留镜序/时长/来源，不制造说话人或口播。 */
+export interface StoryboardSilentItem extends StudioSourceIdentity {
+  chapterId?: string;
+  storyboardId: string;
+  index: number;
+  speechMode: "none";
+  lines?: string;
+  durationTarget: number;
+  speaker?: never;
+  speakerId?: never;
+  line?: never;
+  ttsSpokenText?: never;
+  speechUtterances?: never;
+  speechSpeakerFallback?: never;
+  voiceStyle?: never;
+  requiresFixedVoice?: never;
+}
+
+export type StoryboardSpeechPlanItem = StoryboardVoiceoverItem | StoryboardSilentItem;
+
 export interface ChapterVoiceoverAudit {
   passed: boolean;
   errors: string[];
@@ -128,8 +150,33 @@ export interface ChapterVoiceoverAuditExpectation extends StudioSourceIdentity {
 }
 
 export function buildStoryboardVoiceoverItem(
+  input: StoryboardVoiceoverInput & { speechMode: "none" },
+): StoryboardSilentItem;
+export function buildStoryboardVoiceoverItem(
+  input: StoryboardVoiceoverInput & { speechMode?: "spoken" },
+): StoryboardVoiceoverItem;
+export function buildStoryboardVoiceoverItem(
   input: StoryboardVoiceoverInput,
-): StoryboardVoiceoverItem {
+): StoryboardSpeechPlanItem;
+export function buildStoryboardVoiceoverItem(
+  input: StoryboardVoiceoverInput,
+): StoryboardSpeechPlanItem {
+  // 有词输入尚未解析成 utterances；只在这里校验显式无词/非法模式。
+  if (input.speechMode !== undefined && input.speechMode !== "spoken") assertStoryboardSpeech(input);
+  if (input.speechMode === "none") {
+    if (!Number.isFinite(input.duration) || input.duration <= 0) {
+      throw new Error(`分镜 ${input.storyboardId} duration 必须为有限正数`);
+    }
+    return {
+      ...normalizeSourceIdentity(input),
+      ...(input.chapterId ? { chapterId: input.chapterId } : {}),
+      storyboardId: input.storyboardId,
+      index: input.index,
+      speechMode: "none",
+      lines: input.lines,
+      durationTarget: input.duration,
+    };
+  }
   const parsed = parseStoryboardSpeech(input.lines, input.description);
   const speechUtterances = parsed.map((speech) => {
     let speakerId: TtsSpeakerId;
@@ -150,6 +197,7 @@ export function buildStoryboardVoiceoverItem(
 
   return {
     ...normalizeSourceIdentity(input),
+    ...(input.speechMode === "spoken" ? { speechMode: "spoken" as const } : {}),
     ...(input.chapterId ? { chapterId: input.chapterId } : {}),
     storyboardId: input.storyboardId,
     index: input.index,
@@ -217,7 +265,7 @@ export function resolveCanonicalSpeakerId(
 }
 
 export function auditChapterVoiceoverPlan(
-  items: StoryboardVoiceoverItem[],
+  items: StoryboardSpeechPlanItem[],
   sourceStoryboardCount: number,
   expected: ChapterVoiceoverAuditExpectation = {},
 ): ChapterVoiceoverAudit {
@@ -229,6 +277,7 @@ export function auditChapterVoiceoverPlan(
 
   const speakerIds = new Set<TtsSpeakerId>();
   for (const item of items) {
+    const storyboardId = item.storyboardId;
     if (expected.chapterId && item.chapterId !== expected.chapterId) {
       errors.push(`分镜 ${item.storyboardId} chapterId 与期望不一致: ${item.chapterId ?? "缺失"}/${expected.chapterId}`);
     }
@@ -237,6 +286,17 @@ export function auditChapterVoiceoverPlan(
     }
     if (expected.revision !== undefined && item.revision !== expected.revision) {
       errors.push(`分镜 ${item.storyboardId} revision 与期望不一致: ${item.revision ?? "缺失"}/${expected.revision}`);
+    }
+    try {
+      assertStoryboardSpeech({ speechMode: item.speechMode });
+    } catch (error) {
+      errors.push(`分镜 ${storyboardId} ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+    if (item.speechMode === "none") {
+      try { assertStoryboardSpeech(item); } catch (error) { errors.push(`分镜 ${item.storyboardId} ${error instanceof Error ? error.message : String(error)}`); }
+      if (!Number.isFinite(item.durationTarget) || !(item.durationTarget > 0)) errors.push(`分镜 ${item.storyboardId} durationTarget 必须为有限正数`);
+      continue;
     }
     const missing = [
       ["speaker", item.speaker],
@@ -254,7 +314,7 @@ export function auditChapterVoiceoverPlan(
       errors.push(`分镜 ${item.storyboardId} durationTarget 必须大于 0`);
     }
     if (item.requiresFixedVoice !== true) {
-      errors.push(`分镜 ${item.storyboardId} requiresFixedVoice 必须为 true`);
+      errors.push(`分镜 ${storyboardId} requiresFixedVoice 必须为 true`);
     }
     if (item.speechUtterances) {
       if (item.speechUtterances[0]?.speakerId !== item.speakerId || item.speechUtterances[0]?.speaker !== item.speaker) errors.push(`分镜 ${item.storyboardId} 首个声音身份不匹配`);
@@ -273,7 +333,7 @@ export function auditChapterVoiceoverPlan(
 }
 
 export function assertChapterVoiceoverPlan(
-  items: StoryboardVoiceoverItem[],
+  items: StoryboardSpeechPlanItem[],
   sourceStoryboardCount: number,
   expected: ChapterVoiceoverAuditExpectation = {},
 ) {
@@ -312,11 +372,38 @@ export function parseStoryboardSpeech(lines: string | undefined, description: st
   return parts;
 }
 
+/** 公开的持久化声音校验面；媒体只检查是否存在，不解析/读取媒体。 */
+export type StoryboardSpeechValidationInput = Partial<Pick<StoryboardItem,
+  "speechMode" | "lines" | "speaker" | "speakerId" | "line" | "ttsSpokenText"
+  | "speechUtterances" | "speechSpeakerFallback" | "voiceStyle" | "requiresFixedVoice"
+  | "ttsGenerationId" | "ttsBackend" | "ttsMocked" | "ttsWarning" | "ttsEmotionCapability"
+  | "voiceProfileId" | "voiceReferenceAudioPath" | "voiceMatch"
+>> & {
+  audioRef?: unknown;
+  ttsJob?: unknown;
+  shotAudioBindings?: ReadonlyArray<{ role: string }>;
+};
+
 /** Validate persisted structured speech against original lines before any service call. */
-export function assertStoryboardSpeech(input: {
-  lines?: string; speaker?: string; speakerId?: TtsSpeakerId; ttsSpokenText?: string;
-  speechUtterances?: StoryboardSpeechUtterance[]; speechSpeakerFallback?: "narrator";
-}, characters?: VoiceoverCharacterIdentity[]): void {
+export function assertStoryboardSpeech(input: StoryboardSpeechValidationInput, characters?: VoiceoverCharacterIdentity[]): void {
+  if (input.speechMode !== undefined && input.speechMode !== "spoken" && input.speechMode !== "none") {
+    throw new Error("speechMode 无效");
+  }
+  if (input.speechMode === "none") {
+    const raw = input.lines?.trim() ?? "";
+    const hasWords = !EMPTY_SPEECH.has(raw) && raw !== "无有词声";
+    const textFields = [input.speaker, input.speakerId, input.line, input.ttsSpokenText, input.voiceStyle];
+    const artifacts = [input.requiresFixedVoice, input.speechSpeakerFallback, input.audioRef, input.ttsJob,
+      input.ttsGenerationId, input.ttsBackend, input.ttsMocked, input.ttsWarning, input.ttsEmotionCapability,
+      input.voiceProfileId, input.voiceReferenceAudioPath, input.voiceMatch];
+    if (hasWords || textFields.some((value) => Boolean(value?.trim()))
+      || (input.speechUtterances !== undefined && (!Array.isArray(input.speechUtterances) || input.speechUtterances.length > 0))
+      || input.shotAudioBindings?.some((binding) => binding.role === "voice")
+      || artifacts.some((value) => value !== undefined)) {
+      throw new Error("显式无有词声分镜与词句、说话人或配音产物矛盾");
+    }
+    return;
+  }
   const parts = input.speechUtterances;
   // 12-01 R1:「行有标签」判定收编到两层共用的 splitStoryboardSpeechLine(逐行判,
   // 与 parseStoryboardSpeech 同一切分口径,不再维护第二份内联正则)。
@@ -324,7 +411,7 @@ export function assertStoryboardSpeech(input: {
     .split(/\r?\n/)
     .some((value) => splitStoryboardSpeechLine(value.trim()).label !== undefined);
   const raw = input.lines?.trim() && hasLabelledLine ? parseStoryboardSpeech(input.lines, input.ttsSpokenText ?? "") : undefined;
-  if (!parts) {
+  if (parts === undefined) {
     if (raw && raw.length > 1) throw new Error("混合声音缺少 speechUtterances");
     if (raw && characters) {
       const canonical = resolveCanonicalSpeakerId(raw[0].speaker, characters);
@@ -340,7 +427,7 @@ export function assertStoryboardSpeech(input: {
     }
     return;
   }
-  if (!parts.length || parts.some((part) => !part.text?.trim() || !part.speaker?.trim() || !/^(narrator|character:.+)$/.test(part.speakerId))) throw new Error("speechUtterances 无效");
+  if (!Array.isArray(parts) || !parts.length || parts.some((part) => !part.text?.trim() || !part.speaker?.trim() || !/^(narrator|character:.+)$/.test(part.speakerId))) throw new Error("speechUtterances 无效");
   if (parts[0].speakerId !== input.speakerId || parts[0].speaker !== input.speaker) throw new Error("首个声音 speakerId 不匹配");
   if (parts.map((part) => part.text).join(" ") !== input.ttsSpokenText) throw new Error("speechUtterances 文本不匹配");
   if (raw && (raw.length !== parts.length || raw.some((part, i) => part.speaker !== parts[i].speaker || normalizeTtsSpokenText(part.line) !== parts[i].text))) throw new Error("speechUtterances 与原始声音顺序/文本不匹配");

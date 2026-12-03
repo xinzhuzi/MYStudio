@@ -299,6 +299,66 @@ function createDependencies(options: { missingMedia?: boolean; storyboardCount?:
 }
 
 describe("chapter auto video orchestration", () => {
+  it.each(["image", "video"] as const)("rejects invalid %s speech mode before runtime or profile effects", async (kind) => {
+    const { dependencies } = createDependencies();
+    dependencies.loadStoryboards = () => [storyboard(1, { mediaRef: { kind, path: "/frame-1.png" }, speechMode: "mute" as StoryboardItem["speechMode"] })];
+    dependencies.writeStoryboardAudio = vi.fn();
+    startTtsRuntimeMock.mockClear();
+    await expect(runChapterAutoVideo({ projectId: "project-1", episodeId: "chapter-001", dependencies })).rejects.toThrow("speechMode 无效");
+    expect(startTtsRuntimeMock).not.toHaveBeenCalled();
+    expect(dependencies.ensureFixedVoiceProfiles).not.toHaveBeenCalled();
+    expect(dependencies.generateAudio).not.toHaveBeenCalled();
+    expect(dependencies.writeStoryboardAudio).not.toHaveBeenCalled();
+    expect(dependencies.enqueueRemotionShots).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("keeps mixed-shot order and limits TTS to selected spoken shots; onlySilent=%s", async (onlySilent) => {
+    const { dependencies } = createDependencies();
+    const load = dependencies.loadStoryboards;
+    dependencies.loadStoryboards = () => load().map((item) => item.index === 2 ? {
+      ...item, speechMode: "none", lines: "无有词声", speaker: undefined, speakerId: undefined,
+      line: undefined, ttsSpokenText: undefined, voiceStyle: undefined, requiresFixedVoice: undefined,
+      audioRef: undefined,
+    } : item);
+    startTtsRuntimeMock.mockClear();
+    const result = await runChapterAutoVideo({
+      projectId: "project-1", episodeId: "chapter-001", dependencies,
+      ...(onlySilent ? { onlyStoryboardIds: ["sb-2"] } : {}),
+    });
+    expect(result).toMatchObject({ storyboards: onlySilent ? 1 : 2, queueStatus: "queued" });
+    expect(startTtsRuntimeMock).toHaveBeenCalledTimes(onlySilent ? 0 : 1);
+    expect(dependencies.ensureFixedVoiceProfiles).toHaveBeenCalledTimes(onlySilent ? 0 : 1);
+    expect(dependencies.generateAudio).toHaveBeenCalledTimes(onlySilent ? 0 : 1);
+    if (!onlySilent) {
+      expect(dependencies.ensureFixedVoiceProfiles).toHaveBeenCalledWith([expect.objectContaining({ id: "sb-1" })]);
+    }
+    expect(dependencies.enqueueRemotionShots).toHaveBeenCalledWith(expect.objectContaining({
+      storyboards: onlySilent
+        ? [expect.objectContaining({ id: "sb-2", durationTarget: 4 })]
+        : [expect.objectContaining({ id: "sb-1", durationTarget: 4 }), expect.objectContaining({ id: "sb-2", durationTarget: 4 })],
+    }));
+  });
+  it("queues all explicit no-speech shots in order without runtime, profiles or TTS", async () => {
+    const { dependencies } = createDependencies();
+    dependencies.loadStoryboards = () => [1, 2].map((index) => storyboard(index, {
+      speechMode: "none", lines: "无有词声", speaker: undefined, speakerId: undefined,
+      line: undefined, ttsSpokenText: undefined, voiceStyle: undefined,
+      requiresFixedVoice: undefined, audioRef: undefined,
+    }));
+    dependencies.writeStoryboardAudio = vi.fn();
+    dependencies.isTtsCanceled = () => true;
+    startTtsRuntimeMock.mockClear();
+    const result = await runChapterAutoVideo({ projectId: "project-1", episodeId: "chapter-001", dependencies });
+    expect(result).toMatchObject({ storyboards: 2, queueStatus: "queued", blockedShotIds: [] });
+    expect(startTtsRuntimeMock).not.toHaveBeenCalled();
+    expect(dependencies.ensureFixedVoiceProfiles).not.toHaveBeenCalled();
+    expect(dependencies.generateAudio).not.toHaveBeenCalled();
+    expect(dependencies.writeStoryboardAudio).not.toHaveBeenCalled();
+    expect(dependencies.enqueueRemotionShots).toHaveBeenCalledWith(expect.objectContaining({
+      storyboards: [expect.objectContaining({ id: "sb-1", durationTarget: 4 }), expect.objectContaining({ id: "sb-2", durationTarget: 4 })],
+    }));
+  });
+
   it("ensures TTS runtime once at run entry (1116 P4 wall-2 root fix; lazy-start gap)", async () => {
     const { dependencies } = createDependencies();
     startTtsRuntimeMock.mockClear();
