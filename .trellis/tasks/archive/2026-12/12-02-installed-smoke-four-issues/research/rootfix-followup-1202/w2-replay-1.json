@@ -1,1 +1,0 @@
-{"error": {"message": "参考图上传失败(引擎不可达或拒收):<urlopen error [Errno 61] Connection refused>;请确认引擎在运行", "code": "comfy-op-error"}, "status": 400}

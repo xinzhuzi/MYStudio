@@ -108,6 +108,50 @@ class CommitGateTest(unittest.TestCase):
             self.assertEqual(git(repo, "diff", "--cached", "--name-only").stdout.strip(), "",
                              "暂存区不得留痕")
 
+    def test_tracked_trellis_task_red(self):
+        """任务档不入库(2026-12-03 用户裁定):pathspec 含 .trellis/tasks/ 件 → RED、不提交、暂存原样保留。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(Path(tmp))
+            (repo / "base.txt").write_text("base\n", encoding="utf-8")
+            self.assertEqual(git(repo, "add", "--", "base.txt").returncode, 0)
+            self.assertEqual(git(repo, "commit", "-qm", "base").returncode, 0)
+            head_before = git(repo, "rev-parse", "HEAD").stdout.strip()
+            # 照现实用法强制加入暂存(.trellis 被 .gitignore 挡,靠 -f 进来)
+            task = repo / ".trellis" / "tasks" / "demo"
+            task.mkdir(parents=True)
+            (task / "prd.md").write_text("prd\n", encoding="utf-8")
+            self.assertEqual(git(repo, "add", "-f", "--", ".trellis/tasks/demo/prd.md").returncode, 0)
+
+            proc = run_gate(repo, "-m", "提任务档", "--", ".trellis/tasks/demo/prd.md")
+            self.assertNotEqual(proc.returncode, 0, "任务档进暂存集必须 RED")
+            self.assertIn(".trellis/tasks/demo/prd.md", proc.stdout + proc.stderr, "必须点名任务档路径")
+            self.assertEqual(git(repo, "rev-parse", "HEAD").stdout.strip(), head_before,
+                             "RED 时绝不 commit")
+            self.assertIn(".trellis/tasks/demo/prd.md",
+                          git(repo, "diff", "--cached", "--name-only").stdout.split(),
+                          "既有暂存不得被 unstage")
+
+    def test_tracked_trellis_task_untracking_deletion_green(self):
+        """解除跟踪(删除已跟踪的任务档)放行:任务档消失的那笔提交必须能成立。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_repo(Path(tmp))
+            # 照本仓现实:.trellis 被 .gitignore 挡,任务档只能靠 -f 进来
+            (repo / ".gitignore").write_text(".trellis\n", encoding="utf-8")
+            self.assertEqual(git(repo, "add", "--", ".gitignore").returncode, 0)
+            self.assertEqual(git(repo, "commit", "-qm", "gitignore").returncode, 0)
+            task = repo / ".trellis" / "tasks" / "demo"
+            task.mkdir(parents=True)
+            (task / "prd.md").write_text("prd\n", encoding="utf-8")
+            self.assertEqual(git(repo, "add", "-f", "--", ".trellis/tasks/demo/prd.md").returncode, 0)
+            self.assertEqual(git(repo, "commit", "-qm", "tracked task").returncode, 0)
+            self.assertEqual(git(repo, "rm", "-q", "--cached", "--", ".trellis/tasks/demo/prd.md").returncode, 0)
+
+            proc = run_gate(repo, "-m", "解除任务档跟踪", "--", ".trellis/tasks/demo/prd.md")
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertEqual(git(repo, "ls-files", "--", ".trellis").stdout.strip(), "",
+                             "提交后任务档应不再被跟踪")
+            self.assertTrue((task / "prd.md").exists(), "本地文件必须保留")
+
 
     def _seed_repo_with_sub(self, base: Path) -> Path:
         """建含 sub/a.txt+sub/b.txt+root.txt 各一提交的 repo(删除组共用)。"""

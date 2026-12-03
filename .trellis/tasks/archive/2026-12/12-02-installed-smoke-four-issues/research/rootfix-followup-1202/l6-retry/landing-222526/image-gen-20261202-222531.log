@@ -1,5 +1,0 @@
-[start] python -m image_gen.main --port 17595 pid=2860
-[out] [image-sidecar] listening on http://127.0.0.1:17595
-[out] [image-sidecar] 收到退出信号,收摊:放端口 → 停引擎 → 释放锁
-[out] [image-sidecar] shutdown complete
-[exit] code=0 signal=null

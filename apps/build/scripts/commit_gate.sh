@@ -53,6 +53,16 @@ PATHSPECS=("$@")
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
   || die "不在 git 工作树内(本门只服务 git 仓库提交)"
 
+# .trellis/tasks/ 不入库(1203 用户裁定):跑前先拦既有暂存里的任务档,add 后、提交前再拦一次。
+# 与 husky pre-commit 共用同一份脚本。
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+reject_trellis_tasks() {
+  if ! sh "$SCRIPT_DIR/reject_tracked_trellis_tasks.sh"; then
+    die ".trellis/tasks/ 不入库(1203 用户裁定);暂存区保持原样,请先移出任务档"
+  fi
+}
+reject_trellis_tasks
+
 # ── ① 跑前存证 ──────────────────────────────────────────────────────────────
 S0="$(git diff --cached --name-only)"
 HEAD_BEFORE="$(git rev-parse --verify HEAD 2>/dev/null || echo "(unborn)")"
@@ -85,6 +95,7 @@ if [ -n "$ADD_SOFT_FAIL" ]; then
   fi
   info "git add 部分无新匹配但该 pathspec 改动已在暂存(如 git rm 已暂存的删除),继续对账"
 fi
+reject_trellis_tasks
 
 # ── ③ 双向对账 ──────────────────────────────────────────────────────────────
 # 口径统一=仓库根相对路径:diff --cached --name-only 天然全路径输出;ls-files 需

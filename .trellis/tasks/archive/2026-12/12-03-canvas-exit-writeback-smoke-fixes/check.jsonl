@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/guides/verification-loop-guide.md", "reason": "六段门与 VERIFICATION REPORT 格式"}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "评审口径"}
-{"file": ".trellis/spec/frontend/storyboard-image-review-gate.md", "reason": "R4 定性依据:分镜图人审硬门规范"}
-{"file": ".trellis/spec/frontend/storyboard-video-review-gate.md", "reason": "R4 定性依据:视频候选门规范"}
-{"file": ".trellis/spec/frontend/workflow-auto-video-smoke.md", "reason": "R3 冒烟契约评审依据"}

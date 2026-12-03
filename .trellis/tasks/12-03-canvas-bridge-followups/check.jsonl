@@ -1,4 +1,0 @@
-{"file": ".trellis/tasks/12-03-canvas-bridge-followups/research/code-locations-1203.md", "reason": "检查员对照用:每条验收的前值与落点;§12 量法表(点击→可播、读句柄、内存、日志行数怎么量);§13 哪些是推算没核的"}
-{"file": ".trellis/tasks/12-03-canvas-bridge-followups/research/r5-findings-triage.md", "reason": "检查「有没有漏」:遗留项逐条归属表,收尾时应逐行有下文"}
-{"file": ".trellis/spec/guides/verification-loop-guide.md", "reason": "验证环:新例先红后绿、以真实执行输出为完成依据、没跑不说过了"}
-{"file": ".trellis/tasks/12-03-canvas-bridge-followups/research/source-excerpts-1203.md", "reason": "核对前值与评审原话(防止需求在传递中走样)"}

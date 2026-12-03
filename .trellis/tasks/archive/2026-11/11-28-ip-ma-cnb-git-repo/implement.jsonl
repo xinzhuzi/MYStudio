@@ -1,7 +1,0 @@
-{"file": ".trellis/spec/guides/live-store-no-direct-write-guide.md", "reason": "任何会碰 IP/MA 的脚本动手前必读:红线、脚本数据安全门(第四节)、三道锁(第六节)"}
-{"file": ".trellis/tasks/11-28-ip-ma-cnb-git-repo/research/cnb-platform-facts-1128.md", "reason": "cnb 认证方式、建仓接口与默认可见性、计费额度、账号与组织关系"}
-{"file": ".trellis/tasks/11-28-ip-ma-cnb-git-repo/research/ma-inventory-1128.md", "reason": "MA 体量与构成、数据库清单、不入库清单、密钥扫描结论"}
-{"file": ".trellis/tasks/11-28-ip-ma-cnb-git-repo/research/app-root-handling-1128.md", "reason": "应用如何对待项目根目录下的隐藏文件夹与点文件;副本会带走 .git"}
-{"file": "docs/engineering/TESTING_ENTRYPOINTS.md", "reason": "新增脚本与单测该走哪条验证入口"}
-{"file": ".trellis/spec/guides/pre-deploy-verification-gate-guide.md", "reason": "工具含 HTTP 远程操作(建仓/查可见性),上真库前要在真实目标上逐条验证"}
-{"file": ".trellis/tasks/11-28-ip-ma-cnb-git-repo/research/probes-1128.md", "reason": "实测过的命令与行为:LFS 本地探针、SQLite 备份接口(含无限重试的坑)、换行转换、测试入口、清单读法"}

@@ -1,4 +1,0 @@
-存盘: /Users/zhengbingjin/Project/IP/MA/store/studio-workflow | 应用在驾
-对照快照: /Volumes/郑冰津/MA/快照/20261128-150404-post-relaunch-closeout
-清单登记 11642 | 盘上实际 11642 | 登记了但文件不在 0 | 盘上有但未登记 0
-结论: 一致

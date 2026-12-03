@@ -1,4 +1,0 @@
-shard video-candidates-shared-001-5f1ccf04.json count 9
-h3-sb-chapter-001-008-2 pending-review file full_v2_1796136299658.mp4 exists True sha 5e68b5c20be60571 | mc passed 175 / 175 audio True decodable True | contentSha 5e68b5c20be60571
-h3-sb-chapter-001-008-3 pending-review file full_v3_1796136345668.mp4 exists True sha 804a7f0b3f3089a2 | mc passed 175 / 175 audio True decodable True | contentSha 804a7f0b3f3089a2
-S08 in-service fields: {"outputVersion": 23, "h3DurationUs": 7323688, "h3AudioPolicy": "full", "audioMix": "mixed", "videoReview": null}

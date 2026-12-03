@@ -1,9 +1,0 @@
-GATE1_OK app not running
-GATE3_OK staged package verified: 2 files
-GATE2_OK live characters.json == baseline (Mac pre-write copy)
-GATE4_OK backup at E:\IP\MA\backups\store\duanbi-frontview-1202\characters.json.20261203-003432.before
-MKDIR image dir (mirrors Mac layout)
-GATE5_OK placed image + swapped characters.json
-POST image sha 45bba82a180ebf12d8dc8bedf4d38c7bdd3b035fb581d7b679fbc044728b78be 2133276
-POST chars sha c0e6fb9eb4efcefdec37aec454398d6b98f8e6ebf430048ce4bfbcbc8bbcbfb8 670378
-PUSH_DONE

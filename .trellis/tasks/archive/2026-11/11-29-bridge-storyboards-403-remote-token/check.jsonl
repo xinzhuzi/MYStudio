@@ -1,1 +1,0 @@
-{"file": "apps/backend/image_gen/server.py", "reason": "检查员对照:_authorized() 进门闸与 _cors_origin() 白名单,fail-closed 语义不得破"}

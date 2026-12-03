@@ -1,4 +1,0 @@
-
-DevTools listening on ws://127.0.0.1:9333/devtools/browser/1b7374bc-9a9a-4c73-b32d-b35ff942fd3c
-[69522:1202/163719.786573:ERROR:content/browser/gpu/gpu_process_host.cc:1035] GPU process exited unexpectedly: exit_code=15
-[69522:1202/163719.816825:ERROR:content/browser/network_service_instance_impl.cc:650] Network service crashed or was terminated, restarting service.

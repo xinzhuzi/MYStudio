@@ -1,3 +1,0 @@
-h3-sb-chapter-001-008-2 pending-review humanReview: null
-h3-sb-chapter-001-008-3 rejected humanReview: {"status": "rejected", "reviewedAt": 1796136541868, "reasons": ["构图漂移:主体被切在画面右缘、面部出画,画面中心成了空街远景(已不是定稿的中景低头看手)"], "checklist": {"offscreenNoTalkingMouth": false, "peopleCountCorrect": false, "handsNormal": false, "propsCountCorrect": false, "noFakeText": false, "dialogueAligned": false}}
-S08 in-service fields: {"outputVersion": 23, "h3DurationUs": 7323688, "h3AudioPolicy": "full", "audioMix": "mixed", "videoReview": null}

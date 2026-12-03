@@ -7,6 +7,12 @@ APPS_DIR="$(cd "$HUSKY_DIR/.." && pwd)/apps"
 
 cd "$APPS_DIR" || { echo "❌ Cannot access apps directory"; exit 1; }
 
+# .trellis/tasks/ 不入库(1203 用户裁定):暂存集含任务档即拦,放在耗时的类型/lint 检查之前
+if ! sh "$APPS_DIR/build/scripts/reject_tracked_trellis_tasks.sh"; then
+    echo "❌ Pre-commit failed: .trellis/tasks/ 任务档不入库"
+    exit 1
+fi
+
 # GitNexus 索引新鲜度提醒(0928 立):只警告不拦截——落后/中断时给出刷新命令,门是否拦由人定
 python3 "$APPS_DIR/build/scripts/gitnexus_freshness_check.py" || true
 

@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "R1 返回钮组件写法与目录约定"}
-{"file": ".trellis/spec/frontend/design-spec.md", "reason": "R1 按钮须过 design-lint 门禁"}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端质量约定(测试/命名/错误处理)"}
-{"file": ".trellis/spec/frontend/workflow-auto-video-smoke.md", "reason": "R3 冒烟脚本既有契约与报告口径"}
-{"file": ".trellis/tasks/archive/2026-12/12-02-installed-smoke-four-issues/prd.md", "reason": "前档四问题读数与修法建议真源"}

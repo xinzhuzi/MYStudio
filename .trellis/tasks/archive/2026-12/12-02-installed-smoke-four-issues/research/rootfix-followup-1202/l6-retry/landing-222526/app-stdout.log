@@ -1,5 +1,0 @@
-
-DevTools listening on ws://127.0.0.1:9333/devtools/browser/9373abb7-43b9-4eee-871e-85560b8ccaee
-Error occurred in handler for 'image-gen-runtime-status': Error: No handler registered for 'image-gen-runtime-status'
-    at Session.<anonymous> (node:electron/js2c/browser_init:1:119061)
-    at Session.emit (node:events:514:28)

@@ -1,5 +1,0 @@
-{"file": ".trellis/tasks/12-03-stage-canvas-phase5-controls/research/r11-source-excerpts.md", "reason": "第五期需求来源(照录带行号):R11 原文、盘点档 §3 逐控件处置表、C7–C24 相关裁定、第三期与第四期的承接现态——改任何控件前先对这张处置表"}
-{"file": ".trellis/tasks/12-03-stage-canvas-phase5-controls/research/control-inventory-1203.md", "reason": "现码逐控件落点(2026-12-03 实读,带 file:line):七节点底部按钮、右键菜单、「更多」雏形、运行态不在节点数据、侧栏、速查卡、兜底自绘面、画布外残留控件、ComfyCanvasStudio.tsx 797 行的段落预算与测试钉"}
-{"file": "docs/comfyui-kb/画布布局规范.md", "reason": "节点命名规范(§五.2:节点标题=用户语言功能短名,机制词禁进标题)与布局守门判据——改名与动节点前必读"}
-{"file": "docs/comfyui-kb/子图宿主面板排查.md", "reason": "改画布界面前必读:先分层查哪层不生效、免打包即时生效四路、架构改后六同步、工作流缓存路径全图"}
-{"file": ".trellis/spec/guides/live-store-no-direct-write-guide.md", "reason": "第二段(背景音乐/环境声/音效的导入与生成要落存盘)动手前必读:存盘只经 App 写、IP/MA 数据家禁直写、快照守卫"}

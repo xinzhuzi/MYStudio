@@ -1,1 +1,0 @@
-{"url":"file:///Applications/%E6%BC%AB%E5%BD%B1%E5%B7%A5%E4%BD%9C%E5%AE%A4.app/Contents/Resources/app.asar/out/renderer/renderer","title":"漫影工作室","hasRuntime":"object","sidebar":true,"activeStage":null}

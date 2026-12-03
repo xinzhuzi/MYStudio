@@ -1,2 +1,0 @@
-eslint rc=0
-design-lint rc=0

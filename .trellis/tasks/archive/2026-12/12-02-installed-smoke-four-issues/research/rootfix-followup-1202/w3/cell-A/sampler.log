@@ -1,6 +1,0 @@
-[14:25:20] SAMP gone=3 diag=74 sc=0 | gpu-process#37323=100MB utility#37324=49MB renderer#37400=326MB 
-[14:25:25] SAMP gone=3 diag=74 sc=0 | gpu-process#37323=104MB utility#37324=52MB renderer#37400=857MB main#37543=52MB utility#37603=45MB 
-[14:25:30] SAMP gone=3 diag=74 sc=0 | gpu-process#37323=105MB utility#37324=52MB renderer#37400=2821MB main#37543=52MB utility#37603=45MB 
-[14:25:36] SAMP gone=3 diag=76 sc=0 | gpu-process#37323=127MB utility#37324=53MB renderer#37400=3434MB main#37543=299MB utility#37603=45MB 
-[14:25:41] SAMP gone=3 diag=76 sc=0 | gpu-process#37323=117MB utility#37324=53MB renderer#37400=5623MB main#37543=300MB utility#37603=45MB 
-[14:25:46] SAMP gone=4 diag=77 sc=0 | gpu-process#37323=111MB utility#37324=53MB main#37543=302MB utility#37603=45MB 

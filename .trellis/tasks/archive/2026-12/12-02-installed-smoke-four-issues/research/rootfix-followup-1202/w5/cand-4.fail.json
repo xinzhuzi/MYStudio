@@ -1,6 +1,0 @@
-{
- "status": null,
- "error": "UnicodeEncodeError('latin-1', 'Bearer 17595 上没有监听的 sidecar 进程', 13, 19, 'ordinal not in range(256)')",
- "prompt": "保持画中人物的面部身份、五官特征、发型、服饰与体型设定不变；同一角色在各视图中面部特征、身形比例、发型、服装与配饰保持一致，表情自然中性。面容蜡黄憔悴，墨黑枯发凌乱束于脑后，着沾泥破损的灰褐粗布旧衣。",
- "elapsedSec": 0.0
-}
