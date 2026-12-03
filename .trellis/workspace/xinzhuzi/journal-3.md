@@ -751,3 +751,42 @@ IP/MA 成为只进不退 git 仓,私有远端 zhuhaichenjin/MA;7 段首推 56,61
 
 - 用户本人过目入库的 edit-2(不满意=应用退出时把 backups/store/duanbi-frontview-1202/characters.json.20261202-234037.before 拷回)
 - 候令:四条修法建议派单;Windows 侧角色库受控推送;Windows 装机版审片界面亲验;待办 16(提升会重置 visualReview)候裁;错题集追加文案候 docs/错题集 三件落账
+
+
+## Session 161: 第一章成片役收官:S05–S07 同场一致性修复验收通过、役毕清理、任务归档
+<!-- trellis-session: v=2 fp=c0b33631291aadb6 -->
+
+**Date**: 2026-12-03
+**Task**: 第一章成片役收官:S05–S07 同场一致性修复验收通过、役毕清理、任务归档
+**Branch**: `main`
+
+### Summary
+
+用户 1203 15:1x 验收「可以,都通过」(成片三镜/钱掌柜嗓音/人审面板新图/画布磁贴缩略图四步全过);四类清理释放约 19.1 GB;任务 11-30-ch001-baked-audio-subtitle-sync 归档(921a59113),错题集本役条目入库(9ff5b22a7)
+
+### Main Changes
+
+- Mac 图片目录 workflow-images/chapter-001 删存盘零引用的本役过程件 221 件 1.20 GB(2.1 GB→931 MB;被引用 96 件全在,存盘审计 12404/12404 一致)
+- 备份夹 ch001-video-campaign-1128 删过程件 45 件 5.58 GB(COPYTEST/预演自测大件/母带试验大件/推送包)与四代旧正式片 4 部 3.01 GB(只留换 S05–S07 之前那一代作回退)
+- Windows E:\IP\tmp 本役 8 项 9.48 GB(L3 锁内白名单删;正式位成片 751099464 字节完好)
+- 任务归档:implement.md 按证据补勾 Task 1–6 并补收官台账与四标清单(欠账 0/候窗 1);归档预检 archive_precheck_20261203.md;三处旧路径引用随迁
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `9ff5b22a7` | docs(错题集): 首章成片役各条入库——Agent运维册追加 SRC-36～40、SRC-48、SRC-56(离线落的人审批准一到编译就变/发车前两件工具一件带错一件假绿/台词机检被同音字误判且补拼音匹配的第一版自带两 bug/六镜写不了人审的误判/批跑器手滑真发车/续写体挪旧候选没生效致白渲 45 分钟/正式位合成轮询的结束标记永远写不进日志),作图册追加 F-26～28(台词重置五处同步漏剪辑工程字幕轨/两遍线性响度实走动态归一/同场相邻两镜长相与嗓音不一致);README 计数按盘上实数 133 条(1203) |
+
+### Testing
+
+- [OK] workspace_clean.py 三范围先 --dry 后 --go,逐件 sha256 清单落 fix-1201/workspace-audit-1203/
+- [OK] 删后复核:引用件 96/96 在位;store_snapshot_guard.py audit 一致;回退片哈希 30d89b21… 在位;七件交付物哈希不变
+- [OK] 两次提交前 detect-changes(私有索引 staged)均「无索引符号重叠」,husky 门 typecheck+lint+design-lint 绿
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 候窗:缩略图同步链修复的 Windows 装机(下次 deploy-dual 窗,候用户令)
