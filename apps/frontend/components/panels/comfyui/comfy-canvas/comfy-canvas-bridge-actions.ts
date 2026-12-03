@@ -1,5 +1,6 @@
-// 画布桥动作消费的宿主侧辅助(动作结果环入环、Remotion Studio 画布内打开)。2026-12-03 超线文件拆分:从 ComfyCanvasStudio.tsx 拆出(纯搬运,零行为变化);原文件仍是入口,导出名不变。
+// 画布桥动作消费的宿主侧辅助(动作结果环入环、Remotion Studio 画布内打开、动作消费快轮询本体)。2026-12-03 超线文件拆分:从 ComfyCanvasStudio.tsx 拆出(纯搬运,零行为变化);原文件仍是入口,导出名不变。
 // 动作映射 handlerFor 与工作台通道留在组件内(ComfyCanvasStudio.test.tsx 的源码契约钉在组件件上)。
+// 1203 预看成片「再开耗时」:动作消费快轮询本体 startSidebarActionPolling 住本件(从组件 5 秒 tick 末腿拆出,见其注释)。
 "use client";
 
 import { toast } from "sonner";
@@ -78,4 +79,53 @@ export async function openRemotionStudioIntoCanvas(node: WebviewElement | null):
   } catch (error) {
     toast.error(error instanceof Error ? error.message : "Remotion Studio 会话启动失败");
   }
+}
+
+/**
+ * 1203 预看成片「再开耗时」:动作消费快轮询本体(从 ComfyCanvasStudio 的 5 秒 tick 末腿拆出)。
+ * 此前动作消费排在 5 秒 tick 末腿,点击入队后要等下一拍才派发(0–5s);拆出后 intervalMs 一拍
+ * (画布传 500)。5 秒 tick 其余职责(侧栏快照推送/保鲜/回写消费)与间隔原样不动。
+ * 硬约束(1201 定谳:另一个 5 秒 tick 的上传风暴把渲染进程堆耗尽)——新逻辑必须带在途锁、
+ * 不得叠加轮次:照 5 秒 tick 的写法 `if (inFlight || stopped) return` + finally 释放,上一拍
+ * 没结清就跳过本拍、不排 Promise。
+ * 身份与 isActive 语义原样照搬 5 秒 tick 的动作腿:每拍现读 projectId/episodeId 传入;等待期间
+ * 项目/章切走(含切走又切回)=订阅闩住不派发;卸载(stopped)后不派发。
+ * consume=组件的 consumeSidebarActions;返回清理函数(宿主 effect 卸载调:置 stopped+清定时器)。
+ */
+export function startSidebarActionPolling(
+  consume: (projectId: string | null, episodeId: string, isActive: () => boolean) => Promise<void>,
+  intervalMs: number,
+): () => void {
+  let inFlight = false;
+  let stopped = false;
+  const tick = async () => {
+    if (inFlight || stopped) return;
+    inFlight = true;
+    const actionProjectId = useProjectStore.getState().activeProjectId;
+    const actionEpisodeId = tryResolveProductionEpisodeId(useStudioStore.getState()) ?? "episode-1"; // D6:tick 起点在 try 外,必须零抛
+    let projectChanged = false;
+    const unsubscribe = useProjectStore.subscribe((state) => {
+      if (state.activeProjectId !== actionProjectId) projectChanged = true;
+    });
+    const unsubscribeStudio = useStudioStore.subscribe((state) => {
+      if ((tryResolveProductionEpisodeId(state) ?? "episode-1") !== actionEpisodeId) projectChanged = true;
+    });
+    try {
+      await consume(actionProjectId, actionEpisodeId, () => !stopped && !projectChanged
+        && useProjectStore.getState().activeProjectId === actionProjectId
+        && (tryResolveProductionEpisodeId(useStudioStore.getState()) ?? "episode-1") === actionEpisodeId);
+    } catch {
+      // 消费器内部已吞错并通知;此处兜底静默(轮询面不弹窗轰炸)
+    } finally {
+      unsubscribe();
+      unsubscribeStudio();
+      inFlight = false;
+    }
+  };
+  void tick();
+  const timer = window.setInterval(() => void tick(), intervalMs);
+  return () => {
+    stopped = true;
+    window.clearInterval(timer);
+  };
 }

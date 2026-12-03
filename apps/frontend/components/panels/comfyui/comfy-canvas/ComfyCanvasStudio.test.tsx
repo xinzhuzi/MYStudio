@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { ComfyCanvasStudio, buildCanvasFitScript, buildOverviewOpenScript, openRemotionStudioIntoCanvas } from "./ComfyCanvasStudio";
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
+import { startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
 import { createMockComfyEngineClient } from "@/components/panels/settings/comfy-engine/mock-comfy-engine-client";
 import { resetComfyEngineAutoStartStateForTests, useComfyEngineSettings } from "@/components/panels/settings/comfy-engine/useComfyEngineSettings";
 import type { ComfyEngineClient, ComfyEngineStatus } from "@/components/panels/settings/comfy-engine/comfy-engine-contract";
@@ -143,17 +144,30 @@ function stubClient(status: Partial<ComfyEngineStatus>): ComfyEngineClient {
   return base;
 }
 
-function captureActionPolls(): Array<() => void> {
+/** 截住指定间隔(毫秒)的 window.setInterval:回调攒进返回数组由用例手动打,真定时器不排。
+ *  缺省只截 5000(画布 5 秒 tick);1203 起动作消费是 500ms 快轮询,要手动打它的用例传 500。 */
+function captureActionPolls(...intervals: number[]): Array<() => void> {
+  const wanted = intervals.length > 0 ? intervals : [5000];
   const polls: Array<() => void> = [];
   const setInterval = window.setInterval.bind(window);
   vi.spyOn(window, "setInterval").mockImplementation((handler, timeout, ...args) => {
-    if (timeout === 5000 && typeof handler === "function") {
+    if (wanted.includes(timeout as number) && typeof handler === "function") {
       polls.push(() => handler(...args));
       return 123456 as unknown as ReturnType<typeof window.setInterval>;
     }
     return setInterval(handler, timeout, ...args) as unknown as ReturnType<typeof window.setInterval>;
   });
   return polls;
+}
+
+// 1203 再开耗时:动作消费快轮询用例走假时钟(vi.useFakeTimers,不自动走时=推进多少毫秒由用例定)。
+// 假钟下 waitFor 的计时器不会自己走,这类用例一律不用 waitFor:挂载与首轮消费是纯 promise 链,
+// drain(每轮经真实宏任务让微任务排空)后即可断言。
+async function advanceFakeTimers(ms: number): Promise<void> {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+}
+async function drainFakeTimers(rounds = 4): Promise<void> {
+  for (let round = 0; round < rounds; round += 1) await advanceFakeTimers(0);
 }
 
 describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
@@ -600,10 +614,13 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
 
   it("制作动作通道:轮询到侧栏提交即分发宿主批量钩子并 ack(09-11 收口)", async () => {
     const calls: string[] = [];
+    // 1203 快轮询复核:真 sidecar ack 即删项——夹具照此,ack 后列表回空。此前夹具恒回这 5 项,
+    // 5 秒一拍时无碍;改 500ms 一拍后每拍都会再 ack:5 一次,把 calls 的精确断言冲掉。
+    let queued = true;
     (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
       ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
       getBridgeActions: vi.fn(async (cursor: number) =>
-        cursor === 0
+        queued
           ? { cursor: 0, queueId: "dispatch", items: [
               { id: 1, kind: "generate-images", originProjectId: "project-a", originEpisodeId: "episode-1" },
               { id: 2, kind: "generate-videos", originProjectId: "project-a", originEpisodeId: "episode-1" },
@@ -614,6 +631,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
           : { cursor, items: [] }),
       ackBridgeActions: vi.fn(async (upTo: number) => {
         calls.push(`ack:${upTo}`);
+        queued = false;
         return 2;
       }),
     } as ComfyEngineClient;
@@ -643,7 +661,9 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
   });
 
   it.each(["null", "rejection"])("ack %s 重试不重复派发付费动作", async (failure) => {
-    const polls = captureActionPolls();
+    // 1203 快轮询复核:ack 重试由 500ms 快轮询驱动——连它一并截住手动打(真定时器不排),
+    // 否则真 500ms 一拍会抢在「恰 1 次」断言窗口(500ms)之外,慢机器上必串成 2 次。
+    const polls = captureActionPolls(500, 5000);
     const action = { id: 11, kind: "generate-director-plan", originProjectId: "project-a", originEpisodeId: "episode-1" };
     const ack = vi.fn(async () => {
       if (failure === "rejection") throw new Error("connection lost");
@@ -1080,6 +1100,90 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     await act(async () => { release(); });
     expect(generate).not.toHaveBeenCalled();
     expect(ack).not.toHaveBeenCalled();
+  });
+
+  // ── 1203 预看成片「再开耗时」:动作消费拆出 5 秒 tick,改 500ms 快轮询 ──────────────
+  // 假时钟三例(辅助函数见文件头 advanceFakeTimers/drainFakeTimers);调度器本体直测见
+  // 下方 describe("startSidebarActionPolling")。
+  it("1203 再开耗时:动作消费不等 5 秒 tick——挂载首轮回空、次轮回动作,推进 1000ms 即派发", async () => {
+    vi.useFakeTimers();
+    try {
+      let lists = 0;
+      const list = vi.fn(async () => ({ cursor: 0, queueId: "fast-poll-dispatch", items: ++lists === 1 ? [] : [
+        { id: 61, kind: "generate-images", originProjectId: "project-a", originEpisodeId: "episode-1" },
+      ] }));
+      const generate = vi.fn();
+      (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+        ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+        getBridgeActions: list,
+        ackBridgeActions: vi.fn(async () => 1),
+      };
+      render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: generate, onGenerateVideos: vi.fn() }} />);
+      await drainFakeTimers();
+      expect(list).toHaveBeenCalledTimes(1); // 挂载即首轮(回空);5 秒 tick 不再拉动作列表
+      expect(generate).not.toHaveBeenCalled();
+      await advanceFakeTimers(1000);
+      expect(generate).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it("1203 再开耗时:handler 未结清=在途锁跳拍不叠加——推进 10s 只拉 1 次列表,结清后也不补跑跳过的拍", async () => {
+    vi.useFakeTimers();
+    try {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const list = vi.fn(async () => ({ cursor: 0, queueId: "fast-poll-inflight", items: [
+        { id: 62, kind: "generate-images", originProjectId: "project-a", originEpisodeId: "episode-1" },
+      ] }));
+      const generate = vi.fn(() => gate);
+      (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+        ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+        getBridgeActions: list,
+        ackBridgeActions: vi.fn(async () => 1),
+      };
+      render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: generate, onGenerateVideos: vi.fn() }} />);
+      await drainFakeTimers();
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(generate).toHaveBeenCalledTimes(1);
+      await advanceFakeTimers(10_000);
+      expect(list).toHaveBeenCalledTimes(1);
+      // 结清后(不推时间):有锁=只等下一到点;无锁=10s 里排进的 20 拍逐拍补拉列表
+      await act(async () => { release(); });
+      await drainFakeTimers();
+      expect(list).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it("1203 再开耗时:卸载后快轮询停——不再拉列表、不派发", async () => {
+    vi.useFakeTimers();
+    try {
+      let lists = 0;
+      const list = vi.fn(async () => ({ cursor: 0, queueId: "fast-poll-unmount", items: ++lists === 1 ? [] : [
+        { id: 63, kind: "generate-images", originProjectId: "project-a", originEpisodeId: "episode-1" },
+      ] }));
+      const generate = vi.fn();
+      (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+        ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+        getBridgeActions: list,
+        ackBridgeActions: vi.fn(async () => 1),
+      };
+      const mounted = render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: generate, onGenerateVideos: vi.fn() }} />);
+      await drainFakeTimers();
+      expect(list).toHaveBeenCalledTimes(1);
+      mounted.unmount();
+      await advanceFakeTimers(5000);
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(generate).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it("补充要求透传(09-12 B1):动作带 note → 付费回调收到 userInstruction 语义参数", async () => {
@@ -1720,6 +1824,67 @@ describe("buildOverviewOpenScript(工作流阶段自动打开分镜总览 09-10;
     expect(script.indexOf("__myOverviewAutoOpened = true")).toBeGreaterThan(
       script.indexOf('typeof app.loadGraphData === "function"'),
     );
+  });
+});
+
+// ── 1203 预看成片「再开耗时」:动作消费快轮询本体(comfy-canvas-bridge-actions)──────────
+// 上方组件级三例钉可观察面(1000ms 内派发/在途不叠加/卸载停);这里直测调度器:在途锁是否
+// 真跳拍(不排 Promise)只有数 consume 的调用次数才看得出——消费器内部有串行链,没锁时
+// getBridgeActions 次数也会被它压住。store 面沿用文件头同款桩(projectState/storeState)。
+describe("startSidebarActionPolling(1203 再开耗时:动作消费快轮询本体)", () => {
+  it("挂载即首拍;每拍现读项目/章身份传入;清理函数调后不再调", async () => {
+    vi.useFakeTimers();
+    try {
+      const consume = vi.fn(async (_projectId: string | null, _episodeId: string, _isActive: () => boolean) => undefined);
+      const stop = startSidebarActionPolling(consume, 500);
+      await drainFakeTimers();
+      expect(consume).toHaveBeenCalledTimes(1);
+      expect(consume).toHaveBeenLastCalledWith("project-a", "episode-1", expect.any(Function));
+      // 身份每拍现读(不缓存首拍)
+      projectState.activeProjectId = "project-b";
+      storeState.novelChapters = [{ id: "chapter-002" }];
+      storeState.activeChapterId = "chapter-002"; // D6 后章身份真源=activeChapterId(夹具同步建模)
+      await advanceFakeTimers(500);
+      expect(consume).toHaveBeenCalledTimes(2);
+      expect(consume).toHaveBeenLastCalledWith("project-b", "chapter-002", expect.any(Function));
+      stop();
+      await advanceFakeTimers(5000);
+      expect(consume).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("在途未结清=跳拍不排 Promise(推进 10s 只调 1 次);在途拍 isActive 现比 store、切走又切回=闩住;结清后下一到点才续跑", async () => {
+    vi.useFakeTimers();
+    try {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const consume = vi.fn((_projectId: string | null, _episodeId: string, _isActive: () => boolean) => gate);
+      const stop = startSidebarActionPolling(consume, 500);
+      await advanceFakeTimers(10_000);
+      expect(consume).toHaveBeenCalledTimes(1);
+      // 在途拍的 isActive:现比 store;切走再切回仍为 false(projectChanged 闩,照 5 秒 tick 动作腿)
+      const isActive = consume.mock.calls[0][2];
+      expect(isActive()).toBe(true);
+      projectState.activeProjectId = "project-b";
+      projectListeners.forEach((listener) => listener(projectState));
+      expect(isActive()).toBe(false);
+      projectState.activeProjectId = "project-a";
+      projectListeners.forEach((listener) => listener(projectState));
+      expect(isActive()).toBe(false);
+      // 结清≠立刻补拍(锁内跳过的拍不排队);下一到点才续,且身份现读
+      projectState.activeProjectId = "project-b";
+      release();
+      await drainFakeTimers();
+      expect(consume).toHaveBeenCalledTimes(1);
+      await advanceFakeTimers(500);
+      expect(consume).toHaveBeenCalledTimes(2);
+      expect(consume).toHaveBeenLastCalledWith("project-b", "episode-1", expect.any(Function));
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

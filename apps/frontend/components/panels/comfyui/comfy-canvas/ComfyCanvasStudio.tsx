@@ -46,7 +46,7 @@ import { useProjectStore } from "@/stores/project/project-store";
  * 宿主设 window.MY_ACCOUNT_URL(旧名 MANYING_ACCOUNT_URL 仍兼容;见该文件头注)。 */
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
 import { openStageWorkflowIntoCanvas, openShotVideoWorkflowIntoCanvas } from "./comfy-canvas-open-workflow";
-import { openRemotionStudioIntoCanvas, pushBridgeActionResult } from "./comfy-canvas-bridge-actions";
+import { openRemotionStudioIntoCanvas, pushBridgeActionResult, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
 import {
   WEBVIEW_SELECTION_CSS,
   buildSignInCloakScript,
@@ -402,10 +402,6 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           })
           .catch(() => undefined);
         await consumeComfyBridgeWritebacks({ client });
-        // 制作动作通道(09-11 旧画布功能迁移收口):消费侧栏提交的批量动作
-        await consumeSidebarActions(actionProjectId, actionEpisodeId, () => !stopped && !projectChanged
-          && useProjectStore.getState().activeProjectId === actionProjectId
-          && (tryResolveProductionEpisodeId(useStudioStore.getState()) ?? "episode-1") === actionEpisodeId);
       } catch {
         // 消费器内部已吞错并通知;此处兜底静默(轮询面不弹窗轰炸)
       } finally {
@@ -421,6 +417,12 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
       window.clearInterval(timer);
     };
   }, [client, hasBridge, consumeSidebarActions]);
+
+  // 1203 预看成片「再开耗时」:动作消费拆出上面的 5 秒 tick(此前排在其末腿,点击入队后要等下一拍才派发=0–5s),改 500ms 快轮询;在途锁(上一拍没结清就跳拍、不排 Promise)与身份闩语义照 tick 原样,见 startSidebarActionPolling。上方 tick 依赖表保留 consumeSidebarActions(myScope 翻转时照旧重起拍,零行为变化)。
+  useEffect(() => {
+    if (!hasBridge) return;
+    return startSidebarActionPolling(consumeSidebarActions, 500);
+  }, [hasBridge, consumeSidebarActions]);
 
   const installing = activeJob?.state === "running" && activeJob.kind === "install";
   const port = status?.port ?? null;
