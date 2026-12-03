@@ -866,3 +866,41 @@ IP/MA 成为只进不退 git 仓,私有远端 zhuhaichenjin/MA;7 段首推 56,61
 
 - 候令:AC13 两项真应用人审(App 内对 S08 重出本镜画面、挂空白图重出看报错)与晏燎镜黑边对照,要用户在应用里看
 - 候令:test:all 整门全绿;三条规范要不要写回 .trellis/spec;push 按用户令(本地未推送 6 笔)
+
+
+## Session 164: 分镜收尾老账四件归档后的逐条过审:8 行候令与另三档 2 条候窗全部结案
+<!-- trellis-session: v=2 fp=52cf07557b20a09e -->
+
+**Date**: 2026-12-03
+**Task**: 分镜收尾老账四件归档后的逐条过审:8 行候令与另三档 2 条候窗全部结案
+**Branch**: `main`
+
+### Summary
+
+用户令「没做完的，列个表，需要去审核的，让我一条一条的过」:归档 11-25-ch001-closeout-regen-thumb-video 时留下的 8 行候令连同另三档的 2 条候窗,列成一张表逐条问、逐条记。用户答复:三项真应用实弹不做、test:all 免、规范不写、两项历史记录知悉、两条候窗知悉按建议不专门验。全部结案。
+
+### Main Changes
+
+- 11-25 档:implement.md Task 6 Step 4–6、Task 11 Step 1/2/4、检查点 RED 与 Full-scope 按用户裁定改为已勾并写明理由,69 行全勾;prd AC13 补勾、风险 K3 记为已知限制、「收官」节账面改定;task.json 备注与归档预检补「逐条过审补记」表
+- 另三档(11-30-ch001-baked-audio-subtitle-sync、11-28-ch001-video-campaign、11-30-single-shot-ref-audio)的归档预检各补一行:候窗项用户知悉
+- 过审中核明并更正两处原步骤写法:①重出入口 storyboard-batch-generation-engine.ts 调 ensureStoryboardAssetReferences 恒对齐,手动把角色参考换成空白图再重出测不到拒发(结果是照常重出并换画面);②原样 npm run test:all 在 Mac 上含发版阶段(build-mac.sh 打包覆盖安装),须用户明令「打包」才能跑
+- 记账件去向:这 7 份归档档的过审记录写完后未及提交,被另一会话 21:11 的汇总提交 1cc5f7ab8(94 件)一并带入,内容与盘上一致(已对拍),不是本会话提交的
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1cc5f7ab8` | chore(1203): 收拢多任务未提交改动——静镜台词/存盘加固/视频IPC/四稿导入分阶段模块 |
+
+### Testing
+
+- [OK] task.py validate 归档路径退出 0;implement.md 未勾 0/已勾 69,prd 未勾 0/已勾 13;task.json 可解析;git diff HEAD 对 7 件为空
+- [OK] 数据家零写;应用 0 实例
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 仍候发布窗口(非本会话):缩略图修复 edef4f1a2 的 Windows 装机,装完由当轮会话核包内版本
