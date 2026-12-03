@@ -19,7 +19,7 @@
 来源件:
 
 - 交接清单原件:`IP/MA/backups/store/ch001-video-campaign-1128/handoff-全部问题清单-任务提示词.md`(1201 05:29;数据家内,不入库)。
-- 战役决策档:`.trellis/tasks/11-28-ch001-video-campaign/research/decisions-1128.md`(第一至第十二号)与 `.trellis/tasks/11-30-ch001-baked-audio-subtitle-sync/prd.md`(AC1–AC16 全勾)。
+- 战役决策档:`.trellis/tasks/11-28-ch001-video-campaign/research/decisions-1128.md`(第一至第十二号)与 `.trellis/tasks/archive/2026-12/11-30-ch001-baked-audio-subtitle-sync/prd.md`(AC1–AC16 全勾)。
 - 数据台账:`IP/MA/数据来源记录.md` 第十二至十七节。
 - 错题集:`docs/错题集/Agent运维错题集.md`(SRC-16、SRC-17 两条)、`docs/错题集/作图错题集.md`(F-16、F-17、F-18)。
 - 本次实查留证:本任务 `research/source-chain-1201.md`(代码事实表+全库台词写法扫描)。

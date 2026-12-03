@@ -1,0 +1,37 @@
+{
+  "verdict": "red",
+  "repo": "/Users/zhengbingjin/Project/Github/MYStudio",
+  "task": "11-30-ch001-baked-audio-subtitle-sync",
+  "checks": [
+    {
+      "check": "①任务档对拍",
+      "status": "green",
+      "detail": "29 项全勾"
+    },
+    {
+      "check": "②git账面·工作树",
+      "status": "red",
+      "detail": "105 件未归账: M apps/backend/image_gen/server.py; M apps/backend/remote_ssh/service.py; M apps/backend/tests/test_remote_ssh_service.py; M apps/backend/video_use/adapter.py; M apps/backend/video_use/adapter_edl.py; M apps/backend/video_use/adapter_media_tools.py"
+    },
+    {
+      "check": "②git账面·未push",
+      "status": "green",
+      "detail": ""
+    },
+    {
+      "check": "③易失证据回收",
+      "status": "green",
+      "detail": ""
+    },
+    {
+      "check": "④资源收摊·引擎",
+      "status": "green",
+      "detail": ""
+    },
+    {
+      "check": "④资源收摊·App",
+      "status": "green",
+      "detail": ""
+    }
+  ]
+}
