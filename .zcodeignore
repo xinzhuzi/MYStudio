@@ -18,8 +18,18 @@ dist-electron
 out/
 release/
 /output/
+# 1123 归位役:后端产物与缓存目录显式忽略
+apps/backend/output/
+apps/backend/.ruff_cache/
+apps/backend/comfyui/output/
 .zcode/
 # Local workspace artifacts
+# WorkBuddy 会话数据（本地排查记录/记忆，不入公开仓）
+.workbuddy/
+# 进程 PID 残留文件（构建/看门狗运行时产生）
+*.pid
+# Claude 会话工作脚本(含本机会话路径,不入公开仓;历史件已移 ~/.zcode/mystudio-local/claude-session-scripts/)
+.claude/projects/
 .changes/
 .codex-backups/
 .oz-backups/
@@ -58,6 +68,8 @@ docs/*/**
 !docs/assets/art-styles.en.md
 !docs/krea2.md
 !docs/comfyui-kb/**
+# Hermes 研究参考文档集（10-27 记忆系统两役产物：初版+详解版+七章+08-17 历史）
+!docs/Hermes/**
 # 09-13 用户裁定：工程文档目录整体纳入版本控制（此前未跟踪导致修正静默漂移）
 !docs/engineering/**
 # ComfyUI 用户文档（本地模型页 + 引擎卡）随工程文档同级纳入
@@ -71,6 +83,12 @@ docs/*/**
 *.ps1
 !apps/build/setup-win.ps1
 !apps/build/packaging/setup-win.ps1
+!apps/build/scripts/win-engine/*.ps1
+# 夜批发车前置守护(10-28 Windows Q2.1 主线役 D8,须入库;check-ignore 实测曾命中 *.ps1)
+!apps/build/scripts/win_nightbatch_guard_1028.ps1
+# 产线显存档位役(1101)部署真源:actor 执行件+档位感知看门狗,引擎侧部署链依赖,须入库
+!apps/build/scripts/win/line-mode-actor.ps1
+!apps/build/scripts/win/lmstudio-watchdog.ps1
 
 # Story/script content
 沪商通途*
@@ -152,6 +170,25 @@ docs/prompts/portrait_aesthetics/.DS_Store
 
 # 道劫九型实弹/消融证据:PNG 大件不入库(审计真源=runs_audit.json;图在 ~/Downloads 同名镜像)
 docs/prompts/道劫_九型实弹_0919/**/*.png
+apps/build/scripts/campaigns/
+# 1029 破例(1c09cace 先例):storyboard_1027 引擎路由护栏三件=小文本守卫件,产线可复跑依据,非产物
+!apps/build/scripts/campaigns/storyboard_1027/h3_engine_target.ts
+!apps/build/scripts/campaigns/storyboard_1027/h3_engine_target.test.ts
+!apps/build/scripts/campaigns/storyboard_1027/h3_matrix_driver.ts
+
+# qi21 教材实弹测具与运行进度件(livefire 家,08规范§8.7 引用;进度/报告件不入库,同 campaigns 惯例)
+apps/backend/comfyui/runs/
+apps/build/runs/
+
+# 77 官方示例图二进制不入库(1017 用户令:大图勿入库 push 撞 181MB 断线;URL 对照表=images/README.md,本地件留存)
+docs/prompts/Qwen-Image-2.1/images/*
+!docs/prompts/Qwen-Image-2.1/images/README.md
+apps/index.html
+apps/assets.db
+
+# 仓库根层的散件(1123/1124 其他会话遗留的未跟踪产物:只忽略不删除;所属会话收走后可删这两行)
+/.png
+/vibe_images/
 
 # ===== ↑ 以上同步自 .gitignore（「从 .gitignore 同步」只重写以上部分）=====
 .git/

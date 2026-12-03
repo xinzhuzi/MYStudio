@@ -20,6 +20,9 @@
     "defaultBaiduCode": "8888"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.78",
     "@ai-sdk/deepseek": "^3.0.63",

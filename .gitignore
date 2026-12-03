@@ -24,6 +24,10 @@ apps/backend/.ruff_cache/
 apps/backend/comfyui/output/
 .zcode/
 # Local workspace artifacts
+# WorkBuddy 会话数据（本地排查记录/记忆，不入公开仓）
+.workbuddy/
+# 进程 PID 残留文件（构建/看门狗运行时产生）
+*.pid
 # Claude 会话工作脚本(含本机会话路径,不入公开仓;历史件已移 ~/.zcode/mystudio-local/claude-session-scripts/)
 .claude/projects/
 .changes/

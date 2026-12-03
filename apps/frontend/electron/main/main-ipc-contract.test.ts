@@ -301,7 +301,7 @@ describe("Electron IPC contract", () => {
     });
 
     expect(channels).toHaveLength(new Set(channels).size);
-expect([...channels].sort()).toEqual(EXPECTED_CHANNELS);
+    expect([...channels].sort()).toEqual(EXPECTED_CHANNELS);
   });
 
   it("keeps every preload invoke mapped to a registered channel", () => {
@@ -312,11 +312,6 @@ expect([...channels].sort()).toEqual(EXPECTED_CHANNELS);
     const preloadSource = fs.readFileSync(path.join(electronRoot, "preload", "preload.ts"), "utf8")
       + fs.readFileSync(path.join(electronRoot, "preload", "preload-runtime.ts"), "utf8");
     const invokeChannels = listIpcCallChannels(preloadSource, "ipcRenderer.invoke");
-    {
-      const a=[...new Set(EXPECTED_CHANNELS)];
-      const b=[...new Set(handlerChannels)];
-      console.log('DIFF expected-not-found:', a.filter(c=>!b.includes(c)), 'found-not-expected:', b.filter(c=>!a.includes(c)));
-    }
     const handlerOnlyChannels = [...new Set(handlerChannels)]
       .filter((channel) => !new Set(invokeChannels).has(channel))
       .sort();
