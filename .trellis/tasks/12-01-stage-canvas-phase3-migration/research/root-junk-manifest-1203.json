@@ -1,0 +1,312 @@
+{
+ "generated_at": "2026-12-03T07:46:19+0800",
+ "repo_root": "/Users/zhengbingjin/Project/Github/MYStudio",
+ "head_at_manifest": "0ff4e6a5ccea9d70bd03ed90fde000af2d9a2715",
+ "whitelist_size": 13,
+ "checks": {
+  "git_ls_files_tracked_count": 0,
+  "all_untracked_porcelain": true,
+  "all_regular_not_symlink": true,
+  "lsof_total_open_handles": 0
+ },
+ "backup": {
+  "path": "/Users/zhengbingjin/Project/Github/MYStudio/.tmp/phase3-1202/logs/r4-root-junk-backup-1203.tar",
+  "bytes": 10547200,
+  "sha256": "bc6221d7423589f8a82360b94781214608dbf35a54e73e629aa3c03f35358e23",
+  "members_verified_against_original": true
+ },
+ "files": [
+  {
+   "name": "index.cjs",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/index.cjs",
+   "bytes": 9871168,
+   "sha256": "c522859197cae234ce0735a3f04e93bc2f92ad44f5abedd1dcb3f2fc6fa6c4d6",
+   "mtime": "2026-12-01T12:15:46+0800",
+   "mtime_epoch": 1796098546.2393832,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? index.cjs",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "electron-vite/rolldown 主进程构建产物(//#region frontend/electron/… 源区注释、带 hash 的 chunk 名;件间 require 仍指向不存在的 ./chunks/,在仓库根根本加载不了)"
+  },
+  {
+   "name": "index.html",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/index.html",
+   "bytes": 178,
+   "sha256": "98f8ed15636cef0fca9b2c6d3d2f46978da95a3b0173d50e0ad56ab0083a52ac",
+   "mtime": "2026-11-29T07:42:09+0800",
+   "mtime_epoch": 1795909329.698847,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? index.html",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "vite-plugin-electron 1.1.2 占位页(模板串见 node_modules/vite-plugin-electron/dist/utils-*.cjs;与 vite.config.ts 头注所述同物)"
+  },
+  {
+   "name": "hyperframes-worker.cjs",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/hyperframes-worker.cjs",
+   "bytes": 77118,
+   "sha256": "b7ff1094c46803fdd9cf7d6cd6c1f7e1a21bc8d413c2040a4881d7e8c812613c",
+   "mtime": "2026-12-01T12:15:45+0800",
+   "mtime_epoch": 1796098545.8057866,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? hyperframes-worker.cjs",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "electron-vite/rolldown 主进程构建产物(//#region frontend/electron/… 源区注释、带 hash 的 chunk 名;件间 require 仍指向不存在的 ./chunks/,在仓库根根本加载不了)"
+  },
+  {
+   "name": "main-workbench-export-Ct_YzqDe.cjs",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/main-workbench-export-Ct_YzqDe.cjs",
+   "bytes": 9113,
+   "sha256": "9df12bdf7c906fd5e08403fd542d7a7786dc2f990415ecf7f6804f811c269f87",
+   "mtime": "2026-12-01T12:15:42+0800",
+   "mtime_epoch": 1796098542.7670474,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? main-workbench-export-Ct_YzqDe.cjs",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "electron-vite/rolldown 主进程构建产物(//#region frontend/electron/… 源区注释、带 hash 的 chunk 名;件间 require 仍指向不存在的 ./chunks/,在仓库根根本加载不了)"
+  },
+  {
+   "name": "remotion-browser-worker-service-BKxlgizq.cjs",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/remotion-browser-worker-service-BKxlgizq.cjs",
+   "bytes": 16811,
+   "sha256": "44c3a1957231365b5621397309235856149e521e6aa5f8a34e56f0e0edbb8138",
+   "mtime": "2026-12-01T12:15:43+0800",
+   "mtime_epoch": 1796098543.2028365,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? remotion-browser-worker-service-BKxlgizq.cjs",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "electron-vite/rolldown 主进程构建产物(//#region frontend/electron/… 源区注释、带 hash 的 chunk 名;件间 require 仍指向不存在的 ./chunks/,在仓库根根本加载不了)"
+  },
+  {
+   "name": "remotion-browser-worker.cjs",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/remotion-browser-worker.cjs",
+   "bytes": 1708,
+   "sha256": "2fb47f3bf5b2033dc0ec4764378f6525ead73f26c018b029c2d03b9caa6d6f83",
+   "mtime": "2026-12-01T12:15:46+0800",
+   "mtime_epoch": 1796098546.674385,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? remotion-browser-worker.cjs",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "electron-vite/rolldown 主进程构建产物(//#region frontend/electron/… 源区注释、带 hash 的 chunk 名;件间 require 仍指向不存在的 ./chunks/,在仓库根根本加载不了)"
+  },
+  {
+   "name": "remotion-render-output-DDhvFnKP.cjs",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/remotion-render-output-DDhvFnKP.cjs",
+   "bytes": 263343,
+   "sha256": "3821c6ab7431e6492b6f2f8d563daa71f797aaa00978b2ba4702a98940595b0f",
+   "mtime": "2026-12-01T12:15:43+0800",
+   "mtime_epoch": 1796098543.635429,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? remotion-render-output-DDhvFnKP.cjs",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "electron-vite/rolldown 主进程构建产物(//#region frontend/electron/… 源区注释、带 hash 的 chunk 名;件间 require 仍指向不存在的 ./chunks/,在仓库根根本加载不了)"
+  },
+  {
+   "name": "remotion-render-worker.cjs",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/remotion-render-worker.cjs",
+   "bytes": 13271,
+   "sha256": "86fc91920d743a79e0c9bcebae79c8d50df317076c3e885d0ef780fb38deee68",
+   "mtime": "2026-12-01T12:15:47+0800",
+   "mtime_epoch": 1796098547.1083357,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? remotion-render-worker.cjs",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "electron-vite/rolldown 主进程构建产物(//#region frontend/electron/… 源区注释、带 hash 的 chunk 名;件间 require 仍指向不存在的 ./chunks/,在仓库根根本加载不了)"
+  },
+  {
+   "name": "timing-CwrcyBho.cjs",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/timing-CwrcyBho.cjs",
+   "bytes": 161697,
+   "sha256": "dda65933d7d265cd0f89817eeb87e87485a180e21ce92059ea092b0b2dc0129b",
+   "mtime": "2026-12-01T12:15:44+0800",
+   "mtime_epoch": 1796098544.067361,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? timing-CwrcyBho.cjs",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "electron-vite/rolldown 主进程构建产物(//#region frontend/electron/… 源区注释、带 hash 的 chunk 名;件间 require 仍指向不存在的 ./chunks/,在仓库根根本加载不了)"
+  },
+  {
+   "name": "transition-policy-DeC5rYSU.cjs",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/transition-policy-DeC5rYSU.cjs",
+   "bytes": 41687,
+   "sha256": "4badc4104bd40f1d2a7c7d82b7396b62fd661e7fd0cd003e467be1d2b149e998",
+   "mtime": "2026-12-01T12:15:44+0800",
+   "mtime_epoch": 1796098544.4998088,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? transition-policy-DeC5rYSU.cjs",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "electron-vite/rolldown 主进程构建产物(//#region frontend/electron/… 源区注释、带 hash 的 chunk 名;件间 require 仍指向不存在的 ./chunks/,在仓库根根本加载不了)"
+  },
+  {
+   "name": "uncaught-exception-guard-CYsp40vI.cjs",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/uncaught-exception-guard-CYsp40vI.cjs",
+   "bytes": 3207,
+   "sha256": "0d3ac446768dff213c2f9564588b169ad1e78f8775716efb43ca8f09da6a3b3e",
+   "mtime": "2026-12-01T12:15:44+0800",
+   "mtime_epoch": 1796098544.9284554,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? uncaught-exception-guard-CYsp40vI.cjs",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "electron-vite/rolldown 主进程构建产物(//#region frontend/electron/… 源区注释、带 hash 的 chunk 名;件间 require 仍指向不存在的 ./chunks/,在仓库根根本加载不了)"
+  },
+  {
+   "name": "video-workflow-CNJXjO6d.cjs",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/video-workflow-CNJXjO6d.cjs",
+   "bytes": 54326,
+   "sha256": "ee2be44e2b102fea3258daf04251b6173c7afa8ce997396ff2fe844110ff62e9",
+   "mtime": "2026-12-01T12:15:45+0800",
+   "mtime_epoch": 1796098545.3736217,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? video-workflow-CNJXjO6d.cjs",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "electron-vite/rolldown 主进程构建产物(//#region frontend/electron/… 源区注释、带 hash 的 chunk 名;件间 require 仍指向不存在的 ./chunks/,在仓库根根本加载不了)"
+  },
+  {
+   "name": "-",
+   "path": "/Users/zhengbingjin/Project/Github/MYStudio/-",
+   "bytes": 17,
+   "sha256": "36dffe6144910dd99c8306537fef35bac69310026964854be592b2a1a09dccf5",
+   "mtime": "2026-12-03T01:34:18+0800",
+   "mtime_epoch": 1796232858.2729323,
+   "is_symlink": false,
+   "is_regular_file": true,
+   "nlink": 1,
+   "git_tracked": false,
+   "git_porcelain": "?? -",
+   "lsof_exit": 1,
+   "lsof_open_handles": 0,
+   "classification": "17 字节文本 garbage-not-a-wav——人工/临时命令留下的假 wav 夹具,全仓源码零引用"
+  }
+ ],
+ "deleted": {
+  "at": "2026-12-03T07:46:36+0800",
+  "removed": [
+   {
+    "name": "index.cjs",
+    "bytes": 9871168,
+    "sha256": "c522859197cae234ce0735a3f04e93bc2f92ad44f5abedd1dcb3f2fc6fa6c4d6",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "index.html",
+    "bytes": 178,
+    "sha256": "98f8ed15636cef0fca9b2c6d3d2f46978da95a3b0173d50e0ad56ab0083a52ac",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "hyperframes-worker.cjs",
+    "bytes": 77118,
+    "sha256": "b7ff1094c46803fdd9cf7d6cd6c1f7e1a21bc8d413c2040a4881d7e8c812613c",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "main-workbench-export-Ct_YzqDe.cjs",
+    "bytes": 9113,
+    "sha256": "9df12bdf7c906fd5e08403fd542d7a7786dc2f990415ecf7f6804f811c269f87",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "remotion-browser-worker-service-BKxlgizq.cjs",
+    "bytes": 16811,
+    "sha256": "44c3a1957231365b5621397309235856149e521e6aa5f8a34e56f0e0edbb8138",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "remotion-browser-worker.cjs",
+    "bytes": 1708,
+    "sha256": "2fb47f3bf5b2033dc0ec4764378f6525ead73f26c018b029c2d03b9caa6d6f83",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "remotion-render-output-DDhvFnKP.cjs",
+    "bytes": 263343,
+    "sha256": "3821c6ab7431e6492b6f2f8d563daa71f797aaa00978b2ba4702a98940595b0f",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "remotion-render-worker.cjs",
+    "bytes": 13271,
+    "sha256": "86fc91920d743a79e0c9bcebae79c8d50df317076c3e885d0ef780fb38deee68",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "timing-CwrcyBho.cjs",
+    "bytes": 161697,
+    "sha256": "dda65933d7d265cd0f89817eeb87e87485a180e21ce92059ea092b0b2dc0129b",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "transition-policy-DeC5rYSU.cjs",
+    "bytes": 41687,
+    "sha256": "4badc4104bd40f1d2a7c7d82b7396b62fd661e7fd0cd003e467be1d2b149e998",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "uncaught-exception-guard-CYsp40vI.cjs",
+    "bytes": 3207,
+    "sha256": "0d3ac446768dff213c2f9564588b169ad1e78f8775716efb43ca8f09da6a3b3e",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "video-workflow-CNJXjO6d.cjs",
+    "bytes": 54326,
+    "sha256": "ee2be44e2b102fea3258daf04251b6173c7afa8ce997396ff2fe844110ff62e9",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   },
+   {
+    "name": "-",
+    "bytes": 17,
+    "sha256": "36dffe6144910dd99c8306537fef35bac69310026964854be592b2a1a09dccf5",
+    "removed_at": "2026-12-03T07:46:36+0800"
+   }
+  ],
+  "kept": []
+ }
+}
