@@ -660,6 +660,56 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     expect(onGenerateVideos).toHaveBeenCalledTimes(1);
   });
 
+  it("WP-5:生图动作经桥派发并透传补充要求,不弹指令提示", async () => {
+    captureActionPolls(500, 5000);
+    const note = "保持人物服饰与上一镜一致";
+    const onGenerateImages = vi.fn();
+    const onGenerateImagesForce = vi.fn();
+    const ack = vi.fn(async () => 2);
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) =>
+        cursor === 0
+          ? { cursor: 0, queueId: "wp5-no-command-toast", items: [
+              { id: 1, kind: "generate-images", originProjectId: "project-a", originEpisodeId: "episode-1" },
+              { id: 2, kind: "generate-images-force", note, originProjectId: "project-a", originEpisodeId: "episode-1" },
+            ] }
+          : { cursor, items: [] }),
+      ackBridgeActions: ack,
+    } as ComfyEngineClient;
+    render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages, onGenerateImagesForce, onGenerateVideos: vi.fn() }} />);
+    await waitFor(() => expect(ack).toHaveBeenCalledTimes(1), { timeout: 10000 });
+    expect(onGenerateImages).toHaveBeenCalledExactlyOnceWith("");
+    expect(onGenerateImagesForce).toHaveBeenCalledExactlyOnceWith(note);
+    expect(toasts.info).not.toHaveBeenCalledWith(expect.stringContaining("指令"));
+  });
+
+  it("WP-5:撤指令提示不影响 workbench-open 被拒的错误提示", async () => {
+    captureActionPolls(500, 5000);
+    const note = "c".repeat(32);
+    const bridgeAction = vi.fn(async () => ({ ok: false, message: "素材文件不存在,工作台无法打开" }));
+    (window as unknown as { electronAPI?: unknown }).electronAPI = { comfyWorkbench: { bridgeAction } };
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) =>
+        cursor === 0
+          ? { cursor: 0, queueId: "wp5-open-error", items: [
+              { id: 1, kind: "workbench-open", note, originProjectId: "project-a", originEpisodeId: "episode-1" },
+            ] }
+          : { cursor, items: [] }),
+      ackBridgeActions: vi.fn(async () => 1),
+    } as ComfyEngineClient;
+    try {
+      render(<ComfyCanvasStudio />);
+      await waitFor(() => expect(toasts.error).toHaveBeenCalledWith("工作台未能打开:原因见工作台内说明"), { timeout: 10000 });
+      expect(bridgeAction).toHaveBeenCalledExactlyOnceWith({
+        kind: "workbench-open", note, originProjectId: "project-a", originEpisodeId: "episode-1",
+      });
+    } finally {
+      delete (window as { electronAPI?: unknown }).electronAPI;
+    }
+  });
+
   it.each(["null", "rejection"])("ack %s 重试不重复派发付费动作", async (failure) => {
     // 1203 快轮询复核:ack 重试由 500ms 快轮询驱动——连它一并截住手动打(真定时器不排),
     // 否则真 500ms 一拍会抢在「恰 1 次」断言窗口(500ms)之外,慢机器上必串成 2 次。

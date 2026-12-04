@@ -248,32 +248,32 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
       handlerFor: (item) => {
         if (myScope === "models") return undefined;
         const actions = sidebarActionsRef.current;
-        const handlers: Record<string, [((note: string) => void) | undefined, string?]> = {
-          "generate-images": [actions?.onGenerateImages, "侧栏指令:开始批量生图(当前章未生成分镜)"],
-          "generate-videos": [actions?.onGenerateVideos, "侧栏指令:开始生成所有分镜视频"],
+        const handlers: Record<string, [((note: string) => void) | undefined]> = {
+          "generate-images": [actions?.onGenerateImages],
+          "generate-videos": [actions?.onGenerateVideos],
           // 1121 bug2 兜底:旧注入存量画布(kept-modified 短路不重注入)仍带
           // 老画布派发 kind enqueue-remotion-shots——归一到 onGenerateVideos
           // (宿主同为 handleRunChapterAutoVideo 钩),不再 reportDeferredOnce
           // 滞留队列;新载荷已统一产 generate-videos(见 stage-payload-map)
-          "enqueue-remotion-shots": [actions?.onGenerateVideos, "节点指令:开始生成所有分镜视频"],
-          "generate-director-plan": [actions?.onGenerateDirectorPlan, item.note ? "环节指令:生成导演规划(付费·带补充要求)" : "环节指令:生成导演规划(付费云端)"],
-          "generate-storyboard-table": [actions?.onGenerateStoryboardTable, item.note ? "环节指令:生成分镜表(付费·带补充要求)" : "环节指令:生成分镜表(付费云端)"],
-          "rebuild-workbench-tracks": [actions?.onRebuildWorkbenchTracks, "环节指令:重建视频轨道"],
+          "enqueue-remotion-shots": [actions?.onGenerateVideos],
+          "generate-director-plan": [actions?.onGenerateDirectorPlan],
+          "generate-storyboard-table": [actions?.onGenerateStoryboardTable],
+          "rebuild-workbench-tracks": [actions?.onRebuildWorkbenchTracks],
           "view-doc": [actions?.onViewNodeDoc],
           "edit-doc": [actions?.onEditNodeDoc],
-          "extract-assets": [actions?.onExtractAssets, "环节指令:从当前剧本抽取资产"],
+          "extract-assets": [actions?.onExtractAssets],
           // 1120 分镜面板退役迁引擎:面板批量动作收编为节点按钮
-          "generate-images-force": [actions?.onGenerateImagesForce, "节点指令:重出全部画面(当前画面入库为历史版本)"],
-          "generate-images-stop": [actions?.onGenerateImagesStop, "节点指令:停止批量生图"],
-          "generate-shot-image": [actions?.onGenerateShotImage, "单镜指令:重出本镜画面(note=shotId,当前画面入库为历史版本)"],
-          "h3-start": [actions?.onH3Start, item.note === "480p" ? "节点指令:H3 出片(480P 草稿档)" : "节点指令:H3 出片(960P 生产档)"],
-          "h3-stop": [actions?.onH3Stop, "节点指令:停止 H3 出片"],
-          "h3-import-orphans": [actions?.onH3ImportOrphans, "节点指令:扫描导入盘上 H3 片"],
-          "h3-archive-backfill": [actions?.onH3ArchiveBackfill, "节点指令:H3 存量回流"],
+          "generate-images-force": [actions?.onGenerateImagesForce],
+          "generate-images-stop": [actions?.onGenerateImagesStop],
+          "generate-shot-image": [actions?.onGenerateShotImage],
+          "h3-start": [actions?.onH3Start],
+          "h3-stop": [actions?.onH3Stop],
+          "h3-import-orphans": [actions?.onH3ImportOrphans],
+          "h3-archive-backfill": [actions?.onH3ArchiveBackfill],
           "open-final-video": [actions?.onOpenFinalVideo],
-          "daoyan-import": [actions?.onDaoyanImport, "节点指令:导入导演台视频"],
-          "chapter-pipeline-start": [actions?.onChapterPipelineStart, "节点指令:章流水线发车"],
-          "auto-bind-assets": [actions?.onAutoBindAssets, "节点指令:自动绑定分镜素材"],
+          "daoyan-import": [actions?.onDaoyanImport],
+          "chapter-pipeline-start": [actions?.onChapterPipelineStart],
+          "auto-bind-assets": [actions?.onAutoBindAssets],
           // 1120 单镜动作面(引擎 shot-detail 浮层;note=shotId 编码透传)
           "open-shot-image": [actions?.onOpenShotImage],
           // 1201 第三期 T2:画布内图片人审(note=暂存 saveId;kind 豁免去重逐次送达)
@@ -321,11 +321,8 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
               : (item.kind === "final-video-open" ? "预看成片动作执行失败" : "工作台动作执行失败"));
           });
         }
-        const [handler, message] = handlers[item.kind] ?? [];
-        if (handler) return () => {
-          if (message) toast.info(message);
-          return handler(item.note || "");
-        };
+        const [handler] = handlers[item.kind] ?? [];
+        if (handler) return () => handler(item.note || "");
         const node = webviewRef.current;
         if (item.kind === "open-shot-video" && node?.executeJavaScript) {
           return () => openShotVideoWorkflowIntoCanvas(node, client, item.note, isActive);
