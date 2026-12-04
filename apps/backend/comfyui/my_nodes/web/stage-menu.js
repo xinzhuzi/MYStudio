@@ -17,8 +17,6 @@ const STYLES = `
   background:var(--my-hover-2,#ffffff14);outline:1px solid var(--my-border,#46515e);}
 .ms-popover .ms-btn--paid{color:#e6b054;}
 .ms-popover .ms-popover-item:disabled{opacity:.4;cursor:default;pointer-events:none;}
-.ms-popover [aria-checked="true"]::before{content:"✓";margin-right:8px;}
-.ms-popover [aria-checked="false"]::before{content:"";width:1em;margin-right:8px;}
 `;
 
 function placePopover() {
@@ -43,7 +41,7 @@ function renderItems(items) {
     button.dataset.kind = item.action.kind;
     button.dataset.note = item.note || "";
     button.dataset.label = item.text;
-    button.textContent = item.text;
+    button.textContent = item.checked ? `${item.text} ✓` : item.text;
     button.title = item.action.title || item.text;
     button.disabled = item.disabled;
     button.__myOriginNode = state.node;

@@ -233,6 +233,23 @@ def test_set_audio_mix_and_keyframe_extract_dedupe_by_kind():
     assert bridge_actions.list_since(0)["items"][1]["note"] == "shot-a|auto:6"
 
 
+def test_set_h3_audio_ref_drive_keeps_latest_intent_in_flight():
+    first = bridge_actions.submit(
+        "set-h3-audio-ref-drive", "1",
+        origin_project_id="project-a", origin_episode_id="episode-1",
+    )
+    updated = bridge_actions.submit(
+        "set-h3-audio-ref-drive", "0",
+        origin_project_id="project-a", origin_episode_id="episode-1",
+    )
+    assert first["duplicate"] is False
+    assert updated["duplicate"] is True
+    assert updated["id"] == first["id"]
+    items = bridge_actions.list_since(0)["items"]
+    assert len(items) == 1
+    assert items[0]["note"] == "0"
+
+
 def test_stage_node_action_kinds_allowed():
     """09-12 功能完备:老画布环节动作全量收编(节点按钮→宿主老派发器)。"""
     for kind in (

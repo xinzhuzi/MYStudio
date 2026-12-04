@@ -331,7 +331,6 @@ export function StudioView() {
     onH3AudioRefDriveToggle: (value: boolean) => {
       // 「音频参考驱动」开关(缺省关):仅改本轮派发载荷,不动 store 不持久
       setH3AudioRefDrive(value);
-      toast.info(value ? "音频参考驱动已开启:出视频逐镜按分镜表自动配置配音物料" : "音频参考驱动已关闭:回到现状片内声");
     },
     onH3Stop: () => {
       if (storyboardH3VideoBatch.state.running) storyboardH3VideoBatch.stop();

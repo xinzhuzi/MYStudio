@@ -61,6 +61,7 @@ export function popoverItemsOf(surfaces, kind) {
     : surfaces.more;
   return actions.map((action) => ({
     action, text: action.label, disabled: Boolean(action.disabled),
-    note: action.noteKey || "", checked: action.toggle ? action.checked : undefined,
+    note: action.toggle ? (action.checked ? "0" : "1") : action.noteKey || "",
+    checked: action.toggle ? action.checked : undefined,
   }));
 }

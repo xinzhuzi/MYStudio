@@ -5,8 +5,8 @@ import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 type MenuOption = { content: string; disabled?: boolean; callback: () => unknown };
-type StageAction = { kind: string; label: string; noteKey?: string; paid?: boolean; more?: boolean; stop?: boolean; replaces?: string; group?: string };
-type Payload = { key: string; actions: StageAction[]; imageBatchRunning?: boolean; h3VideoBatchRunning?: boolean };
+type StageAction = { kind: string; label: string; noteKey?: string; paid?: boolean; more?: boolean; stop?: boolean; replaces?: string; group?: string; toggle?: string };
+type Payload = { key: string; actions: StageAction[]; imageBatchRunning?: boolean; h3VideoBatchRunning?: boolean; audioRefDrive?: boolean };
 type Surfaces = { resident: StageAction[]; more: StageAction[]; context: StageAction[] };
 type PopoverItem = { action: StageAction; text: string; disabled: boolean; note: string; checked?: boolean };
 const { popoverItemsOf, resolveStageSurfaces, runningSignalOf } = await import(resolve("backend/comfyui/my_nodes/web/stage-actions.mjs")) as {
@@ -91,6 +91,28 @@ function loadStageNode() {
 afterEach(() => { closeStagePopover(); document.body.replaceChildren(); document.head.replaceChildren(); });
 
 describe("stage node menus", () => {
+  it.each([true, false])("shows the host audio reference state %s and posts its opposite from more", async (audioRefDrive) => {
+    const loaded = loadStageNode();
+    loaded.openStagePopover.mockImplementation(openStagePopover);
+    const action = { kind: "set-h3-audio-ref-drive", label: "出视频时自动带配音", toggle: "audioRefDrive", more: true };
+    const node = await loaded.createNode({
+      key: "remotionProduction", actions: [...videoActions, action], audioRefDrive,
+    });
+    node.__myDomBody!.el.querySelector<HTMLButtonElement>("[data-more]")!.click();
+    const button = document.querySelector<HTMLButtonElement>('.ms-popover [data-kind="set-h3-audio-ref-drive"]')!;
+    expect(button).not.toBeNull();
+    expect(button.parentElement!.lastElementChild).toBe(button);
+    expect(button.textContent).toBe(audioRefDrive ? `${action.label} ✓` : action.label);
+    expect(button.getAttribute("role")).toBe("menuitemcheckbox");
+    expect(button.getAttribute("aria-checked")).toBe(String(audioRefDrive));
+    button.click();
+    expect(loaded.postAction).toHaveBeenCalledExactlyOnceWith(
+      action.kind, audioRefDrive ? "0" : "1", button, "project-a", "chapter-a",
+    );
+    expect(node.properties.myStage.audioRefDrive).toBe(audioRefDrive);
+    expect(document.querySelector(".ms-popover")).toBeNull();
+  });
+
   it("retains context actions when addDOMWidget fails", async () => {
     const loaded = loadStageNode();
     class Node {

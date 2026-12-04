@@ -23,6 +23,18 @@ const videoActions = [
 const kinds = (actions) => actions.map((action) => action.kind);
 
 describe("stage surface derivation", () => {
+  it.each([true, false, undefined])("sends the opposite audio reference value for %s without mutating state", (audioRefDrive) => {
+    const payload = Object.freeze({ key: "remotionProduction", actions: videoActions, audioRefDrive });
+    const result = resolveStageSurfaces(payload);
+    expect(popoverItemsOf(result, "more").at(-1)).toMatchObject({
+      action: { kind: "set-h3-audio-ref-drive" },
+      text: "出视频时自动带配音",
+      checked: Boolean(audioRefDrive),
+      note: audioRefDrive ? "0" : "1",
+    });
+    expect(payload.audioRefDrive).toBe(audioRefDrive);
+  });
+
   it.each([false, true, undefined])("derives storyboard state %s", (running) => {
     const input = { key: "storyboard", own: [detail], actions: imageActions, imageBatchRunning: running };
     const result = resolveStageSurfaces(input);

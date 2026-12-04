@@ -76,10 +76,10 @@ export function ComfyCanvasSwap({
     onCompareVideo?: (shotId: string) => void;
     onKeyframeExtract?: (note: string) => void;
     onSetAudioMix?: (note: string) => void;
-    /** 1130 音频参考驱动开关(单镜音频参考物料 T4):透传 ComfyCanvasStudio 渲染+回传 */
+    /** 音频参考驱动开关:透传 ComfyCanvasStudio 节点菜单的回传处理器 */
     onH3AudioRefDriveToggle?: (value: boolean) => void;
   };
-  /** 1130 音频参考驱动开关当前值(宿主持有;缺省 false=现行为零变) */
+  /** 音频参考驱动开关当前值(宿主持有;由 liveSignals 随载荷下发) */
   h3AudioRefDrive?: boolean;
   /** 1125 章验收横幅联动:画布就绪态上抛(透传 ComfyCanvasStudio) */
   onCanvasRunningChange?: (running: boolean) => void;

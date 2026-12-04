@@ -191,6 +191,7 @@ export function remotionProductionStageActions(
     { kind: "h3-import-orphans", label: "导入已出的 H3 视频", disabled: shotsTotal === 0, more: true, title: "扫盘找还没挂到分镜上的 H3 视频,挂为候选" },
     { kind: "h3-archive-backfill", label: "把媒体库里的 H3 视频挂回分镜", more: true },
     { kind: "open-final-video", label: "预看成片" },
+    { kind: "set-h3-audio-ref-drive", label: "出视频时自动带配音", toggle: "audioRefDrive", more: true },
   ];
 }
 

@@ -1995,32 +1995,71 @@ describe("ComfyCanvasStudio 音频参考驱动开关(1130 T4 评审①修)", () 
     (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 });
     const view = render(
       <ComfyCanvasStudio
+        autoOpenOverview
         sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn(), onH3AudioRefDriveToggle: onToggle }}
         h3AudioRefDrive={h3AudioRefDrive}
+        liveSignals={{ audioRefDrive: h3AudioRefDrive }}
       />,
     );
-    const box = (await waitFor(() => {
-      const el = view.container.querySelector("[data-comfy-canvas-audio-ref-drive] input[type='checkbox']") as HTMLInputElement | null;
-      if (!el) throw new Error("开关未挂");
+    const webview = (await waitFor(() => {
+      const el = view.container.querySelector("[data-comfy-canvas-webview]") as WebviewElement | null;
+      if (!el) throw new Error("webview 未挂");
       return el;
     }))!;
-    return { view, box };
+    return { view, webview };
   }
 
-  it("实体开关渲染:缺省关;勾选回传宿主 onH3AudioRefDriveToggle(true)", async () => {
+  it("传了处理器也不再渲染画布外开关", async () => {
     const onToggle = vi.fn();
-    const { box } = await renderWithToggle(false, onToggle);
-    expect(box.checked).toBe(false);
-    fireEvent.click(box);
-    expect(onToggle).toHaveBeenCalledWith(true);
+    const { view } = await renderWithToggle(false, onToggle);
+    expect(view.container.querySelector("[data-comfy-canvas-audio-ref-drive]")).toBeNull();
+    expect(onToggle).not.toHaveBeenCalled();
   });
 
-  it("宿主值回填 checked:宿主 state 转真=开关显示开(受控)", async () => {
+  it("宿主开关真值随载荷注入画布", async () => {
+    storeState.novelChapters = [{ id: "c1" }];
+    storeState.activeChapterId = "c1";
     const onToggle = vi.fn();
-    const { box } = await renderWithToggle(true, onToggle);
-    expect(box.checked).toBe(true);
-    fireEvent.click(box);
-    expect(onToggle).toHaveBeenCalledWith(false);
+    const { webview } = await renderWithToggle(true, onToggle);
+    const scripts: string[] = [];
+    webview.executeJavaScript = async (code) => { scripts.push(code); };
+    webview.dispatchEvent(new Event("dom-ready"));
+    await waitFor(() => expect(scripts.some((code) => code.includes('"audioRefDrive":true'))).toBe(true));
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it.each(["1", "0", "", "2"])("桥开关严格识别附带参数 %j", async (note) => {
+    const onToggle = vi.fn();
+    const ack = vi.fn(async () => 1);
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) => cursor === 0
+        ? { cursor: 1, queueId: `audio-ref-drive-${note}`, items: [
+          { id: 1, kind: "set-h3-audio-ref-drive", note, originProjectId: "project-a", originEpisodeId: "episode-1" },
+        ] }
+        : { cursor, items: [] }),
+      ackBridgeActions: ack,
+    } as ComfyEngineClient;
+    const { container } = render(<ComfyCanvasStudio sidebarActions={{
+      onGenerateImages: vi.fn(), onGenerateVideos: vi.fn(), onH3AudioRefDriveToggle: onToggle,
+    }} />);
+    const webview = await waitFor(() => {
+      const el = container.querySelector("[data-comfy-canvas-webview]") as WebviewElement | null;
+      if (!el) throw new Error("webview 未挂");
+      return el;
+    });
+    webview.dispatchEvent(new Event("dom-ready"));
+    await waitFor(() => expect(ack).toHaveBeenCalled());
+    if (note === "1" || note === "0") {
+      expect(onToggle).toHaveBeenCalledExactlyOnceWith(note === "1");
+    } else {
+      expect(onToggle).not.toHaveBeenCalled();
+    }
+    if (note === "") {
+      expect(toasts.info).toHaveBeenCalledExactlyOnceWith("出视频时自动带配音:引擎重启后可用");
+    } else {
+      expect(toasts.info).not.toHaveBeenCalled();
+    }
   });
 
   it("两个画布挂载点同传宿主开关值(评审第 2 轮 F2:imageWorkflow 页 B 画布不恒显关)", () => {

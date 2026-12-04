@@ -78,6 +78,7 @@ ALLOWED_KINDS = (
     # 解析 1–2 个成片版本,开独立媒体桥会话出能力 URL,推进内存独立槽
     # (POST /comfy/bridge/final-video);页面 GET 同路由取件后在统一壳内原生 video 播放。
     "final-video-open",
+    "set-h3-audio-ref-drive",
 )
 CAP = 20
 

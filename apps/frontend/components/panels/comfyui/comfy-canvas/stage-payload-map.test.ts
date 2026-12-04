@@ -67,9 +67,13 @@ describe("mapProductionFlowNodesToStagePayloads(1121 修复:生产路径动作�
     expect(remotion.actions!.map((a) => a.kind)).toEqual([
       "generate-videos", "h3-start", "h3-start", "h3-stop",
       "h3-import-orphans", "h3-archive-backfill", "open-final-video",
+      "set-h3-audio-ref-drive",
     ]);
     expect(remotion.actions!.filter((a) => a.kind === "h3-start").map((a) => a.noteKey))
       .toEqual(["480p", "960p"]);
+    expect(remotion.actions!.at(-1)).toEqual({
+      kind: "set-h3-audio-ref-drive", label: "出视频时自动带配音", toggle: "audioRefDrive", more: true,
+    });
     expect(byKey.get("workbench")!.actions!.map((a) => a.kind)).toEqual(["rebuild-workbench-tracks"]);
   });
 

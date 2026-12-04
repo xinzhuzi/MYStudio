@@ -138,6 +138,7 @@ describe("buildStageNodePayload(v2 全量内容,照老 flow 画布)", () => {
     expect(remotionActions.map((a) => a.kind)).toEqual([
       "generate-videos", "h3-start", "h3-start", "h3-stop",
       "h3-import-orphans", "h3-archive-backfill", "open-final-video",
+      "set-h3-audio-ref-drive",
     ]);
     const tiers = remotionActions.filter((a) => a.kind === "h3-start").map((a) => a.noteKey);
     expect(tiers).toEqual(["480p", "960p"]);
@@ -163,6 +164,7 @@ describe("buildStageNodePayload(v2 全量内容,照老 flow 画布)", () => {
       { kind: "h3-import-orphans", label: "导入已出的 H3 视频", more: true, title: "扫盘找还没挂到分镜上的 H3 视频,挂为候选" },
       { kind: "h3-archive-backfill", label: "把媒体库里的 H3 视频挂回分镜", more: true },
       { kind: "open-final-video", label: "预看成片" },
+      { kind: "set-h3-audio-ref-drive", label: "出视频时自动带配音", toggle: "audioRefDrive", more: true },
     ]);
     expect(byKey("workbench").actions).toEqual([
       { kind: "rebuild-workbench-tracks", label: "重建视频轨道(旧工作台)", more: true },
