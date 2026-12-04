@@ -216,7 +216,7 @@ export async function openShotVideoWorkflowIntoCanvas(
   // 否则 ambient 音效床),替旧硬编码 "ambient";voiceMood 音色锚直通
   // storyboard.emotion(D1)。
   // 1112 recavsr-mainline 模板换血登记:会话在档配方为三采族时,画布直开吃新母体
-  // (h3-three-stage-template.json=repo 主线件原样拷贝语义);缺省/其它配方=旧模板
+  // (h3-single-shot-template.json=repo 主线件原样拷贝语义;1204 改名自 h3-three-stage-template);缺省/其它配方=旧模板
   // 零变。会话 store 是批量/单镜共用的配方记忆(续跑同轨),画布直开跟读。
   const sessionRecipeId = useStoryboardH3VideoSessionStore.getState().session?.recipeId;
   const isSancaiRecipe = sessionRecipeId === "my-h3-sancai-r2v" || sessionRecipeId === "my-h3-sancai-i2v";
