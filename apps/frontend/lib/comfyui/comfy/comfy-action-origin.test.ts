@@ -131,15 +131,17 @@ describe("Comfy action origin binding", () => {
     expect(postAction).toHaveBeenCalledWith("extract-assets", null, null, "project-a", "chapter-a", node);
   });
 
-  it("canvas fallback and MyShot buttons pass their own node binding", async () => {
+  it("canvas fallback has no action buttons while MyShot keeps its node binding", async () => {
     const canvas = loadNodeExtension("stage-canvas.js");
     class Stage {
       properties = { myOriginProjectId: "project-a", myOriginEpisodeId: "chapter-a" };
-      __myActionRects = [{ x: 0, y: 0, w: 30, h: 30, kind: "generate-images" }];
     }
     await canvas.extensions[0].beforeRegisterNodeDef?.(Stage, { name: "MyStage" });
-    (new Stage() as Stage & { onMouseDown: (pos: number[]) => void }).onMouseDown([1, 1]);
-    expect(canvas.postAction).toHaveBeenCalledWith("generate-images", "", null, "project-a", "chapter-a");
+    expect(Stage.prototype).not.toHaveProperty("onMouseDown");
+    const canvasSource = readFileSync(resolve("backend/comfyui/my_nodes/web/stage-canvas.js"), "utf8");
+    expect(canvasSource).not.toContain("postAction(");
+    expect(canvasSource).not.toContain("__myActionRects");
+    expect(canvas.postAction).not.toHaveBeenCalled();
 
     const shot = loadNodeExtension("shot-node.js");
     class Shot {

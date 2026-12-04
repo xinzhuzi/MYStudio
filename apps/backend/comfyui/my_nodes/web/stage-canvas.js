@@ -10,12 +10,10 @@ import { app } from "/scripts/app.js";
  */
 
 import { THEME } from "./theme.js";
-import { postAction } from "./bridge-action.js";
 
 // ── 环节节点富内容自绘 v3(09-12 用户终裁×2:内容全量**+功能完备+精致**)──
-// v3 增量:①动作按钮行(老画布节点按钮回流:生成导演规划/生成分镜表=付费金,
-// 一键生图/一键生成所有视频/重建轨道;点击→bridge_actions→宿主老画布同款
-// 派发器);②精致化(标题带/斑马行/磁贴描边/预览标题胶囊/按钮态)。
+// 自绘面只展示内容,动作统一从右键菜单进入。
+// 保留标题带/斑马行/磁贴描边/预览标题胶囊。
 // 载荷=生成器写进 properties.myStage(v2:全量正文行/缩略图 tiles/表行/
 // 逐镜双状态/资产分组/轨道全列);布局标尺与生成器 STAGE_METRICS 同源
 // (headerTop=150,contentTop=218,lineH=15,tileH=100,tilesPerRow=6)。
@@ -28,7 +26,6 @@ app.registerExtension({
     const STAGE_COLORS = {
       ready: THEME.ok, pending: THEME.pending, empty: THEME.idle, warning: "#e06c75",
     };
-    const PAID_GOLD = "#e6b054"; // 付费云端动作(--paid 亮档,画布深底可读)
     const HEADER_TOP = 150;
     const CONTENT_TOP = 218;
     const LINE_H = 15;
@@ -419,63 +416,12 @@ const payload = this.properties?.myStage ?? this.properties?.manyingStage;
           }
         }
         ctx.restore();
-        // ── 动作按钮行(老画布节点按钮回流;点击→bridge_actions→宿主) ──
-        const actions = payload.actions || [];
-        const rects = [];
-        if (actions.length > 0) {
-          const rowY = bottom - ACTION_ROW_H + 8;
-          let bx = 14;
-          for (const action of actions) {
-            ctx.font = myCtxFont("600", 11);
-            const label = String(action.label || action.kind);
-            const bw = Math.min(ctx.measureText(label).width + 26, w - 20);
-            const disabled = Boolean(action.disabled);
-            if (bx + Math.min(ctx.measureText(String(action.label || action.kind)).width + 26, w - 20) > w - 8) break; // 行宽守卫(多按钮拓展)
-            const flash = this.__myActionFlash
-              && this.__myActionFlash.kind === action.kind
-              && Date.now() < this.__myActionFlash.until;
-            const base = action.paid ? PAID_GOLD : THEME.accent;
-            ctx.globalAlpha = disabled ? 0.32 : 1;
-            ctx.fillStyle = action.paid ? "rgba(230,176,84,0.12)" : THEME.accentDim;
-            roundBox(ctx, bx, rowY, bw, 27, 7);
-            ctx.fill();
-            ctx.strokeStyle = disabled ? "rgba(255,255,255,0.12)" : base + (action.paid ? "99" : "88");
-            ctx.lineWidth = 1;
-            ctx.stroke();
-            ctx.fillStyle = disabled ? THEME.text2 : base;
-            const tw = ctx.measureText(label).width;
-            ctx.fillText(label, bx + (bw - tw) / 2, rowY + 17.5);
-            if (flash) {
-              ctx.strokeStyle = base;
-              ctx.lineWidth = 2;
-              roundBox(ctx, bx - 2, rowY - 2, bw + 4, 31, 9);
-              ctx.stroke();
-            }
-            ctx.globalAlpha = 1;
-            rects.push({ x: bx, y: rowY, w: bw, h: 27, kind: action.kind, disabled });
-            bx += bw + 8;
-          }
-        }
-        this.__myActionRects = rects;
+        ctx.font = myCtxFont("", 11);
+        ctx.fillStyle = THEME.text2;
+        ctx.fillText("动作在右键菜单", 14, bottom - ACTION_ROW_H + 25.5, w - 20);
       } finally {
         ctx.restore();
       }
-    };
-    // 命中:按钮区点击→提交 bridge 动作(宿主消费走老画布同款派发器)。
-    // litegraph 以节点本地坐标调 onMouseDown;命中即消费(返回 true)。
-    nodeType.prototype.onMouseDown = function (pos) {
-      const rects = this.__myActionRects || [];
-      for (const rect of rects) {
-        if (rect.disabled) continue;
-        if (pos && pos[0] >= rect.x && pos[0] <= rect.x + rect.w
-          && pos[1] >= rect.y && pos[1] <= rect.y + rect.h) {
-          this.__myActionFlash = { kind: rect.kind, until: Date.now() + 1200 };
-          if (app.canvas?.setDirty) app.canvas.setDirty(true, true);
-          postAction(rect.kind, "", null, this.properties?.myOriginProjectId, this.properties?.myOriginEpisodeId);
-          return true;
-        }
-      }
-      return false;
     };
   },
 });
