@@ -224,8 +224,11 @@ describe("desktop build scripts", () => {
     // 不得进 stage 表(咨询性=不拦门);pre-commit 也不得引用它
     const gateSource = readBuildFile("build/scripts/run-quality-gate.mjs");
     expect(gateSource).not.toContain("test:related");
-    const preCommit = readFileSync(resolve(appsRoot, "../.husky/pre-commit"), "utf8");
-    expect(preCommit).not.toContain("test:related");
+    // .husky/ 不入库(1204 用户裁定;干净克隆里没有钩子文件时这半段不判)
+    const preCommitPath = resolve(appsRoot, "../.husky/pre-commit");
+    if (existsSync(preCommitPath)) {
+      expect(readFileSync(preCommitPath, "utf8")).not.toContain("test:related");
+    }
   });
   it("keeps vitest .md asset handling wired so test:related cannot regress to PARSE_ERROR", () => {
     const viteConfig = readBuildFile("frontend/config/vite.config.ts");

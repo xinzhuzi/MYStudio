@@ -12,6 +12,8 @@ HEADER = "trellis channel send safety-review --as main --to reviewer --stdin"
 BODY = "No edits, any Git command (including diff/status), worktree or destructive actions."
 
 
+# .claude/ 不入库(1204 用户裁定;干净克隆里没有钩子文件时整件跳过,不得 RED)
+@unittest.skipUnless(HOOK.is_file(), ".claude/hooks/deny-worktree-use.py 不在本机(不入库),跳过")
 class HookDecisionTests(unittest.TestCase):
     def decide(self, tool="Bash", fields=None, cwd=None, raw=None):
         payload = json.dumps({"tool_name": tool, "tool_input": fields or {},
