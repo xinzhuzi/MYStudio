@@ -157,7 +157,7 @@ describe("Comfy action origin binding", () => {
     expect(shot.postAction).toHaveBeenCalledWith("open-shot-video", "shot-a", node.__myShotActions.button, "project-a", "chapter-a");
   });
 
-  it("delegated H3 rows carry their rendered project snapshot", () => {
+  it("production rows open shot details without submitting an H3 action", () => {
     const postAction = vi.fn();
     const context = vm.createContext({
       window: {}, document, Element, postAction, myTooltipsEnabled: false,
@@ -169,9 +169,13 @@ describe("Comfy action origin binding", () => {
     const el = document.createElement("div");
     el.innerHTML = (context.ui as { render: (payload: unknown) => string }).render({ originProjectId: "project-a", originEpisodeId: "chapter-a", shots: [{ id: "shot-a", index: 1, imageReady: true, label: "S01" }] });
     document.body.append(el);
-    const button = el.querySelector("button")!;
-    button.click();
-    expect(postAction).toHaveBeenCalledWith("open-shot-video", "shot-a", button, "project-a", "chapter-a");
+    const row = el.querySelector<HTMLElement>(".ms-row")!;
+    expect(row.dataset.act).toBe("shot-detail");
+    expect(row.dataset.shotId).toBe("shot-a");
+    expect(row.dataset.idx).toBe("1");
+    expect(el.querySelector("button[data-h3-shot]")).toBeNull();
+    row.click();
+    expect(postAction).not.toHaveBeenCalled();
     el.remove();
   });
 

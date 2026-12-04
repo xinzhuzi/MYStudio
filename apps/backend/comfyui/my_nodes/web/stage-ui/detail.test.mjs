@@ -192,6 +192,25 @@ test("shotHTML 单镜动作面:三类桥动作钮+对比两钮本地直开+混�
   assert.match(html, /data-act="bridge-action"/);
 });
 
+test("shotHTML 本镜 H3 视频:有图可开,无图禁用并提示先生成画面", () => {
+  const ready = shotHTML({
+    id: "sb-c1-001", imageReady: true, imageUrl: "/x/a.png",
+    columns: [["镜号", 1]],
+  });
+  const readyButton = ready.match(/<button\b[^>]*data-kind="open-shot-video"[^>]*>本镜 H3 视频<\/button>/)?.[0];
+  assert.ok(readyButton);
+  assert.match(readyButton, /data-act="bridge-action"/);
+  assert.match(readyButton, /data-note="sb-c1-001"/);
+  assert.doesNotMatch(readyButton, /\bdisabled\b/);
+  const pending = shotHTML({
+    id: "sb-c1-002", imageReady: false, columns: [["镜号", 2]],
+  });
+  const pendingButton = pending.match(/<button\b[^>]*data-kind="open-shot-video"[^>]*>本镜 H3 视频<\/button>/)?.[0];
+  assert.ok(pendingButton);
+  assert.match(pendingButton, /\bdisabled\b/);
+  assert.match(pendingButton, /title="先生成画面"/);
+});
+
 test("shotHTML 单镜动作面降级:无视频=截帧/混音隐藏,进图工作流/对比仍在", () => {
   const shot = {
     id: "sb-c1-002", state: "pending", imageReady: false,

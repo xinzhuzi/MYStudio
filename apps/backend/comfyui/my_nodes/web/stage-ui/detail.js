@@ -185,9 +185,9 @@ export function shotHTML(shot, options = {}) {
   // note 编码:open-shot-image=shotId;keyframe-extract=shotId|single|<ts>/
   // shotId|uniform|<count>;compare-*=shotId;set-audio-mix=shotId|value)
   const shotId = esc(shot?.id || "");
-  const actBtn = (kind, label, note, title) => `
+  const actBtn = (kind, label, note, title, disabled = false) => `
       <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
-        data-kind="${esc(kind)}" data-note="${esc(note)}"${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</button>`;
+        data-kind="${esc(kind)}" data-note="${esc(note)}"${title ? ` title="${esc(title)}"` : ""}${disabled ? " disabled" : ""}>${esc(label)}</button>`;
   // 1201 第三期 T2(U-P7①):对比两钮=本地动作,直开画布内对比浮层(不再发
   // compare-frames/compare-video 桥动作、不弹 App 窗口);有无对比面由浮层如实说明
   const localBtn = (mode, label, title) => `
@@ -196,6 +196,7 @@ export function shotHTML(shot, options = {}) {
   const actions = shot?.id ? `
     <div class="dt-act-row">
       ${actBtn("open-shot-image", "进入图工作流", shotId, "打开本镜图片工作流(编辑/生成)")}
+      ${actBtn("open-shot-video", "本镜 H3 视频", shotId, shot?.imageReady ? "打开该镜的漫影 H3 视频制作工作流" : "先生成画面", !shot?.imageReady)}
       ${actBtn("generate-shot-image", "重出本镜", shotId, "重出本镜画面(当前画面入库为历史版本)")}
       ${shot?.videoUrl ? actBtn("keyframe-extract", "存为关键帧", `${shotId}|single|0`, "当前画面存为本镜关键帧") : ""}
       ${shot?.videoUrl ? actBtn("keyframe-extract", "自动抽帧", `${shotId}|uniform|3`, "均匀抽 3 帧回灌关键帧") : ""}
