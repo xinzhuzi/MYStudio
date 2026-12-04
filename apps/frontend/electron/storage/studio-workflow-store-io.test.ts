@@ -2,7 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readStudioWorkflowStore, writeStudioWorkflowStore } from "./studio-workflow-store-io";
+import { readStudioWorkflowStore, studioWorkflowStoreExists, writeStudioWorkflowStore } from "./studio-workflow-store-io";
+import { createStudioWorkflowProjectGate } from "./studio-workflow-project-gate";
+import { setProjectLocationResolver } from "./storage-paths";
+import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 
 let dataRoot: string;
 const projectId = "proj-f4-test";
@@ -85,6 +88,17 @@ describe("readStudioWorkflowStore chapter-scoped read (1109 审计 F-4)", () => 
     const store = readStudioWorkflowStore(dataRoot, projectId, "chA");
     expect(store?.source).toBe("legacy");
     expect((store?.state.storyboards as unknown[]).length).toBe(3);
+  });
+
+  it("无保护会话时 exists 保持空项目、legacy 与分片兼容行为", () => {
+    expect(studioWorkflowStoreExists(dataRoot, projectId)).toBe(false);
+    const legacyDir = path.join(dataRoot, "_p", projectId);
+    fs.mkdirSync(legacyDir, { recursive: true });
+    fs.writeFileSync(path.join(legacyDir, "studio-workflow-store.json"), JSON.stringify({ state, version: 10 }));
+    expect(studioWorkflowStoreExists(dataRoot, projectId)).toBe(true);
+    writeFixture(state);
+    expect(studioWorkflowStoreExists(dataRoot, projectId)).toBe(true);
+    expect(readStudioWorkflowStore(dataRoot, projectId)?.source).toBe("sharded");
   });
 });
 
@@ -210,5 +224,160 @@ describe("writeStudioWorkflowStore 清孤儿只挪不删（1128 存盘事故：�
     } finally {
       nowSpy.mockRestore();
     }
+  });
+});
+
+describe("session-admitted raw IO side effects and existence", () => {
+  let sequence = 0;
+  const envelope = JSON.stringify({ state: { storyboards: [{ id: "s1", episodeId: "chA", prompt: "retained" }] }, version: 10 });
+
+  function seedShards(root: string): string {
+    const dir = path.join(root, "studio-workflow");
+    const plan = planStudioWorkflowShards(envelope, { emitChapterIndex: true });
+    for (const file of plan.files) {
+      const target = path.join(dir, file.name);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, file.content);
+    }
+    fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(plan.manifest));
+    return path.join(dir, plan.manifest.shards[0]!);
+  }
+
+  function fixture() {
+    const root = fs.realpathSync(dataRoot);
+    const protectedRoot = path.join(root, "protected");
+    const otherRoot = path.join(root, "other");
+    fs.mkdirSync(protectedRoot);
+    fs.mkdirSync(otherRoot);
+    const protectedId = `raw-protected-${++sequence}`;
+    const otherId = `raw-other-${sequence}`;
+    const locations: Record<string, string> = { [protectedId]: protectedRoot, [otherId]: otherRoot };
+    const protectedShard = seedShards(protectedRoot);
+    const gate = createStudioWorkflowProjectGate(() => locations);
+    gate.protect(protectedId);
+    const resolver = vi.fn(() => { throw new Error("native resolver must not run"); });
+    setProjectLocationResolver(resolver);
+    return { root, protectedRoot, otherRoot, protectedId, otherId, protectedShard, locations, resolver, gate };
+  }
+
+  function tree(root: string): Record<string, unknown> {
+    const result: Record<string, unknown> = {};
+    const walk = (target: string) => {
+      const stat = fs.lstatSync(target);
+      result[path.relative(root, target)] = {
+        mode: stat.mode, ino: stat.ino, nlink: stat.nlink, size: stat.size,
+        mtime: stat.mtimeMs, ctime: stat.ctimeMs,
+        body: stat.isSymbolicLink() ? fs.readlinkSync(target) : stat.isFile() ? fs.readFileSync(target).toString("hex") : null,
+      };
+      if (stat.isDirectory()) for (const name of fs.readdirSync(target).sort()) walk(path.join(target, name));
+    };
+    walk(root);
+    return result;
+  }
+
+  afterEach(() => {
+    setProjectLocationResolver(null);
+    vi.restoreAllMocks();
+  });
+
+  it.each(["flat", "store"])("accepts a legitimate admitted %s write with the real planner", (layout) => {
+    const f = fixture();
+    if (layout === "store") fs.mkdirSync(path.join(f.otherRoot, "store"));
+    const protectedBefore = tree(f.protectedRoot);
+    const prune = vi.spyOn(fs, "rmdirSync").mockImplementation(() => { throw new Error("fixture pruning forbidden"); });
+    const result = writeStudioWorkflowStore("/must-not-resolve", f.otherId, envelope);
+    expect(result.shardNames).toEqual(planStudioWorkflowShards(envelope, { emitChapterIndex: true }).manifest.shards);
+    expect(readStudioWorkflowStore("/must-not-resolve", f.otherId)?.state.storyboards).toEqual(JSON.parse(envelope).state.storyboards);
+    expect(fs.existsSync(path.join(f.otherRoot, layout === "store" ? "store" : "", "studio-workflow", "README.md"))).toBe(true);
+    expect(tree(f.protectedRoot)).toEqual(protectedBefore);
+    expect(prune).not.toHaveBeenCalled();
+    expect(f.resolver).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["flat", "hardlink", "studio-workflow/README.md"],
+    ["flat", "symlink", "studio-workflow/README.md"],
+    ["store", "hardlink", "studio-workflow/README.md"],
+    ["store", "symlink", "studio-workflow/README.md"],
+    ["flat", "hardlink", "README.md"],
+    ["flat", "hardlink", "backups/README.md"],
+  ])("rejects %s %s maintenance target %s before any mkdir or store mutation", (layout, mode, relative) => {
+    const f = fixture();
+    if (layout === "store") fs.mkdirSync(path.join(f.otherRoot, "store"));
+    const base = layout === "store" ? path.join(f.otherRoot, "store") : f.otherRoot;
+    const target = path.join(relative.startsWith("studio-workflow/") ? base : f.otherRoot, relative);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    if (mode === "hardlink") fs.linkSync(f.protectedShard, target);
+    else fs.symlinkSync(f.protectedShard, target);
+    const before = tree(f.root);
+    const bytes = fs.readFileSync(f.protectedShard);
+    const mkdir = vi.spyOn(fs, "mkdirSync");
+    // This regression must never exercise directory pruning, even against old code.
+    const prune = vi.spyOn(fs, "rmdirSync").mockImplementation(() => { throw new Error("fixture pruning forbidden"); });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let failure: unknown;
+    try { writeStudioWorkflowStore("/must-not-resolve", f.otherId, envelope); } catch (error) { failure = error; }
+    expect.soft(failure).toBeInstanceOf(Error);
+    expect.soft(String(failure)).toMatch(/alias|hard-link/);
+    expect.soft(mkdir).not.toHaveBeenCalled();
+    expect.soft(prune).not.toHaveBeenCalled();
+    expect.soft(fs.readFileSync(f.protectedShard)).toEqual(bytes);
+    expect.soft(tree(f.root)).toEqual(before);
+    expect(f.resolver).not.toHaveBeenCalled();
+  });
+
+  it.each(["empty", "sharded", "legacy", "store-legacy"])("probes admitted %s without migration or native resolver", (mode) => {
+    const f = fixture();
+    if (mode === "sharded") seedShards(f.otherRoot);
+    if (mode === "legacy" || mode === "store-legacy") {
+      const base = mode === "store-legacy" ? path.join(f.otherRoot, "store") : f.otherRoot;
+      fs.mkdirSync(base, { recursive: true });
+      fs.writeFileSync(path.join(base, "studio-workflow-store.json"), envelope);
+    }
+    const before = tree(f.root);
+    expect(studioWorkflowStoreExists("/must-not-resolve", f.otherId)).toBe(mode !== "empty");
+    expect(readStudioWorkflowStore("/must-not-resolve", f.otherId)?.source ?? null).toBe(mode === "empty" ? null : mode === "sharded" ? "sharded" : "legacy");
+    expect(studioWorkflowStoreExists("/must-not-resolve", f.protectedId)).toBe(true);
+    expect(tree(f.root)).toEqual(before);
+    expect(f.resolver).not.toHaveBeenCalled();
+  });
+
+  it("keeps a protected legacy-only project ineligible for exists or raw fallback", () => {
+    const f = fixture();
+    fs.writeFileSync(path.join(f.otherRoot, "studio-workflow-store.json"), envelope);
+    f.gate.protect(f.otherId);
+    expect(studioWorkflowStoreExists("/must-not-resolve", f.otherId)).toBe(false);
+    expect(() => readStudioWorkflowStore("/must-not-resolve", f.otherId)).toThrow(/legacy fallback/);
+    expect(f.resolver).not.toHaveBeenCalled();
+  });
+
+  it.each(["file", "directory", "broken-symlink"])("requires strict journal absence for admitted and protected probes: %s", (mode) => {
+    const f = fixture();
+    seedShards(f.otherRoot);
+    for (const root of [f.protectedRoot, f.otherRoot]) {
+      const journal = path.join(root, ".artifact-delete-journal.json");
+      if (mode === "file") fs.writeFileSync(journal, "{");
+      else if (mode === "directory") fs.mkdirSync(journal);
+      else fs.symlinkSync(path.join(root, "missing"), journal);
+    }
+    const before = tree(f.root);
+    for (const id of [f.protectedId, f.otherId]) expect(() => studioWorkflowStoreExists("/must-not-resolve", id)).toThrow(/journal|alias/);
+    expect(tree(f.root)).toEqual(before);
+    expect(f.resolver).not.toHaveBeenCalled();
+  });
+
+  it.each(["manifest-hardlink", "manifest-symlink", "legacy-hardlink", "legacy-symlink", "root-alias"])("rejects admitted %s without mutation or native resolver", (mode) => {
+    const f = fixture();
+    if (mode === "root-alias") f.locations[f.otherId] = f.protectedRoot;
+    else {
+      const target = mode.startsWith("manifest") ? path.join(f.otherRoot, "studio-workflow", "manifest.json") : path.join(f.otherRoot, "studio-workflow-store.json");
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      if (mode.endsWith("hardlink")) fs.linkSync(f.protectedShard, target);
+      else fs.symlinkSync(f.protectedShard, target);
+    }
+    const before = tree(f.root);
+    expect(() => studioWorkflowStoreExists("/must-not-resolve", f.otherId)).toThrow(/alias|hard-link/);
+    expect(tree(f.root)).toEqual(before);
+    expect(f.resolver).not.toHaveBeenCalled();
   });
 });

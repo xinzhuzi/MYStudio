@@ -17,7 +17,7 @@ import {bindNativeBridgeRuntime, buildManagedVideoUseChapterRun, nativeStudioQue
 // C1③ leveldb 明文物理清除控制器(boot 签名扫描/两拍协议;必须在首个窗口创建前判定)
 import {runC1PurgeBoot} from "./c1-purge-controller";
 // IPC 注册群(存储/媒体/资产/更新/诊断/导出)整体外迁,副作用 import 即注册
-import "./main-ipc-bootstrap";
+import {studioWorkflowProjectGate} from "./main-ipc-bootstrap";
 
 // Copyright (c) 2025 hotflow2024
 // Licensed under AGPL-3.0-or-later. See LICENSE for details.
@@ -41,6 +41,8 @@ import {registerSelfMediaIpcHandlers} from '../ipc/self-media/self-media-ipc'
 import {createAitoearnLocalPlatformBridge} from '../aitoearn/providers/aitoearn-local/platform-bridge'
 import {createOfficialPlatformTransports} from '../aitoearn/providers/aitoearn-local/platforms/official/transports'
 import {registerStorageMediaIpcHandlers} from '../ipc/media/storage-media-ipc'
+import {registerStudioWorkflowWindowIpcHandlers} from '../ipc/files/studio-workflow-window-ipc'
+import {createStudioWorkflowMainSaveService} from '../storage/studio-workflow-main-save'
 import {resolveProjectScopedFilePath} from '../storage/storage-paths'
 import {registerAssetLibraryIpcHandlers} from '../ipc/assets/asset-library-ipc'
 import {probeStudioMediaEvidence, registerStudioRenderIpcHandlers} from '../ipc/studio/studio-render-ipc'
@@ -404,6 +406,17 @@ registerStorageMediaIpcHandlers({
   createOperationId: createDiagnosticsOperationId,
   writeDiagnosticsLog,
   readImageSource,
+  studioWorkflowProjectGate,
+  getWindow: getWin,
+})
+const studioWorkflowMainSaveService = createStudioWorkflowMainSaveService({
+  gate: studioWorkflowProjectGate,
+  allLocations: projectLocationStore.all,
+})
+registerStudioWorkflowWindowIpcHandlers({
+  allLocations: projectLocationStore.all,
+  getWindow: getWin,
+  saveService: studioWorkflowMainSaveService,
 })
 
 const videoPipelineLogIpc = registerVideoPipelineLogIpcHandlers({

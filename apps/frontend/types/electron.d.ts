@@ -4,6 +4,7 @@
 import type { OpenExternalResult, UpdateCheckOptions, UpdateCheckResult } from "./update";
 import type { ModelTestRequest, ModelTestResult } from "../lib/ai/model-test";
 import type { TextCompletionRequest, TextCompletionResult } from "../lib/ai/text-completion";
+import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowReadResponse, StudioWorkflowWindowSaveQuery, StudioWorkflowWindowSaveRequest, StudioWorkflowWindowSaveResult } from "./studio-workflow-window";
 import type { ImageRequestPayload, ImageRequestResult } from "./api-image-request";
 import type {
   DiagnosticsLogClearResult,
@@ -276,6 +277,9 @@ declare global {
       getAbsolutePath: (localPath: string) => Promise<string | null>;
     };
     fileStorage?: {
+      readStudioWorkflowWindow?: (request: StudioWorkflowWindowReadRequest) => Promise<StudioWorkflowWindowReadResponse>;
+      saveStudioWorkflowWindow?: (request: StudioWorkflowWindowSaveRequest) => Promise<StudioWorkflowWindowSaveResult>;
+      queryStudioWorkflowWindowSave?: (request: StudioWorkflowWindowSaveQuery) => Promise<StudioWorkflowWindowSaveResult>;
       getItem: (key: string) => Promise<string | null>;
       setItem: (key: string, value: string) => Promise<boolean>;
       removeItem: (key: string) => Promise<boolean>;

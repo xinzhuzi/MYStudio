@@ -145,6 +145,51 @@ describe("buildStageNodePayload(v2 全量内容,照老 flow 画布)", () => {
     expect(remotionActions.find((a) => a.kind === "h3-stop")!.disabled).toBeUndefined(); // 常驻
   });
 
+  it("动作收纳标记与显示标签遵守第五期定值,种类次序不变", () => {
+    const byKey = (key: string) => payloads.find((payload) => payload.key === key)!;
+    expect(byKey("storyboard").actions).toMatchObject([
+      { kind: "generate-images", label: "一键生图" },
+      { kind: "generate-images-force", more: true },
+      { kind: "generate-images-stop", stop: true, replaces: "generate-images" },
+      { kind: "auto-bind-assets", more: true },
+      { kind: "chapter-pipeline-start", more: true },
+      { kind: "daoyan-import", more: true },
+    ]);
+    expect(byKey("remotionProduction").actions).toMatchObject([
+      { kind: "generate-videos", label: "生成视频草稿", more: true, title: "走另一条路,完成后要确认" },
+      { kind: "h3-start", label: "出片 · 草稿(480P)", group: "出片", noteKey: "480p" },
+      { kind: "h3-start", label: "出片 · 正式(960P)", group: "出片", noteKey: "960p" },
+      { kind: "h3-stop", label: "停止出片", stop: true, replaces: "h3-start" },
+      { kind: "h3-import-orphans", label: "导入已出的 H3 视频", more: true, title: "扫盘找还没挂到分镜上的 H3 视频,挂为候选" },
+      { kind: "h3-archive-backfill", label: "把媒体库里的 H3 视频挂回分镜", more: true },
+      { kind: "open-final-video", label: "预看成片" },
+    ]);
+    expect(byKey("workbench").actions).toEqual([
+      { kind: "rebuild-workbench-tracks", label: "重建视频轨道(旧工作台)", more: true },
+    ]);
+  });
+
+  it("只在相关节点落宿主明确给出的布尔信号,缺省不落键", () => {
+    const signalled = buildStageNodePayload({
+      novelChapters: [], scriptPlans: [], entityExtractions: [], storyboards: [],
+      flowData: flowData as never,
+    }, { liveSignals: { imageBatchRunning: true, h3VideoBatchRunning: false, audioRefDrive: true } });
+    expect(signalled.find((payload) => payload.key === "storyboard")).toMatchObject({ imageBatchRunning: true });
+    expect(signalled.find((payload) => payload.key === "remotionProduction")).toMatchObject({
+      h3VideoBatchRunning: false, audioRefDrive: true,
+    });
+    for (const payload of payloads) {
+      expect("imageBatchRunning" in payload).toBe(false);
+      expect("h3VideoBatchRunning" in payload).toBe(false);
+      expect("audioRefDrive" in payload).toBe(false);
+    }
+    for (const payload of signalled.filter((item) => !["storyboard", "remotionProduction"].includes(item.key))) {
+      expect("imageBatchRunning" in payload).toBe(false);
+      expect("h3VideoBatchRunning" in payload).toBe(false);
+      expect("audioRefDrive" in payload).toBe(false);
+    }
+  });
+
   it("面板迁移动作禁用语义随数据:零分镜时生图/重出/H3 发车全禁用(与面板原口径一致)", () => {
     const empty = buildStageNodePayload({
       novelChapters: [], scriptPlans: [], entityExtractions: [], storyboards: [],

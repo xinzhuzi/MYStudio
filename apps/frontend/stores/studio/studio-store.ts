@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import {
   createStudioWorkflowShardedStorage,
+  createStudioWorkflowWindowReadSource,
   loadStudioChapterWorkspace,
 } from "@/lib/storage/project-storage";
 import {
@@ -11,7 +12,7 @@ import {
 import type { StudioWorkflowReadSource } from "@/lib/storage/storage-project-sharded";
 import { toast } from "sonner";
 import { logEvent } from "@/lib/diagnostics/logger";
-import { mergeNovelChapterWithMirror, type NovelChapterMirror } from "@/lib/studio/novel";
+import { mergeNovelChapterWithMirror, parseNovelChapterMirror, type NovelChapterMirror } from "@/lib/studio/novel";
 import { useProjectStore } from "@/stores/project/project-store";
 import { createMaterialSliceActions } from "./material-slice";
 import { createRunTaskSliceActions } from "./run-task-slice";
@@ -107,6 +108,7 @@ const freshStudioState = (): StudioWorkflowState => JSON.parse(JSON.stringify(in
 let studioOriginalActions: StudioWorkflowActions;
 let studioReadSource: StudioWorkflowReadSource | null = null;
 let studioMemorySource: StudioWorkflowReadSource | null = null;
+const studioCanonicalConsumedSources = new WeakSet<StudioWorkflowReadSource>();
 let studioHydrationAttempt = 0;
 let studioMergedHydrationAttempt = 0;
 let studioMergeAdmission: { attempt: number; source: StudioWorkflowReadSource } | null = null;
@@ -177,10 +179,29 @@ export const useStudioStore = create<StudioWorkflowStore>()(
         // pid 缺失/读失败=fail-open 返回 null(loadNovelChapterMirror 内处理)。
         return loadNovelChapterMirrorForActiveProject(chapter);
       };
+      // 弱身份只表示正文延续，不保留正文；瘦身与同正文轻索引元数据更新可继承。
+      const chapterMirrorTokens = new WeakMap<NovelChapter, object>();
       // 每次调用独立捕获来源；同步订阅者可在任意 set 后切项目或开启新读代。
       const createSourceGuardedNovelSlice = (source: StudioWorkflowReadSource) => {
         const guardedSet: Parameters<typeof createNovelSliceActions>[0] = (update) => {
-          if (isCurrentStudioSource(source)) set(update);
+          if (!isCurrentStudioSource(source)) return;
+          set((state) => {
+            const patch = typeof update === "function" ? update(state) : update;
+            // 必须在同步订阅通知前登记，内层重入不能被外层返回后的登记反盖。
+            for (const chapter of patch.novelChapters ?? []) {
+              if (chapterMirrorTokens.has(chapter)) continue;
+              const previous = state.novelChapters.find((item) => item.id === chapter.id && item.index === chapter.index);
+              // 仅函数更新可延续已有轻索引正文；重新导入的完整对象始终是新正文身份。
+              const continuesSlimBody = typeof update === "function" && previous
+                && typeof previous.sourceText !== "string" && typeof chapter.sourceText !== "string"
+                && (chapter.sourceId ?? chapter.id) === (previous.sourceId ?? previous.id)
+                && (chapter.revision ?? 1) === (previous.revision ?? 1)
+                && chapter.title === previous.title && chapter.volume === previous.volume;
+              const token = continuesSlimBody ? chapterMirrorTokens.get(previous) : undefined;
+              chapterMirrorTokens.set(chapter, token ?? {});
+            }
+            return patch;
+          });
         };
         const guardedGet: Parameters<typeof createNovelSliceActions>[1] = () => ({
           ...get(),
@@ -192,13 +213,28 @@ export const useStudioStore = create<StudioWorkflowStore>()(
         });
         const guardedMirrors: Parameters<typeof createNovelSliceActions>[2] = {
           syncNovelChapterMirrors: (chapters) => {
-            if (isCurrentStudioSource(source)) novelMirrors.syncNovelChapterMirrors(chapters);
+            for (const chapter of chapters) {
+              if (!isCurrentStudioSource(source)) return;
+              const current = get().novelChapters.find((item) => item.index === chapter.index && item.id === chapter.id);
+              const token = chapterMirrorTokens.get(chapter);
+              if (!current || !token || chapterMirrorTokens.get(current) !== token) continue;
+              // 每次 sink 都可能同步重入；不能先过滤整批再交给内部循环。
+              // 正文沿已证明的身份保留，事件/来源等元数据必须取当前轻索引（含显式清空）。
+              const mirrorChapter = typeof current.sourceText === "string"
+                ? current : { ...current, sourceText: chapter.sourceText };
+              novelMirrors.syncNovelChapterMirrors([mirrorChapter]);
+            }
           },
           removeNovelChapterMirrors: (chapters) => {
-            if (isCurrentStudioSource(source)) novelMirrors.removeNovelChapterMirrors(chapters);
+            for (const chapter of chapters) {
+              if (!isCurrentStudioSource(source)) return;
+              // 镜像文件按 index 命名；不同 id 恢复同一物理路径也不得删除。
+              if (get().novelChapters.some((item) => item.index === chapter.index)) continue;
+              novelMirrors.removeNovelChapterMirrors([chapter]);
+            }
           },
           syncSourceBibleMirror: (text) => {
-            if (isCurrentStudioSource(source)) novelMirrors.syncSourceBibleMirror(text);
+            if (isCurrentStudioSource(source) && get().sourceBible === text) novelMirrors.syncSourceBibleMirror(text);
           },
         };
         return createNovelSliceActions(guardedSet, guardedGet, guardedMirrors, loadChapterMirror);
@@ -235,7 +271,10 @@ export const useStudioStore = create<StudioWorkflowStore>()(
           novelChapters: novelChapters.map((chapter) => {
             if (chapter.id === activeChapterId || typeof chapter.sourceText !== "string") return chapter;
             const { sourceText: _dropped, ...rest } = chapter;
-            return rest as NovelChapter;
+            const slim = rest as NovelChapter;
+            const token = chapterMirrorTokens.get(chapter);
+            if (token) chapterMirrorTokens.set(slim, token);
+            return slim;
           }),
         });
         return true;
@@ -243,7 +282,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
 
       // 切章：装载目标章工作区（该章分片+shared 桶），保留无章归属条目，前章数据已被各次 set() 落盘
       switchChapter: async (chapterId) => {
-        const source = currentStudioSource();
+        let source = currentStudioSource();
         if (!source) return;
         const pid = source.projectId;
         const current = get();
@@ -278,7 +317,8 @@ export const useStudioStore = create<StudioWorkflowStore>()(
         // 失败/无分片静默跳过(该节实发链本有非空守卫,缺失=不注入)。前章条目下次切章按
         // episodeId 归属照常逐出;保存按条目 episodeId 归前章分片,无错写风险(F9)。
         let previousLoaded: Awaited<ReturnType<typeof loadStudioChapterWorkspace>> = null;
-        if (pid) {
+        // A sampled packet already carries the real predecessor; legacy alone rereads.
+        if (pid && !loaded?.windowRead) {
           const targetIndex = current.novelChapters.findIndex((chapter) => chapter.id === chapterId);
           const previousChapter = targetIndex > 0 ? current.novelChapters[targetIndex - 1] : undefined;
           if (previousChapter) {
@@ -296,7 +336,10 @@ export const useStudioStore = create<StudioWorkflowStore>()(
         // =null（fail-open，只按装载到的分片走）。
         let switchMirror: NovelChapterMirror | null = null;
         const switchTarget = current.novelChapters.find((chapter) => chapter.id === chapterId);
-        if (pid && switchTarget) {
+        if (loaded?.windowRead) {
+          const raw = loaded.windowRead.canonical?.raw;
+          switchMirror = typeof raw === "string" ? parseNovelChapterMirror(raw) : null;
+        } else if (pid && switchTarget) {
           switchMirror = await loadNovelChapterMirrorForActiveProject(switchTarget);
         }
         // await 期间又有切章发起:本次装载已过期,不得回写(目标章+前章装载段+镜像读取段均受此守卫)
@@ -309,7 +352,8 @@ export const useStudioStore = create<StudioWorkflowStore>()(
         const latestAttributionContext = buildAttributionContextFromState(
           latest as unknown as Record<string, unknown>,
         );
-        const previousAgentWorkData = previousLoaded?.domains.agentWorkData;
+        const previousAgentWorkData = loaded?.windowRead
+          ? loaded.windowRead.previousAgentWorkData : previousLoaded?.domains.agentWorkData;
         const activeChapter = (loaded?.novelChapter as NovelChapter | undefined)
           ?? latest.novelChapters.find((chapter) => chapter.id === chapterId);
         if (!activeChapter) return;
@@ -388,7 +432,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
           });
           return [...shared, ...loadedItems, ...midLoadTargetWrites];
         };
-        set({
+        const windowPatch = {
           activeChapterId: chapterId,
           novelChapters: latest.novelChapters.map((chapter) => (
             chapter.id === chapterId
@@ -410,7 +454,21 @@ export const useStudioStore = create<StudioWorkflowStore>()(
             ...(Array.isArray(previousAgentWorkData) ? previousAgentWorkData : []),
           ] as AgentWorkData[],
           imageWorkflows: mergeWindow("imageWorkflows", loaded?.domains.imageWorkflows) as ImageWorkflowGraph[],
-        });
+        };
+        if (switchSeq !== studioChapterSwitchSeq || !isCurrentStudioSource(source)) return;
+        if (loaded?.windowRead) {
+          // Construct before minting: native replacement commits this reference
+          // before notifying subscribers, so a thrown/reentrant subscriber must
+          // not relabel the installed window. Persistence sees the same new source.
+          const nextWindow: StudioWorkflowStore = { ...get(), ...windowPatch };
+          source = createStudioWorkflowWindowReadSource(loaded.windowRead);
+          cancelPostHydrationResave();
+          studioReadSource = source;
+          studioMemorySource = source;
+          set(nextWindow, true);
+        } else {
+          set(windowPatch);
+        }
         if (isCurrentStudioSource(source)) get().rebuildTracks();
         } finally {
           // R1：装载结束（完成/失败/过期早退）清装载中标志——竞速下仅最新一次装载清位
@@ -867,6 +925,27 @@ export const useStudioStore = create<StudioWorkflowStore>()(
           chapterSwitchLoading: false,
           ...studioOriginalActions,
         };
+        const canonical = source.windowRead?.canonical;
+        if (canonical && canonical.chapterId === merged.activeChapterId) {
+          const activeChapter = merged.novelChapters.find((chapter) => chapter.id === canonical.chapterId);
+          if (activeChapter) {
+            const mirror = canonical.raw === null ? null : parseNovelChapterMirror(canonical.raw);
+            if (mirror) {
+              const aligned = mergeNovelChapterWithMirror(activeChapter, mirror, "file-wins");
+              if (aligned.changed) {
+                merged.novelChapters = merged.novelChapters.map((chapter) => (
+                  chapter.id === canonical.chapterId ? aligned.chapter : chapter
+                ));
+                void logEvent({
+                  level: "warn", category: "storage", operationId: "chapterTextReconciled",
+                  message: "启动对齐：激活章正文与正文文件不一致，已按正文文件回填",
+                  context: { chapterId: canonical.chapterId, changedFields: aligned.changedFields },
+                });
+              }
+            }
+            studioCanonicalConsumedSources.add(source);
+          }
+        }
         // 构造失败时 Zustand 尚未替换内存，来源也必须保留在上一已合并项目。
         studioMemorySource = source;
         studioMergedHydrationAttempt = admission.attempt;
@@ -890,7 +969,9 @@ export const useStudioStore = create<StudioWorkflowStore>()(
         // 1127 启动对齐（design §1.1 入口 1）：回调末尾一律对激活章做一次正文文件
         // 对齐——常态水合（activeChapterId 随 partialize 持久化）与 legacy 锚定两路
         // 都覆盖（R5/AC7）；无激活章时 action 自身安全早退，零副作用。
-        if (isCurrentStudioSource(source)) void useStudioStore.getState().reconcileActiveChapterText();
+        if (isCurrentStudioSource(source) && !studioCanonicalConsumedSources.has(source)) {
+          void useStudioStore.getState().reconcileActiveChapterText();
+        }
         };
       },
     },

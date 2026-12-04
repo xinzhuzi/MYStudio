@@ -21,6 +21,7 @@ import {
   storyboardPanelStageActions,
   workbenchStageActions,
   type PipelineStageKey,
+  type StageLiveSignals,
   type StageNodePayload,
   type WorkbenchPlatformCell,
 } from "@/lib/comfyui/storyboard/storyboard-pipeline-comfy";
@@ -88,6 +89,7 @@ export function mapProductionFlowNodesToStagePayloads(
     storyboards?: StoryboardItem[];
     state?: ReturnType<typeof useStudioStore.getState>;
     episodeId?: string;
+    liveSignals?: StageLiveSignals;
   },
 ): StageNodePayload[] {
   const byKey = new Map(nodes.map((node) => [node.id as PipelineStageKey, node]));
@@ -154,6 +156,12 @@ export function mapProductionFlowNodesToStagePayloads(
       // 节点带 statusText(警示态具体口径)优先;缺省回落 STATUS_TEXT 默认表
       statusText: node.statusText ?? STATUS_TEXT[node.status as StageNodePayload["status"]] ?? node.status,
       metrics: node.metrics.map(String),
+      ...(key === "storyboard" && typeof options?.liveSignals?.imageBatchRunning === "boolean"
+        ? { imageBatchRunning: options.liveSignals.imageBatchRunning } : {}),
+      ...(key === "remotionProduction" && typeof options?.liveSignals?.h3VideoBatchRunning === "boolean"
+        ? { h3VideoBatchRunning: options.liveSignals.h3VideoBatchRunning } : {}),
+      ...(key === "remotionProduction" && typeof options?.liveSignals?.audioRefDrive === "boolean"
+        ? { audioRefDrive: options.liveSignals.audioRefDrive } : {}),
       ...(node.previewTitle ? { previewTitle: node.previewTitle } : {}),
       ...(node.previewLines?.length ? { previewLines: wrapLines(node.previewLines) } : {}),
       ...(DOC_TEXT_KEYS.has(key)

@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   rm: vi.fn(async () => undefined),
 }));
 
+vi.mock("../trusted-sender", () => ({ isTrustedSenderFrame: () => true }));
+
 vi.mock("electron", () => ({
   ipcMain: {
     handle: vi.fn((channel: string, handler: (...args: unknown[]) => unknown) => {
@@ -241,6 +243,40 @@ describe("registerProjectFileIpcHandlers", () => {
     expect(mocks.renameSync).toHaveBeenCalledTimes(1);
     expect(mocks.unlink).not.toHaveBeenCalled();
     expect(mocks.rm).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["project-file-write-text", "_p/protected/studio-workflow/manifest.json", "{}"],
+    ["project-file-remove-text", "_p/protected/studio-workflow-store.json", undefined],
+    ["project-file-write-binary", { projectId: "protected", relativePath: "store/studio-workflow/manifest.json", bytes: new Uint8Array([1]) }, undefined],
+    ["project-file-save-image", { projectId: "protected", relativePath: "studio-workflow/core.json", source: "image" }, undefined],
+    ["project-file-delete", { projectId: "protected", relativePath: "studio-workflow-store.json" }, undefined],
+    ["project-file-move", { projectId: "protected", fromRelative: "notes", toRelative: "store" }, undefined],
+    ["project-file-move", { projectId: "protected", fromRelative: "studio-workflow", toRelative: "notes" }, undefined],
+  ])("fences protected %s before target resolution or image-source access", async (channel, payload, value) => {
+    const getDataDir = vi.fn(() => { throw new Error("resolver side effect"); });
+    const frame = { url: "file:///application/renderer/index.html" };
+    const sender = { mainFrame: frame, isDestroyed: () => false, getURL: () => frame.url };
+    const window = { webContents: sender, isDestroyed: () => false };
+    const event = { sender, senderFrame: frame };
+
+    const readImageSource = vi.fn(async () => ({ buffer: Buffer.from("source"), mimeType: "image/png" }));
+    registerProjectFileIpcHandlers({
+      getDataDir, getAssetsRoot: () => "/assets", readImageSource, getMimeType: () => "image/png",
+      studioWorkflowProjectGate: { isProtected: (id: string) => id === "protected" },
+      getWindow: () => window,
+    } as unknown as Parameters<typeof registerProjectFileIpcHandlers>[0]);
+    await expect(mocks.handlers.get(channel as string)!(event, payload, value)).resolves.toMatchObject({ success: false });
+    expect(getDataDir).not.toHaveBeenCalled();
+    expect(readImageSource).not.toHaveBeenCalled();
+    expect(mocks.writeFile).not.toHaveBeenCalled();
+    expect(mocks.renameSync).not.toHaveBeenCalled();
+    expect(mocks.rm).not.toHaveBeenCalled();
+    expect(mocks.unlink).not.toHaveBeenCalled();
+    registerProjectFileIpcHandlers({
+      getDataDir: () => "/data", getAssetsRoot: () => "/assets",
+      readImageSource: async () => ({ buffer: Buffer.from("source"), mimeType: "image/png" }), getMimeType: () => "image/png",
+    });
   });
 });
 

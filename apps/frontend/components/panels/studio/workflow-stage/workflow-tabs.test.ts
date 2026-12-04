@@ -109,8 +109,8 @@ describe("studio workflow tabs", () => {
     expect(indexSource).toContain("viewModel.chapterAutoVideoStatus?.finalPath");
     expect(pipelineSource).toContain('kind: "generate-videos"');
     expect(pipelineSource).toContain('kind: "open-final-video"');
-    expect(pipelineSource).toContain("一键生成所有视频");
-    expect(pipelineSource).toContain("打开预看成片");
+    expect(pipelineSource).toContain("生成视频草稿");
+    expect(pipelineSource).toContain("预看成片");
     expect(hookSource).toContain("runChapterAutoVideo");
     expect(hookSource).toContain("runStoryboardTtsGeneration");
     expect(hookSource).toContain("buildRemotionShotPlans");

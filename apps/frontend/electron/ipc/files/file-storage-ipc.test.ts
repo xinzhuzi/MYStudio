@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   writeFileSync: vi.fn(),
 }));
 
+vi.mock("../trusted-sender", () => ({ isTrustedSenderFrame: () => true }));
+
 vi.mock("electron", () => ({
   ipcMain: {
     handle: vi.fn((channel: string, handler: (...args: unknown[]) => unknown) => {
@@ -161,5 +163,34 @@ describe("registerFileStorageIpcHandlers", () => {
       }),
     ]);
     expect(order).toEqual(["first-start", "first-end", "second"]);
+  });
+
+  it.each([
+    ["file-storage-set", "_p/protected/studio-workflow/manifest", "{}"],
+    ["file-storage-remove", "_p/protected/store/studio-workflow/manifest", undefined],
+    ["file-storage-rename", "_p/protected/notes", "_p/protected/studio-workflow-store"],
+    ["file-storage-rename", "_p/protected/studio-workflow/manifest", "_p/protected/notes"],
+    ["file-storage-remove-dir", "_p/protected/store", undefined],
+    ["file-storage-remove-dir", "_p/protected", undefined],
+  ])("fences protected %s before resolving %s", async (channel, key, value) => {
+    const getDataDir = vi.fn(() => { throw new Error("resolver side effect"); });
+    const frame = { url: "file:///application/renderer/index.html" };
+    const sender = { mainFrame: frame, isDestroyed: () => false, getURL: () => frame.url };
+    const window = { webContents: sender, isDestroyed: () => false };
+    const event = { sender, senderFrame: frame };
+
+    const gate = { isProtected: (id: string) => id === "protected" };
+    registerFileStorageIpcHandlers({
+      getDataDir,
+      studioWorkflowProjectGate: gate,
+      getWindow: () => window,
+    } as unknown as Parameters<typeof registerFileStorageIpcHandlers>[0]);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(mocks.handlers.get(channel!)!(event, key, value)).resolves.toBe(false);
+    expect(getDataDir).not.toHaveBeenCalled();
+    expect(mocks.mkdirSync).not.toHaveBeenCalled();
+    expect(mocks.writeFileSync).not.toHaveBeenCalled();
+    expect(mocks.renameSync).not.toHaveBeenCalled();
+    expect(mocks.removeDirectory).not.toHaveBeenCalled();
   });
 });

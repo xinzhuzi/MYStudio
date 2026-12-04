@@ -72,6 +72,8 @@ export function StudioView() {
   // 1130 音频参考驱动开关(单镜音频参考物料 T4):缺省关=现行为零变;开启后出视频
   // 逐镜按分镜表自动配置配音物料(张嘴镜喂 AudioLock 声线克隆,画外镜走 mixed 档)。
   const [h3AudioRefDrive, setH3AudioRefDrive] = useState(false);
+  const liveSignals = { imageBatchRunning: storyboardBatch.state.running,
+    h3VideoBatchRunning: storyboardH3VideoBatch.state.running, audioRefDrive: h3AudioRefDrive };
   // 导演台 p3 视频导入(1115 实弹 FR,App 侧):引擎 /my_daoyan/chapter_videos 清单
   // →逐镜下载 exports/{章}/{镜}/daoyan-p3.mp4 →候选先落(1201 候选门:登记待审
   // 候选+机检,在役零写,人审通过才提升);
@@ -529,7 +531,7 @@ export function StudioView() {
                     warning),信息不丢;组件本体已删(ChapterAcceptanceBanner)。 */}
                 {/* 09-10 用户裁定:进入工作流阶段即展示本章分镜总览(分镜内容优先);
                     09-11 补裁定:漫影侧栏按模块分内容,工作流模块默认「分镜」页签 */}
-                <ComfyCanvasSwap autoOpenOverview myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} h3AudioRefDrive={h3AudioRefDrive} onExitCanvas={exitCanvasStage} />
+                <ComfyCanvasSwap autoOpenOverview myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} liveSignals={liveSignals} h3AudioRefDrive={h3AudioRefDrive} onExitCanvas={exitCanvasStage} />
               </div>
             </TabsContent>
 
@@ -538,7 +540,7 @@ export function StudioView() {
               className="m-0 min-h-0 flex-1"
             >
               {/* 分镜画布(资产/单镜图编辑)=分镜生产语境,漫影侧栏默认「分镜」页签 */}
-              <ComfyCanvasSwap myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} h3AudioRefDrive={h3AudioRefDrive} onExitCanvas={exitCanvasStage} />
+              <ComfyCanvasSwap myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} liveSignals={liveSignals} h3AudioRefDrive={h3AudioRefDrive} onExitCanvas={exitCanvasStage} />
             </TabsContent>
 
             <TabsContent value="workbench" className="m-0">

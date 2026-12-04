@@ -66,15 +66,16 @@ export async function bridgeFetch(url, init = {}) {
 /** 由按钮反查宿主节点(refreshBodyScroll 同款查找法:button→el→node 兜底) */
 function resolveOriginNode(button) {
   if (!button) return null;
+  if (button.__myOriginNode) return button.__myOriginNode;
   for (const node of (window.app?.canvas?.graph?._nodes || [])) {
     if (node?.__myDomBody?.el?.contains?.(button)) return node;
   }
   return null;
 }
 
-/** 动作中文名(气泡文案):按钮 title > 节点载荷 actions 同 kind 标签 > kind */
+/** 动作中文名(气泡文案):按钮 label > title > 节点载荷标签 > kind */
 function actionLabel(button, originNode, kind) {
-  const fromButton = String(button?.title || "").replace(" ⭐", "").trim();
+  const fromButton = String(button?.dataset?.label || button?.title || "").replace(" ⭐", "").trim();
   if (fromButton) return fromButton;
   const actions = originNode?.properties?.myStage?.actions
     || originNode?.properties?.manyingStage?.actions || [];

@@ -188,6 +188,9 @@ studio-visual-manual-list
 studio-visual-manual-read
 studio-visual-manual-write
 studio-visual-manual-write-images
+studio-workflow-read-window
+studio-workflow-save-status
+studio-workflow-save-window
 subtitleFonts:delete
 subtitleFonts:import
 subtitleFonts:list
@@ -294,6 +297,19 @@ const electronRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const AITOEARN_VENDOR_ROOT = path.resolve(electronRoot, "aitoearn", "vendor");
 
 describe("Electron IPC contract", () => {
+  it("registers workflow window reads with the authoritative locations and main window", () => {
+    const mainSource = fs.readFileSync(path.join(electronRoot, "main", "main.ts"), "utf8");
+    expect(mainSource).toContain("import {registerStudioWorkflowWindowIpcHandlers} from '../ipc/files/studio-workflow-window-ipc'");
+    expect(mainSource).toMatch(/registerStudioWorkflowWindowIpcHandlers\(\{\s*allLocations: projectLocationStore\.all,\s*getWindow: getWin,\s*saveService: studioWorkflowMainSaveService,\s*\}\)/);
+    expect(mainSource).toContain('import {studioWorkflowProjectGate} from "./main-ipc-bootstrap"');
+    expect(mainSource).toMatch(/createStudioWorkflowMainSaveService\(\{\s*gate: studioWorkflowProjectGate,\s*allLocations: projectLocationStore\.all,/);
+    const bootstrap = fs.readFileSync(path.join(electronRoot, "main", "main-ipc-bootstrap.ts"), "utf8");
+    expect(bootstrap).toContain("export const studioWorkflowProjectGate = createStudioWorkflowProjectGate(projectLocationStore.all)");
+    expect(bootstrap).toMatch(/registerProjectFileIpcHandlers\(\{[^}]*studioWorkflowProjectGate,\s*getWindow: getWin,/);
+    expect(mainSource).toMatch(/registerStorageMediaIpcHandlers\(\{[^}]*studioWorkflowProjectGate,\s*getWindow: getWin,/);
+    expect(mainSource).not.toContain("createStudioWorkflowProjectGate(");
+  });
+
   it("registers the established channel list exactly once", () => {
     const channels = listTypeScriptFiles(electronRoot).flatMap((filePath) => {
       const source = fs.readFileSync(filePath, "utf8");
@@ -312,6 +328,12 @@ describe("Electron IPC contract", () => {
     const preloadSource = fs.readFileSync(path.join(electronRoot, "preload", "preload.ts"), "utf8")
       + fs.readFileSync(path.join(electronRoot, "preload", "preload-runtime.ts"), "utf8");
     const invokeChannels = listIpcCallChannels(preloadSource, "ipcRenderer.invoke");
+    {
+      const a=[...new Set(EXPECTED_CHANNELS)];
+      const b=[...new Set(handlerChannels)];
+      expect(a.filter(c=>!b.includes(c))).toEqual([]);
+      expect(b.filter(c=>!a.includes(c))).toEqual([]);
+    }
     const handlerOnlyChannels = [...new Set(handlerChannels)]
       .filter((channel) => !new Set(invokeChannels).has(channel))
       .sort();

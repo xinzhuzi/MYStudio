@@ -77,7 +77,22 @@ describe("mapProductionFlowNodesToStagePayloads(1121 修复:生产路径动作�
     const remotion = mapProductionFlowNodesToStagePayloads(sevenNodes())
       .find((p) => p.key === "remotionProduction")!;
     expect(remotion.actions!.some((a) => a.kind === "enqueue-remotion-shots")).toBe(false);
-    expect(remotion.actions![0]).toMatchObject({ kind: "generate-videos", label: "一键生成所有视频" });
+    expect(remotion.actions![0]).toMatchObject({ kind: "generate-videos", label: "生成视频草稿" });
+  });
+
+  it("运行信号只落相关节点,缺省不落键", () => {
+    const signals = { imageBatchRunning: true, h3VideoBatchRunning: false, audioRefDrive: true };
+    const payloads = mapProductionFlowNodesToStagePayloads(sevenNodes(), { liveSignals: signals });
+    expect(payloads.find((p) => p.key === "storyboard")).toMatchObject({ imageBatchRunning: true });
+    expect(payloads.find((p) => p.key === "remotionProduction")).toMatchObject({
+      h3VideoBatchRunning: false, audioRefDrive: true,
+    });
+    for (const payload of mapProductionFlowNodesToStagePayloads(sevenNodes())) {
+      for (const key of Object.keys(signals)) expect(key in payload).toBe(false);
+    }
+    for (const payload of payloads.filter((p) => !["storyboard", "remotionProduction"].includes(p.key))) {
+      for (const key of Object.keys(signals)) expect(key in payload).toBe(false);
+    }
   });
 
   it("bug4:逐镜载荷带 id(remotionShots[].shotId → shots[].id),单镜 H3 直达钮可达", () => {

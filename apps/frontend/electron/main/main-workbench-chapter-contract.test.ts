@@ -332,6 +332,6 @@ describe("AC-P3⑤ 唯一写入口(源码契约钉)", () => {
     const exportSrc = readFileSync(path.join(HERE, "main-workbench-export.ts"), "utf8");
     expect(exportSrc).not.toContain("/editing`");
     expect(exportSrc).not.toContain("withFileStorageMutationLock");
-    expect(exportSrc).toContain("writeStudioWorkflowStore(");
+    expect(exportSrc).toContain("mutateStudioWorkflowStore(");
   });
 });

@@ -29,7 +29,7 @@ import {
   subscribeRemoteEngineChanged,
 } from "@/lib/studio/engine-line/resolve-engine-base-url";
 import { invalidateOverviewSyncForEngineStart, syncStoryboardOverviewToLibrary } from "@/lib/comfyui/storyboard/storyboard-overview-sync";
-import { buildStageNodePayloadFromState } from "@/lib/comfyui/storyboard/storyboard-pipeline-comfy";
+import { buildStageNodePayloadFromState, type StageLiveSignals } from "@/lib/comfyui/storyboard/storyboard-pipeline-comfy";
 import { storyboardImageHumanApproved } from "@/lib/studio/storyboard-image-review-gate";
 import { mapProductionFlowNodesToStagePayloads } from "./stage-payload-map";
 import type { ProductionFlowNodeModel } from "../../studio/workflow-node-model-schema";
@@ -130,6 +130,7 @@ export interface ComfyCanvasStudioProps {
   };
   /** 老画布节点模型(viewModel.productionFlowNodes;v4 内容全量喂入) */
   stageFlowNodes?: ProductionFlowNodeModel[];
+  liveSignals?: StageLiveSignals;
   /**
    * 1125 章验收横幅联动:画布就绪态(running)上抛宿主——引擎不可达空态时
    * 宿主隐藏横幅,防无上下文的孤儿浮条。仅值变更时回调(宿主 setState 同值
@@ -141,7 +142,7 @@ export interface ComfyCanvasStudioProps {
   h3AudioRefDrive?: boolean;
 }
 
-export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarActions, stageFlowNodes, onCanvasRunningChange, h3AudioRefDrive = false }: ComfyCanvasStudioProps = {}) {
+export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarActions, stageFlowNodes, liveSignals, onCanvasRunningChange, h3AudioRefDrive = false }: ComfyCanvasStudioProps = {}) {
   const webviewRef = useRef<WebviewElement | null>(null);
   // 1105 D3 走查 UX 补:webview 冷载(远端 20-30s)此前全程无反馈=白屏假死。
   // 覆盖层随 did-start-loading 出,ComfyUI 根节点探针确认 UI 真渲染后撤;
@@ -150,8 +151,9 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
   // attach 闭包在首次挂载时固化(防重监听),prop 走 ref 保持读取新鲜值
   const autoOpenRef = useRef(autoOpenOverview);
   autoOpenRef.current = autoOpenOverview;
-  const stageFlowNodesRef = useRef(stageFlowNodes);
+  const stageFlowNodesRef = useRef<{ current: ProductionFlowNodeModel[] | undefined; liveSignals?: StageLiveSignals }>({ current: stageFlowNodes, liveSignals }).current;
   stageFlowNodesRef.current = stageFlowNodes;
+  stageFlowNodesRef.liveSignals = liveSignals;
   // dom-ready 不在 React 合成事件类型表里 → ref 回调挂原生监听(幂等防重)。
   // ⚠不可挂载即调:attach 前调 insertCSS 是同步 throw(Electron 实弹 21:31 白屏:
   // "must be attached...before this method"),事件期调用则安全;双事件兜底
@@ -393,8 +395,8 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           buildPayloads: () => {
             const flowNodes = stageFlowNodesRef.current;
             return flowNodes && flowNodes.length > 0
-              ? mapProductionFlowNodesToStagePayloads(flowNodes)
-              : buildStageNodePayloadFromState(useStudioStore.getState());
+              ? mapProductionFlowNodesToStagePayloads(flowNodes, { liveSignals: stageFlowNodesRef.liveSignals })
+              : buildStageNodePayloadFromState(useStudioStore.getState(), { liveSignals: stageFlowNodesRef.liveSignals });
           },
         })
           .then((synced) => {
@@ -419,7 +421,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [client, hasBridge, consumeSidebarActions]);
+  }, [client, hasBridge, consumeSidebarActions, stageFlowNodesRef]);
 
   // 1203 预看成片「再开耗时」:动作消费拆出上面的 5 秒 tick(此前排在其末腿,点击入队后要等下一拍才派发=0–5s),改 500ms 快轮询;在途锁(上一拍没结清就跳拍、不排 Promise)与身份闩语义照 tick 原样,见 startSidebarActionPolling。上方 tick 依赖表保留 consumeSidebarActions(myScope 翻转时照旧重起拍,零行为变化)。
   useEffect(() => {
@@ -562,13 +564,13 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
         buildPayloads: () => {
           const flowNodes = stageFlowNodesRef.current;
           return flowNodes && flowNodes.length > 0
-            ? mapProductionFlowNodesToStagePayloads(flowNodes)
-            : buildStageNodePayloadFromState(useStudioStore.getState());
+            ? mapProductionFlowNodesToStagePayloads(flowNodes, { liveSignals: stageFlowNodesRef.liveSignals })
+            : buildStageNodePayloadFromState(useStudioStore.getState(), { liveSignals: stageFlowNodesRef.liveSignals });
         },
       }).catch(() => undefined);
     }
     prevRunningRef.current = running;
-  }, [running]);
+  }, [running, stageFlowNodesRef]);
 
   // 09-29 用户令「打开 ComfyUI 视图即确保引擎就绪」:进画布(两路挂载链任一:
   // 大模型沉浸视图 / 分镜制作画布)且引擎已装就绪未跑时,静默后台拉起引擎。

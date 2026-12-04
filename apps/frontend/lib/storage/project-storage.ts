@@ -5,6 +5,8 @@ import { useProjectStore } from "@/stores/project/project-store";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
 import { STUDIO_WORKFLOW_SHARD_DIR, buildAttributionContextFromState, chapterKeyOfDomainItem, isFullNovelChapter, mergeStudioWorkflowShards, parseStudioWorkflowShardManifest } from "./studio-workflow-shards";
 import { MergeFn, SplitFn } from "./storage-project-sharded";
+import { readStudioWorkflowWindowFromMain } from "./studio-workflow-window-bridge";
+import type { StudioWorkflowWindowReadResponse } from "@/types/studio-workflow-window";
 
 
 export function isSafeProjectId(value: unknown): value is string {
@@ -308,8 +310,19 @@ export type ProjectFilesTextBridge = {
 export async function loadStudioChapterWorkspace(
   pid: string,
   chapterId: string,
-): Promise<{ novelChapter: unknown; domains: Record<string, unknown[]> } | null> {
+): Promise<{ novelChapter: unknown; domains: Record<string, unknown[]>; windowRead?: StudioWorkflowWindowReadResponse } | null> {
   if (!isSafeProjectId(pid)) return null;
+  const windowRead = await readStudioWorkflowWindowFromMain(pid, chapterId);
+  if (windowRead !== undefined) {
+    if (windowRead.value === null) throw new Error(`studio-workflow 主进程窗口无目标章节: ${chapterId}`);
+    // The bridge has validated the envelope and its exact target/canonical identity.
+    const envelope = JSON.parse(windowRead.value) as { state: Record<string, unknown> };
+    const novelChapter = (envelope.state.novelChapters as unknown[]).find((entry) => (
+      entry !== null && typeof entry === 'object' && (entry as Record<string, unknown>).id === chapterId
+    ));
+    if (!novelChapter) throw new Error(`studio-workflow 主进程窗口无目标章节: ${chapterId}`);
+    return { novelChapter, domains: envelope.state as Record<string, unknown[]>, windowRead };
+  }
   const prefix = `_p/${pid}/${STUDIO_WORKFLOW_SHARD_DIR}`;
   const manifestRaw = await fileStorage.getItem(`${prefix}/manifest`);
   if (!manifestRaw) return null;
@@ -320,7 +333,9 @@ export async function loadStudioChapterWorkspace(
   const contents: string[] = [];
   for (const shardName of [...chapterShards, ...sharedShards]) {
     const raw = await fileStorage.getItem(`${prefix}/${shardName.replace(/\.json$/, "")}`);
-    if (typeof raw !== 'string') continue;
+    if (typeof raw !== 'string') {
+      throw new Error(`studio-workflow 登记分片缺失: ${shardName}`);
+    }
     contents.push(raw);
   }
   if (contents.length === 0) return null;
@@ -341,4 +356,4 @@ export { isFullNovelChapter };
 
 export type { MergeFn, SplitFn } from "./storage-project-sharded";
 export { __resetModuleStorageWriteLockForTests } from "./storage-project-sharded";
-export { createStudioWorkflowShardedStorage, ensureBackupsReadme, ensureProjectRootReadme, ensureReadmeMatches, ensureStudioWorkflowReadme } from "./storage-project-sharded";
+export { createStudioWorkflowShardedStorage, createStudioWorkflowWindowReadSource, ensureBackupsReadme, ensureProjectRootReadme, ensureReadmeMatches, ensureStudioWorkflowReadme } from "./storage-project-sharded";

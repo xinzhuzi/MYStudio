@@ -9,6 +9,7 @@ import type { ImageRequestPayload, ImageRequestResult } from '../../types/api-im
 import type { DiagnosticsLogEntryInput, DiagnosticsLogQuery } from '../../types/diagnostics'
 import type { StudioVisualManualCreatePayload, StudioVisualManualImagesWritePayload, StudioVisualManualWritePayload } from '../../types/studio-visual-manual'
 import type { UpdateCheckOptions } from '../../types/update'
+import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowReadResponse, StudioWorkflowWindowSaveQuery, StudioWorkflowWindowSaveRequest, StudioWorkflowWindowSaveResult } from '../../types/studio-workflow-window'
 import { QUIT_HOLD_STATE_IPC, type QuitHoldState } from '../main/quit-guard'
 
 contextBridge.exposeInMainWorld('quitHold', {
@@ -57,6 +58,9 @@ contextBridge.exposeInMainWorld('imageStorage', {
 
 // File storage API for app data (unlimited size)
 contextBridge.exposeInMainWorld('fileStorage', {
+  readStudioWorkflowWindow: (request: StudioWorkflowWindowReadRequest): Promise<StudioWorkflowWindowReadResponse> => ipcRenderer.invoke('studio-workflow-read-window', request),
+  saveStudioWorkflowWindow: (request: StudioWorkflowWindowSaveRequest): Promise<StudioWorkflowWindowSaveResult> => ipcRenderer.invoke('studio-workflow-save-window', request),
+  queryStudioWorkflowWindowSave: (request: StudioWorkflowWindowSaveQuery): Promise<StudioWorkflowWindowSaveResult> => ipcRenderer.invoke('studio-workflow-save-status', request),
   getItem: (key: string) => ipcRenderer.invoke('file-storage-get', key),
   setItem: (key: string, value: string) => ipcRenderer.invoke('file-storage-set', key, value),
   removeItem: (key: string) => ipcRenderer.invoke('file-storage-remove', key),

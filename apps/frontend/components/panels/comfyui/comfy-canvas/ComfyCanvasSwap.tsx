@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ComfyCanvasStudio } from "./ComfyCanvasStudio";
+import type { StageLiveSignals } from "@/lib/comfyui/storyboard/storyboard-pipeline-comfy";
 
 /** 返回钮的防闪延时(毫秒):「未运行」持续这么久才出钮(缘由见组件内注释)。 */
 export const CANVAS_EXIT_SHOW_DELAY_MS = 400;
@@ -31,6 +32,7 @@ export function ComfyCanvasSwap({
   myScope,
   sidebarActions,
   stageFlowNodes,
+  liveSignals,
   onCanvasRunningChange,
   h3AudioRefDrive,
   onExitCanvas,
@@ -41,6 +43,7 @@ export function ComfyCanvasSwap({
   myScope?: "workflow" | "models";
   /** 老画布节点模型(09-12 v4 内容全量:技能/资产卡/队列进度经此喂入节点载荷) */
   stageFlowNodes?: import("../../studio/workflow-node-model-schema").ProductionFlowNodeModel[];
+  liveSignals?: StageLiveSignals;
   /** 制作动作宿主侧(09-11):侧栏按钮→宿主批量钩子 */
   sidebarActions?: {
     onGenerateImages: () => void;
@@ -118,7 +121,7 @@ export function ComfyCanvasSwap({
           返回
         </Button>
       ) : null}
-      <ComfyCanvasStudio autoOpenOverview={autoOpenOverview} myScope={myScope} sidebarActions={sidebarActions} stageFlowNodes={stageFlowNodes} onCanvasRunningChange={onExitCanvas ? handleRunningChange : onCanvasRunningChange} h3AudioRefDrive={h3AudioRefDrive} />
+      <ComfyCanvasStudio autoOpenOverview={autoOpenOverview} myScope={myScope} sidebarActions={sidebarActions} stageFlowNodes={stageFlowNodes} liveSignals={liveSignals} onCanvasRunningChange={onExitCanvas ? handleRunningChange : onCanvasRunningChange} h3AudioRefDrive={h3AudioRefDrive} />
     </div>
   );
 }

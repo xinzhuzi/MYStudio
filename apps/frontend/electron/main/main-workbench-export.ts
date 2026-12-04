@@ -37,9 +37,9 @@ import {
   shouldRegisterFinalExport,
   type WorkbenchExportStatusV1,
 } from "./main-workbench-export-pure";
-import { readStudioWorkflowStore, writeStudioWorkflowStore } from "../storage/studio-workflow-store-io";
+import { mutateStudioWorkflowStore } from "../storage/studio-workflow-store-io";
 import { pushWorkbenchExportStatus } from "./main-workbench-chapter";
-import { getDataDir } from "./main-paths";
+import { getDataDir, projectLocationStore } from "./main-paths";
 import type { EditingProjectV1 } from "../../types/editing";
 
 /** 产线桥墙(有界轮询上限;workflow 桥同款口径) */
@@ -164,8 +164,7 @@ async function followChapterJob(input: {
 }
 
 /** 成片登记(幂等):agentWorkData.productionPlan 追加「本地成片输出: <path>」行。
- *  写入走 studio-workflow 分片感知写回(CLI 同款:全项目读→改→信封原样写,
- *  version 原样保留;信封 {state,version},与 writeStudioWorkflowStore 校验一致)。 */
+ *  写入走同一项目 gate 内的完整读→同步改→分片写回，version 原样保留。 */
 export async function registerFinalExport(
   projectId: string,
   episodeId: string,
@@ -173,18 +172,19 @@ export async function registerFinalExport(
   dataRoot?: string,
 ): Promise<void> {
   const root = dataRoot ?? getDataDir();
-  const envelope = readStudioWorkflowStore(root, projectId);
-  const state = envelope?.state ?? {};
-  const entries = Array.isArray(state.agentWorkData) ? state.agentWorkData : [];
-  if (!shouldRegisterFinalExport(entries, episodeId, finalPath)) return;
-  const item = {
-    id: `workbench-export-${Date.now().toString(36)}`,
-    key: "productionPlan",
-    episodeId,
-    data: buildFinalExportRegistrationData(finalPath),
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-  };
-  const nextState = { ...state, agentWorkData: [...entries, item] };
-  writeStudioWorkflowStore(root, projectId, JSON.stringify({ state: nextState, version: envelope?.version ?? 0 }));
+  await mutateStudioWorkflowStore({ dataRoot: root, projectId, allLocations: () => projectLocationStore.all() }, (envelope) => {
+    const state = envelope?.state ?? {};
+    const entries = Array.isArray(state.agentWorkData) ? state.agentWorkData : [];
+    if (!shouldRegisterFinalExport(entries, episodeId, finalPath)) return null;
+    const item = {
+      id: `workbench-export-${Date.now().toString(36)}`,
+      key: "productionPlan",
+      episodeId,
+      data: buildFinalExportRegistrationData(finalPath),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    const nextState = { ...state, agentWorkData: [...entries, item] };
+    return JSON.stringify({ state: nextState, version: envelope?.version ?? 0 });
+  });
 }

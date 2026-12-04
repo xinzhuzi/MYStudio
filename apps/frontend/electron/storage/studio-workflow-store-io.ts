@@ -1,4 +1,8 @@
 import crypto from "node:crypto";
+import { assertStudioWorkflowJournalSettled } from "./studio-workflow-save-journal";
+import { admitStudioWorkflowRawReadProject, assertStudioWorkflowRawWriteAllowed, createStudioWorkflowProjectGate, isStudioWorkflowProjectProtected, resolveStudioWorkflowProjectPath, type StudioWorkflowAdmittedProject } from "./studio-workflow-project-gate";
+import { captureStudioWorkflowSnapshot } from "./studio-workflow-store-snapshot";
+import { captureStudioWorkflowReadLayout, probeStudioWorkflowReadPath } from "./studio-workflow-read-window";
 import fs from "node:fs";
 import path from "node:path";
 // 权威模板原样进包（vite raw 内联）；CLI（vite-node）与主进程（rollup）均支持
@@ -13,7 +17,8 @@ import {
   planStudioWorkflowShards,
 } from "../../lib/storage/studio-workflow-shards";
 import { resolveDataFilePath, resolveProjectRootPath } from "./storage-paths";
-import { storeLayoutBase } from "./project-store-layout";
+import { ensureProjectStoreLayout, storeLayoutBase } from "./project-store-layout";
+import { reuseImmutableStudioWorkflowShard } from "./studio-workflow-immutable-shards";
 
 /**
  * studio-workflow store 的分片感知读写器（纯 fs，无 electron 依赖——主进程与
@@ -37,18 +42,45 @@ export interface StudioWorkflowStoreEnvelope {
   source: "sharded" | "legacy";
 }
 
-function shardDirFor(dataRoot: string, projectId: string): string {
+function shardDirFor(projectRoot: string): string {
   // store 布局 v1：已迁移项目分片目录在 <root>/store/studio-workflow（08-18-project-store-layout）
-  return path.join(storeLayoutBase(resolveProjectRootPath(dataRoot, projectId)), STUDIO_WORKFLOW_SHARD_DIR);
+  return path.join(storeLayoutBase(projectRoot), STUDIO_WORKFLOW_SHARD_DIR);
 }
 
-function legacyStorePathFor(dataRoot: string, projectId: string): string {
-  return resolveDataFilePath(dataRoot, `_p/${projectId}/studio-workflow-store`);
+function legacyStorePathFor(projectRoot: string): string {
+  // Keep the legacy fallback's lazy migration, without consulting the mutable
+  // project resolver again after the operation has fenced its captured root.
+  let layoutActive = false;
+  try {
+    layoutActive = ensureProjectStoreLayout(projectRoot);
+  } catch (error) {
+    console.warn("[store-layout] 项目 store 布局迁移失败，按旧布局解析:", projectRoot, error);
+  }
+  return resolveDataFilePath(projectRoot, `${layoutActive ? "store/" : ""}studio-workflow-store`);
 }
 
 function readJsonIfExists(filePath: string): string | null {
   if (!fs.existsSync(filePath)) return null;
   return fs.readFileSync(filePath, "utf-8");
+}
+
+/** Resolve legacy root aliases only for the journal fence, never for strict admission. */
+function rawJournalRoot(root: string): string {
+  let existing = path.resolve(root);
+  const missing: string[] = [];
+  for (;;) {
+    try {
+      fs.lstatSync(existing);
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+      const parent = path.dirname(existing);
+      if (parent === existing) throw error;
+      missing.unshift(path.basename(existing));
+      existing = parent;
+      continue;
+    }
+    return path.join(fs.realpathSync.native(existing), ...missing);
+  }
 }
 
 /**
@@ -64,7 +96,37 @@ export function readStudioWorkflowStore(
   projectId: string,
   chapterId?: string,
 ): StudioWorkflowStoreEnvelope | null {
-  const shardDir = shardDirFor(dataRoot, projectId);
+  const admittedProject = admitStudioWorkflowRawReadProject(projectId);
+  const projectRoot = admittedProject?.root ?? resolveProjectRootPath(dataRoot, projectId);
+  assertStudioWorkflowJournalSettled(admittedProject ? projectRoot : rawJournalRoot(projectRoot), projectId);
+  const shardDir = admittedProject ? resolveStudioWorkflowProjectPath(admittedProject, "studio-workflow") : shardDirFor(projectRoot);
+  return readStudioWorkflowStoreAt(admittedProject, shardDir, () => legacyStorePathFor(projectRoot), projectId, chapterId);
+}
+
+function readStudioWorkflowStoreAt(
+  admittedProject: StudioWorkflowAdmittedProject | null,
+  shardDir: string,
+  legacyPath: () => string,
+  projectId: string,
+  chapterId?: string,
+  strictEnvelope = false,
+): StudioWorkflowStoreEnvelope | null {
+  if (admittedProject) {
+    if (probeStudioWorkflowReadPath(path.join(admittedProject.root, ".artifact-delete-journal.json")) !== null) throw new Error("Artifact deletion journal blocks protected raw read");
+    const manifestPath = resolveStudioWorkflowProjectPath(admittedProject, path.relative(admittedProject.root, path.join(shardDir, "manifest.json")));
+    const manifestStat = probeStudioWorkflowReadPath(manifestPath);
+    if (!manifestStat && strictEnvelope && probeStudioWorkflowReadPath(shardDir) !== null) throw new Error("Studio-workflow shard directory requires a valid manifest");
+    if (!manifestStat && isStudioWorkflowProjectProtected(projectId)) throw new Error("Protected raw read requires sharded manifest; legacy fallback is forbidden");
+    if (manifestStat) {
+      const manifest = parseStudioWorkflowShardManifest(fs.readFileSync(manifestPath, "utf8"));
+      if (!manifest) throw new Error("Protected raw read requires a valid manifest");
+      for (const name of manifest.shards) resolveStudioWorkflowProjectPath(admittedProject, path.relative(admittedProject.root, path.join(shardDir, name)));
+      const snapshot = captureStudioWorkflowSnapshot(shardDir);
+      const contents = snapshot.shards.filter((file) => !chapterId || !file.name.startsWith("chapters/") || file.name.split("/")[1] === chapterId).map((file) => file.raw);
+      const merged = mergeStudioWorkflowShards(contents);
+      return { raw: JSON.stringify({ state: merged.state, version: snapshot.version }), state: merged.state, version: snapshot.version, source: "sharded" };
+    }
+  }
   const manifestRaw = readJsonIfExists(path.join(shardDir, "manifest.json"));
   if (manifestRaw) {
     const manifest = parseStudioWorkflowShardManifest(manifestRaw);
@@ -90,7 +152,7 @@ export function readStudioWorkflowStore(
     };
   }
 
-  const legacyRaw = readJsonIfExists(legacyStorePathFor(dataRoot, projectId));
+  const legacyRaw = readJsonIfExists(admittedProject ? resolveStudioWorkflowProjectPath(admittedProject, STUDIO_WORKFLOW_STORE_FILE) : legacyPath());
   if (legacyRaw === null) return null;
   let parsed: unknown;
   try {
@@ -99,6 +161,11 @@ export function readStudioWorkflowStore(
     throw new Error(`studio-workflow 旧单文件无法解析: ${String(error)}`);
   }
   const envelope = (parsed ?? {}) as { state?: unknown; version?: unknown };
+  if (strictEnvelope && (parsed === null || typeof parsed !== "object" || Array.isArray(parsed) ||
+      !Object.hasOwn(parsed, "state") || !envelope.state || typeof envelope.state !== "object" || Array.isArray(envelope.state) ||
+      !Object.hasOwn(parsed, "version") || !Number.isSafeInteger(envelope.version) || (envelope.version as number) < 0)) {
+    throw new Error("Invalid studio-workflow legacy envelope or version");
+  }
   const state = envelope.state && typeof envelope.state === "object" && !Array.isArray(envelope.state)
     ? envelope.state as Record<string, unknown>
     : {};
@@ -125,18 +192,46 @@ export function writeStudioWorkflowStore(
   projectId: string,
   envelopeRaw: string,
 ): WriteStudioWorkflowStoreResult {
+  const admittedProject = assertStudioWorkflowRawWriteAllowed(projectId);
   const plan = planStudioWorkflowShards(envelopeRaw, { emitChapterIndex: true });
-  const shardDir = shardDirFor(dataRoot, projectId);
+  const projectRoot = admittedProject?.root ?? resolveProjectRootPath(dataRoot, projectId);
+  assertStudioWorkflowJournalSettled(admittedProject ? projectRoot : rawJournalRoot(projectRoot), projectId);
+  const shardDir = admittedProject ? resolveStudioWorkflowProjectPath(admittedProject, "studio-workflow") : shardDirFor(projectRoot);
+  return writeStudioWorkflowStoreAt(admittedProject, projectRoot, shardDir, () => legacyStorePathFor(projectRoot), plan);
+}
+
+function writeStudioWorkflowStoreAt(
+  admittedProject: StudioWorkflowAdmittedProject | null,
+  projectRoot: string,
+  shardDir: string,
+  legacyStorePath: () => string,
+  plan: ReturnType<typeof planStudioWorkflowShards>,
+): WriteStudioWorkflowStoreResult {
+  if (admittedProject && probeStudioWorkflowReadPath(path.join(projectRoot, ".artifact-delete-journal.json")) !== null) throw new Error("Artifact deletion journal blocks raw writer");
+  if (admittedProject) {
+    for (const relative of ["studio-workflow/manifest.json", "studio-workflow/README.md", STUDIO_WORKFLOW_STORE_FILE, "README.md", "backups/README.md", "backups/store"]) {
+      resolveStudioWorkflowProjectPath(admittedProject, relative);
+    }
+  }
+  // Refuse every planned collision before this writer starts mutating the store.
+  // Unbound CLI retains legacy layout behavior; session-admitted roots never migrate.
+  for (const file of plan.files) {
+    if (!isSafeShardFileName(file.name)) throw new Error(`分片文件名非法: ${file.name}`);
+    if (admittedProject) resolveStudioWorkflowProjectPath(admittedProject, path.relative(projectRoot, path.join(shardDir, file.name)));
+    reuseImmutableStudioWorkflowShard(path.join(shardDir, file.name), file.content);
+  }
   fs.mkdirSync(shardDir, { recursive: true });
 
   const writeAtomic = (targetPath: string, content: string) => {
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
     const tempPath = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
+    let createdTemporary = false;
     try {
-      fs.writeFileSync(tempPath, content, "utf-8");
+      fs.writeFileSync(tempPath, content, admittedProject ? { encoding: "utf-8", flag: "wx" } : "utf-8");
+      createdTemporary = true;
       fs.renameSync(tempPath, targetPath);
     } finally {
-      if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
+      if ((!admittedProject || createdTemporary) && fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
     }
   };
 
@@ -144,15 +239,20 @@ export function writeStudioWorkflowStore(
     if (!isSafeShardFileName(file.name)) {
       throw new Error(`分片文件名非法: ${file.name}`);
     }
-    writeAtomic(path.join(shardDir, file.name), file.content);
+    const targetPath = path.join(shardDir, file.name);
+    if (!reuseImmutableStudioWorkflowShard(targetPath, file.content)) writeAtomic(targetPath, file.content);
   }
+  // Capture registered physical paths before publishing or legacy layout migration.
+  const listedPhysicalPaths = new Set(
+    plan.manifest.shards.map((name) => fs.realpathSync.native(path.join(shardDir, name))),
+  );
   writeAtomic(path.join(shardDir, "manifest.json"), JSON.stringify(plan.manifest, null, 2));
 
   // 旧单文件改名保留进 backups/store/（只改名不删）
-  const legacyPath = legacyStorePathFor(dataRoot, projectId);
+  const legacyPath = admittedProject ? resolveStudioWorkflowProjectPath(admittedProject, STUDIO_WORKFLOW_STORE_FILE) : legacyStorePath();
   let legacyBackupPath: string | null = null;
   if (fs.existsSync(legacyPath)) {
-    const backupDir = path.join(resolveProjectRootPath(dataRoot, projectId), "backups", "store");
+    const backupDir = path.join(projectRoot, "backups", "store");
     fs.mkdirSync(backupDir, { recursive: true });
     legacyBackupPath = path.join(backupDir, `${STUDIO_WORKFLOW_STORE_FILE}.bak-sharded-${Date.now()}`);
     fs.renameSync(legacyPath, legacyBackupPath);
@@ -163,7 +263,7 @@ export function writeStudioWorkflowStore(
   // 空目录照旧剪除
   const listed = new Set([...plan.manifest.shards, "manifest.json"]);
   const trashDir = path.join(
-    resolveProjectRootPath(dataRoot, projectId),
+    projectRoot,
     "backups", "store", "shard-trash", String(Date.now()),
   );
   const pruneDir = (dirPath: string) => {
@@ -174,6 +274,14 @@ export function writeStudioWorkflowStore(
       } else if (entry.name.endsWith(".json")) {
         const relativePath = path.relative(shardDir, fullPath).split(path.sep).join("/");
         if (listed.has(relativePath)) continue;
+        let physicalPath: string | undefined;
+        try {
+          physicalPath = fs.realpathSync.native(fullPath);
+        } catch (error) {
+          // A broken orphan symlink can still be moved by its directory entry.
+          if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+        }
+        if (physicalPath && listedPhysicalPaths.has(physicalPath)) continue;
         const trashPath = path.join(trashDir, ...relativePath.split("/"));
         try {
           fs.mkdirSync(path.dirname(trashPath), { recursive: true });
@@ -206,7 +314,7 @@ export function writeStudioWorkflowStore(
       // best-effort：下次写盘再修
     }
   };
-  const projectRootDir = resolveProjectRootPath(dataRoot, projectId);
+  const projectRootDir = projectRoot;
   ensureReadme(path.join(shardDir, "README.md"), readmeTemplate, "README.md");
   ensureReadme(path.join(projectRootDir, "README.md"), projectReadmeTemplate, "项目根 README.md");
   ensureReadme(path.join(projectRootDir, "backups", "README.md"), backupsReadmeTemplate, "backups/README.md");
@@ -218,14 +326,79 @@ export function writeStudioWorkflowStore(
   };
 }
 
+/** Whole-store in-process mutation: one admitted root and one project sentinel. */
+export async function mutateStudioWorkflowStore(
+  options: { dataRoot: string; projectId: string; allLocations: () => Record<string, string> },
+  updateWhole: (envelope: StudioWorkflowStoreEnvelope | null) => string | null,
+): Promise<void> {
+  const { dataRoot, projectId, allLocations } = options;
+  // Raw policy also checks other protected sessions' aliases and overlaps.
+  const rawProject = assertStudioWorkflowRawWriteAllowed(projectId);
+  const locations = allLocations();
+  if (!locations || typeof locations !== "object" || Array.isArray(locations)) throw new Error("Invalid project registration authority");
+  const registered = Object.hasOwn(locations, projectId);
+  // Only a proven absent own registration may use the existing native root.
+  // Capture it once; an authority appearing while queued must never change roots.
+  const fallbackRoot = registered ? null : resolveProjectRootPath(dataRoot, projectId);
+  const currentLocations = () => {
+    const current = allLocations();
+    if (!current || typeof current !== "object" || Array.isArray(current)) throw new Error("Invalid project registration authority");
+    if (fallbackRoot !== null) {
+      if (Object.hasOwn(current, projectId)) throw new Error("Project registration appeared during legacy mutation");
+      return { ...current, [projectId]: fallbackRoot };
+    }
+    return current;
+  };
+  const gate = createStudioWorkflowProjectGate(currentLocations);
+  const before = gate.admit(projectId);
+  if (rawProject && (rawProject.root !== before.root || rawProject.identity !== before.identity)) {
+    throw new Error("Ambiguous raw project registration authority");
+  }
+  const assertCurrent = () => {
+    const rawCurrent = assertStudioWorkflowRawWriteAllowed(projectId);
+    const current = gate.admit(projectId);
+    if (current.root !== before.root || current.identity !== before.identity ||
+        rawCurrent && (rawCurrent.root !== current.root || rawCurrent.identity !== current.identity)) {
+      throw new Error("Project registration changed during whole-store mutation");
+    }
+    if (probeStudioWorkflowReadPath(path.join(current.root, ".artifact-delete-journal.json")) !== null) {
+      throw new Error("Artifact deletion journal blocks whole-store mutation");
+    }
+  };
+  await gate.withProject(projectId, (project) => {
+    assertCurrent();
+    const layout = captureStudioWorkflowReadLayout(project.root);
+    const shardDir = resolveStudioWorkflowProjectPath(project, "studio-workflow");
+    const envelope = readStudioWorkflowStoreAt(project, shardDir, () => resolveStudioWorkflowProjectPath(project, STUDIO_WORKFLOW_STORE_FILE), projectId, undefined, true);
+    const next = updateWhole(envelope);
+    if (next === null) return;
+    if (typeof next !== "string") throw new Error("Whole-store updater must synchronously return a complete envelope string or null");
+    const plan = planStudioWorkflowShards(next, { emitChapterIndex: true });
+    assertCurrent();
+    if (captureStudioWorkflowReadLayout(project.root).signature !== layout.signature) {
+      throw new Error("Studio-workflow layout changed during whole-store mutation");
+    }
+    writeStudioWorkflowStoreAt(project, project.root, shardDir, () => resolveStudioWorkflowProjectPath(project, STUDIO_WORKFLOW_STORE_FILE), plan);
+  }, assertCurrent);
+}
+
 /** 兼容旧脚本语义：项目根下的旧单文件路径（可能已改名不存在）。 */
 export function legacyStudioWorkflowStorePath(dataRoot: string, projectId: string): string {
-  return legacyStorePathFor(dataRoot, projectId);
+  const project = admitStudioWorkflowRawReadProject(projectId);
+  return project ? resolveStudioWorkflowProjectPath(project, STUDIO_WORKFLOW_STORE_FILE) : legacyStorePathFor(resolveProjectRootPath(dataRoot, projectId));
 }
 
 export function studioWorkflowStoreExists(dataRoot: string, projectId: string): boolean {
-  if (fs.existsSync(path.join(shardDirFor(dataRoot, projectId), "manifest.json"))) return true;
-  return fs.existsSync(legacyStorePathFor(dataRoot, projectId));
+  const project = admitStudioWorkflowRawReadProject(projectId);
+  const projectRoot = project?.root ?? resolveProjectRootPath(dataRoot, projectId);
+  assertStudioWorkflowJournalSettled(project ? projectRoot : rawJournalRoot(projectRoot), projectId);
+  if (project) {
+    if (probeStudioWorkflowReadPath(path.join(project.root, ".artifact-delete-journal.json")) !== null) throw new Error("Artifact deletion journal blocks protected raw read");
+    if (probeStudioWorkflowReadPath(resolveStudioWorkflowProjectPath(project, "studio-workflow/manifest.json")) !== null) return true;
+    return !isStudioWorkflowProjectProtected(projectId) && probeStudioWorkflowReadPath(resolveStudioWorkflowProjectPath(project, STUDIO_WORKFLOW_STORE_FILE)) !== null;
+  }
+  if (fs.existsSync(path.join(shardDirFor(projectRoot), "manifest.json"))) return true;
+  return fs.existsSync(legacyStorePathFor(projectRoot));
 }
 
 export { STUDIO_WORKFLOW_STORE_FILE };

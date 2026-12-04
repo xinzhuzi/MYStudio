@@ -1,0 +1,54 @@
+/** Complete main-process sampled read. A capability is session-only, never durable. */
+export interface StudioWorkflowWindowReadRequest {
+  projectId: string;
+  readId: string;
+  chapterId?: string;
+  /** Capture main-private project entity authority for a fresh chapter generation. */
+  generation?: { protocol: 1 };
+}
+
+export interface StudioWorkflowCanonicalRead {
+  chapterId: string;
+  relativePath: string;
+  /** null means strictly proven absent; failures/malformed files must reject. */
+  raw: string | null;
+}
+
+export interface StudioWorkflowWindowReadResponse {
+  projectId: string;
+  readId: string;
+  kind: "project-shards" | "project-legacy" | "empty";
+  value: string | null;
+  activeChapterId: string | null;
+  previousAgentWorkData: unknown[];
+  canonical: StudioWorkflowCanonicalRead | null;
+  /** SHA-256 of the complete sampled registered bytes and canonical read. */
+  fingerprint: string;
+  /** Opaque main-owned source capability; only admitted SHARDED reads provide it. */
+  sourceToken?: string;
+}
+
+export interface StudioWorkflowWindowSaveQuery {
+  protocol: 1;
+  projectId: string;
+  sourceToken: string;
+  readId: string;
+  requestId: string;
+}
+
+export interface StudioWorkflowWindowSaveRequest extends StudioWorkflowWindowSaveQuery {
+  predecessorRequestId: string | null;
+  value: string;
+  /** Fresh-source, complete explicit chapter replacement; no media approval implied. */
+  generation?: { protocol: 1; chapterId: string };
+}
+
+export interface StudioWorkflowWindowSaveResult {
+  projectId: string;
+  readId: string;
+  requestId: string;
+  status: "queued" | "applying" | "published" | "not-published" | "conflict" | "unknown";
+  fingerprint: string | null;
+  reason: string | null;
+  durable: false;
+}

@@ -9,7 +9,9 @@
 import { app } from "/scripts/app.js";
 import { bridgeFetch, BRIDGE_URL, postAction } from "./bridge-action.js";
 // 1128 二期 R4-反馈:动作提交气泡走官方服务薄包装(原生框清零)
-import { myToast } from "./ui-feedback.js";
+import { myToast, myPrompt } from "./ui-feedback.js";
+import { resolveStageSurfaces, runningSignalOf, popoverItemsOf } from "./stage-actions.mjs";
+import { openStagePopover, closeStagePopover, syncStagePopover } from "./stage-menu.js";
 // 每型节点 UI 独立模块(09-13 用户裁定:不同代码分模块,适应 ComfyUI):
 // stage-ui/ 下七型各一文件+common 公共件+vendor(markdown-it MIT);
 // 本文件只做壳(头区/动作/组稿器/速查卡/轮询/高度)与按 payload.key 分发。
@@ -331,7 +333,7 @@ const docButtons = (key, payload) => {
     // 第四期 P5a:「Remotion Studio」收进「更多」(C8/C19:不作默认不作必经,节点上留按钮)。
     // 点击=桥动作 workbench-open-studio(宿主 ensureSession→跨源 iframe),经既有 postAction
     // 通道;U2 裁定①=装机版按钮保留、可用性不在节点面拦(开发版外由宿主提示,不静默半开)。
-    buttons.push({ kind: "more-workbench", label: "更多", more: true, title: "更多入口" });
+    buttons.push({ kind: "workbench-open-studio", label: "Remotion Studio", more: true, title: "备选:用 Remotion Studio 剪辑本章;安装版暂不可用" });
   }
   if (DOC_VIEWER_KEYS.has(key)) {
     buttons.push({ kind: "view-doc", label: DOC_VIEW_LABELS[key] || "全文", noteKey: key });
@@ -358,12 +360,14 @@ function stageHTML(payload) {
       <div class="ms-skill-detail-head">${esc(detail.name)}${detail.source ? " · " + esc(detail.source) : ""}</div>
       ${(detail.summary || []).map((line) => `<div>${esc(line)}</div>`).join("")}
     </div>`).join("");
-  const actions = [...docButtons(payload.key, payload), ...(payload.actions || [])].map((action) => action.more ? `
-    <button class="ms-btn ms-more" data-more="1"
-      title="${esc(action.title || action.label)}">${esc(action.label)} ▾</button>` : `
+  const surfaces = resolveStageSurfaces({ ...payload, own: docButtons(payload.key, payload) });
+  const actions = surfaces.resident.map((action) => action.items ? `
+    <button class="ms-btn" data-tier-group="${esc(action.group)}" data-label="${esc(action.label)}"
+      ${action.disabled ? "disabled" : ""} title="${esc(action.title || action.label)}">${esc(action.label)} ▾</button>` : `
     <button class="ms-btn${action.paid ? " ms-btn--paid" : ""}" data-kind="${esc(action.kind)}"
-      ${action.noteKey ? `data-note="${esc(action.noteKey)}"` : ""}
+      data-note="${esc(action.noteKey || "")}" data-label="${esc(action.label)}"
       ${action.disabled ? "disabled" : ""} title="${esc(action.title || action.label)}">${esc(action.label)}${action.paid ? " ⭐" : ""}</button>`).join("");
+  const more = surfaces.more.length ? '<button class="ms-btn ms-more" data-more="1" title="更多">更多 ▾</button>' : "";
   return `
     <div class="ms-stage-topbar ms-stage-topbar--${esc(statusKey)}"></div>
     <div class="ms-head">
@@ -379,7 +383,7 @@ function stageHTML(payload) {
     <div class="ms-body">
       ${bodyHTML(payload)}
     </div>
-    ${actions ? `<div class="ms-actions">${actions}</div>` : ""}`;
+    ${actions || more ? `<div class="ms-actions">${actions}${more}</div>` : ""}`;
 }
 
 // ── 1128 二期 R4-反馈:动作反馈行(头区三态;design §9.2.4 第 3 条) ──────
@@ -621,33 +625,20 @@ function openFinalVideoFor(node) {
 }
 
 function wireActions(node, el) {
-  el.addEventListener("click", (event) => {
-    // 技能胶囊:点开/收起详情(09-13 用户裁定),1128 B1:只重排正文滚动区,外框不变
-    const skill = event.target.closest(".ms-skill");
-    if (skill) {
-      const detail = el.querySelector(`.ms-skill-detail[data-skill="${skill.dataset.skill}"]`);
-      if (detail) {
-        detail.hidden = !detail.hidden;
-        skill.classList.toggle("is-open", !detail.hidden);
-        refreshBodyScroll(el);
-      }
-      return;
-    }
-    // 1115 详情下钻:分镜表行/分镜磁贴/资产卡点击开本地详情浮层
-    // (引擎直读 shot_detail 路由/载荷直渲,废回 App 阶段页往返)
-    const actEl = event.target.closest('[data-act="shot-detail"],[data-act="asset-detail"]');
-    if (actEl) {
-      openDetail({
-        act: actEl.dataset.act,
-        shotId: actEl.dataset.shotId || "",
-        idx: actEl.dataset.idx || "",
-        assetName: actEl.dataset.assetName || null,
-        ...detailContext(node),
-      });
-      return;
-    }
-    const button = event.target.closest(".ms-btn");
+  const getItems = (kind, anchor) => {
+    const payload = node.properties?.myStage ?? node.properties?.manyingStage ?? {};
+    const surfaces = resolveStageSurfaces({ ...payload, own: docButtons(payload.key, payload) });
+    if (kind === "tier") surfaces.resident = surfaces.resident.filter((action) => action.group === anchor.dataset.tierGroup);
+    return popoverItemsOf(surfaces, kind);
+  };
+  const activate = (button) => {
     if (!button || button.disabled) return;
+    button.__myOriginNode = node;
+    if (button.dataset.more === "1" || button.dataset.tierGroup) {
+      const kind = button.dataset.more === "1" ? "more" : "tier";
+      openStagePopover({ anchor: button, kind, items: getItems(kind, button), onActivate: activate });
+      return;
+    }
     // 分镜内容(09-14):本地进入子图,不经桥——官方 canvas.openSubgraph
     const kind0 = button.dataset.kind || "";
     if (kind0 === "open-shot-grid") {
@@ -690,16 +681,12 @@ function wireActions(node, el) {
       return;
     }
     const kind = button.dataset.kind || "";
-    // 第四期 P5a:「更多」下拉(C8)——Remotion Studio 入口收在此处,不是 postAction 动作本体
-    if (button.dataset.more === "1") {
-      toggleMoreMenu(el, button, node);
-      return;
-    }
     // B1 补充要求(09-12 功能差异补齐):付费动作先出组稿器(补充要求可空),
     // 执行才过桥——note 随动作入队,宿主经 userInstruction 语义喂付费生成。
     // 非付费动作照旧直发。
     if (button.classList.contains("ms-btn--paid") && !button.classList.contains("ms-btn--go")) {
-      openComposer(el, kind, button.textContent.replace(" ⭐", "").trim());
+      closeStagePopover();
+      openComposer(el, kind, button.dataset.label || button.textContent.replace(" ⭐", "").trim());
       return;
     }
     if (button.classList.contains("ms-btn--cancel")) {
@@ -713,35 +700,37 @@ function wireActions(node, el) {
     if (button.classList.contains("ms-btn--go")) closeComposer(el);
     // originNode 缺省:postAction 内按 button→el→node 兜底查找(§9.2.4 DOM 面板按钮路径)
     postAction(kind, note, button, node.properties?.myOriginProjectId, node.properties?.myOriginEpisodeId);
+  };
+  el.__myStageMenu = { node, getItems, activate };
+  el.addEventListener("click", (event) => {
+    // 技能胶囊:点开/收起详情(09-13 用户裁定),1128 B1:只重排正文滚动区,外框不变
+    const skill = event.target.closest(".ms-skill");
+    if (skill) {
+      const detail = el.querySelector(`.ms-skill-detail[data-skill="${skill.dataset.skill}"]`);
+      if (detail) {
+        detail.hidden = !detail.hidden;
+        skill.classList.toggle("is-open", !detail.hidden);
+        refreshBodyScroll(el);
+      }
+      return;
+    }
+    // 1115 详情下钻:分镜表行/分镜磁贴/资产卡点击开本地详情浮层
+    const actEl = event.target.closest('[data-act="shot-detail"],[data-act="asset-detail"]');
+    if (actEl) {
+      openDetail({
+        act: actEl.dataset.act,
+        shotId: actEl.dataset.shotId || "",
+        idx: actEl.dataset.idx || "",
+        assetName: actEl.dataset.assetName || null,
+        ...detailContext(node),
+      });
+      return;
+    }
+    activate(event.target.closest(".ms-btn"));
   });
 }
 
-// ── 第四期 P5a:「更多」下拉(C8)——Remotion Studio 入口的收拢面 ─────────────
-function closeMoreMenu(el) {
-  const existing = el.querySelector(".ms-more-menu");
-  if (existing) existing.remove();
-}
-
-function toggleMoreMenu(el, button, node) {
-  const existing = el.querySelector(".ms-more-menu");
-  closeMoreMenu(el);
-  if (existing) return; // 已开着=这次点击是收起
-  const menu = document.createElement("div");
-  menu.className = "ms-more-menu";
-  const stageProps = node.properties || {};
-  const studioDisabled = !stageProps.myOriginProjectId || !stageProps.myOriginEpisodeId;
-  const studio = document.createElement("button");
-  studio.type = "button";
-  studio.className = "ms-btn";
-  studio.dataset.kind = "workbench-open-studio";
-  studio.textContent = "Remotion Studio";
-  studio.disabled = Boolean(studioDisabled);
-  studio.title = "在画布内打开本章的原生 Remotion Studio(开发版可用;装机版点击给提示)";
-  studio.addEventListener("click", () => closeMoreMenu(el));
-  menu.append(studio);
-  button.parentElement?.insertAdjacentElement?.("afterend", menu) || (button.parentElement || el).append(menu);
-  refreshBodyScroll(el);
-}
+// ── 第四期 P5a:「更多」与档位菜单使用 document.body 外挂层 ─────────────
 
 function openComposer(el, kind, label) {
   closeComposer(el);
@@ -972,6 +961,14 @@ function renderDomBody(node) {
     syncSize(node);
   });
   ensureActionNoteRow(node); // 5 秒保鲜重渲后反馈行仍在(design §9.2.4)
+  syncStagePopover(node);
+}
+
+function domPanelVisible(node) {
+  const el = node.__myDomBody?.el;
+  if (!el || !el.isConnected || node.flags?.collapsed) return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
 }
 
 /** 尺寸单源:DOM 实测回投布局，强制近正方形比例(1:1~1:1.15)，严格限制常理最大尺寸(≤760px) */
@@ -1056,6 +1053,7 @@ app.registerExtension({
         // 本地动作(open-shot-grid=进分镜子图/1115 五型 view-doc=详情浮层)
         // 在菜单内本地执行同款——双入口一致
         for (const action of docButtons(payload.key, payload)) {
+          if (runningSignalOf(payload) === false && (action.stop || action.kind.endsWith("-stop"))) continue;
           if (action.kind === "open-shot-grid") {
             options.push({
               content: `漫影 · ${action.label}`,
@@ -1100,7 +1098,7 @@ app.registerExtension({
           }
           // 第四期 P5a:「更多」与「Remotion Studio」双入口(菜单侧直发同款桥动作;
           // 更多本身无桥语义,不进菜单)
-          if (action.kind === "more-workbench") {
+          if (action.kind === "workbench-open-studio") {
             options.push({
               content: "漫影 · Remotion Studio",
               disabled: !originProjectId || !originEpisodeId,
@@ -1117,12 +1115,35 @@ app.registerExtension({
         // 如 h3-start 的档位。付费类组稿器为 DOM 面板专属,菜单直发同空
         // 补充要求语义)
         for (const action of payload.actions || []) {
+          if (runningSignalOf(payload) === false && (action.stop || action.kind.endsWith("-stop"))) continue;
           // 1201 第三期 R8:「打开预看成片」菜单项本地直开(与 DOM 面板同款,双入口一致)
           if (action.kind === "open-final-video") {
             options.push({
               content: `漫影 · ${action.label}`,
               disabled: Boolean(action.disabled),
               callback: () => { if (!action.disabled) void openFinalVideoFor(this); },
+            });
+            continue;
+          }
+          if (action.paid) {
+            options.push({
+              content: `漫影 · ${action.label}`,
+              disabled: Boolean(action.disabled),
+              callback: async () => {
+                if (action.disabled) return;
+                if (domPanelVisible(this)) {
+                  openComposer(this.__myDomBody.el, action.kind, action.label);
+                  return;
+                }
+                const note = await myPrompt({
+                  title: `「${action.label}」补充要求(可空)`,
+                  message: "确认后执行，取消则不提交。",
+                  defaultValue: "",
+                });
+                if (note === null || note === undefined) return;
+                const kind = action.kind;
+                postAction(kind, note || null, null, originProjectId, originEpisodeId, this);
+              },
             });
             continue;
           }

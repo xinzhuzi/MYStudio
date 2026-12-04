@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 const preloadSource = readFileSync(new URL("./preload.ts", import.meta.url), "utf8")
   + readFileSync(new URL("./preload-runtime.ts", import.meta.url), "utf8");
 const electronTypesSource = readFileSync(new URL("../../types/electron.d.ts", import.meta.url), "utf8");
+const storageTypesSource = readFileSync(new URL("../../lib/storage/indexed-db-storage.ts", import.meta.url), "utf8");
 
 describe("preload IPC surface", () => {
   it("exposes a removable quit hold state subscription", () => {
@@ -162,6 +163,17 @@ describe("preload IPC surface", () => {
     expect(preloadSource).toContain("removeDir: (prefix: string) => ipcRenderer.invoke('file-storage-remove-dir', prefix)");
     expect(electronTypesSource).toContain("fileStorage?:");
     expect(electronTypesSource).toContain("renameItem?: (fromKey: string, toKey: string)");
+    expect(preloadSource).toContain("readStudioWorkflowWindow: (request: StudioWorkflowWindowReadRequest): Promise<StudioWorkflowWindowReadResponse>");
+    expect(preloadSource).toContain("ipcRenderer.invoke('studio-workflow-read-window', request)");
+    expect(preloadSource).toContain("saveStudioWorkflowWindow: (request: StudioWorkflowWindowSaveRequest): Promise<StudioWorkflowWindowSaveResult>");
+    expect(preloadSource).toContain("queryStudioWorkflowWindowSave: (request: StudioWorkflowWindowSaveQuery): Promise<StudioWorkflowWindowSaveResult>");
+    expect(preloadSource).toContain("ipcRenderer.invoke('studio-workflow-save-window', request)");
+    expect(preloadSource).toContain("ipcRenderer.invoke('studio-workflow-save-status', request)");
+    for (const source of [electronTypesSource, storageTypesSource]) {
+      expect(source).toContain("readStudioWorkflowWindow?: (request: StudioWorkflowWindowReadRequest) => Promise<StudioWorkflowWindowReadResponse>");
+      expect(source).toContain("saveStudioWorkflowWindow?: (request: StudioWorkflowWindowSaveRequest) => Promise<StudioWorkflowWindowSaveResult>");
+      expect(source).toContain("queryStudioWorkflowWindowSave?: (request: StudioWorkflowWindowSaveQuery) => Promise<StudioWorkflowWindowSaveResult>");
+    }
   });
 
   it("keeps skills and visual manuals behind narrow preload facades", () => {

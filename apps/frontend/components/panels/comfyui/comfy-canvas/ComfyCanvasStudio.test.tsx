@@ -1408,6 +1408,36 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     expect(push).not.toHaveBeenCalled();
   });
 
+  it("宿主两个画布挂载点都传递 liveSignals", () => {
+    const source = readFileSync(resolve(process.cwd(), "frontend/components/panels/studio/index.tsx"), "utf8");
+    expect(source.match(/liveSignals=\{liveSignals\}/g)?.length).toBe(2);
+  });
+
+  it.each([true, undefined])("autoOpen 注入实时信号,缺省不落键: %s", async (imageBatchRunning) => {
+    storeState.novelChapters = [{ id: "c1" }];
+    storeState.activeChapterId = "c1";
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({
+      installed: true, state: "ready", serviceRunning: true, port: 17006,
+    });
+    render(<ComfyCanvasStudio autoOpenOverview liveSignals={
+      imageBatchRunning === undefined ? undefined : { imageBatchRunning }
+    } />);
+    const webview = await waitFor(() => {
+      const el = document.querySelector("[data-comfy-canvas-webview]") as WebviewElement | null;
+      if (!el) throw new Error("webview 未挂");
+      return el;
+    }, { timeout: 10000 });
+    const scripts: string[] = [];
+    webview.executeJavaScript = async (code) => { scripts.push(code); };
+    webview.dispatchEvent(new Event("dom-ready"));
+    const payload = await waitFor(() => {
+      if (scripts.length < 3) throw new Error("链工作流载荷未注入");
+      return scripts[2];
+    }, { timeout: 10000 });
+    if (imageBatchRunning === undefined) expect(payload).not.toContain('"imageBatchRunning"');
+    else expect(payload).toContain('"imageBatchRunning":true');
+  });
+
   it("autoOpen+有分镜:注入分镜流程链工作流载荷(旧画布迁移 09-11)", async () => {
     storeState.storyboards = [
       { id: "sb-1", index: 1, episodeId: "chapter-001", videoDesc: "第1镜", mediaRef: { kind: "image", path: "/a.png" } },

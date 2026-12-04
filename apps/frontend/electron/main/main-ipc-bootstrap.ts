@@ -30,10 +30,13 @@ import { getDataDir, getMediaRoot, getAssetsRoot, getSkillsRoot, getProjectDataR
 import { ensureAssetsDatabaseReady as ensureAssetsRootReady } from '../storage/assets-sqlite'
 import { readImageSource } from './main-paths'
 import { createDiagnosticsOperationId, diagnosticsLogService, writeDiagnosticsLog } from './main-diagnostics'
-import { resolveAvailableUpdate } from './main-window'
+import { getWin, resolveAvailableUpdate } from './main-window'
+import { createStudioWorkflowProjectGate } from '../storage/studio-workflow-project-gate'
 import { makeStudioSkillFileUrl } from './main-utils'
 
 
+
+export const studioWorkflowProjectGate = createStudioWorkflowProjectGate(projectLocationStore.all)
 
 registerSourceMemoryIpcHandlers({ getDataDir })
 registerProjectFileIpcHandlers({
@@ -41,6 +44,8 @@ registerProjectFileIpcHandlers({
   getDataDir,
   readImageSource,
   getMimeType,
+  studioWorkflowProjectGate,
+  getWindow: getWin,
 })
 
 registerImageProbeIpcHandlers({

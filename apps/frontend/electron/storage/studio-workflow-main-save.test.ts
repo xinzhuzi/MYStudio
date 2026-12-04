@@ -1,0 +1,349 @@
+// @vitest-environment node
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
+import type { StudioWorkflowWindowReadResponse, StudioWorkflowWindowSaveRequest } from "../../types/studio-workflow-window";
+import { createStudioWorkflowMainSaveService } from "./studio-workflow-main-save";
+import { createStudioWorkflowProjectGate, type StudioWorkflowSessionOwner } from "./studio-workflow-project-gate";
+import { readStudioWorkflowWindow } from "./studio-workflow-read-window";
+import { withFileStorageMutationLock } from "./storage-mutation-locks";
+
+afterEach(() => vi.restoreAllMocks());
+
+function fixture() {
+  const pid = `project-${crypto.randomUUID()}`;
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-main-save-")));
+  const write = (name: string, value: string) => {
+    const target = path.join(root, name);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, value);
+    return target;
+  };
+  const state = { activeChapterId: "chapter-2", sourceBible: "bible", unknownKey: { keep: true },
+    novelChapters: [{ id: "chapter-1", index: 1, title: "one", sourceText: "first body" },
+      { id: "chapter-2", index: 2, title: "two", sourceText: "second body" }],
+    storyboards: [{ id: "s1", episodeId: "chapter-1", text: "archived" }, { id: "s2", episodeId: "chapter-2", text: "current" }],
+    agentWorkData: [{ id: "w1", episodeId: "chapter-1", content: "previous agent" }],
+    materials: [{ id: "global", text: "shared" }] };
+  const plan = planStudioWorkflowShards(JSON.stringify({ state, version: 10 }), { emitChapterIndex: true });
+  for (const file of plan.files) write(`store/studio-workflow/${file.name}`, file.content);
+  const manifestPath = write("store/studio-workflow/manifest.json", JSON.stringify({ ...plan.manifest, unknownManifest: { keep: "raw own field" } }));
+  let locations: Record<string, string> = { [pid]: root };
+  const allLocations = vi.fn(() => locations);
+  const gate = createStudioWorkflowProjectGate(allLocations);
+  const service = createStudioWorkflowMainSaveService({ gate, allLocations });
+  let current = true;
+  const owner: StudioWorkflowSessionOwner = { sender: {}, frame: {}, url: "file:///index.html", isCurrent: () => current };
+  const read = (readId = crypto.randomUUID()) => service.read({ projectId: pid, readId }, owner);
+  const request = (response: StudioWorkflowWindowReadResponse, requestId: string, predecessorRequestId: string | null = null, text = requestId): StudioWorkflowWindowSaveRequest => {
+    const value = JSON.parse(response.value!);
+    value.state.storyboards = [{ id: "s2", episodeId: "chapter-2", text }];
+    return { protocol: 1, projectId: pid, readId: response.readId, sourceToken: response.sourceToken!, requestId, predecessorRequestId, value: JSON.stringify(value) };
+  };
+  const disk = () => readStudioWorkflowWindow({ projectId: pid, readId: "verify" }, allLocations);
+  return { pid, root, write, state, plan, manifestPath, allLocations, gate, service, owner, read, request, disk,
+    invalidate: () => { current = false; }, relocate: (value: Record<string, string>) => { locations = value; } };
+}
+
+function query(request: StudioWorkflowWindowSaveRequest) {
+  const { protocol, projectId, sourceToken, readId, requestId } = request;
+  return { protocol, projectId, sourceToken, readId, requestId };
+}
+
+describe("whole main SHARDED window publication", { timeout: 120_000 }, () => {
+  it("mints random capabilities, preserves retained and unknown data, then returns a verified session receipt", async () => {
+    const f = fixture(); const a = await f.read(); const b = await f.read();
+    expect(a.sourceToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(a.sourceToken).not.toBe(a.fingerprint); expect(a.sourceToken).not.toBe(b.sourceToken);
+    expect(f.gate.isProtected(f.pid)).toBe(true);
+    const input = f.request(a, "r1");
+    const body = JSON.parse(input.value); delete body.state.unknownKey; delete body.state.sourceBible; input.value = JSON.stringify(body);
+    const oldNames = [...f.plan.manifest.shards];
+    const receipt = await f.service.save(input, f.owner);
+    expect(receipt).toMatchObject({ status: "published", durable: false, reason: null, requestId: "r1" });
+    expect(receipt.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(await f.service.query(query(input), f.owner)).toEqual(receipt);
+    const disk = f.disk(); const value = JSON.parse(disk.value!);
+    expect(value.state.storyboards).toEqual([{ id: "s2", episodeId: "chapter-2", text: "r1" }]);
+    expect(value.state.unknownKey).toEqual({ keep: true }); expect(value.state.sourceBible).toBe("bible");
+    expect(disk.previousAgentWorkData).toEqual(f.state.agentWorkData);
+    expect(JSON.parse(fs.readFileSync(f.manifestPath, "utf8")).unknownManifest).toEqual({ keep: "raw own field" });
+    expect(receipt.fingerprint).toBe(disk.fingerprint);
+    const expectedPlan = planStudioWorkflowShards(JSON.stringify({ state: { ...body.state, unknownKey: { keep: true }, sourceBible: "bible" }, version: body.version }), { emitChapterIndex: true });
+    for (const file of expectedPlan.files.filter((file) => file.name.startsWith("chapters/chapter-2/storyboards-"))) {
+      expect(fs.readFileSync(path.join(f.root, "store/studio-workflow", file.name), "utf8")).toBe(file.content);
+    }
+    for (const name of oldNames) expect(fs.existsSync(path.join(f.root, "store/studio-workflow", name))).toBe(true);
+    expect(fs.existsSync(path.join(f.root, "README.md"))).toBe(false);
+  });
+
+  it("rejects stale G0 after another source publishes G1 with zero new writes", async () => {
+    const f = fixture(); const a = await f.read(); const b = await f.read();
+    expect((await f.service.save(f.request(b, "b"), f.owner)).status).toBe("published");
+    const manifest = fs.readFileSync(f.manifestPath, "utf8");
+    const writes = vi.spyOn(fs, "writeFileSync");
+    const receipt = await f.service.save(f.request(a, "a"), f.owner);
+    expect(receipt.status).toBe("conflict"); expect(writes).not.toHaveBeenCalled();
+    expect(fs.readFileSync(f.manifestPath, "utf8")).toBe(manifest);
+  });
+
+  it("captures direct predecessors and values before awaiting, even across a newer read", async () => {
+    const f = fixture(); const a = await f.read(); const first = f.request(a, "first"); const second = f.request(a, "second", "first");
+    const p1 = f.service.save(first, f.owner); const p2 = f.service.save(second, f.owner);
+    second.value = "broken after submission"; second.predecessorRequestId = null;
+    await f.read(crypto.randomUUID());
+    expect((await p1).status).toBe("published"); expect((await p2).status).toBe("published");
+    expect(JSON.parse(f.disk().value!).state.storyboards[0].text).toBe("second");
+  });
+
+  it("makes identical requests idempotent and rejects forks, skips and changed IDs synchronously", async () => {
+    const f = fixture(); const a = await f.read(); const first = f.request(a, "first");
+    const p = f.service.save(first, f.owner); expect(f.service.save({ ...first }, f.owner)).toBe(p);
+    const { value, ...rest } = first; expect(f.service.save({ value, ...rest }, f.owner)).toBe(p);
+    expect(() => f.service.save(f.request(a, "fork"), f.owner)).toThrow(/predecessor/);
+    expect(() => f.service.save({ ...first, value: first.value + " " }, f.owner)).toThrow(/rebound/);
+    expect(() => f.service.save(f.request(a, "skip", "other"), f.owner)).toThrow(/predecessor/);
+    await p;
+  });
+
+  it("does not let a failed predecessor acquire a fresh baseline for a descendant", async () => {
+    const f = fixture(); const a = await f.read(); f.write("novel/chapters/chapter-002.md", "# changed\n\nnew canonical\n");
+    const first = f.request(a, "first"); const second = f.request(a, "second", "first");
+    const p = f.service.save(first, f.owner); const q = f.service.save(second, f.owner);
+    expect((await p).status).toBe("conflict"); expect((await q).status).toBe("conflict");
+    expect(() => f.service.save(f.request(a, "third", "second"), f.owner)).toThrow(/predecessor/);
+  });
+
+  it.each(["active", "index", "version", "nonactive-body"])("refuses unsupported %s operations without publishing", async (mode) => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, "bad"); const value = JSON.parse(input.value);
+    if (mode === "active") value.state.activeChapterId = "chapter-1";
+    if (mode === "index") value.state.novelChapters[1].index = 3;
+    if (mode === "version") value.version = 11;
+    if (mode === "nonactive-body") value.state.novelChapters[0].sourceText = "unowned stale other body";
+    input.value = JSON.stringify(value); const old = fs.readFileSync(f.manifestPath, "utf8"); const write = vi.spyOn(fs, "writeFileSync");
+    expect((await f.service.save(input, f.owner)).status).toBe("not-published");
+    expect(write).not.toHaveBeenCalled(); expect(fs.readFileSync(f.manifestPath, "utf8")).toBe(old);
+  });
+
+  it("retains empty chapter domains rather than treating them as retirement", async () => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, "empty"); const value = JSON.parse(input.value);
+    value.state.storyboards = []; input.value = JSON.stringify(value);
+    expect((await f.service.save(input, f.owner)).status).toBe("published");
+    expect(JSON.parse(f.disk().value!).state.storyboards).toEqual([f.state.storyboards[1]]);
+  });
+
+  it("keeps old full-layout SHARDED reads available but refuses window publication without changing registered bytes", async () => {
+    const f = fixture();
+    const fullName = "full-aaaaaaaa.json";
+    f.write(`store/studio-workflow/${fullName}`, JSON.stringify({ state: f.state, version: 10 }));
+    const manifest = Object.fromEntries(Object.entries(f.plan.manifest).filter(([key]) => key !== "chapterIndex"));
+    fs.writeFileSync(f.manifestPath, JSON.stringify({ ...manifest, shards: [fullName] }));
+    const before = [fs.readFileSync(f.manifestPath), fs.readFileSync(path.join(f.root, "store/studio-workflow", fullName))];
+    const tree = fs.readdirSync(f.root, { recursive: true }).sort();
+    const response = await f.read();
+    expect(response.kind).toBe("project-shards");
+    expect(response.sourceToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(response.previousAgentWorkData).toEqual(f.state.agentWorkData);
+    const write = vi.spyOn(fs, "writeFileSync");
+    const mkdir = vi.spyOn(fs, "mkdirSync");
+    const rename = vi.spyOn(fs, "renameSync");
+    const receipt = await f.service.save({ ...f.request(response, "old-full-layout"), value: response.value! }, f.owner);
+    expect(receipt.status).toBe("not-published");
+    expect(receipt.reason).toMatch(/chapter index/);
+    expect(write).not.toHaveBeenCalled(); expect(mkdir).not.toHaveBeenCalled(); expect(rename).not.toHaveBeenCalled();
+    expect(fs.readFileSync(f.manifestPath)).toEqual(before[0]);
+    expect(fs.readFileSync(path.join(f.root, "store/studio-workflow", fullName))).toEqual(before[1]);
+    expect(fs.readdirSync(f.root, { recursive: true }).sort()).toEqual(tree);
+    expect(f.disk().previousAgentWorkData).toEqual(f.state.agentWorkData);
+  });
+
+  it("refuses an override window save that would change the persisted active chapter", async () => {
+    const f = fixture();
+    const names = ["manifest.json", ...f.plan.manifest.shards];
+    const original = names.map((name) => fs.readFileSync(path.join(f.root, "store/studio-workflow", name)));
+    const tree = fs.readdirSync(f.root, { recursive: true }).sort();
+    const writes = vi.spyOn(fs, "writeFileSync");
+    const mkdirs = vi.spyOn(fs, "mkdirSync");
+    const renames = vi.spyOn(fs, "renameSync");
+    const response = await f.service.read({ projectId: f.pid, readId: "override-other", chapterId: "chapter-1" }, f.owner);
+    expect(response.activeChapterId).toBe("chapter-1");
+    expect(response.sourceToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const value = JSON.parse(response.value!);
+    expect(value.state.storyboards).toEqual([f.state.storyboards[0]]);
+    value.state.storyboards[0].text = "override edit";
+    const input = { ...f.request(response, "override-save"), value: JSON.stringify(value) };
+    const receipt = await f.service.save(input, f.owner);
+    expect(receipt.status).toBe("not-published");
+    expect(writes).not.toHaveBeenCalled(); expect(mkdirs).not.toHaveBeenCalled(); expect(renames).not.toHaveBeenCalled();
+    expect(fs.readdirSync(f.root, { recursive: true }).sort()).toEqual(tree);
+    names.forEach((name, index) => expect(fs.readFileSync(path.join(f.root, "store/studio-workflow", name))).toEqual(original[index]));
+    expect(f.disk().activeChapterId).toBe("chapter-2");
+  });
+
+  it("allows chained saves from an explicit window for the persisted active chapter", async () => {
+    const f = fixture();
+    const response = await f.service.read({ projectId: f.pid, readId: "override-current", chapterId: "chapter-2" }, f.owner);
+    const first = f.service.save(f.request(response, "explicit-first"), f.owner);
+    const second = f.service.save(f.request(response, "explicit-second", "explicit-first"), f.owner);
+    expect((await first).status).toBe("published"); expect((await second).status).toBe("published");
+    expect(f.disk().activeChapterId).toBe("chapter-2");
+    expect(JSON.parse(f.disk().value!).state.storyboards[0].text).toBe("explicit-second");
+  });
+
+  it.each([
+    ["missing", undefined], ["missing", "chapter-1"],
+    ["null", undefined], ["null", "chapter-1"],
+  ] as const)("preserves %s manifest active fallback for requested chapter %s", async (mode, chapterId) => {
+    const f = fixture();
+    const manifest = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(f.manifestPath, "utf8")))
+      .filter(([key]) => key !== "activeChapterId"));
+    fs.writeFileSync(f.manifestPath, JSON.stringify(mode === "null" ? { ...manifest, activeChapterId: null } : manifest));
+    const response = await f.service.read({ projectId: f.pid, readId: "fallback", chapterId }, f.owner);
+    expect(response.activeChapterId).toBe("chapter-1");
+    const input = { ...f.request(response, "fallback-save"), value: response.value! };
+    expect((await f.service.save(input, f.owner)).status).toBe("published");
+    expect(f.disk().activeChapterId).toBe("chapter-1");
+  });
+
+  it.each(["missing", "null"])("refuses an override away from the %s manifest active fallback", async (mode) => {
+    const f = fixture();
+    const manifest = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(f.manifestPath, "utf8")))
+      .filter(([key]) => key !== "activeChapterId"));
+    fs.writeFileSync(f.manifestPath, JSON.stringify(mode === "null" ? { ...manifest, activeChapterId: null } : manifest));
+    const response = await f.service.read({ projectId: f.pid, readId: "fallback-other", chapterId: "chapter-2" }, f.owner);
+    const original = fs.readFileSync(f.manifestPath);
+    const writes = vi.spyOn(fs, "writeFileSync");
+    expect((await f.service.save(f.request(response, "fallback-other-save"), f.owner)).status).toBe("not-published");
+    expect(writes).not.toHaveBeenCalled(); expect(fs.readFileSync(f.manifestPath)).toEqual(original);
+  });
+
+  it("requires the original registered inode identities even with identical bytes", async () => {
+    const f = fixture(); const a = await f.read(); const original = fs.readFileSync(f.manifestPath);
+    const replacement = f.write("replacement-manifest.json", original.toString()); fs.renameSync(replacement, f.manifestPath);
+    const write = vi.spyOn(fs, "writeFileSync");
+    expect((await f.service.save(f.request(a, "identity"), f.owner)).status).toBe("conflict"); expect(write).not.toHaveBeenCalled();
+  });
+
+  it("requires registered root identity and refuses owner changes before registry access", async () => {
+    const f = fixture(); const a = await f.read(); const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-other-")));
+    f.relocate({ [f.pid]: other });
+    expect((await f.service.save(f.request(a, "moved"), f.owner)).status).toBe("conflict");
+    f.invalidate(); f.allLocations.mockClear();
+    await expect(f.read()).rejects.toThrow(/owner/); expect(f.allLocations).not.toHaveBeenCalled();
+    expect(() => f.service.save(f.request(a, "old-owner", "moved"), f.owner)).toThrow(/owner/);
+  });
+
+  it("recognizes manifest publication despite a thrown transport-like post-rename error", async () => {
+    const f = fixture(); const a = await f.read(); const original = fs.renameSync;
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => { original(from, to); if (String(to) === f.manifestPath) throw new Error("after rename"); });
+    expect((await f.service.save(f.request(a, "after-rename"), f.owner)).status).toBe("published");
+    expect(JSON.parse(f.disk().value!).state.storyboards[0].text).toBe("after-rename");
+  });
+
+  it("quarantines same-byte manifest replacements instead of rebinding the expected inode", async () => {
+    const f = fixture(); const a = await f.read(); const original = fs.renameSync;
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      original(from, to);
+      if (String(to) === f.manifestPath) {
+        const replacement = f.write("unexpected-manifest-identity.json", fs.readFileSync(f.manifestPath, "utf8"));
+        original(replacement, f.manifestPath);
+      }
+    });
+    const input = f.request(a, "same-bytes-other-inode"); const receipt = await f.service.save(input, f.owner);
+    expect(receipt.status).toBe("unknown"); expect(await f.service.query(query(input), f.owner)).toEqual(receipt);
+    await expect(f.read()).rejects.toThrow(/blocked/);
+  });
+
+  it("classifies intact original images as not-published and allows read-only receipt recovery", async () => {
+    const f = fixture(); const a = await f.read(); const before = fs.readFileSync(f.manifestPath, "utf8");
+    vi.spyOn(fs, "renameSync").mockImplementation(() => { throw new Error("manifest unavailable"); });
+    const input = f.request(a, "rename-fails"); const receipt = await f.service.save(input, f.owner);
+    expect(receipt.status).toBe("not-published"); expect(receipt.durable).toBe(false);
+    expect(fs.readFileSync(f.manifestPath, "utf8")).toBe(before); expect(await f.service.query(query(input), f.owner)).toEqual(receipt);
+  });
+
+  it("quarantines an unknown post-image, exposes its receipt, and never rolls back", async () => {
+    const f = fixture(); const a = await f.read(); const original = fs.renameSync; const write = fs.writeFileSync;
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => { original(from, to); if (String(to) === f.manifestPath) { write(f.manifestPath, "broken uncertain image"); throw new Error("unknown after rename"); } });
+    const input = f.request(a, "uncertain"); const receipt = await f.service.save(input, f.owner);
+    expect(receipt.status).toBe("unknown"); expect(fs.readFileSync(f.manifestPath, "utf8")).toBe("broken uncertain image");
+    expect(await f.service.query(query(input), f.owner)).toEqual(receipt);
+    await expect(f.read()).rejects.toThrow();
+  });
+
+  it("keeps a published receipt after owner navigation and never rolls publication back", async () => {
+    const f = fixture(); const a = await f.read(); const original = fs.renameSync;
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => { original(from, to); if (String(to) === f.manifestPath) f.invalidate(); });
+    expect((await f.service.save(f.request(a, "navigate"), f.owner)).status).toBe("published");
+    expect(JSON.parse(f.disk().value!).state.storyboards[0].text).toBe("navigate");
+  });
+
+  it("exposes queued status while the shared deletion sentinel is held", async () => {
+    const f = fixture(); const a = await f.read(); let unlock!: () => void; let acquired!: () => void;
+    const ready = new Promise<void>((resolve) => { acquired = resolve; });
+    const held = withFileStorageMutationLock(path.join(f.root, ".artifact-delete-project.lock"), async () => { acquired(); await new Promise<void>((resolve) => { unlock = resolve; }); });
+    await ready; const input = f.request(a, "waiting"); const pending = f.service.save(input, f.owner);
+    expect((await f.service.query(query(input), f.owner)).status).toBe("queued");
+    unlock(); await held; expect((await pending).status).toBe("published");
+  });
+
+  it("rejects queued stale owners before touching registry or disk", async () => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, "stale-owner");
+    const pending = f.service.save(input, f.owner); f.invalidate(); f.allLocations.mockClear();
+    expect((await pending).status).toBe("conflict"); expect(f.allLocations).not.toHaveBeenCalled();
+  });
+
+  it("checks the owner before the lock-internal registration read", async () => {
+    const f = fixture(); const a = await f.read(); let unlock!: () => void; let acquired!: () => void;
+    const ready = new Promise<void>((resolve) => { acquired = resolve; });
+    const held = withFileStorageMutationLock(path.join(f.root, ".artifact-delete-project.lock"), async () => { acquired(); await new Promise<void>((resolve) => { unlock = resolve; }); });
+    await ready;
+    const pending = f.service.save(f.request(a, "waiting-owner"), f.owner);
+    // Let service enter the held gate, then count only the locked continuation.
+    await Promise.resolve(); await Promise.resolve(); f.invalidate(); f.allLocations.mockClear();
+    unlock(); await held; expect((await pending).status).toBe("conflict"); expect(f.allLocations).not.toHaveBeenCalled();
+  });
+
+  it("preflights late immutable collisions before writing any planned file", async () => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, "collision");
+    const target = planStudioWorkflowShards(input.value, { emitChapterIndex: true }).files.find((file) => file.name.startsWith("chapters/chapter-2/storyboards-"))!;
+    const original = "{\"state\":{\"storyboards\":[{\"id\":\"other\"}]},\"version\":10}";
+    const targetPath = f.write(`store/studio-workflow/${target.name}`, original);
+    const writes = vi.spyOn(fs, "writeFileSync");
+    expect((await f.service.save(input, f.owner)).status).toBe("not-published");
+    expect(writes).not.toHaveBeenCalled(); expect(fs.readFileSync(targetPath, "utf8")).toBe(original);
+  });
+
+  it("reuses equal existing names with exact original bytes and identity", async () => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, "equal");
+    const target = planStudioWorkflowShards(input.value, { emitChapterIndex: true }).files.find((file) => file.name.startsWith("chapters/chapter-2/storyboards-"))!;
+    const original = JSON.stringify(JSON.parse(target.content), null, 4) + "\n";
+    const targetPath = f.write(`store/studio-workflow/${target.name}`, original); const inode = fs.statSync(targetPath).ino;
+    const writes = vi.spyOn(fs, "writeFileSync");
+    expect((await f.service.save(input, f.owner)).status).toBe("published");
+    expect(writes.mock.calls.some(([file]) => String(file) === targetPath)).toBe(false);
+    expect(fs.readFileSync(targetPath, "utf8")).toBe(original); expect(fs.statSync(targetPath).ino).toBe(inode);
+  });
+
+  it("bounds idle expensive source retention while preserving immutable receipts", async () => {
+    const f = fixture(); const old = await f.read(); const accepted = f.request(old, "retired-receipt");
+    const pending = f.service.save(accepted, f.owner); const receipt = await pending;
+    expect(receipt.status).toBe("published");
+    for (let index = 0; index < 64; index += 1) await f.read(crypto.randomUUID());
+    f.allLocations.mockClear();
+    const reads = vi.spyOn(fs, "readFileSync"); const writes = vi.spyOn(fs, "writeFileSync");
+    expect(await f.service.query(query(accepted), f.owner)).toEqual(receipt);
+    expect(f.service.save({ ...accepted }, f.owner)).toBe(pending);
+    expect(() => f.service.save({ ...accepted, value: accepted.value + " " }, f.owner)).toThrow(/rebound/);
+    await expect(f.service.query({ ...query(accepted), sourceToken: "wrong-capability" }, f.owner)).rejects.toThrow(/capability/);
+    await expect(f.service.query({ ...query(accepted), readId: "wrong-read" }, f.owner)).rejects.toThrow(/capability/);
+    await expect(f.service.query({ ...query(accepted), projectId: "wrong-project" }, f.owner)).rejects.toThrow(/capability/);
+    await expect(f.service.query(query(accepted), { ...f.owner, sender: {} })).rejects.toThrow(/capability/);
+    await expect(f.service.query(query(accepted), { ...f.owner, isCurrent: () => false })).rejects.toThrow(/owner/);
+    expect(() => f.service.save(f.request(old, "expired"), f.owner)).toThrow(/expired/);
+    expect(f.allLocations).not.toHaveBeenCalled(); expect(reads).not.toHaveBeenCalled(); expect(writes).not.toHaveBeenCalled();
+  });
+});

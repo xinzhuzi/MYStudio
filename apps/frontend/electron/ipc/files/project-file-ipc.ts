@@ -1,9 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
-import { ipcMain } from "electron";
+import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import { assertStudioWorkflowPathMutationAllowed, hasProtectedStudioWorkflowProjects, physicalMutationTarget, resolveStudioWorkflowProjectPath, studioWorkflowMutationLayout, studioWorkflowProjectKey, type StudioWorkflowProjectGate } from "../../storage/studio-workflow-project-gate";
+import { assertStudioWorkflowJournalSettled } from "../../storage/studio-workflow-save-journal";
+import { probeStudioWorkflowReadPath } from "../../storage/studio-workflow-read-window";
+import { withFileStorageMutationLocks } from "../../storage/storage-mutation-locks";
+import { requireStudioWorkflowMainOwner } from "./studio-workflow-owner";
 import {
   applyStoreLayoutScope,
   createProjectFileUrl,
+  parseProjectFileUrl,
   redirectProjectScopedKey,
   resolveProjectFileUrl,
   resolveProjectOrAssetFileUrl,
@@ -39,6 +45,8 @@ type RegisterProjectFileIpcHandlersContext = {
   getAssetsRoot: () => string;
   readImageSource: (source: string) => Promise<{ buffer: Buffer; mimeType: string }>;
   getMimeType: (filePath: string) => string;
+  studioWorkflowProjectGate?: StudioWorkflowProjectGate;
+  getWindow?: () => BrowserWindow | null | undefined;
 };
 
 /** Hard size cap for project-file-read-text preview: refuse files larger than this. */
@@ -75,15 +83,83 @@ export function registerProjectFileIpcHandlers({
   getAssetsRoot,
   readImageSource,
   getMimeType,
+  studioWorkflowProjectGate: gate,
+  getWindow,
 }: RegisterProjectFileIpcHandlersContext) {
+  const requireOwner = (event: IpcMainInvokeEvent) => {
+    if (!getWindow) throw new Error("Main-window owner provider is required");
+    return requireStudioWorkflowMainOwner(event, getWindow);
+  };
+  const withProjectPaths = async <T>(event: IpcMainInvokeEvent, projectId: string, relativePaths: string[], mutation: boolean, action: (paths: string[], assertCurrent: () => void) => Promise<T> | T): Promise<T> => {
+    if (!gate) return action(relativePaths.map((relative) => resolveProjectScopedFilePath(getDataDir(), projectId, relative)), () => undefined);
+    const owner = requireOwner(event);
+    // Validate logical targets before registration reads, layout probes or media reads.
+    for (const relative of relativePaths) {
+      studioWorkflowProjectKey(`_p/${projectId}/${relative}`);
+      if (mutation) assertStudioWorkflowPathMutationAllowed(gate, projectId, relative);
+    }
+    return gate.withProject(projectId, (project) => {
+      if (!owner.isCurrent()) throw new Error("Main-window owner changed before project file access");
+      for (const relative of relativePaths) if (mutation) assertStudioWorkflowPathMutationAllowed(gate, projectId, relative);
+      const paths = relativePaths.map((relative) => resolveStudioWorkflowProjectPath(project, relative));
+      const layout = studioWorkflowMutationLayout(project);
+      const assertCurrent = () => {
+        if (!owner.isCurrent()) throw new Error("Main-window owner changed while awaiting project file access");
+        const current = gate.admit(projectId);
+        if (current.root !== project.root || current.identity !== project.identity) throw new Error("Project registration changed while awaiting project file access");
+        assertStudioWorkflowJournalSettled(current.root, projectId);
+        if (probeStudioWorkflowReadPath(path.join(current.root, ".artifact-delete-journal.json")) !== null) throw new Error("Artifact deletion journal blocks project file access");
+        if (studioWorkflowMutationLayout(current) !== layout) throw new Error("Project store layout changed while awaiting project file access");
+        relativePaths.forEach((relative, index) => {
+          if (mutation) assertStudioWorkflowPathMutationAllowed(gate, projectId, relative);
+          if (resolveStudioWorkflowProjectPath(current, relative) !== paths[index]) throw new Error("Project file path changed while awaiting project file access");
+        });
+      };
+      return mutation ? withFileStorageMutationLocks(paths, () => {
+        assertCurrent();
+        return action(paths, assertCurrent);
+      }) : action(paths, assertCurrent);
+    }, () => { if (!owner.isCurrent()) throw new Error("Main-window owner changed while awaiting project access"); });
+  };
+  const withTextPath = async <T>(event: IpcMainInvokeEvent, key: string, action: (paths: string[], assertCurrent: () => void) => Promise<T> | T): Promise<T> => {
+    if (!gate) return action([resolveProjectTextFilePath(getDataDir(), key)], () => undefined);
+    const owner = requireOwner(event);
+    if (key === "_p" && hasProtectedStudioWorkflowProjects()) throw new Error("Protected project ancestor mutation is forbidden");
+    const scope = studioWorkflowProjectKey(key);
+    if (scope) return withProjectPaths(event, scope.projectId, [scope.relativePath], true, action);
+    if (!owner.isCurrent()) throw new Error("Main-window owner changed");
+    const dataRoot = getDataDir();
+    gate.assertUnscopedMutationAllowed(dataRoot, key);
+    const target = resolveProjectTextFilePath(dataRoot, key);
+    const physicalTarget = physicalMutationTarget(target);
+    const assertCurrent = () => {
+      if (!owner.isCurrent()) throw new Error("Main-window owner changed while awaiting text file access");
+      if (getDataDir() !== dataRoot) throw new Error("Storage data root changed while awaiting text file access");
+      gate.assertUnscopedMutationAllowed(dataRoot, key);
+      const current = resolveProjectTextFilePath(dataRoot, key);
+      if (current !== target || physicalMutationTarget(current) !== physicalTarget) throw new Error("Unscoped text file path changed while awaiting text file access");
+    };
+    return withFileStorageMutationLocks([target], () => {
+      assertCurrent();
+      return action([target], assertCurrent);
+    });
+  };
+  const withUrlPath = async <T>(event: IpcMainInvokeEvent, url: string, assetAllowed: boolean, action: (paths: string[]) => Promise<T> | T): Promise<T> => {
+    if (!gate) return action([assetAllowed ? resolveProjectOrAssetFileUrl(getDataDir(), getAssetsRoot(), url) : resolveProjectFileUrl(getDataDir(), url)]);
+    const owner = requireOwner(event);
+    const parsed = parseProjectFileUrl(url);
+    if (parsed) return withProjectPaths(event, parsed.projectId, [parsed.relativePath], false, action);
+    if (!assetAllowed || !owner.isCurrent()) throw new Error("Invalid project file URL or changed owner");
+    return action([resolveProjectOrAssetFileUrl(getDataDir(), getAssetsRoot(), url)]);
+  };
   const writeProjectBinaryFile = async (
     payload: Omit<ProjectFileWriteBinaryPayload, "bytes">,
     buffer: Buffer,
+    filePath: string,
   ) => {
     if (buffer.length === 0) {
       return { success: false, error: "项目文件为空" };
     }
-    const filePath = resolveProjectScopedFilePath(getDataDir(), payload.projectId, payload.relativePath);
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     await fs.promises.writeFile(filePath, buffer);
     return {
@@ -94,29 +170,40 @@ export function registerProjectFileIpcHandlers({
     };
   };
 
-  ipcMain.handle("project-file-write-text", async (_event, key: string, value: string) => {
+  ipcMain.handle("project-file-write-text", async (event, key: string, value: string) => {
     try {
-      const filePath = resolveProjectTextFilePath(getDataDir(), key);
+      return await withTextPath(event, key, async ([target], assertCurrent) => {
+      const filePath = target!;
+      assertCurrent();
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
       await fs.promises.writeFile(filePath, value, "utf-8");
       return { success: true, filePath };
+      });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
 
-  ipcMain.handle("project-file-write-binary", async (_event, payload: ProjectFileWriteBinaryPayload) => {
+  ipcMain.handle("project-file-write-binary", async (event, payload: ProjectFileWriteBinaryPayload) => {
     try {
-      return await writeProjectBinaryFile(payload, toProjectFileBuffer(payload.bytes));
+      return await withProjectPaths(event, payload.projectId, [payload.relativePath], true, async ([target], assertCurrent) => {
+      assertCurrent();
+      return await writeProjectBinaryFile(payload, toProjectFileBuffer(payload.bytes), target!);
+      });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
 
-  ipcMain.handle("project-file-save-image", async (_event, payload: ProjectFileSaveImagePayload) => {
+  ipcMain.handle("project-file-save-image", async (event, payload: ProjectFileSaveImagePayload) => {
     try {
+      const owner = gate ? requireOwner(event) : undefined;
+      return await withProjectPaths(event, payload.projectId, [payload.relativePath], true, async ([target], assertCurrent) => {
       const { buffer } = await readImageSource(payload.source);
-      return await writeProjectBinaryFile(payload, buffer);
+      if (owner && !owner.isCurrent()) throw new Error("Main-window owner changed during image source read");
+      assertCurrent();
+      return await writeProjectBinaryFile(payload, buffer, target!);
+      });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -124,10 +211,12 @@ export function registerProjectFileIpcHandlers({
 
   // 同项目内移动/改名(目录或文件),供产物中心「章节整理」等迁移场景使用。
   // 双路径均经 resolveProjectScopedFilePath 遏制校验;同盘 rename 不复制数据。
-  ipcMain.handle("project-file-move", async (_event, payload: ProjectFileMovePayload) => {
+  ipcMain.handle("project-file-move", async (event, payload: ProjectFileMovePayload) => {
     try {
-      const fromPath = resolveProjectScopedFilePath(getDataDir(), payload.projectId, payload.fromRelative);
-      const toPath = resolveProjectScopedFilePath(getDataDir(), payload.projectId, payload.toRelative);
+      return await withProjectPaths(event, payload.projectId, [payload.fromRelative, payload.toRelative], true, ([from, to], assertCurrent) => {
+      assertCurrent();
+      const fromPath = from!;
+      const toPath = to!;
       if (!fs.existsSync(fromPath)) {
         return { success: false, error: "源路径不存在" };
       }
@@ -145,6 +234,7 @@ export function registerProjectFileIpcHandlers({
       fs.mkdirSync(path.dirname(toPath), { recursive: true });
       fs.renameSync(fromPath, toPath);
       return { success: true, url: createProjectFileUrl(payload.projectId, payload.toRelative) };
+      });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -153,20 +243,24 @@ export function registerProjectFileIpcHandlers({
   // 删除项目内单个文件(生成记录「清理完毕」链的物理删除通道)。
   // 仅文件:rm 不带 recursive,目录必然 reject=天然防呆;force=true 对
   // 已不存在的文件幂等成功(手动清理过/重复删除均不报错)。
-  ipcMain.handle("project-file-delete", async (_event, payload: ProjectFileDeletePayload) => {
+  ipcMain.handle("project-file-delete", async (event, payload: ProjectFileDeletePayload) => {
     try {
-      const filePath = resolveProjectScopedFilePath(getDataDir(), payload.projectId, payload.relativePath);
+      return await withProjectPaths(event, payload.projectId, [payload.relativePath], true, async ([target], assertCurrent) => {
+      assertCurrent();
+      const filePath = target!;
       await fs.promises.rm(filePath, { force: true });
       return { success: true };
+      });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
 
-  ipcMain.handle("project-file-read-base64", async (_event, projectFileUrl: string) => {
+  ipcMain.handle("project-file-read-base64", async (event, projectFileUrl: string) => {
     try {
+      return await withUrlPath(event, projectFileUrl, true, async ([target]) => {
       // 双 scheme(09-09 阶段2 批3):project-file:// 项目树 + asset-file:// 资产树
-      const filePath = resolveProjectOrAssetFileUrl(getDataDir(), getAssetsRoot(), projectFileUrl);
+      const filePath = target!;
       const data = await fs.promises.readFile(filePath);
       return {
         success: true,
@@ -174,6 +268,7 @@ export function registerProjectFileIpcHandlers({
         mimeType: getMimeType(filePath),
         size: data.length,
       };
+      });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -187,15 +282,12 @@ export function registerProjectFileIpcHandlers({
   // 预检(自家写入的 JSON 可信)——2000 条长中文 prompt 序列化可超 2MB,
   // 预览通道读不到会让台账追加侧误判「无台账」而清光历史(09-04 挂账根修)。
   ipcMain.handle("project-file-read-text", async (
-    _event,
+    event,
     payload: { projectId: string; relativePath: string; raw?: boolean },
   ) => {
     try {
-      const filePath = resolveProjectScopedFilePath(
-        getDataDir(),
-        payload.projectId,
-        payload.relativePath,
-      );
+      return await withProjectPaths(event, payload.projectId, [payload.relativePath], false, async ([target]) => {
+      const filePath = target!;
       const stat = await fs.promises.stat(filePath);
       if (stat.size > (payload.raw ? RAW_HARD_LIMIT : PREVIEW_HARD_LIMIT)) {
         return {
@@ -229,6 +321,7 @@ export function registerProjectFileIpcHandlers({
         mimeType: getMimeType(filePath),
         truncated,
       };
+      });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -237,15 +330,12 @@ export function registerProjectFileIpcHandlers({
   // 项目技能目录列举:供手册目录合并发现 <项目根>/skills 下的手册文件(项目侧真源)。
   // 只列文件、限 skills/ 前缀、深度与数量封顶,复用 resolveProjectScopedFilePath 的项目根包含校验。
   ipcMain.handle("project-file-list", async (
-    _event,
+    event,
     payload: { projectId: string; relativePath: string },
   ) => {
     try {
-      const dirPath = resolveProjectScopedFilePath(
-        getDataDir(),
-        payload.projectId,
-        payload.relativePath,
-      );
+      return await withProjectPaths(event, payload.projectId, [payload.relativePath], false, async ([target]) => {
+      const dirPath = target!;
       const stat = await fs.promises.stat(dirPath).catch(() => null);
       if (!stat?.isDirectory()) {
         return { success: true, files: [] as string[] };
@@ -268,27 +358,33 @@ export function registerProjectFileIpcHandlers({
         }
       }
       return { success: true, files };
+      });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
 
-  ipcMain.handle("project-file-get-absolute-path", async (_event, projectFileUrl: string) => {
+  ipcMain.handle("project-file-get-absolute-path", async (event, projectFileUrl: string) => {
     try {
-      const filePath = resolveProjectFileUrl(getDataDir(), projectFileUrl);
+      return await withUrlPath(event, projectFileUrl, false, ([target]) => {
+      const filePath = target!;
       return fs.existsSync(filePath) ? filePath : null;
+      });
     } catch {
       return null;
     }
   });
 
-  ipcMain.handle("project-file-remove-text", async (_event, key: string) => {
+  ipcMain.handle("project-file-remove-text", async (event, key: string) => {
     try {
-      const filePath = resolveProjectTextFilePath(getDataDir(), key);
+      return await withTextPath(event, key, async ([target], assertCurrent) => {
+      assertCurrent();
+      const filePath = target!;
       if (fs.existsSync(filePath)) {
         await fs.promises.unlink(filePath);
       }
       return { success: true };
+      });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }

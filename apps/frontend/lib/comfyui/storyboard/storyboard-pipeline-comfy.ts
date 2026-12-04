@@ -49,7 +49,13 @@ export interface PipelineStageSummary {
  * 引擎侧 manying.js 的 my.stage.render 自绘消费(照 MyShot 先例,
  * 不进 widgets_values=序列化契约稳定)。
  */
-export interface StageNodePayload {
+export interface StageLiveSignals {
+  imageBatchRunning?: boolean;
+  h3VideoBatchRunning?: boolean;
+  audioRefDrive?: boolean;
+}
+
+export interface StageNodePayload extends StageLiveSignals {
   key: PipelineStageKey;
   title: string;
   description: string;
@@ -101,7 +107,10 @@ export interface StageNodePayload {
   finalExport?: boolean;
   /** 环节动作(09-12 功能完备:老画布节点按钮回流;paid=付费云端金色;
    * noteKey=动作携带参数,引擎侧 data-note 过桥=宿主 note(如 h3-start 的 tier)) */
-  actions?: { kind: string; label: string; paid?: boolean; disabled?: boolean; noteKey?: string }[];
+  actions?: {
+    kind: string; label: string; paid?: boolean; disabled?: boolean; noteKey?: string;
+    more?: boolean; stop?: boolean; replaces?: string; group?: string; toggle?: string; title?: string;
+  }[];
   /** 参与技能名(老画布 skills 徽标,09-12 v4 全量补全;组件层映射器喂入) */
   skills?: string[];
   /** 技能详情(09-13 用户裁定:技能胶囊可点开详情;与 skills 下标对齐) */
@@ -153,11 +162,11 @@ function wrapFullText(text: string): string[] {
 export function storyboardPanelStageActions(shotsTotal: number): NonNullable<StageNodePayload["actions"]> {
   return [
     { kind: "generate-images", label: "一键生图", disabled: shotsTotal === 0 },
-    { kind: "generate-images-force", label: "重出全部画面", paid: true, disabled: shotsTotal === 0 },
-    { kind: "generate-images-stop", label: "停止生图" },
-    { kind: "auto-bind-assets", label: "自动绑定素材", disabled: shotsTotal === 0 },
-    { kind: "chapter-pipeline-start", label: "章流水线" },
-    { kind: "daoyan-import", label: "导入导演台视频" },
+    { kind: "generate-images-force", label: "重出全部画面", paid: true, disabled: shotsTotal === 0, more: true },
+    { kind: "generate-images-stop", label: "停止生图", stop: true, replaces: "generate-images" },
+    { kind: "auto-bind-assets", label: "自动绑定素材", disabled: shotsTotal === 0, more: true },
+    { kind: "chapter-pipeline-start", label: "章流水线", more: true },
+    { kind: "daoyan-import", label: "导入导演台视频", more: true },
   ];
 }
 
@@ -171,21 +180,23 @@ export function remotionProductionStageActions(
   return [
     {
       kind: "generate-videos",
-      label: allVideos ? "分镜视频已完成" : "一键生成所有视频",
+      label: allVideos ? "分镜视频已完成" : "生成视频草稿",
       disabled: shotsTotal === 0 || allVideos,
+      more: true,
+      title: "走另一条路,完成后要确认",
     },
-    { kind: "h3-start", label: "H3 出片·480P 草稿", noteKey: "480p", disabled: shotsTotal === 0 },
-    { kind: "h3-start", label: "H3 出片·960P 生产", noteKey: "960p", disabled: shotsTotal === 0 },
-    { kind: "h3-stop", label: "停止 H3 出片" },
-    { kind: "h3-import-orphans", label: "导入盘上 H3 片", disabled: shotsTotal === 0 },
-    { kind: "h3-archive-backfill", label: "H3 存量回流" },
-    { kind: "open-final-video", label: "打开预看成片" },
+    { kind: "h3-start", label: "出片 · 草稿(480P)", noteKey: "480p", disabled: shotsTotal === 0, group: "出片" },
+    { kind: "h3-start", label: "出片 · 正式(960P)", noteKey: "960p", disabled: shotsTotal === 0, group: "出片" },
+    { kind: "h3-stop", label: "停止出片", stop: true, replaces: "h3-start" },
+    { kind: "h3-import-orphans", label: "导入已出的 H3 视频", disabled: shotsTotal === 0, more: true, title: "扫盘找还没挂到分镜上的 H3 视频,挂为候选" },
+    { kind: "h3-archive-backfill", label: "把媒体库里的 H3 视频挂回分镜", more: true },
+    { kind: "open-final-video", label: "预看成片" },
   ];
 }
 
 /** 工作台型:重建视频轨道(老画布 rebuild-workbench-tracks 同款回流)。 */
 export function workbenchStageActions(): NonNullable<StageNodePayload["actions"]> {
-  return [{ kind: "rebuild-workbench-tracks", label: "重建视频轨道" }];
+  return [{ kind: "rebuild-workbench-tracks", label: "重建视频轨道(旧工作台)", more: true }];
 }
 
 // ── 第四期 P2:C23 平台开关(并入版后期制作工作台)─────────────────────────
@@ -234,7 +245,7 @@ export function buildStageNodePayload(input: {
   flowData: StudioFlowData;
   /** 三型存盘原文(1201 第三期 T3;由 buildStageNodePayloadFromState 经解析单源算出传入) */
   docText?: { script?: string; scriptPlan?: string; storyboardTable?: string };
-}, options?: { workbenchCell?: WorkbenchPlatformCell }): StageNodePayload[] {
+}, options?: { workbenchCell?: WorkbenchPlatformCell; liveSignals?: StageLiveSignals }): StageNodePayload[] {
   const shots = input.storyboards.slice().sort((a, b) => a.index - b.index);
   const images = shots.filter((item) => item.mediaRef?.kind === "image" && item.mediaRef.path).length;
   const videos = shots.filter((item) => item.mediaRef?.kind === "video" && item.mediaRef.path).length;
@@ -332,6 +343,8 @@ export function buildStageNodePayload(input: {
       shots.length ? [`${shots.length} 个分镜`, `${images} 个画面`, `${videos} 个视频`] : ["待生成分镜"],
       {
         previewTitle: "分镜概览",
+        ...(typeof options?.liveSignals?.imageBatchRunning === "boolean"
+          ? { imageBatchRunning: options.liveSignals.imageBatchRunning } : {}),
         progress: shots.length
           ? [
               { label: "已出图", done: images, total: shots.length },
@@ -366,6 +379,10 @@ export function buildStageNodePayload(input: {
         : ["等待分镜面板提供分镜"],
       {
         previewTitle: "逐镜队列",
+        ...(typeof options?.liveSignals?.h3VideoBatchRunning === "boolean"
+          ? { h3VideoBatchRunning: options.liveSignals.h3VideoBatchRunning } : {}),
+        ...(typeof options?.liveSignals?.audioRefDrive === "boolean"
+          ? { audioRefDrive: options.liveSignals.audioRefDrive } : {}),
         progress: shots.length
           ? [
               { label: "视频", done: videos, total: shots.length },
@@ -416,7 +433,10 @@ export function buildStageNodePayload(input: {
 type StudioSnapshot = ReturnType<typeof useStudioStore.getState>;
 
 /** 从 store 快照一步组装七环节富载荷(autoOpen 注入与保鲜链上传共用入口)。 */
-export function buildStageNodePayloadFromState(state: StudioSnapshot): StageNodePayload[] {
+export function buildStageNodePayloadFromState(
+  state: StudioSnapshot,
+  options?: { liveSignals?: StageLiveSignals },
+): StageNodePayload[] {
   // 防御缺省:测试 store mock/局部快照可能缺字段(09-12 实弹教训:缺字段在
   // 调用方 try/catch 里被静默吞→autoOpen 少注入;?? [] 让降级可见可控)
   const flowData = buildStudioFlowData({
@@ -440,7 +460,7 @@ export function buildStageNodePayloadFromState(state: StudioSnapshot): StageNode
       scriptPlan: resolveWorkflowNodeDocumentText(state, "scriptPlan", docEpisodeId),
       storyboardTable: resolveWorkflowNodeDocumentText(state, "storyboardTable", docEpisodeId),
     },
-  });
+  }, options);
 }
 
 /** 主线顺序+分支位(照旧画布 mainline;assets 分支与导演规划同排) */

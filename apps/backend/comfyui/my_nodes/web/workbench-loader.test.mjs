@@ -1428,7 +1428,7 @@ test("G2 节点入口:按钮禁用态与「本机暂未开放」取自同一开�
   assert.match(menu, /if \(!action\.disabled\) openWorkbenchFor\(this\)/);
   // P5a:「更多」与「Remotion Studio」菜单入口在其后(Studio 走桥动作 postAction,
   // 切片到该标记为止——open-workbench 本地动作段内不过桥的原意保持)
-  const studioMenuAt = menu.indexOf('action.kind === "more-workbench"');
+  const studioMenuAt = menu.indexOf('action.kind === "workbench-open-studio"');
   assert.ok(studioMenuAt > 0, "P5a 更多入口在案");
   assert.doesNotMatch(menu.slice(menu.indexOf('action.kind === "open-workbench"'), studioMenuAt), /postAction\(/);
   assert.match(menu, /postAction\("workbench-open-studio", null, null, originProjectId, originEpisodeId, this\)/);

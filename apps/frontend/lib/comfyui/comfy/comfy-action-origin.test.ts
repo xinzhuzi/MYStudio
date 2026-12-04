@@ -5,6 +5,8 @@ import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { consumeComfyBridgeActions } from "./comfy-bridge-action-consumer";
 
+const { resolveStageSurfaces, runningSignalOf } = await import(resolve("backend/comfyui/my_nodes/web/stage-actions.mjs"));
+
 function loadActionBridge(mainResponse?: () => unknown) {
   // 0924 令牌随机化后 postAction 走双读:无 window 注入令牌时先 GET /my_bridge/config
   // 取令牌再发主请求——mock 按 URL 分流,主请求响应可注入(失败态用例)
@@ -36,6 +38,8 @@ function loadNodeExtension(file: string) {
   const ui = { key: "test", render: () => "" };
   const context = vm.createContext({
     window: {}, document, Element, postAction,
+    resolveStageSurfaces, runningSignalOf,
+    openStagePopover: vi.fn(), closeStagePopover: vi.fn(), syncStagePopover: vi.fn(), myPrompt: vi.fn(),
     app: { registerExtension: (extension: typeof extensions[number]) => extensions.push(extension), canvas: { setDirty: vi.fn() } },
     THEME: {}, CINEMA_TOKENS: { status: {} }, SIZE: {},
     scriptUI: ui, directorPlanUI: ui, assetsUI: ui, storyboardTableUI: ui, storyboardPanelUI: ui, shotProductionUI: ui, workbenchUI: ui,
@@ -46,6 +50,25 @@ function loadNodeExtension(file: string) {
 }
 
 describe("Comfy action origin binding", () => {
+  it("writes submitted feedback to the node carried by a detached popover button", async () => {
+    const { submit, myToast } = loadActionBridge(() => ({ ok: true, status: 200, json: async () => ({}) }));
+    const node: { __myActionNote?: { state: string; kind: string } } = {};
+    const button = document.createElement("button") as HTMLButtonElement & { __myOriginNode: typeof node };
+    button.__myOriginNode = node;
+    submit("h3-start", "960p", button, "project-a", "chapter-a");
+    await vi.waitFor(() => expect(myToast).toHaveBeenCalled());
+    expect(node.__myActionNote).toMatchObject({ state: "submitted", kind: "h3-start" });
+  });
+
+  it("uses the button label rather than its hover explanation for submission feedback", async () => {
+    const { submit, myToast } = loadActionBridge(() => ({ ok: true, status: 200, json: async () => ({}) }));
+    const button = document.createElement("button");
+    button.dataset.label = "生成视频草稿";
+    button.title = "走另一条路,完成后要确认";
+    submit("generate-videos", "", button, "project-a", "chapter-a");
+    await vi.waitFor(() => expect(myToast).toHaveBeenCalledWith("已提交·生成视频草稿", { kind: "info" }));
+  });
+
   it("submits the explicitly bound node project with the action", async () => {
     const { fetchMock, submit } = loadActionBridge();
     submit("generate-images", "source note", null, "project-a", "chapter-a");

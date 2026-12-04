@@ -8,12 +8,16 @@
  */
 
 import type { StateStorage } from 'zustand/middleware';
+import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowReadResponse, StudioWorkflowWindowSaveQuery, StudioWorkflowWindowSaveRequest, StudioWorkflowWindowSaveResult } from '@/types/studio-workflow-window';
 import { clearPersistenceFailure, persistWithStatus, reportPersistenceFailure } from './persistence-status';
 
 // Type declarations for the fileStorage API exposed by preload
 declare global {
   interface Window {
     fileStorage?: {
+      readStudioWorkflowWindow?: (request: StudioWorkflowWindowReadRequest) => Promise<StudioWorkflowWindowReadResponse>;
+      saveStudioWorkflowWindow?: (request: StudioWorkflowWindowSaveRequest) => Promise<StudioWorkflowWindowSaveResult>;
+      queryStudioWorkflowWindowSave?: (request: StudioWorkflowWindowSaveQuery) => Promise<StudioWorkflowWindowSaveResult>;
       getItem: (key: string) => Promise<string | null>;
       setItem: (key: string, value: string) => Promise<boolean>;
       removeItem: (key: string) => Promise<boolean>;

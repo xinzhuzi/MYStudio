@@ -362,6 +362,32 @@ export function readStudioWorkflowStore(projectDir) {
   };
 }
 
+// Private Node twin of electron/storage/pretty-json.ts: preserve scalar/invalid text.
+function normalizeStoredJson(value) {
+  const first = value.trimStart()[0];
+  if (first !== "{" && first !== "[") return value;
+  try {
+    return `${JSON.stringify(JSON.parse(value), null, 2)}\n`;
+  } catch {
+    return value;
+  }
+}
+
+// Equal JSON reuses the existing bytes; callers own write exclusion, not this read.
+function reuseImmutableStudioWorkflowShard(filePath, content) {
+  let existing;
+  try {
+    existing = fs.readFileSync(filePath, "utf-8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+    throw error;
+  }
+  if (normalizeStoredJson(existing) !== normalizeStoredJson(content)) {
+    throw new Error(`Immutable studio-workflow shard collision: ${filePath}`);
+  }
+  return true;
+}
+
 /**
  * 把完整信封串按分片布局写入 `<projectDir>/studio-workflow/`（smoke 克隆写回用）。
  * 协议与渲染进程一致：先写分片 → manifest 最后换新 → legacy 单文件改名保留 → 清孤儿。
@@ -369,6 +395,11 @@ export function readStudioWorkflowStore(projectDir) {
 export function writeStudioWorkflowStore(projectDir, envelopeRaw) {
   const plan = planStudioWorkflowShards(envelopeRaw);
   const shardDir = path.join(resolveStoreBase(projectDir), SHARD_DIR);
+  // Refuse every planned collision before this writer starts mutating the store.
+  for (const file of plan.files) {
+    if (!isSafeShardFileName(file.name)) throw new Error(`分片文件名非法: ${file.name}`);
+    reuseImmutableStudioWorkflowShard(path.join(shardDir, file.name), file.content);
+  }
   fs.mkdirSync(shardDir, { recursive: true });
   const writeAtomic = (targetPath, content) => {
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
@@ -381,8 +412,13 @@ export function writeStudioWorkflowStore(projectDir, envelopeRaw) {
     }
   };
   for (const file of plan.files) {
-    writeAtomic(path.join(shardDir, file.name), file.content);
+    const targetPath = path.join(shardDir, file.name);
+    if (!reuseImmutableStudioWorkflowShard(targetPath, file.content)) writeAtomic(targetPath, file.content);
   }
+  // Capture registered physical paths before publishing or legacy layout migration.
+  const listedPhysicalPaths = new Set(
+    plan.manifest.shards.map((name) => fs.realpathSync.native(path.join(shardDir, name))),
+  );
   writeAtomic(path.join(shardDir, "manifest.json"), JSON.stringify(plan.manifest, null, 2));
   // 旧单文件改名保留进 backups/store/（只改名不删）
   const legacyPath = path.join(resolveStoreBase(projectDir), "studio-workflow-store.json");
@@ -399,8 +435,17 @@ export function writeStudioWorkflowStore(projectDir, envelopeRaw) {
       const fullPath = path.join(dirPath, entry.name);
       if (entry.isDirectory()) {
         pruneDir(fullPath);
-      } else if (entry.name.endsWith(".json")
-        && !listed.has(path.relative(shardDir, fullPath).split(path.sep).join("/"))) {
+      } else if (entry.name.endsWith(".json")) {
+        const relativePath = path.relative(shardDir, fullPath).split(path.sep).join("/");
+        if (listed.has(relativePath)) continue;
+        let physicalPath;
+        try {
+          physicalPath = fs.realpathSync.native(fullPath);
+        } catch (error) {
+          // A broken orphan symlink can still be removed by its directory entry.
+          if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+        }
+        if (physicalPath && listedPhysicalPaths.has(physicalPath)) continue;
         fs.rmSync(fullPath, { force: true });
       }
     }

@@ -28,6 +28,11 @@ const powerSave = vi.hoisted(() => ({
   stop: vi.fn(async () => ({ started: false })),
 }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() }));
+const logEventMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock("@/lib/diagnostics/logger", () => ({
+  createOperationId: (prefix: string) => `${prefix}-test`,
+  logEvent: logEventMock,
+}));
 
 vi.mock("@/lib/comfyui/comfy/comfy-execute", () => ({
   comfySidecarJson: comfyJsonMock,
@@ -142,6 +147,7 @@ function programLanding(shotIds: string[]): void {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  logEventMock.mockClear();
   useStudioStore.setState(initialStudioState, true);
   useProjectStore.setState(initialProjectState, true);
   useProjectStore.setState({ activeProjectId: "proj-1" } as never, false);
@@ -190,6 +196,33 @@ async function pumpUntilDone(hook: { current: { state: { running: boolean } } },
   }
   expect(hook.current.state.running).toBe(false);
 }
+
+describe("H3 批量运行信号诊断", () => {
+  it("运行翻真后记开始,翻假后记结束,两条共用 operationId", async () => {
+    seedShots([shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" } })]);
+    programEngine(["complete"]);
+    programLanding(["a"]);
+    const { result } = renderHook(() => useStoryboardH3VideoBatch({
+      storyboards: useStudioStore.getState().storyboards,
+    }));
+    act(() => { result.current.start({ recipeId: "my-h3-i2v-31" }); });
+    const runningAtStart = result.current.state.running;
+    const startEvents = logEventMock.mock.calls.map(([event]) => event)
+      .filter((event) => event.operationId === "storyboard-h3-video-batch-test");
+    await pumpUntilDone(result);
+    expect(runningAtStart).toBe(true);
+    expect(startEvents).toEqual([expect.objectContaining({
+      operationId: "storyboard-h3-video-batch-test",
+      message: "Storyboard H3 video batch started",
+    })]);
+    const events = logEventMock.mock.calls.map(([event]) => event)
+      .filter((event) => event.operationId === "storyboard-h3-video-batch-test");
+    expect(events.map((event) => event.message)).toEqual([
+      "Storyboard H3 video batch started", "Storyboard H3 video batch finished",
+    ]);
+    expect(events[1].operationId).toBe(events[0].operationId);
+  });
+});
 
 describe("autoRecipeForStoryboards(1116 §七时长路由:≤15s 全 sancai-i2v/任一>15s multiseg;i2v-31 禁缺省)", () => {
   it("全 ≤15s → 单镜(首帧锚定);空时长按 0 归 ≤15s 族", () => {

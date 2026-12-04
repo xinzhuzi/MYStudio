@@ -11,6 +11,7 @@
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { assertStoryboardSpeech } from "@/lib/studio/chapter-voiceover";
+import { createOperationId, logEvent } from "@/lib/diagnostics/logger";
 
 import {
   DEFAULT_H3_RECIPE_ID,
@@ -656,6 +657,12 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
     liveH3BatchRunning = true;
     stopRequestedRef.current = false;
     setState({ running: true, total: queue.length, done: 0, failed: 0, currentShotIndex: null });
+    const batchOperationId = createOperationId("storyboard-h3-video-batch");
+    void logEvent({
+      level: "info", category: "ai", operationId: batchOperationId,
+      message: "Storyboard H3 video batch started",
+      context: { projectId, episodeId, total: queue.length, recipeId, tier },
+    });
     const sessionId = resumeRecord?.sessionId ?? createStoryboardH3VideoSessionId();
     const doneShotIds = [...(resumeRecord?.doneShotIds ?? [])];
     const failedShotIds = [...(resumeRecord?.failedShotIds ?? [])];
@@ -735,6 +742,11 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
         runningRef.current = false;
         liveH3BatchRunning = false;
         setState((prev) => ({ ...prev, running: false, currentShotIndex: null }));
+        void logEvent({
+          level: failed > 0 ? "warn" : "info", category: "ai", operationId: batchOperationId,
+          message: "Storyboard H3 video batch finished",
+          context: { projectId, episodeId, done, failed, stopped: stopRequestedRef.current },
+        });
         if (stopRequestedRef.current) {
           useStoryboardH3VideoSessionStore.getState().interruptStoryboardH3VideoSession();
         } else {

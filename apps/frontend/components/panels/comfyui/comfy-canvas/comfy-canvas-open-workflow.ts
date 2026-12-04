@@ -20,6 +20,7 @@ import {
   buildStageSummaries,
   MAINLINE_TAB_NAME,
   STAGE_TEMPLATE_REPO_ID,
+  type StageLiveSignals,
 } from "@/lib/comfyui/storyboard/storyboard-pipeline-comfy";
 import { mapProductionFlowNodesToStagePayloads } from "./stage-payload-map";
 import type { ProductionFlowNodeModel } from "../../studio/workflow-node-model-schema";
@@ -110,7 +111,7 @@ export type WebviewElement = HTMLElement & {
  * getState/ref,无闭包陈旧;dom-ready 监听同步侧 void 调用。 */
 export async function openStageWorkflowIntoCanvas(
   node: WebviewElement,
-  stageFlowNodesRef: { current: ProductionFlowNodeModel[] | undefined },
+  stageFlowNodesRef: { current: ProductionFlowNodeModel[] | undefined; liveSignals?: StageLiveSignals },
   force = false,
 ): Promise<void> {
   const originProjectId = useProjectStore.getState().activeProjectId;
@@ -124,8 +125,8 @@ export async function openStageWorkflowIntoCanvas(
   // 无模型(测试/异常)回落 store 快照构建
   const flowNodes = stageFlowNodesRef.current;
   const payloads = flowNodes && flowNodes.length > 0
-    ? mapProductionFlowNodesToStagePayloads(flowNodes)
-    : buildStageNodePayloadFromState(state);
+    ? mapProductionFlowNodesToStagePayloads(flowNodes, { liveSignals: stageFlowNodesRef.liveSignals })
+    : buildStageNodePayloadFromState(state, { liveSignals: stageFlowNodesRef.liveSignals });
   let scopeChanged = false;
   const unsubscribeProject = useProjectStore.subscribe((next) => {
     if (next.activeProjectId !== originProjectId) scopeChanged = true;
