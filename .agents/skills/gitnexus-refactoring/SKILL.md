@@ -45,7 +45,7 @@ checkout and reports nothing changed, which reads as a verified refactor.
 4. Plan update order: interfaces → implementations → callers → tests
 ```
 
-> If "Index is stale" → run `python3 apps/build/scripts/gitnexus_freshness_check.py --strict` first (content-based staleness + index integrity, ~1 s), then run the exact refresh command it prints. On this machine (gitnexus 1.6.13-rc.96, verified 2026-11-24) that is the incremental refresh `GITNEXUS_FTS_CJK_SEGMENTATION=bigram GITNEXUS_ATOMIC_INCREMENTAL=1 node .gitnexus/run.cjs analyze --embeddings 0 --index-only` (~37 s), or the full rebuild `GITNEXUS_FTS_CJK_SEGMENTATION=bigram node .gitnexus/run.cjs analyze --force --embeddings 0 --index-only` (~10 min) when the index is damaged. Never drop the env var (the index is built with CJK bigram segmentation) and re-run the check afterwards, then continue.
+> If "Index is stale" → treat "stale" as information, not an instruction (2026-12-04): the index stays usable — continue with it and confirm any `UNKNOWN` by text search. Refresh only when the files this task must analyse are among the ones changed since the index was built; the policy, measured timings and the single command to use live in AGENTS.md「GitNexus 索引刷新更正」 (one command, about a minute; this repo's index carries no semantic vectors since 2026-12-05 — never pass `--embeddings` here, with ~645k vectors a refresh took 40–114+ minutes without finishing). Never drop `GITNEXUS_FTS_CJK_SEGMENTATION=bigram` (the index is built with CJK bigram segmentation), and re-run the check after any refresh.
 
 ## Checklists
 

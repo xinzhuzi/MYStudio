@@ -13,7 +13,15 @@ impact()/detect_changes() 门禁对最新代码全部失明(新函数 resolve_br
 「重跑直至标记清除」。实测推翻:根因是 gitnexus 1.6.6 在增量写入段的原生崩溃,重跑只会再崩。
 同日升级到 1.6.12,当时据「退出码 0、无崩溃」判断增量刷新安全——这个判断是错的。
 
-1124 经过(三个口径,现行的是最后一个):
+1204/1205 更正(现行):慢的根源是索引里的语义向量(约 64 万条)。带着它,增量(逐行维护已有的向量索引)
+1202–1204 多次实测 40–114 分钟未完,全量重建 12-04 实测 38 分钟未完;去掉后全量重建 54 秒。向量是工具的
+可选项(默认关闭,另有 5 万节点的官方安全上限,`--embeddings 0` 解除的正是它;本仓约 12.6 万节点,按官方
+默认本就不生成向量)。所以 12-05 起
+本仓索引不带语义向量,刷新只有下面一条命令。下文 1124 的「实测完好的增量版本清单」
+(VERIFIED_INCREMENTAL_VERSIONS)已撤掉:它回答的是「增量写不写坏库」,不是「刷新够不够快」。
+另:本脚本不再挂提交钩子;「过期」也不等于「要刷新」,何时才刷新见 AGENTS.md「GitNexus 索引刷新更正」。
+
+1124 经过(当时的几条口径,属历史记录;其中增量版本清单已于 1205 撤掉,见上):
   * 00:41 在 gitnexus 1.6.12 上跑增量,索引被写坏:索引范围内无并发写入、被收文件全部是合法 UTF-8,
     File 表 6,648 行里 5,879 行的 id 与 filePath 变成空串,Const 表 4,661 行、Method 表 3,757 行同样,
     Function 表正文出现非法字符,全文索引两张表没建成。上游 #3421、#3958 是同一类问题。
@@ -37,28 +45,28 @@ impact()/detect_changes() 门禁对最新代码全部失明(新函数 resolve_br
   1. 内容比对:meta.fileHashes 里的每个文件,逐个重算 SHA-256;文件没了算「删」,内容不同算「改」;
      索引之后新出现、应当被收录的文件算「新增」。
   2. 完整性(两次只读 COUNT 查询,约 1 秒):apps/ 下的文件节点数不应少于 git 跟踪的源码文件数;
-     不应有 id 或路径为空的 File 行(1.6.12 写坏事故的直接特征)。
+     不应有 id 或路径为空的 File 行(1.6.12 写坏事故的直接特征)。查不了时明确报「完整性无法判断」,
+     正常时把两个读数印出来(1205 改:此前两种情况都静默)。
   3. 中文切分设置是否一致:索引是用 GITNEXUS_FTS_CJK_SEGMENTATION=bigram 建的,刷新它的进程
      也必须带同一个设置,否则工具会先做一次全量重建把模式翻回去(11-24 实测 23 分钟)。
-  4. 增量刷新的保护:索引元数据里记着建索引的工具版本,再读一次当前安装的工具版本;两者不都在
-     实测清单里时,不提示增量,只提示全量重建。
+  4. (已撤)增量刷新的版本保护:12-05 起不再提示增量,相关清单已删。
   5. incrementalInProgress 标记:上次 analyze 没有收尾。
   6. lbug.wal 残留:提示性报告,非独立判据。
 
 用法:
   python3 apps/build/scripts/gitnexus_freshness_check.py
-      警告模式(默认):只打印,恒 exit 0 —— husky pre-commit 提交位用,绝不阻塞提交;
+      警告模式(默认):只打印,恒 exit 0。1204 起不再挂提交钩子(每次提交都提示刷新,是刷新过频的来源之一);
   python3 apps/build/scripts/gitnexus_freshness_check.py --strict
-      严格模式:内容过期/索引损坏/设置不一致/中断/无索引时 exit 1 —— 收尾仪式/打包前用。
+      严格模式:内容过期/索引损坏/设置不一致/中断/无索引时 exit 1。
+      exit 1 只说明「已变的文件不在索引里」,不等于要刷新——何时才刷新、用哪条命令见 AGENTS.md
+      「GitNexus 索引刷新更正」。
 
-刷新命令(--index-only 是不让工具在刷新结束时往仓库里重写说明文件和技能文件,那些文件里的指引
-已经按本机实况改正;GITNEXUS_ATOMIC_INCREMENTAL=1 是让增量先写副本、完成后再整体替换,中途失败
-不伤现有库):
-  GITNEXUS_FTS_CJK_SEGMENTATION=bigram GITNEXUS_ATOMIC_INCREMENTAL=1 \
-    node .gitnexus/run.cjs analyze --embeddings 0 --index-only
-      增量刷新,2026-11-24 实测 37 秒(改 1 件);只处理变过的文件,语义向量保留
-  GITNEXUS_FTS_CJK_SEGMENTATION=bigram node .gitnexus/run.cjs analyze --force --embeddings 0 --index-only
-      全量重建,例行约 10 分钟;首次建索引或向量缓存不可用时约 23–35 分钟
+刷新命令(12-05 起只有一条;--index-only 是不让工具在刷新结束时往仓库里重写说明文件和技能文件;
+不要带 --embeddings,任何值都会重新开始算向量):
+  GITNEXUS_FTS_CJK_SEGMENTATION=bigram node .gitnexus/run.cjs analyze --force --drop-embeddings --index-only
+      全量重建,12-05 实测 54 秒(图谱加关键词检索,含中文)。不带 --force 的增量实测 41 秒(改 1 件),也可用。
+      带向量时期的旧命令(带 GITNEXUS_ATOMIC_INCREMENTAL=1 与 --embeddings 0 的增量、带 --embeddings 0
+      的全量)自 12-05 起作废:带着约 64 万条向量时,增量 40–114 分钟未完,全量 38 分钟未完。
 """
 
 import argparse
@@ -70,14 +78,12 @@ import subprocess
 import sys
 
 BIGRAM_ENV = "GITNEXUS_FTS_CJK_SEGMENTATION=bigram"
-FULL_CMD = f"{BIGRAM_ENV} node .gitnexus/run.cjs analyze --force --embeddings 0 --index-only"
-INCR_CMD = (f"{BIGRAM_ENV} GITNEXUS_ATOMIC_INCREMENTAL=1 "
-            "node .gitnexus/run.cjs analyze --embeddings 0 --index-only")
-REFRESH_CMD = INCR_CMD
-# 增量刷新「实测完好」的版本,逐个登记。预发布版之间代码差异可能很大,不能按版本号大小放行:
-#   1.6.13-rc.96  —— 2026-11-24:隔离副本五轮 + 真仓库一轮,各表编号为空的行都是 0、全文索引无失败
-# 没登记的版本一律不提示增量:1.6.12 的增量会把索引写坏(上游 #3421、#3958),1.6.6 的增量原生崩溃。
-VERIFIED_INCREMENTAL_VERSIONS = {"1.6.13-rc.96"}
+FULL_CMD = f"{BIGRAM_ENV} node .gitnexus/run.cjs analyze --force --drop-embeddings --index-only"
+# 12-05 起本仓只有这一条刷新命令,且索引不带语义向量:慢的根源是那约 64 万条向量——带着它,增量
+# (逐行维护已有的向量索引)1202–1204 多次实测 40–114 分钟未完,全量重建 38 分钟未完;去掉后全量
+# 重建 54 秒。此前「实测完好的增量版本清单」(rc.96)随之撤掉:它回答的是「增量写不写坏库」,
+# 不是「增量够不够快」。口径全文在 AGENTS.md「GitNexus 索引刷新更正」。
+REFRESH_CMD = FULL_CMD
 # 已知有问题的版本(实测)。当前安装的工具命中时,本脚本不给刷新命令,只给警告:
 #   1.6.13-rc.252 —— 全量重建在本机死锁(2026-11-24,两个仓库各复现一次:进程停在建库之后 CPU 归零、不结束)
 KNOWN_BAD_VERSIONS = {
@@ -100,15 +106,6 @@ def _installed_version():
         return ""
     m = re.search(r"(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)", out)
     return m.group(1) if m else ""
-
-
-def _incremental_allowed(indexer_version, installed_version):
-    """只有「建索引的工具」和「当前安装的工具」都在实测清单里,才提示增量刷新。
-
-    索引是谁建的、谁来写,两者都要验过:2026-11-24 另一个会话把全局工具从 rc.96 换成 rc.252 时,
-    只看「索引是 1.6.13 建的」就会对一个没验证过的版本放行增量。任一侧读不出版本号时不允许。
-    """
-    return indexer_version in VERIFIED_INCREMENTAL_VERSIONS and installed_version in VERIFIED_INCREMENTAL_VERSIONS
 
 
 MAX_FILE_BYTES = 512 * 1024  # 索引器跳过超过 512KB 的文件
@@ -292,12 +289,11 @@ def main():
         if size > 1024 * 1024:
             wal_note = f"(注:lbug.wal {size // 1024}KB 残留;刷新成功后仍在 = 上次没有正常收尾,见 search-sop)"
 
-    integrity = _check_index_integrity(repo_root, _tracked_source_count(repo_root))
+    integrity, integrity_ok = _check_index_integrity(repo_root, _tracked_source_count(repo_root))
     emb = meta.get("stats", {}).get("embeddings", 0)
     indexed = str(meta.get("indexedAt") or "")[:19].replace("T", " ")
     indexer_version = _indexer_version(meta)
     installed_version = _installed_version()
-    incremental_ok = _incremental_allowed(indexer_version, installed_version)
     version_text = indexer_version or "读不出"
     bad_installed = KNOWN_BAD_VERSIONS.get(installed_version, "")
 
@@ -328,32 +324,32 @@ def main():
         elif integrity:
             # 索引坏了、设置不对:只给全量重建
             print(f"   刷新(全量重建,例行约 10 分钟,向量缓存不可用时约 23–35 分钟;期间查询不受影响): {FULL_CMD} {wal_note}".rstrip())
-        elif incremental_ok:
-            print(f"   刷新(增量,2026-11-24 实测 37 秒;期间查询不受影响): {INCR_CMD} {wal_note}".rstrip())
-            print("   跑完后再跑一遍本脚本确认完整性(它认得出索引被写坏的特征)。")
         else:
-            print(f"   刷新(全量重建,例行约 10 分钟;期间查询不受影响): {FULL_CMD} {wal_note}".rstrip())
-            print(f"   只做全量重建:增量刷新只在实测完好的版本上用——建索引的工具与当前安装的工具都要在清单里。"
-                  f"建索引的工具 {version_text};当前安装的工具 {installed_version or '读不出'};"
-                  f"实测清单 {'、'.join(sorted(VERIFIED_INCREMENTAL_VERSIONS))}。")
-            print("   换了新版本想恢复用增量:先在隔离副本里实测,通过后把版本号登记进本脚本的 VERIFIED_INCREMENTAL_VERSIONS。")
+            # 只是过期(1204 降频口径):过期不是刷新理由。要不要刷新见 AGENTS.md「GitNexus 索引刷新更正」。
+            print("   过期不等于要刷新:只有「要靠图做判断且目标文件就在上面的已变名单里」或「索引损坏」才刷新,"
+                  "其余情形照常用现有索引(UNKNOWN 用文本检索闭环)。口径见 AGENTS.md「GitNexus 索引刷新更正」。")
+            print(f"   确需刷新时跑这条(全量重建,实测约 1 分钟;口径与原因见同一节): {FULL_CMD} {wal_note}".rstrip())
+            print("   跑完后再跑一遍本脚本确认完整性(它认得出索引被写坏的特征)。")
         if os.environ.get("GITNEXUS_FTS_CJK_SEGMENTATION", "").strip().lower() != "bigram":
             # 只在索引过期、需要刷新时提一句:检查进程(如提交钩子)本身不需要带这个变量,
             # 每次提交都报就成了噪音;而要拿上面那条命令去刷新时,变量已经在命令里。
             print(ENV_NOTE)
         for note in integrity:
             print(note)
+        if integrity_ok:
+            print(f"   完整性正常:{integrity_ok}")
         sys.exit(1 if ns.strict else 0)
 
     if bad_installed:
         print(f"⛔ 当前安装的 gitnexus {installed_version} 有已知问题:{bad_installed}。索引现在可用,但过期后先别刷新,"
               "先把工具换回实测完好的版本;详见 .claude/knowledge/search-sop.md「GitNexus 索引刷新」。")
+    ok_text = f";完整性:{integrity_ok}" if integrity_ok else ""
     if behind is not None:
         print(f"✅ GitNexus 索引内容是最新的(提交号落后 {behind} 笔,但被收录的文件在建立索引({indexed}Z)之后没有变过;"
-              f"embeddings {emb}){wal_note}")
+              f"embeddings {emb}{ok_text}){wal_note}")
     else:
         print(f"✅ GitNexus 索引新鲜(HEAD {head[:12] if head else '?'},embeddings {emb},"
-              f"建索引的工具 {version_text}){wal_note}")
+              f"建索引的工具 {version_text}{ok_text}){wal_note}")
     for note in integrity:
         print(note)
     if integrity:
@@ -378,8 +374,10 @@ def _tracked_source_count(repo_root):
 
 
 def _check_index_integrity(repo_root, tracked):
-    """索引「新鲜」只说明内容对得上,不代表库本身完好。返回提示文字列表;正常或无法判断时为空。
+    """索引「新鲜」只说明内容对得上,不代表库本身完好。返回 (提示文字列表, 正常时的读数摘要)。
 
+    1204 改:此前「正常」与「查不了」都是静默返回空列表(1204 实测踩到:检查没报损坏,其实是查询
+    失败)。现在查不了必须作为提示报出来,正常时把两个读数交给主流程照印——「没报损坏」不再能冒充完好。
     两次真实事故(索引自报新鲜或能正常打开):
       - 2026-11-23:apps/ 下的文件节点只剩 323 个(健康时 6,000 以上),按文件查全是空。
         这里拿「apps/ 下的文件节点数」和 git 跟踪的源码数比:健康时前者不小于后者。
@@ -388,12 +386,20 @@ def _check_index_integrity(repo_root, tracked):
     """
     notes = []
     apps_indexed = _file_count(repo_root, "f.filePath STARTS WITH 'apps/'")
-    if tracked is not None and apps_indexed is not None and apps_indexed < tracked:
+    broken = _file_count(repo_root, "f.id = '' OR f.filePath = ''")
+    if apps_indexed is None or broken is None:
+        notes.append(
+            "⚠️ GitNexus:完整性无法判断(只读 COUNT 查询失败,索引库可能打不开)。"
+            "不要把「没报损坏」当作完好:稍后重查;仍失败按索引损坏处理。"
+        )
+        notes.append(f"   恢复办法只有全量重建(索引被写坏后约 23–35 分钟;期间查询不受影响): {FULL_CMD}")
+        notes.append(ENV_NOTE)
+        return notes, ""
+    if tracked is not None and apps_indexed < tracked:
         notes.append(
             f"⚠️ GitNexus:索引里 apps/ 下的文件节点只有 {apps_indexed} 个,少于 git 跟踪的源码文件 {tracked} 个;"
             "索引不完整(按文件查会是空,改前影响分析会漏报)。"
         )
-    broken = _file_count(repo_root, "f.id = '' OR f.filePath = ''")
     if broken:
         notes.append(
             f"⚠️ GitNexus:索引里有 {broken} 个文件节点的编号或路径是空的(正常应为 0),索引已被写坏。"
@@ -401,7 +407,9 @@ def _check_index_integrity(repo_root, tracked):
     if notes:
         notes.append(f"   恢复办法只有全量重建(索引被写坏后约 23–35 分钟;期间查询不受影响): {FULL_CMD}")
         notes.append(ENV_NOTE)
-    return notes
+        return notes, ""
+    compared = f"≥ 跟踪源码 {tracked}" if tracked is not None else "跟踪源码数读不出,未比对"
+    return notes, f"apps/ 文件节点 {apps_indexed}({compared}),编号或路径为空 {broken}"
 
 
 if __name__ == "__main__":
