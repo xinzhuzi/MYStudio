@@ -140,7 +140,7 @@ def test_stage2_up_recipe():
 def test_stage2_length_wired_to_frame_formula_1123():
     """1123 #4/D2=A:3031.length 接 [52] ComfyMathExpression.INT(slot1)——二采帧数随时长,
     与 2001/2002/5012 同源(消恒 124 病:#3);widget 第 3 位保留 124 不删(转输入槽序纪律)。
-    同批:API 模板 h3-three-stage-template.api.json 3031.length=["52",1](K4=无重放生成器,
+    同批:API 模板 h3-single-shot-template.api.json 3031.length=["52",1](K4=无重放生成器,
     手改+vitest 段A 契约护+同步门 sancai 指纹对护);3002/3031 标题勘正 1440×832。"""
     d, nodes, links = _load()
     le = next(s for s in nodes[3031]["inputs"] if s["name"] == "length")

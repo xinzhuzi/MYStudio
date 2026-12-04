@@ -7,7 +7,7 @@
 MyShot 锚摘除)走白名单逐条注明;任何结构漂移(少一段采/换 lora/改步数/换接线)当场红。
 
 真源关系(1123 盘点):
-  单镜.json(画布)            → h3-three-stage-template.api.json
+  单镜.json(画布)            → h3-single-shot-template.api.json
   一镜到底-分段.json(画布)    → h3-multiseg-template.api.json(另有 1118 生成器幂等重放)
   一镜到底-分段.json + 上行 API → h3-multiseg-template.json(记账界面图;1123 D17 另有界面图生成器幂等重放)
   h3-shot-template.json(UI)  → h3-shot-template.api.json(i2v31)
@@ -135,9 +135,9 @@ def diff_report(name: str, got: Counter, want: Counter, allowed: set, why: str) 
 
 PAIRS = [
     {
-        "name": "三采-单镜(单镜.json→h3-three-stage-template)",
+        "name": "三采-单镜(单镜.json→h3-single-shot-template)",
         "canvas": WORKFLOWS / "2_视频/H3视频/1_漫影自研/单镜.json",
-        "api": FRONTEND / "h3-three-stage-template.api.json",
+        "api": FRONTEND / "h3-single-shot-template.api.json",
         # 模板四针适配摘 MyShot 收件箱锚(3061),UI 回写锚不进 API 直投面——1113 双胎役设计;
         # LoadAudio/AudioLock=音频参考注入组装期动态面(组装器注入),画布旁路承载(mode=4)供手动直跑,
         # .api 母本零改动——1130 单镜参考音频役裁定(design.md;1130 宿主批准加法式扩类)

@@ -15,8 +15,9 @@ import pikaRefApiTemplateJson from "./templates/pika-ref-shot-template.api.json"
 // 1112 recavsr-mainline:三采主线模板对——GUI 档=repo 主线件原样拷贝语义
 // (103 节点含 TESSERA ③组/300-301 旁路);API 母体=Win 实弹验证过的 59 节点
 // 塑形图(九节点签名塑形:220 削口/260-267 sol-attn/206 target-dim/214-130 auto/266 taeh3)。
-import sancaiTemplateJson from "./templates/h3-three-stage-template.json";
-import sancaiApiTemplateJson from "./templates/h3-three-stage-template.api.json";
+// 1204 改名自 h3-three-stage-template{,.api}.json——文件名与 repo 正典件 单镜.json 对名(代码标识符仍用 sancai)
+import sancaiTemplateJson from "./templates/h3-single-shot-template.json";
+import sancaiApiTemplateJson from "./templates/h3-single-shot-template.api.json";
 import type { StoryboardItem } from "@/types/studio";
 import { buildShotH3Prompt, buildShotH3RefPrompt, type H3AudioPolicy } from "./h3-shot-prompt";
 import { resolveShotH3DescEn } from "./h3-desc-en";
@@ -628,7 +629,7 @@ export function applySancaiStageBSource(
   getApiNode(stageBGraph, "300", "LoadVideo").inputs.file = sancaiAnnotatedVideoRef(video);
 }
 
-/** 画布档三采薄壳(1112 模板换血登记:母体=h3-three-stage-template.json=repo 主线件
+/** 画布档三采薄壳(1112 模板换血登记:母体=h3-single-shot-template.json=repo 主线件
  *  原样拷贝语义;画布直开链按 recipe 分派到本壳——旧行为走 buildShotH3Workflow 零变)。 */
 export function buildShotH3ThreeStageWorkflow(
   input: ShotH3WorkflowInput & { r2v?: boolean; refs?: ShotH3RefAssetInput[] },
@@ -669,7 +670,7 @@ export function buildShotH3SancaiApiWorkflow(input: ShotH3SancaiApiWorkflowInput
   const nodes = base.ui.nodes as WorkflowNode[];
   const widgetOf = (id: number, type: string): unknown => {
     const node = getNode({ nodes } as H3WorkflowTemplate, id, type);
-    if (!Array.isArray(node.widgets_values)) throw new Error(`h3-three-stage-template drift: node ${id} widgets_values missing`);
+    if (!Array.isArray(node.widgets_values)) throw new Error(`h3-single-shot-template drift: node ${id} widgets_values missing`);
     return node.widgets_values[0];
   };
 
@@ -678,7 +679,7 @@ export function buildShotH3SancaiApiWorkflow(input: ShotH3SancaiApiWorkflowInput
   const seconds = widgetOf(51, "PrimitiveFloat");
   const imageName = String(widgetOf(1, "LoadImage"));
   const myShotWidgets = (nodes.find((node) => node.id === 3061) as WorkflowNode | undefined)?.widgets_values;
-  if (!Array.isArray(myShotWidgets) || myShotWidgets.length < 4) throw new Error("h3-three-stage-template drift: node 100 widgets_values missing");
+  if (!Array.isArray(myShotWidgets) || myShotWidgets.length < 4) throw new Error("h3-single-shot-template drift: node 100 widgets_values missing");
   const [shotId, label, description, mediaStatus] = myShotWidgets;
 
   // ② 段A 注入(锚=object_info 实锚;前缀口径=同源真身已注入的 4 号五段前缀
@@ -688,7 +689,7 @@ export function buildShotH3SancaiApiWorkflow(input: ShotH3SancaiApiWorkflowInput
   // 段A=一二采:删三采链 4001-4003 + 四采修脸臂整臂(1118;臂内 5002/5100 引用 4002,
   // 不删=悬空拒单;App 路开放修脸候编排器两段透明串联另役)
   for (const id of [...SANCAI_STAGE_B_NODE_IDS, ...SANCAI_FACEREFINE_NODE_IDS]) {
-    if (!apiGraph[id]) throw new Error(`h3-three-stage-template.api.json drift: node ${id} missing`);
+    if (!apiGraph[id]) throw new Error(`h3-single-shot-template.api.json drift: node ${id} missing`);
     delete apiGraph[id];
   }
   getApiNode(apiGraph, "21", "PrimitiveStringMultiline").inputs.value = promptText;

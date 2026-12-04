@@ -154,7 +154,7 @@ export const H3_WORKFLOW_RECIPES: H3WorkflowRecipe[] = [
     // 注解名注入+338/339/340+MyShot 100 连 340 落账终档)。
     id: "my-h3-sancai-r2v",
     label: "漫影单镜三采 R2V(ReCaVSR 主线,拆链两发)",
-    apiTemplate: "./templates/h3-three-stage-template.api.json",
+    apiTemplate: "./templates/h3-single-shot-template.api.json",
     uiTemplateRef: "2_视频/H3视频/1_漫影自研/单镜.json",
     inputMode: "sancai-r2v",
     anchors: {
@@ -172,7 +172,7 @@ export const H3_WORKFLOW_RECIPES: H3WorkflowRecipe[] = [
   {
     id: "my-h3-sancai-i2v",
     label: "漫影单镜三采 I2V(ReCaVSR 主线,拆链两发)",
-    apiTemplate: "./templates/h3-three-stage-template.api.json",
+    apiTemplate: "./templates/h3-single-shot-template.api.json",
     uiTemplateRef: "2_视频/H3视频/1_漫影自研/单镜.json",
     inputMode: "sancai-i2v",
     anchors: {

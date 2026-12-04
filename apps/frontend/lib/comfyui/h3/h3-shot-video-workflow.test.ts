@@ -1051,8 +1051,8 @@ describe("buildShotH3ApiWorkflowForRecipe 分派三态 + resolveH3ShotTimeoutS �
 
 // ── 1112 recavsr-mainline:三采两段档(AR 阶梯/段A 段B 组装/分派/超时)──────────────────────
 
-import sancaiTemplateJson from "./templates/h3-three-stage-template.json";
-import sancaiApiTemplateJson from "./templates/h3-three-stage-template.api.json";
+import sancaiTemplateJson from "./templates/h3-single-shot-template.json";
+import sancaiApiTemplateJson from "./templates/h3-single-shot-template.api.json";
 import {
   applySancaiStageBSource,
   assertNoDanglingRefs,
