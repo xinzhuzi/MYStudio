@@ -195,7 +195,9 @@ describe("页面桥·打开失败说明面(1201 U-P6-1(a) 呈现层)", () => {
 
 describe("页面空态·渲染级(1201 评审修订:真渲染 App,补源码正则钉不到的 DOM 事实)", () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const EMPTY_BODY = "Open this chapter's workbench from the Post-production node on the canvas.";
+  // 1205 第五期 WP-10:工作台界面固定中文,原先按英文界面钉的文案改钉中文(只换文字,断言强弱不变)
+  const EMPTY_BODY = "请从画布的「后期制作」节点打开本章工作台。";
+  const EMPTY_TITLE = "未接入章节数据";
 
   it("R1 派发宿主 open-failed → 空态 pre 逐字含换行与「处置:」,隐去「请从节点打开」句,零浏览器存储写,无编辑面", async () => {
     localStorage.clear();
@@ -209,7 +211,7 @@ describe("页面空态·渲染级(1201 评审修订:真渲染 App,补源码正�
       });
       // 默认空态:标题 + 「请从节点打开」句
       const emptyBefore = container.querySelector(".empty-state");
-      expect(emptyBefore?.textContent).toContain("No chapter loaded");
+      expect(emptyBefore?.textContent).toContain(EMPTY_TITLE);
       expect(emptyBefore?.textContent).toContain(EMPTY_BODY);
       expect(container.querySelector("pre.empty-failure")).toBeNull();
 
@@ -229,7 +231,7 @@ describe("页面空态·渲染级(1201 评审修订:真渲染 App,补源码正�
       expect(empty?.querySelector(".empty-title")?.textContent).toBe("本章工作台未能打开");
       // 有说明时隐去「请从节点打开」句;铁律一提示仍在
       expect(empty?.textContent).not.toContain(EMPTY_BODY);
-      expect(empty?.textContent).toContain("never saves chapter data to the browser");
+      expect(empty?.textContent).toContain("不向浏览器保存任何章节数据");
       // 无数据不开演示:空态没有任何编辑面
       expect(container.querySelector(".topbar, .timeline, .inspector, .library")).toBeNull();
       // 铁律一:零浏览器存储写
@@ -244,7 +246,7 @@ describe("页面空态·渲染级(1201 评审修订:真渲染 App,补源码正�
     }
   });
 
-  it("R2 拒答态标题=中文可读标题(与宿主的中文清单同语),不再是英文「No chapter loaded」;默认空态与说明之后载入上下文时标题照旧走界面语言", async () => {
+  it("R2 拒答态标题=中文可读标题(与宿主的中文清单同语);界面固定中文后(1205,第五期 WP-10)默认空态标题同为中文,有说明时换成拒答态标题", async () => {
     localStorage.clear();
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     const container = document.createElement("div");
@@ -255,13 +257,13 @@ describe("页面空态·渲染级(1201 评审修订:真渲染 App,补源码正�
         root.render(createElement(App));
       });
       const title = () => container.querySelector(".empty-title")?.textContent;
-      // 默认空态(没有打开失败说明):标题照旧(界面语言,默认英文)
-      expect(title()).toBe("No chapter loaded");
+      // 默认空态(没有打开失败说明):标题是中文的「未接入章节数据」
+      expect(title()).toBe(EMPTY_TITLE);
       await act(async () => {
         hostSays({ source: HOST_SOURCE, type: "open-failed", message: REJECT_MESSAGE });
       });
       expect(title()).toBe("本章工作台未能打开");
-      expect(container.querySelector(".empty-state")?.textContent).not.toContain("No chapter loaded");
+      expect(container.querySelector(".empty-state")?.textContent).not.toContain(EMPTY_TITLE);
       expect(setItem).not.toHaveBeenCalled();
       expect(localStorage.length).toBe(0);
     } finally {
