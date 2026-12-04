@@ -54,6 +54,9 @@ impact()/detect_changes() 门禁对最新代码全部失明(新函数 resolve_br
   6. lbug.wal 残留:提示性报告,非独立判据。
   7. 向量任务检查点(1205 加):元数据里有 embeddingCheckpoint 就报出来——下一次不带 --force /
      --drop-embeddings 的普通刷新会自动接着生成向量,刷新会回到几十分钟;严格模式下 exit 1。
+  8. 索引里出现向量(1205 加):本仓索引不带向量,带着它时改动面大的刷新要把全部向量回填(约 12 分钟);
+     报出来并给清掉的全量命令,严格模式下 exit 1。
+  9. 建索引的工具与当前安装的不一致(1205 加):提示下一次刷新会自动做一次全量迁移(约 77 秒)。
 
 用法:
   python3 apps/build/scripts/gitnexus_freshness_check.py
@@ -63,14 +66,17 @@ impact()/detect_changes() 门禁对最新代码全部失明(新函数 resolve_br
       exit 1 只说明「已变的文件不在索引里」,不等于要刷新——何时才刷新、用哪条命令见 AGENTS.md
       「GitNexus 索引刷新更正」。
 
-刷新命令(12-05 起只有一条;--index-only 是不让工具在刷新结束时往仓库里重写说明文件和技能文件;
-不要带 --embeddings,任何值都会重新开始算向量):
+刷新命令(12-05 定稿;两条,各管一件事;全文见 AGENTS.md「GitNexus 索引刷新更正」):
+  GITNEXUS_FTS_CJK_SEGMENTATION=bigram node .gitnexus/run.cjs analyze --index-only
+      日常更新:增量,只处理改动/新增/删除的文件及其引用者,不重做全库。gitnexus 1.6.13-rc.260 隔离实测:
+      无改动 1–27 秒;改 1 件 48 秒;增 2 删 3 50 秒;改动面达到全库约 5% 时工具自动改成整库重写
+      (wipe + bulk COPY),不带向量 78 秒。所以日常刷新最坏也在 1 分半以内。
   GITNEXUS_FTS_CJK_SEGMENTATION=bigram node .gitnexus/run.cjs analyze --force --drop-embeddings --index-only
-      全量重建,12-05 实测 54 秒(图谱加关键词检索,含中文;同日升级到 gitnexus 1.6.13-rc.260 后隔离实测 90 秒)。
-      不带 --force 的增量实测 41 秒(改 1 件),也可用,但索引里挂着没做完的向量检查点时不能用。
-      带向量时期的旧命令(带 GITNEXUS_ATOMIC_INCREMENTAL=1 与 --embeddings 0 的增量、带 --embeddings 0
-      的全量)自 12-05 起作废:带着约 64 万条向量时,增量 40–114 分钟未完,全量 38 分钟未完
-      (12-05 补正:干净生成的一套向量约 11 万行,64 万应是历次增量攒下的陈旧条目,推断)。
+      全量重建,只用于修复(索引损坏、中文切分不对、挂着向量任务检查点、索引里又出现了向量):约 77–90 秒。
+  不要带 --embeddings(任何值):本仓索引不带语义向量。带着它,小改动的增量 76 秒,可一旦改动面达到
+  全库约 5% 触发整库重写,就要把全部向量回填(约 12 分钟)——1202–1204 那几次 40–114 分钟就是这么来的
+  (当时库里攒了约 64 万条,干净的一套约 11 万行,64 万应是历次增量攒下的陈旧条目,推断)。仓库根的
+  .gitnexusrc 已把 indexOnly/skipSkills/skipAgentsMd 设为默认:不带这些参数也不会重写说明与技能文件。
 """
 
 import argparse
@@ -82,12 +88,12 @@ import subprocess
 import sys
 
 BIGRAM_ENV = "GITNEXUS_FTS_CJK_SEGMENTATION=bigram"
+# 日常更新:增量,不重做全库(rc.260 隔离实测:无改动 1–27 秒,改 1 件 48 秒,增删文件 50 秒,
+# 触发整库重写 78 秒)。口径全文在 AGENTS.md「GitNexus 索引刷新更正」。
+INCR_CMD = f"{BIGRAM_ENV} node .gitnexus/run.cjs analyze --index-only"
+# 全量重建:只用于修复——索引损坏、中文切分不对、挂着向量任务检查点、索引里又出现了向量。约 77–90 秒。
 FULL_CMD = f"{BIGRAM_ENV} node .gitnexus/run.cjs analyze --force --drop-embeddings --index-only"
-# 12-05 起本仓只有这一条刷新命令,且索引不带语义向量:慢的根源是那约 64 万条向量——带着它,增量
-# (逐行维护已有的向量索引)1202–1204 多次实测 40–114 分钟未完,全量重建 38 分钟未完;去掉后全量
-# 重建 54 秒。此前「实测完好的增量版本清单」(rc.96)随之撤掉:它回答的是「增量写不写坏库」,
-# 不是「增量够不够快」。口径全文在 AGENTS.md「GitNexus 索引刷新更正」。
-REFRESH_CMD = FULL_CMD
+REFRESH_CMD = INCR_CMD
 # 已知有问题的版本(实测)。当前安装的工具命中时,本脚本不给刷新命令,只给警告:
 #   1.6.13-rc.252 —— 全量重建在本机死锁(2026-11-24,两个仓库各复现一次:进程停在建库之后 CPU 归零、不结束)
 KNOWN_BAD_VERSIONS = {
@@ -301,6 +307,11 @@ def main():
     installed_version = _installed_version()
     version_text = indexer_version or "读不出"
     bad_installed = KNOWN_BAD_VERSIONS.get(installed_version, "")
+    # 建索引的工具与当前安装的不一致:下一次刷新会被工具自动改成一次全量迁移(索引结构版本变了),如实提示
+    migration_note = (
+        f"   注:索引是 {indexer_version} 建的,当前安装的是 {installed_version}:下一次刷新会自动做一次"
+        "全量迁移(不带向量实测 77 秒),之后恢复增量。"
+        if indexer_version and installed_version and indexer_version != installed_version else "")
 
     # 索引不是用 bigram 建的 → 中文关键词检索不生效。这是索引本身的状态,任何时候都报。
     if meta.get("cjkSegmentation", "none") != "bigram":
@@ -309,6 +320,11 @@ def main():
             + (f"带 {BIGRAM_ENV} 做一次全量重建即可开启:{FULL_CMD}" if not bad_installed
                else "需要一次全量重建才能开启,但当前安装的工具版本有已知问题,先看下方警告。")
         )
+    if emb:
+        # 本仓索引不带向量(1205 定稿):带着它,改动面大的刷新要把全部向量回填,一次约 12 分钟
+        integrity.append(
+            f"⚠️ GitNexus:索引里有 {emb} 条语义向量——本仓索引不带向量:带着它,改动面大的刷新要把全部向量"
+            f"回填(一次约 12 分钟);来源通常是旧命令里的 --embeddings 0。清掉用全量重建(约 77 秒): {FULL_CMD}")
 
     if problems:
         for p in problems:
@@ -328,12 +344,15 @@ def main():
                   "详见 .claude/knowledge/search-sop.md「GitNexus 索引刷新」。")
         elif integrity:
             # 索引坏了、设置不对:只给全量重建
-            print(f"   刷新(全量重建,实测约 1 分钟;期间查询不受影响): {FULL_CMD} {wal_note}".rstrip())
+            print(f"   刷新(全量重建,实测 77–90 秒;期间查询不受影响): {FULL_CMD} {wal_note}".rstrip())
         else:
             # 只是过期(1204 降频口径):过期不是刷新理由。要不要刷新见 AGENTS.md「GitNexus 索引刷新更正」。
             print("   过期不等于要刷新:只有「要靠图做判断且目标文件就在上面的已变名单里」或「索引损坏」才刷新,"
                   "其余情形照常用现有索引(UNKNOWN 用文本检索闭环)。口径见 AGENTS.md「GitNexus 索引刷新更正」。")
-            print(f"   确需刷新时跑这条(全量重建,实测约 1 分钟;口径与原因见同一节): {FULL_CMD} {wal_note}".rstrip())
+            if migration_note:
+                print(migration_note)
+            print(f"   确需刷新时跑这条(增量,只处理改动的文件,不重做全库;实测改 1 件 48 秒,改动面大时工具自动"
+                  f"整库重写也只要约 78 秒): {INCR_CMD} {wal_note}".rstrip())
             print("   跑完后再跑一遍本脚本确认完整性(它认得出索引被写坏的特征)。")
         if os.environ.get("GITNEXUS_FTS_CJK_SEGMENTATION", "").strip().lower() != "bigram":
             # 只在索引过期、需要刷新时提一句:检查进程(如提交钩子)本身不需要带这个变量,
@@ -345,12 +364,14 @@ def main():
             print(f"   完整性正常:{integrity_ok}")
         if emb_note:
             print(emb_note)
-        sys.exit(1 if (ns.strict and emb_note) else 0)
+        sys.exit(1 if ns.strict else 0)
 
     if bad_installed:
         print(f"⛔ 当前安装的 gitnexus {installed_version} 有已知问题:{bad_installed}。索引现在可用,但过期后先别刷新,"
               "先把工具换回实测完好的版本;详见 .claude/knowledge/search-sop.md「GitNexus 索引刷新」。")
     ok_text = f";完整性:{integrity_ok}" if integrity_ok else ""
+    if migration_note:
+        print(migration_note)
     if behind is not None:
         print(f"✅ GitNexus 索引内容是最新的(提交号落后 {behind} 笔,但被收录的文件在建立索引({indexed}Z)之后没有变过;"
               f"embeddings {emb}{ok_text}){wal_note}")

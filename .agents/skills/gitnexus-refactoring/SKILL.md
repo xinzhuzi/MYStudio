@@ -45,7 +45,7 @@ checkout and reports nothing changed, which reads as a verified refactor.
 4. Plan update order: interfaces → implementations → callers → tests
 ```
 
-> If "Index is stale" → treat "stale" as information, not an instruction (2026-12-04): the index stays usable — continue with it and confirm any `UNKNOWN` by text search. Refresh only when the files this task must analyse are among the ones changed since the index was built; the policy, measured timings and the single command to use live in AGENTS.md「GitNexus 索引刷新更正」 (one command, about a minute; this repo's index carries no semantic vectors since 2026-12-05 — never pass `--embeddings` here, with ~645k vectors a refresh took 40–114+ minutes without finishing). Never drop `GITNEXUS_FTS_CJK_SEGMENTATION=bigram` (the index is built with CJK bigram segmentation), and re-run the check after any refresh.
+> If "Index is stale" → treat "stale" as information, not an instruction (2026-12-04): the index stays usable — continue with it and confirm any `UNKNOWN` by text search. Refresh only when the files this task must analyse are among the ones changed since the index was built; the policy, measured timings and the commands to use live in AGENTS.md「GitNexus 索引刷新更正」 (routine refresh is an incremental `analyze --index-only` that only reprocesses changed files — about a minute at most; `--force` is a full rebuild kept for recovery; this repo's index carries no semantic vectors since 2026-12-05 — never pass `--embeddings` here, with ~645k vectors a refresh took 40–114+ minutes without finishing). Never drop `GITNEXUS_FTS_CJK_SEGMENTATION=bigram` (the index is built with CJK bigram segmentation), and re-run the check after any refresh.
 
 ## Checklists
 
