@@ -52,21 +52,25 @@ impact()/detect_changes() 门禁对最新代码全部失明(新函数 resolve_br
   4. (已撤)增量刷新的版本保护:12-05 起不再提示增量,相关清单已删。
   5. incrementalInProgress 标记:上次 analyze 没有收尾。
   6. lbug.wal 残留:提示性报告,非独立判据。
+  7. 向量任务检查点(1205 加):元数据里有 embeddingCheckpoint 就报出来——下一次不带 --force /
+     --drop-embeddings 的普通刷新会自动接着生成向量,刷新会回到几十分钟;严格模式下 exit 1。
 
 用法:
   python3 apps/build/scripts/gitnexus_freshness_check.py
       警告模式(默认):只打印,恒 exit 0。1204 起不再挂提交钩子(每次提交都提示刷新,是刷新过频的来源之一);
   python3 apps/build/scripts/gitnexus_freshness_check.py --strict
-      严格模式:内容过期/索引损坏/设置不一致/中断/无索引时 exit 1。
+      严格模式:内容过期/索引损坏/设置不一致/中断/无索引/挂着向量任务检查点时 exit 1。
       exit 1 只说明「已变的文件不在索引里」,不等于要刷新——何时才刷新、用哪条命令见 AGENTS.md
       「GitNexus 索引刷新更正」。
 
 刷新命令(12-05 起只有一条;--index-only 是不让工具在刷新结束时往仓库里重写说明文件和技能文件;
 不要带 --embeddings,任何值都会重新开始算向量):
   GITNEXUS_FTS_CJK_SEGMENTATION=bigram node .gitnexus/run.cjs analyze --force --drop-embeddings --index-only
-      全量重建,12-05 实测 54 秒(图谱加关键词检索,含中文)。不带 --force 的增量实测 41 秒(改 1 件),也可用。
+      全量重建,12-05 实测 54 秒(图谱加关键词检索,含中文;同日升级到 gitnexus 1.6.13-rc.260 后隔离实测 90 秒)。
+      不带 --force 的增量实测 41 秒(改 1 件),也可用,但索引里挂着没做完的向量检查点时不能用。
       带向量时期的旧命令(带 GITNEXUS_ATOMIC_INCREMENTAL=1 与 --embeddings 0 的增量、带 --embeddings 0
-      的全量)自 12-05 起作废:带着约 64 万条向量时,增量 40–114 分钟未完,全量 38 分钟未完。
+      的全量)自 12-05 起作废:带着约 64 万条向量时,增量 40–114 分钟未完,全量 38 分钟未完
+      (12-05 补正:干净生成的一套向量约 11 万行,64 万应是历次增量攒下的陈旧条目,推断)。
 """
 
 import argparse
@@ -290,6 +294,7 @@ def main():
             wal_note = f"(注:lbug.wal {size // 1024}KB 残留;刷新成功后仍在 = 上次没有正常收尾,见 search-sop)"
 
     integrity, integrity_ok = _check_index_integrity(repo_root, _tracked_source_count(repo_root))
+    emb_note = _embedding_checkpoint_note(meta, index_dir)
     emb = meta.get("stats", {}).get("embeddings", 0)
     indexed = str(meta.get("indexedAt") or "")[:19].replace("T", " ")
     indexer_version = _indexer_version(meta)
@@ -323,7 +328,7 @@ def main():
                   "详见 .claude/knowledge/search-sop.md「GitNexus 索引刷新」。")
         elif integrity:
             # 索引坏了、设置不对:只给全量重建
-            print(f"   刷新(全量重建,例行约 10 分钟,向量缓存不可用时约 23–35 分钟;期间查询不受影响): {FULL_CMD} {wal_note}".rstrip())
+            print(f"   刷新(全量重建,实测约 1 分钟;期间查询不受影响): {FULL_CMD} {wal_note}".rstrip())
         else:
             # 只是过期(1204 降频口径):过期不是刷新理由。要不要刷新见 AGENTS.md「GitNexus 索引刷新更正」。
             print("   过期不等于要刷新:只有「要靠图做判断且目标文件就在上面的已变名单里」或「索引损坏」才刷新,"
@@ -338,7 +343,9 @@ def main():
             print(note)
         if integrity_ok:
             print(f"   完整性正常:{integrity_ok}")
-        sys.exit(1 if ns.strict else 0)
+        if emb_note:
+            print(emb_note)
+        sys.exit(1 if (ns.strict and emb_note) else 0)
 
     if bad_installed:
         print(f"⛔ 当前安装的 gitnexus {installed_version} 有已知问题:{bad_installed}。索引现在可用,但过期后先别刷新,"
@@ -352,8 +359,33 @@ def main():
               f"建索引的工具 {version_text}{ok_text}){wal_note}")
     for note in integrity:
         print(note)
-    if integrity:
+    if emb_note:
+        print(emb_note)
+    if integrity or emb_note:
         sys.exit(1 if ns.strict else 0)
+
+
+def _embedding_checkpoint_note(meta, index_dir):
+    """索引里挂着没做完的向量任务时给出提示;没有则返回 None。
+
+    1205 立:向量任务被中断会留下检查点(元数据的 embeddingCheckpoint),之后不带 --force /
+    --drop-embeddings 的普通刷新会自动接着生成向量(工具源码 decideEmbeddingResume 的 resume 分支),
+    刷新随之回到几十分钟。本仓索引不带语义向量,所以这种检查点一律报出来。
+    """
+    cp = meta.get("embeddingCheckpoint")
+    if not isinstance(cp, dict):
+        return None
+    state = "没有刷新进程在跑,属中断残留"
+    try:
+        with open(os.path.join(index_dir, "analyze.lock"), encoding="utf-8") as f:
+            pid = int(json.load(f).get("pid"))
+        os.kill(pid, 0)  # 只探进程在不在,不发信号
+        state = f"此刻有刷新进程 {pid} 在跑;它正在生成向量,跑完后用全量命令清掉"
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return (f"⚠️ GitNexus:索引里挂着没做完的向量任务检查点(已处理 {cp.get('nodesProcessed')} / "
+            f"{cp.get('totalNodes')} 个节点;{state})。下一次不带 --force / --drop-embeddings 的普通刷新会"
+            f"自动接着生成向量,刷新会回到几十分钟;清掉它只用这条: {FULL_CMD}")
 
 
 def _tracked_source_count(repo_root):
@@ -392,7 +424,7 @@ def _check_index_integrity(repo_root, tracked):
             "⚠️ GitNexus:完整性无法判断(只读 COUNT 查询失败,索引库可能打不开)。"
             "不要把「没报损坏」当作完好:稍后重查;仍失败按索引损坏处理。"
         )
-        notes.append(f"   恢复办法只有全量重建(索引被写坏后约 23–35 分钟;期间查询不受影响): {FULL_CMD}")
+        notes.append(f"   恢复办法只有全量重建(约 1 分钟;期间查询不受影响): {FULL_CMD}")
         notes.append(ENV_NOTE)
         return notes, ""
     if tracked is not None and apps_indexed < tracked:
@@ -405,7 +437,7 @@ def _check_index_integrity(repo_root, tracked):
             f"⚠️ GitNexus:索引里有 {broken} 个文件节点的编号或路径是空的(正常应为 0),索引已被写坏。"
         )
     if notes:
-        notes.append(f"   恢复办法只有全量重建(索引被写坏后约 23–35 分钟;期间查询不受影响): {FULL_CMD}")
+        notes.append(f"   恢复办法只有全量重建(约 1 分钟;期间查询不受影响): {FULL_CMD}")
         notes.append(ENV_NOTE)
         return notes, ""
     compared = f"≥ 跟踪源码 {tracked}" if tracked is not None else "跟踪源码数读不出,未比对"
