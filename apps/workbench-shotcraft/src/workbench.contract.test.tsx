@@ -156,8 +156,8 @@ test("D2 铁律二:没有本章上下文时一切编辑都是空操作", () => {
 
 test("D3 铁律二:App 没有本章上下文时渲染空态与说明,不出现任何编辑面", async () => {
   await mount();
-  expect(container.querySelector(".empty-state")?.textContent).toContain("No chapter loaded");
-  expect(container.querySelector(".empty-state")?.textContent).toContain("Post-production node");
+  expect(container.querySelector(".empty-state")?.textContent).toContain("未接入章节数据");
+  expect(container.querySelector(".empty-state")?.textContent).toContain("请从画布的「后期制作」节点打开本章工作台。");
   expect(container.querySelector(".topbar")).toBeNull();
   expect(container.querySelector(".timeline")).toBeNull();
   expect(container.querySelector(".inspector")).toBeNull();
@@ -183,7 +183,7 @@ test("D4 铁律二·拒答态呈现:派发宿主 open-failed → 多行原因原
     "处置:在产品里重跑本章分镜渲染队列补齐 slot 输出,或改用素材齐全的章节。",
   ].join("\n");
   await mount();
-  expect(container.querySelector(".empty-title")?.textContent).toBe("No chapter loaded");
+  expect(container.querySelector(".empty-title")?.textContent).toBe("未接入章节数据");
   await hostSays({ source: HOST_SOURCE, type: "open-failed", message });
   // 多行原因原文进 DOM:逐字、保留换行、纯文本(无子元素,React 转义)
   const pre = container.querySelector("pre.empty-failure");
@@ -359,17 +359,13 @@ test("C2 铁律一:载入工程后挂载、编辑、卸载,浏览器存储里没
   }
 });
 
-test("C3 铁律一:界面语言切换只写语言键", async () => {
-  useStore.getState().setProject(sample()); // 语言下拉在顶栏;空态没有顶栏
+test("C3 铁律一:固定中文入口,忽略已存语言且不写语言键", async () => {
+  localStorage.setItem("manying.workbench.locale", "en");
+  setItem.mockClear();
+  useStore.getState().setProject(sample());
   await mount();
-  const select = container.querySelector<HTMLSelectElement>("select.btn");
-  expect(select).not.toBeNull();
-  await act(async () => {
-    if (select) select.value = "zh";
-    select?.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(localStorage.getItem("manying.workbench.locale")).toBe("zh");
+  expect(container.querySelector("select.btn")).toBeNull();
   expect(document.title).toBe("后期制作工作台");
-  expect(setItem.mock.calls.map(([k]) => String(k))).toEqual(["manying.workbench.locale"]);
+  expect(setItem.mock.calls.filter(([k]) => k === "manying.workbench.locale")).toEqual([]);
   await unmount();
 });

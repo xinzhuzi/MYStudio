@@ -350,12 +350,12 @@ test("C3 铁律一:浏览器存储写入点逐个在案,写入键 ⊆ UI 偏好�
   }
   assert.deepEqual(
     calls.sort(),
-    ["src/App.tsx:localStorage.setItem(key)", "src/i18n.ts:localStorage.setItem(STORAGE_KEY)"],
-    "浏览器存储写入点变了:只许面板尺寸与界面语言两处",
+    ["src/App.tsx:localStorage.setItem(key)"],
+    "浏览器存储写入点变了:只许面板尺寸一处",
   );
-  // 写入键的取值面:语言键常量 + usePanelSize 的三处调用字面量
+  // 写入键的取值面:usePanelSize 的三处调用字面量;界面语言不读写存储
   const i18n = mustRead(path.join(PKG, "src", "i18n.ts"));
-  assert.match(i18n, /const STORAGE_KEY = "manying\.workbench\.locale";/);
+  assert.ok(!i18n.includes("localStorage"), "i18n.ts 不得读写浏览器存储");
   const app = mustRead(path.join(PKG, "src", "App.tsx"));
   const panelKeys = [...app.matchAll(/usePanelSize\(\s*"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...panelKeys].sort(), PANEL_KEYS, "面板尺寸键变了");

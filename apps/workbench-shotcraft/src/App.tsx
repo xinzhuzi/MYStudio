@@ -8,7 +8,7 @@ import { PreviewPanel } from "./preview/PreviewPanel";
 import { Timeline } from "./timeline/Timeline";
 import { useStore } from "./store";
 import { seekTo, togglePlay } from "./playerRef";
-import { applyLocaleToDocument, LOCALES, STRINGS, useLocale, useT, type Locale } from "./i18n";
+import { applyLocaleToDocument, STRINGS, useLocale, useT } from "./i18n";
 import { attachPageBridge, SAVE_DECLINED_NO_PROJECT, type ChapterContext } from "./bridge";
 
 const isEditable = (el: EventTarget | null) =>
@@ -109,7 +109,6 @@ const WorkbenchEmpty: React.FC<{ failure?: string | null }> = ({ failure }) => {
 export const App: React.FC = () => {
   const t = useT();
   const locale = useLocale((s) => s.locale);
-  const setLocale = useLocale((s) => s.setLocale);
   useEffect(() => applyLocaleToDocument(locale), [locale]);
   // P3 桥:上下文载入/存盘回执/脏状态(工作台工程数据只经宿主桥进出)
   const [context, setContext] = useState<ChapterContext | null>(null);
@@ -227,17 +226,6 @@ export const App: React.FC = () => {
         </button>
         {saveMessage && <span className="save-note dim">{saveMessage}</span>}
         <span className="tl-sep" />
-        <select
-          className="btn"
-          value={locale}
-          onChange={(e) => setLocale(e.target.value as Locale)}
-          title={t("lang.title")}
-          aria-label={t("lang.title")}
-        >
-          {LOCALES.map((l) => (
-            <option key={l.id} value={l.id}>{l.label}</option>
-          ))}
-        </select>
       </header>
 
       <main className="main">

@@ -2,9 +2,8 @@
 import { create } from "zustand";
 import type { CardDef } from "./cards/types";
 
-/** 界面语言。English 是默认；中文、Русский 可选。
- *  localStorage 只记这一项界面语言——写入点仅此一处(键见 STORAGE_KEY,在 UI 偏好白名单之内),
- *  且只在用户切换语言时写;挂载不写。语言只影响展示,不改写工程数据。
+/** 界面固定使用中文,不读取或保存语言偏好;三套文案保留在码中。
+ *  语言只影响展示,不改写工程数据。
  *
  *  两类文案两套机制：
  *  - 界面 chrome（按钮 / 提示 / 弹窗 / 面板标题）：`t(key)` 查 STRINGS 表，键名稳定，三种语言都必须有。
@@ -16,16 +15,6 @@ export const LOCALES: { id: Locale; label: string }[] = [
   { id: "zh", label: "中文" },
   { id: "ru", label: "Русский" },
 ];
-const STORAGE_KEY = "manying.workbench.locale";
-
-const readSaved = (): Locale => {
-  try {
-    const v = typeof localStorage !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null;
-    return v === "zh" || v === "ru" ? v : "en";
-  } catch {
-    return "en";
-  }
-};
 /** 只由工作台 App 调用（useEffect）：设置页面语言与标题 */
 export const applyLocaleToDocument = (l: Locale) => {
   document.documentElement.lang = l === "zh" ? "zh-CN" : l;
@@ -33,9 +22,8 @@ export const applyLocaleToDocument = (l: Locale) => {
 };
 
 export const useLocale = create<{ locale: Locale; setLocale: (l: Locale) => void }>((set) => ({
-  locale: readSaved(),
+  locale: "zh",
   setLocale: (l) => {
-    try { localStorage.setItem(STORAGE_KEY, l); } catch { /* 隐私模式等：只在本次会话生效 */ }
     set({ locale: l });
   },
 }));
