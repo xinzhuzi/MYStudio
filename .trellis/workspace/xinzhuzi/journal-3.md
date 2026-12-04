@@ -945,3 +945,50 @@ IP/MA 成为只进不退 git 仓,私有远端 zhuhaichenjin/MA;7 段首推 56,61
 
 - spec/frontend/state-management.md 还有 3 处指向已归档任务的旧路径(10-20-trellis-audit-remediation 2 处、11-26-novel-script-data-alignment 1 处):该文件 1203 20:51 有别的会话在写,未动;待其收笔后按 archive/2026-10、archive/2026-11 路径随迁
 - 记忆索引仍有 9 条规则类条目在役毕索引里载不入(清单见 memory-hygiene-protocol.md 1203 晚节):要让它们回主索引只能逐行重写,月度体检(≈1212)请用户定
+
+
+## Session 166: 第三期归档与 1204 补检收尾
+<!-- trellis-session: v=2 fp=9fa3316c1ccdf0a2 -->
+
+**Date**: 2026-12-04
+**Task**: 第三期归档与 1204 补检收尾
+**Branch**: `main`
+
+### Summary
+
+第三期(画布迁移)1204 按 Trellis finish-work 归档;当日系统补检读数(质量门 4 绿 3 红归他会话、两机装机包标记一致、存盘审计一致);留空验收 10 条处置(4 条须用户本人、4 条无样本带留空、T3-2 转缺陷任务、T3-3 候窗);新发现画布到不了第二章已记缺陷档 U-5;真机抽查候窗;multi-AI precheck: pass
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `7b426def` | feat(stage-ui): 第三期 T1——分镜表「详情」=画布内铺满真表格(整章 16 列一次取+全列横滚+首列冻结+表头排序+左表右详情)+紧凑列表画面首句去截断(R5;裁定值 U-P1①/U-P2②/U-P3①/U-P4①) |
+| `620e16c5` | feat(stage-ui): 第三期 T2——分镜图整幅+画布内图片人审桥(仅用户本人点击生效)+左图右信息+对比迁入画布(R6;裁定值 U-P5①/U-P6 全①/U-P7①;取数面 U-P10 主会话代裁=B) |
+| `288b82b8` | feat(sidecar): 第三期 T2 补——画布人审载荷暂存路由 POST/GET /comfy/bridge/stage/review + do_POST 读体前按 Content-Length 拒 413(与 620e16c5e 同批设计,hunk 级分离单独入库) |
+| `8a822079` | feat(stage-ui): 第三期 T3——全文/编辑迁入画布:铺满文档视图+铺满文本域编辑(暂存+saveId+可等待动作,复用既有三型保存管线,预填=App 存盘原文)(R7;裁定值 U-P8①;预填保真按 U-P8 补充裁定=从载荷带原文) |
+| `dfb24817` | feat(stage-ui): 第三期 R8(T4)——画布内预看成片:统一壳铺满+原生 video+当前版/上一版切换(版本清单三源并集只读+独立媒体桥会话+宿主暂存独立槽;主会话 1202 当场裁定口径) |
+| `da5d5dcd` | fix(final-video): F-1 成片清单 400——宿主暂存 mtime 取整+跨语言契约例(1202 晚整改) |
+| `4d94dead` | fix(stage-ui): F-2 回执对号——宿主环项带 note(D-7)+sidecar 保留 note+画布按 note 精确对号、去单飞闸(1202 晚整改) |
+| `4e79650d` | fix(stage-ui): F-3 T1 降级死胡同——单镜读取失败且降级清单在场=渲「返回镜清单」钮+可读原因(1202 晚整改) |
+| `6aeb4cd0` | test(workbench-ipc): F-4 R8 IPC 白名单/分发行为例——comfy-workbench:bridge-action 只放行既定动作清单(1202 晚整改) |
+| `040193da` | fix(final-video): F-5 R8 零写补「标记在场」夹具对拍例+当前版登记失败不冒充 current(1202 晚整改) |
+| `dda10f74` | fix(studio): F-6 storyboardTable 画布来源 JSON 输入=可读拒绝零写(备选 α,主会话代裁 D-8;1202 晚整改) |
+| `32448557` | fix(studio): F-7 非文档型落空恢复 toast.info 提示(App 面零变化;1202 晚整改) |
+| `64d3f87a` | refactor(studio): F-8 画布宿主钩体抽成可注入函数+行为例(T2 人审/T3 文档保存;主会话代裁 D-9;1202 晚整改) |
+| `cf824532` | test(comfy): F-9 既有红 comfy-writeback-origin.test.ts 2/11 修绿——夹具装真 ui-feedback.js 的 myToast/myConfirm(1202 晚整改) |
+| `fa1515f7` | fix(stage-ui): F-3b 失败面「有清单可回」就给「◀ 返回镜清单」——shot 与 chapterShots 对齐兜底两种下钻都给;返回只回放不复取(1203 真机复验整改) |
+| `7af4bcc1` | fix(stage-ui): 末轮复审非拦门意见——doc.js 注释与现行对号语义一致(去「单飞闸」);表格态右栏读取失败说人话(1203) |
+| `3412b21c` | test(smoke): D-10 既有红断言同步——build-scripts.test.ts:1013 改认现行源码字面量 run("/usr/bin/lsappinfo", ["front"](1203) |
+| `3f0f604f` | test(vitest): vite.config.ts test 段补 exclude——排除打包产物里的测试副本(release/**、out/**)并原样重述 vitest 默认排除项(1203) |
+| `6cee4388` | fix(stage-ui): 评审补修两项——对齐兜底渲染出的清单同步成「回得去的清单」(返回恒回到屏上刚才那份);清单/表格行点击带行上 data-idx 进对齐兜底(alignIndex 不再恒 0)(1203) |
+| `0bdbc1cd` | test(build-scripts): D-10 补钉——焦点助手依赖注入的默认执行器字面量 run = spawnSync 上锁(1203) |
+| `6c2518b8` | refactor(comfy-canvas): BridgeLastAction 补 note?: string 正式字段,ComfyCanvasStudio 动作结果环项改用正式类型——去掉就地交叉类型与「类型件不在放行范围」过时注释(1203) |
+| `6e4bce06` | chore(scripts): scripts-hygiene 豁免表补登 mistake_notebook_consolidate_1126.py——错题集归总役(11-26)产物的日期名(1203) |
+| `0ff4e6a5` | fix(studio): 画布来源分镜 JSON 保存被拒文案只改不指路——末句改如实陈述「分镜 JSON(Remotion 分镜源数据)目前没有直接编辑的入口」(1203) |
+| `e638aba0` | refactor(comfy-canvas): ComfyCanvasStudio.tsx 超线拆分——桥动作消费组两处辅助纯搬进 comfy-canvas-bridge-actions.ts(850→795 行,零行为变化)(1203) |
+| `1bf807e4` | fix(comfy-canvas): 预看成片「再开耗时」——动作消费拆出 5 秒 tick 改 500ms 快轮询(在途锁不叠加),点击入队后的派发等待由 0–5s 一档降到 0–0.5s 一档(1203) |
+| `b4817ecf` | fix(media-bridge): 预看成片「读句柄」——媒体桥两条响应流改用 stream.pipeline,客户端中途断开与读流出错时读流/响应都被销毁(不再 .pipe 留半途读流、fd 不关)(1203) |
+
+### Status
+
+[OK] **Completed**

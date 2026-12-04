@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 165
-- **Last Active**: 2026-12-03
+- **Total Sessions**: 166
+- **Last Active**: 2026-12-04
 <!-- @@@/auto:current-status -->
 
 ---
@@ -22,7 +22,7 @@
 | `journal-1104-h3-4k-tessera.md` | ~64 | Archived |
 | `journal-1104-h3-multisample-shootout.md` | ~63 | Archived |
 | `journal-1104-h3-multisample-shoutout.md` | ~10 | Archived |
-| `journal-3.md` | ~947 | Active |
+| `journal-3.md` | ~994 | Active |
 | `journal-2.md` | ~1987 | Archived |
 | `journal-1.md` | ~1997 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -34,6 +34,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 166 | 2026-12-04 | 第三期归档与 1204 补检收尾 | `7b426def`, `620e16c5`, `288b82b8`, `8a822079`, `dfb24817`, `da5d5dcd`, `4d94dead`, `4e79650d`, `6aeb4cd0`, `040193da`, `dda10f74`, `32448557`, `64d3f87a`, `cf824532`, `fa1515f7`, `7af4bcc1`, `3412b21c`, `3f0f604f`, `6cee4388`, `0bdbc1cd`, `6c2518b8`, `6e4bce06`, `0ff4e6a5`, `e638aba0`, `1bf807e4`, `b4817ecf` | `main` |
 | 165 | 2026-12-03 | 首章成片线归档后补检:Windows 装机包实核、规范旧路径、数据家备份同步、记忆索引瘦身 | `a91322bb6` | `main` |
 | 164 | 2026-12-03 | 分镜收尾老账四件归档后的逐条过审:8 行候令与另三档 2 条候窗全部结案 | `1cc5f7ab8` | `main` |
 | 163 | 2026-12-03 | 第一章成片线相关任务归档:分镜收尾老账四件(11-25-ch001-closeout-regen-thumb-video)按证据收口归档 | `cce47d24d` | `main` |
