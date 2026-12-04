@@ -90,19 +90,27 @@ class RuntimeState:
             }
 
     def finish_generation(self, generation_id: str, error: str | None = None):
+        """出活跃表(成功/失败同款)。失败事实已由调用方落库到 SQLite。
+
+        历史行为:失败时只标 status=failed、不摘除,导致该任务连同整章台词正文
+        常驻内存、并被 /tasks/active 当活跃任务无限回放(1204 H3)。
+        规范口径见 .trellis/spec/backend/error-handling.md:先落库再移出活跃态。
+        """
         with self.lock:
-            task = self.generations.get(generation_id)
-            if not task:
+            task = self.generations.pop(generation_id, None)
+            if task is None:
                 return
             if error:
-                task["status"] = "failed"
-                task["error"] = error
-            else:
-                self.generations.pop(generation_id, None)
+                logger.warning("generation failed: %s (%s)", generation_id, error[:200])
 
     def active_generations(self):
+        """只报正在跑的任务;终态由 /generate/<id>/status 从库里查。"""
         with self.lock:
-            return [dict(task) for task in self.generations.values()]
+            return [
+                dict(task)
+                for task in self.generations.values()
+                if task.get("status") == "generating"
+            ]
 
     def is_generation_active(self, generation_id: str) -> bool:
         with self.lock:
