@@ -11,9 +11,12 @@
 // 该 tab 也是后续阶段(业务自定义节点/画布主体切换)的调试台。
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Loader2, PlayCircle, ServerCog } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import {
+  ComfyCanvasNoBridge, ComfyCanvasRemotePending, ComfyCanvasInstalling,
+  ComfyCanvasChecking, ComfyCanvasNotInstalled, ComfyCanvasNotRunning,
+  ComfyCanvasResolving, ComfyCanvasLoadingOverlay,
+} from "./ComfyCanvasStatusScreens";
 import { useComfyEngineSettings } from "@/components/panels/settings/comfy-engine/useComfyEngineSettings";
 import { getComfyEngineClient } from "@/components/panels/settings/comfy-engine/comfy-engine-contract";
 import { tryResolveProductionEpisodeId } from "@/components/panels/studio/workflow-helpers";
@@ -604,41 +607,13 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
   }, [status, running, isStartingService, activeJob, ensureServiceRunning, remoteActive]);
 
   if (!hasBridge) {
-    return (
-      <Center>
-        <ServerCog className="mb-3 h-10 w-10 text-muted-foreground" aria-hidden />
-        <p className="text-sm text-muted-foreground">
-          当前环境不支持引擎管理(webview 桥不可达),请在桌面应用中使用。
-        </p>
-      </Center>
-    );
+    return <ComfyCanvasNoBridge />;
   }
 
   // 远端引擎接管(1102 R2):远端生效时本机引擎态(安装中/未装/未跑/状态未知)
   // 一概不再挡画布;远端探活不可达=诚实占位指引,绝不静默回落本机。
   if (remoteActive && !src) {
-    return (
-      <Center data-comfy-canvas-remote-pending>
-        <ServerCog className="mb-3 h-10 w-10 text-muted-foreground" aria-hidden />
-        <h3 className="text-base font-medium text-foreground">远端引擎未就绪</h3>
-        <p className="mb-4 max-w-md text-center text-sm text-muted-foreground">
-          {`已配置远端引擎(${engineBase ?? "地址解析中"}),当前探活不可达——请确认 Windows 侧 ComfyUI 已启动。`}
-        </p>
-        {remoteProbing ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground" data-comfy-canvas-remote-probing>
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            正在测试连接…
-          </div>
-        ) : (
-          <Button data-comfy-canvas-remote-retest onClick={() => setRemoteReady(false)}>
-            重新测试连接
-          </Button>
-        )}
-        <p className="mt-4 text-xs text-muted-foreground">
-          可在 设置 → 引擎地址 里测试连接或切回本机引擎
-        </p>
-      </Center>
-    );
+    return <ComfyCanvasRemotePending engineBase={engineBase} remoteProbing={remoteProbing} onRetest={() => setRemoteReady(false)} />;
   }
 
   // 安装进行中(job 活着)优先展示进度——此时状态查询可能被本地服务抖动挡住。
@@ -647,90 +622,31 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
   // 不再拦画布(「远端引擎接管」守卫段注释与 PRD 验收线「本机不跑不影响」的
   // 既定语义)。
   if (!remoteActive && installing) {
-    return (
-      <Center>
-        <ServerCog className="mb-3 h-10 w-10 text-muted-foreground" aria-hidden />
-        <h3 className="text-base font-medium text-foreground">ComfyUI 画布</h3>
-        <p className="mb-4 max-w-md text-center text-sm text-muted-foreground">
-          {`正在安装引擎(${activeJob?.progress ?? 0}%)——${activeJob?.message ?? "下载中,体积较大请耐心等待"}`}
-        </p>
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-          安装进行中…
-        </div>
-        <p className="mt-4 text-xs text-muted-foreground">
-          安装位置/磁盘可在 设置 → 本地配置 → ComfyUI 引擎 → 存储位置 里自定义
-        </p>
-      </Center>
-    );
+    return <ComfyCanvasInstalling progress={activeJob?.progress ?? 0} message={activeJob?.message ?? "下载中,体积较大请耐心等待"} />;
   }
 
   // 状态查询不到(sidecar 未起/刚死/网络抖动):是「未知」不是「未安装」——
   // 09-10 用户实弹报障:引擎已装却渲染「还没安装」,点安装还会被同一门禁挡住。
   // 自愈拉起在 useComfyEngineSettings(连续失败节流 prepare),这里只如实展示。
   if (!remoteActive && !status) {
-    return (
-      <Center data-comfy-canvas-checking>
-        <Loader2 className="mb-3 h-8 w-8 animate-spin text-muted-foreground" aria-hidden />
-        <p className="text-sm text-muted-foreground">正在确认引擎状态(本地服务未就绪,正在尝试拉起)…</p>
-      </Center>
-    );
+    return <ComfyCanvasChecking />;
   }
 
   // 引擎未装/装了一半:手动一键安装(下载引擎源码+依赖,进度走 job)
   // (远端生效时旁路,见上方 installing 面板注释)
   if (!remoteActive && status && (status.state === "not-installed" || status.state === "needs-setup")) {
-    return (
-      <Center>
-        <ServerCog className="mb-3 h-10 w-10 text-muted-foreground" aria-hidden />
-        <h3 className="text-base font-medium text-foreground">ComfyUI 画布</h3>
-        <p className="mb-4 max-w-md text-center text-sm text-muted-foreground">
-          {status.state === "needs-setup"
-            ? "引擎装了一半(上次安装中断),点下面继续安装即可接上。"
-            : "还没安装 ComfyUI 引擎。安装只在你点击时开始(源码+依赖体积较大);装好即可使用完整画布与两千多个生态节点。"}
-        </p>
-        <Button data-comfy-canvas-install onClick={() => void installEngine()}>
-          {status.state === "needs-setup" ? "继续安装" : "安装引擎"}
-        </Button>
-        <p className="mt-4 text-xs text-muted-foreground">
-          安装位置/磁盘可在 设置 → 本地配置 → ComfyUI 引擎 → 存储位置 里自定义
-        </p>
-      </Center>
-    );
+    return <ComfyCanvasNotInstalled state={status.state} onInstall={() => void installEngine()} />;
   }
 
   // 已就绪未跑:启动(冷启动含 torch 加载,走 job)
   if (!running) {
-    return (
-      <Center>
-        <PlayCircle className="mb-3 h-10 w-10 text-muted-foreground" aria-hidden />
-        <h3 className="text-base font-medium text-foreground">ComfyUI 已就绪</h3>
-        <p className="mb-4 max-w-md text-center text-sm text-muted-foreground">
-          启动需要加载模型运行时(最长两分钟);启动完成后这里就是完整的 ComfyUI 界面。
-        </p>
-        {isStartingService ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground" data-comfy-canvas-starting>
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            正在启动引擎…
-          </div>
-        ) : (
-          <Button data-comfy-canvas-start onClick={() => void startService()}>
-            启动 ComfyUI
-          </Button>
-        )}
-      </Center>
-    );
+    return <ComfyCanvasNotRunning isStarting={isStartingService} onStart={() => void startService()} />;
   }
 
   // running 但生效 base 尚未解析回(local 模式挂载首拍的异步窗口):短暂确认
   // 态占位,不闪 about:blank webview。
   if (!src) {
-    return (
-      <Center data-comfy-canvas-resolving>
-        <Loader2 className="mb-3 h-8 w-8 animate-spin text-muted-foreground" aria-hidden />
-        <p className="text-sm text-muted-foreground">正在确认引擎地址…</p>
-      </Center>
-    );
+    return <ComfyCanvasResolving />;
   }
 
   // 运行中:webview 加载引擎原生前端(独立进程)。
@@ -738,18 +654,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
   // 端口/说明不进布局;存量迁移入口仍在 ComfyCanvasSwap 头部条,刷新=重进页即重探。
   return (
     <div className="relative h-full w-full min-h-0 min-w-0" data-comfy-canvas-frame>
-      {webviewLoading && (
-        <div
-          className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background"
-          data-comfy-canvas-loading
-        >
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden />
-          <p className="text-sm font-medium text-foreground">正在加载 ComfyUI 界面…</p>
-          <p className="text-xs text-muted-foreground">
-            连接引擎冷启动约 20-30 秒，界面就绪后自动进入
-          </p>
-        </div>
-      )}
+      {webviewLoading && <ComfyCanvasLoadingOverlay />}
       <div className="flex h-full w-full min-h-0 min-w-0 flex-col" data-comfy-canvas-live>
         <webview
         key={webviewEpoch}
@@ -784,14 +689,6 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           音频参考驱动
         </label>
       )}
-    </div>
-  );
-}
-
-function Center({ children, ...rest }: { children: React.ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div className="flex h-full min-h-[60vh] flex-col items-center justify-center p-6" data-comfy-canvas-placeholder {...rest}>
-      {children}
     </div>
   );
 }
