@@ -891,7 +891,7 @@ function buildHintsCard(md, explicit = false) {
   const card = document.createElement("div");
   card.id = "my-canvas-hints";
   card.innerHTML = `
-      <div class="ms-hints-head"><span>分镜画布速查</span><button class="ms-hints-x" title="关闭(右下角 ? 可唤回)">×</button></div>
+      <div class="ms-hints-head"><span>分镜画布速查</span><button class="ms-hints-x" title="关闭(? 钮可唤回)">×</button></div>
       ${body}`;
   document.body.append(card);
   card.querySelector(".ms-hints-x").onclick = () => {
@@ -902,7 +902,7 @@ function buildHintsCard(md, explicit = false) {
   return true;
 }
 
-/** 图装载/9999 就位后刷新(开着=按新 md 重浮;未开+未 dismiss=自动浮) */
+/** 图装载/9999 就位后只刷新已经打开的速查卡。 */
 function refreshCanvasHints() {
   const open = document.getElementById("my-canvas-hints");
   if (open) {
@@ -910,7 +910,6 @@ function refreshCanvasHints() {
     buildHintsCard(hintsMarkdown());
     return;
   }
-  if (!hintsDismissed) buildHintsCard(hintsMarkdown());
 }
 
 function installCanvasHints() {
@@ -926,9 +925,7 @@ function installCanvasHints() {
     else buildHintsCard(hintsMarkdown(), true);
   };
   document.body.append(fab);
-  // setup 期 graph._nodes 恒空:此处只装 FAB;内容浮出由图装载事件
-  // (MarkdownNote 9999 onConfigure,见 beforeRegisterNodeDef)驱动
-  if (!hintsDismissed) buildHintsCard(hintsMarkdown());
+  // 安装时只放置 FAB;速查卡由用户点击打开。
 }
 
 function renderDomBody(node) {

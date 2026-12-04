@@ -45,8 +45,8 @@ const videoActions: StageAction[] = [
   { kind: "open-final-video", label: "预看成片" },
 ];
 
-function loadStageNode() {
-  const extensions: Array<{ beforeRegisterNodeDef: (type: unknown, data: unknown) => Promise<void> }> = [];
+function loadStageNode(hintNodes: unknown[] = []) {
+  const extensions: Array<{ setup: () => Promise<void>; beforeRegisterNodeDef: (type: unknown, data: unknown) => Promise<void> }> = [];
   const postAction = vi.fn();
   const openDetail = vi.fn();
   const myPrompt = vi.fn(async () => null as string | null);
@@ -55,7 +55,9 @@ function loadStageNode() {
   const syncStagePopover = vi.fn();
   const ui = { key: "test", render: () => "" };
   const context = vm.createContext({
-    window: {}, document, Element, postAction, openDetail, myPrompt,
+    window: { app: { canvas: { graph: { _nodes: hintNodes } } } }, document, Element, postAction, openDetail, myPrompt,
+    localStorage: { getItem: vi.fn(() => null), setItem: vi.fn() },
+    onMarkdownReady: vi.fn(), renderMarkdown: (markdown: string) => markdown,
     openStagePopover, closeStagePopover, syncStagePopover,
     popoverItemsOf, resolveStageSurfaces, runningSignalOf,
     app: { registerExtension: (extension: typeof extensions[number]) => extensions.push(extension), canvas: { setDirty: vi.fn() } },
@@ -91,6 +93,36 @@ function loadStageNode() {
 afterEach(() => { closeStagePopover(); document.body.replaceChildren(); document.head.replaceChildren(); });
 
 describe("stage node menus", () => {
+  it("opens canvas hints only from the question button, including after note configuration", async () => {
+    class Note {
+      id = 9999;
+      type = "MarkdownNote";
+      widgets_values = ["速查说明"];
+      onConfigure() {}
+    }
+    const originalConfigure = vi.spyOn(Note.prototype, "onConfigure");
+    const note = new Note();
+    const loaded = loadStageNode([note]);
+    await loaded.extensions[0]!.setup();
+    expect(document.querySelector("#my-canvas-hints")).toBeNull();
+    const fab = document.querySelector<HTMLButtonElement>("#my-canvas-hints-fab")!;
+    expect(fab).not.toBeNull();
+    expect(fab.textContent).toBe("?");
+    await loaded.extensions[0]!.beforeRegisterNodeDef(Note, { name: "MarkdownNote" });
+    note.onConfigure();
+    expect(originalConfigure).toHaveBeenCalledOnce();
+    expect(document.querySelector("#my-canvas-hints")).toBeNull();
+    fab.click();
+    expect(document.querySelector("#my-canvas-hints")?.textContent).toContain("速查说明");
+    const close = document.querySelector<HTMLButtonElement>("#my-canvas-hints .ms-hints-x")!;
+    expect(close.title).toBe("关闭(? 钮可唤回)");
+    close.click();
+    note.onConfigure();
+    expect(document.querySelector("#my-canvas-hints")).toBeNull();
+    fab.click();
+    expect(document.querySelector("#my-canvas-hints")).not.toBeNull();
+  });
+
   it.each([true, false])("shows the host audio reference state %s and posts its opposite from more", async (audioRefDrive) => {
     const loaded = loadStageNode();
     loaded.openStagePopover.mockImplementation(openStagePopover);

@@ -175,7 +175,7 @@ describe("Comfy action origin binding", () => {
     el.remove();
   });
 
-  it("sidebar actions keep the displayed snapshot when host state changes", async () => {
+  it("sidebar keeps only project binding and never submits batch actions", async () => {
     let snapshot = { originProjectId: "project-a", currentEpisodeId: "chapter-a", shots: [] };
     const fetchShots = vi.fn(async () => snapshot);
     const postJson = vi.fn(async () => ({}));
@@ -194,11 +194,13 @@ describe("Comfy action origin binding", () => {
     vm.runInContext(`${source}\nglobalThis.renderPane = renderShotsPane;`, context);
     const pane = document.createElement("div");
     (context.renderPane as (element: HTMLElement) => void)(pane);
-    await vi.waitFor(() => expect(pane.textContent).toContain("当前章节还没有分镜"));
+    await vi.waitFor(() => expect(pane.textContent).toContain("本章还没有分镜"));
     snapshot = { ...snapshot, originProjectId: "project-b" };
-    const button = [...pane.querySelectorAll("button")].find((item) => item.textContent === "一键生图")!;
-    button.click();
-    await vi.waitFor(() => expect(postJson).toHaveBeenCalledWith("http://bridge/comfy/bridge/actions", { kind: "generate-images", originProjectId: "project-a", originEpisodeId: "chapter-a" }));
+    const buttons = [...pane.querySelectorAll("button")].map((item) => item.textContent).filter(Boolean);
+    expect(buttons).toEqual(["绑定当前项目"]);
+    expect(pane.textContent).not.toContain("一键生图");
+    expect(pane.textContent).not.toContain("一键生成视频");
+    expect(postJson).not.toHaveBeenCalled();
     expect(fetchShots).toHaveBeenCalledOnce();
   });
 });

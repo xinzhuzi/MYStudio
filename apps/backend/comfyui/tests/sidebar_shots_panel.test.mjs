@@ -142,38 +142,32 @@ test("退役块清零:无「分镜工作流」分区、无「主线随」叙述�
   assert.ok(!allText.includes("加载主线"), "退役块的初始态文案不应再出现");
 });
 
-test("制作动作三按钮:一键生图唯一主按钮,视频/绑定次级", async () => {
+test("制作动作只保留绑定当前项目", async () => {
   const { rec } = await renderPane();
   assert.deepEqual(rec.buttons.map((b) => b.__btn), [
-    { label: "一键生图", primary: true },
-    { label: "一键生成视频", primary: false },
     { label: "绑定当前项目", primary: false },
   ]);
 });
 
-test("一键生图真接线:generate-images + origin 双参", async () => {
+test("侧栏没有批量键且渲染不派发动作", async () => {
   const { rec } = await renderPane();
-  rec.buttons[0].onclick();
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(rec.postJson.length, 1);
-  assert.ok(rec.postJson[0].url.includes("/comfy/bridge/actions"));
-  // body 在 vm realm 造出,展开拷贝到本 realm 再 deepEqual(跨 realm 原型差异)
-  assert.deepEqual({ ...rec.postJson[0].body }, { kind: "generate-images", originProjectId: "project-a", originEpisodeId: "chapter-001" });
+  assert.ok(!rec.buttons.some((button) => ["一键生图", "一键生成视频"].includes(button.__btn.label)));
+  assert.deepEqual(rec.postJson, []);
 });
 
-test("一键生成视频真接线+状态文案用按钮全名", async () => {
-  const { pane, rec } = await renderPane();
-  rec.buttons[1].onclick();
-  await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(rec.postJson[0].body.kind, "generate-videos");
-  const actionStatus = findText(pane, "已提交");
-  assert.ok(actionStatus, "应有提交反馈");
-  assert.equal(actionStatus.textContent, "一键生成视频:已提交,宿主执行中");
+test("空态不指向退役分镜面板", async () => {
+  const chapter = await renderPane({ snapshot: { ...FIXTURE, shots: [] } });
+  assert.ok(findText(chapter.pane, "本章还没有分镜"));
+  const unbound = await renderPane({ snapshot: { ...FIXTURE, currentEpisodeId: "", shots: [] } });
+  assert.ok(findText(unbound.pane, "漫影里还没有分镜"));
+  for (const { pane } of [chapter, unbound]) {
+    assert.ok(!walk(pane).some((el) => String(el.textContent).includes("打开漫影分镜面板")));
+  }
 });
 
 test("绑定当前项目走 bindSelectedProject 通道", async () => {
   const { pane, rec } = await renderPane();
-  await rec.buttons[2].onclick();
+  await rec.buttons.find((button) => button.__btn.label === "绑定当前项目").onclick();
   assert.equal(rec.binds, 1);
   assert.ok(findText(pane, "已绑定回写项目"), "绑定结果应有状态反馈");
 });
@@ -212,12 +206,12 @@ test("刷新键挂页签动作槽(不占 pane 体);点击真重拉;槽缺席回�
   assert.ok(walk(fallback.pane).some((el) => el.title === "刷新分镜列表"), "槽缺席应回退 pane 底");
 });
 
-test("快照较旧提示=新措辞(指向漫影分镜面板)", async () => {
+test("快照较旧提示指向右上角刷新", async () => {
   const stale = { ...FIXTURE, updatedAt: Date.now() - 16 * 60 * 1000 };
   const { pane } = await renderPane({ snapshot: stale });
-  const line = findText(pane, "快照较旧");
+  const line = findText(pane, "数据可能不是最新");
   assert.ok(line, "应有较旧提示");
-  assert.ok(line.textContent.includes("快照较旧(打开漫影分镜面板刷新)"), `措辞应为新口径,实际:${line.textContent}`);
+  assert.ok(line.textContent.includes("数据可能不是最新,点右上角刷新"), `措辞应为新口径,实际:${line.textContent}`);
   assert.ok(!line.textContent.includes("画布页"));
 });
 

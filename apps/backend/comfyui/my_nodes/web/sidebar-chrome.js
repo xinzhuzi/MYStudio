@@ -20,7 +20,6 @@ app.registerExtension({
         id: "my.shots",
         icon: "icon-[lucide--list]",
         title: "漫影",
-        tooltip: "漫影:分镜/工作流——按所在模块定默认页签",
         render: renderSidebar,
       });
       installSidebarTabDecorations();

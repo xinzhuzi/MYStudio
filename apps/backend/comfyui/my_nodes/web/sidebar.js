@@ -10,13 +10,13 @@ import { app } from "/scripts/app.js";
 
 import {
   BRIDGE_URL, fetchShots, applyShotToSelection, bindSelectedProject, snapshotOrigin, myScope,
-  fetchJson, postJson, THEME, icon, ICONS, sectionLabel, statusBadge,
+  fetchJson, THEME, icon, ICONS, sectionLabel, statusBadge,
   progressBar, collapseGroup, actionButton, paneStatus,
   syncMySettingsFlags,
 } from "./theme.js";
 import { MY_STORE_BASE, cloneGraph, openWorkflowSingleInstance, cleanupLegacyUnsavedTabs } from "./open-workflow.js";
 
-/** 页签一·分镜:章节徽章+制作动作(生图/视频/绑定)+视频进度与镜列表(点选回填)。
+/** 页签一·分镜:章节徽章+绑定当前项目+视频进度与镜列表(点选回填)。
  * 1115 grill:09-14 退役的主线区块(标签/自动打开提示/死容器)整体清场。 */
 function renderShotsPane(pane) {
   pane.style.cssText = "padding:10px 12px;display:flex;flex-direction:column;gap:2px;";
@@ -31,33 +31,11 @@ function renderShotsPane(pane) {
 
   // 09-14 主线卡退役(零文件,进入「分镜制作」阶段即自动打开),面板不再设区块。
 
-  // ── 制作动作(主按钮=一键生图 主色填充;次按钮=一键生成视频/绑定 描边) ──
+  // ── 制作动作(绑定当前项目) ──
   const actionLabel = sectionLabel("制作动作", ICONS.zap);
   const actionBar = document.createElement("div");
   actionBar.style.cssText = "display:flex;gap:6px;";
   const actionStatus = paneStatus("");
-  const genBtn = actionButton({ label: "一键生图", iconPath: ICONS.zap, primary: true });
-  const vidBtn = actionButton({ label: "一键生成视频", iconPath: ICONS.play, primary: false });
-  let displayedSnapshot = null;
-  const submitAction = async (button, kind, label) => {
-    actionStatus.textContent = `${label}:提交中…`;
-    actionStatus.style.color = "";
-    try {
-      const originProjectId = snapshotOrigin(displayedSnapshot);
-      const originEpisodeId = displayedSnapshot?.currentEpisodeId;
-      if (typeof originEpisodeId !== "string" || !originEpisodeId.trim()) throw new Error("章节快照缺失，请刷新分镜列表");
-      const result = await postJson(`${BRIDGE_URL}/comfy/bridge/actions`, { kind, originProjectId, originEpisodeId });
-      actionStatus.textContent = result.duplicate
-        ? `${label}:已提交过,等待宿主执行`
-        : `${label}:已提交,宿主执行中`;
-    } catch (error) {
-      actionStatus.textContent = `${label}:提交失败(${error.message || error})`;
-      actionStatus.style.color = "#e06c75";
-    }
-  };
-  genBtn.onclick = () => void submitAction(genBtn, "generate-images", "一键生图");
-  vidBtn.onclick = () => void submitAction(vidBtn, "generate-videos", "一键生成视频");
-  actionBar.append(genBtn, vidBtn);
   const bindButton = actionButton({ label: "绑定当前项目", iconPath: ICONS.folderOpen, primary: false });
   bindButton.onclick = async () => {
     try {
@@ -103,28 +81,26 @@ function renderShotsPane(pane) {
     .catch(() => undefined);
 
   const load = async () => {
-    displayedSnapshot = null;
     status.textContent = "加载分镜…";
     list.innerHTML = "";
     progressHost.innerHTML = "";
     try {
       const data = await fetchShots();
-      displayedSnapshot = data;
       const allShots = data.shots || [];
       currentEpisodeId = data.currentEpisodeId || currentEpisodeId;
       applyChapter();
       const shots = allShots.filter((shot) => isCurrentChapter(shot.episodeId));
       if (shots.length === 0) {
         status.textContent = currentEpisodeId
-          ? "当前章节还没有分镜(打开漫影分镜面板后自动推送)"
-          : "漫影里还没有分镜(打开漫影分镜面板后自动推送)";
+          ? "本章还没有分镜"
+          : "漫影里还没有分镜";
         return;
       }
       const stale = data.updatedAt && Date.now() - data.updatedAt > (data.staleAfterMs || 900000);
       const withVideo = shots.filter((shot) => shot.videoReady).length;
       const withImage = shots.filter((shot) => shot.imageReady).length;
       progressHost.append(progressBar(withVideo, shots.length));
-      status.textContent = `画面 ${withImage}/${shots.length}${stale ? " · 快照较旧(打开漫影分镜面板刷新)" : ""}`;
+      status.textContent = `画面 ${withImage}/${shots.length}${stale ? " · 数据可能不是最新,点右上角刷新" : ""}`;
       const groups = [
         { title: "已出视频", count: withVideo, shots: shots.filter((shot) => shot.videoReady), kind: "done" },
         { title: "待出视频", count: shots.length - withVideo, shots: shots.filter((shot) => !shot.videoReady), kind: "pending" },
@@ -133,7 +109,7 @@ function renderShotsPane(pane) {
         const details = collapseGroup(group.title, group.count, { tone: group.kind }); // 默认折叠
           for (const shot of group.shots) {
             const row = document.createElement("button");
-            row.title = `点击回填到选中的成图回写节点:${shot.id}`;
+            row.title = "点一下,把这一镜填进选中的回写节点";
             row.style.cssText = [
               "display:flex", "align-items:center", "gap:6px", "width:100%", "text-align:left", "margin:2px 0",
               "padding:6px 8px", "cursor:pointer", "border-radius:6px",
