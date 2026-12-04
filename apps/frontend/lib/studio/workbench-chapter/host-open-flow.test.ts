@@ -191,8 +191,8 @@ describe("工作台宿主·open 流程(1201 评审修订)", () => {
     const { media, mediaMock } = fakeMedia();
     const reply = await handleWorkbenchOpen(PROJECT_ID, CHAPTER_ID, { media, readChapterManifest: async () => fiveBindingManifest(), openId: "open-43" });
     expect(reply.ok).toBe(false);
-    expect(reply.message).toMatch(/本章有 1\/2 条素材盘上不存在或为空,工作台无法打开/);
-    expect(reply.message).toContain(`镜头 2(video;盘上不存在)`);
+    expect(reply.message).toMatch(/本章有 1\/2 条素材文件不存在或为空,工作台无法打开/);
+    expect(reply.message).toContain(`镜头 2(video;文件不存在)`);
     expect(reply.message).toContain("处置:");
     expect(stashPosts).toHaveLength(1);
     const stash = stashPosts[0]!;
@@ -210,7 +210,7 @@ describe("工作台宿主·open 流程(1201 评审修订)", () => {
     const { media, registered } = fakeMedia();
     const reply = await handleWorkbenchOpen(PROJECT_ID, CHAPTER_ID, { media, readChapterManifest: async () => fiveBindingManifest(), openId: "open-44" });
     expect(reply.ok).toBe(true);
-    expect(reply.message).toBe("工作台上下文已就绪(revision 基线 27);1 条章共享音频盘上缺失,已跳过:背景音乐 3");
+    expect(reply.message).toBe("工作台上下文已就绪(revision 基线 27);1 条章共享音频文件缺失,已跳过:背景音乐 3");
     const stash = stashPosts[0]!;
     expect(stash.openFailed).toBeUndefined();
     const audio = (stash.mediaUrls as Array<{ kind: string; label: string }>).filter((entry) => entry.kind === "audio");

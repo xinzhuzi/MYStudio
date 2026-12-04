@@ -13,7 +13,6 @@ import {
   type ProductionFlowStoryboardTile,
 } from "./workflow-node-model-schema";
 import {
-  formatRendererLabel,
   previewTextLines,
 } from "./workflow-node-model-skills";
 import type { ProductionFlowModelInput } from "./workflow-asset-types";
@@ -185,8 +184,8 @@ export function buildRemotionProductionNode(ctx: ProductionFlowBuildContext): Pr
   const summary = ctx.remotionSummary;
   return {
     id: "remotionProduction",
-    label: "Remotion 单镜生产",
-    description: "将当前章节的每个分镜分别生成一条单镜 MP4（自动带上旁白配音与音效）；全部通过后才能进入章节工作台。",
+    label: "单镜视频生产",
+    description: "给本章每个分镜各出一条视频,带配音和音效。",
     status: summary.failed || summary.blocked
       ? "warning"
       : summary.running || summary.queued
@@ -200,8 +199,7 @@ export function buildRemotionProductionNode(ctx: ProductionFlowBuildContext): Pr
       ? { statusText: `失败 ${summary.failed} 镜` }
       : summary.blocked ? { statusText: `阻塞 ${summary.blocked} 镜` } : {}),
     metrics: [
-      "Remotion renderer",
-      `${summary.succeeded}/${summary.total} 个分镜 MP4`,
+      `${summary.succeeded}/${summary.total} 个分镜视频`,
       ...(summary.running ? [`渲染中 ${summary.running}`] : []),
       ...(summary.failed ? [`失败 ${summary.failed}`] : []),
       ...(summary.blocked ? [`阻塞 ${summary.blocked}`] : []),
@@ -236,26 +234,24 @@ export function buildWorkbenchNode(ctx: ProductionFlowBuildContext): ProductionF
   return {
     id: "workbench",
     label: "后期制作",
-    description: "加载当前章节的原生 Remotion Studio，进行时间线预览、剪辑和章节导出。",
+    description: "摆本章的镜头、配音、字幕和音乐,导出章节成片;也可改用 Remotion Studio。",
     status: summary.chapterReady || ctx.remotionFinalExportReady
       ? "ready"
       : summary.succeeded > 0
         ? "pending"
         : "empty",
     metrics: [
-      "原生 Remotion Studio",
       `${summary.succeeded}/${summary.total} 个分镜已就绪`,
-      ctx.rendererSummary.actual
-        ? `${formatRendererLabel(ctx.rendererSummary.lastRequested ?? ctx.rendererSummary.requested)} → ${formatRendererLabel(ctx.rendererSummary.actual)}`
-        : "章节成片待渲染",
-      ctx.remotionFinalExportReady ? "已导出章节成片" : "等待 ChapterVideo",
+      ctx.remotionFinalExportReady ? "已导出章节成片" : "章节成片还没出",
+      ...(ctx.rendererSummary.actual === "ffmpeg"
+        && (ctx.rendererSummary.lastRequested ?? ctx.rendererSummary.requested) === "remotion"
+        ? ["渲染回退到 FFmpeg"] : []),
     ],
-    previewTitle: "原生 Remotion Studio",
+    previewTitle: "后期制作",
     previewLines: [
       `章节工作台 · ${summary.chapterReady ? "可进入" : "等待全部分镜成功"}`,
-      `${summary.succeeded}/${summary.total} 单镜 MP4 已就绪`,
-      "Studio Timeline / Preview / Inspector / Render",
-      ...(ctx.rendererSummary.outputPath ? [`ChapterVideo · ${ctx.rendererSummary.outputPath}`] : []),
+      `${summary.succeeded}/${summary.total} 个分镜视频已就绪`,
+      ...(ctx.rendererSummary.outputPath ? [`成片文件 · ${ctx.rendererSummary.outputPath}`] : []),
     ],
     previewKind: "workbench-lanes",
     workbenchTracks: ctx.workbenchTracks,

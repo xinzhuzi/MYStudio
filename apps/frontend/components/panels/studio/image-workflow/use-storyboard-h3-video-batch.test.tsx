@@ -704,7 +704,7 @@ describe("useStoryboardH3VideoBatch(发车前孤儿对拍 skipShotIds,PRD §14.3
     act(() => { result.current.start({ recipeId: "my-h3-i2v-31", skipShotIds: ["a", "c"] }); });
     const infoArg = toast.info.mock.calls[0]?.[0] ?? "";
     expect(infoArg).toContain("1 镜可出片");
-    expect(infoArg).toContain("盘上已有片跳过 2 镜");
+    expect(infoArg).toContain("2 镜之前已出过视频,跳过");
     await pumpUntilDone(result);
     expect(result.current.state.total).toBe(1);
     expect(result.current.state.done).toBe(1);
@@ -719,7 +719,7 @@ describe("useStoryboardH3VideoBatch(发车前孤儿对拍 skipShotIds,PRD §14.3
     act(() => { result.current.start({ recipeId: "my-h3-i2v-31", skipShotIds: ["a"] }); });
     const infoArg = toast.info.mock.calls[0]?.[0] ?? "";
     expect(infoArg).toContain("本轮无可出片镜");
-    expect(infoArg).toContain("1 镜已按盘上既有片跳过");
+    expect(infoArg).toContain("1 镜之前已出过视频,跳过");
     expect(comfyJsonMock).not.toHaveBeenCalled();
     expect(result.current.state.running).toBe(false);
   });
@@ -737,7 +737,7 @@ describe("useStoryboardH3VideoBatch(发车前孤儿对拍 skipShotIds,PRD §14.3
     act(() => { result.current.start({ recipeId: "my-h3-i2v-31", skipShotIds: ["not-a-shot"] }); });
     const infoArg = toast.info.mock.calls[0]?.[0] ?? "";
     expect(infoArg).toContain("2 镜可出片");
-    expect(infoArg).not.toContain("盘上已有片跳过");
+    expect(infoArg).not.toContain("镜之前已出过视频");
     await pumpUntilDone(result);
     expect(result.current.state.done).toBe(2);
   });

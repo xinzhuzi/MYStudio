@@ -228,13 +228,13 @@ async function assertWorkbenchMediaPresent(
       const st = await stat(entry.path);
       if (!st.isFile() || st.size <= 0) missing.push(`${entry.label}(${entry.kind};空或非文件)`);
     } catch {
-      missing.push(`${entry.label}(${entry.kind};盘上不存在)`);
+      missing.push(`${entry.label}(${entry.kind};文件不存在)`);
     }
   }
   if (missing.length === 0) return null;
   const shown = missing.slice(0, 20).map((line) => `  · ${line}`).join("\n");
   const more = missing.length > 20 ? `\n  …另有 ${missing.length - 20} 条` : "";
-  return `本章有 ${missing.length}/${entries.length} 条素材盘上不存在或为空,工作台无法打开:\n${shown}${more}\n` +
+  return `本章有 ${missing.length}/${entries.length} 条素材文件不存在或为空,工作台无法打开:\n${shown}${more}\n` +
     `素材路径:${entries[0]?.path.replace(/\/[^/]+\/[^/]+$/, "/…") ?? ""}\n` +
     `处置:在产品里重跑本章分镜渲染队列补齐 slot 输出,或改用素材齐全的章节。`;
 }
@@ -449,7 +449,7 @@ export async function handleWorkbenchOpen(
   }
   openContext = context;
   const skipped = droppedAudio.length > 0
-    ? `;${droppedAudio.length} 条章共享音频盘上缺失,已跳过:${droppedAudio.map((entry) => String(entry.label ?? "")).join("、")}`
+    ? `;${droppedAudio.length} 条章共享音频文件缺失,已跳过:${droppedAudio.map((entry) => String(entry.label ?? "")).join("、")}`
     : "";
   return { ok: true, message: `工作台上下文已就绪(revision 基线 ${context.baseRevision})${skipped}` };
 }

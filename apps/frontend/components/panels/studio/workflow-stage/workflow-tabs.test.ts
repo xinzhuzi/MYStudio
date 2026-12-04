@@ -22,7 +22,7 @@ describe("studio workflow tabs", () => {
       "剧本资产管理",
       "分镜视频生成",
       "图像节点图",
-      "后期制作",
+      "视频工作台(旧)",
     ]);
     // 第四期 P2 C16:环节节点改名「后期制作」——页签标签同源跟进,旧名不残留
     expect(WORKFLOW_TABS.some((tab) => tab.label === "视频工作台")).toBe(false);

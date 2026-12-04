@@ -136,7 +136,7 @@ describe("P6 第四轮定谳·素材白名单接线(1201:buildWorkbenchMediaWhit
     const fnBody = src.slice(fnAt2, src.indexOf("\n}\n", fnAt2) + 3);
     expect(fnBody).toMatch(/fs\.stat\(/);
     expect(fnBody).toContain("await stat(entry.path)");
-    expect(fnBody).toMatch(/素材缺失|盘上不存在/);
+    expect(fnBody).toMatch(/文件不存在/);
     expect(fnBody).toContain("entry.label");
     expect(fnBody).toContain("entry.path");
   });
@@ -213,7 +213,7 @@ describe("缺口 A·章共享音频接线(1201:refreshWorkbenchChapterAudio 零�
     // 章共享音频:缺件逐条剔除,不进白名单,回执 message 里可读提示;全文只剩这一处硬拒 return
     const pruneAt = body.indexOf("await pruneMissingChapterAudio(context.chapterAudio");
     expect(pruneAt, "章音频缺件逐条降级").toBeGreaterThan(-1);
-    expect(body).toContain("章共享音频盘上缺失,已跳过");
+    expect(body).toContain("章共享音频文件缺失,已跳过");
     expect([...body.matchAll(/return \{ ok: false, message:/g)]).toHaveLength(1);
     const prune = fnBody("pruneMissingChapterAudio");
     expect(prune).toContain("fs.stat(");

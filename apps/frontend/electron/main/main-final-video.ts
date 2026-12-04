@@ -297,7 +297,7 @@ export async function handleFinalVideoOpen(
       await deps.media.revokeSession(next);
       const currentLabel = displayLabel(playable[0]!);
       const previousNote = playable.length > 1 && !registrationFailures.has(1)
-        ? `;盘上另有上一版「${displayLabel(playable[1]!)}」可播,但未拿它冒充当前版` : "";
+        ? `;另有上一版「${displayLabel(playable[1]!)}」可播,但未拿它冒充当前版` : "";
       await pushFinalVideoStash(deps, {
         ...identity,
         failed: { message: `当前版成片「${currentLabel}」无法登记到媒体桥:${currentFailure}${previousNote}。请确认该文件完好(存在、非空、可读)后重试` },

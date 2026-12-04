@@ -143,16 +143,16 @@ export function StudioView() {
           try {
             const result = await scanH3OrphanVideos({ projectId, storyboards: viewModel.chapterStoryboards });
             if (result.unmatched.length > 0) {
-              toast.info(`另有 ${result.unmatched.length} 组盘上片不属于本章分镜,未导入`);
+              toast.info(`另有 ${result.unmatched.length} 组已出的 H3 视频不属于本章分镜,未导入`);
             }
             const files = result.reports.flatMap((report) => report.orphans);
             if (files.length === 0) {
-              toast.info("盘上没有未挂载的 H3 片");
+              toast.info("没有已出但还没挂到分镜上的 H3 视频");
               return;
             }
             const { imported, skipped } = await importH3OrphanVideos({ projectId, storyboards: viewModel.chapterStoryboards, files });
             toast.success(
-              `已导入 ${imported} 片 H3 视频为候选(未逐一验播)` + (skipped > 0 ? `,跳过 ${skipped} 片` : ""),
+              `已导入 ${imported} 条 H3 视频为候选(未逐一验播)` + (skipped > 0 ? `,跳过 ${skipped} 条` : ""),
             );
           } catch (error) {
             toast.error(error instanceof Error ? error.message : String(error));
@@ -174,7 +174,7 @@ export function StudioView() {
         void (async () => {
           try {
             const bridge = getProjectFilesBridge();
-            if (!bridge) throw new Error("项目文件桥不可用(仅桌面应用支持存量回流)");
+            if (!bridge) throw new Error("项目文件桥不可用(把 H3 视频挂回分镜只能在桌面应用里做)");
             const reply = await bridge.list({ projectId, relativePath: "media/ai-video" });
             if (!reply.success) throw new Error(reply.error ?? "媒体库视频目录列举失败");
             const mountedRelPaths = new Set(
@@ -195,7 +195,7 @@ export function StudioView() {
             const pairing = pairFireArchiveH3Videos(pendingShots, entries);
             if (pairing.countMismatch || pairing.pairs.length === 0) {
               toast.info(
-                `存量回流未执行:媒体库未挂载片 ${entries.length} 片与待挂镜 ${pendingShots.length} 镜条数不等(1:1 宁缺勿错,不盲配)`,
+                `没有挂回:媒体库里还没挂到分镜上的视频(${entries.length} 条)与待挂的分镜(${pendingShots.length} 镜)条数对不上,不硬配`,
               );
               return;
             }
@@ -203,9 +203,9 @@ export function StudioView() {
             const mismatched = report.filter((entry) => entry.status === "policy-mismatch").length;
             const already = report.filter((entry) => entry.status === "already-video").length;
             toast.success(
-              `存量配对挂载 ${landed} 镜` +
-                (mismatched > 0 ? `,${mismatched} 镜政策不符跳过` : "") +
-                (already > 0 ? `,${already} 镜已是视频` : ""),
+              `已把 ${landed} 镜挂回分镜` +
+                (mismatched > 0 ? `,${mismatched} 镜条件不符跳过` : "") +
+                (already > 0 ? `,${already} 镜本来就有视频` : ""),
             );
           } catch (error) {
             toast.error(error instanceof Error ? error.message : String(error));
@@ -334,7 +334,7 @@ export function StudioView() {
     },
     onH3Stop: () => {
       if (storyboardH3VideoBatch.state.running) storyboardH3VideoBatch.stop();
-      else toast.info("H3 出片未在运行");
+      else toast.info("出片未在运行");
     },
     onH3ImportOrphans: () => {
       h3OrphanTools.importOrphans();
@@ -345,7 +345,7 @@ export function StudioView() {
     // 宿主侧幂等:无成品 finalPath 时提示先合成(handleOpenFinalVideo 自身静默)
     onOpenFinalVideo: () => {
       if (!viewModel.chapterAutoVideoStatus?.finalPath) {
-        toast.info("暂无预看成片:请先运行「一键生成所有视频」合成");
+        toast.info("暂无预看成片:请先在后期制作工作台「导出成片」;分镜视频还没出齐的,也可以在单镜视频生产节点点「更多 › 生成视频草稿」。");
         return;
       }
       void viewModel.handleOpenFinalVideo();

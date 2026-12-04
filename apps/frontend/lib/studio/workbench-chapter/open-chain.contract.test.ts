@@ -228,7 +228,7 @@ describe("工作台打开全链:真 loader + 真宿主 + sidecar 数据面(bridg
     const failed = await until(() => pagePosted.find((m) => m.type === "open-failed"), "页面 open-failed") as { message: string };
     expect(reply.ok).toBe(false);
     expect(failed.message).toBe(reply.message);
-    expect(failed.message).toMatch(/本章有 1\/2 条素材盘上不存在或为空,工作台无法打开/);
+    expect(failed.message).toMatch(/本章有 1\/2 条素材文件不存在或为空,工作台无法打开/);
     expect(failed.message).toContain("处置:");
     expect(item.note).toMatch(/^wb-open-/);
     expect(pagePosted.some((m) => m.type === "context")).toBe(false);

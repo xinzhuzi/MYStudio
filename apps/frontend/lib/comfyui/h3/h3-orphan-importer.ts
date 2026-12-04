@@ -77,9 +77,9 @@ export async function scanH3OrphanVideos(input: {
   storyboards: StoryboardItem[];
 }): Promise<H3OrphanScanResult> {
   const bridge = getProjectFilesBridge();
-  if (!bridge) throw new Error("项目文件桥不可用(仅桌面应用支持扫描盘上 H3 片)");
+  if (!bridge) throw new Error("项目文件桥不可用(导入已出的 H3 视频只能在桌面应用里做)");
   const reply = await bridge.list({ projectId: input.projectId, relativePath: H3_SHOTS_ROOT });
-  if (!reply.success) throw new Error(reply.error ?? "盘上 H3 片目录列举失败");
+  if (!reply.success) throw new Error(reply.error ?? "H3 视频目录列举失败");
   const groups = new Map<string, { episodeId: string; shotId: string; files: H3OrphanFile[] }>();
   let skippedFilenames = 0;
   for (const listed of reply.files ?? []) {

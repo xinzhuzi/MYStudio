@@ -51,7 +51,7 @@ export async function openRemotionStudioIntoCanvas(node: WebviewElement | null):
   const projectId = useProjectStore.getState().activeProjectId;
   const episodeId = tryResolveProductionEpisodeId(useStudioStore.getState()) ?? "episode-1";
   if (!window.remotionStudio) {
-    toast.error("原生 Remotion Studio 仅在桌面应用中可用");
+    toast.error("Remotion Studio 仅在桌面应用中可用");
     return;
   }
   const editing = useEditingStore.getState();
@@ -59,7 +59,7 @@ export async function openRemotionStudioIntoCanvas(node: WebviewElement | null):
   const project = currentId ? editing.editingProjects[currentId] : undefined;
   const revision = project && project.projectId === projectId ? project.revision : 0;
   if (!projectId || !Number.isInteger(revision) || revision <= 0) {
-    toast.error("当前章节尚未生成可编辑 revision");
+    toast.error("本章还没有可编辑的修订版");
     return;
   }
   try {

@@ -18,6 +18,6 @@ export default {
       return `<div class="ms-row" data-act="shot-detail" data-shot-id="${esc(shot.id || "")}" data-idx="${Number(shot.index) || 0}" data-shot-idx="${Number(shot.index) || 0}"><span class="idx">#${String(shot.index).padStart(2, "0")}</span>
         <span class="main">${esc(shot.label)}</span><span class="ms-live">${liveBadgesHTML(shot.status, shot.progress)}</span><span class="ms-badges">${bits}</span></div>`;
     }).join("");
-    return rows ? `<div class="ms-rows" data-live="queue">${rows}</div>` : emptyHTML("等待分镜面板提供分镜");
+    return rows ? `<div class="ms-rows" data-live="queue">${rows}</div>` : emptyHTML("本章还没有可出视频的分镜");
   },
 };

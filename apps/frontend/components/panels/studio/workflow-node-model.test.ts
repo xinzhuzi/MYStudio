@@ -204,8 +204,8 @@ describe("production workflow node model", () => {
     });
     const emptyWorkbench = withoutEvidence.nodes.find((node) => node.id === "workbench");
     expect(emptyWorkbench?.rendererSummary).toEqual({ requested: "remotion" });
-    expect(emptyWorkbench?.metrics).toContain("原生 Remotion Studio");
-    expect(emptyWorkbench?.metrics).toContain("章节成片待渲染");
+    expect(emptyWorkbench?.metrics).toEqual(["0/0 个分镜已就绪", "章节成片还没出"]);
+    expect(emptyWorkbench?.metrics).not.toContain("原生 Remotion Studio");
 
     const withFallback = buildProductionFlowModel({
       agentWorkData: [],
@@ -224,10 +224,10 @@ describe("production workflow node model", () => {
     });
     const fallbackWorkbench = withFallback.nodes.find((node) => node.id === "workbench");
     expect(fallbackWorkbench?.rendererSummary).toEqual({ requested: "remotion" });
-    expect(fallbackWorkbench?.metrics).not.toContain("Remotion → FFmpeg");
-    expect(fallbackWorkbench?.metrics).toContain("章节成片待渲染");
+    expect(fallbackWorkbench?.metrics).not.toContain("渲染回退到 FFmpeg");
+    expect(fallbackWorkbench?.metrics).toContain("章节成片还没出");
     expect(fallbackWorkbench?.previewLines).not.toContain(
-      "ChapterVideo · /tmp/final.mp4",
+      "成片文件 · /tmp/final.mp4",
     );
   });
 
@@ -438,8 +438,10 @@ describe("production workflow node model", () => {
         .find((node) => node.id === "storyboard")
         ?.metrics.join("\n"),
     ).not.toContain("资产");
-    expect(model.nodes.find((node) => node.id === "remotionProduction")?.metrics).toContain("0/1 个分镜 MP4");
-    expect(model.nodes.find((node) => node.id === "workbench")?.metrics).toContain("原生 Remotion Studio");
+    expect(model.nodes.find((node) => node.id === "remotionProduction")?.metrics).toContain("0/1 个分镜视频");
+    expect(model.nodes.find((node) => node.id === "remotionProduction")?.metrics).not.toContain("Remotion renderer");
+    expect(model.nodes.find((node) => node.id === "workbench")?.metrics).toEqual(["0/1 个分镜已就绪", "章节成片还没出"]);
+    expect(model.nodes.find((node) => node.id === "workbench")?.metrics).not.toContain("原生 Remotion Studio");
     expect(model.nodes.find((node) => node.id === "script")?.metrics).toEqual([
       expect.stringMatching(/^\d+ 字$/),
     ]);
@@ -564,7 +566,8 @@ describe("production workflow node model", () => {
     expect(
       model.nodes.find((node) => node.id === "storyboard")?.actions?.map((action) => action.id),
     ).not.toContain("generate-storyboard-images");
-    expect(model.nodes.find((node) => node.id === "workbench")?.previewLines).toContain(
+    expect(model.nodes.find((node) => node.id === "workbench")?.previewLines).toContain("0/1 个分镜视频已就绪");
+    expect(model.nodes.find((node) => node.id === "workbench")?.previewLines).not.toContain(
       "Studio Timeline / Preview / Inspector / Render",
     );
     const workbench = model.nodes.find((node) => node.id === "workbench") as
@@ -733,7 +736,8 @@ describe("production workflow node model", () => {
 
     const workbench = model.nodes.find((node) => node.id === "workbench");
     expect(workbench?.status).toBe("empty");
-    expect(workbench?.metrics).toContain("等待 ChapterVideo");
+    expect(workbench?.metrics).toContain("章节成片还没出");
+    expect(workbench?.metrics).not.toContain("等待 ChapterVideo");
   });
 
   it("exposes node-local generate actions and AI prompt inputs for incomplete workflow nodes", () => {

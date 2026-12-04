@@ -31,6 +31,6 @@ export default {
         <span class="tt">${esc(tile.title)}</span>
       </div>`;
     }).join("");
-    return tiles ? `<div class="ms-tiles">${tiles}</div>` : emptyHTML("待生成分镜 · 底部「一键生图」");
+    return tiles ? `<div class="ms-tiles">${tiles}</div>` : emptyHTML("还没有分镜 · 先到「分镜表」节点点「生成分镜表」");
   },
 };

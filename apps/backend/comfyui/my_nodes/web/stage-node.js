@@ -885,7 +885,7 @@ function buildHintsCard(md, explicit = false) {
   const body = md
     ? `<div class="ms-hints-md ms-md">${renderMarkdown(md)}</div>`
     : (explicit
-      ? `<div class="ms-hints-item"><span>此工作流未携带速查说明(9999 说明节点缺席)</span></div>`
+      ? `<div class="ms-hints-item"><span>这个画布没有带速查说明</span></div>`
       : "");
   if (!body) return false; // 非唤回且缺 9999=优雅退化不浮卡
   const card = document.createElement("div");

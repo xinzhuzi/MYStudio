@@ -628,7 +628,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
       } else {
         toast.info(
           orphanSkipCount > 0
-            ? `本轮无可出片镜:${orphanSkipCount} 镜已按盘上既有片跳过(候选可走版本对查看)`
+            ? `本轮无可出片镜:${orphanSkipCount} 镜之前已出过视频,跳过(候选可走版本对查看)`
             : "所有分镜视频均已齐备(或仅有上轮失败镜——修复后走单镜重生成)",
         );
       }
@@ -642,7 +642,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
       ? `,预计 ${Math.round(queue.reduce((sum, item) => sum + (item.durationTarget ?? item.duration), 0) * 300 / 60)} 分钟`
       : "";
     toast.info(
-      `H3 出片:${queue.length} 镜可出片${multisegEstimateMin}`
+      `出片:${queue.length} 镜可出片${multisegEstimateMin}`
       + (plan.missingFrameCount > 0 ? `,${plan.missingFrameCount} 镜缺首帧已跳过` : "")
       + (unreviewedCount > 0 ? `,${unreviewedCount} 镜未过人审已拦(工作台人审区通过后可出片)` : "")
       + (pendingReviewCount > 0 ? `,${pendingReviewCount} 镜有待审候选不重复入队(工作台「视频人审」区)` : "")
@@ -650,7 +650,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
         ? (plan.rejectedShotIndexes.length > 0 ? `,超 40s 顶拒派:S${plan.rejectedShotIndexes.map((i) => String(i).padStart(2, "0")).join(" S")}` : "")
         : (plan.truncatedShotIndexes.length > 0 ? `,超 15s 封顶截断:S${plan.truncatedShotIndexes.map((i) => String(i).padStart(2, "0")).join(" S")}` : ""))
       + (skippedFailed > 0 ? `,跳过上轮失败镜 ${skippedFailed} 个` : "")
-      + (orphanSkipCount > 0 ? `,盘上已有片跳过 ${orphanSkipCount} 镜` : ""),
+      + (orphanSkipCount > 0 ? `,${orphanSkipCount} 镜之前已出过视频,跳过` : ""),
     );
 
     runningRef.current = true;
@@ -754,7 +754,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
         }
         // 收尾(N10):出片数+指路预看验收;失败清单;音频参考驱动物料标注汇总(toast 为用户通道,禁 console)
         if (audioRefDrive && audioMaterialNotes.length > 0) {
-          toast.info(`音频参考驱动物料:${audioMaterialNotes.join(";")}`);
+          toast.info(`出视频时自动带配音,各镜用的素材:${audioMaterialNotes.join(";")}`);
         }
         if (done > 0) {
           const failedLabel = failed > 0
@@ -763,9 +763,9 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
               return shot ? String(shot.index).padStart(2, "0") : "?";
             }).join(" S")})`
             : "";
-          toast.success(`H3 出片完成:${done} 镜已出片待审,请走工作台『视频人审』区逐镜通过${failedLabel}`);
+          toast.success(`出片完成:${done} 镜已出片待审,请走工作台『视频人审』区逐镜通过${failedLabel}`);
         } else if (failed > 0) {
-          toast.error(`H3 出片全部失败(${failed} 镜),详见控制台与失败清单`);
+          toast.error(`出片全部失败(${failed} 镜),详见控制台与失败清单`);
         }
       }
     })();

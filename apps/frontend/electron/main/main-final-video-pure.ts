@@ -186,7 +186,7 @@ export function pickPlayableVersions(versions: readonly FinalVideoVersion[]): Fi
 
 /** 读不到可播放成片的可读原因(宿主推进失败暂存,画布浮层回显;不静默)。 */
 export function noFinalVideoMessage(skipped: readonly FinalVideoSkipped[]): string {
-  const head = "本章尚无可播放的成片:请先在后期制作工作台「导出成片」(或运行「一键生成所有视频」)";
+  const head = "本章尚无可播放的成片:请先在后期制作工作台「导出成片」;分镜视频还没出齐的,也可以在单镜视频生产节点点「更多 › 生成视频草稿」。";
   return skipped.length
     ? `${head}(另有 ${skipped.length} 条登记/记录指向的文件已不在盘、为空或不可读)`
     : head;

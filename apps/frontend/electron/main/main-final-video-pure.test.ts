@@ -146,6 +146,14 @@ describe("resolveFinalVideoVersions(三源并集→realpath 去重→fail-closed
     expect(noFinalVideoMessage([])).not.toContain("另有");
   });
 
+  it("无成片时指向更多中的生成视频草稿,缺件说明照旧保留", () => {
+    expect(noFinalVideoMessage([])).toContain("更多 › 生成视频草稿");
+    expect(noFinalVideoMessage([])).not.toContain("一键生成所有视频");
+    const { skipped } = run([candidate("/p/exports/c1/missing.mp4")]);
+    expect(noFinalVideoMessage(skipped)).toContain("更多 › 生成视频草稿");
+    expect(noFinalVideoMessage(skipped)).toContain("另有 1 条");
+  });
+
   it("登记的当前路径已不在盘=不冒充当前版:按 mtime 取最新为当前版", () => {
     files["/p/exports/c1/old.mp4"] = { mtimeMs: 10, size: 10 };
     files["/p/exports/c1/new.mp4"] = { mtimeMs: 50, size: 10 };

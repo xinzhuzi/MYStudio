@@ -373,10 +373,10 @@ export function buildStageNodePayload(input: {
         })),
       }),
     payload("remotionProduction", "单镜视频生产",
-      "将当前章节的每个分镜分别生成一条单镜 MP4(自动带上旁白配音与音效);全部通过后才能进入章节工作台。",
+      "给本章每个分镜各出一条视频,带配音和音效。",
       allVideos ? "ready" : someVideos ? "pending" : "empty",
       shots.length
-        ? [`${videos}/${shots.length} 个分镜 MP4`, `${shots.filter((item) => item.ttsJob?.status === "completed").length} 镜已配音`]
+        ? [`${videos}/${shots.length} 个分镜视频`, `${shots.filter((item) => item.ttsJob?.status === "completed").length} 镜已配音`]
         : ["等待分镜面板提供分镜"],
       {
         previewTitle: "逐镜队列",
@@ -404,15 +404,14 @@ export function buildStageNodePayload(input: {
           revision: Math.max(1, item.outputVersion ?? 1),
         })),
       }),
-    payload("workbench", "后期制作", "加载当前章节的原生 Remotion Studio,进行时间线预览、剪辑和章节导出。",
+    payload("workbench", "后期制作", "摆本章的镜头、配音、字幕和音乐,导出章节成片;也可改用 Remotion Studio。",
       input.flowData.workbench.finalExportPath || allVideos ? "ready" : someVideos || input.flowData.workbench.tracks.length ? "pending" : "empty",
       [
-        "Remotion Studio",
-        shots.length ? `${videos}/${shots.length} 个分镜已就绪` : "等待全部分镜成功",
-        input.flowData.workbench.finalExportPath ? "已导出章节成片" : "等待章节成片",
+        `${videos}/${shots.length} 个分镜已就绪`,
+        input.flowData.workbench.finalExportPath ? "已导出章节成片" : "章节成片还没出",
       ],
       {
-        previewTitle: "制作轨",
+        previewTitle: "后期制作",
         progress: input.flowData.workbench.tracks.length
           ? [{ label: "轨道完成", done: input.flowData.workbench.tracks.filter((track) => track.state === "ready").length, total: input.flowData.workbench.tracks.length }]
           : undefined,

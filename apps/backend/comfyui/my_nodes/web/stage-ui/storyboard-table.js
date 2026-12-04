@@ -66,7 +66,7 @@ export default {
       return `<div class="ms-rows">${rows}</div>`;
     }
     const text = reflowTableLines(payload.previewLines || []);
-    if (!text.trim()) return emptyHTML("暂无分镜表 · 详情进分镜面板");
+    if (!text.trim() || text.trim() === "暂无分镜表") return emptyHTML("还没有分镜表 · 点「生成分镜表」");
     return `<div class="ms-md ms-md--table">${renderMarkdown(text)}</div>`;
   },
 };
