@@ -8,6 +8,10 @@ import { STUDIO_WORKFLOW_SHARD_DIR, StudioWorkflowDomainGeneration, StudioWorkfl
 import { createStorageWriteLock, type StorageLockBridge } from "./storage-write-lock";
 import { useProjectStore } from "@/stores/project/project-store";
 import type { StateStorage } from "zustand/middleware";
+import type { StudioWorkflowWindowReadResponse } from "@/types/studio-workflow-window";
+import { isAcceptedStudioWorkflowWindowRead, readStudioWorkflowWindowFromMain } from "./studio-workflow-window-bridge";
+import { submitStudioWorkflowWindowSave } from "./studio-workflow-window-save-bridge";
+import { retainStudioWorkflowWindowShardReferences } from "./studio-workflow-window-plan";
 
 /**
  * 工作室工作流分片存储引擎——createStudioWorkflowShardedStorage 与分片键/写串行/代际抽取私有工具及 README 守护族。深网专批矩阵驱动,体逐字保留。
@@ -101,11 +105,25 @@ export interface StudioWorkflowReadSource {
   readonly projectId: string | null;
   readonly generation: number;
   readonly kind: 'pending' | 'project-shards' | 'project-legacy' | 'empty' | 'root-legacy' | 'damaged-preview' | 'no-project';
+  readonly windowRead?: StudioWorkflowWindowReadResponse;
 }
 
 // 同生产回调可被不同适配器实例引用；全模块单调读代防实例间序号碰撞。
 let studioWorkflowReadGeneration = 0;
 const studioWorkflowReadSources = new WeakSet<object>();
+
+/** Switch consumers may mint only from the bridge's detached, admitted packet. */
+export function createStudioWorkflowWindowReadSource(response: StudioWorkflowWindowReadResponse): StudioWorkflowReadSource {
+  if (!isAcceptedStudioWorkflowWindowRead(response)) throw new Error('Unaccepted studio main window response');
+  const source: StudioWorkflowReadSource = Object.freeze({
+    projectId: response.projectId,
+    generation: ++studioWorkflowReadGeneration,
+    kind: response.kind,
+    windowRead: response,
+  });
+  studioWorkflowReadSources.add(source);
+  return source;
+}
 
 export function createStudioWorkflowShardedStorage(
   storeName: string,
@@ -135,6 +153,7 @@ export function createStudioWorkflowShardedStorage(
 ): StateStorage {
   const serializeWrite = createWriteSerializer();
   let latestReadGeneration = 0;
+  let latestWindowRead: StudioWorkflowWindowReadResponse | undefined;
   let previousGeneration: PreviousShardGeneration | null = null;
   // CPU 增量缓存（08-18 store-cpu-incremental）：域级复用按 pid 隔离；条目 WeakMap 跨 pid 安全
   const itemCache = new WeakMap<object, string>();
@@ -257,13 +276,14 @@ export function createStudioWorkflowShardedStorage(
     const generation = ++studioWorkflowReadGeneration;
     latestReadGeneration = generation;
     let pid = getActiveProjectId();
-    const publishSource = (kind: StudioWorkflowReadSource['kind']) => {
-      const source: StudioWorkflowReadSource = Object.freeze({ projectId: pid, generation, kind });
+    const publishSource = (kind: StudioWorkflowReadSource['kind'], windowRead?: StudioWorkflowWindowReadResponse) => {
+      const source: StudioWorkflowReadSource = Object.freeze({ projectId: pid, generation, kind, ...(windowRead ? { windowRead } : {}) });
       studioWorkflowReadSources.add(source);
       if (generation === latestReadGeneration) options.onReadSource?.(source);
     };
-    const finishRead = (kind: StudioWorkflowReadSource['kind'], value: string | null) => {
-      publishSource(kind);
+    const finishRead = (kind: StudioWorkflowReadSource['kind'], value: string | null, windowRead?: StudioWorkflowWindowReadResponse) => {
+      if (generation === latestReadGeneration) latestWindowRead = windowRead;
+      publishSource(kind, windowRead);
       return value;
     };
     // 首个 await 前即令同项目旧异步读回失效；project-store 等待后再确认实际路由。
@@ -309,6 +329,18 @@ export function createStudioWorkflowShardedStorage(
     const clearCurrentReadDamage = () => {
       if (generation === latestReadGeneration) clearReadDamage(pid!);
     };
+
+    try {
+      const windowRead = await readStudioWorkflowWindowFromMain(pid);
+      if (windowRead !== undefined) {
+        clearCurrentReadDamage();
+        return finishRead(windowRead.kind, windowRead.value, windowRead);
+      }
+    } catch (error) {
+      markCurrentReadDamage();
+      publishSource('damaged-preview');
+      throw error;
+    }
 
     let missing = false;
     let noManifest = false;
@@ -398,6 +430,21 @@ export function createStudioWorkflowShardedStorage(
       }
 
       if (damagedProjects.has(pid)) return;
+      const windowRead = submittedReadSource?.windowRead ?? (!ownership ? latestWindowRead : undefined);
+      if (windowRead && Object.hasOwn(windowRead, 'sourceToken')) {
+        const saveFailureKey = `write:${shardFileKeyPrefix(pid)}/manifest`;
+        try {
+          // The helper captures the fixed payload and direct predecessor now,
+          // before this first await; the main process queues the whole save.
+          const saving = submitStudioWorkflowWindowSave(windowRead, value);
+          await saving;
+          clearPersistenceFailure(saveFailureKey);
+        } catch (error) {
+          reportPersistenceFailure({ key: saveFailureKey, operation: 'write', message: '工作流窗口保存未确认，请重新装载后处理冲突。' });
+          throw error;
+        }
+        return;
+      }
       // 排队及清单读取后水合可能已完成；提交时的旧快照仍不可覆写恢复态。
       await serializeWrite(() => serializeProjectWrite(pid, async () => {
         if (damagedProjects.has(pid)) return;
@@ -470,46 +517,7 @@ export function createStudioWorkflowShardedStorage(
           // 不误删；例外=正文域（novel-chapters）重规划即让位（11-27 同章正文
           // 分片不再累积，见循环内注）
           try {
-            const activeId = plan.manifest.activeChapterId ?? null;
-            if (plan.manifest.chapterIndex !== undefined) {
-              if (diskManifest) {
-                const listed = new Set(plan.manifest.shards);
-                // 激活章「按域缺则保留」守卫(10-20 ch1 两轮回收事件根修,二阶):
-                // 旧设计跳过激活章全部盘上分片名(假设窗口必重规划该章;陈年 stamp
-                // 借此走孤儿清理)。两个失效面:①窗口全空(切章装载竞态/CDP 直写/
-                // 水合窗口期)→整章分片名丢失→整目录回收;②窗口半空(竞态窗口里
-                // 该章只有部分域在内存,如仅 image-workflows)→按章跳过仍丢其余域
-                // (08:54:51 实杀形态:29/31 件被清仅存 image-workflows)。
-                // 修正=域粒度:plan 为该章重规划了哪个域(slug),只跳该域的盘上
-                // 旧名;plan 没产出的域,其盘上分片名一律保留(读回自愈)。
-                const planChapterDomains = new Set(
-                  plan.manifest.shards
-                    .filter((name) => name.startsWith('chapters/'))
-                    .map((name) => {
-                      const parts = name.split('/');
-                      const slugMatch = /^(.*)-\d{3,}-[a-f0-9]{8}$/.exec((parts[2] ?? '').replace(/\.json$/, ''));
-                      return `${parts[1]}/${slugMatch?.[1] ?? parts[2] ?? ''}`;
-                    }),
-                );
-                for (const shardName of diskManifest.shards) {
-                  if (!shardName.startsWith('chapters/')) continue;
-                  const parts = shardName.split('/');
-                  const shardChapter = parts[1] ?? '';
-                  const slugMatch = /^(.*)-\d{3,}-[a-f0-9]{8}$/.exec((parts[2] ?? '').replace(/\.json$/, ''));
-                  const domain = `${shardChapter}/${slugMatch?.[1] ?? parts[2] ?? ''}`;
-                  // 11-27 同章正文分片不再累积：重规划域「不抄旧名」从只对激活章
-                  // 生效扩到任何章的 novel-chapters 域——带正文的章节条目自带全部
-                  // 字段，新分片是完整替代；其余域（agent-work-data 等一次只写 1 条
-                  // 新数据的域）一律不让位，否则盘上旧分片被孤儿清理后该章其余
-                  // 条目会被整域删除。
-                  const replanned = planChapterDomains.has(domain);
-                  if (replanned && (shardChapter === activeId || slugMatch?.[1] === 'novel-chapters')) continue;
-                  if (listed.has(shardName)) continue;
-                  plan.manifest.shards.push(shardName);
-                  listed.add(shardName);
-                }
-              }
-            }
+            retainStudioWorkflowWindowShardReferences(plan, diskManifest);
           } catch (error) {
             reportPersistenceFailure({ key: saveFailureKey, operation: 'write', message: '无法保留归档章节，未保存本次修改。' });
             console.error('[StudioWorkflowShardedStorage] 归档章分片名抄录失败，拒绝发布新清单:', error);
@@ -677,31 +685,47 @@ export function createStudioWorkflowShardedStorage(
     },
 
     removeItem: async (name: string): Promise<void> => {
-      previousGeneration = null;
       const pid = getActiveProjectId();
       if (!pid) {
+        // 无项目归属的根键删除不碰分片库，无需排队；仍清本地增量缓存防跨代复用。
+        previousGeneration = null;
         await fileStorage.removeItem(name);
         return;
       }
-      const prefix = shardFileKeyPrefix(pid);
-      const manifestRaw = await fileStorage.getItem(`${prefix}/manifest`);
-      if (manifestRaw) {
-        const manifest = parseStudioWorkflowShardManifest(manifestRaw);
-        if (manifest) {
-          for (const shardName of manifest.shards) {
-            await fileStorage.removeItem(shardKeyForFile(pid, shardName));
+      // H2 修复（1204 深度核查）：删除与保存共用同一条队列。
+      // 原实现直接逐片删除并删 manifest，若此刻有 setItem 正在逐片写（manifest 未发布），
+      // 会删掉刚写入的分片，或留下无 manifest 的孤儿分片库（下次读回退 legacy → 空壳项目）。
+      // 入队后：同项目的删除永远排在在途保存之后执行；previousGeneration 在真正执行时
+      // 才失效，避免排队期间被在途保存重新填充成已删代的缓存。
+      await serializeWrite(() => serializeProjectWrite(pid, async () => {
+        previousGeneration = null;
+        // 与 setItem 同口径的「持锁才删」fail-closed：他例持新鲜锁时拒绝删除并留痕，
+        // 否则多实例并发下删除会与另一实例的整代写入交错。
+        const lockVerdict = await moduleStorageWriteLock.ensure(pid);
+        if (!lockVerdict.ok) {
+          console.error(`[StudioWorkflowShardedStorage] 拒删:项目存储写锁被他人持有(${lockVerdict.reason ?? "未知"});本实例保持只读,防止多实例互踩分片库。关闭另一实例后最多 15s 自动接管。`);
+          return;
+        }
+        const prefix = shardFileKeyPrefix(pid);
+        const manifestRaw = await fileStorage.getItem(`${prefix}/manifest`);
+        if (manifestRaw) {
+          const manifest = parseStudioWorkflowShardManifest(manifestRaw);
+          if (manifest) {
+            for (const shardName of manifest.shards) {
+              await fileStorage.removeItem(shardKeyForFile(pid, shardName));
+            }
           }
         }
-      }
-      await fileStorage.removeItem(`${prefix}/manifest`);
-      const bridge = typeof window !== 'undefined' ? window.fileStorage : undefined;
-      try {
-        await bridge?.removeDir?.(prefix);
-      } catch {
-        // best-effort：逐文件删除已覆盖 manifest 记录的分片
-      }
-      await fileStorage.removeItem(`_p/${pid}/${storeName}`);
-      await fileStorage.removeItem(name);
+        await fileStorage.removeItem(`${prefix}/manifest`);
+        const bridge = typeof window !== 'undefined' ? window.fileStorage : undefined;
+        try {
+          await bridge?.removeDir?.(prefix);
+        } catch {
+          // best-effort：逐文件删除已覆盖 manifest 记录的分片
+        }
+        await fileStorage.removeItem(`_p/${pid}/${storeName}`);
+        await fileStorage.removeItem(name);
+      }));
     },
   };
 }
