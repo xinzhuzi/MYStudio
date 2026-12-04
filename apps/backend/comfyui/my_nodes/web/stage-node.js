@@ -940,6 +940,7 @@ function renderDomBody(node) {
   if (!payload) {
     state.el.innerHTML = "";
     state.naturalH = 80;
+    syncStagePopover(node);
     return;
   }
   state.el.innerHTML = stageHTML(payload);

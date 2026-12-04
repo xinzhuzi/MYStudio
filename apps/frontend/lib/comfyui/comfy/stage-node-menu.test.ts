@@ -236,6 +236,24 @@ describe("stage node menus", () => {
     loaded.stageTest.renderDomBody(node);
     expect(loaded.syncStagePopover).toHaveBeenCalledWith(node);
   });
+
+  it("closes an open popover when a node rerender loses its payload", async () => {
+    const loaded = loadStageNode();
+    loaded.openStagePopover.mockImplementation(openStagePopover);
+    loaded.syncStagePopover.mockImplementation(syncStagePopover);
+    const node = await loaded.createNode({ key: "storyboard", actions: imageActions });
+    const anchor = node.__myDomBody!.el.querySelector<HTMLButtonElement>("[data-more]")!;
+    anchor.click();
+    expect(document.querySelectorAll(".ms-popover")).toHaveLength(1);
+
+    Reflect.deleteProperty(node.properties, "myStage");
+    loaded.stageTest.renderDomBody(node);
+
+    expect(anchor.isConnected).toBe(false);
+    expect(node.__myDomBody!.el.childElementCount).toBe(0);
+    expect(document.querySelectorAll(".ms-popover")).toHaveLength(0);
+    expect(loaded.postAction).not.toHaveBeenCalled();
+  });
 });
 
 describe("body-mounted stage popovers", () => {
