@@ -183,7 +183,7 @@ powershell -ExecutionPolicy Bypass -File apps\build\packaging\setup-win.ps1
 cd apps && npm run dev
 ```
 
-**开发态 ComfyUI 引擎**：引擎家解析顺序为 `MYSTUDIO_COMFYUI_HOME` 环境变量 → 应用用户数据目录（`…/漫影工作室/comfyui`）→ 纯开发兜底 `~/.manying-dev`。`my_nodes` 自研节点包在每次引擎启动时自动从仓库 `apps/backend/engines/comfyui/my_nodes/` 同步进引擎家——改完重启引擎即生效；安装版则须重新打包（引擎 spawn 用 Resources 覆写引擎家）。
+**开发态 ComfyUI 引擎**：引擎家解析顺序为 `MYSTUDIO_COMFYUI_HOME` 环境变量 → 应用用户数据目录（`…/漫影工作室/comfyui`）→ 纯开发兜底 `~/.manying-dev`。`my_nodes` 自研节点包在每次引擎启动时自动从仓库 `apps/backend/comfyui/my_nodes/` 同步进引擎家——改完重启引擎即生效；安装版则须重新打包（引擎 spawn 用 Resources 覆写引擎家）。
 
 ### 质量门禁与测试
 
@@ -196,11 +196,14 @@ npm run test        # Vitest 全量
 npm run test:all    # 统一质量门禁：typecheck+lint+Vitest+smoke，macOS 再跑 build:mac 全链
 ```
 
+> **Windows 本地测试现状**：`typecheck` / `lint` 在 Windows 上通过；全量 Vitest 仍有部分用例失败，主因是测试代码对 POSIX 路径分隔符和换行的硬编码假设、依赖系统 `sqlite3` CLI、以及 symlink 权限限制。CI 仅在 `ubuntu-latest` 运行质量门禁，不覆盖这些失败。Windows 上建议用
+> `npx vitest run --config frontend/config/vite.config.ts --no-file-parallelism` 串行执行，可避开并行 worker 间的状态污染（并行模式下会有约 95 个 hydration 断言假失败）。运行与打包不受影响。
+
 后端测试（系统 `python3`，从 `apps/` 执行）：
 
 ```bash
 PYTHONPATH=backend python3 -m unittest discover -s backend/tests          # TTS/生图等 sidecar 域
-PYTHONPATH=backend python3 -m pytest backend/engines/comfyui/tests       # ComfyUI 引擎层（bridge/manifest/execute 等）
+PYTHONPATH=backend python3 -m pytest backend/comfyui/tests              # ComfyUI 引擎层（bridge/manifest/execute 等）
 ```
 
 ### 打包

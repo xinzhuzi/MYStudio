@@ -1224,7 +1224,7 @@
       "widgets_values": [
         480766639045238,
         "randomize",
-        "sk-IrXqdZZDiXewDWLPtAmrY8eQmNs6zjfgDJURxZZRygGnx5bh",
+        "sk-xxxx",
         "Custom (自定义)",
         "https://tokenhub.tencentmaas.com/v1",
         "glm-5.3-flash",
@@ -1240,7 +1240,7 @@
       "widgets_values_named": {
         "seed": 480766639045238,
         "control_after_generate": "randomize",
-        "🔑 API_KEY": "sk-IrXqdZZDiXewDWLPtAmrY8eQmNs6zjfgDJURxZZRygGnx5bh",
+        "🔑 API_KEY": "sk-xxxx",
         "🌐 API服务商": "Custom (自定义)",
         "🔗 自定义地址": "https://tokenhub.tencentmaas.com/v1",
         "🤖 模型名称": "glm-5.3-flash",
