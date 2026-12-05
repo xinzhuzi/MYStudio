@@ -191,3 +191,20 @@ test("F-2(1202 晚整改)文档保存回执对号: 保存经 detail.js 的对号
   assert.ok(refuseAt >= 0 && readBackAt > refuseAt, "拒绝分支须在读回校验之前");
   assert.match(save, /if \(!receipt\.ok\) \{\s*setStatus\(`保存被拒：\$\{receipt\.message \|\| "未知原因"\}`, "error"\);\s*return false;\s*\}/);
 });
+
+test("1205 装机读数修: 确认条带 hidden 时真的不显示——注入样式须有只管 .dc-confirm[hidden] 的不显示规则", () => {
+  // 装机真机读数(evidence-accept-1205 p5-doc-d3):浮层一开、文本没改过、「保存」键是灰的,确认条
+  // 却画着「有未保存的修改。…」——confirmHidden:true 而计算样式 display:flex。成因=STYLES 的
+  // .dc-confirm{display:flex} 是作者样式,盖过浏览器对 hidden 的默认隐藏(UA 的 [hidden]{display:none})。
+  // 显隐逻辑(切换 hidden 属性)不动;注入的样式里补一条带属性选择器、压得过它的规则
+  const { editorHTML } = doc;
+  // 骨架:确认条初始带 hidden 属性(关闭守卫触发才显)
+  assert.match(editorHTML({ kind: "script", source: "docText" }), /<div class="dc-confirm" data-live="doc-confirm" hidden>/);
+  // 注入的样式文本(const STYLES 模板串)
+  const stylesAt = DOC_SRC.indexOf("const STYLES = `");
+  assert.ok(stylesAt >= 0, "STYLES 在案");
+  const styles = DOC_SRC.slice(stylesAt + "const STYLES = `".length, DOC_SRC.indexOf("`;", stylesAt));
+  // 守卫放行后的显示态照旧(不靠拆掉 display:flex 来「修」)
+  assert.match(styles, /\.dc-confirm\s*\{[^}]*display\s*:\s*flex/, ".dc-confirm 非 hidden 态仍须是 flex");
+  assert.match(styles, /\.dc-confirm\[hidden\]\s*\{[^}]*display\s*:\s*none/, "确认条带 hidden 属性时必须不显示:注入样式缺 .dc-confirm[hidden]{display:none} 规则");
+});

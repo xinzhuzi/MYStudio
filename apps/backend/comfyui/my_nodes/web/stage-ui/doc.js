@@ -74,6 +74,7 @@ const STYLES = `
 .dc-confirm{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;
   border-radius:8px;background:rgba(245,205,109,.1);border:1px solid rgba(245,205,109,.45);
   font-size:var(--my-fs-body);color:rgba(245,205,109,.95);}
+.dc-confirm[hidden]{display:none;}
 .dc-legacy{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
   padding:30px 16px;text-align:center;font-size:var(--my-fs-body);color:rgba(226,232,242,.85);
   background:rgba(255,255,255,.03);border:1px dashed rgba(110,168,254,.3);border-radius:10px;}
