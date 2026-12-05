@@ -231,9 +231,9 @@ describe("session-admitted raw IO side effects and existence", () => {
   let sequence = 0;
   const envelope = JSON.stringify({ state: { storyboards: [{ id: "s1", episodeId: "chA", prompt: "retained" }] }, version: 10 });
 
-  function seedShards(root: string): string {
+  function seedShards(root: string, envelopeRaw: string = envelope): string {
     const dir = path.join(root, "studio-workflow");
-    const plan = planStudioWorkflowShards(envelope, { emitChapterIndex: true });
+    const plan = planStudioWorkflowShards(envelopeRaw, { emitChapterIndex: true });
     for (const file of plan.files) {
       const target = path.join(dir, file.name);
       fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -243,7 +243,7 @@ describe("session-admitted raw IO side effects and existence", () => {
     return path.join(dir, plan.manifest.shards[0]!);
   }
 
-  function fixture() {
+  function fixture(protectedEnvelope: string = envelope) {
     const root = fs.realpathSync(dataRoot);
     const protectedRoot = path.join(root, "protected");
     const otherRoot = path.join(root, "other");
@@ -252,7 +252,7 @@ describe("session-admitted raw IO side effects and existence", () => {
     const protectedId = `raw-protected-${++sequence}`;
     const otherId = `raw-other-${sequence}`;
     const locations: Record<string, string> = { [protectedId]: protectedRoot, [otherId]: otherRoot };
-    const protectedShard = seedShards(protectedRoot);
+    const protectedShard = seedShards(protectedRoot, protectedEnvelope);
     const gate = createStudioWorkflowProjectGate(() => locations);
     gate.protect(protectedId);
     const resolver = vi.fn(() => { throw new Error("native resolver must not run"); });
@@ -379,5 +379,153 @@ describe("session-admitted raw IO side effects and existence", () => {
     expect(() => studioWorkflowStoreExists("/must-not-resolve", f.otherId)).toThrow(/alias|hard-link/);
     expect(tree(f.root)).toEqual(before);
     expect(f.resolver).not.toHaveBeenCalled();
+  });
+
+  // —— 受保护会话的按章读(1205 回归:受保护分支曾对全库逐片探路径、再把整库快照读两遍,装机主进程一次 36–45 秒)——
+  const multiChapterEnvelope = JSON.stringify({
+    state: {
+      workflowConfig: { name: "scoped" },
+      storyboards: [
+        { id: "s-a", episodeId: "chA", prompt: "甲镜一" },
+        { id: "s-b", episodeId: "chB", prompt: "乙镜一" },
+      ],
+    },
+    version: 10,
+  });
+  // 只有章归属域、没有项目级键:规划出的清单里一片项目级分片都没有
+  const chapterOnlyEnvelope = JSON.stringify({
+    state: {
+      storyboards: [
+        { id: "s-a", episodeId: "chA", prompt: "甲镜一" },
+        { id: "s-b", episodeId: "chB", prompt: "乙镜一" },
+      ],
+    },
+    version: 10,
+  });
+
+  function protectedShards(f: ReturnType<typeof fixture>): string[] {
+    const manifestPath = path.join(f.protectedRoot, "studio-workflow", "manifest.json");
+    return (JSON.parse(fs.readFileSync(manifestPath, "utf-8")) as { shards: string[] }).shards;
+  }
+
+  /** 透传 spy:记下这次读实际打开了哪些文件、列了哪些目录 */
+  function watchReads() {
+    const open = fs.openSync;
+    const readdirSync = fs.readdirSync;
+    const opened: string[] = [];
+    const listed: string[] = [];
+    vi.spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
+      opened.push(String(file));
+      return open(file, flags, mode);
+    });
+    vi.spyOn(fs, "readdirSync").mockImplementation(((target: fs.PathLike) => {
+      listed.push(String(target));
+      return readdirSync(target);
+    }) as unknown as typeof fs.readdirSync);
+    return { opened, listed };
+  }
+
+  it.each(["corrupted", "removed"])(
+    "reads only project-level and own-chapter shards in a protected session: an other-chapter shard left %s does not fail the chapter read while the full read still fails",
+    (damage) => {
+      const f = fixture(multiChapterEnvelope);
+      const shardDir = path.join(f.protectedRoot, "studio-workflow");
+      const shards = protectedShards(f);
+      const otherChapter = shards.filter((name) => name.startsWith("chapters/chB/"));
+      expect(shards.filter((name) => name.startsWith("chapters/chA/"))).toHaveLength(1);
+      expect(otherChapter).toHaveLength(1);
+      const otherShard = path.join(shardDir, otherChapter[0]!);
+      if (damage === "corrupted") fs.writeFileSync(otherShard, "{ broken json");
+      else fs.rmSync(otherShard);
+      // 同一布置下全量读(不传章)照旧报错:整库完整性检查没有因按章读而放松
+      expect(() => readStudioWorkflowStore("/must-not-resolve", f.protectedId)).toThrow();
+      const store = readStudioWorkflowStore("/must-not-resolve", f.protectedId, "chA");
+      expect(store?.state).toEqual({
+        workflowConfig: { name: "scoped" },
+        storyboards: [{ id: "s-a", episodeId: "chA", prompt: "甲镜一" }],
+      });
+      expect(store).toMatchObject({ source: "sharded", version: 10 });
+    },
+  );
+
+  it("opens only the project-level and own-chapter shards in a protected session, each twice, and never lists another chapter's directory", () => {
+    const f = fixture(multiChapterEnvelope);
+    const shardDir = path.join(f.protectedRoot, "studio-workflow");
+    const manifestPath = path.join(shardDir, "manifest.json");
+    const inScope = protectedShards(f).filter((name) => !name.startsWith("chapters/chB/"));
+    const reads = watchReads();
+    readStudioWorkflowStore("/must-not-resolve", f.protectedId, "chA");
+    // 除清单外,打开过的文件恰好是「项目级 + 本章」的片,每片两遍(首读 + 抽查重读);他章的分片不打开
+    expect(reads.opened.filter((file) => file !== manifestPath).sort()).toEqual(
+      inScope.flatMap((name) => [path.join(shardDir, name), path.join(shardDir, name)]).sort(),
+    );
+    // 逐片探路径只探本章的片,不进他章的章目录(装机存盘的章目录下有 4,126 个条目,反复列它正是开销的大头)
+    expect(reads.listed).not.toContain(path.join(shardDir, "chapters", "chB"));
+  });
+
+  it("keeps per-shard path validation for the shards a protected chapter read does touch: a hard-linked own-chapter shard is still rejected", () => {
+    const f = fixture(multiChapterEnvelope);
+    const shardDir = path.join(f.protectedRoot, "studio-workflow");
+    const ownChapter = protectedShards(f).find((name) => name.startsWith("chapters/chA/"));
+    expect(ownChapter).toBeTruthy();
+    const target = path.join(shardDir, ownChapter!);
+    const outside = path.join(f.root, "outside.json");
+    fs.copyFileSync(target, outside);
+    fs.rmSync(target);
+    fs.linkSync(outside, target);
+    // 硬链接别名只有逐片路径校验那一关认得(快照件不查 nlink):按章读也必须照旧拒绝本章片上的别名
+    expect(() => readStudioWorkflowStore("/must-not-resolve", f.protectedId, "chA")).toThrow(/hard-link/);
+  });
+
+  it("refuses a chapter read when the manifest changes between choosing the shard scope and the snapshot instead of returning a partial chapter", () => {
+    const f = fixture(multiChapterEnvelope);
+    const shardDir = path.join(f.protectedRoot, "studio-workflow");
+    const manifestPath = path.join(shardDir, "manifest.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8")) as { shards: string[] };
+    // 新一代清单多登记一片本章分片(内容合法):按旧清单挑的范围读不到它,读出来就是少了片的半份章数据
+    const added = "chapters/chA/storyboards-002-0000adde.json";
+    fs.writeFileSync(path.join(shardDir, added), JSON.stringify({ state: { storyboards: [{ id: "s-a2", episodeId: "chA", prompt: "甲镜二" }] }, version: 10 }));
+    const readFileSync = fs.readFileSync;
+    let swapped = false;
+    vi.spyOn(fs, "readFileSync").mockImplementation(((file: unknown, options?: unknown) => {
+      const content = readFileSync(file as string, options as Parameters<typeof fs.readFileSync>[1]);
+      // 读法按路径读清单(它手里拿到的仍是旧清单)之后、快照件读之前,新一代清单按真实写法的样子
+      // 原子换上去(临时件 + 改名)。快照件随后读清单走的是句柄,这里不拦
+      if (!swapped && file === manifestPath) {
+        swapped = true;
+        const next = `${manifestPath}.next`;
+        fs.writeFileSync(next, JSON.stringify({ ...manifest, shards: [...manifest.shards, added] }));
+        fs.renameSync(next, manifestPath);
+      }
+      return content;
+    }) as unknown as typeof fs.readFileSync);
+    expect(() => readStudioWorkflowStore("/must-not-resolve", f.protectedId, "chA")).toThrow(/manifest changed/);
+  });
+
+  it("returns only project-level data for a chapter without shards in a protected session and opens only the project-level shard", () => {
+    const f = fixture(multiChapterEnvelope);
+    const shardDir = path.join(f.protectedRoot, "studio-workflow");
+    const manifestPath = path.join(shardDir, "manifest.json");
+    const projectLevel = protectedShards(f).filter((name) => !name.startsWith("chapters/"));
+    const reads = watchReads();
+    const store = readStudioWorkflowStore("/must-not-resolve", f.protectedId, "chMissing");
+    expect(store?.state).toEqual({ workflowConfig: { name: "scoped" } });
+    expect(reads.opened.filter((file) => file !== manifestPath)).toEqual(
+      projectLevel.flatMap((name) => [path.join(shardDir, name), path.join(shardDir, name)]),
+    );
+  });
+
+  it("honours an empty chapter scope in a protected session: no project-level and no own-chapter shard leaves only the manifest read", () => {
+    const f = fixture(chapterOnlyEnvelope);
+    expect(protectedShards(f).every((name) => name.startsWith("chapters/"))).toBe(true);
+    const reads = watchReads();
+    const manifestPath = path.join(f.protectedRoot, "studio-workflow", "manifest.json");
+    expect(readStudioWorkflowStore("/must-not-resolve", f.protectedId, "chMissing")).toEqual({
+      raw: JSON.stringify({ state: {}, version: 10 }),
+      state: {},
+      version: 10,
+      source: "sharded",
+    });
+    expect(reads.opened.filter((file) => file !== manifestPath)).toEqual([]);
   });
 });

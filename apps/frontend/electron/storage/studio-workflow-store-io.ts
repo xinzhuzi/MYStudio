@@ -84,12 +84,29 @@ function rawJournalRoot(root: string): string {
 }
 
 /**
+ * 按章读取的分片范围:项目级 + `chapters/<chapterId>/` 下的本章分片(与渲染进程
+ * readMergedShards 窗口同口径)。不传 chapterId = 不设范围(全部登记项)。
+ * 受保护分支与未受保护分支共用这一条筛选式。
+ */
+function shardInChapterScope(shardName: string, chapterId?: string): boolean {
+  return !chapterId || !shardName.startsWith("chapters/") || shardName.split("/")[1] === chapterId;
+}
+
+function shardsInChapterScope(shards: readonly string[], chapterId?: string): readonly string[] {
+  return chapterId ? shards.filter((shardName) => shardInChapterScope(shardName, chapterId)) : shards;
+}
+
+/**
  * 读取 studio-workflow store：分片优先，legacy 单文件兜底。
  * 返回 null 表示项目尚无该 store（两种布局都不存在）。
  *
  * chapterId 传入则只读项目级 + 该章分片（与渲染进程 readMergedShards 窗口同口径）：
  * 主进程章节操作原读全项目分片再按 episodeId 过滤，4125 章下批量 O(N²)（1109 审计 F-4）。
  * 不传=全量（CLI 写回前读旧态）；legacy 无分片可选，忽略 chapterId。调用方本就按章过滤，语义不变。
+ *
+ * 受保护会话（存盘准入门）下口径相同：只对「项目级 + 本章」的片做路径校验与快照。清单有效性、
+ * 登记名合法性仍覆盖全部登记项；未选的片不读，返回的数据本就不含它们——它们坏了、丢了或带别名
+ * 不再由按章读顺带发现，整库完整性由不传 chapterId 的全量读与渲染进程读窗口负责。
  */
 export function readStudioWorkflowStore(
   dataRoot: string,
@@ -118,11 +135,19 @@ function readStudioWorkflowStoreAt(
     if (!manifestStat && strictEnvelope && probeStudioWorkflowReadPath(shardDir) !== null) throw new Error("Studio-workflow shard directory requires a valid manifest");
     if (!manifestStat && isStudioWorkflowProjectProtected(projectId)) throw new Error("Protected raw read requires sharded manifest; legacy fallback is forbidden");
     if (manifestStat) {
-      const manifest = parseStudioWorkflowShardManifest(fs.readFileSync(manifestPath, "utf8"));
+      const protectedManifestRaw = fs.readFileSync(manifestPath, "utf8");
+      const manifest = parseStudioWorkflowShardManifest(protectedManifestRaw);
       if (!manifest) throw new Error("Protected raw read requires a valid manifest");
-      for (const name of manifest.shards) resolveStudioWorkflowProjectPath(admittedProject, path.relative(admittedProject.root, path.join(shardDir, name)));
-      const snapshot = captureStudioWorkflowSnapshot(shardDir);
-      const contents = snapshot.shards.filter((file) => !chapterId || !file.name.startsWith("chapters/") || file.name.split("/")[1] === chapterId).map((file) => file.raw);
+      // 按章读只校验、快照「项目级 + 本章」的片（1205 回归：这里曾对全库逐片探路径、再把整库快照
+      // 读两遍，装机主进程一次 36–45 秒）。清单有效性（上面的 parse 已对每个登记名做合法性检查）
+      // 与快照里的登记名检查照旧覆盖全部登记项；未选的片不读。不传 chapterId 的全量读不变。
+      const wantedShards = shardsInChapterScope(manifest.shards, chapterId);
+      for (const name of wantedShards) resolveStudioWorkflowProjectPath(admittedProject, path.relative(admittedProject.root, path.join(shardDir, name)));
+      const snapshot = captureStudioWorkflowSnapshot(shardDir, chapterId ? { onlyShards: wantedShards } : undefined);
+      // 按章读的范围取自上面按路径读到的那份清单，快照件自己还会再读一遍清单。两份不是同一字节就拒绝：
+      // 保证「校验过路径的片」与「读出来的片」出自同一份清单，不把少了片的半份数据当成整章交出去。
+      if (chapterId && snapshot.manifest.raw !== protectedManifestRaw) throw new Error("Studio-workflow manifest changed during protected chapter read");
+      const contents = snapshot.shards.filter((file) => shardInChapterScope(file.name, chapterId)).map((file) => file.raw);
       const merged = mergeStudioWorkflowShards(contents);
       return { raw: JSON.stringify({ state: merged.state, version: snapshot.version }), state: merged.state, version: snapshot.version, source: "sharded" };
     }
@@ -131,9 +156,7 @@ function readStudioWorkflowStoreAt(
   if (manifestRaw) {
     const manifest = parseStudioWorkflowShardManifest(manifestRaw);
     if (!manifest) throw new Error(`studio-workflow manifest 无法解析: ${shardDir}/manifest.json`);
-    const wantedShards = chapterId
-      ? manifest.shards.filter((shardName) => !shardName.startsWith("chapters/") || shardName.split("/")[1] === chapterId)
-      : manifest.shards;
+    const wantedShards = shardsInChapterScope(manifest.shards, chapterId);
     const contents: string[] = [];
     for (const shardName of wantedShards) {
       if (!isSafeShardFileName(shardName)) {

@@ -206,3 +206,94 @@ describe("strict registered Store snapshot", () => {
     },
   );
 });
+
+describe("scoped registered Store snapshot (按章读只读所选登记片)", () => {
+  // 所选 = 项目级片 core-a1.json + chapter-837 的片;未选 = chapter-836 的片
+  type Before = ReturnType<typeof fixture>;
+  const selection = (before: Before) => ({ onlyShards: [before.files[0].name, before.files[2].name] });
+  const manifestPath = (before: Before) => path.join(before.root, "manifest.json");
+  const shardPath = (before: Before, index: number) => path.join(before.root, before.files[index]!.name);
+
+  function watchOpens() {
+    const open = fs.openSync;
+    const opened: string[] = [];
+    vi.spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
+      opened.push(String(file));
+      return open(file, flags, mode);
+    });
+    return opened;
+  }
+
+  it.each(["corrupted", "removed"])("reads only the selected registration and never opens the unselected shard, even when it is %s", (damage) => {
+    const before = fixture();
+    const unselected = shardPath(before, 1);
+    if (damage === "corrupted") fs.writeFileSync(unselected, "{ broken json");
+    else fs.rmSync(unselected);
+    const opened = watchOpens();
+    const snapshot = captureStudioWorkflowSnapshot(before.root, selection(before));
+    // 快照里恰好是所选的两片(按清单顺序),未选的那片没打开过
+    expect([snapshot.shards.map(({ name, raw }) => ({ name, raw })), opened.includes(unselected)]).toEqual([[before.files[0], before.files[2]], false]);
+    // 清单原字节、版本、一致性标注、目录照旧
+    expect(snapshot).toMatchObject({ version: 10, consistency: "sampled-byte-stable", shardDirectory: before.root, manifest: { raw: before.manifestRaw } });
+  });
+
+  it("opens only the manifest and the selected shards in a healthy store: the manifest three times and each selected shard twice", () => {
+    const before = fixture();
+    const opened = watchOpens();
+    captureStudioWorkflowSnapshot(before.root, selection(before));
+    // 清单三读(首读、抽查重读、收尾重读),所选片两读(首读、抽查重读);未选的片一次都不开
+    const manifest = manifestPath(before);
+    expect(opened.sort()).toEqual([manifest, manifest, manifest, shardPath(before, 0), shardPath(before, 0), shardPath(before, 2), shardPath(before, 2)].sort());
+  });
+
+  it("rejects a selection outside the registration before reading any shard", () => {
+    const before = fixture();
+    const opened = watchOpens();
+    expect(() => captureStudioWorkflowSnapshot(before.root, { onlyShards: [before.files[0].name, "unregistered.json"] })).toThrow(/not registered/);
+    expect(opened).toEqual([manifestPath(before)]);
+    // 选择集缺 onlyShards 同样拒绝:不悄悄当成「一片不选」
+    expect(() => captureStudioWorkflowSnapshot(before.root, {} as never)).toThrow(/selection/);
+  });
+
+  it.each([
+    ["duplicate registration", (name: string) => [name, "chapters/chapter-836/storyboards-001-a2.json", "chapters/chapter-836/storyboards-001-a2.json"]],
+    ["manifest self-reference", (name: string) => [name, "manifest.json"]],
+    ["two-level alias", (name: string) => [name, "nested/data.json"]],
+    ["non-JSON registration", (name: string) => [name, "data.txt"]],
+  ])("still rejects an unselected %s: registration checks cover every manifest entry", (_label, names) => {
+    const before = fixture();
+    // 非法形态的登记项配上合法内容与实体:报错的唯一原因是登记名本身,而不是没读到它
+    for (const name of ["nested/data.json", "data.txt"]) {
+      fs.mkdirSync(path.join(before.root, "nested"), { recursive: true });
+      fs.writeFileSync(path.join(before.root, name), '{"state":{},"version":10}');
+    }
+    patchManifest(before, { shards: names(before.files[0].name) });
+    expect(() => captureStudioWorkflowSnapshot(before.root, { onlyShards: [before.files[0].name] })).toThrow(/registration/);
+  });
+
+  it.each(["selected shard", "manifest", "manifest after the final shard reread"])("still detects %s drift within a selection", (kind) => {
+    const before = fixture();
+    const open = fs.openSync;
+    let changed = false;
+    let lastShardOpens = 0;
+    vi.spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
+      const trigger = kind === "manifest after the final shard reread"
+        ? file === path.join(before.root, before.files[2].name) && ++lastShardOpens === 2
+        : !changed && file === path.join(before.root, before.files[2].name);
+      if (trigger) {
+        changed = true;
+        if (kind === "selected shard") fs.writeFileSync(path.join(before.root, before.files[0].name), before.files[0].raw.replace("道劫", "改了"));
+        else patchManifest(before, { futureManifestField: "changed" });
+      }
+      return open(file, flags, mode);
+    });
+    expect(() => captureStudioWorkflowSnapshot(before.root, selection(before))).toThrow(/changed/);
+  });
+
+  it("still rejects two selected registrations of one file identity", () => {
+    const before = fixture();
+    fs.linkSync(path.join(before.root, before.files[0].name), path.join(before.root, "alias.json"));
+    patchManifest(before, { shards: [before.files[0].name, "alias.json", before.files[1].name] });
+    expect(() => captureStudioWorkflowSnapshot(before.root, { onlyShards: [before.files[0].name, "alias.json"] })).toThrow(/alias/);
+  });
+});

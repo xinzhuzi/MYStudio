@@ -15,7 +15,13 @@ export interface StudioWorkflowSnapshot {
   readonly version: number;
   readonly consistency: "sampled-byte-stable";
   readonly manifest: StudioWorkflowSnapshotFile;
+  /** 全部登记片,或带 selection 时所选的登记片(按清单顺序) */
   readonly shards: readonly StudioWorkflowSnapshotFile[];
+}
+
+/** 只读这些登记片(清单登记名的子集):其余登记项只做登记名合法性检查,不读。 */
+export interface StudioWorkflowSnapshotSelection {
+  readonly onlyShards: readonly string[];
 }
 
 function sameFile(left: fs.Stats, right: fs.Stats): boolean {
@@ -78,8 +84,15 @@ function validateShardEnvelope(file: StudioWorkflowSnapshotFile, version: number
  * Read every registered shard without resolving/migrating project paths or writing.
  * The caller owns project-root authorization. This evidence is not a lock, backup,
  * atomic snapshot, full media closure, or permission to import a chapter.
+ * A selection reads only the manifest and the selected registered shards. Registration
+ * checks still cover every manifest entry, but an unselected shard is neither read nor
+ * alias-checked: such a capture is evidence about the manifest and the selected shards
+ * only, never about the rest of the store.
  */
-export function captureStudioWorkflowSnapshot(shardDirectory: string): StudioWorkflowSnapshot {
+export function captureStudioWorkflowSnapshot(
+  shardDirectory: string,
+  selection?: StudioWorkflowSnapshotSelection,
+): StudioWorkflowSnapshot {
   if (!path.isAbsolute(shardDirectory) || path.resolve(shardDirectory) !== shardDirectory) {
     throw new Error("Snapshot requires a canonical absolute directory");
   }
@@ -104,14 +117,23 @@ export function captureStudioWorkflowSnapshot(shardDirectory: string): StudioWor
     }
     names.add(name);
   }
+  if (selection !== undefined && !Array.isArray(selection.onlyShards)) throw new Error("Invalid studio-workflow snapshot selection");
+  const selected = selection === undefined ? null : new Set(selection.onlyShards);
+  if (selected) {
+    for (const name of selected) {
+      if (!names.has(name)) throw new Error(`Snapshot selection is not registered: ${String(name)}`);
+    }
+  }
   const identities = new Set([manifestRead.identity]);
-  const shardReads = parsed.shards.map((name) => {
-    const read = readSnapshotFile(root, name);
-    if (identities.has(read.identity)) throw new Error(`Snapshot registration alias: ${name}`);
-    identities.add(read.identity);
-    validateShardEnvelope(read.file, parsed.version);
-    return read;
-  });
+  const shardReads = parsed.shards
+    .filter((name) => !selected || selected.has(name))
+    .map((name) => {
+      const read = readSnapshotFile(root, name);
+      if (identities.has(read.identity)) throw new Error(`Snapshot registration alias: ${name}`);
+      identities.add(read.identity);
+      validateShardEnvelope(read.file, parsed.version);
+      return read;
+    });
   for (const before of [manifestRead, ...shardReads]) {
     const after = readSnapshotFile(root, before.file.name);
     if (after.identity !== before.identity || after.file.raw !== before.file.raw) {
