@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { prettyJson } from "./pretty-json";
+import type { DefaultProjectLocation } from "./default-project-locations";
 
 /**
  * Main-process authority for per-project external locations.
@@ -12,11 +13,22 @@ import { prettyJson } from "./pretty-json";
  * according to THIS table (see storage-paths.ts setProjectLocationResolver).
  */
 
+/**
+ * 登记权威(project-locations 的 `all`):调用它只返回**外部位置表**——资产库/TTS 家
+ * (asset-home.ts)把每条登记都当作持有资产库的候选根,默认位置项目绝不能混进这张表。
+ * `defaultProjectLocation` 供存盘准入门(studio-workflow-project-gate /
+ * studio-workflow-read-window 的 admitProject)定位表里没有的默认位置项目
+ * (`<projects 数据根>/_p/<projectId>`);组合根注入,独立测试的注册表可以不带。
+ */
+export type ProjectLocationRegistry = (() => Record<string, string>) & {
+  defaultProjectLocation?: (projectId: string) => DefaultProjectLocation | null;
+};
+
 export type ProjectLocationStore = {
   get: (projectId: string) => string | undefined;
   set: (projectId: string, dir: string) => void;
   delete: (projectId: string) => void;
-  all: () => Record<string, string>;
+  all: ProjectLocationRegistry;
   filePath: () => string;
 };
 
@@ -28,6 +40,11 @@ type CreateProjectLocationStoreOptions = {
    * tests can construct the store without a storage manager.
    */
   getProjectsDataRoot?: () => string;
+  /**
+   * 默认位置项目定位器(组合根注入):只挂在 `all` 这个函数对象上供存盘准入门使用,
+   * `all()` 的返回值(外部位置表)不受影响。缺省=该注册表不认识默认位置项目。
+   */
+  getDefaultProjectLocation?: (projectId: string) => DefaultProjectLocation | null;
 };
 
 const FILE_VERSION = 1;
@@ -94,6 +111,7 @@ function parseLocationsFile(raw: string): Record<string, string> | null {
 export function createProjectLocationStore({
   userDataPath,
   getProjectsDataRoot,
+  getDefaultProjectLocation,
 }: CreateProjectLocationStoreOptions): ProjectLocationStore {
   const locationsFilePath = path.join(userDataPath, "project-locations.json");
   let locations: Record<string, string> = {};
@@ -153,11 +171,15 @@ export function createProjectLocationStore({
     locations = nextLocations;
   };
 
+  // `all` 只返回外部位置表;默认位置定位器作为函数对象上的可选伴随,仅准入门消费。
+  const all: ProjectLocationRegistry = () => ({ ...locations });
+  if (getDefaultProjectLocation) all.defaultProjectLocation = getDefaultProjectLocation;
+
   return {
     get: (projectId) => locations[projectId],
     set,
     delete: remove,
-    all: () => ({ ...locations }),
+    all,
     filePath: () => locationsFilePath,
   };
 }

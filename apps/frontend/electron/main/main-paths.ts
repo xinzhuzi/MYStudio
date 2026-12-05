@@ -1,6 +1,7 @@
 import { app } from "electron";
 import { createStorageManager } from "../storage/storage-manager";
 import { createProjectLocationStore } from "../storage/project-locations";
+import { locateDefaultProjectLocation } from "../storage/default-project-locations";
 import { resolveAssetHomeRoot } from "../storage/asset-home";
 import {
   setProjectLocationResolver,
@@ -38,6 +39,9 @@ export const {
 export const projectLocationStore = createProjectLocationStore({
   userDataPath: app.getPath('userData'),
   getProjectsDataRoot: () => getProjectDataRoot({ ensure: false }),
+  // 默认位置项目(<projects>/_p/<pid>,不在外部位置表里)的物理根定位:只给存盘准入门用,
+  // all() 返回的外部位置表不变(资产库/TTS 家仍只把外部位置当候选)。
+  getDefaultProjectLocation: (projectId) => locateDefaultProjectLocation(getDataDir(), projectId),
 })
 setProjectLocationResolver(projectLocationStore.get)
 
@@ -67,7 +71,18 @@ export const getDataDir = () => {
   if (!fs.existsSync(dataDir)) {
     fs.mkdirSync(dataDir, { recursive: true })
   }
-  return dataDir
+  // 在根的解析处规范化一次(realpath):数据目录可能经别名到达——macOS tmpdir 的
+  // /var→/private/var、应用数据目录被做成符号链接(~/Library/Application Support/漫影工作室)。
+  // 之后由它拼出的文件路径都是规范路径,存盘准入门逐段拒绝别名的校验才过得了。
+  // 解析不了(权限等)时保留原拼写:非准入门通道行为不变,准入门通道照旧拒绝别名。
+  return canonicalDataDir(dataDir)
+}
+function canonicalDataDir(dataDir: string): string {
+  try {
+    return fs.realpathSync.native(dataDir)
+  } catch {
+    return dataDir
+  }
 }
 // resolver-aware 项目根:外部位置项目 → <location>;legacy → <dataRoot>/_p/<pid>。
 export const projectRootFor = (projectId: string) => resolveProjectRootPath(getDataDir(), projectId)

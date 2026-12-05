@@ -90,7 +90,12 @@ export function registerProjectFileIpcHandlers({
     if (!getWindow) throw new Error("Main-window owner provider is required");
     return requireStudioWorkflowMainOwner(event, getWindow);
   };
-  const withProjectPaths = async <T>(event: IpcMainInvokeEvent, projectId: string, relativePaths: string[], mutation: boolean, action: (paths: string[], assertCurrent: () => void) => Promise<T> | T): Promise<T> => {
+  /**
+   * `create`: this operation creates missing ancestors before writing, so an absent default-location project gets its root created (exclusively) by the gate.
+   * Non-mutating calls are reads: a read queued behind another access of a not-yet-created project
+   * survives the first write that creates it instead of failing admission.
+   */
+  const withProjectPaths = async <T>(event: IpcMainInvokeEvent, projectId: string, relativePaths: string[], mutation: boolean, action: (paths: string[], assertCurrent: () => void) => Promise<T> | T, create = false): Promise<T> => {
     if (!gate) return action(relativePaths.map((relative) => resolveProjectScopedFilePath(getDataDir(), projectId, relative)), () => undefined);
     const owner = requireOwner(event);
     // Validate logical targets before registration reads, layout probes or media reads.
@@ -119,14 +124,14 @@ export function registerProjectFileIpcHandlers({
         assertCurrent();
         return action(paths, assertCurrent);
       }) : action(paths, assertCurrent);
-    }, () => { if (!owner.isCurrent()) throw new Error("Main-window owner changed while awaiting project access"); });
+    }, () => { if (!owner.isCurrent()) throw new Error("Main-window owner changed while awaiting project access"); }, { create, readOnly: !mutation });
   };
-  const withTextPath = async <T>(event: IpcMainInvokeEvent, key: string, action: (paths: string[], assertCurrent: () => void) => Promise<T> | T): Promise<T> => {
+  const withTextPath = async <T>(event: IpcMainInvokeEvent, key: string, action: (paths: string[], assertCurrent: () => void) => Promise<T> | T, create = false): Promise<T> => {
     if (!gate) return action([resolveProjectTextFilePath(getDataDir(), key)], () => undefined);
     const owner = requireOwner(event);
     if (key === "_p" && hasProtectedStudioWorkflowProjects()) throw new Error("Protected project ancestor mutation is forbidden");
     const scope = studioWorkflowProjectKey(key);
-    if (scope) return withProjectPaths(event, scope.projectId, [scope.relativePath], true, action);
+    if (scope) return withProjectPaths(event, scope.projectId, [scope.relativePath], true, action, create);
     if (!owner.isCurrent()) throw new Error("Main-window owner changed");
     const dataRoot = getDataDir();
     gate.assertUnscopedMutationAllowed(dataRoot, key);
@@ -178,7 +183,7 @@ export function registerProjectFileIpcHandlers({
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
       await fs.promises.writeFile(filePath, value, "utf-8");
       return { success: true, filePath };
-      });
+      }, true);
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -189,7 +194,7 @@ export function registerProjectFileIpcHandlers({
       return await withProjectPaths(event, payload.projectId, [payload.relativePath], true, async ([target], assertCurrent) => {
       assertCurrent();
       return await writeProjectBinaryFile(payload, toProjectFileBuffer(payload.bytes), target!);
-      });
+      }, true);
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
@@ -203,7 +208,7 @@ export function registerProjectFileIpcHandlers({
       if (owner && !owner.isCurrent()) throw new Error("Main-window owner changed during image source read");
       assertCurrent();
       return await writeProjectBinaryFile(payload, buffer, target!);
-      });
+      }, true);
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }

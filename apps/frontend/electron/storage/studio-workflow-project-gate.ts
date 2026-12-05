@@ -2,8 +2,9 @@ import path from "node:path";
 import fs from "node:fs";
 import { assertStudioWorkflowJournalSettled, isStudioWorkflowSaveReservedPath, recoverStudioWorkflowSave } from "./studio-workflow-save-journal";
 import { isMovableStoreSegment } from "./project-store-layout";
-import { admitStudioWorkflowReadProject, probeStudioWorkflowReadPath } from "./studio-workflow-read-window";
+import { ABSENT_STUDIO_WORKFLOW_PROJECT, admitStudioWorkflowReadProject, probeStudioWorkflowReadPath } from "./studio-workflow-read-window";
 import { withFileStorageMutationLock } from "./storage-mutation-locks";
+import type { ProjectLocationRegistry } from "./project-locations";
 
 export interface StudioWorkflowSessionOwner {
   sender: object;
@@ -14,7 +15,7 @@ export interface StudioWorkflowSessionOwner {
 
 export interface StudioWorkflowAdmittedProject { root: string; identity: string }
 const PROTECTED = Symbol.for("mystudio.studio-workflow-protected-projects");
-type Locations = () => Record<string, string>;
+type Locations = ProjectLocationRegistry;
 type Protection = {
   admit: () => StudioWorkflowAdmittedProject;
   admitFor: (projectId: string) => StudioWorkflowAdmittedProject;
@@ -112,6 +113,11 @@ export function protectedStudioWorkflowProject(projectId: string): StudioWorkflo
   return protections.get(projectId)?.admit() ?? null;
 }
 
+/** A default-location project is its own registered root only while its directory exists. */
+function isPresentDefaultProjectLocation(locations: Locations, projectId: string): boolean {
+  return locations.defaultProjectLocation?.(projectId)?.kind === "present";
+}
+
 /** Session-bound raw access cannot fall through to another resolver authority. */
 export function admitStudioWorkflowRawReadProject(projectId: string): StudioWorkflowAdmittedProject | null {
   if (protections.size === 0) return null;
@@ -124,7 +130,8 @@ export function admitStudioWorkflowRawReadProject(projectId: string): StudioWork
     if (!locations || typeof locations !== "object" || Array.isArray(locations)) throw new Error("Invalid raw project registration authority");
     // Independent registries are used by isolated callers/tests. Only a proven
     // absence of this own ID may be skipped; corrupt/alias admissions must throw.
-    if (!Object.hasOwn(locations, projectId)) continue;
+    // A default-location project is its own registered root once its directory exists.
+    if (!Object.hasOwn(locations, projectId) && !isPresentDefaultProjectLocation(protection.allLocations, projectId)) continue;
     const current = protection.admitFor(projectId);
     if (admitted && (admitted.root !== current.root || admitted.identity !== current.identity)) throw new Error("Ambiguous raw project registration authority");
     admitted = current;
@@ -135,7 +142,7 @@ export function admitStudioWorkflowRawReadProject(projectId: string): StudioWork
   return admitted;
 }
 
-export function createStudioWorkflowProjectGate(allLocations: () => Record<string, string>) {
+export function createStudioWorkflowProjectGate(allLocations: Locations) {
   const blocked = new Map<string, string>();
   const admit = (projectId: string): StudioWorkflowAdmittedProject => {
     if (!projectId || strictStudioWorkflowRelativePath(projectId).includes("/")) throw new Error("Invalid registered project id");
@@ -145,15 +152,56 @@ export function createStudioWorkflowProjectGate(allLocations: () => Record<strin
     assertProtectedRootDisjoint(projectId, project);
     return project;
   };
+  // First mutation into a default-location project whose root does not exist yet. The root is
+  // created exclusively; the caller then re-admits it like any present directory (canonical
+  // path, no alias, disjoint from protected roots) before anything is written.
+  const createProjectRootExclusively = (project: StudioWorkflowAdmittedProject): void => {
+    const container = path.dirname(project.root);
+    let containerStat: fs.Stats;
+    try {
+      containerStat = fs.lstatSync(container);
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+      // A fresh installation has no `_p/` container yet.
+      fs.mkdirSync(container);
+      containerStat = fs.lstatSync(container);
+    }
+    // Never create through an alias: the container must already be the regular canonical directory.
+    if (!containerStat.isDirectory() || fs.realpathSync.native(container) !== container) {
+      throw new Error("Default project container requires a regular canonical directory");
+    }
+    // Exclusive creation: anything already at the root (file, symlink, or a directory planted
+    // meanwhile) fails the mutation. Nothing existing is followed.
+    fs.mkdirSync(project.root);
+  };
   return {
     admit,
-    async withProject<T>(projectId: string, action: (project: StudioWorkflowAdmittedProject) => Promise<T> | T, assertCurrent?: () => void): Promise<T> {
+    /**
+     * `create`: the access creates missing ancestors, so an absent default-location project gets its
+     * root created (exclusively) first. `readOnly`: the access only reads.
+     */
+    async withProject<T>(projectId: string, action: (project: StudioWorkflowAdmittedProject) => Promise<T> | T, assertCurrent?: () => void, options?: { create?: boolean; readOnly?: boolean }): Promise<T> {
       assertCurrent?.();
-      const before = admit(projectId);
+      let before = admit(projectId);
+      if (options?.create && before.identity === ABSENT_STUDIO_WORKFLOW_PROJECT) {
+        createProjectRootExclusively(before);
+        before = admit(projectId);
+      }
       return withFileStorageMutationLock(path.join(before.root, ".artifact-delete-project.lock"), async () => {
         assertCurrent?.();
         const project = admit(projectId);
-        if (project.root !== before.root || project.identity !== before.identity) throw new Error("Project registration changed while awaiting mutation lock");
+        // A read-only access admitted for an absent default-location project may find that project
+        // created by a first write while it waited for this lock (the root is created before that
+        // write queues). It continues against the re-admitted root: `admit` re-ran every check on
+        // the now-present directory, and reading can only observe what that write created. Every
+        // other access keeps the strict comparison: an operation validated as "nothing is there"
+        // (a removal, a rename) must never run against what appeared since, and an access admitted
+        // for a present root must never observe a replacement of that root.
+        const appearedWhileWaiting = options?.readOnly === true && before.identity === ABSENT_STUDIO_WORKFLOW_PROJECT &&
+          project.identity !== ABSENT_STUDIO_WORKFLOW_PROJECT && project.root === before.root;
+        if (!appearedWhileWaiting && (project.root !== before.root || project.identity !== before.identity)) {
+          throw new Error("Project registration changed while awaiting mutation lock");
+        }
         if (probeStudioWorkflowReadPath(path.join(project.root, ".artifact-delete-journal.json")) !== null) {
           throw new Error("Artifact deletion journal blocks studio-workflow project access");
         }
@@ -206,6 +254,15 @@ export function studioWorkflowProjectKey(key: string): { projectId: string; rela
   if (parts[0] !== "_p") return null;
   if (!parts[1]) throw new Error("Project key requires a project id");
   return { projectId: parts[1], relativePath: parts.slice(2).join("/") };
+}
+
+/**
+ * `_p` 前缀里不属于任何项目的键:`_p` 容器本身,以及启动迁移标记
+ * `<数据根>/_p/_migrated.json`(lib/storage/storage-migration.ts)——它落在 `_p/` 下、
+ * 任何项目目录之外,按本来的落点当数据根级键处理,不归进某个项目的根。
+ */
+export function isStudioWorkflowUnscopedProjectKey(key: string): boolean {
+  return key === "_p" || key === "_p/_migrated";
 }
 
 export function strictStudioWorkflowRelativePath(value: string): string {

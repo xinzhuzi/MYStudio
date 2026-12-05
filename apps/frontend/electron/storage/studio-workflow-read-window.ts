@@ -9,6 +9,7 @@ import {
 } from "../../lib/storage/studio-workflow-shards";
 import { novelChapterMirrorRelativePath, parseNovelChapterMirror } from "../../lib/studio/novel";
 import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowReadResponse } from "../../types/studio-workflow-window";
+import type { ProjectLocationRegistry } from "./project-locations";
 import { assertStudioWorkflowSnapshotCurrent, captureStudioWorkflowSnapshot } from "./studio-workflow-store-snapshot";
 
 interface StrictFile {
@@ -16,7 +17,7 @@ interface StrictFile {
   identity: string;
 }
 
-type Locations = () => Record<string, string>;
+type Locations = ProjectLocationRegistry;
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -95,12 +96,26 @@ function readFile(filePath: string): StrictFile | null {
   return { raw, identity: identity(before) };
 }
 
+/** Identity of a default-location project whose root does not exist yet: readable as absent, never a physical root. */
+export const ABSENT_STUDIO_WORKFLOW_PROJECT = "absent";
+
 function admitProject(projectId: string, allLocations: Locations) {
   const locations = allLocations();
-  if (!record(locations) || !Object.hasOwn(locations, projectId) || typeof locations[projectId] !== "string") {
-    throw new Error("Project must have its own registered physical root");
+  if (!record(locations)) throw new Error("Project must have its own registered physical root");
+  let root: string;
+  if (Object.hasOwn(locations, projectId)) {
+    if (typeof locations[projectId] !== "string") throw new Error("Project must have its own registered physical root");
+    root = locations[projectId];
+  } else {
+    // Not listed by the external-location table. The composition root's locator decides
+    // whether this id is a default-location project (<projects data root>/_p/<projectId>):
+    // a present directory is its own physical root and takes the same strict checks below;
+    // an absent one owns nothing on disk yet and is only readable as absent (ENOENT).
+    const location = allLocations.defaultProjectLocation?.(projectId);
+    if (!location) throw new Error("Project must have its own registered physical root");
+    if (location.kind === "absent") return { root: location.root, identity: ABSENT_STUDIO_WORKFLOW_PROJECT };
+    root = location.root;
   }
-  const root = locations[projectId];
   const stat = probe(root);
   if (!stat?.isDirectory()) throw new Error("Registered project requires a regular canonical directory");
   for (const [otherId, otherRoot] of Object.entries(locations)) {

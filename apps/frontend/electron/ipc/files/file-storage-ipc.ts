@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import { withFileStorageMutationLock, withFileStorageMutationLocks } from "../../storage/storage-mutation-locks";
-import { assertStudioWorkflowPathMutationAllowed, hasProtectedStudioWorkflowProjects, physicalMutationTarget, resolveStudioWorkflowProjectPath, studioWorkflowMutationLayout, studioWorkflowProjectKey, type StudioWorkflowAdmittedProject, type StudioWorkflowProjectGate } from "../../storage/studio-workflow-project-gate";
+import { assertStudioWorkflowPathMutationAllowed, hasProtectedStudioWorkflowProjects, isStudioWorkflowUnscopedProjectKey, physicalMutationTarget, resolveStudioWorkflowProjectPath, studioWorkflowMutationLayout, studioWorkflowProjectKey, type StudioWorkflowAdmittedProject, type StudioWorkflowProjectGate } from "../../storage/studio-workflow-project-gate";
 import { assertStudioWorkflowJournalSettled } from "../../storage/studio-workflow-save-journal";
 import { probeStudioWorkflowReadPath } from "../../storage/studio-workflow-read-window";
 import { requireStudioWorkflowMainOwner } from "./studio-workflow-owner";
@@ -19,10 +19,15 @@ type RegisterFileStorageIpcHandlersContext = {
 export { withFileStorageMutationLock, withFileStorageMutationLocks } from "../../storage/storage-mutation-locks";
 
 export function registerFileStorageIpcHandlers({ getDataDir, studioWorkflowProjectGate: gate, getWindow }: RegisterFileStorageIpcHandlersContext) {
-  const withPaths = async <T>(event: IpcMainInvokeEvent, keys: string[], directory: boolean, mutation: boolean, action: (paths: string[], assertOwnerCurrent: () => void) => Promise<T> | T): Promise<T> => {
+  /**
+   * `create`: this operation creates missing ancestors before writing, so an absent default-location project gets its root created (exclusively) by the gate.
+   * Non-mutating calls are reads: a read queued behind another access of a not-yet-created project
+   * survives the first write that creates it (file-storage-get must answer null, not fail).
+   */
+  const withPaths = async <T>(event: IpcMainInvokeEvent, keys: string[], directory: boolean, mutation: boolean, action: (paths: string[], assertOwnerCurrent: () => void) => Promise<T> | T, create = false): Promise<T> => {
     const legacy = (key: string, dataRoot: string) => directory ? resolveDataDirPath(dataRoot, key) : resolveDataFilePath(dataRoot, key);
     if (!gate) return action(keys.map((key) => legacy(key, getDataDir())), () => undefined);
-    const scopes = keys.map((key) => key === "_p" ? null : studioWorkflowProjectKey(key));
+    const scopes = keys.map((key) => isStudioWorkflowUnscopedProjectKey(key) ? null : studioWorkflowProjectKey(key));
     if (!getWindow) throw new Error("Main-window owner provider is required");
     const owner = requireStudioWorkflowMainOwner(event, getWindow);
     const assertOwnerCurrent = () => {
@@ -34,7 +39,7 @@ export function registerFileStorageIpcHandlers({ getDataDir, studioWorkflowProje
     const projects = new Map<string, StudioWorkflowAdmittedProject>();
     const run = async (index: number): Promise<T> => {
       const id = ids[index];
-      if (id !== undefined) return gate.withProject(id, (project) => { projects.set(id, project); return run(index + 1); }, () => { if (!owner.isCurrent()) throw new Error("Main-window owner changed while awaiting storage access"); });
+      if (id !== undefined) return gate.withProject(id, (project) => { projects.set(id, project); return run(index + 1); }, () => { if (!owner.isCurrent()) throw new Error("Main-window owner changed while awaiting storage access"); }, { create, readOnly: !mutation });
       if (!owner.isCurrent()) throw new Error("Main-window owner changed before storage access");
       for (const scope of scopes) if (mutation && scope) assertStudioWorkflowPathMutationAllowed(gate, scope.projectId, `${scope.relativePath}${directory ? "" : ".json"}`);
       const layouts = new Map([...projects].map(([projectId, project]) => [projectId, studioWorkflowMutationLayout(project)]));
@@ -97,7 +102,7 @@ export function registerFileStorageIpcHandlers({ getDataDir, studioWorkflowProje
         fs.writeFileSync(temporaryPath, normalizeStoredJson(value), gate ? { encoding: "utf-8", flag: "wx" } : "utf-8");
         fs.renameSync(temporaryPath, filePath);
         });
-      });
+      }, true);
       return true;
     } catch (error) {
       console.error("Failed to write file storage:", error);

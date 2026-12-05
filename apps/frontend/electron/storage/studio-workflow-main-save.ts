@@ -305,6 +305,9 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
       const generation = request.generation ? Object.freeze({ protocol: request.generation.protocol }) : null;
       const fixed = Object.freeze({ projectId: request.projectId, readId: request.readId,
         ...(request.chapterId !== undefined ? { chapterId: request.chapterId } : {}) });
+      // A pure read (it only registers the session protection a shards-bearing project always gets):
+      // queued behind another access of a not-yet-created project, it must survive that project's
+      // first write instead of failing admission.
       return context.gate.withProject(fixed.projectId, () => {
         assertOwner(owner);
         const sampled = intern(captureStudioWorkflowWindow(fixed, context.allLocations));
@@ -324,7 +327,7 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
         const fixedOwner = Object.freeze({ sender: owner.sender, frame: owner.frame, url: owner.url, isCurrent: owner.isCurrent });
         sources.set(sourceToken, { sourceToken, request: fixed, owner: fixedOwner, baseline: sampled, catalog, tail: null, pending: 0, closed: false });
         return Object.freeze({ ...sampled.response, sourceToken });
-      }, () => assertOwner(owner));
+      }, () => assertOwner(owner), { readOnly: true });
     },
     save(request: StudioWorkflowWindowSaveRequest, owner: StudioWorkflowSessionOwner): Promise<Receipt> {
       // No await before acceptance: all caller data and direct-predecessor
