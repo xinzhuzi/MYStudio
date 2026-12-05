@@ -20,7 +20,8 @@ impact()/detect_changes() 门禁对最新代码全部失明(新函数 resolve_br
 本仓索引不带语义向量,日常刷新只有下面一条增量命令;但它只在「当前安装的工具在实测清单里」时才给
 (VERIFIED_INCREMENTAL_VERSIONS——这道闸回答的是「增量写不写坏库」,1124 立;1205 精简时误撤过半天,同日恢复:
 它防的是写坏库,与刷新快慢无关)。已知有问题的版本另记在 KNOWN_BAD_VERSIONS,命中时任何刷新命令都不给。
-另:本脚本不再挂提交钩子;「过期」也不等于「要刷新」,何时才刷新见 AGENTS.md「GitNexus 索引刷新更正」。
+另:「过期」检查 1204 起不再挂提交钩子(每次提交都提示刷新,是刷新过频的来源之一);1205 起本机提交钩子改挂
+只查真问题的 --health(用户令「每次提交自动检查索引」,见下)。「过期」也不等于「要刷新」,何时才刷新见 AGENTS.md「GitNexus 索引刷新更正」。
 
 1124 经过(当时的几条口径,属历史记录;其中增量版本清单 1205 曾误撤,见上):
   * 00:41 在 gitnexus 1.6.12 上跑增量,索引被写坏:索引范围内无并发写入、被收文件全部是合法 UTF-8,
@@ -62,11 +63,17 @@ impact()/detect_changes() 门禁对最新代码全部失明(新函数 resolve_br
 
 用法:
   python3 apps/build/scripts/gitnexus_freshness_check.py
-      警告模式(默认):只打印,恒 exit 0。1204 起不再挂提交钩子(每次提交都提示刷新,是刷新过频的来源之一);
+      警告模式(默认):只打印,恒 exit 0。「过期」检查 1204 起不再挂提交钩子(每次提交都提示刷新,是刷新过频的来源之一);
   python3 apps/build/scripts/gitnexus_freshness_check.py --strict
       严格模式:内容过期/索引损坏/设置不一致/中断/无索引/挂着向量任务检查点时 exit 1。
       exit 1 只说明「已变的文件不在索引里」,不等于要刷新——何时才刷新、用哪条命令见 AGENTS.md
       「GitNexus 索引刷新更正」。
+  python3 apps/build/scripts/gitnexus_freshness_check.py --health
+      提交钩子用的「只查真问题」模式(1205 立,用户令「每次提交自动检查索引」;由本机 .husky/pre-commit 调用):不看
+      「过期」,只看四件必须修的事——索引里被塞回语义向量、挂着中断的向量任务、中文切分被翻掉、索引被写坏。
+      有其中之一 exit 3(钩子据此拦下提交,并印出修复命令);没问题或只提醒 exit 0(工具版本有问题、完整性查不了、
+      上次刷新没收尾都只提醒,不拦——拦了会让全机会话一起卡住);有刷新进程在跑时索引处于过渡状态,同样不拦。
+      没建索引的仓库直接跳过。检查器自己出错时退出码不是 3,钩子照常放行:检查器坏了不能把全机提交卡死。
 
 刷新命令(12-05 定稿;两条,各管一件事;全文见 AGENTS.md「GitNexus 索引刷新更正」):
   GITNEXUS_FTS_CJK_SEGMENTATION=bigram node .gitnexus/run.cjs analyze --index-only
@@ -250,10 +257,15 @@ def _resolve_index_dir(repo_root):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="GitNexus 索引新鲜度与完整性检查(警告或 --strict 拦截)")
-    ap.add_argument("--strict", action="store_true",
-                    help="内容过期/索引损坏/中断/无索引时 exit 1(默认仅警告 exit 0)")
+    ap = argparse.ArgumentParser(description="GitNexus 索引新鲜度与完整性检查(警告、--strict 拦截或 --health 提交门)")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--strict", action="store_true",
+                      help="内容过期/索引损坏/中断/无索引时 exit 1(默认仅警告 exit 0)")
+    mode.add_argument("--health", action="store_true",
+                      help="提交门模式:只查必须修的问题(向量/中断的向量任务/中文切分/库损坏),有则 exit 3,不查过期")
     ns = ap.parse_args()
+    if ns.health:
+        sys.exit(health_main())
 
     repo_root = _git_text(os.getcwd(), "rev-parse", "--show-toplevel")
     if repo_root is None:
@@ -314,7 +326,7 @@ def main():
         if size > 1024 * 1024:
             wal_note = f"(注:lbug.wal {size // 1024}KB 残留;刷新成功后仍在 = 上次没有正常收尾,见 search-sop)"
 
-    integrity, integrity_ok = _check_index_integrity(repo_root, _tracked_source_count(repo_root))
+    integrity, integrity_ok, integrity_status = _check_index_integrity(repo_root, _tracked_source_count(repo_root))
     emb_note = _embedding_checkpoint_note(meta, index_dir)
     emb = meta.get("stats", {}).get("embeddings", 0)
     indexed = str(meta.get("indexedAt") or "")[:19].replace("T", " ")
@@ -420,6 +432,17 @@ def main():
         sys.exit(1 if ns.strict else 0)
 
 
+def _refresh_pid(index_dir):
+    """此刻占着索引锁的刷新进程号(进程还活着才算);没有返回 None。只探进程在不在,不发信号。"""
+    try:
+        with open(os.path.join(index_dir, "analyze.lock"), encoding="utf-8") as f:
+            pid = int(json.load(f).get("pid"))
+        os.kill(pid, 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    return pid
+
+
 def _embedding_checkpoint_note(meta, index_dir):
     """索引里挂着没做完的向量任务时给出提示;没有则返回 None。
 
@@ -431,13 +454,9 @@ def _embedding_checkpoint_note(meta, index_dir):
     if not isinstance(cp, dict):
         return None
     state = "没有刷新进程在跑,属中断残留"
-    try:
-        with open(os.path.join(index_dir, "analyze.lock"), encoding="utf-8") as f:
-            pid = int(json.load(f).get("pid"))
-        os.kill(pid, 0)  # 只探进程在不在,不发信号
+    pid = _refresh_pid(index_dir)
+    if pid is not None:
         state = f"此刻有刷新进程 {pid} 在跑;它正在生成向量,跑完后用全量命令清掉"
-    except (OSError, ValueError, TypeError, AttributeError):
-        pass
     return (f"⚠️ GitNexus:索引里挂着没做完的向量任务检查点(已处理 {cp.get('nodesProcessed')} / "
             f"{cp.get('totalNodes')} 个节点;{state})。下一次不带 --force / --drop-embeddings 的普通刷新会"
             f"自动接着生成向量,刷新会回到几十分钟;清掉它只用这条: {FULL_CMD}")
@@ -461,8 +480,9 @@ def _tracked_source_count(repo_root):
 
 
 def _check_index_integrity(repo_root, tracked):
-    """索引「新鲜」只说明内容对得上,不代表库本身完好。返回 (提示文字列表, 正常时的读数摘要)。
+    """索引「新鲜」只说明内容对得上,不代表库本身完好。返回 (提示文字列表, 正常时的读数摘要, 状态)。
 
+    状态三种:ok(完好)/ unknown(查询跑不了,不知道)/ damaged(查出了损坏);--health 按它决定拦不拦。
     1204 改:此前「正常」与「查不了」都是静默返回空列表(1204 实测踩到:检查没报损坏,其实是查询
     失败)。现在查不了必须作为提示报出来,正常时把两个读数交给主流程照印——「没报损坏」不再能冒充完好。
     两次真实事故(索引自报新鲜或能正常打开):
@@ -481,7 +501,7 @@ def _check_index_integrity(repo_root, tracked):
         )
         notes.append(f"   恢复办法只有全量重建(约 1 分钟;期间查询不受影响): {FULL_CMD}")
         notes.append(ENV_NOTE)
-        return notes, ""
+        return notes, "", "unknown"
     if tracked is not None and apps_indexed < tracked:
         notes.append(
             f"⚠️ GitNexus:索引里 apps/ 下的文件节点只有 {apps_indexed} 个,少于 git 跟踪的源码文件 {tracked} 个;"
@@ -494,9 +514,95 @@ def _check_index_integrity(repo_root, tracked):
     if notes:
         notes.append(f"   恢复办法只有全量重建(约 1 分钟;期间查询不受影响): {FULL_CMD}")
         notes.append(ENV_NOTE)
-        return notes, ""
+        return notes, "", "damaged"
     compared = f"≥ 跟踪源码 {tracked}" if tracked is not None else "跟踪源码数读不出,未比对"
-    return notes, f"apps/ 文件节点 {apps_indexed}({compared}),编号或路径为空 {broken}"
+    return notes, f"apps/ 文件节点 {apps_indexed}({compared}),编号或路径为空 {broken}", "ok"
+
+
+EXIT_HEALTH_PROBLEM = 3  # --health 专用:索引有必须修的问题(提交钩子据此拦下提交)
+
+
+def evaluate_health(meta, integrity_status, installed_version, refresh_pid=None):
+    """--health 的判定(纯函数,便于拿假数据测)。返回 (problems, warnings):problems 非空 = 该拦下提交。
+
+    只看「必须修」的四件事,不看「过期」:索引里被塞回语义向量 / 挂着中断的向量任务 / 中文切分被翻掉 /
+    索引被写坏。工具版本有问题、完整性查不了、上次刷新没收尾,只提醒不拦——它们不耽误提交,拦了会让全机
+    会话一起卡住。有刷新进程在跑时索引处于过渡状态,四件事也降为提醒。
+    """
+    problems, warnings = [], []
+    emb = (meta.get("stats") or {}).get("embeddings", 0)
+    if emb:
+        problems.append(f"索引里有 {emb} 条语义向量——带着它,改动面大的刷新要回填全部向量(一次约 12 分钟);"
+                        "来源通常是旧命令里的 --embeddings 0")
+    cp = meta.get("embeddingCheckpoint")
+    if isinstance(cp, dict):
+        problems.append(f"挂着没做完的向量任务检查点(已处理 {cp.get('nodesProcessed')} / {cp.get('totalNodes')} 个节点)"
+                        "——下一次普通刷新会自动接着生成向量")
+    if meta.get("cjkSegmentation", "none") != "bigram":
+        problems.append("索引不是用中文切分(bigram)建的,中文关键词检索会返回 0 条")
+    if integrity_status == "damaged":
+        problems.append("索引已被写坏(完整性检查没过)")
+    elif integrity_status == "unknown" and refresh_pid is None:
+        warnings.append("完整性无法判断(只读 COUNT 查询失败,索引库可能打不开)——稍后手动跑一遍 --strict 复查,"
+                        "连续多次出现按索引损坏处理")
+    bad = KNOWN_BAD_VERSIONS.get(installed_version, "")
+    if bad:
+        warnings.append(f"当前安装的 gitnexus {installed_version} 有已知问题:{bad}。过期后先别刷新,先把工具换回实测过的版本")
+    elif installed_version not in VERIFIED_INCREMENTAL_VERSIONS:
+        warnings.append(f"当前安装的 gitnexus {installed_version or '(读不出版本号)'} 没有在本机实测过:过期后先别刷新,"
+                        f"先把工具换回实测过的版本({'、'.join(sorted(VERIFIED_INCREMENTAL_VERSIONS))})或实测后登记")
+    inprog = meta.get("incrementalInProgress")
+    if isinstance(inprog, dict) and inprog.get("toWriteCount"):
+        warnings.append(f"上次刷新没有收尾(待写 {inprog.get('toWriteCount')} 文件)——完整性正常的话再跑一次增量即可: {INCR_CMD}")
+    if problems and refresh_pid is not None:
+        warnings.insert(0, f"此刻有刷新进程 {refresh_pid} 在跑,下面这些可能只是过渡状态,本次不拦;跑完后下一次提交会复查:")
+        warnings[1:1] = [f"(过渡){p}" for p in problems]
+        problems = []
+    return problems, warnings
+
+
+def health_main():
+    """--health:提交钩子用的「只查真问题」模式。返回退出码:0=没问题或只提醒;3=有必须修的问题。
+
+    这个函数里任何一步出错都让它抛出去(退出码 1):钩子只在退出码正好是 3 时拦——检查器自己坏了不能把
+    全机提交卡死。
+    """
+    repo_root = _git_text(os.getcwd(), "rev-parse", "--show-toplevel")
+    if repo_root is None:
+        return 0
+    index_dir = _resolve_index_dir(repo_root)
+    meta_path = os.path.join(index_dir, "meta.json")
+    if not os.path.isfile(meta_path):
+        return 0  # 没建索引的仓库,没有东西要保护
+    try:
+        with open(meta_path, encoding="utf-8") as f:
+            meta = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        # 不在刷新中却读不出 = 可能损坏;但「读不出」不等于「确定坏了」,只提醒、不拦
+        if _refresh_pid(index_dir) is None:
+            print("⚠️ GitNexus 索引健康检查:meta.json 读不出(此刻没有刷新在跑,可能损坏)。"
+                  "手动复查:python3 apps/build/scripts/gitnexus_freshness_check.py --strict")
+        return 0
+    refresh_pid = _refresh_pid(index_dir)
+    if refresh_pid is not None:
+        # 刷新在跑:库正处于过渡状态,完整性查询此刻不作数,也不该为它多花时间
+        integrity_status = "skipped"
+    else:
+        _, _, integrity_status = _check_index_integrity(repo_root, _tracked_source_count(repo_root))
+    installed_version = _installed_version()
+    problems, warnings = evaluate_health(meta, integrity_status, installed_version, refresh_pid)
+    for p in problems:
+        print(f"⛔ GitNexus 索引健康检查:{p}")
+    if problems:
+        if installed_version in VERIFIED_INCREMENTAL_VERSIONS:
+            print(f"   修复(全量重建,实测约 77 秒;期间查询不受影响): {FULL_CMD}")
+        else:
+            print("   当前安装的工具版本不可靠,先换回实测过的版本再刷新(见下方提醒)")
+    for w in warnings:
+        print(f"⚠️ GitNexus 索引健康检查:{w}")
+    if not problems and not warnings:
+        print("✅ GitNexus 索引健康(无向量、无中断的向量任务、中文切分在、库完好)")
+    return EXIT_HEALTH_PROBLEM if problems else 0
 
 
 if __name__ == "__main__":
