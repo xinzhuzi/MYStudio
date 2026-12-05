@@ -17,11 +17,12 @@ impact()/detect_changes() 门禁对最新代码全部失明(新函数 resolve_br
 1202–1204 多次实测 40–114 分钟未完,全量重建 12-04 实测 38 分钟未完;去掉后全量重建 54 秒。向量是工具的
 可选项(默认关闭,另有 5 万节点的官方安全上限,`--embeddings 0` 解除的正是它;本仓约 12.6 万节点,按官方
 默认本就不生成向量)。所以 12-05 起
-本仓索引不带语义向量,刷新只有下面一条命令。下文 1124 的「实测完好的增量版本清单」
-(VERIFIED_INCREMENTAL_VERSIONS)已撤掉:它回答的是「增量写不写坏库」,不是「刷新够不够快」。
+本仓索引不带语义向量,日常刷新只有下面一条增量命令;但它只在「当前安装的工具在实测清单里」时才给
+(VERIFIED_INCREMENTAL_VERSIONS——这道闸回答的是「增量写不写坏库」,1124 立;1205 精简时误撤过半天,同日恢复:
+它防的是写坏库,与刷新快慢无关)。已知有问题的版本另记在 KNOWN_BAD_VERSIONS,命中时任何刷新命令都不给。
 另:本脚本不再挂提交钩子;「过期」也不等于「要刷新」,何时才刷新见 AGENTS.md「GitNexus 索引刷新更正」。
 
-1124 经过(当时的几条口径,属历史记录;其中增量版本清单已于 1205 撤掉,见上):
+1124 经过(当时的几条口径,属历史记录;其中增量版本清单 1205 曾误撤,见上):
   * 00:41 在 gitnexus 1.6.12 上跑增量,索引被写坏:索引范围内无并发写入、被收文件全部是合法 UTF-8,
     File 表 6,648 行里 5,879 行的 id 与 filePath 变成空串,Const 表 4,661 行、Method 表 3,757 行同样,
     Function 表正文出现非法字符,全文索引两张表没建成。上游 #3421、#3958 是同一类问题。
@@ -49,7 +50,8 @@ impact()/detect_changes() 门禁对最新代码全部失明(新函数 resolve_br
      正常时把两个读数印出来(1205 改:此前两种情况都静默)。
   3. 中文切分设置是否一致:索引是用 GITNEXUS_FTS_CJK_SEGMENTATION=bigram 建的,刷新它的进程
      也必须带同一个设置,否则工具会先做一次全量重建把模式翻回去(11-24 实测 23 分钟)。
-  4. (已撤)增量刷新的版本保护:12-05 起不再提示增量,相关清单已删。
+  4. 当前安装的工具版本(1124 立;1205 误撤半天后恢复):不在实测清单里(没实测过、读不出版本号、已知有问题)
+     就不给任何刷新命令,只警告——先把工具换回清单里的版本。
   5. incrementalInProgress 标记:上次 analyze 没有收尾。
   6. lbug.wal 残留:提示性报告,非独立判据。
   7. 向量任务检查点(1205 加):元数据里有 embeddingCheckpoint 就报出来——下一次不带 --force /
@@ -96,9 +98,20 @@ INCR_CMD = f"{BIGRAM_ENV} node .gitnexus/run.cjs analyze --index-only"
 # 全量重建:只用于修复——索引损坏、中文切分不对、挂着向量任务检查点、索引里又出现了向量。约 77–90 秒。
 FULL_CMD = f"{BIGRAM_ENV} node .gitnexus/run.cjs analyze --force --drop-embeddings --index-only"
 REFRESH_CMD = INCR_CMD
+# 增量刷新只在实测完好的版本上用(1124 立;1205 精简时误撤,同日恢复):当前安装的工具在清单里,才给增量命令;
+# 不在清单里的(没实测过,含读不出版本号)只警告、不给任何刷新命令。不看版本号大小——1.6.12 的增量会把库写坏,
+# 而官方 npm 的 latest 标签正落在 1.6.12,照常规 `npm i -g gitnexus` 装到的就是它。
+VERIFIED_INCREMENTAL_VERSIONS = {
+    "1.6.13-rc.96": "1124:隔离副本五轮 + 真仓库一轮,增量后各表空编号 0",
+    "1.6.13-rc.260": "1205:隔离副本六轮 + 真仓库三轮(33/53/45 秒),增量后各表空编号 0",
+}
 # 已知有问题的版本(实测)。当前安装的工具命中时,本脚本不给刷新命令,只给警告:
+#   1.6.12 —— 增量刷新会把索引写坏(1124 00:41 本仓实录,见文件头)
+#   1.6.6 —— 增量刷新原生崩溃
 #   1.6.13-rc.252 —— 全量重建在本机死锁(2026-11-24,两个仓库各复现一次:进程停在建库之后 CPU 归零、不结束)
 KNOWN_BAD_VERSIONS = {
+    "1.6.12": "增量刷新会把索引写坏(1124 00:41 本仓实录:File 表 6,648 行里 5,879 行编号与路径变空;上游 #3421、#3958)",
+    "1.6.6": "增量刷新原生崩溃",
     "1.6.13-rc.252": "全量重建在本机死锁(2026-11-24 两个仓库各复现一次,进程停在建库之后 CPU 归零、不结束)",
 }
 ENV_NOTE = (f"   刷新进程必须带 {BIGRAM_ENV}:索引是用这个设置建的(中文关键词检索),不带的话工具会先做一次"
@@ -309,11 +322,16 @@ def main():
     installed_version = _installed_version()
     version_text = indexer_version or "读不出"
     bad_installed = KNOWN_BAD_VERSIONS.get(installed_version, "")
+    # 版本闸(1124 立;1205 误撤半天后恢复):当前安装的工具不在实测清单里,也没登记为已知有问题 = 没在本机实测过;
+    # 读不出版本号同样算没实测过。
+    unverified_installed = (not bad_installed) and installed_version not in VERIFIED_INCREMENTAL_VERSIONS
     # 建索引的工具与当前安装的不一致:下一次刷新会被工具自动改成一次全量迁移(索引结构版本变了),如实提示
+    # (这句话只对实测过的工具成立,所以没实测过时不提)
     migration_note = (
         f"   注:索引是 {indexer_version} 建的,当前安装的是 {installed_version}:下一次刷新会自动做一次"
         "全量迁移(不带向量实测 77 秒),之后恢复增量。"
-        if indexer_version and installed_version and indexer_version != installed_version else "")
+        if indexer_version and installed_version and indexer_version != installed_version
+        and not unverified_installed else "")
 
     # 索引不是用 bigram 建的 → 中文关键词检索不生效。这是索引本身的状态,任何时候都报。
     if meta.get("cjkSegmentation", "none") != "bigram":
@@ -345,6 +363,12 @@ def main():
                   "现在不要刷新索引(全量重建与增量都不要跑)。"
                   "先把工具换回实测完好的版本,再按本脚本的提示刷新;"
                   "详见 .claude/knowledge/search-sop.md「GitNexus 索引刷新」。")
+        elif unverified_installed:
+            # 没在本机实测过的版本:增量会不会写坏库不知道,所以同样不给刷新命令
+            print(f"⚠️ GitNexus:当前安装的 gitnexus {installed_version or '(读不出版本号)'} 没有在本机实测过:现在不要刷新索引"
+                  "(全量重建与增量都不要跑)。先把工具换回实测过的版本"
+                  f"({'、'.join(sorted(VERIFIED_INCREMENTAL_VERSIONS))}),或在隔离副本里实测通过后,把版本号登记进本脚本的"
+                  " VERIFIED_INCREMENTAL_VERSIONS;详见 .claude/knowledge/search-sop.md「GitNexus 索引刷新」。")
         elif integrity:
             # 索引坏了、设置不对:只给全量重建
             print(f"   刷新(全量重建,实测 77–90 秒;期间查询不受影响): {FULL_CMD} {wal_note}".rstrip())
@@ -362,7 +386,9 @@ def main():
             # 每次提交都报就成了噪音;而要拿上面那条命令去刷新时,变量已经在命令里。
             print(ENV_NOTE)
         for note in integrity:
-            print(note)
+            # 工具本身不可用(有问题/没实测)时,完整性提示里带的那条全量命令也不给——否则上一行的警告自相矛盾
+            print(note.replace(FULL_CMD, "(先换回实测过的工具再刷新,见上方警告)")
+                  if (bad_installed or unverified_installed) else note)
         if integrity_ok:
             print(f"   完整性正常:{integrity_ok}")
         if emb_note:
@@ -372,6 +398,11 @@ def main():
     if bad_installed:
         print(f"⛔ 当前安装的 gitnexus {installed_version} 有已知问题:{bad_installed}。索引现在可用,但过期后先别刷新,"
               "先把工具换回实测完好的版本;详见 .claude/knowledge/search-sop.md「GitNexus 索引刷新」。")
+    elif unverified_installed:
+        print(f"⚠️ GitNexus:当前安装的 gitnexus {installed_version or '(读不出版本号)'} 没有在本机实测过:索引现在可用,"
+              "但过期后先别刷新——先把工具换回实测过的版本"
+              f"({'、'.join(sorted(VERIFIED_INCREMENTAL_VERSIONS))}),或在隔离副本里实测通过后,把版本号登记进本脚本的"
+              " VERIFIED_INCREMENTAL_VERSIONS;详见 .claude/knowledge/search-sop.md「GitNexus 索引刷新」。")
     ok_text = f";完整性:{integrity_ok}" if integrity_ok else ""
     if migration_note:
         print(migration_note)
