@@ -296,4 +296,17 @@ describe("scoped registered Store snapshot (按章读只读所选登记片)", ()
     patchManifest(before, { shards: [before.files[0].name, "alias.json", before.files[1].name] });
     expect(() => captureStudioWorkflowSnapshot(before.root, { onlyShards: [before.files[0].name, "alias.json"] })).toThrow(/alias/);
   });
+
+  it.each([0, 2])("still validates the envelope of the selected shard #%i: a wrong envelope version is rejected", (index) => {
+    const before = fixture();
+    // JSON 仍合法:只把信封版本改错,拒绝只能来自信封校验(按章读 1206 独立评审的补测建议:选择式下跳过信封校验原先没有测试会红)
+    fs.writeFileSync(shardPath(before, index), before.files[index]!.raw.replace('"version":10', '"version":9'));
+    expect(() => captureStudioWorkflowSnapshot(before.root, selection(before))).toThrow(/envelope or version/);
+  });
+
+  it("still rejects a selected shard whose JSON parses but is not a Store envelope", () => {
+    const before = fixture();
+    fs.writeFileSync(shardPath(before, 2), '{"state":"not-an-object","version":10}\n');
+    expect(() => captureStudioWorkflowSnapshot(before.root, selection(before))).toThrow(/envelope or version/);
+  });
 });
