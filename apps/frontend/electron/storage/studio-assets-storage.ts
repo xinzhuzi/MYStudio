@@ -34,12 +34,35 @@ function assetFileHasPersistentRefs(rel: string): boolean {
   return false;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object";
+}
+
+/**
+ * images 列解析:空串或缺省=无多图;合法数组原样返回;非法 JSON 或不是数组=损坏。
+ * 损坏时调用处留痕并按无多图处理,不改 images 列(与名夹迁移例程同口径)。
+ */
+function parseAssetImagesColumn(raw: unknown): { images: unknown[]; malformed: boolean } {
+  if (typeof raw !== "string" || !raw) return { images: [], malformed: false };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? { images: parsed, malformed: false } : { images: [], malformed: true };
+  } catch {
+    return { images: [], malformed: true };
+  }
+}
+
+function warnMalformedImages(id: unknown, action: string): void {
+  console.warn(`[assets] 资产 ${String(id)} 的 images 字段不是合法的图片列表:${action}时历史图不处理、字段不动`);
+}
+
 /**
  * R5 改名联动(design §4):type∈三类 且新旧安全名不同 → 本行引用的全部文件
  * (filePath 与 images[] 元素)逐文件挪入新名夹(files+thumbs 双树;非整夹 rename,
  * 同名兄弟天然隔离);挪动映射并入既有 sets 单条 UPDATE;持久化 asset-file://
  * 引用按映射定向改写(只扫 image-workflows 分片,manifest 在场索引)。
  * 文件缺失不阻断(仅 console.warn);目标在场(异源件)不覆盖,DB 该文件保持旧路径。
+ * images 列损坏不阻断改名:留痕,历史图不挪、字段不动。
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function planRenameFolderMove(row: any, newFolder: string): {
@@ -55,17 +78,11 @@ function planRenameFolderMove(row: any, newFolder: string): {
   const thumbsDir = getThumbsDir();
   const relPaths: string[] = [];
   if (typeof row.filePath === "string" && row.filePath) relPaths.push(row.filePath);
-  if (typeof row.images === "string" && row.images) {
-    try {
-      const parsed = JSON.parse(row.images);
-      if (Array.isArray(parsed)) {
-        for (const img of parsed) {
-          if (img && typeof img === "object" && typeof (img as { filePath?: unknown }).filePath === "string") {
-            relPaths.push((img as { filePath: string }).filePath);
-          }
-        }
-      }
-    } catch {}
+  // images 列只解析一次;损坏则留痕并按无多图处理(历史图不挪、字段不动),改名不阻断
+  const column = parseAssetImagesColumn(row.images);
+  if (column.malformed) warnMalformedImages(row.id, "改名");
+  for (const img of column.images) {
+    if (isRecord(img) && typeof img.filePath === "string") relPaths.push(img.filePath);
   }
 
   let newFilePath: string | undefined;
@@ -101,24 +118,17 @@ function planRenameFolderMove(row: any, newFolder: string): {
   }
 
   let imagesJson: string | undefined;
-  if (typeof row.images === "string" && row.images) {
-    try {
-      const parsed = JSON.parse(row.images);
-      if (Array.isArray(parsed)) {
-        let changed = false;
-        for (const img of parsed) {
-          if (img && typeof img === "object" && typeof (img as { filePath?: unknown }).filePath === "string") {
-            const target = mapping.get((img as { filePath: string }).filePath);
-            if (target) {
-              (img as { filePath: string }).filePath = target;
-              changed = true;
-            }
-          }
-        }
-        if (changed) imagesJson = JSON.stringify(parsed);
+  let imagesChanged = false;
+  for (const img of column.images) {
+    if (isRecord(img) && typeof img.filePath === "string") {
+      const target = mapping.get(img.filePath);
+      if (target) {
+        img.filePath = target;
+        imagesChanged = true;
       }
-    } catch {}
+    }
   }
+  if (imagesChanged) imagesJson = JSON.stringify(column.images);
   return { mapping, filePath: newFilePath, imagesJson, executedMoves };
 }
 
@@ -248,14 +258,21 @@ export function deleteAsset(id: string): boolean {
     const thumbPath = resolveAssetManagedPath(getThumbsDir(), row.filePath);
     if (fs.existsSync(thumbPath)) fs.unlinkSync(thumbPath);
   }
-  try {
-    const images = JSON.parse(row.images || "[]");
-    for (const img of images) {
-      if (typeof img.filePath === "string" && assetFileHasPersistentRefs(img.filePath)) continue;
-      const imgPath = resolveAssetManagedPath(getFilesDir(), img.filePath);
+  // images 列损坏:留痕,历史图不处理(文件留盘),数据库行照删
+  const column = parseAssetImagesColumn(row.images);
+  if (column.malformed) warnMalformedImages(id, "删除");
+  for (const img of column.images) {
+    const rel = isRecord(img) && typeof img.filePath === "string" ? img.filePath : "";
+    try {
+      if (!rel) throw new Error("images 条目缺少文件路径");
+      if (assetFileHasPersistentRefs(rel)) continue; // R6 删除守卫:被引用的历史图保盘
+      const imgPath = resolveAssetManagedPath(getFilesDir(), rel);
       if (fs.existsSync(imgPath)) fs.unlinkSync(imgPath);
+    } catch (error) {
+      // 一张删不掉不挡后面的:只留痕,这一张留盘
+      console.warn(`[assets] 删除资产 ${id}:历史图未能删除,文件留盘:${rel || "(无路径)"}(${String(error)})`);
     }
-  } catch {}
+  }
 
   runSqliteExecSafe(dbPath, `DELETE FROM assets WHERE id='${escapeSql(id)}';`);
   return true;

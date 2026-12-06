@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -973,6 +973,156 @@ describe("改名联动(R5:文件级挪动+DB 改写+thumbs 镜像+兄弟隔离+�
       const after = removeAssetImage(asset.id, variantRel);
       expect((after?.images ?? []).some((i) => i.filePath === variantRel)).toBe(false); // DB 条目已删
       expect(existsSync(join(assetRoot(), "files", variantRel))).toBe(true); // 实体保盘
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe("images 列损坏时的留痕(M3)", () => {
+  let projectTmp: string | undefined;
+
+  beforeEach(() => {
+    projectTmp = mkdtempSync(join(tmpdir(), "mystudio-assets-images-test-"));
+    initAssetsStorage(join(projectTmp, "proj", "store", "assets"));
+  });
+
+  afterEach(() => {
+    if (projectTmp) {
+      rmSync(projectTmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      projectTmp = undefined;
+    }
+  });
+
+  function assetRoot() {
+    return join(projectTmp!, "proj", "store", "assets");
+  }
+
+  function imagesColumn(id: string) {
+    return runSqliteJsonSync<Array<{ images: string }>>(getDbPath(), `SELECT images FROM assets WHERE id='${id}';`)[0]!.images;
+  }
+
+  /** 绕过应用写入,直接把 images 列改成指定内容(模拟库里已有的坏数据)。 */
+  function setImagesColumn(id: string, value: string) {
+    runSqliteJsonSync(getDbPath(), `UPDATE assets SET images='${value.replace(/'/g, "''")}' WHERE id='${id}';`);
+  }
+
+  function assetWarnings(warn: { mock: { calls: unknown[][] } }) {
+    return warn.mock.calls.map(([message]) => String(message)).filter((message) => message.startsWith("[assets]"));
+  }
+
+  /** 建一个「主图+一张历史图」的角色资产,返回主图相对路径与历史图相对路径。 */
+  function addRoleWithDetailImage(name: string) {
+    const mainSource = join(assetRoot(), "main.png");
+    const detailSource = join(assetRoot(), "detail.png");
+    writeFileSync(mainSource, "main image");
+    writeFileSync(detailSource, "detail image");
+    const asset = addAsset({ type: "role", name, sourceFilePath: mainSource });
+    addAssetImage(asset.id, "练气期", detailSource);
+    return { id: asset.id, mainRel: asset.filePath!, detailRel: getAssetSync(asset.id)!.images![0]!.filePath };
+  }
+
+  it.each([
+    ["非法 JSON", "{bad json"],
+    ["非数组", '{"a":1}'],
+  ])("改名遇%s 的 images→改名照常完成,历史图文件与 images 字段原样不动,留痕一条", (_label, broken) => {
+    const { id, mainRel, detailRel } = addRoleWithDetailImage("晏燎");
+    setImagesColumn(id, broken);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const updated = updateAsset(id, { name: "晏燎·离火境" });
+
+      expect(updated?.name).toBe("晏燎·离火境");
+      expect(updated?.filePath).toBe(`role/晏燎·离火境/${basename(mainRel)}`); // 主图照挪
+      expect(existsSync(join(assetRoot(), "files", updated!.filePath!))).toBe(true);
+      expect(existsSync(join(assetRoot(), "files", detailRel))).toBe(true); // 历史图留原位
+      expect(imagesColumn(id)).toBe(broken); // 字段不动
+      expect(assetWarnings(warn)).toHaveLength(1);
+      expect(assetWarnings(warn)[0]).toContain(id); // 留痕带资产编号
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("删除遇非法 JSON 的 images→数据库行照删,历史图文件留盘,留痕一条", () => {
+    const { id, mainRel, detailRel } = addRoleWithDetailImage("守卫戊");
+    setImagesColumn(id, "{bad json");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(deleteAsset(id)).toBe(true);
+
+      expect(getAssetSync(id) ?? null).toBeNull();
+      expect(existsSync(join(assetRoot(), "files", mainRel))).toBe(false); // 主图照删
+      expect(existsSync(join(assetRoot(), "files", detailRel))).toBe(true); // 历史图留盘
+      expect(assetWarnings(warn)).toHaveLength(1);
+      expect(assetWarnings(warn)[0]).toContain(id); // 留痕带资产编号(删除路径的查询不取 id 列,须用入参)
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("删除时第 1 张历史图删不掉→后两张照删,第 1 张留盘,留痕含该文件路径", () => {
+    const mainSource = join(assetRoot(), "c-main.png");
+    writeFileSync(mainSource, "main image");
+    const asset = addAsset({ type: "role", name: "守卫己", sourceFilePath: mainSource });
+    const rels = ["甲", "乙", "丙"].map((label) => {
+      const source = join(assetRoot(), `${label}.png`);
+      writeFileSync(source, `image ${label}`);
+      addAssetImage(asset.id, label, source);
+      return getAssetSync(asset.id)!.images!.at(-1)!.filePath;
+    });
+    // 把第 1 张历史图换成同名目录:删除文件对目录必失败,等于「这一张删不掉」
+    rmSync(join(assetRoot(), "files", rels[0]!), { force: true });
+    mkdirSync(join(assetRoot(), "files", rels[0]!));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(deleteAsset(asset.id)).toBe(true);
+
+      expect(rels.map((rel) => existsSync(join(assetRoot(), "files", rel)))).toEqual([true, false, false]);
+      expect(getAssetSync(asset.id) ?? null).toBeNull();
+      const warnings = assetWarnings(warn);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(rels[0]!);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("images 里混有不带路径的条目→逐张留痕后继续,带路径的历史图照删", () => {
+    const mainSource = join(assetRoot(), "mix-main.png");
+    writeFileSync(mainSource, "main image");
+    const asset = addAsset({ type: "role", name: "守卫辛", sourceFilePath: mainSource });
+    const rels = ["丁", "戊"].map((label) => {
+      const source = join(assetRoot(), `${label}.png`);
+      writeFileSync(source, `image ${label}`);
+      addAssetImage(asset.id, label, source);
+      return getAssetSync(asset.id)!.images!.at(-1)!.filePath;
+    });
+    setImagesColumn(asset.id, JSON.stringify([
+      null, { name: "没有路径" }, { filePath: "" },
+      { name: "丁", filePath: rels[0] }, { name: "戊", filePath: rels[1] },
+    ]));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(deleteAsset(asset.id)).toBe(true);
+
+      expect(rels.map((rel) => existsSync(join(assetRoot(), "files", rel)))).toEqual([false, false]);
+      expect(assetWarnings(warn)).toHaveLength(3); // 三个坏条目各留一条
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("守卫:images 正常时,改名与删除都不产生 images 或历史图相关留痕", () => {
+    const { id, detailRel } = addRoleWithDetailImage("守卫庚");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const updated = updateAsset(id, { name: "守卫庚·新版" });
+      expect(updated?.images![0]!.filePath).toBe(`role/守卫庚·新版/${basename(detailRel)}`);
+
+      expect(deleteAsset(id)).toBe(true);
+
+      expect(assetWarnings(warn).filter((message) => message.includes("images") || message.includes("历史图未能删除"))).toHaveLength(0);
     } finally {
       warn.mockRestore();
     }
