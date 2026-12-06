@@ -20,6 +20,9 @@ import json
 import sys
 import types
 
+import pytest
+
+from comfyui.my_nodes import daoyan_data as dd
 from comfyui.my_nodes import daoyan_server as ds
 
 
@@ -501,6 +504,59 @@ def test_chapter_shot_table_sixteen_columns_one_fetch(tmp_path):
     assert rows[1]["state"] == "pending"
     # 非法章
     assert ds.chapter_shot_table(root, "../etc", "p1").get("error")
+
+
+# ══ 1206:「本镜 H3 视频」钮的专用就绪位 h3EntryReady(imageReady 语义不动) ══
+# 症状(1205 装机真机):已出 H3 视频、图片人审已通过的镜(主素材 kind=video、
+# state=ready)→ imageReady 为真 → 单镜详情「本镜 H3 视频」钮亮;宿主那一关只认
+# 图片(mediaRef.kind!=="image" 即拒「该镜还没有关键帧」)=钮亮着点不通。
+# imageReady 不动(主素材可定位即为真,不分 kind;整章镜清单行置灰读它——本章
+# 全是视频镜,改它=清单行全变暗,用户没有要这个变化);另给这枚钮一个专用就绪位:
+# 在 imageReady 之上再要求主素材是图片。shot_detail 的清单与单镜两处取数面都带。
+
+def test_h3_entry_ready_three_states(tmp_path):
+    """图片素材=True、视频素材=False、无素材=False;清单与单镜两处取数面都带。"""
+    root = _mk_shard_project(tmp_path)
+    single = lambda sid: ds.shot_detail(root, "chapter-001", sid, "p1")["shot"]
+    assert single("sb-c1-001")["h3EntryReady"] is True  # 图镜
+    assert single("sb-c1-002")["h3EntryReady"] is False  # 无素材
+    assert single("sb-c1-003")["h3EntryReady"] is False  # H3 回写态:主素材是视频
+    listing = ds.shot_detail(root, "chapter-001", "", "p1")
+    assert [s["h3EntryReady"] for s in listing["shots"]] == [True, False, False]
+
+
+def test_image_ready_unchanged_by_h3_entry_ready(tmp_path):
+    """imageReady 与改前相同(不分 kind):视频镜仍为 True——整章镜清单行置灰读
+    它,语义不动;清单/单镜/整章表三处同值。"""
+    root = _mk_shard_project(tmp_path)
+    video = ds.shot_detail(root, "chapter-001", "sb-c1-003", "p1")["shot"]
+    assert video["imageReady"] is True
+    listing = ds.shot_detail(root, "chapter-001", "", "p1")
+    assert [s["imageReady"] for s in listing["shots"]] == [True, False, True]
+    table = ds.chapter_shot_table(root, "chapter-001", "p1")
+    assert [r["imageReady"] for r in table["rows"]] == [True, False, True]
+
+
+@pytest.mark.parametrize("label, shot, expected", [
+    ("图镜", {"state": "ready",
+              "mediaRef": {"kind": "image", "path": "project-file://p/a.png"}}, True),
+    # 在 imageReady 之上:imageReady 不成立的一律 False
+    ("待出图", {"state": "pending",
+                "mediaRef": {"kind": "image", "path": "project-file://p/a.png"}}, False),
+    ("路径不可定位", {"state": "ready",
+                      "mediaRef": {"kind": "image", "path": "/abs/a.png"}}, False),
+    ("无素材", {"state": "ready"}, False),
+    # 再要求主素材是图片:kind 缺席/视频/音频都不认(与宿主 mediaRef?.kind==="image" 同判)
+    ("视频素材", {"state": "ready",
+                  "mediaRef": {"kind": "video", "path": "project-file://p/a.mp4"}}, False),
+    ("音频素材", {"state": "ready",
+                  "mediaRef": {"kind": "audio", "path": "project-file://p/a.mp3"}}, False),
+    ("kind 缺席", {"state": "ready",
+                   "mediaRef": {"path": "project-file://p/a.png"}}, False),
+])
+def test_h3_entry_ready_builds_on_image_ready(label, shot, expected):
+    """专用就绪位 = imageReady 且 mediaRef.kind=='image'(逐分支钉)。"""
+    assert dd._h3_entry_ready(shot) is expected, label
 
 
 # ══ 1201 第三期 T2(U-P10 主会话代裁=B):单镜详情只读扩展——对比/视频镜人审取数面 ══

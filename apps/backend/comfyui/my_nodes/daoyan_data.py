@@ -569,6 +569,16 @@ def _image_ready(shot) -> bool:
         and bool(_media_rel(shot.get("mediaRef")))
 
 
+def _h3_entry_ready(shot) -> bool:
+    """「本镜 H3 视频」钮专用就绪位(1206):在 imageReady 之上再要求主素材是图片
+    (mediaRef.kind=='image')——与宿主开单镜 H3 那一关同一判法(只认图片;kind
+    缺席/视频/音频都不认)。只服务这一枚钮:imageReady 不动(主素材可定位即为真,
+    不分 kind;整章镜清单行置灰读它)。"""
+    media_ref = shot.get("mediaRef")
+    return _image_ready(shot) \
+        and str((media_ref or {}).get("kind") or "") == "image"
+
+
 def _media_url(pid: str, media_ref) -> str:
     """mediaRef → 引擎可显示 URL(chapter_image 先例同款;缺/坏=空串)。"""
     rel = _media_rel(media_ref)
@@ -672,6 +682,8 @@ def shot_detail(location: Path, chapter: str, shot_id: str = "",
             "lines": str(s.get("lines") or ""),
             "state": s.get("state"),
             "imageReady": _image_ready(s),
+            # 1206:「本镜 H3 视频」钮专用就绪位(与单镜取数面同一函数)
+            "h3EntryReady": _h3_entry_ready(s),
         } for s in shots]
         return {"chapter": chapter, "count": len(rows), "shots": rows}
     for s in shots:
@@ -681,6 +693,9 @@ def shot_detail(location: Path, chapter: str, shot_id: str = "",
                 "columns": _shot_columns(s),
                 "state": s.get("state"),
                 "imageReady": _image_ready(s),
+                # 1206:「本镜 H3 视频」钮专用就绪位(主素材是图片才算);imageReady
+                # 语义不动(清单行置灰另有消费方)
+                "h3EntryReady": _h3_entry_ready(s),
                 "imageUrl": _media_url(pid, s.get("mediaRef")),
                 "videoUrl": _video_url(pid, s.get("mediaRef")),
                 # 1201 第三期 T2(U-P10 主会话代裁=B):对比两帧/上一版与视频镜人审

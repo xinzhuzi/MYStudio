@@ -211,6 +211,37 @@ test("shotHTML 本镜 H3 视频:有图可开,无图禁用并提示先生成画�
   assert.match(pendingButton, /title="先生成画面"/);
 });
 
+// ── 1206:「本镜 H3 视频」钮改读专用就绪位 h3EntryReady ──────────────────
+// 症状(1205 装机真机):已出 H3 视频、图片人审已通过的镜 imageReady 为真(主素材
+// 可定位,不分图片/视频),钮亮;宿主那一关只认图片(mediaRef.kind!=="image" 即拒
+// 「该镜还没有关键帧」)=亮着点不通。imageReady 另有消费方(整章镜清单行置灰),
+// 语义不动;引擎另给这枚钮一个专用就绪位(主素材是图片才算),钮读它;旧引擎
+// 没带这个字段时回落到 imageReady。钮的文案与置灰逻辑不变。
+const h3ButtonOf = (shot) => shotHTML(shot)
+  .match(/<button\b[^>]*data-kind="open-shot-video"[^>]*>本镜 H3 视频<\/button>/)?.[0];
+
+test("shotHTML 本镜 H3 视频:h3EntryReady 为假时禁用并提示先生成画面(imageReady 为真也不开)", () => {
+  // 已出 H3 视频的镜:imageReady 为真、主素材是视频 → 宿主会拒,钮必须禁用
+  const videoButton = h3ButtonOf({
+    id: "sb-c1-003", state: "ready", imageReady: true, h3EntryReady: false,
+    videoUrl: "/x/v.mp4", columns: [["镜号", 3]],
+  });
+  assert.ok(videoButton);
+  assert.match(videoButton, /\bdisabled\b/);
+  assert.match(videoButton, /title="先生成画面"/);
+});
+
+test("shotHTML 本镜 H3 视频:旧引擎不带 h3EntryReady 时回落到 imageReady", () => {
+  const legacyOpen = h3ButtonOf({ id: "sb-c1-001", imageReady: true, columns: [["镜号", 1]] });
+  assert.ok(legacyOpen);
+  assert.doesNotMatch(legacyOpen, /\bdisabled\b/);
+  assert.match(legacyOpen, /title="打开该镜的漫影 H3 视频制作工作流"/);
+  const legacyPending = h3ButtonOf({ id: "sb-c1-002", imageReady: false, columns: [["镜号", 2]] });
+  assert.ok(legacyPending);
+  assert.match(legacyPending, /\bdisabled\b/);
+  assert.match(legacyPending, /title="先生成画面"/);
+});
+
 test("shotHTML 单镜动作面降级:无视频=截帧/混音隐藏,进图工作流/对比仍在", () => {
   const shot = {
     id: "sb-c1-002", state: "pending", imageReady: false,
