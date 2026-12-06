@@ -11,6 +11,8 @@ import {
   serializeStoryboardTable,
   toStoryboardItems,
 } from "@/lib/studio/storyboard-table";
+// 1206 缺陷修复(12-03-storyboard-table-save-clobber):分镜表文本保存的三道护栏与增量计划(design §3.7–§3.10)
+import { planStoryboardTableTextSave } from "@/lib/studio/storyboard-table-save-plan";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import type { ScriptPlan } from "@/types/studio";
 import { toast } from "sonner";
@@ -49,6 +51,9 @@ export function isStructuredNodeNotice(error: unknown): boolean {
  *   storyboardTable→ validateStoryboardJson / parseStoryboardTable 校验不过禁存
  *                    (canonical JSON 模式=Remotion 分镜源数据,不可存);画布来源的 JSON
  *                    输入=可读拒绝零写(F-6,1202 晚整改;D-8)
+ *                    文本模式再过三道护栏(界面选的章≠编辑的章 / 没有旧表可对照而本章
+ *                    有带产出的镜 / 有产出的章里增删行),被拒=抛原因、零写;有旧表且对
+ *                    得上=只落用户改的格(先落镜、后存文本);没有旧表而本章无产出=照旧整章重落
  * 成功回 {message}(=App 面 toast 文案);失败抛 Error(message 可直接回显)。本函数零
  * toast、零 React 状态:调用方决定怎么呈现(App 面 toast+关编辑器;画布面回显状态行)。
  */
@@ -163,24 +168,33 @@ export async function saveWorkflowNodeDocument(input: {
     if (parsed.errors.length > 0 || parsed.rows.length === 0) {
       throw new Error(`分镜表不可保存: ${parsed.errors.join("；") || "没有分镜"}`);
     }
-    saveAgentWorkData("storyboardTable", text, episodeId, sourceIdentity);
-    const workflowStore = useStudioStore.getState();
-    const characters = workflowStore.entityExtractions.find(
-      (item) => item.episodeId === episodeId,
-    )?.characters ?? [];
-    const chapter = workflowStore.novelChapters.find((item) => item.id === episodeId);
-    const speakerFallbacks: string[] = [];
-    const items = toStoryboardItems(parsed.rows, episodeId, characters, {
-      sourceId: chapter?.sourceId ?? episodeId,
-      revision: chapter?.revision ?? 1,
-    }, {
-      unknownSpeaker: "narrator",
-      onSpeakerFallback: (_storyboardId, speaker) => speakerFallbacks.push(speaker),
+    // 三道护栏与差异计算全部在任何写入之前;被拒=抛原因,到此零写。
+    const planStore = useStudioStore.getState();
+    const plan = planStoryboardTableTextSave({
+      episodeId,
+      newRows: parsed.rows,
+      baselineText: latestAgentWork(planStore.agentWorkData, "storyboardTable", episodeId, {
+        allowUnscopedFallback: false,
+      }),
+      episodeStoryboards: planStore.storyboards,
+      characters: planStore.entityExtractions.find((item) => item.episodeId === episodeId)?.characters ?? [],
+      identity: sourceIdentity,
+      activeChapterId: planStore.activeChapterId,
+      chapterLabel: (id) => planStore.novelChapters.find((item) => item.id === id)?.title?.trim() || id,
     });
-    workflowStore.replaceStoryboardsForEpisode(episodeId, items);
+    if (plan.kind === "rejected") throw new Error(plan.reason);
+    if (plan.kind === "patch") {
+      // 增量路径先落镜、后存文本(design §3.8):中途崩溃留下的是「再存一次就能补全」的状态。
+      planStore.replaceStoryboardsForEpisode(episodeId, plan.items, { baselineItems: plan.baselineItems });
+      saveAgentWorkData("storyboardTable", text, episodeId, sourceIdentity);
+      return { message: plan.message };
+    }
+    saveAgentWorkData("storyboardTable", text, episodeId, sourceIdentity);
+    useStudioStore.getState().replaceStoryboardsForEpisode(episodeId, plan.items);
     return {
-      message: `分镜表已保存：${items.length} 条分镜${
-        speakerFallbacks.length ? `，${speakerFallbacks.length} 条群演台词归旁白` : ""}`,
+      message: `分镜表已保存：${plan.items.length} 条分镜${
+        plan.speakerFallbackCount ? `，${plan.speakerFallbackCount} 条群演台词归旁白` : ""
+      }`,
     };
   }
   throw new Error(STRUCTURED_NODE_NOTICE);
