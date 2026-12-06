@@ -120,7 +120,7 @@ export interface StudioWorkflowActions {
     versionId: string,
     review: HumanContinuityAssetApprovalInput,
   ) => void;
-  replaceStoryboardsForEpisode: (episodeId: string, items: StoryboardItem[]) => void;
+  replaceStoryboardsForEpisode: (episodeId: string, items: StoryboardItem[], options?: { baselineItems?: StoryboardItem[] }) => void;
   updateStoryboard: (id: string, updates: Partial<StoryboardItem>) => void;
   writeStoryboardAudio: (
     id: string,

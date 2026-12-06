@@ -26,10 +26,17 @@ import { videoChecklistRequiredKeys } from "@/lib/studio/storyboard-video-review
 import { createStudioWorkflowId } from "./studio-store-runtime";
 import {
   assertStoryboardSpeechWrite,
+  markStale,
   mergeStoryboardReplacement,
   storyboardSourceFingerprint,
   storyboardTextLayerFingerprint,
 } from "./studio-store-continuity-helpers";
+import {
+  STORYBOARD_TABLE_SAVE_STALE_REASON,
+  pickStoryboardItemPatch,
+  storyboardHasOutput,
+  storyboardItemDiffKeys,
+} from "@/lib/studio/storyboard-item-diff";
 import {
   createHumanVisualReview,
   createVlmVisualReview,
@@ -46,7 +53,7 @@ import { normalizeH3DurationUs } from "@/lib/studio/h3-duration-us";
 export interface StoryboardSlice {
   storyboards: StoryboardItem[];
   addStoryboard: (item?: Partial<StoryboardItem>) => string;
-  replaceStoryboardsForEpisode: (episodeId: string, items: StoryboardItem[]) => void;
+  replaceStoryboardsForEpisode: (episodeId: string, items: StoryboardItem[], options?: { baselineItems?: StoryboardItem[] }) => void;
   updateStoryboard: (id: string, updates: Partial<StoryboardItem>) => void;
   /**
    * 关键帧序列唯一写入口(design §1.2):校验 I2~I4 → 写 keyframes +
@@ -202,11 +209,70 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
     replaceStoryboardsForEpisode: (
       episodeId: string,
       items: StoryboardItem[],
+      options: { baselineItems?: StoryboardItem[] } = {},
     ): void => {
+      const baselineItems = options.baselineItems;
+      if (baselineItems) {
+        const alignedLength = Math.min(items.length, baselineItems.length);
+        for (let position = 0; position < alignedLength; position += 1) {
+          if (baselineItems[position]?.index !== items[position]?.index) {
+            throw new Error("分镜表保存中止：基线镜与新镜未按序号对齐");
+          }
+        }
+      }
       set((state) => ({
         storyboards: [
           ...state.storyboards.filter((item) => item.episodeId !== episodeId),
-          ...items.map((item) => {
+          ...items.map((item, position) => {
+            const baseline = baselineItems && position < baselineItems.length
+              ? baselineItems[position]
+              : undefined;
+            if (baseline) {
+              const tablePrevious = state.storyboards.find(
+                (current) => current.episodeId === episodeId && current.index === item.index,
+              );
+              if (tablePrevious) {
+                // 分镜表增量保存(design §3.5 规定 1–4、§3.6):只落差异键,其余字段保持盘上现值。
+                const diffKeys = storyboardItemDiffKeys(baseline, item);
+                if (diffKeys.length === 0) return tablePrevious;            // 规定 1
+                const next: StoryboardItem = {
+                  ...tablePrevious,
+                  ...pickStoryboardItemPatch(item, diffKeys),               // 规定 2
+                };
+                if (
+                  storyboardTextLayerFingerprint(tablePrevious)
+                  !== storyboardTextLayerFingerprint(next)
+                ) {
+                  next.continuityState = undefined;                         // 规定 3
+                  next.orderedReferenceManifest = undefined;
+                }
+                if (diffKeys.includes("associateAssetsNames")) {            // 规定 4
+                  next.assetBindings = undefined;
+                }
+                const merged = mergeStoryboardReplacement(
+                  tablePrevious,
+                  next,
+                  STORYBOARD_TABLE_SAVE_STALE_REASON,
+                );
+                if (!merged.stale && storyboardHasOutput(tablePrevious)) {  // 有产出的镜改任何一格都标
+                  return {
+                    ...markStale(merged, STORYBOARD_TABLE_SAVE_STALE_REASON),
+                    visualReview: merged.visualReview
+                      ? {
+                          ...merged.visualReview,
+                          status: "pending" as const,
+                          reasons: ["分镜画面或连续性输入已变化，必须重新审核"],
+                        }
+                      : merged.visualReview,
+                  };
+                }
+                return merged;
+              }
+              // 防御:调用方给了基线镜,就是认定这一行有盘上镜可打补丁。找不到时不许落到下面
+              // 的整章重落(那会把这一行当新镜建出来),直接抛错——set 的更新函数抛错=零写。
+              throw new Error("分镜表保存中止：基线镜在盘上没有对应的镜");
+            }
+            // ↓ 以下是从前那一段,逐字不变 ↓
             const previous =
               state.storyboards.find((current) => current.id === item.id) ??
               state.storyboards.find(
