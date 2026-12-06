@@ -13,6 +13,8 @@
  * - 获取:文件缺席/已释放/陈旧(>staleMs)→ 写入我方;写入后**回读验主**防双
  *   接管竞速(两实例同见陈旧同写,回读见非我方 id 的新鲜锁=输家拒写)。
  * - 心跳:持有后 setInterval(beatMs) 刷 ts;空闲 App 也不会让锁假死被他人接管。
+ *   刷新成功才记「上次刷新时间」;距最后一次成功刷新达到 staleMs 仍失败=锁已可被他人
+ *   接管,本实例判定丢锁(停心跳、不再自认持锁、留痕一次),下次写入重新取锁。
  * - 释放:window beforeunload 尽力 deleteText(善退即删,重开零等待);硬杀/
  *   崩溃由 staleMs 兜底(重开最坏等 staleMs 拒写窗)。
  * - 桥缺席(单测/无桥环境)=不启用锁(fail-open 存旧行为):锁是并行互斥保险,
@@ -67,6 +69,7 @@ function randomToken(): string {
 interface HeldLock {
   id: string;
   timer: ReturnType<typeof setInterval>;
+  /** 最后一次成功刷新锁文件的时刻;刷新失败不动它 */
   lastBeat: number;
 }
 
@@ -105,10 +108,44 @@ export function createStorageWriteLock(
     }
   }
 
-  function startHeartbeat(id: string, bridge: StorageLockBridge, projectId: string): HeldLock["timer"] {
+  /** 判定丢锁:停心跳、移出持锁表、留痕一次(此后不再有心跳,所以只有这一条)。 */
+  function dropLock(projectKey: string, mine: HeldLock, cause: string): void {
+    if (held.get(projectKey) !== mine) return;
+    clearInterval(mine.timer);
+    held.delete(projectKey);
+    console.warn(
+      `[storage-write-lock] 项目写锁失守(project=${projectKey.slice(0, 8)}, 实例=${mine.id.slice(0, 8)}):${cause};` +
+      "本实例不再自认持锁,下次写入重新取锁,遇他人新鲜锁将拒写",
+    );
+  }
+
+  /**
+   * 持锁期间刷新一次锁文件(心跳与 ensure 超窗补刷共用)。
+   * 返回 true=仍持锁;false=已判定丢锁(停心跳、留痕一次)或该持锁已被释放。
+   */
+  async function refreshHeld(projectKey: string, mine: HeldLock, bridge: StorageLockBridge): Promise<boolean> {
+    if (held.get(projectKey) !== mine) return false;
+    const issuedAt = now();
+    const written = await writeLockFile(bridge, mine.id, projectKey);
+    if (held.get(projectKey) !== mine) return false;
+    if (written) {
+      mine.lastBeat = issuedAt;
+      return true;
+    }
+    // 刷新失败:距最后一次成功刷新已达到陈旧阈值=锁已可被接管,本实例不可能还持有
+    if (now() - mine.lastBeat >= staleMs) {
+      dropLock(projectKey, mine, `锁文件已 ${Math.round((now() - mine.lastBeat) / 1000)} 秒未能刷新`);
+      return false;
+    }
+    return true;
+  }
+
+  function startHeartbeat(projectKey: string, bridge: StorageLockBridge): HeldLock["timer"] {
     // 全局 setInterval(测试桥会整体替换 window 为裸对象,window.* 不可靠)
     const timer = setInterval(() => {
-      void writeLockFile(bridge, id, projectId);
+      // 触发时现查持锁表:已释放或已判丢锁的条目不再刷新
+      const mine = held.get(projectKey);
+      if (mine) void refreshHeld(projectKey, mine, bridge);
     }, beatMs);
     return timer;
   }
@@ -145,12 +182,11 @@ export function createStorageWriteLock(
       if (!bridge) return { ok: true, reason: "no-bridge(fail-open)" };
       const mine = held.get(projectKey);
       if (mine) {
-        // 已持:超过一个心跳窗未刷则补刷(定时器之外的兜底)
-        if (now() - mine.lastBeat >= beatMs) {
-          await writeLockFile(bridge, mine.id, projectKey);
-          mine.lastBeat = now();
-        }
-        return { ok: true };
+        // 已持:超过一个心跳窗未刷则补刷(定时器之外的兜底);窗内直接放行
+        if (now() - mine.lastBeat < beatMs) return { ok: true };
+        const stillHeld = await refreshHeld(projectKey, mine, bridge);
+        if (stillHeld || held.has(projectKey)) return { ok: true };
+        // 已判丢锁:按未持有重新取锁(他人新鲜锁在位则拒写)
       }
       const existing = await readLockFile(bridge, projectKey);
       const foreign =
@@ -168,7 +204,7 @@ export function createStorageWriteLock(
       if (!(await writeLockFile(bridge, id, projectKey))) {
         return { ok: false, reason: "锁文件写入失败(桥异常);拒写" };
       }
-      const timer = startHeartbeat(id, bridge, projectKey);
+      const timer = startHeartbeat(projectKey, bridge);
       held.set(projectKey, { id, timer, lastBeat: now() });
       ensureUnloadRelease(bridge);
       return { ok: true };

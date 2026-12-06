@@ -137,3 +137,125 @@ describe("释放与降级", () => {
     await lock.release("proj-a");
   });
 });
+
+describe("心跳失败与丢锁判定(M1)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** 可关写的桥:writable=false 时写锁文件一律抛错(模拟桥或磁盘故障),读照常。 */
+  function makeFlakyBridge() {
+    const { files, bridge } = makeBridge();
+    let writable = true;
+    const flaky: StorageLockBridge = {
+      readText: bridge.readText,
+      writeBinary: async (payload: { projectId: string; relativePath: string; bytes: Uint8Array }) => {
+        if (!writable) throw new Error("bridge down");
+        return bridge.writeBinary(payload);
+      },
+      deleteFile: bridge.deleteFile,
+    };
+    return { files, bridge: flaky, setWritable: (value: boolean) => { writable = value; } };
+  }
+
+  /** 判定丢锁时留的痕(前缀 [storage-write-lock]);其余 console.warn 不算。 */
+  function lossWarnings(warn: { mock: { calls: unknown[][] } }) {
+    return warn.mock.calls.filter(([message]) => String(message).includes("[storage-write-lock]"));
+  }
+
+  it("心跳连续失败跨过陈旧阈值→判定丢锁并留痕一次;此后他人新鲜锁在位时拒写且不覆盖对方锁", async () => {
+    vi.useFakeTimers();
+    const { files, bridge, setWritable } = makeFlakyBridge();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const lock = createStorageWriteLock(() => bridge, { now, beatMs: 5000, staleMs: 15_000 });
+    await lock.ensure("proj-a"); // t0:取锁成功
+    setWritable(false);
+    for (const step of [5_000, 5_000, 5_000]) {
+      // t0+5、+10 失败但未到阈值,仍持锁;t0+15 失败且距最后一次成功刷新已达阈值
+      clock += step;
+      await vi.advanceTimersByTimeAsync(step);
+    }
+    // 锁文件停在 t0,此时已陈旧,被别的实例接管
+    files.set("store/.storage-write-lock.json", JSON.stringify({ id: "other-instance", ts: now() }));
+
+    const verdict = await lock.ensure("proj-a");
+
+    expect(verdict.ok).toBe(false);
+    expect(verdict.reason).toContain("other-in");
+    expect(lockContent(files)?.id).toBe("other-instance");
+    expect(lossWarnings(warn)).toHaveLength(1);
+  });
+
+  it("补刷失败不更新「上次刷新时间」:下一个心跳窗仍会补刷", async () => {
+    const { files, bridge, setWritable } = makeFlakyBridge();
+    const lock = createStorageWriteLock(() => bridge, { now, beatMs: 5000, staleMs: 15_000 });
+    await lock.ensure("proj-a"); // t0
+    const ts0 = lockContent(files)?.ts;
+    setWritable(false);
+    clock += 6_000; // t0+6:超窗补刷失败;未到陈旧阈值,仍持锁
+    expect((await lock.ensure("proj-a")).ok).toBe(true);
+    expect(lockContent(files)?.ts).toBe(ts0);
+    setWritable(true);
+    clock += 1_000; // t0+7:距最后一次成功刷新已 7s,应再次补刷并成功
+    expect((await lock.ensure("proj-a")).ok).toBe(true);
+    expect(lockContent(files)?.ts).toBe(now());
+    await lock.release("proj-a");
+  });
+
+  it("ensure 里跨过陈旧阈值且刷新仍失败→丢锁并改走取锁;桥仍坏则拒写,桥恢复后重新取锁", async () => {
+    const { files, bridge, setWritable } = makeFlakyBridge();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const lock = createStorageWriteLock(() => bridge, { now, beatMs: 5000, staleMs: 15_000 });
+    await lock.ensure("proj-a"); // t0
+    const firstId = lockContent(files)?.id;
+    setWritable(false);
+    clock += 16_000; // 心跳没跑(定时器被节流),只在 ensure 里发现已超阈值
+
+    const stale = await lock.ensure("proj-a");
+    expect(stale.ok).toBe(false);
+    expect(stale.reason).toContain("写入失败");
+    expect(lossWarnings(warn)).toHaveLength(1);
+
+    setWritable(true);
+    clock += 1_000;
+    expect((await lock.ensure("proj-a")).ok).toBe(true);
+    expect(lockContent(files)?.id).not.toBe(firstId); // 重新取锁=新编号
+    await lock.release("proj-a");
+  });
+
+  it("守卫:心跳成功即续期、仍持锁,且不留痕", async () => {
+    vi.useFakeTimers();
+    const { files, bridge } = makeBridge();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const lock = createStorageWriteLock(() => bridge, { now, beatMs: 5000, staleMs: 15_000 });
+    await lock.ensure("proj-a");
+    const id = lockContent(files)?.id;
+    const ts0 = lockContent(files)?.ts;
+    clock += 5_000;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(lockContent(files)).toEqual({ id, ts: now() });
+    expect(lockContent(files)?.ts).toBeGreaterThan(ts0!);
+    expect(lossWarnings(warn)).toHaveLength(0);
+    expect((await lock.ensure("proj-a")).ok).toBe(true);
+    await lock.release("proj-a");
+  });
+
+  it("守卫:心跳窗内的 ensure 走快路径,不读也不写锁文件", async () => {
+    const { bridge } = makeBridge();
+    const reads: string[] = [];
+    const writes: string[] = [];
+    const counting: StorageLockBridge = {
+      readText: async (payload) => { reads.push(payload.relativePath); return bridge.readText(payload); },
+      writeBinary: async (payload) => { writes.push(payload.relativePath); return bridge.writeBinary(payload); },
+      deleteFile: bridge.deleteFile,
+    };
+    const lock = createStorageWriteLock(() => counting, { now, beatMs: 5000, staleMs: 15_000 });
+    await lock.ensure("proj-a");
+    reads.length = 0;
+    writes.length = 0;
+    clock += 1_000;
+    expect((await lock.ensure("proj-a")).ok).toBe(true);
+    expect({ reads: reads.length, writes: writes.length }).toEqual({ reads: 0, writes: 0 });
+    await lock.release("proj-a");
+  });
+});
