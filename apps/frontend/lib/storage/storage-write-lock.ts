@@ -15,6 +15,9 @@
  * - 心跳:持有后 setInterval(beatMs) 刷 ts;空闲 App 也不会让锁假死被他人接管。
  *   刷新成功才记「上次刷新时间」;距最后一次成功刷新达到 staleMs 仍失败=锁已可被他人
  *   接管,本实例判定丢锁(停心跳、不再自认持锁、留痕一次),下次写入重新取锁。
+ *   刷新与补刷动笔前先读锁文件:读到他人新鲜锁=已被接管(如本窗口被后台节流、心跳迟到),
+ *   同样判定丢锁,且不覆盖对方的锁。这只缩小、不消除覆盖窗:读失败按缺席处理,读写之间、
+ *   以及释放之后才落地的在途写入,仍可能盖掉别人的锁。
  * - 释放:window beforeunload 尽力 deleteText(善退即删,重开零等待);硬杀/
  *   崩溃由 staleMs 兜底(重开最坏等 staleMs 拒写窗)。
  * - 桥缺席(单测/无桥环境)=不启用锁(fail-open 存旧行为):锁是并行互斥保险,
@@ -119,12 +122,26 @@ export function createStorageWriteLock(
     );
   }
 
+  /** 他人新鲜锁在位(非我方编号、未释放、未过陈旧阈值)=锁已被接管。 */
+  function takenOver(existing: LockFileShape | null, mine: HeldLock): boolean {
+    return Boolean(existing && typeof existing.id === "string" && existing.id.length > 0 && existing.id !== mine.id
+      && typeof existing.ts === "number" && existing.ts > 0 && now() - existing.ts < staleMs);
+  }
+
   /**
    * 持锁期间刷新一次锁文件(心跳与 ensure 超窗补刷共用)。
    * 返回 true=仍持锁;false=已判定丢锁(停心跳、留痕一次)或该持锁已被释放。
    */
   async function refreshHeld(projectKey: string, mine: HeldLock, bridge: StorageLockBridge): Promise<boolean> {
     if (held.get(projectKey) !== mine) return false;
+    // 动笔之前先读:锁陈旧期间可能已被别的实例接管,迟到的刷新不得把对方的新锁盖掉。
+    // 读失败与文件缺席分不开,按「不是他人新鲜锁」处理,写若也失败再按失败计时。
+    const existing = await readLockFile(bridge, projectKey);
+    if (held.get(projectKey) !== mine) return false;
+    if (takenOver(existing, mine)) {
+      dropLock(projectKey, mine, `锁已被实例 ${String(existing?.id).slice(0, 8)}… 接管`);
+      return false;
+    }
     const issuedAt = now();
     const written = await writeLockFile(bridge, mine.id, projectKey);
     if (held.get(projectKey) !== mine) return false;

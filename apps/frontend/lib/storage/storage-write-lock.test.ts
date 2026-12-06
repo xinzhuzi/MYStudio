@@ -223,6 +223,38 @@ describe("心跳失败与丢锁判定(M1)", () => {
     await lock.release("proj-a");
   });
 
+  it("心跳迟到时发现锁已被他人接管→不覆盖对方锁文件,自停并留痕一次", async () => {
+    vi.useFakeTimers();
+    const { files, bridge } = makeBridge();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const lock = createStorageWriteLock(() => bridge, { now, beatMs: 5000, staleMs: 15_000 });
+    await lock.ensure("proj-a"); // t0
+    clock += 16_000; // 定时器被节流,心跳没跑;锁文件已陈旧
+    const otherTs = now();
+    files.set("store/.storage-write-lock.json", JSON.stringify({ id: "other-instance", ts: otherTs })); // 别的实例接管
+    await vi.advanceTimersByTimeAsync(5_000); // 迟到的心跳醒来
+
+    expect(lockContent(files)).toEqual({ id: "other-instance", ts: otherTs });
+    expect(lossWarnings(warn)).toHaveLength(1);
+  });
+
+  it("锁被他人接管后 ensure 不再自认持锁:拒写且不覆盖对方锁文件", async () => {
+    const { files, bridge } = makeBridge();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const lock = createStorageWriteLock(() => bridge, { now, beatMs: 5000, staleMs: 15_000 });
+    await lock.ensure("proj-a"); // t0
+    clock += 16_000;
+    const otherTs = now();
+    files.set("store/.storage-write-lock.json", JSON.stringify({ id: "other-instance", ts: otherTs }));
+
+    const verdict = await lock.ensure("proj-a");
+
+    expect(verdict.ok).toBe(false);
+    expect(verdict.reason).toContain("other-in");
+    expect(lockContent(files)).toEqual({ id: "other-instance", ts: otherTs });
+    expect(lossWarnings(warn)).toHaveLength(1);
+  });
+
   it("守卫:心跳成功即续期、仍持锁,且不留痕", async () => {
     vi.useFakeTimers();
     const { files, bridge } = makeBridge();
@@ -257,5 +289,39 @@ describe("心跳失败与丢锁判定(M1)", () => {
     expect((await lock.ensure("proj-a")).ok).toBe(true);
     expect({ reads: reads.length, writes: writes.length }).toEqual({ reads: 0, writes: 0 });
     await lock.release("proj-a");
+  });
+
+  it("守卫:刷新还在等读取时被释放→读取返回后不再写锁文件,也不留丢锁日志", async () => {
+    vi.useFakeTimers();
+    const { files, bridge } = makeBridge();
+    let holdNextRead = false;
+    let releaseRead!: () => void;
+    let started!: () => void;
+    const readingStarted = new Promise<void>((resolve) => { started = resolve; });
+    const slow: StorageLockBridge = {
+      readText: async (payload) => {
+        if (holdNextRead) {
+          started();
+          await new Promise<void>((resolve) => { releaseRead = resolve; });
+        }
+        return bridge.readText(payload);
+      },
+      writeBinary: bridge.writeBinary,
+      deleteFile: bridge.deleteFile,
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const lock = createStorageWriteLock(() => slow, { now, beatMs: 5000, staleMs: 15_000 });
+    await lock.ensure("proj-a");
+    holdNextRead = true;
+    clock += 5_000;
+    void vi.advanceTimersByTimeAsync(5_000); // 心跳触发,卡在读取上
+    await readingStarted;
+
+    await lock.release("proj-a"); // 释放:清定时器、移出持锁表、删锁文件
+    releaseRead();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(lockContent(files)).toBeNull();
+    expect(lossWarnings(warn)).toHaveLength(0);
   });
 });
