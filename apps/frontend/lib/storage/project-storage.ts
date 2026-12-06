@@ -149,15 +149,54 @@ export function createProjectScopedStorage(storeName: string): StateStorage {
 
 // ==================== Studio Workflow Sharded Storage ====================
 
-/** manifest 里的磁盘文件名（含 .json）→ fileStorage 虚拟键（IPC 层会再补 .json）。 */
+type SplitTouchedFile = { key: string; before: string | null };
 
+/**
+ * split 保存中断后的还原:逆序把动过的文件放回写之前的样子(原先有文件的按读取时留下的
+ * 原文写回,原先没有的移除)。逐个尝试,某个还原失败不影响其余;返回未能还原的键,由调用方
+ * 汇总成失败提示。还原失败只记录、不向上抛,原错误由调用方照旧抛出。
+ * 字节口径:主进程每次落盘都过 normalizeStoredJson 重排,所以盘上已是规范格式的文件逐字节
+ * 相同;旧格式文件内容相同、字节变成规范格式(与它被成功保存一次的结果一致)。
+ */
+async function restoreSplitFiles(
+  touched: readonly SplitTouchedFile[],
+  disk: Map<string, string | null>,
+  storeName: string,
+  error: unknown,
+): Promise<string[]> {
+  const unrestored: string[] = [];
+  for (const { key, before } of [...touched].reverse()) {
+    // 无论这次还原成没成,该文件的还原基准都回到写之前:之后再中断仍朝这个方向还原
+    disk.set(key, before);
+    try {
+      if (before === null) await fileStorage.removeItem(key);
+      else await fileStorage.setItem(key, before);
+    } catch {
+      unrestored.push(key);
+    }
+  }
+  console.error(
+    `[ProjectStorage] split ${storeName} 保存中断,已还原 ${touched.length - unrestored.length}/${touched.length} 个文件` +
+    (unrestored.length > 0 ? `,未能还原:${unrestored.join(", ")}` : '') + `:${String(error)}`,
+  );
+  return unrestored;
+}
+
+/** manifest 里的磁盘文件名（含 .json）→ fileStorage 虚拟键（IPC 层会再补 .json）。 */
 export function createSplitStorage<T = unknown>(
   storeName: string,
   splitFn: SplitFn<T>,
   mergeFn: MergeFn<T>,
   sharingKey?: 'shareCharacters' | 'shareScenes' | 'shareMedia',
 ): StateStorage {
-  type Scope = { pid: string; mode: string; projects: Map<string, T | null>; shared: boolean; sharedBase: T | null };
+  /**
+   * disk:读取时各文件的原始字节(没有文件=null),键=fileStorage 键。
+   * 写循环只写这里登记过的键,保存中断时据此还原。
+   */
+  type Scope = {
+    pid: string; mode: string; projects: Map<string, T | null>; shared: boolean; sharedBase: T | null;
+    disk: Map<string, string | null>;
+  };
   let scope: Scope | null = null;
   let generation = 0;
   let readInFlight: { name: string; pid: string; mode: string; promise: Promise<string | null> } | null = null;
@@ -194,9 +233,10 @@ export function createSplitStorage<T = unknown>(
       const epoch = ++generation;
       scope = null;
       const promise = (async () => {
-        const loaded: Scope = { pid, mode: currentMode, projects: new Map(), shared: false, sharedBase: null };
+        const loaded: Scope = { pid, mode: currentMode, projects: new Map(), shared: false, sharedBase: null, disk: new Map() };
         try {
           const raw = await fileStorage.getItem(`_p/${pid}/${storeName}`);
+          loaded.disk.set(`_p/${pid}/${storeName}`, raw);
           let current: T | null = null;
           let legacyState: T | null = null;
           let version = 0;
@@ -219,6 +259,7 @@ export function createSplitStorage<T = unknown>(
               if (otherPid === pid) continue;
               try {
                 const otherRaw = await fileStorage.getItem(`_p/${otherPid}/${storeName}`);
+                loaded.disk.set(`_p/${otherPid}/${storeName}`, otherRaw);
                 const other = otherRaw === null ? (legacyState === null ? null : splitFn(legacyState, otherPid).projectData) : decode(otherRaw).state;
                 loaded.projects.set(otherPid, other);
                 clearPersistenceFailure(`split-read:${storeName}:${otherPid}`);
@@ -231,6 +272,7 @@ export function createSplitStorage<T = unknown>(
           if (currentMode !== 'own') {
             try {
               const sharedRaw = await fileStorage.getItem(`_shared/${storeName}`);
+              loaded.disk.set(`_shared/${storeName}`, sharedRaw);
               const shared = sharedRaw === null ? loaded.sharedBase : decode(sharedRaw).state;
               loaded.sharedBase = shared; loaded.shared = true;
               clearPersistenceFailure(`split-read:${storeName}:shared`);
@@ -279,18 +321,38 @@ export function createSplitStorage<T = unknown>(
             throw new Error(`资源保存期间范围已变化，已停止后续写入：${storeName}`);
           }
         };
-        for (const [projectId, previous] of captured.projects) {
-          assertScope();
-          if (!getAllProjectIds().includes(projectId) && projectId !== pid) continue;
-          const { projectData } = splitFn(state, projectId);
-          const data = projectId === pid ? projectData : preserveMetadata(projectData, previous);
-          await fileStorage.setItem(`_p/${projectId}/${storeName}`, JSON.stringify({ state: data, version }));
+        // 一轮没写完(某个目标写失败,或范围中断)就把动过的文件还原成写之前的样子,不留
+        // 「前面几个项目已是新、后面还是旧」。先登记再写:落了盘之后才报错的那次也在还原之列。
+        const touched: SplitTouchedFile[] = [];
+        const saveFile = async (key: string, content: string): Promise<void> => {
+          touched.push({ key, before: captured.disk.get(key) ?? null });
+          await fileStorage.setItem(key, content);
+          captured.disk.set(key, content);
+        };
+        try {
+          for (const [projectId, previous] of captured.projects) {
+            assertScope();
+            if (!getAllProjectIds().includes(projectId) && projectId !== pid) continue;
+            const { projectData } = splitFn(state, projectId);
+            const data = projectId === pid ? projectData : preserveMetadata(projectData, previous);
+            await saveFile(`_p/${projectId}/${storeName}`, JSON.stringify({ state: data, version }));
+          }
+          if (captured.shared) {
+            assertScope();
+            const { sharedData } = splitFn(state, pid);
+            await saveFile(`_shared/${storeName}`, JSON.stringify({ state: preserveMetadata(sharedData, captured.sharedBase), version }));
+          }
+        } catch (error) {
+          const unrestored = await restoreSplitFiles(touched, captured.disk, storeName, error);
+          if (unrestored.length > 0) {
+            reportPersistenceFailure({
+              key: `split-rollback:${storeName}`, operation: 'write',
+              message: `资源保存中断，且以下文件未能还原，可能停在半新状态：${unrestored.join('、')}`,
+            });
+          }
+          throw error;
         }
-        if (captured.shared) {
-          assertScope();
-          const { sharedData } = splitFn(state, pid);
-          await fileStorage.setItem(`_shared/${storeName}`, JSON.stringify({ state: preserveMetadata(sharedData, captured.sharedBase), version }));
-        }
+        clearPersistenceFailure(`split-rollback:${storeName}`);
       });
     },
     removeItem: async (name: string): Promise<void> => {

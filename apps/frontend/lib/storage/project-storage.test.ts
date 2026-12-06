@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StateStorage } from "zustand/middleware";
 import { fileStorage } from "./indexed-db-storage";
+import { clearPersistenceFailure, getPersistenceFailures } from "./persistence-status";
+import { normalizeStoredJson } from "../../electron/storage/pretty-json";
 import {
   createProjectScopedStorage as facadeCreateProjectScopedStorage,
   createSplitStorage as facadeCreateSplitStorage,
@@ -504,4 +506,193 @@ it('stops later target writes when project changes during an awaited save', asyn
   await expect(pending).rejects.toThrow('范围');
   expect(fileStorage.setItem).toHaveBeenCalledTimes(1);
   expect(storageMocks.values.get('_shared/characters')).toBe(shared);
+});
+
+describe('split 保存中断后按原内容还原(M2)', () => {
+  const p1Key = '_p/p1/characters';
+  const p2Key = '_p/p2/characters';
+  const sharedKey = '_shared/characters';
+  const rollbackKey = 'split-rollback:characters';
+  // 夹具取生产盘上形态(主进程每次落盘都过 normalizeStoredJson),三个文件键序各不相同,
+  // p1 另带一个未知顶层字段:还原必须拿读取时留下的原文,不能靠把解码后的状态重新序列化
+  const p1Raw = normalizeStoredJson('{"version":5,"state":{"items":[{"id":"p1-old","projectId":"p1"}],"currentFolderId":"p1"},"note":"未知顶层字段,还原后须仍在"}');
+  const p2Raw = normalizeStoredJson('{"version":9,"state":{"items":[{"id":"p2-old","projectId":"p2"}],"currentFolderId":"p2"}}');
+  const sharedRaw = normalizeStoredJson('{"state":{"items":[{"id":"shared-old"}]},"version":4}');
+
+  beforeEach(() => {
+    // 替身接生产写链同一个真实的格式化函数(file-storage-ipc.ts 落盘前过 normalizeStoredJson),
+    // 否则「按原字节还原」只在替身层成立
+    vi.mocked(fileStorage.setItem).mockImplementation(async (key: string, value: string) => {
+      storageMocks.values.set(key, normalizeStoredJson(value));
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    // vi.clearAllMocks 不清没用完的一次性替身:复位回文件顶部的基础实现
+    vi.mocked(fileStorage.setItem).mockReset();
+    vi.mocked(fileStorage.setItem).mockImplementation(async (key: string, value: string) => {
+      storageMocks.values.set(key, value);
+    });
+    clearPersistenceFailure(rollbackKey);
+    clearPersistenceFailure('split:characters');
+  });
+
+  function seed(files: { p1?: string; p2?: string; shared?: string }) {
+    for (const [key, raw] of [[p1Key, files.p1], [p2Key, files.p2], [sharedKey, files.shared]] as const) {
+      if (raw !== undefined) storageMocks.values.set(key, raw);
+    }
+  }
+
+  /** 读一次,在结果里加一条属于 p1 的条目,作为要保存的新值。 */
+  async function loadWithNewP1Item(storage: StateStorage) {
+    const loaded = JSON.parse((await storage.getItem('mystudio-character-library'))!);
+    loaded.state.items.push({ id: 'p1-new', projectId: 'p1' });
+    return JSON.stringify(loaded);
+  }
+
+  /** 第 1 个项目写成;第 2 个项目落盘之后才报错。 */
+  function failSecondProjectWrite() {
+    vi.mocked(fileStorage.setItem)
+      .mockImplementationOnce(async (key, next) => { storageMocks.values.set(key, normalizeStoredJson(next)); })
+      .mockImplementationOnce(async (key, next) => {
+        storageMocks.values.set(key, normalizeStoredJson(next));
+        throw new Error('disk full');
+      });
+  }
+
+  it('第 2 个项目写失败→已写的项目按写前原字节还原,共享文件未被写', async () => {
+    seed({ p1: p1Raw, p2: p2Raw, shared: sharedRaw });
+    const storage = scopeStorage();
+    const value = await loadWithNewP1Item(storage);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    failSecondProjectWrite();
+
+    await expect(storage.setItem('mystudio-character-library', value)).rejects.toThrow('disk full');
+
+    expect(storageMocks.values.get(p1Key)).toBe(p1Raw);
+    expect(storageMocks.values.get(p2Key)).toBe(p2Raw);
+    expect(storageMocks.values.get(sharedKey)).toBe(sharedRaw);
+    expect(vi.mocked(fileStorage.setItem).mock.calls.some(([key]) => key === sharedKey)).toBe(false);
+    // 中断本身留一行日志(原因、还原了几个);全部还原成功则不进失败提示
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('已还原 2/2'));
+  });
+
+  it('原先没有的文件在还原时被移除', async () => {
+    seed({ p2: p2Raw, shared: sharedRaw });
+    const storage = scopeStorage();
+    const value = await loadWithNewP1Item(storage);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    failSecondProjectWrite();
+
+    await expect(storage.setItem('mystudio-character-library', value)).rejects.toThrow('disk full');
+
+    expect(storageMocks.values.has(p1Key)).toBe(false);
+    expect(fileStorage.removeItem).toHaveBeenCalledWith(p1Key);
+    expect(storageMocks.values.get(p2Key)).toBe(p2Raw);
+  });
+
+  it('写的过程中切项目→已写的项目同样按原字节还原', async () => {
+    seed({ p1: p1Raw, p2: p2Raw, shared: sharedRaw });
+    const storage = scopeStorage();
+    const value = await loadWithNewP1Item(storage);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let release!: () => void;
+    vi.mocked(fileStorage.setItem).mockImplementationOnce(async (key, next) => {
+      await new Promise<void>((resolve) => { release = resolve; });
+      storageMocks.values.set(key, normalizeStoredJson(next));
+    });
+    const pending = storage.setItem('mystudio-character-library', value);
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    storageMocks.projectState.activeProjectId = 'p2';
+    release();
+
+    await expect(pending).rejects.toThrow('范围');
+
+    expect(storageMocks.values.get(p1Key)).toBe(p1Raw);
+    expect(storageMocks.values.get(p2Key)).toBe(p2Raw);
+    expect(storageMocks.values.get(sharedKey)).toBe(sharedRaw);
+  });
+
+  it('旧格式(未排版)的文件:还原后内容相同,字节变成规范格式——主进程每次落盘都会重排', async () => {
+    const legacyP1 = JSON.stringify({ version: 5, state: { items: [{ id: 'p1-old', projectId: 'p1' }], currentFolderId: 'p1' } });
+    seed({ p1: legacyP1, p2: p2Raw, shared: sharedRaw });
+    const storage = scopeStorage();
+    const value = await loadWithNewP1Item(storage);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    failSecondProjectWrite();
+
+    await expect(storage.setItem('mystudio-character-library', value)).rejects.toThrow('disk full');
+
+    const restored = storageMocks.values.get(p1Key)!;
+    expect(JSON.parse(restored)).toEqual(JSON.parse(legacyP1));
+    expect(restored).toBe(normalizeStoredJson(legacyP1));
+    expect(restored).not.toBe(legacyP1);
+  });
+
+  it('同一读取周期内:前一次保存成功、后一次失败→还原到前一次成功后的内容,不退回更早的样子', async () => {
+    seed({ p1: p1Raw, p2: p2Raw, shared: sharedRaw });
+    const storage = scopeStorage();
+    const first = await loadWithNewP1Item(storage);
+    await expect(storage.setItem('mystudio-character-library', first)).resolves.toBeUndefined();
+    const afterFirst = { p1: storageMocks.values.get(p1Key), p2: storageMocks.values.get(p2Key) };
+    expect(afterFirst.p1).not.toBe(p1Raw);
+    const second = JSON.parse(first);
+    second.state.items.push({ id: 'p1-newer', projectId: 'p1' });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    failSecondProjectWrite();
+
+    await expect(storage.setItem('mystudio-character-library', JSON.stringify(second))).rejects.toThrow('disk full');
+
+    expect(storageMocks.values.get(p1Key)).toBe(afterFirst.p1);
+    expect(storageMocks.values.get(p2Key)).toBe(afterFirst.p2);
+  });
+
+  it('还原写自身失败→出现「未能还原」提示,原错误照旧抛出,其余文件照常还原', async () => {
+    seed({ p1: p1Raw, p2: p2Raw, shared: sharedRaw });
+    const storage = scopeStorage();
+    const value = await loadWithNewP1Item(storage);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    failSecondProjectWrite();
+    vi.mocked(fileStorage.setItem).mockImplementationOnce(async () => { throw new Error('restore failed'); }); // 逆序第一个还原目标=p2
+
+    await expect(storage.setItem('mystudio-character-library', value)).rejects.toThrow('disk full');
+
+    expect(storageMocks.values.get(p1Key)).toBe(p1Raw);
+    expect(storageMocks.values.get(p2Key)).not.toBe(p2Raw);
+    const rollback = getPersistenceFailures().find((failure) => failure.key === rollbackKey);
+    expect(rollback?.message).toContain('未能还原');
+    expect(rollback?.message).toContain(p2Key);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('未能还原'));
+  });
+
+  it('其后一次保存成功→「未能还原」提示清除', async () => {
+    seed({ p1: p1Raw, p2: p2Raw, shared: sharedRaw });
+    const storage = scopeStorage();
+    const value = await loadWithNewP1Item(storage);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    failSecondProjectWrite();
+    vi.mocked(fileStorage.setItem).mockImplementationOnce(async () => { throw new Error('restore failed'); });
+    await expect(storage.setItem('mystudio-character-library', value)).rejects.toThrow('disk full');
+    expect(getPersistenceFailures().some((failure) => failure.key === rollbackKey)).toBe(true);
+
+    await expect(storage.setItem('mystudio-character-library', value)).resolves.toBeUndefined();
+
+    expect(getPersistenceFailures().some((failure) => failure.key === rollbackKey)).toBe(false);
+  });
+
+  it('守卫:正常保存只有正向写——不触发还原,也没有还原失败提示', async () => {
+    seed({ p1: p1Raw, p2: p2Raw, shared: sharedRaw });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const storage = scopeStorage();
+    const value = await loadWithNewP1Item(storage);
+
+    await expect(storage.setItem('mystudio-character-library', value)).resolves.toBeUndefined();
+
+    expect(vi.mocked(fileStorage.setItem).mock.calls.map(([key]) => key)).toEqual([p1Key, p2Key, sharedKey]);
+    expect(fileStorage.removeItem).not.toHaveBeenCalled();
+    expect(getPersistenceFailures().some((failure) => failure.key === rollbackKey)).toBe(false);
+    expect(error).not.toHaveBeenCalled();
+  });
 });
