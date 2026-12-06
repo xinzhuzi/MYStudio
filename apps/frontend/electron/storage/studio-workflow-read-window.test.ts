@@ -1,10 +1,16 @@
 // @vitest-environment node
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
-import { readStudioWorkflowWindow } from "./studio-workflow-read-window";
+import {
+  captureStudioWorkflowWindow,
+  createStudioWorkflowDirectoryListings,
+  probeStudioWorkflowReadPath,
+  readStudioWorkflowWindow,
+} from "./studio-workflow-read-window";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -240,5 +246,318 @@ describe("main complete sampled workflow window", () => {
     });
     expect(() => readStudioWorkflowWindow(f.request, f.allLocations)).toThrow(/changed/);
     expect(changed).toBe(true);
+  });
+});
+
+/** A multi-chapter SHARDED store: every chapter owns shards under `chapters/<id>/`, plus project-level shards. */
+function windowedStore(chapters: number) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-window-remembered-")));
+  const id = (index: number) => `chapter-${String(index).padStart(3, "0")}`;
+  const state = {
+    sourceBible: { title: "core" },
+    activeChapterId: id(3),
+    novelChapters: Array.from({ length: chapters }, (_, position) => {
+      const index = position + 1;
+      return { id: id(index), index, title: `第${index}章`, sourceText: `正文 ${index}:带非 ASCII 字符 "引号" 与反斜杠 \\。` };
+    }),
+    storyboards: Array.from({ length: chapters }, (_, position) => ({ id: `s-${position + 1}`, episodeId: id(position + 1), prompt: `镜 ${position + 1}` })),
+    agentWorkData: [{ id: "w-2", episodeId: id(2), content: "上一章的工作" }, { id: "w-0", content: "无章归属" }],
+    materials: [{ id: "global" }],
+  };
+  const plan = planStudioWorkflowShards(JSON.stringify({ state, version: 7 }), { emitChapterIndex: true });
+  const store = path.join(root, "store", "studio-workflow");
+  for (const file of plan.files) {
+    fs.mkdirSync(path.dirname(path.join(store, file.name)), { recursive: true });
+    fs.writeFileSync(path.join(store, file.name), file.content);
+  }
+  fs.writeFileSync(path.join(store, "manifest.json"), JSON.stringify(plan.manifest));
+  fs.mkdirSync(path.join(root, "novel", "chapters"), { recursive: true });
+  fs.writeFileSync(path.join(root, "novel", "chapters", "chapter-003.md"), "# 第3章\r\n\r\n> 源ID：source3\r\n\r\n正文 3。\r\n");
+  return { root, allLocations: () => ({ project: root }), store, plan, request: { projectId: "project", readId: "window-read" },
+    chapterShards: plan.manifest.shards.filter((name) => name.startsWith("chapters/")) };
+}
+
+/** Pass-through spy on directory listings: which directories were listed, and how often. */
+function watchListings() {
+  const read = fs.readdirSync;
+  const listed: string[] = [];
+  vi.spyOn(fs, "readdirSync").mockImplementation(((target: fs.PathLike) => {
+    listed.push(String(target));
+    return read(target);
+  }) as unknown as typeof fs.readdirSync);
+  return { listed, of: (directory: string) => listed.filter((entry) => entry === directory).length };
+}
+
+/** macOS/Windows default volumes resolve a name regardless of case; only there can a differently-spelled name resolve at all. */
+function caseInsensitiveVolume(): boolean {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "studio-window-spelling-"));
+  try {
+    fs.writeFileSync(path.join(directory, "Spelling.json"), "{}");
+    return fs.existsSync(path.join(directory, "SPELLING.JSON"));
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+/**
+ * `fs.statfsSync(path).type`: APFS reports 26 on this Mac's system disk (measured 2026-12-06 on /, on
+ * /System/Volumes/Data, on the store's directory and on the temp volume); the exFAT volume mounted on the
+ * same Mac reports 24. Tests inject these rather than rely on the volume they happen to run on.
+ */
+const MEASURED_TYPE = 26;
+const UNMEASURED_TYPE = 24;
+
+/** Stands in for `fs.statfsSync`, which the window capture's own sections read the filesystem type through. */
+function reportFilesystemType(type: number) {
+  vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type })) as unknown as typeof fs.statfsSync);
+}
+function unreadableFilesystemType() {
+  vi.spyOn(fs, "statfsSync").mockImplementation((() => {
+    throw Object.assign(new Error("statfs unavailable"), { code: "EIO" });
+  }) as unknown as typeof fs.statfsSync);
+}
+
+describe("window capture with remembered directory listings", () => {
+  // A directory's listing is remembered only once the directory has been quiet for a while, and only on the
+  // one filesystem that was measured. A fixture's own directories are new, so moving the wall clock an hour
+  // ahead is what exercises remembering for them; on the real clock they are listed afresh, exactly as before.
+  const pastQuietWindow = () => vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+
+  it("returns the complete sampled window it returned before any listing was remembered", () => {
+    const f = windowedStore(6);
+    const capture = captureStudioWorkflowWindow(f.request, f.allLocations);
+    // Everything but the fingerprint is machine-independent bytes. This digest was produced by the
+    // implementation before directory listings were remembered (HEAD 07eb05bca).
+    const { fingerprint, ...stable } = capture.response;
+    expect(crypto.createHash("sha256").update(JSON.stringify(stable)).digest("hex"))
+      .toBe("75c9a20b770de4a116d98c87adb9bed91eab9aca81ad5d6b97e973a14c4a248c");
+    // The fingerprint stays sha256 of exactly these bytes: project, kind, every registered name with its
+    // raw content in manifest order, canonical.
+    const registered = [capture.snapshot!.manifest, ...capture.snapshot!.shards];
+    expect(fingerprint).toBe(crypto.createHash("sha256").update(JSON.stringify([
+      capture.project, capture.response.kind, registered.map((file) => [file.name, file.raw]), capture.response.canonical,
+    ])).digest("hex"));
+    // Registered identities: the manifest and every shard, in manifest order, each its own lstat identity.
+    expect(capture.registeredIdentities).toEqual(registered.map((file) => {
+      const stat = fs.lstatSync(path.join(f.store, file.name));
+      return `${stat.dev}:${stat.ino}`;
+    }));
+  });
+
+  it("returns byte for byte the same capture whether listings are remembered or every directory is listed afresh", () => {
+    const f = windowedStore(6);
+    const chapters = path.join(f.store, "chapters");
+    const listings = watchListings();
+    const realNow = Date.now();
+    // A wall clock earlier than every directory's own times (the fixture's and its ancestors') leaves
+    // nothing quiet: this capture lists every parent afresh on every probe, as before any listing was
+    // remembered (once per identity pass per shard).
+    vi.spyOn(Date, "now").mockReturnValue(0);
+    const listedAfresh = captureStudioWorkflowWindow(f.request, f.allLocations);
+    expect(listings.of(chapters)).toBe(2 * f.chapterShards.length);
+    vi.spyOn(Date, "now").mockReturnValue(realNow + 3_600_000);
+    reportFilesystemType(MEASURED_TYPE);
+    const remembered = captureStudioWorkflowWindow(f.request, f.allLocations);
+    expect(listings.of(chapters)).toBe(2 * f.chapterShards.length + 2);
+    // response, project, layout signature, snapshot bytes, registered identities and canonical file alike
+    expect(JSON.stringify(remembered)).toBe(JSON.stringify(listedAfresh));
+  });
+
+  it("lists each shard directory once per identity pass instead of once per registered shard", () => {
+    const f = windowedStore(12);
+    expect(f.chapterShards.length).toBeGreaterThan(12);
+    pastQuietWindow();
+    reportFilesystemType(MEASURED_TYPE);
+    const listings = watchListings();
+    const capture = captureStudioWorkflowWindow(f.request, f.allLocations);
+    expect(capture.registeredIdentities).toHaveLength(f.plan.manifest.shards.length + 1);
+    // Two identity passes: identities taken after the first snapshot, rechecked after the recompare.
+    expect(listings.of(path.join(f.store, "chapters"))).toBe(2);
+    for (const name of f.chapterShards) expect(listings.of(path.join(f.store, path.dirname(name)))).toBe(2);
+  });
+
+  it("on a filesystem that was not measured it lists every parent afresh on every probe and returns the same window", () => {
+    const f = windowedStore(6);
+    const chapters = path.join(f.store, "chapters");
+    const listings = watchListings();
+    pastQuietWindow();
+    reportFilesystemType(UNMEASURED_TYPE);
+    const unmeasured = captureStudioWorkflowWindow(f.request, f.allLocations);
+    expect(listings.of(chapters)).toBe(2 * f.chapterShards.length);
+    reportFilesystemType(MEASURED_TYPE);
+    const remembered = captureStudioWorkflowWindow(f.request, f.allLocations);
+    // The measured filesystem remembered within each pass: two more listings, not 2 × shards more.
+    expect(listings.of(chapters)).toBe(2 * f.chapterShards.length + 2);
+    expect(JSON.stringify(unmeasured)).toBe(JSON.stringify(remembered));
+  });
+
+  it("when the filesystem type cannot be read it lists every parent afresh on every probe and still returns the same window", () => {
+    const f = windowedStore(6);
+    const chapters = path.join(f.store, "chapters");
+    const listings = watchListings();
+    pastQuietWindow();
+    unreadableFilesystemType();
+    const unreadable = captureStudioWorkflowWindow(f.request, f.allLocations);
+    expect(listings.of(chapters)).toBe(2 * f.chapterShards.length);
+    reportFilesystemType(MEASURED_TYPE);
+    const remembered = captureStudioWorkflowWindow(f.request, f.allLocations);
+    expect(JSON.stringify(unreadable)).toBe(JSON.stringify(remembered));
+  });
+
+  it("still rejects a registered directory that exists on disk under another spelling", (ctx) => {
+    const f = windowedStore(4);
+    if (!caseInsensitiveVolume()) { ctx.skip(); return; }
+    fs.renameSync(path.join(f.store, "chapters"), path.join(f.store, "Chapters"));
+    pastQuietWindow();
+    expect(() => captureStudioWorkflowWindow(f.request, f.allLocations)).toThrow(/alias/);
+  });
+});
+
+describe("remembered directory listings last for one synchronous section of path probes", () => {
+  const pastQuietWindow = () => vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+
+  function section() {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-probe-listing-")));
+    const dir = path.join(root, "d");
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, "keep.json"), "{}");
+    return { dir, keep: path.join(dir, "keep.json"), listings: watchListings() };
+  }
+  const restated = (stat: fs.Stats, field: string) =>
+    Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { [field]: (stat as unknown as Record<string, number>)[field] + 1 });
+  // A section whose filesystem type reader answers with the measured type, whatever volume the test runs on.
+  const onMeasuredFilesystem = () => createStudioWorkflowDirectoryListings(() => MEASURED_TYPE);
+
+  it("lists the parent afresh on every probe when no section is given", () => {
+    const f = section(); pastQuietWindow();
+    probeStudioWorkflowReadPath(f.keep);
+    probeStudioWorkflowReadPath(f.keep);
+    expect(f.listings.of(f.dir)).toBe(2);
+  });
+
+  it("asks fs.statfsSync for the parent's filesystem type when a section is given no reader of its own", () => {
+    const f = section(); pastQuietWindow();
+    const statfs = vi.spyOn(fs, "statfsSync");
+    probeStudioWorkflowReadPath(f.keep, createStudioWorkflowDirectoryListings());
+    expect(statfs.mock.calls.map(([target]) => String(target))).toContain(f.dir);
+  });
+
+  it("on the measured filesystem itself a section given no reader remembers", (ctx) => {
+    const f = section();
+    // Means something only where the temp volume is the measured filesystem; elsewhere it is skipped, not faked.
+    if (fs.statfsSync(f.dir).type !== MEASURED_TYPE) { ctx.skip(); return; }
+    pastQuietWindow();
+    const listings = createStudioWorkflowDirectoryListings();
+    probeStudioWorkflowReadPath(f.keep, listings);
+    probeStudioWorkflowReadPath(f.keep, listings);
+    expect(f.listings.of(f.dir)).toBe(1);
+  });
+
+  it("lists the parent afresh on every probe when its filesystem reports another type", () => {
+    const f = section(); pastQuietWindow();
+    const listings = createStudioWorkflowDirectoryListings(() => UNMEASURED_TYPE);
+    const first = probeStudioWorkflowReadPath(f.keep, listings);
+    const second = probeStudioWorkflowReadPath(f.keep, listings);
+    expect(second?.ino).toBe(first?.ino);
+    expect(f.listings.of(f.dir)).toBe(2);
+  });
+
+  it.each([["undefined", undefined], ["NaN", Number.NaN]] as const)("lists the parent afresh on every probe when no type code can be had (%s)", (_label, code) => {
+    const f = section(); pastQuietWindow();
+    const listings = createStudioWorkflowDirectoryListings(() => code as number);
+    probeStudioWorkflowReadPath(f.keep, listings);
+    probeStudioWorkflowReadPath(f.keep, listings);
+    expect(f.listings.of(f.dir)).toBe(2);
+  });
+
+  it("lists the parent afresh on every probe when the filesystem type cannot be read, and still answers", () => {
+    const f = section(); pastQuietWindow();
+    const listings = createStudioWorkflowDirectoryListings(() => {
+      throw Object.assign(new Error("statfs unavailable"), { code: "EIO" });
+    });
+    const first = probeStudioWorkflowReadPath(f.keep, listings);
+    const second = probeStudioWorkflowReadPath(f.keep, listings);
+    expect(first?.isFile()).toBe(true);
+    expect(second?.ino).toBe(first?.ino);
+    expect(f.listings.of(f.dir)).toBe(2);
+  });
+
+  it("lists an unchanged parent once within a section, and a new section remembers nothing", () => {
+    const f = section(); pastQuietWindow();
+    const listings = onMeasuredFilesystem();
+    const first = probeStudioWorkflowReadPath(f.keep, listings);
+    const second = probeStudioWorkflowReadPath(f.keep, listings);
+    expect(second?.ino).toBe(first?.ino);
+    expect(f.listings.of(f.dir)).toBe(1);
+    probeStudioWorkflowReadPath(f.keep, onMeasuredFilesystem());
+    expect(f.listings.of(f.dir)).toBe(2);
+  });
+
+  it.each(["dev", "ino", "size", "mtimeMs", "ctimeMs"])("lists the parent again when its %s is not what it was", (field) => {
+    const f = section(); pastQuietWindow();
+    const listings = onMeasuredFilesystem();
+    probeStudioWorkflowReadPath(f.keep, listings);
+    expect(f.listings.of(f.dir)).toBe(1);
+    const lstat = fs.lstatSync;
+    // Nothing else changes on disk: the parent merely no longer answers with the remembered identity,
+    // as a replaced or modified directory would not.
+    vi.spyOn(fs, "lstatSync").mockImplementation((...args: Parameters<typeof fs.lstatSync>) =>
+      args[0] === f.dir ? restated(lstat(args[0]), field) : lstat(args[0]));
+    probeStudioWorkflowReadPath(f.keep, listings);
+    expect(f.listings.of(f.dir)).toBe(2);
+  });
+
+  it("takes the parent's identity at the moment of the listing check, not from the segment's earlier stat", () => {
+    const f = section(); pastQuietWindow();
+    const listings = onMeasuredFilesystem();
+    probeStudioWorkflowReadPath(f.keep, listings);
+    expect(f.listings.of(f.dir)).toBe(1);
+    const lstat = fs.lstatSync;
+    let stats = 0;
+    vi.spyOn(fs, "lstatSync").mockImplementation((...args: Parameters<typeof fs.lstatSync>) => {
+      const stat = lstat(args[0]);
+      // Within one probe the parent is stated twice: as the segment's parent, then for the listing check.
+      return args[0] === f.dir && ++stats === 2 ? restated(stat, "ctimeMs") : stat;
+    });
+    probeStudioWorkflowReadPath(f.keep, listings);
+    expect(stats).toBe(2);
+    expect(f.listings.of(f.dir)).toBe(2);
+  });
+
+  it("does not remember a parent changed inside the quiet window: it is listed afresh until its times are older", () => {
+    const f = section();
+    // Real clock: the directory was just created.
+    const listings = onMeasuredFilesystem();
+    probeStudioWorkflowReadPath(f.keep, listings);
+    probeStudioWorkflowReadPath(f.keep, listings);
+    expect(f.listings.of(f.dir)).toBe(2);
+    pastQuietWindow();
+    probeStudioWorkflowReadPath(f.keep, listings);
+    probeStudioWorkflowReadPath(f.keep, listings);
+    expect(f.listings.of(f.dir)).toBe(3);
+  });
+
+  it("admits an entry created after an earlier probe of the same section", () => {
+    const f = section(); pastQuietWindow();
+    const listings = onMeasuredFilesystem();
+    expect(probeStudioWorkflowReadPath(f.keep, listings)?.isFile()).toBe(true);
+    const added = path.join(f.dir, "added.json");
+    fs.writeFileSync(added, "{}");
+    expect(probeStudioWorkflowReadPath(added, listings)?.isFile()).toBe(true);
+    expect(f.listings.of(f.dir)).toBe(2);
+  });
+
+  it("still rejects a name that resolves only under another spelling after that spelling replaced the real entry", (ctx) => {
+    if (!caseInsensitiveVolume()) { ctx.skip(); return; }
+    const f = section();
+    const exact = path.join(f.dir, "Sub");
+    fs.mkdirSync(exact);
+    fs.writeFileSync(path.join(exact, "x.json"), "{}");
+    pastQuietWindow();
+    const listings = onMeasuredFilesystem();
+    expect(probeStudioWorkflowReadPath(path.join(exact, "x.json"), listings)?.isFile()).toBe(true);
+    fs.renameSync(exact, path.join(f.dir, "sub"));
+    expect(fs.existsSync(path.join(exact, "x.json"))).toBe(true);
+    expect(() => probeStudioWorkflowReadPath(path.join(exact, "x.json"), listings)).toThrow(/alias/);
   });
 });
