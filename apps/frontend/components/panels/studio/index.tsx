@@ -255,11 +255,12 @@ export function StudioView() {
     onGenerateVideos: () => {
       if (!viewModel.chapterAutoVideoRunning) void viewModel.handleRunChapterAutoVideo();
     },
-    // 09-12 功能完备(用户终裁:节点功能要像之前):老画布环节动作回流,
-    // 走老画布同款派发器 handleProductionNodeAction(付费生成/重建轨道);
+    // 09-12 功能完备(用户终裁:节点功能要像之前):老画布环节动作回流——
+    // 付费生成先过桥入口 startPaidGenerationFromBridge 判锁(1206 R-A 防连点),再进
+    // 老画布同款派发器 handleProductionNodeAction;重建轨道照旧直接派发;
     // note=补充要求(09-12 B1:userInstruction 语义,老画布输入框等价)
     onGenerateDirectorPlan: (note?: string) => {
-      void viewModel.handleProductionNodeAction({
+      viewModel.startPaidGenerationFromBridge({
         id: "generate-director-plan",
         label: "生成导演规划",
         targetStage: "storyboard",
@@ -267,7 +268,7 @@ export function StudioView() {
       });
     },
     onGenerateStoryboardTable: (note?: string) => {
-      void viewModel.handleProductionNodeAction({
+      viewModel.startPaidGenerationFromBridge({
         id: "generate-storyboard-table",
         label: "生成分镜表",
         targetStage: "storyboard",

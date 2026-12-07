@@ -106,6 +106,21 @@ def test_submit_dedupes_same_kind():
     assert len(bridge_actions.list_since(0)["items"]) == 1
 
 
+@pytest.mark.parametrize("kind", ["generate-director-plan", "generate-storyboard-table"])
+def test_submit_dedupes_paid_kinds_before_ack(kind):
+    """1206 R-A 付费动作防连点(时刻甲):两个付费 kind 不在去重豁免集里——同 kind 同项目
+    同章的第二下落在宿主取走第一下之前时,桥服务去重(双花钱的防线之一,只钉不回退)。"""
+    try:
+        first = bridge_actions.submit(kind, origin_project_id="project-a", origin_episode_id="episode-1")
+        second = bridge_actions.submit(kind, origin_project_id="project-a", origin_episode_id="episode-1")
+        assert first["duplicate"] is False
+        assert second["duplicate"] is True
+        assert second["id"] == first["id"]
+        assert len(bridge_actions.list_since(0)["items"]) == 1
+    finally:
+        bridge_actions.reset_for_tests()
+
+
 def test_full_queue_rejection_does_not_enqueue_or_consume_id():
     for index in range(bridge_actions.CAP):
         bridge_actions.submit("view-doc", str(index), origin_project_id="project-a", origin_episode_id="episode-1")

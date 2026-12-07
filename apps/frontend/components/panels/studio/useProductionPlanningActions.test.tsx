@@ -12,8 +12,12 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { aiManager } from "@/lib/ai/ai-manager";
 import * as scriptPrecheckModule from "@/lib/studio/script-precheck";
+import { readSourceMemoryActionContext } from "@/lib/studio/source-memory";
+import { consumeComfyBridgeActions } from "@/lib/comfyui/comfy/comfy-bridge-action-consumer";
 import { scriptPlanSourceFingerprint } from "./workflow-helpers";
 import { useCharacterLibraryStore } from "@/stores/library/character-library-store";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -898,5 +902,228 @@ describe("W0 分镜机读检查门(主门写回位)", () => {
     expect(aiManager.textStream).toHaveBeenCalledTimes(1);
     const reports = save.mock.calls.filter(([key]) => key === "supervisionReport").map(([, data]) => String(data)).join("\n");
     expect(reports).toContain(reason === "cap" ? "195" : "别回头");
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 桥动作入口防连点(1206 R-A,design §3.1)。时刻乙:画布动作已被宿主取走、付费生成
+// 还没跑完,此时再点一下——此前非道劫档没有锁,必再起一次付费生成。修法:锁扩到
+// 两档(判与放都不分档)+ 桥入口 startPaidGenerationFromBridge 同步判锁,拦下即抛
+// 可读原因(消费器按失败结局回执,画布节点显「失败:…」;画布侧零改动)。
+// 夹具前提:文件级 beforeEach 把 startAgentRun 设成一调就抛,凡走到模型调用的例都
+// 先调 stubAgentRunLifecycle()——不调就到不了 aiManager.textStream,红绿原因都不对。
+// ─────────────────────────────────────────────────────────────────────────────
+
+type PaidActionId = "generate-director-plan" | "generate-storyboard-table";
+
+describe("桥动作入口防连点(1206 R-A)", () => {
+  /** 排空微任务:桥入口不等生成(返回 void),第一笔的推进只能靠排空后观察副作用。 */
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** 通用档分镜表合法产出:表头与出镜语义列同「道劫分镜写回审核」组的 12 秒表(180 帽内)。 */
+  const STORYBOARD_TABLE_OUTPUT = [
+    "<storyboardTable>",
+    "| 序号 | 画面描述 | 场景 | 关联资产名称 | 时长 | 景别 | 运镜 | 角色动作 | 朝向 | 空间关系 | 情绪 | 台词 | 音效 | 关联资产ID | 出镜语义JSON |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    `| 1 | 码头雨落 | 码头 | [码头] | 12 | 近景 | 静止 | 雨落 | 未设 | 未设 | 未设 | 无台词 | 未指定 | [scene-dock] | ${JSON.stringify({ sceneViewpointId: "dock", personFree: true, visibleCharacters: [], visibleProps: [], actionIn: "雨落", actionOut: "雨落" })} |`,
+    "</storyboardTable>",
+  ].join("\n");
+  const validOutput = (id: PaidActionId) => (id === "generate-director-plan" ? AUDITABLE_PLAN_OUTPUT : STORYBOARD_TABLE_OUTPUT);
+
+  /** 通用档落位:run 生命周期走通、分镜整章替换拦成桩(第一笔要真写回才算「照常跑完」)。 */
+  function setupGenericWriteback() {
+    stubAgentRunLifecycle();
+    const saveScriptPlan = vi.fn() as unknown as ReturnType<typeof useStudioStore.getState>["saveScriptPlan"];
+    const saveAgentWorkData = vi.fn(() => "work-wp7") as unknown as ReturnType<typeof useStudioStore.getState>["saveAgentWorkData"];
+    useStudioStore.setState({ replaceStoryboardsForEpisode: vi.fn() });
+    return { saveScriptPlan, saveAgentWorkData };
+  }
+
+  beforeEach(() => {
+    // 既例排的 mockResolvedValueOnce / mockImplementationOnce 不因 clearAllMocks 清空:
+    // 每例先重置实现,让模型调用序列只由本例自己排。
+    vi.mocked(aiManager.textStream).mockReset();
+  });
+
+  afterEach(() => {
+    // 消费器把派发收据落在 localStorage(comfy-bridge-action-consumer.ts),例间清掉
+    window.localStorage.removeItem("mystudio-comfy-action-receipts-v1");
+  });
+
+  it.each(["generate-director-plan", "generate-storyboard-table"] as const)("钩级·通用档 %s:第一笔挂在模型调用上,经桥入口再点 → 抛可读原因、模型仍 1 次,第一笔照常写回", async (id) => {
+    const { saveScriptPlan, saveAgentWorkData } = setupGenericWriteback();
+    let release!: (value: { success: boolean; text: string }) => void;
+    vi.mocked(aiManager.textStream).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const { result } = renderPlanningActions({ saveScriptPlan, saveAgentWorkData });
+    const click = () => result.current.startPaidGenerationFromBridge({ id, label: "测试", targetStage: "storyboard" });
+
+    await act(async () => { click(); await flush(); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+
+    expect(click).toThrow(/没有执行/);
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+    // 被拦下的那一下没起 run:此刻 run 只有第一笔那一轮,且尚未收尾
+    expect(useStudioStore.getState().startAgentRun).toHaveBeenCalledTimes(1);
+
+    await act(async () => { release({ success: true, text: validOutput(id) }); await flush(); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+    expect(useStudioStore.getState().finishAgentRun).toHaveBeenCalledTimes(1);
+    if (id === "generate-director-plan") expect(saveScriptPlan).toHaveBeenCalledTimes(1);
+    else expect(saveAgentWorkData).toHaveBeenCalledWith("storyboardTable", STORYBOARD_TABLE_OUTPUT, "chapter-002", expect.anything());
+  });
+
+  it("消费器加真钩·乙:第一下已派发、生成未完时再点第二下 → 模型仍 1 次、回执 ok:false 且含「没有执行」、消费在生成未完时已返回", async () => {
+    const { saveScriptPlan, saveAgentWorkData } = setupGenericWriteback();
+    let release!: (value: { success: boolean; text: string }) => void;
+    vi.mocked(aiManager.textStream).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const { result } = renderPlanningActions({ saveScriptPlan, saveAgentWorkData });
+
+    let queueSequence = 0;
+    const queueId = `wp7-paid-lock-${++queueSequence}`;
+    const first = { id: 1, kind: "generate-director-plan", originProjectId: "project-1", originEpisodeId: "chapter-002", note: "" };
+    const second = { id: 2, kind: "generate-director-plan", originProjectId: "project-1", originEpisodeId: "chapter-002", note: "补充要求" };
+    let queued = [first];
+    const client = {
+      getBridgeActions: vi.fn(async (cursor: number) => ({ cursor, queueId, items: queued.map((item) => ({ ...item })) })),
+      ackBridgeActions: vi.fn(async (_upTo: number, _queueId?: string, ids?: number[]): Promise<number | null> => {
+        queued = queued.filter((item) => !ids?.includes(item.id));
+        return ids?.length ?? 0;
+      }),
+    };
+    const onResult = vi.fn();
+    const onError = vi.fn();
+    // 处理器形状照宿主 handlerFor(ComfyCanvasStudio.tsx):付费 kind → () => handler(item.note || "")
+    const options = {
+      client,
+      projectId: "project-1",
+      episodeId: "chapter-002",
+      isActive: () => true,
+      handlerFor: (item: { kind: string; note?: string }) => (item.kind === "generate-director-plan"
+        ? () => result.current.startPaidGenerationFromBridge({ id: "generate-director-plan", label: "生成导演规划", targetStage: "storyboard", userInstruction: item.note ?? "" })
+        : undefined),
+      onError,
+      onResult,
+    };
+
+    // 第一拍:不等挂起的生成,消费 Promise 已返回;回执 (first, true, "")
+    await act(async () => { await consumeComfyBridgeActions(options); });
+    expect(onResult).toHaveBeenCalledTimes(1);
+    expect(onResult).toHaveBeenCalledWith(first, true, "");
+    expect(client.ackBridgeActions).toHaveBeenCalledWith(1, queueId, [1]);
+    expect(queued).toEqual([]);
+    await act(async () => { await flush(); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+    expect(useStudioStore.getState().finishAgentRun).not.toHaveBeenCalled();
+
+    // 第二拍:第二下到达时第一下仍挂在模型调用上
+    queued = [second];
+    await act(async () => { await consumeComfyBridgeActions(options); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+    expect(useStudioStore.getState().startAgentRun).toHaveBeenCalledTimes(1);
+    expect(onResult).toHaveBeenLastCalledWith(second, false, expect.stringContaining("没有执行"));
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(Error);
+    expect(onError.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ message: expect.stringContaining("付费生成") }));
+    expect(client.ackBridgeActions).toHaveBeenLastCalledWith(2, queueId, [2]);
+    expect(queued).toEqual([]);
+
+    // 放开第一笔,等它写回完成
+    await act(async () => { release({ success: true, text: AUDITABLE_PLAN_OUTPUT }); await flush(); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+    expect(saveScriptPlan).toHaveBeenCalledTimes(1);
+    expect(useStudioStore.getState().finishAgentRun).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["generate-director-plan", "generate-storyboard-table"] as const)("钩级·道劫档 %s:第一笔挂在审核上,经桥入口再点 → 抛、模型调用数不增,第一笔照常写回", async (secondId) => {
+    // 道劫档布置照「道劫分镜写回审核」组的既例(审核期间再次点击不增加调用)
+    const sourceText = "码头雨落。";
+    const anchor = { outputQuote: "码头雨落", sourceQuote: sourceText, sourceKind: "chapter", kind: "physical_fact", supported: true };
+    const reviewPass = JSON.stringify({
+      stage: "storyboard", passed: true,
+      checks: { facts: true, chronology: true, dialogue: true, stageBoundary: true, visibleCharacters: true },
+      evidence: {
+        facts: [{ ...anchor, reason: "只呈现码头雨落，不补夜间或风声" }],
+        chronology: [{ ...anchor, outputQuote: '"actionIn":"雨落","actionOut":"雨落"', reason: "起止均为原文雨落，无新事件或时序变动" }],
+        dialogue: [{ ...anchor, outputQuote: "无台词", reason: "原文无台词，画面未新增台词或OS" }],
+        stageBoundary: [{ ...anchor, outputQuote: "近景 | 静止", kind: "creative_intent", reason: "分镜阶段选择景别和运镜，非原文现场新增事实" }],
+        visibleCharacters: [{ ...anchor, outputQuote: '"personFree":true,"visibleCharacters":[]', reason: "画面只拍码头雨落，无可见人物，出镜语义一致" }],
+      },
+      findings: [],
+    });
+    stubAgentRunLifecycle();
+    useProjectStore.setState({ activeProjectId: "project-1" });
+    const replace = vi.fn();
+    const save = vi.fn(() => "board-wp7") as unknown as ReturnType<typeof useStudioStore.getState>["saveAgentWorkData"];
+    useStudioStore.setState({
+      workflowConfig: { ...initialStudioState.workflowConfig, directorManualId: "Daojie_xianxia" },
+      novelChapters: [{ id: "chapter-002", index: 2, title: "章", sourceText, importedAt: 1 }],
+      agentWorkData: [{ id: "work-draft-002", key: "scriptDraft", episodeId: "chapter-002", data: sourceText, createdAt: 1, updatedAt: 1 }],
+      scriptPlans: [{ ...planForChapter(), theme: "码头雨落", visualStyle: "未设", narrativeRhythm: "雨落持续", soundDirection: "未指定", transitions: "无跨场转场" }],
+      replaceStoryboardsForEpisode: replace,
+    });
+    let resolveReview!: (value: { success: boolean; text: string }) => void;
+    vi.mocked(aiManager.textStream)
+      .mockResolvedValueOnce({ success: true, text: STORYBOARD_TABLE_OUTPUT })
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveReview = resolve; }));
+    const { result } = renderPlanningActions({ saveAgentWorkData: save });
+
+    await act(async () => {
+      result.current.startPaidGenerationFromBridge({ id: "generate-storyboard-table", label: "测试", targetStage: "storyboard" });
+      await flush();
+    });
+    // 生成 1 次 + 审核 1 次(挂起)
+    expect(aiManager.textStream).toHaveBeenCalledTimes(2);
+    expect(replace).not.toHaveBeenCalled();
+
+    expect(() => result.current.startPaidGenerationFromBridge({ id: secondId, label: "测试", targetStage: "storyboard" })).toThrow(/没有执行/);
+    expect(aiManager.textStream).toHaveBeenCalledTimes(2);
+
+    await act(async () => { resolveReview({ success: true, text: reviewPass }); await flush(); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(2);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith("storyboardTable", STORYBOARD_TABLE_OUTPUT, "chapter-002", expect.anything());
+  });
+
+  it.each(["generate-director-plan", "generate-storyboard-table"] as const)("通用档 %s:第一笔跑完锁已放,之后再点照常再起", async (id) => {
+    const { saveScriptPlan, saveAgentWorkData } = setupGenericWriteback();
+    vi.mocked(aiManager.textStream).mockResolvedValue({ success: true, text: validOutput(id) });
+    const { result } = renderPlanningActions({ saveScriptPlan, saveAgentWorkData });
+    const click = () => result.current.startPaidGenerationFromBridge({ id, label: "测试", targetStage: "storyboard" });
+
+    await act(async () => { click(); await flush(); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+    expect(useStudioStore.getState().finishAgentRun).toHaveBeenCalledTimes(1);
+
+    expect(click).not.toThrow();
+    await act(async () => { await flush(); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(2);
+    expect(useStudioStore.getState().finishAgentRun).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["generate-director-plan", "generate-storyboard-table"] as const)("通用档 %s:上锁后在 try 里早退(源记忆读不到)也放锁,之后再点照常放行", async (id) => {
+    const { saveScriptPlan, saveAgentWorkData } = setupGenericWriteback();
+    vi.mocked(readSourceMemoryActionContext).mockResolvedValueOnce({ success: false, code: "resident-memory-too-large", error: "源记忆读取失败(测试)" });
+    vi.mocked(aiManager.textStream).mockResolvedValue({ success: true, text: validOutput(id) });
+    const { result } = renderPlanningActions({ saveScriptPlan, saveAgentWorkData });
+    const click = () => result.current.startPaidGenerationFromBridge({ id, label: "测试", targetStage: "storyboard" });
+
+    await act(async () => { click(); await flush(); });
+    expect(toast.error).toHaveBeenCalledWith("源记忆读取失败(测试)");
+    expect(aiManager.textStream).not.toHaveBeenCalled();
+
+    expect(click).not.toThrow();
+    await act(async () => { await flush(); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+    expect(useStudioStore.getState().finishAgentRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("源契约:S/index.tsx 两个付费回调改调桥入口,入参形状不变,不再直接 void 派发器", () => {
+    const source = readFileSync(join(process.cwd(), "frontend/components/panels/studio/index.tsx"), "utf8");
+    // 入参就是今天传给 handleProductionNodeAction 的那个对象,一项不多不少
+    expect(source).toContain('viewModel.startPaidGenerationFromBridge({\n        id: "generate-director-plan",\n        label: "生成导演规划",\n        targetStage: "storyboard",\n        userInstruction: note ?? "",\n      })');
+    expect(source).toContain('viewModel.startPaidGenerationFromBridge({\n        id: "generate-storyboard-table",\n        label: "生成分镜表",\n        targetStage: "storyboard",\n        userInstruction: note ?? "",\n      })');
+    expect(source).not.toContain('void viewModel.handleProductionNodeAction({\n        id: "generate-director-plan"');
+    expect(source).not.toContain('void viewModel.handleProductionNodeAction({\n        id: "generate-storyboard-table"');
+    // 重建轨道不走桥入口(桥入口只收两个付费 kind),照旧直接派发
+    expect(source).toContain('void viewModel.handleProductionNodeAction({\n        id: "rebuild-workbench-tracks"');
   });
 });

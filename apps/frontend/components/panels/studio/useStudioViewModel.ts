@@ -256,7 +256,7 @@ export function useStudioViewModel() {
     return parseSourceBibleDraft(result.text);
   }, [projectName]);
 
-  const { handleProductionNodeAction } = useProductionPlanningActions({
+  const { handleProductionNodeAction, startPaidGenerationFromBridge } = useProductionPlanningActions({
     activeProjectId: activeProject?.id,
     manualCatalog,
     productionEpisodeId,
@@ -372,6 +372,7 @@ export function useStudioViewModel() {
     openNodeEditor,
     openNodeJson,
     handleProductionNodeAction: handleProductionFlowNodeAction,
+    startPaidGenerationFromBridge,
     chapterAutoVideoStatus,
     chapterAutoVideoRunning,
     handleRunChapterAutoVideo,

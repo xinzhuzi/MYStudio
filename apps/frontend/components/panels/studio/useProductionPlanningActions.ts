@@ -83,7 +83,7 @@ export function useProductionPlanningActions({
   saveScriptPlan: StudioStore["saveScriptPlan"];
   saveSeriesBible: StudioStore["saveSeriesBible"];
 }) {
-  // 道劫两种生成共用一槽；延长到审核后的全部写回结束。
+  // 两种付费生成(导演规划/分镜表)不分档共用一槽；延长到写回结束(道劫档含审核后的全部写回)对两档都成立。
   const strictGenerationLock = useRef(false);
   const handleDirectorPlan = useCallback(
     async (episodeId = "episode-1", userInstruction = "") => {
@@ -110,8 +110,11 @@ export function useProductionPlanningActions({
 
       const sourceText = chapterIdentity?.sourceText ?? "";
       const strict = isDaojieAdaptation(store.workflowConfig.directorManualId, sourceText);
-      if (strict && strictGenerationLock.current) { toast.error("道劫生成/审核正在进行，请等待完成"); return; }
-      if (strict) strictGenerationLock.current = true;
+      if (strictGenerationLock.current) {
+        toast.error(strict ? "道劫生成/审核正在进行，请等待完成" : "上一笔付费生成还没跑完，请等它完成后再点");
+        return;
+      }
+      strictGenerationLock.current = true;
       const version = strict ? productionWritebackVersion(targetEpisodeId) : "";
       const projectAtStart = useProjectStore.getState().activeProjectId;
       let rejectedText = "";
@@ -348,7 +351,7 @@ export function useProductionPlanningActions({
           }
           toast.error(error instanceof Error ? error.message : String(error));
         }
-      } finally { if (strict) strictGenerationLock.current = false; }
+      } finally { strictGenerationLock.current = false; }
     },
     [activeProjectId, manualCatalog, saveAgentWorkData, saveScriptPlan],
   );
@@ -417,8 +420,11 @@ export function useProductionPlanningActions({
       const sourceChapter = store.novelChapters.find((item) => item.id === targetEpisodeId);
       const sourceText = sourceChapter?.sourceText ?? "";
       const strict = isDaojieAdaptation(store.workflowConfig.directorManualId, sourceText);
-      if (strict && strictGenerationLock.current) { toast.error("道劫生成/审核正在进行，请等待完成"); return; }
-      if (strict) strictGenerationLock.current = true;
+      if (strictGenerationLock.current) {
+        toast.error(strict ? "道劫生成/审核正在进行，请等待完成" : "上一笔付费生成还没跑完，请等它完成后再点");
+        return;
+      }
+      strictGenerationLock.current = true;
       const version = strict ? productionWritebackVersion(targetEpisodeId) : "";
       const projectAtStart = useProjectStore.getState().activeProjectId;
       let rejectedText = "";
@@ -586,7 +592,7 @@ export function useProductionPlanningActions({
           if (!strict || useProjectStore.getState().activeProjectId === projectAtStart) useStudioStore.getState().failAgentRun(runId, error instanceof Error ? error.message : String(error));
           toast.error(error instanceof Error ? error.message : String(error));
         }
-      } finally { if (strict) strictGenerationLock.current = false; }
+      } finally { strictGenerationLock.current = false; }
     },
     [activeProjectId, manualCatalog, saveAgentWorkData],
   );
@@ -657,6 +663,14 @@ export function useProductionPlanningActions({
     ],
   );
 
+  // 1206 R-A 付费动作防连点(design §3.1):画布桥动作的付费入口——同步判锁后再进同一个派发器。
+  const startPaidGenerationFromBridge = useCallback((action: { id: "generate-director-plan" | "generate-storyboard-table"; label: string; targetStage: string; userInstruction?: string }) => {
+    // 忙=抛可读原因(消费器按失败结局回执,画布节点显「失败:…」);不忙=立刻返回,不等生成跑完——
+    // 消费是一条所有画布共用的串行链(comfy-bridge-action-consumer.ts:21),等几分钟会把别的动作全堵住。
+    if (strictGenerationLock.current) throw new Error("上一笔付费生成还没跑完(道劫手册下含审核),这次点击没有执行;等它完成后再点");
+    void handleProductionNodeAction(action);
+  }, [handleProductionNodeAction]);
+
   const handleBuildSeriesBible = useCallback(() => {
     const projectId = activeProjectId;
     if (!projectId) {
@@ -700,6 +714,7 @@ export function useProductionPlanningActions({
     handleDirectorPlan,
     handleStoryboardTable,
     handleProductionNodeAction,
+    startPaidGenerationFromBridge,
     handleBuildSeriesBible,
   };
 }

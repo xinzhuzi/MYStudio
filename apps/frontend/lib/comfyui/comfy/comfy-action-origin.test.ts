@@ -60,6 +60,17 @@ describe("Comfy action origin binding", () => {
     expect(node.__myActionNote).toMatchObject({ state: "submitted", kind: "h3-start" });
   });
 
+  // 1206 R-A 付费动作防连点(design §3.1 时刻甲):桥服务对未取走的同类付费动作去重、
+  // 回 duplicate:true——画布照写「已提交」反馈行(反馈行三态不动,不新增状态)。
+  it("still writes submitted feedback to the node when the bridge reports a duplicate paid action", async () => {
+    const { submit } = loadActionBridge(() => ({ ok: true, status: 200, json: async () => ({ id: 7, kind: "generate-director-plan", duplicate: true }) }));
+    const node: { __myActionNote?: { state: string; kind: string } } = {};
+    const button = document.createElement("button") as HTMLButtonElement & { __myOriginNode: typeof node };
+    button.__myOriginNode = node;
+    submit("generate-director-plan", "", button, "project-a", "chapter-a");
+    await vi.waitFor(() => expect(node.__myActionNote).toMatchObject({ state: "submitted", kind: "generate-director-plan" }));
+  });
+
   it("uses the button label rather than its hover explanation for submission feedback", async () => {
     const { submit, myToast } = loadActionBridge(() => ({ ok: true, status: 200, json: async () => ({}) }));
     const button = document.createElement("button");
