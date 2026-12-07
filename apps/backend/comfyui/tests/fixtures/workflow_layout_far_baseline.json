@@ -796,6 +796,16 @@
       "scopes": {
         "main": 10
       }
+    },
+    "workflows/2_视频/H3视频/7_测试/单镜-提示词扩写-参考图.json": {
+      "scopes": {
+        "main": 70
+      }
+    },
+    "workflows/2_视频/H3视频/7_测试/单镜-提示词扩写-首尾帧.json": {
+      "scopes": {
+        "main": 70
+      }
     }
   }
 }
