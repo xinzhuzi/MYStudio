@@ -9,6 +9,7 @@ it('keeps the unsaved alert after a failed retry, clears only on successful save
   await expect(persistWithStatus('ui-save', action)).rejects.toThrow();
   render(<PersistenceFailureBanner />);
   expect(screen.getByRole('alert').textContent).toContain('磁盘已满');
+  expect(screen.getByRole('alert').className).toContain('bg-[hsl(var(--panel-elevated))]');
   fireEvent.click(screen.getByRole('button', { name: '重试保存' }));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('仍不可写'));
   fireEvent.click(screen.getByRole('button', { name: '重试保存' }));

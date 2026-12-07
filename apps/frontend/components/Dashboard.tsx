@@ -297,7 +297,7 @@ export function Dashboard({
         <div className="w-full max-w-7xl mx-auto">
           <div className="dashboard-hero mb-8">
             <div className="dashboard-hero-copy min-w-0">
-              <div className="dashboard-kicker">
+              <div className="dashboard-kicker tracking-[0.16em]">
                 <span className="dashboard-kicker-line" />
                 <span>电影级 AI 漫剧工作流</span>
               </div>
@@ -488,10 +488,16 @@ export function Dashboard({
                   onPointerLeave={cancelHoldSelect}
                   onPointerCancel={cancelHoldSelect}
                 >
+                  {!selectionMode && <button
+                    type="button"
+                    aria-label={`打开项目 ${project.name}`}
+                    className="absolute inset-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  />}
                   {/* Selection Checkbox */}
                   {selectionMode && (
                     <div className="absolute top-3 left-3 z-10">
                       <Checkbox
+                        aria-label={`选择项目 ${project.name}`}
                         checked={isSelected}
                         onCheckedChange={() => toggleSelect(project.id)}
                         onClick={(e) => e.stopPropagation()}
@@ -523,8 +529,10 @@ export function Dashboard({
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <button
+                              type="button"
+                              aria-label="项目操作菜单"
                               onClick={(e) => e.stopPropagation()}
-                              className="opacity-0 group-hover:opacity-100 p-1.5 rounded-md hover:bg-muted text-muted-foreground transition-all"
+                              className="relative opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 p-1.5 rounded-md hover:bg-muted text-muted-foreground transition-all"
                             >
                               <MoreVertical className="w-4 h-4" />
                             </button>

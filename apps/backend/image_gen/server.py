@@ -265,6 +265,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):  # noqa: N802 — stdlib signature
         print(f"[image-sidecar] {fmt % args}", flush=True)
 
+    def log_request(self, code="-", size="-"):  # noqa: N802 — stdlib signature
+        # 只停「取动作」的成功行(500 毫秒快轮询);非 2xx(如 403)照记,别的端点与 POST 照记
+        status = code.value if isinstance(code, HTTPStatus) else code
+        if (self.command == "GET" and urlparse(self.path).path == "/comfy/bridge/actions"
+                and isinstance(status, int) and 200 <= status < 300):
+            return
+        super().log_request(code, size)
+
     def _cors_origin(self) -> str | None:
         # Native Python callers omit Origin; packaged file:// renderers use
         # null, and dev/ComfyUI webviews use HTTP loopback with dynamic ports.

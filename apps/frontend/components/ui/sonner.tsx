@@ -3,13 +3,14 @@
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 "use client";
 
-import { useTheme } from "next-themes";
+import type { CSSProperties } from "react";
 import { Toaster as Sonner } from "sonner";
+import { useThemeStore } from "@/stores/app/theme-store";
 
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme();
+  const theme = useThemeStore((state) => state.theme);
 
   return (
     <Sonner
@@ -18,9 +19,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
       position="top-center"
       offset={20}
       toastOptions={{
+        style: { WebkitAppRegion: "no-drag" } as CSSProperties,
         classNames: {
           toast:
-            "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
+            "group toast group-[.toaster]:bg-[hsl(var(--popover))] group-[.toaster]:text-popover-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
           description: "group-[.toast]:text-muted-foreground",
           actionButton:
             "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",

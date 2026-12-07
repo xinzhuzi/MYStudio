@@ -12,7 +12,7 @@ export function PersistenceFailureBanner() {
     finally { setBusy(false); }
   };
   return (
-    <div role="alert" className="fixed bottom-4 left-4 right-4 z-50 flex items-center justify-between gap-4 rounded-lg border border-destructive/40 bg-background p-4 shadow-none">
+    <div role="alert" className="fixed bottom-4 left-4 right-4 z-50 flex items-center justify-between gap-4 rounded-lg border border-destructive/40 bg-[hsl(var(--panel-elevated))] p-4 shadow-none">
       <div className="min-w-0 text-sm">
         <p className="font-medium text-destructive">数据尚未保存到磁盘</p>
         <p className="text-muted-foreground">当前编辑仍保留在本次会话中，请勿关闭应用。</p>

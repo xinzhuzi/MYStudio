@@ -271,7 +271,7 @@ const ColorPicker = React.forwardRef<HTMLDivElement, ColorPickerProps>(
           createPortal(
             <div
               ref={pickerRef}
-              className="fixed z-50 p-4 bg-popover border border-border rounded-lg select-none"
+              className="fixed z-[300] p-4 bg-[hsl(var(--popover))] border border-border rounded-lg select-none"
               style={{
                 right: pickerPosition.right,
                 bottom: pickerPosition.bottom,

@@ -62,9 +62,9 @@ export function OrbGotoSection({
             className={cn(
               // 09-12 面板美化:磁贴条目——图标坐进小底座,悬停底座提亮
               // (house spec 禁 active:scale 按压缩放,按压反馈=底色变化)
-              "group flex items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-xs transition-colors hover:bg-accent hover:text-foreground motion-reduce:transition-none",
+              "group flex items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/70 hover:text-foreground motion-reduce:transition-none",
               item.id === activeTab
-                ? "bg-accent/60 text-foreground"
+                ? "bg-accent/60 text-accent-foreground"
                 : "text-muted-foreground",
             )}
             onClick={() => setActiveTab(item.id)}
@@ -73,8 +73,8 @@ export function OrbGotoSection({
               className={cn(
                 "flex h-5 w-5 shrink-0 items-center justify-center rounded-md transition-colors motion-reduce:transition-none",
                 item.id === activeTab
-                  ? "bg-primary/15 text-primary"
-                  : "bg-accent/40 text-foreground/70 group-hover:bg-accent/70 group-hover:text-foreground",
+                  ? "bg-primary/15 text-accent-foreground group-hover:text-primary"
+                  : "bg-muted/40 text-foreground/70 group-hover:bg-muted/70 group-hover:text-foreground",
               )}
             >
               <item.icon className="h-3.5 w-3.5" aria-hidden />

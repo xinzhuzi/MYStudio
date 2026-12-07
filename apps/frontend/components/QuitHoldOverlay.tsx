@@ -25,7 +25,7 @@ export function QuitHoldOverlay() {
   if (!state) return null
   return (
     <div className="pointer-events-none fixed inset-0 z-[100] flex items-center justify-center" role="status" aria-live="polite">
-      <div className="w-64 rounded-xl border border-border bg-background px-5 py-4 text-center text-sm text-foreground shadow-lg">
+      <div className="w-64 rounded-xl border border-border bg-[hsl(var(--popover))] px-5 py-4 text-center text-sm text-foreground shadow-lg">
         <div>{state.phase === 'too-short' ? '松开太早——按住 ⌘Q 才能退出' : '按住 ⌘Q 退出'}</div>
         {state.phase === 'start' && (
           <div className="mt-3 h-1 overflow-hidden rounded-full bg-muted">

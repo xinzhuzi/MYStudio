@@ -6,7 +6,7 @@
  * Single-track timeline for arranging and playing video clips
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import {
   useSimpleTimelineStore,
   type TimelineClip,
@@ -19,13 +19,15 @@ import {
   Trash2,
   GripVertical,
   Video,
-  ChevronLeft,
-  ChevronRight,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { usePreviewStore } from "@/stores/playback/preview-store";
 import { useMediaStore } from "@/stores/media/media-store";
+import { useProjectStore } from "@/stores/project/project-store";
+import { requestConfirm } from "@/stores/app/confirm-dialog-store";
 
 interface DragState {
   isDragging: boolean;
@@ -48,6 +50,8 @@ export function SimpleTimeline() {
     dropIndex: null,
   });
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isConfirmingClear, setIsConfirmingClear] = useState(false);
+  const clearPendingRef = useRef(false);
   const { setPreviewItem, pause: pausePreview, stop: stopPreview, isPlaying: isPreviewPlaying, setPlaylist, currentIndex, playlist } = usePreviewStore();
 
   // Handle clip click for preview
@@ -83,6 +87,30 @@ export function SimpleTimeline() {
   const handleStop = useCallback(() => {
     stopPreview();
   }, [stopPreview]);
+
+  const handleClear = async () => {
+    if (clearPendingRef.current || clips.length === 0) return;
+    clearPendingRef.current = true;
+    setIsConfirmingClear(true);
+    const projectId = useProjectStore.getState().activeProjectId;
+    try {
+      const confirmed = await requestConfirm({
+        title: "清空时间线",
+        description: `将移除当前时间线中的 ${clips.length} 个视频片段，原始媒体文件不会删除。此操作无法撤销。`,
+        confirmText: "清空片段",
+        variant: "destructive",
+      });
+      if (!confirmed || useProjectStore.getState().activeProjectId !== projectId) return;
+      if (useSimpleTimelineStore.getState().clips !== clips) {
+        toast.warning("时间线已变化，请重新确认清空范围");
+        return;
+      }
+      clearTimeline();
+    } finally {
+      clearPendingRef.current = false;
+      setIsConfirmingClear(false);
+    }
+  };
 
   // Handle drop from external sources (media library or director split scenes)
   const handleDrop = useCallback(
@@ -205,7 +233,7 @@ export function SimpleTimeline() {
             onClick={() => setIsCollapsed(false)}
             aria-label="展开时间线"
           >
-            <ChevronRight className="h-4 w-4" />
+            <ChevronUp className="h-4 w-4" />
           </Button>
           <span className="text-xs text-muted-foreground">
             时间线 ({clips.length} 个片段)
@@ -228,9 +256,9 @@ export function SimpleTimeline() {
   }
 
   return (
-    <div className="h-full bg-panel border-t border-border flex flex-col">
+    <div className="h-full min-h-0 bg-panel border-t border-border flex flex-col">
       {/* Controls Bar */}
-      <div className="h-10 flex items-center justify-between px-3 border-b border-border">
+      <div className="h-10 shrink-0 flex items-center justify-between px-3 border-b border-border">
         <div className="flex items-center gap-2">
           <Button
             size="icon"
@@ -239,7 +267,7 @@ export function SimpleTimeline() {
             onClick={() => setIsCollapsed(true)}
             aria-label="收起时间线"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronDown className="h-4 w-4" />
           </Button>
 
           {/* Playback controls */}
@@ -275,8 +303,8 @@ export function SimpleTimeline() {
             size="icon"
             variant="ghost"
             className="h-7 w-7"
-            onClick={clearTimeline}
-            disabled={clips.length === 0}
+            onClick={() => void handleClear()}
+            disabled={clips.length === 0 || isConfirmingClear}
             title="清空时间线"
             aria-label="清空时间线"
           >
@@ -287,7 +315,7 @@ export function SimpleTimeline() {
 
       {/* Timeline Track */}
       <div
-        className="flex-1 overflow-x-auto overflow-y-hidden"
+        className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden"
         onDrop={handleDrop}
         onDragOver={handleDragOver}
       >
@@ -314,17 +342,17 @@ export function SimpleTimeline() {
                   onDrop={(e) => handleClipDrop(e, index)}
                   onDragEnd={handleClipDragEnd}
                   className={cn(
-                    "h-full flex-shrink-0 rounded overflow-hidden border-2 cursor-move transition-all",
+                    "group relative h-full flex-shrink-0 rounded overflow-hidden border-2 cursor-move transition-all",
                     "bg-background",
                     isCurrentlyPlaying
-                      ? "border-primary ring-2 ring-primary ring-offset-1 ring-offset-background shadow-[0_0_15px_rgba(var(--primary-rgb),0.5)]"
+                      ? "border-primary ring-2 ring-primary/50 ring-offset-1 ring-offset-background"
                       : "border-border hover:border-primary",
                     dragState.dropIndex === index && "border-dashed border-primary"
                   )}
                   style={{ width: 120 }} // Fixed width for cleaner look
                 >
                 <div
-                  className="h-full flex flex-col"
+                  className="h-full flex flex-col outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   role="button"
                   tabIndex={0}
                   aria-label={`预览片段 ${clip.name}`}
@@ -355,25 +383,13 @@ export function SimpleTimeline() {
                       </div>
                     )}
                     {/* Play icon overlay */}
-                    <div className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 hover:opacity-100 transition-opacity">
+                    <div className="absolute inset-0 flex items-center justify-center bg-panel-elevated/70 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                       <Play className="h-6 w-6 text-foreground" />
                     </div>
                     {/* Grip handle */}
-                    <div className="absolute left-1 top-1 opacity-50">
-                      <GripVertical className="h-4 w-4 text-foreground drop-shadow" />
+                    <div className="absolute left-1 top-1 rounded bg-background/80">
+                      <GripVertical className="h-4 w-4 text-foreground" />
                     </div>
-                    {/* Delete button */}
-                    <button
-                      type="button"
-                      aria-label={`删除片段 ${clip.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        removeClip(clip.id);
-                      }}
-                      className="absolute right-1 top-1 p-0.5 rounded-md bg-background/80 hover:bg-background text-foreground border border-border/40 backdrop-blur-xs hover:border-destructive/50 hover:text-destructive opacity-0 hover:opacity-100 focus-visible:opacity-100 transition-all"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
                   </div>
                   {/* Info bar */}
                   <div className="h-5 px-1 flex items-center justify-between bg-muted/50 text-[10px]">
@@ -383,6 +399,17 @@ export function SimpleTimeline() {
                     )}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  aria-label={`删除片段 ${clip.name}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    removeClip(clip.id);
+                  }}
+                  className="absolute right-1 top-1 p-0.5 rounded-md bg-background/80 hover:bg-background text-foreground border border-border/40 backdrop-blur-xs hover:border-destructive/50 hover:text-destructive opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-all"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
               </div>
               );
             })}

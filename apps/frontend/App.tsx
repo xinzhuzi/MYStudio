@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { InteractionEffects } from "@/components/InteractionEffects";
 import { Layout } from "@/components/Layout";
 import { Toaster } from "@/components/ui/sonner";
+import { GlobalConfirmDialog } from "@/components/ui/confirm-dialog";
 import { UpdateDialog } from "@/components/UpdateDialog";
 import { PersistenceFailureBanner } from "@/components/PersistenceFailureBanner";
 import { COLOR_PRESETS, useThemeStore } from "@/stores/app/theme-store";
@@ -71,9 +72,9 @@ function App() {
     });
     root.classList.add(theme);
     root.classList.add(`theme-preset-${colorPreset}`);
-    root.classList.toggle("cyber-grid-enabled", enableCyberGrid !== false);
-    root.classList.toggle("film-vignette-enabled", enableFilmVignette !== false);
-    root.classList.toggle("scanlines-enabled", enableScanlines !== false);
+    root.classList.toggle("cyber-grid-disabled", enableCyberGrid === false);
+    root.classList.toggle("film-vignette-disabled", enableFilmVignette === false);
+    root.classList.toggle("scanlines-disabled", enableScanlines === false);
   }, [theme, colorPreset, enableCyberGrid, enableFilmVignette, enableScanlines]);
 
   // 全局交互音效由 <InteractionEffects> 在 pointerdown 阶段统一播放。
@@ -143,6 +144,7 @@ function App() {
           }}
         />
         <Toaster richColors position="top-center" />
+        <GlobalConfirmDialog />
         <PersistenceFailureBanner />
       </div>
     </InteractionEffects>

@@ -3,10 +3,13 @@
 // 与项目内三分支同挂 AppOrb——球由此覆盖全应用所有视图。Dashboard/TabBar 打桩
 // (本测试只锁分支结构与球的挂载,不锁业务面板),AppOrb 走真实组件(端到端)。
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Layout } from "./Layout";
 import { useMediaPanelStore } from "@/stores/navigation/media-panel-store";
+import { getProjectWorkspaceLabel } from "./ProjectHeader";
+
+const { skillsProps } = vi.hoisted(() => ({ skillsProps: vi.fn() }));
 
 vi.mock("./TabBar", () => ({
   TabBar: () => <div data-testid="tab-bar-stub" />,
@@ -14,6 +17,14 @@ vi.mock("./TabBar", () => ({
 vi.mock("./Dashboard", () => ({
   Dashboard: () => <div data-testid="dashboard-stub" />,
 }));
+vi.mock("@/components/panels/assets", () => ({ AssetsView: () => <input aria-label="资产筛选" /> }));
+vi.mock("@/components/panels/skills", () => ({ SkillsView: (props: Record<string, unknown>) => { skillsProps(props); return <input aria-label="技能草稿" />; } }));
+vi.mock("@/components/panels/overview", () => ({ OverviewPanel: () => <div>项目概览</div> }));
+vi.mock("@/components/panels/comfyui", () => ({ ComfyWorkspace: () => <div>大模型画布</div> }));
+vi.mock("@/components/panels/director", () => ({ DirectorView: () => <div>导演面板</div> }));
+vi.mock("./PreviewPanel", () => ({ PreviewPanel: () => <div>预览面板</div> }));
+vi.mock("./RightPanel", () => ({ RightPanel: () => <div>属性面板</div> }));
+vi.mock("./SimpleTimeline", () => ({ SimpleTimeline: () => <div>时间线面板</div> }));
 
 afterEach(() => {
   cleanup();
@@ -23,6 +34,37 @@ afterEach(() => {
     inProject: false,
     navigationBackStack: [],
     navigationForwardStack: [],
+  });
+});
+
+describe("Layout panel lifetime", () => {
+  it("preserves assets and skills instances across regular and immersive tabs", async () => {
+    useMediaPanelStore.setState({ activeTab: "assets", inProject: true });
+    render(<Layout />);
+    const assets = await screen.findByRole("textbox", { name: "资产筛选" });
+    fireEvent.change(assets, { target: { value: "未提交筛选" } });
+    act(() => useMediaPanelStore.setState({ activeTab: "skills" }));
+    const skills = await screen.findByRole("textbox", { name: "技能草稿" });
+    fireEvent.change(skills, { target: { value: "未提交技能" } });
+    expect(skillsProps.mock.lastCall?.[0].onToggleSidebar).toBeUndefined();
+    act(() => useMediaPanelStore.setState({ activeTab: "overview" }));
+    await screen.findByText("项目概览");
+    act(() => useMediaPanelStore.setState({ activeTab: "freedom" }));
+    await screen.findByText("大模型画布");
+    act(() => useMediaPanelStore.setState({ activeTab: "director" }));
+    await screen.findByText("导演面板");
+    expect(screen.getByText("预览面板").closest(".studio-preview-frame")).toBeTruthy();
+    expect(screen.getByText("时间线面板").closest(".studio-timeline-frame")).toBeTruthy();
+    act(() => useMediaPanelStore.setState({ activeTab: "assets" }));
+    expect(await screen.findByRole("textbox", { name: "资产筛选" })).toBe(assets);
+    expect((assets as HTMLInputElement).value).toBe("未提交筛选");
+    act(() => useMediaPanelStore.setState({ activeTab: "skills" }));
+    expect(await screen.findByRole("textbox", { name: "技能草稿" })).toBe(skills);
+    expect((skills as HTMLInputElement).value).toBe("未提交技能");
+  });
+
+  it("names the self media workspace", () => {
+    expect(getProjectWorkspaceLabel("self-media", "script")).toBe("当前工作区：自媒体");
   });
 });
 

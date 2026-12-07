@@ -1406,5 +1406,49 @@ class EngineFreeRouteTests(unittest.TestCase):
         self.assertFalse(payload["engineOnline"])
 
 
+class BridgeActionAccessLogTests(unittest.TestCase):
+    """R-F1(1207 桥动作收尾):GET /comfy/bridge/actions 的 2xx 行不进访问日志(宿主 500
+    毫秒快轮询取件,r5 一个会话 3012 行占 55%,10MB 封顶后停写);非 2xx(403 无效本地
+    令牌)、同路径的 POST(提交)、别的端点照记——真机取证靠提交行对「点击→入队」时刻。"""
+
+    _PATH = "/comfy/bridge/actions"
+
+    @staticmethod
+    def _log_request(command: str, path: str, code, size: str = "-"):
+        """裸处理器上调一次 log_request,返回替身 print(既例见本件对 builtins.print 的 patch)。"""
+        handler = server.Handler.__new__(server.Handler)
+        handler.command = command
+        handler.path = path
+        handler.requestline = f"{command} {path} HTTP/1.1"
+        with patch("builtins.print") as printed:
+            handler.log_request(code, size)
+        return printed
+
+    def test_take_actions_success_line_is_not_logged_but_403_and_other_endpoints_are(self) -> None:
+        # 成功行不记:int 与 HTTPStatus 两种状态码写法;裸路径与带查询串(宿主取件恒带 ?cursor=)
+        silent = [
+            (self._PATH, 200, "-"),
+            (self._PATH, HTTPStatus.OK, "123"),
+            (f"{self._PATH}?cursor=12", 200, "-"),
+            (f"{self._PATH}?cursor=12", HTTPStatus.OK, "123"),
+        ]
+        for path, code, size in silent:
+            with self.subTest(path=path, code=code):
+                self._log_request("GET", path, code, size).assert_not_called()
+
+        # 照记且各一行、行里带状态码:同路径的 403、同路径的 POST、别的端点
+        logged = [
+            ("GET", self._PATH, 403),
+            ("GET", self._PATH, HTTPStatus.FORBIDDEN),
+            ("POST", self._PATH, 200),
+            ("GET", "/comfy/bridge/storyboards", 200),
+        ]
+        for command, path, code in logged:
+            with self.subTest(command=command, path=path, code=code):
+                printed = self._log_request(command, path, code)
+                printed.assert_called_once()
+                self.assertIn(str(code), printed.call_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()

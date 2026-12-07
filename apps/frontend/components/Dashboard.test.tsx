@@ -253,6 +253,23 @@ describe("Dashboard project folder flows", () => {
     expect(card.getAttribute("data-interaction-sound")).toBe("primary");
   });
 
+  it("exposes a native keyboard entry and a separate named menu without nested controls", async () => {
+    render(<Dashboard />);
+    const card = cardOf("p-legacy");
+    const open = within(card).getByRole("button", { name: "打开项目 旧项目" });
+    const menu = within(card).getByRole("button", { name: "项目操作菜单" });
+    expect(open.tagName).toBe("BUTTON");
+    expect(open.contains(menu)).toBe(false);
+    expect(menu.parentElement?.closest('[role="button"], button')).toBeNull();
+    expect(menu.className).toContain("group-focus-within:opacity-100");
+    expect(menu.className).toContain("focus-visible:opacity-100");
+    fireEvent.click(menu);
+    expect(mocks.switchProject).not.toHaveBeenCalled();
+    open.focus();
+    fireEvent.click(open);
+    await waitFor(() => expect(mocks.switchProject).toHaveBeenCalledWith("p-legacy", { force: true }));
+  });
+
   it("requires both name and location before creating, and opens the picker at the last parent dir", async () => {
     const createButton = openCreateForm();
     expect(createButton.getAttribute("disabled")).not.toBeNull();

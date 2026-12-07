@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // design 原语测试(apple-hig-design-overhaul child2):StatusPill/IconTile/PanelHeader
 // 与 Card glass / Alert warning 变体(design-spec.md 的代码级锚点)。
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Music2, TriangleAlert } from "lucide-react";
 import { StatusPill } from "./status-pill";
 import { IconTile } from "./icon-tile";
@@ -10,8 +10,45 @@ import { PanelHeader } from "./panel-header";
 import { Card } from "./card";
 import { Alert } from "./alert";
 import { Button, buttonVariants } from "./button";
+import { Input } from "./input";
+import { Textarea } from "./textarea";
+import { Toaster } from "./sonner";
+import { useThemeStore } from "@/stores/app/theme-store";
+import type { ComponentProps } from "react";
+import type { Toaster as Sonner } from "sonner";
+
+vi.mock("sonner", () => ({ Toaster: (props: ComponentProps<typeof Sonner>) => <div data-testid="toast-host" data-theme={props.theme} style={props.toastOptions?.style} className={props.toastOptions?.classNames?.toast} /> }));
 
 afterEach(cleanup);
+
+describe("theme-aware feedback and inputs", () => {
+  it("subscribes toast theme to the application store and keeps toast controls outside drag regions", () => {
+    useThemeStore.setState({ theme: "dark" });
+    render(<Toaster />);
+    const host = screen.getByTestId("toast-host");
+    expect(host.getAttribute("data-theme")).toBe("dark");
+    act(() => useThemeStore.setState({ theme: "light" }));
+    expect(host.getAttribute("data-theme")).toBe("light");
+    expect((host.style as CSSStyleDeclaration & { WebkitAppRegion: string }).WebkitAppRegion).toBe("no-drag");
+    expect(host.className).toContain("bg-[hsl(var(--popover))]");
+  });
+
+  it("uses neutral input surfaces and preserves focus when revealing a password", () => {
+    const toggle = vi.fn();
+    const { container } = render(<><Input type="password" defaultValue="secret" onShowPasswordChange={toggle} /><Textarea /></>);
+    const input = container.querySelector("input")!;
+    for (const control of [input, container.querySelector("textarea")!]) {
+      expect(control.className).toContain("bg-background/85");
+      expect(control.className).not.toContain("bg-accent/50");
+    }
+    input.focus();
+    const button = screen.getByRole("button", { name: "Show password" });
+    expect(fireEvent.mouseDown(button)).toBe(false);
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(input);
+    expect(toggle).toHaveBeenCalledWith(true);
+  });
+});
 
 describe("Button paid 变体(付费云端生成 CTA,design-spec §4 裁定 2026-08-25)", () => {
   it("paid=专属金 token 淡描边(跨主题恒定),且非实心", () => {

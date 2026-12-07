@@ -2,6 +2,7 @@
 // Licensed under AGPL-3.0-or-later. See LICENSE for details.
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 import { create } from "zustand";
+import { useProjectStore } from "@/stores/project/project-store";
 import type {
   CharacterConsistencyElements,
   CharacterIdentityAnchors,
@@ -76,6 +77,7 @@ function pushNavigation(
   state: MediaPanelStore,
   next: NavigationSnapshot,
 ): Partial<MediaPanelStore> {
+  next = guardProjectNavigation(next);
   const current = toNavigationSnapshot(state);
   if (sameNavigationSnapshot(current, next)) {
     return next;
@@ -86,6 +88,11 @@ function pushNavigation(
     navigationBackStack: [...state.navigationBackStack, current],
     navigationForwardStack: [],
   };
+}
+
+function guardProjectNavigation(next: NavigationSnapshot): NavigationSnapshot {
+  if (useProjectStore.getState().activeProject !== null || (!next.inProject && !projectLevelTabs.has(next.activeTab) && !TAB_STAGE[next.activeTab])) return next;
+  return { ...next, activeTab: "dashboard", inProject: false, activeEpisodeIndex: null, activeEpisodeScopeKey: null };
 }
 
 function resolveTabNavigation(state: MediaPanelStore, tab: Tab): NavigationSnapshot {
@@ -308,7 +315,7 @@ export const useMediaPanelStore = create<MediaPanelStore>((set, get) => ({
       const previous = state.navigationBackStack.at(-1);
       if (!previous) return {};
       return {
-        ...previous,
+        ...guardProjectNavigation(previous),
         navigationBackStack: state.navigationBackStack.slice(0, -1),
         navigationForwardStack: [toNavigationSnapshot(state), ...state.navigationForwardStack],
       };
@@ -319,7 +326,7 @@ export const useMediaPanelStore = create<MediaPanelStore>((set, get) => ({
       const next = state.navigationForwardStack[0];
       if (!next) return {};
       return {
-        ...next,
+        ...guardProjectNavigation(next),
         navigationBackStack: [...state.navigationBackStack, toNavigationSnapshot(state)],
         navigationForwardStack: state.navigationForwardStack.slice(1),
       };
@@ -355,7 +362,7 @@ export const useMediaPanelStore = create<MediaPanelStore>((set, get) => ({
         activeTab: "media",
         inProject: true,
       }),
-      highlightMediaId: mediaId,
+      highlightMediaId: useProjectStore.getState().activeProject ? mediaId : null,
     })),
   clearHighlight: () => set({ highlightMediaId: null }),
   // Cross-panel data passing
@@ -369,7 +376,7 @@ export const useMediaPanelStore = create<MediaPanelStore>((set, get) => ({
         activeStage: "director",
         inProject: true,
       }),
-      pendingDirectorData: data,
+      pendingDirectorData: useProjectStore.getState().activeProject ? data : null,
     })),
   // Character library data passing
   pendingCharacterData: null,
@@ -382,7 +389,7 @@ export const useMediaPanelStore = create<MediaPanelStore>((set, get) => ({
         activeStage: "assets",
         inProject: true,
       }),
-      pendingCharacterData: data,
+      pendingCharacterData: useProjectStore.getState().activeProject ? data : null,
     })),
   // Scene library data passing
   pendingSceneData: null,
@@ -395,6 +402,6 @@ export const useMediaPanelStore = create<MediaPanelStore>((set, get) => ({
         activeStage: "assets",
         inProject: true,
       }),
-      pendingSceneData: data,
+      pendingSceneData: useProjectStore.getState().activeProject ? data : null,
     })),
 }));

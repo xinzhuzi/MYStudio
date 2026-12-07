@@ -18,6 +18,7 @@ it('shows progress, short-hold feedback, and removes the subscription', () => {
   const view = render(<QuitHoldOverlay />)
   act(() => listener({ phase: 'start' }))
   expect(screen.getByRole('status').textContent).toContain('按住 ⌘Q 退出')
+  expect(screen.getByRole('status').firstElementChild?.className).toContain('bg-[hsl(var(--popover))]')
   act(() => listener({ phase: 'too-short', heldMs: 200 }))
   expect(screen.getByRole('status').textContent).toContain('松开太早——按住 ⌘Q 才能退出')
   act(() => vi.advanceTimersByTime(800))

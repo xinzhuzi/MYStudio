@@ -10,6 +10,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { OrbShell } from "./OrbShell";
+import { OrbGotoSection } from "./OrbGotoSection";
+import { OrbRecentSection } from "./OrbRecentSection";
+import { OrbStagesSection } from "./OrbStagesSection";
+import { LocalModelsIcon } from "@/components/ui/local-models-icon";
+import { useMediaPanelStore, type Tab } from "@/stores/navigation/media-panel-store";
+import { useProjectStore } from "@/stores/project/project-store";
+
+const initialProject = useProjectStore.getState().activeProject;
 
 const { dragControlsStub } = vi.hoisted(() => ({
   dragControlsStub: {
@@ -53,6 +61,47 @@ afterEach(() => {
   window.localStorage.clear();
   dragControlsStub.start.mockClear();
   vi.useRealTimers();
+  useProjectStore.setState({ activeProject: initialProject, activeProjectId: initialProject?.id ?? null });
+  useMediaPanelStore.setState(useMediaPanelStore.getInitialState());
+});
+
+describe("Orb navigation surfaces and project boundary", () => {
+  it("uses neutral hover surfaces and the same model icon in navigation and recent entries", () => {
+    const { container } = render(<>
+      <OrbGotoSection activeTab="assets" open onToggle={vi.fn()} />
+      <OrbRecentSection recent={["freedom"]} open onToggle={vi.fn()} />
+      <OrbStagesSection readiness={{ stages: [{ id: "novel", label: "小说", status: "blocked", completed: [], missing: ["待导入"], actionLabel: "导入" }], progress: 0, nextStageId: "novel", nextActionLabel: "导入", nextAction: { kind: "open-stage", stageId: "novel", label: "导入", enabled: true } }} activeStage="novel" onStageChange={vi.fn()} open onToggle={vi.fn()} />
+      <LocalModelsIcon data-testid="model-icon" />
+    </>);
+    for (const item of container.querySelectorAll("[data-orb-nav-view], [data-orb-recent], [data-orb-stage-item]")) {
+      expect(item.className).toContain("hover:bg-muted/70");
+      expect(item.className).not.toContain("hover:bg-accent");
+    }
+    const path = screen.getByTestId("model-icon").querySelector("path")?.getAttribute("d");
+    for (const item of container.querySelectorAll('[data-orb-nav-view="freedom"], [data-orb-recent="freedom"]')) {
+      expect(item.querySelector("path")?.getAttribute("d")).toBe(path);
+    }
+  });
+
+  it.each(["overview", "studio", "script", "characters", "scenes", "freedom", "director", "sclass", "assets", "media", "self-media", "skills", "export"] as Tab[])("blocks %s without a current project", (tab) => {
+    useProjectStore.setState({ activeProject: null, activeProjectId: null });
+    useMediaPanelStore.getState().setActiveTab(tab);
+    expect(useMediaPanelStore.getState()).toMatchObject({ activeTab: "dashboard", inProject: false, activeEpisodeIndex: null });
+  });
+
+  it("guards stage, episode, reveal, data transfers, and history after the current project disappears", () => {
+    const store = useMediaPanelStore.getState();
+    store.setActiveTab("assets");
+    store.setActiveTab("skills");
+    useProjectStore.setState({ activeProject: null, activeProjectId: null });
+    const actions = [() => store.goBack(), () => store.goForward(), () => store.setActiveStage("director"), () => store.setInProject(true), () => store.enterEpisode(2), () => store.backToSeries(), () => store.requestRevealMedia("orphan"), () => store.goToDirectorWithData({ storyPrompt: "orphan" }), () => store.goToCharacterWithData({ name: "orphan" }), () => store.goToSceneWithData({ name: "orphan", location: "orphan" })];
+    for (const action of actions) {
+      action();
+      expect(useMediaPanelStore.getState()).toMatchObject({ activeTab: "dashboard", inProject: false, activeEpisodeIndex: null, highlightMediaId: null, pendingDirectorData: null, pendingCharacterData: null, pendingSceneData: null });
+    }
+    store.setActiveTab("settings");
+    expect(useMediaPanelStore.getState().activeTab).toBe("settings");
+  });
 });
 
 describe("OrbShell 长按解锁拖拽(09-12 防粘连)", () => {

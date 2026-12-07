@@ -36,7 +36,7 @@ export function PreviewPanel() {
 
     video.addEventListener('ended', handleEnded);
     return () => video.removeEventListener('ended', handleEnded);
-  }, [playNext, playlist.length]);
+  }, [playNext, playlist.length, previewItem]);
 
   if (!previewItem) {
     return (
@@ -51,13 +51,13 @@ export function PreviewPanel() {
 
   return (
     <div className="h-full min-w-0 flex flex-col bg-foreground/[0.06] dark:bg-muted/60">
-      <div className="flex-1 flex items-center justify-center overflow-hidden">
+      <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden [container-type:size]">
         {previewItem.type === "image" ? (
-          <div className="relative flex h-full w-full items-center justify-center">
+          <div className="relative inline-block max-h-full max-w-full">
             <img
               src={previewItem.url}
               alt={previewItem.name || "Preview"}
-              className="max-w-full max-h-full object-contain"
+              className="block max-w-[100cqw] max-h-[100cqh] object-contain"
             />
             <ResolutionBadge src={previewItem.url} />
           </div>

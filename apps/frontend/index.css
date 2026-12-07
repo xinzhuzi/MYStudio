@@ -631,7 +631,7 @@
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
-.dark .bg-background {
+.dark .app-shell-atmosphere-surface {
   background: transparent !important;
 }
 /* 边框微光:暗色下标准边框统一为白色 6% 微光。
@@ -685,6 +685,15 @@
 }
 .scrollbar-thin::-webkit-scrollbar-thumb:hover {
   background: hsla(var(--accent) / 0.6);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* 资产详情弹窗专用滚动条(10-25 用户令:右侧要有上下滑动的滑动条)——
@@ -2779,6 +2788,10 @@
     linear-gradient(135deg, hsl(var(--background)), hsl(var(--panel)) 58%, hsl(var(--background)));
 }
 
+:root:not(.dark) .dashboard-kicker {
+  color: hsl(var(--foreground) / 0.72);
+}
+
 :root:not(.dark) .dashboard-topbar,
 :root:not(.dark) .dashboard-inline-editor,
 :root:not(.dark) .studio-panel-frame,
@@ -2892,13 +2905,48 @@
   background-color: hsl(190 18% 88%);
 }
 
-@media (max-width: 900px) {
+/* The five paper presets inherit the neutral/blueprint material opacity ladder. */
+:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .studio-shell {
+  background: linear-gradient(135deg, hsl(var(--background)) 0%, hsl(var(--panel)) 46%, hsl(var(--background)) 100%);
+}
+
+:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .studio-sidebar {
+  background: linear-gradient(180deg, hsl(var(--panel) / 0.97), hsl(var(--background) / 0.98));
+  border-right-color: hsl(var(--foreground) / 0.08);
+}
+
+:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.dashboard-shell, .studio-workspace) {
+  background:
+    linear-gradient(180deg, hsl(var(--panel) / 0.72), transparent 150px),
+    linear-gradient(135deg, hsl(var(--background)), hsl(var(--panel)) 58%, hsl(var(--background)));
+}
+
+:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.project-chrome, .dashboard-topbar, .dashboard-inline-editor, .studio-panel-frame, .studio-preview-frame, .studio-timeline-frame) {
+  background: linear-gradient(180deg, hsl(var(--panel-elevated) / 0.92), hsl(var(--panel) / 0.92));
+}
+
+:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .dashboard-hero {
+  background: hsl(var(--card) / 0.6);
+  border-color: hsl(var(--border) / 0.82);
+}
+
+:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .dashboard-kicker {
+  color: hsl(var(--foreground) / 0.72);
+}
+
+:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.dashboard-stage-chip, .studio-workspace .bg-panel, .studio-workspace .bg-card, .dashboard-project-card) {
+  background-color: hsl(var(--card));
+}
+
+@media (max-width: 1080px) {
   .dashboard-hero {
     align-items: flex-start;
     grid-template-columns: 1fr;
     padding: 28px 24px 34px;
   }
+}
 
+@media (max-width: 900px) {
   .appearance-panel {
     padding: 24px;
   }
@@ -3306,8 +3354,8 @@ a:active,
 }
 
 /* ===== Atmosphere Toggle Overrides ===== */
-html.cyber-grid-disabled .dark .dashboard-shell::before,
-html.cyber-grid-disabled .dark .studio-shell::before {
+html.cyber-grid-disabled.dark .dashboard-shell::before,
+html.cyber-grid-disabled.dark .studio-shell::before {
   display: none !important;
 }
 
@@ -3316,8 +3364,7 @@ html.scanlines-disabled .digital-rain-canvas {
   display: none !important;
 }
 
-html.film-vignette-disabled :root.dark #root::before,
-html.film-vignette-disabled .dark #root::before {
+html.film-vignette-disabled.dark #root::before {
   display: none !important;
 }
 

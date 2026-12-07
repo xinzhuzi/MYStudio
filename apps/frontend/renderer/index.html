@@ -6,13 +6,12 @@
     <title>漫影工作室</title>
     <style>
       :root {
-        color-scheme: dark;
-        background: #17191c;
+        color-scheme: light;
+        background: hsl(var(--background));
       }
 
-      :root.light {
-        color-scheme: light;
-        background: #f2efe3;
+      :root.dark {
+        color-scheme: dark;
       }
 
       html,
@@ -20,12 +19,7 @@
       #root {
         min-height: 100%;
         margin: 0;
-        background: #17191c;
-      }
-
-      :root.light body,
-      :root.light #root {
-        background: #f2efe3;
+        background: hsl(var(--background));
       }
     </style>
     <script>
@@ -43,8 +37,8 @@
       })();
     </script>
   </head>
-  <body style="margin: 0; background: #17191c;">
-    <div id="root" style="min-height: 100vh; background: #17191c;"></div>
+  <body style="margin: 0;">
+    <div id="root" style="min-height: 100vh;"></div>
     <script type="module" src="../main.tsx"></script>
   </body>
 </html>

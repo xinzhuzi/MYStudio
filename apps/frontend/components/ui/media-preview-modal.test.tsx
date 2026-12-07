@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ImagePreviewModal, VideoPreviewModal } from "./media-preview-modal";
+import { PreviewPanel } from "@/components/PreviewPanel";
+import { usePreviewStore } from "@/stores/playback/preview-store";
 
 afterEach(() => {
   cleanup();
@@ -9,6 +11,22 @@ afterEach(() => {
 });
 
 describe("media preview modals", () => {
+  it("keeps the resolution badge in toolbar flow beside the zoom controls", async () => {
+    const previousProbe = window.imageProbe;
+    window.imageProbe = { size: vi.fn().mockResolvedValue({ width: 1920, height: 1080 }) };
+    try {
+      render(<ImagePreviewModal imageUrl="local-image://wp1-toolbar.png" isOpen onClose={vi.fn()} />);
+      const badge = await screen.findByText("1920×1080");
+      expect(badge.className).toContain("static");
+      expect(badge.className).toContain("bg-transparent");
+      expect(badge.className).not.toContain("absolute");
+      fireEvent.click(screen.getByRole("button", { name: "放大" }));
+      expect((screen.getByRole("button", { name: "缩小" }) as HTMLButtonElement).disabled).toBe(false);
+    } finally {
+      window.imageProbe = previousProbe;
+    }
+  });
+
   it("closes an open image preview with Escape and restores body scrolling", () => {
     const onClose = vi.fn();
     render(
@@ -131,6 +149,31 @@ describe("media preview modals", () => {
       <VideoPreviewModal videoUrl="https://example.test/preview.mp4" isOpen onClose={vi.fn()} />,
     );
     expect(container.querySelector("[data-video-keyframe-actions]")).toBeNull();
+  });
+});
+
+describe("PreviewPanel playlist lifecycle", () => {
+  afterEach(() => {
+    usePreviewStore.setState(usePreviewStore.getInitialState());
+    vi.restoreAllMocks();
+  });
+
+  it("reattaches ended after an image replaces the video node without changing playlist length", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    const items = [{ type: "video" as const, url: "https://example.test/one.mp4" }, { type: "video" as const, url: "https://example.test/two.mp4" }];
+    usePreviewStore.getState().setPlaylist(items);
+    const { container } = render(<PreviewPanel />);
+    const firstVideo = container.querySelector("video")!;
+    act(() => usePreviewStore.setState({ previewItem: { type: "image", url: "https://example.test/still.png" } }));
+    const image = screen.getByAltText("Preview");
+    const imageHost = image.parentElement;
+    act(() => usePreviewStore.setState({ previewItem: items[0] }));
+    const nextVideo = container.querySelector("video")!;
+    expect(nextVideo).not.toBe(firstVideo);
+    fireEvent.ended(nextVideo);
+    expect(usePreviewStore.getState().previewItem).toBe(items[1]);
+    expect(imageHost?.className).toContain("inline-block");
+    expect(imageHost?.classList.contains("w-full")).toBe(false);
   });
 });
 

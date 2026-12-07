@@ -243,7 +243,7 @@ export function ImagePreviewModal({
       {/* 工具栏:像素角标 + 缩放钮 + 关闭X(全部显式事件,永不失效) */}
       <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
         <span className="pointer-events-none select-none rounded-md bg-black/50 px-2 py-1 font-mono text-[11px] text-white/85">
-          <ResolutionBadge src={currentUrl} />
+          <ResolutionBadge src={currentUrl} className="static bg-transparent px-0 py-0 text-inherit" />
         </span>
         <button
           type="button"

@@ -6,6 +6,7 @@ import { TabBar } from "./TabBar";
 import { Dashboard } from "./Dashboard";
 import { ProjectHeader } from "./ProjectHeader";
 import { QuitHoldOverlay } from "./QuitHoldOverlay";
+import { cn } from "@/lib/utils";
 // Split-panel-only chrome — only rendered inside a project (never on the
 // Dashboard first screen). Lazy-loaded so the entry stays small; RightPanel in
 // particular pulls in director/context-panel code that has no place on boot.
@@ -133,7 +134,7 @@ export function Layout() {
     return (
       <>
         <TabBar sidebarCollapsed={sidebarCollapsed} />
-        <div className="studio-shell h-full bg-background">
+        <div className="studio-shell app-shell-atmosphere-surface h-full bg-background">
           <div className="studio-main h-full">
             <Suspense fallback={<PanelFallback />}>
               <div key={activeTab} className="cinematic-route h-full min-h-0">
@@ -178,73 +179,8 @@ export function Layout() {
   const studioCanvasStage =
     activeTab === "studio" &&
     (workflowStage === "storyboard" || workflowStage === "imageWorkflow");
-  if (activeTab === "freedom" || studioCanvasStage) {
-    return (
-      <>
-        <div className="freedom-drag-strip" data-freedom-drag-strip aria-hidden />
-        <div className="studio-shell h-full bg-background">
-          <div className="studio-main h-full">
-            <Suspense fallback={<PanelFallback />}>
-              <div key={activeTab} className="cinematic-route h-full min-h-0">
-                {activeTab === "freedom" ? <ComfyWorkspace /> : <StudioView />}
-              </div>
-            </Suspense>
-          </div>
-        </div>
-        <Suspense fallback={null}>
-          <AppOrb />
-        </Suspense>
-        <QuitHoldOverlay />
-      </>
-    );
-  }
-
-  if (fullScreenTabs.includes(activeTab)) {
-    return (
-      <>
-        <TabBar sidebarCollapsed={sidebarCollapsed} />
-        {/* titlebar-lift-views:背景上提作用域(09-10 标题栏融为一体裁定);
-            studio-main/cinematic-route 不得加 overflow-hidden,否则上提表面被裁回 y=40 */}
-        <div className="studio-shell h-full flex flex-col bg-background titlebar-lift-views">
-          <ProjectHeader
-            sidebarCollapsed={sidebarCollapsed}
-            onToggleSidebar={toggleSidebar}
-          />
-          <div className="flex flex-1 min-h-0">
-            <div className="studio-main flex-1 min-w-0 flex flex-col">
-              <Suspense fallback={<PanelFallback />}>
-                <div key={activeTab} className="cinematic-route flex-1 h-full min-h-0">
-                  {activeTab === "export" && <ExportView />}
-                  {activeTab === "settings" && (
-                    <SettingsPanel
-                      sidebarCollapsed={sidebarCollapsed}
-                      onToggleSidebar={toggleSidebar}
-                      initialTab={settingsTabRequest ?? undefined}
-                      onInitialTabConsumed={clearSettingsTabRequest}
-                    />
-                  )}
-                  {activeTab === "overview" && <OverviewPanel />}
-                  {activeTab === "studio" && <StudioView />}
-                  {activeTab === "script" && <ScriptView />}
-                  {activeTab === "characters" && <CharactersView />}
-                  {activeTab === "scenes" && <ScenesView />}
-                  {activeTab === "self-media" && <SelfMediaPanel />}
-                  {activeTab === "media" && <ArtifactCenter />}
-                  {/* 重型面板：懒挂载 + hidden 保活 */}
-              {mountedTabs.has("assets") && <div className={activeTab === "assets" ? "h-full" : "hidden"}><AssetsView /></div>}
-              {mountedTabs.has("skills") && <div className={activeTab === "skills" ? "h-full" : "hidden"}><SkillsView sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} /></div>}
-                </div>
-              </Suspense>
-          </div>
-        </div>
-        </div>
-        <Suspense fallback={null}>
-          <AppOrb />
-        </Suspense>
-        <QuitHoldOverlay />
-      </>
-    );
-  }
+  const immersive = activeTab === "freedom" || studioCanvasStage;
+  const fullScreen = fullScreenTabs.includes(activeTab);
 
   // Only show timeline for director and media tabs
   const showTimeline = activeTab === "director" || activeTab === "sclass" || activeTab === "media";
@@ -279,18 +215,36 @@ export function Layout() {
 
   return (
     <>
-    <TabBar sidebarCollapsed={sidebarCollapsed} />
-    {/* titlebar-lift-frames:三栏分支背景上提作用域(09-10 标题栏融为一体裁定) */}
-    <div className="studio-shell h-full flex flex-col bg-background titlebar-lift-frames">
-        <ProjectHeader
+    {immersive ? <div className="freedom-drag-strip" data-freedom-drag-strip aria-hidden /> : <TabBar sidebarCollapsed={sidebarCollapsed} />}
+    {/* Keep heavy panels outside keyed routes and branch changes. */}
+    <div className={cn("studio-shell app-shell-atmosphere-surface h-full flex flex-col bg-background", !immersive && (fullScreen ? "titlebar-lift-views" : "titlebar-lift-frames"))}>
+        {!immersive && <ProjectHeader
           sidebarCollapsed={sidebarCollapsed}
           onToggleSidebar={toggleSidebar}
-        />
+        />}
 
-      <Suspense fallback={<PanelFallback />}>
-      <div className="flex flex-1 min-h-0">
-        {/* Right content area */}
-        <div className="studio-main flex-1 min-w-0 flex flex-col">
+        <div className="studio-main flex-1 min-h-0 min-w-0 flex flex-col">
+          {mountedTabs.has("assets") && <div className={activeTab === "assets" ? "cinematic-route flex-1 min-h-0" : "hidden"}>
+            <Suspense fallback={<PanelFallback />}><AssetsView /></Suspense>
+          </div>}
+          {mountedTabs.has("skills") && <div className={activeTab === "skills" ? "cinematic-route flex-1 min-h-0" : "hidden"}>
+            <Suspense fallback={<PanelFallback />}><SkillsView sidebarCollapsed={sidebarCollapsed} /></Suspense>
+          </div>}
+          {(immersive || fullScreen) && activeTab !== "assets" && activeTab !== "skills" && <Suspense fallback={<PanelFallback />}>
+            <div key={activeTab} className="cinematic-route flex-1 min-h-0">
+              {activeTab === "freedom" && <ComfyWorkspace />}
+              {activeTab === "export" && <ExportView />}
+              {activeTab === "settings" && <SettingsPanel sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} initialTab={settingsTabRequest ?? undefined} onInitialTabConsumed={clearSettingsTabRequest} />}
+              {activeTab === "overview" && <OverviewPanel />}
+              {activeTab === "studio" && <StudioView />}
+              {activeTab === "script" && <ScriptView />}
+              {activeTab === "characters" && <CharactersView />}
+              {activeTab === "scenes" && <ScenesView />}
+              {activeTab === "self-media" && <SelfMediaPanel />}
+              {activeTab === "media" && <ArtifactCenter />}
+            </div>
+          </Suspense>}
+          {!immersive && !fullScreen && <Suspense fallback={<PanelFallback />}>
           {/* Main content with resizable panels */}
           <ResizablePanelGroup direction="vertical" className="flex-1 min-h-0 min-w-0">
         {/* Main content row */}
@@ -335,9 +289,8 @@ export function Layout() {
             </>
           )}
           </ResizablePanelGroup>
+          </Suspense>}
         </div>
-      </div>
-      </Suspense>
     </div>
     <Suspense fallback={null}>
       <AppOrb />
