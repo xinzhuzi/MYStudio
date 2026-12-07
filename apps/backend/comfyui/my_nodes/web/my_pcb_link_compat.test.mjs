@@ -10,7 +10,7 @@
  * 同目录惯例见 web/*.test.mjs)
  *
  * 双 runner 适配(同 open-workflow-decision.test.mjs 头注口径):VT 全量(apps/ 根,
- * frontend/config/vite.config.ts 未设 include/exclude)按 vitest 默认测试 glob 也会拾取本文件,
+ * frontend/config/vite.config.ts 的 test.exclude 不挡本文件)按 vitest 默认测试 glob 也会拾取本文件,
  * 而 node:test 注册的用例不被 vitest 认领 →「No test suite found」套件红;按 runner 取注册 API:
  * VT 下(process.env.VITEST)用 vitest 的 test,node --test 下用 node:test,两门禁锁同一份断言。
  *

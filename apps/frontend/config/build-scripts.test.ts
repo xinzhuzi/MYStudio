@@ -237,6 +237,18 @@ describe("desktop build scripts", () => {
     // JS parse 恒崩(92fe0eb AC13 blockers → 2026-09-29 根修,机理详见 related-tests.mjs 头注)。
     expect(viteConfig).toContain("assetsInclude: ['**/*.md']");
   });
+  it("keeps the vitest test.exclude literals pinned so release and out test copies stay excluded", () => {
+    const viteConfig = readBuildFile("frontend/config/vite.config.ts");
+    // exclude 一经填写即整体替换 vitest 默认(不叠加):**/node_modules/** 与 **/.git/** 是装机
+    // vitest 4.1.11 的默认两项、默认项须原样重述;release/** / out/**(1203)挡打包产物里的
+    // 测试副本(07:02 全量 25 败中 23 败来自 mac-arm64 包内 workbench-build.test.mjs 副本,
+    // 机理详见 vite.config.ts 的 exclude 注释块)。字面量带尾逗号:名单保持逐行写、每项后面
+    // 跟着逗号,写成一行则末项无逗号、本锁必红。
+    expect(viteConfig).toContain("'**/node_modules/**',");
+    expect(viteConfig).toContain("'release/**',");
+    expect(viteConfig).toContain("'out/**',");
+    expect(viteConfig).toContain("'**/.git/**',");
+  });
   it("exposes the deterministic AiToEarn upgrade smoke command", () => {
     const packageJson = readBuildFile("package.json");
     expect(packageJson).toContain('"smoke:aitoearn-upgrade": "node ./build/scripts/aitoearn-upgrade-smoke.mjs"');
