@@ -33,6 +33,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 
 interface StoryboardPreviewProps {
   onBack?: () => void;
@@ -298,7 +299,7 @@ export function StoryboardPreview({ onBack, onSplitComplete }: StoryboardPreview
       {/* Storyboard image preview */}
       <div className="relative rounded-lg border overflow-hidden bg-muted/30">
         <>
-          <img
+          <LocalImage
             src={storyboardImage}
             alt="Storyboard contact sheet"
             className="w-full h-auto object-contain"

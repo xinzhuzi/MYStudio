@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useStudioAssetDialogActions } from "./studio-asset-detail-actions";
+import { useStudioAssetDelete } from "./use-studio-asset-delete";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -326,13 +327,14 @@ export function StudioAssetDetailView({
   // compatibility, but it is a pure closure factory. Invoke it on every
   // render before the nullable-asset early return so React hook ordering is
   // stable even while the dialog is closed or clearing its selection.
+  const handleDelete = useStudioAssetDelete(asset, onBack);
   const {
-    handleSave, handleDelete,
+    handleSave,
     handleRemoveImage, handleTranscribe, handleFacePortraitFromImage, handleExpressionSheet,
     handleTypeShot: dispatchTypeShot, handleFillMissingQueue, handleRerollFromPrompt,
   } = useStudioAssetDialogActions({
     asset,
-    // 1120 独立页:actions 内的「关闭宿主」语义(删除成功/打开 ComfyUI 画布)
+    // 1120 独立页:actions 内的「关闭宿主」语义(打开 ComfyUI 画布)
     // 由弹窗 onOpenChange(false) 改为返回列表 onBack()
     onOpenChange: () => onBack(),
     visualManualId,

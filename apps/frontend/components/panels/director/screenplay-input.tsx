@@ -10,6 +10,7 @@
 
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
+import { LocalImage } from "@/components/ui/local-image";
 import { Textarea } from "@/components/ui/textarea";
 import { useDirectorStore } from "@/stores/director/director-store";
 import { useAPIConfigStore } from "@/stores/ai/api-config-store";
@@ -678,9 +679,10 @@ function ProjectScreenplayInput({ onGenerateStoryboard, activeProjectId }: Scree
                   className="flex items-center gap-2 bg-muted rounded-full pl-1 pr-2 py-1"
                 >
                   {char.thumbnailUrl ? (
-                    <img 
+                    <LocalImage
                       src={char.thumbnailUrl} 
                       alt={char.characterName}
+                      fallbackLabel=""
                       className="w-6 h-6 rounded-full object-cover"
                     />
                   ) : (

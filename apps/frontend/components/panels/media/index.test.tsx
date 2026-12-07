@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MediaFile, MediaFolder } from "@/types/media";
 import { MediaView } from "./index";
+import { MediaItemPreview } from "./MediaLibraryGrid";
+import { useConfirmDialogStore } from "@/stores/app/confirm-dialog-store";
 
 const mocks = vi.hoisted(() => ({
   activeProject: { id: "project-1" } as { id: string } | null,
@@ -25,13 +27,15 @@ const mocks = vi.hoisted(() => ({
   setStoryboardStatus: vi.fn(),
   setProjectFolderId: vi.fn(),
   setActiveTab: vi.fn(),
+  projectListeners: new Set<() => void>(),
+  exposeTemporary: false,
 }));
 
 vi.mock("@/stores/media/media-store", () => ({
   SYSTEM_CATEGORIES: [],
   generateVideoThumbnail: vi.fn(),
   getMediaDuration: vi.fn(),
-  useMediaStore: () => ({
+  useMediaStore: Object.assign(() => ({
     mediaFiles: mocks.mediaFiles,
     folders: mocks.folders,
     currentFolderId: mocks.currentFolderId,
@@ -44,16 +48,28 @@ vi.mock("@/stores/media/media-store", () => ({
     renameMediaFile: mocks.renameMediaFile,
     moveToFolder: mocks.moveToFolder,
     getOrCreateCategoryFolder: mocks.getOrCreateCategoryFolder,
+  }), {
+    getState: () => mocks,
+    subscribe: () => () => {},
   }),
 }));
 
 vi.mock("@/stores/project/project-store", () => ({
-  useProjectStore: () => ({ activeProject: mocks.activeProject }),
+  useProjectStore: Object.assign(() => ({ activeProject: mocks.activeProject }), {
+    getState: () => ({ activeProjectId: mocks.activeProject?.id }),
+    subscribe: (listener: () => void) => {
+      mocks.projectListeners.add(listener);
+      return () => { mocks.projectListeners.delete(listener); };
+    },
+  }),
 }));
 
 vi.mock("@/stores/app/app-settings-store", () => ({
-  useAppSettingsStore: () => ({
+  useAppSettingsStore: Object.assign(() => ({
     resourceSharing: { shareMedia: mocks.shareMedia },
+  }), {
+    getState: () => ({ resourceSharing: { shareMedia: mocks.shareMedia }, storagePaths: { basePath: "/test" } }),
+    subscribe: () => () => {},
   }),
 }));
 
@@ -86,10 +102,23 @@ vi.mock("@/lib/media/media-processing", () => ({
   processMediaFiles: vi.fn(),
 }));
 
+vi.mock("./media-view-helpers", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./media-view-helpers")>();
+  return {
+    ...actual,
+    getFilteredMediaItems: (...args: Parameters<typeof actual.getFilteredMediaItems>) =>
+      mocks.exposeTemporary ? args[0] : actual.getFilteredMediaItems(...args),
+  };
+});
+
 vi.mock("./media-context-menus", () => ({
   FolderContextMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
-  MediaItemWithContextMenu: ({ children }: { children: ReactNode }) => (
-    <>{children}</>
+  MediaItemWithContextMenu: ({ children, item, onRemove }: {
+    children: ReactNode;
+    item: MediaFile;
+    onRemove: (event: React.MouseEvent, id: string) => Promise<void>;
+  }) => (
+    <>{children}<button type="button" onClick={(event) => void onRemove(event, item.id)}>删除 {item.name}</button></>
   ),
   getFolderIcon: () => () => <span />,
 }));
@@ -123,14 +152,55 @@ beforeEach(() => {
   mocks.currentFolderId = null;
   mocks.mediaFiles = [];
   mocks.folders = [];
+  mocks.exposeTemporary = false;
 });
 
 afterEach(() => {
   cleanup();
+  useConfirmDialogStore.getState().cancelAll();
   vi.clearAllMocks();
 });
 
 describe("MediaView", () => {
+  it("preserves the compact image URL and replaces a broken thumbnail in place", () => {
+    const item: MediaFile = { id: "thumb", name: "缩略图", type: "image", url: "blob:test-thumb" };
+    const { container } = render(<MediaItemPreview item={item} compact />);
+    const image = screen.getByRole("img", { name: item.name });
+    expect(image.getAttribute("src")).toBe(item.url);
+    fireEvent.error(image);
+    expect(container.querySelector("[data-local-image-failed]")).not.toBeNull();
+    expect(screen.queryByRole("img", { name: item.name })).toBeNull();
+  });
+
+  it("declines duplicate and project A–B–A delete intents for temporary media", async () => {
+    mocks.shareMedia = true;
+    // Exercise the legacy callback without changing the real library's filtering contract.
+    mocks.exposeTemporary = true;
+    mocks.mediaFiles = [{ id: "temp", name: "临时图", type: "image", url: "blob:temp", ephemeral: true, folderId: null }];
+    render(<MediaView />);
+    const button = screen.getByRole("button", { name: "删除 临时图" });
+    const decide = async (ok: boolean, switchProject = false) => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+      const { current, queue, answer } = useConfirmDialogStore.getState();
+      expect(current?.title).toContain("临时图");
+      expect(queue).toHaveLength(0);
+      await act(async () => {
+        if (switchProject) {
+          mocks.activeProject = { id: "project-2" };
+          mocks.projectListeners.forEach((listener) => listener());
+          mocks.activeProject = { id: "project-1" };
+          mocks.projectListeners.forEach((listener) => listener());
+        }
+        answer(current!.id, ok);
+      });
+    };
+    await decide(false);
+    await decide(true, true);
+    expect(mocks.removeMediaFile).not.toHaveBeenCalled();
+    await decide(true);
+    expect(mocks.removeMediaFile).toHaveBeenCalledExactlyOnceWith("project-1", "temp");
+  });
   it("mounts the empty library without starting media processing", () => {
     render(<MediaView />);
 

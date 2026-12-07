@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import type { SplitScene } from "@/stores/director/director-store";
 import type { ShotGroup } from "@/stores/sclass/sclass-store";
+import { usePreviewStore } from "@/stores/playback/preview-store";
+import { SClassSceneCard } from "./sclass-scene-card";
 import { ExtendEditDialog } from "./extend-edit-dialog";
 import { useSClassScenesGeneration } from "./sclass-scenes-generation";
 import { createSClassSingleVideoGenerator, createSClassVideoRequests } from "./sclass-single-video-generation";
+
+afterEach(cleanup);
 
 const videoMocks = vi.hoisted(() => ({
   video: vi.fn(),
@@ -137,8 +141,31 @@ function setupSingleVideo(imageDataUrl: string) {
     getCharacterReferenceImages: () => [],
     videoRequests,
   });
-  return { generate, videoRequests, setVideoBusy, updateSplitSceneVideo, autoSaveVideoToLibrary };
+  return { scene, generate, videoRequests, setVideoBusy, updateSplitSceneVideo, autoSaveVideoToLibrary };
 }
+
+it("offers a native, focusable Sclass video preview without changing the media URL", () => {
+  const { scene } = setupSingleVideo("");
+  const videoUrl = "https://example.test/scene.mp4";
+  const noop = vi.fn();
+  try {
+    render(<SClassSceneCard
+      scene={{ ...scene, videoStatus: "completed", videoUrl }}
+      onUpdateImagePrompt={noop} onUpdateVideoPrompt={noop} onUpdateEndFramePrompt={noop}
+      onUpdateNeedsEndFrame={noop} onUpdateEndFrame={noop} onUpdateCharacters={noop}
+      onUpdateEmotions={noop} onUpdateShotSize={noop} onUpdateDuration={noop}
+      onUpdateAmbientSound={noop} onUpdateSoundEffects={noop} onDelete={noop}
+    />);
+    const preview = screen.getByRole("button", { name: "预览分镜 1 视频" });
+    expect(preview.tagName).toBe("BUTTON");
+    preview.focus();
+    expect(document.activeElement).toBe(preview);
+    fireEvent.click(preview);
+    expect(usePreviewStore.getState().previewItem).toMatchObject({ type: "video", url: videoUrl });
+  } finally {
+    usePreviewStore.setState(usePreviewStore.getInitialState(), true);
+  }
+});
 
 it("unlocks a reviewed scene without a first frame", async () => {
   const { generate, setVideoBusy, updateSplitSceneVideo } = setupSingleVideo("");

@@ -62,27 +62,29 @@ export function AssetFlowCard({
       data-parent-asset-id={card.parentAssetId ?? ""}
       data-asset-generation-state={status}
     >
-      {canOpenImageWorkflow ? (
-        <button
-          type="button"
-          aria-label={`打开${card.name}图片工作流`}
-          data-asset-workflow-image-id={card.imageWorkflowId ?? ""}
-          data-asset-workflow-id={card.imageWorkflowId ?? ""}
-          data-asset-workflow-type={card.imageWorkflowTarget?.assetType ?? ""}
-          data-asset-workflow-name={card.name}
-          className="nodrag nopan nowheel relative flex h-[112px] w-full items-center justify-center overflow-hidden rounded-md border border-info/35 bg-muted/30 ring-offset-background hover:border-info/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-info/40 focus-visible:ring-offset-2"
-          onClick={(event) => {
-            event.stopPropagation();
-            openImageWorkflow();
-          }}
-        >
-          {previewFrame}
-        </button>
-      ) : (
-        <div className="relative flex h-[112px] items-center justify-center overflow-hidden rounded border border-border/60 bg-muted/30">
-          {previewFrame}
-        </div>
-      )}
+      <div className={cn(
+        "relative flex h-[112px] items-center justify-center overflow-hidden rounded-md border bg-muted/30",
+        canOpenImageWorkflow
+          ? "border-info/35 ring-offset-background hover:border-info/70 focus-within:ring-2 focus-within:ring-info/40 focus-within:ring-offset-2"
+          : "border-border/60",
+      )}>
+        {canOpenImageWorkflow && (
+          <button
+            type="button"
+            aria-label={`打开${card.name}图片工作流`}
+            data-asset-workflow-image-id={card.imageWorkflowId ?? ""}
+            data-asset-workflow-id={card.imageWorkflowId ?? ""}
+            data-asset-workflow-type={card.imageWorkflowTarget?.assetType ?? ""}
+            data-asset-workflow-name={card.name}
+            className="nodrag nopan nowheel absolute inset-0 z-[1] rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-info"
+            onClick={(event) => {
+              event.stopPropagation();
+              openImageWorkflow();
+            }}
+          />
+        )}
+        {previewFrame}
+      </div>
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-[10px] text-muted-foreground">
           {card.typeLabel} / {card.runtimeType}

@@ -56,6 +56,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { ImagePreviewModal } from "@/components/ui/media-preview-modal";
 import { SceneCard } from "./scene-card";
+import { useLibraryDeleteConfirm, watchLibraryDelete } from "../assets/use-library-delete-confirm";
 
 type ViewMode = "grid" | "list";
 
@@ -98,6 +99,9 @@ export function SceneGallery({ onSceneSelect, selectedSceneId }: SceneGalleryPro
   const [renamingFolder, setRenamingFolder] = useState<SceneFolder | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const confirmDelete = useLibraryDeleteConfirm(
+    currentFolderId, selectedSceneId, activeEpisodeId, episodeViewScope, searchQuery, resourceSharing.shareScenes,
+  );
 
   const visibleFolders = useMemo(() => {
     if (resourceSharing.shareScenes) return folders;
@@ -261,21 +265,42 @@ export function SceneGallery({ onSceneSelect, selectedSceneId }: SceneGalleryPro
     toast.success("文件夹已重命名");
   };
 
-  const handleDeleteFolder = (id: string) => {
-    if (confirm("确定要删除此文件夹吗？文件夹内的场景将移动到上级目录。")) {
-      deleteFolder(id);
+  const watchFolder = watchLibraryDelete(useSceneStore, (state) => state.currentFolderId);
+
+  const handleDeleteFolder = (folder: SceneFolder) => {
+    const readTarget = (state: ReturnType<typeof useSceneStore.getState>) =>
+      state.folders.find(({ id }) => id === folder.id);
+    return confirmDelete({
+      title: `删除场景文件夹「${folder.name}」`,
+      description: "文件夹内的场景将移到上级目录，不会被删除。",
+      confirmText: "删除文件夹",
+      cancelText: "保留文件夹",
+      variant: "destructive",
+    }, () => {
+      if (readTarget(useSceneStore.getState()) !== folder) return;
+      deleteFolder(folder.id);
       toast.success("文件夹已删除");
-    }
+    }, watchFolder, watchLibraryDelete(useSceneStore, readTarget));
   };
 
   const handleDeleteScene = (scene: Scene) => {
-    if (confirm(`确定要删除场景 "${scene.name}" 吗？`)) {
+    const readTarget = (state: ReturnType<typeof useSceneStore.getState>) =>
+      state.scenes.find(({ id }) => id === scene.id);
+    return confirmDelete({
+      title: `删除场景「${scene.name}」`,
+      description: "该场景将从场景库移除，操作不可撤销。",
+      confirmText: "删除场景",
+      cancelText: "保留场景",
+      variant: "destructive",
+    }, () => {
+      if (readTarget(useSceneStore.getState()) !== scene) return;
       deleteScene(scene.id);
       if (selectedSceneId === scene.id) {
         onSceneSelect(null);
       }
       toast.success("场景已删除");
-    }
+    }, watchFolder, watchLibraryDelete(useSceneStore, readTarget),
+    watchLibraryDelete(useSceneStore, (state) => state.selectedSceneId));
   };
 
   const handleSceneClick = (scene: Scene) => {
@@ -362,6 +387,8 @@ export function SceneGallery({ onSceneSelect, selectedSceneId }: SceneGalleryPro
           <div className="flex border rounded-md">
             <Button
               variant={viewMode === "grid" ? "secondary" : "ghost"}
+              aria-label="网格视图"
+              aria-pressed={viewMode === "grid"}
               size="sm"
               className="h-8 px-2 rounded-r-none"
               onClick={() => setViewMode("grid")}
@@ -370,6 +397,8 @@ export function SceneGallery({ onSceneSelect, selectedSceneId }: SceneGalleryPro
             </Button>
             <Button
               variant={viewMode === "list" ? "secondary" : "ghost"}
+              aria-label="列表视图"
+              aria-pressed={viewMode === "list"}
               size="sm"
               className="h-8 px-2 rounded-l-none"
               onClick={() => setViewMode("list")}
@@ -399,7 +428,7 @@ export function SceneGallery({ onSceneSelect, selectedSceneId }: SceneGalleryPro
                     setRenamingFolder(folder);
                     setRenameValue(folder.name);
                   }}
-                  onDelete={() => handleDeleteFolder(folder.id)}
+                  onDelete={() => void handleDeleteFolder(folder)}
                 >
                   <div
                     role="button"
@@ -455,7 +484,7 @@ export function SceneGallery({ onSceneSelect, selectedSceneId }: SceneGalleryPro
                     key={scene.id}
                     scene={scene}
                     folders={visibleFolders}
-                    onDelete={() => handleDeleteScene(scene)}
+                    onDelete={() => void handleDeleteScene(scene)}
                     onMove={(folderId) => {
                       moveToFolder(scene.id, folderId);
                       toast.success("场景已移动");

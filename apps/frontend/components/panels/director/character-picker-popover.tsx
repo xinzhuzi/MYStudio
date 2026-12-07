@@ -1,5 +1,6 @@
 import { Check, Plus, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { LocalImage } from "@/components/ui/local-image";
 import {
   Popover,
   PopoverContent,
@@ -73,9 +74,10 @@ export function CharacterPickerPopover({
                   className="w-full flex items-center gap-2 p-2 hover:bg-muted transition-colors text-left rounded-md"
                 >
                   {thumbnail ? (
-                    <img
+                    <LocalImage
                       src={thumbnail}
                       alt={character.name}
+                      fallbackLabel=""
                       className="w-8 h-8 rounded-full object-cover"
                     />
                   ) : (

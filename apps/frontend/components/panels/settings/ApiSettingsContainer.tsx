@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AddProviderDialog, EditProviderDialog } from "./api";
 import { useStudioConfigStore } from "@/stores/app/studio-config-store";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
+import { requestConfirm } from "@/stores/app/confirm-dialog-store";
 import { useAPIConfigStore, type IProvider } from "@/stores/ai/api-config-store";
 import { classifyModelByName, parseApiKeys } from "@/lib/ai/core";
 import { resolveThinkingEnabled } from "@/lib/ai/thinking-mode";
@@ -60,10 +61,11 @@ export function ApiSettingsContainer() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<IProvider | null>(null);
   const testRows = useRef(new Map<string, ModelTestRow>());
+  const pendingProviderDeletes = useRef(new Set<string>());
   const [modelTests, setModelTests] = useState<ReadonlyMap<string, ModelTestRow>>(() => new Map());
   const [syncingProvider, setSyncingProvider] = useState<string | null>(null);
   const mounted = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     const rows = testRows.current;
     const unsubscribe = useAPIConfigStore.subscribe((state, previous) => {
@@ -273,6 +275,28 @@ export function ApiSettingsContainer() {
     void runProviderModelTest(provider, firstModel, true);
   };
 
+  const deleteProvider = async (provider: IProvider) => {
+    const pending = pendingProviderDeletes.current;
+    const matches = (entries: IProvider[]) => entries.find((entry) => entry.id === provider.id) === provider;
+    if (!mounted.current || pending.has(provider.id) || !matches(useAPIConfigStore.getState().providers)) return;
+    pending.add(provider.id);
+    let stale = false;
+    const unsubscribe = useAPIConfigStore.subscribe((state) => { stale ||= !matches(state.providers); });
+    try {
+      if (!(await requestConfirm({
+        title: `删除供应商「${getProviderDisplayName(provider)}」`,
+        description: "此供应商的配置将被删除，相关模型映射和 Agent 绑定也会清理。",
+        confirmText: "删除供应商",
+        variant: "destructive",
+      })) || stale || !mounted.current || !matches(useAPIConfigStore.getState().providers)) return;
+      removeProvider(provider.id);
+      toast.success("已删除供应商");
+    } finally {
+      unsubscribe();
+      pending.delete(provider.id);
+    }
+  };
+
   return (
     <>
       <ApiSettingsTab
@@ -282,14 +306,7 @@ export function ApiSettingsContainer() {
         testingModelKeys={testingModelKeys}
         modelTestMessages={modelTestMessages}
         onAdd={() => setAddDialogOpen(true)}
-        onDelete={(provider) => {
-          const confirmed = window.confirm(
-            `删除供应商「${getProviderDisplayName(provider)}」？相关模型映射和 Agent 绑定也会清理。`,
-          );
-          if (!confirmed) return;
-          removeProvider(provider.id);
-          toast.success("已删除供应商");
-        }}
+        onDelete={(provider) => { void deleteProvider(provider); }}
         onEdit={(provider) => {
           setEditingProvider(provider);
           setEditDialogOpen(true);

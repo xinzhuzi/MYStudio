@@ -225,7 +225,7 @@ it("keeps model tests independent and drops results for changed connections", as
   fireEvent.click(screen.getAllByRole("button", { name: "测试" })[0]);
   expect(screen.getByRole("button", { name: "测试中" }).getAttribute("aria-busy")).toBe("true");
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "测试" }).disabled).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: /Second fixture/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Second fixture/ }));
   expect(screen.queryByRole("button", { name: "测试中" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "测试" }));
 
@@ -237,7 +237,7 @@ it("keeps model tests independent and drops results for changed connections", as
   expect(useAPIConfigStore.getState().updateProvider).not.toHaveBeenCalled();
   await act(async () => { pending.get("second")?.({ success: true, message: "Second result" }); });
   expect(screen.getByText("Second result")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /First fixture/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^First fixture/ }));
   expect(screen.queryByText("Stale result")).toBeNull();
   expect(screen.getAllByRole("button", { name: "测试" })).toHaveLength(2);
   expect(testModel).toHaveBeenCalledTimes(2);

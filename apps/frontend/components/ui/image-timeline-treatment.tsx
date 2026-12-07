@@ -7,6 +7,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import type { BackgroundType } from "@/types/editor";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 
 interface ImageTimelineTreatmentProps {
   src: string;
@@ -17,7 +18,11 @@ interface ImageTimelineTreatmentProps {
   backgroundColor?: string;
 }
 
-export function ImageTimelineTreatment({
+export function ImageTimelineTreatment(props: ImageTimelineTreatmentProps) {
+  return <TimelineImageFrame key={props.src} {...props} />;
+}
+
+function TimelineImageFrame({
   src,
   alt,
   targetAspectRatio = 16 / 9,
@@ -26,6 +31,7 @@ export function ImageTimelineTreatment({
   backgroundColor = "#000000",
 }: ImageTimelineTreatmentProps) {
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
   const [imageDimensions, setImageDimensions] = useState<{
     width: number;
     height: number;
@@ -56,7 +62,7 @@ export function ImageTimelineTreatment({
         <>
           {backgroundType === "blur" && (
             <div className="absolute inset-0">
-              <img
+              <LocalImage
                 src={src}
                 alt=""
                 className="w-full h-full object-cover filter blur-xl scale-110 opacity-60"
@@ -68,7 +74,7 @@ export function ImageTimelineTreatment({
 
           {backgroundType === "mirror" && (
             <div className="absolute inset-0">
-              <img
+              <LocalImage
                 src={src}
                 alt=""
                 className="w-full h-full object-cover opacity-30"
@@ -85,17 +91,19 @@ export function ImageTimelineTreatment({
 
       {/* Main Image Layer */}
       <div className="absolute inset-0">
-        <img
+        <LocalImage
           src={src}
           alt={alt}
           className="w-full h-full object-cover"
+          eager
           onLoad={handleImageLoad}
+          onError={() => setImageFailed(true)}
         />
       </div>
-      <ResolutionBadge src={src} />
+      {imageLoaded ? <ResolutionBadge src={src} /> : null}
 
       {/* Loading state */}
-      {!imageLoaded && (
+      {!imageLoaded && !imageFailed && Boolean(src.trim()) && (
         <div className="absolute inset-0 flex items-center justify-center bg-muted/30">
           <div className="animate-pulse text-xs text-muted-foreground">
             Loading...

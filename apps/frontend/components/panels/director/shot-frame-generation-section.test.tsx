@@ -65,6 +65,19 @@ describe("ShotFrameGenerationSection", () => {
     expect(screen.getAllByRole("button", { name: "视角" }).every((button) => button.hasAttribute("disabled"))).toBe(true);
   });
 
+  it("keeps frame preview controls native and replaces broken frames in place", () => {
+    const { props } = renderSection();
+    const preview = screen.getByRole("button", { name: "预览起始帧" });
+    const caption = screen.getByText("起始帧").closest("button");
+    expect(caption?.tagName).toBe("BUTTON");
+    expect(preview.contains(caption)).toBe(false);
+    expect(screen.getAllByRole("button").every((button) => !button.querySelector("button, [role=button]"))).toBe(true);
+    fireEvent.error(screen.getByAltText("镜头首帧"));
+    expect(preview.textContent).toContain("图片加载失败");
+    fireEvent.click(preview);
+    expect(props.onPreviewFrame).toHaveBeenCalledWith("start");
+  });
+
   it("shows empty-frame controls and blocks video generation without a start image", () => {
     const { props } = renderSection({
       startImageUrl: undefined,

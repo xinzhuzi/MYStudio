@@ -31,6 +31,8 @@ import {
 import { getStyleThumbnailSource } from "@/lib/constants/visual-style-thumbnails";
 import { useCustomStyleStore } from "@/stores/library/custom-style-store";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
+import { toPreviewSrc } from "@/lib/media/preview-src";
 
 // 风格分类对应的背景色（图片已移除，使用色块占位）
 const CATEGORY_COLORS: Record<string, string> = {
@@ -39,6 +41,12 @@ const CATEGORY_COLORS: Record<string, string> = {
   'real': 'bg-warning/20 text-warning',
   'stop_motion': 'bg-viz-status-c/20 text-viz-status-c',
 };
+
+function getBundledThumbnailSrc(style: StylePreset) {
+  const src = getStyleThumbnailSource(style);
+  // Other Vite roots can emit root-relative assets outside the renderer's /assets/ prefix.
+  return src.startsWith("/") && !src.startsWith("/assets/") ? new URL(src, document.baseURI).href : src;
+}
 
 interface StylePickerProps {
   /** 当前选中的风格 ID */
@@ -70,6 +78,7 @@ export function StylePicker({
   placeholder = "选择风格",
 }: StylePickerProps) {
   const [hoveredStyle, setHoveredStyle] = useState<StylePreset | null>(null);
+  const [focusedStyle, setFocusedStyle] = useState<StylePreset | null>(null);
   const [isOpen, setIsOpen] = useState(false);
 
   // 用户自定义风格（用户数据，存储在 localStorage）
@@ -91,12 +100,11 @@ export function StylePicker({
   // 获取当前选中的风格（内置 + 自定义）
   const selectedStyle = useMemo(() => getStyleById(value), [value]);
 
-  // 预览的风格（悬停优先，否则显示选中的）
-  const previewStyle = hoveredStyle || selectedStyle || null;
+  const previewStyle = hoveredStyle || focusedStyle || selectedStyle || null;
   const previewThumbnail = previewStyle?.id.startsWith('custom_style_')
     ? previewStyle.thumbnail
     : previewStyle
-      ? getStyleThumbnailSource(previewStyle)
+      ? getBundledThumbnailSrc(previewStyle)
       : "";
 
   // 处理选择
@@ -129,6 +137,7 @@ export function StylePicker({
             )}
             onClick={handleClear}
             onMouseEnter={() => setHoveredStyle(null)}
+            onFocus={() => setHoveredStyle(null)}
           >
             <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded bg-muted text-muted-foreground">
               <X className="h-4 w-4" />
@@ -153,6 +162,7 @@ export function StylePicker({
                     onSelect={() => handleSelect(style)}
                     onHover={() => setHoveredStyle(style)}
                     onLeave={() => setHoveredStyle(null)}
+                    onFocusStyle={setFocusedStyle}
                   />
                 ))}
               </div>
@@ -175,6 +185,7 @@ export function StylePicker({
                     onSelect={() => handleSelect(style)}
                     onHover={() => setHoveredStyle(style)}
                     onLeave={() => setHoveredStyle(null)}
+                    onFocusStyle={setFocusedStyle}
                   />
                 ))}
               </div>
@@ -194,13 +205,13 @@ export function StylePicker({
             </div>
           ) : previewThumbnail ? (
             <>
-              <img
+              <LocalImage
                 src={previewThumbnail}
                 alt={previewStyle.name}
                 className="w-full h-full object-cover"
                 draggable={false}
               />
-              <ResolutionBadge src={previewThumbnail} />
+              <ResolutionBadge src={toPreviewSrc(previewThumbnail)} />
             </>
           ) : (
             <div className={cn(
@@ -252,9 +263,10 @@ export function StylePicker({
                     {selectedStyle.id.startsWith('custom_style_') && !selectedStyle.thumbnail ? (
                       "★"
                     ) : (
-                      <img
-                        src={selectedStyle.id.startsWith('custom_style_') ? selectedStyle.thumbnail : getStyleThumbnailSource(selectedStyle)}
+                      <LocalImage
+                        src={selectedStyle.id.startsWith('custom_style_') ? selectedStyle.thumbnail : getBundledThumbnailSrc(selectedStyle)}
                         alt=""
+                        aria-hidden="true"
                         className="w-full h-full object-cover"
                         draggable={false}
                       />
@@ -302,10 +314,11 @@ interface StyleItemProps {
   onSelect: () => void;
   onHover: () => void;
   onLeave: () => void;
+  onFocusStyle: (style: StylePreset | null) => void;
 }
 
-function StyleItem({ style, isSelected, isCustom, onSelect, onHover, onLeave }: StyleItemProps) {
-  const thumbnailSource = isCustom ? style.thumbnail : getStyleThumbnailSource(style);
+function StyleItem({ style, isSelected, isCustom, onSelect, onHover, onLeave, onFocusStyle }: StyleItemProps) {
+  const thumbnailSource = isCustom ? style.thumbnail : getBundledThumbnailSrc(style);
 
   return (
     <button
@@ -313,14 +326,17 @@ function StyleItem({ style, isSelected, isCustom, onSelect, onHover, onLeave }: 
       aria-pressed={isSelected}
       className={cn(
         "w-full flex items-center gap-2 px-2 py-1.5 rounded-md transition-colors",
-        "hover:bg-accent",
+        "hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         isSelected && "bg-accent"
       )}
       onClick={onSelect}
       onMouseEnter={onHover}
       onMouseLeave={onLeave}
-      onFocus={onHover}
-      onBlur={onLeave}
+      onFocus={() => {
+        onLeave();
+        onFocusStyle(style);
+      }}
+      onBlur={() => onFocusStyle(null)}
     >
       {/* 缩略图 */}
       <span className={cn(
@@ -328,9 +344,10 @@ function StyleItem({ style, isSelected, isCustom, onSelect, onHover, onLeave }: 
         !thumbnailSource && (isCustom ? 'bg-primary/20 text-primary' : CATEGORY_COLORS[style.category] || 'bg-muted')
       )}>
         {thumbnailSource ? (
-          <img
+          <LocalImage
             src={thumbnailSource}
             alt=""
+            aria-hidden="true"
             className="w-full h-full object-cover"
             draggable={false}
           />

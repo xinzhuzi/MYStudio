@@ -47,11 +47,14 @@ import {
   Grid2X2,
   List,
   Search,
+  Eye,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { ImagePreviewModal } from "@/components/ui/media-preview-modal";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
+import { useLibraryDeleteConfirm, watchLibraryDelete } from "../assets/use-library-delete-confirm";
 
 type ViewMode = "grid" | "list";
 
@@ -93,6 +96,9 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
   const [renamingFolder, setRenamingFolder] = useState<CharacterFolder | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const confirmDelete = useLibraryDeleteConfirm(
+    currentFolderId, selectedCharacterId, activeEpisodeId, episodeViewScope, searchQuery, resourceSharing.shareCharacters,
+  );
 
   const visibleFolders = useMemo(() => {
     if (resourceSharing.shareCharacters) return folders;
@@ -179,21 +185,42 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
     toast.success("文件夹已重命名");
   };
 
-  const handleDeleteFolder = (id: string) => {
-    if (confirm("确定要删除此文件夹吗？文件夹内的角色将移动到上级目录。")) {
-      deleteFolder(id);
+  const watchFolder = watchLibraryDelete(useCharacterLibraryStore, (state) => state.currentFolderId);
+
+  const handleDeleteFolder = (folder: CharacterFolder) => {
+    const readTarget = (state: ReturnType<typeof useCharacterLibraryStore.getState>) =>
+      state.folders.find(({ id }) => id === folder.id);
+    return confirmDelete({
+      title: `删除角色文件夹「${folder.name}」`,
+      description: "文件夹内的角色将移到上级目录，不会被删除。",
+      confirmText: "删除文件夹",
+      cancelText: "保留文件夹",
+      variant: "destructive",
+    }, () => {
+      if (readTarget(useCharacterLibraryStore.getState()) !== folder) return;
+      deleteFolder(folder.id);
       toast.success("文件夹已删除");
-    }
+    }, watchFolder, watchLibraryDelete(useCharacterLibraryStore, readTarget));
   };
 
   const handleDeleteCharacter = (char: Character) => {
-    if (confirm(`确定要删除角色 "${char.name}" 吗？`)) {
+    const readTarget = (state: ReturnType<typeof useCharacterLibraryStore.getState>) =>
+      state.characters.find(({ id }) => id === char.id);
+    return confirmDelete({
+      title: `删除角色「${char.name}」`,
+      description: "该角色及其变体将从角色库移除，操作不可撤销。",
+      confirmText: "删除角色",
+      cancelText: "保留角色",
+      variant: "destructive",
+    }, () => {
+      if (readTarget(useCharacterLibraryStore.getState()) !== char) return;
       deleteCharacter(char.id);
       if (selectedCharacterId === char.id) {
         onCharacterSelect(null);
       }
       toast.success("角色已删除");
-    }
+    }, watchFolder, watchLibraryDelete(useCharacterLibraryStore, readTarget),
+    watchLibraryDelete(useCharacterLibraryStore, (state) => state.selectedCharacterId));
   };
 
   const handleCharacterClick = (char: Character) => {
@@ -280,6 +307,8 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
           <div className="flex border rounded-md">
             <Button
               variant={viewMode === "grid" ? "secondary" : "ghost"}
+              aria-label="网格视图"
+              aria-pressed={viewMode === "grid"}
               size="sm"
               className="h-8 px-2 rounded-r-none"
               onClick={() => setViewMode("grid")}
@@ -288,6 +317,8 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
             </Button>
             <Button
               variant={viewMode === "list" ? "secondary" : "ghost"}
+              aria-label="列表视图"
+              aria-pressed={viewMode === "list"}
               size="sm"
               className="h-8 px-2 rounded-l-none"
               onClick={() => setViewMode("list")}
@@ -317,7 +348,7 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
                     setRenamingFolder(folder);
                     setRenameValue(folder.name);
                   }}
-                  onDelete={() => handleDeleteFolder(folder.id)}
+                  onDelete={() => void handleDeleteFolder(folder)}
                 >
                   <button
                     type="button"
@@ -364,49 +395,52 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
                   key={char.id}
                   character={char}
                   folders={visibleFolders}
-                  onDelete={() => handleDeleteCharacter(char)}
+                  onDelete={() => void handleDeleteCharacter(char)}
                   onMove={(folderId) => {
                     moveToFolder(char.id, folderId);
                     toast.success("角色已移动");
                   }}
                 >
                   <div
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`选择角色 ${char.name}`}
-                    aria-pressed={selectedCharacterId === char.id}
                     className={cn(
-                      "min-w-0 rounded-md border cursor-pointer transition-all focus-visible:ring-2 focus-visible:ring-ring",
+                      "relative min-w-0 rounded-md border transition-all focus-within:ring-2 focus-within:ring-ring",
                       "hover:border-foreground/30",
                       selectedCharacterId === char.id && "border-primary ring-1 ring-primary",
                       viewMode === "grid" ? "p-2" : "p-2 flex items-center gap-3"
                     )}
-                    onClick={() => handleCharacterClick(char)}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter" && event.key !== " ") return;
-                      event.preventDefault();
-                      handleCharacterClick(char);
-                    }}
                   >
+                    <button
+                      type="button"
+                      aria-label={`选择角色 ${char.name}`}
+                      aria-pressed={selectedCharacterId === char.id}
+                      className="absolute inset-0 z-10 cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      onClick={() => handleCharacterClick(char)}
+                      onDoubleClick={() => {
+                        if (viewMode === "grid" && char.thumbnailUrl) setPreviewImageUrl(char.thumbnailUrl);
+                      }}
+                    />
                     {viewMode === "grid" ? (
                       <>
                         {/* Grid view */}
                         <div
-                          className="relative aspect-square rounded bg-muted flex items-center justify-center overflow-hidden mb-2 cursor-zoom-in"
-                          title="双击查看大图"
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            if (char.thumbnailUrl) setPreviewImageUrl(char.thumbnailUrl);
-                          }}
+                          className="relative aspect-square rounded bg-muted flex items-center justify-center overflow-hidden mb-2"
                         >
                           {char.thumbnailUrl ? (
                             <>
-                              <img 
+                              <LocalImage
                                 src={char.thumbnailUrl} 
                                 alt={char.name}
                                 className="w-full h-full object-contain"
                               />
                               <ResolutionBadge src={char.thumbnailUrl} />
+                              <button
+                                type="button"
+                                aria-label={`预览角色大图 ${char.name}`}
+                                className="absolute bottom-1.5 right-1.5 z-20 rounded-md border border-border/40 bg-panel-elevated/90 p-1 text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                onClick={() => setPreviewImageUrl(char.thumbnailUrl!)}
+                              >
+                                <Eye className="h-3 w-3" />
+                              </button>
                             </>
                           ) : (
                             <User className="h-8 w-8 text-muted-foreground" />
@@ -424,7 +458,7 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
                         {/* List view */}
                         <div className="w-10 h-10 rounded bg-muted flex items-center justify-center overflow-hidden flex-shrink-0">
                           {char.thumbnailUrl ? (
-                            <img 
+                            <LocalImage
                               src={char.thumbnailUrl} 
                               alt={char.name}
                               className="w-full h-full object-cover"

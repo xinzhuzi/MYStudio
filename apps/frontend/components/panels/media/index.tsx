@@ -13,7 +13,7 @@ import {
   Home,
   ChevronRight,
 } from "lucide-react";
-import { useRef, useState, useMemo, useEffect } from "react";
+import { useRef, useState, useMemo, useEffect, useLayoutEffect } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
-import { requestConfirm } from "@/stores/app/confirm-dialog-store";
+import { requestConfirm, type ConfirmRequestOptions } from "@/stores/app/confirm-dialog-store";
 import { usePreviewStore } from "@/stores/playback/preview-store";
 import { useDirectorStore } from "@/stores/director/director-store";
 import { useMediaPanelStore } from "@/stores/navigation/media-panel-store";
@@ -97,6 +97,39 @@ export function MediaView() {
   const [mediaDeletePlan, setMediaDeletePlan] = useState<DeletionPlan | null>(null);
   const [mediaDeleteOpen, setMediaDeleteOpen] = useState(false);
   const [, setProgress] = useState(0);
+  const deleteScope = useRef(0);
+  const pendingDelete = useRef(false);
+  useLayoutEffect(() => () => { deleteScope.current += 1; }, []);
+
+  const confirmMediaDelete = async (
+    target: MediaFile | MediaFolder,
+    readTarget: () => MediaFile | MediaFolder | undefined,
+    options: ConfirmRequestOptions,
+    run: () => void | Promise<void>,
+  ) => {
+    if (pendingDelete.current) return;
+    const revision = deleteScope.current;
+    const projectId = activeProject?.id ?? null;
+    const basePath = useAppSettingsStore.getState().storagePaths.basePath;
+    const matches = () => deleteScope.current === revision &&
+      useProjectStore.getState().activeProjectId === projectId &&
+      useAppSettingsStore.getState().resourceSharing.shareMedia === resourceSharing.shareMedia &&
+      useAppSettingsStore.getState().storagePaths.basePath === basePath &&
+      useMediaStore.getState().currentFolderId === currentFolderId && readTarget() === target;
+    if (!matches()) return;
+    pendingDelete.current = true;
+    let stale = false;
+    const invalidate = () => { stale ||= !matches(); };
+    const subscriptions = [
+      useProjectStore.subscribe(invalidate), useMediaStore.subscribe(invalidate), useAppSettingsStore.subscribe(invalidate),
+    ];
+    try {
+      if ((await requestConfirm(options)) && !stale && matches()) await run();
+    } finally {
+      subscriptions.forEach((unsubscribe) => unsubscribe());
+      pendingDelete.current = false;
+    }
+  };
 
   const visibleFolders = useMemo(() => {
     return getVisibleMediaFolders(
@@ -222,9 +255,17 @@ export function MediaView() {
     }
 
     // Only unowned ephemeral media can be deleted directly.
-    if (typeof window.confirm === "function" && !window.confirm("删除后无法恢复。确认删除这个临时媒体文件吗？")) return;
-    await removeMediaFile(activeProject.id, id);
-    toast.success("已删除");
+    await confirmMediaDelete(item, () => useMediaStore.getState().mediaFiles.find(
+      (media) => media.id === id && media.ephemeral === true && !media.projectId,
+    ), {
+      title: `删除临时媒体「${item.name}」`,
+      description: "此临时媒体将被永久移除，无法恢复。",
+      confirmText: "删除临时媒体",
+      variant: "destructive",
+    }, async () => {
+      await removeMediaFile(activeProject.id, id);
+      toast.success("已删除");
+    });
   };
 
   const executeMediaDeletePlan = async (confirmation: DeletionConfirmation) => {
@@ -469,18 +510,17 @@ export function MediaView() {
   const handleDeleteFolder = async (id: string) => {
     const target = visibleFolders.find((folder) => folder.id === id);
     if (!target || target.isSystem) return;
-    const projectId = useProjectStore.getState().activeProjectId;
-    if (!(await requestConfirm({
+    await confirmMediaDelete(target, () => useMediaStore.getState().folders.find(
+      (folder) => folder.id === id && !folder.isSystem,
+    ), {
       title: `删除文件夹「${target.name}」`,
       description: "此文件夹及子文件夹将被移除。其中的媒体会移回媒体库根目录，文件本身不会删除。",
       confirmText: "删除文件夹",
       variant: "destructive",
-    }))) return;
-    if (useProjectStore.getState().activeProjectId !== projectId) return;
-    const current = useMediaStore.getState().folders.find((folder) => folder.id === id);
-    if (!current || current.isSystem || current.projectId !== target.projectId) return;
-    deleteFolder(id);
-    toast.success(`文件夹「${current.name}」已删除`);
+    }, () => {
+      deleteFolder(id);
+      toast.success(`文件夹「${target.name}」已删除`);
+    });
   };
 
   // Handle move to folder

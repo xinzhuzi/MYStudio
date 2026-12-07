@@ -26,6 +26,7 @@ import {
   Shirt,
   Trash2,
   Download,
+  Eye,
   GripVertical,
   Tag,
   StickyNote,
@@ -37,6 +38,7 @@ import { WardrobeModal } from "./wardrobe-modal";
 import { LocalImage } from "@/components/ui/local-image";
 import { ImagePreviewModal } from "@/components/ui/media-preview-modal";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { useLibraryDeleteConfirm, watchLibraryDelete } from "../assets/use-library-delete-confirm";
 
 // View type labels
 const VIEW_LABELS: Record<string, string> = {
@@ -71,7 +73,8 @@ export function CharacterDetail({ character }: CharacterDetailProps) {
 }
 
 function CharacterDetailContent({ character }: CharacterDetailProps) {
-  const { updateCharacter, deleteCharacter, selectCharacter } = useCharacterLibraryStore();
+  const { updateCharacter, deleteCharacter } = useCharacterLibraryStore();
+  const confirmDelete = useLibraryDeleteConfirm(character);
   
   const [isEditingName, setIsEditingName] = useState(false);
   const [editName, setEditName] = useState("");
@@ -104,11 +107,20 @@ function CharacterDetailContent({ character }: CharacterDetailProps) {
   };
 
   const handleDelete = () => {
-    if (confirm(`确定要删除角色 "${character.name}" 吗？`)) {
+    const readTarget = (state: ReturnType<typeof useCharacterLibraryStore.getState>) =>
+      state.characters.find(({ id }) => id === character.id);
+    return confirmDelete({
+      title: `删除角色「${character.name}」`,
+      description: "该角色及其变体将从角色库移除，操作不可撤销。",
+      confirmText: "删除角色",
+      cancelText: "保留角色",
+      variant: "destructive",
+    }, () => {
+      if (readTarget(useCharacterLibraryStore.getState()) !== character) return;
       deleteCharacter(character.id);
-      selectCharacter(null);
       toast.success("角色已删除");
-    }
+    }, watchLibraryDelete(useCharacterLibraryStore, readTarget),
+    watchLibraryDelete(useCharacterLibraryStore, (state) => state.selectedCharacterId));
   };
 
   const handleSaveNotes = () => {
@@ -173,6 +185,7 @@ function CharacterDetailContent({ character }: CharacterDetailProps) {
 
   const activeViewIndex = character.views[selectedViewIndex] ? selectedViewIndex : 0;
   const currentView = character.views[activeViewIndex];
+  const primaryImage = currentView?.imageUrl || character.thumbnailUrl;
   const variationCount = character.variations?.length || 0;
 
   return (
@@ -227,8 +240,7 @@ function CharacterDetailContent({ character }: CharacterDetailProps) {
               title="双击查看完整图片"
               draggable
               onDoubleClick={() => {
-                const url = currentView?.imageUrl || character.thumbnailUrl;
-                if (url) setPreviewImageUrl(url);
+                if (primaryImage) setPreviewImageUrl(primaryImage);
               }}
               onDragStart={(e) => {
                 e.dataTransfer.setData("application/json", JSON.stringify({
@@ -265,6 +277,18 @@ function CharacterDetailContent({ character }: CharacterDetailProps) {
                 </div>
               )}
               
+              {primaryImage && (
+                <Button
+                  type="button"
+                  aria-label="预览角色大图"
+                  variant="secondary"
+                  size="icon"
+                  className="absolute left-2 top-2 h-7 w-7"
+                  onClick={() => setPreviewImageUrl(primaryImage)}
+                >
+                  <Eye className="h-4 w-4" />
+                </Button>
+              )}
               {/* Drag hint */}
               <div className="absolute top-2 right-2 bg-background/80 text-foreground border border-border/40 backdrop-blur-xs rounded-md p-1">
                 <GripVertical className="h-4 w-4" />
@@ -433,7 +457,7 @@ function CharacterDetailContent({ character }: CharacterDetailProps) {
                 <Label className="text-xs text-muted-foreground">参考图片</Label>
                 <div className="flex gap-1.5">
                   {character.referenceImages.map((img, i) => (
-                    <img
+                    <LocalImage
                       key={i}
                       src={img}
                       alt={`参考图 ${i + 1}`}

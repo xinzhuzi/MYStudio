@@ -1,6 +1,7 @@
 import {
   Folder,
   Image,
+  ImageOff,
   Music,
   Sparkles,
   Video,
@@ -13,6 +14,7 @@ import {
 } from "./media-context-menus";
 import { formatMediaDuration } from "./media-view-helpers";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 
 export type MediaItemPreviewProps = {
   item: MediaFile;
@@ -23,13 +25,19 @@ export function MediaItemPreview({ item, compact = false }: MediaItemPreviewProp
   if (item.type === "image") {
     return (
       <div className="relative w-full h-full flex items-center justify-center">
-        <img
-          src={item.url}
-          alt={item.name}
-          className="w-full max-h-full object-cover"
-          loading="lazy"
-        />
-        {!compact && <ResolutionBadge src={item.url} className="right-1 left-auto top-1" />}
+        {item.url ? (
+          <>
+            <LocalImage
+              src={item.url}
+              alt={item.name}
+              className="w-full max-h-full object-cover"
+              fallbackLabel={compact ? "" : undefined}
+            />
+            {!compact && <ResolutionBadge src={item.url} className="right-1 left-auto top-1" />}
+          </>
+        ) : (
+          <ImageOff role="img" aria-label={`${item.name}没有可用图片`} className="h-5 w-5 text-muted-foreground" />
+        )}
       </div>
     );
   }
@@ -38,13 +46,13 @@ export function MediaItemPreview({ item, compact = false }: MediaItemPreviewProp
     if (item.thumbnailUrl) {
       return (
         <div className="relative w-full h-full">
-          <img
+          <LocalImage
             src={item.thumbnailUrl}
             alt={item.name}
-            className="w-full h-full object-cover rounded"
-            loading="lazy"
+            className="peer w-full h-full object-cover rounded"
+            fallbackLabel={compact ? "" : "封面加载失败"}
           />
-          <div className="absolute inset-0 flex items-center justify-center bg-black/20 rounded">
+          <div className="absolute inset-0 flex items-center justify-center bg-black/20 rounded peer-data-[local-image-failed]:hidden">
             <Video className="h-6 w-6 text-foreground" />
           </div>
           {!compact && item.duration && (
@@ -141,7 +149,7 @@ export function MediaLibraryGrid({
                   key={folder.id}
                   role="button"
                   tabIndex={0}
-                  className="cursor-pointer hover:opacity-80 transition-opacity"
+                  className="cursor-pointer rounded hover:opacity-80 transition-opacity focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
                   onDoubleClick={() => onSetCurrentFolder(folder.id)}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter" && event.key !== " ") return;
@@ -189,7 +197,7 @@ export function MediaLibraryGrid({
                   <div
                     role="button"
                     tabIndex={0}
-                    className="cursor-pointer hover:opacity-80 transition-opacity"
+                    className="cursor-pointer rounded hover:opacity-80 transition-opacity focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
                     onDoubleClick={() => onSetCurrentFolder(folder.id)}
                     onKeyDown={(event) => {
                       if (event.key !== "Enter" && event.key !== " ") return;

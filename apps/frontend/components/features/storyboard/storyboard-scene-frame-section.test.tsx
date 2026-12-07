@@ -78,4 +78,22 @@ describe("StoryboardSceneFrameSection", () => {
     expect(props.onUploadImage).toHaveBeenCalledWith(0, "media://selected");
     expect(props.onUpdateEndFrame).not.toHaveBeenCalled();
   });
+
+  it("leaves the frame and its separate actions available when the preview fails", () => {
+    const props = renderSection();
+    const frame = screen.getByRole("img", { name: "分镜 1 尾帧" });
+    const preview = screen.getByRole("button", { name: "预览分镜 1 尾帧" });
+    const remove = screen.getByRole("button", { name: "删除尾帧" });
+
+    fireEvent.error(frame);
+
+    const placeholder = screen.getByRole("img", { name: "分镜 1 尾帧：图片加载失败" });
+    expect(placeholder.parentElement).toBe(preview.parentElement);
+    remove.focus();
+    expect(document.activeElement).toBe(remove);
+    expect(remove.parentElement?.closest("button")).toBeNull();
+    fireEvent.click(remove);
+    expect(props.onUpdateEndFrame).toHaveBeenCalledWith(0, null);
+    expect(setPreviewItem).not.toHaveBeenCalled();
+  });
 });

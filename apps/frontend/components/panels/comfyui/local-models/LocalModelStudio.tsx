@@ -14,6 +14,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { ImagePlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { LocalImage } from "@/components/ui/local-image";
 import {
   Dialog,
   DialogContent,
@@ -445,7 +446,7 @@ export function LocalModelStudio() {
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {gallery.map((item) => (
                 <figure key={item.id} className="overflow-hidden rounded-lg border border-border bg-card">
-                    <img src={item.url} alt={item.title} className="aspect-square w-full object-cover" />
+                  <LocalImage src={item.url} alt={item.title} className="aspect-square w-full object-cover" />
                   <figcaption className="truncate px-2 py-1 text-[11px] text-muted-foreground" title={item.title}>
                     {item.title}
                   </figcaption>

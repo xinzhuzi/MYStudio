@@ -208,6 +208,8 @@ export function ExportPanel({ projectName, scriptData, shots, targetDuration }: 
         </Button>
 
         <Button
+          type="button"
+          aria-label="下载导出文件"
           variant="outline"
           onClick={handleDownloadFiles}
           disabled={!stats.canExport || isExporting || (!includeImages && !includeVideos)}

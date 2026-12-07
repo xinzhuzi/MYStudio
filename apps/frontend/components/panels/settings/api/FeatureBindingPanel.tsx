@@ -13,7 +13,6 @@
 import { useMemo, useState } from "react";
 import { useAPIConfigStore, type AIFeature } from "@/stores/ai/api-config-store";
 import { parseApiKeys } from "@/lib/ai/core";
-import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Link2,
@@ -258,13 +257,15 @@ export function FeatureBindingPanel() {
               )}
             >
               {/* Header - Click to expand */}
-              <div 
-                className="flex items-center gap-4 p-4 cursor-pointer hover:bg-accent/50 transition-colors"
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                className="flex w-full items-center gap-4 rounded-lg p-4 text-left hover:bg-accent/50 transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 onClick={() => toggleExpanded(feature.key)}
               >
                 {/* Service Info */}
-                <div className="flex items-center gap-3 flex-1">
-                  <div
+                <span className="flex min-w-0 flex-1 items-center gap-3">
+                  <span
                     className={cn(
                       "p-2 rounded-lg",
                       configured
@@ -273,12 +274,12 @@ export function FeatureBindingPanel() {
                     )}
                   >
                     {feature.icon}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <Label className="font-medium text-foreground cursor-pointer">
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-foreground">
                         {feature.name}
-                      </Label>
+                      </span>
                       {configured ? (
                         <Check className="h-3 w-3 text-primary shrink-0" />
                       ) : (
@@ -299,22 +300,22 @@ export function FeatureBindingPanel() {
                           暂不可用 {invalidBindings.length}
                         </span>
                       )}
-                    </div>
-                    <p className="text-xs text-muted-foreground truncate">
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">
                       {feature.description}
-                    </p>
-                  </div>
-                </div>
+                    </span>
+                  </span>
+                </span>
 
                 {/* Expand/Collapse Icon */}
-                <div className="shrink-0">
+                <span className="shrink-0" aria-hidden="true">
                   {isExpanded ? (
                     <ChevronUp className="h-4 w-4 text-muted-foreground" />
                   ) : (
                     <ChevronDown className="h-4 w-4 text-muted-foreground" />
                   )}
-                </div>
-              </div>
+                </span>
+              </button>
               
               {/* Expanded: Brand-categorized model selection */}
               {isExpanded && (

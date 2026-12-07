@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 
 type FrameGenerationTarget = "start" | "end" | "video";
 
@@ -56,24 +57,20 @@ export function ShotFrameGenerationSection({
         <div className="grid grid-cols-2 gap-2">
           <div
             className={cn(
-              "rounded-lg border overflow-hidden cursor-pointer transition-all",
+              "rounded-lg border overflow-hidden transition-all",
               previewMode === "start" ? "border-primary" : "border-border"
             )}
-            onClick={() => onPreviewFrame("start")}
           >
             <button
               type="button"
               aria-label="预览起始帧"
               aria-pressed={previewMode === "start"}
-              onClick={(event) => {
-                event.stopPropagation();
-                onPreviewFrame("start");
-              }}
+              onClick={() => onPreviewFrame("start")}
               className="aspect-video bg-muted relative block w-full cursor-pointer rounded-lg focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
             >
-              {hasStartImage ? (
+              {startImageUrl ? (
                 <>
-                  <img src={startImageUrl} alt="镜头首帧" className="w-full h-full object-cover" />
+                  <LocalImage src={startImageUrl} alt="镜头首帧" className="w-full h-full object-cover" />
                   <ResolutionBadge src={startImageUrl} />
                 </>
               ) : (
@@ -82,14 +79,14 @@ export function ShotFrameGenerationSection({
                 </div>
               )}
               {processingType === "start" && (
-                <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                <div className="absolute inset-0 bg-background/85 flex items-center justify-center">
                   <Loader2 className="w-4 h-4 text-foreground animate-spin" />
                 </div>
               )}
             </button>
             <div className="p-1.5 space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-[10px]">起始帧</span>
+                <button type="button" className="rounded-sm text-[10px]" aria-pressed={previewMode === "start"} onClick={() => onPreviewFrame("start")}>起始帧</button>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -124,24 +121,20 @@ export function ShotFrameGenerationSection({
 
           <div
             className={cn(
-              "rounded-lg border overflow-hidden cursor-pointer transition-all",
+              "rounded-lg border overflow-hidden transition-all",
               previewMode === "end" ? "border-primary" : "border-border"
             )}
-            onClick={() => onPreviewFrame("end")}
           >
             <button
               type="button"
               aria-label="预览结束帧"
               aria-pressed={previewMode === "end"}
-              onClick={(event) => {
-                event.stopPropagation();
-                onPreviewFrame("end");
-              }}
+              onClick={() => onPreviewFrame("end")}
               className="aspect-video bg-muted relative block w-full cursor-pointer rounded-lg focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
             >
-              {hasEndImage ? (
+              {endImageUrl ? (
                 <>
-                  <img src={endImageUrl} alt="镜头结束帧" className="w-full h-full object-cover" />
+                  <LocalImage src={endImageUrl} alt="镜头结束帧" className="w-full h-full object-cover" />
                   <ResolutionBadge src={endImageUrl} />
                 </>
               ) : (
@@ -150,14 +143,14 @@ export function ShotFrameGenerationSection({
                 </div>
               )}
               {processingType === "end" && (
-                <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                <div className="absolute inset-0 bg-background/85 flex items-center justify-center">
                   <Loader2 className="w-4 h-4 text-foreground animate-spin" />
                 </div>
               )}
             </button>
             <div className="p-1.5 space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-[10px]">结束帧</span>
+                <button type="button" className="rounded-sm text-[10px]" aria-pressed={previewMode === "end"} onClick={() => onPreviewFrame("end")}>结束帧</button>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -213,7 +206,7 @@ export function ShotFrameGenerationSection({
           >
             {hasVideo ? (
               <>
-                <img src={startImageUrl} alt="镜头首帧" className="w-full h-full object-cover" />
+                {startImageUrl && <LocalImage src={startImageUrl} alt="镜头首帧" className="w-full h-full object-cover" />}
                 <div className="absolute inset-0 flex items-center justify-center bg-black/30">
                   <div className="w-8 h-8 rounded-full bg-background/85 backdrop-blur-xs border border-border/40 flex items-center justify-center">
                     <Play className="w-4 h-4 text-foreground ml-0.5" />
@@ -229,7 +222,7 @@ export function ShotFrameGenerationSection({
               </div>
             )}
             {processingType === "video" && (
-              <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+              <div className="absolute inset-0 bg-background/85 flex items-center justify-center">
                 <Loader2 className="w-5 h-5 text-foreground animate-spin" />
               </div>
             )}

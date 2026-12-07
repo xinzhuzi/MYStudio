@@ -28,6 +28,7 @@ import { useAPIConfigStore } from "@/stores/ai/api-config-store";
 import { parseApiKeys } from "@/lib/ai/core";
 import { ShotGridCard } from "./shot-grid-card";
 import { ShotGridDetailPanel } from "./shot-grid-detail-panel";
+import { useShotBatchIntent } from "./use-shot-batch-intent";
 
 interface ShotGridViewProps {
   onGenerateImage?: (shot: Shot, type: "start" | "end") => Promise<string>;
@@ -62,6 +63,7 @@ export function ShotGridView({ onGenerateImage, onGenerateVideo }: ShotGridViewP
   const projectId = activeProjectId || "";
 // eslint-disable-next-line react-hooks/exhaustive-deps
   const shots = scriptProject?.shots || [];
+  const runShotBatch = useShotBatchIntent(projectId, shots, onGenerateImage);
   const scriptData = scriptProject?.scriptData;
 
   // Find active shot
@@ -334,10 +336,13 @@ export function ShotGridView({ onGenerateImage, onGenerateVideo }: ShotGridViewP
 
     if (shotsToProcess.length === 0) return;
 
-    if (allStartFramesGenerated) {
-      if (!confirm("确定要重新生成所有镜头的首帧吗？")) return;
-    }
+    await runShotBatch(allStartFramesGenerated, () => generateStartFrames(shotsToProcess, onGenerateImage));
+  };
 
+  const generateStartFrames = async (
+    shotsToProcess: Shot[],
+    generateImage: NonNullable<ShotGridViewProps["onGenerateImage"]>,
+  ) => {
     setBatchProgress({
       isVisible: true,
       current: 0,
@@ -357,7 +362,7 @@ export function ShotGridView({ onGenerateImage, onGenerateVideo }: ShotGridViewP
       }));
 
       try {
-        const imageUrl = await onGenerateImage(shot, "start");
+        const imageUrl = await generateImage(shot, "start");
         if (!imageUrl?.trim()) throw new Error("没有返回首帧图片");
         const kfId = `kf-${shot.id}-start-${Date.now()}`;
 

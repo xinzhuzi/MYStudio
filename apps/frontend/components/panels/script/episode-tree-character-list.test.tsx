@@ -53,6 +53,16 @@ describe("EpisodeTreeCharacterList", () => {
     expect(screen.getByText("阿青").className).toContain("bg-primary/10");
   });
 
+  it("reveals the character menu on focus and opens it with Enter", async () => {
+    render(<EpisodeTreeCharacterList {...baseProps} characters={[{ id: "hero", name: "阿青", tags: ["supporting"] }]} />);
+    const manage = screen.getByRole("button", { name: "管理阿青" });
+    expect(manage.className).toContain("group-focus-within:opacity-100");
+    manage.focus();
+    expect(document.activeElement).toBe(manage);
+    fireEvent.keyDown(manage, { key: "Enter" });
+    expect(await screen.findByRole("menuitem", { name: "编辑" })).toBeTruthy();
+  });
+
   it("hides calibration controls when unsupported and disables them while calibrating", () => {
     const { rerender } = render(<EpisodeTreeCharacterList {...baseProps} characters={[]} />);
     expect(screen.queryByLabelText("角色校准菜单")).toBeNull();

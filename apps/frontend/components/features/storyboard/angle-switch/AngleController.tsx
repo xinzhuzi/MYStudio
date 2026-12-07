@@ -26,6 +26,8 @@ import {
   type ShotSize,
 } from "@/lib/ai/runninghub-angles";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
+import { toPreviewSrc } from "@/lib/media/preview-src";
 
 export interface AngleControllerProps {
   previewUrl?: string;
@@ -227,6 +229,14 @@ export function AngleController({
       case "ArrowDown": tilt--; break;
       case "Home": azimuth = 0; break;
       case "End": azimuth = HORIZONTAL_DIRECTIONS.length - 1; break;
+      case "PageUp":
+      case "PageDown": {
+        event.preventDefault();
+        const size = SHOT_SIZES.findIndex(item => item.id === orbit.shotSize);
+        const nextSize = SHOT_SIZES[size + (event.key === "PageUp" ? -1 : 1)];
+        if (nextSize) snapToGrid(orbit.theta, orbit.phi, nextSize.id);
+        return;
+      }
       default: return;
     }
     event.preventDefault();
@@ -320,6 +330,7 @@ export function AngleController({
         tabIndex={0}
         role="slider"
         aria-label="调整视角"
+        aria-keyshortcuts="PageUp PageDown"
         aria-valuemin={0}
         aria-valuemax={315}
         aria-valuenow={HORIZONTAL_DIRECTIONS.find(item => item.id === direction)?.degrees ?? 0}
@@ -380,11 +391,12 @@ export function AngleController({
             {previewUrl ? (
               <>
                 <div className="absolute inset-0 rounded-[8px] overflow-hidden bg-muted/60 border border-white/10">
-                  <ResolutionBadge src={previewUrl} />
-                  <img
+                  <ResolutionBadge src={toPreviewSrc(previewUrl)} />
+                  <LocalImage
                     src={previewUrl}
                     className={cn("w-full h-full object-fill", isLoading && "opacity-50 blur-sm")}
                     alt="preview"
+                    eager
                     onLoad={(e) => {
                       const img = e.currentTarget;
                       if (img.naturalWidth && img.naturalHeight) {

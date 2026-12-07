@@ -36,6 +36,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 
 // Mood presets for quick selection
 const MOOD_PRESETS = [
@@ -64,6 +65,8 @@ interface SceneCardProps {
 export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage, onDelete, canDelete }: SceneCardProps) {
   const { retryScene, setSelectedScene, selectedSceneId, updateScene } = useDirectorStore();
   const isSelected = selectedSceneId === scene.sceneId;
+  const previewImageUrl = progress?.imageUrl || scene.imageUrl;
+  const canEditNarration = isPreview && !progress;
   
   // Editing states
   const [isEditingNarration, setIsEditingNarration] = useState(false);
@@ -80,9 +83,9 @@ export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage,
   }, [isEditingNarration]);
 
   // Handle double click to edit narration
-  const handleNarrationDoubleClick = (e: React.MouseEvent) => {
+  const handleNarrationEdit = (e: React.SyntheticEvent) => {
     e.stopPropagation();
-    if (isPreview && !progress) {
+    if (canEditNarration) {
       setIsEditingNarration(true);
       setEditedNarration(scene.narration);
     }
@@ -377,10 +380,19 @@ export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage,
         <p 
           className={cn(
             "text-sm text-muted-foreground line-clamp-2 mb-2",
-            isPreview && !progress && "cursor-text hover:bg-muted/50 rounded px-1 -mx-1"
+            canEditNarration && "cursor-text hover:bg-muted/50 rounded px-1 -mx-1 focus-visible:ring-2 focus-visible:ring-primary/70"
           )}
-          onDoubleClick={handleNarrationDoubleClick}
-          title={isPreview && !progress ? "双击编辑" : undefined}
+          role={canEditNarration ? "button" : undefined}
+          tabIndex={canEditNarration ? 0 : undefined}
+          aria-label={canEditNarration ? `编辑旁白：${scene.narration}` : undefined}
+          onDoubleClick={canEditNarration ? handleNarrationEdit : undefined}
+          onKeyDown={canEditNarration ? (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              handleNarrationEdit(event);
+            }
+          } : undefined}
+          title={canEditNarration ? "双击编辑" : undefined}
         >
           {scene.narration}
         </p>
@@ -410,15 +422,15 @@ export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage,
       )}
 
       {/* Generated image preview */}
-      {showImage && (progress?.imageUrl || scene.imageUrl) && (
+      {showImage && previewImageUrl && (
         <div className="mt-2 relative">
           <>
-            <img
-              src={progress?.imageUrl || scene.imageUrl}
+            <LocalImage
+              src={previewImageUrl}
               alt={`Scene ${scene.sceneId}`}
               className="w-full rounded-lg object-cover max-h-[200px]"
             />
-            <ResolutionBadge src={progress?.imageUrl || scene.imageUrl} />
+            <ResolutionBadge src={previewImageUrl} />
           </>
           {onRetryImage && (
             <Button

@@ -53,6 +53,7 @@ import { toast } from "sonner";
 import { LocalImage } from "@/components/ui/local-image";
 import { ImagePreviewModal } from "@/components/ui/media-preview-modal";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { useLibraryDeleteConfirm, watchLibraryDelete } from "../assets/use-library-delete-confirm";
 
 // Preset variation types for quick creation
 const VARIATION_PRESETS = [
@@ -107,6 +108,7 @@ export function WardrobeModal({
   const zoomTriggerPrefix = useId();
   const zoomTriggerIdRef = useRef<string | null>(null);
   const characterId = character?.id;
+  const confirmDelete = useLibraryDeleteConfirm(open, characterId, generatingVariationId, previewData?.variationId);
 
   useLayoutEffect(() => {
     setGeneratingVariationId(null);
@@ -207,11 +209,22 @@ export function WardrobeModal({
   };
 
   // ---- Delete Variation ----
-  const handleDeleteVariation = (variationId: string, name: string) => {
-    if (confirm(`确定要删除变体 "${name}" 吗？`)) {
-      deleteVariation(character.id, variationId);
+  const handleDeleteVariation = (variation: CharacterVariation) => {
+    if (!open || generationRequestRef.current || previewData?.variationId === variation.id) return;
+    const readTarget = (state: ReturnType<typeof useCharacterLibraryStore.getState>) =>
+      state.characters.find(({ id }) => id === character.id)?.variations?.find(({ id }) => id === variation.id);
+    return confirmDelete({
+      title: `删除「${character.name}」的变体「${variation.name}」`,
+      description: "此变体及其关联图片将从衣橱移除，操作不可撤销。",
+      confirmText: "删除变体",
+      cancelText: "保留变体",
+      variant: "destructive",
+    }, () => {
+      if (readTarget(useCharacterLibraryStore.getState()) !== variation || generationRequestRef.current) return;
+      deleteVariation(character.id, variation.id);
       toast.success("变体已删除");
-    }
+    }, watchLibraryDelete(useCharacterLibraryStore, readTarget),
+    watchLibraryDelete(useCharacterLibraryStore, (state) => state.selectedCharacterId));
   };
 
   // ---- Generate Variation Image ----
@@ -338,7 +351,7 @@ export function WardrobeModal({
 
           <div className="flex-1 min-h-0 overflow-y-auto px-6">
             <div className="relative rounded-lg overflow-hidden border-2 border-warning/50 bg-muted">
-              <img 
+              <LocalImage
                 src={previewData.imageUrl} 
                 alt={`${character.name} - ${variation?.name}`}
                 className="w-full h-auto"
@@ -461,7 +474,7 @@ export function WardrobeModal({
                         aria-label={`查看${variation.name}大图`}
                       >
                         {variation.referenceImage ? (
-                          <img 
+                          <LocalImage
                             src={variation.referenceImage} 
                             alt={variation.name}
                             className="w-full h-full object-cover"
@@ -481,7 +494,7 @@ export function WardrobeModal({
                             size="icon"
                             variant="text"
                             className="h-6 w-6 text-destructive"
-                            onClick={() => handleDeleteVariation(variation.id, variation.name)}
+                            onClick={() => void handleDeleteVariation(variation)}
                           >
                             <Trash2 className="h-3 w-3" />
                           </Button>
@@ -495,7 +508,7 @@ export function WardrobeModal({
                           <div className="flex gap-1 mt-1 flex-wrap">
                             {variation.clothingReferenceImages.map((img, i) => (
                               <div key={i} className="w-6 h-6 rounded border bg-muted overflow-hidden flex-shrink-0">
-                                <img src={img} alt="ref" className="w-full h-full object-cover" />
+                                <LocalImage src={img} alt="ref" className="w-full h-full object-cover" />
                               </div>
                             ))}
                             <span className="text-[10px] text-muted-foreground self-center">参考</span>
@@ -607,7 +620,7 @@ export function WardrobeModal({
                       className="flex w-20 h-20 flex-col rounded-lg border-2 border-primary/30 overflow-hidden group"
                     >
                       <div className="relative min-h-0 flex-1">
-                        <img src={img} alt={`服装参考 ${idx + 1}`} className="w-full h-full object-cover" />
+                        <LocalImage src={img} alt={`服装参考 ${idx + 1}`} className="w-full h-full object-cover" />
                         <ResolutionBadge src={img} className="bottom-1 left-1 top-auto" />
                         <button
                           type="button"

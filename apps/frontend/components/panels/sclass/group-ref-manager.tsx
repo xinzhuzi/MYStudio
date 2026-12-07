@@ -48,6 +48,7 @@ import {
   SEEDANCE_LIMITS,
 } from "./sclass-prompt-builder";
 import { useResolvedImageUrl } from "@/hooks/use-resolved-image-url";
+import { LocalImage } from "@/components/ui/local-image";
 
 // ==================== Props ====================
 
@@ -91,9 +92,10 @@ function RefThumbnail({
   }
 
   return resolved ? (
-    <img
+    <LocalImage
       src={resolved}
       alt={alt}
+      fallbackLabel=""
       className="w-10 h-10 rounded object-cover border"
     />
   ) : (

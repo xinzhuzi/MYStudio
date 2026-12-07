@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { LocalImage } from "@/components/ui/local-image";
 import { type Character, useCharacterLibraryStore } from "@/stores/library/character-library-store";
 import { aiManager } from "@/lib/ai/ai-manager";
 import { saveImageToLocal } from "@/lib/media/image-storage";
@@ -246,7 +247,7 @@ function CharacterGeneratorForm({ character }: CharacterGeneratorProps) {
         {/* Preview image */}
         <div className="relative rounded-lg overflow-hidden border-2 border-warning/50 bg-muted">
           <>
-            <img 
+            <LocalImage
               src={previewUrl} 
               alt={`${character.name} 角色设定预览`}
               className="w-full h-auto"
@@ -315,7 +316,7 @@ function CharacterGeneratorForm({ character }: CharacterGeneratorProps) {
       {existingSheet && (
         <div className="relative rounded-lg overflow-hidden border bg-muted">
           <>
-            <img 
+            <LocalImage
               src={existingSheet.imageUrl} 
               alt={`${character.name} 角色设定`}
               className="w-full h-auto"
@@ -407,7 +408,7 @@ function CharacterGeneratorForm({ character }: CharacterGeneratorProps) {
           <Label className="text-xs">参考图片</Label>
           <div className="flex gap-2 flex-wrap">
             {character.referenceImages.map((img, i) => (
-              <img
+              <LocalImage
                 key={i}
                 src={img}
                 alt={`参考图 ${i + 1}`}

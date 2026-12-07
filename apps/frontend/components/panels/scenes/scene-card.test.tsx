@@ -18,6 +18,18 @@ const scene: Scene = {
 };
 
 describe("SceneCard", () => {
+  it.each(["grid", "list"] as const)("keeps a broken %s thumbnail selectable and renders a placeholder", (viewMode) => {
+    const onClick = vi.fn();
+    render(<SceneCard scene={scene} isSelected={false} viewMode={viewMode} onClick={onClick} />);
+    fireEvent.error(screen.getByAltText(scene.name));
+    expect(screen.getByText("图片加载失败")).toBeTruthy();
+    const select = screen.getByRole("button", { name: "选择场景 山门" });
+    select.focus();
+    expect(document.activeElement).toBe(select);
+    fireEvent.click(select);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
   it("renders scene metadata and delegates grid selection", () => {
     const onClick = vi.fn();
     render(

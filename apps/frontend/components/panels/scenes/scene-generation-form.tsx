@@ -1,4 +1,5 @@
 import { useRef, type ChangeEvent } from "react";
+import { LocalImage } from "@/components/ui/local-image";
 import { ImagePlus, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -109,7 +110,7 @@ export function SceneGenerationForm({
           <div className="flex gap-2 flex-wrap">
             {referenceImages.map((image, index) => (
               <div key={index} className="relative group">
-                <img src={image} alt={`参考图 ${index + 1}`} className="w-14 h-14 object-cover rounded-md border" />
+                <LocalImage src={image} alt={`参考图 ${index + 1}`} className="w-14 h-14 object-cover rounded-md border" />
                 <button
                   type="button"
                   aria-label={`删除参考图 ${index + 1}`}

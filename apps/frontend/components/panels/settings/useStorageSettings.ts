@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
 import { getStorageManagerBridge } from "@/lib/bridge/storage-manager";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
+import { requestConfirm } from "@/stores/app/confirm-dialog-store";
 import { useCharacterLibraryStore } from "@/stores/library/character-library-store";
 import { useMediaStore } from "@/stores/media/media-store";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -49,6 +50,8 @@ export function useStorageSettings() {
   const busyAction = useStorageActionState((state) => state.busyAction);
   const [defaultStorageBasePath, setDefaultStorageBasePath] = useState<string>();
   const storageManager = getStorageManagerBridge();
+  const mountRevision = useRef(0);
+  useLayoutEffect(() => () => { mountRevision.current += 1; }, [storageManager]);
   const hasStorageManager = !!storageManager;
   const hasAppUpdater = typeof window !== "undefined" && !!window.appUpdater;
 
@@ -123,17 +126,24 @@ export function useStorageSettings() {
     try { await useMediaStore.persist.rehydrate(); } catch {}
   }, [activeProjectId, assignMediaToProject, setResourceSharing]);
 
-  const runStorageAction = useCallback(async (action: StorageAction, run: () => Promise<void>) => {
+  const runStorageAction = useCallback(async (action: StorageAction, run: (isCurrent: () => boolean) => Promise<void>) => {
     if (useStorageActionState.getState().busyAction) return;
     useStorageActionState.setState({ busyAction: action });
+    const revision = mountRevision.current;
+    const basePath = useAppSettingsStore.getState().storagePaths.basePath;
+    let pathChanged = false;
+    const unsubscribe = action === "import" || action === "link"
+      ? useAppSettingsStore.subscribe((state) => { pathChanged ||= state.storagePaths.basePath !== basePath; })
+      : undefined;
     try {
-      await run();
+      await run(() => !pathChanged && mountRevision.current === revision && getStorageManagerBridge() === storageManager);
     } catch (error) {
       toast.error(`${storageActionLabels[action]}失败: ${error instanceof Error ? error.message : "请稍后重试"}`);
     } finally {
+      unsubscribe?.();
       useStorageActionState.setState({ busyAction: null });
     }
-  }, []);
+  }, [storageManager]);
 
   const chooseStoragePath = useCallback(async (defaultPath?: string) => {
     if (!storageManager) {
@@ -177,9 +187,15 @@ export function useStorageSettings() {
 
   const importData = useCallback(async () => {
     if (!storageManager) return;
-    await runStorageAction("import", async () => {
+    await runStorageAction("import", async (isCurrent) => {
       const dir = await storageManager.selectDirectory();
-      if (!dir || !window.confirm("导入会按来源中存在的目录类别覆盖当前 projects/media/assets/skills 数据，是否继续？")) return;
+      if (!dir || !isCurrent()) return;
+      if (!(await requestConfirm({
+        title: `从「${dir}」导入工作室数据`,
+        description: "来源中存在的项目、媒体、资产和技能目录将覆盖当前存储中的对应数据。",
+        confirmText: "导入并覆盖",
+        variant: "destructive",
+      })) || !isCurrent()) return;
       const result = await storageManager.importData(dir);
       if (!result.success) {
         toast.error(`导入失败: ${result.error || "未知错误"}`);
@@ -194,16 +210,20 @@ export function useStorageSettings() {
       toast.error("请在桌面应用中使用此功能");
       return;
     }
-    await runStorageAction("link", async () => {
+    await runStorageAction("link", async (isCurrent) => {
       const dir = await storageManager.selectDirectory();
-      if (!dir) return;
+      if (!dir || !isCurrent()) return;
       const validation = await storageManager.validateDataDir(dir);
+      if (!isCurrent()) return;
       if (!validation.valid) {
         toast.error(validation.error || "无效的数据目录");
         return;
       }
-      const message = `检测到 ${validation.projectCount || 0} 个项目文件，${validation.mediaCount || 0} 个素材文件，${validation.assetCount || 0} 个资产库条目，${validation.skillCount || 0} 个技能文件。\n\n是否指向此目录？操作后建议重启应用。`;
-      if (!window.confirm(message)) return;
+      if (!(await requestConfirm({
+        title: `将工作室存储指向「${dir}」`,
+        description: `此目录将替代当前数据目录，应用会刷新。已检测到 ${validation.projectCount || 0} 个项目文件、${validation.mediaCount || 0} 个素材文件、${validation.assetCount || 0} 个资产库条目和 ${validation.skillCount || 0} 个技能文件。`,
+        confirmText: "指向此目录",
+      })) || !isCurrent()) return;
       const result = await storageManager.linkData(dir);
       if (!result.success) {
         toast.error(`操作失败: ${result.error || "未知错误"}`);

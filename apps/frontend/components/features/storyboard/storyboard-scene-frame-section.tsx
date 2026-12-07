@@ -21,6 +21,8 @@ import { CharacterSelector } from "./character-selector";
 import { MediaLibrarySelector } from "./media-library-selector";
 import { SceneLibrarySelector } from "./scene-library-selector";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
+import { toPreviewSrc } from "@/lib/media/preview-src";
 
 export interface StoryboardSceneFrameSectionProps {
   scene: SplitScene;
@@ -82,7 +84,7 @@ function FrameActionButtons({
   const label = kind === "start" ? "首帧" : "尾帧";
   return (
     <div
-      className="absolute top-1 right-1 z-10 flex gap-1 opacity-0 group-hover/image:opacity-100 group-hover/endframe:opacity-100 focus-within:opacity-100 transition-opacity"
+      className="absolute top-1 right-1 z-10 flex gap-1 opacity-0 group-hover/image:opacity-100 group-focus-within/image:opacity-100 transition-opacity"
       onClick={(event) => event.stopPropagation()}
     >
       <button
@@ -386,7 +388,7 @@ export function StoryboardSceneFrameSection({
         </div>
         <div
           className={cn(
-            "aspect-video bg-muted rounded-lg cursor-pointer relative group/image group/endframe overflow-hidden border-2 transition-colors",
+            "aspect-video bg-muted rounded-lg cursor-pointer relative group/image overflow-hidden border-2 transition-colors",
             imageClass,
           )}
         >
@@ -398,7 +400,7 @@ export function StoryboardSceneFrameSection({
                 ? `预览分镜 ${scene.id + 1} ${isStart ? "首帧" : "尾帧"}`
                 : `上传分镜 ${scene.id + 1} ${isStart ? "首帧" : "尾帧"}`
             }
-            className="absolute inset-0 z-0 rounded-lg focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
+            className="absolute inset-0 z-0 rounded-lg focus-visible:z-[1] focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
             onClick={() => {
               setSelectedFrameTarget(kind);
               if (hasFrame && url) {
@@ -410,10 +412,12 @@ export function StoryboardSceneFrameSection({
           />
           {hasFrame ? (
             <>
-              <>
-                <img src={url || ""} alt={`分镜 ${scene.id + 1} ${isStart ? "首帧" : "尾帧"}`} className="pointer-events-none relative w-full h-full object-cover" loading="lazy" decoding="async" />
-                <ResolutionBadge src={url || ""} />
-              </>
+              <LocalImage
+                src={url || ""}
+                alt={`分镜 ${scene.id + 1} ${isStart ? "首帧" : "尾帧"}`}
+                className="pointer-events-none relative w-full h-full object-cover"
+              />
+              <ResolutionBadge src={url ? toPreviewSrc(url) : undefined} />
               <FrameActionButtons
                 kind={kind}
                 sceneId={scene.id}

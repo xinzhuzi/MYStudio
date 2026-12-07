@@ -71,6 +71,18 @@ it("does not save a draft when focus moves to the rename cancel button", () => {
   expect(screen.getByText(character.name)).toBeTruthy();
 });
 
+it("exposes an expanded view as a focusable control without nested buttons", () => {
+  const onSelect = vi.fn();
+  render(<CharacterCard character={character} isSelected onSelect={onSelect} onDelete={vi.fn()} />);
+  const view = screen.getByRole("button", { name: "角色视图：正面" });
+  view.focus();
+  expect(document.activeElement).toBe(view);
+  expect(view.parentElement?.closest('button, [role="button"]')).toBeNull();
+  fireEvent.click(view);
+  expect(onSelect).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "选择角色 云昭" }));
+});
+
 it("toggles a sheet checkbox exactly once per click", () => {
   render(<CharacterGenerator character={character} />);
   const checkbox = screen.getAllByRole("checkbox")[0];

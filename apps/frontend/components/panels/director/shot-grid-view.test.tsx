@@ -24,6 +24,11 @@ vi.mock("@/stores/script/script-store", () => ({
   }),
 }));
 
+vi.mock("@/stores/studio/studio-store", async () => {
+  const { create } = await import("zustand");
+  return { useStudioStore: create(() => ({ activeChapterId: null })) };
+});
+
 vi.mock("@/stores/library/character-library-store", () => ({
   useCharacterLibraryStore: () => ({
     characters: [],

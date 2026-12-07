@@ -267,6 +267,8 @@ export function SClassSceneCard({
               </Button>
               {isImageGenerating && (
                 <Button
+                  type="button"
+                  aria-label="停止生成图片"
                   size="sm"
                   variant="destructive"
                   className="h-7 text-xs px-2"
@@ -296,6 +298,8 @@ export function SClassSceneCard({
               </Button>
               {isVideoGenerating && (
                 <Button
+                  type="button"
+                  aria-label="停止生成视频"
                   size="sm"
                   variant="destructive"
                   className="h-7 text-xs px-2"
@@ -310,8 +314,10 @@ export function SClassSceneCard({
           
           {isVideoReady && scene.videoUrl && (
             <div className="flex items-center gap-1">
-              <div 
-                className="flex-1 aspect-video max-w-[120px] bg-muted rounded overflow-hidden cursor-pointer relative"
+              <button
+                type="button"
+                aria-label={`预览分镜 ${scene.id + 1} 视频`}
+                className="flex-1 aspect-video max-w-[120px] bg-muted rounded-sm overflow-hidden cursor-pointer relative focus-visible:ring-2 focus-visible:ring-primary/70"
                 onClick={() => setPreviewItem({ type: 'video', url: scene.videoUrl!, name: `分镜 ${scene.id + 1} 视频` })}
                 draggable={!!canDragVideo}
                 onDragStart={handleVideoDragStart}
@@ -323,12 +329,14 @@ export function SClassSceneCard({
                 {canDragVideo && (
                   <span className="absolute bottom-0.5 right-0.5 text-[8px] bg-success text-primary-foreground font-medium px-1 rounded">拖到时间线</span>
                 )}
-              </div>
+              </button>
               {/* 提取尾帧按钮 */}
               <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
+                      type="button"
+                      aria-label="提取最后一帧到下一分镜首帧"
                       onClick={(e) => {
                         e.stopPropagation();
                         onExtractVideoLastFrame?.(scene.id);

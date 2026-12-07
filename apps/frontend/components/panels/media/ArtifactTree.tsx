@@ -11,6 +11,7 @@ import {
   FolderOpen,
   type LucideIcon,
 } from "lucide-react";
+import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 import type { ArtifactStage } from "@/types/artifacts";
 
@@ -95,30 +96,22 @@ function TreeRow({
   return (
     <div
       className={cn(
-        "flex items-center gap-1 py-1.5 pr-2 hover:bg-muted/50 transition-colors cursor-pointer select-none",
+        "flex items-center gap-1 pr-2 hover:bg-muted/50 transition-colors select-none",
         selected && "bg-primary/15 text-primary font-medium",
         active && !selected && "bg-accent/40",
       )}
       style={{ paddingLeft: `${level * 14 + 8}px` }}
-      role="treeitem"
-      aria-expanded={hasChildren ? expanded : undefined}
-      tabIndex={0}
-      data-node-id={nodeId}
-      onClick={onClick}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onClick();
-        }
-      }}
     >
       {hasChildren ? (
         <button
           type="button"
-          className="p-0.5 hover:bg-muted rounded-md shrink-0"
-          aria-label={expanded ? "折叠" : "展开"}
+          className="p-0.5 hover:bg-muted rounded-md shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={`${expanded ? "折叠" : "展开"} ${label}`}
+          aria-expanded={expanded}
+          tabIndex={-1}
           onClick={(event) => {
-            event.stopPropagation();
+            const row = event.currentTarget.parentElement?.querySelector<HTMLElement>('[role="treeitem"]');
+            row?.focus();
             onToggle();
           }}
         >
@@ -127,12 +120,32 @@ function TreeRow({
       ) : (
         <span className="w-5 shrink-0" aria-hidden="true" />
       )}
-      <span className="text-muted-foreground shrink-0">{icon}</span>
-      <span className="flex-1 text-sm truncate" title={label}>{label}</span>
-      {active && <Circle className="h-2 w-2 fill-primary text-primary shrink-0" aria-label="当前项目" />}
-      {badge !== undefined && badge > 0 && (
-        <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded shrink-0">{badge}</span>
-      )}
+      <div
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-sm py-1.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        role="treeitem"
+        aria-level={level + 1}
+        aria-expanded={hasChildren ? expanded : undefined}
+        aria-selected={selected}
+        tabIndex={-1}
+        data-node-id={nodeId}
+        onClick={onClick}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onClick();
+          } else if (hasChildren && event.key === (expanded ? "ArrowLeft" : "ArrowRight")) {
+            event.preventDefault();
+            onToggle();
+          }
+        }}
+      >
+        <span className="text-muted-foreground shrink-0">{icon}</span>
+        <span className="flex-1 text-sm truncate" title={label}>{label}</span>
+        {active && <Circle className="h-2 w-2 fill-primary text-primary shrink-0" aria-label="当前项目" />}
+        {badge !== undefined && badge > 0 && (
+          <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded shrink-0">{badge}</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -153,6 +166,44 @@ export function ArtifactTree({
   onFileClick,
   className,
 }: ArtifactTreeProps) {
+  const treeRef = useRef<HTMLDivElement>(null);
+  const focusedNodeId = useRef<string | undefined>(undefined);
+  const rows = () => Array.from(treeRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? []);
+  const setTabStop = (row: HTMLElement) => {
+    focusedNodeId.current = row.dataset.nodeId;
+    for (const item of rows()) item.tabIndex = item === row ? 0 : -1;
+  };
+  useLayoutEffect(() => {
+    const visible = rows();
+    const row = visible.find((item) => item.dataset.nodeId === focusedNodeId.current)
+      ?? visible.find((item) => item.getAttribute("aria-selected") === "true") ?? visible[0];
+    if (row) setTabStop(row);
+  });
+
+  const moveTreeFocus = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+    const visible = rows();
+    const index = visible.indexOf(event.target);
+    if (index < 0) return;
+    const level = (row?: HTMLElement) => Number(row?.getAttribute("aria-level"));
+    let next: HTMLElement | undefined;
+    switch (event.key) {
+      case "ArrowDown": next = visible[index + 1]; break;
+      case "ArrowUp": next = visible[index - 1]; break;
+      case "Home": next = visible[0]; break;
+      case "End": next = visible.at(-1); break;
+      case "ArrowRight":
+        if (level(visible[index + 1]) > level(visible[index])) next = visible[index + 1];
+        break;
+      case "ArrowLeft":
+        next = visible.slice(0, index).reverse().find((row) => level(row) < level(visible[index]));
+        break;
+      default: return;
+    }
+    event.preventDefault();
+    next?.focus();
+  };
+
   const isExpanded = (nodeId: string) => expandedNodes.has(nodeId);
   const toggle = (nodeId: string) => onExpandToggle?.(nodeId);
 
@@ -247,7 +298,16 @@ export function ArtifactTree({
   };
 
   return (
-    <div className={cn("h-full overflow-y-auto scrollbar-thin py-1 pb-3", className)} role="tree" aria-label="项目产物文件树">
+    <div
+      ref={treeRef}
+      className={cn("h-full overflow-y-auto scrollbar-thin py-1 pb-3", className)}
+      role="tree"
+      aria-label="项目产物文件树"
+      onFocus={(event) => {
+        if (event.target.getAttribute("role") === "treeitem") setTabStop(event.target);
+      }}
+      onKeyDown={moveTreeFocus}
+    >
       {projects.length === 0 ? (
         <div className="h-full flex items-center justify-center px-3 text-center text-xs text-muted-foreground py-8">
           当前项目没有产物

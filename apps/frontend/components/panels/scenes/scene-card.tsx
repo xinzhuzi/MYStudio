@@ -7,6 +7,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useResolvedImageUrl } from "@/hooks/use-resolved-image-url";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 import {
   ChevronDown,
   ChevronRight,
@@ -53,6 +54,9 @@ export function SceneCard({
   // Use referenceImage first, fall back to contactSheetImage for parent scenes
   const displayImage = scene.referenceImage || scene.contactSheetImage || undefined;
   const resolvedImage = useResolvedImageUrl(displayImage);
+  const expandOnDoubleClick = () => {
+    if (hasChildren) onToggleExpand?.();
+  };
   
   // 根据层级计算缩进
   const indentStyle = { marginLeft: `${depth * 20}px` };
@@ -69,39 +73,16 @@ export function SceneCard({
           depth > 0 && "border-dashed border-muted-foreground/40",
           className,
         )}
-        onClick={onClick}
-        onDoubleClick={(e) => {
-          e.stopPropagation();
-          if (hasChildren) {
-            onToggleExpand?.();
-          }
-        }}
       >
-        <button
-          type="button"
-          aria-label={`选择场景 ${scene.name}`}
-          aria-pressed={isSelected}
-          className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-        />
         <div
           className={cn(
             "aspect-video bg-muted flex items-center justify-center overflow-hidden relative",
             hasChildren ? "cursor-pointer" : "cursor-zoom-in",
           )}
-          title={hasChildren ? (isExpanded ? "双击收起子场景" : "双击展开子场景") : "双击查看大图"}
-          onDoubleClick={(e) => {
-            e.stopPropagation();
-            if (hasChildren) {
-              // 有子场景时，双击展开/收起而非打开预览
-              onToggleExpand?.();
-            } else {
-              if (resolvedImage) onImagePreview?.(resolvedImage);
-            }
-          }}
         >
           {displayImage ? (
             <>
-              <img 
+              <LocalImage
                 src={resolvedImage || ''} 
                 alt={scene.name}
                 className="w-full h-full object-contain"
@@ -116,6 +97,21 @@ export function SceneCard({
           ) : (
             <MapPin className="h-8 w-8 text-muted-foreground" />
           )}
+          <button
+            type="button"
+            className={cn(
+              "absolute inset-0 z-10 rounded-t-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+              hasChildren || !resolvedImage ? "cursor-pointer" : "cursor-zoom-in",
+            )}
+            aria-label={`选择场景缩略图 ${scene.name}`}
+            aria-pressed={isSelected}
+            title={hasChildren ? (isExpanded ? "双击收起子场景" : "双击展开子场景") : "双击查看大图"}
+            onClick={onClick}
+            onDoubleClick={() => {
+              if (hasChildren) expandOnDoubleClick();
+              else if (resolvedImage) onImagePreview?.(resolvedImage);
+            }}
+          />
           {/* 联合图生成中遮罩 */}
           {generatingTask && generatingTask.status !== 'done' && (
             <div className="pointer-events-none absolute inset-0 bg-panel-elevated/90 text-foreground backdrop-blur-sm flex flex-col items-center justify-center gap-1 z-10">
@@ -182,11 +178,18 @@ export function SceneCard({
             </button>
           )}
         </div>
-        <div className="relative min-w-0 shrink-0 border-t border-border/50 px-2.5 py-2">
-          <p className="text-sm font-medium truncate">
+        <button
+          type="button"
+          aria-label={`选择场景 ${scene.name}`}
+          aria-pressed={isSelected}
+          className="relative min-w-0 shrink-0 cursor-pointer rounded-b-lg border-t border-border/50 px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          onClick={onClick}
+          onDoubleClick={expandOnDoubleClick}
+        >
+          <span className="block text-sm font-medium truncate">
             {depth > 0 ? `└ ${scene.viewpointName || scene.name}` : scene.name}
-          </p>
-          <div className="flex flex-wrap items-center gap-1 mt-1">
+          </span>
+          <span className="flex flex-wrap items-center gap-1 mt-1">
             {depth === 0 ? (
               <>
                 <span className="text-[10px] bg-muted px-1 py-0.5 rounded flex items-center gap-0.5">
@@ -203,8 +206,8 @@ export function SceneCard({
                 {scene.viewpointName || '视角'}
               </span>
             )}
-          </div>
-        </div>
+          </span>
+        </button>
       </div>
     );
   }
@@ -221,20 +224,20 @@ export function SceneCard({
         depth > 0 && "border-dashed border-muted-foreground/50",
         className,
       )}
-      onClick={onClick}
-      onDoubleClick={(e) => {
-        e.stopPropagation();
-        if (hasChildren) {
-          onToggleExpand?.();
-        }
-      }}
     >
-      <button type="button" aria-label={`选择场景 ${scene.name}`} aria-pressed={isSelected} className="absolute inset-0 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" />
+      <button
+        type="button"
+        aria-label={`选择场景 ${scene.name}`}
+        aria-pressed={isSelected}
+        className="absolute inset-0 z-10 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        onClick={onClick}
+        onDoubleClick={expandOnDoubleClick}
+      />
       {/* 展开/收起指示器 */}
       {hasChildren ? (
         <button
           type="button"
-          className="relative shrink-0 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className="relative z-20 shrink-0 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           aria-label={`${isExpanded ? "收起" : "展开"} ${childCount} 个子场景`}
           aria-expanded={isExpanded}
           onClick={(event) => {
@@ -251,7 +254,7 @@ export function SceneCard({
       
       <div className="w-16 h-10 rounded bg-muted flex items-center justify-center overflow-hidden flex-shrink-0 relative">
         {displayImage ? (
-          <img 
+          <LocalImage
             src={resolvedImage || ''} 
             alt={scene.name}
             className="w-full h-full object-cover"
@@ -297,7 +300,7 @@ export function SceneCard({
             type="button"
             aria-label={hasChildren ? "预览父场景大图" : "预览场景大图"}
             title="预览大图"
-            className="relative rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="relative z-20 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             onClick={(event) => {
               event.stopPropagation();
               onImagePreview(resolvedImage);

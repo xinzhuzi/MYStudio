@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TtsRuntimeStatus } from "@/types/tts";
+import { useConfirmDialogStore } from "@/stores/app/confirm-dialog-store";
 
 const mocks = vi.hoisted(() => ({
   getTtsRuntimeStatus: vi.fn(),
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/tts/client", () => ({
   getTtsRuntimeStatus: mocks.getTtsRuntimeStatus,
   getModelStatus: mocks.getModelStatus,
+  scanTtsModelInventory: async () => [],
   getActiveTasks: mocks.getActiveTasks,
   getModelCacheDir: mocks.getModelCacheDir,
   migrateTtsRuntimeStorage: mocks.migrateTtsRuntimeStorage,
@@ -106,6 +108,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  useConfirmDialogStore.getState().cancelAll();
   vi.useRealTimers();
   Object.defineProperty(window, "electronAPI", { configurable: true, value: undefined });
 });
@@ -185,7 +188,6 @@ describe("LocalTtsPanel mounted lifecycle", () => {
   });
 
   it("confirms before migrating the fixed legacy TTS directories", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     mocks.getTtsRuntimeStatus.mockResolvedValue(status({
       storageLayout: {
         rootDir: "/data/TTS",
@@ -209,16 +211,48 @@ describe("LocalTtsPanel mounted lifecycle", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(500);
     });
-    fireEvent.click(screen.getByRole("button", { name: "迁移到 TTS 文件夹" }));
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    const migrate = screen.getByRole("button", { name: "迁移到 TTS 文件夹" });
+    for (const ok of [false, true]) {
+      fireEvent.click(migrate);
+      fireEvent.click(migrate);
+      const { current, queue, answer } = useConfirmDialogStore.getState();
+      expect(current?.title).toContain("TTS");
+      expect(queue).toHaveLength(0);
+      expect(mocks.migrateTtsRuntimeStorage).not.toHaveBeenCalled();
+      await act(async () => { answer(current!.id, ok); });
+    }
 
-    expect(confirm).toHaveBeenCalledOnce();
     expect(mocks.migrateTtsRuntimeStorage).toHaveBeenCalledOnce();
     expect(mocks.toast.success).toHaveBeenCalledWith("TTS 文件夹已迁移");
-    confirm.mockRestore();
+  });
+
+  it("never deletes a model from an old cache after its path changes and returns", async () => {
+    const original = status({ running: true, modelCacheDir: "/models-a" });
+    mocks.getTtsRuntimeStatus.mockResolvedValue(original);
+    mocks.getModelStatus.mockResolvedValue({ models: [{ model_name: "qwen-tts-0.6B", downloaded: true }] });
+    render(<LocalTtsPanel />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    fireEvent.click(screen.getByRole("button", { name: /^Qwen TTS 0.6B Lightweight/ }));
+    const remove = screen.getByRole("button", { name: "删除" });
+    const request = () => {
+      fireEvent.click(remove);
+      fireEvent.click(remove);
+      const { current, queue } = useConfirmDialogStore.getState();
+      expect(current?.title).toContain("Qwen TTS 0.6B");
+      expect(queue).toHaveLength(0);
+      return current!.id;
+    };
+    const answer = (id: string, ok: boolean) => act(async () => { useConfirmDialogStore.getState().answer(id, ok); });
+    await answer(request(), false);
+    const staleId = request();
+    mocks.getTtsRuntimeStatus.mockResolvedValue({ ...original, modelCacheDir: "/models-b" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    mocks.getTtsRuntimeStatus.mockResolvedValue(original);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await answer(staleId, true);
+    expect(mocks.deleteModel).not.toHaveBeenCalled();
+    await answer(request(), true);
+    expect(mocks.deleteModel).toHaveBeenCalledExactlyOnceWith("qwen-tts-0.6B");
   });
 
   it("applies the directory selected through the storage bridge", async () => {

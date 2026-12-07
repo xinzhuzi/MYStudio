@@ -14,7 +14,7 @@
  *   看原图(自动剥 ?thumb=1);角标 stopPropagation 不触发宿主点击导航
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ImageOff, Maximize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -41,7 +41,21 @@ interface LocalImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   previewIndex?: number;
 }
 
-export function LocalImage({
+export function LocalImage({ src, fallback, ...props }: LocalImageProps) {
+  const primary = src.trim() ? toPreviewSrc(src) : "";
+  const backup = fallback?.trim() ? toPreviewSrc(fallback) : undefined;
+  const distinctBackup = backup !== primary ? backup : undefined;
+  return (
+    <LocalImageRequest
+      key={JSON.stringify([primary, distinctBackup, props.srcSet])}
+      src={primary}
+      fallback={distinctBackup}
+      {...props}
+    />
+  );
+}
+
+function LocalImageRequest({
   src,
   fallback,
   fallbackLabel = "图片加载失败",
@@ -53,46 +67,48 @@ export function LocalImage({
   previewSrc,
   previewImages,
   previewIndex,
+  onError,
+  srcSet,
   ...props
 }: LocalImageProps) {
-  const [error, setError] = useState(false);
-  const [currentSrc, setCurrentSrc] = useState(() => toPreviewSrc(src));
+  const [primaryFailed, setPrimaryFailed] = useState(false);
+  const [backupFailed, setBackupFailed] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const usingPrimary = !primaryFailed && Boolean(src || srcSet);
+  const currentSrc = usingPrimary ? src : fallback ?? "";
 
-  const handleError = () => {
-    if (!error && fallback) {
-      setError(true);
-      setCurrentSrc(toPreviewSrc(fallback));
-    } else {
-      setError(true);
-    }
+  const handleError: React.ReactEventHandler<HTMLImageElement> = (event) => {
+    if (usingPrimary) setPrimaryFailed(true);
+    else setBackupFailed(true);
+    onError?.(event);
   };
 
-  useEffect(() => {
-    setCurrentSrc(toPreviewSrc(src));
-    setError(false);
-  }, [src]);
-
-  if (error && !fallback) {
+  if (backupFailed || (!usingPrimary && !currentSrc)) {
     return (
-      <div
+      <span
         className={cn(
-          "flex h-full w-full flex-col items-center justify-center gap-1 bg-muted/30 text-muted-foreground",
+          "flex h-full w-full flex-col items-center justify-center gap-1 overflow-hidden bg-muted/30 text-muted-foreground",
           className,
         )}
         data-local-image-failed={alt ?? ""}
         data-preview-image-failed={alt ?? ""}
-        style={props.style}
+        role={alt ? "img" : undefined}
+        aria-label={alt ? `${alt}：${fallbackLabel}` : undefined}
+        aria-hidden={props["aria-hidden"]}
+        title={fallbackLabel}
+        style={{ width: props.width, height: props.height, ...props.style }}
       >
-        <ImageOff className="h-5 w-5 text-muted-foreground/50" />
-        <span className="px-1 text-center text-[9px] leading-3">{fallbackLabel}</span>
-      </div>
+        <ImageOff aria-hidden="true" className="h-5 w-5 text-muted-foreground/50" />
+        <span className="max-w-full truncate px-1 text-center text-[9px] leading-3">{fallbackLabel}</span>
+      </span>
     );
   }
 
   const image = (
     <img
-      src={currentSrc}
+      key={usingPrimary ? "primary" : "backup"}
+      src={currentSrc || undefined}
+      srcSet={usingPrimary ? srcSet : undefined}
       alt={alt}
       className={resolutionBadge || previewable ? cn("h-full w-full", className) : className}
       loading={eager ? "eager" : "lazy"}

@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { fireEvent, render, within } from "@testing-library/react";
 import type { Product, ProductCtaType } from "@/types/product";
+import { useProductStore } from "@/stores/product/product-store";
 import { isProduct } from "@/lib/product/__fixtures__/product-contract";
-import { generateShowcaseHTML, type ShowcaseConfig } from "./showcase-view";
+import { generateShowcaseHTML, ShowcaseView, type ShowcaseConfig } from "./showcase-view";
 
 /** 展示页模板里固定的脚本元素数：两个数据块。A3 后无 CDN 与主脚本——正文在生成期静态渲染，零运行时脚本。 */
 const TEMPLATE_SCRIPT_COUNT = 2;
@@ -36,6 +39,21 @@ const config: ShowcaseConfig = {
   contactEmail: "contact@example.com",
   socialLinks: [{ platform: "xhs", url: "https://xhs.example.com/mystudio" }],
 };
+
+it("renders a stable fallback for a broken image in the preview description", () => {
+  const { products } = useProductStore.getState();
+  useProductStore.setState({ products: [makeProduct({ detail: "![示意](/assets/not-present.png)" })] });
+  const mounted = render(createElement(ShowcaseView));
+  try {
+    const page = within(mounted.container);
+    fireEvent.click(page.getByRole("button", { name: "展开" }));
+    fireEvent.error(page.getByRole("img", { name: "示意" }));
+    expect(page.getByRole("img", { name: "示意：图片加载失败" })).toBeTruthy();
+  } finally {
+    mounted.unmount();
+    useProductStore.setState({ products });
+  }
+});
 
 /**
  * 取出脚本数据块的文本。非贪婪匹配停在开标签之后的第一个 </script>，

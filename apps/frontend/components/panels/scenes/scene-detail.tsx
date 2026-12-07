@@ -31,6 +31,7 @@ import {
   X,
   Trash2,
   Download,
+  Eye,
   Sun,
   Wind,
   GripVertical,
@@ -42,6 +43,8 @@ import {
 import { toast } from "sonner";
 import { ImagePreviewModal } from "@/components/ui/media-preview-modal";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
+import { useLibraryDeleteConfirm, watchLibraryDelete } from "../assets/use-library-delete-confirm";
 
 interface SceneDetailProps {
   scene: Scene | null;
@@ -53,6 +56,7 @@ export function SceneDetail({ scene }: SceneDetailProps) {
 
 function SceneDetailContent({ scene }: SceneDetailProps) {
   const { updateScene, deleteScene, selectScene } = useSceneStore();
+  const confirmDelete = useLibraryDeleteConfirm(scene);
   
   const [isEditingName, setIsEditingName] = useState(false);
   const [editName, setEditName] = useState("");
@@ -89,11 +93,20 @@ function SceneDetailContent({ scene }: SceneDetailProps) {
   };
 
   const handleDelete = () => {
-    if (confirm(`确定要删除场景 "${scene.name}" 吗？`)) {
+    const readTarget = (state: ReturnType<typeof useSceneStore.getState>) =>
+      state.scenes.find(({ id }) => id === scene.id);
+    return confirmDelete({
+      title: `删除场景「${scene.name}」`,
+      description: "该场景将从场景库移除，操作不可撤销。",
+      confirmText: "删除场景",
+      cancelText: "保留场景",
+      variant: "destructive",
+    }, () => {
+      if (readTarget(useSceneStore.getState()) !== scene) return;
       deleteScene(scene.id);
-      selectScene(null);
       toast.success("场景已删除");
-    }
+    }, watchLibraryDelete(useSceneStore, readTarget),
+    watchLibraryDelete(useSceneStore, (state) => state.selectedSceneId));
   };
 
   const handleSaveNotes = () => {
@@ -226,7 +239,7 @@ function SceneDetailContent({ scene }: SceneDetailProps) {
             >
             {scene.referenceImage ? (
                 <>
-                  <img 
+                  <LocalImage
                     src={resolvedImage || ''} 
                     alt={scene.name}
                     className="w-full h-full object-contain"
@@ -239,6 +252,18 @@ function SceneDetailContent({ scene }: SceneDetailProps) {
                 </div>
               )}
               
+              {resolvedImage && (
+                <Button
+                  type="button"
+                  aria-label="预览场景大图"
+                  variant="secondary"
+                  size="icon"
+                  className="absolute left-2 top-2 h-7 w-7"
+                  onClick={() => setPreviewImageUrl(resolvedImage)}
+                >
+                  <Eye className="h-4 w-4" />
+                </Button>
+              )}
               {/* Drag hint */}
               {scene.referenceImage && (
                 <div className="absolute top-2 right-2 bg-background/80 text-foreground border border-border/40 backdrop-blur-xs rounded-md p-1">

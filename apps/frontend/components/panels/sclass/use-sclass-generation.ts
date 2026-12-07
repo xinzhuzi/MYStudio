@@ -35,6 +35,7 @@ import {
 import { runSClassBatchGeneration } from "./sclass-batch-generation";
 import type { BatchGenerationProgress, GroupGenerationResult } from "./sclass-generation-types";
 import { runSClassSingleShotGeneration } from "./sclass-single-shot-generation";
+import type { SClassGroupConfirmInputs } from "./sclass-group-confirm-preview";
 export type { BatchGenerationProgress, GroupGenerationResult } from "./sclass-generation-types";
 
 // ==================== Types ====================
@@ -83,14 +84,50 @@ export function useSClassGeneration() {
         /** 进度回调 */
         onProgress?: (progress: number) => void;
         /** 构建完格子图+prompt 后，询问用户是否继续生成视频；返回 false 则中止 */
-        confirmBeforeGenerate?: () => Promise<boolean>;
+        confirmBeforeGenerate?: (inputs: SClassGroupConfirmInputs) => Promise<boolean>;
+        isApprovalCurrent?: () => boolean;
+        isRequestScopeCurrent?: () => boolean;
         /** 前组视频 URL（链式重试时传入，用于衔接前后组视频） */
         prevVideoUrl?: string;
       }
     ): Promise<GroupGenerationResult> => {
       const projectId = activeProjectId;
+      const gated = Boolean(options?.confirmBeforeGenerate);
+      let admitted = !gated;
+      let ownedGroup = group;
+      const patchOwnedGroup = (apply: (current: ShotGroup) => ShotGroup) => {
+        if (!projectId) return false;
+        const before = ownedGroup;
+        useSClassStore.setState((state) => {
+          const project = state.projects[projectId];
+          if (!project?.shotGroups.includes(ownedGroup)) return state;
+          const next = apply(ownedGroup);
+          const shotGroups = project.shotGroups.map((current) => current === ownedGroup ? next : current);
+          ownedGroup = next;
+          return { projects: { ...state.projects, [projectId]: { ...project, shotGroups } } };
+        });
+        return before !== ownedGroup;
+      };
+      const settleOwnedGroup = async (apply: (current: ShotGroup) => ShotGroup) => {
+        if (!patchOwnedGroup(apply)) return;
+        const state = useSClassStore.getState();
+        if (state.activeProjectId === projectId) return;
+        // Automatic persistence only serializes the active project.
+        const { storage, name, partialize, version } = useSClassStore.persist.getOptions();
+        if (!storage || !name || !partialize) throw new Error("无法保存原项目的组视频结果");
+        await storage.setItem(name, {
+          state: partialize({ ...state, activeProjectId: projectId }),
+          version: version ?? 0,
+        });
+      };
+      const writeStatus = (status: Parameters<typeof updateGroupVideoStatus>[1]) =>
+        gated ? patchOwnedGroup((current) => ({ ...current, ...status })) : updateGroupVideoStatus(group.id, status);
+      const cancelled = (): GroupGenerationResult => ({
+        groupId: group.id, success: false, videoUrl: null, error: null,
+      });
+      const expired = new Error("组视频批准已过期");
       const blocked = (error: string): GroupGenerationResult => {
-        if (projectId) updateGroupVideoStatus(group.id, {
+        if (projectId && admitted) writeStatus({
           videoStatus: "failed", videoProgress: 0, videoError: error,
         });
         return { groupId: group.id, success: false, videoUrl: null, error };
@@ -135,11 +172,12 @@ export function useSClassGeneration() {
       }
 
       // 3. 设置生成中状态
-      updateGroupVideoStatus(group.id, {
+      const markGenerating = () => writeStatus({
         videoStatus: "generating",
         videoProgress: 0,
         videoError: null,
       });
+      if (admitted) markGenerating();
 
       try {
         // 4. 聚合音频/运镜设置、格子图与组级 prompt
@@ -170,28 +208,15 @@ export function useSClassGeneration() {
           );
         }
 
-        // 4d. 保存格子图 + prompt 到 group（用于 UI 预览/复制）
-        updateShotGroup(group.id, {
-          gridImageUrl: gridImageRef?.localUrl || null,
-          lastPrompt: promptResult.prompt || null,
-        });
-
-        // 4e. 确认是否继续生成视频（用户可在此处仅预览格子图/prompt 后中止）
+        const prepared = { gridImageUrl: gridImageRef?.localUrl || null, lastPrompt: promptResult.prompt || null };
+        const canDispatch = () => useSClassStore.getState().activeProjectId === projectId &&
+          useSClassStore.getState().projects[projectId]?.shotGroups.includes(ownedGroup) &&
+          options?.isRequestScopeCurrent?.() !== false;
         if (options?.confirmBeforeGenerate) {
-          const proceed = await options.confirmBeforeGenerate();
-          if (!proceed) {
-            // 用户取消，重置状态但保留 gridImageUrl + lastPrompt
-            updateGroupVideoStatus(group.id, {
-              videoStatus: 'idle',
-              videoProgress: 0,
-            });
-            return {
-              groupId: group.id,
-              success: false,
-              videoUrl: null,
-              error: null,
-            };
-          }
+          const proceed = await options.confirmBeforeGenerate({ gridUrl: gridImageRef?.localUrl, prompt });
+          if (!proceed || !canDispatch() || options.isApprovalCurrent?.() === false) return cancelled();
+        } else {
+          updateShotGroup(group.id, prepared);
         }
 
         // 5. 收集图片/视频/音频引用并转换为 HTTP URL
@@ -203,7 +228,8 @@ export function useSClassGeneration() {
           isExtendOrEdit,
         });
 
-        updateGroupVideoStatus(group.id, { videoProgress: 10 });
+        if (gated && (!canDispatch() || options?.isApprovalCurrent?.() === false)) return cancelled();
+        if (!gated) writeStatus({ videoProgress: 10 });
 
         // 6. 调用视频生成 API
 
@@ -211,41 +237,46 @@ export function useSClassGeneration() {
           keyManager,
           label: "Group video",
           context: { groupId: group.id },
-          invoke: (currentApiKey) => aiManager.video(
-            currentApiKey,
-            prompt,
-            duration,
-            aspectRatio,
-            imageWithRoles,
-            (progress) => {
-              const mappedProgress = 10 + Math.floor(progress * 0.85);
-              updateGroupVideoStatus(group.id, { videoProgress: mappedProgress });
-              options?.onProgress?.(mappedProgress);
-            },
-            keyManager,
-            featureConfig.platform,
-            videoResolution,
-            videoRefUrls.length > 0 ? videoRefUrls : undefined,
-            audioRefUrls.length > 0 ? audioRefUrls : undefined,
-            enableAudio,
-            allStaticCamera,
-          ),
+          invoke: (currentApiKey) => {
+            if (gated) {
+              if (!canDispatch()) throw expired;
+              if (!admitted) {
+                admitted = true;
+                patchOwnedGroup((current) => ({
+                  ...current, ...prepared, videoStatus: "generating", videoProgress: 10, videoError: null,
+                }));
+                if (!canDispatch()) throw expired;
+              }
+            }
+            return aiManager.video(
+              currentApiKey,
+              prompt,
+              duration,
+              aspectRatio,
+              imageWithRoles,
+              (progress) => {
+                const mappedProgress = 10 + Math.floor(progress * 0.85);
+                if (gated && !canDispatch()) return;
+                writeStatus({ videoProgress: mappedProgress });
+                options?.onProgress?.(mappedProgress);
+              },
+              keyManager,
+              featureConfig.platform,
+              videoResolution,
+              videoRefUrls.length > 0 ? videoRefUrls : undefined,
+              audioRefUrls.length > 0 ? audioRefUrls : undefined,
+              enableAudio,
+              allStaticCamera,
+            );
+          },
         });
         // 7. 保存视频到本地
-        const localUrl = await saveVideoLocally(
+        const localUrl = gated && !canDispatch() ? videoUrl : await saveVideoLocally(
           videoUrl,
           group.sceneIds[0] || 0
         );
 
-        // 8. 更新状态 → 完成
-        updateGroupVideoStatus(group.id, {
-          videoStatus: "completed",
-          videoProgress: 100,
-          videoUrl: localUrl,
-          videoError: null,
-        });
-
-        // 9. 记录历史
+        // 8. 更新完成状态及历史
         const record = createSClassGenerationRecord({
           group,
           prompt,
@@ -259,7 +290,13 @@ export function useSClassGeneration() {
           resolution: videoResolution,
           duration,
         });
-        addGroupHistory(group.id, record);
+        const completed = { videoStatus: "completed" as const, videoProgress: 100, videoUrl: localUrl, videoError: null };
+        if (gated) {
+          await settleOwnedGroup((current) => ({ ...current, ...completed, history: [...current.history, record] }));
+        } else {
+          writeStatus(completed);
+          addGroupHistory(group.id, record);
+        }
 
         return {
           groupId: group.id,
@@ -268,17 +305,28 @@ export function useSClassGeneration() {
           error: null,
         };
       } catch (error) {
+        if (error === expired) {
+          if (admitted) await settleOwnedGroup((current) => ({
+            ...current, videoStatus: group.videoStatus, videoProgress: group.videoProgress, videoError: group.videoError,
+          }));
+          return cancelled();
+        }
         const err = error as Error;
         const errorMsg = err.message || "视频生成失败";
         const isModeration = isContentModerationError(err);
 
         console.error("[SClassGen] Group generation failed:", err);
 
-        updateGroupVideoStatus(group.id, {
-          videoStatus: "failed",
+        const failed = {
+          videoStatus: "failed" as const,
           videoProgress: 0,
           videoError: isModeration ? `内容审核未通过: ${errorMsg}` : errorMsg,
-        });
+        };
+        if (admitted && gated && ownedGroup.videoStatus === "generating") {
+          await settleOwnedGroup((current) => ({ ...current, ...failed }));
+        } else if (admitted && !gated) {
+          writeStatus(failed);
+        }
 
         return {
           groupId: group.id,

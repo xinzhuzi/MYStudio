@@ -15,6 +15,7 @@ import { aiManager } from "@/lib/ai/ai-manager";
 import { generateShotImage, generateShotVideo, batchGenerateShotImages } from "@/lib/script/shot-generator";
 import type { Shot } from "@/types/script";
 import { Button } from "@/components/ui/button";
+import { LocalImage } from "@/components/ui/local-image";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -389,9 +390,10 @@ function ShotCard({
         {/* Preview thumbnail */}
         {shot.imageUrl && (
           <div className="w-16 h-10 rounded overflow-hidden flex-shrink-0">
-            <img
+            <LocalImage
               src={shot.imageUrl}
               alt={`Shot ${shot.index}`}
+              fallbackLabel=""
               className="w-full h-full object-cover"
             />
           </div>
@@ -499,9 +501,10 @@ function CharacterVariationSelector({
       <PopoverTrigger asChild>
         <button className="flex items-center gap-1 px-2 py-1 rounded-full bg-muted text-xs hover:bg-muted/80 transition-colors">
           {character.thumbnailUrl ? (
-            <img
+            <LocalImage
               src={character.thumbnailUrl}
               alt={character.name}
+              fallbackLabel=""
               className="w-4 h-4 rounded-full object-cover"
             />
           ) : (
@@ -543,9 +546,10 @@ function CharacterVariationSelector({
             onClick={() => onSelect(variation.id)}
           >
             {variation.referenceImage ? (
-              <img
+              <LocalImage
                 src={variation.referenceImage}
                 alt={variation.name}
+                fallbackLabel=""
                 className="w-4 h-4 rounded object-cover"
               />
             ) : (

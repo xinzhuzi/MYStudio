@@ -25,7 +25,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Minus, Plus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ImageOff, Minus, Plus, X } from "lucide-react";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
 
 interface ImagePreviewModalProps {
@@ -324,16 +324,36 @@ export function ImagePreviewModal({
         onPointerUp={onStagePointerUp}
         onPointerCancel={onStagePointerUp}
       >
-        <img
+        <LightboxImage
+          key={currentUrl}
           src={currentUrl}
-          alt="预览图片"
-          draggable={false}
-          className="max-h-[92vh] max-w-[94vw] select-none object-contain transition-transform duration-0"
-          style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`, transformOrigin: "center center" }}
+          transform={`translate(${pan.x}px, ${pan.y}px) scale(${scale})`}
         />
       </div>
     </div>,
     document.body,
+  );
+}
+
+function LightboxImage({ src, transform }: { src: string; transform: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed || !src) {
+    return (
+      <div role="status" className="flex h-40 w-64 max-w-[85vw] flex-col items-center justify-center gap-2 rounded-md bg-panel-elevated text-sm text-foreground">
+        <ImageOff aria-hidden="true" className="h-5 w-5" />
+        图片加载失败
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt="预览图片"
+      draggable={false}
+      className="max-h-[92vh] max-w-[94vw] select-none object-contain transition-transform duration-0"
+      style={{ transform, transformOrigin: "center center" }}
+      onError={() => setFailed(true)}
+    />
   );
 }
 

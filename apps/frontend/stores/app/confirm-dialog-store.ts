@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { create } from "zustand";
 
 export interface ConfirmRequestOptions {
   title: string;
   description?: string;
+  details?: ReactNode;
   confirmText?: string;
   cancelText?: string;
   variant?: "default" | "destructive";

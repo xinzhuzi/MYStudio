@@ -67,6 +67,24 @@ describe("media preview modals", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("replaces a broken slide with an error and keeps navigation available", () => {
+    render(
+      <ImagePreviewModal
+        imageUrl="https://example.test/missing.png"
+        imageUrls={["https://example.test/missing.png", "https://example.test/valid.png"]}
+        isOpen
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.error(screen.getByAltText("预览图片"));
+    expect(screen.queryByAltText("预览图片")).toBeNull();
+    expect(screen.getByText("图片加载失败")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "下一张" }));
+    expect(screen.queryByText("图片加载失败")).toBeNull();
+    expect(screen.getByAltText("预览图片").getAttribute("src")).toBe("https://example.test/valid.png");
+  });
+
   it("受控翻页回路(09-03 根修):点下一张后索引回写,上一张按钮解除禁用", () => {
     render(
       <ImagePreviewModal

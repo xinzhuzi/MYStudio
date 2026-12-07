@@ -3,6 +3,8 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useStorageSettings } from "./useStorageSettings";
+import { useAppSettingsStore } from "@/stores/app/app-settings-store";
+import { useConfirmDialogStore } from "@/stores/app/confirm-dialog-store";
 
 const cacheUtils = vi.hoisted(() => ({ clearPersistedRendererCaches: vi.fn() }));
 const bridgeMocks = vi.hoisted(() => ({ getStorageManagerBridge: vi.fn() }));
@@ -14,6 +16,7 @@ vi.mock("sonner", () => ({ toast: toastMocks }));
 
 afterEach(() => {
   cleanup();
+  useConfirmDialogStore.getState().cancelAll();
   vi.clearAllMocks();
   bridgeMocks.getStorageManagerBridge.mockReset();
   vi.useRealTimers();
@@ -109,13 +112,51 @@ describe("useStorageSettings", () => {
       importData: vi.fn().mockResolvedValue({ success: true }),
     };
     bridgeMocks.getStorageManagerBridge.mockReturnValue(storageManager);
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-
     const { result } = renderHook(() => useStorageSettings());
-    await act(async () => result.current.importData());
+    await act(async () => {});
+    let pending!: Promise<void>;
+    await act(async () => { pending = result.current.importData(); });
+    expect(storageManager.importData).not.toHaveBeenCalled();
+    const prompt = useConfirmDialogStore.getState().current;
+    expect(prompt?.title).toContain("/backup");
+    await act(async () => {
+      useConfirmDialogStore.getState().answer(prompt!.id, true);
+      await pending;
+    });
 
     expect(storageManager.importData).toHaveBeenCalledWith("/backup");
     expect(cacheUtils.clearPersistedRendererCaches).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the lock across mounts and rejects a link if the storage root changed and returned", async () => {
+    const storageManager = {
+      getPaths: vi.fn().mockResolvedValue({ basePath: "/data" }),
+      getCacheSize: vi.fn().mockResolvedValue({ total: 0 }),
+      updateConfig: vi.fn().mockResolvedValue(true),
+      selectDirectory: vi.fn().mockResolvedValue("/link"),
+      validateDataDir: vi.fn().mockResolvedValue({ valid: true, projectCount: 2 }),
+      linkData: vi.fn().mockResolvedValue({ success: true }),
+    };
+    bridgeMocks.getStorageManagerBridge.mockReturnValue(storageManager);
+    const first = renderHook(() => useStorageSettings());
+    await act(async () => {});
+    let pending!: Promise<void>;
+    await act(async () => { pending = first.result.current.linkData(); });
+    const prompt = useConfirmDialogStore.getState().current;
+    expect(prompt?.title).toContain("/link");
+    const second = renderHook(() => useStorageSettings());
+    await act(async () => second.result.current.linkData());
+    expect(second.result.current.busyAction).toBe("link");
+    expect(storageManager.selectDirectory).toHaveBeenCalledOnce();
+    await act(async () => {
+      const { setStoragePaths } = useAppSettingsStore.getState();
+      setStoragePaths({ basePath: "/other" });
+      setStoragePaths({ basePath: "/data" });
+      useConfirmDialogStore.getState().answer(prompt!.id, true);
+      await pending;
+    });
+    expect(storageManager.linkData).not.toHaveBeenCalled();
+    expect(second.result.current.busyAction).toBeNull();
   });
 
   it("keeps the desktop-only guard when the storage bridge is unavailable", async () => {

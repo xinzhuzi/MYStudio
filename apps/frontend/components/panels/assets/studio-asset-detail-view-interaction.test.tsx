@@ -8,6 +8,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StudioAssetDetailView } from "./StudioAssetDetailView";
+import { GlobalConfirmDialog } from "@/components/GlobalConfirmDialog";
+import { useConfirmDialogStore } from "@/stores/app/confirm-dialog-store";
 import { toRoleSpeakerId } from "@/lib/tts/role-speaker-id";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -90,7 +92,7 @@ function roleAsset(overrides: Partial<StudioAssetSummary> = {}): StudioAssetSumm
 
 function renderDialog(asset: StudioAssetSummary = roleAsset(), onOpenChange = vi.fn()) {
   const view = render(
-    <StudioAssetDetailView asset={asset} onBack={onOpenChange} />,
+    <><StudioAssetDetailView asset={asset} onBack={onOpenChange} /><GlobalConfirmDialog /></>,
   );
   return { ...view, onOpenChange };
 }
@@ -100,7 +102,7 @@ function rerenderWithAsset(
   view: ReturnType<typeof renderDialog>,
   asset: StudioAssetSummary,
 ) {
-  view.rerender(<StudioAssetDetailView asset={asset} onBack={vi.fn()} />);
+  view.rerender(<><StudioAssetDetailView asset={asset} onBack={view.onOpenChange} /><GlobalConfirmDialog /></>);
 }
 
 beforeEach(() => {
@@ -146,28 +148,61 @@ describe("StudioAssetDetailView 交互(10-24 批1 复审 M2:对话框级保全�
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
-  it("#15 删除资产:确认后经桥 delete 关弹窗", async () => {
-    const confirmSpy = vi.fn(() => true);
-    vi.stubGlobal("confirm", confirmSpy);
+  it("#15 删除资产:等待应用内确认,忽略重复触发,仅删除一次", async () => {
     const { onOpenChange } = renderDialog();
 
-    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    const trigger = screen.getByRole("button", { name: "删除" });
+    act(() => {
+      trigger.click();
+      trigger.click();
+    });
+    const dialog = screen.getByRole("alertdialog", { name: "删除素材「玄止」" });
+    expect(mocks.delete).not.toHaveBeenCalled();
+    expect(useConfirmDialogStore.getState().queue).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "删除素材" }));
 
     await waitFor(() => expect(mocks.delete).toHaveBeenCalledWith("role-1"));
+    expect(mocks.delete).toHaveBeenCalledOnce();
     // 1120 独立页:删除成功=返回列表(onBack;旧 onOpenChange(false) 语义随迁)
     await waitFor(() => expect(onOpenChange).toHaveBeenCalled());
-    vi.unstubAllGlobals();
   });
 
-  it("#15 删除资产:取消确认零副作用", () => {
-    vi.stubGlobal("confirm", vi.fn(() => false));
+  it("#15 删除资产:取消确认零副作用", async () => {
     const { onOpenChange } = renderDialog();
 
     fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "保留素材" })));
 
     expect(mocks.delete).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
+  });
+
+  it("资产 A→B→A 后，旧确认不得删除重新打开的 A", async () => {
+    const asset = roleAsset();
+    const view = renderDialog(asset);
+    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    rerenderWithAsset(view, roleAsset({ id: "role-2", name: "青霜" }));
+    rerenderWithAsset(view, asset);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "删除素材" })));
+    expect(mocks.delete).not.toHaveBeenCalled();
+    expect(view.onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("同一渲染批次内项目 A→B→A，旧确认也失效", async () => {
+    const previous = useProjectStore.getState().activeProjectId;
+    try {
+      await act(async () => { useProjectStore.setState({ activeProjectId: "project-a" }); });
+      renderDialog();
+      fireEvent.click(screen.getByRole("button", { name: "删除" }));
+      act(() => {
+        useProjectStore.setState({ activeProjectId: "project-b" });
+        useProjectStore.setState({ activeProjectId: "project-a" });
+      });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "删除素材" })));
+      expect(mocks.delete).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => { useProjectStore.setState({ activeProjectId: previous }); });
+    }
   });
 
   it("#12 一键生成(10-26 用户令:按钮砍除,不渲染;生成走各型节头钮)", () => {

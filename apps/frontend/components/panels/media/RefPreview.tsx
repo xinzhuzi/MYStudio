@@ -8,6 +8,7 @@ import type { PhysicalRef } from "@/types/artifacts";
 import { useThemeStore } from "@/stores/app/theme-store";
 import { resolveRefPreview, toFileUrl, type ResolvedRefPreview } from "@/lib/artifacts/ref-preview-loader";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 import { cn } from "@/lib/utils";
 
 const editorScrollTheme = EditorView.theme({
@@ -19,7 +20,7 @@ const editorScrollTheme = EditorView.theme({
  * Render a PhysicalRef's content inline based on its preview mode.
  *
  * Loads the resolved preview descriptor via resolveRefPreview (IPC) and renders
- * the appropriate viewer: <img> for images, ReactMarkdown for .md, CodeMirror
+ * the appropriate viewer: LocalImage for images, ReactMarkdown for .md, CodeMirror
  * readOnly for .json/.text, <audio>/<video> for media, or a binary fallback.
  */
 export interface RefPreviewProps {
@@ -107,11 +108,12 @@ export function RefPreview({ physicalRef, projectId, className }: RefPreviewProp
   if (result.mode === "image") {
     return (
       <div className="relative flex h-full items-center justify-center bg-black/5 p-4 dark:bg-black/20">
-        <img
+        <LocalImage
           src={result.dataUrl}
           alt={safePath ?? ""}
           className="max-h-full max-w-full object-contain"
           draggable={false}
+          eager
         />
         <ResolutionBadge src={result.dataUrl} />
       </div>
@@ -153,6 +155,12 @@ export function RefPreview({ physicalRef, projectId, className }: RefPreviewProp
             ul: ({ children }) => <ul className="mb-3 list-disc space-y-1 pl-5">{children}</ul>,
             ol: ({ children }) => <ol className="mb-3 list-decimal space-y-1 pl-5">{children}</ol>,
             code: ({ children }) => <code className="rounded bg-muted px-1 py-0.5 text-xs">{children}</code>,
+            img: ({ src, alt }) => {
+              try {
+                if (src) return <LocalImage src={new URL(src, document.baseURI).href} alt={alt} className="max-w-full" />;
+              } catch { /* Render a placeholder for malformed Markdown URLs. */ }
+              return <span>{alt || "图片加载失败"}</span>;
+            },
             pre: ({ children }) => <pre className="mb-3 overflow-auto rounded bg-muted p-3 text-xs">{children}</pre>,
           }}
         >

@@ -1,4 +1,5 @@
 import { Loader2 } from "lucide-react";
+import type { ReactNode } from "react";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -8,6 +9,7 @@ import { Button } from "./button";
 interface ConfirmDialogProps {
   title: string;
   description?: string;
+  details?: ReactNode;
   confirmText?: string;
   cancelText?: string;
   variant?: "default" | "destructive";
@@ -20,7 +22,7 @@ interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog({
-  open, onOpenChange, title, description, confirmText = "继续操作",
+  open, onOpenChange, title, description, details, confirmText = "继续操作",
   cancelText = "取消", variant = "default", loading = false, onConfirm,
   onOpenAutoFocus, onCloseAutoFocus,
 }: ConfirmDialogProps) {
@@ -40,6 +42,7 @@ export function ConfirmDialog({
           <AlertDialogDescription className={description ? "whitespace-pre-wrap leading-6" : "sr-only"}>
             {description ?? title}
           </AlertDialogDescription>
+          {details}
         </div>
         <AlertDialogFooter className="shrink-0 gap-2 border-t border-border/60 bg-card/40 px-6 py-4 sm:space-x-0">
           <AlertDialogCancel type="button" disabled={loading}>{cancelText}</AlertDialogCancel>

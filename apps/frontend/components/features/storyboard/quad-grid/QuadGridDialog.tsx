@@ -22,6 +22,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2, Grid2X2, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
+import { toPreviewSrc } from "@/lib/media/preview-src";
 
 export type QuadVariationType = "angle" | "composition" | "moment";
 
@@ -105,14 +107,12 @@ export function QuadGridDialog({
           {previewUrl && (
             <div className="flex justify-center">
               <div className="relative w-40 aspect-video rounded overflow-hidden border border-border">
-                <>
-                  <img
-                    src={previewUrl}
+                <LocalImage
+                  src={previewUrl}
                   alt="锚点图"
                   className="w-full h-full object-cover"
-                  />
-                  <ResolutionBadge src={previewUrl} />
-                </>
+                />
+                <ResolutionBadge src={toPreviewSrc(previewUrl)} />
                 <span className="absolute bottom-1 left-1 text-[10px] bg-viz-selection text-primary-foreground font-medium px-1.5 py-0.5 rounded-md border border-viz-selection/40 backdrop-blur-xs">
                   锚点图
                 </span>
@@ -126,14 +126,16 @@ export function QuadGridDialog({
             <div className="grid grid-cols-3 gap-2">
               {VARIATION_OPTIONS.map((option) => (
                 <button
+                  type="button"
                   key={option.type}
+                  aria-pressed={selectedType === option.type}
                   onClick={() => setSelectedType(option.type)}
                   disabled={isGenerating}
                   className={cn(
                     "p-2 rounded-md border text-left transition-all",
                     selectedType === option.type
                       ? "border-viz-selection bg-viz-selection/10"
-                      : "border-border hover:border-border bg-muted/60/50"
+                      : "border-border hover:border-border bg-muted/30"
                   )}
                 >
                   <div className="text-xs font-medium text-foreground">

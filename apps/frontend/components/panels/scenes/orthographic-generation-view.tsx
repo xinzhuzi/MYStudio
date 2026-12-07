@@ -1,4 +1,5 @@
 import type { ChangeEventHandler } from "react";
+import { LocalImage } from "@/components/ui/local-image";
 import { Box, Check, Copy, Image as ImageIcon, Loader2, Scissors, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -158,7 +159,7 @@ export function OrthographicGenerationView({
                 {referenceImages.map((reference, index) => (
                   <div key={index} className="space-y-1">
                     <div className="relative rounded overflow-hidden border bg-muted aspect-video">
-                      <img src={reference.src} alt={reference.label} className="w-full h-full object-cover" />
+                      <LocalImage src={reference.src} alt={reference.label} className="w-full h-full object-cover" />
                       <ResolutionBadge src={reference.src} />
                       <div className="absolute bottom-0 left-0 right-0 bg-background/85 backdrop-blur-xs text-foreground text-[10px] font-mono px-1.5 py-0.5 text-center border-t border-border/30">
                         {reference.label}
@@ -224,7 +225,7 @@ export function OrthographicGenerationView({
               <Label className="text-xs">四视图预览 ({aspectRatio})</Label>
               <div className={`relative rounded-lg overflow-hidden border bg-muted ${aspectRatio === "16:9" ? "aspect-video" : "aspect-[9/16]"}`}>
                 <>
-                  <img src={image} alt="四视图预览" className="w-full h-full object-contain" />
+                  <LocalImage src={image} alt="四视图预览" className="w-full h-full object-contain" />
                   <ResolutionBadge src={image} />
                 </>
               </div>
@@ -252,7 +253,7 @@ export function OrthographicGenerationView({
                     <div className={`relative rounded overflow-hidden border bg-muted ${aspectRatio === "16:9" ? "aspect-video" : "aspect-[9/16]"}`}>
                       {view.image ? (
                         <>
-                          <img src={view.image} alt={view.name} className="w-full h-full object-cover" />
+                          <LocalImage src={view.image} alt={view.name} className="w-full h-full object-cover" />
                           <ResolutionBadge src={view.image} />
                         </>
                       ) : (

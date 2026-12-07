@@ -8,7 +8,7 @@
  * Displays character info with drag support for AI Director
  */
 
-import { useState } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import { type Character, useCharacterLibraryStore } from "@/stores/library/character-library-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +35,8 @@ import { WardrobeModal } from "./wardrobe-modal";
 import { LocalImage } from "@/components/ui/local-image";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
 
+const PREVIEW_LABELS = { front: "正面", side: "侧面", back: "背面", "three-quarter": "四分之三" };
+
 interface CharacterCardProps {
   character: Character;
   isSelected: boolean;
@@ -52,6 +54,12 @@ export function CharacterCard({
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState(character.name);
   const [showWardrobe, setShowWardrobe] = useState(false);
+  const selectButtonRef = useRef<HTMLButtonElement>(null);
+
+  const handlePreviewSelect = (event: MouseEvent<HTMLButtonElement>) => {
+    if (event.detail === 0) selectButtonRef.current?.focus();
+    onSelect();
+  };
 
   const handleSaveName = () => {
     if (editName.trim() && editName.trim() !== character.name) {
@@ -116,11 +124,9 @@ export function CharacterCard({
           )}
           draggable
           onDragStart={handleDragStart}
-          onClick={(event) => {
-            if (event.target instanceof Element && event.target.closest("[data-character-preview]")) onSelect();
-          }}
         >
       <button
+        ref={selectButtonRef}
         type="button"
         aria-pressed={isSelected}
         aria-label={`选择角色 ${character.name}`}
@@ -252,19 +258,23 @@ export function CharacterCard({
                 data-character-preview
                 className="pointer-events-auto relative aspect-square cursor-pointer overflow-hidden rounded-md bg-muted group"
               >
-                <img 
-                  src={view.imageUrl} 
+                <LocalImage
+                  src={view.imageUrl}
                   alt={`${character.name} - ${view.viewType}`}
                   className="w-full h-full object-cover"
                 />
                 <ResolutionBadge src={view.imageUrl} />
-                <div className="absolute inset-0 bg-background/80 backdrop-blur-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                <button
+                  type="button"
+                  aria-label={`角色视图：${PREVIEW_LABELS[view.viewType] ?? view.viewType}`}
+                  aria-pressed={isSelected}
+                  onClick={handlePreviewSelect}
+                  className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center rounded-md bg-background/80 opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
                   <span className="text-[10px] text-foreground font-medium capitalize">
-                    {view.viewType === 'front' ? '正面' : 
-                     view.viewType === 'side' ? '侧面' : 
-                     view.viewType === 'back' ? '背面' : '四分之三'}
+                    {PREVIEW_LABELS[view.viewType] ?? view.viewType}
                   </span>
-                </div>
+                </button>
               </div>
             ))}
           </div>
@@ -284,7 +294,7 @@ export function CharacterCard({
               >
                 {variation.referenceImage ? (
                   <>
-                    <img 
+                    <LocalImage
                       src={variation.referenceImage} 
                       alt={variation.name}
                       className="w-full h-full object-cover"
@@ -296,11 +306,17 @@ export function CharacterCard({
                     <Shirt className="h-4 w-4 text-muted-foreground" />
                   </div>
                 )}
-                <div className="absolute inset-0 bg-background/80 backdrop-blur-xs opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                <button
+                  type="button"
+                  aria-label={`衣橱变体：${variation.name}`}
+                  aria-pressed={isSelected}
+                  onClick={handlePreviewSelect}
+                  className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center rounded-md bg-background/80 opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
                   <span className="text-[10px] text-foreground font-medium text-center px-1">
                     {variation.name}
                   </span>
-                </div>
+                </button>
               </div>
             ))}
             {variationCount > 4 && (

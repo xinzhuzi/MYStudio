@@ -3,12 +3,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StudioAssetSummary } from "@/types/studio-assets";
 import type { StudioAssetLibrary as Library } from "./StudioAssetLibrary";
-const mocks = vi.hoisted(() => ({ list: vi.fn(), listFamily: vi.fn(), toastError: vi.fn(), empty: [], action: vi.fn() }));
-vi.mock("@/lib/bridge/studio-assets", () => ({ getStudioAssetsBridge: () => ({ list: mocks.list, listFamily: mocks.listFamily }) }));
-vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), listFamily: vi.fn(), delete: vi.fn(), toastError: vi.fn(), toastSuccess: vi.fn(), empty: [], action: vi.fn() }));
+vi.mock("@/lib/bridge/studio-assets", () => ({ getStudioAssetsBridge: () => ({ list: mocks.list, listFamily: mocks.listFamily, delete: mocks.delete }) }));
+vi.mock("sonner", () => ({ toast: { error: mocks.toastError, success: mocks.toastSuccess } }));
 vi.mock("@/stores/library/props-library-store", () => ({ usePropsLibraryStore: (s: (v: unknown) => unknown) => s({ items: mocks.empty }) }));
 vi.mock("@/stores/studio/studio-store", () => ({ useStudioStore: (s: (v: unknown) => unknown) => s({ materials: mocks.empty, entityExtractions: mocks.empty }) }));
-vi.mock("@/stores/project/project-store", () => ({ useProjectStore: (s: (v: unknown) => unknown) => s({ activeProjectId: null }) }));
 vi.mock("@/stores/tts/tts-store", () => ({ useTtsStore: (s: (v: unknown) => unknown) => s({ setActiveProjectId: mocks.action, createVoiceProfile: mocks.action, bindSpeaker: mocks.action }) }));
 vi.mock("@/lib/ai/ai-manager", () => ({ aiManager: {} }));
 vi.mock("./AddAssetDialog", () => ({ AddAssetDialog: () => null }));
@@ -34,10 +33,12 @@ function deferred() {
 const row = (id: string): StudioAssetSummary => ({ id, name: id, type: "role", source: "manying-local" });
 const result = (...ids: string[]) => ({ items: ids.map(row), total: ids.length });
 let StudioAssetLibrary: typeof Library;
+let GlobalConfirmDialog: typeof import("@/components/GlobalConfirmDialog")["GlobalConfirmDialog"];
 let useAssetDetailViewStore: typeof import("@/stores/assets/asset-detail-view-store")["useAssetDetailViewStore"];
 beforeEach(async () => {
   vi.resetModules(); vi.resetAllMocks();
   ({ StudioAssetLibrary } = await import("./StudioAssetLibrary"));
+  ({ GlobalConfirmDialog } = await import("@/components/GlobalConfirmDialog"));
   ({ useAssetDetailViewStore } = await import("@/stores/assets/asset-detail-view-store"));
   useAssetDetailViewStore.setState({ target: null, origin: null, closedAt: null });
 });
@@ -47,6 +48,32 @@ async function search(value: string) {
  await act(async () => { await new Promise(r => setTimeout(r,210)); });
 }
 async function settle(d: ReturnType<typeof deferred>, ...ids: string[]) { await act(async () => { d.resolve(result(...ids)); }); }
+
+it.each(["cancel", "hidden-and-restored", "confirm"] as const)("batch delete: %s only writes on a fresh confirmation", async (decision) => {
+  mocks.list.mockResolvedValue(result("batch-target"));
+  mocks.delete.mockResolvedValue(true);
+  const viewFor = (active: boolean) => <><StudioAssetLibrary type="role" active={active} /><GlobalConfirmDialog /></>;
+  const view = render(viewFor(true));
+  await screen.findByText("batch-target");
+  fireEvent.click(screen.getByRole("button", { name: "多选" }));
+  fireEvent.click(screen.getByRole("button", { name: "batch-target" }));
+  fireEvent.click(screen.getByRole("button", { name: "删除(1)" }));
+  expect(screen.getByRole("alertdialog", { name: "删除角色库中的 1 个素材" })).toBeTruthy();
+  expect(mocks.delete).not.toHaveBeenCalled();
+  if (decision === "hidden-and-restored") {
+    view.rerender(viewFor(false));
+    view.rerender(viewFor(true));
+  }
+  const answer = decision === "cancel" ? "保留素材" : "删除所选素材";
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: answer })));
+  if (decision === "confirm") {
+    expect(mocks.delete).toHaveBeenCalledExactlyOnceWith("batch-target");
+  } else {
+    expect(mocks.delete).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "删除(1)" })).toBeTruthy();
+  }
+});
+
 describe("asset query lifecycle", () => {
  it("invalidates a late success when returning to cached data", async () => {
   const old=deferred(); mocks.list.mockResolvedValueOnce(result("cached")).mockReturnValueOnce(old.promise);

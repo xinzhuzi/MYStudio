@@ -9,6 +9,7 @@
  */
 
 import { useId, useRef, useState } from "react";
+import { LocalImage } from "@/components/ui/local-image";
 import { useCharacterLibraryStore, type Character } from "@/stores/library/character-library-store";
 import { useProjectStore } from "@/stores/project/project-store";
 import type {
@@ -388,7 +389,7 @@ export function GenerationPanel({ onCharacterCreated }: GenerationPanelProps) {
           <div className="p-3 space-y-4 pb-32">
             <div className="relative rounded-lg overflow-hidden border-2 border-warning/50 bg-muted">
               <>
-                <img 
+                <LocalImage
                   src={previewUrl} 
                   alt="角色设定预览"
                   className="w-full h-auto"
@@ -526,7 +527,7 @@ export function GenerationPanel({ onCharacterCreated }: GenerationPanelProps) {
             <div className="flex gap-2 flex-wrap">
               {referenceImages.map((img, i) => (
                 <div key={i} className="relative group">
-                  <img
+                  <LocalImage
                     src={img}
                     alt={`参考图 ${i + 1}`}
                     className="w-14 h-14 object-cover rounded-md border"
