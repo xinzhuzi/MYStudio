@@ -330,6 +330,7 @@ export function createStorageManager({ userDataPath, sessionDataPath = userDataP
     };
     ipcMain.handle("storage-get-paths", async () => ({
       basePath: getStorageBasePath(),
+      defaultStorageBasePath: userDataPath,
       projectPath: getProjectDataRoot(),
       mediaPath: getMediaRoot(),
       assetsPath: getAssetsRoot(),

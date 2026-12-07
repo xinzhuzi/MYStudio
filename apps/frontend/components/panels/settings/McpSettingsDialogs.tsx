@@ -198,14 +198,14 @@ export function McpSettingsDialogs({
       </Dialog>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[85vh] w-[min(512px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0">
+          <DialogHeader className="shrink-0 border-b border-border/60 px-6 pt-5 pb-4 pr-12">
             <DialogTitle>{editingId ? "编辑服务器" : "添加服务器"}</DialogTitle>
             <DialogDescription>
               本地命令方式填一条可执行命令；网络地址方式填服务的网址。
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-thin px-6 py-4">
             <div className="space-y-1.5">
               <Label htmlFor="mcp-name">名称</Label>
               <Input
@@ -321,11 +321,11 @@ export function McpSettingsDialogs({
               </p>
             ) : null}
           </div>
-          <DialogFooter>
+          <DialogFooter className="shrink-0 border-t border-border/60 bg-card/40 px-6 py-4">
             <Button variant="outline" onClick={() => setDialogOpen(false)}>
               取消
             </Button>
-            <Button onClick={submit} data-testid="mcp-save-server">
+            <Button variant="primary" onClick={submit} data-testid="mcp-save-server">
               保存
             </Button>
           </DialogFooter>

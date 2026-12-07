@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelTestResult } from "@/lib/ai/model-test";
 import type { IProvider } from "@/stores/ai/api-config-store";
 
 const mocks = vi.hoisted(() => ({
@@ -31,30 +32,42 @@ const mocks = vi.hoisted(() => ({
   getModelThinkingOverride: vi.fn(),
   testModel: vi.fn(),
   logEvent: vi.fn(),
+  providerListeners: new Set<(providers: IProvider[], previous: IProvider[]) => void>(),
 }));
 let studioBindings: unknown[] = [];
 // 每个用例自定供应商列表(闭包在渲染期读取,防 vi.mock 提升期 TDZ)
 let storeProviders: IProvider[] = [];
 
-vi.mock("@/stores/ai/api-config-store", () => ({
-  useAPIConfigStore: (selector?: (state: Record<string, unknown>) => unknown) => {
-    const state = {
-      providers: storeProviders,
-      concurrency: 1,
-      setConcurrency: vi.fn(),
-      modelThinkingOverrides: {},
-      setModelThinkingOverride: vi.fn(),
-      addProvider: mocks.addProvider,
-      updateProvider: mocks.updateProvider,
-      removeProvider: mocks.removeProvider,
-      syncProviderModels: mocks.syncProviderModels,
-      migrateStudioBindings: mocks.migrateStudioBindings,
-      upsertProviderAdapterCode: mocks.upsertProviderAdapterCode,
-      getModelThinkingOverride: mocks.getModelThinkingOverride,
-    };
-    return selector ? selector(state) : state;
-  },
-}));
+vi.mock("@/stores/ai/api-config-store", () => {
+  const getState = () => ({
+    providers: storeProviders,
+    concurrency: 1,
+    setConcurrency: vi.fn(),
+    modelThinkingOverrides: {},
+    setModelThinkingOverride: vi.fn(),
+    addProvider: mocks.addProvider,
+    updateProvider: mocks.updateProvider,
+    removeProvider: mocks.removeProvider,
+    syncProviderModels: mocks.syncProviderModels,
+    migrateStudioBindings: mocks.migrateStudioBindings,
+    upsertProviderAdapterCode: mocks.upsertProviderAdapterCode,
+    getModelThinkingOverride: mocks.getModelThinkingOverride,
+  });
+  return {
+    useAPIConfigStore: Object.assign(
+      (selector?: (state: ReturnType<typeof getState>) => unknown) => selector ? selector(getState()) : getState(),
+      {
+        getState,
+        subscribe: (listener: (state: ReturnType<typeof getState>, previous: ReturnType<typeof getState>) => void) => {
+          const notify = (providers: IProvider[], previous: IProvider[]) =>
+            listener({ ...getState(), providers }, { ...getState(), providers: previous });
+          mocks.providerListeners.add(notify);
+          return () => { mocks.providerListeners.delete(notify); };
+        },
+      },
+    ),
+  };
+});
 vi.mock("@/stores/app/studio-config-store", () => ({ useStudioConfigStore: () => studioBindings }));
 vi.mock("@/stores/app/app-settings-store", () => ({
   useAppSettingsStore: () => ({ defaultAspectRatio: "16:9", defaultResolution: "2K" }),
@@ -123,7 +136,16 @@ beforeEach(() => {
   vi.clearAllMocks();
   studioBindings = [];
   storeProviders = [mocks.provider as IProvider];
-  mocks.addProvider.mockReturnValue(mocks.provider);
+  mocks.addProvider.mockImplementation(() => {
+    const provider = mocks.provider as IProvider;
+    storeProviders = [...storeProviders, provider];
+    return provider;
+  });
+  mocks.updateProvider.mockImplementation((provider: IProvider) => {
+    const previous = storeProviders;
+    storeProviders = storeProviders.map((existing) => existing.id === provider.id ? provider : existing);
+    mocks.providerListeners.forEach((notify) => notify(storeProviders, previous));
+  });
   mocks.testModel.mockResolvedValue({
     success: true,
     message: "模型测试通过",
@@ -139,6 +161,58 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("ApiSettingsContainer", () => {
+  it("requires a new key after changing platforms and never submits the old key", () => {
+    storeProviders = [];
+    render(<ApiSettingsContainer />);
+    const dialog = openAddDialog();
+    fireEvent.click(within(dialog).getByText("OpenAI 兼容中转站"));
+    const keyInput = within(dialog).getByPlaceholderText<HTMLInputElement>("输入 API Key");
+    fireEvent.change(keyInput, { target: { value: "old-platform-fixture" } });
+    fireEvent.click(within(dialog).getByText("DeepSeek"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "添加" }));
+
+    expect(mocks.addProvider).not.toHaveBeenCalled();
+    expect(mocks.testModel).not.toHaveBeenCalled();
+    expect(keyInput.value).toBe("");
+    fireEvent.change(keyInput, { target: { value: "new-platform-fixture" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "添加" }));
+    expect(mocks.addProvider).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      platform: "deepseek",
+      apiKey: "new-platform-fixture",
+    }));
+  });
+
+  it("tests saved credentials immediately and ignores the superseded reply", async () => {
+    const pending: Array<(reply: ModelTestResult) => void> = [];
+    mocks.testModel.mockImplementation(() => new Promise<ModelTestResult>((resolve) => { pending.push(resolve); }));
+    render(<ApiSettingsContainer />);
+    fireEvent.click(screen.getByRole("button", { name: "测试" }));
+    fireEvent.click(screen.getByRole("button", { name: /编辑输入项/ }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByPlaceholderText("输入 API Keys（每行一个，或用逗号分隔）"), {
+      target: { value: "replacement-key-fixture" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+
+    expect(mocks.testModel).toHaveBeenCalledTimes(2);
+    expect(mocks.testModel).toHaveBeenLastCalledWith(expect.objectContaining({
+      provider: expect.objectContaining({ apiKey: "replacement-key-fixture" }),
+      model: "gpt-4o-mini",
+    }));
+    await act(async () => {
+      pending[0]({ success: true, message: "Old fixture reply", protocol: "openai-compatible" });
+    });
+    expect(screen.getByRole("button", { name: "测试中" }).getAttribute("aria-busy")).toBe("true");
+    expect(screen.queryByText("Old fixture reply")).toBeNull();
+    expect(toast.success).not.toHaveBeenCalledWith("Old fixture reply");
+    expect(mocks.updateProvider).toHaveBeenCalledTimes(1);
+    expect(mocks.syncProviderModels).not.toHaveBeenCalled();
+
+    await act(async () => { pending[1]({ success: true, message: "Replacement fixture reply" }); });
+    expect(screen.getByText("Replacement fixture reply")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "测试" }).getAttribute("aria-busy")).toBe("false");
+  });
+
   it("adds a provider, tests its first model, applies protocol detection, and syncs models", async () => {
     storeProviders = [];
     render(<ApiSettingsContainer />);

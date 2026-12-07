@@ -23,6 +23,12 @@ import type { ProjectData } from "./types";
 export const PAGE_SOURCE = "manying-workbench-page";
 export const HOST_SOURCE = "manying-workbench-host";
 
+export function sendCloseRequest() {
+  if (window.parent !== window) {
+    window.parent.postMessage({ source: PAGE_SOURCE, type: "close-request" }, "*");
+  }
+}
+
 export interface ChapterContext {
   originProjectId: string;
   originEpisodeId: string;

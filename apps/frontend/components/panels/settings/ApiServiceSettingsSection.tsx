@@ -23,7 +23,8 @@ import {
 interface ApiServiceSettingsSectionProps {
   provider: IProvider | null;
   syncingProviderId: string | null;
-  testingProviderId: string | null;
+  testingModelKeys?: ReadonlySet<string>;
+  testingProviderId?: null;
   modelTestMessages: Record<string, string>;
   onEdit: (provider: IProvider) => void;
   onSync: (provider: IProvider) => void;
@@ -33,7 +34,7 @@ interface ApiServiceSettingsSectionProps {
 export function ApiServiceSettingsSection({
   provider,
   syncingProviderId,
-  testingProviderId,
+  testingModelKeys,
   modelTestMessages,
   onEdit,
   onSync,
@@ -146,7 +147,7 @@ export function ApiServiceSettingsSection({
                       type="button"
                       onClick={() => setModelSearchQuery("")}
                       aria-label="清除模型搜索"
-                      className="absolute right-2 top-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -161,6 +162,7 @@ export function ApiServiceSettingsSection({
                     {filteredModels.map((model) => {
                       const modelType = inferProviderAdapterModelType(model);
                       const modelKey = `${provider.id}:${model || "__empty__"}`;
+                      const isTesting = testingModelKeys?.has(modelKey) ?? false;
                       const supportsThinking = modelType === "text" || modelType === "vision";
                       return (
                         <div key={modelKey} className="grid grid-cols-1 gap-2 px-3 py-3 text-sm md:grid-cols-[minmax(0,1fr)_88px_minmax(120px,160px)_64px_88px] md:items-center md:gap-3 md:py-2">
@@ -176,8 +178,8 @@ export function ApiServiceSettingsSection({
                               className="w-fit"
                             />
                           ) : <span className="text-xs text-muted-foreground">—</span>}
-                          <Button variant="outline" size="sm" onClick={() => onTest(provider, model)} disabled={testingProviderId === provider.id} className="w-fit md:justify-self-end">
-                            {testingProviderId === provider.id ? <Loader2 className="h-4 w-4 animate-spin" /> : "测试"}
+                          <Button variant="outline" size="sm" onClick={() => onTest(provider, model)} disabled={isTesting} aria-busy={isTesting} className="w-fit md:justify-self-end">
+                            {isTesting ? <Loader2 aria-label="测试中" className="h-4 w-4 motion-safe:animate-spin" /> : "测试"}
                           </Button>
                           {modelTestMessages[modelKey] && <div className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground md:col-span-5">{modelTestMessages[modelKey]}</div>}
                         </div>

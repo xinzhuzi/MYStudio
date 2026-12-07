@@ -63,6 +63,7 @@ describe("createStorageManager", () => {
     manager.registerIpcHandlers({ getStudioManualsSourceRoot: () => "/manuals" });
     expect(await handlers.get("storage-get-paths")?.()).toEqual({
       basePath: "/user-data",
+      defaultStorageBasePath: "/user-data",
       projectPath: "/user-data/projects",
       mediaPath: "/user-data/media",
       assetsPath: "/user-data/store/assets",
@@ -72,6 +73,18 @@ describe("createStorageManager", () => {
       cachePath: "/user-data/Cache",
     });
     expect(handlers.size).toBe(19);
+  });
+
+  it("returns the default root even when the effective storage root is custom", async () => {
+    existsSync.mockImplementation((entry?: unknown) => entry === "/user-data/storage-config.json");
+    readFileSync.mockReturnValue('{"basePath":"/custom-data"}');
+    const manager = createStorageManager({ userDataPath: "/user-data" });
+    manager.registerIpcHandlers({ getStudioManualsSourceRoot: () => "/manuals" });
+
+    await expect(handlers.get("storage-get-paths")?.()).resolves.toMatchObject({
+      basePath: "/custom-data",
+      defaultStorageBasePath: "/user-data",
+    });
   });
 
   it("routes cache stats and cleanup through the Chromium session-data root when provided", async () => {

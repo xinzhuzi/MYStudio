@@ -26,9 +26,7 @@ export function SshConnectionAddForm({
     setAddingSsh,
     setSshAddDraft,
     sshAddDraft,
-    sshTesting,
     submitAddSsh,
-    testSshConnection,
   } = sshAdmin;
   return (
 <div
@@ -146,12 +144,11 @@ export function SshConnectionAddForm({
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => void testSshConnection()}
-                        disabled={sshTesting}
+                        disabled
                         data-testid="ssh-connection-add-test"
-                        title="仅探活(后端契约=测当前连接,非表单草稿)"
+                        title="保存并切换到此连接后可测试"
                       >
-                        {sshTesting ? "测试中…" : "测试连接"}
+                        测试连接
                       </Button>
                       <Button
                         size="sm"

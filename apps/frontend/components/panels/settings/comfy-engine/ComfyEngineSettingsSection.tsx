@@ -243,8 +243,8 @@ export function ComfyEngineSettingsSection({ embedded = false, initialActiveTab 
   // 启动参数 Desktop 化(09-10):串=唯一真源;草稿 null=跟随真实状态,编辑后本地持有
   const [argsDraft, setArgsDraft] = useState<string | null>(null);
   // 深审 C2:环境表行=稳定 id 数组(对象键当 React key 会逐字符失焦+行跳动)
-  const [envDraft, setEnvDraft] = useState<Array<{ id: number; key: string; value: string }> | null>(null);
-  const [envReveal, setEnvReveal] = useState<Record<number, boolean>>({});
+  const [envDraft, setEnvDraft] = useState<Array<{ id: string; key: string; value: string }> | null>(null);
+  const [envReveal, setEnvReveal] = useState<Record<string, boolean>>({});
   // 标签页(照 ComfyUI Desktop 设置布局,09-09 增「模型」页并置首:本地大模型展示)
   const [activeTab, setActiveTab] = useState<ComfyEngineTab>(initialActiveTab ?? "models");
   useEffect(() => {
@@ -361,10 +361,10 @@ export function ComfyEngineSettingsSection({ embedded = false, initialActiveTab 
 
   // 启动参数 Desktop 化(09-10):串=唯一真源;草稿 null=跟随真实状态
   const effectiveArgs = argsDraft ?? status?.launchArgs ?? "";
-  const envRows: Array<{ id: number; key: string; value: string }> =
+  const envRows: Array<{ id: string; key: string; value: string }> =
     envDraft ??
-    Object.entries(status?.envVars ?? {}).map(([key, value], index) => ({
-      id: index,
+    Object.entries(status?.envVars ?? {}).map(([key, value]) => ({
+      id: `saved:${key}`,
       key,
       value,
     }));
@@ -807,7 +807,7 @@ export function ComfyEngineSettingsSection({ embedded = false, initialActiveTab 
                     size="sm"
                     variant="outline"
                     className="h-7 px-2 text-xs"
-                    onClick={() => setEnvDraft([...envRows, { id: Date.now(), key: "", value: "" }])}
+                    onClick={() => setEnvDraft([...envRows, { id: crypto.randomUUID(), key: "", value: "" }])}
                     data-comfy-env-add
                   >
                     添加变量

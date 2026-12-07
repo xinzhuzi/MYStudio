@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { create } from "zustand";
 import { getStorageManagerBridge } from "@/lib/bridge/storage-manager";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
 import { useCharacterLibraryStore } from "@/stores/library/character-library-store";
@@ -9,6 +10,11 @@ import { useSceneStore } from "@/stores/library/scene-store";
 import type { AvailableUpdateInfo } from "@/types/update";
 import packageJson from "../../../../package.json";
 import { clearPersistedRendererCaches } from "./storage-cache-utils";
+
+type StorageAction = "move" | "restore" | "export" | "import" | "link";
+const storageActionLabels = { move: "移动", restore: "恢复默认位置", export: "导出", import: "导入", link: "指向目录" };
+// The native operation can outlive the settings tab that started it.
+const useStorageActionState = create<{ busyAction: StorageAction | null }>(() => ({ busyAction: null }));
 
 export function formatStorageBytes(bytes: number) {
   if (!bytes) return "0 B";
@@ -40,6 +46,8 @@ export function useStorageSettings() {
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<AvailableUpdateInfo | null>(null);
   const [appVersion, setAppVersion] = useState(packageJson.version);
+  const busyAction = useStorageActionState((state) => state.busyAction);
+  const [defaultStorageBasePath, setDefaultStorageBasePath] = useState<string>();
   const storageManager = getStorageManagerBridge();
   const hasStorageManager = !!storageManager;
   const hasAppUpdater = typeof window !== "undefined" && !!window.appUpdater;
@@ -58,14 +66,18 @@ export function useStorageSettings() {
   }, [storageManager]);
 
   useEffect(() => {
-    if (!hasStorageManager) return;
-    storageManager?.getPaths()
+    if (!storageManager) return;
+    let cancelled = false;
+    void storageManager.getPaths()
       .then((paths) => {
+        if (cancelled) return;
         if (paths.basePath) setStoragePaths({ basePath: paths.basePath });
+        setDefaultStorageBasePath(paths.defaultStorageBasePath);
       })
       .catch(() => {});
     void refreshCacheSize();
-  }, [hasStorageManager, refreshCacheSize, setStoragePaths, storageManager]);
+    return () => { cancelled = true; };
+  }, [refreshCacheSize, setStoragePaths, storageManager]);
 
   useEffect(() => {
     if (!hasStorageManager || !storageManager) return;
@@ -111,64 +123,96 @@ export function useStorageSettings() {
     try { await useMediaStore.persist.rehydrate(); } catch {}
   }, [activeProjectId, assignMediaToProject, setResourceSharing]);
 
-  const selectStoragePath = useCallback(async () => {
+  const runStorageAction = useCallback(async (action: StorageAction, run: () => Promise<void>) => {
+    if (useStorageActionState.getState().busyAction) return;
+    useStorageActionState.setState({ busyAction: action });
+    try {
+      await run();
+    } catch (error) {
+      toast.error(`${storageActionLabels[action]}失败: ${error instanceof Error ? error.message : "请稍后重试"}`);
+    } finally {
+      useStorageActionState.setState({ busyAction: null });
+    }
+  }, []);
+
+  const chooseStoragePath = useCallback(async (defaultPath?: string) => {
     if (!storageManager) {
       toast.error("请在桌面应用中使用此功能");
       return;
     }
-    const dir = await storageManager.selectDirectory();
-    if (!dir) return;
-    const result = await storageManager.moveData(dir);
-    if (!result.success) {
-      toast.error(`移动失败: ${result.error || "未知错误"}`);
-      return;
-    }
-    setStoragePaths({ basePath: result.path || dir });
-    reloadWithFreshCaches("存储位置已更新，正在刷新...");
-  }, [reloadWithFreshCaches, setStoragePaths, storageManager]);
+    await runStorageAction(defaultPath ? "restore" : "move", async () => {
+      const dir = defaultPath
+        ? await storageManager.selectDirectory(defaultPath)
+        : await storageManager.selectDirectory();
+      if (!dir) return;
+      if (defaultPath && dir !== defaultPath) {
+        toast.error("未选择默认位置；如需迁移到其他目录，请使用「选择」。");
+        return;
+      }
+      const result = await storageManager.moveData(dir);
+      if (!result.success) {
+        toast.error(`移动失败: ${result.error || "未知错误"}`);
+        return;
+      }
+      setStoragePaths({ basePath: result.path || dir });
+      reloadWithFreshCaches("存储位置已更新，正在刷新...");
+    });
+  }, [reloadWithFreshCaches, runStorageAction, setStoragePaths, storageManager]);
+
+  const canRestoreDefaultStoragePath = !!defaultStorageBasePath && storagePaths.basePath !== defaultStorageBasePath;
+  const selectStoragePath = useCallback(() => chooseStoragePath(), [chooseStoragePath]);
+  const restoreDefaultStoragePath = useCallback(async () => {
+    if (canRestoreDefaultStoragePath) await chooseStoragePath(defaultStorageBasePath);
+  }, [canRestoreDefaultStoragePath, chooseStoragePath, defaultStorageBasePath]);
 
   const exportData = useCallback(async () => {
     if (!storageManager) return;
-    const dir = await storageManager.selectDirectory();
-    if (!dir) return;
-    const result = await storageManager.exportData(dir);
-    result.success ? toast.success("数据已导出") : toast.error(`导出失败: ${result.error || "未知错误"}`);
-  }, [storageManager]);
+    await runStorageAction("export", async () => {
+      const dir = await storageManager.selectDirectory();
+      if (!dir) return;
+      const result = await storageManager.exportData(dir);
+      result.success ? toast.success("数据已导出") : toast.error(`导出失败: ${result.error || "未知错误"}`);
+    });
+  }, [runStorageAction, storageManager]);
 
   const importData = useCallback(async () => {
     if (!storageManager) return;
-    const dir = await storageManager.selectDirectory();
-    if (!dir || !window.confirm("导入会按来源中存在的目录类别覆盖当前 projects/media/assets/skills 数据，是否继续？")) return;
-    const result = await storageManager.importData(dir);
-    if (!result.success) {
-      toast.error(`导入失败: ${result.error || "未知错误"}`);
-      return;
-    }
-    reloadWithFreshCaches("数据已导入，正在刷新...");
-  }, [reloadWithFreshCaches, storageManager]);
+    await runStorageAction("import", async () => {
+      const dir = await storageManager.selectDirectory();
+      if (!dir || !window.confirm("导入会按来源中存在的目录类别覆盖当前 projects/media/assets/skills 数据，是否继续？")) return;
+      const result = await storageManager.importData(dir);
+      if (!result.success) {
+        toast.error(`导入失败: ${result.error || "未知错误"}`);
+        return;
+      }
+      reloadWithFreshCaches("数据已导入，正在刷新...");
+    });
+  }, [reloadWithFreshCaches, runStorageAction, storageManager]);
 
   const linkData = useCallback(async () => {
     if (!storageManager) {
       toast.error("请在桌面应用中使用此功能");
       return;
     }
-    const dir = await storageManager.selectDirectory();
-    if (!dir) return;
-    const validation = await storageManager.validateDataDir(dir);
-    if (!validation.valid) {
-      toast.error(validation.error || "无效的数据目录");
-      return;
-    }
-    const message = `检测到 ${validation.projectCount || 0} 个项目文件，${validation.mediaCount || 0} 个素材文件，${validation.assetCount || 0} 个资产库条目，${validation.skillCount || 0} 个技能文件。\n\n是否指向此目录？操作后建议重启应用。`;
-    if (!window.confirm(message)) return;
-    const result = await storageManager.linkData(dir);
-    if (!result.success) {
-      toast.error(`操作失败: ${result.error || "未知错误"}`);
-      return;
-    }
-    setStoragePaths({ basePath: result.path || dir });
-    reloadWithFreshCaches("已指向数据目录，正在刷新...");
-  }, [reloadWithFreshCaches, setStoragePaths, storageManager]);
+    await runStorageAction("link", async () => {
+      const dir = await storageManager.selectDirectory();
+      if (!dir) return;
+      const validation = await storageManager.validateDataDir(dir);
+      if (!validation.valid) {
+        toast.error(validation.error || "无效的数据目录");
+        return;
+      }
+      const message = `检测到 ${validation.projectCount || 0} 个项目文件，${validation.mediaCount || 0} 个素材文件，${validation.assetCount || 0} 个资产库条目，${validation.skillCount || 0} 个技能文件。\n\n是否指向此目录？操作后建议重启应用。`;
+      if (!window.confirm(message)) return;
+      const result = await storageManager.linkData(dir);
+      if (!result.success) {
+        toast.error(`操作失败: ${result.error || "未知错误"}`);
+        return;
+      }
+      setStoragePaths({ basePath: result.path || dir });
+      reloadWithFreshCaches("已指向数据目录，正在刷新...");
+    });
+  }, [reloadWithFreshCaches, runStorageAction, setStoragePaths, storageManager]);
 
   const clearCache = useCallback(async () => {
     if (!storageManager) return;
@@ -231,6 +275,8 @@ export function useStorageSettings() {
     cacheSize,
     appVersion,
     hasStorageManager,
+    busyAction,
+    canRestoreDefaultStoragePath,
     hasAppUpdater,
     isCacheLoading,
     isClearingCache,
@@ -243,6 +289,7 @@ export function useStorageSettings() {
     toggleShareScenes,
     toggleShareMedia,
     selectStoragePath,
+    restoreDefaultStoragePath,
     exportData,
     importData,
     linkData,

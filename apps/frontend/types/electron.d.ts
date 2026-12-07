@@ -491,7 +491,7 @@ declare global {
     };
     storageManager?: {
       getPaths: () => Promise<{
-        basePath: string;
+        basePath: string; defaultStorageBasePath?: string;
         projectPath: string;
         mediaPath: string;
         assetsPath: string;

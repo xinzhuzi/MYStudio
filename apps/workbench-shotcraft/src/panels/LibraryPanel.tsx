@@ -14,6 +14,7 @@ export const LibraryPanel: React.FC<{ mediaUrls?: WorkbenchMediaEntry[] }> = ({ 
   const addClip = useStore((s) => s.addClip);
   const playhead = useStore((s) => s.playhead);
   const project = useChapterProject();
+  const hasTrack = project.tracks.length > 0;
   // 上轨目标轨:与素材同卡型的第一条轨(镜头/配音),缺省最后一条
   const trackForCard = (cardId: string) => {
     const withCard = project.tracks.find((track) => track.clips.some((clip) => clip.cardId === cardId));
@@ -43,7 +44,8 @@ export const LibraryPanel: React.FC<{ mediaUrls?: WorkbenchMediaEntry[] }> = ({ 
                 key={entry.url}
                 type="button"
                 className="lib-media-row"
-                title={entry.path}
+                title={hasTrack ? entry.path : t("tl.addTrack.title")}
+                disabled={!hasTrack}
                 onClick={() => addToTrack(entry)}
               >
                 <span className="lib-dot" style={{ background: entry.kind === "audio" ? "#ff9f0a" : "#30d158" }} />

@@ -65,9 +65,9 @@ export function useRemoteEngineAdmin() {
   } | null>(null);
   const testRemoteConnection = async (rawUrlOverride?: string) => {
     // rawUrlOverride(1103 devices-list):设备行/添加表单直传待探地址;缺省=输入框草稿
-    const base =
-      normalizeEngineUrl(rawUrlOverride ?? remoteDraft) ||
-      normalizeEngineUrl(remoteEngine?.effective ?? "");
+    const base = rawUrlOverride === undefined
+      ? normalizeEngineUrl(remoteDraft) || normalizeEngineUrl(remoteEngine?.effective ?? "")
+      : normalizeEngineUrl(rawUrlOverride);
     if (!base) {
       setRemoteTest({
         status: "error",
@@ -75,11 +75,11 @@ export function useRemoteEngineAdmin() {
       });
       return;
     }
-    if (!/^https?:\/\//.test(base)) {
+    if (!/^https?:\/\/[^/]/.test(base) || !URL.canParse(base)) {
       setRemoteTest({
         status: "error",
         message: `引擎地址须为 http(s)://主机[:端口] 形态(如 http://192.168.0.101:17000;当前值:${JSON.stringify(
-          remoteDraft.trim(),
+          base,
         )}——若是中文输入法打出的全角冒号/斜杠,已自动归一仍不过请检查其余字符)`,
       });
       return;
@@ -238,9 +238,13 @@ export function useRemoteEngineAdmin() {
   const [editingDevice, setEditingDevice] = useState<EnginePreset | null>(null);
   const [editDraft, setEditDraft] = useState({ label: "", url: "" });
   const submitEditDevice = () => {
-    if (!editingDevice) return;
+    if (!editingDevice) return false;
     const oldUrl = editingDevice.url;
     const newUrl = normalizeEngineUrl(editDraft.url);
+    if (!/^https?:\/\/[^/]/.test(newUrl) || !URL.canParse(newUrl)) {
+      toast.error("请输入以 http:// 或 https:// 开头的有效地址");
+      return false;
+    }
     const label = editDraft.label.trim();
     if (newUrl === oldUrl) {
       enginePresetRename(oldUrl, label);
@@ -248,11 +252,12 @@ export function useRemoteEngineAdmin() {
       const wasActive =
         remoteActive && normalizeEngineUrl(remoteEngine?.url ?? "") === oldUrl;
       enginePresetRemove(oldUrl);
-      if (/^https?:\/\//.test(newUrl)) enginePresetFavorite(newUrl, label);
+      enginePresetFavorite(newUrl, label);
       if (wasActive) activateDevice(newUrl);
     }
     setEditingDevice(null);
     toast.success("设备已更新");
+    return true;
   };
 
   return {

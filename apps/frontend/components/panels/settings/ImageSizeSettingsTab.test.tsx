@@ -33,9 +33,14 @@ describe("ImageSizeSettingsTab 生图引擎行(09-12)", () => {
     expect(engineOption("qwen-image-2-1")).toBeTruthy();
     expect(engineOption("flux2-klein-9b")).toBeTruthy();
     expect(engineOption("gpt-image-2")).toBeTruthy();
-    // 默认空串=「自动」选中(default variant 带 backdrop-blur;未选=outline 的 bg-transparent)
-    expect(engineOption("auto")?.className).toContain("backdrop-blur");
-    expect(engineOption("qwen-image-2-1")?.className).toContain("bg-transparent");
+    const selected = engineOption("auto");
+    const unselected = engineOption("qwen-image-2-1");
+    expect(selected?.getAttribute("aria-pressed")).toBe("true");
+    expect(selected?.classList).toContain("bg-primary");
+    expect(selected?.classList).toContain("text-primary-foreground");
+    expect(selected?.querySelector("span")?.classList).toContain("text-primary-foreground/80");
+    expect(unselected?.getAttribute("aria-pressed")).toBe("false");
+    expect(unselected?.classList).toContain("bg-transparent");
   });
 
   it("点击候选回调 defaultImageModel;选中云端模型后对应按钮高亮", () => {
@@ -44,7 +49,12 @@ describe("ImageSizeSettingsTab 生图引擎行(09-12)", () => {
     fireEvent.click(engineOption("gpt-image-2")!);
     expect(onChange).toHaveBeenCalledWith({ defaultImageModel: "gpt-image-2" });
     rerender(<ImageSizeSettingsTab settings={{ ...baseSettings, defaultImageModel: "gpt-image-2" }} onChange={onChange} />);
-    expect(engineOption("gpt-image-2")?.className).toContain("backdrop-blur");
-    expect(engineOption("auto")?.className).toContain("bg-transparent");
+    const selected = engineOption("gpt-image-2");
+    const unselected = engineOption("auto");
+    expect(selected?.getAttribute("aria-pressed")).toBe("true");
+    expect(selected?.classList).toContain("bg-primary");
+    expect(selected?.querySelector("span")?.classList).toContain("text-primary-foreground/80");
+    expect(unselected?.getAttribute("aria-pressed")).toBe("false");
+    expect(unselected?.classList).toContain("bg-transparent");
   });
 });

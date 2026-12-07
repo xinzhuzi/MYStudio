@@ -83,16 +83,28 @@ export function createAPIConfigProviderActions(
     syncProviderModels: async (providerId) => {
       const provider = get().providers.find((item) => item.id === providerId);
       return syncProviderModelsFromApi(provider, {
-        updateProvider: (updatedProvider) => get().updateProvider(updatedProvider),
-        applyEndpointTypes: (updates) => set((state) => ({
-          modelEndpointTypes: { ...state.modelEndpointTypes, ...updates },
-        })),
-        replaceProviderMetadata: (ownedModels, metadata) => set((state) => ({
-          modelTypes: { ...omitRecordKeys(state.modelTypes, ownedModels), ...metadata.modelTypes },
-          modelTags: { ...omitRecordKeys(state.modelTags, ownedModels), ...metadata.modelTags },
-          modelEndpointTypes: { ...omitRecordKeys(state.modelEndpointTypes, ownedModels), ...metadata.modelEndpointTypes },
-          modelEnableGroups: { ...omitRecordKeys(state.modelEnableGroups, ownedModels), ...metadata.modelEnableGroups },
-        })),
+        commitCatalog: (model, metadata, replaceMetadata) => {
+          if (!provider) return false;
+          let committed = false;
+          set((state) => {
+            if (!state.providers.includes(provider)) return state;
+            committed = true;
+            const providers = state.providers.map((item) => item === provider ? { ...provider, model } : item);
+            if (!replaceMetadata) return {
+              providers,
+              modelEndpointTypes: { ...state.modelEndpointTypes, ...metadata.modelEndpointTypes },
+            };
+            const ownedModels = new Set([...(provider.model || []), ...model]);
+            return {
+              providers,
+              modelTypes: { ...omitRecordKeys(state.modelTypes, ownedModels), ...metadata.modelTypes },
+              modelTags: { ...omitRecordKeys(state.modelTags, ownedModels), ...metadata.modelTags },
+              modelEndpointTypes: { ...omitRecordKeys(state.modelEndpointTypes, ownedModels), ...metadata.modelEndpointTypes },
+              modelEnableGroups: { ...omitRecordKeys(state.modelEnableGroups, ownedModels), ...metadata.modelEnableGroups },
+            };
+          });
+          return committed;
+        },
       });
     },
   };

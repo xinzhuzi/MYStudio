@@ -83,20 +83,25 @@ export function ImageSizeSettingsTab({
                 key={option.value || "auto"}
                 type="button"
                 variant={settings.defaultImageModel === option.value ? "default" : "outline"}
+                aria-pressed={settings.defaultImageModel === option.value}
                 size="sm"
-                className="h-8 px-3 text-xs"
+                className={settings.defaultImageModel === option.value
+                  ? "h-8 bg-primary px-3 text-xs text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/85"
+                  : "h-8 px-3 text-xs"}
                 data-image-engine-option={option.value || "auto"}
                 title={option.hint}
                 onClick={() => onChange({ defaultImageModel: option.value })}
               >
                 {option.label}
-                <span className="ml-1.5 text-[10px] text-muted-foreground">{option.hint}</span>
+                <span className={settings.defaultImageModel === option.value
+                  ? "ml-1.5 text-[10px] text-primary-foreground/80"
+                  : "ml-1.5 text-[10px] text-muted-foreground"}>{option.hint}</span>
               </Button>
             ))}
           </div>
         </div>
 
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-border bg-card p-5 space-y-5">
             <div>
               <div className="text-sm font-semibold text-foreground">

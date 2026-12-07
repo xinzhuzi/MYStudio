@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Info, Loader2, Plus, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -5,6 +6,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Switch } from "@/components/ui/switch";
 import { getApiKeyCount } from "@/lib/ai/core";
 import type { ImageHostProvider } from "@/stores/ai/api-config-store";
+import { requestConfirm } from "@/stores/app/confirm-dialog-store";
 
 type ImageHostSettingsTabProps = {
   providers: ImageHostProvider[];
@@ -25,6 +27,30 @@ export function ImageHostSettingsTab({
   onEdit,
   onDelete,
 }: ImageHostSettingsTabProps) {
+  const confirmingDelete = useRef(false);
+  const activeTarget = useRef<Pick<ImageHostSettingsTabProps, "providers" | "onDelete"> | null>(null);
+  useLayoutEffect(() => {
+    activeTarget.current = { providers, onDelete };
+    return () => { activeTarget.current = null; };
+  }, [providers, onDelete]);
+
+  const confirmDelete = async (provider: ImageHostProvider) => {
+    if (confirmingDelete.current) return;
+    confirmingDelete.current = true;
+    try {
+      const confirmed = await requestConfirm({
+        title: `删除图床「${provider.name}」`,
+        description: "将移除此图床的配置，不会删除已经上传的图片。",
+        confirmText: "删除图床",
+        variant: "destructive",
+      });
+      const target = activeTarget.current;
+      if (confirmed && target?.providers.includes(provider)) target.onDelete(provider.id);
+    } finally {
+      confirmingDelete.current = false;
+    }
+  };
+
   return (
     <ScrollArea className="h-full">
       <div className="p-8 w-full space-y-8">
@@ -95,7 +121,7 @@ export function ImageHostSettingsTab({
                           : "测试连接"}
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => onEdit(provider)}>编辑</Button>
-                      <Button size="sm" variant="ghost" onClick={() => onDelete(provider.id)}>删除</Button>
+                      <Button size="sm" variant="ghost" onClick={() => void confirmDelete(provider)}>删除</Button>
                     </div>
                   </div>
                 );

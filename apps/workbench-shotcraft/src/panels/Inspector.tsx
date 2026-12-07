@@ -1,26 +1,102 @@
 // 本件并入漫影工作室时已修改(来源、许可证与改动清单见包根 ATTRIBUTION-workbench.md)。
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import type { PropField } from "../cards/types";
 import { cardFps, cardProps, inOffsetFps, sourceLength } from "../cards/types";
 import { CARDS } from "../cards/registry";
 import { findClip, useChapterProject, useStore } from "../store";
 import { cardName, tx, useT, useTx } from "../i18n";
+import type { ClipData } from "../types";
+
+type DraftChange<T> = (value: T, control: HTMLElement) => void;
+
+function NumberDraft({ value, min, max, step = 1, onChange }: {
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  onChange: DraftChange<number>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const clampValue = (value: number) => Math.max(min ?? -Infinity, Math.min(max ?? Infinity, value));
+  return (
+    <input
+      type="text"
+      className="number-draft"
+      inputMode="decimal"
+      role="spinbutton"
+      aria-valuenow={value}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      value={draft ?? String(value)}
+      onChange={(event) => {
+        const input = event.currentTarget;
+        const text = input.value;
+        setDraft(text);
+        if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) return;
+        const parsed = Number(text);
+        if (Number.isFinite(parsed)) onChange(clampValue(parsed), input);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        event.preventDefault();
+        const next = clampValue(Number((value + (event.key === "ArrowUp" ? step : -step)).toPrecision(12)));
+        setDraft(String(next));
+        onChange(next, event.currentTarget);
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
+const isHexColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
+
+function ColorDraft({ value, fallback, onChange }: {
+  value: string;
+  fallback: string;
+  onChange: DraftChange<string>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const nativeValue = isHexColor(value) ? value : isHexColor(fallback) ? fallback : "#000000";
+  return (
+    <span className="ctl-row">
+      <input
+        type="color"
+        value={nativeValue}
+        onChange={(event) => {
+          setDraft(null);
+          onChange(event.currentTarget.value, event.currentTarget);
+        }}
+      />
+      <input
+        type="text"
+        className="color-text"
+        value={draft ?? value}
+        onChange={(event) => {
+          const input = event.currentTarget;
+          setDraft(input.value);
+          if (isHexColor(input.value) && input.value.toLowerCase() !== value.toLowerCase()) {
+            onChange(input.value.toLowerCase(), input);
+          }
+        }}
+        onBlur={() => setDraft(null)}
+      />
+    </span>
+  );
+}
 
 /** 单个属性控件：按 schema 字段类型渲染 */
 const PropControl: React.FC<{
   field: PropField;
   value: unknown;
-  onChange: (v: unknown) => void;
-  onBegin: () => void;
-}> = ({ field, value, onChange, onBegin }) => {
+  onChange: (value: unknown, control?: HTMLElement) => void;
+}> = ({ field, value, onChange }) => {
   switch (field.type) {
     case "text":
       return (
         <input
           type="text"
           value={String(value ?? "")}
-          onFocus={onBegin}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => onChange(e.target.value, e.target)}
         />
       );
     case "textarea":
@@ -28,21 +104,18 @@ const PropControl: React.FC<{
         <textarea
           rows={3}
           value={String(value ?? "")}
-          onFocus={onBegin}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => onChange(e.target.value, e.target)}
         />
       );
     case "number":
       return (
         <span className="ctl-row">
-          <input
-            type="number"
+          <NumberDraft
             value={Number(value ?? 0)}
             min={field.min}
             max={field.max}
             step={field.step ?? 1}
-            onFocus={onBegin}
-            onChange={(e) => onChange(Number(e.target.value))}
+            onChange={onChange}
           />
           {field.unit && <span className="unit">{field.unit}</span>}
         </span>
@@ -56,8 +129,7 @@ const PropControl: React.FC<{
             min={field.min}
             max={field.max}
             step={field.step}
-            onPointerDown={onBegin}
-            onChange={(e) => onChange(Number(e.target.value))}
+            onChange={(e) => onChange(Number(e.target.value), e.target)}
           />
           <span className="slider-val">
             {Number(value ?? field.default)}
@@ -66,28 +138,11 @@ const PropControl: React.FC<{
         </span>
       );
     case "color":
-      return (
-        <span className="ctl-row">
-          <input
-            type="color"
-            value={String(value ?? field.default)}
-            onFocus={onBegin}
-            onChange={(e) => onChange(e.target.value)}
-          />
-          <input
-            type="text"
-            className="color-text"
-            value={String(value ?? field.default)}
-            onFocus={onBegin}
-            onChange={(e) => onChange(e.target.value)}
-          />
-        </span>
-      );
+      return <ColorDraft value={String(value ?? field.default)} fallback={field.default} onChange={onChange} />;
     case "select":
       return (
         <select
           value={String(value ?? field.default)}
-          onFocus={onBegin}
           onChange={(e) => onChange(e.target.value)}
         >
           {field.options.map((o) => (
@@ -102,10 +157,7 @@ const PropControl: React.FC<{
         <input
           type="checkbox"
           checked={Boolean(value ?? field.default)}
-          onChange={(e) => {
-            onBegin();
-            onChange(e.target.checked);
-          }}
+          onChange={(e) => onChange(e.target.checked)}
         />
       );
   }
@@ -129,8 +181,7 @@ export const Inspector: React.FC = () => {
   const commit = useStore((s) => s.commit);
 
   const hit = selectedClipId ? findClip(project, selectedClipId) : null;
-  // 连续编辑合并为一步撤销：间隔 >800ms 才压新快照
-  const lastBeginRef = useRef(0);
+  const session = useRef<{ control: EventTarget; committed: boolean } | null>(null);
 
   if (!hit) {
     return (
@@ -160,23 +211,49 @@ export const Inspector: React.FC = () => {
   const fpsMismatch = !!card && card.timing !== "realtime" && srcFps !== fps;
   // 裁入点按源帧计（见 inOffsetFps），秒数换算不能一律用工程 fps
   const inFps = inOffsetFps(card, fps);
-  // 每次编辑手势开始压一次撤销快照；短时间内的连续输入合并为一步
-  const begin = () => {
-    const now = Date.now();
-    if (now - lastBeginRef.current > 800) commit();
-    lastBeginRef.current = now;
+  const recordEdit = (control?: HTMLElement) => {
+    const current = session.current;
+    if (!control || control !== current?.control) {
+      commit();
+      return;
+    }
+    if (!current.committed || useStore.getState().past.length === 0) commit();
+    current.committed = true;
+  };
+  const editClip = (patch: Partial<ClipData>, control?: HTMLElement) => {
+    const current = findClip(useStore.getState().project, clip.id)?.clip;
+    if (!current || Object.entries(patch).every(([key, value]) => Object.is(current[key as keyof ClipData], value))) return;
+    recordEdit(control);
+    updateClip(clip.id, patch);
+  };
+  const editProp = (field: PropField, value: unknown, control?: HTMLElement) => {
+    const current = findClip(useStore.getState().project, clip.id)?.clip;
+    if (!card || !current || Object.is(cardProps(card, current.props)[field.key] ?? field.default, value)) return;
+    recordEdit(control);
+    updateClipProps(clip.id, { [field.key]: value });
   };
 
   return (
     <div className="inspector">
-      <div className="panel-title">
+      <div className="panel-title" title={`${card ? cardName(card) : clip.cardId} · ${tx(track.name)}`}>
         {card ? cardName(card) : clip.cardId}
         <span className="dim" style={{ marginLeft: 8, fontWeight: 400 }}>
           {tx(track.name)}
         </span>
       </div>
 
-      <div className="inspector-scroll">
+      <div
+        key={clip.id}
+        className="inspector-scroll"
+        onFocusCapture={(event) => { session.current = { control: event.target, committed: false }; }}
+        onBlurCapture={(event) => { if (session.current?.control === event.target) session.current = null; }}
+        onPointerDownCapture={(event) => {
+          const control = event.target;
+          if (control instanceof HTMLInputElement && (control.type === "range" || control.type === "color")) {
+            session.current = { control, committed: false };
+          }
+        }}
+      >
         {card && card.schema.length > 0 && (
           <section>
             <div className="sec-title">{t("insp.contentStyle")}</div>
@@ -185,8 +262,7 @@ export const Inspector: React.FC = () => {
                 <PropControl
                   field={field}
                   value={cardProps(card, clip.props)[field.key] ?? field.default}
-                  onChange={(v) => updateClipProps(clip.id, { [field.key]: v })}
-                  onBegin={begin}
+                  onChange={(value, control) => editProp(field, value, control)}
                 />
               </Row>
             ))}
@@ -197,32 +273,22 @@ export const Inspector: React.FC = () => {
           <div className="sec-title">{t("insp.timing")}</div>
           <Row label={t("insp.start")}>
             <span className="ctl-row">
-              <input
-                type="number"
+              <NumberDraft
                 value={Number((clip.start / fps).toFixed(2))}
                 min={0}
                 step={0.1}
-                onFocus={begin}
-                onChange={(e) =>
-                  updateClip(clip.id, { start: Math.max(0, Math.round(Number(e.target.value) * fps)) })
-                }
+                onChange={(value, control) => editClip({ start: Math.round(value * fps) }, control)}
               />
               <span className="unit">s</span>
             </span>
           </Row>
           <Row label={t("insp.duration")}>
             <span className="ctl-row">
-              <input
-                type="number"
+              <NumberDraft
                 value={Number((clip.duration / fps).toFixed(2))}
                 min={2 / fps}
                 step={0.1}
-                onFocus={begin}
-                onChange={(e) =>
-                  updateClip(clip.id, {
-                    duration: Math.max(2, Math.round(Number(e.target.value) * fps)),
-                  })
-                }
+                onChange={(value, control) => editClip({ duration: Math.max(2, Math.round(value * fps)) }, control)}
               />
               <span className="unit">s</span>
             </span>
@@ -235,8 +301,7 @@ export const Inspector: React.FC = () => {
                 max={4}
                 step={0.05}
                 value={clip.speed}
-                onPointerDown={begin}
-                onChange={(e) => updateClip(clip.id, { speed: Number(e.target.value) })}
+                onChange={(e) => editClip({ speed: Number(e.target.value) }, e.target)}
               />
               <span className="slider-val">{clip.speed}×</span>
             </span>
@@ -246,11 +311,9 @@ export const Inspector: React.FC = () => {
               {[0.5, 1, 1.5, 2].map((v) => (
                 <button
                   key={v}
+                  type="button"
                   className={`mini preset${clip.speed === v ? " on" : ""}`}
-                  onClick={() => {
-                    begin();
-                    updateClip(clip.id, { speed: v });
-                  }}
+                  onClick={() => editClip({ speed: v })}
                 >
                   {v}×
                 </button>
@@ -259,17 +322,11 @@ export const Inspector: React.FC = () => {
           </Row>
           <Row label={t("insp.inPoint")}>
             <span className="ctl-row">
-              <input
-                type="number"
+              <NumberDraft
                 value={Number((clip.inOffset / inFps).toFixed(2))}
                 min={0}
                 step={0.1}
-                onFocus={begin}
-                onChange={(e) =>
-                  updateClip(clip.id, {
-                    inOffset: Math.max(0, Math.round(Number(e.target.value) * inFps)),
-                  })
-                }
+                onChange={(value, control) => editClip({ inOffset: Math.round(value * inFps) }, control)}
               />
               <span className="unit">s</span>
             </span>
@@ -277,11 +334,11 @@ export const Inspector: React.FC = () => {
           {card && (
             <Row label="">
               <button
+                type="button"
                 className="mini"
                 title={t("insp.restore.title")}
                 onClick={() => {
-                  begin();
-                  updateClip(clip.id, {
+                  editClip({
                     duration: Math.max(
                       2,
                       Math.round((sourceLength(card, fps) - clip.inOffset) / clip.speed),
@@ -310,8 +367,7 @@ export const Inspector: React.FC = () => {
                 max={1}
                 step={0.01}
                 value={clip.opacity}
-                onPointerDown={begin}
-                onChange={(e) => updateClip(clip.id, { opacity: Number(e.target.value) })}
+                onChange={(e) => editClip({ opacity: Number(e.target.value) }, e.target)}
               />
               <span className="slider-val">{Math.round(clip.opacity * 100)}%</span>
             </span>
@@ -324,32 +380,27 @@ export const Inspector: React.FC = () => {
                 max={3}
                 step={0.01}
                 value={clip.scale}
-                onPointerDown={begin}
-                onChange={(e) => updateClip(clip.id, { scale: Number(e.target.value) })}
+                onChange={(e) => editClip({ scale: Number(e.target.value) }, e.target)}
               />
               <span className="slider-val">{clip.scale.toFixed(2)}</span>
             </span>
           </Row>
           <Row label={t("insp.x")}>
             <span className="ctl-row">
-              <input
-                type="number"
+              <NumberDraft
                 value={clip.x}
                 step={2}
-                onFocus={begin}
-                onChange={(e) => updateClip(clip.id, { x: Number(e.target.value) })}
+                onChange={(value, control) => editClip({ x: value }, control)}
               />
               <span className="unit">px</span>
             </span>
           </Row>
           <Row label={t("insp.y")}>
             <span className="ctl-row">
-              <input
-                type="number"
+              <NumberDraft
                 value={clip.y}
                 step={2}
-                onFocus={begin}
-                onChange={(e) => updateClip(clip.id, { y: Number(e.target.value) })}
+                onChange={(value, control) => editClip({ y: value }, control)}
               />
               <span className="unit">px</span>
             </span>

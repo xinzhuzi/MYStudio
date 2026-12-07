@@ -12,6 +12,8 @@ export interface BrandInfo {
   color: string; // fallback color for brand pill
 }
 
+const neutralBrandColor = "hsl(var(--foreground))";
+
 /**
  * 品牌注册表
  * key: brandId, value: 显示名 + 主色
@@ -25,24 +27,24 @@ export const BRAND_REGISTRY: Record<string, BrandInfo> = {
   doubao:       { displayName: 'Doubao (豆包)',         color: '#A569FF' },
   kling:        { displayName: 'Kling (可灵)',          color: '#04A6F0' },
   midjourney:   { displayName: 'Midjourney',           color: '#000000' },
-  flux:         { displayName: 'Flux',                 color: '#333333' },
+  flux:         { displayName: 'Flux',                 color: neutralBrandColor },
   grok:         { displayName: 'Grok (xAI)',           color: '#000000' },
   alibaba:      { displayName: 'Bailian (阿里云百炼)',   color: '#FF6A00' },
   moonshot:     { displayName: 'Moonshot',             color: '#5B5BD6' },
   minimax:      { displayName: 'Minimax',              color: '#E2167E' },
-  ollama:       { displayName: 'Ollama',               color: '#333333' },
+  ollama:       { displayName: 'Ollama',               color: neutralBrandColor },
   mistral:      { displayName: 'Mistral',              color: '#FA500F' },
   hunyuan:      { displayName: '腾讯',                  color: '#0055E9' },
-  vidu:         { displayName: 'Vidu',                 color: '#333333' },
-  replicate:    { displayName: 'Replicate',            color: '#333333' },
+  vidu:         { displayName: 'Vidu',                 color: neutralBrandColor },
+  replicate:    { displayName: 'Replicate',            color: neutralBrandColor },
   wenxin:       { displayName: 'Wenxin (文心)',         color: '#0A51C3' },
   siliconcloud: { displayName: 'SiliconFlow (硅基流动)', color: '#7C3AED' },
   spark:        { displayName: 'Spark (讯飞星火)',       color: '#3DC8F9' },
-  fal:          { displayName: 'Fal-ai',               color: '#333333' },
-  luma:         { displayName: 'Luma',                 color: '#4400AA' },
-  runway:       { displayName: 'Runway',               color: '#333333' },
-  ideogram:     { displayName: 'Ideogram',             color: '#333333' },
-  suno:         { displayName: 'Suno',                 color: '#333333' },
+  fal:          { displayName: 'Fal-ai',               color: neutralBrandColor },
+  luma:         { displayName: 'Luma',                 color: '#6750D9' },
+  runway:       { displayName: 'Runway',               color: neutralBrandColor },
+  ideogram:     { displayName: 'Ideogram',             color: neutralBrandColor },
+  suno:         { displayName: 'Suno',                 color: neutralBrandColor },
   'local-image': { displayName: '本地免费',             color: '#34D399' },
   other:        { displayName: '其他',                  color: '#6B7280' },
 };

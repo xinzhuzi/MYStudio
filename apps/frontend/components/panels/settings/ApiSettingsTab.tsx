@@ -26,7 +26,8 @@ interface ApiSettingsTabProps {
   providers: IProvider[];
   configuredCount: number;
   syncingProviderId: string | null;
-  testingProviderId: string | null;
+  testingModelKeys?: ReadonlySet<string>;
+  testingProviderId?: null;
   modelTestMessages: Record<string, string>;
   onAdd: () => void;
   onDelete: (provider: IProvider) => void;
@@ -46,7 +47,7 @@ export function ApiSettingsTab({
   providers,
   configuredCount,
   syncingProviderId,
-  testingProviderId,
+  testingModelKeys,
   modelTestMessages,
   onAdd,
   onDelete,
@@ -102,7 +103,7 @@ export function ApiSettingsTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-[220px_minmax(0,1fr)] gap-6 items-start">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
           <aside className="space-y-3">
             <div className="rounded-xl border border-border bg-card p-2">
               {API_MANAGER_SECTIONS.map((section) => (
@@ -190,7 +191,7 @@ export function ApiSettingsTab({
               <ApiServiceSettingsSection
                 provider={selectedProvider}
                 syncingProviderId={syncingProviderId}
-                testingProviderId={testingProviderId}
+                testingModelKeys={testingModelKeys}
                 modelTestMessages={modelTestMessages}
                 onEdit={onEdit}
                 onSync={onSync}

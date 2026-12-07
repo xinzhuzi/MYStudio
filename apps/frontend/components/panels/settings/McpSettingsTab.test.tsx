@@ -2484,7 +2484,7 @@ describe("McpSettingsTab·SSH 连接列表(11-03 终版)", () => {
     useSshPresetsStore.setState({
       presets: [makeSshPreset("192.168.0.101", "ssh-a")],
     });
-    stubSshFetch({
+    const fetchMock = stubSshFetch({
       sshStatus: { ...SSH_STATUS_UNCONFIGURED, available: false },
     });
     render(<McpSettingsTab />);
@@ -2496,13 +2496,23 @@ describe("McpSettingsTab·SSH 连接列表(11-03 终版)", () => {
     expect(screen.getByTestId("ssh-needs-runtime").textContent).toContain(
       "Python 运行环境",
     );
-    // fail-open:提示不拦操作,连接行照常渲染
+    // fail-open:连接行照常渲染,但没有活动目标时不发探活请求。
     expect(screen.getAllByTestId("ssh-connection-row")).toHaveLength(1);
+    const testButton = screen.getByTestId<HTMLButtonElement>("ssh-row-test");
+    expect(testButton.disabled).toBe(true);
+    await act(async () => { fireEvent.click(testButton); });
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("/comfy/ssh/test"),
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 
   it("行内测试(仅探活):POST /comfy/ssh/test 回执渲染四件(登录用户/版本/令牌 len 掩码/隧道);失败态透出大白话", async () => {
     useSshPresetsStore.setState({
-      presets: [makeSshPreset("192.168.0.101", "ssh-a")],
+      presets: [
+        makeSshPreset("192.168.0.101", "ssh-a"),
+        makeSshPreset("192.168.0.102", "ssh-b"),
+      ],
     });
     const fetchMock = stubSshFetch({
       sshStatus: {
@@ -2525,12 +2535,37 @@ describe("McpSettingsTab·SSH 连接列表(11-03 终版)", () => {
       },
     });
     render(<McpSettingsTab />);
-    fireEvent.click(screen.getByTestId("ssh-row-test"));
+    const [testButton, inactiveTestButton] =
+      screen.getAllByTestId<HTMLButtonElement>("ssh-row-test");
+    expect(testButton.dataset.host).toBe("192.168.0.101");
+    expect(inactiveTestButton.dataset.host).toBe("192.168.0.102");
+    expect(testButton.disabled).toBe(true);
+    await act(async () => {
+      fireEvent.click(testButton);
+    });
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("/comfy/ssh/test"),
+      expect.objectContaining({ method: "POST" }),
+    );
+    await waitFor(() => expect(testButton.disabled).toBe(false));
+    expect(inactiveTestButton.disabled).toBe(true);
+    await act(async () => {
+      fireEvent.click(inactiveTestButton);
+    });
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("/comfy/ssh/test"),
+      expect.objectContaining({ method: "POST" }),
+    );
+    fireEvent.click(testButton);
     await waitFor(() => {
       expect(screen.getByTestId("ssh-test-result").textContent).toContain(
         "登录用户：zbj",
       );
     });
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/comfy/ssh/test"),
+      expect.objectContaining({ method: "POST" }),
+    );
     expect(screen.getByTestId("ssh-test-result").textContent).toContain(
       "服务器版本：OpenSSH_for_Windows_8.9",
     );
@@ -2551,8 +2586,13 @@ describe("McpSettingsTab·SSH 连接列表(11-03 终版)", () => {
     ).toBe(false);
     // 失败分支:needs-runtime 回执透出大白话 + 点亮黄条
     cleanup();
-    stubSshFetch({
-      sshStatus: { ...SSH_STATUS_UNCONFIGURED, available: false },
+    const unavailableFetchMock = stubSshFetch({
+      sshStatus: {
+        ...SSH_STATUS_UNCONFIGURED,
+        configured: true,
+        host: "192.168.0.101",
+        user: "zbj",
+      },
       sshTest: {
         ok: false,
         reason: "needs-runtime",
@@ -2561,12 +2601,25 @@ describe("McpSettingsTab·SSH 连接列表(11-03 终版)", () => {
       },
     });
     render(<McpSettingsTab />);
-    fireEvent.click(screen.getByTestId("ssh-row-test"));
+    const [unavailableTestButton] =
+      screen.getAllByTestId<HTMLButtonElement>("ssh-row-test");
+    expect(unavailableTestButton.dataset.host).toBe("192.168.0.101");
+    await waitFor(() => expect(unavailableTestButton.disabled).toBe(false));
+    expect(screen.queryByTestId("ssh-needs-runtime")).toBeNull();
+    fireEvent.click(unavailableTestButton);
     await waitFor(() => {
       expect(screen.getByTestId("ssh-test-error-line").textContent).toContain(
         "paramiko 未安装",
       );
     });
+    expect(unavailableFetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/comfy/ssh/test"),
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(unavailableFetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("/comfy/ssh/config"),
+      expect.objectContaining({ method: "POST" }),
+    );
     expect(screen.getByTestId("ssh-needs-runtime").textContent).toContain(
       "Python 运行环境",
     );
