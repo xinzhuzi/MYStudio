@@ -25,9 +25,13 @@ const dispatched = new Set<number>();
 const deferredReported = new Set<number>();
 const RECEIPT_KEY = "mystudio-comfy-action-receipts-v1";
 const RECEIPT_CAP = 20;
+// 1207 R-F4(design §3.9):本拍读到的收据原始串。writeReceipts 序列化结果与它
+// 相同就不重写(空闲窗零写入);readReceipts 每拍开头重取,外部清掉或改坏照旧重写。
+let receiptRaw: string | null = null;
 
 function readReceipts(queueId: string): number[] {
   const raw = window.localStorage.getItem(RECEIPT_KEY);
+  receiptRaw = raw;
   if (!raw) return [];
   const value: unknown = JSON.parse(raw);
   if (!value || typeof value !== "object" || !("queueId" in value) || typeof value.queueId !== "string"
@@ -40,7 +44,10 @@ function readReceipts(queueId: string): number[] {
 
 function writeReceipts(queueId: string, ids: Set<number>): void {
   if (ids.size > RECEIPT_CAP) throw new Error("制作动作收据超过队列上限，已暂停派发");
-  window.localStorage.setItem(RECEIPT_KEY, JSON.stringify({ queueId, ids: [...ids] }));
+  const serialized = JSON.stringify({ queueId, ids: [...ids] });
+  if (serialized === receiptRaw) return;
+  window.localStorage.setItem(RECEIPT_KEY, serialized);
+  receiptRaw = serialized;
 }
 
 /**

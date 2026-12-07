@@ -149,6 +149,48 @@ describe("Comfy bridge action delivery", () => {
     expect(options.onError).toHaveBeenCalledOnce();
   });
 
+  // ── 1207 R-F4:收据没变不写(收据保护不减;design §3.9) ────
+
+  it("does not rewrite an unchanged durable receipt while idle", async () => {
+    const { options } = fixture([]);
+    // 先空跑一拍让收据落定,之后空闲窗内收据内容不再变化
+    await consumeComfyBridgeActions(options);
+    const storage = window.localStorage;
+    const setItem = vi.fn<(key: string, value: string) => void>();
+    const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+    Object.defineProperty(window, "localStorage", { configurable: true, value: {
+      getItem: storage.getItem.bind(storage), setItem,
+    } });
+    try {
+      for (let tick = 0; tick < 119; tick++) await consumeComfyBridgeActions(options);
+      expect(setItem).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(window, "localStorage", descriptor);
+    }
+  });
+
+  it("rewrites the durable receipt once its content changes", async () => {
+    const { options, state, handler } = fixture([]);
+    await consumeComfyBridgeActions(options);
+    state.items.push({ id: 1, kind: "generate-images", originProjectId: "a", originEpisodeId: "chapter-a" });
+    const storage = window.localStorage;
+    const setItem = vi.fn<(key: string, value: string) => void>();
+    const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+    Object.defineProperty(window, "localStorage", { configurable: true, value: {
+      getItem: storage.getItem.bind(storage), setItem,
+    } });
+    try {
+      await consumeComfyBridgeActions(options);
+      expect(handler).toHaveBeenCalledOnce();
+      // 派发前必写收据:末次写入的内容 = 落定后的收据多出这一个编号
+      expect(setItem).toHaveBeenCalled();
+      const [, raw] = setItem.mock.calls[setItem.mock.calls.length - 1];
+      expect(JSON.parse(raw)).toEqual({ queueId: state.queueId, ids: [1] });
+    } finally {
+      Object.defineProperty(window, "localStorage", descriptor);
+    }
+  });
+
   // ── 1128 二期 R4-反馈:onResult 动作结果回传(design §9.2.4 第 2 条) ────
 
   it("emits onResult(item, true, \"\") after a dispatched handler succeeds", async () => {
