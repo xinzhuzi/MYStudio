@@ -2,22 +2,10 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
+import { useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { DeletionPlan } from "@/types/artifacts";
 import { ArtifactDeleteDialog } from "./ArtifactDeleteDialog";
-
-vi.mock("@/components/ui/dialog", () => ({
-  Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => open ? <div>{children}</div> : null,
-  DialogContent: ({ children }: { children: ReactNode }) => <div role="dialog">{children}</div>,
-  DialogHeader: ({ children }: { children: ReactNode }) => <header>{children}</header>,
-  DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
-  DialogDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
-  DialogFooter: ({ children }: { children: ReactNode }) => <footer>{children}</footer>,
-}));
-
-vi.mock("@/components/ui/scroll-area", () => ({
-  ScrollArea: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
 
 afterEach(() => cleanup());
 
@@ -83,6 +71,52 @@ function makePlan(overrides: Partial<DeletionPlan> = {}): DeletionPlan {
 }
 
 describe("ArtifactDeleteDialog", () => {
+  it("lets only the topmost dialog handle Escape", () => {
+    const onClose = vi.fn();
+    function StackedDialogs() {
+      const [deleteOpen, setDeleteOpen] = useState(true);
+      const [topOpen, setTopOpen] = useState(false);
+      return (
+        <>
+          <ArtifactDeleteDialog isOpen={deleteOpen} plan={makePlan()} onExecute={vi.fn()} onClose={() => {
+            onClose();
+            setDeleteOpen(false);
+          }} />
+          <button type="button" onClick={() => setTopOpen(true)}>显示上层提示</button>
+          <Dialog open={topOpen} onOpenChange={setTopOpen}>
+            <DialogContent>
+              <DialogTitle>上层提示</DialogTitle>
+              <DialogDescription>上层提示内容</DialogDescription>
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    }
+    render(<StackedDialogs />);
+    const openTop = screen.getByText("显示上层提示");
+    fireEvent.click(openTop);
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "上层提示" }), { key: "Escape" });
+
+    expect(screen.queryByRole("dialog", { name: "上层提示" })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByPlaceholderText("输入确认值"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("does not dismiss on Escape while the confirmed request is pending", async () => {
+    const onClose = vi.fn();
+    const onExecute = vi.fn().mockRejectedValue(new Error("测试删除错误"));
+    render(<ArtifactDeleteDialog isOpen plan={makePlan()} onClose={onClose} onExecute={onExecute} />);
+
+    const input = screen.getByPlaceholderText("输入确认值");
+    fireEvent.change(input, { target: { value: "第一章" } });
+    fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect((await screen.findByRole("alert")).textContent).toContain("测试删除错误");
+  });
+
   it("shows delete items, backup impact and item evidence", () => {
     render(
       <ArtifactDeleteDialog

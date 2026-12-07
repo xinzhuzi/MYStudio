@@ -198,39 +198,34 @@ export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage,
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      aria-pressed={isSelected}
-      aria-label={`场景 ${scene.sceneId}`}
-      onClick={() => setSelectedScene(isSelected ? null : scene.sceneId)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          setSelectedScene(isSelected ? null : scene.sceneId);
-        }
-      }}
       className={cn(
-        "p-3.5 rounded-xl border border-border bg-card transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset",
-        "hover:border-primary/40",
+        "p-3.5 rounded-xl border border-border bg-card transition-colors hover:border-primary/40 focus-within:border-primary/40",
         isSelected && "border-primary bg-primary/5",
         progress?.status === "failed" && "border-destructive/50 bg-destructive/5",
         progress?.status === "completed" && "border-success/30 bg-success/5"
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2">
-          {getStatusIcon()}
-          <span className="font-medium text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={isSelected}
+            onClick={() => setSelectedScene(isSelected ? null : scene.sceneId)}
+            className="flex items-center gap-2 rounded-md font-medium text-sm"
+          >
+            {getStatusIcon()}
             场景 {scene.sceneId}
-          </span>
+          </button>
           {/* Mood badge */}
           {isPreview && !progress && (
             <Popover open={moodPopoverOpen} onOpenChange={setMoodPopoverOpen}>
               <PopoverTrigger asChild onClick={(e) => e.stopPropagation()}>
                 {scene.mood ? (
-                  <Badge 
-                    variant="secondary" 
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label={`更改情绪：${scene.mood}`}
                     className={cn(
                       "text-[10px] px-1.5 py-0 h-5 cursor-pointer hover:opacity-80",
                       getMoodColor(scene.mood),
@@ -238,7 +233,7 @@ export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage,
                     )}
                   >
                     {scene.mood}
-                  </Badge>
+                  </Button>
                 ) : (
                   <Button
                     variant="ghost"
@@ -255,9 +250,11 @@ export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage,
                   <div className="text-xs font-medium text-muted-foreground">选择情绪标签</div>
                   <div className="flex flex-wrap gap-1">
                     {MOOD_PRESETS.map((preset) => (
-                      <Badge
+                      <Button
                         key={preset.id}
-                        variant="secondary"
+                        type="button"
+                        variant="ghost"
+                        aria-pressed={scene.mood === preset.label}
                         className={cn(
                           "cursor-pointer text-[10px] px-1.5 py-0 h-5",
                           preset.color,
@@ -267,7 +264,7 @@ export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage,
                         onClick={() => handleSetMood(preset.label)}
                       >
                         {preset.label}
-                      </Badge>
+                      </Button>
                     ))}
                   </div>
                   <div className="flex gap-1 pt-1 border-t">
@@ -330,6 +327,8 @@ export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage,
               className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
               onClick={handleDelete}
               title="删除场景"
+              aria-label="删除场景"
+              type="button"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </Button>
@@ -345,12 +344,15 @@ export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage,
             value={editedNarration}
             onChange={(e) => setEditedNarration(e.target.value)}
             onKeyDown={handleNarrationKeyDown}
-            onBlur={handleNarrationSave}
+            onBlur={(event) => {
+              if (!event.currentTarget.parentElement?.contains(event.relatedTarget)) handleNarrationSave();
+            }}
             className="min-h-[60px] text-sm resize-none"
             placeholder="输入场景旁白..."
           />
-          <div className="flex justify-end gap-1 mt-1">
+          <div className="flex justify-end gap-1 mt-1" onMouseDown={(event) => event.preventDefault()}>
             <Button
+              type="button"
               size="sm"
               variant="ghost"
               className="h-6 px-2 text-xs"
@@ -360,6 +362,7 @@ export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage,
               取消
             </Button>
             <Button
+              type="button"
               size="sm"
               variant="default"
               className="h-6 px-2 text-xs"

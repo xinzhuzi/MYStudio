@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SplitScene } from "@/stores/director/director-store";
-import { createSClassSingleVideoGenerator } from "./sclass-single-video-generation";
+import { createSClassSingleVideoGenerator, createSClassVideoRequests } from "./sclass-single-video-generation";
 
 const mocks = vi.hoisted(() => ({
   featureConfig: vi.fn(),
@@ -55,21 +55,21 @@ function setup(currentScenes: readonly SplitScene[] = [scene]) {
   const updateSplitSceneVideo = vi.fn();
   const updateSplitSceneEndFrame = vi.fn();
   const setIsGenerating = vi.fn();
-  const setCurrentGeneratingId = vi.fn();
+  const videoRequests = createSClassVideoRequests(() => true, vi.fn(), setIsGenerating);
+  videoRequests.activate();
   const autoSaveVideoToLibrary = vi.fn(() => "media-1");
   const generate = createSClassSingleVideoGenerator({
     scenes: currentScenes,
     storyboardConfig: { aspectRatio: "16:9", videoResolution: "480p" },
     projectData: undefined,
     currentStyleId: "ink",
-    setIsGenerating,
-    setCurrentGeneratingId,
     updateSplitSceneVideo,
     updateSplitSceneEndFrame,
     autoSaveVideoToLibrary,
     getCharacterReferenceImages: vi.fn(() => []),
+    videoRequests,
   });
-  return { generate, updateSplitSceneVideo, updateSplitSceneEndFrame, setIsGenerating, setCurrentGeneratingId, autoSaveVideoToLibrary };
+  return { generate, updateSplitSceneVideo, updateSplitSceneEndFrame, setIsGenerating, autoSaveVideoToLibrary };
 }
 
 describe("createSClassSingleVideoGenerator", () => {
@@ -112,6 +112,11 @@ describe("createSClassSingleVideoGenerator", () => {
       expect.any(Object),
       "openai",
       "480p",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      expect.any(AbortSignal),
     );
     expect(result.autoSaveVideoToLibrary).toHaveBeenCalledWith(3, "local-video", "local-first-frame", 4);
     expect(result.updateSplitSceneVideo).toHaveBeenLastCalledWith(3, {

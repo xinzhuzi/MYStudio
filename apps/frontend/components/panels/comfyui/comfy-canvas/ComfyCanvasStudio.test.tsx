@@ -488,6 +488,62 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     expect(document.querySelector("[data-comfy-canvas-webview]")).toBeTruthy();
   });
 
+  it.each(["reload", "replace", "unmount"] as const)(
+    "stops probing the previous webview load on %s",
+    async (reason) => {
+      (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({
+        installed: true, state: "ready", serviceRunning: true, port: 17001,
+      });
+      const { unmount } = render(<ComfyCanvasStudio />);
+      const webview = await waitFor(() => {
+        const node = document.querySelector<WebviewElement>("[data-comfy-canvas-webview]");
+        if (!node) throw new Error("Canvas webview has not mounted");
+        return node;
+      });
+      const probe = vi.fn(async (_script: string) => false);
+      webview.executeJavaScript = probe;
+      vi.useFakeTimers();
+      try {
+        await act(async () => fireEvent(webview, new Event("did-stop-loading")));
+        expect(probe).toHaveBeenCalledTimes(1);
+        if (reason === "reload") {
+          fireEvent(webview, new Event("did-start-loading"));
+          fireEvent(webview, new Event("did-start-loading"));
+        } else if (reason === "replace") {
+          fireEvent(webview, new Event("crashed"));
+          expect(document.querySelector("[data-comfy-canvas-webview]")).not.toBe(webview);
+        } else {
+          unmount();
+        }
+        await advanceFakeTimers(1500);
+        expect(probe).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("does not hide the new loading overlay when a previous document probe resolves", async () => {
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({
+      installed: true, state: "ready", serviceRunning: true, port: 17001,
+    });
+    render(<ComfyCanvasStudio />);
+    const webview = await waitFor(() => {
+      const node = document.querySelector<WebviewElement>("[data-comfy-canvas-webview]");
+      if (!node) throw new Error("Canvas webview has not mounted");
+      return node;
+    });
+    let resolvePrevious!: (ready: boolean) => void;
+    webview.executeJavaScript = () => new Promise<boolean>((resolve) => { resolvePrevious = resolve; });
+    fireEvent(webview, new Event("did-stop-loading"));
+    fireEvent(webview, new Event("did-start-loading"));
+    await act(async () => { resolvePrevious(true); });
+    expect(document.querySelector("[data-comfy-canvas-loading]")).toBeTruthy();
+    webview.executeJavaScript = async () => true;
+    await act(async () => fireEvent(webview, new Event("did-stop-loading")));
+    expect(document.querySelector("[data-comfy-canvas-loading]")).toBeNull();
+  });
+
   it("模块分离会话隔离(09-12):models 域 webview 独立 partition,workflow 域不设", async () => {
     (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({
       installed: true,

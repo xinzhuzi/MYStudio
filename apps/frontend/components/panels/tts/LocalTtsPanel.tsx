@@ -38,7 +38,7 @@ import type { TtsActiveTasksResponse, TtsEngine, TtsModelCacheInfo, TtsModelRow,
 import { useTtsStore } from "@/stores/tts/tts-store";
 import { VoiceProfileSection } from "./VoiceProfileSection";
 import { LocalTtsRuntimeCard } from "./LocalTtsRuntimeCard";
-import { applyLocalTtsRuntimeStatus, canApplyLocalTtsUpdate } from "./local-tts-panel-lifecycle";
+import { applyLocalTtsRuntimeStatus } from "./local-tts-panel-lifecycle";
 import {
   getLocalTtsModelState,
   type ModelProgressEvent,
@@ -55,6 +55,8 @@ const purposeGroups = groupTtsModelsByPurpose();
 type LocalTtsPanelProps = {
   embedded?: boolean;
 };
+type RuntimeAction = "start" | "stop";
+type ProgressSubscription = { close?: () => void };
 
 export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
   const [runtimeStatus, setRuntimeStatus] = useState<TtsRuntimeStatus | null>(null);
@@ -65,6 +67,12 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
   const [selectedModel, setSelectedModel] = useState<TtsModelRow | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [busyModels, setBusyModels] = useState<ReadonlySet<string>>(() => new Set());
+  const pendingModels = useRef(new Set<string>());
+  const runtimeAction = useRef<RuntimeAction | null>(null);
+  const refreshVersion = useRef(0);
+  const setupPollRef = useRef<number | undefined>(undefined);
   const [applyingModelCacheDir, setApplyingModelCacheDir] = useState(false);
   const [migratingStorage, setMigratingStorage] = useState(false);
   const [draftModelCacheDir, setDraftModelCacheDir] = useState("");
@@ -85,7 +93,7 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
   const [newProfileInstruct, setNewProfileInstruct] = useState("");
   const [uploadingReference, setUploadingReference] = useState(false);
   const referenceInputRef = useRef<HTMLInputElement>(null);
-  const subscriptions = useRef<Record<string, () => void>>({});
+  const subscriptions = useRef(new Map<string, ProgressSubscription>());
   const mountedRef = useRef(true);
   const voiceProfilesById = useTtsStore((state) => state.voiceProfiles);
   const createVoiceProfile = useTtsStore((state) => state.createVoiceProfile);
@@ -133,13 +141,27 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
     setNewProfileReferenceText("");
   };
 
+  const clearProgressSubscriptions = useCallback(() => {
+    const active = Array.from(subscriptions.current.values());
+    subscriptions.current.clear();
+    active.forEach(({ close }) => close?.());
+  }, []);
+
   const attachProgress = useCallback(async (modelName: string) => {
-    if (subscriptions.current[modelName]) return;
+    if (!mountedRef.current || subscriptions.current.has(modelName)) return;
+    const subscription: ProgressSubscription = {};
+    subscriptions.current.set(modelName, subscription);
+    const isCurrent = () => subscriptions.current.get(modelName) === subscription;
+    const detach = () => {
+      if (!isCurrent()) return;
+      subscriptions.current.delete(modelName);
+      subscription.close?.();
+    };
     try {
-      subscriptions.current[modelName] = await subscribeModelProgress(
+      const close = await subscribeModelProgress(
         modelName,
         (event) => {
-          if (!canApplyLocalTtsUpdate(mountedRef.current)) return;
+          if (!isCurrent()) return;
           const next = event as ModelProgressEvent;
           setProgressByModel((prev) => ({ ...prev, [modelName]: next }));
           if (next.status === "error" && next.error) {
@@ -148,38 +170,41 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
           if (next.status === "complete") {
             toast.success(`${modelName} 下载完成`);
           }
-          if (next.status === "complete" || next.status === "error") {
-            subscriptions.current[modelName]?.();
-            delete subscriptions.current[modelName];
+          if (next.status === "complete" || next.status === "error" || next.status === "idle") {
+            detach();
           }
         },
-        () => {
-          subscriptions.current[modelName]?.();
-          delete subscriptions.current[modelName];
-        },
+        detach,
       );
+      // The first poll may finish after teardown or emit a terminal event before returning the disposer.
+      if (isCurrent()) subscription.close = close;
+      else close();
     } catch (error) {
-      if (canApplyLocalTtsUpdate(mountedRef.current)) {
-        setErrors((prev) => ({ ...prev, [modelName]: error instanceof Error ? error.message : "订阅下载进度失败" }));
-      }
+      if (!isCurrent()) return;
+      detach();
+      setErrors((prev) => ({ ...prev, [modelName]: error instanceof Error ? error.message : "订阅下载进度失败" }));
     }
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (action: RuntimeAction | null = null) => {
+    if (!mountedRef.current || runtimeAction.current !== action) return;
+    const version = ++refreshVersion.current;
+    const isCurrent = () => mountedRef.current && refreshVersion.current === version;
     setRefreshing(true);
     try {
       const status = await getTtsRuntimeStatus();
-      if (!canApplyLocalTtsUpdate(mountedRef.current)) return null;
+      if (!isCurrent()) return;
       setRuntimeStatus(status);
       if (!modelCacheDirtyRef.current) {
         setDraftModelCacheDir(status.modelCacheDir || "");
       }
       if (!status.running) {
+        clearProgressSubscriptions();
         // Backend is stopped: use the offline model inventory (managed Python
         // scanner, no HTTP server, no network) so users still see which models
         // are already downloaded. Fail-closed to an empty catalog on errors.
         const [inventory] = await Promise.all([scanTtsModelInventory().catch(() => [])]);
-        if (!canApplyLocalTtsUpdate(mountedRef.current)) return status;
+        if (!isCurrent()) return;
         setModelCacheInfo(null);
         setRows(applyModelStatuses(inventory));
         setActiveTasks({ downloads: [], generations: [] });
@@ -195,7 +220,7 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
         getActiveTasks(),
         getModelCacheDir(),
       ]);
-      if (!canApplyLocalTtsUpdate(mountedRef.current)) return status;
+      if (!isCurrent()) return;
       setModelCacheInfo(cacheInfo);
       setRows(applyModelStatuses(modelStatus.models));
       setActiveTasks(tasks);
@@ -209,37 +234,44 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
       });
       return status;
     } catch (error) {
-      if (canApplyLocalTtsUpdate(mountedRef.current)) {
-        setErrors((prev) => ({ ...prev, runtime: error instanceof Error ? error.message : "刷新本地 TTS 状态失败" }));
-      }
+      if (!isCurrent()) return;
+      setErrors((prev) => ({ ...prev, runtime: error instanceof Error ? error.message : "刷新本地 TTS 状态失败" }));
       return null;
     } finally {
-      if (canApplyLocalTtsUpdate(mountedRef.current)) setRefreshing(false);
+      if (isCurrent()) setRefreshing(false);
     }
-  }, [attachProgress]);
+  }, [attachProgress, clearProgressSubscriptions]);
 
   useEffect(() => {
     mountedRef.current = true;
     let disposed = false;
-    let timer: number | undefined;
     // 延迟检查，避免切换侧边栏时阻塞
     const delay = setTimeout(() => {
-      void refresh().then((status) => {
-        if (disposed) return;
-        if (status?.running) {
-          timer = window.setInterval(() => void refresh(), 5000);
-        }
-      });
+      if (disposed) return;
+      void refresh();
     }, 500);
     return () => {
       disposed = true;
       mountedRef.current = false;
+      refreshVersion.current += 1;
       clearTimeout(delay);
-      if (timer) window.clearInterval(timer);
-      Object.values(subscriptions.current).forEach((close) => close());
-      subscriptions.current = {};
+      window.clearInterval(setupPollRef.current);
+      setupPollRef.current = undefined;
+      clearProgressSubscriptions();
     };
-  }, [refresh]);
+  }, [clearProgressSubscriptions, refresh]);
+
+  const runtimeRunning = runtimeStatus?.running === true;
+  useEffect(() => {
+    if (!runtimeRunning) return;
+    let polling = false;
+    const timer = window.setInterval(() => {
+      if (polling || runtimeAction.current) return;
+      polling = true;
+      void refresh().finally(() => { polling = false; });
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [refresh, runtimeRunning]);
 
   useEffect(() => () => {
     mountedRef.current = false;
@@ -253,34 +285,43 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
   }, [rows]);
 
   const handleStart = async () => {
+    if (runtimeAction.current) return;
+    runtimeAction.current = "start";
+    refreshVersion.current += 1;
+    setRefreshing(false);
     setStarting(true);
-    let setupPoll: number | undefined;
     try {
-      setupPoll = window.setInterval(() => {
+      const setupPoll = window.setInterval(() => {
         void getTtsRuntimeStatus()
           .then((status) => {
-            applyLocalTtsRuntimeStatus(mountedRef.current, status, setRuntimeStatus);
+            if (setupPollRef.current === setupPoll) applyLocalTtsRuntimeStatus(mountedRef.current, status, setRuntimeStatus);
           })
           .catch(() => {});
       }, 500);
+      setupPollRef.current = setupPoll;
       const result = await startTtsRuntime();
+      window.clearInterval(setupPollRef.current);
+      setupPollRef.current = undefined;
       if (!mountedRef.current) return;
       if (result.success) {
         toast.success("本地 TTS 后端已启动");
       } else {
         toast.error(result.error || "本地 TTS 后端启动失败");
       }
-      if (mountedRef.current) await refresh();
+      await refresh("start");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "启动失败");
+      if (mountedRef.current) toast.error(error instanceof Error ? error.message : "启动失败");
     } finally {
-      if (setupPoll) window.clearInterval(setupPoll);
+      window.clearInterval(setupPollRef.current);
+      setupPollRef.current = undefined;
+      runtimeAction.current = null;
       if (mountedRef.current) setStarting(false);
     }
   };
 
   const handleManualRefresh = async () => {
     const status = await refresh();
+    if (status === undefined || !mountedRef.current) return;
     if (!status) {
       toast.error("本地 TTS 状态刷新失败");
       return;
@@ -289,13 +330,23 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
   };
 
   const handleStop = async () => {
-    const result = await stopTtsRuntime();
-    if (result.success) {
+    if (runtimeAction.current) return;
+    runtimeAction.current = "stop";
+    refreshVersion.current += 1;
+    setRefreshing(false);
+    setStopping(true);
+    try {
+      const result = await stopTtsRuntime();
+      if (!result.success) throw new Error(result.error || "本地 TTS 后端停止失败");
+      if (!mountedRef.current) return;
       toast.success("本地 TTS 后端已停止");
-    } else {
-      toast.error(result.error || "本地 TTS 后端停止失败");
+      await refresh("stop");
+    } catch (error) {
+      if (mountedRef.current) toast.error(error instanceof Error ? error.message : "本地 TTS 后端停止失败");
+    } finally {
+      runtimeAction.current = null;
+      if (mountedRef.current) setStopping(false);
     }
-    await refresh();
   };
 
   const handleMigrateStorage = async () => {
@@ -399,11 +450,29 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
     }
   };
 
-  const handleCancel = async (row: TtsModelRow) => {
-    await cancelModelDownload(row.modelName);
-    setProgressByModel((prev) => ({ ...prev, [row.modelName]: { model_name: row.modelName, current: 0, total: 0, progress: 0, status: "error", error: "已停止下载" } }));
-    await refresh();
+  const runModelAction = async (row: TtsModelRow, operation: () => Promise<void>, errorLabel: string) => {
+    if (pendingModels.current.has(row.modelName)) return;
+    pendingModels.current.add(row.modelName);
+    setBusyModels(new Set(pendingModels.current));
+    try {
+      await operation();
+      if (mountedRef.current) await refresh();
+    } catch (error) {
+      if (mountedRef.current) {
+        const message = error instanceof Error ? error.message : errorLabel;
+        setErrors((prev) => ({ ...prev, [row.modelName]: message }));
+        toast.error(message);
+      }
+    } finally {
+      pendingModels.current.delete(row.modelName);
+      if (mountedRef.current) setBusyModels(new Set(pendingModels.current));
+    }
   };
+
+  const handleCancel = (row: TtsModelRow) => runModelAction(row, async () => {
+    await cancelModelDownload(row.modelName);
+    if (mountedRef.current) setProgressByModel((prev) => ({ ...prev, [row.modelName]: { model_name: row.modelName, current: 0, total: 0, progress: 0, status: "error", error: "已停止下载" } }));
+  }, "停止下载失败");
 
   const handleDelete = async (row: TtsModelRow) => {
     if (!window.confirm(`删除模型缓存「${row.displayName}」？`)) return;
@@ -417,11 +486,10 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
     }
   };
 
-  const handleUnload = async (row: TtsModelRow) => {
+  const handleUnload = (row: TtsModelRow) => runModelAction(row, async () => {
     await unloadModel(row.modelName);
-    toast.success("模型已从内存卸载");
-    await refresh();
-  };
+    if (mountedRef.current) toast.success("模型已从内存卸载");
+  }, "卸载模型失败");
 
   const handleCreateProfile = () => {
     if (!newProfileName.trim()) {
@@ -523,6 +591,8 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
           modelCacheInfo={modelCacheInfo}
           draftModelCacheDir={draftModelCacheDir}
           starting={starting}
+          stopping={stopping}
+          statusError={Boolean(errors.runtime)}
           refreshing={refreshing}
           applyingModelCacheDir={applyingModelCacheDir}
           modelCacheDirty={modelCacheDirty}
@@ -557,7 +627,9 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
                 <span className="text-xs text-muted-foreground">{group.models.length} 个模型</span>
               </div>
             </div>
-            <div className="grid grid-cols-[minmax(220px,1.4fr)_120px_160px_120px_180px] gap-3 border-b border-white/[0.06] bg-white/[0.02] px-4 py-2 text-xs font-medium text-muted-foreground">
+            <div className="overflow-x-auto scrollbar-thin">
+            <div className="min-w-[880px]">
+            <div className="grid grid-cols-[minmax(220px,1.4fr)_120px_160px_120px_180px] gap-3 border-b border-border/60 bg-muted/30 px-4 py-2 text-xs font-medium text-muted-foreground">
               <span>模型</span>
               <span>引擎</span>
               <span>语言</span>
@@ -570,11 +642,14 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
                 row={row}
                 progress={progressByModel[row.modelName]}
                 canDownload={runtimeStatus?.running === true}
+                busy={busyModels.has(row.modelName)}
                 onOpen={setSelectedModel}
                 onDownload={handleDownload}
                 onCancel={handleCancel}
               />
             ))}
+            </div>
+            </div>
           </Card>
         ))}
 
@@ -600,6 +675,7 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
         selectedState={selectedState}
         selectedProgress={selectedProgress}
         runtimeRunning={runtimeStatus?.running === true}
+        busy={selectedModel ? busyModels.has(selectedModel.modelName) : false}
         onOpenChange={(open) => !open && setSelectedModel(null)}
         onCancel={(row) => void handleCancel(row)}
         onDownload={(row) => void handleDownload(row)}

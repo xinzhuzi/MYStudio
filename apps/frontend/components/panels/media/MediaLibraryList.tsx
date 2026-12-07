@@ -45,8 +45,15 @@ export function MediaLibraryList({
             return (
               <div
                 key={folder.id}
+                role="button"
+                tabIndex={0}
                 className="flex items-center gap-2 p-2 rounded hover:bg-accent cursor-pointer"
                 onDoubleClick={() => onSetCurrentFolder(folder.id)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  onSetCurrentFolder(folder.id);
+                }}
               >
                 <div className="w-12 h-12 rounded bg-primary/5 flex items-center justify-center flex-shrink-0 border border-primary/20">
                   <IconComp className="h-6 w-6 text-primary/70" />
@@ -78,8 +85,15 @@ export function MediaLibraryList({
                 onDelete={onDeleteFolder}
               >
                 <div
+                  role="button"
+                  tabIndex={0}
                   className="flex items-center gap-2 p-2 rounded hover:bg-accent cursor-pointer"
                   onDoubleClick={() => onSetCurrentFolder(folder.id)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    onSetCurrentFolder(folder.id);
+                  }}
                 >
                   <div className="w-12 h-12 rounded bg-muted/50 flex items-center justify-center flex-shrink-0">
                     <Folder className="h-6 w-6 text-primary/70" />
@@ -138,7 +152,7 @@ export function MediaLibraryList({
             }}
           >
             <div className="w-12 h-12 rounded overflow-hidden bg-muted flex-shrink-0 relative">
-              <MediaItemPreview item={item} />
+              <MediaItemPreview item={item} compact />
               {item.source && item.source !== "upload" && (
                 <div className="absolute top-0.5 left-0.5 bg-primary/80 rounded p-0.5">
                   <Sparkles className="h-2 w-2 text-foreground" />

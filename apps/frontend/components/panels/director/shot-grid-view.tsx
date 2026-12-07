@@ -345,6 +345,7 @@ export function ShotGridView({ onGenerateImage, onGenerateVideo }: ShotGridViewP
       message: allStartFramesGenerated ? "正在重新生成所有首帧..." : "正在批量生成首帧...",
     });
 
+    let failed = 0;
     for (let i = 0; i < shotsToProcess.length; i++) {
       if (i > 0) await delay(RATE_LIMITS.BATCH_ITEM_DELAY);
 
@@ -357,6 +358,7 @@ export function ShotGridView({ onGenerateImage, onGenerateVideo }: ShotGridViewP
 
       try {
         const imageUrl = await onGenerateImage(shot, "start");
+        if (!imageUrl?.trim()) throw new Error("没有返回首帧图片");
         const kfId = `kf-${shot.id}-start-${Date.now()}`;
 
         const existingKeyframes = shot.keyframes || [];
@@ -380,12 +382,14 @@ export function ShotGridView({ onGenerateImage, onGenerateVideo }: ShotGridViewP
           imageStatus: "completed",
         });
       } catch (error) {
+        failed++;
         console.error(`Failed to generate for shot ${shot.id}`, error);
       }
     }
 
     setBatchProgress({ isVisible: false, current: 0, total: 0 });
-    toast.success("批量生成完成");
+    if (failed > 0) toast.error(`首帧生成：成功 ${shotsToProcess.length - failed}，失败 ${failed}`);
+    else toast.success(`已生成 ${shotsToProcess.length} 张首帧`);
   };
 
   if (shots.length === 0) {
@@ -399,7 +403,7 @@ export function ShotGridView({ onGenerateImage, onGenerateVideo }: ShotGridViewP
   }
 
   return (
-    <div className="flex flex-col h-full bg-background relative overflow-hidden">
+    <div className="flex flex-col h-full min-h-0 bg-background relative overflow-hidden">
       {/* Batch Progress Overlay */}
       <BatchProgressOverlay
         isVisible={batchProgress.isVisible}
@@ -432,9 +436,9 @@ export function ShotGridView({ onGenerateImage, onGenerateVideo }: ShotGridViewP
       </div>
 
       {/* Main Content */}
-      <div className="flex-1 overflow-hidden flex">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Grid View */}
-        <ScrollArea className={cn("flex-1 p-4", activeShotId && "border-r border-border")}>
+        <ScrollArea className={cn("min-h-0 min-w-0 flex-1 p-4", activeShotId && "border-r border-border")}>
           <div
             className={cn(
               "grid gap-3",

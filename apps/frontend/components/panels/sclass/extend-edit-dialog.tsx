@@ -10,7 +10,8 @@
  * 编辑模式：选择编辑类型 + 补充描述 → 创建 edit 子组
  */
 
-import { useState, useCallback } from "react";
+import { useState, useRef } from "react";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -49,7 +50,7 @@ export interface ExtendEditDialogProps {
   /** 来源组（已完成视频的组） */
   sourceGroup: ShotGroup | null;
   /** 确认后的回调：创建子组并生成 */
-  onConfirm: (childGroup: ShotGroup) => void;
+  onConfirm: (childGroup: ShotGroup) => Promise<boolean>;
   isGenerating?: boolean;
 }
 
@@ -64,7 +65,12 @@ const EDIT_TYPE_OPTIONS: { value: EditType; label: string; desc: string }[] = [
 
 // ==================== Component ====================
 
-export function ExtendEditDialog({
+export function ExtendEditDialog(props: ExtendEditDialogProps) {
+  if (!props.open) return null;
+  return <ExtendEditForm key={`${props.mode}:${props.sourceGroup?.id ?? ""}`} {...props} />;
+}
+
+function ExtendEditForm({
   open,
   onOpenChange,
   mode,
@@ -82,12 +88,16 @@ export function ExtendEditDialog({
   // --- 共用 ---
   const [description, setDescription] = useState("");
 
-  const { addShotGroup } = useSClassStore();
+  const { addShotGroup, updateShotGroup } = useSClassStore();
+  const [submitting, setSubmitting] = useState(false);
+  const pending = useRef(false);
+  const childIdRef = useRef<string | null>(null);
+  const busy = isGenerating || submitting;
 
-  const handleConfirm = useCallback(() => {
-    if (!sourceGroup || !sourceGroup.videoUrl) return;
+  const handleConfirm = async () => {
+    if (!sourceGroup?.videoUrl || busy || pending.current) return;
 
-    const childId = `${mode}_${Date.now()}_${sourceGroup.id.substring(0, 8)}`;
+    const childId = childIdRef.current ?? `${mode}_${Date.now()}_${sourceGroup.id.substring(0, 8)}`;
     const childGroup: ShotGroup = {
       id: childId,
       name: `${sourceGroup.name} - ${mode === "extend" ? "延长" : "编辑"}`,
@@ -115,25 +125,37 @@ export function ExtendEditDialog({
       sourceVideoUrl: sourceGroup.videoUrl || undefined,
     };
 
-    addShotGroup(childGroup);
-    onConfirm(childGroup);
-    onOpenChange(false);
-
-    // Reset form
-    setDescription("");
-    setDuration(10);
-    setDirection("backward");
-    setEditType("plot_change");
-  }, [sourceGroup, mode, direction, duration, editType, description, addShotGroup, onConfirm, onOpenChange]);
+    pending.current = true;
+    setSubmitting(true);
+    try {
+      if (childIdRef.current) updateShotGroup(childId, childGroup);
+      else {
+        addShotGroup(childGroup);
+        childIdRef.current = childId;
+      }
+      if (await onConfirm(childGroup)) onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "视频处理失败");
+    } finally {
+      pending.current = false;
+      setSubmitting(false);
+    }
+  };
 
   const isExtend = mode === "extend";
   const title = isExtend ? "视频延长" : "视频编辑";
   const Icon = isExtend ? Timer : Scissors;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
+    <Dialog open={open} onOpenChange={(next) => {
+      if (!busy && !pending.current) onOpenChange(next);
+    }}>
+      <DialogContent
+        className={cn("max-w-md max-h-[85vh] flex flex-col gap-0 p-0", busy && "[&>button:last-child]:hidden")}
+        onEscapeKeyDown={(event) => { if (busy || pending.current) event.preventDefault(); }}
+        onPointerDownOutside={(event) => { if (busy || pending.current) event.preventDefault(); }}
+      >
+        <DialogHeader className="shrink-0 border-b border-border/60 px-6 pt-5 pb-4 pr-12">
           <DialogTitle className="flex items-center gap-2">
             <Icon className={cn("h-4 w-4", isExtend ? "text-viz-status-c" : "text-warning")} />
             {title}
@@ -146,6 +168,7 @@ export function ExtendEditDialog({
           </DialogDescription>
         </DialogHeader>
 
+        <div className="min-h-0 overflow-y-auto scrollbar-thin space-y-4 px-6 py-4">
         {/* 来源视频预览 */}
         {sourceGroup?.videoUrl && (
           <div className="rounded-md overflow-hidden border">
@@ -241,26 +264,25 @@ export function ExtendEditDialog({
           </div>
         </div>
 
-        <DialogFooter>
+        </div>
+        <DialogFooter className="shrink-0 border-t border-border/60 bg-card/40 px-6 py-4">
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={() => onOpenChange(false)}
-            disabled={isGenerating}
+            disabled={busy}
           >
             取消
           </Button>
           <Button
+            type="button"
             size="sm"
-            className={cn(
-              isExtend
-                ? "bg-viz-status-c hover:bg-viz-status-c text-foreground"
-                : "bg-warning hover:bg-warning text-foreground",
-            )}
-            disabled={isGenerating || !sourceGroup?.videoUrl}
+            variant="primary"
+            disabled={busy || !sourceGroup?.videoUrl}
             onClick={handleConfirm}
           >
-            {isGenerating ? (
+            {busy ? (
               <>
                 <Loader2 className="h-3 w-3 mr-1 animate-spin" />
                 处理中

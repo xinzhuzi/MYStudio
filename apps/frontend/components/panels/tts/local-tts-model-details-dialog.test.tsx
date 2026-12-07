@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TtsModelRow } from "@/types/tts";
 import { LocalTtsModelDetailsDialog } from "./LocalTtsModelDetailsDialog";
@@ -21,11 +21,15 @@ const model: TtsModelRow = {
   loaded: false,
 };
 
-function renderDialog(selectedState: "missing" | "failed" | "downloading" | "downloaded" | "loaded") {
+function renderDialog(
+  selectedState: "missing" | "failed" | "downloading" | "downloaded" | "loaded",
+  modelRepoPath?: string,
+) {
   return render(
     <LocalTtsModelDetailsDialog
       selectedModel={{
         ...model,
+        modelRepoPath,
         downloaded: selectedState === "downloaded" || selectedState === "loaded",
         loaded: selectedState === "loaded",
       }}
@@ -41,6 +45,22 @@ function renderDialog(selectedState: "missing" | "failed" | "downloading" | "dow
 }
 
 describe("LocalTtsModelDetailsDialog", () => {
+  it.each([["loaded", "卸载"], ["downloading", "取消"]] as const)(
+    "keeps the %s action outside the scrollable details even with a long model path",
+    (state, action) => {
+      const path = `/models/${"long-model-path/".repeat(32)}weights`;
+      renderDialog(state, path);
+
+      const dialog = screen.getByRole("dialog", { name: model.displayName });
+      const body = within(dialog).getByRole("region", { name: "模型信息" });
+      expect(within(body).getByText(path)).toBeTruthy();
+      expect(body.tabIndex).toBe(0);
+      expect(body.classList.contains("overflow-y-auto")).toBe(true);
+      expect(dialog.className).toMatch(/max-h-\[[^\]]*dvh[^\]]*\]/);
+      expect(body.contains(within(dialog).getByRole("button", { name: action }))).toBe(false);
+    },
+  );
+
   it("does not show unload or delete actions for a missing model", () => {
     renderDialog("missing");
 

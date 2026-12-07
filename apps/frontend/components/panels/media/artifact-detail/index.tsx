@@ -239,7 +239,13 @@ export function ArtifactDetailPanel({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className={cn("max-w-[720px] max-h-[calc(100vh-4rem)] flex flex-col", className)}>
+      <DialogContent
+        className={cn("max-w-[720px] max-h-[calc(100vh-4rem)] flex flex-col", className)}
+        onEscapeKeyDown={(event) => {
+          // Radix sees Escape before the inline editor's bubbling handler.
+          if (event.target instanceof Element && event.target.closest("[data-artifact-inline-edit]")) event.preventDefault();
+        }}
+      >
         <DialogHeader className="shrink-0 pr-10">
           <DialogTitle className="flex items-center gap-2">
             <FileText className="h-5 w-5 text-primary" />
@@ -642,7 +648,7 @@ export function ArtifactDetailPanel({
                   ) : (
                     <div className="space-y-1 max-h-40 overflow-y-auto">
                       {artifact.upstreamIds.map((id) => (
-                        <Badge key={id} variant="outline" className="cursor-pointer hover:bg-primary/15">
+                        <Badge key={id} variant="outline" title={id}>
                           {id.substring(0, 16)}...
                         </Badge>
                       ))}
@@ -662,7 +668,7 @@ export function ArtifactDetailPanel({
                   ) : (
                     <div className="space-y-1 max-h-40 overflow-y-auto">
                       {artifact.downstreamIds.map((id) => (
-                        <Badge key={id} variant="secondary" className="cursor-pointer hover:bg-success/15">
+                        <Badge key={id} variant="outline" title={id}>
                           {id.substring(0, 16)}...
                         </Badge>
                       ))}
@@ -673,7 +679,7 @@ export function ArtifactDetailPanel({
                 {/* Dependency Chain Visualization (future enhancement) */}
                 <div className="pt-4 border-t">
                   <p className="text-xs text-muted-foreground italic">
-                    注：点击 ID 可查看关联 artifact 详情（待实现）
+                    依赖与引用 ID 为只读。
                   </p>
                 </div>
               </div>
@@ -715,7 +721,7 @@ export function ArtifactDetailPanel({
                       <RefPreview
                         physicalRef={selectedRef}
                         projectId={artifact.projectId}
-                        className="h-full"
+                        className="h-full min-h-0"
                       />
                     </div>
                   ) : (

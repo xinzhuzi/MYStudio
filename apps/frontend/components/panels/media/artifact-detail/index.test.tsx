@@ -1,18 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { ArtifactRecord } from "@/types/artifacts";
 import { ArtifactDetailPanel } from ".";
 import { formatBytes } from "./helpers";
-
-vi.mock("@/components/ui/dialog", () => ({
-  Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => open ? <div data-testid="artifact-dialog">{children}</div> : null,
-  DialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DialogHeader: ({ children }: { children: ReactNode }) => <header>{children}</header>,
-  DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
-  DialogDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
-}));
 
 vi.mock("@/components/ui/tabs", () => ({
   Tabs: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -48,6 +40,30 @@ const artifact: ArtifactRecord = {
 };
 
 describe("ArtifactDetailPanel", () => {
+  it.each(["输入名称...", "保存字段", "取消编辑字段"])(
+    "uses Escape from %s to discard the field draft before dismissing the detail",
+    (focusedControl) => {
+      const onClose = vi.fn();
+      const onMetadataUpdate = vi.fn();
+      render(<ArtifactDetailPanel artifact={artifact} isOpen onClose={onClose} onMetadataUpdate={onMetadataUpdate} />);
+
+      fireEvent.click(screen.getAllByRole("button", { name: "编辑字段" })[0]);
+      const field = screen.getByPlaceholderText("输入名称...");
+      fireEvent.change(field, { target: { value: "unsaved.png" } });
+      const target = focusedControl === "输入名称..." ? field : screen.getByRole("button", { name: focusedControl });
+      act(() => target.focus());
+      expect(document.activeElement).toBe(target);
+      fireEvent.keyDown(target, { key: "Escape" });
+
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onMetadataUpdate).not.toHaveBeenCalled();
+      expect(screen.queryByPlaceholderText("输入名称...")).toBeNull();
+      const detail = screen.getByRole("dialog", { name: artifact.name });
+      fireEvent.keyDown(detail, { key: "Escape" });
+      expect(onClose).toHaveBeenCalledOnce();
+    },
+  );
+
   it("opens the containing folder in the artifact center instead of only the OS file manager", () => {
     const onOpenFolder = vi.fn();
     const onClose = vi.fn();
@@ -62,7 +78,7 @@ describe("ArtifactDetailPanel", () => {
     );
 
     fireEvent.click(
-      within(screen.getByRole("banner")).getByRole("button", {
+      screen.getByRole("button", {
         name: "在产物中心打开文件夹",
       }),
     );
@@ -89,7 +105,7 @@ describe("ArtifactDetailPanel", () => {
       />,
     );
 
-    fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "在产物中心打开文件夹" }));
+    fireEvent.click(screen.getByRole("button", { name: "在产物中心打开文件夹" }));
 
     expect(onOpenFolder).toHaveBeenCalledWith("exports/chapter-001");
   });

@@ -19,11 +19,13 @@ import {
 export { LocalTtsModelDetailsDialog };
 
 export function NativeTtsSelect({
+  id,
   value,
   onValueChange,
   children,
   className,
 }: {
+  id?: string;
   value: string;
   onValueChange: (value: string) => void;
   children: ReactNode;
@@ -31,6 +33,7 @@ export function NativeTtsSelect({
 }) {
   return (
     <select
+      id={id}
       value={value}
       onChange={(event: ChangeEvent<HTMLSelectElement>) => onValueChange(event.target.value)}
       className={cn(
@@ -134,6 +137,7 @@ export function ModelRow({
   row,
   progress,
   canDownload,
+  busy = false,
   onOpen,
   onDownload,
   onCancel,
@@ -141,6 +145,7 @@ export function ModelRow({
   row: TtsModelRow;
   progress?: ModelProgressEvent;
   canDownload: boolean;
+  busy?: boolean;
   onOpen: (row: TtsModelRow) => void;
   onDownload: (row: TtsModelRow) => void;
   onCancel: (row: TtsModelRow) => void;
@@ -149,7 +154,7 @@ export function ModelRow({
   const progressValue = progress?.progress ?? (state === "downloaded" || state === "loaded" ? 100 : 0);
 
   return (
-    <div className="grid grid-cols-[minmax(220px,1.4fr)_120px_160px_120px_180px] gap-3 items-center border-b border-white/[0.06] px-4 py-3 last:border-b-0 transition-colors hover:bg-white/[0.02]">
+    <div className="grid grid-cols-[minmax(220px,1.4fr)_120px_160px_120px_180px] gap-3 items-center border-b border-border/60 px-4 py-3 last:border-b-0 transition-colors hover:bg-muted/35">
       <button type="button" onClick={() => onOpen(row)} className="min-w-0 text-left rounded-md">
         <div className="flex items-center gap-2">
           <ModelStateIcon state={state} />
@@ -159,17 +164,17 @@ export function ModelRow({
       </button>
       <div className="text-xs text-muted-foreground">{row.engine}</div>
       <div className="truncate text-xs text-muted-foreground">{row.languages.join(" / ")}</div>
-      <div className="text-xs text-muted-foreground">{formatSizeMb(row.sizeMb)}</div>
+      <div className="font-mono text-xs tabular-nums text-muted-foreground">{formatSizeMb(row.sizeMb)}</div>
       <div className="flex items-center justify-end gap-2">
         {state === "downloading" ? (
-          <Button size="sm" variant="outline" onClick={() => onCancel(row)}>
+          <Button type="button" size="sm" variant="outline" disabled={busy} aria-busy={busy} onClick={() => onCancel(row)}>
             <Square className="mr-1 h-3.5 w-3.5" />
-            停止
+            {busy ? "正在停止…" : "停止"}
           </Button>
         ) : !canDownload && (state === "missing" || state === "failed") ? (
           <PendingScanLabel />
         ) : state === "missing" || state === "failed" ? (
-          <Button size="sm" variant={state === "failed" ? "outline" : "default"} onClick={() => onDownload(row)}>
+          <Button type="button" size="sm" variant={state === "failed" ? "outline" : "default"} disabled={busy} onClick={() => onDownload(row)}>
             <Download className="mr-1 h-3.5 w-3.5" />
             {state === "failed" ? "重试" : "下载"}
           </Button>

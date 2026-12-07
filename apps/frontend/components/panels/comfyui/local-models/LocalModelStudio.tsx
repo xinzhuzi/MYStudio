@@ -10,7 +10,7 @@
 // 09-12 加速档:manying_t2i_fast 模板挂 Krea2 Turbo 4 步蒸馏 LoRA(8→4 步,
 // 模型在模板里钉死,不吃 checkpoint 注入——蒸馏 LoRA 只对 Krea2 Turbo 有效)。
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { ImagePlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -62,26 +62,46 @@ export function LocalModelStudio() {
   const pauseReasonId = useId();
   const client = useMemo(() => getComfyEngineClient(), []);
   const engine = useComfyEngineSettings({ client });
+  const { loadModels } = engine;
   const [mode, setMode] = useState<GenMode>("standard");
   const [checkpoint, setCheckpoint] = useState("");
   const [prompt, setPrompt] = useState("");
   const [negative, setNegative] = useState("");
   const [aspect, setAspect] = useState<(typeof ASPECT_OPTIONS)[number]>("1:1");
   const [steps, setSteps] = useState(DEFAULT_STEPS);
+  const [stepsDraft, setStepsDraft] = useState<string | null>(null);
   const [fastSteps, setFastSteps] = useState<(typeof FAST_STEP_OPTIONS)[number]>(4);
   const [seedText, setSeedText] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [gallery, setGallery] = useState<GalleryItem[]>([]);
   // 1104 A1 备胎弹窗(仅大模型模块,grill Q1:批量生成/分镜场景不弹,文字建议已够)
   const [remoteUnreachable, setRemoteUnreachable] = useState(false);
 
+  const refreshModels = useCallback(async () => {
+    setIsLoadingModels(true);
+    try {
+      await loadModels();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "无法刷新模型列表");
+    } finally {
+      setIsLoadingModels(false);
+    }
+  }, [loadModels]);
+
   // 模型清单:进页拉一次(与引擎卡模型页同源;引擎未装/未跑也能读 FS)
   useEffect(() => {
-    void engine.loadModels();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void refreshModels();
+  }, [refreshModels]);
 
   const modelFiles = useMemo(() => pickModelOptions(engine.models?.groups ?? []), [engine.models]);
+  const commitSteps = () => {
+    const parsed = stepsDraft?.trim() ? Number(stepsDraft) : steps;
+    const next = Number.isFinite(parsed) ? Math.min(40, Math.max(1, Math.trunc(parsed))) : steps;
+    setSteps(next);
+    setStepsDraft(null);
+    return next;
+  };
 
   // 默认选中 K2 主模型(漫影图像流的主力权重),不在则首个
   useEffect(() => {
@@ -96,6 +116,7 @@ export function LocalModelStudio() {
       return;
     }
     const isFast = mode === "fast";
+    const submittedSteps = isFast ? fastSteps : commitSteps();
     if (!prompt.trim()) {
       toast.error("先写提示词再生成");
       return;
@@ -131,7 +152,7 @@ export function LocalModelStudio() {
         prompt: prompt.trim(),
         negative_prompt: negative.trim() || null,
         aspect_ratio: aspect,
-        num_inference_steps: isFast ? fastSteps : steps,
+        num_inference_steps: submittedSteps,
         seed,
         template,
         // 加速档模型在模板里钉死(Krea2 Turbo + 蒸馏 LoRA),不注入 checkpoint
@@ -306,7 +327,9 @@ export function LocalModelStudio() {
                 size="sm"
                 variant="outline"
                 className="h-9 px-2.5"
-                onClick={() => void engine.loadModels()}
+                onClick={() => void refreshModels()}
+                disabled={isLoadingModels}
+                aria-busy={isLoadingModels}
                 data-local-model-refresh
               >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden />
@@ -376,8 +399,9 @@ export function LocalModelStudio() {
                   type="number"
                   min={1}
                   max={40}
-                  value={steps}
-                  onChange={(event) => setSteps(Number(event.target.value) || DEFAULT_STEPS)}
+                  value={stepsDraft ?? steps}
+                  onChange={(event) => setStepsDraft(event.target.value)}
+                  onBlur={commitSteps}
                   className="h-9 w-20 rounded-md border border-border bg-card px-2 text-sm text-foreground"
                   data-local-model-steps
                 />

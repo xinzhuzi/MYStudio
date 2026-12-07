@@ -143,6 +143,7 @@ export interface ComfyCanvasStudioProps {
 
 export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarActions, stageFlowNodes, liveSignals, onCanvasRunningChange }: ComfyCanvasStudioProps = {}) {
   const webviewRef = useRef<WebviewElement | null>(null);
+  const cancelLoadingProbe = useRef<(() => void) | null>(null);
   // 1105 D3 走查 UX 补:webview 冷载(远端 20-30s)此前全程无反馈=白屏假死。
   // 覆盖层随 did-start-loading 出,ComfyUI 根节点探针确认 UI 真渲染后撤;
   // 90s 硬超时兜底(探针失灵也绝不把用户困在菊花后面)。
@@ -157,8 +158,9 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
   // ⚠不可挂载即调:attach 前调 insertCSS 是同步 throw(Electron 实弹 21:31 白屏:
   // "must be attached...before this method"),事件期调用则安全;双事件兜底
   // (did-finish-load 每次加载必发,防 dom-ready 竞态错过),重复注入同规则无害。
-  const attachWebview = (node: WebviewElement | null) => {
+  const attachWebview = useCallback((node: WebviewElement | null) => {
     webviewRef.current = node;
+    if (!node) cancelLoadingProbe.current?.();
     if (node && !node.__selectionHooked) {
       node.__selectionHooked = true;
       const inject = () => {
@@ -193,11 +195,15 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
       // 1127 画布自动复活:渲染进程崩溃 → guest target 永久消失(画布永久空白)
       // → 立即换 key 重建 webview 元素,不等周期探测。
       node.addEventListener("crashed", () => setWebviewEpoch((n) => n + 1));
-      // 1105 D3 走查 UX:装载覆盖层生命周期——起于 did-start-loading;撤于
-      // did-stop-loading 后的根节点探针(ComfyUI 是 JS 应用,资源停≠界面就绪:
-      // #comfy-ui/#graph-canvas 真渲染才算数),1.5s 一拍最多 30s 让步撤层。
-      node.addEventListener("did-start-loading", () => setWebviewLoading(true));
+      // 1105 D3:资源停≠界面就绪,根节点探针每 1.5s 检查,最长 30s 让步撤层。
+      node.addEventListener("did-start-loading", () => {
+        if (webviewRef.current === node) { cancelLoadingProbe.current?.(); setWebviewLoading(true); }
+      });
       node.addEventListener("did-stop-loading", () => {
+        if (webviewRef.current !== node) return;
+        cancelLoadingProbe.current?.();
+        let cancelled = false, timer: ReturnType<typeof setTimeout> | undefined;
+        cancelLoadingProbe.current = () => { cancelled = true; clearTimeout(timer); };
         const startedAt = Date.now();
         const tick = async () => {
           let uiReady = false;
@@ -209,15 +215,15 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
             uiReady = false;
           }
           if (uiReady || Date.now() - startedAt > 30_000) {
-            setWebviewLoading(false);
+            if (!cancelled) setWebviewLoading(false);
             return;
           }
-          setTimeout(tick, 1500);
+          if (!cancelled) timer = setTimeout(tick, 1500);
         };
         void tick();
       });
     }
-  };
+  }, [stageFlowNodesRef]);
   // client 引用必须稳定(传入 hook):否则 hook 内 getComfyEngineClient() 每次
   // 渲染返回新 HTTP client→挂载探测 effect 循环重跑(09-09 实弹报障同根因)
   const client = useMemo(() => getComfyEngineClient(), []);

@@ -236,7 +236,7 @@ export function ArtifactTable({
         onClick={() => handleSort(column)}
         className="flex items-center gap-1 hover:text-primary rounded-md"
       >
-        {column.toString().replace(/([A-Z])/g, ' $1').trim()}
+        {column === "stage" ? "阶段" : column === "bytes" ? "大小" : "更新时间"}
         {isActive && <Icon className="h-3 w-3" />}
       </button>
     );
@@ -278,6 +278,7 @@ export function ArtifactTable({
 
         {/* Stage filter dropdown */}
         <select
+          aria-label="筛选产物阶段"
           value={stageFilter}
           onChange={(e) => onStageFilterChange?.(e.target.value as ArtifactStage | 'all')}
           className="px-2 py-1 text-xs border rounded bg-background"
@@ -290,6 +291,7 @@ export function ArtifactTable({
 
         {/* State filter dropdown */}
         <select
+          aria-label="筛选产物状态"
           value={stateFilter}
           onChange={(e) => onStateFilterChange?.(e.target.value as ArtifactState | 'all')}
           className="px-2 py-1 text-xs border rounded bg-background ml-2"
@@ -303,8 +305,9 @@ export function ArtifactTable({
       </div>
 
       {/* Data table */}
-      <div className="flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 overflow-auto">
         <Table>
+          <colgroup><col className="w-10" /><col /><col className="w-[120px]" /><col className="w-[100px]" /><col className="w-[100px]" /><col className="w-[140px]" /></colgroup>
           <TableHeader>
             <TableRow>
               <TableHead className="w-10">
@@ -324,12 +327,11 @@ export function ArtifactTable({
                   className="cursor-pointer"
                 />
               </TableHead>
-              <TableHead>名称</TableHead>
+              <TableHead>名称 / 类型</TableHead>
               <TableHead className="w-[120px]"><SortButton column="stage" /></TableHead>
               <TableHead className="w-[100px]">状态</TableHead>
               <TableHead className="w-[100px]"><SortButton column="bytes" /></TableHead>
               <TableHead className="w-[100px]"><SortButton column="updatedAt" /></TableHead>
-              <TableHead className="w-[200px]">类型</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -359,6 +361,10 @@ export function ArtifactTable({
                 </TableCell>
                 <TableCell className="font-medium">
                   <span className="block truncate" title={artifact.name}>{artifact.name}</span>
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    {getKindIcon(artifact.kind)}
+                    <span className="truncate text-xs" title={artifact.kind}>{artifact.kind}</span>
+                  </span>
                 </TableCell>
                 <TableCell>
                   <span className="text-xs bg-muted px-2 py-1 rounded">
@@ -378,14 +384,6 @@ export function ArtifactTable({
                   <span className="text-xs text-muted-foreground">
                     {formatDate(artifact.updatedAt)}
                   </span>
-                </TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    {getKindIcon(artifact.kind)}
-                    <span className="text-xs truncate max-w-[120px]" title={artifact.kind}>
-                      {artifact.kind}
-                    </span>
-                  </div>
                 </TableCell>
               </TableRow>
             ))}

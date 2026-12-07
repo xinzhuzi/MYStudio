@@ -12,7 +12,7 @@ import { runBatchCalibration, runCalibration } from "./sclass-calibrator";
 type GenerateGroupVideo = (
   group: ShotGroup,
   options?: { confirmBeforeGenerate?: () => Promise<boolean> },
-) => Promise<unknown>;
+) => Promise<{ success: boolean; error?: string | null }>;
 
 interface UseSClassGroupingControllerOptions {
   splitScenes: SplitScene[];
@@ -105,14 +105,20 @@ export function useSClassGroupingController({
 
   const generateGroup = useCallback(async (groupId: string) => {
     const group = shotGroups.find((item) => item.id === groupId);
-    if (!group) return;
+    if (!group) {
+      toast.error("未找到镜头组");
+      return;
+    }
     setIsGenerating(true);
     try {
-      await generateGroupVideo(group, {
+      const result = await generateGroupVideo(group, {
         confirmBeforeGenerate: async () => window.confirm(
           "格子图和提示词已准备完毕，可在分组卡片中预览和下载。\n\n是否继续调用 API 生成视频？",
         ),
       });
+      if (!result.success && result.error) toast.error(result.error);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "分组视频生成失败");
     } finally {
       setIsGenerating(false);
     }
@@ -129,7 +135,9 @@ export function useSClassGroupingController({
   const confirmExtendEdit = useCallback(async (childGroup: ShotGroup) => {
     setIsGenerating(true);
     try {
-      await generateGroupVideo(childGroup);
+      const result = await generateGroupVideo(childGroup);
+      if (!result.success && result.error) toast.error(result.error);
+      return result.success;
     } finally {
       setIsGenerating(false);
     }

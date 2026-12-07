@@ -36,8 +36,10 @@ export function ScreenplayReferenceImages({
               <ResolutionBadge src={imageUrls[index]} />
             </>
             <button
+              type="button"
+              aria-label={`移除参考图 ${index + 1}`}
               onClick={() => onRemove(index)}
-              className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+              className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full p-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
             >
               <X className="h-3 w-3" />
             </button>
@@ -45,7 +47,10 @@ export function ScreenplayReferenceImages({
         ))}
 
         {images.length < 3 && (
-          <div
+          <button
+            type="button"
+            aria-label="添加参考图"
+            disabled={isSubmitting}
             className={`relative w-16 h-16 border-2 border-dashed rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-foreground/50 transition-colors ${isSubmitting ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
             onClick={() => {
               if (isSubmitting) return;
@@ -59,7 +64,7 @@ export function ScreenplayReferenceImages({
             }}
           >
             <ImagePlus className="h-5 w-5 pointer-events-none" />
-          </div>
+          </button>
         )}
       </div>
     </div>

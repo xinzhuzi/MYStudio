@@ -28,7 +28,7 @@ const TEMPLATE_VARIABLES = [
 
 export function TemplateView() {
   const { products } = useProductStore();
-  const { templates, loading, loadTemplates, saveTemplate, deleteTemplate } = useTemplateStore();
+  const { templates, loading, loadTemplates, upsertTemplate, deleteTemplate } = useTemplateStore();
   const [editingTemplate, setEditingTemplate] = useState<PromotionTemplate | null>(null);
   const [selectedProductFilter, setSelectedProductFilter] = useState<string>("all");
   // L4: 两步删除确认——第一次点击进入待确认态,3 秒内二次点击才执行;超时自动复位
@@ -78,12 +78,17 @@ export function TemplateView() {
   };
 
   const handleEdit = (template: PromotionTemplate) => {
+    if (pendingDeleteTimerRef.current) clearTimeout(pendingDeleteTimerRef.current);
     setEditingTemplate({ ...template });
     setPendingDeleteId(null);
   };
 
   const handleSave = async (template: PromotionTemplate) => {
-    await saveTemplate(template);
+    const bridge = window.templateBridge;
+    if (!bridge) throw new Error("模板保存服务不可用");
+    const reply = await bridge.upsert({ template });
+    if (!reply.success) throw new Error(reply.error.message);
+    upsertTemplate(reply.value);
     setEditingTemplate(null);
   };
 
@@ -221,6 +226,8 @@ function TemplateCard({
           </div>
           <div className="flex shrink-0 gap-1.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
             <Button 
+              type="button"
+              aria-label={`编辑模板 ${template.name}`}
               variant="ghost" 
               size="sm" 
               onClick={onEdit}
@@ -279,7 +286,7 @@ function TemplateEditor({
 }: {
   template: PromotionTemplate;
   product?: ReturnType<typeof useProductStore.getState>["products"][number];
-  onSave: (template: PromotionTemplate) => void;
+  onSave: (template: PromotionTemplate) => Promise<void>;
   onCancel: () => void;
 }) {
   const { products } = useProductStore();
@@ -287,6 +294,9 @@ function TemplateEditor({
   const [showPreview, setShowPreview] = useState(false);
   // L4: 校验失败用行内红字提示,替代 window.alert
   const [nameError, setNameError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
   const [previewPlatforms, setPreviewPlatforms] = useState<SelfMediaPlatform[]>([
     "xhs",
     "douyin",
@@ -300,13 +310,24 @@ function TemplateEditor({
     setForm((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (savePending.current) return;
     if (!form.name.trim()) {
       setNameError("请输入模板名称");
       return;
     }
     setNameError(null);
-    onSave(form);
+    setSaveError(null);
+    savePending.current = true;
+    setSaving(true);
+    try {
+      await onSave({ ...form, name: form.name.trim() });
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "模板保存失败");
+    } finally {
+      savePending.current = false;
+      setSaving(false);
+    }
   };
 
   const insertVariable = (variable: string, target: "title" | "body") => {
@@ -342,15 +363,16 @@ function TemplateEditor({
           {template.id ? "编辑模板" : "新建模板"}
         </h2>
         <div className="flex shrink-0 gap-2">
-          <Button variant="outline" onClick={onCancel}>
+          <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
             取消
           </Button>
-          <Button onClick={handleSubmit} className="gap-1.5 hover:scale-105">
+          <Button type="button" onClick={handleSubmit} disabled={saving} aria-busy={saving} className="gap-1.5">
             <Save className="h-4 w-4" />
-            保存
+            {saving ? "保存中…" : "保存"}
           </Button>
         </div>
       </div>
+      {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
 
       <Card className="border-border/50 bg-card/80">
         <CardHeader className="pb-4">
