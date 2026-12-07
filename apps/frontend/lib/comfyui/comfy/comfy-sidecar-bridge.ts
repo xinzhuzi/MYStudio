@@ -634,16 +634,25 @@ export type BridgeLastAction = {
   ok: boolean;
   message: string;
   at: number;
-  /** 对号键=动作 note(F-2,1202 晚整改;D-7):人审/文档保存=暂存 saveId,以及画布来源的拒绝原因等
-   *  附注——宿主环项透传,经动作结果环原样回显画布,画布侧据此把回执对回自己那一次提交。 */
+  /** 对号键=回执所归那次提交的 note(F-2,1202 晚整改;D-7):宿主环项原样透传动作 note,经动作结果环
+   *  回显画布,画布侧据此把回执对回自己那一次提交。note 按动作分:
+   *  付费动作 generate-director-plan / generate-storyboard-table / generate-images-force=补充要求(可空);
+   *  open-shot-video=镜号;view-doc / edit-doc=环节键;h3-start=档位(480p / 960p);
+   *  set-h3-audio-ref-drive=1 / 0 / 空;单镜动作面(1120 引擎单镜详情):open-shot-image /
+   *  generate-shot-image=镜号,keyframe-extract=镜号|single|<秒> 或 镜号|uniform|<帧数>,
+   *  set-audio-mix=镜号|取值;storyboard-review / stage-doc-save / workbench-save /
+   *  workbench-export=暂存编号;workbench-open=开层编号;final-video-open=请求编号;
+   *  generate-images / generate-images-stop / h3-stop / extract-assets 等不带 note。
+   *  拒绝原因走 message 不走 note;没带 note 的动作回执不带 note。 */
   note?: string;
   originProjectId?: string;
   originEpisodeId?: string;
 };
 
 /** pushBridgeStoryboards 的 lastActions 扩参调用面。共享接口件
- *  ComfyEngineClient(types/comfy-engine.ts)不在本役白名单——类型面经本门面
- *  放宽(structural:可选尾参不破坏原 4 参签名),消费方以 as 转入,零改共享件。 */
+ *  ComfyEngineClient(types/comfy-engine.ts)的 pushBridgeStoryboards 仍是 4 参,第 5 个
+ *  lastActions 靠本别名补(别名今天仍有用)——类型面经本门面放宽(structural:可选尾参
+ *  不破坏原 4 参签名),消费方以 as 转入,零改共享件。 */
 export type StoryboardsPushWithLastActions = {
   pushBridgeStoryboards(
     shots: Array<{ id: string; label: string; episodeId?: string; videoReady?: boolean; imageReady?: boolean; humanApproved?: boolean }>,

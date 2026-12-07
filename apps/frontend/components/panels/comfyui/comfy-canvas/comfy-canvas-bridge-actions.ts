@@ -10,9 +10,7 @@ import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useEditingStore } from "@/stores/editing/editing-store";
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
-import type { ComfyEngineClient } from "@/types/comfy-engine";
-
-type BridgeAction = NonNullable<Awaited<ReturnType<ComfyEngineClient["getBridgeActions"]>>>["items"][number];
+import type { BridgeAction } from "@/lib/comfyui/comfy/comfy-bridge-action-consumer";
 
 /** 动作结果环入环(1128 二期 R4-反馈 design §9.2.4):onResult 落 useRef 环形缓冲(容 20 条,
  *  与 sidecar 环同宽),storyboards 推送 tick 随推;画布 2s 轮询同端点读回,归因到发起节点

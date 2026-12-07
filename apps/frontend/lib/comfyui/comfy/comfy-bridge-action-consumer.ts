@@ -1,7 +1,7 @@
 import type { ComfyEngineClient } from "@/types/comfy-engine";
 import { logEvent } from "@/lib/diagnostics/logger";
 
-type BridgeAction = NonNullable<Awaited<ReturnType<ComfyEngineClient["getBridgeActions"]>>>["items"][number];
+export type BridgeAction = NonNullable<Awaited<ReturnType<ComfyEngineClient["getBridgeActions"]>>>["items"][number];
 
 type ConsumeActionsOptions = {
   client: Pick<ComfyEngineClient, "getBridgeActions" | "ackBridgeActions">;
