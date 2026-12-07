@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { ComfyCanvasStudio, buildCanvasFitScript, buildOverviewOpenScript, openRemotionStudioIntoCanvas } from "./ComfyCanvasStudio";
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
-import { startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
+import { resetBridgeActionResultRingForTests, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
 import { createMockComfyEngineClient } from "@/components/panels/settings/comfy-engine/mock-comfy-engine-client";
 import { resetComfyEngineAutoStartStateForTests, useComfyEngineSettings } from "@/components/panels/settings/comfy-engine/useComfyEngineSettings";
 import type { ComfyEngineClient, ComfyEngineStatus } from "@/components/panels/settings/comfy-engine/comfy-engine-contract";
@@ -117,6 +117,8 @@ afterEach(() => {
   // 09-29 自动启动共享态(module 级)跨用例隔离:上个用例的冷却/单例残留
   // 会让下个用例的挂载确保空跑
   resetComfyEngineAutoStartStateForTests();
+  // 1207 R-F3:动作结果环是模块级的(所有画布挂载共用),跨用例留着——复位,免得断言「环空」的既例吃到上一用例的回执
+  resetBridgeActionResultRingForTests();
   delete (window as { comfyEngine?: ComfyEngineClient }).comfyEngine;
   delete window.remotionQueue;
   vi.clearAllMocks();
@@ -1087,6 +1089,65 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     await act(async () => { release(); });
     await waitFor(() => expect(ack).toHaveBeenCalled(), { timeout: 10000 });
     expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  // 1207 R-F3(design §3.8):回执环是模块级的=所有画布挂载共用一份。此前环是每个挂载各一份的
+  // useRef,谁派发回执只进谁的环——没派发的那个挂载 5 秒拍推空环,而桥服务对 lastActions 是
+  // 整体替换,后一拍把前一拍的回执抹掉。派发不重复由上一例钉(处理函数恰 1 次),本例钉后半。
+  it("R-F3:两个画布共用一份回执环——一条动作只派发一次,之后任一挂载的每次快照推送都带这条终态", async () => {
+    const polls = captureActionPolls(500, 5000);
+    let queued = true;
+    const list = vi.fn(async (cursor: number) => (queued
+      ? { cursor: 0, queueId: "shared-result-ring", items: [
+          { id: 71, kind: "generate-images", originProjectId: "project-a", originEpisodeId: "episode-1" },
+        ] }
+      : { cursor, items: [] }));
+    const ack = vi.fn(async () => { queued = false; return 1; });
+    const push = vi.fn(async (..._args: unknown[]) => true);
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: list,
+      ackBridgeActions: ack,
+      pushBridgeStoryboards: push as unknown as ComfyEngineClient["pushBridgeStoryboards"],
+    } as ComfyEngineClient;
+    const onGenerateImages = vi.fn();
+    const actions = { onGenerateImages, onGenerateVideos: vi.fn() };
+    render(<><ComfyCanvasStudio sidebarActions={actions} /><ComfyCanvasStudio sidebarActions={actions} /></>);
+    await waitFor(() => expect(ack).toHaveBeenCalledTimes(1), { timeout: 10000 });
+    // ack 排在 onResult 之后:从这一刻起落地的推送都是「回执已入环之后」的
+    const pushesAtAck = push.mock.calls.length;
+    // 打一拍,并让这一拍的 promise 链整个走完(真宏任务让行,微任务链在下一个宏任务前必排空)
+    const fire = async (poll: () => void) => {
+      await act(async () => { poll(); });
+      await act(async () => { await new Promise<void>((resolve) => window.setTimeout(resolve, 0)); });
+    };
+    // captureActionPolls 的回调不分家:打完看谁被调——pushBridgeStoryboards 被调的是 5 秒拍,
+    // getBridgeActions 被调的是 500 毫秒拍,两者都不调的是引擎状态看门狗(与本题无关)。
+    const fastTicks: Array<() => void> = [];
+    const slowTicks: Array<() => void> = [];
+    for (const poll of polls) {
+      const pushesBefore = push.mock.calls.length;
+      const listsBefore = list.mock.calls.length;
+      await fire(poll);
+      if (push.mock.calls.length > pushesBefore) slowTicks.push(poll);
+      else if (list.mock.calls.length > listsBefore) fastTicks.push(poll);
+    }
+    expect(fastTicks).toHaveLength(2); // 两个挂载各一条快轮询
+    expect(slowTicks).toHaveLength(2); // 两个挂载各一条 5 秒拍
+    // 两个挂载的 500 毫秒拍各打过一拍:动作只派发一次、只确认一次
+    expect(onGenerateImages).toHaveBeenCalledTimes(1);
+    expect(ack).toHaveBeenCalledTimes(1);
+    // 交替打两个挂载的 5 秒拍各三次
+    const pushesBeforeRounds = push.mock.calls.length;
+    for (let round = 0; round < 3; round += 1) {
+      for (const slow of slowTicks) await fire(slow);
+    }
+    expect(push.mock.calls.length - pushesBeforeRounds).toBe(6);
+    // 确认之后的所有推送:第 5 参(回执环)逐条都带这条终态
+    const ringOf = (call: unknown[]) => call[4] as Array<{ kind: string; ok: boolean }>;
+    const afterAck = push.mock.calls.slice(pushesAtAck);
+    const bare = afterAck.filter((call) => !ringOf(call).some((item) => item.kind === "generate-images" && item.ok));
+    expect(bare.map(ringOf)).toEqual([]); // 改前:没派发的那个挂载推的是空环
   });
 
   it("轮询在卸载后返回时不派发也不确认动作", async () => {

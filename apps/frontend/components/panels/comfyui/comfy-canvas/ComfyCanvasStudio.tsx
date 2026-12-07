@@ -22,7 +22,7 @@ import { getComfyEngineClient } from "@/components/panels/settings/comfy-engine/
 import { tryResolveProductionEpisodeId } from "@/components/panels/studio/workflow-helpers";
 import { consumeComfyBridgeWritebacks } from "@/lib/comfyui/comfy/comfy-bridge-writeback-consumer";
 import { consumeComfyBridgeActions } from "@/lib/comfyui/comfy/comfy-bridge-action-consumer";
-import { probeEngineUrl, type BridgeLastAction, type StoryboardsPushWithLastActions } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
+import { probeEngineUrl, type StoryboardsPushWithLastActions } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import {
   getRemoteEngineVersion,
   resolveEngineBase,
@@ -49,7 +49,7 @@ import { useProjectStore } from "@/stores/project/project-store";
  * 宿主设 window.MY_ACCOUNT_URL(旧名 MANYING_ACCOUNT_URL 仍兼容;见该文件头注)。 */
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
 import { openStageWorkflowIntoCanvas, openShotVideoWorkflowIntoCanvas } from "./comfy-canvas-open-workflow";
-import { openRemotionStudioIntoCanvas, pushBridgeActionResult, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
+import { bridgeActionResultsForPush, openRemotionStudioIntoCanvas, pushBridgeActionResult, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
 import {
   WEBVIEW_SELECTION_CSS,
   buildSignInCloakScript,
@@ -233,17 +233,15 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
 
   const sidebarActionsRef = useRef(sidebarActions);
   sidebarActionsRef.current = sidebarActions;
-  // 1128 二期 R4-反馈(design §9.2.4):动作结果环——onResult 落 useRef 环形
-  // 缓冲(容 20 条,与 sidecar 环同宽),storyboards 推送 tick 随推;画布 2s
-  // 轮询同端点读回,归因到发起节点(.ms-action-note 终态)。
-  const lastActionsRef = useRef<BridgeLastAction[]>([]);
+  // 1128 二期 R4-反馈(design §9.2.4)+1207 R-F3:动作结果环——回执落模块级环(comfy-canvas-bridge-actions,
+  // 容 20 条),所有画布挂载共用,随快照推送带出;画布 2s 轮询同端点读回,归因到发起节点。
   const consumeSidebarActions = useCallback(async (projectId: string | null, episodeId: string, isActive: () => boolean) => {
     if (!client) return;
     await consumeComfyBridgeActions({
       client, projectId, episodeId, isActive,
       onError: (error) => toast.error(error instanceof Error ? error.message : "制作动作执行失败"),
       // 1203 超线文件拆分:onResult 体(环项构造+对号键 note 透传+20 条环宽)纯搬进 pushBridgeActionResult
-      onResult: (item, ok, message) => pushBridgeActionResult(lastActionsRef.current, item, ok, message),
+      onResult: (item, ok, message) => pushBridgeActionResult(item, ok, message),
       handlerFor: (item) => {
         if (myScope === "models") return undefined;
         const actions = sidebarActionsRef.current;
@@ -387,7 +385,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
             episodeId,
             queue,
             originProjectId,
-            lastActionsRef.current.slice(-20),
+            bridgeActionResultsForPush(),
           );
         })().catch(() => undefined);
         // 主视图 ComfyUI 化(批8):总览图库内保鲜(指纹守卫,分镜未动不导入)

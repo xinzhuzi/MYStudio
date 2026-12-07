@@ -12,14 +12,19 @@ import { useEditingStore } from "@/stores/editing/editing-store";
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
 import type { BridgeAction } from "@/lib/comfyui/comfy/comfy-bridge-action-consumer";
 
-/** 动作结果环入环(1128 二期 R4-反馈 design §9.2.4):onResult 落 useRef 环形缓冲(容 20 条,
- *  与 sidecar 环同宽),storyboards 推送 tick 随推;画布 2s 轮询同端点读回,归因到发起节点
- *  (.ms-action-note 终态)。
+// 动作结果环(1207 R-F3,design §3.8):模块级环形缓冲(容 20 条,与 sidecar 环同宽)。
+// 模块级=所有画布挂载共用一份:一条动作不管被哪个挂载的轮询派发,任一挂载的下一次快照推送都
+// 带它的终态——此前是每个挂载各一份的 useRef 环,没派发的那个挂载推空环,会把桥侧整体替换的
+// lastActions 抹掉。环跨挂载、也跨用例留着:测试之间要复位(resetBridgeActionResultRingForTests)。
+const bridgeActionResultRing: BridgeLastAction[] = [];
+
+/** 动作结果环入环(1128 二期 R4-反馈 design §9.2.4):onResult 落上面的模块级环(所有挂载
+ *  共用;测试之间要复位),storyboards 推送 tick 随推(bridgeActionResultsForPush);画布 2s
+ *  轮询同端点读回,归因到发起节点(.ms-action-note 终态)。
  *  1202 晚整改 F-2(主会话代裁 D-7):回执带对号键=动作 note(人审/文档保存=暂存 saveId),
  *  画布侧据此把回执对回自己那一次提交(此前只按 kind+时刻认领,连审两镜会串台)。
  *  HTTP 推送原样透传整项(comfy-sidecar-bridge pushBridgeStoryboards)。 */
 export function pushBridgeActionResult(
-  ring: BridgeLastAction[],
   item: BridgeAction,
   ok: boolean,
   message: string,
@@ -33,8 +38,18 @@ export function pushBridgeActionResult(
     originProjectId: item.originProjectId ?? undefined,
     originEpisodeId: item.originEpisodeId ?? undefined,
   };
-  ring.push(entry);
-  if (ring.length > 20) ring.splice(0, ring.length - 20);
+  bridgeActionResultRing.push(entry);
+  if (bridgeActionResultRing.length > 20) bridgeActionResultRing.splice(0, bridgeActionResultRing.length - 20);
+}
+
+/** 快照推送随带的回执:模块级环的末 20 条(取副本,新到在后)。 */
+export function bridgeActionResultsForPush(): BridgeLastAction[] {
+  return bridgeActionResultRing.slice(-20);
+}
+
+/** 测试复位:环是模块级的,跨用例留着——夹具 afterEach 调,免得上个用例的回执串进下个用例。 */
+export function resetBridgeActionResultRingForTests(): void {
+  bridgeActionResultRing.length = 0;
 }
 
 /**
