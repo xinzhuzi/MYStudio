@@ -321,4 +321,52 @@ describe("MediaBridgeServer", () => {
     expect(part.headers["content-range"]).toBe(`bytes 1000000-2999999/${big.length}`);
     expect(part.body.equals(big.subarray(1000000, 3000000))).toBe(true);
   });
+
+  // 上一条响应还在传时关服,关服 200 毫秒内返回,读流随关闭(1207 R-B):
+  // 客户端收到响应头就停读,读流停在半途、连接在途;关服须先断开全部连接、再等关闭回调,
+  // 否则要等这条在途响应结束才返回。1500 毫秒安全阀到点销毁客户端请求:次序写反时是
+  // 「耗时」断言红(约 1500 毫秒),而不是挂到用例超时。
+  it("closes within 200ms while a response is still streaming and closes the read stream with it", async () => {
+    fs.truncateSync(filePath, 64 * 1024 * 1024);
+    const session = server.createSession();
+    session.register("a1", filePath);
+    const requestPath = new URL(server.buildUrls(session, ["a1"])[0].url).pathname;
+    const realCreateReadStream = fs.createReadStream;
+    let opened: fs.ReadStream | undefined;
+    const createStream = vi.spyOn(fs, "createReadStream").mockImplementation(((...args: unknown[]) => {
+      opened = (realCreateReadStream as (...inner: unknown[]) => fs.ReadStream)(...args);
+      return opened;
+    }) as unknown as typeof fs.createReadStream);
+    let safetyValve: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const { req, message } = await new Promise<{ req: http.ClientRequest; message: http.IncomingMessage }>((resolve) => {
+        const pending = http.request(
+          { host: "127.0.0.1", port: server.port, path: requestPath },
+          (response) => {
+            response.on("error", () => {});
+            safetyValve = setTimeout(() => pending.destroy(), 1500);
+            response.pause();
+            resolve({ req: pending, message: response });
+          },
+        );
+        pending.on("error", () => {});
+        pending.end();
+      });
+      expect(opened).toBeDefined();
+      // 客户端请求的 close 事件在关服返回之后才到:先登记再关服,不漏事件
+      const requestClosed = waitForClose(req);
+      const startedAt = performance.now();
+      await server.close();
+      const elapsed = performance.now() - startedAt;
+      expect(elapsed).toBeLessThan(200);
+      expect(await waitForClose(opened!)).toBe("closed");
+      // 停读的客户端未必立刻看到对端已关(实测约 5% 要等到自己动):读完缓冲里剩下的数据就看到了
+      message.resume();
+      expect(await requestClosed).toBe("closed");
+      expect(req.destroyed).toBe(true);
+    } finally {
+      clearTimeout(safetyValve);
+      createStream.mockRestore();
+    }
+  });
 });

@@ -153,6 +153,12 @@ export class MediaBridgeServer {
     if (!this.listening) {
       return;
     }
+    const closeAllConnections = (this.server as http.Server & {
+      closeAllConnections?: () => void;
+    }).closeAllConnections;
+    if (typeof closeAllConnections === "function") {
+      closeAllConnections.call(this.server);
+    }
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
     this.listening = false;
   }
