@@ -12,8 +12,9 @@
  *   2. 发桥动作 final-video-open(note=requestId)当触发——宿主(主进程 main-final-video)
  *      按三源并集只读解析成片版本,开独立媒体桥会话(能力 URL,Range 206),把
  *      1–2 个版本推进 sidecar 内存独立槽;
- *   3. 页面有界等待(≤10s:动作受理后 GET 一次,未就绪按秒重试;零常驻轮询)按
- *      身份+requestId 取件(取件即摘)→ 原生 <video> 播放当前版,可切上一版;
+ *   3. 页面有界等待(≤10s:动作受理后 GET 一次,头 1 秒每 100 毫秒取一次,
+ *      之后每秒一次;零常驻轮询)按身份+requestId 取件(取件即摘)→ 原生 <video>
+ *      播放当前版,可切上一版;
  *   4. 超时/宿主失败暂存=浮层内可读失败,不静默、不摆空播放器。
  * 第四期工作台的 Remotion Player 渲染的是编辑中时间线,与「已导出成片」不重复
  * (归档 prd:139),本件不借它;可复用的只有媒体桥字节通道与统一壳。
@@ -31,6 +32,10 @@ export const FINAL_VIDEO_LAYER_ID = "my-stage-final-video";
 export const FINAL_VIDEO_WAIT_TIMEOUT_MS = 10000;
 /** 未就绪时的重试间隔 */
 export const FINAL_VIDEO_RETRY_INTERVAL_MS = 1000;
+/** 等待开头 FINAL_VIDEO_FAST_WINDOW_MS 毫秒内的取件间隔(快档;窗口过后回到上面的重试间隔) */
+export const FINAL_VIDEO_FAST_INTERVAL_MS = 100;
+/** 快档窗口:离开起点不足这个时长时,未就绪的取件间隔用 FINAL_VIDEO_FAST_INTERVAL_MS */
+export const FINAL_VIDEO_FAST_WINDOW_MS = 1000;
 
 // ── 纯函数面 ─────────────────────────────────────────────────────────────
 
@@ -131,8 +136,9 @@ export async function fetchFinalVideoStash({ projectId, episodeId, requestId }) 
 }
 
 /**
- * 有界等待宿主清单(≤ FINAL_VIDEO_WAIT_TIMEOUT_MS):每次先取件,未就绪按秒重试,
- * 到上限回 null;宿主失败暂存原样回(由调用方回显);取件出错如实抛。
+ * 有界等待宿主清单(≤ FINAL_VIDEO_WAIT_TIMEOUT_MS):动作受理后 GET 一次,
+ * 头 1 秒每 100 毫秒取一次,之后每秒一次;到上限回 null;宿主失败暂存原样回
+ * (由调用方回显);取件出错如实抛。
  * 这是一次性有界重试链(sleep 可注入/可取消),不是常驻轮询。
  */
 export async function waitForFinalVideoStash(identity, deps = {}) {
@@ -141,13 +147,16 @@ export async function waitForFinalVideoStash(identity, deps = {}) {
   const now = deps.now || Date.now;
   const sleep = deps.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const fetchStash = deps.fetchStash || fetchFinalVideoStash;
-  const deadline = now() + timeoutMs;
+  const startedAt = now();
+  const deadline = startedAt + timeoutMs;
   for (;;) {
     if (deps.shouldStop && deps.shouldStop()) return null; // 浮层已关/已换一次打开
     const stash = await fetchStash(identity);
     if (stash) return stash;
-    if (now() + intervalMs > deadline) return null;
-    await sleep(intervalMs);
+    // 按「离开起点多久」选间隔:头 1 秒快档,之后慢档;剩下时间不够一个间隔就放弃
+    const wait = now() - startedAt < FINAL_VIDEO_FAST_WINDOW_MS ? FINAL_VIDEO_FAST_INTERVAL_MS : intervalMs;
+    if (now() + wait > deadline) return null;
+    await sleep(wait);
   }
 }
 

@@ -10,8 +10,9 @@
  * 钉面(裁定口径逐条):
  *  - 入口本地化:节点「打开预看成片」(载荷 action kind open-final-video 零改)在
  *    stage-node 改本地动作,不再 postAction 过桥(旧路=宿主 toast/外部播放器);
- *  - 等待有上限 ≤10s:postActionAwaitable 当触发,未就绪按秒有界重试,零常驻轮询
- *    (无 setInterval);超时/宿主失败暂存=浮层内可读失败,不静默;
+ *  - 等待有上限 ≤10s:postActionAwaitable 当触发,动作受理后 GET 一次,
+ *    头 1 秒每 100 毫秒取一次,之后每秒一次;零常驻轮询(无 setInterval);
+ *    超时/宿主失败暂存=浮层内可读失败,不静默;
  *  - 画布→sidecar 一律 bridgeFetch(带令牌);零浏览器持久化;
  *  - 当前版/上一版切换:仅一版=切换钮置灰+可读原因;
  *  - 统一壳铺满+原生 video(跨源 Range 由媒体桥能力 URL 供给)。
@@ -101,7 +102,7 @@ test("R8 可读面:读取中/失败暂存/超时——失败不摆空播放器",
 });
 
 test("R8 waitForFinalVideoStash: 未就绪(404)按秒有界重试,就绪即回;到上限回 null;宿主失败暂存原样回;取件出错如实抛", async () => {
-  const { waitForFinalVideoStash, FINAL_VIDEO_WAIT_TIMEOUT_MS, FINAL_VIDEO_RETRY_INTERVAL_MS } = fv;
+  const { waitForFinalVideoStash, FINAL_VIDEO_WAIT_TIMEOUT_MS, FINAL_VIDEO_RETRY_INTERVAL_MS, FINAL_VIDEO_FAST_INTERVAL_MS, FINAL_VIDEO_FAST_WINDOW_MS } = fv;
   assert.ok(FINAL_VIDEO_WAIT_TIMEOUT_MS <= 10000, "等待上限 ≤10s(裁定)");
   assert.ok(FINAL_VIDEO_RETRY_INTERVAL_MS >= 200);
   const identity = { projectId: "p1", episodeId: "chapter-001", requestId: "r-1" };
@@ -123,7 +124,7 @@ test("R8 waitForFinalVideoStash: 未就绪(404)按秒有界重试,就绪即回;�
     const c = clock(); let calls = 0;
     const out = await waitForFinalVideoStash(identity, { ...c, fetchStash: async () => { calls += 1; return null; } });
     assert.equal(out, null);
-    assert.ok(calls <= Math.ceil(FINAL_VIDEO_WAIT_TIMEOUT_MS / FINAL_VIDEO_RETRY_INTERVAL_MS) + 1, `calls=${calls}`);
+    assert.ok(calls <= FINAL_VIDEO_FAST_WINDOW_MS / FINAL_VIDEO_FAST_INTERVAL_MS + Math.floor((FINAL_VIDEO_WAIT_TIMEOUT_MS - FINAL_VIDEO_FAST_WINDOW_MS) / FINAL_VIDEO_RETRY_INTERVAL_MS) + 1, `calls=${calls}`);
     assert.ok(calls >= 3, `calls=${calls}`);
   }
   // 宿主失败暂存:原样回(由调用方回显)
@@ -139,6 +140,60 @@ test("R8 waitForFinalVideoStash: 未就绪(404)按秒有界重试,就绪即回;�
       /HTTP 500/);
     assert.equal(calls, 1);
   }
+});
+
+test("R8 waitForFinalVideoStash 取件节奏(R-C): 头 1 秒每 100 毫秒取一次,之后每秒一次", async () => {
+  const { waitForFinalVideoStash, FINAL_VIDEO_RETRY_INTERVAL_MS } = fv;
+  const identity = { projectId: "p1", episodeId: "chapter-001", requestId: "r-1" };
+  // 假时钟:sleep 推进虚拟时间,并记下每次睡的毫秒数;一直取不到
+  let now = 1_000_000; const sleeps = [];
+  const out = await waitForFinalVideoStash(identity, {
+    now: () => now,
+    sleep: async (ms) => { sleeps.push(ms); now += ms; },
+    fetchStash: async () => null,
+  });
+  assert.equal(out, null);
+  // 首秒内 10 次取件(0、100、…、900 毫秒)之后睡的都是快档 100
+  assert.deepEqual(sleeps.slice(0, 10), Array(10).fill(100), `sleeps=${sleeps.join(",")}`);
+  // 之后每秒一次:睡的都是慢档
+  assert.deepEqual(sleeps.slice(10), Array(9).fill(FINAL_VIDEO_RETRY_INTERVAL_MS), `sleeps=${sleeps.join(",")}`);
+});
+
+test("R8 waitForFinalVideoStash 取件节奏(R-C): 备好在第 600 毫秒时 7 次拿到", async () => {
+  const { waitForFinalVideoStash } = fv;
+  const identity = { projectId: "p1", episodeId: "chapter-001", requestId: "r-1" };
+  // 假时钟:宿主在第 600 毫秒备好清单(now() ≥ 600 才给)
+  let now = 1_000_000; let calls = 0;
+  const stash = stashOf([CURRENT]);
+  const out = await waitForFinalVideoStash(identity, {
+    now: () => now,
+    sleep: async (ms) => { now += ms; },
+    fetchStash: async () => { calls += 1; return now - 1_000_000 >= 600 ? stash : null; },
+  });
+  assert.equal(out, stash);
+  assert.equal(calls, 7, `calls=${calls}`);
+});
+
+test("R8 waitForFinalVideoStash 取件节奏(R-C): 一直没备好,到上限回空且取件次数恰为上界(10+9+1=20)", async () => {
+  const {
+    waitForFinalVideoStash, FINAL_VIDEO_WAIT_TIMEOUT_MS, FINAL_VIDEO_FAST_WINDOW_MS,
+    FINAL_VIDEO_FAST_INTERVAL_MS, FINAL_VIDEO_RETRY_INTERVAL_MS,
+  } = fv;
+  const identity = { projectId: "p1", episodeId: "chapter-001", requestId: "r-1" };
+  // 假时钟:sleep 推进虚拟时间
+  let now = 1_000_000; let calls = 0;
+  const out = await waitForFinalVideoStash(identity, {
+    now: () => now,
+    sleep: async (ms) => { now += ms; },
+    fetchStash: async () => { calls += 1; return null; },
+  });
+  assert.equal(out, null);
+  // 20 = 首秒内的次数(窗口 / 快档间隔)+ 此后到点前每秒一次 + 到点那一次
+  assert.equal(calls, 20, `calls=${calls}`);
+  const bound = FINAL_VIDEO_FAST_WINDOW_MS / FINAL_VIDEO_FAST_INTERVAL_MS
+    + Math.floor((FINAL_VIDEO_WAIT_TIMEOUT_MS - FINAL_VIDEO_FAST_WINDOW_MS) / FINAL_VIDEO_RETRY_INTERVAL_MS) + 1;
+  assert.equal(bound, 20);
+  assert.equal(now - 1_000_000, FINAL_VIDEO_WAIT_TIMEOUT_MS, "到上限那一刻才回空(上限不变)");
 });
 
 test("R8 open/close 契约: 统一壳承载铺满;无 DOM 环境=false;零浏览器持久化、零 setInterval;画布→sidecar 一律 bridgeFetch;写路唯一触发=本地动作", async () => {
