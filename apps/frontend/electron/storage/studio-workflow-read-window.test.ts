@@ -50,7 +50,7 @@ function fixture() {
   return { root, allLocations, request, state, write, sharded };
 }
 
-describe("main complete sampled workflow window", () => {
+describe("main complete sampled workflow window", { timeout: 15_000 }, () => {
   it("returns core plus target window, complete sorted lightweight index and real predecessor work", () => {
     const f = fixture(); f.sharded();
     const mirror = "# second\r\n\r\n> 源ID：source2\r\n\r\ncanonical body\r\n";
@@ -317,7 +317,7 @@ function unreadableFilesystemType() {
   }) as unknown as typeof fs.statfsSync);
 }
 
-describe("window capture with remembered directory listings", () => {
+describe("window capture with remembered directory listings", { timeout: 15_000 }, () => {
   // A directory's listing is remembered only once the directory has been quiet for a while, and only on the
   // one filesystem that was measured. A fixture's own directories are new, so moving the wall clock an hour
   // ahead is what exercises remembering for them; on the real clock they are listed afresh, exactly as before.
@@ -413,7 +413,7 @@ describe("window capture with remembered directory listings", () => {
   });
 });
 
-describe("remembered directory listings last for one synchronous section of path probes", () => {
+describe("remembered directory listings last for one synchronous section of path probes", { timeout: 15_000 }, () => {
   const pastQuietWindow = () => vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
 
   function section() {

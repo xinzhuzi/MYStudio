@@ -128,6 +128,18 @@ def _layout_total(rep, key):
 
 # ── 机器门:轻量档常开 ────────────────────────────────────────────────
 
+def test_krea2_author_archives_are_outside_layout_scope(gate_survey):
+    root = "workflows/1_图片/krea2/"
+    keys = {
+        f"{root}1_文生图/K2-双采极清生图-高级采样版.json",
+        f"{root}3_改图/K2-图像编辑-V2.json",
+        f"{root}3_改图/K2-局部重绘修复.json",
+        f"{root}3_改图/K2-自动遮罩抠图.json",
+    }
+    assert all((COMFYUI / key).is_file() for key in keys)
+    assert not keys.intersection(gate_survey), "Author archives must not enter layout normalization"
+
+
 def test_group_overlap_is_zero(gate_survey):
     """分组互遮(1007 用户令「组与组之间不能重叠」)每件每作用域恒 0;
     无解钉册件(UNRESOLVED_PINS,A14 用户取舍待定)改按整治前实测数只降不升。"""

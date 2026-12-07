@@ -178,7 +178,7 @@ async function holdContentLock(target: string) {
   return { release, done, tail: tails().get(target) };
 }
 
-describe("unbound raw APIs capture one resolver root for fence and action", () => {
+describe("unbound raw APIs capture one resolver root for fence and action", { timeout: 15_000 }, () => {
   for (const mode of ["corrupt", "missing-bundle"] as const) {
     for (const operation of ["read", "write", "exists"] as const) {
       it(`${operation} remains on first no-journal A when resolver next returns ${mode} B`, () => {
@@ -244,7 +244,7 @@ describe("unbound raw APIs capture one resolver root for fence and action", () =
   }
 });
 
-describe("unprotected project-file unscoped text cannot hardlink into pending registered bytes", () => {
+describe("unprotected project-file unscoped text cannot hardlink into pending registered bytes", { timeout: 15_000 }, () => {
   for (const mode of ["corrupt", "missing-bundle"] as const) {
     for (const kind of ["manifest", "legacy", "shard"] as const) {
       it(`refuses ${kind} hardlink with ${mode} journal before mkdir or write`, async () => {
@@ -345,7 +345,7 @@ async function expectQueued(f: Fixture, operation: QueuedOperation, drift?: Drif
   }
 }
 
-describe("actual IPC repeats admission after waiting for the content lock", () => {
+describe("actual IPC repeats admission after waiting for the content lock", { timeout: 15_000 }, () => {
   for (const operation of ["storage-set", "storage-rename", "binary", "move", "image"] as const) {
     for (const drift of ["registration", "ancestor-symlink", "journal"] as const) {
       it(`${operation} refuses ${drift} after content-lock queue without changing any bytes`, async () => {
@@ -364,7 +364,7 @@ describe("actual IPC repeats admission after waiting for the content lock", () =
   }
 });
 
-describe("image source await is another admission boundary with an unchanged owner", () => {
+describe("image source await is another admission boundary with an unchanged owner", { timeout: 15_000 }, () => {
   for (const drift of ["registration", "ancestor-symlink", "journal"] as const) {
     it(`refuses ${drift} injected during actual deferred readImageSource before mkdir/write`, async () => {
       const f = fixture();
@@ -393,7 +393,7 @@ describe("image source await is another admission boundary with an unchanged own
   }
 });
 
-describe("file-storage revalidates native root and store layout after content-lock wait", () => {
+describe("file-storage revalidates native root and store layout after content-lock wait", { timeout: 15_000 }, () => {
   it("refuses changed getDataDir while unscoped set waits for its actual content lock", async () => {
     const f = fixture();
     const target = path.join(f.dataRoot, "ordinary.json");

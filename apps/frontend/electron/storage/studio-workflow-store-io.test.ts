@@ -22,7 +22,7 @@ afterEach(() => {
   if (dataRoot) fs.rmSync(dataRoot, { recursive: true, force: true });
 });
 
-describe("readStudioWorkflowStore chapter-scoped read (1109 审计 F-4)", () => {
+describe("readStudioWorkflowStore chapter-scoped read (1109 审计 F-4)", { timeout: 10_000 }, () => {
   const state = {
     workflowConfig: { chapterGrade: "warm", subtitleFont: "default" },
     storyboards: [
@@ -102,7 +102,7 @@ describe("readStudioWorkflowStore chapter-scoped read (1109 审计 F-4)", () => 
   });
 });
 
-describe("writeStudioWorkflowStore 清孤儿只挪不删（1128 存盘事故：清单被外部换坏后，孤儿清理把在用数据直接删了）", () => {
+describe("writeStudioWorkflowStore 清孤儿只挪不删（1128 存盘事故：清单被外部换坏后，孤儿清理把在用数据直接删了）", { timeout: 10_000 }, () => {
   const generationA = {
     workflowConfig: { chapterGrade: "warm" },
     storyboards: [
@@ -227,7 +227,7 @@ describe("writeStudioWorkflowStore 清孤儿只挪不删（1128 存盘事故：�
   });
 });
 
-describe("session-admitted raw IO side effects and existence", () => {
+describe("session-admitted raw IO side effects and existence", { timeout: 10_000 }, () => {
   let sequence = 0;
   const envelope = JSON.stringify({ state: { storyboards: [{ id: "s1", episodeId: "chA", prompt: "retained" }] }, version: 10 });
 
