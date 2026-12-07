@@ -5,16 +5,12 @@
 
 import type { CSSProperties } from "react";
 import { Toaster as Sonner } from "sonner";
-import { useThemeStore } from "@/stores/app/theme-store";
 
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
-const Toaster = ({ ...props }: ToasterProps) => {
-  const theme = useThemeStore((state) => state.theme);
-
+const Toaster = (props: ToasterProps) => {
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
       className="toaster group"
       position="top-center"
       offset={20}

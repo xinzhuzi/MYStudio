@@ -27,8 +27,8 @@ const dropdownMenuItemVariants = cva(
   {
     variants: {
       variant: {
-        default: "focus:bg-[hsl(var(--accent))] focus:text-accent-foreground focus:opacity-100 data-[highlighted]:bg-[hsl(var(--accent))] data-[highlighted]:text-accent-foreground data-[highlighted]:opacity-100",
-        destructive: "text-destructive focus:text-destructive/80",
+        default: "radix-menu-highlight",
+        destructive: "radix-menu-highlight radix-menu-highlight-destructive text-destructive",
       },
     },
     defaultVariants: {
@@ -48,7 +48,6 @@ const DropdownMenuSubTrigger = React.forwardRef<
     ref={ref}
     className={cn(
       dropdownMenuItemVariants({ variant }),
-      "data-[state=open]:bg-[hsl(var(--accent))] data-[state=open]:text-accent-foreground data-[state=open]:opacity-100",
       inset && "pl-8",
       className
     )}
@@ -85,9 +84,12 @@ const DropdownMenuContent = React.forwardRef<
     <DropdownMenuPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
-      onCloseAutoFocus={(e) => {
-        e.stopPropagation();
-        e.preventDefault();
+      onCloseAutoFocus={(event) => {
+        const focused = document.activeElement;
+        if (focused && focused !== document.body &&
+            !(event.currentTarget instanceof Node && event.currentTarget.contains(focused))) {
+          event.preventDefault();
+        }
       }}
       className={cn(
         "z-[300] min-w-32 overflow-hidden rounded-md border p-1 bg-[hsl(var(--popover))] text-popover-foreground shadow-md",

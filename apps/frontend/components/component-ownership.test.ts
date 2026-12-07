@@ -93,6 +93,7 @@ describe("component ownership", () => {
   it("keeps canonical ui implementations free of store imports", () => {
     const violations = readTypeScriptSources(uiRoot)
       .filter(([fileName]) => !compatibilityFacades.has(fileName))
+      .filter(([fileName]) => !/\.test\.tsx?$/.test(fileName))
       .filter(([, source]) => storeImportPattern.test(source))
       .map(([fileName]) => fileName);
 
