@@ -27,6 +27,7 @@ import {
   runDerivedAssetChain,
   useDerivedChainStore,
 } from "./derived-asset-chain";
+import { chapterAssetLedgerKey, runChapterScriptAssetGeneration, useScriptAssetBatchStore } from "./script-asset-batch";
 
 vi.mock("sonner", () => ({
   toast: {
@@ -69,6 +70,7 @@ vi.mock("@/lib/diagnostics/logger", () => ({
 
 const CHAPTER_ID = "chapter-001";
 const PROJECT_ID = "proj-1";
+const LEDGER_KEY = chapterAssetLedgerKey(PROJECT_ID, CHAPTER_ID);
 const PARENT_IMAGE = "project-file://proj-1/workflow-images/assets/character/char-parent-1.png";
 const PARENT_PROP_IMAGE = "project-file://proj-1/workflow-images/assets/prop/prop-parent-1.png";
 
@@ -241,6 +243,7 @@ function seedAll(options?: {
     chapterCapCny: options?.chapterCapCny ?? 10,
   });
   useDerivedChainStore.setState({ runsByChapter: {} });
+  useScriptAssetBatchStore.setState({ runsByChapter: {} });
 }
 
 function runChain() {
@@ -364,7 +367,7 @@ describe("衍生链闭环:全链", () => {
     );
     expect(derivedWithParentRef.length).toBeGreaterThanOrEqual(1);
     // 报表落 zustand 批次态(终态 done)
-    const run = useDerivedChainStore.getState().runsByChapter[CHAPTER_ID];
+    const run = useDerivedChainStore.getState().runsByChapter[LEDGER_KEY];
     expect(run?.status).toBe("done");
     expect(run?.report?.parentGeneratedCount).toBe(1);
   });
@@ -408,7 +411,7 @@ describe("衍生链闭环:全链", () => {
     expect(parentFailedRow?.errorReason).toContain("父资产图生成失败");
     // 其余(npc/断剑)不受阻,链收终态
     expect(report?.successCount).toBe(2);
-    expect(useDerivedChainStore.getState().runsByChapter[CHAPTER_ID]?.status).toBe("done");
+    expect(useDerivedChainStore.getState().runsByChapter[LEDGER_KEY]?.status).toBe("done");
   });
 
   it("未匹配父资产:进例外清单(unmatched),零任务派发", async () => {
@@ -482,6 +485,34 @@ describe("衍生链闭环:全链", () => {
     expect(aiManager.image).toHaveBeenCalledTimes(2);
   });
 
+  it("does not debit another project's batch spend against a derived run for the same chapter ID", async () => {
+    const copyProjectId = "proj-copy";
+    seedAll({
+      providers: [FANREN_PROVIDER],
+      bindings: {
+        character_generation: ["fanren:gpt-image-2"],
+        prop_generation: ["fanren:gpt-image-2"],
+      },
+      prices: { "fanren:gpt-image-2": 3 },
+      chapterCapCny: 3,
+      derivedPlan: [DERIVED_PLAN[0]],
+    });
+    const original = await runChapterScriptAssetGeneration({
+      chapterId: CHAPTER_ID, projectId: PROJECT_ID, visualManualId: "ink",
+    });
+    expect(original).toMatchObject({ chapterId: CHAPTER_ID, spentCny: 3, successCount: 1 });
+
+    useCharacterLibraryStore.setState({
+      characters: [{ ...CHAR_NPC_PARENT, projectId: copyProjectId }],
+    });
+    useStudioStore.setState({ mediaTasks: [] });
+    const copy = await runDerivedAssetChain({
+      chapterId: CHAPTER_ID, projectId: copyProjectId, visualManualId: "ink",
+    });
+    expect(copy).toMatchObject({ chapterId: CHAPTER_ID, spentCny: 3, successCount: 1 });
+    expect(useScriptAssetBatchStore.getState().runsByChapter[LEDGER_KEY]?.report).toBe(original);
+  });
+
   it("无视觉手册:落地完成后明示不生成(禁静默半跑)", async () => {
     const report = await runDerivedAssetChain({
       chapterId: CHAPTER_ID,
@@ -510,7 +541,7 @@ describe("衍生链闭环:全链", () => {
     const firstRun = runChain();
     await vi.waitFor(() => {
       expect(
-        useDerivedChainStore.getState().runsByChapter[CHAPTER_ID]?.status,
+        useDerivedChainStore.getState().runsByChapter[LEDGER_KEY]?.status,
       ).toBe("running");
     });
 
@@ -547,7 +578,7 @@ describe("例外清单统一重试", () => {
       visualManualId: "ink",
     });
 
-    const report = useDerivedChainStore.getState().runsByChapter[CHAPTER_ID]?.report;
+    const report = useDerivedChainStore.getState().runsByChapter[LEDGER_KEY]?.report;
     expect(report?.failedCount).toBe(0);
     expect(report?.successCount).toBe(3);
     const row = report?.rows.find((item) => item.key === "derived:青盐帮众:雨夜斗笠");

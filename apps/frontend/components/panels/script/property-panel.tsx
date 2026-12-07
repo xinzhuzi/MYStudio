@@ -78,11 +78,6 @@ interface PropertyPanelProps {
   onDeleteCharacter?: (id: string) => void;
   onDeleteScene?: (id: string) => void;
   onDeleteShot?: (id: string) => void;
-  // 角色阶段分析
-  onAnalyzeCharacterStages?: () => void;
-  stageAnalysisStatus?: 'idle' | 'analyzing' | 'completed' | 'error';
-  suggestMultiStage?: boolean;
-  multiStageHints?: string[];
 }
 
 export function PropertyPanel({
@@ -106,10 +101,6 @@ export function PropertyPanel({
   onDeleteCharacter,
   onDeleteScene,
   onDeleteShot,
- 
- 
- 
- 
 }: PropertyPanelProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -349,15 +340,15 @@ export function PropertyPanel({
               <StatusBadge status={character.status} />
             </div>
             {!isEditing ? (
-              <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={startEditing}>
+              <Button type="button" aria-label="编辑角色" variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={startEditing}>
                 <Pencil className="h-3 w-3" />
               </Button>
             ) : (
               <div className="flex gap-1">
-                <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={handleSave}>
+                <Button type="button" aria-label="保存角色" variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={handleSave}>
                   <Save className="h-3 w-3" />
                 </Button>
-                <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setIsEditing(false)}>
+                <Button type="button" aria-label="取消编辑角色" variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setIsEditing(false)}>
                   <X className="h-3 w-3" />
                 </Button>
               </div>

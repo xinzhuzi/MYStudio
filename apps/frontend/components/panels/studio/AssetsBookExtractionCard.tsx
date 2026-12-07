@@ -20,7 +20,7 @@
  * 失败清单点击 switchChapter 跳章(R3);运行中联动禁用单章提取按钮见
  * AssetsBatchCard(AC4,D12「仅锁提取相关按钮」)。
  */
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { create } from "zustand";
 import {
   BookText,
@@ -199,6 +199,8 @@ function deriveBookExtractionPatch(
 const BOOK_REFRESH_INTERVAL_MS = 2000;
 
 export interface AssetsBookExtractionState {
+  projectId?: string;
+  runnerActive: boolean;
   status: BookExtractionStatus;
   runId: string | null;
   model: string | null;
@@ -209,7 +211,7 @@ export interface AssetsBookExtractionState {
   failures: BookExtractionFailure[];
   lastError: string | null;
   /** 读台账+在飞标记 → 同步面板状态(桥/项目缺失时静默保持现状)。 */
-  refresh: (projectId?: string) => Promise<void>;
+  refresh: (projectId?: string, isCurrent?: () => boolean) => Promise<void>;
   /** 开始/继续/仅重跑失败/强制重提 的统一发车口(retryFailed/forceNew 区分)。 */
   start: (input: {
     projectId: string;
@@ -217,12 +219,13 @@ export interface AssetsBookExtractionState {
     range: [number, number];
     forceNew?: boolean;
     retryFailed?: boolean;
+    isCurrent?: () => boolean;
   }) => Promise<void>;
   /** 暂停当前 run(当前章完成后停;D14)。 */
   pause: () => void;
 }
 
-export const useAssetsBookExtractionStore = create<AssetsBookExtractionState>()((set, get) => ({
+const initialBookExtraction = {
   status: "idle",
   runId: null,
   model: null,
@@ -232,13 +235,33 @@ export const useAssetsBookExtractionStore = create<AssetsBookExtractionState>()(
   etaMs: null,
   failures: [],
   lastError: null,
+} satisfies Partial<AssetsBookExtractionState>;
 
-  refresh: async (projectId) => {
+let projectGeneration = 0;
+let readGeneration = 0;
+let appliedRead = 0;
+let runningProjectId: string | undefined;
+
+export const useAssetsBookExtractionStore = create<AssetsBookExtractionState>()((set, get) => ({
+  ...initialBookExtraction,
+  projectId: undefined,
+  runnerActive: false,
+
+  refresh: async (projectId, isCurrent = () => true) => {
+    if (!isCurrent()) return;
+    if (get().projectId !== projectId) {
+      projectGeneration += 1;
+      set(get().projectId ? { ...initialBookExtraction, projectId } : { projectId });
+    }
     const bridge = getProjectFilesBridge();
     if (!projectId || !bridge) return;
+    const project = projectGeneration;
+    const request = ++readGeneration;
     try {
       const ledger = await readLedger(createElectronLedgerStorage(projectId, bridge));
-      const inFlight = isEntityExtractionInFlight();
+      if (project !== projectGeneration || request < appliedRead || !isCurrent()) return;
+      appliedRead = request;
+      const inFlight = runningProjectId === projectId && isEntityExtractionInFlight();
       // D25 重启收口:不在飞时 running/quota_wait 一律视作 paused(resumeAt 保留展示)
       const normalized = ledger && !inFlight ? normalizeLedgerForStartup(ledger) : ledger;
       set(deriveBookExtractionPatch(normalized, inFlight));
@@ -248,7 +271,12 @@ export const useAssetsBookExtractionStore = create<AssetsBookExtractionState>()(
   },
 
   start: async (input) => {
-    if (isEntityExtractionInFlight()) {
+    if (input.isCurrent && !input.isCurrent()) return;
+    if (get().projectId !== input.projectId) {
+      projectGeneration += 1;
+      set({ ...initialBookExtraction, projectId: input.projectId });
+    }
+    if (get().runnerActive || isEntityExtractionInFlight()) {
       set({ lastError: "全书提取已在运行中(单例防重入;主跑与旁路互斥)" });
       return;
     }
@@ -262,13 +290,19 @@ export const useAssetsBookExtractionStore = create<AssetsBookExtractionState>()(
       set({ lastError: errorText(error) });
       return;
     }
-    set({ status: "running", range: input.range, lastError: null });
+    const project = projectGeneration;
+    const isCurrent = () => project === projectGeneration && (input.isCurrent?.() ?? true);
+    appliedRead = ++readGeneration;
+    runningProjectId = input.projectId;
+    set({ status: "running", range: input.range, lastError: null, runnerActive: true });
     try {
       const summary = await runEntityExtraction(deps, {
         range: input.range,
         ...(input.forceNew ? { forceNew: true } : {}),
         ...(input.retryFailed ? { retryFailed: true } : {}),
       });
+      if (!isCurrent()) return;
+      appliedRead = ++readGeneration;
       // D26 漂移挂起:runner 以 paused+drift 返回,向用户点明换模型事实
       set(
         summary.drift
@@ -281,12 +315,16 @@ export const useAssetsBookExtractionStore = create<AssetsBookExtractionState>()(
           : { runId: summary.runId, status: summary.status, counts: summary.counts },
       );
     } catch (error) {
-      set({ lastError: errorText(error) });
+      if (isCurrent()) set({ status: "idle", lastError: errorText(error) });
+    } finally {
+      runningProjectId = undefined;
+      set({ runnerActive: false });
+      if (isCurrent()) await get().refresh(input.projectId, isCurrent);
     }
-    await get().refresh(input.projectId);
   },
 
   pause: () => {
+    if (runningProjectId && runningProjectId !== get().projectId) return;
     if (!pauseEntityExtraction()) {
       set({ lastError: "没有正在运行的全书提取,无需暂停" });
     }
@@ -328,13 +366,14 @@ function AssetsBookExtractionPanel({ totalChapters }: { totalChapters: number })
   const activeRange: [number, number] | null =
     range ?? (draftRangeValid ? [startNum, endNum] : null);
 
+  const isCurrent = () => useProjectStore.getState().activeProjectId === projectId;
   const launch = (options: { forceNew?: boolean; retryFailed?: boolean } = {}) => {
     if (!projectId || !draftRangeValid) return;
-    void start({ projectId, projectName, range: [startNum, endNum], ...options });
+    void start({ projectId, projectName, range: [startNum, endNum], isCurrent, ...options });
   };
   const relaunch = (options: { forceNew?: boolean; retryFailed?: boolean } = {}) => {
     if (!projectId || !activeRange) return;
-    void start({ projectId, projectName, range: activeRange, ...options });
+    void start({ projectId, projectName, range: activeRange, isCurrent, ...options });
   };
 
   const modelLabel = ledgerModel ?? resolveEntityExtractionModel();
@@ -488,12 +527,17 @@ export function AssetsBookExtractionCard({ totalChapters }: { totalChapters: num
 
   // 轮询订阅:挂载即读一次(App 重启后恢复暂停视图),运行期每 2s 刷——
   // 挂入口组件,弹窗关闭时面板数据仍实时
-  useEffect(() => {
-    void refresh(projectId ?? undefined);
+  useLayoutEffect(() => {
+    let current = true;
+    const isCurrent = () => current && useProjectStore.getState().activeProjectId === projectId;
+    void refresh(projectId ?? undefined, isCurrent);
     const timer = window.setInterval(() => {
-      void refresh(projectId ?? undefined);
+      void refresh(projectId ?? undefined, isCurrent);
     }, BOOK_REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+    };
   }, [projectId, refresh]);
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -513,7 +557,7 @@ export function AssetsBookExtractionCard({ totalChapters }: { totalChapters: num
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[680px]">
-        <DialogHeader>
+        <DialogHeader className="pr-12">
           <DialogTitle className="flex items-center gap-2">
             <BookText className="h-4 w-4 text-primary" />
             全书提取
@@ -522,7 +566,7 @@ export function AssetsBookExtractionCard({ totalChapters }: { totalChapters: num
             逐章提取角色/场景/道具并入三库,断点续跑
           </DialogDescription>
         </DialogHeader>
-        <AssetsBookExtractionPanel totalChapters={totalChapters} />
+        <AssetsBookExtractionPanel key={projectId} totalChapters={totalChapters} />
       </DialogContent>
     </Dialog>
   );

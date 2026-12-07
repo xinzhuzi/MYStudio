@@ -17,7 +17,8 @@
  * (弹窗自愈补检;测试桩注入)。宿主无视频能力(VisualContinuityReviewPanel
  * 的 videoCandidates prop 缺省)由面板层不挂本区——测试桩零波及。
  */
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { runH3VideoCandidateMachineCheck } from "@/lib/comfyui/h3/h3-video-machine-check";
 import type { StoryboardItem, VideoCandidate } from "@/types/studio";
@@ -63,6 +64,14 @@ export function VideoPendingReviewSection({
   onAutoMachineCheck,
 }: VideoPendingReviewSectionProps) {
   const [openCandidateId, setOpenCandidateId] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const restoring = useRef<{ id: string } | null>(null);
+  const chapterId = storyboards[0]?.episodeId;
+  useLayoutEffect(() => {
+    setOpenCandidateId(null);
+    setRestoringId(null);
+    return () => { restoring.current = null; };
+  }, [projectId, chapterId]);
   const autoMachineCheck = onAutoMachineCheck
     ?? ((candidateId: string) => runH3VideoCandidateMachineCheck(candidateId));
 
@@ -143,7 +152,23 @@ export function VideoPendingReviewSection({
                   size="sm"
                   variant="outline"
                   data-testid={`video-restore-${candidate.id}`}
-                  onClick={() => void onRestoreVideo(candidate.meta?.storyboardId as string, candidate.id)}
+                  disabled={restoringId !== null}
+                  onClick={async () => {
+                    if (restoring.current) return;
+                    const request = { id: candidate.id };
+                    restoring.current = request;
+                    setRestoringId(request.id);
+                    try {
+                      await onRestoreVideo(candidate.meta?.storyboardId as string, candidate.id);
+                    } catch (error) {
+                      if (restoring.current === request) toast.error(error instanceof Error ? error.message : "回退视频失败");
+                    } finally {
+                      if (restoring.current === request) {
+                        restoring.current = null;
+                        setRestoringId(null);
+                      }
+                    }
+                  }}
                 >
                   回退为在役
                 </Button>

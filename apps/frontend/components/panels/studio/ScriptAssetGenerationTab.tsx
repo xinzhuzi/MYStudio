@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -39,8 +39,11 @@ import {
 import {
   assetRowsFromBatch,
   formatDurationMs,
+  chapterAssetLedgerKey,
+  isChapterAssetLedgerBusy,
   retryScriptAssetBatchRow,
   runChapterScriptAssetGeneration,
+  useChapterAssetLedgerBusy,
   useScriptAssetBatchStore,
   type ScriptAssetBatchRowOutcome,
 } from "./script-asset-batch";
@@ -65,6 +68,10 @@ import type { StudioAssetSummary } from "@/types/studio-assets";
 export const EXTRACTION_STALE_HINT =
   "剧本在提取后已更新：本次将按旧提取集生成，建议先在本页点「重新提取资产」";
 
+const FULL_ASSET_RUN = Symbol();
+type AssetRunTarget = string | null | typeof FULL_ASSET_RUN;
+type AssetRun = { lane: "batch" | "derived"; target: AssetRunTarget };
+
 export function ScriptAssetGenerationTab({
   title = "资产生成",
   description = "承接本阶段已提取的角色、场景、道具，推进提示词、图片资产、衍生资产和角色参考音频。",
@@ -83,6 +90,11 @@ export function ScriptAssetGenerationTab({
   const [activeType, setActiveType] = useState<AssetGenerationType>("character");
   const [storedAssetOverrides, setStoredAssetOverrides] = useState<Record<string, StudioAssetSummary>>({});
   const [isRefreshingMatches, setIsRefreshingMatches] = useState(false);
+  const matchRequest = useRef(0);
+  const initialMatchDoneRef = useRef<string | null>(null);
+  const retryScope = useRef<symbol | null>(null);
+  const assetRuns = useRef(new Map<string, AssetRun>());
+  const [pendingRuns, setPendingRuns] = useState<ReadonlyMap<string, AssetRun>>(() => new Map());
   const {
     activeProjectId,
     currentRows,
@@ -91,6 +103,16 @@ export function ScriptAssetGenerationTab({
     stats,
     visualManualId,
   } = useScriptAssetGenerationData(activeType);
+  useLayoutEffect(() => {
+    retryScope.current = Symbol();
+    initialMatchDoneRef.current = null;
+    setStoredAssetOverrides({});
+    setIsRefreshingMatches(false);
+    return () => {
+      matchRequest.current += 1;
+      retryScope.current = null;
+    };
+  }, [activeProjectId, productionEpisodeId]);
   const currentRowsWithStoredAssets = useMemo(
     () =>
       currentRows.map((row) => {
@@ -197,14 +219,34 @@ export function ScriptAssetGenerationTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [chapterBatch, activeProjectId, rows],
   );
-  const batchRun = useScriptAssetBatchStore(
-    (state) => state.runsByChapter[productionEpisodeId],
-  );
+  const ledgerKey = chapterAssetLedgerKey(activeProjectId, productionEpisodeId);
+  const batchRun = useScriptAssetBatchStore((state) => state.runsByChapter[ledgerKey]);
   const clearBatchRun = useScriptAssetBatchStore((state) => state.clearRun);
   const batchRunning = batchRun?.status === "running";
-  const [retryingTargetId, setRetryingTargetId] = useState<string | null>(null);
+  const pendingRun = pendingRuns.get(ledgerKey);
+  const pendingBatch = pendingRun?.lane === "batch" ? pendingRun.target : undefined;
+  const pendingDerived = pendingRun?.lane === "derived" ? pendingRun.target : undefined;
+  const ledgerLent = useChapterAssetLedgerBusy(ledgerKey);
+  const isLedgerBusy = () => assetRuns.current.has(ledgerKey) || isChapterAssetLedgerBusy(ledgerKey);
 
-  const handleRunChapterAssets = useCallback(async () => {
+  const runAssetLane = async (lane: AssetRun["lane"], target: AssetRunTarget, run: () => Promise<unknown>) => {
+    if (!retryScope.current || isLedgerBusy() || useStudioStore.getState().chapterSwitchLoading) return;
+    const origin = retryScope.current;
+    assetRuns.current.set(ledgerKey, { lane, target });
+    setPendingRuns(new Map(assetRuns.current));
+    try {
+      await run();
+    } catch (error) {
+      if (retryScope.current === origin) {
+        toast.error(error instanceof Error ? error.message : target === FULL_ASSET_RUN ? "资产生成失败" : "资产重试失败");
+      }
+    } finally {
+      assetRuns.current.delete(ledgerKey);
+      if (retryScope.current) setPendingRuns(new Map(assetRuns.current));
+    }
+  };
+
+  const handleRunChapterAssets = () => runAssetLane("batch", FULL_ASSET_RUN, async () => {
     if (extractionStale) {
       toast.warning(EXTRACTION_STALE_HINT);
     }
@@ -213,33 +255,23 @@ export function ScriptAssetGenerationTab({
       projectId: activeProjectId,
       visualManualId,
     });
-  }, [activeProjectId, productionEpisodeId, visualManualId, extractionStale]);
+  });
 
-  const handleRetryBatchRow = useCallback(
-    async (row: ScriptAssetBatchRowOutcome) => {
-      // G34:失败行重试与一键生成同款过期守卫(提示后继续,不阻断)
-      if (extractionStale) {
-        toast.warning(EXTRACTION_STALE_HINT);
-      }
-      if (batchRunning) {
-        toast.info("本章一键生成进行中，等待批次结束后再重试单行");
-        return;
-      }
-      setRetryingTargetId(row.targetId);
-      try {
-        await retryScriptAssetBatchRow({
-          chapterId: productionEpisodeId,
-          projectId: activeProjectId,
-          visualManualId,
-          type: row.type,
-          name: row.name,
-        });
-      } finally {
-        setRetryingTargetId(null);
-      }
-    },
-    [activeProjectId, batchRunning, extractionStale, productionEpisodeId, visualManualId],
-  );
+  const handleRetryBatchRow = (row: ScriptAssetBatchRowOutcome) => runAssetLane("batch", row.targetId, async () => {
+    if (useScriptAssetBatchStore.getState().runsByChapter[ledgerKey]?.status === "running") {
+      toast.info("本章一键生成进行中，等待批次结束后再重试单行");
+      return;
+    }
+    // G34:失败行重试与一键生成同款过期守卫(提示后继续,不阻断)
+    if (extractionStale) toast.warning(EXTRACTION_STALE_HINT);
+    await retryScriptAssetBatchRow({
+      chapterId: productionEpisodeId,
+      projectId: activeProjectId,
+      visualManualId,
+      type: row.type,
+      name: row.name,
+    });
+  });
 
   const actionableRows = useMemo(
     () =>
@@ -250,57 +282,43 @@ export function ScriptAssetGenerationTab({
   );
 
   // ── 衍生链闭环(批3):「落地衍生资产」全链状态 + 例外清单 ──────────────────
-  const derivedRun = useDerivedChainStore(
-    (state) => state.runsByChapter[productionEpisodeId],
-  );
+  const derivedRun = useDerivedChainStore((state) => state.runsByChapter[ledgerKey]);
   const clearDerivedRun = useDerivedChainStore((state) => state.clearRun);
   const derivedRunning = derivedRun?.status === "running";
-  const [retryingDerivedKey, setRetryingDerivedKey] = useState<string | null>(null);
-  const [retryingDerivedAll, setRetryingDerivedAll] = useState(false);
+  const generationBusy = ledgerLent || Boolean(pendingRun) || batchRunning || derivedRunning;
 
-  const handleRunDerivedChain = useCallback(async () => {
+  const handleRunDerivedChain = () => runAssetLane("derived", FULL_ASSET_RUN, async () => {
     await runDerivedAssetChain({
       chapterId: productionEpisodeId,
       projectId: activeProjectId,
       visualManualId,
     });
-  }, [activeProjectId, productionEpisodeId, visualManualId]);
+  });
 
-  const handleRetryDerivedRow = useCallback(
-    async (row: DerivedChainRowOutcome) => {
-      if (derivedRunning) {
-        toast.info("衍生链进行中，等待批次结束后再重试单条");
-        return;
-      }
-      setRetryingDerivedKey(row.key);
-      try {
-        await retryDerivedChainRow({
-          chapterId: productionEpisodeId,
-          projectId: activeProjectId,
-          visualManualId,
-          parentName: row.parentName,
-          state: row.state,
-        });
-      } finally {
-        setRetryingDerivedKey(null);
-      }
-    },
-    [activeProjectId, derivedRunning, productionEpisodeId, visualManualId],
-  );
+  const isDerivedRunning = () => useDerivedChainStore.getState().runsByChapter[ledgerKey]?.status === "running";
 
-  const handleRetryDerivedAll = useCallback(async () => {
-    if (derivedRunning) return;
-    setRetryingDerivedAll(true);
-    try {
-      await retryFailedDerivedChainEntries({
-        chapterId: productionEpisodeId,
-        projectId: activeProjectId,
-        visualManualId,
-      });
-    } finally {
-      setRetryingDerivedAll(false);
+  const handleRetryDerivedRow = (row: DerivedChainRowOutcome) => runAssetLane("derived", row.key, async () => {
+    if (isDerivedRunning()) {
+      toast.info("衍生链进行中，等待批次结束后再重试单条");
+      return;
     }
-  }, [activeProjectId, derivedRunning, productionEpisodeId, visualManualId]);
+    await retryDerivedChainRow({
+      chapterId: productionEpisodeId,
+      projectId: activeProjectId,
+      visualManualId,
+      parentName: row.parentName,
+      state: row.state,
+    });
+  });
+
+  const handleRetryDerivedAll = () => runAssetLane("derived", null, async () => {
+    if (isDerivedRunning()) return;
+    await retryFailedDerivedChainEntries({
+      chapterId: productionEpisodeId,
+      projectId: activeProjectId,
+      visualManualId,
+    });
+  });
 
   const derivedExceptionRows = useMemo(
     () =>
@@ -321,6 +339,7 @@ export function ScriptAssetGenerationTab({
       if (!options?.silent) toast.error("当前环境不支持资产库匹配");
       return;
     }
+    const request = ++matchRequest.current;
     setIsRefreshingMatches(true);
     try {
       const nextOverrides: Record<string, StudioAssetSummary> = {};
@@ -332,6 +351,7 @@ export function ScriptAssetGenerationTab({
           type: toRuntimeAssetType(type.key),
           names: typeRows.map((row) => row.name),
         });
+        if (request !== matchRequest.current) return;
         let matched = 0;
         for (const result of results) {
           if (!result.asset) continue;
@@ -347,26 +367,28 @@ export function ScriptAssetGenerationTab({
       // 遵守「渲染提取视图不初始化独立资产库」契约)
       if (!options?.silent) eventBus.emit("asset:rematch");
     } catch (error) {
-      if (!options?.silent) toast.error(error instanceof Error ? error.message : "重新识别失败");
+      if (request === matchRequest.current && !options?.silent) {
+        toast.error(error instanceof Error ? error.message : "重新识别失败");
+      }
     } finally {
-      setIsRefreshingMatches(false);
+      if (request === matchRequest.current) setIsRefreshingMatches(false);
     }
   };
 
   // 进入页面时静默重跑一次匹配:让「资产库已存在/放入资产库」状态跨页面切换保持正确,
   // 而不是只靠手动点「重新识别」(本地 overrides 不持久,切走再回来必须重算)。
   // 按章键控(10-19-asset-stage-chapter-select):门 key=productionEpisodeId(=资产页
-  // 选择器选中章),每章首次有行时静默 batchMatch 一次;切到新章后自动重匹配,切回
-  // 旧章不重跑(保持旧行为)。静默轮只查库不动资产库,不违「渲染提取视图不初始化
+  // 选择器选中章),当前项目和章节首次有行时静默 batchMatch 一次。静默轮只查库不动资产库,
+  // 不违「渲染提取视图不初始化
   // 独立资产库」契约。
   const hasAnyRows = rows.character.length + rows.scene.length + rows.prop.length > 0;
-  const initialMatchDoneRef = useRef<string | null>(null);
   useEffect(() => {
-    if (initialMatchDoneRef.current === productionEpisodeId || !hasAnyRows) return;
-    initialMatchDoneRef.current = productionEpisodeId;
+    const matchScope = JSON.stringify([activeProjectId, productionEpisodeId]);
+    if (initialMatchDoneRef.current === matchScope || !hasAnyRows) return;
+    initialMatchDoneRef.current = matchScope;
     void handleRefreshAssetMatches({ silent: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasAnyRows, productionEpisodeId]);
+  }, [activeProjectId, hasAnyRows, productionEpisodeId]);
 
   // 1120 详情独立页:本 Tab 行点击改跨 tab 下钻(详情页住资产 tab);「关闭详情时
   // 静默重跑匹配」由本 Tab 订阅 detail-view store 的 closedAt 承接——closedAt 变化
@@ -415,10 +437,10 @@ export function ScriptAssetGenerationTab({
             <Button
               size="sm"
               variant="paid"
-              disabled={chapterRows.length === 0 || batchRunning || chapterSwitchLoading}
+              disabled={chapterRows.length === 0 || generationBusy || chapterSwitchLoading}
               onClick={() => void handleRunChapterAssets()}
             >
-              {batchRunning ? (
+              {batchRunning || pendingBatch === FULL_ASSET_RUN ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Zap className="h-4 w-4" />
@@ -439,10 +461,10 @@ export function ScriptAssetGenerationTab({
             <Button
               size="sm"
               variant="secondary"
-              disabled={scriptPlanCount === 0 || derivedRunning || chapterSwitchLoading}
+              disabled={scriptPlanCount === 0 || generationBusy || chapterSwitchLoading}
               onClick={() => void handleRunDerivedChain()}
             >
-              {derivedRunning ? (
+              {derivedRunning || pendingDerived === FULL_ASSET_RUN ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <Boxes className="h-4 w-4" />
@@ -498,7 +520,8 @@ export function ScriptAssetGenerationTab({
                 variant="ghost"
                 className="h-6 w-6 text-muted-foreground"
                 aria-label="关闭本章生成报表"
-                onClick={() => clearBatchRun(productionEpisodeId)}
+                disabled={generationBusy}
+                onClick={() => { if (!isLedgerBusy()) clearBatchRun(ledgerKey); }}
               >
                 <X className="h-3.5 w-3.5" />
               </Button>
@@ -523,10 +546,10 @@ export function ScriptAssetGenerationTab({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={retryingTargetId === row.targetId || chapterSwitchLoading}
+                    disabled={generationBusy || chapterSwitchLoading}
                     onClick={() => void handleRetryBatchRow(row)}
                   >
-                    {retryingTargetId === row.targetId ? (
+                    {pendingBatch === row.targetId ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <RotateCw className="h-3.5 w-3.5" />
@@ -582,10 +605,10 @@ export function ScriptAssetGenerationTab({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={retryingDerivedAll || chapterSwitchLoading}
+                    disabled={generationBusy || chapterSwitchLoading}
                     onClick={() => void handleRetryDerivedAll()}
                   >
-                    {retryingDerivedAll ? (
+                    {pendingDerived === null ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <RotateCw className="h-3.5 w-3.5" />
@@ -599,7 +622,8 @@ export function ScriptAssetGenerationTab({
                   variant="ghost"
                   className="h-6 w-6 text-muted-foreground"
                   aria-label="关闭衍生链报表"
-                  onClick={() => clearDerivedRun(productionEpisodeId)}
+                  disabled={generationBusy}
+                  onClick={() => { if (!isLedgerBusy()) clearDerivedRun(ledgerKey); }}
                 >
                   <X className="h-3.5 w-3.5" />
                 </Button>
@@ -626,10 +650,10 @@ export function ScriptAssetGenerationTab({
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={retryingDerivedKey === row.key || retryingDerivedAll || chapterSwitchLoading}
+                      disabled={generationBusy || chapterSwitchLoading}
                       onClick={() => void handleRetryDerivedRow(row)}
                     >
-                      {retryingDerivedKey === row.key ? (
+                      {pendingDerived === row.key ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
                         <RotateCw className="h-3.5 w-3.5" />
@@ -644,7 +668,8 @@ export function ScriptAssetGenerationTab({
         </div>
       ) : null}
 
-      <div className="flex items-center gap-1 border-b border-border/70 bg-panel px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-panel px-3 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
         {ASSET_TYPES.map(({ key, label, Icon }) => (
           <button
             key={key}
@@ -663,7 +688,8 @@ export function ScriptAssetGenerationTab({
             </span>
           </button>
         ))}
-        <div className="flex-1" />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
         {activeType === "character" && mergedVoiceStats.total > 0 ? (
           <span className="text-xs text-primary">
             参考音频 {mergedVoiceStats.assigned}/{mergedVoiceStats.total}
@@ -685,6 +711,7 @@ export function ScriptAssetGenerationTab({
             自动分配音频
           </Button>
         ) : null}
+        </div>
       </div>
 
       <div className="max-h-[560px] min-h-0 overflow-auto p-4">

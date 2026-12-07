@@ -175,9 +175,9 @@ export function ScriptView() {
   // 大纲生成状态
   
   // 角色阶段分析状态
-  const [stageAnalysisStatus, setStageAnalysisStatus] = useState<'idle' | 'analyzing' | 'completed' | 'error'>('idle');
-  const [multiStageHints, setMultiStageHints] = useState<string[]>([]);
-  const [suggestMultiStage, setSuggestMultiStage] = useState(false);
+  const [, setStageAnalysisStatus] = useState<'idle' | 'analyzing' | 'completed' | 'error'>('idle');
+  const [, setMultiStageHints] = useState<string[]>([]);
+  const [, setSuggestMultiStage] = useState(false);
   
   // 角色校准状态
   const characterCalibrationStatus = calibrationState?.characterCalibrationStatus || 'idle';
@@ -418,7 +418,6 @@ export function ScriptView() {
   });
 
   const {
-    handleAnalyzeCharacterStages,
     handleConfirmCalibration,
     handleCancelCalibration,
     handleCalibrationStrictnessChange,
@@ -615,6 +614,7 @@ export function ScriptView() {
         {/* 中间栏：层级结构 */}
         <ResizablePanel defaultSize={40} minSize={25}>
           <EpisodeTree
+            key={projectId}
             scriptData={scriptData}
             shots={shots}
             shotStatus={scriptProject?.shotStatus}
@@ -695,11 +695,6 @@ export function ScriptView() {
             onDeleteCharacter={handleDeleteCharacter}
             onDeleteScene={handleDeleteScene}
             onDeleteShot={handleDeleteShot}
-            // 角色阶段分析
-            onAnalyzeCharacterStages={handleAnalyzeCharacterStages}
-            stageAnalysisStatus={stageAnalysisStatus}
-            suggestMultiStage={suggestMultiStage}
-            multiStageHints={multiStageHints}
           />
         </ResizablePanel>
       </ResizablePanelGroup>

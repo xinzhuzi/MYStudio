@@ -4,6 +4,7 @@
 
 import { MdPreview } from "md-editor-rt";
 import "md-editor-rt/lib/style.css";
+import { useThemeStore } from "@/stores/app/theme-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { buildStudioFlowData } from "@/lib/studio/studio-flow-data";
 
@@ -13,6 +14,7 @@ import { buildStudioFlowData } from "@/lib/studio/studio-flow-data";
  */
 export function DirectorPlanSection() {
   const state = useStudioStore();
+  const theme = useThemeStore((state) => state.theme);
   const flowData = buildStudioFlowData({
     agentWorkData: state.agentWorkData,
     entityExtractions: state.entityExtractions,
@@ -34,7 +36,7 @@ export function DirectorPlanSection() {
       <div className="max-h-[600px] overflow-y-auto p-4">
         <MdPreview
           modelValue={markdown}
-          theme="dark"
+          theme={theme}
           previewTheme="github"
           codeTheme="github"
           className="md-editor-preview-transparent bg-transparent! text-foreground"

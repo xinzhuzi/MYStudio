@@ -45,7 +45,7 @@ import { runScriptAssetMediaTask } from "./script-asset-media-task";
 import { ensureLocalAssetForRow } from "./useScriptAssetGenerationActions";
 import { collectDerivedAssetGenerationTasks } from "./useProductionPlanningActions";
 import { findPlanForEpisode, getRowImage, type AssetRow } from "./script-asset-generation-model";
-import { useScriptAssetBatchStore } from "./script-asset-batch";
+import { chapterAssetLedgerKey, isChapterAssetLedgerBusy, useScriptAssetBatchStore, withChapterAssetLedger, type ChapterAssetLedgerKey } from "./script-asset-batch";
 
 /** 衍生图未落盘的固定台账文案(断言哨兵,例外清单分诊锚)。 */
 export const DERIVED_ASSET_ASSERTION_FAILURE = "assertion:衍生图未落盘";
@@ -167,65 +167,65 @@ export interface DerivedChainRunView {
 }
 
 interface DerivedChainState {
-  runsByChapter: Record<string, DerivedChainRunView>;
-  startRun: (chapterId: string, total: number) => void;
-  updateProgress: (chapterId: string, done: number, total: number, currentName: string) => void;
-  finishRun: (chapterId: string, report: DerivedChainReport) => void;
-  patchReportRow: (chapterId: string, row: DerivedChainRowOutcome) => void;
-  clearRun: (chapterId: string) => void;
+  runsByChapter: Partial<Record<ChapterAssetLedgerKey, DerivedChainRunView>>;
+  startRun: (key: ChapterAssetLedgerKey, chapterId: string, total: number) => void;
+  updateProgress: (key: ChapterAssetLedgerKey, done: number, total: number, currentName: string) => void;
+  finishRun: (key: ChapterAssetLedgerKey, report: DerivedChainReport) => void;
+  patchReportRow: (key: ChapterAssetLedgerKey, row: DerivedChainRowOutcome) => void;
+  clearRun: (key: ChapterAssetLedgerKey) => void;
 }
 
 export const useDerivedChainStore = create<DerivedChainState>()((set) => ({
   runsByChapter: {},
-  startRun: (chapterId, total) =>
+  startRun: (key, chapterId, total) =>
     set((state) => ({
       runsByChapter: {
         ...state.runsByChapter,
-        [chapterId]: { chapterId, status: "running", progress: { done: 0, total, currentName: "" } },
+        [key]: { chapterId, status: "running", progress: { done: 0, total, currentName: "" } },
       },
     })),
-  updateProgress: (chapterId, done, total, currentName) =>
+  updateProgress: (key, done, total, currentName) =>
     set((state) => {
-      const run = state.runsByChapter[chapterId];
+      const run = state.runsByChapter[key];
       if (!run || run.status !== "running") return state;
       return {
         runsByChapter: {
           ...state.runsByChapter,
-          [chapterId]: { ...run, progress: { done, total, currentName } },
+          [key]: { ...run, progress: { done, total, currentName } },
         },
       };
     }),
-  finishRun: (chapterId, report) =>
-    set((state) => {
-      const run = state.runsByChapter[chapterId];
-      return {
-        runsByChapter: {
-          ...state.runsByChapter,
-          [chapterId]: {
-            ...(run ?? { chapterId, status: "running" as const, progress: { done: 0, total: 0, currentName: "" } }),
-            status: "done",
-            report,
-            progress: { done: report.total, total: report.total, currentName: "" },
-          },
+  finishRun: (key, report) =>
+    set((state) => ({
+      runsByChapter: {
+        ...state.runsByChapter,
+        [key]: {
+          chapterId: report.chapterId,
+          status: "done",
+          report,
+          progress: { done: report.total, total: report.total, currentName: "" },
         },
-      };
-    }),
-  patchReportRow: (chapterId, row) =>
+      },
+    })),
+  patchReportRow: (key, row) =>
     set((state) => {
-      const run = state.runsByChapter[chapterId];
+      const run = state.runsByChapter[key];
       if (!run?.report) return state;
       const rows = run.report.rows.map((item) => (item.key === row.key ? row : item));
       return {
         runsByChapter: {
           ...state.runsByChapter,
-          [chapterId]: { ...run, report: recountDerivedReport({ ...run.report, rows }) },
+          [key]: {
+            ...run,
+            report: recountDerivedReport({ ...run.report, rows, spentCny: run.report.spentCny + row.costCny }),
+          },
         },
       };
     }),
-  clearRun: (chapterId) =>
+  clearRun: (key) =>
     set((state) => {
-      if (!(chapterId in state.runsByChapter)) return state;
-      const { [chapterId]: _removed, ...rest } = state.runsByChapter;
+      if (isChapterAssetLedgerBusy(key) || !(key in state.runsByChapter)) return state;
+      const { [key]: _removed, ...rest } = state.runsByChapter;
       return { runsByChapter: rest };
     }),
 }));
@@ -236,7 +236,6 @@ function recountDerivedReport(report: DerivedChainReport): DerivedChainReport {
   let blockedCount = 0;
   let skippedCount = 0;
   let unmatchedCount = 0;
-  let spentCny = 0;
   let unpricedCount = 0;
   const channelCountMap = new Map<string, number>();
   for (const row of report.rows) {
@@ -246,7 +245,6 @@ function recountDerivedReport(report: DerivedChainReport): DerivedChainReport {
     else if (row.status === "unmatched") unmatchedCount += 1;
     else skippedCount += 1;
     if (row.status !== "unmatched" && row.status !== "blocked") {
-      spentCny += row.costCny;
       if (row.unpriced) unpricedCount += 1;
       if (row.channelLabel) {
         channelCountMap.set(row.channelLabel, (channelCountMap.get(row.channelLabel) ?? 0) + 1);
@@ -260,7 +258,6 @@ function recountDerivedReport(report: DerivedChainReport): DerivedChainReport {
     blockedCount,
     skippedCount,
     unmatchedCount,
-    spentCny,
     unpricedCount,
     channelCounts: [...channelCountMap.entries()].map(([label, count]) => ({ label, count })),
   };
@@ -419,16 +416,21 @@ interface ChainContext extends RunDerivedChainInput {
  * 或防重入命中返回 null(原因走 toast,可见不静默);报表与例外清单落
  * useDerivedChainStore,任务真身落 MediaGenerationTask 台账。
  */
-export async function runDerivedAssetChain(
+export function runDerivedAssetChain(
   input: RunDerivedChainInput,
 ): Promise<DerivedChainReport | null> {
+  const key = chapterAssetLedgerKey(input.projectId, input.chapterId);
+  return withChapterAssetLedger(key, () => generateDerivedAssetChain(input, key), null);
+}
+
+async function generateDerivedAssetChain(input: RunDerivedChainInput, key: ChapterAssetLedgerKey): Promise<DerivedChainReport | null> {
   const { chapterId, projectId } = input;
   if (!projectId) {
     toast.error("未选择项目，无法落地衍生资产");
     return null;
   }
   const chainStore = useDerivedChainStore.getState();
-  const running = chainStore.runsByChapter[chapterId];
+  const running = chainStore.runsByChapter[key];
   if (running?.status === "running") {
     toast.info(
       `衍生链闭环进行中(${running.progress.done}/${running.progress.total}),已并入在途批次`,
@@ -510,10 +512,11 @@ export async function runDerivedAssetChain(
 
   const costState = useScriptAssetCostStore.getState();
   const capCny = costState.chapterCapCny;
-  // 章预算共享(G7):批2 一键生成已累计的口径并入基线(同一章同一上限)
+  // Account for earlier attempts in both reports before sending new work.
   const batchSpentBase =
-    useScriptAssetBatchStore.getState().runsByChapter[chapterId]?.report?.spentCny ?? 0;
-  let spentCny = batchSpentBase;
+    useScriptAssetBatchStore.getState().runsByChapter[key]?.report?.spentCny ?? 0;
+  const derivedSpentBase = running?.report?.spentCny ?? 0;
+  let spentCny = derivedSpentBase;
   let parentGeneratedCount = 0;
   let loopError: unknown = null;
 
@@ -522,8 +525,8 @@ export async function runDerivedAssetChain(
     plan.derivedAssetPlan.length - unmatchedItems.length - ordered.length,
     0,
   );
-  const toastId = `derived-chain:${chapterId}`;
-  useDerivedChainStore.getState().startRun(chapterId, Math.max(total, 1));
+  const toastId = `derived-chain:${key}`;
+  useDerivedChainStore.getState().startRun(key, chapterId, Math.max(total, 1));
   const startedAt = Date.now();
   toast.loading(
     `衍生链发车：${ordered.length} 条待生成（缺父图自动补父），未匹配 ${unmatchedItems.length} 条进例外清单`,
@@ -546,10 +549,10 @@ export async function runDerivedAssetChain(
   try {
     for (const entry of ordered) {
       const label = `${entry.parentName}·${entry.state}`;
-      useDerivedChainStore.getState().updateProgress(chapterId, done, total, label);
+      useDerivedChainStore.getState().updateProgress(key, done, total, label);
       toast.loading(`衍生链中（${done}/${total}）：${label}`, { id: toastId });
       const outcome = await runDerivedChainEntry(entry, chain, {
-        getSpent: () => spentCny,
+        getSpent: () => batchSpentBase + spentCny,
         addSpent: (value) => {
           spentCny += value;
         },
@@ -559,7 +562,7 @@ export async function runDerivedAssetChain(
       });
       outcomes.push(outcome);
       done += 1;
-      useDerivedChainStore.getState().updateProgress(chapterId, done, total, "");
+      useDerivedChainStore.getState().updateProgress(key, done, total, "");
     }
   } catch (error) {
     // 单条失败已由 runDerivedChainEntry 收口成行结果;此处兜编排层异常,
@@ -583,12 +586,12 @@ export async function runDerivedAssetChain(
     landedCount: created.length,
     alreadyCompleteCount,
     parentGeneratedCount,
-    spentCny: Math.max(spentCny - batchSpentBase, 0),
+    spentCny,
     capCny,
     unpricedCount: 0,
     channelCounts: [],
   });
-  useDerivedChainStore.getState().finishRun(chapterId, report);
+  useDerivedChainStore.getState().finishRun(key, report);
 
   if (loopError) {
     toast.error(
@@ -968,10 +971,15 @@ export interface RetryDerivedChainInput extends RunDerivedChainInput {
 }
 
 /** 例外行单独重试:重走单条链(父图先行+护栏),成功/失败回写报表行。 */
-export async function retryDerivedChainRow(input: RetryDerivedChainInput): Promise<void> {
-  const outcome = await rerunDerivedEntryMatching(input);
+export function retryDerivedChainRow(input: RetryDerivedChainInput): Promise<void> {
+  const key = chapterAssetLedgerKey(input.projectId, input.chapterId);
+  return withChapterAssetLedger(key, () => retryDerivedEntry(input, key), undefined);
+}
+
+async function retryDerivedEntry(input: RetryDerivedChainInput, key: ChapterAssetLedgerKey): Promise<void> {
+  const outcome = await rerunDerivedEntryMatching(input, key);
   if (outcome) {
-    useDerivedChainStore.getState().patchReportRow(input.chapterId, outcome);
+    useDerivedChainStore.getState().patchReportRow(key, outcome);
     const label = `${input.parentName}·${input.state}`;
     if (outcome.status === "success") {
       toast.success(`重试「${label}」成功`);
@@ -987,10 +995,15 @@ export async function retryDerivedChainRow(input: RetryDerivedChainInput): Promi
  * 批完统一重试(G17):例外清单(失败/父失败/护栏拦截)逐条串行重跑,回写报表。
  * 语义=retryFailedMediaTasks(derivedAssetImage) 但真正执行(队列只翻台账)。
  */
-export async function retryFailedDerivedChainEntries(
+export function retryFailedDerivedChainEntries(
   input: RunDerivedChainInput,
 ): Promise<void> {
-  const run = useDerivedChainStore.getState().runsByChapter[input.chapterId];
+  const key = chapterAssetLedgerKey(input.projectId, input.chapterId);
+  return withChapterAssetLedger(key, () => retryDerivedEntries(input, key), undefined);
+}
+
+async function retryDerivedEntries(input: RunDerivedChainInput, key: ChapterAssetLedgerKey): Promise<void> {
+  const run = useDerivedChainStore.getState().runsByChapter[key];
   const rows = run?.report?.rows.filter(
     (row) =>
       row.status === "failed" || row.status === "parent-failed" || row.status === "blocked",
@@ -999,17 +1012,21 @@ export async function retryFailedDerivedChainEntries(
     toast.info("例外清单为空，无需重试");
     return;
   }
-  const toastId = `derived-chain-retry:${input.chapterId}`;
+  const toastId = `derived-chain-retry:${key}`;
   toast.loading(`衍生链统一重试：${rows.length} 条...`, { id: toastId });
   for (const row of rows) {
-    await retryDerivedChainRow({ ...input, parentName: row.parentName, state: row.state });
+    await retryDerivedEntry({ ...input, parentName: row.parentName, state: row.state }, key);
   }
   toast.success(`衍生链统一重试完成：${rows.length} 条已重跑（结果见例外清单）`, { id: toastId });
 }
 
 async function rerunDerivedEntryMatching(
   input: RetryDerivedChainInput,
+  key: ChapterAssetLedgerKey,
 ): Promise<DerivedChainRowOutcome | null> {
+  const chainReport = useDerivedChainStore.getState().runsByChapter[key]?.report;
+  const target = derivedImageTargetId(input.parentName, input.state);
+  if (!chainReport?.rows.some((row) => row.key === target && row.status !== "success")) return null;
   const state = useStudioStore.getState();
   const plan = findPlanForEpisode(state.scriptPlans, input.chapterId);
   if (!plan || !input.visualManualId || !input.projectId) {
@@ -1055,10 +1072,8 @@ async function rerunDerivedEntryMatching(
     return null;
   }
   const batchReport =
-    useScriptAssetBatchStore.getState().runsByChapter[input.chapterId]?.report;
-  const chainReport =
-    useDerivedChainStore.getState().runsByChapter[input.chapterId]?.report;
-  let spent = (batchReport?.spentCny ?? 0) + (chainReport?.spentCny ?? 0);
+    useScriptAssetBatchStore.getState().runsByChapter[key]?.report;
+  let spent = (batchReport?.spentCny ?? 0) + chainReport.spentCny;
   return runDerivedChainEntry(entry, chain, {
     getSpent: () => spent,
     addSpent: (value) => {

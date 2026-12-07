@@ -56,6 +56,8 @@ export function EditableText({
           placeholder={placeholder}
         />
         <Button
+          type="button"
+          aria-label="保存"
           size="icon"
           variant="ghost"
           className="h-7 w-7 shrink-0"
@@ -64,6 +66,8 @@ export function EditableText({
           <Check className="h-3 w-3" />
         </Button>
         <Button
+          type="button"
+          aria-label="取消"
           size="icon"
           variant="ghost"
           className="h-7 w-7 shrink-0"
@@ -76,8 +80,9 @@ export function EditableText({
   }
 
   return (
-    <div
-      className={`group cursor-pointer rounded px-1 py-0.5 hover:bg-muted/50 transition-colors ${className}`}
+    <button
+      type="button"
+      className={`group w-full min-w-0 cursor-pointer rounded-md px-1 py-0.5 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring transition-colors ${className}`}
       onClick={startEdit}
     >
       <span
@@ -85,8 +90,8 @@ export function EditableText({
       >
         {value || placeholder}
       </span>
-      <Pencil className="h-3 w-3 ml-1 inline opacity-0 group-hover:opacity-50 transition-opacity" />
-    </div>
+      <Pencil className="h-3 w-3 ml-1 inline opacity-0 group-hover:opacity-50 group-focus-visible:opacity-50 transition-opacity" />
+    </button>
   );
 }
 

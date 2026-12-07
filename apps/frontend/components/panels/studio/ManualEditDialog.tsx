@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -30,22 +30,32 @@ export function ManualEditDialog({
   const [activeKey, setActiveKey] = useState<string>("README");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const saveLock = useRef<symbol | null>(null);
 
-  useEffect(() => {
-    if (manual) {
-      setDrafts({ ...manual.modules });
+  useLayoutEffect(() => {
+    if (open && manual) {
+      setDrafts(structuredClone(manual.modules));
       setActiveKey("README");
     }
-  }, [manual]);
+    setSaving(false);
+    return () => { saveLock.current = null; };
+  }, [open, kind, manual]);
 
   if (!manual) return null;
 
+  const handleOpenChange = (next: boolean) => {
+    if (next || !saveLock.current) onOpenChange(next);
+  };
+
   const handleSave = async () => {
+    if (saveLock.current) return;
     const studioSkills = getStudioSkillsBridge();
     if (!studioSkills?.writeText) {
       toast.error("当前环境不支持编辑手册，请在桌面版中打开");
       return;
     }
+    const token = Symbol();
+    saveLock.current = token;
     setSaving(true);
     const source = getManualSkillSource(kind);
     let saved = 0;
@@ -55,6 +65,7 @@ export function ManualEditDialog({
         if (next === (manual.modules[key] ?? "")) continue;
         const relativePath = `${source}/${manual.id}/${getManualModuleRelativePath(kind, key)}`;
         const res = await studioSkills.writeText(relativePath, next);
+        if (saveLock.current !== token) return;
         if (!res.success) throw new Error(res.error || "保存手册失败");
         manual.modules[key] = next;
         saved += 1;
@@ -62,15 +73,22 @@ export function ManualEditDialog({
       toast.success(saved > 0 ? `已保存 ${saved} 个文档` : "没有改动");
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "保存失败");
+      if (saveLock.current === token) toast.error(err instanceof Error ? err.message : "保存失败");
     } finally {
-      setSaving(false);
+      if (saveLock.current === token) {
+        saveLock.current = null;
+        setSaving(false);
+      }
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent
+        className={cn("max-w-4xl", saving && "[&>button:last-child]:hidden")}
+        onEscapeKeyDown={(event) => { if (saveLock.current) event.preventDefault(); }}
+        onPointerDownOutside={(event) => { if (saveLock.current) event.preventDefault(); }}
+      >
         <DialogHeader>
           <DialogTitle>编辑{kind === "visual" ? "视觉风格" : "导演手册"}：{manual.name}</DialogTitle>
           <DialogDescription className="sr-only">
@@ -108,13 +126,14 @@ export function ManualEditDialog({
           </ScrollArea>
           <Textarea
             value={drafts[activeKey] ?? ""}
+            readOnly={saving}
             onChange={(e) => setDrafts((d) => ({ ...d, [activeKey]: e.target.value }))}
             className="h-full resize-none font-mono text-xs leading-5"
             placeholder="该文档暂无内容，可在此编辑"
           />
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
+          <Button variant="outline" disabled={saving} onClick={() => handleOpenChange(false)}>取消</Button>
           <Button onClick={handleSave} disabled={saving}>
             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
             保存

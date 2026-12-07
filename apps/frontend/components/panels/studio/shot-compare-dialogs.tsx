@@ -12,8 +12,10 @@
  * =分镜 keyframes(图)与 videoCandidates(单镜视频);兄弟落位分镜面板目录。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { toast } from "sonner";
+import { create } from "zustand";
 import { ABCompare } from "@/components/ui/ab-compare";
 import { ABVideoCompare, type ABVideoMeta } from "@/components/ui/ab-video-compare";
 import { ImagePreviewModal } from "@/components/ui/media-preview-modal";
@@ -28,10 +30,12 @@ import type { VideoCandidate } from "@/types/studio-production-types";
 function CompareOverlay({
   title,
   onClose,
+  closeDisabled,
   children,
 }: {
   title: string;
   onClose: () => void;
+  closeDisabled?: boolean;
   children: React.ReactNode;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -92,8 +96,9 @@ function CompareOverlay({
           <button
             type="button"
             aria-label="关闭对比"
+            disabled={closeDisabled}
             onClick={onClose}
-            className="rounded-full border border-border/40 bg-background/80 p-2 text-foreground transition-colors hover:bg-background focus-visible:ring-2 focus-visible:ring-primary/70"
+            className="rounded-full border border-border/40 bg-background/80 p-2 text-foreground transition-colors enabled:hover:bg-background focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -237,6 +242,18 @@ export function shotCompareAvailability(
  *  单一出处);通过提升(适用项全勾才 enable)/驳回(原因必填);未检候选挂载时
  *  自动补跑一次机检(自愈);截帧放大=extract 指定时刻单帧进 ImagePreviewModal
  *  (滚轮缩放)——看不清就能审。 */
+const EMPTY_VIDEO_CHECKLIST = {
+  offscreenNoTalkingMouth: false,
+  peopleCountCorrect: false,
+  handsNormal: false,
+  propsCountCorrect: false,
+  noFakeText: false,
+  dialogueAligned: false,
+};
+
+// Chapter navigation unmounts the dialog, not the review already sent to the store.
+const usePendingVideoActions = create<{ keys: ReadonlySet<string> }>(() => ({ keys: new Set() }));
+
 export function ShotCandidateReviewDialog({
   projectId,
   storyboard,
@@ -262,18 +279,22 @@ export function ShotCandidateReviewDialog({
   onRestoreVideo?: (storyboardId: string, candidateId: string) => Promise<void>;
   onAutoMachineCheck?: (candidateId: string) => Promise<unknown>;
 }) {
-  const [checklist, setChecklist] = useState({
-    offscreenNoTalkingMouth: false,
-    peopleCountCorrect: false,
-    handsNormal: false,
-    propsCountCorrect: false,
-    noFakeText: false,
-    dialogueAligned: false,
-  });
+  const [checklist, setChecklist] = useState(EMPTY_VIDEO_CHECKLIST);
   const [rejectReason, setRejectReason] = useState("");
-  const [busy, setBusy] = useState(false);
   const [previewFrameUrl, setPreviewFrameUrl] = useState<string | null>(null);
   const [extractTimestamp, setExtractTimestamp] = useState(0);
+  const [extracting, setExtracting] = useState(false);
+  const session = useRef(0);
+  const actionKey = JSON.stringify([projectId, storyboard.episodeId, storyboard.id, candidate.id]);
+  const busy = usePendingVideoActions((state) => state.keys.has(actionKey));
+  useLayoutEffect(() => {
+    setChecklist(EMPTY_VIDEO_CHECKLIST);
+    setRejectReason("");
+    setPreviewFrameUrl(null);
+    setExtractTimestamp(0);
+    setExtracting(false);
+    return () => { session.current += 1; };
+  }, [open, actionKey]);
   const machineCheck = candidate.meta?.machineCheck as
     | { status?: string; issues?: string[]; frameCount?: number; expectedFrameCount?: number; frameCountEstimated?: boolean; hasAudio?: boolean; decodable?: boolean }
     | undefined;
@@ -316,9 +337,15 @@ export function ShotCandidateReviewDialog({
 
   const extractFrame = async () => {
     const bridge = typeof window !== "undefined" ? window.shotKeyframes : undefined;
-    if (!bridge || !projectId || !candidatePath.startsWith("project-file://")) return;
-    const reply = await bridge
-      .extract({
+    if (extracting) return;
+    if (!bridge || !projectId || !candidatePath.startsWith("project-file://")) {
+      toast.error("无法截帧：当前候选视频不在项目存储中或截帧服务不可用");
+      return;
+    }
+    const origin = session.current;
+    setExtracting(true);
+    try {
+      const reply = await bridge.extract({
         schemaVersion: 1,
         projectId,
         videoUrl: candidatePath,
@@ -326,32 +353,51 @@ export function ShotCandidateReviewDialog({
         fileStem: candidate.id,
         mode: { kind: "single", timestampS: Math.max(0, extractTimestamp) },
         maxWidth: 1280,
-      })
-      .catch(() => null);
-    const frameUrl = reply?.success ? reply.frames[0]?.url : undefined;
-    if (frameUrl) setPreviewFrameUrl(frameUrl);
+      });
+      if (session.current !== origin) return;
+      const frameUrl = reply.success ? reply.frames[0]?.url : undefined;
+      if (frameUrl) setPreviewFrameUrl(frameUrl);
+      else toast.error("未能提取画面，请确认视频可播放后重试");
+    } catch (error) {
+      if (session.current === origin) toast.error(error instanceof Error ? error.message : "截帧失败");
+    } finally {
+      if (session.current === origin) setExtracting(false);
+    }
   };
 
-  const submit = async (status: "approved" | "rejected") => {
-    if (!onReviewVideo || busy) return;
-    setBusy(true);
+  const submit = async (status: "approved" | "rejected" | "restore") => {
+    const { keys } = usePendingVideoActions.getState();
+    if (keys.has(actionKey) || (status === "restore" ? !onRestoreVideo : !onReviewVideo)) return;
+    const origin = session.current;
+    usePendingVideoActions.setState({ keys: new Set(keys).add(actionKey) });
     try {
-      await onReviewVideo(storyboard.id, {
-        candidateId: candidate.id,
-        status,
-        checklist,
-        reasons: status === "rejected" ? [rejectReason.trim()] : [],
-      });
-      onClose();
+      if (status === "restore") {
+        await onRestoreVideo?.(storyboard.id, candidate.id);
+      } else {
+        await onReviewVideo?.(storyboard.id, {
+          candidateId: candidate.id,
+          status,
+          checklist,
+          reasons: status === "rejected" ? [rejectReason.trim()] : [],
+        });
+        if (session.current === origin) onClose();
+      }
+    } catch (error) {
+      if (session.current === origin) toast.error(error instanceof Error ? error.message : "视频审核操作失败");
     } finally {
-      setBusy(false);
+      usePendingVideoActions.setState(({ keys: pending }) => {
+        const next = new Set(pending);
+        next.delete(actionKey);
+        return { keys: next };
+      });
     }
   };
 
   return (
     <CompareOverlay
       title={`S${String(storyboard.index).padStart(2, "0")} 审片:${candidate.state === "rejected" ? "已驳回候选" : candidate.state === "ready" ? "已审历史版" : "待审候选"}`}
-      onClose={onClose}
+      onClose={() => { if (!usePendingVideoActions.getState().keys.has(actionKey)) onClose(); }}
+      closeDisabled={busy}
     >
       <div data-shot-candidate-review-dialog className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
@@ -379,7 +425,7 @@ export function ShotCandidateReviewDialog({
             height={420}
           />
         ) : (
-          <video controls src={toPreviewSrc(candidatePath)} className="w-full" />
+          <video controls src={toPreviewSrc(candidatePath)} className="max-h-[420px] w-full" />
         )}
         <div className="flex items-center gap-2 text-xs">
           <label htmlFor="shot-candidate-extract-t">截帧时刻(秒)</label>
@@ -392,7 +438,7 @@ export function ShotCandidateReviewDialog({
             onChange={(event) => setExtractTimestamp(Number(event.target.value) || 0)}
             className="w-20 rounded border bg-background px-1 py-0.5"
           />
-          <Button size="sm" variant="outline" onClick={() => void extractFrame()}>截帧放大</Button>
+          <Button size="sm" variant="outline" disabled={extracting} onClick={() => void extractFrame()}>截帧放大</Button>
         </div>
         <div className="grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
           {offscreenApplicable ? (
@@ -484,9 +530,7 @@ export function ShotCandidateReviewDialog({
               variant="outline"
               data-testid="shot-candidate-restore"
               disabled={!onRestoreVideo || busy}
-              onClick={() => {
-                void onRestoreVideo?.(storyboard.id, candidate.id);
-              }}
+              onClick={() => void submit("restore")}
             >
               回退为在役
             </Button>

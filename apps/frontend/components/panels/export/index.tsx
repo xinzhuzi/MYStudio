@@ -13,8 +13,10 @@ import { useActiveScriptProject } from "@/stores/script/script-store";
 import { useActiveDirectorProject } from "@/stores/director/director-store";
 import { useProjectStore } from "@/stores/project/project-store";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Film,
   Download,
@@ -66,14 +68,15 @@ export function ExportView() {
 
   // Script stats
   const scriptStats = !hasSplitScenes && shots.length > 0 ? getExportStats(shots) : null;
-  const scriptCompleted = scriptStats ? scriptStats.imagesReady + scriptStats.videosReady : 0;
+  const scriptCompleted = scriptStats ? shots.filter((shot) =>
+    (shot.imageStatus === "completed" && shot.imageUrl) ||
+    (shot.videoStatus === "completed" && shot.videoUrl)
+  ).length : 0;
 
   const totalItems = hasSplitScenes ? splitScenes.length : shots.length;
   const completedItems = hasSplitScenes ? directorCompleted : scriptCompleted;
   const imageReadyItems = hasSplitScenes ? directorWithImage : (scriptStats?.imagesReady || 0);
-  const progress = totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0;
- 
-  totalItems > 0 ? Math.round((imageReadyItems / totalItems) * 100) : 0;
+  const progress = totalItems > 0 ? Math.min(100, Math.floor((completedItems / totalItems) * 100)) : 0;
 
   // Can export: any assets available
   const canExport = hasSplitScenes
@@ -131,6 +134,13 @@ export function ExportView() {
 
   const handleDownloadFiles = useCallback(async () => {
     if (isExporting) return;
+    const hasDownloads = hasSplitScenes
+      ? splitScenes.some((scene) => scene.imageDataUrl || scene.imageHttpUrl || scene.videoUrl || scene.endFrameImageUrl)
+      : !!scriptData && shots.some((shot) => shot.imageUrl || shot.videoUrl);
+    if (!hasDownloads) {
+      toast.error("暂无可下载的成片或分镜文件");
+      return;
+    }
     setIsExporting(true);
     setExportProgress({ current: 0, total: 0, message: '准备下载...' });
 
@@ -188,7 +198,7 @@ export function ExportView() {
               "h-2 w-2 rounded-full",
               progress === 100 ? "bg-success ring-2 ring-success/30" : "bg-primary animate-pulse",
             )} />
-            状态: {progress === 100 ? "就绪" : "进行中"}
+            状态: {progress === 100 ? "已完成" : "进行中"}
           </span>
         </div>
       </div>
@@ -258,7 +268,8 @@ export function ExportView() {
                   <span>序列图{hasSplitScenes ? '（导演）' : ''}</span>
                   <span>TC 00:00:00:00</span>
                 </div>
-                <div className="h-20 bg-muted/30 rounded-lg border border-border flex items-center px-2 gap-1 overflow-x-auto relative">
+                <TooltipProvider>
+                <div className="h-20 bg-muted/30 rounded-lg border border-border flex items-center px-2 gap-1 overflow-x-auto scrollbar-thin relative">
                   {totalItems === 0 ? (
                     <div className="w-full flex items-center justify-center text-muted-foreground/50 text-xs font-mono uppercase tracking-widest">
                       <Film className="w-4 h-4 mr-2" />
@@ -266,60 +277,57 @@ export function ExportView() {
                     </div>
                   ) : hasSplitScenes ? (
                     splitScenes.map((scene, idx) => {
-                      const hasImage = scene.imageStatus === 'completed' && !!scene.imageDataUrl;
+                      const hasImage = scene.imageStatus === 'completed' && !!(scene.imageDataUrl || scene.imageHttpUrl);
                       const hasVideo = scene.videoStatus === 'completed' && !!scene.videoUrl;
                       return (
-                        <div
-                          key={scene.id}
-                          className={cn(
-                            "h-14 min-w-[4px] flex-1 rounded-[2px] transition-all relative group flex flex-col justify-end overflow-hidden",
-                            hasVideo
-                              ? "bg-success/40 border border-success/30 hover:bg-success/50"
-                              : hasImage
-                              ? "bg-primary/40 border border-primary/30 hover:bg-primary/50"
-                              : "bg-muted border border-border hover:bg-muted/80"
-                          )}
-                          title={`分镜 ${idx + 1}: ${scene.actionSummary || scene.sceneName || ''}`}
-                        >
-                          {hasVideo && <div className="h-full w-full bg-success/20" />}
-                          {hasImage && !hasVideo && <div className="h-full w-full bg-primary/20" />}
-                          
-                          {/* Hover Tooltip */}
-                          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block z-20 whitespace-nowrap">
-                            <div className="bg-popover text-popover-foreground text-[10px] px-2 py-1 rounded border border-border">
-                              分镜 {idx + 1}{hasVideo ? ' ✓视频' : hasImage ? ' ✓图片' : ''}
-                            </div>
-                          </div>
-                        </div>
+                        <Tooltip key={scene.id}>
+                          <TooltipTrigger asChild>
+                            <div
+                              role="img"
+                              tabIndex={0}
+                              aria-label={`分镜 ${idx + 1}`}
+                              className={cn(
+                                "h-14 min-w-[4px] flex-1 rounded-[2px] border transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                                hasVideo
+                                  ? "bg-success/50 border-success/30 hover:bg-success/60"
+                                  : hasImage
+                                  ? "bg-primary/50 border-primary/30 hover:bg-primary/60"
+                                  : "bg-muted border-border hover:bg-muted/80"
+                              )}
+                            />
+                          </TooltipTrigger>
+                          <TooltipContent className="max-w-64 break-words text-xs">
+                            分镜 {idx + 1}{hasVideo ? " · 视频就绪" : hasImage ? " · 图片就绪" : ""}
+                            {(scene.actionSummary || scene.sceneName) && `：${scene.actionSummary || scene.sceneName}`}
+                          </TooltipContent>
+                        </Tooltip>
                       );
                     })
                   ) : (
                     shots.map((shot, idx) => {
                       const isDone = !!shot.imageUrl || !!shot.videoUrl;
                       return (
-                        <div
-                          key={shot.id}
-                          className={cn(
-                            "h-14 min-w-[4px] flex-1 rounded-[2px] transition-all relative group flex flex-col justify-end overflow-hidden",
-                            isDone
-                              ? "bg-primary/40 border border-primary/30 hover:bg-primary/50"
-                              : "bg-muted border border-border hover:bg-muted/80"
-                          )}
-                          title={`镜头 ${idx + 1}: ${shot.actionSummary}`}
-                        >
-                          {isDone && <div className="h-full w-full bg-primary/20" />}
-                          
-                          {/* Hover Tooltip */}
-                          <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:block z-20 whitespace-nowrap">
-                            <div className="bg-popover text-popover-foreground text-[10px] px-2 py-1 rounded border border-border">
-                              镜头 {idx + 1}
-                            </div>
-                          </div>
-                        </div>
+                        <Tooltip key={shot.id}>
+                          <TooltipTrigger asChild>
+                            <div
+                              role="img"
+                              tabIndex={0}
+                              aria-label={`镜头 ${idx + 1}`}
+                              className={cn(
+                                "h-14 min-w-[4px] flex-1 rounded-[2px] border transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                                isDone ? "bg-primary/50 border-primary/30 hover:bg-primary/60" : "bg-muted border-border hover:bg-muted/80"
+                              )}
+                            />
+                          </TooltipTrigger>
+                          <TooltipContent className="max-w-64 break-words text-xs">
+                            镜头 {idx + 1}{shot.actionSummary && `：${shot.actionSummary}`}
+                          </TooltipContent>
+                        </Tooltip>
                       );
                     })
                   )}
                 </div>
+                </TooltipProvider>
                 {/* 图片/视频状态摘要 */}
                 {hasSplitScenes && (
                   <div className="flex items-center gap-4 mt-2 text-[10px] text-muted-foreground">
@@ -366,7 +374,7 @@ export function ExportView() {
 
                 <Button
                   variant="outline"
-                  disabled={!canExport || isExporting}
+                  disabled={isExporting}
                   onClick={handleDownloadFiles}
                   className="h-12 font-bold text-xs uppercase tracking-widest"
                 >
@@ -385,39 +393,35 @@ export function ExportView() {
 
             {/* Secondary Options */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div
-                onClick={canExport && !isExporting ? handleDownloadFiles : undefined}
-                className={cn(
-                  "p-5 bg-card border border-border rounded-xl transition-colors group flex flex-col justify-between h-32",
-                  canExport && !isExporting ? "hover:border-primary/50 cursor-pointer" : "opacity-50 cursor-not-allowed"
-                )}
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handleDownloadFiles}
+                className="p-5 w-full text-left bg-card border border-border rounded-xl transition-colors group flex flex-col justify-between h-32 enabled:hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
               >
                 <Layers className="w-5 h-5 text-muted-foreground group-hover:text-primary mb-4 transition-colors" />
-                <div>
-                  <h4 className="text-sm font-bold text-foreground mb-1">素材下载</h4>
-                  <p className="text-[10px] text-muted-foreground">
+                <span>
+                  <span className="block text-sm font-bold text-foreground mb-1">素材下载</span>
+                  <span className="block text-[10px] text-muted-foreground">
                     下载所有已生成的图片和视频素材
-                  </p>
-                </div>
-              </div>
-              <div className="p-5 bg-card border border-border rounded-xl hover:border-primary/50 transition-colors group cursor-pointer flex flex-col justify-between h-32">
-                <Share2 className="w-5 h-5 text-muted-foreground group-hover:text-primary mb-4 transition-colors" />
-                <div>
-                  <h4 className="text-sm font-bold text-foreground mb-1">分享项目</h4>
-                  <p className="text-[10px] text-muted-foreground">
-                    生成只读链接，供客户预览审阅。
-                  </p>
-                </div>
-              </div>
-              <div className="p-5 bg-card border border-border rounded-xl hover:border-primary/50 transition-colors group cursor-pointer flex flex-col justify-between h-32">
-                <Clock className="w-5 h-5 text-muted-foreground group-hover:text-primary mb-4 transition-colors" />
-                <div>
-                  <h4 className="text-sm font-bold text-foreground mb-1">渲染日志</h4>
-                  <p className="text-[10px] text-muted-foreground">
-                    查看生成历史和 Token 用量。
-                  </p>
-                </div>
-              </div>
+                  </span>
+                </span>
+              </button>
+              {[
+                { icon: Share2, title: "分享项目", description: "生成只读链接，供客户预览审阅。" },
+                { icon: Clock, title: "渲染日志", description: "查看生成历史和 Token 用量。" },
+              ].map(({ icon: Icon, title, description }) => (
+                <button key={title} type="button" disabled className="p-5 w-full text-left bg-muted/20 border border-border/50 rounded-xl flex flex-col justify-between h-32 opacity-60 cursor-not-allowed">
+                  <Icon className="w-5 h-5 text-muted-foreground mb-4" />
+                  <span>
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground mb-1">
+                      {title}
+                      <Badge variant="secondary" className="text-[10px] font-normal">敬请期待</Badge>
+                    </span>
+                    <span className="block text-[10px] text-muted-foreground">{description}</span>
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
         </div>

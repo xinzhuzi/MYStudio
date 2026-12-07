@@ -24,11 +24,12 @@
  */
 import { toast } from "sonner";
 import { create } from "zustand";
+import { useProjectStore } from "@/stores/project/project-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { storyboardImageReviewIssues } from "@/lib/studio/storyboard-image-review-gate";
 import { storyboardVideoReviewIssues } from "@/lib/studio/storyboard-video-review-gate";
 import type { MediaGenerationTask } from "@/types/studio";
-import { runChapterScriptAssetGeneration } from "./script-asset-batch";
+import { chapterAssetLedgerKey, runChapterScriptAssetGeneration, useScriptAssetBatchStore } from "./script-asset-batch";
 import { runDerivedAssetChain } from "./derived-asset-chain";
 import {
   collectStaleDownstreamTasksFromStore,
@@ -44,7 +45,6 @@ import {
   useStoryboardBindingStore,
 } from "./storyboard-asset-binding";
 import { useDerivedChainStore } from "./derived-asset-chain";
-import { useScriptAssetBatchStore } from "./script-asset-batch";
 
 // ── 步定义与门信号 ─────────────────────────────────────────────────────────
 
@@ -56,21 +56,21 @@ export const CHAPTER_PIPELINE_STEPS: ReadonlyArray<{
   /** 步间门监听的媒体任务 kind(该步发车的任务族)。 */
   kinds: readonly string[];
   /** 子编排批次态 store 的本章运行态(并入在途批次的门信号①)。 */
-  runStatusOf: (chapterId: string) => "running" | "done" | undefined;
+  runStatusOf: (chapterId: string, projectId: string | null) => "running" | "done" | undefined;
 }> = [
   {
     key: "assets",
     label: "资产生成",
     kinds: ["scriptAsset"],
-    runStatusOf: (chapterId) =>
-      useScriptAssetBatchStore.getState().runsByChapter[chapterId]?.status,
+    runStatusOf: (chapterId, projectId) =>
+      useScriptAssetBatchStore.getState().runsByChapter[chapterAssetLedgerKey(projectId, chapterId)]?.status,
   },
   {
     key: "derived",
     label: "衍生闭环",
     kinds: ["derivedAssetImage"],
-    runStatusOf: (chapterId) =>
-      useDerivedChainStore.getState().runsByChapter[chapterId]?.status,
+    runStatusOf: (chapterId, projectId) =>
+      useDerivedChainStore.getState().runsByChapter[chapterAssetLedgerKey(projectId, chapterId)]?.status,
   },
   {
     key: "storyboardBinding",
@@ -87,6 +87,7 @@ export const CHAPTER_PIPELINE_GATE_TIMEOUT_MS = 90 * 60 * 1000;
 export interface ChapterStepGateOptions {
   pollMs?: number;
   timeoutMs?: number;
+  projectId?: string | null;
 }
 
 export interface ChapterStepGateResult {
@@ -114,8 +115,9 @@ export async function waitChapterStepSettled(
   const pollMs = Math.max(options.pollMs ?? 500, 1);
   const timeoutMs = options.timeoutMs ?? CHAPTER_PIPELINE_GATE_TIMEOUT_MS;
   const startedAt = Date.now();
+  const projectId = options.projectId === undefined ? useProjectStore.getState().activeProjectId : options.projectId;
   for (;;) {
-    const runStatus = step.runStatusOf(chapterId);
+    const runStatus = step.runStatusOf(chapterId, projectId);
     const pending = useStudioStore.getState().mediaTasks.filter(
       (task) =>
         task.episodeId === chapterId &&
@@ -202,7 +204,7 @@ function summarizeTaskFamily(
 
 export function buildChapterAcceptanceCard(
   chapterId: string,
-  extra: { recomputed?: boolean; durationMs?: number } = {},
+  extra: { recomputed?: boolean; durationMs?: number; projectId?: string | null } = {},
 ): ChapterAcceptanceCard {
   const state = useStudioStore.getState();
   const chapterTasks = state.mediaTasks.filter((task) => task.episodeId === chapterId);
@@ -229,10 +231,10 @@ export function buildChapterAcceptanceCard(
   const stale = collectStaleDownstreamTasksFromStore(chapterId);
   // 成本=批2 报表 + 批3 报表(批3 的 spentCny 已剔除批2 基线);重启后报表
   // 不在(非持久),不编造——undefined
-  const batchReport =
-    useScriptAssetBatchStore.getState().runsByChapter[chapterId]?.report;
-  const chainReport =
-    useDerivedChainStore.getState().runsByChapter[chapterId]?.report;
+  const projectId = extra.projectId === undefined ? useProjectStore.getState().activeProjectId : extra.projectId;
+  const ledgerKey = chapterAssetLedgerKey(projectId, chapterId);
+  const batchReport = useScriptAssetBatchStore.getState().runsByChapter[ledgerKey]?.report;
+  const chainReport = useDerivedChainStore.getState().runsByChapter[ledgerKey]?.report;
   const spentCny =
     batchReport || chainReport
       ? (batchReport?.spentCny ?? 0) + (chainReport?.spentCny ?? 0)
@@ -524,12 +526,12 @@ const DEFAULT_STEP_RUNNERS: Record<
 export async function runChapterPipeline(
   input: RunChapterPipelineInput,
 ): Promise<ChapterAcceptanceCard> {
-  const { chapterId } = input;
+  const { chapterId, projectId } = input;
   const pipelineStore = useChapterPipelineStore.getState();
   const running = pipelineStore.runsByChapter[chapterId];
   if (running?.status === "running") {
     toast.info("章流水线进行中，已并入在途编排（当前步跑完自动进下一步）");
-    return buildChapterAcceptanceCard(chapterId);
+    return buildChapterAcceptanceCard(chapterId, { projectId });
   }
 
   // 批6 发车盖戳:本章下游任务在此剧本指纹下发车;此后剧本变更→stale 派生可见。
@@ -578,7 +580,7 @@ export async function runChapterPipeline(
       continue;
     }
     // ── 步间门:上步全 terminal 才进下步(双信号,见 waitChapterStepSettled) ──
-    const gate = await waitChapterStepSettled(chapterId, step.key, input.gate);
+    const gate = await waitChapterStepSettled(chapterId, step.key, { ...input.gate, projectId });
     let status: ChapterPipelineStepStatus;
     let note: string | undefined;
     if (gate.timedOut) {
@@ -587,7 +589,7 @@ export async function runChapterPipeline(
     } else if (dispatched === null || dispatched === undefined) {
       // 未跑新批:null 返回 + 门后子批次 done=并入的在途批已等完(计 done);
       // 其余=前置不满足/无可跑行(计 skipped,子编排已 toast 可见原因)
-      status = step.runStatusOf(chapterId) === "done" ? "done" : "skipped";
+      status = step.runStatusOf(chapterId, projectId) === "done" ? "done" : "skipped";
       if (status === "skipped") note = "前置不满足或无可跑行（详见提示）";
     } else {
       status = "done";
@@ -597,6 +599,7 @@ export async function runChapterPipeline(
 
   const card = buildChapterAcceptanceCard(chapterId, {
     durationMs: Date.now() - startedAt,
+    projectId,
   });
   useChapterPipelineStore.getState().finishRun(chapterId, card);
 

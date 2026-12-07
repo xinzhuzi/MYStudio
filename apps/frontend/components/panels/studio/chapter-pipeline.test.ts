@@ -9,6 +9,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
+import { useProjectStore } from "@/stores/project/project-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import type { MediaGenerationTask, StoryboardItem } from "@/types/studio";
 import {
@@ -22,7 +23,7 @@ import {
   type ChapterPipelineStepKey,
 } from "./chapter-pipeline";
 import { useChapterUpstreamStore, collectStaleDownstreamTasksFromStore } from "./chapter-pipeline-stale";
-import { useScriptAssetBatchStore } from "./script-asset-batch";
+import { chapterAssetLedgerKey, useScriptAssetBatchStore } from "./script-asset-batch";
 import { useDerivedChainStore } from "./derived-asset-chain";
 import { useStoryboardBindingStore, type StoryboardBindingExceptionRow } from "./storyboard-asset-binding";
 
@@ -38,6 +39,7 @@ vi.mock("sonner", () => ({
 
 const CHAPTER_ID = "chapter-001";
 const PROJECT_ID = "proj-1";
+const LEDGER_KEY = chapterAssetLedgerKey(PROJECT_ID, CHAPTER_ID);
 const FAST_GATE = { pollMs: 2, timeoutMs: 400 };
 
 let taskSeq = 0;
@@ -98,14 +100,14 @@ function settleSubRun(step: ChapterPipelineStepKey) {
     useScriptAssetBatchStore.setState((state) => ({
       runsByChapter: {
         ...state.runsByChapter,
-        [CHAPTER_ID]: { chapterId: CHAPTER_ID, status: "done", progress: { done: 1, total: 1, currentName: "" } },
+        [LEDGER_KEY]: { chapterId: CHAPTER_ID, status: "done", progress: { done: 1, total: 1, currentName: "" } },
       },
     }));
   } else if (step === "derived") {
     useDerivedChainStore.setState((state) => ({
       runsByChapter: {
         ...state.runsByChapter,
-        [CHAPTER_ID]: { chapterId: CHAPTER_ID, status: "done", progress: { done: 1, total: 1, currentName: "" } },
+        [LEDGER_KEY]: { chapterId: CHAPTER_ID, status: "done", progress: { done: 1, total: 1, currentName: "" } },
       },
     }));
   } else {
@@ -120,6 +122,7 @@ function settleSubRun(step: ChapterPipelineStepKey) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useProjectStore.setState({ activeProjectId: PROJECT_ID });
   useStudioStore.getState().resetStudioWorkflow();
   useChapterPipelineStore.setState({ runsByChapter: {}, zombieReconciled: false });
   useChapterUpstreamStore.setState({ byChapter: {} });
@@ -287,13 +290,20 @@ describe("章级编排:三步串行+步间门", () => {
 });
 
 describe("步间门 waitChapterStepSettled(双信号)", () => {
+  it("does not wait for an asset report in another project with the same chapter ID", async () => {
+    useScriptAssetBatchStore.getState().startRun(LEDGER_KEY, CHAPTER_ID, 1);
+    useProjectStore.setState({ activeProjectId: "proj-copy" });
+    expect(await waitChapterStepSettled(CHAPTER_ID, "assets", { pollMs: 2, timeoutMs: 10 }))
+      .toEqual({ settled: true, timedOut: false, pendingCount: 0 });
+  });
+
   it("子批次 running 但任务已全 terminal:门不放行(并入在途批次的循环还要派下一张)", async () => {
     useStudioStore.getState().startMediaTask({
       kind: "scriptAsset",
       targetId: "character:x",
       episodeId: CHAPTER_ID,
     });
-    useScriptAssetBatchStore.getState().startRun(CHAPTER_ID, 2);
+    useScriptAssetBatchStore.getState().startRun(LEDGER_KEY, CHAPTER_ID, 2);
     const result = await waitChapterStepSettled(CHAPTER_ID, "assets", { pollMs: 2, timeoutMs: 40 });
     expect(result.settled).toBe(false);
     expect(result.timedOut).toBe(true);

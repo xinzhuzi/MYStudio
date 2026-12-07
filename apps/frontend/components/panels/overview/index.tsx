@@ -291,8 +291,9 @@ const { setActiveTab } = useMediaPanelStore();
                   {meta.factions?.length || 0} 背景势力 · {meta.keyItems?.length || 0} 物品
                 </span>
                 <OverviewAiFill
+                  projectId={projectId}
                   meta={meta}
-                  onApply={(updates) => update(updates)}
+                  onApply={update}
                   buildContext={buildFillContext}
                   onOpenPreference={() => setPrefOpen(true)}
                 />
@@ -302,7 +303,7 @@ const { setActiveTab } = useMediaPanelStore();
                 </Button>
               </div>
             </div>
-            <div className="p-5">
+            <div key={projectId} className="p-5">
               {/* 元数据区:所有控件竖向排列(裁定 08-18:元数据内不横排) */}
               <div className="space-y-4">
               {/* 故事核心 */}

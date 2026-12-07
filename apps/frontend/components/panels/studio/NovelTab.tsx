@@ -1,6 +1,8 @@
 import {
   useCallback,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   } from "react";
 import {
@@ -298,11 +300,18 @@ export function NovelTab(props: {
   const [editLoading, setEditLoading] = useState(false);
   const [editLoadFailed, setEditLoadFailed] = useState(false);
   const [emptyBodyConfirmOpen, setEmptyBodyConfirmOpen] = useState(false);
+  const editRequest = useRef(0);
   const closeEdit = useCallback(() => {
+    editRequest.current += 1;
     setEditingChapter(null);
+    setEditLoading(false);
     setEditLoadFailed(false);
     setEmptyBodyConfirmOpen(false);
   }, []);
+  useLayoutEffect(() => {
+    closeEdit();
+    return () => { editRequest.current += 1; };
+  }, [activeProjectId, closeEdit]);
   const openEdit = async (chapter: NovelChapter) => {
     const hasBody = typeof chapter.sourceText === "string" && chapter.sourceText.length > 0;
     const baseDraft = {
@@ -323,8 +332,10 @@ export function NovelTab(props: {
     setEditLoading(true);
     setEditLoadFailed(false);
     setEmptyBodyConfirmOpen(false);
+    const request = ++editRequest.current;
     try {
       const full = await props.onEnsureChapterBody(chapter.id);
+      if (request !== editRequest.current) return;
       setEditDraft({
         volume: (full ?? chapter).volume ?? "正文卷",
         title: (full ?? chapter).title,
@@ -336,8 +347,12 @@ export function NovelTab(props: {
         setEditLoadFailed(true);
         toast.error("正文文件缺失或无法读取，已锁定保存");
       }
+    } catch {
+      if (request !== editRequest.current) return;
+      setEditLoadFailed(true);
+      toast.error("正文读取失败，已锁定保存");
     } finally {
-      setEditLoading(false);
+      if (request === editRequest.current) setEditLoading(false);
     }
   };
 

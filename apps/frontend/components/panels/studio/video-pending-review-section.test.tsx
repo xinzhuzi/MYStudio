@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // 视频待审区+审片弹窗测试(1201 候选门,design §7;AC3/AC12 的测试面)。
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StoryboardItem, VideoCandidate } from "@/types/studio";
 import { ShotCandidateReviewDialog } from "./shot-compare-dialogs";
@@ -190,6 +190,53 @@ describe("ShotCandidateReviewDialog(审片弹窗)", () => {
 });
 
 describe("VideoPendingReviewSection(视频待审区)", () => {
+  it("keeps an in-flight review locked after switching chapters and reopening the same version", async () => {
+    let finishReview!: () => void;
+    const pending = new Promise<void>((resolve) => { finishReview = resolve; });
+    const onReviewVideo = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
+    const project = {
+      projectId: "p1",
+      videoCandidates: [candidate()],
+      onReviewVideo,
+    };
+    const storyboards = [shot()];
+    const otherChapter = [shot({ id: "sb-2", episodeId: "chapter-002" })];
+    const view = render(<VideoPendingReviewSection {...project} storyboards={storyboards} />);
+    const openReview = () => fireEvent.click(screen.getByTestId("video-open-review-h3-sb-1-1"));
+    const changeReason = (value: string) =>
+      fireEvent.change(screen.getByLabelText("驳回原因"), { target: { value } });
+
+    openReview();
+    for (const checkbox of screen.getAllByRole("checkbox")) fireEvent.click(checkbox);
+    fireEvent.click(screen.getByTestId("shot-candidate-approve"));
+    view.rerender(<VideoPendingReviewSection {...project} storyboards={otherChapter} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    view.rerender(<VideoPendingReviewSection {...project} storyboards={storyboards} />);
+    openReview();
+    expect(screen.getAllByRole<HTMLInputElement>("checkbox").every((input) => !input.checked)).toBe(true);
+    changeReason("新会话草稿");
+    const reject = screen.getByTestId<HTMLButtonElement>("shot-candidate-reject");
+    const lockedOnReopen = reject.disabled;
+    fireEvent.click(reject);
+
+    await act(async () => { finishReview(); });
+    expect(onReviewVideo).toHaveBeenCalledExactlyOnceWith("sb-1", expect.objectContaining({
+      candidateId: "h3-sb-1-1",
+      status: "approved",
+    }));
+    expect(lockedOnReopen).toBe(true);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByLabelText("驳回原因")).toHaveProperty("value", "新会话草稿");
+    expect(reject.disabled).toBe(false);
+    await act(async () => { fireEvent.click(reject); });
+    expect(onReviewVideo).toHaveBeenLastCalledWith("sb-1", expect.objectContaining({
+      candidateId: "h3-sb-1-1",
+      status: "rejected",
+      reasons: ["新会话草稿"],
+    }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("已审和驳回记录显示各自的镜号，并保留回退操作和驳回原因", async () => {
     const storyboards = [shot(), shot({ id: "sb-7", index: 7 })];
     const approved = candidate({

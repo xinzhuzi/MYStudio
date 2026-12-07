@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   enterEpisode: vi.fn(),
   setActiveTab: vi.fn(),
   setWorkflowConfig: vi.fn(),
+  projectId: "project-1",
   meta: null as SeriesMeta | null,
   rawScript: "" as string,
 }));
@@ -37,7 +38,7 @@ vi.mock("@/lib/ai/ai-manager", () => ({
 }));
 
 vi.mock("@/stores/project/project-store", () => ({
-  useProjectStore: () => ({ activeProjectId: "project-1" }),
+  useProjectStore: () => ({ activeProjectId: mocks.projectId }),
 }));
 
 vi.mock("@/stores/studio/studio-store", () => ({
@@ -82,6 +83,7 @@ vi.mock("@/components/ui/scroll-area", () => ({
 }));
 
 beforeEach(() => {
+  mocks.projectId = "project-1";
   mocks.meta = {
     title: "原始标题",
     characters: [],
@@ -95,6 +97,22 @@ afterEach(() => {
 });
 
 describe("OverviewPanel", () => {
+  it("discards unsaved metadata on project change even when the titles match", () => {
+    const view = render(<OverviewPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "原始标题" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "旧项目草稿" } });
+
+    mocks.projectId = "project-2";
+    view.rerender(<OverviewPanel />);
+    expect(screen.queryByDisplayValue("旧项目草稿")).toBeNull();
+    expect(mocks.updateSeriesMeta).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "原始标题" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "第二个项目标题" } });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(mocks.updateSeriesMeta).toHaveBeenCalledExactlyOnceWith("project-2", { title: "第二个项目标题" });
+  });
+
   it("saves single-line metadata on Enter", () => {
     render(<OverviewPanel />);
 

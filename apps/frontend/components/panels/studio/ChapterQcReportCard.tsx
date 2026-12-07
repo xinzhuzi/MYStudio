@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -29,7 +30,13 @@ declare global {
  * semantic=pending 且图片理解 binding 可用时自动跑 L4(渲染端),跑完回写主进程。
  * vision 物料齐全时自动跑 AC4 审片预审；结果仅供人工确认前参考。
  */
-export function ChapterQcReportCard(props: { projectId?: string; chapterId: string }) {
+type ChapterQcReportCardProps = { projectId?: string; chapterId: string };
+
+export function ChapterQcReportCard(props: ChapterQcReportCardProps) {
+  return <ScopedChapterQcReportCard key={JSON.stringify([props.projectId, props.chapterId])} {...props} />;
+}
+
+function ScopedChapterQcReportCard(props: ChapterQcReportCardProps) {
   const [report, setReport] = useState<ChapterQcReport | null>(null);
   const [running, setRunning] = useState(false);
   const [semanticRunning, setSemanticRunning] = useState(false);
@@ -49,6 +56,7 @@ export function ChapterQcReportCard(props: { projectId?: string; chapterId: stri
   const mountedRef = useRef(false);
   const activeScopeRef = useRef("");
   const activeReportKeyRef = useRef("");
+  const loadRequest = useRef(0);
   const imageUnderstandingReady = isFeatureReady("image_understanding");
   const activeScope = `${props.projectId ?? ""}:${props.chapterId}`;
   const activeReportKey = `${activeScope}:${report?.createdAt ?? "none"}`;
@@ -60,18 +68,23 @@ export function ChapterQcReportCard(props: { projectId?: string; chapterId: stri
     const projectId = props.projectId;
     const chapterId = props.chapterId;
     const requestedScope = `${projectId}:${chapterId}`;
+    const request = ++loadRequest.current;
+    const isCurrent = () => mountedRef.current && request === loadRequest.current;
     try {
       const nextReport = await bridge.getReport({ projectId, chapterId });
-      if (mountedRef.current && activeScopeRef.current === requestedScope) setReport(nextReport);
+      if (isCurrent() && (!nextReport || `${nextReport.projectId}:${nextReport.chapterId}` === requestedScope)) {
+        setReport(nextReport);
+      }
     } catch {
-      // 报告读取失败保持空态
+      if (isCurrent()) toast.error("读取成片 QC 报告失败");
     }
   }, [bridge, props.projectId, props.chapterId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      loadRequest.current += 1;
     };
   }, []);
 
@@ -95,16 +108,16 @@ export function ChapterQcReportCard(props: { projectId?: string; chapterId: stri
   useEffect(() => {
     const review = report?.humanReview;
     const key = report ? `${report.projectId}:${report.chapterId}:${report.createdAt}` : "";
-    if (!key || reviewSyncedFor.current === key) return;
+    if (reviewSyncedFor.current === key) return;
     reviewSyncedFor.current = key;
     setFullWatched(review?.fullWatched ?? false);
     setAudioListened(review?.audioListened ?? false);
-    setReviewerName((current) => current || review?.reviewer || "");
+    setReviewerName(review?.reviewer ?? "");
   }, [report]);
 
   const runSemantic = useCallback(async (current: ChapterQcReport) => {
-    if (!bridge || !props.projectId || semanticRunning) return;
-    const key = `${current.chapterId}:${current.createdAt}`;
+    if (!bridge || !props.projectId || semanticRunning || current.projectId !== props.projectId) return;
+    const key = `${current.projectId}:${current.chapterId}:${current.createdAt}`;
     if (semanticStartedFor.current === key) return;
     semanticStartedFor.current = key;
     if (!isFeatureReady("image_understanding")) return; // 未配置图理解模型=正常态,跳过不打扰
@@ -131,6 +144,7 @@ export function ChapterQcReportCard(props: { projectId?: string; chapterId: stri
           }
         },
       });
+      if (!mountedRef.current || activeReportKeyRef.current !== key) return;
       if (outcome.stats.checked > 0 || outcome.stats.skipped < shots.length) {
         await bridge.submitSemantic({
           projectId: props.projectId!,
@@ -138,12 +152,12 @@ export function ChapterQcReportCard(props: { projectId?: string; chapterId: stri
           stats: outcome.stats,
           findings: outcome.findings,
         });
-        await load();
+        if (mountedRef.current && activeReportKeyRef.current === key) await load();
       }
     } catch {
       // 云端失败=层保持 pending,可下次重跑
     } finally {
-      setSemanticRunning(false);
+      if (mountedRef.current) setSemanticRunning(false);
     }
   }, [bridge, props.projectId, semanticRunning, load]);
 
@@ -224,12 +238,13 @@ export function ChapterQcReportCard(props: { projectId?: string; chapterId: stri
         audioListened,
         reviewer: name,
       });
+      if (!mountedRef.current) return;
       if (!submitted.success) setReviewError(submitted.message?.trim() || "人工复核回写失败");
       await load();
     } catch {
-      setReviewError("人工复核回写失败");
+      if (mountedRef.current) setReviewError("人工复核回写失败");
     } finally {
-      setReviewSubmitting(false);
+      if (mountedRef.current) setReviewSubmitting(false);
     }
   }, [bridge, props.projectId, report, reviewSubmitting, reviewerName, fullWatched, audioListened, load]);
 
@@ -249,12 +264,13 @@ export function ChapterQcReportCard(props: { projectId?: string; chapterId: stri
         requirementId,
         label,
       });
+      if (!mountedRef.current) return;
       if (!submitted.success) setCaseError(submitted.message?.trim() || "打标写入失败");
       await load();
     } catch {
-      setCaseError("打标写入失败");
+      if (mountedRef.current) setCaseError("打标写入失败");
     } finally {
-      setCaseBusy(null);
+      if (mountedRef.current) setCaseBusy(null);
     }
   }, [bridge, props.projectId, report, caseBusy, load]);
 
@@ -263,9 +279,16 @@ export function ChapterQcReportCard(props: { projectId?: string; chapterId: stri
     setRunning(true);
     try {
       const result = await bridge.run({ projectId: props.projectId, chapterId: props.chapterId });
-      if (!result.success) setReport(null);
+      if (!mountedRef.current) return;
+      if (!result.success) {
+        toast.error(result.message || "重跑 QC 失败");
+      } else {
+        await load();
+      }
+    } catch (error) {
+      if (mountedRef.current) toast.error(error instanceof Error ? error.message : "重跑 QC 失败");
     } finally {
-      setRunning(false);
+      if (mountedRef.current) setRunning(false);
     }
   };
 

@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { aiManager } from "@/lib/ai/ai-manager";
+import { copyProjectScopedStoreFiles } from "@/lib/project/project-duplication";
 import {
   createDefaultFeatureBindings,
   useAPIConfigStore,
@@ -23,6 +24,7 @@ import type { StudioAssetSummary } from "@/types/studio-assets";
 import {
   assetRowsFromBatch,
   buildChapterAssetRows,
+  chapterAssetLedgerKey,
   fetchBatchDatabaseMatches,
   retryScriptAssetBatchRow,
   runChapterScriptAssetGeneration,
@@ -72,6 +74,7 @@ vi.mock("@/lib/diagnostics/logger", () => ({
 
 const CHAPTER_ID = "chapter-001";
 const PROJECT_ID = "proj-1";
+const LEDGER_KEY = chapterAssetLedgerKey(PROJECT_ID, CHAPTER_ID);
 const GENERATED_URL = "project-file://proj-1/workflow-images/assets/prop/asset-1.png";
 const ABSOLUTE_SOURCE = "/Users/tester/漫影工作室/projects/proj-1/workflow-images/assets/prop/asset-1.png";
 
@@ -217,7 +220,7 @@ function scriptAssetTasks() {
 }
 
 function lastReport() {
-  return useScriptAssetBatchStore.getState().runsByChapter[CHAPTER_ID]?.report;
+  return useScriptAssetBatchStore.getState().runsByChapter[LEDGER_KEY]?.report;
 }
 
 beforeEach(() => {
@@ -269,7 +272,7 @@ describe("本章资产一键生成:全链", () => {
     expect(toast.success).toHaveBeenCalledTimes(1);
     expect(vi.mocked(toast.success).mock.calls[0][0]).toContain("成 3 · 失 0");
     // 批次态终态:done + 进度满格
-    const run = useScriptAssetBatchStore.getState().runsByChapter[CHAPTER_ID];
+    const run = useScriptAssetBatchStore.getState().runsByChapter[LEDGER_KEY];
     expect(run?.status).toBe("done");
     expect(run?.progress).toMatchObject({ done: 3, total: 3 });
   });
@@ -456,25 +459,76 @@ describe("失败清单 + 单独重试", () => {
 });
 
 describe("防重入(同章在途并入)", () => {
+  it("runs a copied project's same chapter while the original chapter still holds its own budget lock", async () => {
+    const copyProjectId = "proj-copy";
+    const storeName = "studio-workflow-store";
+    const files = new Map([[`_p/${PROJECT_ID}/${storeName}`, JSON.stringify({
+      state: { entityExtractions: [{ ...EXTRACTION_BATCH, props: [] }] },
+    })]]);
+    await copyProjectScopedStoreFiles({
+      getItem: async (key) => files.get(key) ?? null,
+      setItem: async (key, value) => { files.set(key, value); return true; },
+    }, PROJECT_ID, copyProjectId);
+    const original = JSON.parse(files.get(`_p/${PROJECT_ID}/${storeName}`)!).state.entityExtractions[0] as EntityExtractionResult;
+    const copy = JSON.parse(files.get(`_p/${copyProjectId}/${storeName}`)!).state.entityExtractions[0] as EntityExtractionResult;
+    expect(original.episodeId).toBe(CHAPTER_ID);
+    expect(copy.episodeId).toBe(original.episodeId);
+
+    seedAll({
+      providers: [FANREN_PROVIDER],
+      bindings: { character_generation: ["fanren:gpt-image-2"] },
+      prices: { "fanren:gpt-image-2": 6 },
+      chapterCapCny: 6,
+    });
+    useStudioStore.setState({ entityExtractions: [original] });
+    let finishImage!: (result: { imageUrl: string }) => void;
+    vi.mocked(aiManager.image).mockImplementationOnce(() => new Promise((resolve) => {
+      finishImage = resolve;
+    }));
+    const pending = runBatch();
+    await vi.waitFor(() => expect(aiManager.image).toHaveBeenCalledOnce());
+    const originalTasks = useStudioStore.getState().mediaTasks;
+    let copyReport;
+    try {
+      expect(await runBatch()).toBeNull();
+      // Emulate activating the copied project's own task and asset snapshots.
+      useStudioStore.setState({ entityExtractions: [copy], mediaTasks: [] });
+      useCharacterLibraryStore.setState({ characters: [{ ...CHAR_ASSET, projectId: copyProjectId }] });
+      useScriptAssetCostStore.setState({ prices: { "fanren:gpt-image-2": 2 } });
+      copyReport = await runChapterScriptAssetGeneration({
+        chapterId: copy.episodeId,
+        projectId: copyProjectId,
+        visualManualId: "ink",
+      });
+    } finally {
+      useStudioStore.setState({ entityExtractions: [original], mediaTasks: originalTasks });
+      useCharacterLibraryStore.setState({ characters: [CHAR_ASSET] });
+      finishImage({ imageUrl: "https://cdn.example/original.png" });
+    }
+    expect(await pending).toMatchObject({ chapterId: CHAPTER_ID, spentCny: 6, successCount: 1 });
+    expect(copyReport).toMatchObject({ chapterId: CHAPTER_ID, spentCny: 2, successCount: 1 });
+    expect(aiManager.image).toHaveBeenCalledTimes(2);
+    const copyKey = chapterAssetLedgerKey(copyProjectId, copy.episodeId);
+    expect(useScriptAssetBatchStore.getState().runsByChapter[copyKey]?.report).toBe(copyReport);
+    useScriptAssetBatchStore.getState().clearRun(copyKey);
+    expect(useScriptAssetBatchStore.getState().runsByChapter[copyKey]).toBeUndefined();
+    expect(lastReport()?.spentCny).toBe(6);
+  });
+
   it("在途批次未收口时再点:并入不另起批,不重复发车", async () => {
     seedAll({ providers: [LOCAL_PROVIDER], bindings: localBindings() });
-    let resolveFirst!: (value: { imageUrl: string }) => void;
-    vi.mocked(aiManager.image).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveFirst = resolve;
-        }),
-    );
+    let finishImage!: (result: { imageUrl: string }) => void;
+    const pending = new Promise<{ imageUrl: string }>((resolve) => { finishImage = resolve; });
+    vi.mocked(aiManager.image).mockReturnValueOnce(pending);
 
     const firstRun = runBatch();
-    // 首批已发车(在途):第二次点击直接并入
+    // 首批已借用报表，尚未发图时第二次调用也必须并入。
     const secondRun = await runBatch();
     expect(secondRun).toBeNull();
     expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("已并入在途批次"));
 
-    resolveFirst({ imageUrl: "https://cdn.example/ok.png" });
-    // 生图 resolve 后续两行回落默认 mock,批次收口
-    vi.mocked(aiManager.image).mockResolvedValue({ imageUrl: "https://cdn.example/ok.png" });
+    await vi.waitFor(() => expect(aiManager.image).toHaveBeenCalledTimes(1));
+    finishImage({ imageUrl: "https://cdn.example/ok.png" });
     const report = await firstRun;
     expect(report?.successCount).toBe(3);
     expect(scriptAssetTasks()).toHaveLength(3);

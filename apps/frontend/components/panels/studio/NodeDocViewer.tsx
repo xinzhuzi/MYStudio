@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { useThemeStore } from "@/stores/app/theme-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { buildStudioFlowData } from "@/lib/studio/studio-flow-data";
 import type { ProductionFlowNodeModel, ProductionFlowNodeId } from "./workflow-node-model";
@@ -33,6 +34,7 @@ export function NodeDocViewer({
   onEnterStage?: (nodeId: ProductionFlowNodeId) => void;
 }) {
   const state = useStudioStore();
+  const theme = useThemeStore((state) => state.theme);
   const flowData = buildStudioFlowData({
     agentWorkData: state.agentWorkData,
     entityExtractions: state.entityExtractions,
@@ -49,10 +51,10 @@ export function NodeDocViewer({
 
   return (
     <Dialog open onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
-      <DialogContent className="flex h-[88vh] max-w-[92vw] flex-col gap-0 overflow-hidden border-border bg-card p-0 text-card-foreground sm:max-w-[92vw]">
+      <DialogContent aria-describedby={undefined} className="flex h-[88vh] max-w-[92vw] flex-col gap-0 overflow-hidden border-border bg-card p-0 text-card-foreground sm:max-w-[92vw]">
         {/* 标题区 */}
-        <div className="flex items-start justify-between gap-4 border-b border-border px-8 py-5">
-          <div className="min-w-0 flex-1">
+        <div className="flex shrink-0 flex-wrap items-start justify-between gap-4 border-b border-border px-5 py-5 pr-12 sm:pl-8">
+          <div className="min-w-0 flex-[1_1_12rem]">
             <DialogTitle className="text-xl font-bold tracking-tight">{node.label}</DialogTitle>
             <p className="mt-1.5 text-sm text-muted-foreground">{node.description}</p>
             {skills.length > 0 ? (
@@ -69,7 +71,7 @@ export function NodeDocViewer({
               </div>
             ) : null}
           </div>
-          <div className="mt-1 flex shrink-0 gap-2">
+          <div className="flex flex-wrap gap-2">
             {onEnterStage ? (
               <Button
                 size="sm"
@@ -102,7 +104,7 @@ export function NodeDocViewer({
             <div className="[&_.md-editor-preview]:px-0! [&_.md-editor-preview]:text-[15px]! [&_.md-editor-preview]:leading-[1.8]! [&_.md-editor-preview_h1]:mb-6! [&_.md-editor-preview_h1]:mt-2! [&_.md-editor-preview_h1]:text-2xl! [&_.md-editor-preview_h1]:font-bold! [&_.md-editor-preview_h2]:mb-4! [&_.md-editor-preview_h2]:mt-8! [&_.md-editor-preview_h2]:text-xl! [&_.md-editor-preview_h2]:font-semibold! [&_.md-editor-preview_h3]:mb-3! [&_.md-editor-preview_h3]:mt-6! [&_.md-editor-preview_h3]:text-lg! [&_.md-editor-preview_p]:mb-4! [&_.md-editor-preview_ul]:mb-4! [&_.md-editor-preview_li]:mb-1.5! [&_.md-editor-preview_blockquote]:my-4! [&_.md-editor-preview_blockquote]:border-l-2! [&_.md-editor-preview_blockquote]:border-primary/40! [&_.md-editor-preview_blockquote]:pl-4! [&_.md-editor-preview_blockquote]:text-muted-foreground! [&_.md-editor-preview_strong]:text-foreground! [&_.md-editor-preview_hr]:my-6!">
               <MdPreview
                 modelValue={markdown || "暂无内容"}
-                theme="dark"
+                theme={theme}
                 previewTheme="github"
                 codeTheme="github"
                 className="md-editor-preview-transparent bg-transparent! text-foreground [&_.md-editor]:bg-transparent! [&_.md-editor-preview]:bg-transparent! [&_.md-editor-preview-wrapper]:bg-transparent!"

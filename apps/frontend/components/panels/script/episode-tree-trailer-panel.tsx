@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { Check, Clapperboard, Loader2, Play, Sparkles, Timer, Wand2, X } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -16,7 +17,7 @@ interface EpisodeTreeTrailerPanelProps {
   selectedItemType: "character" | "scene" | "shot" | "episode" | null;
   onSelectItem: (id: string, type: "character" | "scene" | "shot" | "episode") => void;
   trailerConfig?: TrailerConfig | null;
-  onGenerateTrailer?: (duration: TrailerDuration) => void;
+  onGenerateTrailer?: (duration: TrailerDuration) => void | Promise<void>;
   onClearTrailer?: () => void;
   trailerApiOptions?: Record<string, never> | null;
   onCalibrateSingleShot?: (shotId: string) => void;
@@ -46,11 +47,13 @@ export function EpisodeTreeTrailerPanel({
   }, [shots, trailerConfig?.shotIds]);
 
   const handleGenerate = useCallback(async () => {
-    if (!trailerApiOptions || isGenerating) return;
+    if (!trailerApiOptions || !onGenerateTrailer || isGenerating) return;
 
     setIsGenerating(true);
     try {
-      onGenerateTrailer?.(selectedDuration);
+      await onGenerateTrailer(selectedDuration);
+    } catch {
+      toast.error("预告片分镜挑选失败，请重试");
     } finally {
       setIsGenerating(false);
     }
@@ -81,7 +84,7 @@ export function EpisodeTreeTrailerPanel({
             size="sm"
             className="flex-1 h-8"
             onClick={handleGenerate}
-            disabled={!trailerApiOptions || isGenerating || shots.length === 0 || trailerConfig?.status === "generating"}
+            disabled={!trailerApiOptions || !onGenerateTrailer || isGenerating || shots.length === 0 || trailerConfig?.status === "generating"}
           >
             {isGenerating || trailerConfig?.status === "generating" ? (
               <><Loader2 className="h-4 w-4 mr-2 animate-spin" />AI 分析中...</>
@@ -90,7 +93,7 @@ export function EpisodeTreeTrailerPanel({
             )}
           </Button>
           {!!trailerConfig?.shotIds?.length && (
-            <Button size="sm" variant="outline" className="h-8" onClick={onClearTrailer}>
+            <Button type="button" aria-label="清空预告片分镜" size="sm" variant="outline" className="h-8" onClick={onClearTrailer}>
               <X className="h-4 w-4" />
             </Button>
           )}
@@ -117,27 +120,34 @@ export function EpisodeTreeTrailerPanel({
                   <div
                     key={shot.id}
                     className={cn(
-                      "p-2 rounded border cursor-pointer hover:bg-muted/50 transition-colors",
+                      "flex min-w-0 items-start gap-1 rounded border p-1 hover:bg-muted/50 transition-colors",
                       selectedItemId === shot.id && selectedItemType === "shot" && "bg-primary/10 border-primary",
                     )}
-                    onClick={() => onSelectItem(shot.id, "shot")}
                   >
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono text-muted-foreground w-5">#{index + 1}</span>
-                      <Play className="h-3 w-3 text-muted-foreground" />
+                    <button type="button" className="min-w-0 flex-1 rounded-md px-1 py-1 text-left focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={() => onSelectItem(shot.id, "shot")}>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="text-xs font-mono text-muted-foreground w-5 shrink-0">#{index + 1}</span>
+                      <Play className="h-3 w-3 shrink-0 text-muted-foreground" />
                       <span className="text-xs flex-1 truncate">
                         {shot.shotSize || "镜头"} - {shot.actionSummary?.slice(0, 30)}...
                       </span>
-                      <span className="text-xs text-muted-foreground">{shot.duration || 5}s</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{shot.duration || 5}s</span>
+                    </span>
+                    {shot.dialogue && (
+                      <span className="block text-xs text-muted-foreground mt-1 pl-7 truncate">
+                        「{shot.dialogue.slice(0, 40)}...」
+                      </span>
+                    )}
+                    </button>
                       {onCalibrateSingleShot && (
                         <Button
+                          type="button"
+                          aria-label={`AI 校准分镜 ${shot.index}`}
                           variant="ghost"
                           size="sm"
                           className="h-5 w-5 p-0 shrink-0"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onCalibrateSingleShot(shot.id);
-                          }}
+                          onClick={() => onCalibrateSingleShot(shot.id)}
                           disabled={calibrationStatus === "calibrating"}
                           title="AI 校准分镜"
                         >
@@ -152,12 +162,6 @@ export function EpisodeTreeTrailerPanel({
                           )}
                         </Button>
                       )}
-                    </div>
-                    {shot.dialogue && (
-                      <p className="text-xs text-muted-foreground mt-1 pl-7 truncate">
-                        「{shot.dialogue.slice(0, 40)}...」
-                      </p>
-                    )}
                   </div>
                 );
               })}

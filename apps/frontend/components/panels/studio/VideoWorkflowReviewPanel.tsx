@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { VideoWorkflowReviewReplyV1 } from "@rendering/contracts/video-workflow-ipc";
@@ -14,6 +14,7 @@ export function VideoWorkflowReviewPanel(props: {
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState<VideoWorkflowReviewReplyV1>();
   const [applyError, setApplyError] = useState<string>();
+  const request = useRef(0);
   const bridge = typeof window !== "undefined" ? window.videoWorkflowPlugins : undefined;
   const hasRevision = Number.isInteger(props.revision) && (props.revision ?? 0) > 0;
   const reviewResult = applyError
@@ -24,12 +25,16 @@ export function VideoWorkflowReviewPanel(props: {
         ? "blocked"
         : "pending";
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setApplyError(undefined);
-  }, [props.revision]);
+    setReply(undefined);
+    setBusy(false);
+    return () => { request.current += 1; };
+  }, [props.projectId, props.chapterId, props.revision]);
 
   async function confirm() {
-    if (!bridge || !props.projectId || !props.chapterId || !hasRevision || !reviewer.trim()) return;
+    if (busy || !bridge || !props.projectId || !props.chapterId || !hasRevision || !reviewer.trim()) return;
+    const token = ++request.current;
     const revision = props.revision!;
     setBusy(true);
     setApplyError(undefined);
@@ -40,16 +45,17 @@ export function VideoWorkflowReviewPanel(props: {
         revision,
         reviewer: reviewer.trim(),
       });
+      if (token !== request.current) return;
       setReply(next);
       if (next.success && props.onAccepted) {
         try {
           await props.onAccepted();
         } catch (error) {
-          setApplyError(error instanceof Error ? error.message : String(error));
+          if (token === request.current) setApplyError(error instanceof Error ? error.message : String(error));
         }
       }
     } catch (error) {
-      setReply({
+      if (token === request.current) setReply({
         schemaVersion: 1,
         success: false,
         projectId: props.projectId,
@@ -59,14 +65,14 @@ export function VideoWorkflowReviewPanel(props: {
         message: error instanceof Error ? error.message : String(error),
       });
     } finally {
-      setBusy(false);
+      if (token === request.current) setBusy(false);
     }
   }
 
   return (
     <section
       aria-label="video-use 用户确认"
-      className="rounded-lg border border-warning/30 bg-warning/20/[0.06] px-4 py-3 text-xs"
+      className="rounded-lg border border-warning/30 bg-warning/[0.08] px-4 py-3 text-xs"
       data-video-use-review
       data-video-use-review-pending={String(reviewResult === "pending")}
       data-video-use-review-result={reviewResult}

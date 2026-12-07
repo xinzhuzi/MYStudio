@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContinuityAssetVersion, StoryboardItem } from "@/types/studio";
 import {
@@ -10,6 +10,16 @@ import {
   visualReviewInputFingerprint,
 } from "@/lib/studio/visual-continuity";
 import { VisualContinuityReviewPanel } from "./VisualContinuityReviewPanel";
+import { NodeDocViewer } from "./NodeDocViewer";
+import { VideoWorkflowReviewPanel } from "./VideoWorkflowReviewPanel";
+import { SfxGenerateDialog } from "./SfxGenerateDialog";
+import { useAssetsBookExtractionStore } from "./AssetsBookExtractionCard";
+import { useThemeStore } from "@/stores/app/theme-store";
+import type { VideoWorkflowReviewReplyV1 } from "@rendering/contracts/video-workflow-ipc";
+
+vi.mock("md-editor-rt", () => ({
+  MdPreview: ({ theme }: { theme: string }) => <div data-testid="node-markdown" data-theme={theme} />,
+}));
 
 // 图片人审读图字节走 comfyImageUrlToB64(真身要 Electron 桥);测试桩恒定返回
 // "hello" 的 base64,哈希断言用已知向量。
@@ -143,6 +153,89 @@ function continuityVersions(approveCharacter = true) {
 }
 
 describe("VisualContinuityReviewPanel", () => {
+  it("uses distinct semantic surfaces for the review shell, evidence, and inputs", () => {
+    render(<VisualContinuityReviewPanel
+      storyboards={[storyboard(1), storyboard(2)]}
+      continuityAssetVersions={continuityVersions()}
+      onReview={vi.fn()}
+      onReviewAsset={vi.fn()}
+    />);
+    const panel = screen.getByRole("region", { name: "分镜视觉连续性人工审核" });
+    expect(panel.classList.contains("bg-card/60")).toBe(true);
+    expect(screen.getByRole("region", { name: "本镜 canonical 资产对照" }).classList.contains("bg-panel-elevated/70")).toBe(true);
+    expect(screen.getByLabelText("图片驳回原因").classList.contains("bg-background/85")).toBe(true);
+    expect(panel.innerHTML).not.toMatch(/bg-black|bg-muted\/60\/|shadow-\[|rgba\(39,39,42/);
+  });
+
+  it("updates the open node markdown preview with the renderer theme", () => {
+    const original = useThemeStore.getState().theme;
+    try {
+      useThemeStore.setState({ theme: "dark" });
+      render(<NodeDocViewer node={{
+        id: "script", label: "剧本", description: "剧本正文", status: "ready",
+        metrics: [], previewTitle: "剧本", previewLines: [], targetStage: "script",
+      }} onClose={vi.fn()} />);
+      expect(screen.getByTestId("node-markdown").getAttribute("data-theme")).toBe("dark");
+      act(() => useThemeStore.setState({ theme: "light" }));
+      expect(screen.getByTestId("node-markdown").getAttribute("data-theme")).toBe("light");
+    } finally {
+      act(() => useThemeStore.setState({ theme: original }));
+    }
+  });
+
+  it("ignores a pending review reply after switching projects", async () => {
+    let resolve!: (reply: VideoWorkflowReviewReplyV1) => void;
+    const review = vi.fn(() => new Promise<VideoWorkflowReviewReplyV1>((done) => { resolve = done; }));
+    const onAccepted = vi.fn(async () => undefined);
+    vi.stubGlobal("videoWorkflowPlugins", { review });
+    try {
+      const { rerender } = render(<VideoWorkflowReviewPanel projectId="old" chapterId="chapter" revision={1} onAccepted={onAccepted} />);
+      fireEvent.change(screen.getByLabelText("video-use 确认人"), { target: { value: "审片员" } });
+      fireEvent.click(screen.getByRole("button", { name: "确认当前预览" }));
+      rerender(<VideoWorkflowReviewPanel projectId="new" chapterId="chapter" revision={1} onAccepted={onAccepted} />);
+      await act(async () => resolve({
+        schemaVersion: 1, projectId: "old", chapterId: "chapter", revision: 1,
+        success: true, status: "accepted",
+      }));
+      expect(onAccepted).not.toHaveBeenCalled();
+      expect(screen.getByText("等待确认")).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("blocks Escape during preflight and unlocks after a rejected readiness probe", async () => {
+    let reject!: (error: Error) => void;
+    const status = vi.fn(() => new Promise((_, fail) => { reject = fail; }));
+    const generate = vi.fn();
+    const onOpenChange = vi.fn();
+    vi.stubGlobal("sfxGenRuntime", { status, generate });
+    try {
+      render(<SfxGenerateDialog open shotLabel="#1" onOpenChange={onOpenChange} onGenerated={vi.fn()} />);
+      fireEvent.click(screen.getByRole("button", { name: "生成并绑定" }));
+      expect(screen.getByRole("button", { name: "取消" })).toHaveProperty("disabled", true);
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(onOpenChange).not.toHaveBeenCalled();
+      await act(async () => reject(new Error("offline")));
+      expect(generate).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "生成并绑定" })).toHaveProperty("disabled", false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("clears the previous project's extraction error and counters before reading its ledger", async () => {
+    try {
+      useAssetsBookExtractionStore.setState({ projectId: "old", lastError: "old failure", counts: { success: 9, failed: 0, skipped: 0, pending: 0 } });
+      await useAssetsBookExtractionStore.getState().refresh("new");
+      expect(useAssetsBookExtractionStore.getState()).toMatchObject({
+        projectId: "new", lastError: null, counts: { success: 0 },
+      });
+    } finally {
+      useAssetsBookExtractionStore.setState(useAssetsBookExtractionStore.getInitialState(), true);
+    }
+  });
+
   it("shows previous/current/next evidence and requires every current-shot check before approval", () => {
     const onReview = vi.fn();
     render(<VisualContinuityReviewPanel

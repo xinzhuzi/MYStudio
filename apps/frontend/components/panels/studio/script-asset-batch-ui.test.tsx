@@ -6,7 +6,7 @@
  * (批1 契约:runScriptAssetMediaTask 包装 generateAsset,不越层)。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import {
   createDefaultFeatureBindings,
@@ -20,7 +20,7 @@ import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useScriptAssetCostStore } from "@/stores/studio/script-asset-cost-store";
 import { ScriptAssetGenerationTab } from "./ScriptAssetGenerationTab";
-import { useScriptAssetBatchStore } from "./script-asset-batch";
+import { chapterAssetLedgerKey, useScriptAssetBatchStore } from "./script-asset-batch";
 import {
   computeChapterScriptFingerprint,
   currentScriptFingerprintSnapshot,
@@ -68,6 +68,7 @@ vi.mock("@/lib/diagnostics/logger", () => ({
 
 const CHAPTER_ID = "chapter-001";
 const PROJECT_ID = "proj-1";
+const LEDGER_KEY = chapterAssetLedgerKey(PROJECT_ID, CHAPTER_ID);
 const GENERATED_URL = "project-file://proj-1/workflow-images/assets/prop/asset-1.png";
 const ABSOLUTE_SOURCE = "/Users/tester/漫影工作室/projects/proj-1/workflow-images/assets/prop/asset-1.png";
 
@@ -351,6 +352,29 @@ describe("本章资产一键生成 UI", () => {
     );
   });
 
+  it("serializes failed asset retries, including two different rows clicked in the same turn", async () => {
+    orchestratorMocks.generateAsset
+      .mockRejectedValueOnce(new Error("first failed"))
+      .mockRejectedValueOnce(new Error("second failed"));
+    renderTab();
+    fireEvent.click(screen.getByRole("button", { name: /本章资产一键生成/ }));
+    await screen.findByText(/成 0 · 失 2/);
+    let finish!: (value: { phase: string; imageLocalPath: string }) => void;
+    orchestratorMocks.generateAsset.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const [first, second] = screen.getAllByRole<HTMLButtonElement>("button", { name: "重试" });
+    act(() => {
+      first.click();
+      second.click();
+      first.click();
+    });
+    const secondLocked = second.disabled;
+    await waitFor(() => expect(orchestratorMocks.generateAsset.mock.calls.length).toBeGreaterThanOrEqual(3));
+    await act(async () => { finish({ phase: "done", imageLocalPath: GENERATED_URL }); });
+    expect(secondLocked).toBe(true);
+    expect(orchestratorMocks.generateAsset).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "重试" }).disabled).toBe(false);
+  });
+
   it("失败行重试过期守卫(G34):stale 场景点击失败行重试→toast.warning 用共享常量提示(提示后继续不阻断)", async () => {
     // fixture 同失败清单用例:首跑 1 败 1 成,失败行入清单
     orchestratorMocks.generateAsset.mockImplementationOnce(async () => {
@@ -439,7 +463,7 @@ describe("本章资产一键生成 UI", () => {
 
 describe("落地衍生资产·衍生链闭环 UI(批3)", () => {
   function renderTabWithPlan() {
-    render(
+    return render(
       <ScriptAssetGenerationTab
         productionEpisodeId={CHAPTER_ID}
         scriptPlanCount={1}
@@ -450,6 +474,109 @@ describe("落地衍生资产·衍生链闭环 UI(批3)", () => {
 
   beforeEach(() => {
     useProjectStore.setState({ activeProjectId: PROJECT_ID });
+    vi.mocked(retryDerivedChainRow).mockReset();
+  });
+
+  it.each(["batch", "derived"] as const)("shares the chapter cap and keeps both reports while %s retries", async (firstLane) => {
+    const derived = await vi.importActual<typeof import("./derived-asset-chain")>("./derived-asset-chain");
+    vi.mocked(runDerivedAssetChain).mockImplementationOnce(derived.runDerivedAssetChain);
+    vi.mocked(retryDerivedChainRow).mockImplementation(derived.retryDerivedChainRow);
+    useCharacterLibraryStore.setState({ characters: [{ ...CHAR_ASSET, thumbnailUrl: GENERATED_URL }] });
+    useStudioStore.setState({ scriptPlans: [{
+      id: "plan-1", episodeId: CHAPTER_ID, sourceId: "src-1", revision: 1,
+      theme: "", visualStyle: "", narrativeRhythm: "", sceneIntents: [], soundDirection: "", transitions: "",
+      derivedAssetPlan: [{ parentAssetId: CHAR_ASSET.name, state: "雨夜湿衣", reason: "雨夜镜头复用" }],
+    }] });
+    const provider: IProvider = {
+      ...LOCAL_PROVIDER, id: "cloud", platform: "openai-compatible",
+      baseUrl: "https://test.example/v1", model: ["test-image"],
+    };
+    const binding = ["cloud:test-image"];
+    useAPIConfigStore.setState({
+      providers: [provider],
+      featureBindings: { ...createDefaultFeatureBindings(), character_generation: binding, prop_generation: binding },
+    });
+    const priorSpend = firstLane === "derived" ? 12 : 0;
+    useScriptAssetCostStore.setState({ prices: { "cloud:test-image": 6 }, chapterCapCny: priorSpend });
+    if (priorSpend) {
+      orchestratorMocks.generateAsset
+        .mockRejectedValueOnce(new Error("batch generation failed"))
+        .mockRejectedValueOnce(new Error("derived generation failed"));
+    }
+    const tab = renderTabWithPlan();
+
+    const exception = priorSpend ? "失 1" : "护栏拦截 1";
+    fireEvent.click(screen.getByRole("button", { name: "本章资产一键生成" }));
+    await screen.findByText(new RegExp(`本章资产生成：.*${exception}`));
+    fireEvent.click(screen.getByRole("button", { name: "落地衍生资产" }));
+    const derivedReport = (await screen.findByText(new RegExp(`衍生链：.*${exception}`))).closest<HTMLElement>("[data-derived-chain-strip]")!;
+    expect(orchestratorMocks.generateAsset).toHaveBeenCalledTimes(priorSpend ? 2 : 0);
+    orchestratorMocks.generateAsset.mockClear();
+    useScriptAssetCostStore.setState({ chapterCapCny: priorSpend + 10 });
+
+    let finishImage!: (result: { phase: string; imageLocalPath: string }) => void;
+    const pending = new Promise<{ phase: string; imageLocalPath: string }>((resolve) => { finishImage = resolve; });
+    orchestratorMocks.generateAsset.mockReturnValueOnce(pending);
+    const derivedRetry = within(derivedReport).getByRole<HTMLButtonElement>("button", { name: "重试" });
+    const batchRetry = screen.getAllByRole<HTMLButtonElement>("button", { name: "重试" }).find((button) => button !== derivedRetry)!;
+    const [first, second] = firstLane === "batch" ? [batchRetry, derivedRetry] : [derivedRetry, batchRetry];
+    const batchClose = screen.getByRole<HTMLButtonElement>("button", { name: "关闭本章生成报表" });
+    const derivedClose = screen.getByRole<HTMLButtonElement>("button", { name: "关闭衍生链报表" });
+    act(() => {
+      first.click();
+      second.click();
+      batchClose.click();
+      derivedClose.click();
+      useScriptAssetBatchStore.getState().clearRun(LEDGER_KEY);
+      useDerivedChainStore.getState().clearRun(LEDGER_KEY);
+    });
+    const lockedDuringRetry = [second.disabled, batchClose.disabled, derivedClose.disabled];
+    await waitFor(() => expect(orchestratorMocks.generateAsset).toHaveBeenCalled());
+    const copyProjectId = "proj-copy";
+    const copyKey = chapterAssetLedgerKey(copyProjectId, CHAPTER_ID);
+    act(() => { useProjectStore.setState({ activeProjectId: copyProjectId }); });
+    const otherProjectReports = ["关闭本章生成报表", "关闭衍生链报表"].map(
+      (name) => screen.queryByRole("button", { name }),
+    );
+    const otherProjectCanRun = !screen.getByRole<HTMLButtonElement>(
+      "button", { name: "本章资产一键生成" },
+    ).disabled;
+    const batchStore = useScriptAssetBatchStore.getState();
+    const derivedStore = useDerivedChainStore.getState();
+    act(() => {
+      batchStore.finishRun(copyKey, { ...batchStore.runsByChapter[LEDGER_KEY]!.report!, spentCny: 1 });
+      derivedStore.finishRun(copyKey, { ...derivedStore.runsByChapter[LEDGER_KEY]!.report!, spentCny: 2 });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "关闭本章生成报表" }));
+    fireEvent.click(screen.getByRole("button", { name: "关闭衍生链报表" }));
+    const reportsAfterCopyClose = ["关闭本章生成报表", "关闭衍生链报表"].map(
+      (name) => screen.queryByRole("button", { name }),
+    );
+    tab.unmount();
+    useProjectStore.setState({ activeProjectId: PROJECT_ID });
+    renderTabWithPlan();
+    const originalLocks = ["关闭本章生成报表", "关闭衍生链报表"].map(
+      (name) => screen.queryByRole<HTMLButtonElement>("button", { name })?.disabled,
+    );
+    await act(async () => { finishImage({ phase: "done", imageLocalPath: GENERATED_URL }); });
+    expect(orchestratorMocks.generateAsset).toHaveBeenCalledTimes(1);
+    expect(lockedDuringRetry).toEqual([true, true, true]);
+    expect(otherProjectReports).toEqual([null, null]);
+    expect(otherProjectCanRun).toBe(true);
+    expect(reportsAfterCopyClose).toEqual([null, null]);
+    expect(originalLocks).toEqual([true, true]);
+
+    const remainingRetry = screen.getByRole<HTMLButtonElement>("button", { name: "重试" });
+    expect(remainingRetry.disabled).toBe(false);
+    vi.mocked(toast.error).mockClear();
+    await act(async () => { fireEvent.click(remainingRetry); });
+    expect(orchestratorMocks.generateAsset).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/成本护栏.*¥6\.00/), ...(
+      firstLane === "derived" ? [expect.anything()] : []
+    ));
+    const spent = (useScriptAssetBatchStore.getState().runsByChapter[LEDGER_KEY]?.report?.spentCny ?? 0)
+      + (useDerivedChainStore.getState().runsByChapter[LEDGER_KEY]?.report?.spentCny ?? 0);
+    expect(spent).toBe(priorSpend + 6);
   });
 
   it("按钮直连衍生链全链(落地→父图→衍生图),带章/项目/视觉手册", async () => {
@@ -476,7 +603,7 @@ describe("落地衍生资产·衍生链闭环 UI(批3)", () => {
   it("跑完报表条:成/失/落地/补父图+例外清单统一重试+单行重试+关闭", async () => {
     useDerivedChainStore.setState({
       runsByChapter: {
-        [CHAPTER_ID]: {
+        [LEDGER_KEY]: {
           chapterId: CHAPTER_ID,
           status: "done",
           progress: { done: 2, total: 2, currentName: "" },
@@ -531,8 +658,16 @@ describe("落地衍生资产·衍生链闭环 UI(批3)", () => {
     expect(screen.getByText(/落地 2 条 · 补父图 1 张/)).toBeTruthy();
     // 例外行可见+单行重试走 retryDerivedChainRow
     expect(screen.getByText(/生图 503/)).toBeTruthy();
-    vi.mocked(retryDerivedChainRow).mockResolvedValue(undefined);
-    fireEvent.click(screen.getByRole("button", { name: /^重试$/ }));
+    let finishRetry!: () => void;
+    vi.mocked(retryDerivedChainRow).mockImplementationOnce(() => new Promise((resolve) => { finishRetry = resolve; }));
+    const single = screen.getByRole<HTMLButtonElement>("button", { name: /^重试$/ });
+    const retryAll = screen.getByRole<HTMLButtonElement>("button", { name: /统一重试\(1\)/ });
+    act(() => {
+      single.click();
+      single.click();
+      retryAll.click();
+    });
+    const allLocked = retryAll.disabled;
     await waitFor(() => {
       expect(retryDerivedChainRow).toHaveBeenCalledWith({
         chapterId: CHAPTER_ID,
@@ -542,6 +677,10 @@ describe("落地衍生资产·衍生链闭环 UI(批3)", () => {
         state: "崩碎",
       });
     });
+    await act(async () => { finishRetry(); });
+    expect(allLocked).toBe(true);
+    expect(retryDerivedChainRow).toHaveBeenCalledOnce();
+    expect(retryFailedDerivedChainEntries).not.toHaveBeenCalled();
     // 统一重试走 retryFailedDerivedChainEntries(批完统一重试语义)
     vi.mocked(retryFailedDerivedChainEntries).mockResolvedValue(undefined);
     fireEvent.click(screen.getByRole("button", { name: /统一重试\(1\)/ }));
@@ -552,6 +691,20 @@ describe("落地衍生资产·衍生链闭环 UI(批3)", () => {
         visualManualId: "ink",
       });
     });
+    let finishRun!: (value: null) => void;
+    vi.mocked(runDerivedAssetChain).mockImplementationOnce(() => new Promise((resolve) => { finishRun = resolve; }));
+    const run = screen.getByRole<HTMLButtonElement>("button", { name: /落地衍生资产/ });
+    act(() => {
+      run.click();
+      single.click();
+      retryAll.click();
+    });
+    const rowLockedByRun = single.disabled;
+    await act(async () => { finishRun(null); });
+    expect(rowLockedByRun).toBe(true);
+    expect(retryDerivedChainRow).toHaveBeenCalledOnce();
+    expect(retryFailedDerivedChainEntries).toHaveBeenCalledOnce();
+    expect(single.disabled).toBe(false);
     // 关闭报表条
     fireEvent.click(screen.getByRole("button", { name: "关闭衍生链报表" }));
     await waitFor(() => {

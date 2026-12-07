@@ -48,6 +48,8 @@ import {
   validateStoryboardKeyframes,
 } from "@/lib/studio/keyframes";
 import { normalizeH3DurationUs } from "@/lib/studio/h3-duration-us";
+import { useProjectStore } from "@/stores/project/project-store";
+import { useStudioStore } from "./studio-store";
 
 /** Storyboard slice 契约。 */
 export interface StoryboardSlice {
@@ -479,8 +481,8 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
         throw new Error(`候选 ${input.candidateId} 不是待审状态(当前 ${candidate.state}),不可重复审`);
       }
       // ── 守卫 3:approved=清单适用项全勾(画外镜判定单一判定源);rejected=原因必填 ──
+      const required = input.status === "approved" ? videoChecklistRequiredKeys(storyboard.lines) : [];
       if (input.status === "approved") {
-        const required = videoChecklistRequiredKeys(storyboard.lines);
         const missing = required.filter((key) => input.checklist?.[key] !== true);
         if (missing.length > 0) {
           throw new Error(`分镜 ${id} 清单适用项未全勾(${missing.join("、")}),禁止通过`);
@@ -520,7 +522,25 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
       if (!probeMedia) {
         throw new Error("视频内容核验需要桌面应用的媒体探测桥(当前环境不可用),拒绝提升");
       }
-      const evidence = await probeMedia(filePath).catch(() => undefined);
+      // Latch scope changes: IDs alone cannot detect leaving and returning or rehydrating the same project.
+      let scopeChanged = false;
+      const invalidateScope = () => { scopeChanged = true; };
+      const unsubscribe = [
+        useProjectStore.subscribe((state, previous) => {
+          if (state.activeProjectId !== previous.activeProjectId) invalidateScope();
+        }),
+        useStudioStore.subscribe((state, previous) => {
+          if (state.activeChapterId !== previous.activeChapterId) invalidateScope();
+        }),
+        useStudioStore.persist.onHydrate(invalidateScope),
+        useStudioStore.persist.onFinishHydration(invalidateScope),
+      ];
+      let evidence: Awaited<ReturnType<typeof probeMedia>> | undefined;
+      try {
+        evidence = await probeMedia(filePath).catch(() => undefined);
+      } finally {
+        unsubscribe.forEach((stop) => stop());
+      }
       if (!evidence) {
         throw new Error(`候选 ${input.candidateId} 文件探测失败(文件可能已缺失),拒绝提升`);
       }
@@ -528,11 +548,27 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
         throw new Error(`候选 ${input.candidateId} 文件内容与登记时不一致(文件已被换),拒绝提升`);
       }
 
+      const latest = get();
+      const promotionShot = latest.storyboards.find((item) => item.id === id);
+      if (scopeChanged || !promotionShot || promotionShot.episodeId !== storyboard.episodeId) {
+        throw new Error(`分镜 ${id} 审核期间项目或章节已变化，或分镜已移除，请重新审片`);
+      }
+      const currentCandidate = latest.videoCandidates.find((item) => item.id === candidate.id);
+      // Track rebuilds can copy a row to mark it stale without changing the reviewed video.
+      if (!currentCandidate || currentCandidate.state !== "pending-review"
+        || currentCandidate.filePath !== filePath || currentCandidate.provider !== candidate.provider
+        || currentCandidate.trackId !== candidate.trackId || currentCandidate.createdAt !== candidate.createdAt
+        || currentCandidate.outputVersion !== candidate.outputVersion || currentCandidate.meta !== candidate.meta) {
+        throw new Error(`候选 ${candidate.id} 审核期间候选已变化，请重新审片`);
+      }
+      const currentRequired = videoChecklistRequiredKeys(promotionShot.lines);
+      if (currentRequired.length !== required.length || currentRequired.some((key) => !required.includes(key))) {
+        throw new Error(`分镜 ${id} 审核清单已变化，请重新审片`);
+      }
+
       // ── 写入(单 action 三步):候选行直写 → videoReview 直写 → 在役五字段经
       // buildH3VideoPromotionUpdates 走通用 merge(与 1201 前直落完全同轨)──
-      // audioMix 分档基准=await 之后的最新镜(await 窗口内 lines/audioMix 被改
-      // 也不按守卫入口旧快照分档;取不到=镜已被删,沿用入口快照兜底)
-      const promotionShot = get().storyboards.find((item) => item.id === id) ?? storyboard;
+      // 清单适用项未变时,仍用最新 lines/audioMix 分档,不覆盖用户显式混音。
       const reviewedAt = Date.now();
       const humanReview = { status: "approved" as const, reviewedAt, reasons: [], checklist: input.checklist };
       set((state) => ({
