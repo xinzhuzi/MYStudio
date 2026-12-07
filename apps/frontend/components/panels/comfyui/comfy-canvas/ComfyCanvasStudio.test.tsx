@@ -2579,3 +2579,69 @@ describe("第三期 R8 预看成片(渲染层分发)", () => {
     expect(source).toContain('"final-video-open"');
   });
 });
+
+// ── 1207 AC-2(design §3.2):派发前先消化回写——画布接线。有状态依赖的动作(generate-images 等读 store 分镜)
+// 派发前先读一次回写收件箱(把刚出、还没落账的图先落账);预看成片 final-video-open 免等(不然会被一笔
+// 回写落账卡住「点了就出」)。回写收件箱的读取是回空清单的计数桩,落盘不在例里。
+describe("WP-8 派发前先消化回写(1207 AC-2):画布接线", () => {
+  it("有状态依赖的动作派发前先读一次回写收件箱,预看成片不读", async () => {
+    // 两个间隔都截住手动打:5 秒拍自己也读回写收件箱,真定时器漏进来会冲掉「派发之前读了没有」的次序断言
+    const polls = captureActionPolls(500, 5000);
+    const calls: string[] = [];
+    // 编号递增(真 sidecar 的队列编号不复用):同一个编号复用会撞上消费器的派发收据,被当成已派发
+    let queued: Array<{ id: number; kind: string }> = [];
+    const getBridgeWritebacks = vi.fn(async (cursor: number) => { calls.push("writebacks"); return { cursor, items: [] }; });
+    const list = vi.fn(async (cursor: number) => (queued.length > 0
+      ? {
+        cursor: 0,
+        queueId: "wp8-flush-before-dispatch",
+        items: queued.map((action) => ({
+          ...action,
+          note: action.kind === "final-video-open" ? "req-wp8" : undefined,
+          originProjectId: "project-a", originEpisodeId: "episode-1",
+        })),
+      }
+      : { cursor, items: [] }));
+    const ack = vi.fn(async (upTo: number) => { queued = []; return upTo; });
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeWritebacks,
+      getBridgeActions: list,
+      ackBridgeActions: ack,
+    } as ComfyEngineClient;
+    const onGenerateImages = vi.fn(() => calls.push("dispatch:generate-images"));
+    const bridgeAction = vi.fn(async () => { calls.push("dispatch:final-video-open"); return { ok: true, message: "" }; });
+    (window as unknown as { electronAPI?: unknown }).electronAPI = { comfyWorkbench: { bridgeAction } };
+    try {
+      render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages, onGenerateVideos: vi.fn() }} />);
+      await waitFor(() => expect(list).toHaveBeenCalled(), { timeout: 10000 });
+      // 打一拍,并让这一拍的 promise 链整个走完(真宏任务让行,微任务链在下一个宏任务前必排空)
+      const fire = async (poll: () => void) => {
+        await act(async () => { poll(); });
+        await act(async () => { await new Promise<void>((resolve) => window.setTimeout(resolve, 0)); });
+      };
+      // 分家(同 R-F3 例):逐个打一拍,动作列表(getBridgeActions)被调的那条就是 500 毫秒拍。
+      // 分家期间队列为空;5 秒拍打了会读一次回写收件箱,故分家后清记录再断言。
+      let fastTick: (() => void) | undefined;
+      for (const poll of polls) {
+        const listsBefore = list.mock.calls.length;
+        await fire(poll);
+        if (list.mock.calls.length > listsBefore) fastTick = poll;
+      }
+      if (!fastTick) throw new Error("没截到动作消费的 500 毫秒拍");
+      calls.length = 0;
+      // ① 有状态依赖的动作:读回写收件箱在处理函数之前
+      queued = [{ id: 1, kind: "generate-images" }];
+      await fire(fastTick);
+      expect(calls).toEqual(["writebacks", "dispatch:generate-images"]);
+      // ② 预看成片(final-video-open)免等:处理之前没有读回写收件箱
+      calls.length = 0;
+      queued = [{ id: 2, kind: "final-video-open" }];
+      await fire(fastTick);
+      expect(calls).toEqual(["dispatch:final-video-open"]);
+      expect(bridgeAction).toHaveBeenCalledOnce();
+    } finally {
+      delete (window as unknown as { electronAPI?: unknown }).electronAPI;
+    }
+  });
+});

@@ -268,3 +268,90 @@ describe("comfyAction.failed 诊断留痕(1207 R-F2)", () => {
     expect(failed()[2]?.context).toMatchObject({ itemId: 4, message: "另一个原因" });
   });
 });
+
+// ── 1207 AC-2(design §3.2):派发前先消化回写——有动作要派发的拍,首个处理函数之前先把回写
+// 收件箱消化一轮(钩=beforeDispatch);预看成片与工作台四类进免等名单(noFlushKinds),没列的 kind 一律等。
+describe("派发前先消化回写(1207 AC-2)", () => {
+  it("有动作要派发时先调钩、一拍只调一次、次序在处理函数之前", async () => {
+    const { options, handler } = fixture([
+      { id: 1, kind: "generate-images", originProjectId: "a" },
+      { id: 2, kind: "generate-videos", originProjectId: "a" },
+    ]);
+    const calls: string[] = [];
+    const beforeDispatch = vi.fn(async () => { calls.push("钩"); });
+    let dispatched = 0;
+    handler.mockImplementation(async () => { dispatched += 1; calls.push(`处理${dispatched}`); });
+    await consumeComfyBridgeActions({ ...options, beforeDispatch });
+    expect(calls).toEqual(["钩", "处理1", "处理2"]);
+    expect(beforeDispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("钩抛错=本拍不派发不确认,下一拍重试", async () => {
+    const { options, client, handler, state } = fixture([{ id: 1, kind: "generate-images", originProjectId: "a" }]);
+    const beforeDispatch = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error("回写收件箱读取失败"));
+    await consumeComfyBridgeActions({ ...options, beforeDispatch });
+    expect(handler).not.toHaveBeenCalled();
+    expect(client.ackBridgeActions).not.toHaveBeenCalled();
+    expect(options.onError).toHaveBeenCalledTimes(1);
+    expect(options.onError).toHaveBeenCalledWith(expect.objectContaining({ message: "回写收件箱读取失败" }));
+    expect(state.items.map((item) => item.id)).toEqual([1]); // 动作留在队列里
+    await consumeComfyBridgeActions({ ...options, beforeDispatch });
+    expect(handler).toHaveBeenCalledOnce();
+    expect(client.ackBridgeActions).toHaveBeenCalledWith(1, state.queueId, [1]);
+    expect(options.onError).toHaveBeenCalledTimes(1);
+  });
+
+  it("等钩期间失活=不派发", async () => {
+    const { options, client, handler, state } = fixture([{ id: 1, kind: "generate-images", originProjectId: "a" }]);
+    let active = true;
+    const beforeDispatch = vi.fn(async () => { active = false; });
+    await consumeComfyBridgeActions({ ...options, isActive: () => active, beforeDispatch });
+    expect(handler).not.toHaveBeenCalled();
+    expect(client.ackBridgeActions).not.toHaveBeenCalled();
+    expect(state.items.map((item) => item.id)).toEqual([1]); // 动作留在队列里,切回来补发
+    expect(beforeDispatch).toHaveBeenCalledOnce();
+  });
+
+  it("免等的 kind 不等", async () => {
+    const { options, handler } = fixture([
+      { id: 1, kind: "final-video-open", originProjectId: "a" },
+      { id: 2, kind: "generate-images", originProjectId: "a" },
+    ]);
+    const calls: string[] = [];
+    const beforeDispatch = vi.fn(async () => { calls.push("钩"); });
+    let dispatched = 0;
+    handler.mockImplementation(async () => { dispatched += 1; calls.push(`处理${dispatched}`); });
+    await consumeComfyBridgeActions({ ...options, beforeDispatch, noFlushKinds: new Set(["final-video-open"]) });
+    // 处理函数先于钩被调(第一条免等);钩在第二条之前才调
+    expect(calls).toEqual(["处理1", "钩", "处理2"]);
+    expect(beforeDispatch).toHaveBeenCalledTimes(1);
+  });
+
+  // 没有可派发动作的拍不调钩:队列空着的拍(绝大多数)不多发一个请求。三例今天就是绿的——
+  // 钉的是「每拍都调」不回退(突变:把钩挪到循环外即红)。
+  it("没有可派发动作的拍不调钩:空队列", async () => {
+    const { options } = fixture([]);
+    const beforeDispatch = vi.fn();
+    await consumeComfyBridgeActions({ ...options, beforeDispatch });
+    expect(beforeDispatch).not.toHaveBeenCalled();
+  });
+
+  it("没有可派发动作的拍不调钩:全是已派发的", async () => {
+    const { options, client, state, handler } = fixture([{ id: 1, kind: "generate-images", originProjectId: "a" }]);
+    client.ackBridgeActions.mockResolvedValue(null); // 确认不送达:列表照旧回这条,收据留着
+    await consumeComfyBridgeActions(options);
+    expect(state.items).toHaveLength(1);
+    const beforeDispatch = vi.fn();
+    await consumeComfyBridgeActions({ ...options, beforeDispatch });
+    expect(beforeDispatch).not.toHaveBeenCalled();
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it("没有可派发动作的拍不调钩:都是别项目的", async () => {
+    const { options, handler } = fixture([{ id: 1, kind: "generate-images", originProjectId: "b" }]);
+    const beforeDispatch = vi.fn();
+    await consumeComfyBridgeActions({ ...options, beforeDispatch });
+    expect(beforeDispatch).not.toHaveBeenCalled();
+    expect(handler).not.toHaveBeenCalled();
+  });
+});

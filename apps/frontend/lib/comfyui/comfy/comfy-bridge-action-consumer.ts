@@ -13,6 +13,10 @@ type ConsumeActionsOptions = {
   /** 1128 二期 R4-反馈(design §9.2.4):派发结局回传——成功 (item,true,"")/
    *  抛错 (item,false,message);滞留/无处理器路径不发。画布侧据此归因到发起节点。 */
   onResult?: (item: BridgeAction, ok: boolean, message: string) => void;
+  /** 本拍确有动作要派发时,在首个处理函数之前调恰一次(等它回来再派发;抛错=本拍不派发不确认,下一拍重试)。 */
+  beforeDispatch?: () => Promise<void> | void;
+  /** 这些 kind 不等 beforeDispatch(处理函数不读回写会改的渲染层状态)。没列的 kind 一律等——新 kind 默认安全。 */
+  noFlushKinds?: ReadonlySet<string>;
 };
 
 // The sidecar has one queue shared by every canvas mount. Keep dispatch receipts
@@ -129,6 +133,7 @@ export function consumeComfyBridgeActions(options: ConsumeActionsOptions): Promi
       return;
     }
     const acknowledged: number[] = [];
+    let beforeDispatchCalled = false; // 每拍一个「已调过」标记
     for (const item of listed.items) {
       if (!Number.isSafeInteger(item.id) || item.id <= 0) continue;
       if (dispatched.has(item.id)) {
@@ -148,6 +153,22 @@ export function consumeComfyBridgeActions(options: ConsumeActionsOptions): Promi
       if (!handler) {
         reportDeferredOnce(item, options, `制作动作未执行：当前画布视图不处理动作 ${item.kind}，动作已保留在队列`);
         continue;
+      }
+      // 1207 AC-2(design §3.2):有动作要派发的拍,首个不在免等名单里的动作之前先消化回写(钩)。
+      // 位置=处理函数到手之后、留收据之前:钩没过就不留收据,动作留在队列里下一拍重来,
+      // 不会出现「留了收据却没执行」。钩抛错=本拍不派发不确认、报一次;等的期间项目或章切走
+      // (isActive 翻假)=钩回来后复查,不派发。不传钩=零变化。
+      if (!beforeDispatchCalled && !options.noFlushKinds?.has(item.kind)) {
+        beforeDispatchCalled = true;
+        if (options.beforeDispatch) {
+          try {
+            await options.beforeDispatch();
+          } catch (error) {
+            options.onError(error);
+            break;
+          }
+          if (!options.isActive()) break;
+        }
       }
       // Invocation can start an external operation before throwing. Retain its
       // receipt even on failure so retries only repeat ack, never that operation.

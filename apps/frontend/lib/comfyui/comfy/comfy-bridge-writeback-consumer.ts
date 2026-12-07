@@ -152,6 +152,9 @@ function assertVideoSubfolder(item: ComfyBridgeWritebackItem, storyboard: Storyb
 let pendingAck: number[] = [];
 const warnedRetainedItems = new Set<number>();
 let consuming = false;
+// 1207 AC-2(design §3.2):在途的那一轮(只给 waitForComfyBridgeWritebacksIdle 等它结束用)。
+// 重叠守卫仍以 consuming 为准,语义不动。
+let inFlight: Promise<unknown> | null = null;
 
 // 1203 成片役后续(问题②次级修法):落账失败后的退避与提示去重。失败项不 ack、收件箱持久,
 // 但画布每 5 秒一拍都会把收件箱全部载荷(实测单条 46MB)原样取回再试,并弹一条错误提示——
@@ -180,7 +183,22 @@ export function resetComfyBridgeCursorForTests(): void {
   pendingAck = [];
   warnedRetainedItems.clear();
   consuming = false;
+  inFlight = null;
   resetRetryBackoff();
+}
+
+/**
+ * 等在途的那一轮回写消费结束(没有在途=立即返回)。不消费、不改收件箱。
+ * 在途那一轮抛错:失败它自己通知过,这里吞掉、只等它结束(不卡死)。
+ */
+export async function waitForComfyBridgeWritebacksIdle(): Promise<void> {
+  while (inFlight) {
+    try {
+      await inFlight;
+    } catch {
+      // 在途那一轮的失败它自己通知过;这里只等它结束
+    }
+  }
 }
 
 export async function consumeComfyBridgeWritebacks(
@@ -188,10 +206,14 @@ export async function consumeComfyBridgeWritebacks(
 ): Promise<{ processed: number; landed: number }> {
   if (consuming) return { processed: 0, landed: 0 };
   consuming = true;
+  const run = consumeComfyBridgeWritebacksOnce(deps);
+  inFlight = run;
   try {
-    return await consumeComfyBridgeWritebacksOnce(deps);
+    return await run;
   } finally {
     consuming = false;
+    // 只在同一轮才清:复位函数(或后来的某一轮)已经换掉它了,这一轮不许把别人的在途记录抹掉
+    if (inFlight === run) inFlight = null;
   }
 }
 

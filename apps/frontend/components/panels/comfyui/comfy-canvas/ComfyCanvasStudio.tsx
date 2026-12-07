@@ -20,7 +20,7 @@ import {
 import { useComfyEngineSettings } from "@/components/panels/settings/comfy-engine/useComfyEngineSettings";
 import { getComfyEngineClient } from "@/components/panels/settings/comfy-engine/comfy-engine-contract";
 import { tryResolveProductionEpisodeId } from "@/components/panels/studio/workflow-helpers";
-import { consumeComfyBridgeWritebacks } from "@/lib/comfyui/comfy/comfy-bridge-writeback-consumer";
+import { consumeComfyBridgeWritebacks, waitForComfyBridgeWritebacksIdle } from "@/lib/comfyui/comfy/comfy-bridge-writeback-consumer";
 import { consumeComfyBridgeActions } from "@/lib/comfyui/comfy/comfy-bridge-action-consumer";
 import { probeEngineUrl, type StoryboardsPushWithLastActions } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import {
@@ -242,6 +242,16 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
       onError: (error) => reportBridgeActionError(error),
       // 1203 超线文件拆分:onResult 体(环项构造+对号键 note 透传+20 条环宽)纯搬进 pushBridgeActionResult
       onResult: (item, ok, message) => pushBridgeActionResult(item, ok, message),
+      // 1207 AC-2(design §3.2):有状态依赖的动作(generate-images 等派发时现读 store 分镜)派发前先把
+      // 回写收件箱消化一轮(5 秒拍正消费到一半就先等它落完)——恢复 1203 之前的次序,免得刚出、还没
+      // 落账的图被当成缺图重复排队。只在确有动作要派发的拍调;抛错=本拍不派发不确认,下一拍重试。
+      beforeDispatch: async () => {
+        await waitForComfyBridgeWritebacksIdle();
+        await consumeComfyBridgeWritebacks({ client });
+      },
+      // 免等五项:处理函数不读回写会改的渲染层状态(主进程读盘 / 修订版编号);预看成片免等才不会被
+      // 一笔回写落账卡住「点了就出」。没列的 kind 一律等。
+      noFlushKinds: new Set(["final-video-open", "workbench-open", "workbench-save", "workbench-export", "workbench-open-studio"]),
       handlerFor: (item) => {
         if (myScope === "models") return undefined;
         const actions = sidebarActionsRef.current;

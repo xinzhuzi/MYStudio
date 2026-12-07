@@ -8,6 +8,7 @@ import {
   consumeComfyBridgeWritebacks,
   parseShotTarget,
   resetComfyBridgeCursorForTests,
+  waitForComfyBridgeWritebacksIdle,
   type ComfyBridgeWritebackConsumerClient,
   type ConsumeComfyBridgeWritebacksDeps,
 } from "@/lib/comfyui/comfy/comfy-bridge-writeback-consumer";
@@ -1062,5 +1063,64 @@ describe("consumeComfyBridgeWritebacks", () => {
     expect(result).toEqual({ processed: 1, landed: 1 });
     expect(useStudioStore.getState().videoCandidates).toHaveLength(1);
     expect(calls.acks).toHaveLength(1);
+  });
+});
+
+// ── 1207 AC-2(design §3.2):在途记录与等待函数——有状态依赖的动作派发前先消化回写,5 秒拍正消费
+// 到一半时先等它落完(waitForComfyBridgeWritebacksIdle)。重叠守卫(consuming)一字不动,上面两个重叠例是闸。
+describe("waitForComfyBridgeWritebacksIdle(1207 AC-2)", () => {
+  /** 真宏任务让几个轮次:等待函数若「立即返回」,这几个轮次里必定已经返回。 */
+  async function settle(rounds = 5) {
+    for (let round = 0; round < rounds; round += 1) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  }
+
+  it("在途消费没结束时等待函数不返回", async () => {
+    const { client } = makeClient([{ id: 1, imageB64: "aGk=", shotTarget: "S01" }]);
+    const entered = deferred<void>();
+    const saved = deferred<{ url: string }>();
+    const persist = vi.fn(() => { entered.resolve(); return saved.promise; });
+    const { deps } = makeDeps({ client, persist });
+    const consuming = consumeComfyBridgeWritebacks(deps);
+    await entered.promise; // 在途:停在 persist 上
+    let idleReturned = false;
+    const idle = waitForComfyBridgeWritebacksIdle().then(() => { idleReturned = true; });
+    await settle();
+    expect(idleReturned).toBe(false); // 在途没结束:等待函数还没返回
+    saved.resolve({ url: "project-file://project-1/media/ai-image/one.png" });
+    await Promise.all([consuming, idle]);
+    expect(idleReturned).toBe(true);
+    // 在途结束之后再等:立即返回(没有在途)
+    await waitForComfyBridgeWritebacksIdle();
+  });
+
+  it("复位函数清掉在途记录", async () => {
+    const { client } = makeClient([{ id: 1, imageB64: "aGk=", shotTarget: "S01" }]);
+    const entered = deferred<void>();
+    const saved = deferred<{ url: string }>();
+    const persist = vi.fn(() => { entered.resolve(); return saved.promise; });
+    const { deps } = makeDeps({ client, persist });
+    const consuming = consumeComfyBridgeWritebacks(deps);
+    await entered.promise; // 在途未结束
+    resetComfyBridgeCursorForTests();
+    let idleReturned = false;
+    void waitForComfyBridgeWritebacksIdle().then(() => { idleReturned = true; });
+    await settle();
+    expect(idleReturned).toBe(true);
+    // 收尾:放开那一轮,别让在途漏到下一个用例
+    saved.resolve({ url: "project-file://project-1/media/ai-image/one.png" });
+    await consuming;
+  });
+
+  it("在途那一轮抛错:等待函数吞掉它、照样返回(不卡死)", async () => {
+    const { client } = makeClient([{ id: 1, shotTarget: "S01" }]); // 缺图片与视频内容=落账失败
+    const notify = vi.fn(() => { throw new Error("通知出口炸了"); }); // 失败提示自己抛错=整轮抛出
+    const { deps } = makeDeps({ client, notify });
+    const consuming = consumeComfyBridgeWritebacks(deps).catch((error: unknown) => error);
+    let idleReturned = false;
+    const idle = waitForComfyBridgeWritebacksIdle().then(() => { idleReturned = true; });
+    const [failure] = await Promise.all([consuming, idle]);
+    expect(String(failure)).toContain("通知出口炸了");
+    expect(notify).toHaveBeenCalled();
+    expect(idleReturned).toBe(true);
   });
 });
