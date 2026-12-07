@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { ComfyCanvasStudio, buildCanvasFitScript, buildOverviewOpenScript, openRemotionStudioIntoCanvas } from "./ComfyCanvasStudio";
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
-import { resetBridgeActionResultRingForTests, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
+import { resetBridgeActionErrorReportForTests, resetBridgeActionResultRingForTests, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
 import { createMockComfyEngineClient } from "@/components/panels/settings/comfy-engine/mock-comfy-engine-client";
 import { resetComfyEngineAutoStartStateForTests, useComfyEngineSettings } from "@/components/panels/settings/comfy-engine/useComfyEngineSettings";
 import type { ComfyEngineClient, ComfyEngineStatus } from "@/components/panels/settings/comfy-engine/comfy-engine-contract";
@@ -119,6 +119,8 @@ afterEach(() => {
   resetComfyEngineAutoStartStateForTests();
   // 1207 R-F3:动作结果环是模块级的(所有画布挂载共用),跨用例留着——复位,免得断言「环空」的既例吃到上一用例的回执
   resetBridgeActionResultRingForTests();
+  // 1207 R-F2:出错提示限频的两个模块级量同理——不复位,上个用例弹过的句子会压住下个用例的提示
+  resetBridgeActionErrorReportForTests();
   delete (window as { comfyEngine?: ComfyEngineClient }).comfyEngine;
   delete window.remotionQueue;
   vi.clearAllMocks();
@@ -2252,6 +2254,41 @@ describe("第三期 T2 画布内图片人审(宿主半边)", () => {
     }, { timeout: 10000 }))!;
     webview2.dispatchEvent(new Event("dom-ready"));
     await waitFor(() => expect(toasts.error).toHaveBeenCalledWith("分镜 sb-1 没有可人审的分镜图"), { timeout: 10000 });
+  });
+
+  it("1207 R-F2:收据损坏持续 60 秒,提示不刷屏;键修好后下一拍照常派发", async () => {
+    // 假时钟=限频看 Date.now()。captureActionPolls(500) 截住的快轮询拍不排进时钟,逐拍手动打、
+    // 假钟每拍跟着走 500ms(120 拍=60 秒)。
+    vi.useFakeTimers();
+    try {
+      const polls = captureActionPolls(500);
+      window.localStorage.setItem("mystudio-comfy-action-receipts-v1", "broken");
+      const onGenerateImages = vi.fn();
+      (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+        ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+        getBridgeActions: vi.fn(async (cursor: number) => ({ cursor, queueId: "receipt-broken-rate-limit", items: [
+          { id: 1, kind: "generate-images", originProjectId: "project-a", originEpisodeId: "episode-1" },
+        ] })),
+        ackBridgeActions: vi.fn(async () => 1),
+      } as ComfyEngineClient;
+      render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages, onGenerateVideos: vi.fn() }} />);
+      await drainFakeTimers();
+      for (let beat = 0; beat < 120; beat += 1) {
+        polls.forEach((poll) => poll());
+        await advanceFakeTimers(500);
+      }
+      const hits = toasts.error.mock.calls
+        .filter((call) => String(call[0]).includes("制作动作收据无法安全保存"));
+      expect(hits.length).toBeLessThanOrEqual(3);
+      // 原因消失(键修好)→ 下一拍照常派发
+      window.localStorage.removeItem("mystudio-comfy-action-receipts-v1");
+      polls.forEach((poll) => poll());
+      await drainFakeTimers();
+      expect(onGenerateImages).toHaveBeenCalledOnce();
+    } finally {
+      window.localStorage.removeItem("mystudio-comfy-action-receipts-v1");
+      vi.useRealTimers();
+    }
   });
 
   it("仅本人点击·调用方白名单:reviewStoryboardImage 的引用面恒为既定清单(WorkbenchTab 旧 UI 调用点+画布人审钩+定义/类型/装配),无第三处写调用", () => {

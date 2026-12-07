@@ -52,6 +52,28 @@ export function resetBridgeActionResultRingForTests(): void {
   bridgeActionResultRing.length = 0;
 }
 
+// 出错提示限频(1207 R-F2,design §3.7):同一句宿主错误提示 30 秒内不重弹。
+// 模块级=所有画布挂载共用;诊断留痕在消费器(comfy-bridge-action-consumer 的 comfyAction.failed)。
+const ERROR_TOAST_GAP_MS = 30_000;
+let lastErrorToastText = "";
+let lastErrorToastAt = Number.NEGATIVE_INFINITY;
+
+/** 画布桥动作出错的宿主提示出口:同一句 30 秒内只弹一次(同一原因持续出错不刷屏)。 */
+export function reportBridgeActionError(error: unknown): void {
+  const text = error instanceof Error ? error.message : "制作动作执行失败";
+  const at = Date.now();
+  if (text === lastErrorToastText && at - lastErrorToastAt < ERROR_TOAST_GAP_MS) return;
+  lastErrorToastText = text;
+  lastErrorToastAt = at;
+  toast.error(text);
+}
+
+/** 测试复位:限频的两个模块级量跨用例留着——夹具 afterEach 调,免得上个用例压住下个用例的提示。 */
+export function resetBridgeActionErrorReportForTests(): void {
+  lastErrorToastText = "";
+  lastErrorToastAt = Number.NEGATIVE_INFINITY;
+}
+
 /**
  * 第四期 P5a:Remotion Studio 画布内打开(桥 kind=workbench-open-studio 的宿主半边)。
  * 宿主调既有 window.remotionStudio.ensureSession(身份=当前项目/章+editing 存盘 revision)

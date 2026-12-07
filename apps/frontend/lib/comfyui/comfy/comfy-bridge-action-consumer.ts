@@ -1,5 +1,5 @@
 import type { ComfyEngineClient } from "@/types/comfy-engine";
-import { logEvent } from "@/lib/diagnostics/logger";
+import { captureError, logEvent } from "@/lib/diagnostics/logger";
 
 export type BridgeAction = NonNullable<Awaited<ReturnType<ComfyEngineClient["getBridgeActions"]>>>["items"][number];
 
@@ -73,6 +73,35 @@ function reportDeferredOnce(item: BridgeAction, options: ConsumeActionsOptions, 
     },
   });
   options.onError(new Error(message));
+}
+
+// 失败留诊断(1207 R-F2,design §3.7):处理函数抛错落一条 comfyAction.failed(装机事后可取证)。
+// 模块级时间表:键=动作种类+原因,值=上次记录时刻;同 kind 同原因 60 秒只记一条,记录时顺手清掉过期项。
+const FAILED_DIAGNOSTIC_GAP_MS = 60_000;
+const failedDiagnosedAt = new Map<string, number>();
+
+function reportHandlerFailure(item: BridgeAction, message: string, error: unknown): void {
+  const now = Date.now();
+  for (const [key, at] of failedDiagnosedAt) {
+    if (now - at >= FAILED_DIAGNOSTIC_GAP_MS) failedDiagnosedAt.delete(key);
+  }
+  const key = JSON.stringify([item.kind, message]);
+  const lastAt = failedDiagnosedAt.get(key);
+  if (lastAt !== undefined && now - lastAt < FAILED_DIAGNOSTIC_GAP_MS) return;
+  failedDiagnosedAt.set(key, now);
+  void logEvent({
+    level: "error",
+    category: "workflow",
+    message: "comfyAction.failed",
+    context: {
+      itemId: item.id,
+      kind: item.kind,
+      originProjectId: item.originProjectId ?? null,
+      originEpisodeId: item.originEpisodeId ?? null,
+      message,
+    },
+    error: captureError(error),
+  });
 }
 
 export function consumeComfyBridgeActions(options: ConsumeActionsOptions): Promise<void> {
@@ -151,7 +180,9 @@ export function consumeComfyBridgeActions(options: ConsumeActionsOptions): Promi
         await handler();
         options.onResult?.(item, true, "");
       } catch (error) {
-        options.onResult?.(item, false, error instanceof Error ? error.message : String(error));
+        const message = error instanceof Error ? error.message : String(error);
+        options.onResult?.(item, false, message);
+        reportHandlerFailure(item, message, error);
         options.onError(error);
       }
     }

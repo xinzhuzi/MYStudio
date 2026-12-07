@@ -227,3 +227,44 @@ describe("Comfy bridge action delivery", () => {
     expect(onResult).not.toHaveBeenCalled();
   });
 });
+
+// ── 1207 R-F2:处理函数抛错留诊断(comfyAction.failed;同 kind 同原因 60 秒一条;design §3.7)────
+
+describe("comfyAction.failed 诊断留痕(1207 R-F2)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (window as unknown as { diagnosticsLog?: unknown }).diagnosticsLog;
+  });
+
+  it("处理函数抛错留一条诊断:同 kind 同原因 60 秒内不重复;拨过 60 秒记第 2 条;换原因立即记第 3 条", async () => {
+    vi.useFakeTimers();
+    const write = vi.fn();
+    (window as unknown as { diagnosticsLog?: unknown }).diagnosticsLog = { write };
+    const { options, handler, state } = fixture([
+      { id: 1, kind: "generate-images", originProjectId: "a" },
+      { id: 2, kind: "generate-images", originProjectId: "a" },
+    ]);
+    handler.mockRejectedValue(new Error("保存被拒:目标目录只读"));
+    const failed = () => write.mock.calls
+      .map(([entry]) => entry as { level?: string; message?: string; context?: Record<string, unknown> })
+      .filter((entry) => entry.message === "comfyAction.failed");
+    await consumeComfyBridgeActions(options);
+    // 两个动作、同一个错:只留 1 条,带动作种类与原因
+    expect(failed()).toHaveLength(1);
+    expect(failed()[0]).toMatchObject({
+      level: "error",
+      context: { itemId: 1, kind: "generate-images", originProjectId: "a", originEpisodeId: "chapter-a", message: "保存被拒:目标目录只读" },
+    });
+    // 时钟拨过 60 秒再抛同一个错:第 2 条
+    vi.setSystemTime(Date.now() + 61_000);
+    state.items.push({ id: 3, kind: "generate-images", originProjectId: "a", originEpisodeId: "chapter-a" });
+    await consumeComfyBridgeActions(options);
+    expect(failed()).toHaveLength(2);
+    // 换一个原因:不等窗口,立即记第 3 条
+    handler.mockRejectedValue(new Error("另一个原因"));
+    state.items.push({ id: 4, kind: "generate-images", originProjectId: "a", originEpisodeId: "chapter-a" });
+    await consumeComfyBridgeActions(options);
+    expect(failed()).toHaveLength(3);
+    expect(failed()[2]?.context).toMatchObject({ itemId: 4, message: "另一个原因" });
+  });
+});

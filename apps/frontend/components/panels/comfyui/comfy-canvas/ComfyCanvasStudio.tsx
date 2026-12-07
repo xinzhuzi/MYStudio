@@ -49,7 +49,7 @@ import { useProjectStore } from "@/stores/project/project-store";
  * 宿主设 window.MY_ACCOUNT_URL(旧名 MANYING_ACCOUNT_URL 仍兼容;见该文件头注)。 */
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
 import { openStageWorkflowIntoCanvas, openShotVideoWorkflowIntoCanvas } from "./comfy-canvas-open-workflow";
-import { bridgeActionResultsForPush, openRemotionStudioIntoCanvas, pushBridgeActionResult, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
+import { bridgeActionResultsForPush, openRemotionStudioIntoCanvas, pushBridgeActionResult, reportBridgeActionError, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
 import {
   WEBVIEW_SELECTION_CSS,
   buildSignInCloakScript,
@@ -239,7 +239,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
     if (!client) return;
     await consumeComfyBridgeActions({
       client, projectId, episodeId, isActive,
-      onError: (error) => toast.error(error instanceof Error ? error.message : "制作动作执行失败"),
+      onError: (error) => reportBridgeActionError(error),
       // 1203 超线文件拆分:onResult 体(环项构造+对号键 note 透传+20 条环宽)纯搬进 pushBridgeActionResult
       onResult: (item, ok, message) => pushBridgeActionResult(item, ok, message),
       handlerFor: (item) => {
