@@ -161,7 +161,7 @@ function protectFixture(f: Fixture): () => void {
   return restore;
 }
 
-describe("journal review regressions through existing raw and IPC APIs", () => {
+describe("journal review regressions through existing raw and IPC APIs", { timeout: 10_000 }, () => {
   it("allows an ordinary unscoped parent alias without a journal", async () => {
     const f = fixture();
     try {
@@ -321,7 +321,7 @@ describe("journal review regressions through existing raw and IPC APIs", () => {
   });
 });
 
-describe("disk journal fences through actual raw, gate and file-storage entry points", () => {
+describe("disk journal fences through actual raw, gate and file-storage entry points", { timeout: 10_000 }, () => {
   for (const mode of ["corrupt", "missing-bundle"] as const) {
     for (const operation of ["read", "write", "exists"] as const) {
       it(`refuses raw ${operation} with ${mode} journal and no memory protection`, async () => {

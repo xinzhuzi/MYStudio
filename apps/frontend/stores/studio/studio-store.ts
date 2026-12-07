@@ -24,18 +24,10 @@ import { createEntitySliceActions } from "./entity-slice";
 import { createProductionSliceActions } from "./production-slice";
 import { createSceneSegmentSliceActions } from "./scene-segment-slice";
 import { createAgentWorkSliceActions } from "./agent-work-slice";
-import { createStoryboardSliceActions } from "./storyboard-slice";
-import { groupStoryboardsIntoTracks } from "@/lib/studio/production";
 // 08-27 二期 R2:锚写入的父媒体路径改走共享候选解析(纯函数,零运行时依赖,
 // 与面板 buildWorkbenchAssetMediaMap 同一取图事实源)
-import {
-  createHumanContinuityAssetApproval,
- 
- 
-  normalizeContinuityAssetVersion,
- 
- 
-} from "@/lib/studio/visual-continuity";
+import { createStoryboardSliceActions } from "./storyboard-slice";
+import { createContinuityAssetSliceActions } from "./continuity-asset-slice";
 import {
   filterPersistedImageWorkflows,
   migrateStudioWorkflowState,
@@ -45,21 +37,12 @@ import {
   STUDIO_WORKFLOW_STORAGE_KEY,
 } from "./studio-store-persistence";
 import {
-  createStudioWorkflowId,
   loadNovelChapterMirrorForActiveProject,
   removeNovelChapterMirrorsForActiveProject,
   syncNovelChapterMirrorsForActiveProject,
   syncSourceBibleMirrorForActiveProject,
 } from "./studio-store-runtime";
-import {
-  continuityAssetVersionKey,
-  healStaleFingerprintDrift,
-  invalidateStoryboardsForAssetVersionChanges,
-  markStale,
-
-  trackSourceFingerprint,
-  videoCandidateFingerprint,
-} from "./studio-store-continuity-helpers";
+import { healStaleFingerprintDrift } from "./studio-store-continuity-helpers";
 import type {
   AgentWorkData,
   EntityExtractionResult,
@@ -241,10 +224,11 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       };
       const memorySlice = createMemorySliceActions(set as never, get as never);
       const entitySlice = createEntitySliceActions(set as never);
-      const productionSlice = createProductionSliceActions(set as never);
+      const productionSlice = createProductionSliceActions(set, get);
       const sceneSegmentSlice = createSceneSegmentSliceActions(set as never);
       const agentWorkSlice = createAgentWorkSliceActions(set as never, get as never);
       const storyboardSlice = createStoryboardSliceActions(set as never, get as never);
+      const continuityAssetSlice = createContinuityAssetSliceActions(set, get);
       const runTaskSlice = createRunTaskSliceActions(set as never, get as never);
       const imageWorkflowSlice = createImageWorkflowSliceActions(set as never, get as never);
       const store: StudioWorkflowStore = {
@@ -572,79 +556,8 @@ export const useStudioStore = create<StudioWorkflowStore>()(
 
       addStoryboard: storyboardSlice.addStoryboard,
 
-      replaceContinuityAssetVersions: (items) => {
-        const previous = get().continuityAssetVersions;
-        const normalized = items.map(normalizeContinuityAssetVersion);
-        const nextKeys = new Set(normalized.map(continuityAssetVersionKey));
-        const nextByKey = new Map(normalized.map((item) => [continuityAssetVersionKey(item), item]));
-        const changedKeys = new Set(
-          previous
-            .filter((item) => {
-              const next = nextByKey.get(continuityAssetVersionKey(item));
-              return !next || next.contentFingerprint !== item.contentFingerprint;
-            })
-            .map(continuityAssetVersionKey),
-        );
-        for (const item of previous) {
-          if (!nextKeys.has(continuityAssetVersionKey(item))) changedKeys.add(continuityAssetVersionKey(item));
-        }
-        set((state) => ({
-          continuityAssetVersions: normalized,
-          storyboards: changedKeys.size > 0
-            ? invalidateStoryboardsForAssetVersionChanges(state.storyboards, changedKeys)
-            : state.storyboards,
-        }));
-      },
-
-      reviewContinuityAssetVersionHuman: (assetId, versionId, reviewInput) => {
-        const key = `${assetId}:${versionId}`;
-        const current = get().continuityAssetVersions.find((item) => continuityAssetVersionKey(item) === key);
-        if (!current) throw new Error(`连续性资产 ${assetId}/${versionId} 不存在`);
-        if (reviewInput.status === "approved" && !current.reviewEvidenceVerifiedAt) {
-          throw new Error(`连续性资产 ${assetId}/${versionId} 必须先通过本地缩略图文件与 SHA-256 安全校验`);
-        }
-        const reviewed = createHumanContinuityAssetApproval(current, reviewInput);
-        set((state) => {
-          const synchronizedStoryboards = state.storyboards.map((storyboard) => {
-            const referencesVersion = storyboard.orderedReferenceManifest?.some((reference) => (
-              `${reference.assetId}:${reference.versionId ?? ""}` === key
-            ));
-            return {
-            ...storyboard,
-            orderedReferenceManifest: storyboard.orderedReferenceManifest?.map((reference) => (
-              `${reference.assetId}:${reference.versionId ?? ""}` === key
-                ? {
-                    ...reference,
-                    contentFingerprint: reviewed.contentFingerprint,
-                    approvalFingerprint: reviewed.approvalFingerprint,
-                    approved: reviewed.approved,
-                  }
-                : reference
-            )),
-            visualReview: referencesVersion && storyboard.visualReview
-              ? {
-                  ...storyboard.visualReview,
-                  status: "pending" as const,
-                  reasons: ["引用资产审批状态已变化，必须重新审核"],
-                }
-              : storyboard.visualReview,
-            };
-          });
-          return {
-            continuityAssetVersions: state.continuityAssetVersions.map((item) => (
-              continuityAssetVersionKey(item) === key ? reviewed : item
-            )),
-            storyboards: reviewed.approval?.status === "rejected"
-              ? invalidateStoryboardsForAssetVersionChanges(
-                  synchronizedStoryboards,
-                  new Set([key]),
-                  "引用的角色、场景或道具基准资产已被人工驳回",
-                  "引用资产已被人工驳回，必须更换资产、重新生成并审核",
-                )
-              : synchronizedStoryboards,
-          };
-        });
-      },
+      replaceContinuityAssetVersions: continuityAssetSlice.replaceContinuityAssetVersions,
+      reviewContinuityAssetVersionHuman: continuityAssetSlice.reviewContinuityAssetVersionHuman,
 
       replaceStoryboardsForEpisode: storyboardSlice.replaceStoryboardsForEpisode,
       updateStoryboard: storyboardSlice.updateStoryboard,
@@ -664,140 +577,11 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       applyImageWorkflowResultToStoryboard: imageWorkflowSlice.applyImageWorkflowResultToStoryboard,
       applyImageWorkflowResultToAsset: imageWorkflowSlice.applyImageWorkflowResultToAsset,
 
-      createStoryboardsFromChapters: () => {
-        // 窗口化 v1：只为激活章生成分镜（非激活章为轻索引项，无正文）
-        const { activeChapterId } = get();
-        const chapters = get().novelChapters.filter((chapter) => (
-          !activeChapterId || chapter.id === activeChapterId
-        ));
-        if (!chapters.length) return;
-        const storyboards = chapters.map<StoryboardItem>((chapter) => ({
-          id: createStudioWorkflowId("sb"),
-          episodeId: chapter.id,
-          index: chapter.index,
-          trackKey: `chapter-${String(chapter.index).padStart(3, "0")}`,
-          trackId: "",
-          duration: 5,
-          prompt: chapter.eventSummary || chapter.title,
-          videoDesc: typeof chapter.sourceText === "string" ? chapter.sourceText.slice(0, 80) : chapter.title,
-          assetIds: [],
-          state: "idle",
-        }));
-        set({ storyboards });
-        get().rebuildTracks();
-      },
-
-      rebuildTracks: () => {
-        const existing = new Map(get().productionTracks.map((track) => [track.trackKey, track]));
-        const staleCandidateIds = new Set<string>();
-        const grouped = groupStoryboardsIntoTracks(get().storyboards).map((track) => {
-          const old = existing.get(track.trackKey);
-          const fingerprint = trackSourceFingerprint(track, get().storyboards);
-          const sourceChanged = Boolean(old?.sourceFingerprint && old.sourceFingerprint !== fingerprint);
-          const shouldMarkStale = sourceChanged && Boolean(old?.candidateVideoIds.length || old?.selectedVideoId);
-          if (shouldMarkStale) {
-            for (const candidateId of old?.candidateVideoIds ?? []) staleCandidateIds.add(candidateId);
-          }
-          return {
-            ...track,
-            id: old?.id ?? track.id,
-            prompt: old?.prompt || track.prompt,
-            candidateVideoIds: old?.candidateVideoIds ?? [],
-            selectedVideoId: old?.selectedVideoId,
-            state: old?.state ?? track.state,
-            reason: old?.reason,
-            stale: shouldMarkStale ? true : old?.stale,
-            staleReason: shouldMarkStale ? "storyboard source changed" : old?.staleReason,
-            staleSince: shouldMarkStale ? Date.now() : old?.staleSince,
-            sourceRunId: old?.sourceRunId,
-            sourceFingerprint: fingerprint,
-            outputVersion: old?.outputVersion,
-          };
-        });
-        set((state) => ({
-          productionTracks: grouped,
-          videoCandidates: state.videoCandidates.map((candidate) =>
-            staleCandidateIds.has(candidate.id)
-              ? markStale(candidate, "track source changed")
-              : candidate,
-          ),
-        }));
-      },
-
+      createStoryboardsFromChapters: productionSlice.createStoryboardsFromChapters,
+      rebuildTracks: productionSlice.rebuildTracks,
       updateTrack: productionSlice.updateTrack,
-
-      addVideoCandidate: (candidate) => {
-        const id = candidate.id ?? createStudioWorkflowId("video");
-        const createdAt = candidate.createdAt ?? Date.now();
-        const nextCandidate: VideoCandidate = {
-          ...candidate,
-          id,
-          createdAt,
-          stale: candidate.stale ?? false,
-          sourceFingerprint: candidate.sourceFingerprint ?? videoCandidateFingerprint(candidate),
-          outputVersion: candidate.outputVersion ?? 1,
-        };
-        set((state) => ({
-          videoCandidates: [...state.videoCandidates, nextCandidate],
-          productionTracks: state.productionTracks.map((track) =>
-            track.id === nextCandidate.trackId
-              ? { ...track, candidateVideoIds: [...new Set([...track.candidateVideoIds, id])] }
-              : track,
-          ),
-        }));
-        const track = get().productionTracks.find((item) => item.id === nextCandidate.trackId);
-        const taskId = get().startMediaTask({
-          kind: nextCandidate.provider === "ffmpeg-local" ? "ffmpegTrack" : "modelVideo",
-          targetId: id,
-          episodeId: track?.episodeId,
-          provider: nextCandidate.provider,
-          inputFingerprint: nextCandidate.sourceFingerprint,
-        });
-        if (nextCandidate.state === "ready" || nextCandidate.filePath) {
-          get().finishMediaTask(taskId, { outputRef: nextCandidate.filePath ?? id });
-        } else if (nextCandidate.state === "failed") {
-          get().failMediaTask(taskId, nextCandidate.errorReason ?? "Video candidate generation failed");
-        }
-        return id;
-      },
-
-      updateVideoCandidate: (id, updates) => {
-        set((state) => ({
-          videoCandidates: state.videoCandidates.map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  ...updates,
-                  stale: updates.filePath || updates.state === "ready" ? false : updates.stale ?? item.stale,
-                  staleReason: updates.filePath || updates.state === "ready" ? undefined : updates.staleReason ?? item.staleReason,
-                  staleSince: updates.filePath || updates.state === "ready" ? undefined : updates.staleSince ?? item.staleSince,
-                  sourceFingerprint: updates.sourceFingerprint ?? item.sourceFingerprint ?? videoCandidateFingerprint(item),
-                  outputVersion: updates.filePath || updates.state === "ready" ? (item.outputVersion ?? 0) + 1 : item.outputVersion,
-                }
-              : item,
-          ),
-        }));
-        const candidate = get().videoCandidates.find((item) => item.id === id);
-        if (!candidate) return;
-        const existingTask = [...get().mediaTasks]
-          .reverse()
-          .find((task) => task.targetId === id && (task.kind === "ffmpegTrack" || task.kind === "modelVideo"));
-        const taskId = existingTask?.status === "running"
-          ? existingTask.id
-          : get().startMediaTask({
-              kind: candidate.provider === "ffmpeg-local" ? "ffmpegTrack" : "modelVideo",
-              targetId: id,
-              episodeId: get().productionTracks.find((track) => track.id === candidate.trackId)?.episodeId,
-              provider: candidate.provider,
-              inputFingerprint: candidate.sourceFingerprint,
-            });
-        if (candidate.state === "ready" || candidate.filePath) {
-          get().finishMediaTask(taskId, { outputRef: candidate.filePath ?? id });
-        } else if (candidate.state === "failed") {
-          get().failMediaTask(taskId, candidate.errorReason ?? "Video candidate generation failed");
-        }
-      },
-
+      addVideoCandidate: productionSlice.addVideoCandidate,
+      updateVideoCandidate: productionSlice.updateVideoCandidate,
       selectVideoCandidate: productionSlice.selectVideoCandidate,
       deleteVideoCandidate: productionSlice.deleteVideoCandidate,
       recordVideoCandidateMachineCheck: productionSlice.recordVideoCandidateMachineCheck,

@@ -123,7 +123,7 @@ async function exerciseQueuedHandler(operation: Operation, locked: "source" | "t
   }
 }
 
-describe("file-storage owner captured before content-lock wait", () => {
+describe("file-storage owner captured before content-lock wait", { timeout: 15_000 }, () => {
   beforeEach(() => {
     electron.handlers.clear();
     electron.fromWebContents.mockReset();

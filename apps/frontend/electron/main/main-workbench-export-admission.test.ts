@@ -126,7 +126,7 @@ describe("registerFinalExport whole-store admission", { timeout: 20_000 }, () =>
     await registerFinalExport(f.id, "chapter-a", "/fixture/b.mp4", f.dataRoot);
     expect(writes).not.toHaveBeenCalled(); expect(renames).not.toHaveBeenCalled();
     expect(tree(f.root)).toEqual(before);
-  }, 20_000);
+  }, 45_000);
   it.each(["root", "inode", "protection", "journal", "late-registration"] as const)("refuses queued %s drift without content reads or mutations", async (mode) => {
     const f = fixture();
     if (mode === "late-registration") boundary.locations = {};

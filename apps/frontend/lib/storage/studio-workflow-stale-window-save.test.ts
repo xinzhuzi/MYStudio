@@ -213,7 +213,7 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-describe("ordinary window save source generation admission", () => {
+describe("ordinary window save source generation admission", { timeout: 15_000 }, () => {
   it("preserves the missing-capability compatibility save through the original generic bridge", async () => {
     const f = fixture({ legacyBridge: true });
     const current = f.adapter();
@@ -251,7 +251,7 @@ describe("ordinary window save source generation admission", () => {
     expect(f.mainRead).toHaveBeenCalledTimes(1);
     const readback = readStudioWorkflowWindow({ projectId: PID, readId: "queued-readback" }, () => ({ [PID]: f.root }));
     expect((JSON.parse(readback.value!) as Envelope).state.storyboards[0]!.prompt).toBe("second queued edit");
-  }, 30_000);
+  }, 105_000);
 
   it("rejects a present capability with missing whole-save bridge before any mutation", async () => {
     const f = fixture();

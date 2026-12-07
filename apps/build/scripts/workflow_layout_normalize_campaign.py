@@ -57,7 +57,8 @@ COMFYUI = REPO / "apps" / "backend" / "comfyui"
 ROOTS = (REPO / "apps/backend/comfyui/workflows",
          REPO / "apps/backend/comfyui/my_nodes/subgraphs")
 
-# 9 件不碰(官方件 5、原件 2、收据钉死件 2)——用户 2026-11-27 裁决 Q2;
+# 13 件不碰(官方件 5、原件 2、收据钉死件 2、Krea2 作者存档 4)。
+# 前 9 件遵用户 2026-11-27 裁决 Q2。
 # flux3-文生图.json 为 1127 回归补登记的普查漏件:其字节被 10-16-flux3-daojie-ten-types
 # 收据 artifacts/source-hashes.json 钉着(test_flux3_daojie_workflow_contract),
 # 与 flux3-道劫-t2i.json 同 A8 口径——重钉收据须用户另令,整治不得触碰。
@@ -71,6 +72,11 @@ EXCLUDE = {
     "workflows/2_视频/H3视频/8_数字人/340-H3无限时长V6-萝卜原件.json",
     "workflows/1_图片/Flux.3/flux3-道劫-t2i.json",
     "workflows/1_图片/Flux.3/flux3-文生图.json",
+    # 14a9808d5: 作者存档须保留入库原字节，2026-12-07 确认，不参与布局整治。
+    "workflows/1_图片/krea2/1_文生图/K2-双采极清生图-高级采样版.json",
+    "workflows/1_图片/krea2/3_改图/K2-图像编辑-V2.json",
+    "workflows/1_图片/krea2/3_改图/K2-局部重绘修复.json",
+    "workflows/1_图片/krea2/3_改图/K2-自动遮罩抠图.json",
 }
 
 REPORT_JSON = REPO / "apps/output/automation/workflow-layout-report.json"

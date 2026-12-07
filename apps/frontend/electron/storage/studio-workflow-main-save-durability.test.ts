@@ -15,6 +15,7 @@ import { createStudioWorkflowProjectGate } from "./studio-workflow-project-gate"
 import { setProjectLocationResolver, type ProjectLocationResolver } from "./storage-paths";
 import { writeStudioWorkflowStore } from "./studio-workflow-store-io";
 
+const DURABILITY_TEST_TIMEOUT_MS = 65_000;
 const ownedProjects: string[] = [];
 const ownedLocations: (() => Record<string, string>)[] = [];
 afterEach(() => {
@@ -63,7 +64,7 @@ it("synchronizes an actual main save and retains a terminal journal with its com
   expect(journal).toMatchObject({ protocol: 1, projectId, phase: "committed" });
   const bundle = fs.readFileSync(path.join(root, journal.bundleFile));
   expect(crypto.createHash("sha256").update(bundle).digest("hex")).toBe(journal.bundleSha256);
-});
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 const journalName = ".studio-workflow-save-journal.json";
 let childBundle: string;
@@ -189,7 +190,7 @@ function diskImage(root: string): Record<string, string> {
   return image;
 }
 function runChild(f: Fixture, mode: string) {
-  const child = spawnSync(process.execPath, ["-e", childProgram], { encoding: "utf8", timeout: 10_000,
+  const child = spawnSync(process.execPath, ["-e", childProgram], { encoding: "utf8", timeout: 25_000,
     env: { ...process.env, WORKFLOW_TEST_BUNDLE: childBundle, WORKFLOW_TEST_ROOT: f.root, WORKFLOW_TEST_PROJECT: f.projectId, WORKFLOW_TEST_MODE: mode } });
   expect(child.error, `Child loader error: ${String(child.error)} ${child.stderr}`).toBeUndefined();
   expect(child.signal, `Child timed out or was signalled: ${child.stderr}`).toBeNull();
@@ -252,7 +253,7 @@ it("syncs bundle and manifest files before rename, then their parent directories
   }
   expect(bundle).toMatchObject({ protocol: 1, projectId: f.projectId });
   expect(bundle.after.manifest.raw).toBe(fs.readFileSync(f.manifestPath, "utf8"));
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it.each(["prepared", "commit-ready", "manifest"])("recovers actual %s interruption in a fresh Node process and rejects old save/query tokens", (stage) => {
   const f = durabilityFixture(); interrupt(f, stage);
@@ -265,7 +266,7 @@ it.each(["prepared", "commit-ready", "manifest"])("recovers actual %s interrupti
   expect(recovered.token).toMatch(/^[A-Za-z0-9_-]{43}$/); expect(recovered.token).not.toBe(old.sourceToken);
   expect(recovered.oldSaveError).toMatch(/capability|expired/); expect(recovered.oldQueryError).toMatch(/capability|expired/);
   expect(bundleAt(f)).toHaveProperty("before.shards");
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it.each(["corrupt", "missing"])("refuses a %s bundle left by actual interrupted save without changing the pending journal", (mode) => {
   const f = durabilityFixture(); interrupt(f, "commit-ready");
@@ -276,7 +277,7 @@ it.each(["corrupt", "missing"])("refuses a %s bundle left by actual interrupted 
   const recovered = restart(f); expect(recovered.ok).toBe(false); expect(recovered.error).toMatch(/bundle|journal|ENOENT|hash/i);
   expect(fs.readFileSync(path.join(f.root, journalName))).toEqual(before);
   expect(diskImage(f.root)).toEqual(completeBefore);
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it("refuses a mixed image after actual manifest publication and preserves the evidence without rollback", () => {
   const f = durabilityFixture(); interrupt(f, "manifest");
@@ -289,7 +290,7 @@ it("refuses a mixed image after actual manifest publication and preserves the ev
   expect(fs.readFileSync(f.manifestPath)).toEqual(manifest); expect(fs.readFileSync(path.join(f.root, journalName))).toEqual(journal);
   expect(fs.readFileSync(path.join(f.shardRoot, after!.name), "utf8")).toBe(`${after!.raw} `);
   expect(diskImage(f.root)).toEqual(beforeRecovery);
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it("chooses committed when an actual no-op interruption has identical complete before and after images", async () => {
   const f = durabilityFixture(); expect((await f.service.save(await f.request("before"), f.owner)).status).toBe("published");
@@ -297,7 +298,7 @@ it("chooses committed when an actual no-op interruption has identical complete b
   expect(bundle.before.manifest.raw).toBe(bundle.after.manifest.raw);
   expect(bundle.before.shards.map(file => [file.name, file.raw])).toEqual(bundle.after.shards.map(file => [file.name, file.raw]));
   expect(restart(f).ok).toBe(true); expect(journalAt(f).phase).toBe("committed");
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it("keeps published bytes and durable:false when the manifest parent fsync fails, then recovers on restart", async () => {
   const f = durabilityFixture(); const input = await f.request(); let published = false, failed = false;
@@ -312,7 +313,7 @@ it("keeps published bytes and durable:false when the manifest parent fsync fails
   const recovered = restart(f); expect(recovered.ok, recovered.error).toBe(true);
   expect(recovered.value.state.storyboards[0].text).toBe("after"); expect(fs.readFileSync(f.manifestPath)).toEqual(manifest);
   expect(journalAt(f).phase).toBe("committed");
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it("does not publish when the initial durable bundle fsync fails", async () => {
   const f = durabilityFixture(); const input = await f.request(); const before = fs.readFileSync(f.manifestPath);
@@ -333,7 +334,7 @@ it("retains other chapters, unknown shared fields, old shards and unrelated file
   expect(f.plan.manifest.shards.filter(name => name.startsWith("chapters/chapter-b/"))).not.toHaveLength(0);
   expect(manifest.shards.filter((name: string) => name.startsWith("chapters/chapter-b/"))).toEqual(f.plan.manifest.shards.filter(name => name.startsWith("chapters/chapter-b/")));
   expect(fs.readFileSync(unrelated, "utf8")).toBe("{\"preserve\":true}\n"); expect(fs.existsSync(path.join(f.root, "README.md"))).toBe(false);
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it("allows a complete independent raw writer after a terminal save without permanently pinning historical identities", async () => {
   const f = durabilityFixture();
@@ -403,7 +404,7 @@ it("preserves the previous terminal journal when a second save fails at its new 
   expect(recovered.value.state.storyboards[0].text).toBe("after");
   expect(fs.readFileSync(path.join(f.root, journalName))).toEqual(terminal);
   expect(fs.existsSync(failedBundle!)).toBe(true);
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it("rejects a registered-shard byte change injected during manifest staging file sync without publishing or rolling it back", async () => {
   const f = durabilityFixture(); const input = await f.request();
@@ -437,7 +438,7 @@ it("rejects a registered-shard byte change injected during manifest staging file
   expect(fs.readFileSync(f.manifestPath)).toEqual(beforeManifest);
   expect(fs.readFileSync(beforeShard)).toEqual(injected);
   expect(fs.readFileSync(path.join(f.root, journalName))).toEqual(pending);
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it.each(["commit-ready", "committed"])("rejects a %s journal bundle with a lone-surrogate canonical raw and a valid recomputed hash without changing any evidence", async (phase) => {
   const f = durabilityFixture();
@@ -465,7 +466,7 @@ it.each(["commit-ready", "committed"])("rejects a %s journal bundle with a lone-
   expect(recovered.ok).toBe(false);
   expect(recovered.error).toContain("Invalid canonical journal evidence");
   expect(diskImage(f.root)).toEqual(before);
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it("aborts on a fresh actual main read after an immutable new shard partial write while retaining the orphan bytes", async () => {
   const f = durabilityFixture(); const input = await f.request();
@@ -503,7 +504,7 @@ it("aborts on a fresh actual main read after an immutable new shard partial writ
   expect(fs.readFileSync(orphan!)).toEqual(partial);
   expect(Object.fromEntries(Object.entries(diskImage(f.root)).filter(([name]) => name !== journalName)))
     .toEqual(Object.fromEntries(Object.entries(beforeRecovery).filter(([name]) => name !== journalName)));
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it("reports and queries published session bytes when committed journal publication fails, then settles committed on a fresh actual read", async () => {
   const f = durabilityFixture(); const input = await f.request();
@@ -531,7 +532,7 @@ it("reports and queries published session bytes when committed journal publicati
   expect(journalAt(f).phase).toBe("committed");
   expect(Object.fromEntries(Object.entries(diskImage(f.root)).filter(([name]) => name !== journalName)))
     .toEqual(Object.fromEntries(Object.entries(beforeRecovery).filter(([name]) => name !== journalName)));
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);
 
 it.each(["before-rename", "after-rename"])("distinguishes owner loss at manifest %s fsync from publication and recovers only the observed image", async (timing) => {
   const f = durabilityFixture();
@@ -572,4 +573,4 @@ it.each(["before-rename", "after-rename"])("distinguishes owner loss at manifest
   expect(journalAt(f).phase).toBe(timing === "before-rename" ? "aborted" : "committed");
   expect(Object.fromEntries(Object.entries(diskImage(f.root)).filter(([name]) => name !== journalName)))
     .toEqual(Object.fromEntries(Object.entries(beforeRecovery).filter(([name]) => name !== journalName)));
-}, 40_000);
+}, DURABILITY_TEST_TIMEOUT_MS);

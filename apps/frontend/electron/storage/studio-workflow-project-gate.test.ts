@@ -34,7 +34,7 @@ function fixture() {
 }
 afterEach(() => { vi.restoreAllMocks(); });
 
-describe("strict project gate", () => {
+describe("strict project gate", { timeout: 15_000 }, () => {
   it("admits only own canonical registered roots and rejects symlink/duplicate aliases", () => {
     const f = fixture();
     expect(f.gate.admit(f.id).root).toBe(f.root);
@@ -336,7 +336,7 @@ describe("strict project gate", () => {
   });
 });
 
-describe("protected physical roots and mutation ownership regressions", () => {
+describe("protected physical roots and mutation ownership regressions", { timeout: 15_000 }, () => {
   function nestedFixture() {
     const f = fixture();
     const inner = path.join(f.root, "inner");

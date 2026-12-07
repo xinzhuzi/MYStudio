@@ -6496,10 +6496,28 @@ class TestCountAnchor:
             actual = hashlib.sha256(p.read_bytes()).hexdigest()
             assert actual == sha, f"官方件被改动或上游漂移:{name}({actual})"
 
+    K2_AUTHOR_ARCHIVE_SHA256 = {
+        "1_文生图/K2-双采极清生图-高级采样版.json":
+            "b9968b0ecbe55cbf9116dc6ac70c9058698820f8888439e50b83b36b5059248b",
+        "3_改图/K2-图像编辑-V2.json":
+            "9a159d1cdaacf4af31b7fd4dff6bc7a6cc9724cf106538ec38cba7a5644d723d",
+        "3_改图/K2-局部重绘修复.json":
+            "f710d351328bf3300d02d1f9eafa5041ba7fb6e97abea972ba0a28b08be3135b",
+        "3_改图/K2-自动遮罩抠图.json":
+            "488973c58fc010d5f487f669b4f7205deafdd577e6edae51f042827a8c0473b3",
+    }
+
+    def test_k2_author_archives_match_imported_bytes(self):
+        import hashlib
+        for name, sha in self.K2_AUTHOR_ARCHIVE_SHA256.items():
+            path = K2_DIR / name
+            assert path.is_file(), f"Krea2 作者存档缺失: {name}"
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == sha, name
+
     def test_k2_dir_unchanged_36(self):
-        files = sorted(p.name for p in K2_DIR.rglob("*.json") if p.name != ".DS_Store")
-        assert len(files) == 36, \
-            f"krea2 目录 json 应 36 件不变(09-23 现状锚),得 {len(files)}: {files}"
+        files = {p.relative_to(K2_DIR).as_posix() for p in K2_DIR.rglob("*.json")}
+        assert len(files) == 40, f"krea2 目录应为原有 36 件 + 4 件作者存档: {sorted(files)}"
+        assert len(files.difference(self.K2_AUTHOR_ARCHIVE_SHA256)) == 36
 
 
 # ── 2026-10-01 B4 吸收件:qwen21-sanlian-t2i 最小锚 ─────────────────────────

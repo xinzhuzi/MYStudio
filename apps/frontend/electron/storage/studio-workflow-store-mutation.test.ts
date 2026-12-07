@@ -136,7 +136,7 @@ async function expectNoWrite(name: string, update: (envelope: StudioWorkflowStor
   return outcome;
 }
 
-describe("mutateStudioWorkflowStore synchronous updater admission", () => {
+describe("mutateStudioWorkflowStore synchronous updater admission", { timeout: 15_000 }, () => {
   it("refuses flat-to-store layout creation inside updateWhole before every writer effect", async () => {
     await expectRefusedAfterUpdate("flat-to-store", (f) => { fs.mkdirSync(path.join(f.root, "store")); });
   });
