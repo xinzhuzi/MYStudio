@@ -2,7 +2,7 @@
 // Licensed under AGPL-3.0-or-later. See LICENSE for details.
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 
 export type Theme = "light" | "dark";
 export type ColorPresetId =
@@ -204,6 +204,30 @@ export const useThemeStore = create<ThemeState>()(
     }),
     {
       name: "mystudio-theme",
+      storage: createJSONStorage(() => {
+        const storage = localStorage;
+        const legacyKey = ["mo", "yin"].join("") + "-theme";
+        return {
+          getItem: (name) => storage.getItem(name) || storage.getItem(legacyKey),
+          setItem: (name, value) => storage.setItem(name, value),
+          removeItem: (name) => storage.removeItem(name),
+        };
+      }),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<ThemeState> | null | undefined;
+        const theme = saved?.theme === "light" ? "light" : "dark";
+        const preset = saved?.theme === theme
+          ? COLOR_PRESETS.find((item) => item.id === saved.colorPreset && item.mode === theme)
+          : undefined;
+        return {
+          ...current,
+          theme,
+          colorPreset: preset?.id ?? (theme === "light" ? "eyeCare" : "cinema"),
+          enableCyberGrid: typeof saved?.enableCyberGrid === "boolean" ? saved.enableCyberGrid : current.enableCyberGrid,
+          enableFilmVignette: typeof saved?.enableFilmVignette === "boolean" ? saved.enableFilmVignette : current.enableFilmVignette,
+          enableScanlines: typeof saved?.enableScanlines === "boolean" ? saved.enableScanlines : current.enableScanlines,
+        };
+      },
     }
   )
 );

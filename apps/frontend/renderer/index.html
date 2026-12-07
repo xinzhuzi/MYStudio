@@ -6,11 +6,12 @@
     <title>漫影工作室</title>
     <style>
       :root {
+        --startup-background: 112 26% 82%;
         color-scheme: light;
-        background: hsl(var(--background));
       }
 
       :root.dark {
+        --startup-background: 220 28% 4%;
         color-scheme: dark;
       }
 
@@ -19,7 +20,7 @@
       #root {
         min-height: 100%;
         margin: 0;
-        background: hsl(var(--background));
+        background-color: hsl(var(--background, var(--startup-background)));
       }
     </style>
     <script>
@@ -27,9 +28,15 @@
         try {
           const legacyPrefix = "mo" + "yin";
           const raw = localStorage.getItem("mystudio-theme") || localStorage.getItem(`${legacyPrefix}-theme`);
-          const state = raw ? JSON.parse(raw).state : null;
+          const saved = raw ? JSON.parse(raw) : null;
+          const state = typeof saved?.version === "number" && saved.version !== 0 ? null : saved?.state;
           const theme = state?.theme === "light" ? "light" : "dark";
-          const preset = state?.colorPreset || (theme === "dark" ? "cinema" : "eyeCare");
+          // The startup test checks this list against COLOR_PRESETS before the renderer hydrates.
+          const presets = theme === "light"
+            ? ["eyeCare", "warmPaper", "sageInk", "neutral", "blueprint", "mist", "porcelain", "lavender"]
+            : ["cinema", "graphite", "midnight", "ink", "ember"];
+          const preset = state?.theme === theme && presets.includes(state.colorPreset)
+            ? state.colorPreset : presets[0];
           document.documentElement.classList.add(theme, `theme-preset-${preset}`);
         } catch {
           document.documentElement.classList.add("dark", "theme-preset-cinema");

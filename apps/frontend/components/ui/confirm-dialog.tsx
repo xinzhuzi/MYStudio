@@ -1,22 +1,28 @@
-import { useEffect } from "react";
 import { Loader2 } from "lucide-react";
-import { useConfirmDialogStore, type ConfirmRequestOptions } from "@/stores/app/confirm-dialog-store";
 import {
   AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "./alert-dialog";
 import { Button } from "./button";
 
-interface ConfirmDialogProps extends ConfirmRequestOptions {
+interface ConfirmDialogProps {
+  title: string;
+  description?: string;
+  confirmText?: string;
+  cancelText?: string;
+  variant?: "default" | "destructive";
   open: boolean;
   onOpenChange: (open: boolean) => void;
   loading?: boolean;
   onConfirm: () => void;
+  onOpenAutoFocus?: (event: Event) => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
 export function ConfirmDialog({
   open, onOpenChange, title, description, confirmText = "继续操作",
   cancelText = "取消", variant = "default", loading = false, onConfirm,
+  onOpenAutoFocus, onCloseAutoFocus,
 }: ConfirmDialogProps) {
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!loading) onOpenChange(next); }}>
@@ -24,6 +30,8 @@ export function ConfirmDialog({
         className="flex max-h-[85vh] w-[min(480px,calc(100vw-2rem))] flex-col gap-0 overflow-hidden p-0"
         aria-busy={loading}
         onEscapeKeyDown={(event) => { if (loading) event.preventDefault(); }}
+        onOpenAutoFocus={onOpenAutoFocus}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <AlertDialogHeader className="shrink-0 border-b border-border/60 px-6 pb-4 pr-12 pt-5 text-left">
           <AlertDialogTitle>{title}</AlertDialogTitle>
@@ -43,26 +51,4 @@ export function ConfirmDialog({
       </AlertDialogContent>
     </AlertDialog>
   );
-}
-
-let activeConfirmHost: symbol | null = null;
-
-export function GlobalConfirmDialog() {
-  const current = useConfirmDialogStore((state) => state.current);
-  useEffect(() => {
-    const host = Symbol("confirm-dialog-host");
-    activeConfirmHost = host;
-    return () => {
-      // A StrictMode probe or replacement host takes ownership before this runs.
-      queueMicrotask(() => {
-        if (activeConfirmHost !== host) return;
-        activeConfirmHost = null;
-        useConfirmDialogStore.getState().cancelAll();
-      });
-    };
-  }, []);
-
-  if (!current) return null;
-  const answer = (ok: boolean) => useConfirmDialogStore.getState().answer(current.id, ok);
-  return <ConfirmDialog key={current.id} {...current} open onOpenChange={(open) => { if (!open) answer(false); }} onConfirm={() => answer(true)} />;
 }

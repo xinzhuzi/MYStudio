@@ -10,13 +10,15 @@ import { useThemeStore } from "@/stores/app/theme-store";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./dialog";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "./alert-dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tooltip";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuPortal, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from "./context-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "./dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 
 vi.mock("@/components/Layout", () => ({ Layout: () => <div /> }));
 vi.mock("@/components/InteractionEffects", () => ({ InteractionEffects: ({ children }: { children: ReactNode }) => children }));
 vi.mock("@/components/UpdateDialog", () => ({ UpdateDialog: () => null }));
 vi.mock("@/components/PersistenceFailureBanner", () => ({ PersistenceFailureBanner: () => null }));
-vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
+vi.mock("@/components/ui/sonner", () => ({ Toaster: ({ theme }: { theme: string }) => <div data-testid="toast-host" data-theme={theme} /> }));
 vi.mock("@/lib/storage/storage-migration", () => ({ migrateToProjectStorage: vi.fn(), recoverFromLegacy: vi.fn() }));
 vi.mock("@/lib/studio/workflow-smoke-bridge", () => ({ installWorkflowSmokeBridge: vi.fn() }));
 vi.mock("@/lib/diagnostics/logger", () => ({ startSpan: () => ({ end: vi.fn() }) }));
@@ -24,17 +26,9 @@ vi.mock("@/components/panels/settings/comfy-engine/comfy-engine-update-reminder"
 
 afterEach(cleanup);
 const source = (name: string) => readFileSync(resolve("frontend/components/ui", `${name}.tsx`), "utf8");
+const stylesheet = parse(readFileSync(resolve("frontend/index.css"), "utf8"));
 
 describe("overlay tier contract", () => {
-  it.each(["dropdown-menu", "context-menu"])("%s uses an opaque surface and readable highlighted items", (name) => {
-    const text = source(name);
-    expect(text).not.toContain("focus:opacity-65");
-    expect(text).toContain("bg-[hsl(var(--popover))]");
-    expect(text).toContain("data-[highlighted]:bg-[hsl(var(--accent))]");
-    expect(text).toContain("data-[highlighted]:text-accent-foreground");
-    expect(text).toContain("data-[highlighted]:opacity-100");
-  });
-
   it.each([
     ["dialog", 250], ["sheet", 250], ["drawer", 250],
     ["popover", 300], ["select", 300], ["dropdown-menu", 300],
@@ -58,6 +52,20 @@ describe("overlay tier contract", () => {
     expect(screen.getByRole("dialog").className).toContain("z-[250]");
   });
 
+  it("returns focus to the dropdown trigger after Escape", async () => {
+    render(<DropdownMenu>
+      <DropdownMenuTrigger>Draft actions</DropdownMenuTrigger>
+      <DropdownMenuContent><DropdownMenuItem>Rename</DropdownMenuItem></DropdownMenuContent>
+    </DropdownMenu>);
+    const trigger = screen.getByRole("button", { name: "Draft actions" });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const menu = await screen.findByRole("menu");
+    fireEvent.keyDown(menu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
   it("portals the tooltip outside its clipped host", async () => {
     const { container } = render(<div style={{ overflow: "hidden" }}><TooltipProvider><Tooltip open>
       <TooltipTrigger>尺寸</TooltipTrigger><TooltipContent>原始尺寸</TooltipContent>
@@ -67,18 +75,106 @@ describe("overlay tier contract", () => {
     expect(document.querySelector('[data-radix-popper-content-wrapper] [data-side]')?.className).toContain("z-[400]");
   });
 
-  it("renders keyboard focus with full opacity in a menu", async () => {
-    render(<DropdownMenu open><DropdownMenuTrigger>菜单</DropdownMenuTrigger><DropdownMenuContent>
-      <DropdownMenuItem>打开项目</DropdownMenuItem>
-    </DropdownMenuContent></DropdownMenu>);
-    const item = await screen.findByRole("menuitem");
-    item.focus();
-    expect(item.className).toContain("focus:opacity-100");
-    expect(item.closest('[role="menu"]')?.className).toContain("z-[300]");
+  it("renders popovers with the opaque popover token", async () => {
+    render(<Popover defaultOpen><PopoverTrigger>Open</PopoverTrigger><PopoverContent>Options</PopoverContent></Popover>);
+    const content = await screen.findByRole("dialog");
+    expect(content.classList.contains("bg-[hsl(var(--popover))]")).toBe(true);
+    expect(content.classList.contains("bg-popover")).toBe(false);
+  });
+
+  it.each([
+    { name: "dropdown", Root: DropdownMenu, Trigger: DropdownMenuTrigger, Content: DropdownMenuContent,
+      Item: DropdownMenuItem, Sub: DropdownMenuSub, SubTrigger: DropdownMenuSubTrigger, SubContent: DropdownMenuSubContent, Portal: DropdownMenuPortal },
+    { name: "context menu", Root: ContextMenu, Trigger: ContextMenuTrigger, Content: ContextMenuContent,
+      Item: ContextMenuItem, Sub: ContextMenuSub, SubTrigger: ContextMenuSubTrigger, SubContent: ContextMenuSubContent, Portal: ContextMenuPortal },
+  ].flatMap((menu) => (["default", "destructive"] as const).map((variant) => ({ ...menu, variant }))))(
+    "uses readable focus and a $variant submenu in the $name", async ({ name, Root, Trigger, Content, Item, Sub, SubTrigger, SubContent, Portal, variant }) => {
+    function highlight(element: HTMLElement) {
+      const declarations = new Map<string, string>();
+      stylesheet.walkRules(/^\.radix-menu-highlight/, (rule) => {
+        if (element.matches(rule.selector)) rule.walkDecls((decl) => { declarations.set(decl.prop, decl.value); });
+      });
+      return declarations;
+    }
+
+    render(<Root><Trigger>Menu trigger</Trigger><Content>
+      <Item>Open project</Item>
+      <Item disabled>Unavailable</Item>
+      <Item variant="destructive">Delete project</Item>
+      <Item className="text-destructive focus:text-destructive">Delete folder</Item>
+      <Sub><SubTrigger variant={variant}>More options</SubTrigger><Portal><SubContent>
+        <Item>Delete clip</Item>
+      </SubContent></Portal></Sub>
+    </Content></Root>);
+    const trigger = screen.getByText("Menu trigger");
+    if (name === "dropdown") fireEvent.keyDown(trigger, { key: "Enter" });
+    else fireEvent.contextMenu(trigger);
+    const menu = await screen.findByRole("menu");
+    expect(menu.classList.contains("bg-[hsl(var(--popover))]")).toBe(true);
+    const regular = screen.getByRole("menuitem", { name: "Open project" });
+    const destructive = screen.getByRole("menuitem", { name: "Delete project" });
+    const submenu = screen.getByRole("menuitem", { name: "More options" });
+    fireEvent.keyDown(document.activeElement ?? menu, { key: "Home" });
+    await waitFor(() => expect(document.activeElement).toBe(regular));
+    expect(regular.hasAttribute("data-highlighted")).toBe(true);
+    const regularStyle = highlight(regular);
+    expect(regularStyle.get("background-color")).toBe("color-mix(in srgb, hsl(var(--accent)) 24%, hsl(var(--popover)))");
+    expect(regularStyle.get("color")).toBe("hsl(var(--popover-foreground))");
+    expect(regularStyle.get("outline")).toBe("1px solid currentColor");
+    expect(regularStyle.get("outline-offset")).toBe("-1px");
+
+    fireEvent.keyDown(regular, { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement).toBe(destructive));
+    const destructiveStyle = highlight(destructive);
+    expect(destructiveStyle.get("background-color")).toBe("hsl(var(--destructive))");
+    expect(destructiveStyle.get("color")).toBe("hsl(var(--destructive-foreground))");
+    expect(destructiveStyle.get("outline")).toBe("1px solid currentColor");
+    expect(highlight(screen.getByRole("menuitem", { name: "Unavailable" })).size).toBe(0);
+
+    fireEvent.keyDown(destructive, { key: "ArrowDown" });
+    const legacyDelete = screen.getByRole("menuitem", { name: "Delete folder" });
+    await waitFor(() => expect(document.activeElement).toBe(legacyDelete));
+    expect(highlight(legacyDelete)).toEqual(destructiveStyle);
+
+    fireEvent.keyDown(legacyDelete, { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement).toBe(submenu));
+    fireEvent.keyDown(submenu, { key: "ArrowRight" });
+    const child = await screen.findByRole("menuitem", { name: "Delete clip" });
+    await waitFor(() => expect(document.activeElement).toBe(child));
+    expect(submenu.getAttribute("data-state")).toBe("open");
+    expect(submenu.hasAttribute("data-highlighted")).toBe(false);
+    expect(highlight(submenu)).toEqual(variant === "destructive" ? destructiveStyle : regularStyle);
   });
 });
 
 describe("atmosphere theme contract", () => {
+  it.each(["light", "dark"] as const)("scopes the film toggle to film effects in %s mode", (theme) => {
+    useThemeStore.setState({ theme, enableCyberGrid: true, enableFilmVignette: true, enableScanlines: true });
+    render(<App />);
+    act(() => useThemeStore.setState({ enableFilmVignette: false }));
+    const root = document.documentElement;
+    expect(root.classList.contains("film-vignette-disabled")).toBe(true);
+    expect(root.classList.contains("cyber-grid-disabled")).toBe(false);
+    expect(root.classList.contains("scanlines-disabled")).toBe(false);
+
+    const hidden = new Set<string>();
+    stylesheet.walkRules(/^html\.film-vignette-disabled/, (rule) => {
+      rule.walkDecls("display", (decl) => {
+        if (decl.value !== "none" || !decl.important) return;
+        for (const selector of rule.selectors) {
+          const [rootSelector, effect] = selector.trim().split(/\s+/);
+          if (root.matches(rootSelector)) hidden.add(effect);
+        }
+      });
+    });
+    expect(hidden).toEqual(new Set([
+      ".studio-shell::after", ".dashboard-cinema-board::before", ".dashboard-cinema-board::after",
+      ".dashboard-monitor-vignette", ...(theme === "dark" ? ["#root::before"] : []),
+    ]));
+    act(() => useThemeStore.setState({ enableFilmVignette: true }));
+    expect(root.classList.contains("film-vignette-disabled")).toBe(false);
+  });
+
   it("updates all three root classes immediately and matches CSS selectors on the same html element", () => {
     useThemeStore.setState({ theme: "dark", enableCyberGrid: true, enableFilmVignette: true, enableScanlines: true });
     render(<App />);
@@ -102,6 +198,14 @@ describe("atmosphere theme contract", () => {
     expect(document.documentElement.classList.contains("light")).toBe(true);
   });
 
+  it("updates the toast theme from the same store as the app shell", () => {
+    useThemeStore.setState({ theme: "dark" });
+    render(<App />);
+    expect(screen.getByTestId("toast-host").getAttribute("data-theme")).toBe("dark");
+    act(() => useThemeStore.setState({ theme: "light" }));
+    expect(screen.getByTestId("toast-host").getAttribute("data-theme")).toBe("light");
+  });
+
   it("restricts transparency to the atmosphere shell and exposes a scrollbar utility", () => {
     const css = readFileSync(resolve("frontend/index.css"), "utf8");
     expect(css).not.toMatch(/\.dark\s+\.bg-background\s*\{/);
@@ -112,8 +216,6 @@ describe("atmosphere theme contract", () => {
   });
 
   it.each(["warmPaper", "sageInk", "mist", "porcelain", "lavender"])("%s extends all light shell surfaces", (preset) => {
-    const css = readFileSync(resolve("frontend/index.css"), "utf8");
-    const stylesheet = parse(css);
     const preview = document.implementation.createHTMLDocument();
     preview.documentElement.className = `light theme-preset-${preset}`;
     for (const surface of ["studio-shell", "studio-sidebar", "project-chrome", "dashboard-hero", "dashboard-kicker", "dashboard-project-card"]) {
@@ -127,7 +229,7 @@ describe("atmosphere theme contract", () => {
       expect(matching.length, `${preset}: ${surface}`).toBeGreaterThan(0);
       expect(matching.join("\n")).toContain("var(--");
     }
-    expect(css).toContain("@media (max-width: 1080px)");
-    expect(css).toMatch(/:root:not\(\.dark\) \.dashboard-kicker\s*\{\s*color: hsl\(var\(--foreground\) \/ 0\.72\)/);
+    expect(stylesheet.toString()).toContain("@media (max-width: 1080px)");
+    expect(stylesheet.toString()).toMatch(/:root:not\(\.dark\) \.dashboard-kicker\s*\{\s*color: hsl\(var\(--foreground\) \/ 0\.72\)/);
   });
 });

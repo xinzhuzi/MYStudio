@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { InteractionEffects } from "@/components/InteractionEffects";
 import { Layout } from "@/components/Layout";
 import { Toaster } from "@/components/ui/sonner";
-import { GlobalConfirmDialog } from "@/components/ui/confirm-dialog";
+import { GlobalConfirmDialog } from "@/components/GlobalConfirmDialog";
 import { UpdateDialog } from "@/components/UpdateDialog";
 import { PersistenceFailureBanner } from "@/components/PersistenceFailureBanner";
 import { COLOR_PRESETS, useThemeStore } from "@/stores/app/theme-store";
@@ -143,7 +143,7 @@ function App() {
             setStartupUpdate(null);
           }}
         />
-        <Toaster richColors position="top-center" />
+        <Toaster theme={theme} richColors position="top-center" />
         <GlobalConfirmDialog />
         <PersistenceFailureBanner />
       </div>

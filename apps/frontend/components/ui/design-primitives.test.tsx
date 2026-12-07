@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // design 原语测试(apple-hig-design-overhaul child2):StatusPill/IconTile/PanelHeader
 // 与 Card glass / Alert warning 变体(design-spec.md 的代码级锚点)。
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Music2, TriangleAlert } from "lucide-react";
 import { StatusPill } from "./status-pill";
@@ -13,7 +13,6 @@ import { Button, buttonVariants } from "./button";
 import { Input } from "./input";
 import { Textarea } from "./textarea";
 import { Toaster } from "./sonner";
-import { useThemeStore } from "@/stores/app/theme-store";
 import type { ComponentProps } from "react";
 import type { Toaster as Sonner } from "sonner";
 
@@ -22,12 +21,11 @@ vi.mock("sonner", () => ({ Toaster: (props: ComponentProps<typeof Sonner>) => <d
 afterEach(cleanup);
 
 describe("theme-aware feedback and inputs", () => {
-  it("subscribes toast theme to the application store and keeps toast controls outside drag regions", () => {
-    useThemeStore.setState({ theme: "dark" });
-    render(<Toaster />);
+  it("passes the selected theme to Sonner and keeps toast controls outside drag regions", () => {
+    const { rerender } = render(<Toaster theme="dark" />);
     const host = screen.getByTestId("toast-host");
     expect(host.getAttribute("data-theme")).toBe("dark");
-    act(() => useThemeStore.setState({ theme: "light" }));
+    rerender(<Toaster theme="light" />);
     expect(host.getAttribute("data-theme")).toBe("light");
     expect((host.style as CSSStyleDeclaration & { WebkitAppRegion: string }).WebkitAppRegion).toBe("no-drag");
     expect(host.className).toContain("bg-[hsl(var(--popover))]");
