@@ -691,7 +691,7 @@ export function GenerationPanel({ selectedScene, onSceneCreated }: GenerationPan
         )}
         <p className="text-xs text-muted-foreground text-center">
           {generationMode === 'single' && '💡 单图模式：生成单一视角的场景概念图'}
-          {generationMode === 'contact-sheet' && '💡 联合图模式：生成 2x3 多视角场景网格'}
+          {generationMode === 'contact-sheet' && `💡 联合图模式：生成 ${contactSheetLayout === '2x2' ? '2×2' : '3×3'} 多视角场景网格`}
           {generationMode === 'orthographic' && '💡 四视图模式：生成前/后/左/右正交视角'}
         </p>
       </div>

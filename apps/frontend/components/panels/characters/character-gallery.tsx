@@ -319,12 +319,16 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
                   }}
                   onDelete={() => handleDeleteFolder(folder.id)}
                 >
-                  <div
+                  <button
+                    type="button"
                     className={cn(
-                      "flex items-center gap-2 p-2 rounded-md border cursor-pointer transition-colors",
-                      "hover:bg-accent",
+                      "flex w-full min-w-0 items-center gap-2 p-2 rounded-md border cursor-pointer transition-colors",
+                      "hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring",
                       viewMode === "grid" && "flex-col text-center"
                     )}
+                    onClick={(event) => {
+                      if (event.detail === 0) setCurrentFolder(folder.id);
+                    }}
                     onDoubleClick={() => setCurrentFolder(folder.id)}
                   >
                     <Folder className={cn(
@@ -337,7 +341,7 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
                     )}>
                       {folder.name}
                     </span>
-                  </div>
+                  </button>
                 </FolderContextMenu>
               ))}
             </div>
@@ -367,13 +371,22 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
                   }}
                 >
                   <div
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`选择角色 ${char.name}`}
+                    aria-pressed={selectedCharacterId === char.id}
                     className={cn(
-                      "rounded-md border cursor-pointer transition-all",
+                      "min-w-0 rounded-md border cursor-pointer transition-all focus-visible:ring-2 focus-visible:ring-ring",
                       "hover:border-foreground/30",
                       selectedCharacterId === char.id && "border-primary ring-1 ring-primary",
                       viewMode === "grid" ? "p-2" : "p-2 flex items-center gap-3"
                     )}
                     onClick={() => handleCharacterClick(char)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      handleCharacterClick(char);
+                    }}
                   >
                     {viewMode === "grid" ? (
                       <>
@@ -524,7 +537,7 @@ function FolderContextMenu({
 }) {
   return (
     <ContextMenu>
-      <ContextMenuTrigger>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={onRename}>
           <Pencil className="h-4 w-4 mr-2" />
@@ -556,7 +569,7 @@ function CharacterContextMenu({
 }) {
   return (
     <ContextMenu>
-      <ContextMenuTrigger>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuSub>
           <ContextMenuSubTrigger>

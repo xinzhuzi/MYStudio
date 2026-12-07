@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AddAssetDialog } from "./AddAssetDialog";
 
@@ -72,6 +72,36 @@ describe("AddAssetDialog", () => {
     view.rerender(<AddAssetDialog type="audio" open onOpenChange={onOpenChange} />);
     expect(screen.queryByText("/音色库/木成-平静.wav")).toBeNull();
     expect(screen.getByRole("button", { name: /点击选择音频文件/ })).toBeTruthy();
+  });
+
+  it("keeps a reopened form and its selected audio when a canceled addition finishes", async () => {
+    let finish!: (result: { id: string }) => void;
+    const add = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    const selectAudioFile = vi.fn()
+      .mockResolvedValueOnce("/fixtures/old.wav")
+      .mockResolvedValueOnce("/fixtures/new.wav");
+    getStudioAssetsBridge.mockReturnValue({ add, selectAudioFile });
+    const onOpenChange = vi.fn();
+    const dialog = (open: boolean) => <AddAssetDialog type="audio" open={open} onOpenChange={onOpenChange} />;
+    const { rerender } = render(dialog(true));
+
+    fireEvent.click(screen.getByRole("button", { name: /点击选择音频文件/ }));
+    await screen.findByText("/fixtures/old.wav");
+    fireEvent.change(screen.getByRole("textbox", { name: "名称" }), { target: { value: "旧表单" } });
+    fireEvent.click(screen.getByRole("button", { name: "添加" }));
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    rerender(dialog(false));
+    rerender(dialog(true));
+    fireEvent.change(screen.getByRole("textbox", { name: "名称" }), { target: { value: "新表单" } });
+    fireEvent.click(screen.getByRole("button", { name: /点击选择音频文件/ }));
+    await screen.findByText("/fixtures/new.wav");
+    await act(async () => finish({ id: "old" }));
+
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(screen.getByDisplayValue("新表单")).toBeTruthy();
+    expect(screen.getByText("/fixtures/new.wav")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "添加" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("reports an audio file that becomes unreadable before submission", async () => {

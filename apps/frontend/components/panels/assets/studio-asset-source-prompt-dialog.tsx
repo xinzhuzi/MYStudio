@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -32,6 +32,9 @@ export function StudioAssetSourcePromptDialog({
 }) {
   const allKinds = useMemo(() => listPromptLayerKinds(), []);
   const [kind, setKind] = useState<string>(initialKind ?? allKinds[0] ?? "");
+  useEffect(() => {
+    if (open) setKind(initialKind ?? allKinds[0] ?? "");
+  }, [open, initialKind, allKinds]);
 
   const typeJson = useMemo(() => {
     if (!kind) return "";
@@ -65,8 +68,8 @@ export function StudioAssetSourcePromptDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[80vh] w-[720px]! max-w-[720px]! flex-col overflow-hidden p-0">
-        <DialogHeader className="border-b border-border px-5 py-4">
+      <DialogContent className="flex max-h-[80vh] w-[min(720px,calc(100vw-2rem))] max-w-none flex-col overflow-hidden p-0">
+        <DialogHeader className="border-b border-border px-5 py-4 pr-12">
           <DialogTitle className="text-base">源提示词</DialogTitle>
           <DialogDescription className="sr-only">
             查看该型在 qi21_bases.json 中的原始提示词数据。
@@ -74,7 +77,7 @@ export function StudioAssetSourcePromptDialog({
           <div className="mt-1 flex items-center gap-2">
             <span className="text-[11px] text-muted-foreground">型</span>
             <Select value={kind} onValueChange={setKind}>
-              <SelectTrigger className="h-6 w-auto gap-1 px-2 py-0 text-[11px]">
+              <SelectTrigger aria-label="提示词类型" className="h-6 w-auto gap-1 px-2 py-0 text-[11px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

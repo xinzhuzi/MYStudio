@@ -14,7 +14,7 @@
  * - Pose sheet
  */
 
-import { useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { type Character, useCharacterLibraryStore } from "@/stores/library/character-library-store";
 import { aiManager } from "@/lib/ai/ai-manager";
 import { saveImageToLocal } from "@/lib/media/image-storage";
@@ -51,7 +51,14 @@ interface CharacterGeneratorProps {
   character: Character;
 }
 
+// The store's generation slot is shared across keyed form instances.
+let activeGenerationRequest: symbol | null = null;
+
 export function CharacterGenerator({ character }: CharacterGeneratorProps) {
+  return <CharacterGeneratorForm key={character.id} character={character} />;
+}
+
+function CharacterGeneratorForm({ character }: CharacterGeneratorProps) {
   const { 
     updateCharacter, 
     addCharacterView, 
@@ -63,6 +70,16 @@ export function CharacterGenerator({ character }: CharacterGeneratorProps) {
   const { addMediaFromUrl, getOrCreateCategoryFolder } = useMediaStore();
   
   const [description, setDescription] = useState(character.description);
+  const fieldId = useId();
+  const isMountedRef = useRef(false);
+  useLayoutEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    setDescription(character.description);
+  }, [character.description]);
   const [selectedElements, setSelectedElements] = useState<SheetElementId[]>(
     SHEET_ELEMENTS.filter(e => e.default).map(e => e.id)
   );
@@ -88,6 +105,8 @@ export function CharacterGenerator({ character }: CharacterGeneratorProps) {
   };
 
   const handleGenerateSheet = async () => {
+    const isSameCharacterGenerating = () => useCharacterLibraryStore.getState().generatingCharacterId === character.id;
+    if (isSameCharacterGenerating()) return;
     if (!description.trim()) {
       toast.error("请输入角色描述");
       return;
@@ -103,6 +122,9 @@ export function CharacterGenerator({ character }: CharacterGeneratorProps) {
       updateCharacter(character.id, { description: description.trim() });
     }
 
+    const request = Symbol();
+    activeGenerationRequest = request;
+    const ownsGeneration = () => activeGenerationRequest === request && isSameCharacterGenerating();
     setGenerationStatus('generating');
     setGeneratingCharacter(character.id);
 
@@ -129,16 +151,22 @@ export function CharacterGenerator({ character }: CharacterGeneratorProps) {
         styleId: character.styleId,
       });
 
+      if (!isMountedRef.current || !ownsGeneration()) return;
       // Show preview instead of saving directly
       setPreviewUrl(result.imageUrl);
       setGenerationStatus('completed');
       toast.success("图片生成完成，请预览确认");
     } catch (error) {
+      if (!isMountedRef.current || !ownsGeneration()) return;
       const err = error as Error;
       setGenerationStatus('error', err.message);
       toast.error(`生成失败: ${err.message}`);
     } finally {
-      setGeneratingCharacter(null);
+      if (ownsGeneration()) {
+        if (!isMountedRef.current) setGenerationStatus('idle');
+        setGeneratingCharacter(null);
+      }
+      if (activeGenerationRequest === request) activeGenerationRequest = null;
     }
   };
 
@@ -305,8 +333,9 @@ export function CharacterGenerator({ character }: CharacterGeneratorProps) {
 
       {/* Description editor */}
       <div className="space-y-2">
-        <Label className="text-xs">角色描述（用于AI生成）</Label>
+        <Label htmlFor={`${fieldId}-description`} className="text-xs">角色描述（用于AI生成）</Label>
         <Textarea
+          id={`${fieldId}-description`}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           onBlur={handleSaveDescription}
@@ -321,31 +350,32 @@ export function CharacterGenerator({ character }: CharacterGeneratorProps) {
         <Label className="text-xs">设定图内容</Label>
         <div className="space-y-2">
           {SHEET_ELEMENTS.map((element) => (
-            <div
+            <label
               key={element.id}
+              htmlFor={`${fieldId}-${element.id}`}
               className={cn(
                 "flex items-center gap-3 p-2 rounded-lg border transition-all cursor-pointer",
                 "hover:border-foreground/20",
                 selectedElements.includes(element.id) && "border-primary bg-primary/5",
                 isGenerating && "opacity-50 cursor-not-allowed"
               )}
-              onClick={() => !isGenerating && toggleElement(element.id)}
             >
               <Checkbox
+                id={`${fieldId}-${element.id}`}
                 checked={selectedElements.includes(element.id)}
                 disabled={isGenerating}
                 onCheckedChange={() => toggleElement(element.id)}
               />
-              <div className="flex-1">
-                <span className="text-sm font-medium">{element.label}</span>
-                <p className="text-xs text-muted-foreground">
+              <span className="flex-1">
+                <span className="block text-sm font-medium">{element.label}</span>
+                <span className="block text-xs text-muted-foreground">
                   {element.id === 'three-view' && '正面、侧面、背面三视图结构'}
                   {element.id === 'expressions' && '多种面部表情展示'}
                   {element.id === 'proportions' && '身体比例、头身比参考'}
                   {element.id === 'poses' && '各种常见动作姿势'}
-                </p>
-              </div>
-            </div>
+                </span>
+              </span>
+            </label>
           ))}
         </div>
       </div>

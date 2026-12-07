@@ -106,6 +106,8 @@ export function EditableTimecode({
       <input
         ref={inputRef}
         type="text"
+        aria-label="编辑时码"
+        aria-invalid={hasError}
         value={inputValue}
         onChange={handleInputChange}
         onKeyDown={handleKeyDown}
@@ -124,17 +126,20 @@ export function EditableTimecode({
   }
 
   return (
-    <span
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label={`编辑时码 ${formattedTime}`}
       onClick={startEditing}
       className={cn(
         "text-xs font-mono tabular-nums text-primary cursor-pointer",
-        "hover:bg-muted/50 hover:rounded px-1 -mx-1 transition-colors",
+        "rounded-sm hover:bg-muted/50 px-1 -mx-1 transition-colors focus-visible:outline-2 focus-visible:outline-ring",
         disabled && "cursor-default hover:bg-transparent",
         className
       )}
       title={disabled ? undefined : "Click to edit time"}
     >
       {formattedTime}
-    </span>
+    </button>
   );
 }

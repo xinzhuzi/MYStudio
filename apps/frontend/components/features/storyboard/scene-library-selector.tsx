@@ -184,6 +184,7 @@ export function SceneLibrarySelector({
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <button
+          type="button"
           disabled={disabled}
           className={cn(
             "flex items-center gap-1 px-2 py-1 rounded-md border border-dashed text-xs transition-colors disabled:opacity-50",
@@ -196,13 +197,14 @@ export function SceneLibrarySelector({
           <span className="max-w-[80px] truncate">{displayText}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-[720px] p-3" align="start">
-        <div className="flex items-center justify-between mb-3">
+      <PopoverContent className="max-h-[min(80vh,var(--radix-popover-content-available-height))] w-[min(720px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] overflow-y-auto scrollbar-thin p-3" align="start" collisionPadding={16}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-medium">
             {isEndFrame ? '选择尾帧场景参考' : '选择场景参考'}
           </p>
           {hasSelection && (
             <button
+              type="button"
               onClick={handleClear}
               className="text-xs px-2 py-1 rounded-md bg-muted text-muted-foreground hover:bg-muted/80"
             >
@@ -216,11 +218,11 @@ export function SceneLibrarySelector({
             场景库为空，请先创建场景
           </p>
         ) : (
-          <div className="flex gap-3">
+          <div className="flex min-w-0 flex-col gap-3 md:flex-row">
             {/* 左侧：场景/视角/四视图选择列 */}
-            <div className="flex gap-3 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row">
               {/* 场景选择 - 第一列 */}
-              <div className="w-[160px] shrink-0">
+              <div className="min-w-0 flex-1">
                 <Label className="text-xs text-muted-foreground mb-2 block">场景</Label>
                 <div className="max-h-[300px] overflow-y-auto space-y-1 pr-1">
                   {parentScenes.map((s) => {
@@ -229,6 +231,8 @@ export function SceneLibrarySelector({
                     const hasViewpoints = libraryScenes.some(v => v.parentSceneId === s.id);
                     return (
                       <button
+                        type="button"
+                        aria-pressed={isSelected}
                         key={s.id}
                         onClick={() => handleSelectScene(s.id)}
                         className={cn(
@@ -241,7 +245,6 @@ export function SceneLibrarySelector({
                             src={thumbnail}
                             alt={s.name}
                             className="w-12 h-12 rounded object-contain bg-muted shrink-0"
-                            showResolutionBadge
                           />
                         ) : (
                           <div className="w-12 h-12 rounded bg-muted flex items-center justify-center shrink-0">
@@ -263,10 +266,12 @@ export function SceneLibrarySelector({
               
               {/* 视角选择 - 第二列（如果有） */}
               {selectedSceneLibraryId && viewpointScenes.length > 0 && (
-                <div className="w-[140px] shrink-0 border-l pl-3">
+                <div className="min-w-0 flex-1 border-t border-border pt-2 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
                   <Label className="text-xs text-muted-foreground mb-2 block">视角</Label>
                   <div className="max-h-[300px] overflow-y-auto space-y-1 pr-1">
                     <button
+                      type="button"
+                      aria-pressed={!selectedViewpointId}
                       onClick={() => handleSelectViewpoint('')}
                       className={cn(
                         "w-full flex items-center gap-2 p-1.5 rounded-md text-left transition-colors",
@@ -285,6 +290,8 @@ export function SceneLibrarySelector({
                       const hasSubViews = libraryScenes.some(sub => sub.parentSceneId === v.id);
                       return (
                         <button
+                          type="button"
+                          aria-pressed={isSelected}
                           key={v.id}
                           onClick={() => handleSelectViewpoint(v.id)}
                           className={cn(
@@ -315,10 +322,12 @@ export function SceneLibrarySelector({
               
               {/* 四视图子场景选择 - 第三列（如果有） */}
               {selectedViewpointId && subViewScenes.length > 0 && (
-                <div className="w-[120px] shrink-0 border-l pl-3">
+                <div className="min-w-0 flex-1 border-t border-border pt-2 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
                   <Label className="text-xs text-muted-foreground mb-2 block">四视图</Label>
                   <div className="max-h-[300px] overflow-y-auto space-y-1 pr-1">
                     <button
+                      type="button"
+                      aria-pressed={!selectedSubViewId}
                       onClick={() => handleSelectSubView('')}
                       className={cn(
                         "w-full flex items-center gap-2 p-1.5 rounded-md text-left transition-colors",
@@ -336,6 +345,8 @@ export function SceneLibrarySelector({
                       const thumbnail = sv.referenceImage || sv.referenceImageBase64;
                       return (
                         <button
+                          type="button"
+                          aria-pressed={isSelected}
                           key={sv.id}
                           onClick={() => handleSelectSubView(sv.id)}
                           className={cn(
@@ -361,7 +372,7 @@ export function SceneLibrarySelector({
             </div>
             
             {/* 右侧：参考图预览 */}
-            <div className="w-[240px] shrink-0 border-l pl-3">
+            <div className="min-w-0 shrink-0 border-t border-border pt-2 md:w-[220px] md:border-l md:border-t-0 md:pl-3 md:pt-0">
               <Label className="text-xs text-muted-foreground mb-2 block">参考图预览</Label>
               {previewRefImage ? (
                 <div className="w-full rounded-lg bg-muted flex items-center justify-center min-h-[120px] max-h-[240px] overflow-hidden">
@@ -379,7 +390,7 @@ export function SceneLibrarySelector({
               )}
               {/* 选中路径显示 */}
               {hasSelection && (
-                <div className="mt-2 text-xs text-muted-foreground">
+                <div className="mt-2 break-words text-xs text-muted-foreground">
                   <span className="text-foreground">{selectedScene?.name}</span>
                   {selectedViewpoint && (
                     <> › <span className="text-foreground">{selectedViewpoint.viewpointName || selectedViewpoint.name}</span></>

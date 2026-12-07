@@ -3,7 +3,7 @@
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,15 +60,42 @@ export function VisualManualEditorDialog({
   const [isSaving, setIsSaving] = useState(false);
   const [isAddingImages, setIsAddingImages] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mutationRequestRef = useRef<symbol | null>(null);
   const initializedManualKeyRef = useRef<string | null>(null);
+  const previewTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const previewButtonRef = useRef<HTMLButtonElement>(null);
+  const hasPreview = previewImage !== null;
+  const stylePath = manual?.stylePath;
+
+  useLayoutEffect(() => {
+    setIsSaving(false);
+    setIsAddingImages(false);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    return () => { mutationRequestRef.current = null; };
+  }, [open, stylePath]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) mutationRequestRef.current = null;
+    onOpenChange(nextOpen);
+  };
+
+  useEffect(() => {
+    if (hasPreview) previewButtonRef.current?.focus();
+    else if (open) previewTriggerRef.current?.focus();
+    if (!hasPreview) previewTriggerRef.current = null;
+  }, [hasPreview, open]);
 
   useEffect(() => {
     if (!open || !manual) {
       initializedManualKeyRef.current = null;
+      previewTriggerRef.current = null;
+      setPreviewImage(null);
       return;
     }
     if (initializedManualKeyRef.current === manual.stylePath) return;
     initializedManualKeyRef.current = manual.stylePath;
+    previewTriggerRef.current = null;
+    setPreviewImage(null);
 
     const nextDrafts = Object.fromEntries(manual.modules.map((module) => [module.value, module.content]));
     const nextImages = manual.images.map((image) => ({ ...image }));
@@ -96,7 +123,7 @@ export function VisualManualEditorDialog({
   };
 
   const handleSave = async () => {
-    if (!manual) return;
+    if (!open || !manual || mutationRequestRef.current) return;
     const studioVisualManuals = getStudioVisualManualsBridge();
     if (!studioVisualManuals?.write) return;
     if (!name.trim()) {
@@ -104,6 +131,8 @@ export function VisualManualEditorDialog({
       return;
     }
 
+    const request = Symbol();
+    mutationRequestRef.current = request;
     setIsSaving(true);
     try {
       const result = await studioVisualManuals.write(manual.stylePath, {
@@ -118,6 +147,7 @@ export function VisualManualEditorDialog({
           dataUrl: image.dataUrl,
         })),
       });
+      if (mutationRequestRef.current !== request) return;
       if (!result.success || !result.manual) throw new Error(result.error || "保存视觉风格失败");
       const nextDrafts = Object.fromEntries(result.manual.modules.map((module) => [module.value, module.content]));
       const nextImages = result.manual.images.map((image) => ({ ...image }));
@@ -129,9 +159,14 @@ export function VisualManualEditorDialog({
       onSaved(result.manual);
       toast.success("视觉风格已保存");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "保存视觉风格失败");
+      if (mutationRequestRef.current === request) {
+        toast.error(error instanceof Error ? error.message : "保存视觉风格失败");
+      }
     } finally {
-      setIsSaving(false);
+      if (mutationRequestRef.current === request) {
+        mutationRequestRef.current = null;
+        setIsSaving(false);
+      }
     }
   };
 
@@ -144,7 +179,9 @@ export function VisualManualEditorDialog({
     const selectedFiles = Array.from(event.target.files ?? []);
     if (selectedFiles.length === 0) return;
 
-    if (!manual) return;
+    if (!open || !manual || mutationRequestRef.current) return;
+    const request = Symbol();
+    mutationRequestRef.current = request;
     setIsAddingImages(true);
     try {
       const newImages = await Promise.all(selectedFiles.map(async (file) => {
@@ -159,6 +196,7 @@ export function VisualManualEditorDialog({
         };
       }));
 
+      if (mutationRequestRef.current !== request) return;
       const studioVisualManuals = getStudioVisualManualsBridge();
       if (!studioVisualManuals?.writeImages) {
         setImages((current) => [...current, ...newImages]);
@@ -178,6 +216,7 @@ export function VisualManualEditorDialog({
           })),
         ],
       });
+      if (mutationRequestRef.current !== request) return;
       if (!result.success || !result.manual) throw new Error(result.error || "新增参考图失败");
 
       const nextImages = result.manual.images.map((image) => ({ ...image }));
@@ -189,10 +228,15 @@ export function VisualManualEditorDialog({
       onSaved(result.manual);
       toast.success("参考图已保存");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "新增参考图失败");
+      if (mutationRequestRef.current === request) {
+        toast.error(error instanceof Error ? error.message : "新增参考图失败");
+      }
     } finally {
-      setIsAddingImages(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (mutationRequestRef.current === request) {
+        mutationRequestRef.current = null;
+        setIsAddingImages(false);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      }
     }
   };
 
@@ -202,9 +246,23 @@ export function VisualManualEditorDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[calc(100vh-48px)] w-[calc(100vw-48px)] max-w-none flex-col p-0">
-        <DialogHeader className="border-b border-border px-7 py-5">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent
+        className={cn(
+          "flex h-[calc(100vh-48px)] w-[calc(100vw-48px)] max-w-none flex-col overflow-visible p-0",
+          hasPreview && "[&>button:last-child]:invisible",
+        )}
+        onEscapeKeyDown={(event) => {
+          if (!hasPreview) return;
+          event.preventDefault();
+          setPreviewImage(null);
+        }}
+        onKeyDownCapture={(event) => {
+          if (hasPreview && event.key === "Tab") event.preventDefault();
+        }}
+      >
+        <div className="contents" inert={hasPreview}>
+        <DialogHeader className="border-b border-border px-7 py-5 pr-12">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0 space-y-1">
               <DialogTitle>视觉风格编辑</DialogTitle>
@@ -281,19 +339,23 @@ export function VisualManualEditorDialog({
                 {images.length > 0 ? (
                   <div className="flex gap-4 overflow-x-auto pb-1">
                     {images.map((image) => (
-                      <div key={image.relativePath} className="group relative h-36 w-48 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
+                      <div key={image.relativePath} className="group flex h-36 w-48 shrink-0 flex-col overflow-hidden rounded-md border border-border bg-muted">
+                        <div className="relative min-h-0 flex-1 overflow-hidden">
                         <button
                           type="button"
-                          className="h-full w-full cursor-zoom-in rounded-md"
-                          onClick={() => setPreviewImage(image)}
+                          className="h-full w-full cursor-zoom-in rounded-t-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                          onClick={(event) => {
+                            previewTriggerRef.current = event.currentTarget;
+                            setPreviewImage(image);
+                          }}
                           aria-label={`预览 ${image.name}`}
                         >
                           <LocalImage src={image.url} alt={image.name} className="h-full w-full object-cover" />
                         </button>
-                        <ResolutionBadge src={image.url} className="bottom-1 left-1 right-auto top-auto" />
+                        <ResolutionBadge src={image.url} />
                         <button
                           type="button"
-                          className="absolute right-1 top-1 rounded-md bg-background/80 hover:bg-background text-foreground border border-border/40 backdrop-blur-xs p-1 opacity-0 transition-all group-hover:opacity-100"
+                          className="absolute right-1.5 top-1.5 rounded-md border border-border/40 bg-panel-elevated/90 p-1 text-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
                           onClick={(event) => {
                             event.stopPropagation();
                             removeImage(image.relativePath);
@@ -302,7 +364,8 @@ export function VisualManualEditorDialog({
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
-                        <div className="absolute inset-x-0 bottom-0 truncate bg-background/85 backdrop-blur-xs px-2 py-1 text-[10px] text-foreground font-mono opacity-0 transition-opacity group-hover:opacity-100 border-t border-border/30">
+                        </div>
+                        <div className="shrink-0 truncate border-t border-border/50 bg-card/85 px-2 py-1 font-mono text-[10px] text-foreground" title={image.name}>
                           {image.name}
                         </div>
                       </div>
@@ -323,7 +386,7 @@ export function VisualManualEditorDialog({
                     className="hidden"
                     onChange={handleImageUpload}
                   />
-                  <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={isAddingImages}>
+                  <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()} disabled={isAddingImages || isSaving}>
                     <ImagePlus className="mr-2 h-4 w-4" />
                     {isAddingImages ? "添加中" : "新增参考图"}
                   </Button>
@@ -381,21 +444,23 @@ export function VisualManualEditorDialog({
         )}
 
         <DialogFooter className="border-t border-border px-7 py-4">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>关闭</Button>
-          <Button onClick={handleSave} disabled={!manual || !isDirty || isSaving}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)}>关闭</Button>
+          <Button onClick={handleSave} disabled={!manual || !isDirty || isSaving || isAddingImages}>
             <Save className="mr-2 h-4 w-4" />
             {isSaving ? "保存中" : "保存"}
           </Button>
         </DialogFooter>
-      </DialogContent>
+        </div>
 
       {previewImage ? (
         <button
           type="button"
-          className="fixed inset-0 z-[300] flex cursor-zoom-out items-center justify-center bg-black/80 p-8 rounded-md"
+          ref={previewButtonRef}
+          className="pointer-events-auto absolute left-1/2 top-1/2 z-50 flex h-screen w-screen -translate-x-1/2 -translate-y-1/2 cursor-zoom-out items-center justify-center rounded-md bg-black/80 p-8 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           onClick={() => setPreviewImage(null)}
           aria-label="关闭图片预览"
         >
+          <span className="relative">
           <LocalImage
             src={previewImage.url}
             alt={previewImage.name}
@@ -404,8 +469,10 @@ export function VisualManualEditorDialog({
             draggable={false}
           />
           <ResolutionBadge src={previewImage.url} />
+          </span>
         </button>
       ) : null}
+      </DialogContent>
     </Dialog>
   );
 }

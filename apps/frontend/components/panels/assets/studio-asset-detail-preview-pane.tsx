@@ -383,7 +383,7 @@ export function StudioAssetDetailPreviewPane({
     const failed = !options?.busy && failureReason !== null;
     return (
       <div
-        className={`studio-asset-image-placeholder relative flex ${widthClass} shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed px-2 text-center transition-colors ${
+        className={`studio-asset-image-placeholder relative flex min-h-[220px] ${widthClass} shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed px-2 text-center transition-colors ${
           isCore ? "border-destructive/50 bg-destructive/5 hover:border-destructive/70" : "border-border bg-muted/30 hover:border-primary/40"
         }`}
         aria-label={`尚无${label}`}

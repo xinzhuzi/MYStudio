@@ -1,4 +1,4 @@
-import type { ChangeEvent } from "react";
+import { useRef, type ChangeEvent } from "react";
 import { ImagePlus, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,6 @@ import {
 import { StylePicker } from "@/components/features/visual-style/style-picker";
 import { Textarea } from "@/components/ui/textarea";
 import { ATMOSPHERE_PRESETS, TIME_PRESETS } from "@/stores/library/scene-store";
-import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
 
 interface SceneGenerationFormProps {
   name: string;
@@ -49,6 +48,7 @@ export function SceneGenerationForm({
   onReferenceImagesChange,
   onRemoveReferenceImage,
 }: SceneGenerationFormProps) {
+  const referenceInputRef = useRef<HTMLInputElement>(null);
   return (
     <ScrollArea className="flex-1 p-3">
       <div className="space-y-4">
@@ -109,15 +109,12 @@ export function SceneGenerationForm({
           <div className="flex gap-2 flex-wrap">
             {referenceImages.map((image, index) => (
               <div key={index} className="relative group">
-                <span className="relative inline-flex">
-                  <img src={image} alt={`参考图 ${index + 1}`} className="w-14 h-14 object-cover rounded-md border" />
-                  <ResolutionBadge src={image} />
-                </span>
+                <img src={image} alt={`参考图 ${index + 1}`} className="w-14 h-14 object-cover rounded-md border" />
                 <button
                   type="button"
                   aria-label={`删除参考图 ${index + 1}`}
                   onClick={() => onRemoveReferenceImage(index)}
-                  className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                  className="absolute top-0.5 right-0.5 bg-destructive text-destructive-foreground rounded-full p-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -126,7 +123,7 @@ export function SceneGenerationForm({
             {referenceImages.length < 3 ? (
               <>
                 <input
-                  id="scene-gen-ref-image"
+                  ref={referenceInputRef}
                   aria-label="上传参考图片"
                   type="file"
                   accept="image/*"
@@ -134,13 +131,15 @@ export function SceneGenerationForm({
                   className="hidden"
                   onChange={onReferenceImagesChange}
                 />
-                <label
-                  htmlFor="scene-gen-ref-image"
+                <button
+                  type="button"
+                  aria-label="上传场景参考图片"
+                  onClick={() => referenceInputRef.current?.click()}
                   className="w-14 h-14 border-2 border-dashed rounded-md flex flex-col items-center justify-center text-muted-foreground hover:text-foreground hover:border-foreground/50 transition-colors gap-1 cursor-pointer"
                 >
                   <ImagePlus className="h-4 w-4" />
                   <span className="text-[10px]">上传</span>
-                </label>
+                </button>
               </>
             ) : null}
           </div>

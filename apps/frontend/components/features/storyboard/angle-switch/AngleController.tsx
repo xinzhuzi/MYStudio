@@ -62,6 +62,7 @@ const CUBE_EDGES = [
   [4, 5], [5, 6], [6, 7], [7, 4], // 后面
   [0, 4], [1, 5], [2, 6], [3, 7], // 连接
 ];
+const ELEVATION_PHI = [130, 90, 60, 40] as const;
 
 export function AngleController({
   previewUrl,
@@ -78,15 +79,16 @@ export function AngleController({
   const [shotSize, setShotSize] = useState<ShotSize>(initialShotSize);
   
   // 连续的视角参数 (用于渲染动画)
-  const [theta, setTheta] = useState(45); // 水平 0-360
-  const [phi, setPhi] = useState(90);    // 垂直 30-150
+  const [theta, setTheta] = useState(() => HORIZONTAL_DIRECTIONS.find(d => d.id === initialDirection)?.degrees ?? 45);
+  const [phi, setPhi] = useState<number>(() => ELEVATION_PHI[ELEVATION_ANGLES.findIndex(e => e.id === initialElevation)] ?? 90);
   
   // 图片比例状态
   const [imgAspectRatio, setImgAspectRatio] = useState(16 / 9); // 默认宽屏
 
   // 交互状态
   const [isDragging, setIsDragging] = useState(false);
-  const [lastMousePos, setLastMousePos] = useState({ x: 0, y: 0 });
+  const orbitRef = useRef({ x: 0, y: 0, theta, phi, direction, elevation, shotSize });
+  const onAngleChangeRef = useRef(onAngleChange);
   const [cubeRotation, setCubeRotation] = useState(0);
   
   const containerRef = useRef<HTMLDivElement>(null);
@@ -96,20 +98,9 @@ export function AngleController({
   const size = compact ? 180 : 220;
   const radius = size * 0.38;
 
-  // 初始化位置
   useEffect(() => {
-    const dir = HORIZONTAL_DIRECTIONS.find(d => d.id === initialDirection);
-    const elevIdx = ELEVATION_ANGLES.findIndex(e => e.id === initialElevation);
-    
-    if (dir) setTheta(dir.degrees);
-    // 粗略映射 elevation 到 phi
-    // low(0)->130, eye(1)->90, elevated(2)->60, high(3)->40
-    if (elevIdx >= 0) {
-      const targetPhi = [130, 90, 60, 40][elevIdx];
-      setPhi(targetPhi);
-    }
-// eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // 仅在挂载时执行一次
+    onAngleChangeRef.current = onAngleChange;
+  }, [onAngleChange]);
 
   // 动画循环
   useEffect(() => {
@@ -128,23 +119,20 @@ export function AngleController({
     // 1. 水平方向吸附 (每45度)
     const normalizedTheta = ((t % 360) + 360) % 360;
     const dirIndex = Math.round(normalizedTheta / 45) % 8;
-    const snappedTheta = dirIndex * 45;
     
     // 2. 垂直方向吸附
     // mapping: low-angle(130), eye-level(90), elevated(60), high-angle(40)
-    let elevIndex = 1; // default eye-level
-    let snappedPhi = 90;
-
-    if (p > 110) { elevIndex = 0; snappedPhi = 130; }      // low-angle (仰视 - 摄像机在下)
-    else if (p > 75) { elevIndex = 1; snappedPhi = 90; }   // eye-level
-    else if (p > 50) { elevIndex = 2; snappedPhi = 60; }   // elevated
-    else { elevIndex = 3; snappedPhi = 40; }               // high-angle (俯视 - 摄像机在上)
+    const elevIndex = p > 110 ? 0 : p > 75 ? 1 : p > 50 ? 2 : 3;
 
     // 3. 更新状态 (如果发生变化)
     const newDir = HORIZONTAL_DIRECTIONS[dirIndex];
     const newElev = ELEVATION_ANGLES[elevIndex];
 
-    if (newDir.id !== direction || newElev.id !== elevation || sSize !== shotSize) {
+    const orbit = orbitRef.current;
+    if (newDir.id !== orbit.direction || newElev.id !== orbit.elevation || sSize !== orbit.shotSize) {
+      orbit.direction = newDir.id;
+      orbit.elevation = newElev.id;
+      orbit.shotSize = sSize;
       setDirection(newDir.id);
       setElevation(newElev.id);
       setShotSize(sSize);
@@ -152,7 +140,7 @@ export function AngleController({
       // 触发外部回调
       const prompt = generateAnglePrompt(newDir.id, newElev.id, sSize);
       const label = getAngleLabel(newDir.id, newElev.id, sSize);
-      onAngleChange?.({ 
+      onAngleChangeRef.current?.({
         direction: newDir.id, 
         elevation: newElev.id, 
         shotSize: sSize, 
@@ -162,29 +150,28 @@ export function AngleController({
     }
 
     // 返回吸附后的视觉坐标(可选：如果想要完全吸附视觉效果，可以使用这个返回值)
-    return { theta: snappedTheta, phi: snappedPhi };
-  }, [direction, elevation, shotSize, onAngleChange]);
+    return { theta: newDir.degrees, phi: ELEVATION_PHI[elevIndex] };
+  }, []);
 
   // 处理拖拽 (Orbit Rotation)
   const handleDrag = useCallback((clientX: number, clientY: number) => {
-    const deltaX = clientX - lastMousePos.x;
-    const deltaY = clientY - lastMousePos.y;
-    
-    setLastMousePos({ x: clientX, y: clientY });
+    const orbit = orbitRef.current;
+    const deltaX = clientX - orbit.x;
+    const deltaY = clientY - orbit.y;
+    orbit.x = clientX;
+    orbit.y = clientY;
 
     // 调整灵敏度：更低的值 = 更“重”的手感
     const sensitivity = 0.5;
     
-    setTheta(prev => (prev + deltaX * sensitivity) % 360);
-    setPhi(prev => Math.max(30, Math.min(150, prev - deltaY * sensitivity)));
+    orbit.theta = (orbit.theta + deltaX * sensitivity) % 360;
+    orbit.phi = Math.max(30, Math.min(150, orbit.phi - deltaY * sensitivity));
+    setTheta(orbit.theta);
+    setPhi(orbit.phi);
     
     // 实时计算吸附结果
-    snapToGrid(
-      theta + deltaX * sensitivity, 
-      phi - deltaY * sensitivity, 
-      shotSize
-    );
-  }, [lastMousePos, theta, phi, shotSize, snapToGrid]);
+    snapToGrid(orbit.theta, orbit.phi, orbit.shotSize);
+  }, [snapToGrid]);
 
   // 处理滚轮 (Zoom) - 使用 ref 回调来避免 passive event listener 问题
   const handleWheelRef = useRef<((e: WheelEvent) => void) | undefined>(undefined); // React 19:useRef 必须带初值(1003 B3)
@@ -194,16 +181,15 @@ export function AngleController({
     
     const delta = e.deltaY;
     const sizes: ShotSize[] = ['close-up', 'medium-shot', 'wide-shot'];
-    const currentIndex = sizes.indexOf(shotSize);
+    const orbit = orbitRef.current;
+    const currentIndex = sizes.indexOf(orbit.shotSize);
     
     let newIndex = currentIndex;
     if (delta > 0 && currentIndex < 2) newIndex++; // 向下滚 -> 缩小/变远 (Wide)
     if (delta < 0 && currentIndex > 0) newIndex--; // 向上滚 -> 放大/变近 (Close)
     
     if (newIndex !== currentIndex) {
-      const newSize = sizes[newIndex];
-      setShotSize(newSize);
-      snapToGrid(theta, phi, newSize);
+      snapToGrid(orbit.theta, orbit.phi, sizes[newIndex]);
     }
   };
 
@@ -222,24 +208,50 @@ export function AngleController({
 
   // 鼠标事件绑定
   const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
     e.preventDefault();
+    e.currentTarget instanceof HTMLElement && e.currentTarget.focus();
+    orbitRef.current.x = e.clientX;
+    orbitRef.current.y = e.clientY;
     setIsDragging(true);
-    setLastMousePos({ x: e.clientX, y: e.clientY });
+  };
+
+  const handleOrbitKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const orbit = orbitRef.current;
+    let azimuth = HORIZONTAL_DIRECTIONS.findIndex(item => item.id === orbit.direction);
+    let tilt = ELEVATION_ANGLES.findIndex(item => item.id === orbit.elevation);
+    switch (event.key) {
+      case "ArrowRight": azimuth++; break;
+      case "ArrowLeft": azimuth--; break;
+      case "ArrowUp": tilt++; break;
+      case "ArrowDown": tilt--; break;
+      case "Home": azimuth = 0; break;
+      case "End": azimuth = HORIZONTAL_DIRECTIONS.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    const directions = HORIZONTAL_DIRECTIONS.length;
+    orbit.theta = HORIZONTAL_DIRECTIONS[(azimuth + directions) % directions].degrees;
+    orbit.phi = ELEVATION_PHI[Math.max(0, Math.min(ELEVATION_PHI.length - 1, tilt))];
+    setTheta(orbit.theta);
+    setPhi(orbit.phi);
+    snapToGrid(orbit.theta, orbit.phi, orbit.shotSize);
   };
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      if (isDragging) handleDrag(e.clientX, e.clientY);
-    };
+    if (!isDragging) return;
+    const handleMouseMove = (e: MouseEvent) => handleDrag(e.clientX, e.clientY);
     const handleMouseUp = () => setIsDragging(false);
 
-    if (isDragging) {
-      window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp);
-    }
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('pointercancel', handleMouseUp);
+    window.addEventListener('blur', handleMouseUp);
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('pointercancel', handleMouseUp);
+      window.removeEventListener('blur', handleMouseUp);
     };
   }, [isDragging, handleDrag]);
 
@@ -299,11 +311,19 @@ export function AngleController({
       <div
         ref={containerRef}
         className={cn(
-          "relative rounded-[24px] bg-[#0a0a0a] border border-white/5 shadow-2xl overflow-hidden touch-none",
+          "relative rounded-[24px] bg-[#0a0a0a] border border-white/5 shadow-2xl overflow-hidden touch-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
           isDragging ? "cursor-grabbing" : "cursor-grab"
         )}
         style={{ width: size, height: size }}
         onMouseDown={handleMouseDown}
+        onKeyDown={handleOrbitKeyDown}
+        tabIndex={0}
+        role="slider"
+        aria-label="调整视角"
+        aria-valuemin={0}
+        aria-valuemax={315}
+        aria-valuenow={HORIZONTAL_DIRECTIONS.find(item => item.id === direction)?.degrees ?? 0}
+        aria-valuetext={getAngleLabel(direction, elevation, shotSize)}
       >
         {/* 背景：深空 + 模糊 */}
         <div className="absolute inset-0 bg-gradient-to-b from-black/80 to-[#111] backdrop-blur-xl" />

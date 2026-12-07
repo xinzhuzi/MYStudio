@@ -53,7 +53,7 @@ export function AngleSwitchResultDialog({
   onSelectHistory,
   onApply,
   onRegenerate,
-  onPreviewInCenter,
+  onPreviewInCenter: _onPreviewInCenter,
 }: AngleSwitchResultDialogProps) {
   if (!result) return null;
 
@@ -63,13 +63,6 @@ export function AngleSwitchResultDialog({
   const currentLabel = selectedHistoryIndex >= 0 && history[selectedHistoryIndex]
     ? history[selectedHistoryIndex].angleLabel
     : result.angleLabel;
-
- 
-  (imageUrl: string, label: string) => {
-    if (onPreviewInCenter) {
-      onPreviewInCenter(imageUrl, label);
-    }
-  };
 
   const handleDownload = async (imageUrl: string, filename: string) => {
     try {
@@ -88,15 +81,15 @@ export function AngleSwitchResultDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85vh] w-[min(896px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 border-b border-border/60 px-6 pb-4 pt-5 pr-12">
           <DialogTitle className="text-sm">视角切换 - 选择结果</DialogTitle>
           <DialogDescription className="sr-only">
             对比原图和生成结果，选择并应用新视角
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3 py-2">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto scrollbar-thin px-6 py-4">
           {/* 当前对比 */}
           <div className="grid grid-cols-2 gap-3">
             {/* 原图 */}
@@ -131,9 +124,12 @@ export function AngleSwitchResultDialog({
           {history.length > 0 && (
             <div>
               <div className="text-xs text-muted-foreground mb-2">历史记录 ({history.length}张)</div>
-              <div className="flex gap-2 overflow-x-auto pb-2">
+              <div className="flex gap-2 overflow-x-auto scrollbar-thin p-1">
                 {history.map((item, index) => (
                   <button
+                    type="button"
+                    aria-label={item.angleLabel}
+                    aria-pressed={selectedHistoryIndex === index}
                     key={item.timestamp}
                     onClick={() => onSelectHistory?.(index)}
                     className={`relative shrink-0 w-32 aspect-video rounded-md overflow-hidden border-2 transition-all ${
@@ -155,24 +151,25 @@ export function AngleSwitchResultDialog({
           )}
         </div>
 
-        <DialogFooter className="gap-2">
+        <DialogFooter className="shrink-0 flex-row flex-wrap justify-end gap-2 space-x-0 border-t border-border/60 bg-card/40 px-6 py-4">
           <Button 
+            type="button"
             variant="outline" 
             size="sm"
-            onClick={() => handleDownload(result.newImage, `angle-switch-${Date.now()}.png`)}
+            onClick={() => handleDownload(currentImage, `angle-switch-${Date.now()}.png`)}
           >
             <Download className="h-4 w-4 mr-2" />
             下载
           </Button>
-          <Button variant="paid" onClick={onRegenerate}>
+          <Button type="button" variant="paid" onClick={onRegenerate}>
             <RotateCw className="h-4 w-4 mr-2" />
             重新生成
           </Button>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             <X className="h-4 w-4 mr-2" />
             取消
           </Button>
-          <Button onClick={onApply}>
+          <Button type="button" variant="primary" onClick={onApply}>
             <Check className="h-4 w-4 mr-2" />
             应用
           </Button>

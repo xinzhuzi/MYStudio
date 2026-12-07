@@ -78,6 +78,7 @@ export function MediaLibrarySelector({
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <button
+          type="button"
           disabled={disabled}
           className={cn(
             "flex items-center gap-1 px-2 py-1 rounded-md border border-dashed text-xs transition-colors disabled:opacity-50",
@@ -90,8 +91,8 @@ export function MediaLibrarySelector({
           </span>
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-[480px] p-3" align="start">
-        <div className="flex items-center justify-between mb-3">
+      <PopoverContent className="w-[min(480px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] p-3" align="start" collisionPadding={16}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-1">
           <p className="text-sm font-medium">
             选择图片应用到{isEndFrame ? '尾帧' : '首帧'}
           </p>
@@ -110,6 +111,8 @@ export function MediaLibrarySelector({
             {visibleFolders.length > 0 && (
               <div className="flex items-center gap-2 flex-wrap">
                 <button
+                  type="button"
+                  aria-pressed={selectedFolderId === null}
                   onClick={() => setSelectedFolderId(null)}
                   className={cn(
                     "px-2 py-1 rounded-md text-xs transition-colors",
@@ -122,6 +125,8 @@ export function MediaLibrarySelector({
                 </button>
                 {visibleFolders.map((folder) => (
                   <button
+                    type="button"
+                    aria-pressed={selectedFolderId === folder.id}
                     key={folder.id}
                     onClick={() => setSelectedFolderId(folder.id)}
                     className={cn(
@@ -145,34 +150,29 @@ export function MediaLibrarySelector({
                   该文件夹中没有图片
                 </p>
               ) : (
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 gap-2 min-[465px]:grid-cols-4">
                   {filteredImages.map((img) => {
                     const imageUrl = img.url || img.thumbnailUrl || '';
                     if (!imageUrl) return null;
                     
                     return (
                       <button
+                        type="button"
+                        aria-label={img.name}
                         key={img.id}
                         onClick={() => handleSelectImage(imageUrl)}
-                        className="relative group aspect-video rounded-md overflow-hidden border-2 border-transparent hover:border-primary transition-colors"
+                        className="group flex min-w-0 flex-col overflow-hidden rounded-md border-2 border-transparent text-left transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-ring"
                       >
-                        <>
+                        <div className="relative aspect-video w-full overflow-hidden">
                           <img
                             src={imageUrl}
                           alt={img.name}
                           className="w-full h-full object-cover"
                           />
-                          <ResolutionBadge src={imageUrl} className="right-1 left-auto top-1" />
-                        </>
+                          <ResolutionBadge src={imageUrl} className={img.source === 'ai-image' ? "right-1 left-auto top-1" : undefined} />
                         {/* 悬停遮罩 */}
-                        <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                        <div className="absolute inset-0 flex items-center justify-center bg-panel-elevated/90 opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                           <Check className="h-6 w-6 text-foreground" />
-                        </div>
-                        {/* 文件名 */}
-                        <div className="absolute bottom-0 left-0 right-0 bg-black/60 px-1 py-0.5">
-                          <span className="text-[9px] text-foreground truncate block">
-                            {img.name}
-                          </span>
                         </div>
                         {/* AI 标记 */}
                         {img.source === 'ai-image' && (
@@ -180,6 +180,10 @@ export function MediaLibrarySelector({
                             AI
                           </span>
                         )}
+                        </div>
+                        <span className="block w-full truncate border-t border-border/50 bg-card/85 px-1.5 py-1 text-[10px] text-foreground" title={img.name}>
+                          {img.name}
+                        </span>
                       </button>
                     );
                   })}

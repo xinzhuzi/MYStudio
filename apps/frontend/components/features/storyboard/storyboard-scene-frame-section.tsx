@@ -154,6 +154,8 @@ function StopGenerationButton({
 }) {
   return (
     <button
+      type="button"
+      aria-label="停止生成"
       onClick={(event) => {
         event.stopPropagation();
         onStop?.(sceneId);
@@ -271,6 +273,8 @@ export function StoryboardSceneFrameSection({
         <div className="flex items-center justify-between mb-1">
           <div className="flex items-center gap-1">
             <button
+              type="button"
+              aria-pressed={isSelected}
               onClick={() => setSelectedFrameTarget(kind)}
               className={cn(
                 "text-[10px] px-1.5 py-0.5 rounded-md transition-colors",
@@ -285,6 +289,8 @@ export function StoryboardSceneFrameSection({
             </button>
             {!isStart && (
               <button
+                type="button"
+                aria-pressed={!!scene.needsEndFrame}
                 onClick={() => onUpdateNeedsEndFrame(scene.id, !scene.needsEndFrame)}
                 disabled={isGeneratingAny}
                 className={cn(
@@ -304,6 +310,7 @@ export function StoryboardSceneFrameSection({
                 <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-success/20 text-success">人审通过</span>
               ) : scene.imageReview?.status === "rejected" ? (
                 <button
+                  type="button"
                   onClick={(event) => {
                     event.stopPropagation();
                     onReviewImage?.(scene.id, { status: "approved", reasons: [] });
@@ -314,6 +321,7 @@ export function StoryboardSceneFrameSection({
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={(event) => {
                     event.stopPropagation();
                     onReviewImage?.(scene.id, { status: "approved", reasons: [] });
@@ -327,6 +335,7 @@ export function StoryboardSceneFrameSection({
             {hasFrame && (
               <>
                 <button
+                  type="button"
                   onClick={(event) => {
                     event.stopPropagation();
                     onAngleSwitch?.(scene.id, kind);
@@ -337,6 +346,7 @@ export function StoryboardSceneFrameSection({
                   <RotateCw className="h-2.5 w-2.5" />视角
                 </button>
                 <button
+                  type="button"
                   onClick={(event) => {
                     event.stopPropagation();
                     onQuadGrid?.(scene.id, kind);
@@ -350,6 +360,7 @@ export function StoryboardSceneFrameSection({
             )}
             {!isStart && !hasFrame && (
               <button
+                type="button"
                 onClick={(event) => {
                   event.stopPropagation();
                   onGenerateEndFrame?.(scene.id);
@@ -440,7 +451,7 @@ export function StoryboardSceneFrameSection({
             </div>
           )}
           {isStart && isImageGenerating && (
-            <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center gap-1">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-panel-elevated/90 text-foreground backdrop-blur-sm">
               <Loader2 className="h-4 w-4 text-foreground animate-spin" />
               <span className="text-[10px] text-foreground">生成中 {scene.imageProgress}%</span>
               <StopGenerationButton sceneId={scene.id} onStop={onStopImageGeneration} />

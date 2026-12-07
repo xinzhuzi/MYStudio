@@ -64,6 +64,8 @@ export function EditableTextField({
       e.preventDefault();
       saveEdit();
     } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
       cancelEdit();
     }
   };
@@ -82,6 +84,7 @@ export function EditableTextField({
         <Label className="text-[10px] text-muted-foreground">{label}</Label>
         {multiline ? (
           <Textarea
+            aria-label={label || placeholder || "编辑文本"}
             ref={inputRef as React.RefObject<HTMLTextAreaElement>}
             value={editValue}
             onChange={(e) => setEditValue(e.target.value)}
@@ -92,6 +95,7 @@ export function EditableTextField({
           />
         ) : (
           <input
+            aria-label={label || placeholder || "编辑文本"}
             ref={inputRef as React.RefObject<HTMLInputElement>}
             type="text"
             value={editValue}
@@ -107,22 +111,28 @@ export function EditableTextField({
   }
 
   return (
-    <div 
-      className={cn("cursor-pointer group/field", className)}
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label={label || placeholder || "编辑文本"}
+      className={cn("group/field block w-full min-w-0 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-ring", !disabled && "cursor-pointer", className)}
       onDoubleClick={startEditing}
-      title="双击编辑"
+      onClick={(event) => {
+        if (event.detail === 0) startEditing();
+      }}
+      title={disabled ? undefined : "双击编辑"}
     >
-      <Label className="text-[10px] text-muted-foreground flex items-center gap-1">
+      <span className="text-[10px] text-muted-foreground flex items-center gap-1">
         {label}
-        {!disabled && <Edit3 className="h-2.5 w-2.5 opacity-0 group-hover/field:opacity-50" />}
-      </Label>
-      <p className={cn(
-        "text-xs mt-0.5 min-h-[1.2em]",
+        {!disabled && <Edit3 className="h-2.5 w-2.5 opacity-0 group-hover/field:opacity-50 group-focus-visible/field:opacity-50" />}
+      </span>
+      <span className={cn(
+        "mt-0.5 block min-h-[1.2em] break-words text-xs",
         value ? "text-foreground/80" : "text-muted-foreground/50 italic",
         multiline && "line-clamp-2"
       )}>
         {value || placeholder || "双击编辑..."}
-      </p>
-    </div>
+      </span>
+    </button>
   );
 }

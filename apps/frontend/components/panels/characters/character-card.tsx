@@ -8,7 +8,7 @@
  * Displays character info with drag support for AI Director
  */
 
-import { useState, useRef } from "react";
+import { useState } from "react";
 import { type Character, useCharacterLibraryStore } from "@/stores/library/character-library-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,7 +52,6 @@ export function CharacterCard({
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState(character.name);
   const [showWardrobe, setShowWardrobe] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   const handleSaveName = () => {
     if (editName.trim() && editName.trim() !== character.name) {
@@ -92,6 +91,7 @@ export function CharacterCard({
   const variationCount = character.variations?.length || 0;
 
   const handleStartRename = () => {
+    setEditName(character.name);
     setIsEditing(true);
   };
 
@@ -109,26 +109,25 @@ export function CharacterCard({
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div
-          role="button"
-          tabIndex={0}
-          aria-pressed={isSelected}
-          aria-label={`选择角色 ${character.name}`}
           className={cn(
-            "p-3 rounded-lg border transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset",
+            "relative isolate p-3 rounded-lg border transition-all",
             "hover:border-primary/40 hover:bg-muted/30",
             isSelected ? "border-primary bg-primary/8 ring-1 ring-primary/30" : "border-border/60 bg-card/60",
           )}
-          onClick={onSelect}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              onSelect();
-            }
-          }}
           draggable
           onDragStart={handleDragStart}
+          onClick={(event) => {
+            if (event.target instanceof Element && event.target.closest("[data-character-preview]")) onSelect();
+          }}
         >
-      <div className="flex items-start gap-3">
+      <button
+        type="button"
+        aria-pressed={isSelected}
+        aria-label={`选择角色 ${character.name}`}
+        className="absolute inset-0 cursor-pointer rounded-lg focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
+        onClick={onSelect}
+      />
+      <div className="pointer-events-none relative flex items-start gap-3">
         {/* Drag handle */}
         <div className="pt-1 cursor-grab active:cursor-grabbing text-muted-foreground">
           <GripVertical className="h-4 w-4" />
@@ -150,17 +149,21 @@ export function CharacterCard({
         {/* Info */}
         <div className="flex-1 min-w-0">
           {isEditing ? (
-            <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+            <div className="pointer-events-auto flex items-center gap-1" onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) handleSaveName();
+            }}>
               <Input
-                ref={inputRef}
+                aria-label="角色名称"
+                containerClassName="min-w-0 flex-1"
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
                 onKeyDown={handleKeyDown}
-                onBlur={handleSaveName}
                 className="h-7 text-sm"
                 autoFocus
               />
-              <Button 
+              <Button
+                type="button"
+                aria-label="保存名称"
                 size="icon" 
                 variant="text" 
                 className="h-7 w-7"
@@ -168,10 +171,13 @@ export function CharacterCard({
               >
                 <Check className="h-3 w-3" />
               </Button>
-              <Button 
+              <Button
+                type="button"
+                aria-label="取消改名"
                 size="icon" 
                 variant="text" 
                 className="h-7 w-7"
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={handleCancelEdit}
               >
                 <X className="h-3 w-3" />
@@ -180,26 +186,24 @@ export function CharacterCard({
           ) : (
             <div className="flex items-center justify-between">
               <h3 className="font-medium text-sm truncate">{character.name}</h3>
-              <div className="flex items-center gap-1 flex-shrink-0">
-                <Button 
+              <div className="pointer-events-auto flex items-center gap-1 flex-shrink-0">
+                <Button
+                  type="button"
+                  aria-label="改名"
                   size="icon" 
                   variant="text" 
                   className="h-6 w-6"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setIsEditing(true);
-                  }}
+                  onClick={handleStartRename}
                 >
                   <Edit3 className="h-3 w-3" />
                 </Button>
-                <Button 
+                <Button
+                  type="button"
+                  aria-label="删除角色"
                   size="icon" 
                   variant="text" 
                   className="h-6 w-6 text-destructive hover:text-destructive"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete();
-                  }}
+                  onClick={onDelete}
                 >
                   <Trash2 className="h-3 w-3" />
                 </Button>
@@ -223,13 +227,12 @@ export function CharacterCard({
               </span>
             </div>
             <Button
+              type="button"
+              aria-label="管理衣橱"
               size="sm"
               variant="ghost"
-              className="h-5 px-1.5 text-xs gap-1"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowWardrobe(true);
-              }}
+              className="pointer-events-auto h-5 px-1.5 text-xs gap-1"
+              onClick={() => setShowWardrobe(true)}
             >
               <Shirt className="h-3 w-3" />
               {variationCount > 0 ? `${variationCount} 变体` : "衣橱"}
@@ -240,13 +243,14 @@ export function CharacterCard({
 
       {/* Expanded views preview */}
       {isSelected && character.views.length > 0 && (
-        <div className="mt-3 pt-3 border-t">
+        <div className="pointer-events-none relative mt-3 pt-3 border-t">
           <div className="text-xs text-muted-foreground mb-2">角色视图</div>
           <div className="grid grid-cols-4 gap-2">
             {character.views.map((view) => (
               <div 
                 key={view.viewType}
-                className="aspect-square rounded-md bg-muted overflow-hidden relative group"
+                data-character-preview
+                className="pointer-events-auto relative aspect-square cursor-pointer overflow-hidden rounded-md bg-muted group"
               >
                 <img 
                   src={view.imageUrl} 
@@ -269,13 +273,14 @@ export function CharacterCard({
 
       {/* Expanded variations preview */}
       {isSelected && variationCount > 0 && (
-        <div className="mt-3 pt-3 border-t">
+        <div className="pointer-events-none relative mt-3 pt-3 border-t">
           <div className="text-xs text-muted-foreground mb-2">衣橱变体</div>
           <div className="grid grid-cols-4 gap-2">
             {character.variations?.slice(0, 4).map((variation) => (
               <div 
                 key={variation.id}
-                className="aspect-square rounded-md bg-muted overflow-hidden relative group"
+                data-character-preview
+                className="pointer-events-auto relative aspect-square cursor-pointer overflow-hidden rounded-md bg-muted group"
               >
                 {variation.referenceImage ? (
                   <>
@@ -299,24 +304,14 @@ export function CharacterCard({
               </div>
             ))}
             {variationCount > 4 && (
-              <div
-                role="button"
-                tabIndex={0}
+              <button
+                type="button"
                 aria-label={`查看全部 ${variationCount} 套造型`}
-                className="aspect-square rounded-md bg-muted overflow-hidden flex items-center justify-center cursor-pointer hover:bg-muted/80 focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowWardrobe(true);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setShowWardrobe(true);
-                  }
-                }}
+                className="pointer-events-auto aspect-square rounded-md bg-muted overflow-hidden flex items-center justify-center cursor-pointer hover:bg-muted/80 focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
+                onClick={() => setShowWardrobe(true)}
               >
                 <span className="text-xs text-muted-foreground">+{variationCount - 4}</span>
-              </div>
+              </button>
             )}
           </div>
         </div>
