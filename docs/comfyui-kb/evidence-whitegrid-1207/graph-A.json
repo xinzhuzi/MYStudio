@@ -1,0 +1,105 @@
+{
+ "1": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "qwen_image_2.1_bf16.safetensors",
+   "weight_dtype": "default"
+  }
+ },
+ "2": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "qwen3vl_8b_bf16_heretic.safetensors",
+   "type": "qwen_image",
+   "device": "default"
+  }
+ },
+ "3": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "texture_fix_vae_for_qwen_image_2.1_bf16.safetensors"
+  }
+ },
+ "4": {
+  "class_type": "TextEncodeQwenImage21",
+  "inputs": {
+   "clip": [
+    "2",
+    0
+   ],
+   "prompt": "一张 3×3 的九宫格电影分镜预演图,九格横向排列成三行三列。整张图是纯灰阶的单色白模渲染(未上色的石膏素模):人物、服装、道具和场景都是哑光灰白的石膏材质,只靠形体、轮廓、衣褶起伏和明暗关系塑形,从纯白到深黑之间过渡。单一柔和主光从画面左上方照下,九格的投影方向一致。每格是 16:9 的横向画幅,用 35 到 50mm 电影镜头拍摄,九格的镜头语言统一;画面呈现干净的石膏雕塑摄影质感。版式:整张图分三行三列,格与格之间是细而直的白色分隔线,每格画面完整地待在自己的格子里。整张图顶部是一条横贯的窄标题带,居中排一行大写英文标题「RAIN ALLEY」,标题下方一行小号英文副标题「Close-quarters fight study」。每格正下方的分隔带里居中排一个小编号,九格依次为 P01、P02、P03、P04、P05、P06、P07、P08、P09。格子内部只有画面本身。人物与场景(九格保持完全一致):甲是一名短发年轻男子,穿连帽卫衣(帽子垂在背后)、束脚长裤和运动鞋,身材偏高;乙是一名束长发的男子,穿下摆过膝的长风衣和皮靴,身材偏矮。两人处于同一条雨后的窄巷:两侧是砖墙,左侧墙有一个门洞,右侧墙立着一根竖直的排水管,地面湿滑并映出倒影。九格里甲始终站在画面左侧,乙始终站在画面右侧,镜头始终在两人连线的同一侧。九格内容按从左到右、从上到下的顺序:第一格 大全景,窄巷纵深,甲在左、乙在右,相距约五步对峙,巷子尽头透出一块亮光。第二格 中景,甲向前迈出一步,右手推向乙的胸口。第三格 近景,乙被推得上身后仰,束起的长发向后甩开。第四格 手部特写,乙的右手紧紧抓住甲伸来的手腕。第五格 中景,乙顺势转身别住甲的手臂,甲被带得身体前倾。第六格 脚部特写,甲的运动鞋在湿滑的地面上打滑。第七格 中景,甲挣脱后挥出一记右摆拳。第八格 低机位中景,乙被击中后仰倒向右侧墙根。第九格 大全景,乙靠着右侧墙根坐在地上,甲背对镜头朝巷口走远。",
+   "negative_prompt": "",
+   "resolution": 1024
+  }
+ },
+ "5": {
+  "class_type": "TextEncodeQwenImage21",
+  "inputs": {
+   "clip": [
+    "2",
+    0
+   ],
+   "prompt": "",
+   "negative_prompt": "",
+   "resolution": 1024
+  }
+ },
+ "6": {
+  "class_type": "EmptyLatentImage",
+  "inputs": {
+   "width": 1920,
+   "height": 1056,
+   "batch_size": 1
+  }
+ },
+ "7": {
+  "class_type": "KSampler",
+  "inputs": {
+   "model": [
+    "1",
+    0
+   ],
+   "seed": 20261207,
+   "steps": 25,
+   "cfg": 1.0,
+   "sampler_name": "euler",
+   "scheduler": "simple",
+   "positive": [
+    "4",
+    0
+   ],
+   "negative": [
+    "5",
+    0
+   ],
+   "latent_image": [
+    "6",
+    0
+   ],
+   "denoise": 1.0
+  }
+ },
+ "8": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "7",
+    0
+   ],
+   "vae": [
+    "3",
+    0
+   ]
+  }
+ },
+ "9": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "filename_prefix": "MYStudio",
+   "images": [
+    "8",
+    0
+   ]
+  }
+ }
+}
