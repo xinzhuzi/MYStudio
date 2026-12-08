@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+from collections.abc import Sequence
 from remote_ssh import config as ssh_config
 import time
 
@@ -28,6 +29,16 @@ from .service import (
     _exclusive_mystudio,
     _torch_powershell,
 )
+
+
+def _queue_entry_prompt_id(entry: object) -> str | None:
+    """/queue 一条单的单号(第 2 项 prompt_id;条目形如 [序号, 单号, 图, 附加数据, 输出节点])。
+
+    形状认不出回 None——带清单重启时,认不出单号的单一律按清单外的单处理。
+    """
+    if isinstance(entry, (list, tuple)) and len(entry) >= 2 and isinstance(entry[1], str) and entry[1]:
+        return entry[1]
+    return None
 
 
 class RemoteAppMixin:
@@ -182,31 +193,33 @@ class RemoteAppMixin:
         )
         return code == 0
 
-    def _remote_engine_queue_depth(self) -> tuple[int, bool]:
-        """curl.exe 查 /queue → (running+pending 总数, 是否拿到有效回执)。
+    def _remote_engine_queue_depth(self) -> tuple[int, bool, list[str | None]]:
+        """curl.exe 查 /queue → (running+pending 总数, 是否拿到有效回执, 逐单的单号)。
 
-        引擎没在跑时 curl 连接被拒(exit!=0)→ (0, False);回执 JSON 解析不出
-        同样 (0, False)——调用方在引擎仍在应答时把 False 视为「核实不了队列空」
-        拒绝重启,不许在无证据下硬杀。
+        引擎没在跑时 curl 连接被拒(exit!=0)→ (0, False, []);回执 JSON 解析不出
+        同样——调用方在引擎仍在应答时把 False 视为「核实不了队列空」
+        拒绝重启,不许在无证据下硬杀。单号与队列里的单一一对应,认不出的记 None。
         """
         code, out = self.run_remote_command(
             "curl.exe -s -m 5 http://127.0.0.1:17000/queue",
             self._RESTART_PROBE_TIMEOUT_S,
         )
         if code != 0:
-            return 0, False
+            return 0, False, []
         try:
             data = json.loads(out)
         except ValueError:
-            return 0, False
+            return 0, False, []
         if not isinstance(data, dict):
-            return 0, False
+            return 0, False, []
         depth = 0
+        prompt_ids: list[str | None] = []
         for key in ("queue_running", "queue_pending"):
             value = data.get(key)
             if isinstance(value, list):
                 depth += len(value)
-        return depth, True
+                prompt_ids.extend(_queue_entry_prompt_id(item) for item in value)
+        return depth, True, prompt_ids
 
     def _stop_remote_engine_processes(self) -> tuple[bool, str]:
         """按 PID 停引擎 main.py 进程,等它不再应答(U3;deploy-dual B3 同款选靶)。
@@ -230,20 +243,40 @@ class RemoteAppMixin:
                 return False, out
             time.sleep(self._RESTART_POLL_INTERVAL_S)
 
-    def restart_remote_engine(self) -> dict:
+    def restart_remote_engine(self, abandon_prompt_ids: Sequence[str] = ()) -> dict:
         """结果弹窗[重启引擎](R3;U3 1125 根修):队列守卫→在跑先停→拉起→轮询就绪。
 
         ok 只在引擎最终应答 /system_stats 时为真,不再无条件报成功。reason:
         ok | queue-busy | queue-unknown | stop-failed | start-failed。
+
+        abandon_prompt_ids=允许一并放弃的单号(1208 晚;如本机自己的取证单):队列里
+        只有这些单时照常停旧拉起,被放弃的单数写进 output;有清单外的单一律不动
+        引擎。不给或给空清单——与从前逐字相同,队列非空即拒。
         """
         result = {"ok": False, "restarted": False, "reason": "",
                   "detail": "", "output": ""}
-        # ① 队列守卫:按钮是人在点,拦误操作而不是硬杀(与 deploy-dual 不同)
-        depth, queue_known = self._remote_engine_queue_depth()
-        if depth > 0:
-            result.update(reason="queue-busy", detail=f"队列里有 {depth} 个任务",
-                          output=f"队列里有 {depth} 个任务,未动引擎")
+        # ① 队列守卫:按钮是人在点,拦误操作而不是硬杀(与 deploy-dual 不同)。
+        #    调用方给了「允许一并放弃的单号」时,队列里只有清单内的单才放行;
+        #    清单外的单(含认不出单号的)照旧拦。不给或给空清单——判断与文案同旧。
+        depth, queue_known, prompt_ids = self._remote_engine_queue_depth()
+        abandon = {pid for pid in abandon_prompt_ids if isinstance(pid, str)}
+        blocking = [pid for pid in prompt_ids if pid is None or pid not in abandon]
+        if depth > 0 and (not abandon or blocking):
+            if abandon:
+                listed = ", ".join(pid or "<认不出单号>" for pid in blocking[:5])
+                if len(blocking) > 5:
+                    listed += " 等"
+                result.update(
+                    reason="queue-busy",
+                    detail=f"队列里有 {depth} 个任务,其中 {len(blocking)} 个不在允许放弃的清单里",
+                    output=f"队列里有 {depth} 个任务,其中 {len(blocking)} 个不在允许放弃的清单里,未动引擎;拦住的是:{listed}",
+                )
+            else:
+                result.update(reason="queue-busy", detail=f"队列里有 {depth} 个任务",
+                              output=f"队列里有 {depth} 个任务,未动引擎")
             return result
+        # 走到这里:队列空(depth=0),或队列里全是清单内的单——调用方已同意一并放弃
+        abandoned = depth
         # ② 引擎在跑吗:在跑则先停(引擎在位时 schtasks 入口会直接跳过——旧缺陷根因)
         was_answering = self._remote_engine_answering()
         if was_answering and not queue_known:
@@ -270,6 +303,8 @@ class RemoteAppMixin:
             if self._remote_engine_answering():
                 verb = "已停旧引擎并由 EngineDurable 拉起" if result["restarted"] \
                     else "引擎此前未在跑,EngineDurable 已拉起"
+                if abandoned:
+                    verb = f"已放弃队列里 {abandoned} 个任务;{verb}"
                 result.update(ok=True, reason="ok",
                               output=f"{verb},/system_stats 已应答")
                 return result

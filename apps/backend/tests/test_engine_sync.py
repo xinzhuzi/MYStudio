@@ -1163,6 +1163,51 @@ class EngineSyncRouteTests(unittest.TestCase):
                     self.assertEqual(status, HTTPStatus.BAD_REQUEST)
                     self.assertEqual(fake.sync_engine.call_count, 0)
 
+    # ── 1208 晚:重启引擎可选「允许一并放弃的单号」(abandonPromptIds) ──
+
+    def test_restart_engine_forwards_optional_abandon_prompt_ids(self) -> None:
+        """可选 abandonPromptIds 透传服务层,回执原样回。"""
+        fake = Mock()
+        fake.status.return_value = {"connected": True}
+        fake.restart_remote_engine.return_value = {
+            "ok": True, "restarted": True, "reason": "ok", "detail": "", "output": "已放弃队列里 1 个任务;…"}
+        with patch("image_gen.server._ssh_service", return_value=fake):
+            body, status = self._comfy(
+                "POST", "/comfy/ssh/restart-engine", {"abandonPromptIds": ["pid-a", "pid-b"]}
+            )
+        self.assertEqual(status, HTTPStatus.OK)
+        fake.restart_remote_engine.assert_called_once_with(["pid-a", "pid-b"])
+        self.assertEqual(body, fake.restart_remote_engine.return_value)
+
+    def test_restart_engine_without_list_calls_service_with_no_argument(self) -> None:
+        """不给 / 空数组 / null:与改前同一个调用——服务层零参;回执原样回。"""
+        reply = {"ok": False, "restarted": False, "reason": "queue-busy",
+                 "detail": "队列里有 1 个任务", "output": "队列里有 1 个任务,未动引擎"}
+        for payload in ({}, {"abandonPromptIds": []}, {"abandonPromptIds": None}):
+            with self.subTest(payload=payload):
+                fake = Mock()
+                fake.status.return_value = {"connected": True}
+                fake.restart_remote_engine.return_value = reply
+                with patch("image_gen.server._ssh_service", return_value=fake):
+                    body, status = self._comfy("POST", "/comfy/ssh/restart-engine", payload)
+                self.assertEqual(status, HTTPStatus.OK)
+                fake.restart_remote_engine.assert_called_once_with()
+                self.assertEqual(body, reply)
+
+    def test_restart_engine_rejects_malformed_abandon_prompt_ids(self) -> None:
+        """abandonPromptIds 不是单号字符串数组 → 400 restart-engine-invalid,服务层零调用。"""
+        for bad in ("pid-a", ["pid-a", 1], [True], [None], [""], ["  "], {"0": "pid-a"}):
+            with self.subTest(bad=bad):
+                fake = Mock()
+                fake.status.return_value = {"connected": True}
+                with patch("image_gen.server._ssh_service", return_value=fake):
+                    body, status = self._comfy(
+                        "POST", "/comfy/ssh/restart-engine", {"abandonPromptIds": bad}
+                    )
+                self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+                self.assertEqual(body["error"]["code"], "restart-engine-invalid")
+                self.assertEqual(fake.restart_remote_engine.call_count, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1515,7 +1515,9 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_error_json(HTTPStatus.CONFLICT, str(exc), "torch-upgrade-busy")
                 return
             if method == "POST" and path == "/comfy/ssh/restart-engine":
-                # 结果弹窗[重启引擎](R3):SSH schtasks /Run /TN EngineDurable
+                # 结果弹窗[重启引擎](R3):队列守卫→在跑先停→EngineDurable 拉起→轮询就绪。
+                # 可选 body={abandonPromptIds:[单号...]}(1208 晚):允许一并放弃的单号——
+                # 队列里只有清单内的单时放行;不带或空数组=队列非空即拒(同旧)。
                 svc = _ssh_service()
                 if svc is None:
                     self._send_error_json(HTTPStatus.SERVICE_UNAVAILABLE, "remote_ssh 模块不可用(paramiko 未装?)", "ssh-unavailable")
@@ -1523,7 +1525,17 @@ class Handler(BaseHTTPRequestHandler):
                 if not svc.status().get("connected"):
                     self._send_error_json(HTTPStatus.SERVICE_UNAVAILABLE, "SSH 未连接——需先连接 SSH 再重启", "ssh-disconnected")
                     return
-                self._send_json(svc.restart_remote_engine())
+                abandon = payload.get("abandonPromptIds")
+                if abandon is not None and (
+                    not isinstance(abandon, list)
+                    or any(not isinstance(pid, str) or not pid.strip() for pid in abandon)
+                ):
+                    self._send_error_json(HTTPStatus.BAD_REQUEST, "abandonPromptIds 须为单号字符串数组", "restart-engine-invalid")
+                    return
+                if abandon:
+                    self._send_json(svc.restart_remote_engine(abandon))
+                else:
+                    self._send_json(svc.restart_remote_engine())
                 return
 
             if method == "POST" and path in ("/comfy/ssh/launch-mystudio", "/comfy/ssh/shutdown-mystudio"):
