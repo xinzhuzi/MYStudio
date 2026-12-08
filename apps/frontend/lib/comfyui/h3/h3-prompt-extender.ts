@@ -107,11 +107,12 @@ export function applyPromptExtender(graph: ApiGraph, opts: PeOptions): void {
   pruneExtenderInputs(graph);
 }
 
-/** 画布克隆同态(1207):记账界面图里的两个开关随本次派发置位。
- *  开态再把模式开关 1061 按臂置位——这张模板真=首帧臂,与 API 组装器同一口径;不置的话参考图臂的
- *  记账界面图里模板族、图 2 来源都走首帧族,回收后在画布里打开看到的不是实际跑的那条臂。
- *  关态只动两个开关、其余沿用既有产物(参考图臂的模式开关与执行图不一致是既有缺口,改不改由用户定)。
- *  state.r2v 为真且图数为 2 时,界面图跟执行图走:引用块换成两行版、扩写节点的图 3 口拆线。 */
+/** 画布克隆同态(1207;1208 晚补关态):记账界面图里的两个开关随本次派发置位,模式开关 1061 按臂置位、
+ *  有尾帧时激活节点 31——开态与关态一样做(执行图在两种状态下都按臂置 1061、有尾帧就带节点 31)。
+ *  这张模板真=首帧臂,与 API 组装器同一口径;不置的话参考图臂的记账界面图里模板族、图 2 来源都走首帧族,
+ *  回收后在画布里打开看到的不是实际跑的那条臂。
+ *  state.r2v 为真且图数为 2 时,界面图跟执行图走:引用块换成两行版、扩写节点的图 3 口拆线——只属开态,
+ *  关态的执行图整段摘除了扩写段。 */
 export function setCanvasPromptExtender(
   ui: Record<string, unknown>,
   state: { on: boolean; pictures: number; endFrame?: string; r2v?: boolean },
@@ -125,14 +126,12 @@ export function setCanvasPromptExtender(
   }
   setFirstWidget(extenderSwitch, state.on);
   setFirstWidget(shapeSwitch, state.on && state.pictures >= 2);
-  if (state.on) {
-    if (typeof state.r2v !== "boolean") throw new Error("setCanvasPromptExtender: 开态需要臂别 r2v");
-    const modeSwitch = byId(1061);
-    if (!modeSwitch) throw new Error("h3-single-shot-template.json drift: 模式开关 1061 缺失");
-    setFirstWidget(modeSwitch, !state.r2v);
-  }
+  if (typeof state.r2v !== "boolean") throw new Error("setCanvasPromptExtender: 需要臂别 r2v(开态与关态都要置模式开关,不静默按首帧臂)");
+  const modeSwitch = byId(1061);
+  if (!modeSwitch) throw new Error("h3-single-shot-template.json drift: 模式开关 1061 缺失");
+  setFirstWidget(modeSwitch, !state.r2v);
   const endFrame = byId(31);
-  if (state.on && state.endFrame && endFrame) {
+  if (state.endFrame && endFrame) {
     setFirstWidget(endFrame, state.endFrame);
     setNamedWidget(endFrame, "image", state.endFrame);
     endFrame.mode = 0;
