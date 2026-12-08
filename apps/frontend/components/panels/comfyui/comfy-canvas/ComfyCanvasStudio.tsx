@@ -121,7 +121,7 @@ export interface ComfyCanvasStudioProps {
     /** 音频参考驱动开关:画布节点菜单经桥动作回传宿主,
      *  宿主持 state 并随出视频派发透传 audioRefDrive(缺省关=现行为零变) */
     onH3AudioRefDriveToggle?: (value: boolean) => void;
-    /** 1207 提示词扩写开关(同款):宿主持 state 并随出视频派发透传 promptExtend(缺省关=现行为零变) */
+    /** 1207 提示词扩写开关(同款):宿主持 state 并随出视频派发透传 promptExtend(缺省开,1209 用户令「默认打开扩写」) */
     onH3PromptExtendToggle?: (value: boolean) => void;
     /** 1201 第三期 T2(R6;1126 令):画布内图片人审(note=暂存 saveId)。宿主钩取件校验后
      *  调既有唯一写入口;只经桥动作消费映射触达=仅用户本人点击生效,无自动调用路径 */

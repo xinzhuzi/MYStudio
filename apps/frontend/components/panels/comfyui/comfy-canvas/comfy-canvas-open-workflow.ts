@@ -7,6 +7,7 @@ import { tryResolveProductionEpisodeId } from "@/components/panels/studio/workfl
 import { parseShotTarget } from "@/lib/comfyui/comfy/comfy-bridge-writeback-consumer";
 import { createHttpComfyWorkflowLibraryTransport } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import { buildShotH3ThreeStageWorkflow, buildShotH3Workflow } from "@/lib/comfyui/h3/h3-shot-video-workflow";
+import { H3_PROMPT_EXTEND_DEFAULT } from "@/lib/comfyui/h3/h3-prompt-extender";
 import { useStoryboardH3VideoSessionStore } from "@/stores/studio/storyboard-h3-video-session-store";
 import { dialogueAudioPolicy } from "@/lib/comfyui/h3/h3-shot-prompt";
 import { ensureShotH3DescEn } from "@/lib/comfyui/h3/h3-desc-en";
@@ -219,10 +220,11 @@ export async function openShotVideoWorkflowIntoCanvas(
   // 1112 recavsr-mainline 模板换血登记:会话在档配方为三采族时,画布直开吃新母体
   // (h3-single-shot-template.json=repo 主线件原样拷贝语义;1204 改名自 h3-three-stage-template);缺省/其它配方=旧模板
   // 零变。会话 store 是批量/单镜共用的配方记忆(续跑同轨),画布直开跟读。
+  // 扩写开关缺省开(1209 用户令「默认打开扩写」,与批量出片同一个常量);要在画布里关就拨节点 6031。
   const sessionRecipeId = useStoryboardH3VideoSessionStore.getState().session?.recipeId;
   const isSancaiRecipe = sessionRecipeId === "my-h3-sancai-r2v" || sessionRecipeId === "my-h3-sancai-i2v";
   const workflow = isSancaiRecipe
-    ? buildShotH3ThreeStageWorkflow({ shot: withEn, chapterId: shot.episodeId, chapterLabel, policy: dialogueAudioPolicy(withEn.lines), voiceMood: shot.emotion, imageName, originProjectId, r2v: sessionRecipeId !== "my-h3-sancai-i2v" })
+    ? buildShotH3ThreeStageWorkflow({ shot: withEn, chapterId: shot.episodeId, chapterLabel, policy: dialogueAudioPolicy(withEn.lines), voiceMood: shot.emotion, imageName, originProjectId, r2v: sessionRecipeId !== "my-h3-sancai-i2v", promptExtend: H3_PROMPT_EXTEND_DEFAULT })
     : buildShotH3Workflow({ shot: withEn, chapterId: shot.episodeId, chapterLabel, policy: dialogueAudioPolicy(withEn.lines), voiceMood: shot.emotion, imageName, originProjectId });
   // 09-14 通用化(零文件):单镜视频=组装器现装直开,不再写 分镜/3_单镜视频
   await node.executeJavaScript?.(buildOverviewOpenScript(workflow.ui, `${workflow.name}.json`, { force: true }));

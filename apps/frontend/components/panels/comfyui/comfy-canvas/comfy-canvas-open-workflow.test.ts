@@ -101,3 +101,27 @@ describe("openShotVideoWorkflowIntoCanvas 派发门(12-01:英译物料+通道冲
     expect(upload).not.toHaveBeenCalled();
   });
 });
+
+// 1209 用户令「默认打开扩写」:直开单镜画布(三采配方)不再缺省关。
+function openedGraph(node: WebviewElement): { nodes: Array<{ id: number; widgets_values?: unknown[] }> } {
+  const script = vi.mocked(node.executeJavaScript!).mock.calls[0]![0] as string;
+  const start = script.indexOf("graph: ") + "graph: ".length;
+  const end = script.lastIndexOf(" };", script.indexOf("try {"));
+  if (start < "graph: ".length || end < start) throw new Error("打开脚本里取不出 graph");
+  return JSON.parse(script.slice(start, end)) as { nodes: Array<{ id: number; widgets_values?: unknown[] }> };
+}
+
+describe("直开链扩写开关的缺省(1209:默认打开扩写)", () => {
+  it("三采配方直开:不拨任何开关,扩写开关 6031 就是开的,扩写节点在,模式开关按首帧臂置位", async () => {
+    seedShot(await approvedShot());
+    useStoryboardH3VideoSessionStore.setState({ session: { recipeId: "my-h3-sancai-i2v" } } as never);
+    const node = makeNode();
+    await openShotVideoWorkflowIntoCanvas(node, makeClient().client, "sb-1", () => true);
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    const byId = (id: number) => openedGraph(node).nodes.find((item) => item.id === id);
+    expect(byId(6031)!.widgets_values![0]).toBe(true);   // 扩写开关
+    expect(byId(6022)).toBeDefined();                      // 扩写节点
+    expect(byId(6008)!.widgets_values![0]).toBe(false);   // 直开没有尾帧:只看主图
+    expect(byId(1061)!.widgets_values![0]).toBe(true);    // 这张模板真=首帧臂
+  });
+});

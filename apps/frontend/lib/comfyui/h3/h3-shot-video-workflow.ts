@@ -646,9 +646,9 @@ function extenderPictureCount(r2v: boolean, refs: number, endFrame?: string): nu
 
 /** 画布档三采薄壳(1112 模板换血登记:母体=h3-single-shot-template.json=repo 主线件
  *  原样拷贝语义;画布直开链按 recipe 分派到本壳——旧行为走 buildShotH3Workflow 零变)。
- *  promptExtend(1208 评审补):界面图模板里扩写开关出厂开(仓库画布件口径),App 直开链缺省关——
- *  与 App 发车链同口径(旁白会被写进提示词、描述改成英文、引擎还得有那份权重),手动点 Queue
- *  不默认跑扩写器;扩写段节点留着,要用就在画布里拨「扩写开关」,或调用方显式传 promptExtend。
+ *  promptExtend(1208 评审补;1209 用户令起 App 两个入口都缺省传开,见 H3_PROMPT_EXTEND_DEFAULT):不传=关,
+ *  扩写段节点留着、三个条件节点回接节点 21(引擎缺扩写器权重时只有关态发得出去);传开=按臂定模板与图数。
+ *  画布里随时能拨「扩写开关」;旁白/描述会被改写、引擎得有那份权重,这是开态的既定代价。
  *  参考图臂(1208 评审顺带查出的既有故障):此前调画布档 R2V 组装器时没给三采母体的参考槽与
  *  锚点,落进 Pika 母体的缺省值(要求节点 4 是 SaveVideo),一调就抛「h3-shot-template drift:
  *  node 4 must be SaveVideo」——三采参考图配方下从分镜直开单镜画布一直打不开;现与 API 组装器

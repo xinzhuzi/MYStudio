@@ -16,6 +16,7 @@ import {
   notifyRemoteEngineChanged,
   resetRemoteEngineVersionForTests,
 } from "@/lib/studio/engine-line/resolve-engine-base-url";
+import { H3_PROMPT_EXTEND_DEFAULT } from "@/lib/comfyui/h3/h3-prompt-extender";
 
 // 全量 vitest 并行负载下,本文件「多段 waitFor/findBy 轮询串联」的用例可超 vitest 默认
 // 5000ms 用例预算(vitest 4 resolve.testTimeout ??= 5e3;vi.setConfig 写入 worker state
@@ -2214,7 +2215,9 @@ describe("ComfyCanvasStudio 提示词扩写开关(1207,与音频参考开关同�
     expect(source.match(/onH3PromptExtendToggle: \(value: boolean\) => \{[^}]*setH3PromptExtend\(value\);/g)?.length).toBe(1);
     expect(source.match(/\bpromptExtend: h3PromptExtend\b/g)?.length).toBe(2); // 载荷 + start 入参各一处
     expect(source.match(/const liveSignals = \{[^}]*\bpromptExtend: h3PromptExtend\b[^}]*\};/g)?.length).toBe(1); // 载荷
-    expect(source.match(/const \[h3PromptExtend, setH3PromptExtend\] = useState\(false\);/g)?.length).toBe(1); // 缺省关
+    // 缺省开(1209 用户令「默认打开扩写」;此前 useState(false)):初值取共享常量,与直开链同一个缺省
+    expect(source.match(/const \[h3PromptExtend, setH3PromptExtend\] = useState\(H3_PROMPT_EXTEND_DEFAULT\);/g)?.length).toBe(1);
+    expect(H3_PROMPT_EXTEND_DEFAULT).toBe(true);
   });
 });
 

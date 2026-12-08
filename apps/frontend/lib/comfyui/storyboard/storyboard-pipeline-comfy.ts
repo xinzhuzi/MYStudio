@@ -53,7 +53,7 @@ export interface StageLiveSignals {
   imageBatchRunning?: boolean;
   h3VideoBatchRunning?: boolean;
   audioRefDrive?: boolean;
-  /** 1207 提示词扩写开关(单镜 H3 出片前先过 Gemma4 扩写器):宿主持有,缺省关 */
+  /** 1207 提示词扩写开关(单镜 H3 出片前先过 Gemma4 扩写器):宿主持有,缺省开(1209 用户令「默认打开扩写」) */
   promptExtend?: boolean;
 }
 

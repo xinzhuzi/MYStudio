@@ -13,6 +13,7 @@ import { useEditingStore } from "@/stores/editing/editing-store";
 import { toast } from "sonner";
 import { importDaoyanChapterVideos } from "@/lib/comfyui/storyboard/daoyan-video-import";
 import { importH3OrphanVideos, scanH3OrphanVideos } from "@/lib/comfyui/h3/h3-orphan-importer";
+import { H3_PROMPT_EXTEND_DEFAULT } from "@/lib/comfyui/h3/h3-prompt-extender";
 import { landFireArchiveH3Videos, pairFireArchiveH3Videos } from "@/lib/comfyui/h3/h3-shot-landing";
 import { getProjectFilesBridge } from "@/lib/bridge/project-files";
 import { buildProjectFileUrl, parseProjectFileUrl } from "@/lib/upscale/project-file-url";
@@ -72,8 +73,9 @@ export function StudioView() {
   // 1130 音频参考驱动开关(单镜音频参考物料 T4):缺省关=现行为零变;开启后出视频
   // 逐镜按分镜表自动配置配音物料(张嘴镜喂 AudioLock 声线克隆,画外镜走 mixed 档)。
   const [h3AudioRefDrive, setH3AudioRefDrive] = useState(false);
-  // 1207 提示词扩写开关(单镜 H3 出片前过 Gemma4 扩写器):缺省关=现行为零变
-  const [h3PromptExtend, setH3PromptExtend] = useState(false);
+  // 1207 提示词扩写开关(单镜 H3 出片前过 Gemma4 扩写器):缺省开(1209 用户令「默认打开扩写」;
+  //  同一状态也是画布「单镜视频生产」节点「更多」菜单里那一项的宿主值,要关在那边拨)
+  const [h3PromptExtend, setH3PromptExtend] = useState(H3_PROMPT_EXTEND_DEFAULT);
   const liveSignals = { imageBatchRunning: storyboardBatch.state.running,
     h3VideoBatchRunning: storyboardH3VideoBatch.state.running, audioRefDrive: h3AudioRefDrive,
     promptExtend: h3PromptExtend };
