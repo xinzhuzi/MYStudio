@@ -1,0 +1,106 @@
+{
+  "1": {
+    "class_type": "AICG3DModelStage",
+    "inputs": {
+      "base_model": "Cobijada_H3_Hybrid_Uncensored_pruned_hybrid_int8_convrot_pruned.safetensors",
+      "weight_dtype": "default",
+      "text_encoder": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "clip_type": "minimax",
+      "video_vae": "minimax_h3_video_vae_int8_convrot.safetensors",
+      "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
+      "lora_1": "h3_character_swap_v1.5.safetensors",
+      "lora_1_strength": 1.0,
+      "lora_1_enabled": true,
+      "lora_2": "pika_h3_flex_turbo_8step_hd_ref2va.safetensors",
+      "lora_2_strength": 1.0,
+      "lora_2_enabled": true,
+      "lora_3": "none",
+      "lora_3_strength": 1.0,
+      "lora_3_enabled": false,
+      "lora_4": "none",
+      "lora_4_strength": 1.0,
+      "lora_4_enabled": false,
+      "sigma_shift_video": 12.0,
+      "sigma_shift_audio": 3.0
+    }
+  },
+  "2": {
+    "class_type": "AICG3DMediaStage",
+    "inputs": {
+      "source_video": "csr_s19_src.mp4",
+      "trim_start_seconds": 0.0,
+      "duration_seconds": 5.2,
+      "resolution": "自定义",
+      "aspect_ratio": "16:9",
+      "width": 736,
+      "height": 416,
+      "split_count": 1,
+      "context_frames": 22,
+      "scene_slot": "无",
+      "image_1": "csr_char_dinglan_portrait.png",
+      "image_2": "none",
+      "image_3": "none",
+      "image_4": "none",
+      "image_5": "none",
+      "image_6": "none",
+      "image_7": "none",
+      "image_8": "none",
+      "image_9": "none",
+      "bundle": [
+        "1",
+        0
+      ]
+    }
+  },
+  "3": {
+    "class_type": "AICG3DPromptStage",
+    "inputs": {
+      "mode": "只换人物(保留原场景)",
+      "prompt_mode": "自动模板(不推荐)",
+      "prompt_style": "AICG3D换人提示词格式",
+      "prompt": "",
+      "prompt_extra": "",
+      "time_slots": "",
+      "guide_frame": "不使用引导帧",
+      "audio_mode": "保留源音轨(推荐)",
+      "ref_image_size": "max",
+      "downscale_source": true,
+      "upscale_method": "lanczos",
+      "steps": 8,
+      "sampler_name": "er_sde",
+      "scheduler": "normal",
+      "denoise": 1.0,
+      "seed": 20261210,
+      "show_settings": false,
+      "bundle": [
+        "2",
+        0
+      ]
+    }
+  },
+  "4": {
+    "class_type": "AICG3DSynthStage",
+    "inputs": {
+      "filename_prefix": "AICG3D-CSR/test-person-swap3",
+      "format": "mp4",
+      "codec": "h264",
+      "crf": 18,
+      "preset": "medium",
+      "save_output": true,
+      "decode_tiled": true,
+      "tile_size": 512,
+      "overlap": 64,
+      "temporal_size": 64,
+      "temporal_overlap": 8,
+      "rvsr_enable": false,
+      "rvsr_model": "relayvsr_x2_lightx2v_bf16.safetensors",
+      "rvsr_vae": "自动(按模型匹配 x2/x4)",
+      "rvsr_detail": 1.0,
+      "live_preview": false,
+      "bundle": [
+        "3",
+        0
+      ]
+    }
+  }
+}

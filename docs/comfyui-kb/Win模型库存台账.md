@@ -3,6 +3,8 @@
 最后核账:2026-11-26
 扫描快照日:2026-11-26(winremote MCP Shell 实盘全树扫描,枚举结果走 UTF-8 文件落盘回读,控制台零中文;扫描时引擎家无生成任务)
 
+> **2026-12-08 增量补记**:CSR 试跑新放入 `loras/h3_character_swap_v1.5.safetensors`(155,110,792 B, SHA256 `8f2c3c3eba161df8d0c6099598b4730f641f5ce01e04cd16d2427cff8a35218f`，与作者仓库 SHA256SUMS 相符)。本次只核该文件及其哈希，不代表重新扫描全库；下次全量核账时再更新快照日期与总量。
+
 > **范围**:Windows 生产机(zbj@192.168.0.101,i7-14700KF / RTX PRO 4000 24G)上全部已下载模型权重。
 > **两处模型家**:
 > ① 引擎家 `E:\IP\漫影工作室\comfyui\models\`(ComfyUI 引擎用,约 366 GB);
@@ -116,6 +118,7 @@
 
 | 件 | 大小 | 域 |
 |---|---|---|
+| `h3_character_swap_v1.5.safetensors` | 148.0 MB | H3 REF2VA 人物身份替换 LoRA；2026-12-08 增量补记，哈希见本台账顶部核账注记 |
 | `pika_h3_flex_turbo_8step_hd_ref2va.safetensors` | 3,731.1 MB | H3 turbo 8step HD |
 | `pika_turbo_8step_fl2va.safetensors` | 3,731.1 MB | 同上 fl2va 位 |
 | `viggle_remake_edit_comfyui.safetensors` | 3,598.3 MB | Viggle 视频重制(edit) |

@@ -1,0 +1,117 @@
+{
+  "1": {
+    "class_type": "AICG3DModelStage",
+    "inputs": {
+      "base_model": "MiniMax\\DasiwaMinimaxH3_V4_int8文戏  对话  情绪特写  中等动态叙事.safetensors",
+      "weight_dtype": "default",
+      "text_encoder": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "clip_type": "minimax",
+      "video_vae": "minimax_h3_lynnreal_light_vae_int8_convrot.safetensors",
+      "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
+      "lora_1": "minimax\\minimax_h3_turbo_v4_step600_ema_DasiwaREF2VAHybridV1_0_curveproj1025_compat_v001.safetensors",
+      "lora_1_strength": 1.0,
+      "lora_2": "minimax\\h3_character_swap_v1.5角色替换.safetensors",
+      "lora_2_strength": 1.0,
+      "lora_3": "minimax\\Motion_Repair_V2.safetensors",
+      "lora_3_strength": 0.6,
+      "lora_4": "none",
+      "lora_4_strength": 1.0,
+      "sigma_shift_video": 12.0,
+      "sigma_shift_audio": 3.0,
+      "lora_1_enabled": true,
+      "lora_2_enabled": true,
+      "lora_3_enabled": true,
+      "lora_4_enabled": true
+    },
+    "_meta": {
+      "title": "① 模型与 LoRA（单链）"
+    }
+  },
+  "2": {
+    "class_type": "AICG3DMediaStage",
+    "inputs": {
+      "source_video": "ComfyUI_00007_2.mp4",
+      "trim_start_seconds": 0.0,
+      "duration_seconds": 5.2,
+      "resolution": "自定义",
+      "aspect_ratio": "16:9",
+      "width": 736,
+      "height": 416,
+      "scene_slot": "图像3",
+      "image_1": "紫蓝华裳古风美人角色设定稿.png",
+      "image_2": "暗黑华裳多视角角色设定稿.png",
+      "image_3": "奇幻四境：人、兽、蛇与山-7.png",
+      "image_4": "none",
+      "image_5": "none",
+      "image_6": "none",
+      "image_7": "none",
+      "image_8": "none",
+      "image_9": "none",
+      "bundle": [
+        "1",
+        0
+      ],
+      "split_count": 1,
+      "context_frames": 22
+    },
+    "_meta": {
+      "title": "② 素材载入（参考视频 + 参考图）"
+    }
+  },
+  "3": {
+    "class_type": "AICG3DPromptStage",
+    "inputs": {
+      "mode": "换人+换场景",
+      "prompt_mode": "自动模板(不推荐)",
+      "prompt": "Replace the person in <Video 1> with the character shown in <Picture 1>. Keep the new character's face, hair and clothing identical to <Picture 1> in every frame. Move the whole scene into the environment of <Picture 2>. Preserve the action, timing, camera movement and framing of <Video 1>. No flicker, no identity drift.",
+      "prompt_extra": "",
+      "time_slots": "",
+      "guide_frame": "不使用引导帧",
+      "audio_mode": "保留源音轨(推荐)",
+      "ref_image_size": "match",
+      "downscale_source": true,
+      "upscale_method": "lanczos",
+      "steps": 16,
+      "sampler_name": "er_sde",
+      "scheduler": "beta",
+      "denoise": 1.0,
+      "seed": 2608102201,
+      "bundle": [
+        "2",
+        0
+      ],
+      "show_settings": false,
+      "prompt_style": "AICG3D换人换景提示词格式"
+    },
+    "_meta": {
+      "title": "③ 提示词·参考绑定·生成设置"
+    }
+  },
+  "4": {
+    "class_type": "AICG3DSynthStage",
+    "inputs": {
+      "filename_prefix": "AICG3D-CSR/人物场景替换",
+      "format": "mp4",
+      "codec": "h264",
+      "crf": 18,
+      "preset": "medium",
+      "save_output": true,
+      "live_preview": true,
+      "decode_tiled": true,
+      "tile_size": 512,
+      "overlap": 64,
+      "temporal_size": 64,
+      "temporal_overlap": 8,
+      "bundle": [
+        "3",
+        0
+      ],
+      "rvsr_enable": false,
+      "rvsr_model": "reayvsr\\relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "rvsr_detail": 1.0
+    },
+    "_meta": {
+      "title": "④ 采样合成与输出"
+    }
+  }
+}

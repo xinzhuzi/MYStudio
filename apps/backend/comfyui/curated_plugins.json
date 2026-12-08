@@ -669,6 +669,21 @@
    ]
   },
   {
+   "id": "comfyui-AICG3D-CSR",
+   "name": "AICG3D H3 人物/场景替换 (CSR)",
+   "desc_zh": "MiniMax H3 视频人物/场景替换节点链。插件代码 MIT（上游 LICENSE SHA256 0c2982b3…3b34555）；12-08 在本机仅完成 5.2 秒单段换脸小样，非产线认证。完整安装还需用户自备 H3 Ref2VA 底模、文本/音视频 VAE 与相应 LoRA。角色替换权重 h3_character_swap_v1.5.safetensors 不由插件安装器提供、不随本仓库分发；其 MiniMax H3 Community License 需单独遵守。原厂工作流默认权重名与本机模型名不完全一致，不能开箱直跑；已实测可跑的配置存为测试夹画布件「换人-单链四节点-1208」，打开后换上自己的视频与参考图即可，试跑记录见 docs/comfyui-kb/AICG3D-CSR试跑-1208.md。",
+   "category": "MiniMax H3 视频",
+   "repo": "https://github.com/JGRFW/comfyui-AICG3D-CSR",
+   "verified_license": "MIT (仓库 LICENSE，2026-12-09 核对)",
+   "provides": [
+    "AICG3DModelStage",
+    "AICG3DMediaStage",
+    "AICG3DPromptStage",
+    "AICG3DSynthStage",
+    "AICG3DCompositeStage"
+   ]
+  },
+  {
    "id": "comfyui-pcb",
    "name": "PCB 连线自动布线",
    "desc_zh": "把画布连线画成电路板式直角走线：自动绕开节点、同源的线并排错开、拖动节点松手后自动改道。只改显示，不改工作流数据；卸载后连线恢复曲线。",

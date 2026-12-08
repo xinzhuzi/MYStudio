@@ -20,7 +20,9 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+# 脚本住 apps/build/scripts/campaigns/,到仓根是 parents[4](1209 修:原 parents[3] 落到 apps/,
+# 扫不到工作流,按文档写法运行只出「0 件」)
+REPO = Path(__file__).resolve().parents[4]
 WF_ROOT = REPO / "apps/backend/comfyui/workflows"
 OUT_MD = REPO / "docs/comfyui-kb/工作流详解.md"
 
@@ -92,6 +94,12 @@ PLUGIN_MAP: list[tuple[str, str]] = [
     ("CR ", "Comfyroll"),
     ("Impact", "Impact-Pack"),
     ("Clownshar", "社区件"),
+    # AICG3D CSR 五节点写全名:同作者的 ComfyUI-CharacterCardStudio 也是 AICG3D_ 前缀,只写 AICG3D 会错标
+    ("AICG3DModelStage", "comfyui-AICG3D-CSR"),
+    ("AICG3DMediaStage", "comfyui-AICG3D-CSR"),
+    ("AICG3DPromptStage", "comfyui-AICG3D-CSR"),
+    ("AICG3DSynthStage", "comfyui-AICG3D-CSR"),
+    ("AICG3DCompositeStage", "comfyui-AICG3D-CSR"),
 ]
 PLUGIN_SUBSTR = [("rgthree", "rgthree")]
 

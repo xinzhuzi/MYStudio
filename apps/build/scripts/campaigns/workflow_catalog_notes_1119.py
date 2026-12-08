@@ -601,6 +601,24 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
         "desc": "PikaFlex REF2VA 加速双叠 API 变体。",
         "status": "档案(API 格式)",
     },
+    "2_视频/H3视频/7_测试/换人-单链四节点-1208-api.json": {
+        "desc": "上件的 API 平铺件=1208 第 3 轮实际投单图(原样);直投 /prompt 用,不进侧栏。",
+        "status": "测试(API 件;1208 第 3 轮投单原件)",
+    },
+    "2_视频/H3视频/7_测试/换人-单链四节点-1208.json": {
+        "desc": "CSR 换人实测配置画布件(1208 第 3 轮,换脸成立):Cobijada int8 底模+h3_character_swap_v1.5@1.0(身份适配)+pika_h3_flex_turbo_8step_hd_ref2va@1.0;只换人物保留原场景、自动模板、保留源音轨;736×416 / 5.2 秒 / 8 步 er_sde/normal,Win 单卡约 4 分 08 秒。",
+        "status": "测试(1208 实弹:换脸成立,属近似替换非像素级;是否转正候用户裁定)",
+        "note": "1209 由真实 ComfyUI 前端按名回填生成,盘上件重新加载后导出的执行图与 -api 件四节点逐字段全等。两份输入(csr_s19_src.mp4 / csr_char_dinglan_portrait.png)是试跑时的 ASCII 别名副本,已清出引擎 input,留存于 Win 引擎 output/AICG3D-CSR/CSR-test-evidence-20261208.zip,复跑须先放回或改指自己的素材。已见缺陷:段内发型漂移、身份相似度受参考图角度限制。试跑记录见 AICG3D-CSR试跑-1208.md。",
+    },
+    "2_视频/H3视频/7_测试/社区-CSR-人物场景替换-单链四节点-api.json": {
+        "desc": "上件的 API 平铺件(原厂原样),直投 /prompt 用,不进侧栏。",
+        "status": "测试件(API 件)",
+    },
+    "2_视频/H3视频/7_测试/社区-CSR-人物场景替换-单链四节点.json": {
+        "desc": "AICG3D CSR(视频内换人/换景)原厂单链 UI 件(1208 入库,原样零改动):①模型与 LoRA→②素材载入(参考视频+参考图,分段)→③提示词·参考绑定·生成设置→④采样合成与输出,四节点 H3_ONEWIRE 单线直连;换人/换景/两者三种模式,可保留源音轨。",
+        "status": "测试件(1208 Win 三轮实弹;见 AICG3D-CSR试跑-1208.md)",
+        "note": "依赖插件 comfyui-AICG3D-CSR(JGRFW,MIT;已登记 engine-sync/策展清单,Mac/Win 两台引擎均已装)。件内模型名是作者自备件,本机缺件属预期;要用请换成本机件名,或直接用 换人-单链四节点-1208。同作者另有 ComfyUI-CharacterCardStudio(AICG3D_ 下划线节点),与本件无关。",
+    },
     "2_视频/H3视频/7_测试/社区-Easy-一键多模式-480P.json": {
         "desc": "Easy-Use 一键多模式 480P(实验件)。",
         "status": "存档≠在役",

@@ -274,6 +274,10 @@
       "url": "https://github.com/benjiyaya/ComfyUI-ReaVideoBreakdown.git"
     },
     {
+      "name": "comfyui-AICG3D-CSR",
+      "url": "https://github.com/JGRFW/comfyui-AICG3D-CSR"
+    },
+    {
       "name": "comfyui-pcb",
       "url": "https://github.com/vtokic/comfyui-pcb"
     }
