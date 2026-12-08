@@ -323,8 +323,9 @@ test("⑨ 组管理:上一组下一组/复制组(副本)/删组两步确认/单�
   assert.ok(root.innerHTML.includes("重掷已布防"), "meta 示布防");
 });
 
-// ── ⑩ 槽守门:公共+本组合计 ≤9 槽/异图 ≤8(1114 用户裁定,App 组装器同口径)──
-test("⑩ 槽守门:公共+本组合计≤9槽;异图≤8;重复图不占预算;秒数双单位渲染", () => {
+// ── ⑩ 槽守门:公共+本组合计 ≤9 槽/异图 ≤8(1114 用户裁定,App 组装器同口径;
+//    1209 起跨区重名拒加:同一张图只占一个参考位)────────────────────────
+test("⑩ 槽守门:公共+本组合计≤9槽;异图≤8;跨区重名拒加(1209 同图单槽);秒数双单位渲染", () => {
   const sb = loadPanel();
   const { ctrl } = makeCtrl(sb, { debounceMs: 10 });
   for (let i = 0; i < 7; i++) {
@@ -337,8 +338,8 @@ test("⑩ 槽守门:公共+本组合计≤9槽;异图≤8;重复图不占预算;
   sb.DaoyanCards.actions.addGroup(ctrl);
   assert.equal(sb.DaoyanCards.actions.addGroupImage(ctrl, 0, "a.png"), true, "7公共+1本组=8异图合法");
   assert.equal(sb.DaoyanCards.actions.addGroupImage(ctrl, 0, "b.png"), false, "第 9 异图拒加(槽 9 未破→纯异图门)");
-  assert.equal(sb.DaoyanCards.actions.addGroupImage(ctrl, 0, "c1.png"), true, "跨区重名=重复图不占异图预算,槽 9 顶格");
-  assert.equal(sb.DaoyanCards.actions.addGroupImage(ctrl, 0, "d.png"), false, "第 10 槽亦拒");
+  assert.equal(sb.DaoyanCards.actions.addGroupImage(ctrl, 0, "c1.png"), false, "跨区重名拒加(1209:同一张图只占一个参考位;此前允许、占第 9 槽)");
+  assert.equal(sb.DaoyanCards.actions.addGroupImage(ctrl, 0, "d.png"), false, "第 9 异图拒加");
   // 组级参数渲染:参考图尺寸 match▾ + 秒数→帧双单位
   sb.DaoyanTimeline.actions.setSegmentSeconds(ctrl, 0, 5);
   const root = stubElement();
@@ -1269,4 +1270,132 @@ test("㊷ 段间引导:normalizeState 默认 true;{continuity:false}→false;rou
   assert.ok(proot.innerHTML.includes("上一镜末帧入参考首槽"), "hint 在");
   assert.equal(sb.DaoyanParams.actions.toggleContinuity(ctrl), true, "再翻回开");
   assert.equal(ctrl.state.continuity, true);
+});
+
+// ── ㊼ 同图单槽(1209:1208 用户裁定「同一张只能占据一个槽位」;执行侧按名
+//    去重并给 <Picture N> 换号,面板侧不再允许新增跨区重名)──────────────
+test("㊼ 同图单槽:公共图区与本组图区之间重名——加图、原位替换都拒;同区重名照旧拒;旧数据里的跨区重名不改写", async () => {
+  const sb = loadPanel();
+  const { ctrl } = makeCtrl(sb);
+  const A = sb.DaoyanCards.actions;
+  const plain = (a) => JSON.parse(JSON.stringify(a));
+  assert.equal(A.addCommonImage(ctrl, "hero.png"), true);
+  assert.ok(A.addGroup(ctrl)); // addGroup 返回控制器(真值)
+  // 本组加一张与公共区同名的图:拒(此前允许,占一个槽位、同一张图被引擎编码两遍)
+  assert.equal(A.addGroupImage(ctrl, 0, "hero.png"), false, "本组加公共区已有的同名图=拒");
+  assert.equal(A.addGroupImage(ctrl, 0, "own-a.png"), true);
+  assert.equal(A.addGroupImage(ctrl, 0, "own-a.png"), false, "同区重名照旧拒");
+  // 公共区加一张与本组同名的图:拒
+  assert.equal(A.addCommonImage(ctrl, "own-a.png"), false, "公共区加本组已有的同名图=拒");
+  assert.equal(A.addCommonImage(ctrl, "scene.png"), true);
+  // 原位替换:公共图换成本组已有的图=拒;本组图换成公共区已有的图=拒
+  assert.equal(A.replaceCommonImage(ctrl, 1, "own-a.png"), false, "公共图换成本组已有的同名图=拒");
+  assert.equal(A.replaceGroupImage(ctrl, 0, 0, "scene.png"), false, "本组图换成公共区已有的同名图=拒");
+  // 上面几次拒绝都没有改动状态(沙箱里的数组原型不同,过一道 JSON 再比)
+  assert.deepEqual(plain(ctrl.state.common_images), ["hero.png", "scene.png"]);
+  assert.deepEqual(plain(ctrl.state.segments[0].images), ["own-a.png"]);
+  // 合法替换与同位同名(幂等)照旧
+  assert.equal(A.replaceGroupImage(ctrl, 0, 0, "own-b.png"), true);
+  assert.equal(A.replaceGroupImage(ctrl, 0, 0, "own-b.png"), true, "同位同名=幂等直过");
+  assert.deepEqual(plain(ctrl.state.segments[0].images), ["own-b.png"]);
+  // 旧数据里的跨区重名:读回不改写(执行侧去重并给 <Picture N> 换号)
+  const legacy = {
+    common_images: ["hero.png"],
+    segments: [{ id: "s1", images: ["hero.png", "x.png"], prompt: { description: "<Picture 1> <Picture 2>" } }],
+  };
+  const st = sb.DaoyanSerial.normalizeState(legacy);
+  assert.deepEqual(plain(st.common_images), ["hero.png"]);
+  assert.deepEqual(plain(st.segments[0].images), ["hero.png", "x.png"]);
+  assert.equal(st.segments[0].prompt.description, "<Picture 1> <Picture 2>");
+  // 旧数据里的重名槽位:原位重选同一张=幂等直过(不因新守门报错);换个别的名照旧可以
+  const { ctrl: old } = makeCtrl(sb);
+  assert.ok(A.addGroup(old));
+  assert.equal(A.addGroupImage(old, 0, "hero.png"), true, "公共区还空着,本组可以放");
+  assert.equal(A.addGroupImage(old, 0, "x.png"), true);
+  assert.equal(A.addCommonImage(old, "hero.png"), false, "本组已有 hero.png,公共区加不进");
+  old.apply(function (s) { s.common_images = ["hero.png"]; s.segments[0].images = ["hero.png", "x.png"]; });
+  assert.equal(A.replaceGroupImage(old, 0, 0, "hero.png"), true, "旧数据的重名槽位原位重选同一张=幂等直过");
+  assert.deepEqual(plain(old.state.segments[0].images), ["hero.png", "x.png"]);
+  assert.equal(A.replaceCommonImage(old, 0, "hero.png"), true, "公共区那张同理");
+  assert.equal(A.replaceGroupImage(old, 0, 0, "own-c.png"), true, "重名槽位换成别的图照旧可以");
+  assert.deepEqual(plain(old.state.segments[0].images), ["own-c.png", "x.png"]);
+  // 只管真正把参考图发往引擎的组(r2v 且没勾跳过):i2v / t2v 组、已勾跳过的组,
+  // 本组图区可以放公共区已有的同名图(执行时公共图不给这些镜发参考位,不会占两个槽)
+  const { ctrl: m } = makeCtrl(sb);
+  assert.equal(A.addCommonImage(m, "hero.png"), true);
+  assert.ok(A.addGroup(m));
+  m.apply(function (s) { s.segments[0].mode = "i2v"; });
+  assert.equal(A.addGroupImage(m, 0, "hero.png"), true, "i2v 组:首帧可以就是公共区那张图");
+  assert.equal(A.replaceCommonImage(m, 0, "scene.png"), true, "公共图换成谁都没用的图,不拦");
+  assert.equal(A.replaceCommonImage(m, 0, "hero.png"), true, "换回去也不拦");
+  // 新名字正被 i2v 组用着:公共图换成它也不拦(那个组不把公共图发往引擎)
+  const { ctrl: x } = makeCtrl(sb);
+  assert.equal(A.addCommonImage(x, "hero.png"), true);
+  assert.ok(A.addGroup(x));
+  x.apply(function (s) { s.segments[0].mode = "i2v"; });
+  assert.equal(A.addGroupImage(x, 0, "scene.png"), true);
+  assert.equal(A.replaceCommonImage(x, 0, "scene.png"), true, "公共图换成 i2v 组在用的图,不拦");
+  // fl2v(只发本组首尾帧)、t2v(不发图)的组同理
+  const { ctrl: f } = makeCtrl(sb);
+  assert.equal(A.addCommonImage(f, "hero.png"), true);
+  assert.ok(A.addGroup(f));
+  assert.ok(A.addGroup(f));
+  f.apply(function (s) { s.segments[0].mode = "fl2v"; s.segments[1].mode = "t2v"; });
+  assert.equal(A.addGroupImage(f, 0, "hero.png"), true, "fl2v 组:首帧可以就是公共区那张图");
+  assert.equal(A.addGroupImage(f, 1, "hero.png"), true, "t2v 组:不把图发往引擎,放得进");
+  // 已勾跳过的 r2v 组:它本组的图不拦公共图区
+  const { ctrl: k } = makeCtrl(sb);
+  assert.equal(A.addCommonImage(k, "a.png"), true);
+  assert.ok(A.addGroup(k));
+  k.apply(function (s) { s.segments[0].skip = true; });
+  assert.equal(A.addGroupImage(k, 0, "a.png"), true);
+  assert.equal(A.addGroupImage(k, 0, "b.png"), true);
+  assert.equal(A.replaceCommonImage(k, 0, "b.png"), true, "已勾跳过的 r2v 组:本组的图不拦公共图区");
+  assert.ok(A.addGroup(m));
+  m.apply(function (s) { s.segments[1].mode = "r2v"; s.segments[1].skip = true; });
+  assert.equal(A.addGroupImage(m, 1, "hero.png"), true, "已勾跳过的 r2v 组照旧可以放");
+  m.apply(function (s) { s.segments[1].skip = false; });
+  assert.equal(A.addGroupImage(m, 1, "y.png"), true);
+  assert.equal(A.addCommonImage(m, "y.png"), false, "没跳过的 r2v 组里有 y.png,公共区加不进");
+  assert.equal(A.replaceCommonImage(m, 0, "y.png"), false, "公共图换成那个组里已有的图也被拦");
+  // 上传入槽撞上跨区重名:照旧拒件,留痕点名另一图区(文件已原位更新)
+  const { ctrl: u } = makeCtrl(sb);
+  assert.equal(A.addCommonImage(u, "hero.png"), true);
+  assert.ok(A.addGroup(u));
+  sb.DaoyanCards.setUploader(function (file) {
+    return Promise.resolve({ name: file.name, subfolder: "" });
+  });
+  const up = await sb.DaoyanCards.actions.uploadToZone(u, "own", 0, { name: "hero.png" });
+  assert.equal(up.ok, false);
+  assert.ok(up.err.startsWith("未入槽:同名图已在公共图区(同一张图只占一个参考位;文件已原位更新,要换图请去那一处替换):hero.png"), up.err);
+  assert.deepEqual(plain(u.state.segments[0].images), []);
+  // 上传替换撞上跨区重名(本组槽位换成公共区已有的图):同样点名;同区重名不带「另一图区」字样
+  assert.equal(A.addGroupImage(u, 0, "a.png"), true);
+  const upRep = await sb.DaoyanCards.actions.uploadReplaceSlot(u, "own", 0, 0, { name: "hero.png" });
+  assert.equal(upRep.ok, false);
+  assert.equal(upRep.err, "替换被拒:同名图已在公共图区(同一张图只占一个参考位;文件已原位更新):hero.png");
+  assert.deepEqual(plain(u.state.segments[0].images), ["a.png"]);
+  const upSame = await sb.DaoyanCards.actions.uploadToZone(u, "own", 0, { name: "a.png" });
+  assert.equal(upSame.err, "入槽被拒(槽≤9/异图≤8/重名):a.png");
+  // 反向:本组有这张图时往公共区上传,留痕点名「本组图区」
+  const { ctrl: u2 } = makeCtrl(sb);
+  assert.ok(A.addGroup(u2));
+  assert.equal(A.addGroupImage(u2, 0, "hero.png"), true);
+  const upCommon = await sb.DaoyanCards.actions.uploadToZone(u2, "common", 0, { name: "hero.png" });
+  assert.equal(upCommon.ok, false);
+  assert.equal(upCommon.err, "未入槽:同名图已在本组图区(同一张图只占一个参考位;文件已原位更新,要换图请去那一处替换):hero.png");
+  assert.deepEqual(plain(u2.state.common_images), []);
+  // 选图浮层被拒时的提示语:写明重名含「另一图区已有同一张图」
+  sb.fetch = function () {
+    return Promise.resolve({ json: () => Promise.resolve({
+      files: [{ name: "hero.png", mtime: 2, size: 10 }, { name: "a.png", mtime: 1, size: 20 }],
+      count: 2 }) });
+  };
+  await sb.DaoyanPicker.open({ zone: "own", segIdx: 0, slot: null, ctrl: u2 });
+  assert.equal(sb.DaoyanPicker.pick("hero.png"), false, "跨区重名:选图也入不了槽");
+  assert.ok(sb.DaoyanPicker.state().notice.includes(
+    "入槽被拒(槽≤9/异图≤8/重名;重名含「另一图区已有同一张图」,同一张图只占一个参考位):hero.png"),
+    "提示语:" + sb.DaoyanPicker.state().notice);
+  assert.equal(sb.DaoyanPicker.state().open, true, "被拒不自闭");
+  sb.DaoyanPicker.close();
 });

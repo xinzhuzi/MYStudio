@@ -140,26 +140,27 @@ def classify_interrupt(exc: BaseException) -> bool:
 
 # ── 参考图预算口径(1114 用户裁定,与 App 组装器 buildShotH3SancaiApiWorkflow
 #    同源):17000 实测 异图≥9 或 大参考数×max=引擎原生崩,8异图×match 稳;
-#    槽≤9(AUTOGROW ref_image_0..8),异图按名去重≤8(重复图不占预算)───
+#    槽≤9(AUTOGROW ref_image_0..8),异图按名≤8。1209 起(1208 用户裁定
+#    「同一张只能占据一个槽位」)同一张图只占一个槽:重名只留首次出现,
+#    此前是「重名不占异图预算,但照占槽位」─────────────────────────────
 REF_SLOT_LIMIT = 9
 REF_DISTINCT_LIMIT = 8
 
 
 def budget_ref_items(keys, slots=REF_SLOT_LIMIT,
                      distinct=REF_DISTINCT_LIMIT):
-    """预算单源:keys 按槽序(名或无名张量伪名);重复键不占预算,
-    超 slots/distinct 截尾。返回(保留下标序, 异图数, 弃件下标)。"""
+    """预算单源:keys 按槽序(名或无名张量伪名);同一张图只留第一次
+    出现的下标(后来的重名进弃件),异图超 distinct 或 槽超 slots 截尾。
+    返回(保留下标序, 异图数, 弃件下标)。"""
     seen: set = set()
     keep: list[int] = []
     drop: list[int] = []
     for j, key in enumerate(keys):
-        if key in seen:
-            keep.append(j)
-        elif len(seen) < distinct and len(keep) < slots:
+        if key in seen or len(seen) >= distinct or len(keep) >= slots:
+            drop.append(j)
+        else:
             seen.add(key)
             keep.append(j)
-        else:
-            drop.append(j)
     return keep, len(seen), drop
 
 
@@ -174,7 +175,8 @@ def budget_ref_names(names, slots=REF_SLOT_LIMIT,
 
 def ref_name_list(state: dict, seg: dict) -> list[str]:
     """r2v 参考图名序列=公共(角色卡,Picture 1-3)+本组(分镜帧,4+);
-    9槽/8异图预算(超预算截尾,面板 <Picture N> 语义按保留序)。"""
+    8异图预算(超预算截尾;同图重名只留首次出现,1209)。面板 <Picture N>
+    仍按列表位置续号,发往引擎前经 remap_picture_tags 换成实发序位次。"""
     names = (state.get("common_images") or []) + (seg.get("images") or [])
     kept, _, _ = budget_ref_names(names)
     return kept
@@ -215,10 +217,52 @@ def shift_picture_tags(prompt, offset: int):
         lambda m: f"<Picture {int(m.group(1)) + offset}>", text)
 
 
+def remap_picture_tags(prompt, raw_names, eff_names):
+    """<Picture N> 按名换号(1209 同图单槽)。N 是面板续号(raw_names 按序
+    1 起:公共图区+本组图区,同图重名各占一号),换成这张图在实发序
+    eff_names 里的位次:段间引导的衔接图占首槽时 +1;同图重名只留首次
+    出现,指到重名槽位的标签改指首次出现位,其后各号依次前移。
+    解析不了的标签(指到被预算弃掉的异图、或序列外)不许停在实发槽上:实发序
+    里有不在面板清单上的图(衔接图)时照样 +1;没有时(衔接图为无、或与某张
+    参考同名)原号若是实发槽位就推到槽外(len(eff)+N),否则原样——与改前
+    逐字相同。无标签原样透传。"""
+    text = str(prompt or "")
+    if "<Picture " not in text:
+        return text
+    raw = [n for n in (raw_names or []) if n]
+    eff = list(eff_names or [])
+    extra = sum(1 for n in eff if n not in raw)
+
+    def sub(m):
+        n = int(m.group(1))
+        if 1 <= n <= len(raw) and raw[n - 1] in eff:
+            return f"<Picture {eff.index(raw[n - 1]) + 1}>"
+        if extra:
+            return f"<Picture {n + extra}>"
+        if 1 <= n <= len(eff):
+            # 被截尾的图排得靠后时原号会落到实发槽上(只有导入/直投做得出的数据)
+            return f"<Picture {len(eff) + n}>"
+        return m.group(0)
+
+    return _PICTURE_TAG.sub(sub, text)
+
+
+def segment_with_remapped_tags(seg: dict, raw_names, eff_names) -> dict:
+    """提示词四段的 <Picture N> 换成实发序位次(remap_picture_tags);一段
+    都没变就原样返回 seg(指纹与缓存输入不受扰),变了才给副本。"""
+    prompt = seg.get("prompt") or {}
+    remapped = {k: remap_picture_tags(v, raw_names, eff_names)
+                for k, v in prompt.items()}
+    if remapped == prompt:
+        return seg
+    return dict(seg, prompt=remapped)
+
+
 def continuity_ref_names(names, cont_key):
     """衔接版参考名预算:cont_key=None→budget_ref_names 原面;否则 cont
     恒 slot1,余量 slots-1/distinct-1 给 user 尾弃(引擎 ref_image_0..8
-    =9 槽硬帽)。返回(保留名序, 异图数, 弃名)。"""
+    =9 槽硬帽)。cont 与某张参考同名时那张参考的重名弃(1209 同图单槽)。
+    返回(保留名序, 异图数, 弃名)。"""
     names = [n for n in (names or []) if n]
     if not cont_key:
         return budget_ref_names(names)

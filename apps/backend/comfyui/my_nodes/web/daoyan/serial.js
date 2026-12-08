@@ -62,7 +62,8 @@
   /** 引擎参考图槽上限(三采 AUTOGROW max=9 口径,公共+本组合计) */
   var MAX_REFERENCE_IMAGES = 9;
   /** 参考图异图上限(1114 用户裁定:≥9 异图=引擎原生崩;与 App 组装器
-   *  buildShotH3SancaiApiWorkflow/executor 同口径,重复图不占预算) */
+   *  buildShotH3SancaiApiWorkflow/executor 同口径)。1209 起同一张图只占一个
+   *  参考位(1208 用户裁定):跨区重名在 cards 侧拒加,执行侧按名去重 */
   var MAX_DISTINCT_REFERENCE_IMAGES = 8;
   /** 参考音频槽上限(1115 缺口5:引擎 AUTOGROW max=3=ref_audio_0..2,
    * comfy_api/latest/_io.py names=range(max) 实证;normalize 面去重+帽3

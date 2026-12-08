@@ -203,7 +203,7 @@
                               : C.actions.replaceGroupImage(ctxCtrl, state.segIdx, state.slot, n);
     }
     if (!ok) {
-      state.notice = "入槽被拒(槽≤9/异图≤8/重名):" + n;
+      state.notice = "入槽被拒(槽≤9/异图≤8/重名;重名含「另一图区已有同一张图」,同一张图只占一个参考位):" + n;
       render();
       return false;
     }

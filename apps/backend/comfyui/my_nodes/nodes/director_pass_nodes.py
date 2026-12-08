@@ -22,7 +22,8 @@ from __future__ import annotations
 
 from .director_executor import (REF_DISTINCT_LIMIT, PassCtx,
                                 budget_ref_names, build_model_kit, pass1,
-                                pass2, pass3)
+                                pass2, pass3,
+                                segment_with_remapped_tags)
 from .my_director_console import DIRECTOR_RECIPE
 
 CATEGORY = "漫影/导演台"
@@ -110,20 +111,23 @@ class MyDaoyanPass1:
                 chapter="chapter-debug", seg_id="debug-01", ref_image=None):
         classes, hooks = _bind_engine_hooks()
         log = _open_log(hooks, chapter)
-        # 9槽/8异图预算(1114 用户裁定):画布直喂张量占 1 异图名额
-        # (名预算让位;末端口径 conditioning 再兜底)
+        # 8异图预算(1114 用户裁定):画布直喂张量占 1 异图名额(名预算让位;
+        # 末端口径 conditioning 再兜底);同图重名只留首次出现(1209 同图单槽)
+        raw_names = _split_ref_names(ref_names)
         names, _, dropped = budget_ref_names(
-            _split_ref_names(ref_names),
+            raw_names,
             distinct=REF_DISTINCT_LIMIT - (0 if ref_image is None else 1))
         if dropped:
-            log(f"参考图预算截尾(画布直喂张量占1异图名额):"
-                f"弃 [{','.join(dropped)}]")
+            log(f"参考图弃件(同图重名只占一个槽;画布直喂张量占1异图名额,"
+                f"超 8 截尾):弃 [{','.join(dropped)}]")
         seg = {"id": seg_id, "mode": mode, "frames": int(frames),
                "seed": int(seed),
                "prompt": dict(zip(_PROMPT_FIELDS,
                                   (prompt_summary, prompt_retention,
                                    prompt_description, prompt_soundscape))),
                "images": list(names)}
+        # <Picture N> 换成实发序位次(同图重名只留首次出现,其后前移)
+        seg = segment_with_remapped_tags(seg, raw_names, names)
         ctx = PassCtx(classes=classes, hooks=hooks, chapter=chapter,
                       seg_index=0,
                       first_steps=DIRECTOR_RECIPE["first_pass_steps"],
@@ -172,10 +176,12 @@ class MyDaoyanPass2:
                 chapter="chapter-debug", seg_id="debug-01", av_latent=None):
         classes, hooks = _bind_engine_hooks()
         log = _open_log(hooks, chapter)
-        # 9槽/8异图预算(1114 用户裁定;末端口径 conditioning 再兜底)
-        names, _, dropped = budget_ref_names(_split_ref_names(ref_names))
+        # 8异图预算(1114 用户裁定;末端口径 conditioning 再兜底);
+        # 同图重名只留首次出现(1209 同图单槽)
+        raw_names = _split_ref_names(ref_names)
+        names, _, dropped = budget_ref_names(raw_names)
         if dropped:
-            log(f"参考图预算截尾(9槽/8异图,App 组装器同口径):"
+            log(f"参考图弃件(同图重名只占一个槽;异图超 8 截尾):"
                 f"弃 [{','.join(dropped)}]")
         seg = {"id": seg_id, "mode": mode, "frames": int(frames),
                "seed": int(seed),
@@ -183,6 +189,8 @@ class MyDaoyanPass2:
                                   (prompt_summary, prompt_retention,
                                    prompt_description, prompt_soundscape))),
                "images": list(names)}
+        # <Picture N> 换成实发序位次(同图重名只留首次出现,其后前移)
+        seg = segment_with_remapped_tags(seg, raw_names, names)
         ctx = PassCtx(classes=classes, hooks=hooks, chapter=chapter,
                       seg_index=0,
                       first_steps=DIRECTOR_RECIPE["first_pass_steps"],

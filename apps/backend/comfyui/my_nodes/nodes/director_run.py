@@ -21,7 +21,7 @@ from .director_plan import (
     effective_seed,
     classify_interrupt,
     normalize_audio_names,
-    shift_picture_tags,
+    segment_with_remapped_tags,
     continuity_ref_names,
     resolve_continuity,
     ffmpeg_concat,
@@ -57,6 +57,8 @@ class DirectorExecutor:
         self._freed = False
 
     # ── 薄委托(兼容面;run() 直调模块单源函数)─────────────────────
+    # 注(1209):这三个委托全仓无调用方,不做参考图去重与 <Picture N> 换号;
+    # 那两步只在 run() 主循环里做。
     def _ctx_for(self, state, seg) -> PassCtx:
         idx = next((i for i, s in enumerate(state["segments"])
                     if s["id"] == seg.get("id")), 0)
@@ -169,17 +171,21 @@ class DirectorExecutor:
                             eff_names, _, dropped = continuity_ref_names(
                                 raw, cont_key)
                             if cont_key:
+                                # 与衔接图同名的参考并入首槽(同图单槽),不记成弃件
+                                merged = sum(1 for d in dropped if d == cont_key)
+                                rest = [d for d in dropped if d != cont_key]
                                 log(f"段间引导 注入={cont_identity}"
-                                    f" 预算弃=[{','.join(dropped)}]")
+                                    + (f" 与衔接图同名的 {merged} 处已并入首槽"
+                                       if merged else "")
+                                    + f" 弃件=[{','.join(rest)}]")
                             elif dropped:
-                                log(f"参考图预算截尾(9槽/8异图,App 组装器"
-                                    f"同口径):弃 [{','.join(dropped)}]")
+                                log(f"参考图弃件(同图重名只占一个槽;异图超 8 "
+                                    f"截尾):弃 [{','.join(dropped)}]")
                             eff_refs = _load_images_by_names(self.H, eff_names)
-                            if cont_key:  # 衔接图占首槽→用户 <Picture N> +1
-                                seg_p1 = dict(seg, prompt={
-                                    k: shift_picture_tags(v, 1)
-                                    for k, v in
-                                    (seg.get("prompt") or {}).items()})
+                            # 提示词 <Picture N> 换成实发序位次(1209 同图单槽):
+                            # 衔接图占首槽时 +1;同图重名只留首次出现,其后前移
+                            seg_p1 = segment_with_remapped_tags(
+                                seg, raw, eff_names)
                             auds = load_audios(self.H, seg, log)
                             audio_names = normalize_audio_names(
                                 seg.get("audios"))
@@ -227,12 +233,15 @@ class DirectorExecutor:
                                         self.H.save_latent(cache_rel, {
                                             "fp": fp, "latent": av_latent})
                                         log("latent 已缓存(下次二采单独零采样)")
-                            # pass2 吃原面 refs(段间引导=pass1 域,不动)
+                            # pass2 吃原面 refs(段间引导=pass1 域,不动);
+                            # 提示词 <Picture N> 同样换成实发序位次(同图单槽)
                             refs, ref_names = load_refs(self.H, state, seg,
                                                         log)
-                            p2_rel, _ = pass2(ctx, seg, kit, refs, av_latent,
-                                              video_vae, audio_vae, clip,
-                                              ref_names=ref_names, audios=auds)
+                            p2_rel, _ = pass2(
+                                ctx, segment_with_remapped_tags(
+                                    seg, raw, ref_names), kit, refs, av_latent,
+                                video_vae, audio_vae, clip,
+                                ref_names=ref_names, audios=auds)
                             artifacts.setdefault(seg["id"], {})["p2"] = p2_rel
                         else:  # sancai(三采前统一卸载:首批进三采时一次)
                             if not self._freed:

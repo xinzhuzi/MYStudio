@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import itertools
 import sys
 from pathlib import Path
 
@@ -602,17 +603,21 @@ def test_interrupt_classified():
 #    与 App 组装器 buildShotH3SancaiApiWorkflow 同口径)────────────────
 
 def test_ref_name_list_budget_nine_distinct_truncated():
-    """纯名预算:9异图截第9名(尾弃);重复名不占预算(跨区重名保槽)。"""
+    """纯名预算:9异图截第9名(尾弃);同图重名只留首次出现(1209 同图单槽,
+    1208 用户裁定;此前重名不占异图预算、但照占槽位)。"""
     st = _state(common_images=["c1", "c2", "c3"])
-    seg = {"images": [f"s{i}.png" for i in range(6)]}  # 3公共+6本组=9槽9异图
+    seg = {"images": [f"s{i}.png" for i in range(6)]}  # 3公共+6本组=9异图
     assert de.ref_name_list(st, seg) == ["c1", "c2", "c3",
                                          "s0.png", "s1.png", "s2.png",
                                          "s3.png", "s4.png"]  # s5 弃尾
     seg2 = {"images": ["c1", "s0.png", "s1.png", "s2.png",
-                       "s3.png", "s4.png", "s5.png"]}  # 9槽8异图(c1重复)
-    assert de.ref_name_list(st, seg2) == ["c1", "c2", "c3", "c1",
+                       "s3.png", "s4.png", "s5.png"]}  # 本组首张与公共区 c1 重名
+    # 同图单槽:c1 只留公共区那一个(本组的重名弃),s5 仍是第 9 异图弃尾
+    assert de.ref_name_list(st, seg2) == ["c1", "c2", "c3",
                                           "s0.png", "s1.png", "s2.png",
                                           "s3.png", "s4.png"]
+    assert de.budget_ref_names(["c1", "s0.png", "c1", "s1.png"]) \
+        == (["c1", "s0.png", "s1.png"], 3, ["c1"])
 
 
 def test_dry_run_ninth_distinct_dropped_and_match(monkeypatch):
@@ -648,6 +653,220 @@ def test_dry_run_four_distinct_keeps_max(monkeypatch):
               if n == "MiniMaxH3ReferenceToVideo")
     assert len(kw["ref_images"]) == 4
     assert kw["ref_image_size"] == "max"
+
+
+# ── 同图单槽(1209:1208 用户裁定「同一张只能占据一个槽位」;此前导演台的
+#    预算是 1114 口径「重名不占异图预算,但照占槽位」)────────────────────
+
+def test_budget_ref_items_same_image_one_slot():
+    """重名只留首次出现的下标,后来的重名进弃件;异图帽照旧。"""
+    keys = ["c1", "c2", "c1", "s0", "c2", "s1"]
+    keep, n_distinct, drop = de.budget_ref_items(keys)
+    assert keep == [0, 1, 3, 5]
+    assert n_distinct == 4
+    assert drop == [2, 4]
+    # 无名画布张量各计 1 异图(伪名互不相同),不受影响
+    keep2, n2, drop2 = de.budget_ref_items(["a", "(画布直喂1)"])
+    assert keep2 == [0, 1] and n2 == 2 and drop2 == []
+
+
+def test_remap_picture_tags():
+    """面板续号 → 实发序位次:重名槽位改指首次出现位、其后前移;衔接图占首槽
+    时 +1;弃件与序列外原样。"""
+    raw = ["c1", "c2", "c3", "c1", "s0", "s1"]  # 面板续号 1..6(重名各占一号)
+    eff = ["c1", "c2", "c3", "s0", "s1"]        # 实发序(同图只留首次出现)
+    assert de.remap_picture_tags(
+        "<Picture 4> 决斗 <Picture 5> <Picture 6>", raw, eff) \
+        == "<Picture 1> 决斗 <Picture 4> <Picture 5>"
+    # 无重名、无衔接图 = 恒等
+    assert de.remap_picture_tags("<Picture 3> <Picture 1>", raw[:3], eff[:3]) \
+        == "<Picture 3> <Picture 1>"
+    # 衔接图占首槽 → 各号 +1(与 shift_picture_tags(v, 1) 同值);第 1、4 号
+    # 是同一张卡(c1)的两个槽位,换号后并到同一处
+    assert de.remap_picture_tags(
+        "<Picture 1> <Picture 5>", raw, ["cont.png"] + eff) \
+        == "<Picture 2> <Picture 5>"
+    assert de.remap_picture_tags(
+        "<Picture 1> <Picture 4>", raw, ["cont.png"] + eff) \
+        == "<Picture 2> <Picture 2>"
+    # 衔接图与某张参考同名:那张参考的重名槽位并到首槽
+    assert de.remap_picture_tags("<Picture 2> <Picture 3>", raw,
+                                 ["c2", "c1", "c3", "s0", "s1"]) \
+        == "<Picture 1> <Picture 3>"
+    # 指到被预算弃掉的异图、序列外:原样不动(不猜);重名槽位照旧并到首次出现位
+    assert de.remap_picture_tags(
+        "<Picture 4> <Picture 5> <Picture 9>", raw, ["c1", "c2", "c3"]) \
+        == "<Picture 1> <Picture 5> <Picture 9>"
+    # 衔接图占首槽时,解析不了的标签(被预算弃掉的第 8 张、越界的号)也要跟着 +1
+    # ——停在原号会落到某个实发槽上、指到别的图(1209 独立评审必改项)
+    raw8 = [f"c{i}.png" for i in range(7)] + ["u1.png"]  # 7 公共 + 本组 1 张
+    eff8 = ["cont.png"] + raw8[:7]  # 衔接图占掉 1 个异图名额,u1 被弃
+    assert de.remap_picture_tags(
+        "<Picture 7> is A; <Picture 8> is B", raw8, eff8) \
+        == "<Picture 8> is A; <Picture 9> is B"
+    assert de.remap_picture_tags(
+        "<Picture 4> dangling", ["a", "b", "c"], ["cont.png", "a", "b", "c"]) \
+        == "<Picture 5> dangling"
+    assert de.remap_picture_tags(None, raw, eff) == ""
+    assert de.remap_picture_tags("无标签 <Audio 2> 透传", raw, eff) \
+        == "无标签 <Audio 2> 透传"
+
+
+def test_remap_unresolved_tag_never_lands_on_a_real_slot():
+    """解析不了的标签(指到被预算弃掉的图、序列外)换号后不许落在实发槽
+    1..len(eff) 上;解析得了的仍指同一张图。角落实例(第二轮独立评审沙盘穷举里
+    剩下的一处,面板自己的门限做不出、只有导入/直投才会有):同名衔接图排在
+    面板清单末位、本组 9 张异图被截尾——实发序 [X, n0..n6] 共 8 槽,<Picture 8>
+    (被弃的 n7)原号不动会指到实发第 8 槽(是 n6)。无重名、衔接图为无或新名
+    的数据与改前逐字相同(shift_picture_tags 的口径)。"""
+    raw = [f"n{i}.png" for i in range(8)] + ["x.png"]
+    eff = de.continuity_ref_names(raw, "x.png")[0]
+    assert eff == ["x.png"] + [f"n{i}.png" for i in range(7)]
+    assert de.remap_picture_tags("<Picture 9>", raw, eff) == "<Picture 1>"  # 同名衔接图并到首槽
+    assert de.remap_picture_tags("<Picture 8>", raw, eff) == "<Picture 16>"
+    # 穷举(两组):①清单长 0..5、图名取自 3 个名字(重名各档);②长 7..10 的清单
+    # (异图超 8 被截尾;中间某一张或末尾放一个重名)。衔接图取 无 / 新名 / 与
+    # 清单里某个名字同名;标签号 0..12
+    landed = []
+    raw_lists = [list(combo) for length in range(6)
+                 for combo in itertools.product(("a.png", "b.png", "c.png"), repeat=length)]
+    for length in range(7, 11):
+        base = [f"n{i}.png" for i in range(length)]
+        raw_lists += [base] + [base + [base[0]]]
+        raw_lists += [base[:k] + [base[k - 1]] + base[k + 1:] for k in range(1, length)]
+    for raw in raw_lists:
+        no_dup = len(set(raw)) == len(raw)
+        variants = [(None, de.continuity_ref_names(raw, None)[0], 0),
+                    ("new.png", de.continuity_ref_names(raw, "new.png")[0], 1)]
+        variants += [(name, de.continuity_ref_names(raw, name)[0], 1)
+                     for name in dict.fromkeys(raw)]
+        for cont, eff, offset in variants:
+            for n in range(13):
+                text = f"<Picture {n}>"
+                out = de.remap_picture_tags(text, raw, eff)
+                slot = int(out[len("<Picture "):-1])
+                if 1 <= n <= len(raw) and raw[n - 1] in eff:
+                    assert eff[slot - 1] == raw[n - 1], (raw, cont, n, out)
+                elif n >= 1 and 1 <= slot <= len(eff):
+                    landed.append((raw, cont, n, out))
+                if no_dup and cont not in raw:
+                    assert out == de.shift_picture_tags(text, offset), (raw, cont, n, out)
+    assert landed == []
+    # 0 号不是面板编号(续号从 1 起),面板做不出这种标签:照旧随衔接图整体 +1
+    # (与改前相同),不在此列
+    assert de.remap_picture_tags("<Picture 0>", ["a.png"], ["cont.png", "a.png"]) \
+        == "<Picture 1>"
+
+
+def test_dry_run_same_image_one_slot_pass1_and_pass2(monkeypatch):
+    """公共区与本组各放一次同名图:ref_images 里该图只出现一次、其后各图
+    依次前移;提示词 <Picture N> 换成实发序位次(一采、二采都换);面板
+    数据本身不被改写。"""
+    st = _state()  # common_images=["canon-jc.png"]
+    st["stages"]["yicai"] = True
+    st["stages"]["ercai"] = True
+    st["segments"] = [dict(st["segments"][0])]
+    st["segments"][0]["images"] = ["canon-jc.png", "sb01.png", "a.png"]
+    # 面板续号:1=canon(公共) 2=canon(本组,重名) 3=sb01 4=a;5=序列外
+    st["segments"][0]["prompt"] = {
+        "summary": "<Picture 2> 出剑", "retention": "",
+        "description": "<Picture 3> 与 <Picture 4> 对峙;越界 <Picture 5>",
+        "soundscape": ""}
+    hooks, side, box = _fake_hooks()
+    _patch_save(monkeypatch, side)
+    FakeCls.calls.clear()
+    de.DirectorExecutor(_fake_classes(), hooks).run(
+        "model", "vvae", "avae", "clip", st, unique_id=7)
+    conds = [kw for n, kw in FakeCls.calls
+             if n == "MiniMaxH3ReferenceToVideo"]
+    assert len(conds) == 2  # 一采一次、二采一次
+    for kw in conds:
+        assert kw["ref_images"] == {"ref_image_0": "img:canon-jc.png",
+                                    "ref_image_1": "img:sb01.png",
+                                    "ref_image_2": "img:a.png"}
+        assert kw["prompt"] == ("<Picture 1> 出剑\n\n"
+                                "<Picture 2> 与 <Picture 3> 对峙;越界 <Picture 5>")
+        assert kw["ref_image_size"] == "max"  # 3 异图
+    assert st["segments"][0]["prompt"]["summary"] == "<Picture 2> 出剑"
+
+
+def test_dry_run_continuity_eighth_picture_tag_moves_off_real_slot(monkeypatch):
+    """段间引导(衔接图占首槽)+ 7 公共 + 本组 1 张:第 8 张被预算挤掉,提示词里
+    指到它的标签照样 +1(与改前相同),不停在 8 号落到最后一张实发图上。"""
+    st = _state(common_images=[f"c{i}.png" for i in range(7)])
+    st["stages"]["yicai"] = True
+    st["segments"][0]["images"] = ["sb01.png"]  # 首镜:8 异图,无衔接图
+    st["segments"][1]["images"] = ["u1.png"]
+    st["segments"][1]["prompt"]["description"] = "<Picture 7> is A; <Picture 8> is B"
+    hooks, side, box = _fake_hooks()
+    collector = _LogCollector()
+    hooks.open_run_log = lambda ch: collector
+    hooks.grab_last_frame = lambda rel, name: name
+    _patch_save(monkeypatch, side)
+    FakeCls.calls.clear()
+    de.DirectorExecutor(_fake_classes(), hooks).run(
+        "model", "vv", "aa", "cc", st, unique_id=1)
+    conds = [kw for n, kw in FakeCls.calls
+             if n == "MiniMaxH3ReferenceToVideo"]
+    kw = conds[1]  # 次镜:衔接图占首槽,u1 被挤掉
+    assert list(kw["ref_images"]) == [f"ref_image_{j}" for j in range(8)]
+    assert kw["ref_images"]["ref_image_7"] == "img:c6.png"
+    assert kw["prompt"] == "<Picture 8> is A; <Picture 9> is B"
+    # 留痕:被挤掉的 u1 记成弃件;没有与衔接图同名的参考,不写「并入首槽」
+    line = next(l for l in collector.lines if l.startswith("段间引导 注入="))
+    assert line.endswith(" 弃件=[u1.png]")
+    assert "并入首槽" not in line
+
+
+def test_dry_run_pass2_eats_plain_refs_and_unshifted_prompt(monkeypatch):
+    """勾 1+2、段间引导开:一采吃「衔接图+参考」且 <Picture N> +1;二采吃原面参考
+    (不含衔接图),提示词保持原号——两采各自对齐,不共用一张换号。"""
+    st = _state()
+    st["stages"]["yicai"] = True
+    st["stages"]["ercai"] = True
+    st["segments"][1]["prompt"]["description"] = "<Picture 1> 决斗"
+    hooks, side, box = _fake_hooks()
+    hooks.grab_last_frame = lambda rel, name: name
+    _patch_save(monkeypatch, side)
+    FakeCls.calls.clear()
+    de.DirectorExecutor(_fake_classes(), hooks).run(
+        "model", "vv", "aa", "cc", st, unique_id=1)
+    conds = [kw for n, kw in FakeCls.calls
+             if n == "MiniMaxH3ReferenceToVideo"]
+    assert len(conds) == 4  # 逐镜:一采、二采、一采、二采
+    # 次镜一采(第 3 次):衔接图占首槽,标签 +1
+    assert conds[2]["ref_images"]["ref_image_0"] \
+        == "img:daoyan-cont-chapter-b001-sb-01.png"
+    assert conds[2]["prompt"] == "<Picture 2> 决斗"
+    # 次镜二采(第 4 次):原面参考(无衔接图),标签原号
+    assert conds[3]["ref_images"] == {"ref_image_0": "img:canon-jc.png"}
+    assert conds[3]["prompt"] == "<Picture 1> 决斗"
+
+
+def test_dry_run_continuity_fallback_same_name_merges_into_first_slot(monkeypatch):
+    """前镜的衔接图抓不出来→回退成前镜首张参考图;它与本镜参考同名时并入首槽,
+    留痕行不把自己记成弃件;指到那张参考的标签改指首槽。"""
+    st = _state()
+    st["stages"]["yicai"] = True
+    st["segments"][1]["images"] = ["canon-jc.png", "x.png"]
+    st["segments"][1]["prompt"]["description"] = "<Picture 2> 出剑;<Picture 3> 远景"
+    hooks, side, box = _fake_hooks()
+    collector = _LogCollector()
+    hooks.open_run_log = lambda ch: collector
+    hooks.grab_last_frame = lambda rel, name: None  # 抓帧失败→走回退路
+    _patch_save(monkeypatch, side)
+    FakeCls.calls.clear()
+    de.DirectorExecutor(_fake_classes(), hooks).run(
+        "model", "vv", "aa", "cc", st, unique_id=1)
+    conds = [kw for n, kw in FakeCls.calls
+             if n == "MiniMaxH3ReferenceToVideo"]
+    kw = conds[1]
+    assert kw["ref_images"] == {"ref_image_0": "img:canon-jc.png",
+                                "ref_image_1": "img:x.png"}
+    assert kw["prompt"] == "<Picture 1> 出剑;<Picture 2> 远景"
+    line = next(l for l in collector.lines if l.startswith("段间引导 注入="))
+    assert line.endswith("与衔接图同名的 2 处已并入首槽 弃件=[]")  # 公共区、本组各一处
+    assert "canon-jc.png" not in line.split("弃件=")[-1]  # 并入首槽的不记成弃件
 
 
 
@@ -911,6 +1130,10 @@ def test_continuity_ref_names_budget():
     assert kept[0] == "c.png"
     assert kept == ["c.png"] + [f"u{i}" for i in range(7)]
     assert dropped == ["u7", "u8"] and n_distinct == 8
+    # 1209 同图单槽:衔接图与某张参考同名(前镜首张参考图即本镜参考的回退路)
+    # → 那张参考的重名弃,只留首槽一个(合并清单里两处重名都进弃件)
+    assert de.continuity_ref_names(["c.png", "u1", "c.png"], "c.png") \
+        == (["c.png", "u1"], 2, ["c.png", "c.png"])
 
 
 def test_legacy_hooks_guard_no_grab_last_frame(monkeypatch):

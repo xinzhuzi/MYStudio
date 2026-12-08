@@ -116,12 +116,31 @@
   }
 
   /** 异图计数(按名去重;1114 用户裁定:≥9 异图=引擎原生崩,与
-   * executor/App 组装器同口径;跨区重名=重复图不占预算) */
+   * executor/App 组装器同口径)。1209 起(1208 用户裁定「同一张只能占据一个
+   * 槽位」)跨区重名直接拒加,不再有「重复图不占预算但占槽」的状态;
+   * 旧数据里的跨区重名不改写,执行侧去重并给 <Picture N> 换号 */
   function distinctCount(l1, l2) {
     var seen = {};
     for (var i = 0; i < l1.length; i++) seen[l1[i]] = true;
     for (var j = 0; j < (l2 ? l2.length : 0); j++) seen[l2[j]] = true;
     return Object.keys(seen).length;
+  }
+
+  /** 跨区重名的另一处在哪(1209 同图单槽的守门单源):zone="common" 时看各组
+   * 本组图区,zone="own" 时看公共图区;命中回那一处的名字("本组图区"/"公共图区",
+   * 留痕用),没命中回 null。只管真正把参考图发往引擎的组——r2v 且没勾跳过:
+   * i2v / fl2v 只发本组首尾帧、t2v 不发图、跳过的组不运行,同名不占两个参考位 */
+  function crossZoneHolder(state, zone, segIdx, name) {
+    if (zone === "common") {
+      for (var g = 0; g < state.segments.length; g++) {
+        var s = state.segments[g];
+        if (s.mode === "r2v" && s.skip !== true && s.images.indexOf(name) >= 0) return "本组图区";
+      }
+      return null;
+    }
+    var seg = state.segments[segIdx];
+    if (!seg || seg.mode !== "r2v" || seg.skip === true) return null;
+    return state.common_images.indexOf(name) >= 0 ? "公共图区" : null;
   }
 
   /** 缩略图 URL(input/ 通道图=引擎 /view 端点;name 含子目录时拆参数) */
@@ -325,7 +344,8 @@
     /** 公共图区添加(文件名引用已有;真上传走 uploadToZone)。守门=每镜
      * 总参考 ≤9 槽:公共数+现存各组本组图最大数+1 ≤9(1113 追认批修:
      * 旧守门只数公共自身,9 公共+组内 1 图=该镜 10 参考破 AUTOGROW 顶);
-     * 1114 增异图门 ≤8:公共全区+各组本组图按名去重(重复图不占预算) */
+     * 1114 增异图门 ≤8;1209 同图单槽:任何一个参与运行的 r2v 组的本组图区
+     * 已有同名图=拒 */
     addCommonImage: function (ctrl, filename) {
       var name = String(filename || "").trim();
       if (!name) return false;
@@ -336,6 +356,7 @@
       }
       if (st.common_images.length + maxOwn + 1 > S().MAX_REFERENCE_IMAGES) return false;
       if (st.common_images.indexOf(name) >= 0) return false;
+      if (crossZoneHolder(st, "common", -1, name)) return false;
       var next = st.common_images.concat([name]);
       if (distinctCount(next, []) > S().MAX_DISTINCT_REFERENCE_IMAGES) return false;
       for (var gj = 0; gj < st.segments.length; gj++) {
@@ -349,13 +370,15 @@
       ctrl.apply(function (st) { st.common_images.splice(i, 1); });
       return true;
     },
-    /** 本组图槽添加(续号制:公共 N 张+本组 M 张 ≤9 槽;异图 ≤8) */
+    /** 本组图槽添加(续号制:公共 N 张+本组 M 张 ≤9 槽;异图 ≤8);
+     * 1209 同图单槽:r2v 组与公共图区重名=拒(此前允许,同一张图占两个槽位) */
     addGroupImage: function (ctrl, segIdx, filename) {
       var name = String(filename || "").trim();
       var seg = ctrl.state.segments[segIdx];
       if (!name || !seg) return false;
       if (ctrl.state.common_images.length + seg.images.length + 1 > S().MAX_REFERENCE_IMAGES) return false;
       if (seg.images.indexOf(name) >= 0) return false;
+      if (crossZoneHolder(ctrl.state, "own", segIdx, name)) return false;
       if (distinctCount(ctrl.state.common_images, seg.images.concat([name])) > S().MAX_DISTINCT_REFERENCE_IMAGES) return false;
       ctrl.apply(function (st) { st.segments[segIdx].images.push(name); });
       return true;
@@ -366,12 +389,14 @@
       ctrl.apply(function (st) { st.segments[segIdx].images.splice(slot, 1); });
       return true;
     },
-    /** 替换公共图槽(原位换图,槽位/续号不动;PRD R1.5「替换」) */
+    /** 替换公共图槽(原位换图,槽位/续号不动;PRD R1.5「替换」);
+     * 1209 同图单槽:换成参与运行的 r2v 组本组图区已有的同名图=拒 */
     replaceCommonImage: function (ctrl, i, filename) {
       var name = String(filename || "").trim();
       if (!name || i < 0 || i >= ctrl.state.common_images.length) return false;
       var dup = ctrl.state.common_images.indexOf(name);
       if (dup >= 0 && dup !== i) return false; // 与他槽重名拒(原位同名=幂等直过)
+      if (ctrl.state.common_images[i] !== name && crossZoneHolder(ctrl.state, "common", -1, name)) return false;
       var next = ctrl.state.common_images.slice();
       next[i] = name;
       if (distinctCount(next, []) > S().MAX_DISTINCT_REFERENCE_IMAGES) return false;
@@ -381,13 +406,16 @@
       ctrl.apply(function (st) { st.common_images[i] = name; });
       return true;
     },
-    /** 替换本组图槽(原位换图,槽位/续号不动) */
+    /** 替换本组图槽(原位换图,槽位/续号不动);
+     * 1209 同图单槽:换成公共图区已有的同名图=拒 */
     replaceGroupImage: function (ctrl, segIdx, slot, filename) {
       var name = String(filename || "").trim();
       var seg = ctrl.state.segments[segIdx];
       if (!name || !seg || slot < 0 || slot >= seg.images.length) return false;
       var dup = seg.images.indexOf(name);
       if (dup >= 0 && dup !== slot) return false;
+      // 原位同名=幂等直过(旧数据里的跨区重名槽位重选同一张也不报错)
+      if (seg.images[slot] !== name && crossZoneHolder(ctrl.state, "own", segIdx, name)) return false;
       var nextImgs = seg.images.slice();
       nextImgs[slot] = name;
       if (distinctCount(ctrl.state.common_images, nextImgs) > S().MAX_DISTINCT_REFERENCE_IMAGES) return false;
@@ -420,7 +448,13 @@
           var ok = zone === "common"
             ? actions.addCommonImage(ctrl, name)
             : actions.addGroupImage(ctrl, segIdx, name);
-          if (!ok) { lastUploadError = "入槽被拒(槽≤9/异图≤8/重名):" + name; }
+          if (!ok) {
+            // 1209 同图单槽:撞的是另一图区的同名图时点名说出来(文件已上传并原位更新)
+            var holder = crossZoneHolder(ctrl.state, zone, segIdx, name);
+            lastUploadError = holder
+              ? "未入槽:同名图已在" + holder + "(同一张图只占一个参考位;文件已原位更新,要换图请去那一处替换):" + name
+              : "入槽被拒(槽≤9/异图≤8/重名):" + name;
+          }
           return { ok: ok, name: name, err: lastUploadError };
         })
         .catch(function (err) {
@@ -437,7 +471,12 @@
           var ok = zone === "common"
             ? actions.replaceCommonImage(ctrl, slot, name)
             : actions.replaceGroupImage(ctrl, segIdx, slot, name);
-          if (!ok) { lastUploadError = "替换被拒(重名):" + name; }
+          if (!ok) {
+            var holder = crossZoneHolder(ctrl.state, zone, segIdx, name);
+            lastUploadError = holder
+              ? "替换被拒:同名图已在" + holder + "(同一张图只占一个参考位;文件已原位更新):" + name
+              : "替换被拒(重名):" + name;
+          }
           return { ok: ok, name: name, err: lastUploadError };
         })
         .catch(function (err) {

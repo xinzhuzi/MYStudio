@@ -79,6 +79,8 @@ from .director_plan import (
     normalize_audio_names,
     _PICTURE_TAG,
     shift_picture_tags,
+    remap_picture_tags,
+    segment_with_remapped_tags,
     continuity_ref_names,
     resolve_continuity,
     FFMPEG_TIERS,
@@ -339,13 +341,13 @@ def _load_images_by_names(hooks: Hooks, names) -> list:
 
 def load_refs(hooks: Hooks, state: dict, seg: dict,
               log=None) -> tuple[list, list]:
-    """按名装载参考图(9槽/8异图预算截尾,弃件留痕);缺件=DirectorError
-    点名(不静默跳过)。"""
+    """按名装载参考图(8异图预算截尾;同图重名只留首次出现,1209 同图
+    单槽;弃件留痕);缺件=DirectorError 点名(不静默跳过)。"""
     raw = [n for n in (state.get("common_images") or [])
            + (seg.get("images") or []) if n]
     names, _, dropped = budget_ref_names(raw)
     if dropped and log:
-        log(f"参考图预算截尾(9槽/8异图,App 组装器同口径):"
+        log(f"参考图弃件(同图重名只占一个槽;异图超 8 截尾):"
             f"弃 [{','.join(dropped)}]")
     return _load_images_by_names(hooks, names), names
 
@@ -373,7 +375,9 @@ def conditioning(ctx: PassCtx, seg: dict, refs, ref_names, width, height,
                  clip, video_vae, audio_vae, audios=None):
     """t2v/r2v→ReferenceToVideo[16];i2v/fl2v→ImageToVideo[220](单源)。
 
-    参考图顺序=面板 <Picture N> 语义(公共图区 1-3,本组从 4 续);
+    参考图顺序=面板 <Picture N> 语义(公共图区 1-3,本组从 4 续);同图重名
+    只占首次出现的那个槽(1209 同图单槽),提示词里的 <Picture N> 由调用方
+    先经 remap_picture_tags 换成实发序位次;
     i2v 首帧=本组分镜帧优先(seg.images[0]),fl2v 尾帧=本组末张;
     无名画布直喂张量(壳路径)直接作首帧。cond 行+prompt 全文逐字留痕。
     1115 缺口5:audios(已装载 AUDIO 张量,≤3)→ref_audios 聚合字典
@@ -397,14 +401,15 @@ def conditioning(ctx: PassCtx, seg: dict, refs, ref_names, width, height,
             # AUTOGROW 类直调=聚合字典 {ref_image_N: IMAGE}(引擎把点分
             # 子槽聚成 dict 传类;1114 R1 实弹三拦定谳,消费方
             # .values()/.items() 遍历)
-            # 末端口径预算(单源守门,executor/壳全路径):9槽/8异图,
-            # 重复名不占预算;无名画布张量(壳路径)保守各计 1 异图
+            # 末端兜底(只管张量:去重与截尾,改不了提示词——提示词的 <Picture N>
+            # 换号在各调用方做):8异图、同图只占一个槽;无名画布张量(壳路径)
+            # 保守各计 1 异图
             names = [str(n) for n in (ref_names or [])]
             keys = names + [f"(画布直喂{j})"
                             for j in range(len(names), len(refs))]
             keep, distinct, drop = budget_ref_items(keys)
             if drop:
-                log(f"参考图预算截尾(9槽/8异图):"
+                log(f"参考图弃件(同图重名只占一个槽;异图超 8 截尾):"
                     f"弃 [{','.join(keys[j] for j in drop)}]")
             kw["ref_images"] = {f"ref_image_{j}": refs[idx]
                                 for j, idx in enumerate(keep)}

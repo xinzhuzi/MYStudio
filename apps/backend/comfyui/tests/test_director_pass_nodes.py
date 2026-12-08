@@ -235,3 +235,25 @@ def test_pass2_shell_budgets_names(monkeypatch):
               if n == "MiniMaxH3ReferenceToVideo")
     assert len(kw["ref_images"]) == 8
     assert kw["ref_image_size"] == "match"
+
+
+# ── 同图单槽(1209:1208 用户裁定「同一张只能占据一个槽位」)────────────
+
+def test_pass_shell_same_image_one_slot(monkeypatch):
+    """壳路径:ref_names 里重名只留首次出现,<Picture N> 换成实发序位次
+    (两个壳都过)。"""
+    for shell, extra in ((dpn.MyDaoyanPass1(), {}),
+                         (dpn.MyDaoyanPass2(), {"av_latent": "av-direct"})):
+        _, _, side, _ = _bind_fake(monkeypatch)
+        _patch_save(monkeypatch, side)
+        FakeCls.calls.clear()
+        shell.execute(
+            "model", "vv", "aa", "cc", mode="r2v",
+            prompt_description="<Picture 2> 出剑;<Picture 3> 对峙",
+            ref_names="r0.png,r0.png,r1.png",
+            chapter="chapter-b001", seg_id="sb-01", **extra)
+        kw = next(kw for n, kw in FakeCls.calls
+                  if n == "MiniMaxH3ReferenceToVideo")
+        assert kw["ref_images"] == {"ref_image_0": "img:r0.png",
+                                    "ref_image_1": "img:r1.png"}
+        assert kw["prompt"] == "<Picture 1> 出剑;<Picture 2> 对峙"
