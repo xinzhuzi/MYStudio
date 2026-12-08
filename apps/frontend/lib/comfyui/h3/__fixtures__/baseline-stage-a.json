@@ -1,6 +1,6 @@
 {
- "generatedAt": "2026-11-30",
- "note": "改前基线:T2 组装器注入落地前的缺省(r2v=true)段A+段B 全量序列化;例 a 逐键对照用",
+ "generatedAt": "2026-12-08",
+ "note": "缺省(r2v=true,两张参考)段A+段B 全量序列化;例 a 逐键对照用。2026-12-08 按用户裁定同图单槽换底:原 11-30 基线删去参考槽 13-18 六个节点与 2001/3031 各 ref_image_3..8 六个口,其余逐键未动",
  "input": {
   "shot": {
    "id": "sb-chapter-001-001",
@@ -63,42 +63,6 @@
    "class_type": "LoadImage",
    "inputs": {
     "image": "ref-b.jpg"
-   }
-  },
-  "13": {
-   "class_type": "LoadImage",
-   "inputs": {
-    "image": "my-shot-h3-sb-chapter-001-001.jpg"
-   }
-  },
-  "14": {
-   "class_type": "LoadImage",
-   "inputs": {
-    "image": "my-shot-h3-sb-chapter-001-001.jpg"
-   }
-  },
-  "15": {
-   "class_type": "LoadImage",
-   "inputs": {
-    "image": "my-shot-h3-sb-chapter-001-001.jpg"
-   }
-  },
-  "16": {
-   "class_type": "LoadImage",
-   "inputs": {
-    "image": "my-shot-h3-sb-chapter-001-001.jpg"
-   }
-  },
-  "17": {
-   "class_type": "LoadImage",
-   "inputs": {
-    "image": "my-shot-h3-sb-chapter-001-001.jpg"
-   }
-  },
-  "18": {
-   "class_type": "LoadImage",
-   "inputs": {
-    "image": "my-shot-h3-sb-chapter-001-001.jpg"
    }
   },
   "21": {
@@ -378,14 +342,6 @@
      "12",
      0
     ],
-    "ref_images.ref_image_3": [
-     "13",
-     0
-    ],
-    "ref_images.ref_image_4": [
-     "14",
-     0
-    ],
     "prompt": [
      "21",
      0
@@ -400,23 +356,7 @@
     "ref_images": "",
     "ref_videos": 960,
     "ref_video_audios": 544,
-    "ref_audios": 124,
-    "ref_images.ref_image_5": [
-     "15",
-     0
-    ],
-    "ref_images.ref_image_6": [
-     "16",
-     0
-    ],
-    "ref_images.ref_image_7": [
-     "17",
-     0
-    ],
-    "ref_images.ref_image_8": [
-     "18",
-     0
-    ]
+    "ref_audios": 124
    }
   },
   "2002": {
@@ -681,14 +621,6 @@
      "12",
      0
     ],
-    "ref_images.ref_image_3": [
-     "13",
-     0
-    ],
-    "ref_images.ref_image_4": [
-     "14",
-     0
-    ],
     "prompt": [
      "21",
      0
@@ -699,23 +631,7 @@
      "52",
      1
     ],
-    "ref_image_size": "max",
-    "ref_images.ref_image_5": [
-     "15",
-     0
-    ],
-    "ref_images.ref_image_6": [
-     "16",
-     0
-    ],
-    "ref_images.ref_image_7": [
-     "17",
-     0
-    ],
-    "ref_images.ref_image_8": [
-     "18",
-     0
-    ]
+    "ref_image_size": "max"
    }
   },
   "3041": {

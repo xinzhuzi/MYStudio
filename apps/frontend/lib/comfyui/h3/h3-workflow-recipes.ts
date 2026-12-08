@@ -185,7 +185,7 @@ export const H3_WORKFLOW_RECIPES: H3WorkflowRecipe[] = [
     },
     resolutionTiers: ["960p"],
     status: "ready",
-    notes: "1112 三采主线 I2V 臂(首帧锚定):219=true 走 220 号 MiniMaxH3ImageToVideo(Win 实弹 ar10s 同款),提示词=buildShotH3Prompt,9=首帧;208 二采恒用 ref_images(110-113 以分镜帧补位,Win 实弹同图多槽先例)。其余同 my-h3-sancai-r2v。",
+    notes: "1112 三采主线 I2V 臂(首帧锚定):219=true 走 220 号 MiniMaxH3ImageToVideo(Win 实弹 ar10s 同款),提示词=buildShotH3Prompt,9=首帧;208 二采恒用 ref_images(1208 用户裁定同图单槽:首帧臂二采只带分镜帧一张,参考槽整槽摘除)。其余同 my-h3-sancai-r2v。",
   },
   {
     id: "guding-480p-direct",

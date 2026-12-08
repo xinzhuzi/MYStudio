@@ -1132,10 +1132,11 @@ describe("buildShotH3SancaiApiWorkflow(三采两段组装)", () => {
     expect(stageA["52"]!.class_type).toBe("ComfyMathExpression");
     expect(stageA["3002"]!.inputs["mode.width"]).toBe(1440);
     expect(stageA["3002"]!.inputs["mode.height"]).toBe(832);
-    // i2v 臂 110-113 分镜帧补位满槽(208 恒消费 ref_image_1..4)
-    for (const id of ["11", "12", "13", "14"]) {
-      expect(stageA[id]!.inputs.image).toBe(stageA["1"]!.inputs.image);
+    // 1208 用户裁定同图单槽:i2v 臂不吃参考,参考槽 11-18 整槽摘除(改前以分镜帧补位满槽);零悬空
+    for (const id of ["11", "12", "13", "14", "15", "16", "17", "18"]) {
+      expect(stageA[id]).toBeUndefined();
     }
+    expect(() => assertNoDanglingRefs(stageA, "三采段A(i2v 臂)")).not.toThrow();
     expect(result.images).toEqual([{ key: "1.image", name: expect.any(String), b64: "QUJD" }]);
     // 段B 形状
     const stageB = result.stageBGraph;
@@ -1157,7 +1158,7 @@ describe("buildShotH3SancaiApiWorkflow(三采两段组装)", () => {
     expect(myShot?.properties?.myOriginEpisodeId).toBe("chapter-001");
   });
 
-  it("r2v 臂:219=false;refs 按序占 110-111,余槽分镜帧补位", () => {
+  it("r2v 臂:219=false;refs 按序占参考槽,余槽摘除不补位", () => {
     const result = buildShotH3SancaiApiWorkflow({
       shot: makeShot() as never,
       chapterId: "chapter-001",
@@ -1174,8 +1175,12 @@ describe("buildShotH3SancaiApiWorkflow(三采两段组装)", () => {
     expect(stageA["1061"]!.inputs.value).toBe(false); // false→on_false=16 r2v
     expect(stageA["11"]!.inputs.image).toBe("ref-a.jpg");
     expect(stageA["12"]!.inputs.image).toBe("ref-b.jpg");
-    expect(stageA["13"]!.inputs.image).toBe(stageA["1"]!.inputs.image);
-    expect(stageA["14"]!.inputs.image).toBe(stageA["1"]!.inputs.image);
+    expect(stageA["13"]).toBeUndefined(); // 1208 同图单槽:余槽摘除,不再拿分镜帧补位
+    expect(stageA["14"]).toBeUndefined();
+    for (const nid of ["2001", "3031"]) {
+      expect(stageA[nid]!.inputs["ref_images.ref_image_2"]).toEqual(["12", 0]); // 第二张参考连的口要留
+      expect(stageA[nid]!.inputs["ref_images.ref_image_3"]).toBeUndefined();
+    }
     // 1:1 阶梯判例
     expect(stageA["2001"]!.inputs.width).toBe(736);
     expect(stageA["3031"]!.inputs.width).toBe(1088);
@@ -1278,8 +1283,8 @@ describe("三采分派与超时(1112 recavsr-mainline)", () => {
   });
 });
 
-describe("buildShotH3SancaiApiWorkflow 1113 火力扩展(8卡+尾帧+参考视频)", () => {
-  it("r2v 满配:110-113/341-344 逐槽注入(1114 自适应后 7 异卡+帧=8 预算,第8卡帧补位),尾帧/视频缺省摘除", () => {
+describe("buildShotH3SancaiApiWorkflow 1113 参考槽扩展+尾帧+参考视频(1208 同图单槽后)", () => {
+  it("r2v 满配:参考按序占槽(1114 自适应后 7 张参考+主图=8 预算,第8张超预算截尾摘槽),尾帧/视频缺省摘除", () => {
     const result = buildShotH3SancaiApiWorkflow({
       shot: makeShot() as never,
       chapterId: "chapter-001",
@@ -1296,10 +1301,11 @@ describe("buildShotH3SancaiApiWorkflow 1113 火力扩展(8卡+尾帧+参考视�
     ids.forEach((id, i) => {
       if (i < 7) expect(a[id]!.inputs.image).toBe(`ref-${i + 1}.jpg`);
     });
-    expect(a["18"]!.inputs.image).toBe(a["1"]!.inputs.image); // 第8异图超预算被截→帧补位
+    expect(a["18"]).toBeUndefined(); // 第8张超预算被截→槽摘除,不拿分镜帧补位(1208 同图单槽)
     for (const nid of ["2001", "3031"]) {
       expect(a[nid]!.inputs["ref_images.ref_image_5"]).toEqual(["15", 0]);
-      expect(a[nid]!.inputs["ref_images.ref_image_8"]).toEqual(["18", 0]);
+      expect(a[nid]!.inputs["ref_images.ref_image_7"]).toEqual(["17", 0]);
+      expect(a[nid]!.inputs["ref_images.ref_image_8"]).toBeUndefined();
     }
     // 尾帧/视频缺省:345/346 摘除 + 槽键删除(禁空喂占位)
     expect(a["31"]).toBeUndefined();
@@ -1316,14 +1322,16 @@ describe("buildShotH3SancaiApiWorkflow 1113 火力扩展(8卡+尾帧+参考视�
     });
     expect(few.apiGraph["2001"]!.inputs.ref_image_size).toBe("max");
     expect(few.apiGraph["3031"]!.inputs.ref_image_size).toBe("max");
-    // 8 槽全填但仅 2 异图 → 仍 max 且全注入
+    // 8 张参考里只有 2 张异图 → 去重后各占一槽(1208 同图单槽),仍 max
     const dup = buildShotH3SancaiApiWorkflow({
       shot: makeShot() as never, chapterId: "chapter-001", chapterLabel: "第一章",
       r2v: true, frameWidth: 960, frameHeight: 544,
       refs: Array.from({ length: 8 }, (_, i) => ({ name: `x${i}`, kind: "character" as const, imageName: i % 2 ? "a.jpg" : "b.jpg" })),
     });
     expect(dup.apiGraph["2001"]!.inputs.ref_image_size).toBe("max");
-    expect(dup.apiGraph["18"]!.inputs.image).toBe("a.jpg"); // 第8张(i=7,奇)=a.jpg
+    expect(dup.apiGraph["3031"]!.inputs.ref_image_size).toBe("max");
+    expect([dup.apiGraph["11"]!.inputs.image, dup.apiGraph["12"]!.inputs.image]).toEqual(["b.jpg", "a.jpg"]); // 各留第一张
+    for (let id = 13; id <= 18; id += 1) expect(dup.apiGraph[String(id)]).toBeUndefined();
   });
 
   it("1114 自适应:5+ 异图降 match(实测 9 异图/大参考数×max=引擎原生崩)", () => {
@@ -1335,10 +1343,10 @@ describe("buildShotH3SancaiApiWorkflow 1113 火力扩展(8卡+尾帧+参考视�
     expect(many.apiGraph["2001"]!.inputs.ref_image_size).toBe("match");
     expect(many.apiGraph["3031"]!.inputs.ref_image_size).toBe("match");
     expect(many.apiGraph["17"]!.inputs.image).toBe("d7.jpg");
-    expect(many.apiGraph["18"]!.inputs.image).toBe(many.apiGraph["1"]!.inputs.image);
+    expect(many.apiGraph["18"]).toBeUndefined(); // 第8张超预算截尾→槽摘除(1208 同图单槽)
   });
 
-  it("endFrame 有=345 注入+last_frame 保持;i2v 满槽=8 卡全分镜帧补位", () => {
+  it("endFrame 有=345 注入+last_frame 保持;i2v 臂参考槽整槽摘除", () => {
     const result = buildShotH3SancaiApiWorkflow({
       shot: makeShot() as never,
       chapterId: "chapter-001",
@@ -1353,7 +1361,7 @@ describe("buildShotH3SancaiApiWorkflow 1113 火力扩展(8卡+尾帧+参考视�
     expect(a["31"]!.inputs.image).toBe("end-frame.jpg");
     expect(a["2002"]!.inputs.last_frame).toEqual(["31", 0]);
     for (const id of ["11", "12", "13", "14", "15", "16", "17", "18"]) {
-      expect(a[id]!.inputs.image).toBe(a["1"]!.inputs.image); // i2v 补位满槽
+      expect(a[id]).toBeUndefined(); // 1208 同图单槽:i2v 臂不拿分镜帧补位
     }
   });
 
@@ -1395,7 +1403,7 @@ const SANCAI_BASELINE_INPUT = {
 };
 
 describe("buildShotH3SancaiApiWorkflow 参考音频注入(1130 单镜音频参考物料 T2)", () => {
-  it("a. 缺省 audioRef=零注入:段A/段B 与改前基线逐键一致(AC4 现行为零变门)", () => {
+  it("a. 缺省 audioRef=零注入:段A/段B 与 1208 同图单槽后的基线逐键一致(AC4 现行为零变门)", () => {
     const result = buildShotH3SancaiApiWorkflow(SANCAI_BASELINE_INPUT);
     expect(JSON.stringify(result.apiGraph)).toBe(JSON.stringify(baselineStageA.stageA));
     expect(JSON.stringify(result.stageBGraph)).toBe(JSON.stringify(baselineStageA.stageB));
@@ -1436,8 +1444,8 @@ describe("buildShotH3SancaiApiWorkflow 参考音频注入(1130 单镜音频参�
         r2v,
         audioRef: { name: "s03-line.wav", b64: "d2F2" },
       });
-      // 结构:段A=基线 59+注入 3(1005/1063/3045)=62;段B 零变恒 5
-      expect(Object.keys(result.apiGraph)).toHaveLength(62);
+      // 结构:段A=同图单槽后的基线(r2v 两张参考 53 / i2v 零张参考 51)+注入 3(1005/1063/3045);段B 零变恒 5
+      expect(Object.keys(result.apiGraph)).toHaveLength(r2v ? 56 : 54);
       expect(Object.keys(result.stageBGraph)).toHaveLength(5);
       expect(() => assertNoDanglingRefs(result.apiGraph, `三采段A(注入态 r2v=${r2v})`)).not.toThrow();
       expect(() => assertNoDanglingRefs(result.stageBGraph, `三采段B(注入态 r2v=${r2v})`)).not.toThrow();
@@ -1735,5 +1743,184 @@ describe("提示词扩写 promptExtend(1207 Gemma4 PE):三采组装器两态", (
     const off = buildShotH3SancaiApiWorkflow(sancaiInput({ refs: [{ name: "角色甲", kind: "character", imageName: "ref-a.png" }] })).uiWorkflow;
     const ui = JSON.parse(JSON.stringify(off)) as Record<string, unknown>;
     expect(() => setCanvasPromptExtender(ui, { on: true, pictures: 2 })).toThrow(/开态需要臂别/);
+  });
+});
+
+// ── 1208 用户裁定「同一张参考图只能占一个参考位,不能占多个」(按 bug 改):同图单槽 ──────────────────
+// 改前:参考槽 11–18 八个全填满——首帧臂全填分镜帧(与节点 1 九个图片入口是同一张图),参考图臂余槽
+// 拿分镜帧补位。改后:参考先去重(与主图或前一张参考同名即弃),留下的按序占槽;没用到的槽整槽摘除,
+// 连全图指向它的输入口一起清。ref_image_size 规则不动(异图不超过 4 张保 max,5 张及以上降 match)。
+
+/** 图里全部 LoadImage 的图名。 */
+const loadImageNames = (graph: SancaiGraph): string[] => Object.values(graph)
+  .filter((node) => node.class_type === "LoadImage")
+  .map((node) => String(node.inputs.image));
+/** 同图单槽判据:返回出现第二次及以后的图名(应恒为空数组)。 */
+const repeatedImageNames = (graph: SancaiGraph): string[] => {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const name of loadImageNames(graph)) {
+    if (seen.has(name)) repeated.add(name);
+    seen.add(name);
+  }
+  return [...repeated];
+};
+/** 图里全部 LoadImage 的节点号(按图内顺序)。 */
+const loadImageIds = (graph: SancaiGraph): string[] =>
+  Object.entries(graph).filter(([, node]) => node.class_type === "LoadImage").map(([id]) => id);
+/** 条件节点的参考图口(只数 ref_images.ref_image_N;2001 另有一个出厂的裸 ref_images 键,不计入也不删)。 */
+const refPorts = (graph: SancaiGraph, id: string): string[] =>
+  Object.keys(graph[id]!.inputs).filter((key) => key.startsWith("ref_images.ref_image_"));
+/** 记账界面图里参考图节点(1、11–18)处于执行态的那几个:节点号 → 图名。 */
+const activeUiRefSlots = (ui: Record<string, unknown>): Record<string, string> => Object.fromEntries(
+  [1, 11, 12, 13, 14, 15, 16, 17, 18]
+    .filter((id) => uiNode(ui, id)?.mode === 0)
+    .map((id) => [String(id), String(uiNode(ui, id)?.widgets_values?.[0])]),
+);
+/** 执行图里参考图节点(1、11–18)的 LoadImage:节点号 → 图名。 */
+const execRefSlots = (graph: SancaiGraph): Record<string, string> => Object.fromEntries(
+  Object.entries(graph)
+    .filter(([id, node]) => node.class_type === "LoadImage" && Number(id) >= 1 && Number(id) <= 18)
+    .map(([id, node]) => [id, String(node.inputs.image)]),
+);
+const REF_SLOT_IDS = ["11", "12", "13", "14", "15", "16", "17", "18"];
+/** 宿主不传 imageName 时主图的真实缺省名(makeShot 的 id 经 safeImageId)。 */
+const FRAME_IMAGE_NAME = "my-shot-h3-sb-chapter-001-001.jpg";
+const distinctRefs = (count: number) => Array.from({ length: count }, (_, i) => ({
+  name: `资产${i + 1}`, kind: (i === 0 ? "scene" : "character") as "scene" | "character", imageName: `ref-${i + 1}.jpg`,
+}));
+
+describe("同图单槽(1208 用户裁定):同一张参考图只占一个参考位,没用到的参考槽连输入口一起摘", () => {
+  // 形状表(design §13.7;节点数按扩写关、不带尾帧/参考视频/参考音频计;两张参考时留 ref_image_0..2、摘 ref_image_3..8)
+  const shapeRows: Array<{
+    label: string; extra: Record<string, unknown>; loadImages: string[]; ports: number; size: "max" | "match"; nodes?: number;
+  }> = [
+    { label: "首帧臂(产线真实入参,零参考)", extra: { r2v: false }, loadImages: ["1"], ports: 1, size: "max", nodes: 51 },
+    { label: "首帧臂带尾帧", extra: { r2v: false, endFrame: "tail.png" }, loadImages: ["1", "31"], ports: 1, size: "max", nodes: 52 },
+    { label: "首帧臂扩写开", extra: { r2v: false, promptExtend: true }, loadImages: ["1"], ports: 1, size: "max", nodes: 72 },
+    { label: "参考图臂零张参考", extra: {}, loadImages: ["1"], ports: 1, size: "max", nodes: 51 },
+    { label: "参考图臂两张参考", extra: { refs: distinctRefs(2) }, loadImages: ["1", "11", "12"], ports: 3, size: "max", nodes: 53 },
+    { label: "参考图臂三张参考", extra: { refs: distinctRefs(3) }, loadImages: ["1", "11", "12", "13"], ports: 4, size: "max", nodes: 54 },
+    { label: "参考图臂四张参考", extra: { refs: distinctRefs(4) },
+      loadImages: ["1", "11", "12", "13", "14"], ports: 5, size: "match", nodes: 55 },
+    { label: "参考图臂八张互不同名(第 8 张超预算截尾)", extra: { refs: distinctRefs(8) },
+      loadImages: ["1", "11", "12", "13", "14", "15", "16", "17"], ports: 8, size: "match", nodes: 58 },
+    { label: "参考含重复名", extra: { refs: [...distinctRefs(2), distinctRefs(1)[0], distinctRefs(3)[2]] },
+      loadImages: ["1", "11", "12", "13"], ports: 4, size: "max", nodes: 54 },
+    { label: "参考里有一张与主图同名", extra: { refs: [{ name: "分镜帧", kind: "character", imageName: FRAME_IMAGE_NAME }, ...distinctRefs(2)] },
+      loadImages: ["1", "11", "12"], ports: 3, size: "max", nodes: 53 },
+  ];
+
+  it("形状逐格:段A 的 LoadImage 节点、2001/3031 的 ref_images 口连续编号无空洞、ref_image_size、段A 节点数", () => {
+    for (const row of shapeRows) {
+      const a = buildShotH3SancaiApiWorkflow(sancaiInput(row.extra)).apiGraph;
+      expect(loadImageIds(a), row.label).toEqual(row.loadImages);
+      for (const nid of ["2001", "3031"]) {
+        const ports = refPorts(a, nid);
+        expect(ports, `${row.label} ${nid}`).toEqual(Array.from({ length: row.ports }, (_, n) => `ref_images.ref_image_${n}`));
+        ports.forEach((port, n) => expect(a[nid]!.inputs[port], `${row.label} ${nid}.${port}`).toEqual([row.loadImages[n], 0]));
+        expect(a[nid]!.inputs.ref_image_size, `${row.label} ${nid}`).toBe(row.size);
+      }
+      for (const id of REF_SLOT_IDS) {
+        if (!row.loadImages.includes(id)) expect(a[id], `${row.label} 节点 ${id}`).toBeUndefined();
+      }
+      expect(danglingRefs(a), row.label).toEqual([]);
+      if (row.nodes !== undefined) expect(Object.keys(a), row.label).toHaveLength(row.nodes);
+    }
+  });
+
+  it("同图单槽判据:形状表每一行再加参考音频/参考视频/扩写开,段A 与段B 的 LoadImage 图名两两不同、零悬空", () => {
+    const overlays: Array<{ label: string; extra: Record<string, unknown> }> = [
+      { label: "裸入参", extra: {} },
+      { label: "带参考音频", extra: { audioRef: { name: "s03-line.wav", b64: "d2F2" } } },
+      { label: "带参考视频", extra: { videoRef: "motion-ref.mp4" } },
+      { label: "扩写开", extra: { promptExtend: true } },
+    ];
+    for (const row of shapeRows) {
+      for (const overlay of overlays) {
+        const label = `${row.label}·${overlay.label}`;
+        const result = buildShotH3SancaiApiWorkflow(sancaiInput({ ...row.extra, ...overlay.extra }));
+        const a = result.apiGraph;
+        const b = result.stageBGraph;
+        expect(repeatedImageNames(a), label).toEqual([]);
+        expect(repeatedImageNames(b), label).toEqual([]);
+        expect(danglingRefs(a), label).toEqual([]);
+        expect(danglingRefs(b), label).toEqual([]);
+      }
+    }
+  });
+
+  it("产线形态(发车宿主真实入参走分派器,扩写两态):段A 只剩节点 1 一个 LoadImage,2001/3031 只剩 ref_image_0,裸 ref_images 键不删,images 通道恰一条", () => {
+    for (const promptExtend of [false, true]) {
+      const result = buildShotH3ApiWorkflowForRecipe("my-h3-sancai-i2v", sancaiInput(promptExtend ? { promptExtend } : {})) as ShotH3SancaiApiWorkflowResult;
+      const a = result.apiGraph;
+      expect(loadImageIds(a)).toEqual(["1"]);
+      expect(a["1"]!.inputs.image).toBe(FRAME_IMAGE_NAME);
+      for (const id of REF_SLOT_IDS) expect(a[id]).toBeUndefined();
+      for (const nid of ["2001", "3031"]) {
+        expect(refPorts(a, nid)).toEqual(["ref_images.ref_image_0"]);
+        expect(a[nid]!.inputs["ref_images.ref_image_0"]).toEqual(["1", 0]);
+      }
+      expect(a["2001"]!.inputs.ref_images).toBe(""); // 出厂的裸键:值是空串,不是连线,不删
+      expect(result.images).toEqual([{ key: "1.image", name: FRAME_IMAGE_NAME, b64: "QUJD" }]);
+    }
+  });
+
+  it("ref_image_size 规则不动:主图+去重后的参考不超过 4 张保 max,5 张及以上降 match(产线单图形态在内)", () => {
+    const size = (extra: Record<string, unknown>) => {
+      const a = buildShotH3SancaiApiWorkflow(sancaiInput(extra)).apiGraph;
+      return [a["2001"]!.inputs.ref_image_size, a["3031"]!.inputs.ref_image_size];
+    };
+    expect(size({ r2v: false })).toEqual(["max", "max"]); // 产线单图形态
+    expect(size({ refs: distinctRefs(3) })).toEqual(["max", "max"]); // 连主图共 4 张
+    expect(size({ refs: distinctRefs(4) })).toEqual(["match", "match"]); // 连主图共 5 张
+    expect(size({ refs: [...distinctRefs(2), distinctRefs(3)[2], distinctRefs(3)[2]] })).toEqual(["max", "max"]); // 重复的不计
+  });
+
+  it("记账界面图与执行图一致:参考图节点激活态的图名集合 = 执行图同号 LoadImage 的图名集合;其余槽仍是旁路与占位名", () => {
+    const cases: Array<{ label: string; extra: Record<string, unknown> }> = [
+      { label: "首帧臂", extra: { r2v: false } },
+      { label: "参考图臂零张", extra: {} },
+      { label: "参考图臂两张", extra: { refs: distinctRefs(2) } },
+      { label: "参考图臂八张", extra: { refs: distinctRefs(8) } },
+    ];
+    for (const item of cases) {
+      const result = buildShotH3SancaiApiWorkflow(sancaiInput(item.extra));
+      const active = activeUiRefSlots(result.uiWorkflow);
+      expect(active, item.label).toEqual(execRefSlots(result.apiGraph));
+      for (const id of REF_SLOT_IDS) {
+        if (active[id] !== undefined) continue;
+        expect(uiNode(result.uiWorkflow, Number(id)), `${item.label} 节点 ${id}`)
+          .toMatchObject({ mode: 4, widgets_values: ["manying-shot-h3-ref-placeholder.jpg", "image"] });
+      }
+    }
+  });
+
+  it("重复参考不占位、提示词序号跟得上:[角色A、与主图同名的参考、场景B、重名的角色A] → 槽位 11=角色A、12=场景B", () => {
+    const character = { name: "角色A", kind: "character" as const, imageName: "ref-a.jpg" };
+    const scene = { name: "场景B", kind: "scene" as const, imageName: "ref-b.jpg" };
+    const a = buildShotH3SancaiApiWorkflow(sancaiInput({
+      refs: [character, { name: "分镜帧", kind: "character", imageName: FRAME_IMAGE_NAME }, scene, character],
+    })).apiGraph;
+    expect(a["1"]!.inputs.image).toBe(FRAME_IMAGE_NAME);
+    expect(a["11"]!.inputs.image).toBe("ref-a.jpg");
+    expect(a["12"]!.inputs.image).toBe("ref-b.jpg");
+    for (let id = 13; id <= 18; id += 1) expect(a[String(id)]).toBeUndefined();
+    expect(a["2001"]!.inputs.ref_image_size).toBe("max"); // 连主图共 3 张
+    const prompt = String(a["21"]!.inputs.value);
+    expect(prompt).toContain("<Subject 1> is 角色A, whose appearance comes from <Picture 2>");
+    expect(prompt).toContain("<Picture 3> retains the 场景B environment and lighting"); // 场景句式(buildShotH3RefPrompt 现成写法)
+    expect(prompt).not.toContain("<Picture 4>"); // 被弃的参考不留悬空的序号
+  });
+
+  it("扩写开时扩写段的来源口随参考槽走:11、12 在场就留,不在场就清;整图零悬空", () => {
+    const slots = (extra: Record<string, unknown>) => {
+      const a = buildShotH3SancaiApiWorkflow(sancaiInput({ promptExtend: true, ...extra })).apiGraph;
+      return [a["6033"]!.inputs.on_false, a["6034"]!.inputs.on_true, danglingRefs(a)];
+    };
+    expect(slots({ refs: distinctRefs(3) })).toEqual([["11", 0], ["12", 0], []]);
+    expect(slots({ refs: distinctRefs(1) })).toEqual([["11", 0], undefined, []]);
+    expect(slots({})).toEqual([undefined, undefined, []]); // 参考图臂零张参考
+    expect(slots({ r2v: false })).toEqual([undefined, undefined, []]); // 首帧臂
   });
 });

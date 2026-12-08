@@ -37,6 +37,7 @@ import {
   shotLabel,
 } from "./h3-workflow-shared";
 import { applyPromptExtender, PE_STAGE_A_BUDGET_S, setCanvasPromptExtender, stripPromptExtender } from "./h3-prompt-extender";
+import { applySancaiRefSlots, dedupeSancaiRefs } from "./h3-sancai-ref-slots";
 
 // ── multiseg API 档(§14.1.4)──────────────────────────────────────────────────────────────────
 // 1123 D17 拆出到 h3-multiseg-video-workflow.ts(本件行数封顶棘轮);此处再导出,调用方导入路径不变。
@@ -587,8 +588,8 @@ export interface ShotH3SancaiApiWorkflowInput extends ShotH3ApiWorkflowInput {
    *  false=i2v 首帧锚定臂(219=true→220 号,Win 实弹 ar10s 同款;注意 219 语义
    *  以 wire 为准:ComfySwitchNode switch?on_true:on_false,on_true=220)。缺省 true。 */
   r2v?: boolean;
-  /** 参考资产(r2v 臂;≤8 按序占 110-113/341-344=ref_image_1..8=<Picture 2..9,
-   * 1113 火力满配,引擎 AUTOGROW max=9;按名引用,资产上传归宿主) */
+  /** 参考资产(r2v 臂;按序占参考槽 11-18=ref_image_1..8=<Picture 2..9,引擎 AUTOGROW max=9;
+   * 1208 用户裁定同图单槽:与主图或前一张参考同名即弃,没用到的槽整槽摘除;按名引用,资产上传归宿主) */
   refs?: ShotH3RefAssetInput[];
   /** i2v 尾帧资产名(可选;[345]→220.last_frame 首尾双锚 FL2VA 语义,
    *  提示词须描述首→尾连续路径;缺省=API 图摘 345 与 last_frame 槽零空喂) */
@@ -678,22 +679,17 @@ export function buildShotH3ThreeStageWorkflow(
  *  ③ 段B=300 LoadVideo(file 待编排器回填)+338/339/340 克隆(339.video 改接 300)
  *  +MyShot 100 连 340(终档落账:五段前缀+extraPngInfo 复用段A uiWorkflow——
  *  MyShot.run 只读 API 图连线与 pnginfo 里的 properties,UI 图连线不参与);
- *  ④ images 通道只带首帧 b64(110-113 按名引用;i2v 臂以分镜帧补位满槽——208
- *  二采恒消费 ref_image_1..4,占位名禁进 API 图直投)。 */
+ *  ④ images 通道只带首帧 b64(参考槽按名引用;1208 用户裁定同图单槽——同一张图只占一个参考位,
+ *  i2v 臂不补位,没用到的参考槽整槽摘除;占位名禁进 API 图直投)。 */
 export function buildShotH3SancaiApiWorkflow(input: ShotH3SancaiApiWorkflowInput): ShotH3SancaiApiWorkflowResult {
   const r2v = input.r2v ?? true;
   // 1114 自适应(用户裁定;17000 实测:异图≥9 或 大参考数×max=引擎原生崩,8异图×match 稳):
-  // 帧+参考按 imageName 去重计预算,异图上限 8(重复图不占预算),超预算截参考尾。
-  const distinctBudget = new Set<string>([input.imageName ?? "__frame__"]);
-  const refs = (input.refs ?? []).slice(0, SANCAI_REF_IDS.length).filter((ref) => {
-    if (distinctBudget.has(ref.imageName)) return true;
-    if (distinctBudget.size >= 8) return false;
-    distinctBudget.add(ref.imageName);
-    return true;
-  });
+  // 1208 用户裁定同图单槽:参考与主图或前一张参考同名即弃(主图名用真实缺省名),留下的按序占槽;
+  // 异图上限仍是 8(主图+参考),超预算截参考尾。
+  const refs = dedupeSancaiRefs(input.refs, input.imageName ?? `my-shot-h3-${safeImageId(input.shot.id)}.jpg`, SANCAI_REF_IDS.length);
   const ladder = computeSancaiResolutionLadder(input.frameWidth, input.frameHeight);
 
-  // ① 画布档同源组装(提示词+自检门+MyShot 三键+9/110-113/341-344 激活,1113 火力满配 8 槽)
+  // ① 画布档同源组装(提示词+自检门+MyShot 三键+节点 1 与实供的参考槽激活;未用的参考槽保持模板旁路)
   const base = r2v
     ? buildShotRefWorkflowFromTemplate(sancaiTemplateJson as unknown as H3WorkflowTemplate, { ...input, refs }, SANCAI_REF_IDS, SANCAI_CANVAS_ANCHORS)
     : buildShotWorkflowFromTemplate(sancaiTemplateJson as unknown as H3WorkflowTemplate, input, SANCAI_CANVAS_ANCHORS);
@@ -746,15 +742,12 @@ export function buildShotH3SancaiApiWorkflow(input: ShotH3SancaiApiWorkflowInput
   upscaler.inputs["mode.width"] = ladder.w2;
   upscaler.inputs["mode.height"] = ladder.h2;
   delete apiGraph["53"];
-  // 110-113/341-344 满槽注入(208 二采恒消费全部图槽;r2v=refs 按序+分镜帧补位,
-  // i2v=分镜帧补位——Win 实弹同图多槽先例;占位名禁进 API 图直投;1113 火力 8 槽)
-  SANCAI_REF_IDS.forEach((nodeId, position) => {
-    const ref = refs[position];
-    const name = r2v && ref ? ref.imageName : imageName;
-    getApiNode(apiGraph, String(nodeId), "LoadImage").inputs.image = name;
-  });
-  // 1114 自适应:异图(帧+参考去重)≤4 保 max(1110 定律原面);≥5 降 match(实测大参考数×max=引擎原生崩)
-  const refImageSize = distinctBudget.size <= 4 ? "max" : "match";
+  // 参考槽装配(1208 用户裁定同图单槽):r2v=参考按序占槽,i2v=零张参考——同一张图只占一个参考位,
+  // 不再拿分镜帧补位(改前的满槽补位与 Win 实弹同图多槽先例已废);没用到的槽整槽摘除,
+  // 连全图指向它的输入口一起清(占位名禁进 API 图直投)
+  applySancaiRefSlots(apiGraph, SANCAI_REF_IDS, r2v ? refs : []);
+  // 1114 自适应:异图(主图+去重后的参考)≤4 保 max(1110 定律原面);≥5 降 match(实测大参考数×max=引擎原生崩)
+  const refImageSize = 1 + refs.length <= 4 ? "max" : "match";
   getApiNode(apiGraph, "2001", "MiniMaxH3ReferenceToVideo").inputs.ref_image_size = refImageSize;
   getApiNode(apiGraph, "3031", "MiniMaxH3ReferenceToVideo").inputs.ref_image_size = refImageSize;
   // ④ 尾帧(i2v 首尾双锚;缺省摘 345+220.last_frame,禁空喂占位)
