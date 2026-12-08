@@ -10,7 +10,11 @@ import {
 import { novelChapterMirrorRelativePath, parseNovelChapterMirror } from "../../lib/studio/novel";
 import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowReadResponse } from "../../types/studio-workflow-window";
 import type { ProjectLocationRegistry } from "./project-locations";
-import { assertStudioWorkflowSnapshotCurrent, captureStudioWorkflowSnapshot } from "./studio-workflow-store-snapshot";
+import {
+  assertStudioWorkflowWindowSnapshotCurrent,
+  captureStudioWorkflowWindowSnapshot,
+  type StudioWorkflowSnapshotObserver,
+} from "./studio-workflow-store-snapshot";
 
 interface StrictFile {
   raw: string;
@@ -275,6 +279,55 @@ function freeze<T>(value: T): T {
   return value;
 }
 
+/** 章目标的推导:章列表按章序排好;激活章取请求的、清单登记的、否则索引首章;再定上一章。 */
+function chapterTarget(request: StudioWorkflowWindowReadRequest, index: unknown, storedActive: unknown) {
+  const chapters = chapterRecords(index);
+  const activeChapterId = request.chapterId ?? (typeof storedActive === "string" && storedActive ? storedActive : chapters[0]?.id as string | undefined) ?? null;
+  const chapter = chapters.find((entry) => entry.id === activeChapterId);
+  if (activeChapterId !== null && !chapter) throw new Error("Requested active chapter is not registered");
+  const position = chapter ? chapters.indexOf(chapter) : -1;
+  return { chapters, activeChapterId, chapter, position, previousId: position > 0 ? chapters[position - 1].id : null };
+}
+
+/** 与窗口状态同一张筛选式:项目级的片,或 chapters/<激活章>/ 下的片。 */
+function inWindowScope(name: string, activeChapterId: string | null | undefined): boolean {
+  return !name.startsWith("chapters/") || name.split("/")[1] === activeChapterId;
+}
+
+/**
+ * 只在 captureStudioWorkflowWindow 里活一回:第一份采样边读边交,这里决定留什么。不抛、不改控制流——
+ * 主路上要用的值由主路自己从同一份清单再算一遍;这里只管留下「窗口范围的片的全文」与「上一章的工作条目」。
+ */
+function createWindowRetention(request: StudioWorkflowWindowReadRequest) {
+  const kept: string[] = [];
+  let keepAll = false;
+  let target: ReturnType<typeof chapterTarget> | null = null;
+  let workIsArray = false;
+  let previousWork: unknown[] = [];
+  const observer: StudioWorkflowSnapshotObserver = {
+    begin(manifest) {
+      try {
+        // 旧的全量分片布局(清单不带章索引):走原路,全部片的全文都留。
+        if (manifest.chapterIndex === undefined) { keepAll = true; return; }
+        target = chapterTarget(request, manifest.chapterIndex, manifest.activeChapterId);
+      } catch { target = null; }
+    },
+    shard(file, state) {
+      try {
+        if (keepAll || inWindowScope(file.name, target?.activeChapterId)) kept.push(file.raw);
+        if (keepAll || !Object.hasOwn(state, "agentWorkData")) return;
+        // 与 mergeStudioWorkflowShards 对同一个键的折叠等价(两边都是数组就接,否则后者覆盖),而过滤对连接是分配的:这里边走边筛。
+        const value = state.agentWorkData;
+        const previousId = target?.previousId ?? null;
+        const matches = Array.isArray(value) ? value.filter((item) => previousId !== null && record(item) && item.episodeId === previousId) : [];
+        if (workIsArray && Array.isArray(value)) { for (const item of matches) previousWork.push(item); }
+        else { workIsArray = Array.isArray(value); previousWork = matches; }
+      } catch { /* 采集器不许影响采样 */ }
+    },
+  };
+  return { observer, kept, previousWork: () => (workIsArray ? previousWork : []) };
+}
+
 /** Complete registered-byte sampling, never a save capability or durable receipt. */
 export function captureStudioWorkflowWindow(
   request: StudioWorkflowWindowReadRequest,
@@ -284,7 +337,9 @@ export function captureStudioWorkflowWindow(
   const project = admitProject(request.projectId, allLocations);
   const layout = layoutAt(project.root);
   const active = layout.active;
-  const snapshot = active?.shard ? captureStudioWorkflowSnapshot(active.shardDirectory) : null;
+  // 每片读完即放:采样里只留名、sha256、字节数;窗口要用的片的全文由 retention 边读边留。
+  const retention = createWindowRetention(request);
+  const snapshot = active?.shard ? captureStudioWorkflowWindowSnapshot(active.shardDirectory, retention.observer) : null;
   // Each identity pass remembers directory listings for its own duration alone, so that registering
   // every shard does not list the same large directory once per shard. Each registered file is still
   // probed for exact segments, regular parents and no alias, every ancestor lstat'ed afresh; a parent
@@ -302,26 +357,22 @@ export function captureStudioWorkflowWindow(
   if (active?.legacy && !legacy) throw new Error("Legacy file changed during capture");
   const manifest = snapshot ? parseStudioWorkflowShardManifest(snapshot.manifest.raw) : null;
   if (snapshot && !manifest) throw new Error("Invalid sampled manifest");
-  const complete: { state: Record<string, unknown>; version: number } = snapshot ? mergeStudioWorkflowShards(snapshot.shards.map((file) => file.raw))
+  // 清单带章索引(manifest 非空当且仅当 snapshot 非空):窗口状态只合并「项目级 + 本章」的片,全库不合并;
+  // 没有章索引的旧分片布局、旧单文件、空项目走原路。
+  const windowed = manifest?.chapterIndex !== undefined;
+  const complete: { state: Record<string, unknown>; version: number } | null = windowed ? null
+    : snapshot ? mergeStudioWorkflowShards(retention.kept)
     : legacy ? envelope(legacy.raw) : { state: {}, version: 0 };
-  const chapters = chapterRecords(manifest?.chapterIndex ?? complete.state.novelChapters);
-  const storedActive = manifest ? manifest.activeChapterId : complete.state.activeChapterId;
-  const activeChapterId = request.chapterId ?? (typeof storedActive === "string" && storedActive ? storedActive : chapters[0]?.id as string | undefined) ?? null;
-  const chapter = chapters.find((entry) => entry.id === activeChapterId);
-  if (activeChapterId !== null && !chapter) throw new Error("Requested active chapter is not registered");
-  const position = chapter ? chapters.indexOf(chapter) : -1;
-  const previousId = position > 0 ? chapters[position - 1].id : null;
-  const previousAgentWorkData = Array.isArray(complete.state.agentWorkData)
-    ? complete.state.agentWorkData.filter((item) => previousId !== null && record(item) && item.episodeId === previousId)
-    : [];
+  const base = complete ?? { state: {}, version: 0 };
+  const { chapters, activeChapterId, chapter, previousId } = chapterTarget(request,
+    manifest?.chapterIndex ?? base.state.novelChapters, manifest ? manifest.activeChapterId : base.state.activeChapterId);
+  const previousAgentWorkData = windowed ? retention.previousWork()
+    : Array.isArray(base.state.agentWorkData) ? base.state.agentWorkData.filter((item) => previousId !== null && record(item) && item.episodeId === previousId) : [];
   let windowState: Record<string, unknown>;
-  if (snapshot && manifest?.chapterIndex !== undefined) {
-    windowState = mergeStudioWorkflowShards(snapshot.shards
-      .filter((file) => !file.name.startsWith("chapters/") || file.name.split("/")[1] === activeChapterId)
-      .map((file) => file.raw)).state;
-  } else {
-    const context = buildAttributionContextFromState(complete.state);
-    windowState = Object.fromEntries(Object.entries(complete.state).map(([key, value]) => [key, Array.isArray(value)
+  if (windowed) windowState = mergeStudioWorkflowShards(retention.kept).state;
+  else {
+    const context = buildAttributionContextFromState(base.state);
+    windowState = Object.fromEntries(Object.entries(base.state).map(([key, value]) => [key, Array.isArray(value)
       ? value.filter((item) => {
         const owner = chapterKeyOfDomainItem(key, item, context);
         return owner === null || owner === activeChapterId;
@@ -346,7 +397,7 @@ export function captureStudioWorkflowWindow(
     canonical = { chapterId: activeChapterId as string, relativePath, raw: canonicalFile?.raw ?? null };
   }
   if (snapshot) {
-    assertStudioWorkflowSnapshotCurrent(snapshot);
+    assertStudioWorkflowWindowSnapshotCurrent(snapshot);
     const recheckedListings = createStudioWorkflowDirectoryListings();
     [snapshot.manifest, ...snapshot.shards].forEach((file, index) => {
       const current = probe(path.join(snapshot.shardDirectory, file.name), recheckedListings);
@@ -362,9 +413,11 @@ export function captureStudioWorkflowWindow(
     throw new Error("Project registration or workflow layout changed during capture");
   }
   const kind = snapshot ? "project-shards" : legacy ? "project-legacy" : "empty";
-  const value = active ? JSON.stringify({ state: { ...windowState, novelChapters, activeChapterId }, version: snapshot?.version ?? complete.version }) : null;
+  const value = active ? JSON.stringify({ state: { ...windowState, novelChapters, activeChapterId }, version: snapshot ? snapshot.version : base.version }) : null;
+  // 指纹对各登记片的名、字节数、sha256 再哈希,不再把全部片的全文拼成一个大串;旧单文件手里只有已验过严格 UTF-8 的文本,字节数与 sha256 从它算。
   const fingerprint = crypto.createHash("sha256").update(JSON.stringify([
-    project, kind, snapshot ? [snapshot.manifest, ...snapshot.shards].map((file) => [file.name, file.raw]) : legacy?.raw ?? null,
+    project, kind, snapshot ? [snapshot.manifest, ...snapshot.shards].map((file) => [file.name, file.byteLength, file.sha256])
+      : legacy ? [Buffer.byteLength(legacy.raw, "utf8"), crypto.createHash("sha256").update(legacy.raw, "utf8").digest("hex")] : null,
     canonical,
   ])).digest("hex");
   const response: StudioWorkflowWindowReadResponse = freeze({ projectId: request.projectId, readId: request.readId, kind, value, activeChapterId, previousAgentWorkData, canonical, fingerprint });

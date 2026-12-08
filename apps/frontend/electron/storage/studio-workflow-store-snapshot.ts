@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { isSafeShardFileName, parseStudioWorkflowShardManifest } from "../../lib/storage/studio-workflow-shards";
+import { isSafeShardFileName, parseStudioWorkflowShardManifest, type StudioWorkflowShardManifest } from "../../lib/storage/studio-workflow-shards";
 
 export interface StudioWorkflowSnapshotFile {
   readonly name: string;
@@ -24,12 +24,37 @@ export interface StudioWorkflowSnapshotSelection {
   readonly onlyShards: readonly string[];
 }
 
+/** 一个登记片的证据,不带全文。 */
+export interface StudioWorkflowSnapshotDigest {
+  readonly name: string;
+  readonly sha256: string;
+  readonly byteLength: number;
+}
+
+/** 全部登记字节的采样;留清单全文,片只留摘要。 */
+export interface StudioWorkflowWindowSnapshot {
+  readonly shardDirectory: string;
+  readonly version: number;
+  readonly consistency: "sampled-byte-stable";
+  readonly manifest: StudioWorkflowSnapshotFile;
+  readonly shards: readonly StudioWorkflowSnapshotDigest[];
+}
+
+/** 采样把「已经验过的东西」交给调用方;采样自己不因为调用方留什么而少做一步。调用方的回调不许抛。 */
+export interface StudioWorkflowSnapshotObserver {
+  /** 清单读完、登记名查完之后、读任何片之前,调一次。 */
+  begin?(manifest: StudioWorkflowShardManifest): void;
+  /** 每个登记片首读且过了别名、信封检查之后调一次,按清单顺序。file 带全文;采样自己不留它。 */
+  shard?(file: StudioWorkflowSnapshotFile, state: Record<string, unknown>): void;
+}
+
 function sameFile(left: fs.Stats, right: fs.Stats): boolean {
   return left.dev === right.dev && left.ino === right.ino && left.size === right.size &&
     left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs;
 }
 
-function readSnapshotFile(root: string, name: string) {
+/** 读保护的每一步都在这里,只交回身份与字节;系统调用的种类、次序、次数与分拆之前相同。 */
+function readSnapshotBytes(root: string, name: string): { identity: string; bytes: Buffer } {
   const filePath = path.join(root, name);
   if (fs.realpathSync(filePath) !== filePath) {
     throw new Error(`Snapshot requires a canonical file path: ${name}`);
@@ -54,19 +79,38 @@ function readSnapshotFile(root: string, name: string) {
   } finally {
     fs.closeSync(descriptor);
   }
+  return { identity: `${before.dev}:${before.ino}`, bytes };
+}
+
+function readSnapshotFile(root: string, name: string) {
+  const read = readSnapshotBytes(root, name);
+  return { identity: read.identity, file: snapshotText(name, read.bytes) };
+}
+
+/** 解码、严格 UTF-8 回编校验、sha256。 */
+function snapshotText(name: string, bytes: Buffer): StudioWorkflowSnapshotFile {
   const raw = bytes.toString("utf8");
   if (!Buffer.from(raw, "utf8").equals(bytes)) {
     throw new Error(`Invalid UTF-8 in snapshot file: ${name}`);
   }
-  return {
-    identity: `${before.dev}:${before.ino}`,
-    file: Object.freeze({ name, raw,
-      sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
-      byteLength: bytes.length }),
-  };
+  return Object.freeze({ name, raw,
+    sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
+    byteLength: bytes.length });
 }
 
-function validateShardEnvelope(file: StudioWorkflowSnapshotFile, version: number): void {
+function snapshotDigest(name: string, bytes: Buffer): StudioWorkflowSnapshotDigest {
+  return Object.freeze({ name,
+    sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
+    byteLength: bytes.length });
+}
+
+/** 已验过的片的摘要:sha256 就是 snapshotText 对读到的字节算的那个;不带全文。 */
+function digestOf(file: StudioWorkflowSnapshotFile): StudioWorkflowSnapshotDigest {
+  return Object.freeze({ name: file.name, sha256: file.sha256, byteLength: file.byteLength });
+}
+
+/** 检查与报错文案与改成返回值之前一字不差,只是把解析出来的 state 交回去。 */
+function parseShardEnvelope(file: StudioWorkflowSnapshotFile, version: number): Record<string, unknown> {
   let envelope: unknown;
   try {
     envelope = JSON.parse(file.raw);
@@ -78,21 +122,26 @@ function validateShardEnvelope(file: StudioWorkflowSnapshotFile, version: number
       Array.isArray(envelope.state) || !("version" in envelope) || envelope.version !== version) {
     throw new Error(`Invalid studio-workflow shard envelope or version: ${file.name}`);
   }
+  return envelope.state as Record<string, unknown>;
 }
 
+/** 采样留什么(三种留法的说明在 sampleStudioWorkflowStore 上)。 */
+type Keep = "text" | "digest" | "bytes";
+/** 采样里每个读过首遍的文件:identity 给复核遍比;全文留法下另有 file(复核遍重读全文比原文),否则只有摘要。 */
+interface SampledFile { readonly identity: string; readonly digest: StudioWorkflowSnapshotDigest; readonly file?: StudioWorkflowSnapshotFile }
+
 /**
- * Read every registered shard without resolving/migrating project paths or writing.
- * The caller owns project-root authorization. This evidence is not a lock, backup,
- * atomic snapshot, full media closure, or permission to import a chapter.
- * A selection reads only the manifest and the selected registered shards. Registration
- * checks still cover every manifest entry, but an unselected shard is neither read nor
- * alias-checked: such a capture is evidence about the manifest and the selected shards
- * only, never about the rest of the store.
+ * 一份采样循环,三种留法;读保护的每一步只写一遍,三种留法都走它,清单在三种留法下都读全文。
+ * `text` 留全文(按章 raw 读与既有测试用,行为与分拆之前的 captureStudioWorkflowSnapshot 相同);
+ * `digest` 留摘要、首读做全部检查(读窗口第一份采样);`bytes` 只读字节算 sha256、不解码不校信封(读窗口的重采)。
  */
-export function captureStudioWorkflowSnapshot(
+function sampleStudioWorkflowStore(shardDirectory: string, options: { selection?: StudioWorkflowSnapshotSelection; keep: "text" }): StudioWorkflowSnapshot;
+function sampleStudioWorkflowStore(shardDirectory: string, options: { keep: "digest" | "bytes"; observe?: StudioWorkflowSnapshotObserver }): StudioWorkflowWindowSnapshot;
+function sampleStudioWorkflowStore(
   shardDirectory: string,
-  selection?: StudioWorkflowSnapshotSelection,
-): StudioWorkflowSnapshot {
+  options: { selection?: StudioWorkflowSnapshotSelection; keep: Keep; observe?: StudioWorkflowSnapshotObserver },
+): StudioWorkflowSnapshot | StudioWorkflowWindowSnapshot {
+  const { selection, keep, observe } = options;
   if (!path.isAbsolute(shardDirectory) || path.resolve(shardDirectory) !== shardDirectory) {
     throw new Error("Snapshot requires a canonical absolute directory");
   }
@@ -124,20 +173,41 @@ export function captureStudioWorkflowSnapshot(
       if (!names.has(name)) throw new Error(`Snapshot selection is not registered: ${String(name)}`);
     }
   }
+  observe?.begin?.(parsed);
   const identities = new Set([manifestRead.identity]);
-  const shardReads = parsed.shards
+  const shardReads: SampledFile[] = parsed.shards
     .filter((name) => !selected || selected.has(name))
     .map((name) => {
-      const read = readSnapshotFile(root, name);
+      const read = readSnapshotBytes(root, name);
+      if (keep === "bytes") {
+        // 字节的 sha256 之后要与第一份已验过的采样比对;别名检查照做。
+        if (identities.has(read.identity)) throw new Error(`Snapshot registration alias: ${name}`);
+        identities.add(read.identity);
+        return { identity: read.identity, digest: snapshotDigest(name, read.bytes) };
+      }
+      // 与留全文时同一个次序:解码、回编校验、sha256,然后比身份、校信封。
+      const file = snapshotText(name, read.bytes);
       if (identities.has(read.identity)) throw new Error(`Snapshot registration alias: ${name}`);
       identities.add(read.identity);
-      validateShardEnvelope(read.file, parsed.version);
-      return read;
+      const state = parseShardEnvelope(file, parsed.version);
+      if (keep === "digest") observe?.shard?.(file, state);
+      return keep === "text" ? { identity: read.identity, digest: file, file }
+        : { identity: read.identity, digest: digestOf(file) };
     });
-  for (const before of [manifestRead, ...shardReads]) {
-    const after = readSnapshotFile(root, before.file.name);
-    if (after.identity !== before.identity || after.file.raw !== before.file.raw) {
-      throw new Error(`Snapshot file changed during capture: ${before.file.name}`);
+  // 复核遍仍在全部首读之后:这是「全部片在同一个时刻是这批字节」的依据。留全文的重读全文比原文;
+  // 只留摘要的只读字节,比身份、sha256、字节数(字节是 sha256 与首读相同的那一批)。清单在三种留法下都比原文。
+  const stableAcrossReread = (before: SampledFile): boolean => {
+    if (before.file) {
+      const after = readSnapshotFile(root, before.digest.name);
+      return after.identity === before.identity && after.file.raw === before.file.raw;
+    }
+    const after = readSnapshotBytes(root, before.digest.name);
+    return after.identity === before.identity && after.bytes.length === before.digest.byteLength &&
+      crypto.createHash("sha256").update(after.bytes).digest("hex") === before.digest.sha256;
+  };
+  for (const before of [{ identity: manifestRead.identity, digest: manifest, file: manifest }, ...shardReads]) {
+    if (!stableAcrossReread(before)) {
+      throw new Error(`Snapshot file changed during capture: ${before.digest.name}`);
     }
   }
   // Bound the shard reread window with another manifest read. This is sampling,
@@ -146,13 +216,27 @@ export function captureStudioWorkflowSnapshot(
   if (finalManifest.identity !== manifestRead.identity || finalManifest.file.raw !== manifest.raw) {
     throw new Error("Snapshot manifest changed during capture");
   }
-  return Object.freeze({
-    shardDirectory: root,
-    version: parsed.version,
-    consistency: "sampled-byte-stable",
-    manifest,
-    shards: Object.freeze(shardReads.map((read) => read.file)),
-  });
+  return keep === "text"
+    ? Object.freeze({ shardDirectory: root, version: parsed.version, consistency: "sampled-byte-stable" as const, manifest,
+        shards: Object.freeze(shardReads.map((read) => read.file!)) })
+    : Object.freeze({ shardDirectory: root, version: parsed.version, consistency: "sampled-byte-stable" as const, manifest,
+        shards: Object.freeze(shardReads.map((read) => read.digest)) });
+}
+
+/**
+ * Read every registered shard without resolving/migrating project paths or writing.
+ * The caller owns project-root authorization. This evidence is not a lock, backup,
+ * atomic snapshot, full media closure, or permission to import a chapter.
+ * A selection reads only the manifest and the selected registered shards. Registration
+ * checks still cover every manifest entry, but an unselected shard is neither read nor
+ * alias-checked: such a capture is evidence about the manifest and the selected shards
+ * only, never about the rest of the store.
+ */
+export function captureStudioWorkflowSnapshot(
+  shardDirectory: string,
+  selection?: StudioWorkflowSnapshotSelection,
+): StudioWorkflowSnapshot {
+  return sampleStudioWorkflowStore(shardDirectory, { selection, keep: "text" });
 }
 
 function sameSnapshotFile(left: StudioWorkflowSnapshotFile, right: StudioWorkflowSnapshotFile): boolean {
@@ -175,4 +259,55 @@ export function assertStudioWorkflowSnapshotCurrent(baseline: StudioWorkflowSnap
     }
   }
   return current;
+}
+
+export function sameStudioWorkflowSnapshotDigest(
+  left: StudioWorkflowSnapshotDigest | undefined,
+  right: StudioWorkflowSnapshotDigest | undefined,
+): boolean {
+  return left !== undefined && right !== undefined && left.name === right.name && left.sha256 === right.sha256 &&
+    left.byteLength === right.byteLength;
+}
+
+/** 读窗口用的第一份采样:每片首读做全部检查,复核读只读字节。 */
+export function captureStudioWorkflowWindowSnapshot(
+  shardDirectory: string,
+  observer?: StudioWorkflowSnapshotObserver,
+): StudioWorkflowWindowSnapshot {
+  return sampleStudioWorkflowStore(shardDirectory, { keep: "digest", observe: observer });
+}
+
+/**
+ * 读窗口用的重采:每片两遍都只读字节;回来与 baseline 逐项比对(consistency、version、清单四样、片数、逐片摘要),
+ * 一项不同就抛 `Registered studio-workflow snapshot changed since baseline`。与 assertStudioWorkflowSnapshotCurrent 逐项对应。
+ * Recompare all registered bytes. A future writer must still hold its own lock/CAS gate.
+ * 清单那四样一样都不能省:两份采样之间清单被原地改写(同 inode、登记名不变)时,身份重探与布局签名都拦不住,拦它的只有清单原文。
+ */
+export function assertStudioWorkflowWindowSnapshotCurrent(baseline: StudioWorkflowWindowSnapshot): StudioWorkflowWindowSnapshot {
+  const current = sampleStudioWorkflowStore(baseline.shardDirectory, { keep: "bytes" });
+  if (baseline.consistency !== current.consistency || baseline.version !== current.version ||
+      !sameSnapshotFile(baseline.manifest, current.manifest) ||
+      baseline.shards.length !== current.shards.length) {
+    throw new Error("Registered studio-workflow snapshot changed since baseline");
+  }
+  for (let index = 0; index < current.shards.length; index += 1) {
+    const expected = baseline.shards[index];
+    if (!expected || !sameStudioWorkflowSnapshotDigest(expected, current.shards[index])) {
+      throw new Error("Registered studio-workflow snapshot changed since baseline");
+    }
+  }
+  return current;
+}
+
+/**
+ * 一个已采样登记片的全文:同一步串的读保护再读一遍,sha256 与字节数必须等于摘要,否则抛;过了再解码、过严格 UTF-8 回编。
+ * 读窗口不再把登记片的全文留在堆里,保存日志的前镜像与生成规划要全文时从这里按摘要取。
+ */
+export function readStudioWorkflowWindowShardText(baseline: StudioWorkflowWindowSnapshot, file: StudioWorkflowSnapshotDigest): string {
+  const read = readSnapshotBytes(baseline.shardDirectory, file.name);
+  if (read.bytes.length !== file.byteLength ||
+      crypto.createHash("sha256").update(read.bytes).digest("hex") !== file.sha256) {
+    throw new Error(`Registered studio-workflow shard changed since baseline: ${file.name}`);
+  }
+  return snapshotText(file.name, read.bytes).raw;
 }

@@ -4,6 +4,7 @@ import path from "node:path";
 import { isSafeShardFileName, parseStudioWorkflowShardManifest } from "../../lib/storage/studio-workflow-shards";
 import { normalizeStoredJson } from "./pretty-json";
 import { captureStudioWorkflowReadLayout, probeStudioWorkflowReadPath, type StudioWorkflowWindowCapture } from "./studio-workflow-read-window";
+import { readStudioWorkflowWindowShardText } from "./studio-workflow-store-snapshot";
 
 const JOURNAL = ".studio-workflow-save-journal.json";
 const BUNDLES = ".studio-workflow-save-bundles";
@@ -280,8 +281,9 @@ export function prepareStudioWorkflowSaveBundle(
   const snapshot = capture.snapshot;
   const manifest = parseStudioWorkflowShardManifest(manifestRaw);
   if (!manifest) throw new Error("Invalid durable workflow after manifest");
+  // 读窗口的捕获不再带登记片的全文:前镜像每片的全文按摘要从盘上重读,对不上摘要就抛;身份仍取采样时记下的那一个。
   const before: Image = { manifest: fileImage("manifest.json", snapshot.manifest.raw, capture.registeredIdentities[0]),
-    shards: snapshot.shards.map((file, index) => fileImage(file.name, file.raw, capture.registeredIdentities[index + 1])) };
+    shards: snapshot.shards.map((file, index) => fileImage(file.name, readStudioWorkflowWindowShardText(snapshot, file), capture.registeredIdentities[index + 1])) };
   const retained = new Map(before.shards.map((file) => [file.name, file]));
   // Preflight all planned collisions, even if a planner accidentally omits one from registration.
   const planned = new Map<string, FileImage>();

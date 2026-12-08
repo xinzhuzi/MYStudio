@@ -331,11 +331,13 @@ describe("window capture with remembered directory listings", { timeout: 15_000 
     const { fingerprint, ...stable } = capture.response;
     expect(crypto.createHash("sha256").update(JSON.stringify(stable)).digest("hex"))
       .toBe("75c9a20b770de4a116d98c87adb9bed91eab9aca81ad5d6b97e973a14c4a248c");
-    // The fingerprint stays sha256 of exactly these bytes: project, kind, every registered name with its
-    // raw content in manifest order, canonical.
+    // The fingerprint is sha256 of exactly these bytes: project, kind, every registered name with its byte
+    // length and sha256 in manifest order, canonical. (1208 读窗口不再把登记片的全文留在堆里:指纹改为对各片的
+    // 名、字节数、sha256 再哈希,值与改前的算法无关;「指纹绑定全部登记字节」的意图由「binds the fingerprint to
+    // all registered bytes」一例继续。)
     const registered = [capture.snapshot!.manifest, ...capture.snapshot!.shards];
     expect(fingerprint).toBe(crypto.createHash("sha256").update(JSON.stringify([
-      capture.project, capture.response.kind, registered.map((file) => [file.name, file.raw]), capture.response.canonical,
+      capture.project, capture.response.kind, registered.map((file) => [file.name, file.byteLength, file.sha256]), capture.response.canonical,
     ])).digest("hex"));
     // Registered identities: the manifest and every shard, in manifest order, each its own lstat identity.
     expect(capture.registeredIdentities).toEqual(registered.map((file) => {

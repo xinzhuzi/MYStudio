@@ -24,6 +24,7 @@ import {
 import type { createStudioWorkflowProjectGate, StudioWorkflowSessionOwner } from "./studio-workflow-project-gate";
 
 import { matchesStudioWorkflowSaveImage, prepareStudioWorkflowSaveBundle, publishStudioWorkflowSaveBundle, type StudioWorkflowSaveBundle } from "./studio-workflow-save-journal";
+import { sameStudioWorkflowSnapshotDigest } from "./studio-workflow-store-snapshot";
 
 type Capture = StudioWorkflowWindowCapture;
 type Gate = ReturnType<typeof createStudioWorkflowProjectGate>;
@@ -102,7 +103,7 @@ function sameImage(left: Capture, right: Capture): boolean {
   if (imageKey(left) !== imageKey(right) || !left.snapshot || !right.snapshot) return false;
   return left.snapshot.manifest.raw === right.snapshot.manifest.raw &&
     left.snapshot.shards.length === right.snapshot.shards.length &&
-    left.snapshot.shards.every((file, index) => file.name === right.snapshot!.shards[index].name && file.raw === right.snapshot!.shards[index].raw);
+    left.snapshot.shards.every((file, index) => sameStudioWorkflowSnapshotDigest(file, right.snapshot!.shards[index]));
 }
 
 function ownSet(target: Record<string, unknown>, key: string, value: unknown): void {

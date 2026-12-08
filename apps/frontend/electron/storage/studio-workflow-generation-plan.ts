@@ -10,6 +10,7 @@ import type { ScriptPlan } from "../../types/studio-production-script-structure"
 import type { StoryboardAssetBinding } from "../../types/studio-storyboard-types";
 import { parseShotSemantics, type StoryboardTableRow } from "../../lib/studio/storyboard-table";
 import type { StudioWorkflowWindowCapture } from "./studio-workflow-read-window";
+import { readStudioWorkflowWindowShardText } from "./studio-workflow-store-snapshot";
 import type { GenerationCatalog } from "./studio-workflow-generation-catalog";
 
 type RecordValue = Record<string, unknown>;
@@ -99,7 +100,9 @@ function decode(capture: StudioWorkflowWindowCapture): Decoded {
   const rows = new Map<string, Row[]>(); const present = new Set<string>(); const seenScalars = new Set<string>();
   const shapes = new Map<string, boolean>();
   const shards = snapshot.shards.map((file, shard) => {
-    const root = parseGenerationJson(file.raw, file.name);
+    // 读窗口的捕获不再带登记片的全文:每片按摘要从盘上重读一遍(sha256 与字节数对不上就抛),解析、条目、合并都用这一份。
+    const raw = readStudioWorkflowWindowShardText(snapshot, file);
+    const root = parseGenerationJson(raw, file.name);
     const envelope = object(root.value, file.name);
     const state = root.properties?.get("state"); object(state?.value, `${file.name}.state`);
     if (!state?.properties || envelope.version !== snapshot.version) fail(file.name, "invalid envelope/version");
@@ -111,7 +114,7 @@ function decode(capture: StudioWorkflowWindowCapture): Decoded {
       if (!(arrays as readonly string[]).includes(domain) && isArray) fail(`$.${domain}`, "unsupported array domain");
       if (isArray) {
         const entries = rows.get(domain) ?? [];
-        for (const item of token.items!) entries.push({ value: object(item.value, `$.${domain}[${entries.length}]`), at: `$.${domain}[${entries.length}]`, token: item, raw: file.raw, shard, domain });
+        for (const item of token.items!) entries.push({ value: object(item.value, `$.${domain}[${entries.length}]`), at: `$.${domain}[${entries.length}]`, token: item, raw, shard, domain });
         rows.set(domain, entries);
       } else {
         if (seenScalars.has(domain)) fail(`$.${domain}`, "duplicate scalar domain across shards");
@@ -119,9 +122,9 @@ function decode(capture: StudioWorkflowWindowCapture): Decoded {
         if (!(scalars as readonly string[]).includes(domain) && token.value !== null && typeof token.value === "object") fail(`$.${domain}`, "unsupported structured domain");
       }
     }
-    return { raw: file.raw, name: file.name, root, state };
+    return { raw, name: file.name, root, state };
   });
-  const state = mergeStudioWorkflowShards(snapshot.shards.map((f) => f.raw)).state;
+  const state = mergeStudioWorkflowShards(shards.map((entry) => entry.raw)).state;
   for (const domain of arrays) if (!present.has(domain)) rows.set(domain, []);
   return { state, rows, shards, present };
 }

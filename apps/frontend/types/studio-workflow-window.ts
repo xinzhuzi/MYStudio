@@ -22,7 +22,10 @@ export interface StudioWorkflowWindowReadResponse {
   activeChapterId: string | null;
   previousAgentWorkData: unknown[];
   canonical: StudioWorkflowCanonicalRead | null;
-  /** SHA-256 of the complete sampled registered bytes and canonical read. */
+  /**
+   * SHA-256 of the project, the kind, every registered file's name, byte length and sha256 (the manifest
+   * included), and the canonical read. The window capture keeps no registered shard text in the heap.
+   */
   fingerprint: string;
   /** Opaque main-owned source capability; only admitted SHARDED reads provide it. */
   sourceToken?: string;
