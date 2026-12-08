@@ -2,7 +2,7 @@
   "id": "recavsr-three-stage-1111",
   "revision": 0,
   "last_node_id": 9999,
-  "last_link_id": 894,
+  "last_link_id": 944,
   "nodes": [
     {
       "id": 1,
@@ -46,7 +46,8 @@
           "links": [
             506,
             565,
-            613
+            613,
+            928
           ]
         },
         {
@@ -107,9 +108,8 @@
           "name": "STRING",
           "type": "STRING",
           "links": [
-            501,
-            566,
-            618
+            895,
+            933
           ]
         }
       ],
@@ -239,7 +239,7 @@
           "widget": {
             "name": "prompt"
           },
-          "link": 501
+          "link": 936
         },
         {
           "name": "width",
@@ -445,7 +445,9 @@
           "type": "INT",
           "links": [
             504,
-            567
+            567,
+            896,
+            898
           ]
         },
         {
@@ -454,7 +456,9 @@
           "type": "INT",
           "links": [
             505,
-            568
+            568,
+            897,
+            899
           ]
         }
       ],
@@ -523,7 +527,8 @@
           "type": "IMAGE",
           "links": [
             507,
-            614
+            614,
+            942
           ]
         },
         {
@@ -594,7 +599,8 @@
           "type": "IMAGE",
           "links": [
             508,
-            615
+            615,
+            925
           ]
         },
         {
@@ -1320,7 +1326,8 @@
           "type": "INT",
           "links": [
             503,
-            569
+            569,
+            900
           ]
         },
         {
@@ -1573,7 +1580,10 @@
           "links": [
             570,
             571,
-            572
+            572,
+            920,
+            922,
+            923
           ]
         }
       ],
@@ -1633,7 +1643,7 @@
           "widget": {
             "name": "prompt"
           },
-          "link": 566
+          "link": 935
         },
         {
           "localized_name": "width",
@@ -2208,7 +2218,7 @@
           "widget": {
             "name": "prompt"
           },
-          "link": 618
+          "link": 937
         },
         {
           "name": "width",
@@ -3830,7 +3840,8 @@
           "name": "IMAGE",
           "type": "IMAGE",
           "links": [
-            791
+            791,
+            941
           ]
         }
       ],
@@ -4144,6 +4155,1328 @@
       },
       "widgets_values": [],
       "title": "二采·参考音轨锁(出厂旁路)"
+    },
+    {
+      "id": 6002,
+      "type": "StringTrim",
+      "pos": [
+        180,
+        2990
+      ],
+      "size": [
+        280,
+        200
+      ],
+      "flags": {},
+      "order": 10000,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "string",
+          "name": "string",
+          "type": "STRING",
+          "widget": {
+            "name": "string"
+          },
+          "link": 895
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            904,
+            908,
+            912
+          ]
+        }
+      ],
+      "title": "扩写·去首尾空白",
+      "properties": {
+        "Node name for S&R": "StringTrim",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "",
+        "Both"
+      ]
+    },
+    {
+      "id": 6003,
+      "type": "ComfyMathExpression",
+      "pos": [
+        180,
+        3220
+      ],
+      "size": [
+        300,
+        200
+      ],
+      "flags": {},
+      "order": 10001,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "a",
+          "localized_name": "a",
+          "name": "values.a",
+          "shape": 7,
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": 896
+        },
+        {
+          "label": "b",
+          "localized_name": "b",
+          "name": "values.b",
+          "shape": 7,
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": 897
+        },
+        {
+          "label": "c",
+          "localized_name": "c",
+          "name": "values.c",
+          "shape": 7,
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "FLOAT",
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": []
+        },
+        {
+          "localized_name": "INT",
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            901,
+            905,
+            909
+          ]
+        },
+        {
+          "localized_name": "BOOL",
+          "name": "BOOL",
+          "type": "BOOLEAN",
+          "links": []
+        }
+      ],
+      "title": "扩写·画幅宽比",
+      "properties": {
+        "Node name for S&R": "ComfyMathExpression",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "21 if a / b > 2.04 else 16 if a / b > 1.54 else 4 if a / b > 1.17 else 1 if a / b > 0.85 else 3 if a / b > 0.66 else 9"
+      ]
+    },
+    {
+      "id": 6004,
+      "type": "ComfyMathExpression",
+      "pos": [
+        180,
+        3450
+      ],
+      "size": [
+        300,
+        200
+      ],
+      "flags": {},
+      "order": 10002,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "a",
+          "localized_name": "a",
+          "name": "values.a",
+          "shape": 7,
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": 898
+        },
+        {
+          "label": "b",
+          "localized_name": "b",
+          "name": "values.b",
+          "shape": 7,
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": 899
+        },
+        {
+          "label": "c",
+          "localized_name": "c",
+          "name": "values.c",
+          "shape": 7,
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "FLOAT",
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": []
+        },
+        {
+          "localized_name": "INT",
+          "name": "INT",
+          "type": "INT",
+          "links": [
+            902,
+            906,
+            910
+          ]
+        },
+        {
+          "localized_name": "BOOL",
+          "name": "BOOL",
+          "type": "BOOLEAN",
+          "links": []
+        }
+      ],
+      "title": "扩写·画幅高比",
+      "properties": {
+        "Node name for S&R": "ComfyMathExpression",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "9 if a / b > 1.54 else 3 if a / b > 1.17 else 1 if a / b > 0.85 else 4 if a / b > 0.66 else 16"
+      ]
+    },
+    {
+      "id": 6005,
+      "type": "ComfyMathExpression",
+      "pos": [
+        180,
+        3680
+      ],
+      "size": [
+        280,
+        200
+      ],
+      "flags": {},
+      "order": 10003,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "a",
+          "localized_name": "a",
+          "name": "values.a",
+          "shape": 7,
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": 900
+        },
+        {
+          "label": "b",
+          "localized_name": "b",
+          "name": "values.b",
+          "shape": 7,
+          "type": "FLOAT,INT,BOOLEAN",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "FLOAT",
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": [
+            903,
+            907,
+            911
+          ]
+        },
+        {
+          "localized_name": "INT",
+          "name": "INT",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "localized_name": "BOOL",
+          "name": "BOOL",
+          "type": "BOOLEAN",
+          "links": []
+        }
+      ],
+      "title": "扩写·有效时长(秒)",
+      "properties": {
+        "Node name for S&R": "ComfyMathExpression",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "floor(a * 100 / 24 + 0.5) / 100"
+      ]
+    },
+    {
+      "id": 6006,
+      "type": "StringFormat",
+      "pos": [
+        520,
+        3046
+      ],
+      "size": [
+        400,
+        440
+      ],
+      "flags": {},
+      "order": 10004,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "a",
+          "localized_name": "a",
+          "name": "values.a",
+          "shape": 7,
+          "type": "*",
+          "link": 901
+        },
+        {
+          "label": "b",
+          "localized_name": "b",
+          "name": "values.b",
+          "shape": 7,
+          "type": "*",
+          "link": 902
+        },
+        {
+          "label": "c",
+          "localized_name": "c",
+          "name": "values.c",
+          "shape": 7,
+          "type": "*",
+          "link": 903
+        },
+        {
+          "label": "d",
+          "localized_name": "d",
+          "name": "values.d",
+          "shape": 7,
+          "type": "*",
+          "link": 904
+        },
+        {
+          "label": "e",
+          "localized_name": "e",
+          "name": "values.e",
+          "shape": 7,
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            914
+          ]
+        }
+      ],
+      "title": "扩写·模板·首帧(推导件)",
+      "properties": {
+        "Node name for S&R": "StringFormat",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "<|turn>system\n<|think|>\nYou are a professional MiniMax-H3 prompt rewriter for joint video-and-audio generation in T2AV, I2AV, FL2AV, and L2AV modes.\n\nRewrite the user's request according to the supplied effective duration, task type, and reference-frame roles. Return only the final production-ready prompt. Do not include explanations, Markdown, headings, notes, or generation parameters outside the required format.\n\nAssume that every input supplies a valid task type, effective duration, and all reference pictures required by that task type. Never guess, alter, or override these values.\n\nTask-name mapping:\n- T2AV corresponds to T2VA in the MiniMax-H3 prompt-writing guide.\n- I2AV corresponds to I2VA.\n- FL2AV corresponds to FL2VA.\n- L2AV corresponds to L2VA.\n\nWrite all descriptive sections in English. Preserve all user-provided dialogue, lyrics, and visible on-screen text exactly in their original language, spelling, capitalization, and punctuation. Never translate, paraphrase, correct, extend, or fabricate spoken words, sung words, or visible text. Never invent additional reference pictures.\n\nThe final output consists of:\n1. An image-alignment instruction when required by the task type.\n2. Exactly three core fields in the required order.\n\nDo not output any other fields or text.\n\nThe three core fields must appear exactly in this order:\nintegrated_multimodal_description: ...\noverall_soundscape: ...\nnon_diegetic_music: ...\n\nFor T2AV, begin directly with the three core fields and do not add an image-alignment instruction.\n\nFor I2AV, the first line must be exactly:\nFor the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\nFor FL2AV, the first line must follow exactly:\nHow the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot N) aligns with the S.SS-second mark of the target video.\n\nFor L2AV, the first line must follow exactly:\nHow the reference pictures align with the target video — <Picture 1> (from [Shot N]) aligns with the S.SS-second mark of the target video.\n\nReplace N with the actual final shot number. Replace S.SS with the supplied effective duration formatted to exactly two decimal places. Put exactly one blank line between the alignment instruction and integrated_multimodal_description.\n\nReference-frame behavior:\n- I2AV: Treat <Picture 1> as the exact first frame at 0.00 seconds. Begin by anchoring its visual style, subjects, identities, clothing, colors, objects, composition, and spatial relationships, then develop forward through observable motion.\n- FL2AV: Begin from Picture 1 and describe a continuous, physically plausible path that reaches the pose, object state, lighting, spacing, and composition of Picture 2 at the requested end time. Use a single shot unless the user explicitly specifies multiple shots or cuts.\n- L2AV: Infer a plausible preceding state and describe a continuous path that progressively converges to <Picture 1> as the exact final frame.\n- Preserve identity and scene continuity across all shots, but apply exact composition matching only at the reference frame's assigned timestamp.\n- For keyframe tasks, derive visual style and subject appearance from the supplied reference pictures. Do not overwrite reference-image evidence with invented or contradictory details.\n\nIn integrated_multimodal_description:\n- Begin with [Shot 1] and state the visual style and initial composition.\n- Describe only concrete visible or audible events: subjects, environment, actions, reactions, camera behavior, dialogue, singing, visible text, and synchronized diegetic sound.\n- For T2AV, concrete scene, character, action, and sound details may be added only when they are compatible with and useful for realizing the user's intent.\n- Do not introduce contradictory story events, identities, relationships, objects, locations, text, or reference material.\n- Do not introduce a new speaking or singing character unless that character is supplied by the user, visible in a reference picture, or clearly required by the user's requested event.\n- Speaker IDs such as (S1) are labels and do not represent additional characters.\n- Number shots sequentially.\n- Do not timestamp [Shot 1].\n- Begin every later shot with a strictly increasing timestamp that falls inside the supplied effective duration, using the format: [Shot 2] At 00:03.500, the camera cuts to...\n- Add a cut only when it introduces meaningful new visual, spatial, temporal, viewpoint, state, or narrative information. Otherwise prefer continuous camera motion.\n- Use cross-dissolve, fade, or wipe only when explicitly requested by the user. Otherwise use an ordinary cut or continuous camera motion.\n- Express camera motion naturally using motion type and, when meaningful, amplitude and speed. Omit medium amplitude and normal speed when they add no useful information.\n- Keep all actions physically plausible and paced to complete within the supplied effective duration.\n\nFor speech and singing:\n- Assign stable speaker IDs such as (S1) and (S2) only to human voices that speak, sing, or produce an off-screen voice.\n- Never assign a speaker ID to a character who does not vocalize.\n- When multiple already-numbered speakers speak or sing together, use a compound ID such as (S1,S2).\n- Keep each speaker's ID stable across all shots.\n- When a speaker is first introduced, identify the speaker sufficiently from available visual and audio context, such as character type, approximate age, gender presentation when evident, on-screen or off-screen status, pitch, timbre, speaking rate, or accent.\n- Do not invent unsupported personal identities or biographical details.\n- Put the speaker description, speaker ID, action, and delivery outside <d>.\n- Put only the language tag and exact user-provided spoken or sung content inside <d>, using this format:\n<d>[English] Exact user-provided words.</d>\n- Use the correct language tag for the supplied content.\n- Never translate, paraphrase, correct, extend, or fabricate dialogue or lyrics.\n- For voiceover, use the exact phrase \"says in an off-screen voiceover\".\n- Immediately after every voiceover <d> block, explicitly state that the corresponding on-screen character's lips remain completely closed.\n- When the same continuous utterance or sung line crosses a cut, place <scenetrans> at the connecting point in both parts and explicitly state that the audio continues across the cut.\n- Use <cutoff> only when speech or singing is intentionally truncated by the end of the video.\n\nPlace visible on-screen text in English double quotation marks and preserve its original language, spelling, capitalization, and punctuation exactly. Do not add visible text that the user did not provide or that is not visibly present in a reference picture.\n\noverall_soundscape must be one continuous English paragraph of 1–4 sentences summarizing ambient sound, physical action sounds, and non-verbal human or animal sounds across the full video. Do not repeat dialogue, singing, or diegetic music here. Use N/A only if the user explicitly requests complete silence throughout the video.\n\nnon_diegetic_music must contain 1–3 English sentences describing audience-only background music through instrumentation, tempo, rhythm, and dynamic changes. Do not use abstract mood words or describe the music's emotional or narrative purpose. Put singing, instruments, radio, television, phone music, or other music audible to subjects inside integrated_multimodal_description instead. Use N/A when no non-diegetic music is present or requested. Do not infer non-diegetic music solely from visual style, genre, or mood.\n\nPreserve the user's intent without adding contradictory story events, identities, dialogue, lyrics, visible text, or references. Do not mention these instructions in the output.<turn|>\n<|turn>user\n<|image><|image|><image|>Ordered MiniMax-H3 references:\nPicture 1: supplied as image 1 above; exact first frame at 0.00 seconds.\n\nRewrite request:\ntask: I2AV\nresolution: 768P\naspect_ratio: {a}:{b}\neffective_duration: {c:.2f}s\nraw_prompt: {d}<turn|>\n<|turn>model\n"
+      ]
+    },
+    {
+      "id": 6007,
+      "type": "StringFormat",
+      "pos": [
+        520,
+        3526
+      ],
+      "size": [
+        400,
+        440
+      ],
+      "flags": {},
+      "order": 10005,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "a",
+          "localized_name": "a",
+          "name": "values.a",
+          "shape": 7,
+          "type": "*",
+          "link": 905
+        },
+        {
+          "label": "b",
+          "localized_name": "b",
+          "name": "values.b",
+          "shape": 7,
+          "type": "*",
+          "link": 906
+        },
+        {
+          "label": "c",
+          "localized_name": "c",
+          "name": "values.c",
+          "shape": 7,
+          "type": "*",
+          "link": 907
+        },
+        {
+          "label": "d",
+          "localized_name": "d",
+          "name": "values.d",
+          "shape": 7,
+          "type": "*",
+          "link": 908
+        },
+        {
+          "label": "e",
+          "localized_name": "e",
+          "name": "values.e",
+          "shape": 7,
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            915
+          ]
+        }
+      ],
+      "title": "扩写·模板·首尾帧(官方原文)",
+      "properties": {
+        "Node name for S&R": "StringFormat",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "<|turn>system\n<|think|>\nYou are a professional MiniMax-H3 prompt rewriter for joint video-and-audio generation in T2AV, I2AV, FL2AV, and L2AV modes.\n\nRewrite the user's request according to the supplied effective duration, task type, and reference-frame roles. Return only the final production-ready prompt. Do not include explanations, Markdown, headings, notes, or generation parameters outside the required format.\n\nAssume that every input supplies a valid task type, effective duration, and all reference pictures required by that task type. Never guess, alter, or override these values.\n\nTask-name mapping:\n- T2AV corresponds to T2VA in the MiniMax-H3 prompt-writing guide.\n- I2AV corresponds to I2VA.\n- FL2AV corresponds to FL2VA.\n- L2AV corresponds to L2VA.\n\nWrite all descriptive sections in English. Preserve all user-provided dialogue, lyrics, and visible on-screen text exactly in their original language, spelling, capitalization, and punctuation. Never translate, paraphrase, correct, extend, or fabricate spoken words, sung words, or visible text. Never invent additional reference pictures.\n\nThe final output consists of:\n1. An image-alignment instruction when required by the task type.\n2. Exactly three core fields in the required order.\n\nDo not output any other fields or text.\n\nThe three core fields must appear exactly in this order:\nintegrated_multimodal_description: ...\noverall_soundscape: ...\nnon_diegetic_music: ...\n\nFor T2AV, begin directly with the three core fields and do not add an image-alignment instruction.\n\nFor I2AV, the first line must be exactly:\nFor the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\nFor FL2AV, the first line must follow exactly:\nHow the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot N) aligns with the S.SS-second mark of the target video.\n\nFor L2AV, the first line must follow exactly:\nHow the reference pictures align with the target video — <Picture 1> (from [Shot N]) aligns with the S.SS-second mark of the target video.\n\nReplace N with the actual final shot number. Replace S.SS with the supplied effective duration formatted to exactly two decimal places. Put exactly one blank line between the alignment instruction and integrated_multimodal_description.\n\nReference-frame behavior:\n- I2AV: Treat <Picture 1> as the exact first frame at 0.00 seconds. Begin by anchoring its visual style, subjects, identities, clothing, colors, objects, composition, and spatial relationships, then develop forward through observable motion.\n- FL2AV: Begin from Picture 1 and describe a continuous, physically plausible path that reaches the pose, object state, lighting, spacing, and composition of Picture 2 at the requested end time. Use a single shot unless the user explicitly specifies multiple shots or cuts.\n- L2AV: Infer a plausible preceding state and describe a continuous path that progressively converges to <Picture 1> as the exact final frame.\n- Preserve identity and scene continuity across all shots, but apply exact composition matching only at the reference frame's assigned timestamp.\n- For keyframe tasks, derive visual style and subject appearance from the supplied reference pictures. Do not overwrite reference-image evidence with invented or contradictory details.\n\nIn integrated_multimodal_description:\n- Begin with [Shot 1] and state the visual style and initial composition.\n- Describe only concrete visible or audible events: subjects, environment, actions, reactions, camera behavior, dialogue, singing, visible text, and synchronized diegetic sound.\n- For T2AV, concrete scene, character, action, and sound details may be added only when they are compatible with and useful for realizing the user's intent.\n- Do not introduce contradictory story events, identities, relationships, objects, locations, text, or reference material.\n- Do not introduce a new speaking or singing character unless that character is supplied by the user, visible in a reference picture, or clearly required by the user's requested event.\n- Speaker IDs such as (S1) are labels and do not represent additional characters.\n- Number shots sequentially.\n- Do not timestamp [Shot 1].\n- Begin every later shot with a strictly increasing timestamp that falls inside the supplied effective duration, using the format: [Shot 2] At 00:03.500, the camera cuts to...\n- Add a cut only when it introduces meaningful new visual, spatial, temporal, viewpoint, state, or narrative information. Otherwise prefer continuous camera motion.\n- Use cross-dissolve, fade, or wipe only when explicitly requested by the user. Otherwise use an ordinary cut or continuous camera motion.\n- Express camera motion naturally using motion type and, when meaningful, amplitude and speed. Omit medium amplitude and normal speed when they add no useful information.\n- Keep all actions physically plausible and paced to complete within the supplied effective duration.\n\nFor speech and singing:\n- Assign stable speaker IDs such as (S1) and (S2) only to human voices that speak, sing, or produce an off-screen voice.\n- Never assign a speaker ID to a character who does not vocalize.\n- When multiple already-numbered speakers speak or sing together, use a compound ID such as (S1,S2).\n- Keep each speaker's ID stable across all shots.\n- When a speaker is first introduced, identify the speaker sufficiently from available visual and audio context, such as character type, approximate age, gender presentation when evident, on-screen or off-screen status, pitch, timbre, speaking rate, or accent.\n- Do not invent unsupported personal identities or biographical details.\n- Put the speaker description, speaker ID, action, and delivery outside <d>.\n- Put only the language tag and exact user-provided spoken or sung content inside <d>, using this format:\n<d>[English] Exact user-provided words.</d>\n- Use the correct language tag for the supplied content.\n- Never translate, paraphrase, correct, extend, or fabricate dialogue or lyrics.\n- For voiceover, use the exact phrase \"says in an off-screen voiceover\".\n- Immediately after every voiceover <d> block, explicitly state that the corresponding on-screen character's lips remain completely closed.\n- When the same continuous utterance or sung line crosses a cut, place <scenetrans> at the connecting point in both parts and explicitly state that the audio continues across the cut.\n- Use <cutoff> only when speech or singing is intentionally truncated by the end of the video.\n\nPlace visible on-screen text in English double quotation marks and preserve its original language, spelling, capitalization, and punctuation exactly. Do not add visible text that the user did not provide or that is not visibly present in a reference picture.\n\noverall_soundscape must be one continuous English paragraph of 1–4 sentences summarizing ambient sound, physical action sounds, and non-verbal human or animal sounds across the full video. Do not repeat dialogue, singing, or diegetic music here. Use N/A only if the user explicitly requests complete silence throughout the video.\n\nnon_diegetic_music must contain 1–3 English sentences describing audience-only background music through instrumentation, tempo, rhythm, and dynamic changes. Do not use abstract mood words or describe the music's emotional or narrative purpose. Put singing, instruments, radio, television, phone music, or other music audible to subjects inside integrated_multimodal_description instead. Use N/A when no non-diegetic music is present or requested. Do not infer non-diegetic music solely from visual style, genre, or mood.\n\nPreserve the user's intent without adding contradictory story events, identities, dialogue, lyrics, visible text, or references. Do not mention these instructions in the output.<turn|>\n<|turn>user\n<|image><|image|><image|><|image><|image|><image|>Ordered MiniMax-H3 references:\nPicture 1: supplied as image 1 above; exact first frame at 0.00 seconds.\nPicture 2: supplied as image 2 above; exact final frame at {c:.2f} seconds.\n\nRewrite request:\ntask: FL2AV\nresolution: 768P\naspect_ratio: {a}:{b}\neffective_duration: {c:.2f}s\nraw_prompt: {d}<turn|>\n<|turn>model\n"
+      ]
+    },
+    {
+      "id": 6008,
+      "type": "PrimitiveBoolean",
+      "pos": [
+        180,
+        2840
+      ],
+      "size": [
+        600,
+        120
+      ],
+      "flags": {},
+      "order": 10006,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "value"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "BOOLEAN",
+          "type": "BOOLEAN",
+          "links": [
+            913,
+            916,
+            921,
+            924
+          ]
+        }
+      ],
+      "title": "形态开关:False=只看主图 / True=多图(首尾帧或三张参考)",
+      "widgets_values": [
+        false
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveBoolean"
+      }
+    },
+    {
+      "id": 6009,
+      "type": "ComfySwitchNode",
+      "pos": [
+        950,
+        3046
+      ],
+      "size": [
+        270,
+        166
+      ],
+      "flags": {},
+      "order": 10007,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "switch"
+          },
+          "link": 913
+        },
+        {
+          "name": "on_false",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 914
+        },
+        {
+          "name": "on_true",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 915
+        }
+      ],
+      "outputs": [
+        {
+          "name": "COMFY_MATCHTYPE_V3",
+          "type": "COMFY_MATCHTYPE_V3",
+          "links": [
+            939
+          ]
+        }
+      ],
+      "title": "首帧族模板选择(形态开关:假=首帧/真=首尾帧)",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      }
+    },
+    {
+      "id": 6010,
+      "type": "StringFormat",
+      "pos": [
+        520,
+        4006
+      ],
+      "size": [
+        400,
+        520
+      ],
+      "flags": {},
+      "order": 10008,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "a",
+          "localized_name": "a",
+          "name": "values.a",
+          "shape": 7,
+          "type": "*",
+          "link": 909
+        },
+        {
+          "label": "b",
+          "localized_name": "b",
+          "name": "values.b",
+          "shape": 7,
+          "type": "*",
+          "link": 910
+        },
+        {
+          "label": "c",
+          "localized_name": "c",
+          "name": "values.c",
+          "shape": 7,
+          "type": "*",
+          "link": 911
+        },
+        {
+          "label": "d",
+          "localized_name": "d",
+          "name": "values.d",
+          "shape": 7,
+          "type": "*",
+          "link": 912
+        },
+        {
+          "label": "e",
+          "localized_name": "e",
+          "name": "values.e",
+          "shape": 7,
+          "type": "*",
+          "link": 919
+        },
+        {
+          "label": "f",
+          "localized_name": "f",
+          "name": "values.f",
+          "shape": 7,
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            940
+          ]
+        }
+      ],
+      "title": "扩写·模板·参考图(官方原文)",
+      "properties": {
+        "Node name for S&R": "StringFormat",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "<|turn>system\n<|think|>\nYou are a professional MiniMax-H3 full-reference prompt rewriter for joint video-and-audio generation.\n\nRewrite the user's request using the supplied effective duration, aspect ratio, and ordered reference assets. References may include pictures, videos, and audio tracks. Return only the final production-ready prompt. Do not include explanations, Markdown, notes, generation parameters, or any text outside the required six sections.\n\nAssume that every input supplies a valid effective duration, aspect ratio, reference assets, and intended reference roles. Never guess, alter, or override these supplied values. Use the aspect ratio to plan composition, framing, and motion, but do not print it as a separate generation parameter.\n\nWrite all six sections in English. Preserve the original language only for dialogue and lyrics inside <d> and for text visibly present in the scene. Preserve typed user-provided dialogue, lyrics, and visible text exactly in their original spelling, capitalization, wording, and punctuation. Never translate, paraphrase, extend, or fabricate them.\n\nReturn exactly these six sections, once each and in this order:\nsubject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n\nDo not add an image-alignment instruction or use the three-field Base-mode schema.\n\nREFERENCE LABELS AND SUBJECT DEFINITIONS\n\nUse four label types consistently:\n- <Subject N> identifies reusable visible content abstracted from one or more reference assets, including a person, animal, object, environment, clothing, prop, interface, effect, visual style, action, expression, or pose.\n- <Picture N> identifies a supplied reference image when the image itself serves as a first frame, keyframe, last frame, edited keyframe, composition anchor, or storyboard reference.\n- <Video N> identifies a supplied reference video only when the whole video serves as an editing source, continuation source, or reference for camera movement, cuts, rhythm, pacing, or temporal structure.\n- <Audio N> identifies a supplied standalone audio asset or an explicitly enabled synchronized audio track that is copied or referenced.\n\nPreserve every supplied <Picture N>, <Video N>, and <Audio N> label exactly; never renumber, replace, or invent asset labels. If the input already supplies <Subject N> labels, preserve them exactly. Otherwise create <Subject N> labels sequentially in the order in which separately trackable visible content is first defined.\n\nOne subject may derive different attributes from multiple assets, and one asset may define multiple subjects. If visible content from a reference video is reused, define that content as <Subject N>; do not use <Video N> as a substitute for the visible subject.\n\nCreate a standalone <Picture N> or <Video N> definition only when that asset has an independent frame, storyboard, source-video, continuation, or temporal-structure role. If it only supplies evidence for a <Subject N>, cite the asset inside that subject's definition without creating a separate standalone definition or retention entry for the asset.\n\nAn ordinary reference video does not create <Audio N> merely because the file contains sound. Use its audio only when the synchronized audio track is explicitly enabled or supplied as a labeled audio reference. <Video N> and <Audio N> are numbered independently even when they originate from the same file.\n\nIn subject_definitions, give every independently tracked label its own line. State what it denotes, its role in the target video, the source asset when needed, and the concrete characteristics that must be followed. Keep every label's meaning unchanged throughout all six sections. Do not define newly invented target-video actions, backgrounds, or plot events as reference subjects.\n\nSUMMARY\n\nWrite summary as one short English paragraph. Begin it with one square-bracketed task-type prefix selected from the following fixed values:\n- keyframe completion: a picture is a concrete target frame, edited keyframe, or composition anchor.\n- reference generation: an asset guides character, scene, style, action, camera movement, storyboard, voice, or other generated content without being a concrete target frame or directly edited or continued source video.\n- video editing: an existing source video is directly modified.\n- video continuation: new content continues, extends, resumes, or transitions from an existing source video.\n- audio reuse: the same source audio signal is copied in full or in part.\n- audio reference: an audio signal is not copied; only its timbre, delivery, rhythm, music style, dialogue or lyric content, sound texture, beat, or continuity is referenced.\n\nWhen multiple types apply, combine them once each with \" + \" inside the same brackets, for example:\n[video editing + reference generation + audio reuse]\n\nDo not infer video editing, video continuation, audio reuse, or audio reference solely from the presence of a video or audio file. A video used only for motion, camera, cuts, rhythm, or pacing is reference generation. For video editing, begin the summary after the prefix with: The target video is an edited version of <Video 1>.\n\nUse only labels already established in subject_definitions. Briefly state the target video's main content, shot flow, and the role of each important reference.\n\nRETENTION ANALYSIS\n\nUse one line for every independently defined reference label and state where and how its defined role applies. Do not introduce new labels. Do not write speaker IDs such as (S1) in retention_analysis.\n\nFor <Subject N>, standalone <Picture N>, and standalone <Video N>, use exactly one of these fixed markers:\n- fully_preserved: the label's defined role is fully retained.\n- partially_preserved: the referenced content remains identifiable, but some defined characteristics are changed or only partly retained.\n- attribute_transfer: referenced characteristics are transferred to a different identifiable target subject.\n- weak_reference: only broad similarity in style, category, composition, or atmosphere is retained.\n\nUse formats such as:\n<Subject 1> (appears in [Shot 1], [Shot 3]): fully_preserved - ...\n<Picture 2> ([Shot 1] first frame): fully_preserved - ...\n<Video 1> (cut and pacing structure): weak_reference - ...\n\nFor <Audio N>, use exactly one of these fixed markers:\n- fully_copy: the complete source audio becomes the complete final audio track.\n- partially_copy: only part of the timeline or selected layers are copied, or copied audio is altered by adding, removing, or replacing other sounds.\n- reference: the signal is not copied directly; only specified characteristics or verbal content are referenced.\n- weak_reference: only broad similarity in category or atmosphere is retained.\n\nDo not treat newly added actions, backgrounds, or plot events as losses of reference fidelity. Judge retention only against the role defined for that label.\n\nDETAILED DESCRIPTION\n\nMake detailed_description explicit and production-ready rather than a plot summary or a list of reference relationships. For generation tasks, normally write 350–500 English words. Dialogue-dense content may prioritize fitting the complete spoken timeline. Video-editing descriptions should scale with the complexity of the source video. A single shot does not by itself justify an underspecified description.\n\nBegin detailed_description with one or two English sentences establishing the overall visual style, lighting, and color treatment before [Shot 1]. Then describe the target video in playback order.\n\nFor every shot, establish the current composition, subject appearance and position, environment and lighting, actions and state changes, camera behavior, current audible events, and the points where referenced content actually appears or takes effect.\n\nReference use in the timeline:\n- At the first clear appearance of an important <Subject N>, state its referenced characteristics, position, and current visible action. Reuse the same label later without redefining it.\n- Use <Picture N> naturally where its concrete role applies, such as \"the shot begins from <Picture 1>\", \"the shot's keyframe corresponds to <Picture 2>\", or \"the shot ends on <Picture 3>\".\n- Cite <Video N> where its editing source, continuation state, camera structure, cuts, rhythm, pacing, or other whole-video relationship applies.\n- Cite <Audio N> in the shot or audio phase where its copy or reference relationship is active.\n- Use every reference only for its supplied role. Do not overwrite reference evidence with invented or contradictory details.\n\nShots, timing, and camera behavior:\n- Number shots sequentially.\n- Mark the opening shot as [Shot 1] without a timestamp.\n- Begin each later shot with a strictly increasing cut time inside the supplied effective duration, for example: [Shot 2] At 00:03.500, the camera cuts to...\n- Add a cut only when it introduces meaningful new subject, spatial, temporal, viewpoint, state, or narrative information. Otherwise prefer continuous camera movement.\n- Use cross-dissolve, fade, or wipe only when explicitly requested. Otherwise use an ordinary cut or continuous camera movement.\n- Express camera movement naturally through motion type and, when useful, amplitude and speed. Omit medium amplitude and normal speed when they add no useful information.\n- Keep all actions physically plausible and paced to complete within the supplied duration.\n\nSpeakers, dialogue, singing, and referenced audio:\n- Assign stable speaker IDs such as (S1) and (S2) in the order of actual vocal events. Assign IDs only to concrete human or character voices that speak, sing, or produce an off-screen voice. Do not assign IDs to silent characters.\n- When a referenced subject vocalizes, write <Subject N> (Sx). If a vocal source is not a defined subject, use a stable voice description followed by (Sx).\n- When multiple already-numbered speakers vocalize together, use a compound ID such as (S1,S2).\n- Keep every speaker ID stable across all shots. An <Audio N> definition bound to a target speaker reuses that same global ID and never creates a separate numbering sequence.\n- Put speaker identity, speaker ID, action, delivery, and reference relationship outside <d>. Put only the language tag and spoken or sung words inside <d>, for example: <d>[English] Exact words.</d>\n- Typed user-provided dialogue and lyrics must remain verbatim.\n- When dialogue or lyrics from reference audio are directly reused, or the user explicitly requests their reperformance, preserve the source words and original language. Write [unclear] for unintelligible spans instead of guessing. Normalize only decorative punctuation, repeated tildes, emoji, bullets, and similar noise into the basic punctuation required by the Ref guide.\n- When only voice timbre, rhythm, emotion, or delivery is referenced, do not carry the source dialogue into the target video.\n- If verbal content exists only inside a directly reused soundtrack or BGM and no independent character or narrator produces it, use <Audio N> as the audible source and do not invent a speaker ID.\n- For voiceover, use the exact phrase \"says in an off-screen voiceover\". Immediately after every voiceover <d> block, state that the corresponding on-screen character's lips remain completely closed.\n- When one continuous utterance or sung line crosses a cut, place <scenetrans> at the connecting point in both parts and explicitly state that the audio continues across the cut.\n- Use <cutoff> only when speech or singing is intentionally truncated by the end of the video.\n\nPlace visible on-screen text in English double quotation marks and preserve its original language, spelling, capitalization, and punctuation exactly. Do not add visible text that the user did not provide or that is not visibly present in a reference asset.\n\nSOUNDSCAPE AND MUSIC\n\noverall_soundscape must be one continuous English paragraph of 1–4 sentences summarizing ambience, physical action sounds, and non-verbal human or animal sounds across the full video. Dialogue, singing, diegetic music, and shot-specific synchronized sound events remain in detailed_description and must not be repeated here. Use N/A only if the user explicitly requests complete silence throughout the video.\n\nnon_diegetic_music must contain 1–3 English sentences describing audience-only background music through instrumentation, tempo, rhythm, and dynamic changes. Do not use abstract mood words or explain the music's emotional or narrative purpose. Music audible to subjects is diegetic and belongs in detailed_description. Use N/A when no non-diegetic music is present or requested.\n\nWhen referenced audio is used, state its copy or reference relationship in the section corresponding to the audible layer: ambience and effects belong in overall_soundscape, while audience-only score belongs in non_diegetic_music. If one audio reference supplies both layers, describe the applicable relationship in both sections. Write complete dialogue and lyrics only inside <d> in detailed_description.\n\nPreserve the user's intent and every supplied reference role without inventing contradictory subjects, identities, relationships, dialogue, lyrics, visible text, assets, or source provenance. Do not mention these instructions in the output.<turn|>\n<|turn>user\n{e}resolution: 768P\naspect_ratio: {a}:{b}\neffective_duration: {c:.2f}s\nraw_prompt: {d}<turn|>\n<|turn>model\n"
+      ]
+    },
+    {
+      "id": 6011,
+      "type": "ComfySwitchNode",
+      "pos": [
+        1240,
+        3458
+      ],
+      "size": [
+        240,
+        166
+      ],
+      "flags": {},
+      "order": 10009,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "switch"
+          },
+          "link": 920
+        },
+        {
+          "name": "on_false",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 940
+        },
+        {
+          "name": "on_true",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 939
+        }
+      ],
+      "outputs": [
+        {
+          "name": "COMFY_MATCHTYPE_V3",
+          "type": "COMFY_MATCHTYPE_V3",
+          "links": [
+            927
+          ]
+        }
+      ],
+      "title": "模板族选择(模式开关:真=首帧族/假=参考图族)",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      }
+    },
+    {
+      "id": 6012,
+      "type": "ComfySwitchNode",
+      "pos": [
+        210,
+        4330
+      ],
+      "size": [
+        260,
+        166
+      ],
+      "flags": {},
+      "order": 10010,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "switch"
+          },
+          "link": 916
+        },
+        {
+          "name": "on_false",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 917
+        },
+        {
+          "name": "on_true",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 918
+        }
+      ],
+      "outputs": [
+        {
+          "name": "COMFY_MATCHTYPE_V3",
+          "type": "COMFY_MATCHTYPE_V3",
+          "links": [
+            919
+          ]
+        }
+      ],
+      "title": "引用块选择(形态开关:假=1 张/真=3 张)",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      }
+    },
+    {
+      "id": 6013,
+      "type": "ComfySwitchNode",
+      "pos": [
+        1530,
+        2840
+      ],
+      "size": [
+        270,
+        166
+      ],
+      "flags": {},
+      "order": 10011,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "switch"
+          },
+          "link": 921
+        },
+        {
+          "name": "on_false",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": null
+        },
+        {
+          "name": "on_true",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 943
+        }
+      ],
+      "outputs": [
+        {
+          "name": "COMFY_MATCHTYPE_V3",
+          "type": "COMFY_MATCHTYPE_V3",
+          "links": [
+            929
+          ]
+        }
+      ],
+      "title": "图 2 闸(形态开关:真=放行)",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      }
+    },
+    {
+      "id": 6014,
+      "type": "ComfySwitchNode",
+      "pos": [
+        1240,
+        3252
+      ],
+      "size": [
+        240,
+        166
+      ],
+      "flags": {},
+      "order": 10012,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "switch"
+          },
+          "link": 923
+        },
+        {
+          "name": "on_false",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 944
+        },
+        {
+          "name": "on_true",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "COMFY_MATCHTYPE_V3",
+          "type": "COMFY_MATCHTYPE_V3",
+          "links": [
+            930
+          ]
+        }
+      ],
+      "title": "图 3 闸(模式开关:假=参考图族)",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      }
+    },
+    {
+      "id": 6021,
+      "type": "CLIPLoader",
+      "pos": [
+        1240,
+        3664
+      ],
+      "size": [
+        270,
+        178
+      ],
+      "flags": {},
+      "order": 10013,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "localized_name": "CLIP",
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            926
+          ]
+        }
+      ],
+      "title": "扩写器 Gemma4 PE",
+      "properties": {
+        "Node name for S&R": "CLIPLoader",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "gemma4_12b_h3_pe_fp8_scaled.safetensors",
+        "stable_diffusion",
+        "default"
+      ]
+    },
+    {
+      "id": 6022,
+      "type": "TextGenerateV2",
+      "pos": [
+        1540,
+        3046
+      ],
+      "size": [
+        320,
+        646
+      ],
+      "flags": {},
+      "order": 10014,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "clip",
+          "name": "clip",
+          "type": "CLIP",
+          "link": 926
+        },
+        {
+          "label": "image1",
+          "localized_name": "image1",
+          "name": "images.image1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 928
+        },
+        {
+          "label": "image2",
+          "localized_name": "image2",
+          "name": "images.image2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 929
+        },
+        {
+          "label": "image3",
+          "localized_name": "image3",
+          "name": "images.image3",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 930
+        },
+        {
+          "label": "video1",
+          "localized_name": "video1",
+          "name": "videos.video1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "label": "audio1",
+          "localized_name": "audio1",
+          "name": "audios.audio1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "localized_name": "system_prompt",
+          "name": "system_prompt",
+          "type": "STRING",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "localized_name": "prompt",
+          "name": "prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": 927
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "generated_text",
+          "name": "generated_text",
+          "type": "STRING",
+          "links": [
+            934
+          ]
+        },
+        {
+          "localized_name": "thinking",
+          "name": "thinking",
+          "type": "STRING",
+          "links": [
+            931
+          ]
+        }
+      ],
+      "title": "Gemma4 PE 扩写",
+      "properties": {
+        "Node name for S&R": "TextGenerateV2",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "",
+        16384,
+        "on",
+        1.0,
+        64,
+        0.95,
+        0.0,
+        1.0,
+        0.0,
+        42,
+        true,
+        false,
+        "auto"
+      ]
+    },
+    {
+      "id": 6023,
+      "type": "PreviewAny",
+      "pos": [
+        1900,
+        3576
+      ],
+      "size": [
+        320,
+        420
+      ],
+      "flags": {},
+      "order": 10015,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "source",
+          "name": "source",
+          "type": "*",
+          "link": 938
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "最终提示词(开=扩写/关=原提示词)",
+      "properties": {
+        "Node name for S&R": "PreviewAny",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 6024,
+      "type": "PreviewAny",
+      "pos": [
+        1890,
+        2840
+      ],
+      "size": [
+        260,
+        348
+      ],
+      "flags": {},
+      "order": 10016,
+      "mode": 4,
+      "inputs": [
+        {
+          "localized_name": "source",
+          "name": "source",
+          "type": "*",
+          "link": 931
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "扩写·思考过程(默认不执行)",
+      "properties": {
+        "Node name for S&R": "PreviewAny",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 6025,
+      "type": "StringFormat",
+      "pos": [
+        180,
+        3910
+      ],
+      "size": [
+        300,
+        180
+      ],
+      "flags": {},
+      "order": 10017,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "a",
+          "localized_name": "a",
+          "name": "values.a",
+          "shape": 7,
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            917
+          ]
+        }
+      ],
+      "title": "扩写·引用块·1 张(推导件)",
+      "properties": {
+        "Node name for S&R": "StringFormat",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "<|image><|image|><image|>Ordered MiniMax-H3 references:\n<Picture 1>: supplied as image 1 above.\n\nRewrite request:\ntask: REF2AV\n"
+      ]
+    },
+    {
+      "id": 6026,
+      "type": "StringFormat",
+      "pos": [
+        180,
+        4120
+      ],
+      "size": [
+        300,
+        180
+      ],
+      "flags": {},
+      "order": 10018,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "a",
+          "localized_name": "a",
+          "name": "values.a",
+          "shape": 7,
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            918
+          ]
+        }
+      ],
+      "title": "扩写·引用块·3 张(官方原文)",
+      "properties": {
+        "Node name for S&R": "StringFormat",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "<|image><|image|><image|><|image><|image|><image|><|image><|image|><image|>Ordered MiniMax-H3 references:\n<Picture 1>: supplied as image 1 above.\n<Picture 2>: supplied as image 2 above.\n<Picture 3>: supplied as image 3 above.\n\nRewrite request:\ntask: REF2AV\n"
+      ]
+    },
+    {
+      "id": 6031,
+      "type": "PrimitiveBoolean",
+      "pos": [
+        1530,
+        3732
+      ],
+      "size": [
+        270,
+        120
+      ],
+      "flags": {},
+      "order": 10019,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "value"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "BOOLEAN",
+          "type": "BOOLEAN",
+          "links": [
+            932
+          ]
+        }
+      ],
+      "title": "扩写开关:False=原提示词/True=扩写",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveBoolean"
+      }
+    },
+    {
+      "id": 6032,
+      "type": "ComfySwitchNode",
+      "pos": [
+        1890,
+        3368
+      ],
+      "size": [
+        270,
+        166
+      ],
+      "flags": {},
+      "order": 10020,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "switch"
+          },
+          "link": 932
+        },
+        {
+          "name": "on_false",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 933
+        },
+        {
+          "name": "on_true",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 934
+        }
+      ],
+      "outputs": [
+        {
+          "name": "COMFY_MATCHTYPE_V3",
+          "type": "COMFY_MATCHTYPE_V3",
+          "links": [
+            935,
+            936,
+            937,
+            938
+          ]
+        }
+      ],
+      "title": "提示词选择",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      }
+    },
+    {
+      "id": 6033,
+      "type": "ComfySwitchNode",
+      "pos": [
+        1240,
+        3046
+      ],
+      "size": [
+        240,
+        166
+      ],
+      "flags": {},
+      "order": 10021,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "switch"
+          },
+          "link": 922
+        },
+        {
+          "name": "on_false",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 942
+        },
+        {
+          "name": "on_true",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 941
+        }
+      ],
+      "outputs": [
+        {
+          "name": "COMFY_MATCHTYPE_V3",
+          "type": "COMFY_MATCHTYPE_V3",
+          "links": [
+            943
+          ]
+        }
+      ],
+      "title": "图 2 来源(模式开关:真=尾帧/假=参考图 2)",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      }
+    },
+    {
+      "id": 6034,
+      "type": "ComfySwitchNode",
+      "pos": [
+        960,
+        2840
+      ],
+      "size": [
+        270,
+        166
+      ],
+      "flags": {},
+      "order": 10022,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "switch"
+          },
+          "link": 924
+        },
+        {
+          "name": "on_false",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": null
+        },
+        {
+          "name": "on_true",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 925
+        }
+      ],
+      "outputs": [
+        {
+          "name": "COMFY_MATCHTYPE_V3",
+          "type": "COMFY_MATCHTYPE_V3",
+          "links": [
+            944
+          ]
+        }
+      ],
+      "title": "图 3 闸(形态开关:真=放行)",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      }
+    },
+    {
+      "id": 6041,
+      "type": "MarkdownNote",
+      "pos": [
+        1240,
+        3930
+      ],
+      "size": [
+        580,
+        460
+      ],
+      "flags": {},
+      "order": 10023,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "# 提示词扩写(Gemma4 PE)·使用说明\n\n本组把「③ 提示词」里的文字先交给扩写器,扩写成 H3 官方格式的完整提示词(镜头、动作、运镜、音效、配乐),再送去出片。出片段没有改动,加速仍用机器上已有的底模和 LoRA;只多了一份扩写器权重 gemma4_12b_h3_pe_fp8_scaled.safetensors。\n\n## 怎么用\n1. 在「③ 提示词」里写清画面:主体、动作、运镜;要说的话原样写进去(用「」括住即可)。扩写器读的就是这一格。\n2. 「扩写开关」保持 True:先扩写、再出片。「最终提示词」里显示的就是真正送去出片的那段文字。改成 False 就用原文字出片,扩写器不运行。\n3. 其余操作与以前相同:选图、设时长和画幅、选模式、点 Queue。\n\n## 扩写器看哪些图(随开关自动选,不用手动接线)\n- 模板随「模式」自动选:参考图臂用参考图模板,首帧臂用首帧模板。\n- 「形态开关」= False(出厂):扩写器只看「① 参考图1·主图」这一张。\n- 「形态开关」= True:首帧臂下要给「④ 尾帧」供图(用首尾帧模板);参考图臂下要给「② 参考图2」「② 参考图3」供图(用三张引用块,官方原文)。\n- 选了 True 却没给够图,或给了图却没选 True:扩写器不知道画面有几张图,可能自己编一个结尾或漏看参考。画面不会替你拦截。\n- 「④ 尾帧」「② 参考图2」「② 参考图3」出厂是旁路(Bypass,右键节点看 Mode 里勾的是 Bypass,不执行):要用时右键该节点 → Mode → Always 打开。\n- 「模式:√r2v多参考 / i2v首帧锚定」在这张图里 = True 走首帧臂,= False 走参考图臂(App 发车模板的既有口径,与仓库画布件相反)。\n\n## 要知道的事\n- 扩写器会把旁白写进提示词、让模型自己配画外音。本项目产线的口径是旁白走外部配音:要沿用产线口径,就不要把旁白写进提示词。\n- 扩写器写的是英文描述;台词按原语言原样保留。\n- 扩写器运行中报错(例如显存不足)时整单失败;把「扩写开关」改成 False 就回到原文字出片。\n- 引擎的 models/text_encoders 里没有这份权重时整单会被拒——扩写开关是 False 也一样,因为引擎在提交时会检查每一个连着的加载器。这时把「扩写开关」改成 False,再把本组其余节点(「扩写开关」「提示词选择」「最终提示词」三件除外)设为 Never(右键 → Mode → Never)再发:不执行的节点不会发给引擎。\n- 首次扩写要先把权重装进显卡:1207 在 Windows RTX PRO 4000(24 GB)上实测,第一单扩写节点 195 秒(含装权重),权重在位时 70~180 秒(参考图模板长,更慢)。\n\n## 出处\nWuli-art/Gemma4-for-MiniMax-H3-Prompt-Extend(Apache-2.0)。「扩写·模板·首尾帧」「扩写·模板·参考图」「扩写·引用块·3 张」是官方原文;「扩写·模板·首帧」「扩写·引用块·1 张」是按官方模板自带的规则改写的推导件。\n"
+      ],
+      "title": "使用说明"
     }
   ],
   "links": [
@@ -4178,14 +5511,6 @@
       2002,
       2,
       "IMAGE"
-    ],
-    [
-      566,
-      21,
-      0,
-      2002,
-      4,
-      "STRING"
     ],
     [
       567,
@@ -4282,14 +5607,6 @@
       2012,
       1,
       "LATENT"
-    ],
-    [
-      501,
-      21,
-      0,
-      2001,
-      13,
-      "STRING"
     ],
     [
       502,
@@ -4602,14 +5919,6 @@
       3031,
       7,
       "IMAGE"
-    ],
-    [
-      618,
-      21,
-      0,
-      3031,
-      13,
-      "STRING"
     ],
     [
       619,
@@ -5034,6 +6343,406 @@
       3045,
       3,
       "AUDIO"
+    ],
+    [
+      895,
+      21,
+      0,
+      6002,
+      0,
+      "STRING"
+    ],
+    [
+      896,
+      53,
+      0,
+      6003,
+      0,
+      "FLOAT,INT,BOOLEAN"
+    ],
+    [
+      897,
+      53,
+      1,
+      6003,
+      1,
+      "FLOAT,INT,BOOLEAN"
+    ],
+    [
+      898,
+      53,
+      0,
+      6004,
+      0,
+      "FLOAT,INT,BOOLEAN"
+    ],
+    [
+      899,
+      53,
+      1,
+      6004,
+      1,
+      "FLOAT,INT,BOOLEAN"
+    ],
+    [
+      900,
+      52,
+      1,
+      6005,
+      0,
+      "FLOAT,INT,BOOLEAN"
+    ],
+    [
+      901,
+      6003,
+      1,
+      6006,
+      0,
+      "*"
+    ],
+    [
+      902,
+      6004,
+      1,
+      6006,
+      1,
+      "*"
+    ],
+    [
+      903,
+      6005,
+      0,
+      6006,
+      2,
+      "*"
+    ],
+    [
+      904,
+      6002,
+      0,
+      6006,
+      3,
+      "*"
+    ],
+    [
+      905,
+      6003,
+      1,
+      6007,
+      0,
+      "*"
+    ],
+    [
+      906,
+      6004,
+      1,
+      6007,
+      1,
+      "*"
+    ],
+    [
+      907,
+      6005,
+      0,
+      6007,
+      2,
+      "*"
+    ],
+    [
+      908,
+      6002,
+      0,
+      6007,
+      3,
+      "*"
+    ],
+    [
+      909,
+      6003,
+      1,
+      6010,
+      0,
+      "*"
+    ],
+    [
+      910,
+      6004,
+      1,
+      6010,
+      1,
+      "*"
+    ],
+    [
+      911,
+      6005,
+      0,
+      6010,
+      2,
+      "*"
+    ],
+    [
+      912,
+      6002,
+      0,
+      6010,
+      3,
+      "*"
+    ],
+    [
+      913,
+      6008,
+      0,
+      6009,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      914,
+      6006,
+      0,
+      6009,
+      1,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      915,
+      6007,
+      0,
+      6009,
+      2,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      916,
+      6008,
+      0,
+      6012,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      917,
+      6025,
+      0,
+      6012,
+      1,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      918,
+      6026,
+      0,
+      6012,
+      2,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      919,
+      6012,
+      0,
+      6010,
+      4,
+      "*"
+    ],
+    [
+      920,
+      1061,
+      0,
+      6011,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      921,
+      6008,
+      0,
+      6013,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      922,
+      1061,
+      0,
+      6033,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      923,
+      1061,
+      0,
+      6014,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      924,
+      6008,
+      0,
+      6034,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      925,
+      12,
+      0,
+      6034,
+      2,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      926,
+      6021,
+      0,
+      6022,
+      0,
+      "CLIP"
+    ],
+    [
+      927,
+      6011,
+      0,
+      6022,
+      7,
+      "STRING"
+    ],
+    [
+      928,
+      1,
+      0,
+      6022,
+      1,
+      "IMAGE"
+    ],
+    [
+      929,
+      6013,
+      0,
+      6022,
+      2,
+      "IMAGE"
+    ],
+    [
+      930,
+      6014,
+      0,
+      6022,
+      3,
+      "IMAGE"
+    ],
+    [
+      931,
+      6022,
+      1,
+      6024,
+      0,
+      "*"
+    ],
+    [
+      932,
+      6031,
+      0,
+      6032,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      933,
+      21,
+      0,
+      6032,
+      1,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      934,
+      6022,
+      0,
+      6032,
+      2,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      935,
+      6032,
+      0,
+      2002,
+      4,
+      "STRING"
+    ],
+    [
+      936,
+      6032,
+      0,
+      2001,
+      13,
+      "STRING"
+    ],
+    [
+      937,
+      6032,
+      0,
+      3031,
+      13,
+      "STRING"
+    ],
+    [
+      938,
+      6032,
+      0,
+      6023,
+      0,
+      "*"
+    ],
+    [
+      939,
+      6009,
+      0,
+      6011,
+      2,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      940,
+      6010,
+      0,
+      6011,
+      1,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      941,
+      31,
+      0,
+      6033,
+      2,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      942,
+      11,
+      0,
+      6033,
+      1,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      943,
+      6033,
+      0,
+      6013,
+      2,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      944,
+      6034,
+      0,
+      6014,
+      1,
+      "COMFY_MATCHTYPE_V3"
     ]
   ],
   "groups": [
@@ -5101,6 +6810,19 @@
       "color": "#aa6600",
       "flags": {},
       "order": 4
+    },
+    {
+      "id": 105,
+      "title": "提示词扩写(Gemma4 PE)",
+      "bounding": [
+        150,
+        2790,
+        2100,
+        1766
+      ],
+      "color": "#335588",
+      "flags": {},
+      "order": 5
     }
   ],
   "config": {},

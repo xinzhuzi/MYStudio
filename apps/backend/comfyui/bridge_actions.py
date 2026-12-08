@@ -79,6 +79,8 @@ ALLOWED_KINDS = (
     # (POST /comfy/bridge/final-video);页面 GET 同路由取件后在统一壳内原生 video 播放。
     "final-video-open",
     "set-h3-audio-ref-drive",
+    # 1207 提示词扩写开关(同款:note=1 / 0,在途同 kind 只留最后一次意图)
+    "set-h3-prompt-extend",
 )
 CAP = 20
 

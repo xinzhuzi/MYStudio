@@ -78,3 +78,26 @@ def test_hd_normalizes_true_over_false_default():
     g = _graph(hd_default=False)
     assert runner.inject_switches(g, "repair", hd=True) is None
     assert g["5111"]["inputs"]["value"] is True
+
+
+def test_default_probe_strips_prompt_extender_1207():
+    """提示词扩写段(1207)入模板后,内置 5s 探针整段摘除:图里无任何扩写节点、三个条件
+    节点的 prompt 回接节点 21、全图零悬空引用;节点册 = 模板减扩写段再减探针例行的摘除件
+    (11-18/41/42/31)。探针行为与扩写段入模板之前逐节点相同(三采组装器关态同一口径)。"""
+    import json
+
+    template = json.loads(runner.API_TEMPLATE.read_text(encoding="utf-8"))
+    probe = runner.build_default_probe_config()
+    assert not [nid for nid in probe if nid in runner.PE_NODE_IDS], "探针图不得带扩写段"
+    # 按号段再查一遍:今后扩写段新增节点若漏登记进 PE_NODE_IDS,只要不悬空就会留在探针里(1208 评审)
+    assert not [nid for nid in probe if nid.isdigit() and 6000 <= int(nid) <= 6099], "探针图不得带 6000 段任何节点"
+    assert set(runner.PE_NODE_IDS) <= set(template), "模板里的扩写段节点册漂移(PE_NODE_IDS 须同步)"
+    for target in ("2002", "2001", "3031"):
+        assert probe[target]["inputs"]["prompt"] == ["21", 0]
+    want = (set(template) - set(runner.PE_NODE_IDS)
+            - {"11", "12", "13", "14", "15", "16", "17", "18", "41", "42", "31"})
+    assert set(probe) == want
+    for nid, node in probe.items():
+        for slot, value in node["inputs"].items():
+            if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str):
+                assert value[0] in probe, f"探针悬空引用 {nid}.{slot} → {value}"

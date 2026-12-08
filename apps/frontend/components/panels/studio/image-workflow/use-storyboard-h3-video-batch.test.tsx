@@ -73,6 +73,7 @@ vi.mock("@/components/panels/settings/comfy-engine/comfy-engine-contract", () =>
 vi.mock("sonner", () => ({ toast }));
 
 import { useStoryboardH3VideoBatch, planStoryboardH3VideoBatch, runStoryboardH3ShotVideo, runStoryboardH3ShotVideoStep, autoRecipeForStoryboards } from "./use-storyboard-h3-video-batch";
+import { PE_NODE_IDS, PE_STAGE_A_BUDGET_S } from "@/lib/comfyui/h3/h3-prompt-extender";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useStoryboardH3VideoSessionStore } from "@/stores/studio/storyboard-h3-video-session-store";
@@ -837,6 +838,36 @@ describe("runStoryboardH3ShotVideoStep(三采两段拆链,1112 recavsr-mainline)
     expect(stageB["3061"]!.inputs.video).toEqual(["4003", 0]);
     expect(stageB["3061"]!.inputs.shot_id).toBe("a");
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("已出片并回收"));
+  });
+
+  type ExecBody = { graph: Record<string, { inputs: Record<string, unknown> }>; timeoutS: number };
+  /** 单镜三采两段跑一遍,返回段A/段B 两次提交体(同镜不在一个用例里跑两遍:第二遍进回收窗等待)。 */
+  async function runSancaiOnce(opts: Record<string, unknown>): Promise<ExecBody[]> {
+    seedShots([shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } })]);
+    readB64Mock.mockResolvedValue(PNG_960_544);
+    const bodies: ExecBody[] = [];
+    programSancaiEngine(bodies as unknown as Array<Record<string, unknown>>);
+    programLanding(["a"]);
+    await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, opts as never);
+    return bodies;
+  }
+
+  it("提示词扩写开(1207):段A 带扩写段且开关置位、段A 超时加扩写预算,段B 不带", async () => {
+    const on = await runSancaiOnce({ recipeId: "my-h3-sancai-i2v", promptExtend: true });
+    expect(on.length).toBe(2);
+    expect(on[0]!.graph["6031"]!.inputs.value).toBe(true);
+    expect(on[0]!.graph["6022"]!.inputs["images.image1"]).toEqual(["1", 0]);
+    expect(on[0]!.graph["2002"]!.inputs.prompt).toEqual(["6032", 0]);
+    expect(on[0]!.timeoutS).toBe(900 + PE_STAGE_A_BUDGET_S);
+    for (const id of PE_NODE_IDS) expect(on[1]!.graph[id]).toBeUndefined();
+    expect(on[1]!.timeoutS).toBe(300);
+  });
+
+  it("提示词扩写缺省关(1207):段A 无任何扩写节点、prompt 回接节点 21、超时与改前相同", async () => {
+    const off = await runSancaiOnce({ recipeId: "my-h3-sancai-i2v" });
+    for (const id of PE_NODE_IDS) expect(off[0]!.graph[id]).toBeUndefined();
+    expect(off[0]!.graph["2002"]!.inputs.prompt).toEqual(["21", 0]);
+    expect(off[0]!.timeoutS).toBe(900);
   });
 
   it("段A 完成但缺 nodeId=3071 终档产物→抛错不发段B(零拷贝通道断链显式失败)", async () => {

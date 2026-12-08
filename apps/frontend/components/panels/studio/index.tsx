@@ -72,8 +72,11 @@ export function StudioView() {
   // 1130 音频参考驱动开关(单镜音频参考物料 T4):缺省关=现行为零变;开启后出视频
   // 逐镜按分镜表自动配置配音物料(张嘴镜喂 AudioLock 声线克隆,画外镜走 mixed 档)。
   const [h3AudioRefDrive, setH3AudioRefDrive] = useState(false);
+  // 1207 提示词扩写开关(单镜 H3 出片前过 Gemma4 扩写器):缺省关=现行为零变
+  const [h3PromptExtend, setH3PromptExtend] = useState(false);
   const liveSignals = { imageBatchRunning: storyboardBatch.state.running,
-    h3VideoBatchRunning: storyboardH3VideoBatch.state.running, audioRefDrive: h3AudioRefDrive };
+    h3VideoBatchRunning: storyboardH3VideoBatch.state.running, audioRefDrive: h3AudioRefDrive,
+    promptExtend: h3PromptExtend };
   // 导演台 p3 视频导入(1115 实弹 FR,App 侧):引擎 /my_daoyan/chapter_videos 清单
   // →逐镜下载 exports/{章}/{镜}/daoyan-p3.mp4 →候选先落(1201 候选门:登记待审
   // 候选+机检,在役零写,人审通过才提升);
@@ -327,11 +330,16 @@ export function StudioView() {
       else toast.info("批量生图未在运行");
     },
     onH3Start: (tier: string) => {
-      storyboardH3VideoBatch.start({ tier: tier === "480p" ? "480p" : "960p", audioRefDrive: h3AudioRefDrive });
+      storyboardH3VideoBatch.start({ tier: tier === "480p" ? "480p" : "960p", audioRefDrive: h3AudioRefDrive,
+        promptExtend: h3PromptExtend });
     },
     onH3AudioRefDriveToggle: (value: boolean) => {
       // 「音频参考驱动」开关(缺省关):仅改本轮派发载荷,不动 store 不持久
       setH3AudioRefDrive(value);
+    },
+    onH3PromptExtendToggle: (value: boolean) => {
+      // 「提示词扩写」开关(缺省关):同上,只改本轮派发载荷
+      setH3PromptExtend(value);
     },
     onH3Stop: () => {
       if (storyboardH3VideoBatch.state.running) storyboardH3VideoBatch.stop();

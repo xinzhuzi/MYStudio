@@ -35,6 +35,22 @@ describe("stage surface derivation", () => {
     expect(payload.audioRefDrive).toBe(audioRefDrive);
   });
 
+  it.each([true, false, undefined])("sends the opposite prompt-extend value for %s through the same generic toggle path", (promptExtend) => {
+    // 1207 提示词扩写开关:引擎侧没有按 kind 列的单子,任何带 toggle 的动作都走这一条
+    const actions = [...videoActions, { kind: "set-h3-prompt-extend", label: "出视频前扩写提示词", more: true, toggle: "promptExtend", title: "每镜多等一到三分钟" }];
+    const payload = Object.freeze({ key: "remotionProduction", actions, promptExtend });
+    const result = resolveStageSurfaces(payload);
+    expect(popoverItemsOf(result, "more").at(-1)).toMatchObject({
+      action: { kind: "set-h3-prompt-extend", title: "每镜多等一到三分钟" },
+      text: "出视频前扩写提示词",
+      checked: Boolean(promptExtend),
+      note: promptExtend ? "0" : "1",
+    });
+    expect(payload.promptExtend).toBe(promptExtend);
+    // 前一个开关不受影响
+    expect(popoverItemsOf(result, "more").at(-2)).toMatchObject({ text: "出视频时自动带配音", checked: false, note: "1" });
+  });
+
   it.each([false, true, undefined])("derives storyboard state %s", (running) => {
     const input = { key: "storyboard", own: [detail], actions: imageActions, imageBatchRunning: running };
     const result = resolveStageSurfaces(input);

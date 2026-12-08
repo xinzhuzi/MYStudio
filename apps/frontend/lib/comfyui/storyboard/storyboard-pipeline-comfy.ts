@@ -53,6 +53,8 @@ export interface StageLiveSignals {
   imageBatchRunning?: boolean;
   h3VideoBatchRunning?: boolean;
   audioRefDrive?: boolean;
+  /** 1207 提示词扩写开关(单镜 H3 出片前先过 Gemma4 扩写器):宿主持有,缺省关 */
+  promptExtend?: boolean;
 }
 
 export interface StageNodePayload extends StageLiveSignals {
@@ -192,6 +194,7 @@ export function remotionProductionStageActions(
     { kind: "h3-archive-backfill", label: "把媒体库里的 H3 视频挂回分镜", more: true },
     { kind: "open-final-video", label: "预看成片" },
     { kind: "set-h3-audio-ref-drive", label: "出视频时自动带配音", toggle: "audioRefDrive", more: true },
+    { kind: "set-h3-prompt-extend", label: "出视频前扩写提示词", toggle: "promptExtend", more: true, title: "每镜提示词先交扩写器改写再出片:旁白会被写进提示词、画面描述改成英文,每镜多等一到三分钟" },
   ];
 }
 
@@ -384,6 +387,8 @@ export function buildStageNodePayload(input: {
           ? { h3VideoBatchRunning: options.liveSignals.h3VideoBatchRunning } : {}),
         ...(typeof options?.liveSignals?.audioRefDrive === "boolean"
           ? { audioRefDrive: options.liveSignals.audioRefDrive } : {}),
+        ...(typeof options?.liveSignals?.promptExtend === "boolean"
+          ? { promptExtend: options.liveSignals.promptExtend } : {}),
         progress: shots.length
           ? [
               { label: "视频", done: videos, total: shots.length },

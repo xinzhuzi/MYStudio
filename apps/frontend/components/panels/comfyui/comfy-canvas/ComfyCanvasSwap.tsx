@@ -78,6 +78,8 @@ export function ComfyCanvasSwap({
     onSetAudioMix?: (note: string) => void;
     /** 音频参考驱动开关:透传 ComfyCanvasStudio 节点菜单的回传处理器 */
     onH3AudioRefDriveToggle?: (value: boolean) => void;
+    /** 1207 提示词扩写开关:同款透传 */
+    onH3PromptExtendToggle?: (value: boolean) => void;
   };
   /** 音频参考驱动开关当前值(宿主持有;由 liveSignals 随载荷下发) */
   h3AudioRefDrive?: boolean;

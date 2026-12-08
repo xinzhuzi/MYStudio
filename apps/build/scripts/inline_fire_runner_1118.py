@@ -53,6 +53,12 @@ BYPASS_ARM_NODE_IDS = NEW_IDS - {"1065", "5100", "4100"}
 REPO = Path(__file__).resolve().parents[3]
 API_TEMPLATE = REPO / "apps/frontend/lib/comfyui/h3/templates/h3-single-shot-template.api.json"  # 1204 改名自 h3-three-stage-template
 PROBE_IMAGE = "ycx4k-ref.png"  # 引擎 input 实勘在位(15MB 4K;transparent_ref.png=83B 占位弃用)
+# 提示词扩写段(1207 入模板):探针只探出片链,整段摘除——探针行为与扩写段入模板之前逐节点相同。
+# 模板出厂「扩写开」,而探针会摘 11-18 与 31:留着扩写段,图 2 / 图 3 的来源节点(6033 / 6034)会连到
+# 不在图内的供图节点(悬空),又平白多跑一次扩写;两级闸(6013 / 6014)连的是图内节点,不受影响。
+PE_NODE_IDS = ("6002", "6003", "6004", "6005", "6006", "6007", "6008", "6009", "6010",
+               "6011", "6012", "6013", "6014", "6021", "6022", "6025", "6026", "6031",
+               "6032", "6033", "6034")
 
 
 def build_default_probe_config() -> dict:
@@ -61,8 +67,13 @@ def build_default_probe_config() -> dict:
     CPU 实锤 TE 段超载嫌疑,探针只留 ref_image_0;摘 11-18 节点+2001/3031 的
     ref_image_1..8 槽,组装器 endFrame/videoRef 缺省摘除同款先例=可选槽摘除合法)
     + 41/42+2001.ref_videos 槽、31+2002.last_frame 槽摘除(空喂占位禁进直投)
+    + 提示词扩写段整段摘除(1207;三个 prompt 回接节点 21)
     + 时长恒 5s(124 帧,PRD §1.4 口径)+ 参考尺寸恒 match(降载护栏)。"""
     g = json.loads(API_TEMPLATE.read_text(encoding="utf-8"))
+    for nid in PE_NODE_IDS:
+        g.pop(nid, None)
+    for nid in ("2002", "2001", "3031"):
+        g[nid]["inputs"]["prompt"] = ["21", 0]
     g["1"]["inputs"]["image"] = PROBE_IMAGE
     for nid in ("11", "12", "13", "14", "15", "16", "17", "18"):
         g.pop(nid, None)

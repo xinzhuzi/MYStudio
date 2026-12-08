@@ -67,11 +67,15 @@ describe("mapProductionFlowNodesToStagePayloads(1121 修复:生产路径动作�
     expect(remotion.actions!.map((a) => a.kind)).toEqual([
       "generate-videos", "h3-start", "h3-start", "h3-stop",
       "h3-import-orphans", "h3-archive-backfill", "open-final-video",
-      "set-h3-audio-ref-drive",
+      "set-h3-audio-ref-drive", "set-h3-prompt-extend",
     ]);
     expect(remotion.actions!.filter((a) => a.kind === "h3-start").map((a) => a.noteKey))
       .toEqual(["480p", "960p"]);
     expect(remotion.actions!.at(-1)).toEqual({
+      kind: "set-h3-prompt-extend", label: "出视频前扩写提示词", toggle: "promptExtend", more: true,
+      title: expect.any(String),
+    });
+    expect(remotion.actions!.at(-2)).toEqual({
       kind: "set-h3-audio-ref-drive", label: "出视频时自动带配音", toggle: "audioRefDrive", more: true,
     });
     expect(byKey.get("workbench")!.actions!.map((a) => a.kind)).toEqual(["rebuild-workbench-tracks"]);
@@ -85,11 +89,11 @@ describe("mapProductionFlowNodesToStagePayloads(1121 修复:生产路径动作�
   });
 
   it("运行信号只落相关节点,缺省不落键", () => {
-    const signals = { imageBatchRunning: true, h3VideoBatchRunning: false, audioRefDrive: true };
+    const signals = { imageBatchRunning: true, h3VideoBatchRunning: false, audioRefDrive: true, promptExtend: true };
     const payloads = mapProductionFlowNodesToStagePayloads(sevenNodes(), { liveSignals: signals });
     expect(payloads.find((p) => p.key === "storyboard")).toMatchObject({ imageBatchRunning: true });
     expect(payloads.find((p) => p.key === "remotionProduction")).toMatchObject({
-      h3VideoBatchRunning: false, audioRefDrive: true,
+      h3VideoBatchRunning: false, audioRefDrive: true, promptExtend: true,
     });
     for (const payload of mapProductionFlowNodesToStagePayloads(sevenNodes())) {
       for (const key of Object.keys(signals)) expect(key in payload).toBe(false);

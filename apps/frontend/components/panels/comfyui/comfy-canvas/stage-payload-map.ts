@@ -162,6 +162,8 @@ export function mapProductionFlowNodesToStagePayloads(
         ? { h3VideoBatchRunning: options.liveSignals.h3VideoBatchRunning } : {}),
       ...(key === "remotionProduction" && typeof options?.liveSignals?.audioRefDrive === "boolean"
         ? { audioRefDrive: options.liveSignals.audioRefDrive } : {}),
+      ...(key === "remotionProduction" && typeof options?.liveSignals?.promptExtend === "boolean"
+        ? { promptExtend: options.liveSignals.promptExtend } : {}),
       ...(node.previewTitle ? { previewTitle: node.previewTitle } : {}),
       ...(node.previewLines?.length ? { previewLines: wrapLines(node.previewLines) } : {}),
       ...(DOC_TEXT_KEYS.has(key)

@@ -121,6 +121,8 @@ export interface ComfyCanvasStudioProps {
     /** 音频参考驱动开关:画布节点菜单经桥动作回传宿主,
      *  宿主持 state 并随出视频派发透传 audioRefDrive(缺省关=现行为零变) */
     onH3AudioRefDriveToggle?: (value: boolean) => void;
+    /** 1207 提示词扩写开关(同款):宿主持 state 并随出视频派发透传 promptExtend(缺省关=现行为零变) */
+    onH3PromptExtendToggle?: (value: boolean) => void;
     /** 1201 第三期 T2(R6;1126 令):画布内图片人审(note=暂存 saveId)。宿主钩取件校验后
      *  调既有唯一写入口;只经桥动作消费映射触达=仅用户本人点击生效,无自动调用路径 */
     onStoryboardReview?: (saveId: string) => void | Promise<void>;
@@ -294,6 +296,10 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           "set-h3-audio-ref-drive": [actions?.onH3AudioRefDriveToggle ? (note) => {
             if (note === "1" || note === "0") actions.onH3AudioRefDriveToggle?.(note === "1");
             else if (note === "") toast.info("出视频时自动带配音:引擎重启后可用");
+          } : undefined],
+          "set-h3-prompt-extend": [actions?.onH3PromptExtendToggle ? (note) => {
+            if (note === "1" || note === "0") actions.onH3PromptExtendToggle?.(note === "1");
+            else if (note === "") toast.info("出视频前扩写提示词:引擎重启后可用");
           } : undefined],
         };
         // 第四期 P3/P4:工作台打开/存盘/导出(宿主件;不经 sidebarActions 钩——动作自带

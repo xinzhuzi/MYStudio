@@ -1057,6 +1057,7 @@ import {
   applySancaiStageBSource,
   assertNoDanglingRefs,
   buildShotH3SancaiApiWorkflow,
+  buildShotH3ThreeStageWorkflow,
   computeSancaiResolutionLadder,
   h3BatchDispatchableRecipeIds as sancaiDispatchable,
   parseImageSizeFromB64,
@@ -1509,5 +1510,230 @@ describe("组装器读取英译 h3DescEn(12-01)", () => {
     const longPrompt = String((result.apiGraph as typeof multisegApi)["100"]!.inputs.long_prompt);
     expect(longPrompt).toContain("A stone bridge in the rainy night");
     expect(longPrompt).not.toContain("雨夜中的石桥");
+  });
+});
+
+// ── 1207 提示词扩写(Gemma4 PE):三采组装器 promptExtend 两态 ─────────────────────────────
+// 用户令「扩写提示词这个必须要加,单镜这个工作流,以及 api 等,都要加上」。缺省关=现行为零变
+// (段A 逐键等于扩写段入模板之前的产物——1207 用 HEAD 版组装器+模板七种入参逐字节对拍过,
+// 证据 .tmp/bili-h3-prompt-enhancer-1207/stage2/pe-equiv.report.json);开=按臂定模板与图数。
+
+import { PE_NODE_IDS, PE_STAGE_A_BUDGET_S, buildPeReferencesBlock, setCanvasPromptExtender } from "./h3-prompt-extender";
+import type { ShotH3SancaiApiWorkflowResult } from "./h3-shot-video-workflow";
+import type { WorkflowNode } from "./h3-workflow-shared";
+
+type SancaiGraph = Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+const danglingRefs = (graph: SancaiGraph): string[] => Object.entries(graph)
+  .flatMap(([id, node]) => Object.entries(node.inputs)
+    .filter(([, value]) => Array.isArray(value) && typeof value[0] === "string" && !(value[0] in graph))
+    .map(([slot]) => `${id}.${slot}`));
+const sancaiInput = (extra: Record<string, unknown> = {}) => ({
+  shot: makeShot() as never, chapterId: "chapter-001", chapterLabel: "第一章",
+  firstFrameB64: "QUJD", frameWidth: 960, frameHeight: 544, ...extra,
+}) as never;
+const uiNode = (ui: Record<string, unknown>, id: number) =>
+  (ui.nodes as Array<{ id: number; mode?: number; widgets_values?: unknown[] }>).find((node) => node.id === id);
+
+describe("提示词扩写 promptExtend(1207 Gemma4 PE):三采组装器两态", () => {
+  it("缺省关:段A 无任何扩写节点、三个 prompt 回接节点 21、零悬空;节点册=开态减扩写段;界面图开关置 False", () => {
+    const off = buildShotH3SancaiApiWorkflow(sancaiInput({ r2v: false }));
+    const on = buildShotH3SancaiApiWorkflow(sancaiInput({ r2v: false, promptExtend: true }));
+    const stageA = off.apiGraph as SancaiGraph;
+    for (const id of PE_NODE_IDS) expect(stageA[id]).toBeUndefined();
+    for (const target of ["2002", "2001", "3031"]) expect(stageA[target]!.inputs.prompt).toEqual(["21", 0]);
+    expect(Object.keys(stageA)).toEqual(Object.keys(on.apiGraph).filter((id) => !(PE_NODE_IDS as readonly string[]).includes(id)));
+    expect(danglingRefs(stageA)).toEqual([]);
+    expect(nodeWidgets(off.uiWorkflow, 6031)).toEqual([false]);
+    expect(nodeWidgets(off.uiWorkflow, 6008)).toEqual([false]);
+  });
+
+  it("开·首帧臂无尾帧:只看主图,首帧模板(推导件);组装器删了节点 31 与画幅节点 53 后扩写段不悬空", () => {
+    const result = buildShotH3SancaiApiWorkflow(sancaiInput({ r2v: false, promptExtend: true }));
+    const a = result.apiGraph as SancaiGraph;
+    expect(a["6031"]!.inputs.value).toBe(true);
+    expect(a["6008"]!.inputs.value).toBe(false);
+    expect(a["53"]).toBeUndefined();
+    expect(a["31"]).toBeUndefined();
+    // 画幅实参直填两个表达式节点(模板里取自 53 的两个出口)
+    for (const id of ["6003", "6004"]) {
+      expect([a[id]!.inputs["values.a"], a[id]!.inputs["values.b"]]).toEqual([960, 544]);
+    }
+    // 推演:1061 真(首帧臂)→ 模板族真支 → 形态开关假 → 首帧模板
+    expect(a["6011"]!.inputs.on_true).toEqual(["6009", 0]);
+    expect(a["6009"]!.inputs.on_false).toEqual(["6006", 0]);
+    expect(a["6022"]!.inputs["images.image1"]).toEqual(["1", 0]);
+    expect(a["6022"]!.inputs["images.image2"]).toBeUndefined();
+    expect(a["6033"]!.inputs.on_true).toBeUndefined(); // 尾帧节点不在图内 → 口被清
+    expect(a["6033"]!.inputs.switch).toEqual(["1061", 0]);
+    for (const target of ["2002", "2001", "3031"]) expect(a[target]!.inputs.prompt).toEqual(["6032", 0]);
+    expect(danglingRefs(a)).toEqual([]);
+    expect(nodeWidgets(result.uiWorkflow, 6031)).toEqual([true]);
+    expect(nodeWidgets(result.uiWorkflow, 6008)).toEqual([false]);
+  });
+
+  it("开·首帧臂带尾帧:首尾帧模板(官方原文),图 2 = 尾帧;界面图里尾帧节点被激活", () => {
+    const result = buildShotH3SancaiApiWorkflow(sancaiInput({ r2v: false, promptExtend: true, endFrame: "tail.png" }));
+    const a = result.apiGraph as SancaiGraph;
+    expect(a["6008"]!.inputs.value).toBe(true);
+    expect(a["31"]!.inputs.image).toBe("tail.png");
+    expect(a["6009"]!.inputs.on_true).toEqual(["6007", 0]);
+    expect(a["6022"]!.inputs["images.image2"]).toEqual(["6013", 0]);
+    expect(a["6013"]!.inputs.on_true).toEqual(["6033", 0]);
+    expect(a["6033"]!.inputs.on_true).toEqual(["31", 0]);
+    expect(danglingRefs(a)).toEqual([]);
+    // 位置值与具名值都写:装机前端 1.59.6 开启按名取值时只认具名值,模板里节点 31 两处原本就不一致
+    expect(uiNode(result.uiWorkflow, 31)).toMatchObject({ mode: 0, widgets_values: ["tail.png", "image"], widgets_values_named: { image: "tail.png" } });
+    expect(nodeWidgets(result.uiWorkflow, 6008)).toEqual([true]);
+    expect(nodeWidgets(result.uiWorkflow, 1061)).toEqual([true]); // 开态按臂置位:首帧臂
+    // 两张图的现装只属于参考图臂:首帧臂带尾帧时,界面图的引用块文字与连线表保持关态原样
+    const off = buildShotH3SancaiApiWorkflow(sancaiInput({ r2v: false, endFrame: "tail.png" }));
+    expect(nodeWidgets(result.uiWorkflow, 6026)).toEqual(nodeWidgets(off.uiWorkflow, 6026));
+    expect(result.uiWorkflow.links).toEqual(off.uiWorkflow.links);
+  });
+
+  it("开·参考图臂零参考:参考图模板 + 单张引用块(推导件),两级闸关 → 只看主图", () => {
+    const result = buildShotH3SancaiApiWorkflow(sancaiInput({ promptExtend: true })); // r2v 缺省 true
+    const a = result.apiGraph as SancaiGraph;
+    expect(a["6008"]!.inputs.value).toBe(false);
+    expect(a["6011"]!.inputs.on_false).toEqual(["6010", 0]);
+    expect(a["6012"]!.inputs.on_false).toEqual(["6025", 0]);
+    expect(a["6022"]!.inputs["images.image2"]).toEqual(["6013", 0]);
+    expect(a["6022"]!.inputs["images.image3"]).toEqual(["6014", 0]);
+    expect(danglingRefs(a)).toEqual([]);
+  });
+
+  it("开·参考图臂一张参考(两张图):引用块按同一算式现装,图 3 不喂", () => {
+    const result = buildShotH3SancaiApiWorkflow(sancaiInput({
+      promptExtend: true, refs: [{ name: "角色甲", kind: "character", imageName: "ref-a.png" }],
+    }));
+    const a = result.apiGraph as SancaiGraph;
+    expect(a["6008"]!.inputs.value).toBe(true);
+    expect(a["6012"]!.inputs.on_true).toEqual(["6026", 0]);
+    expect(a["6026"]!.inputs.f_string).toBe(buildPeReferencesBlock(2));
+    expect(a["6026"]!.inputs.f_string).not.toBe(sancaiApi["6026"]!.inputs.f_string);
+    expect(a["11"]!.inputs.image).toBe("ref-a.png");
+    expect(a["6022"]!.inputs["images.image3"]).toBeUndefined();
+    expect(danglingRefs(a)).toEqual([]);
+  });
+
+  it("开·参考图臂多张参考:官方三张引用块原文不动,图 2/3 = 前两张参考", () => {
+    const refs = ["a", "b", "c"].map((x) => ({ name: `角色${x}`, kind: "character" as const, imageName: `ref-${x}.png` }));
+    const result = buildShotH3SancaiApiWorkflow(sancaiInput({ promptExtend: true, refs }));
+    const a = result.apiGraph as SancaiGraph;
+    expect(a["6026"]!.inputs.f_string).toBe(sancaiApi["6026"]!.inputs.f_string);
+    expect([a["11"]!.inputs.image, a["12"]!.inputs.image]).toEqual(["ref-a.png", "ref-b.png"]);
+    expect(a["6022"]!.inputs["images.image3"]).toEqual(["6014", 0]);
+    expect(a["6014"]!.inputs.on_false).toEqual(["6034", 0]);
+    expect(a["6034"]!.inputs.on_true).toEqual(["12", 0]);
+    expect(danglingRefs(a)).toEqual([]);
+  });
+
+  it("引用块算式:1 张 = 模板推导件(6025),3 张 = 官方原文(6026);越界拒", () => {
+    expect(buildPeReferencesBlock(1)).toBe(sancaiApi["6025"]!.inputs.f_string);
+    expect(buildPeReferencesBlock(3)).toBe(sancaiApi["6026"]!.inputs.f_string);
+    expect(() => buildPeReferencesBlock(0)).toThrow("引用图数");
+    expect(() => buildPeReferencesBlock(4)).toThrow("引用图数");
+  });
+
+  it("超时:开态段A 多留扩写预算;关态与改前相同;非三采配方不受影响", () => {
+    expect(resolveSancaiStageTimeoutS()).toEqual({ stageA: 900, stageB: 300 });
+    expect(resolveSancaiStageTimeoutS(true)).toEqual({ stageA: 900 + PE_STAGE_A_BUDGET_S, stageB: 300 });
+    expect(resolveTimeout("my-h3-sancai-i2v", 5)).toBe(900);
+    expect(resolveTimeout("my-h3-sancai-i2v", 5, "960p", true)).toBe(900 + PE_STAGE_A_BUDGET_S);
+    expect(resolveTimeout("my-h3-multiseg", 5, "960p", true)).toBe(600 + 5 * 300);
+    expect(resolveTimeout(DEFAULT_H3_RECIPE_ID, 5, "960p", true)).toBe(2700);
+  });
+
+  it("注册表分派把 promptExtend 传到三采组装器;段B 恒无扩写节点;非三采配方忽略该字段", () => {
+    const viaRecipe = buildShotH3ApiWorkflowForRecipe("my-h3-sancai-i2v", sancaiInput({ promptExtend: true }));
+    expect(viaRecipe.apiGraph["6031"]!.inputs.value).toBe(true);
+    for (const id of PE_NODE_IDS) expect((viaRecipe as ShotH3SancaiApiWorkflowResult).stageBGraph[id]).toBeUndefined();
+    const legacy = buildShotH3ApiWorkflowForRecipe(DEFAULT_H3_RECIPE_ID, sancaiInput({ promptExtend: true }));
+    for (const id of PE_NODE_IDS) expect(legacy.apiGraph[id]).toBeUndefined();
+  });
+
+  it("界面图同态·参考图臂一张参考:引用块换成两行版、图 3 口拆线(连线表/起点出口/终点入口三处一致),其余连线不变", () => {
+    const one = [{ name: "角色甲", kind: "character" as const, imageName: "ref-a.png" }];
+    const off = buildShotH3SancaiApiWorkflow(sancaiInput({ refs: one }));
+    const on = buildShotH3SancaiApiWorkflow(sancaiInput({ promptExtend: true, refs: one }));
+    const offExtender = uiNode(off.uiWorkflow, 6022) as unknown as WorkflowNode;
+    const onExtender = uiNode(on.uiWorkflow, 6022) as unknown as WorkflowNode;
+    const image3 = offExtender.inputs!.findIndex((slot) => slot.name === "images.image3");
+    const linkId = offExtender.inputs![image3]!.link;
+    expect(typeof linkId).toBe("number"); // 前提:关态界面图里图 3 口连着图 3 闸
+    // 开态连模式开关一起按臂置位(这张模板真=首帧臂):不置的话模板族、图 2 来源都走首帧族,
+    // 下面这条两行引用块根本不在被选中的路径上;关态的界面图是既有产物,不动
+    expect(nodeWidgets(on.uiWorkflow, 1061)).toEqual([false]);
+    expect(nodeWidgets(off.uiWorkflow, 1061)).toEqual([true]);
+    expect(nodeWidgets(on.uiWorkflow, 6026)).toEqual([buildPeReferencesBlock(2)]);
+    expect(uiNode(on.uiWorkflow, 6026)).toMatchObject({ title: "扩写·引用块·2 张(同算式现装)" });
+    expect(onExtender.inputs![image3]!.link).toBeNull();
+    expect((uiNode(on.uiWorkflow, 6014) as unknown as WorkflowNode).outputs![0]!.links).not.toContain(linkId);
+    expect(on.uiWorkflow.links).toEqual((off.uiWorkflow.links as unknown[][]).filter((row) => row[0] !== linkId));
+    // 两张以上参考:官方三张引用块原文与图 3 连线都不动
+    const two = [...one, { name: "角色乙", kind: "character" as const, imageName: "ref-b.png" }];
+    const manyOff = buildShotH3SancaiApiWorkflow(sancaiInput({ refs: two }));
+    const manyOn = buildShotH3SancaiApiWorkflow(sancaiInput({ promptExtend: true, refs: two }));
+    expect(nodeWidgets(manyOn.uiWorkflow, 6026)).toEqual([buildPeReferencesBlock(3)]);
+    expect(manyOn.uiWorkflow.links).toEqual(manyOff.uiWorkflow.links);
+    expect(nodeWidgets(manyOn.uiWorkflow, 1061)).toEqual([false]);
+  });
+
+  it("画布直开链(1208 评审补):扩写开关缺省关、节点留着;显式传 promptExtend 才开并按图数置形态开关;模式开关按臂置位", () => {
+    const refs = [{ name: "角色甲", kind: "character" as const, imageName: "ref-a.png" }];
+    // 按号段筛(6000–6099),把只在画布里的两个预览与说明也数进来;PE_NODE_IDS 只有进执行图的 21 个
+    const peModes = (ui: Record<string, unknown>) => (ui.nodes as Array<{ id: number; mode?: number }>)
+      .filter((node) => node.id >= 6000 && node.id <= 6099)
+      .map((node) => [node.id, node.mode]);
+    // [入参, 模式开关 1061]:这张模板真=首帧臂、出厂为真;参考图臂不置假会静默按首帧臂出片
+    for (const [extra, mode] of [[{ r2v: false }, true], [{ refs }, false], [{}, false]] as const) {
+      const workflow = buildShotH3ThreeStageWorkflow(sancaiInput(extra) as never);
+      expect(nodeWidgets(workflow.ui, 6031)).toEqual([false]);
+      expect(nodeWidgets(workflow.ui, 6008)).toEqual([false]);
+      expect(nodeWidgets(workflow.ui, 1061)).toEqual([mode]);
+      // 「节点留着」:6000 段逐个在图里,执行状态与模板相同(没被置 Never,也没被摘掉)
+      expect(peModes(workflow.ui)).toEqual(peModes(sancaiTemplate));
+    }
+    const on = buildShotH3ThreeStageWorkflow(sancaiInput({ refs, promptExtend: true }) as never);
+    expect(nodeWidgets(on.ui, 6031)).toEqual([true]);
+    expect(nodeWidgets(on.ui, 6008)).toEqual([true]);
+    expect(nodeWidgets(on.ui, 6026)).toEqual([buildPeReferencesBlock(2)]);
+  });
+
+  it("界面图拆线 fail-closed(1208 评审补):连线号对不上、终点不符、起点出口没登记 → 抛错不静默;没连线的口与拆过的图再拆不抛", () => {
+    const off = buildShotH3SancaiApiWorkflow(sancaiInput({
+      refs: [{ name: "角色甲", kind: "character", imageName: "ref-a.png" }],
+    })).uiWorkflow;
+    const slot = (uiNode(off, 6022) as unknown as WorkflowNode).inputs!.findIndex((item) => item.name === "images.image3");
+    const linkId = (uiNode(off, 6022) as unknown as WorkflowNode).inputs![slot]!.link;
+    expect(typeof linkId).toBe("number"); // 前提:关态界面图里图 3 口连着线
+    const turnOn = (ui: Record<string, unknown>) => setCanvasPromptExtender(ui, { on: true, pictures: 2, r2v: true });
+    const clone = () => JSON.parse(JSON.stringify(off)) as Record<string, unknown>;
+    expect(() => turnOn(clone())).not.toThrow();
+    const once = clone();
+    turnOn(once);
+    expect(() => turnOn(once)).not.toThrow(); // 入口已无连线 = 无事可做
+    const row = (ui: Record<string, unknown>) => (ui.links as unknown[][]).find((item) => item[0] === linkId)!;
+    const drift = /h3-single-shot-template\.json drift: 连线 \d+ /;
+    const noRow = clone();
+    noRow.links = (noRow.links as unknown[][]).filter((item) => item[0] !== linkId);
+    expect(() => turnOn(noRow)).toThrow(drift);
+    const otherEnd = clone();
+    row(otherEnd)[3] = 6014; // 连线表里这条线的终点不是扩写节点
+    expect(() => turnOn(otherEnd)).toThrow(drift);
+    const otherSlot = clone();
+    row(otherSlot)[4] = Number(row(otherSlot)[4]) + 1; // 终点还是扩写节点,但登记的入口序号不是图 3 口
+    expect(() => turnOn(otherSlot)).toThrow(drift);
+    const noOrigin = clone();
+    const origin = (noOrigin.nodes as WorkflowNode[]).find((item) => item.id === row(noOrigin)[1])!;
+    const output = origin.outputs![Number(row(noOrigin)[2])]!;
+    output.links = (output.links as number[]).filter((id) => id !== linkId); // 起点出口登记里没有它
+    expect(() => turnOn(noOrigin)).toThrow(drift);
+  });
+
+  it("界面图同态开态缺臂别 → 抛错(不给臂别就没法置模式开关,不静默按首帧臂)", () => {
+    const off = buildShotH3SancaiApiWorkflow(sancaiInput({ refs: [{ name: "角色甲", kind: "character", imageName: "ref-a.png" }] })).uiWorkflow;
+    const ui = JSON.parse(JSON.stringify(off)) as Record<string, unknown>;
+    expect(() => setCanvasPromptExtender(ui, { on: true, pictures: 2 })).toThrow(/开态需要臂别/);
   });
 });

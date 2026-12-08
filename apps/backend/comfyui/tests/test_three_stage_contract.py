@@ -275,7 +275,7 @@ def test_groups_three_bands_non_overlap():
     画布上组框退化成标题条、节点全部框外;检查器不查组覆盖须自算,此处入契约)。"""
     d, nodes, _ = _load()
     gs = d["groups"]
-    assert len(gs) == 7, "七组=加载模型/输入/一阶段采样/二阶段放大/三采超分+四采修脸+终档(1118 内置修脸臂)"
+    assert len(gs) == 8, "八组=加载模型/输入/一阶段采样/二阶段放大/三采超分+四采修脸+终档+提示词扩写(1207)"
     assert any("三采超分" in g["title"] for g in gs), "三采超分组必须在册"
     assert any("ReCaVSR" in g["title"] for g in gs), "ReCaVSR 主线组必须在册"
     for g in gs:
@@ -296,7 +296,7 @@ def test_groups_three_bands_non_overlap():
             oy = a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
             assert not (ox and oy), f"组框重叠: {gs[i]['title']} × {gs[j]['title']}"
     titles = "".join(g["title"] for g in gs)
-    for kw in ("加载模型", "输入", "一阶段采样", "二阶段放大", "三采超分", "四采修脸", "终档"):
+    for kw in ("加载模型", "输入", "一阶段采样", "二阶段放大", "三采超分", "四采修脸", "终档", "提示词扩写"):
         assert kw in titles, f"七组标题缺: {kw}"
     for gone in ("TESSERA", "RelayVSR"):
         assert gone not in titles, f"{gone} 已出主线,组标题不得残留"
@@ -352,7 +352,8 @@ def test_absorbed_fl2v_firstframe_mode():
         "[3061] MyShot shot_id 与 p2 前缀失配,画布默认态二采必炸"
     assert nodes[1012]["widgets_values"] == ["pika_turbo_8step_fl2va.safetensors", 1]
     fans = sorted(l[3] for l in d["links"] if l[1] == 1061)
-    assert fans == [1062, 2011, 2012], "模式开关单源扇出三选择点"
+    assert fans == [1062, 2011, 2012, 6011, 6014, 6033], \
+        "模式开关单源扇出六选择点(三处采样选择 + 1207 提示词扩写段的模板族/图2来源/图3闸)"
     for sid in (1062, 2011, 2012):
         ins = {i["name"]: i for i in nodes[sid]["inputs"]}
         assert nodes[sid]["type"] == "ComfySwitchNode"
@@ -374,7 +375,96 @@ def test_absorbed_fl2v_firstframe_mode():
     assert links[nodes[2032]["inputs"][4]["link"]][1] == 1063, "[2032].latent_image 改穿 [1063] av_latent 口(1130 段A 锁)"
     # 首帧槽:[9]→[2002].first_frame(i2v 臂)+[9]→[16].ref_image_0(r2v 臂)双吃
     f9 = sorted(l[3] for l in d["links"] if l[1] == 1)
-    assert f9 == [2001, 2002, 3031, 5012], "[1] 应喂 r2v[2001]/i2v首帧[2002]/二采条件[3031]/四采条件[5012] 四处(1118)"
+    assert f9 == [2001, 2002, 3031, 5012, 6022], \
+        "[1] 应喂 r2v[2001]/i2v首帧[2002]/二采条件[3031]/四采条件[5012] 四处(1118)+ 提示词扩写主图[6022](1207)"
+
+
+def test_prompt_extender_segment_1207():
+    """提示词扩写段(12-07-h3-gemma4-pe-graft 阶段二,用户令「扩写提示词这个必须要加,单镜这个工作流,
+    以及 api 等,都要加上」):6000 段 24 节点自成一组,把节点 21 的文字先交 Gemma4 PE 扩写成 H3 官方
+    格式再送去出片;出片段零改动(原链仍由上面各测试把守)。三件真源由 h3_pe_segment_build.py 生成。
+    出厂:扩写开(6031 True)、只看主图(形态开关 6008 False)、思考过程预览 Never。
+    极性:本件 1061 真 = 参考图臂,所以模板族/图2来源/图3闸三个开关的真支都对着参考图侧
+    (App 两件极性相反,由模板同步门 test_single_shot_prompt_extender_synced 把守)。"""
+    import hashlib
+    import re
+
+    d, nodes, links = _load()
+
+    def src_of(nid, slot_name):
+        s = next(e for e in nodes[nid]["inputs"] if e["name"] == slot_name)
+        assert s.get("link") is not None, f"[{nid}].{slot_name} 未连线"
+        return (links[s["link"]][1], links[s["link"]][2])
+
+    def no_link(nid, slot_name):
+        s = next(e for e in nodes[nid]["inputs"] if e["name"] == slot_name)
+        assert s.get("link") is None, f"[{nid}].{slot_name} 应不接线(引擎按空图处理)"
+
+    pe = {6002: "StringTrim", 6003: "ComfyMathExpression", 6004: "ComfyMathExpression",
+          6005: "ComfyMathExpression", 6006: "StringFormat", 6007: "StringFormat", 6010: "StringFormat",
+          6025: "StringFormat", 6026: "StringFormat", 6008: "PrimitiveBoolean", 6031: "PrimitiveBoolean",
+          6009: "ComfySwitchNode", 6011: "ComfySwitchNode", 6012: "ComfySwitchNode", 6013: "ComfySwitchNode",
+          6033: "ComfySwitchNode", 6014: "ComfySwitchNode", 6034: "ComfySwitchNode", 6032: "ComfySwitchNode",
+          6021: "CLIPLoader", 6022: "TextGenerateV2", 6023: "PreviewAny", 6024: "PreviewAny",
+          6041: "MarkdownNote"}
+    assert {nid: n["type"] for nid, n in nodes.items() if 6000 <= nid <= 6099} == pe, "扩写段节点册漂移"
+    assert not [nid for nid in nodes if 6042 <= nid <= 6999], "6000 段扩写段之后不得有别的新件占号"
+    # 出厂开关与执行态
+    assert nodes[6031]["widgets_values"] == [True] and nodes[6008]["widgets_values"] == [False]
+    assert nodes[6024]["mode"] == 4 and all(nodes[nid]["mode"] == 0 for nid in pe if nid != 6024)
+    # 提示词入口:三个条件节点都改吃「提示词选择」;假支=节点 21 原文字,真支=扩写结果
+    for target in (2002, 2001, 3031):
+        assert src_of(target, "prompt") == (6032, 0), f"[{target}].prompt 应接提示词选择"
+    assert src_of(6032, "switch")[0] == 6031 and src_of(6032, "on_false") == (21, 0)
+    assert src_of(6032, "on_true") == (6022, 0)
+    assert src_of(6023, "source") == (6032, 0) and src_of(6024, "source") == (6022, 1)
+    # 扩写节点:加载器 + 模板族 + 三张图;采样参数=官方工作流原值
+    assert nodes[6021]["widgets_values"] == ["gemma4_12b_h3_pe_fp8_scaled.safetensors", "stable_diffusion", "default"]
+    assert src_of(6022, "clip") == (6021, 0)
+    assert (src_of(6022, "images.image1"), src_of(6022, "images.image2"), src_of(6022, "images.image3")) \
+        == ((1, 0), (6013, 0), (6014, 0))
+    wv = nodes[6022]["widgets_values"]
+    assert wv[1:10] == [16384, "on", 1.0, 64, 0.95, 0.0, 1.0, 0.0, 42] and wv[10:13] == [True, False, "auto"], \
+        "扩写节点采样参数=官方工作流原值"
+    # 模板实参:宽高比/有效时长自节点 53/52 推,原文字去首尾空白
+    for template in (6006, 6007, 6010):
+        assert [src_of(template, f"values.{k}") for k in "abcd"] == [(6003, 1), (6004, 1), (6005, 0), (6002, 0)]
+    assert src_of(6002, "string") == (21, 0)
+    assert (src_of(6003, "values.a"), src_of(6003, "values.b")) == ((53, 0), (53, 1))
+    assert (src_of(6004, "values.a"), src_of(6004, "values.b")) == ((53, 0), (53, 1))
+    assert src_of(6005, "values.a") == (52, 1)
+    # 模板族与图数两级闸:真假支对着本件的参考图侧(1061 真=参考图臂,与 2011 同向)
+    assert src_of(2011, "on_true")[0] == 2001, "前提:本件 1061 真=参考图臂"
+    assert (src_of(6011, "switch")[0], src_of(6011, "on_false")[0], src_of(6011, "on_true")[0]) == (1061, 6009, 6010)
+    assert (src_of(6009, "switch")[0], src_of(6009, "on_false")[0], src_of(6009, "on_true")[0]) == (6008, 6006, 6007)
+    assert (src_of(6012, "switch")[0], src_of(6012, "on_false")[0], src_of(6012, "on_true")[0]) == (6008, 6025, 6026)
+    assert src_of(6010, "values.e") == (6012, 0)
+    no_link(6006, "values.e")
+    no_link(6007, "values.e")
+    assert (src_of(6013, "switch")[0], src_of(6013, "on_true")) == (6008, (6033, 0))
+    no_link(6013, "on_false")
+    assert (src_of(6033, "switch")[0], src_of(6033, "on_false"), src_of(6033, "on_true")) == (1061, (31, 0), (11, 0))
+    assert (src_of(6014, "switch")[0], src_of(6014, "on_true")) == (1061, (6034, 0))
+    no_link(6014, "on_false")
+    assert (src_of(6034, "switch")[0], src_of(6034, "on_true")) == (6008, (12, 0))
+    no_link(6034, "on_false")
+    # 模板文字按 SHA256 钉死:官方三段(首尾帧/参考图/三张引用块)+ 推导两段(首帧/单张引用块)
+    pins = {6006: "38b2e17b5633ac0fe40e5fa9ef436060b88ec9452696ef5da259b1b55f781391",
+            6007: "1f2cde55a12011f46cf12c890791f5db4d368f726e8201f2bd3fc2178ee32372",
+            6010: "238709ab19a7c1ca4d4ef1ebd7bf16d04a5836b3e8c8ce08f1dd8d9a0577f8a7",
+            6025: "5b254af8ba199b42284d4ef62ed5d0066e76232558922e42a5abf2ba31af04e8",
+            6026: "abc4d71ce223d88480fb882e09f9a66e0f0a749f31e9f667d500dcf95fcc89b0"}
+    for nid, pin in pins.items():
+        text = nodes[nid]["widgets_values"][0]
+        assert hashlib.sha256(text.encode("utf-8")).hexdigest() == pin, f"模板 {nid} 文字漂移"
+    # 只多引用一个模型文件:全图不得出现别的 gemma 系权重(官方工作流的 bf16 底模、加速 LoRA 不引用)
+    gemma = sorted({m.group(0) for n in nodes.values() for v in (n.get("widgets_values") or [])
+                    if isinstance(v, str) for m in [re.search(r"gemma[\w.\-]*\.safetensors", v)] if m})
+    assert gemma == ["gemma4_12b_h3_pe_fp8_scaled.safetensors"], f"扩写段引用的模型文件漂移: {gemma}"
+    # 说明节点写明要知道的事:怎么开关、旁白会被写进提示词、尾帧/参考图出厂 Never、缺权重时的绕法
+    note = nodes[6041]["widgets_values"][0]
+    for kw in ("扩写开关", "旁白", "Never", "Mode → Always", "没有这份权重"):
+        assert kw in note, f"说明节点缺要点: {kw}"
 
 
 def test_single_shot_dir_inventory():
@@ -427,8 +517,8 @@ def test_facerefine_inline_arm_1118():
     arm = {25, 1065, 4100, 5002, 5006, 5011, 5012, 5013, 5014, 5015,
            5016, 5017, 5018, 5019, 5020, 5021, 5022, 5023, 5100}
     assert arm <= set(nodes), f"四采臂缺件: {arm - set(nodes)}"
-    assert len(nodes) == 96, \
-        "画布节点数=96(66+19 四采臂+lowvram役#1072+clip_vision#800+6 双档+3 音频参考件 1130)"
+    assert len(nodes) == 120, \
+        "画布节点数=120(66+19 四采臂+lowvram役#1072+clip_vision#800+6 双档+3 音频参考件 1130+24 提示词扩写段 1207)"
     assert nodes[1065]["type"] == "PrimitiveBoolean" and nodes[1065]["widgets_values"] == [False], \
         "[1065] 四采开关出厂必须 False(默认旁路,PRD 单向门#1)"
     assert nodes[25]["type"] == "PrimitiveStringMultiline" and \
@@ -493,7 +583,7 @@ def test_facerefine_dual_mode_1119():
     d, nodes, links = _load()
     hd = {5109, 5110, 5111, 5113, 5024, 5025}
     assert hd <= set(nodes), f"双档段缺件: {hd - set(nodes)}"
-    assert len(nodes) == 96, "画布节点数=96(87+6 双档+3 音频参考件 1130,V2.2 砍 SAM3 后)"
+    assert len(nodes) == 120, "画布节点数=120(87+6 双档+3 音频参考件 1130+24 提示词扩写段 1207,V2.2 砍 SAM3 后)"
 
     def src_of(nid, slot_name):
         s = next(e for e in nodes[nid]["inputs"] if e["name"] == slot_name)

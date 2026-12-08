@@ -36,6 +36,7 @@ import {
   setNamedWidget,
   shotLabel,
 } from "./h3-workflow-shared";
+import { applyPromptExtender, PE_STAGE_A_BUDGET_S, setCanvasPromptExtender, stripPromptExtender } from "./h3-prompt-extender";
 
 // ── multiseg API 档(§14.1.4)──────────────────────────────────────────────────────────────────
 // 1123 D17 拆出到 h3-multiseg-video-workflow.ts(本件行数封顶棘轮);此处再导出,调用方导入路径不变。
@@ -292,7 +293,7 @@ export function buildShotH3ApiWorkflow(input: ShotH3ApiWorkflowInput): ShotH3Api
  *  buildShotH3ApiWorkflow(W10 配方化模板对);未知 id 抛错(禁静默回缺省)。 */
 export function buildShotH3ApiWorkflowForRecipe(
   recipeId: string,
-  input: ShotH3ApiWorkflowInput & Partial<Pick<ShotH3SancaiApiWorkflowInput, "r2v" | "refs" | "frameWidth" | "frameHeight" | "audioRef">>,
+  input: ShotH3ApiWorkflowInput & Partial<Pick<ShotH3SancaiApiWorkflowInput, "r2v" | "refs" | "frameWidth" | "frameHeight" | "audioRef" | "promptExtend">>,
 ): ShotH3ApiWorkflowResult {
   const recipe = H3_WORKFLOW_RECIPES.find((item) => item.id === recipeId);
   if (!recipe) {
@@ -340,16 +341,17 @@ export const MULTISEG_TIMEOUT_CAP_S = 14400;
 export const SANCAI_STAGE_A_TIMEOUT_S = 900;
 export const SANCAI_STAGE_B_TIMEOUT_S = 300;
 
-/** 三采两段档超时表(1112 recavsr-mainline):段A=一二采 900s、段B=三采 300s。 */
-export function resolveSancaiStageTimeoutS(): { stageA: number; stageB: number } {
-  return { stageA: SANCAI_STAGE_A_TIMEOUT_S, stageB: SANCAI_STAGE_B_TIMEOUT_S };
+/** 三采两段档超时表(1112 recavsr-mainline):段A=一二采 900s、段B=三采 300s。
+ *  promptExtend(1207 提示词扩写):段A 多留扩写预算(扩写在段A 内,卸权重后每镜都按冷装算)。 */
+export function resolveSancaiStageTimeoutS(promptExtend = false): { stageA: number; stageB: number } {
+  return { stageA: SANCAI_STAGE_A_TIMEOUT_S + (promptExtend ? PE_STAGE_A_BUDGET_S : 0), stageB: SANCAI_STAGE_B_TIMEOUT_S };
 }
 
 /** 执行超时秒解析(§14.1.4;1112 三采分支):i2v 族=档位表(900/2700,现状不动);
  *  multiseg=600+ceil(seconds)×300(960p 单档),clamp≤14400;
- *  sancai 族=段A 档 900s(单值口径——编排器段B 用 resolveSancaiStageTimeoutS)。
+ *  sancai 族=段A 档 900s(单值口径——编排器段B 用 resolveSancaiStageTimeoutS;promptExtend 同步加宽)。
  *  前端轮询 pollTimeoutMs=timeoutS×1000+30s 既有公式自动随宽。 */
-export function resolveH3ShotTimeoutS(recipeId: string, seconds: number, tier: H3ResolutionTier = "960p"): number {
+export function resolveH3ShotTimeoutS(recipeId: string, seconds: number, tier: H3ResolutionTier = "960p", promptExtend = false): number {
   const recipe = H3_WORKFLOW_RECIPES.find((item) => item.id === recipeId);
   if (!recipe) {
     throw new Error(`未知 H3 工作流配方:${recipeId}(注册表在册:${H3_WORKFLOW_RECIPES.map((item) => item.id).join(" / ")})`);
@@ -358,7 +360,7 @@ export function resolveH3ShotTimeoutS(recipeId: string, seconds: number, tier: H
     return Math.min(MULTISEG_TIMEOUT_CAP_S, MULTISEG_TIMEOUT_BASE_S + Math.ceil(seconds) * MULTISEG_TIMEOUT_PER_SECOND_S);
   }
   if (recipe.inputMode === "sancai-r2v" || recipe.inputMode === "sancai-i2v") {
-    return SANCAI_STAGE_A_TIMEOUT_S;
+    return resolveSancaiStageTimeoutS(promptExtend).stageA;
   }
   return H3_I2V_TIER_TIMEOUT_S[tier];
 }
@@ -600,6 +602,12 @@ export interface ShotH3SancaiApiWorkflowInput extends ShotH3ApiWorkflowInput {
    *  +images 通道音频条目 { key:"1005.audio" };缺省 undefined=零注入
    *  (产物与改前基线逐键一致,AC4 现行为零变门)。 */
   audioRef?: { name: string; b64: string };
+  /** 提示词扩写(1207 Gemma4 PE;缺省 false=现行为零变):true=段A 先把节点 21 的提示词
+   *  交给扩写器扩写成 H3 官方格式再出片。首帧臂=只看主图,带尾帧=首尾帧;参考图臂=
+   *  参考图模板,扩写器最多看 3 张(主图+前两张参考)。扩写器会把旁白写进提示词、
+   *  描述用英文(台词原样),与产线「旁白走外部配音」口径相反——开不开归用户定。
+   *  缺省 false 时整段摘除:引擎缺扩写器权重时连「扩写关」都会拒单。 */
+  promptExtend?: boolean;
   /** 首帧像素宽(AR 阶梯推导源;parseImageSizeFromB64 可解) */
   frameWidth: number;
   /** 首帧像素高 */
@@ -629,14 +637,36 @@ export function applySancaiStageBSource(
   getApiNode(stageBGraph, "300", "LoadVideo").inputs.file = sancaiAnnotatedVideoRef(video);
 }
 
+/** 扩写器看几张图(1207):首帧臂=主图+有尾帧;参考图臂=主图+实供参考。
+ *  发车链与画布直开链共用一个算式(画布直开没有尾帧入参,尾帧由用户在画布里自己接)。 */
+function extenderPictureCount(r2v: boolean, refs: number, endFrame?: string): number {
+  return r2v ? 1 + refs : 1 + (endFrame ? 1 : 0);
+}
+
 /** 画布档三采薄壳(1112 模板换血登记:母体=h3-single-shot-template.json=repo 主线件
- *  原样拷贝语义;画布直开链按 recipe 分派到本壳——旧行为走 buildShotH3Workflow 零变)。 */
+ *  原样拷贝语义;画布直开链按 recipe 分派到本壳——旧行为走 buildShotH3Workflow 零变)。
+ *  promptExtend(1208 评审补):界面图模板里扩写开关出厂开(仓库画布件口径),App 直开链缺省关——
+ *  与 App 发车链同口径(旁白会被写进提示词、描述改成英文、引擎还得有那份权重),手动点 Queue
+ *  不默认跑扩写器;扩写段节点留着,要用就在画布里拨「扩写开关」,或调用方显式传 promptExtend。
+ *  参考图臂(1208 评审顺带查出的既有故障):此前调画布档 R2V 组装器时没给三采母体的参考槽与
+ *  锚点,落进 Pika 母体的缺省值(要求节点 4 是 SaveVideo),一调就抛「h3-shot-template drift:
+ *  node 4 must be SaveVideo」——三采参考图配方下从分镜直开单镜画布一直打不开;现与 API 组装器
+ *  同参(SANCAI_REF_IDS / SANCAI_CANVAS_ANCHORS),并同 API 组装器那样按臂置模式开关 1061:
+ *  这张模板真=首帧臂且出厂为真,参考图配方不置假会静默按首帧臂出片。 */
 export function buildShotH3ThreeStageWorkflow(
-  input: ShotH3WorkflowInput & { r2v?: boolean; refs?: ShotH3RefAssetInput[] },
+  input: ShotH3WorkflowInput & { r2v?: boolean; refs?: ShotH3RefAssetInput[]; promptExtend?: boolean },
 ): ShotH3WorkflowResult {
-  return input.r2v === false
+  const i2v = input.r2v === false;
+  const workflow = i2v
     ? buildShotWorkflowFromTemplate(sancaiTemplateJson as unknown as H3WorkflowTemplate, input, SANCAI_CANVAS_ANCHORS)
-    : buildShotRefWorkflowFromTemplate(sancaiTemplateJson as unknown as H3WorkflowTemplate, { ...input, refs: input.refs ?? [] });
+    : buildShotRefWorkflowFromTemplate(sancaiTemplateJson as unknown as H3WorkflowTemplate, { ...input, refs: input.refs ?? [] }, SANCAI_REF_IDS, SANCAI_CANVAS_ANCHORS);
+  setFirstWidget(getNode(workflow.ui as unknown as H3WorkflowTemplate, 1061, "PrimitiveBoolean"), i2v);
+  setCanvasPromptExtender(workflow.ui, {
+    on: input.promptExtend === true,
+    pictures: extenderPictureCount(!i2v, input.refs?.length ?? 0),
+    r2v: !i2v,
+  });
+  return workflow;
 }
 
 /** 三采 API 档组装器(1112 recavsr-mainline 真身;r2v/i2v 共用):
@@ -675,6 +705,9 @@ export function buildShotH3SancaiApiWorkflow(input: ShotH3SancaiApiWorkflowInput
   };
 
   const apiGraph = JSON.parse(JSON.stringify(sancaiApiTemplateJson)) as ApiGraph;
+  // 提示词扩写(1207):缺省关=整段摘除(段A 与扩写段入模板之前逐键相同);开=段A 删减完后按臂置位
+  const promptExtend = input.promptExtend === true;
+  if (!promptExtend) stripPromptExtender(apiGraph);
   const promptText = widgetOf(21, "PrimitiveStringMultiline");
   const seconds = widgetOf(51, "PrimitiveFloat");
   const imageName = String(widgetOf(1, "LoadImage"));
@@ -739,6 +772,10 @@ export function buildShotH3SancaiApiWorkflow(input: ShotH3SancaiApiWorkflowInput
     delete apiGraph["42"]; // GetVideoComponents 桥(LoadVideo吐VIDEO,槽吃IMAGE帧)
     delete getApiNode(apiGraph, "2001", "MiniMaxH3ReferenceToVideo").inputs["ref_videos.ref_video_0"];
   }
+  // 提示词扩写开(1207):图数见 extenderPictureCount;记账界面图的开关同步
+  const extenderPictures = extenderPictureCount(r2v, refs.length, input.endFrame);
+  if (promptExtend) applyPromptExtender(apiGraph, { r2v, pictures: extenderPictures, width: ladder.w1, height: ladder.h1 });
+  setCanvasPromptExtender(base.ui, { on: promptExtend, pictures: extenderPictures, endFrame: input.endFrame, r2v });
 
   // ③ 段B 构造(300 LoadVideo + 338/339/340 克隆 + MyShot 100 连 340)
   const stageBGraph = JSON.parse(JSON.stringify(sancaiApiTemplateJson)) as ApiGraph;

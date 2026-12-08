@@ -329,6 +329,10 @@ export async function runStoryboardH3ShotVideoStep(input: {
   audioRefDrive?: boolean;
   /** 物料来源标注回调(批量报告列:复用/新生成/回退;批量循环收集收尾汇总) */
   onAudioMaterialNote?: (shotId: string, note: string) => void;
+  /** 提示词扩写(1207 Gemma4 PE;缺省 false=现行为零变):三采族段A 先把提示词扩写成
+   *  H3 官方格式再出片,段A 超时同步加宽;非三采配方忽略。扩写器会把旁白写进提示词、
+   *  描述用英文,与产线「旁白走外部配音」口径相反——开不开归用户定。 */
+  promptExtend?: boolean;
 }): Promise<void> {
   const shot = input.shot;
   // 1201 候选门 重掷解挡(design §6):image 镜照旧;video 镜(在役在)也放行——
@@ -417,14 +421,15 @@ export async function runStoryboardH3ShotVideoStep(input: {
     resolutionTier: input.tier,
     ...(frameSize ? { frameWidth: frameSize.width, frameHeight: frameSize.height } : {}),
     ...(audioRef ? { audioRef } : {}),
+    ...(input.promptExtend ? { promptExtend: true } : {}),
   });
   const sancai = (assembled as ShotH3SancaiApiWorkflowResult).stageBGraph
     ? (assembled as ShotH3SancaiApiWorkflowResult)
     : null;
   let directLanded = false;
   if (sancai) {
-    // 两段拆链(Note103 法则①;超时=两段档 900s/300s)
-    const { stageA, stageB } = resolveSancaiStageTimeoutS();
+    // 两段拆链(Note103 法则①;超时=两段档 900s/300s;提示词扩写开时段A 加扩写预算)
+    const { stageA, stageB } = resolveSancaiStageTimeoutS(input.promptExtend === true);
     const { result: resultA } = await executeShotWorkflow({
       apiGraph: sancai.apiGraph,
       extraPngInfo: sancai.uiWorkflow,
@@ -460,7 +465,7 @@ export async function runStoryboardH3ShotVideoStep(input: {
       apiGraph: assembled.apiGraph,
       extraPngInfo: assembled.uiWorkflow,
       images: assembled.images,
-      timeoutS: resolveH3ShotTimeoutS(input.recipeId ?? DEFAULT_H3_RECIPE_ID, assembled.report.seconds, input.tier),
+      timeoutS: resolveH3ShotTimeoutS(input.recipeId ?? DEFAULT_H3_RECIPE_ID, assembled.report.seconds, input.tier, input.promptExtend === true),
       originProjectId: input.originProjectId,
       onJobId: input.onJobId,
       persistOnComplete: true,
@@ -493,6 +498,9 @@ export interface StoryboardH3VideoBatchStartOptions {
    *  回退该镜配音物料喂 AudioLock(声线克隆),画外镜回退 mixed 档;物料来源
    *  标注(复用/新生成/回退)批量报告列示。 */
   audioRefDrive?: boolean;
+  /** 提示词扩写(1207 Gemma4 PE;缺省 false=现行为零变):逐镜段A 先把提示词扩写成
+   *  H3 官方格式再出片(三采族;非三采配方忽略)。 */
+  promptExtend?: boolean;
 }
 
 /** 1116 §七 用户口径(终裁):分镜批量视频按镜时长路由正典线——≤15s 常规镜=
@@ -509,7 +517,7 @@ export function autoRecipeForStoryboards(storyboards: StoryboardItem[]): string 
  *  显式传 "my-fasth3-i2v-27" 走 Windows FastH3 主线(B1 实弹入口)。 */
 export async function runStoryboardH3ShotVideo(
   shot: StoryboardItem,
-  opts: { tier?: H3ResolutionTier; recipeId?: string; audioRefDrive?: boolean } = {},
+  opts: { tier?: H3ResolutionTier; recipeId?: string; audioRefDrive?: boolean; promptExtend?: boolean } = {},
 ): Promise<void> {
   const originProjectId = useProjectStore.getState().activeProjectId ?? "";
   if (!originProjectId) throw new Error("请先打开回写目标项目");
@@ -524,6 +532,7 @@ export async function runStoryboardH3ShotVideo(
       originProjectId,
       recipeId,
       audioRefDrive: opts.audioRefDrive === true,
+      promptExtend: opts.promptExtend === true,
       onAudioMaterialNote: (_shotId, note) => {
         toast.info(`S${String(shot.index).padStart(2, "0")} 音频物料:${note}`);
       },
@@ -687,6 +696,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
       // 1130 音频参考驱动物料标注(批量报告列;收尾汇总 toast+控制台)
       const audioMaterialNotes: string[] = [];
       const audioRefDrive = opts.audioRefDrive === true;
+      const promptExtend = opts.promptExtend === true;
       await powerSaveStart();
       try {
         for (const shot of queue) {
@@ -700,6 +710,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
               originProjectId: projectId,
               recipeId,
               audioRefDrive,
+              promptExtend,
               onJobId: (jobId) => { currentJobIdRef.current = jobId; },
               onAudioMaterialNote: (shotId, note) => {
                 audioMaterialNotes.push(`S${String(shot.index).padStart(2, "0")}(${shotId})=${note}`);

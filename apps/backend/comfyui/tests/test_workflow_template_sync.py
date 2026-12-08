@@ -8,6 +8,8 @@ MyShot 锚摘除)走白名单逐条注明;任何结构漂移(少一段采/换 lo
 
 真源关系(1123 盘点):
   单镜.json(画布)            → h3-single-shot-template.api.json
+  单镜.json + 上行 API + 界面图 h3-single-shot-template.json = 三件同一段「提示词扩写」,
+      由 build/scripts/h3_pe_segment_build.py 生成(1207 提示词扩写役;test_single_shot_generator_fixed_point)
   一镜到底-分段.json(画布)    → h3-multiseg-template.api.json(另有 1118 生成器幂等重放)
   一镜到底-分段.json + 上行 API → h3-multiseg-template.json(记账界面图;1123 D17 另有界面图生成器幂等重放)
   h3-shot-template.json(UI)  → h3-shot-template.api.json(i2v31)
@@ -27,6 +29,13 @@ TESTS = Path(__file__).resolve().parent
 FRONTEND = TESTS.parents[2] / "frontend/lib/comfyui/h3/templates"
 WORKFLOWS = TESTS.parents[0] / "workflows"
 UI_ONLY = {"Note", "MarkdownNote", "Reroute"}
+# 命名口(开关分支/prompt):画布侧按输入口名回溯,不按槽类型筛(开关节点的分支槽类型随载荷变)
+NAMED_SLOTS = ("on_true", "on_false", "switch", "prompt")
+# 提示词扩写段(1207):6000 段里不进 API 面的件(两个预览 + 说明)
+PE_PREVIEW_IDS = {6023, 6024}
+PE_NOTE_ID = 6041
+# 三个开关在画布件与 API 模板里真假支互换(两边模式开关 1061 的极性相反,是既有状态)
+PE_POLAR_IDS = {6011, 6033, 6014}
 
 
 def load_canvas(path: Path) -> dict:
@@ -101,10 +110,11 @@ def boolean_defaults(nodes: list) -> Counter:
     return out
 
 
-def canvas_src_of(d: dict, dst: int, slot_type: str, in_name: str | None = None):
+def canvas_src_of(d: dict, dst: int, slot_type: str | None, in_name: str | None = None):
+    """画布侧某节点某输入口的源节点类型。slot_type=None 表示不按槽类型筛(命名口:开关分支/prompt)。"""
     nodes = {n["id"]: n for n in canvas_nodes(d)}
     for l in d.get("links", []):
-        if l[3] != dst or l[5] != slot_type:
+        if l[3] != dst or (slot_type is not None and l[5] != slot_type):
             continue
         if in_name is not None:
             hit = next((i for i in nodes[dst].get("inputs", []) if i.get("link") == l[0] and i.get("name") == in_name), None)
@@ -141,9 +151,18 @@ PAIRS = [
         # 模板四针适配摘 MyShot 收件箱锚(3061),UI 回写锚不进 API 直投面——1113 双胎役设计;
         # LoadAudio/AudioLock=音频参考注入组装期动态面(组装器注入),画布旁路承载(mode=4)供手动直跑,
         # .api 母本零改动——1130 单镜参考音频役裁定(design.md;1130 宿主批准加法式扩类)
-        "class_allowed": {"MyShot", "LoadAudio", "MiniMaxH3NativeAudioLock"},
-        "class_why": "MyShot=UI收件箱锚,API 面摘除(四针适配);LoadAudio/MiniMaxH3NativeAudioLock=音频参考注入组装期动态面,画布旁路承载,.api 零改动(design.md 裁定)",
-        "edges": [("5002", "video", "ReCaVSRUpscale"), ("5100", "on_false", "ReCaVSRUpscale")],
+        # PreviewAny=扩写段两个预览节点(最终提示词/思考过程),画布给人看用;预览是输出节点,
+        # 进了 API 面会在扩写关时强拉扩写器——1207 提示词扩写役(逐节点同步另见
+        # test_single_shot_prompt_extender_synced)
+        "class_allowed": {"MyShot", "LoadAudio", "MiniMaxH3NativeAudioLock", "PreviewAny"},
+        "class_why": "MyShot=UI收件箱锚,API 面摘除(四针适配);LoadAudio/MiniMaxH3NativeAudioLock=音频参考注入组装期动态面,画布旁路承载,.api 零改动(design.md 裁定);PreviewAny=扩写段预览节点,画布专属,不进 API 面(1207)",
+        "edges": [("5002", "video", "ReCaVSRUpscale"), ("5100", "on_false", "ReCaVSRUpscale"),
+                  # 提示词扩写段(1207):三个条件节点的 prompt 都改吃「提示词选择」;选择的假支=原文字(节点 21)、
+                  # 真支=扩写节点;画布与 API 两侧同锚同查(极性相反的三个开关另测)
+                  ("6032", "switch", "PrimitiveBoolean"), ("6032", "on_false", "PrimitiveStringMultiline"),
+                  ("6032", "on_true", "TextGenerateV2"),
+                  ("2002", "prompt", "ComfySwitchNode"), ("2001", "prompt", "ComfySwitchNode"),
+                  ("3031", "prompt", "ComfySwitchNode")],
     },
     {
         "name": "multiseg(一镜到底-分段.json→h3-multiseg-template)",
@@ -254,9 +273,9 @@ class TestWorkflowTemplateSync(unittest.TestCase):
             a = api_src_of(api, dst, in_name)
             if a != expect:
                 issues.append(f"[{pair['name']}·接线] api #{dst}.{in_name} ← {a}(期望 {expect})")
-            c = canvas_src_of(canvas, int(dst), "VIDEO" if in_name in ("video",) else
-                              ("IMAGE" if in_name == "images" else "COMFY_MATCHTYPE_V3"),
-                              {"on_false": "on_false"}.get(in_name))
+            c = canvas_src_of(canvas, int(dst), None if in_name in NAMED_SLOTS else
+                              ("VIDEO" if in_name in ("video",) else "IMAGE"),
+                              in_name if in_name in NAMED_SLOTS else None)
             if c is not None and c != expect:
                 issues.append(f"[{pair['name']}·接线] 画布 #{dst}.{in_name} ← {c}(期望 {expect})")
         self.assertEqual(issues, [], "\n" + "\n".join(issues))
@@ -275,6 +294,72 @@ class TestWorkflowTemplateSync(unittest.TestCase):
                 if n["type"] not in UI_ONLY and n["type"] not in fixture:
                     missing.append(f"{pair['name']}: {n['type']}")
         self.assertEqual(missing, [], f"fixture 缺类: {sorted(set(missing))}")
+
+    def test_single_shot_prompt_extender_synced(self):
+        """提示词扩写段(1207)画布件 ↔ API 模板逐节点同步:类谱、接线、模板文字、加载器、出厂开关。
+        画布件与 API 模板的模式开关极性相反(既有状态:画布 1061 真=参考图臂,API 真=首帧臂),
+        所以模板族选择 6011、图 2 来源 6033、图 3 闸 6014 三个开关在两侧真假支互换,其余逐口相同。"""
+        canvas = load_canvas(PAIRS[0]["canvas"])
+        api = load_api(PAIRS[0]["api"])
+        cnodes = {n["id"]: n for n in canvas_nodes(canvas)}
+        link_src = {l[0]: l[1] for l in canvas["links"]}
+        pe_ids = {nid for nid in cnodes if 6000 <= nid <= 6099}
+        api_pe = {key for key in api if key.isdigit() and 6000 <= int(key) <= 6099}
+        self.assertEqual(api_pe, {str(nid) for nid in pe_ids - PE_PREVIEW_IDS - {PE_NOTE_ID}},
+                         "API 面的扩写段节点集合应 = 画布扩写段 − 两个预览 − 说明")
+        for key in sorted(api_pe, key=int):
+            self.assertEqual(api[key]["class_type"], cnodes[int(key)]["type"], f"扩写节点 {key} 类谱漂移")
+        for nid in sorted(pe_ids - PE_PREVIEW_IDS - {PE_NOTE_ID}):
+            canvas_in = {e["name"]: link_src[e["link"]] for e in cnodes[nid].get("inputs", [])
+                         if e.get("link") is not None}
+            api_in = {name: int(v[0]) for name, v in api[str(nid)]["inputs"].items()
+                      if isinstance(v, list) and len(v) == 2 and isinstance(v[1], int)}
+            if nid in PE_POLAR_IDS:
+                canvas_in = {**{k: v for k, v in canvas_in.items() if k not in ("on_true", "on_false")},
+                             **{branch: canvas_in[other]
+                                for branch, other in (("on_true", "on_false"), ("on_false", "on_true"))
+                                if other in canvas_in}}
+            self.assertEqual(api_in, canvas_in, f"扩写节点 {nid} 接线画布↔API 不同步")
+        src = lambda nid, name: int(api[str(nid)]["inputs"][name][0])  # noqa: E731
+        # 接线锚(App 极性):原文字 → 去空白/提示词选择假支;扩写节点吃加载器、模板族、三张图
+        self.assertEqual(src(6002, "string"), 21)
+        self.assertEqual((src(6032, "switch"), src(6032, "on_false"), src(6032, "on_true")), (6031, 21, 6022))
+        self.assertEqual((src(6022, "clip"), src(6022, "prompt")), (6021, 6011))
+        self.assertEqual((src(6022, "images.image1"), src(6022, "images.image2"), src(6022, "images.image3")),
+                         (1, 6013, 6014))
+        self.assertEqual((src(6009, "switch"), src(6009, "on_false"), src(6009, "on_true")), (6008, 6006, 6007))
+        self.assertEqual((src(6012, "switch"), src(6012, "on_false"), src(6012, "on_true")), (6008, 6025, 6026))
+        self.assertEqual((src(6013, "switch"), src(6013, "on_true")), (6008, 6033))
+        self.assertEqual((src(6034, "switch"), src(6034, "on_true")), (6008, 12))
+        # 极性互换后的落点:API 侧 1061 真=首帧臂(模板族走首帧、图 2 来源=尾帧、图 3 闸挂假支)
+        self.assertEqual((src(6011, "switch"), src(6011, "on_true"), src(6011, "on_false")), (1061, 6009, 6010))
+        self.assertEqual((src(6033, "switch"), src(6033, "on_true"), src(6033, "on_false")), (1061, 31, 11))
+        self.assertEqual((src(6014, "switch"), src(6014, "on_false")), (1061, 6034))
+        # 模板文字与加载器两侧同文;出厂:扩写开、只看主图
+        for nid in (6006, 6007, 6010, 6025, 6026):
+            self.assertEqual(api[str(nid)]["inputs"]["f_string"], cnodes[nid]["widgets_values"][0], f"模板 {nid} 两侧不同文")
+        self.assertGreater(len(api["6010"]["inputs"]["f_string"]), 10000, "参考图模板应为官方原文全文")
+        self.assertEqual(api["6021"]["inputs"], {"clip_name": cnodes[6021]["widgets_values"][0],
+                                                  "type": "stable_diffusion", "device": "default"})
+        self.assertEqual(api["6021"]["inputs"]["clip_name"], "gemma4_12b_h3_pe_fp8_scaled.safetensors")
+        self.assertEqual((cnodes[6031]["widgets_values"], cnodes[6008]["widgets_values"]), ([True], [False]))
+        self.assertEqual((api["6031"]["inputs"], api["6008"]["inputs"]), ({"value": True}, {"value": False}))
+        # 预览只留在画布:最终提示词预览开着(吃提示词选择),思考过程预览出厂 Never;说明节点在组内
+        self.assertEqual((cnodes[6023]["type"], cnodes[6023]["mode"], link_src[cnodes[6023]["inputs"][0]["link"]]),
+                         ("PreviewAny", 0, 6032))
+        self.assertEqual((cnodes[6024]["type"], cnodes[6024]["mode"]), ("PreviewAny", 4))
+        self.assertEqual(cnodes[PE_NOTE_ID]["type"], "MarkdownNote")
+        self.assertIn("提示词扩写", cnodes[PE_NOTE_ID]["widgets_values"][0])
+        self.assertTrue(any(g.get("title") == "提示词扩写(Gemma4 PE)" for g in canvas["groups"]), "扩写段应自成一组")
+
+    def test_single_shot_generator_fixed_point(self):
+        """三件(画布件 / API 模板 / App 界面图)的提示词扩写段由 build/scripts/h3_pe_segment_build.py 产出:
+        生成器 --check 不过 = 有人手改了产物,或生成器落后于产物(与 multiseg 对的「重放+字节对账」同口径)。"""
+        import subprocess
+        import sys
+        run = subprocess.run([sys.executable, "build/scripts/h3_pe_segment_build.py", "--check"],
+                             cwd=TESTS.parents[2], capture_output=True, text=True, timeout=300)
+        self.assertEqual(run.returncode, 0, f"生成器自检未过:\n{run.stderr[-2000:]}")
 
 
 if __name__ == "__main__":

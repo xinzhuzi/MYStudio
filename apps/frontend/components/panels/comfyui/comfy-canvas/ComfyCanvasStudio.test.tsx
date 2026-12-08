@@ -2141,6 +2141,83 @@ describe("ComfyCanvasStudio 音频参考驱动开关(1130 T4 评审①修)", () 
   });
 });
 
+describe("ComfyCanvasStudio 提示词扩写开关(1207,与音频参考开关同款)", () => {
+  it.each(["1", "0", "", "2"])("桥开关严格识别附带参数 %j", async (note) => {
+    const onToggle = vi.fn();
+    const ack = vi.fn(async () => 1);
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+      getBridgeActions: vi.fn(async (cursor: number) => cursor === 0
+        ? { cursor: 1, queueId: `prompt-extend-${note}`, items: [
+          { id: 1, kind: "set-h3-prompt-extend", note, originProjectId: "project-a", originEpisodeId: "episode-1" },
+        ] }
+        : { cursor, items: [] }),
+      ackBridgeActions: ack,
+    } as ComfyEngineClient;
+    const { container } = render(<ComfyCanvasStudio sidebarActions={{
+      onGenerateImages: vi.fn(), onGenerateVideos: vi.fn(), onH3PromptExtendToggle: onToggle,
+    }} />);
+    const webview = await waitFor(() => {
+      const el = container.querySelector("[data-comfy-canvas-webview]") as WebviewElement | null;
+      if (!el) throw new Error("webview 未挂");
+      return el;
+    });
+    webview.dispatchEvent(new Event("dom-ready"));
+    await waitFor(() => expect(ack).toHaveBeenCalled());
+    if (note === "1" || note === "0") {
+      expect(onToggle).toHaveBeenCalledExactlyOnceWith(note === "1");
+    } else {
+      expect(onToggle).not.toHaveBeenCalled();
+    }
+    if (note === "") {
+      expect(toasts.info).toHaveBeenCalledExactlyOnceWith("出视频前扩写提示词:引擎重启后可用");
+    } else {
+      expect(toasts.info).not.toHaveBeenCalled();
+    }
+  });
+
+  it("宿主未传处理器=该动作无处理器(旧宿主零扰动)", () => {
+    // 源契约:处理器表里该 kind 只在宿主给了 onH3PromptExtendToggle 时才有(与音频参考开关同形)
+    const source = readFileSync(resolve(process.cwd(), "frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx"), "utf8");
+    expect(source.match(/"set-h3-prompt-extend": \[actions\?\.onH3PromptExtendToggle \?/g)?.length).toBe(1);
+  });
+
+  it("宿主开关真值随载荷注入画布(生产路径映射器带 promptExtend)", async () => {
+    storeState.novelChapters = [{ id: "c1" }];
+    storeState.activeChapterId = "c1";
+    const onToggle = vi.fn();
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 });
+    const view = render(
+      <ComfyCanvasStudio
+        autoOpenOverview
+        sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn(), onH3PromptExtendToggle: onToggle }}
+        liveSignals={{ promptExtend: true }}
+      />,
+    );
+    const webview = (await waitFor(() => {
+      const el = view.container.querySelector("[data-comfy-canvas-webview]") as WebviewElement | null;
+      if (!el) throw new Error("webview 未挂");
+      return el;
+    }))!;
+    const scripts: string[] = [];
+    webview.executeJavaScript = async (code) => { scripts.push(code); };
+    webview.dispatchEvent(new Event("dom-ready"));
+    // 载荷 JSON 里带 promptExtend:true,且动作清单里带该开关(toggle 指向同名信号)
+    await waitFor(() => expect(scripts.some((code) => code.includes('"promptExtend":true')
+      && code.includes('"kind":"set-h3-prompt-extend"'))).toBe(true));
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it("宿主接线:StudioView 持有开关态,处理器只改它,并随出片派发与载荷透传", () => {
+    // 源契约(studio/index.tsx):处理器=setH3PromptExtend;开关态两处用到——liveSignals 与 start 入参
+    const source = readFileSync(resolve(process.cwd(), "frontend/components/panels/studio/index.tsx"), "utf8");
+    expect(source.match(/onH3PromptExtendToggle: \(value: boolean\) => \{[^}]*setH3PromptExtend\(value\);/g)?.length).toBe(1);
+    expect(source.match(/\bpromptExtend: h3PromptExtend\b/g)?.length).toBe(2); // 载荷 + start 入参各一处
+    expect(source.match(/const liveSignals = \{[^}]*\bpromptExtend: h3PromptExtend\b[^}]*\};/g)?.length).toBe(1); // 载荷
+    expect(source.match(/const \[h3PromptExtend, setH3PromptExtend\] = useState\(false\);/g)?.length).toBe(1); // 缺省关
+  });
+});
+
 // ── 1201 第三期 T2(R6;C11/1126 令):画布内图片人审——宿主半边 ────────────────
 // 人审只有用户本人点击生效:画布动作只是触发,写路径唯一可达于用户点击 handler
 // (画布详情浮层 data-act="storyboard-review")→ 暂存 → postActionAwaitable → 本件
