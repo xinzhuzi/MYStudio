@@ -31,7 +31,9 @@ export const PE_MAX_PICTURES = 3;
 export const PE_STAGE_A_BUDGET_S = 600;
 
 /** App 侧「出视频前扩写提示词」的缺省(1209 用户令「默认打开扩写」;此前缺省关):舞台节点出片与
- *  Studio 批量出片共用的那个开关的初值、分镜直开单镜画布(三采配方)的扩写开关,都取它。
+ *  Studio 批量出片共用的那个开关的初值、分镜直开单镜画布(三采配方)的扩写开关,都取它;
+ *  制作台页单镜重生成读的是同一个开关(1209 起开关值住 stores/studio/storyboard-h3-video-host-store,
+ *  仓初值也取它)。
  *  在役画布件 单镜.json 的扩写开关出厂就是开。引擎缺扩写器权重时开态会被拒单,那时在画布
  *  「更多」菜单里拨关(关态整段摘除)。 */
 export const H3_PROMPT_EXTEND_DEFAULT = true;

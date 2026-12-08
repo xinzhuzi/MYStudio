@@ -13,11 +13,11 @@ import { useEditingStore } from "@/stores/editing/editing-store";
 import { toast } from "sonner";
 import { importDaoyanChapterVideos } from "@/lib/comfyui/storyboard/daoyan-video-import";
 import { importH3OrphanVideos, scanH3OrphanVideos } from "@/lib/comfyui/h3/h3-orphan-importer";
-import { H3_PROMPT_EXTEND_DEFAULT } from "@/lib/comfyui/h3/h3-prompt-extender";
 import { landFireArchiveH3Videos, pairFireArchiveH3Videos } from "@/lib/comfyui/h3/h3-shot-landing";
 import { getProjectFilesBridge } from "@/lib/bridge/project-files";
 import { buildProjectFileUrl, parseProjectFileUrl } from "@/lib/upscale/project-file-url";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { useStoryboardH3VideoHostStore } from "@/stores/studio/storyboard-h3-video-host-store";
 import type { StoryboardItem } from "@/types/studio";
 import { buildStoryboardItemOpenContext } from "./storyboard-open-context";
 import { saveVideoFramesAsKeyframes } from "@/lib/comfyui/storyboard/shot-keyframe-extraction";
@@ -74,8 +74,10 @@ export function StudioView() {
   // 逐镜按分镜表自动配置配音物料(张嘴镜喂 AudioLock 声线克隆,画外镜走 mixed 档)。
   const [h3AudioRefDrive, setH3AudioRefDrive] = useState(false);
   // 1207 提示词扩写开关(单镜 H3 出片前过 Gemma4 扩写器):缺省开(1209 用户令「默认打开扩写」;
-  //  同一状态也是画布「单镜视频生产」节点「更多」菜单里那一项的宿主值,要关在那边拨)
-  const [h3PromptExtend, setH3PromptExtend] = useState(H3_PROMPT_EXTEND_DEFAULT);
+  //  同一状态也是画布「单镜视频生产」节点「更多」菜单里那一项的宿主值,要关在那边拨)。
+  //  1209 起值住宿主开关仓:制作台页的单镜重生成按钮读同一个值(只放内存,不落盘)。
+  const h3PromptExtend = useStoryboardH3VideoHostStore((store) => store.promptExtend);
+  const setH3PromptExtend = useStoryboardH3VideoHostStore((store) => store.setPromptExtend);
   const liveSignals = { imageBatchRunning: storyboardBatch.state.running,
     h3VideoBatchRunning: storyboardH3VideoBatch.state.running, audioRefDrive: h3AudioRefDrive,
     promptExtend: h3PromptExtend };
@@ -340,7 +342,7 @@ export function StudioView() {
       setH3AudioRefDrive(value);
     },
     onH3PromptExtendToggle: (value: boolean) => {
-      // 「提示词扩写」开关(缺省关):同上,只改本轮派发载荷
+      // 「提示词扩写」开关(缺省开,1209):只改本轮派发载荷,不落盘;制作台的重生成按钮读同一个值
       setH3PromptExtend(value);
     },
     onH3Stop: () => {

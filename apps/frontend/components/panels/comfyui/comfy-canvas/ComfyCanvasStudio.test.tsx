@@ -2209,14 +2209,17 @@ describe("ComfyCanvasStudio 提示词扩写开关(1207,与音频参考开关同�
     expect(onToggle).not.toHaveBeenCalled();
   });
 
-  it("宿主接线:StudioView 持有开关态,处理器只改它,并随出片派发与载荷透传", () => {
-    // 源契约(studio/index.tsx):处理器=setH3PromptExtend;开关态两处用到——liveSignals 与 start 入参
+  it("宿主接线:StudioView 读宿主开关仓,处理器只改它,并随出片派发与载荷透传", () => {
+    // 源契约(studio/index.tsx):处理器=setH3PromptExtend;开关值两处用到——liveSignals 与 start 入参
     const source = readFileSync(resolve(process.cwd(), "frontend/components/panels/studio/index.tsx"), "utf8");
     expect(source.match(/onH3PromptExtendToggle: \(value: boolean\) => \{[^}]*setH3PromptExtend\(value\);/g)?.length).toBe(1);
     expect(source.match(/\bpromptExtend: h3PromptExtend\b/g)?.length).toBe(2); // 载荷 + start 入参各一处
     expect(source.match(/const liveSignals = \{[^}]*\bpromptExtend: h3PromptExtend\b[^}]*\};/g)?.length).toBe(1); // 载荷
-    // 缺省开(1209 用户令「默认打开扩写」;此前 useState(false)):初值取共享常量,与直开链同一个缺省
-    expect(source.match(/const \[h3PromptExtend, setH3PromptExtend\] = useState\(H3_PROMPT_EXTEND_DEFAULT\);/g)?.length).toBe(1);
+    // 1209 AC66:开关值挪进宿主开关仓(制作台的单镜重生成按钮读同一个值),不再是一份组件内状态;
+    // 缺省开的初值由仓取共享常量(1209 用户令「默认打开扩写」;仓测试钉住)
+    expect(source.match(/const h3PromptExtend = useStoryboardH3VideoHostStore\(\(store\) => store\.promptExtend\);/g)?.length).toBe(1);
+    expect(source.match(/const setH3PromptExtend = useStoryboardH3VideoHostStore\(\(store\) => store\.setPromptExtend\);/g)?.length).toBe(1);
+    expect(source).not.toMatch(/useState\(H3_PROMPT_EXTEND_DEFAULT\)/);
     expect(H3_PROMPT_EXTEND_DEFAULT).toBe(true);
   });
 });

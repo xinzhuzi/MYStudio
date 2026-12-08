@@ -8,6 +8,7 @@ import { LocalImage } from "@/components/ui/local-image";
 import { toPreviewSrc, withThumbVariant } from "@/lib/media/preview-src";
 import { buildProjectFileUrl } from "@/lib/upscale/project-file-url";
 import type { StoryboardItem } from "@/types/studio";
+import { useStoryboardH3VideoHostStore } from "@/stores/studio/storyboard-h3-video-host-store";
 import type {
   RemotionCurrentSlotV1,
   RemotionRenderJobV1,
@@ -64,6 +65,11 @@ export function ShotProductionOverview({
   const [stripOpen, setStripOpen] = useState(false);
   // H3 镜级重生成(10-27 D6):单镜 force 路径,复用批量同一组装+执行+回收函数
   const [h3RegenShotId, setH3RegenShotId] = useState<string | null>(null);
+  // 1209 AC66:出视频前扩写提示词——与批量出片听同一个开关(画布「单镜视频生产」节点「更多」
+  // 菜单里那一项的宿主值);配方缺省也与批量同一条时长路由(runStoryboardH3ShotVideo)
+  const h3PromptExtend = useStoryboardH3VideoHostStore((store) => store.promptExtend);
+  // 悬停说明写明扩写开关此刻是开还是关、开关在哪(开关不在这一页,在画布的节点菜单里)
+  const h3ExtendNote = `出视频前扩写提示词:${h3PromptExtend ? "开(比关每镜多等约三到五分钟)" : "关"};开关在画布「单镜视频生产」节点的「更多」菜单里`;
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [sfxOpen, setSfxOpen] = useState(false);
   const stripRef = useRef<HTMLDivElement>(null);
@@ -209,15 +215,15 @@ export function ShotProductionOverview({
               || !((selected.mediaRef?.kind === "image" || selected.mediaRef?.kind === "video") && selected.mediaRef.path)}
             title={
               selected.mediaRef?.kind === "image"
-                ? "MiniMax H3 重生成本镜真视频(960P 约 18-21 分钟;产物先落待审候选,人审通过才替换在役)"
+                ? `MiniMax H3 重生成本镜真视频(960P 约 18-21 分钟;产物先落待审候选,人审通过才替换在役)。${h3ExtendNote}`
                 : selected.mediaRef?.kind === "video"
-                  ? "重掷将生成新待审候选;在役片保持不动,人审通过后才替换(首帧按定稿图重锚)"
+                  ? `重掷将生成新待审候选;在役片保持不动,人审通过后才替换(首帧按定稿图重锚)。${h3ExtendNote}`
                   : "本镜缺少首帧画面,先在分镜面板生成帧图"
             }
             onClick={() => {
               const shot = selected;
               setH3RegenShotId(shot.id);
-              void runStoryboardH3ShotVideo(shot, { tier: "960p" })
+              void runStoryboardH3ShotVideo(shot, { tier: "960p", promptExtend: h3PromptExtend })
                 .catch((error: unknown) => {
                   toast.error(`S${String(shot.index).padStart(2, "0")} H3 重生成失败:${error instanceof Error ? error.message : String(error)}`);
                 })

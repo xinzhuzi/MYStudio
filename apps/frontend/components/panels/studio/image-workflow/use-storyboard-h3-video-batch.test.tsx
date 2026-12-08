@@ -749,7 +749,8 @@ describe("runStoryboardH3ShotVideo(镜级重生成 force 路径)", () => {
     seedShots([shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" } })]);
     programEngine(["complete"]);
     programLanding(["a"]);
-    await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "480p" });
+    // 1209 起不点名配方的缺省走时长路由(见下方三采两段块);这里点名旧单段线,照旧量防休眠边界
+    await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "480p", recipeId: "my-h3-i2v-31" });
     expect(powerSave.start).toHaveBeenCalled();
     expect(powerSave.stop).toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("已出片并回收"));
@@ -870,6 +871,46 @@ describe("runStoryboardH3ShotVideoStep(三采两段拆链,1112 recavsr-mainline)
     expect(off[0]!.timeoutS).toBe(900);
   });
 
+  it("重生成按钮的缺省配方(1209 AC66:与批量出片同一条时长路由):不点名配方的 ≤15s 镜走三采两段,扩写开关照常生效", async () => {
+    // 改前:不点名配方时缺省是旧单段线 my-h3-i2v-31——只提交 1 次、没有扩写段,开关传了也无效
+    const bodies = await runSancaiOnce({ tier: "960p", promptExtend: true });
+    expect(bodies.length).toBe(2);
+    expect(engineFreeMock).toHaveBeenCalledTimes(1);
+    expect(bodies[0]!.graph["6031"]!.inputs.value).toBe(true);
+    expect(bodies[0]!.graph["2002"]!.inputs.prompt).toEqual(["6032", 0]);
+    expect(bodies[0]!.timeoutS).toBe(900 + PE_STAGE_A_BUDGET_S);
+    for (const id of PE_NODE_IDS) expect(bodies[1]!.graph[id]).toBeUndefined();
+    expect(bodies[1]!.timeoutS).toBe(300);
+    expect(powerSave.start).toHaveBeenCalled();
+    expect(powerSave.stop).toHaveBeenCalled();
+  });
+
+  it("重生成(缺省链)与批量出片发往引擎的两段执行图逐字节相同(1209 AC66:同镜、同开关、同档位)", async () => {
+    const approved = () => shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } });
+    // 批量出片:舞台节点「出片」/ Studio 批量,960P、扩写开
+    seedShots([approved()]);
+    readB64Mock.mockResolvedValue(PNG_960_544);
+    const batchBodies: Array<Record<string, unknown>> = [];
+    programSancaiEngine(batchBodies);
+    programLanding(["a"]);
+    const { result } = renderHook(() => useStoryboardH3VideoBatch({ storyboards: useStudioStore.getState().storyboards }));
+    act(() => { result.current.start({ tier: "960p", promptExtend: true }); });
+    await pumpUntilDone(result);
+    expect(batchBodies).toHaveLength(2);
+    expect(result.current.state.done).toBe(1);
+    // 单镜重生成:同镜、同开关、同档位,不点名配方(缺省链)
+    seedShots([approved()]);
+    useStudioStore.setState({ videoCandidates: [] } as never, false);
+    const regenBodies: Array<Record<string, unknown>> = [];
+    programSancaiEngine(regenBodies);
+    await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "960p", promptExtend: true });
+    expect(regenBodies).toHaveLength(2);
+    for (const stage of [0, 1] as const) {
+      expect(JSON.stringify((regenBodies[stage] as { graph: unknown }).graph)).toBe(JSON.stringify((batchBodies[stage] as { graph: unknown }).graph));
+      expect((regenBodies[stage] as { timeoutS: number }).timeoutS).toBe((batchBodies[stage] as { timeoutS: number }).timeoutS);
+    }
+  });
+
   it("段A 完成但缺 nodeId=3071 终档产物→抛错不发段B(零拷贝通道断链显式失败)", async () => {
     seedShots([shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } })]);
     readB64Mock.mockResolvedValue(PNG_960_544);
@@ -906,13 +947,14 @@ describe("runStoryboardH3ShotVideoStep(三采两段拆链,1112 recavsr-mainline)
     expect(stageB["300"]!.inputs.file).toContain("[output]");
   });
 
-  it("旧配方(DEFAULT)单发照旧:不调 /free 不拆段", async () => {
+  it("点名旧配方(i2v-31)单发照旧:不调 /free 不拆段(1209 起不点名配方的缺省不再落它)", async () => {
     seedShots([shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" } })]);
     const executeBodies: Array<Record<string, unknown>> = [];
     programSancaiEngine(executeBodies);
     programLanding(["a"]);
-    await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "480p" });
+    await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "480p", recipeId: "my-h3-i2v-31" });
     expect(executeBodies.length).toBe(1);
+    expect((executeBodies[0] as { graph: Record<string, { class_type: string }> }).graph["14"].class_type).toBe("PrimitiveStringMultiline");
     expect(engineFreeMock).not.toHaveBeenCalled();
   });
 
@@ -1209,26 +1251,38 @@ describe("useStoryboardH3VideoBatch(multiseg 分派与超时,PRD §14.1.4)", () 
     expect(result.current.state.done).toBe(1);
   });
 
-  it("单镜 force recipeId 缺省链:无会话=i2v-31;会话在档=上次配方(会话→i2v-31)", async () => {
-    seedShots([shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" } })]);
-    // 无会话 → i2v-31(POST 图含 14 节点单段模板)
+  it("单镜 force recipeId 缺省链(1209 AC66:与批量出片同一条时长路由):无会话·>15s=分段;本章本项目会话在档=上次配方;别章旧会话不当配方用", async () => {
+    // 无会话、镜长 20s → 分段组装器(改前不点名配方恒落旧单段线 i2v-31:100=MyShot、带 14 节点)
+    seedShots([shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" }, durationTarget: 20 })]);
     let bodies = captureExecuteBodies();
     programLanding(["a"]);
-    await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "480p" });
-    expect(bodies[0]!.graph["14"].class_type).toBe("PrimitiveStringMultiline");
-    expect(bodies[0]!.graph["100"].class_type).toBe("MyShot"); // i2v 模板的 100=MyShot(multiseg 的 100=H3Parameter)
-    // 会话在档 my-h3-multiseg → force 复用上次配方(§14.1.4 D6 延伸)
-    useStoryboardH3VideoSessionStore.setState({
-      session: {
-        sessionId: "s1", projectId: "proj-1", episodeId: "chapter-001",
-        cursorShotIndex: 2, totalShots: 1, doneShotIds: [], failedShotIds: [],
-        recipeId: "my-h3-multiseg", tier: "960p", status: "interrupted", updatedAt: 1,
-      },
-    });
+    await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "960p" });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.graph["100"].class_type).toBe("H3Parameter");
+    expect(bodies[0]!.graph["14"]).toBeUndefined();
+    // 本章本项目的续跑会话在档(i2v-31;这镜按时长本该走三采)→ 沿用会话里的上次配方,不被时长路由顶掉
+    const sessionBase = {
+      sessionId: "s1", projectId: "proj-1", episodeId: "chapter-001",
+      cursorShotIndex: 2, totalShots: 1, doneShotIds: [], failedShotIds: [],
+      recipeId: "my-h3-i2v-31", tier: "960p" as const, status: "interrupted" as const, updatedAt: 1,
+    };
+    seedShots([shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" } })]);
+    useStoryboardH3VideoSessionStore.setState({ session: sessionBase });
     bodies = captureExecuteBodies();
     await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "960p" });
-    expect(bodies[0]!.graph["100"].class_type).toBe("H3Parameter"); // 缺省链吃到会话配方
-    expect(bodies[0]!.graph["14"]).toBeUndefined();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]!.graph["14"].class_type).toBe("PrimitiveStringMultiline");
+    expect(bodies[0]!.graph["100"].class_type).toBe("MyShot"); // i2v 模板的 100=MyShot(multiseg 的 100=H3Parameter)
+    // 别的项目、或别的章留下的旧会话(配方 i2v-31)不当配方用 → 回到时长路由:20s 的镜走分段
+    for (const stale of [{ ...sessionBase, projectId: "proj-other" }, { ...sessionBase, episodeId: "chapter-009" }]) {
+      seedShots([shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" }, durationTarget: 20 })]);
+      useStoryboardH3VideoSessionStore.setState({ session: stale });
+      bodies = captureExecuteBodies();
+      await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "960p" });
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]!.graph["100"].class_type).toBe("H3Parameter");
+      expect(bodies[0]!.graph["14"]).toBeUndefined();
+    }
   });
 
   it("分派经 buildShotH3ApiWorkflowForRecipe:mock 断言参数对(recipeId+首帧 b64+档位)", async () => {

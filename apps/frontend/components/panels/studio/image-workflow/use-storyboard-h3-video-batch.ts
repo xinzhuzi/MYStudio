@@ -512,8 +512,10 @@ export function autoRecipeForStoryboards(storyboards: StoryboardItem[]): string 
 }
 
 /** 镜级重生成(D6):单镜 force 路径,复用同一组装+执行+回收函数;
- *  供分镜详情卡「重生成视频(H3)」按钮调用。recipeId 缺省链(§14.1.4 D6 延伸):
- *  显式传入 > 会话 store 上次配方(与批量续跑同轨)> DEFAULT_H3_RECIPE_ID;
+ *  供制作台页「重生成视频(H3)」按钮调用。recipeId 缺省链(1209 AC66 起与批量 start 同一条口径):
+ *  显式传入 > 本章本项目的续跑会话在档(上次配方;防中断续跑静默切配方)> 按这一镜的时长路由
+ *  (autoRecipeForStoryboards:≤15s 三采 sancai-i2v、>15s multiseg)。此前末位是 DEFAULT_H3_RECIPE_ID
+ *  (旧单段线,没有扩写段),所以重生成带不上扩写;
  *  显式传 "my-fasth3-i2v-27" 走 Windows FastH3 主线(B1 实弹入口)。 */
 export async function runStoryboardH3ShotVideo(
   shot: StoryboardItem,
@@ -521,9 +523,12 @@ export async function runStoryboardH3ShotVideo(
 ): Promise<void> {
   const originProjectId = useProjectStore.getState().activeProjectId ?? "";
   if (!originProjectId) throw new Error("请先打开回写目标项目");
-  const recipeId = opts.recipeId
-    ?? useStoryboardH3VideoSessionStore.getState().session?.recipeId
-    ?? DEFAULT_H3_RECIPE_ID;
+  // 会话配方只认本章本项目的续跑会话(与批量 start 同口径):别的章、别的项目留下的旧会话不当配方用
+  const session = useStoryboardH3VideoSessionStore.getState().session;
+  const sessionRecipeId = session && session.projectId === originProjectId && session.episodeId === shot.episodeId
+    ? session.recipeId
+    : undefined;
+  const recipeId = opts.recipeId ?? sessionRecipeId ?? autoRecipeForStoryboards([shot]);
   await powerSaveStart();
   try {
     await runStoryboardH3ShotVideoStep({

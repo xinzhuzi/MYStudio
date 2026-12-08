@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ShotProductionOverview } from "./ShotProductionOverview";
 import { makeCurrentSlot } from "@/lib/studio/remotion/remotion-workspace-test-fixtures";
 import type { StoryboardItem } from "@/types/studio";
 import type { RemotionCurrentSlotV1 } from "@/types/remotion-workspace";
+import { useStoryboardH3VideoHostStore } from "@/stores/studio/storyboard-h3-video-host-store";
+
+// 1209 AC66:单镜函数打桩(真身要引擎;这里只量按钮传了什么)。真模块照常加载,既有用例环境不变。
+const runShotVideoMock = vi.hoisted(() => vi.fn());
+vi.mock("./image-workflow/use-storyboard-h3-video-batch", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./image-workflow/use-storyboard-h3-video-batch")>()),
+  runStoryboardH3ShotVideo: runShotVideoMock,
+}));
 
 afterEach(cleanup);
 
@@ -232,5 +240,71 @@ describe("ShotProductionOverview(单镜生产总览)", () => {
     expect(screen.getByText("尚无分镜,请先生成分镜表")).toBeTruthy();
     expect(document.querySelector("[data-shot-chip-strip]")).toBeNull();
     expect(document.querySelector("[data-shot-strip-toggle]")).toBeNull();
+  });
+
+  describe("重生成视频(H3)按钮(1209 AC66:带与批量出片同一个扩写开关)", () => {
+    beforeEach(() => {
+      runShotVideoMock.mockReset();
+      runShotVideoMock.mockResolvedValue(undefined);
+    });
+
+    /** 一个有首帧的镜头,返回「重生成视频(H3)」按钮。 */
+    function renderImageShot(): HTMLButtonElement {
+      render(
+        <ShotProductionOverview
+          projectId="project-a"
+          storyboards={[shot({ id: "shot-001", index: 1, mediaRef: { kind: "image", path: "p1" } })]}
+          jobs={[]}
+          currentShotSlots={[]}
+        />,
+      );
+      return document.querySelector("[data-shot-h3-regen]") as HTMLButtonElement;
+    }
+
+    it("开关不动(缺省开):点击时把 promptExtend=true 传给单镜函数", () => {
+      useStoryboardH3VideoHostStore.getState().setPromptExtend(true);
+      const button = renderImageShot();
+      fireEvent.click(button);
+      expect(runShotVideoMock).toHaveBeenCalledTimes(1);
+      expect(runShotVideoMock.mock.calls[0]?.[0]).toMatchObject({ id: "shot-001" });
+      expect(runShotVideoMock.mock.calls[0]?.[1]).toEqual({ tier: "960p", promptExtend: true });
+    });
+
+    it("在画布「更多」菜单里拨关后:按钮读到同一个值(promptExtend=false)", () => {
+      useStoryboardH3VideoHostStore.getState().setPromptExtend(false);
+      const button = renderImageShot();
+      fireEvent.click(button);
+      expect(runShotVideoMock).toHaveBeenCalledTimes(1);
+      expect(runShotVideoMock.mock.calls[0]?.[1]).toEqual({ tier: "960p", promptExtend: false });
+    });
+
+    it("悬停说明写明扩写是开还是关、开关在哪;开时带「多等约三到五分钟」,关时不带", () => {
+      useStoryboardH3VideoHostStore.getState().setPromptExtend(true);
+      const onTitle = renderImageShot().title;
+      expect(onTitle).toContain("出视频前扩写提示词:开");
+      expect(onTitle).toContain("多等约三到五分钟");
+      expect(onTitle).toContain("单镜视频生产");
+      expect(onTitle).toContain("「更多」菜单");
+      cleanup();
+      useStoryboardH3VideoHostStore.getState().setPromptExtend(false);
+      const offTitle = renderImageShot().title;
+      expect(offTitle).toContain("出视频前扩写提示词:关");
+      expect(offTitle).not.toContain("多等约三到五分钟");
+      expect(offTitle).toContain("单镜视频生产");
+      expect(offTitle).toContain("「更多」菜单");
+    });
+
+    it("视频镜(重掷)的悬停说明同样写明扩写开关的状态", () => {
+      useStoryboardH3VideoHostStore.getState().setPromptExtend(true);
+      render(
+        <ShotProductionOverview
+          projectId="project-a"
+          storyboards={[shot({ id: "shot-001", index: 1, mediaRef: { kind: "video", path: "v1" } })]}
+          jobs={[]}
+          currentShotSlots={[]}
+        />,
+      );
+      expect((document.querySelector("[data-shot-h3-regen]") as HTMLButtonElement).title).toContain("出视频前扩写提示词:开");
+    });
   });
 });
