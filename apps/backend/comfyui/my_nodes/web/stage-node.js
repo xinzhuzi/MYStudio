@@ -228,8 +228,8 @@ const STYLES = `
 .ms-composer textarea:focus{border-color:rgba(230,176,84,.55);}
 .ms-composer-row{display:flex;gap:6px;}
 .ms-live{display:flex;gap:4px;flex:none;align-items:center;}
-/* 09-14 挪右上:右下压原生底部工作流标签栏;右上顶栏下方原生件最少 */
-#my-canvas-hints{position:fixed;right:14px;top:64px;z-index:60;width:275px;pointer-events:auto;
+/* 1210 挪右下(甲-2):右上叠着页签条、动作条右段与「任务队列」浮板,压住钮与卡;右下只有视图控制钮(1920×1050 下 y960–994),bottom:110px 时钮在 y908–940、离它 20px;卡在钮上方展开(卡底 150 比钮顶 142 高 8px);不提层级 */
+#my-canvas-hints{position:fixed;right:14px;bottom:150px;z-index:60;width:275px;pointer-events:auto;
   background:linear-gradient(180deg,var(--my-card-bg) 0%,var(--my-pop-bg) 100%);
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
   border:1px solid rgba(110,168,254,.35);border-radius:12px;
@@ -248,7 +248,7 @@ const STYLES = `
 #my-canvas-hints .ms-hints-md::-webkit-scrollbar{width:3.5px;}
 #my-canvas-hints .ms-hints-md::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:999px;}
 #my-canvas-hints .ms-hints-md ul{margin:2px 0 5px;padding-left:16px;}
-#my-canvas-hints-fab{position:fixed;right:14px;top:18px;z-index:60;width:32px;height:32px;
+#my-canvas-hints-fab{position:fixed;right:14px;bottom:110px;z-index:60;width:32px;height:32px;
   pointer-events:auto;cursor:pointer;border-radius:50%;border:1px solid rgba(110,168,254,.45);
   background:linear-gradient(135deg,var(--my-card-bg) 0%,var(--my-pop-bg) 100%);
   backdrop-filter:blur(10px);color:var(--my-accent-soft);font-weight:600;font-size:14px;font-family:inherit;

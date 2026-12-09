@@ -77,7 +77,8 @@ describe("Comfy action origin binding", () => {
     button.dataset.label = "生成视频草稿";
     button.title = "走另一条路,完成后要确认";
     submit("generate-videos", "", button, "project-a", "chapter-a");
-    await vi.waitFor(() => expect(myToast).toHaveBeenCalledWith("已提交·生成视频草稿", { kind: "info" }));
+    // 1210 P2(甲-3):「已提交」气泡带自动消失开关与 5 秒时长(官方 toast 不传 duration=不自动消失;全扩展只有这一句带开关)
+    await vi.waitFor(() => expect(myToast).toHaveBeenCalledWith("已提交·生成视频草稿", { kind: "info", autoHide: true, durationMs: 5000 }));
   });
 
   it("submits the explicitly bound node project with the action", async () => {

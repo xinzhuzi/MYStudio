@@ -123,6 +123,21 @@ describe("stage node menus", () => {
     expect(document.querySelector("#my-canvas-hints")).not.toBeNull();
   });
 
+  // 1210 P2(甲-2):「?」钮挪到右下、卡在钮上方展开(右上被页签条与「任务队列」浮板压住)。
+  // jsdom 不排版,读的是注入样式表 #my-stage-dom-styles 的文本(首个环节节点挂载时注入)。
+  it("places the question button at the bottom right and unfolds the hints card above it", async () => {
+    const loaded = loadStageNode();
+    await loaded.extensions[0]!.setup();
+    await loaded.createNode({ key: "storyboard", actions: imageActions });
+    const sheet = document.querySelector<HTMLStyleElement>("#my-stage-dom-styles")!.textContent!;
+    const fabRule = sheet.match(/#my-canvas-hints-fab\{[^}]*\}/)![0];
+    const cardRule = sheet.match(/#my-canvas-hints\{[^}]*\}/)![0];
+    expect(fabRule).toContain("bottom:110px");
+    expect(fabRule).not.toContain("top:");
+    expect(cardRule).toContain("bottom:150px");
+    expect(cardRule).not.toContain("top:");
+  });
+
   it.each([true, false])("shows the host audio reference state %s and posts its opposite from more", async (audioRefDrive) => {
     const loaded = loadStageNode();
     loaded.openStagePopover.mockImplementation(openStagePopover);

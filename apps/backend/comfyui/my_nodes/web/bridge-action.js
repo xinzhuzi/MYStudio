@@ -129,7 +129,7 @@ export function postAction(kind, note, button, originProjectId, originEpisodeId,
     // 成功响应({id,kind,duplicate}):头区「已提交 HH:MM:SS」+画布内 info 气泡;
     // 「进行中」不在此行——由既有 5 秒保鲜状态行 running statusText 承担
     setActionNote(node, { state: "submitted", kind, at: Date.now() });
-    myToast(`已提交·${label}`, { kind: "info" });
+    myToast(`已提交·${label}`, { kind: "info", autoHide: true, durationMs: 5000 }); // 1210 P2(甲-3):全扩展只有这一句带自动消失开关(5 秒);官方 toast 不传 duration 不自动消失
   }).catch((error) => {
     setActionNote(node, { state: "failed", kind, at: Date.now(), message: error?.message || String(error) });
     myToast(`制作动作提交失败(${error?.message || error})，请检查宿主状态；确认动作未在执行后再重试`, { kind: "error" });

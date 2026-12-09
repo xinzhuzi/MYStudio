@@ -187,3 +187,75 @@ test("1201 myToast top 选项:遮罩之上强制走自绘回落(层级 100000),�
     uninstallWindow();
   }
 });
+
+// ── 1210 P2(甲-3,评审改口径):画布内「已提交」气泡要自动消失,别处的提示不许被连带改掉。
+// 官方 toast 不传 duration=不自动消失;只有调用方显式带了自动消失开关 autoHide 且时长是有限正数,才向官方路
+// 下传 {duration}(信息类限定照留)。没带开关的调用——哪怕带了 durationMs(回落自绘条用它)——只传文字。
+// 替身把收到的实参原样记成 [类名, ...实参]:只传文字的调用就是两元组,与改前 fn.call(toastSvc, text) 同形。──
+function installOfficialToastSpy() {
+  const calls = [];
+  const spy = (kind) => (...args) => calls.push([kind, ...args]);
+  const doc = stubDocument();
+  installWindow({ app: { extensionManager: {
+    toast: { add: () => {}, info: spy("info"), error: spy("error"), warning: spy("warning") },
+    dialog: { confirm: () => true },
+  } } });
+  installDocument(doc);
+  return { calls, doc, restore: () => { uninstallWindow(); uninstallDocument(); } };
+}
+
+test("1210 官方在场:没带 autoHide 的调用只向官方 toast 传文字(带了 durationMs 也不下传)", () => {
+  const { calls, doc, restore } = installOfficialToastSpy();
+  try {
+    assert.equal(officialAvailable(), true);
+    assert.equal(myToast("信息类带时长", { kind: "info", durationMs: 1500 }), true);
+    assert.equal(myToast("两处连带调用的形状", { durationMs: 1500 }), true); // save-prompt-panel / image-feed-actions:没传 kind、只带时长
+    assert.equal(myToast("信息类不带时长", { kind: "info" }), true);
+    assert.equal(myToast("开关显式为假", { kind: "info", autoHide: false, durationMs: 5000 }), true);
+    assert.equal(myToast("出错类带时长", { kind: "error", durationMs: 5000 }), true);
+    assert.equal(myToast("警告类带时长", { kind: "warning", durationMs: 5000 }), true);
+    assert.deepEqual(calls, [
+      ["info", "信息类带时长"],
+      ["info", "两处连带调用的形状"],
+      ["info", "信息类不带时长"],
+      ["info", "开关显式为假"],
+      ["error", "出错类带时长"],
+      ["warning", "警告类带时长"],
+    ]);
+    assert.equal(doc._removed.length, 0); // 全程走官方路,不自绘
+  } finally { restore(); }
+});
+
+test("1210 官方在场:显式带 autoHide 的那一句向官方 toast 下传 {duration}", () => {
+  const { calls, doc, restore } = installOfficialToastSpy();
+  try {
+    assert.equal(officialAvailable(), true);
+    // 「已提交·X」气泡的调用形状(bridge-action.js:132)
+    assert.equal(myToast("已提交·生成视频草稿", { kind: "info", autoHide: true, durationMs: 5000 }), true);
+    assert.deepEqual(calls, [["info", "已提交·生成视频草稿", { duration: 5000 }]]);
+    assert.equal(doc._removed.length, 0); // 走官方路,不自绘
+  } finally { restore(); }
+});
+
+test("1210 官方在场:带了 autoHide 但其余条件不满足(非信息类/时长非有限正数/开关非布尔 true)仍只传文字", () => {
+  const { calls, restore } = installOfficialToastSpy();
+  try {
+    assert.equal(officialAvailable(), true);
+    assert.equal(myToast("出错类带开关", { kind: "error", autoHide: true, durationMs: 5000 }), true);
+    assert.equal(myToast("警告类带开关", { kind: "warning", autoHide: true, durationMs: 5000 }), true);
+    for (const bad of [0, -5, NaN, Infinity]) {
+      assert.equal(myToast(`时长${bad}`, { kind: "info", autoHide: true, durationMs: bad }), true);
+    }
+    assert.equal(myToast("带开关没带时长", { kind: "info", autoHide: true }), true);
+    for (const truthy of [1, "true", "yes"]) {
+      assert.equal(myToast(`开关${typeof truthy}:${truthy}`, { kind: "info", autoHide: truthy, durationMs: 5000 }), true);
+    }
+    assert.deepEqual(calls, [
+      ["error", "出错类带开关"],
+      ["warning", "警告类带开关"],
+      ["info", "时长0"], ["info", "时长-5"], ["info", "时长NaN"], ["info", "时长Infinity"],
+      ["info", "带开关没带时长"],
+      ["info", "开关number:1"], ["info", "开关string:true"], ["info", "开关string:yes"],
+    ]);
+  } finally { restore(); }
+});

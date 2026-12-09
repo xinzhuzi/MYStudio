@@ -56,7 +56,7 @@ function fallbackToast(message, kind, durationMs) {
  * @param {{kind?:string, durationMs?:number}} [options]
  * @returns {boolean} 是否走上官方路(回落也送达,恒不抛)
  */
-export function myToast(message, { kind = "info", durationMs, top = false } = {}) {
+export function myToast(message, { kind = "info", durationMs, autoHide = false, top = false } = {}) {
   const text = String(message ?? "");
   // 1201 P6 第三轮定谳:官方 toast 层级 9999,会被工作台遮罩(99998 起步)盖住——
   // 遮罩之上报的错(上下文就绪失败/导出未入队等)必须让用户看见:top 模式跳过
@@ -65,7 +65,11 @@ export function myToast(message, { kind = "info", durationMs, top = false } = {}
   const fn = toastSvc?.[kind];
   if (typeof fn === "function") {
     try {
-      fn.call(toastSvc, text);
+      // 1210 P2(甲-3,评审改口径):官方 toast 不传 duration=不自动消失;只有调用方显式带了自动消失开关
+      // autoHide 且时长是有限正数才下传 {duration}(信息类限定照留),其余调用哪怕带了 durationMs 也只传文字。
+      const ms = Number(durationMs);
+      if (autoHide === true && kind === "info" && Number.isFinite(ms) && ms > 0) fn.call(toastSvc, text, { duration: ms });
+      else fn.call(toastSvc, text);
       return true; // 官方路已送达
     } catch (error) { /* 官方路故障回落 */ }
   }
