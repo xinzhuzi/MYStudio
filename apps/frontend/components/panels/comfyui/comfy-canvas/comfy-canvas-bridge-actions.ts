@@ -79,8 +79,10 @@ export function resetBridgeActionErrorReportForTests(): void {
  * 宿主调既有 window.remotionStudio.ensureSession(身份=当前项目/章+editing 存盘 revision)
  * → 会话地址经 webview.executeJavaScript 交给 loader 的 __myWorkbenchOpenStudioLayer,
  * 在统一壳挂跨源 iframe(同 openShotVideoWorkflowIntoCanvas 的注入范式)。
- * U2 裁定①:装机版按钮保留、点击给与今天一致的明确提示(remotion-studio-start-options.ts
- * 的「仅开发版可用」文案经 ensureSession 失败消息透出),不静默半开。
+ * U2 裁定①:装机版按钮保留、点击给明确提示,不静默半开。〔1210 P5(甲-10)〕装机版的提示
+ * 出自主进程 main-hosted-studio.ts 的入口拒(「Remotion Studio 安装版暂不可用」,经 ensureSession
+ * 失败消息透出);remotion-studio-start-options.ts 里那句「仅开发版可用」是更里层的同一道拒,
+ * 装机版现在到不了它。
  */
 export async function openRemotionStudioIntoCanvas(node: WebviewElement | null): Promise<void> {
   const projectId = useProjectStore.getState().activeProjectId;
