@@ -2,7 +2,7 @@
   "id": "recavsr-three-stage-1111",
   "revision": 0,
   "last_node_id": 9999,
-  "last_link_id": 944,
+  "last_link_id": 951,
   "nodes": [
     {
       "id": 1,
@@ -109,7 +109,9 @@
           "type": "STRING",
           "links": [
             895,
-            933
+            933,
+            941,
+            944
           ]
         }
       ],
@@ -528,7 +530,7 @@
           "links": [
             507,
             614,
-            942
+            949
           ]
         },
         {
@@ -3841,7 +3843,7 @@
           "type": "IMAGE",
           "links": [
             791,
-            941
+            948
           ]
         }
       ],
@@ -4647,11 +4649,11 @@
           "name": "COMFY_MATCHTYPE_V3",
           "type": "COMFY_MATCHTYPE_V3",
           "links": [
-            939
+            946
           ]
         }
       ],
-      "title": "首帧族模板选择(形态开关:假=首帧/真=首尾帧)",
+      "title": "首帧族模板(假=首帧/真=首尾帧)",
       "widgets_values": [
         true
       ],
@@ -4729,7 +4731,7 @@
           "name": "STRING",
           "type": "STRING",
           "links": [
-            940
+            947
           ]
         }
       ],
@@ -4750,7 +4752,7 @@
         3458
       ],
       "size": [
-        240,
+        290,
         166
       ],
       "flags": {},
@@ -4768,12 +4770,12 @@
         {
           "name": "on_false",
           "type": "COMFY_MATCHTYPE_V3",
-          "link": 940
+          "link": 947
         },
         {
           "name": "on_true",
           "type": "COMFY_MATCHTYPE_V3",
-          "link": 939
+          "link": 946
         }
       ],
       "outputs": [
@@ -4785,7 +4787,7 @@
           ]
         }
       ],
-      "title": "模板族选择(模式开关:真=首帧族/假=参考图族)",
+      "title": "模板族选择(假=参考图/真=首帧)",
       "widgets_values": [
         true
       ],
@@ -4836,7 +4838,7 @@
           ]
         }
       ],
-      "title": "引用块选择(形态开关:假=1 张/真=3 张)",
+      "title": "引用块选择(假=1 张/真=3 张)",
       "widgets_values": [
         true
       ],
@@ -4875,7 +4877,7 @@
         {
           "name": "on_true",
           "type": "COMFY_MATCHTYPE_V3",
-          "link": 943
+          "link": 950
         }
       ],
       "outputs": [
@@ -4903,7 +4905,7 @@
         3252
       ],
       "size": [
-        240,
+        260,
         166
       ],
       "flags": {},
@@ -4921,7 +4923,7 @@
         {
           "name": "on_false",
           "type": "COMFY_MATCHTYPE_V3",
-          "link": 944
+          "link": 951
         },
         {
           "name": "on_true",
@@ -5066,7 +5068,8 @@
           "name": "generated_text",
           "type": "STRING",
           "links": [
-            934
+            939,
+            942
           ]
         },
         {
@@ -5104,11 +5107,11 @@
       "type": "PreviewAny",
       "pos": [
         1900,
-        3576
+        3954
       ],
       "size": [
-        320,
-        420
+        280,
+        260
       ],
       "flags": {},
       "order": 10015,
@@ -5263,11 +5266,11 @@
       "id": 6031,
       "type": "PrimitiveBoolean",
       "pos": [
-        1530,
-        3732
+        1240,
+        3910
       ],
       "size": [
-        270,
+        300,
         120
       ],
       "flags": {},
@@ -5342,7 +5345,8 @@
             935,
             936,
             937,
-            938
+            938,
+            943
           ]
         }
       ],
@@ -5362,7 +5366,7 @@
         3046
       ],
       "size": [
-        240,
+        280,
         166
       ],
       "flags": {},
@@ -5380,12 +5384,12 @@
         {
           "name": "on_false",
           "type": "COMFY_MATCHTYPE_V3",
-          "link": 942
+          "link": 949
         },
         {
           "name": "on_true",
           "type": "COMFY_MATCHTYPE_V3",
-          "link": 941
+          "link": 948
         }
       ],
       "outputs": [
@@ -5393,11 +5397,11 @@
           "name": "COMFY_MATCHTYPE_V3",
           "type": "COMFY_MATCHTYPE_V3",
           "links": [
-            943
+            950
           ]
         }
       ],
-      "title": "图 2 来源(模式开关:真=尾帧/假=参考图 2)",
+      "title": "图 2 来源(真=尾帧/假=参考图 2)",
       "widgets_values": [
         true
       ],
@@ -5444,7 +5448,7 @@
           "name": "COMFY_MATCHTYPE_V3",
           "type": "COMFY_MATCHTYPE_V3",
           "links": [
-            944
+            951
           ]
         }
       ],
@@ -5457,24 +5461,215 @@
       }
     },
     {
-      "id": 6041,
-      "type": "MarkdownNote",
+      "id": 6035,
+      "type": "ComfySwitchNode",
       "pos": [
-        1240,
-        3930
+        1580,
+        3958
       ],
       "size": [
-        580,
-        460
+        270,
+        166
       ],
       "flags": {},
       "order": 10023,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "switch"
+          },
+          "link": 940
+        },
+        {
+          "name": "on_false",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 942
+        },
+        {
+          "name": "on_true",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 941
+        }
+      ],
+      "outputs": [
+        {
+          "name": "COMFY_MATCHTYPE_V3",
+          "type": "COMFY_MATCHTYPE_V3",
+          "links": [
+            934
+          ]
+        }
+      ],
+      "title": "空稿回退(True=原提示词)",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      }
+    },
+    {
+      "id": 6036,
+      "type": "StringCompare",
+      "pos": [
+        1560,
+        3732
+      ],
+      "size": [
+        270,
+        190
+      ],
+      "flags": {},
+      "order": 10024,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "string_a",
+          "name": "string_a",
+          "type": "STRING",
+          "widget": {
+            "name": "string_a"
+          },
+          "link": 939
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "BOOLEAN",
+          "name": "BOOLEAN",
+          "type": "BOOLEAN",
+          "links": [
+            940
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "StringCompare",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "",
+        "",
+        "Equal",
+        true
+      ],
+      "title": "扩写稿是否为空"
+    },
+    {
+      "id": 6037,
+      "type": "StringCompare",
+      "pos": [
+        1900,
+        3554
+      ],
+      "size": [
+        270,
+        190
+      ],
+      "flags": {},
+      "order": 10025,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "string_a",
+          "name": "string_a",
+          "type": "STRING",
+          "widget": {
+            "name": "string_a"
+          },
+          "link": 943
+        },
+        {
+          "localized_name": "string_b",
+          "name": "string_b",
+          "type": "STRING",
+          "widget": {
+            "name": "string_b"
+          },
+          "link": 944
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "BOOLEAN",
+          "name": "BOOLEAN",
+          "type": "BOOLEAN",
+          "links": [
+            945
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "StringCompare",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "",
+        "",
+        "Equal",
+        true
+      ],
+      "title": "最终提示词是否等于原提示词"
+    },
+    {
+      "id": 6038,
+      "type": "PreviewAny",
+      "pos": [
+        1910,
+        3764
+      ],
+      "size": [
+        270,
+        166
+      ],
+      "flags": {},
+      "order": 10026,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "source",
+          "name": "source",
+          "type": "*",
+          "link": 945
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "扩写状态(True=原提示词)",
+      "properties": {
+        "Node name for S&R": "PreviewAny",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 6041,
+      "type": "MarkdownNote",
+      "pos": [
+        950,
+        4054
+      ],
+      "size": [
+        560,
+        460
+      ],
+      "flags": {},
+      "order": 10027,
       "mode": 0,
       "inputs": [],
       "outputs": [],
       "properties": {},
       "widgets_values": [
-        "# 提示词扩写(Gemma4 PE)·使用说明\n\n本组把「③ 提示词」里的文字先交给扩写器,扩写成 H3 官方格式的完整提示词(镜头、动作、运镜、音效、配乐),再送去出片。出片段没有改动,加速仍用机器上已有的底模和 LoRA;只多了一份扩写器权重 gemma4_12b_h3_pe_fp8_scaled.safetensors。\n\n## 怎么用\n1. 在「③ 提示词」里写清画面:主体、动作、运镜;要说的话原样写进去(用「」括住即可)。扩写器读的就是这一格。\n2. 「扩写开关」保持 True:先扩写、再出片。「最终提示词」里显示的就是真正送去出片的那段文字。改成 False 就用原文字出片,扩写器不运行。\n3. 其余操作与以前相同:选图、设时长和画幅、选模式、点 Queue。\n\n## 扩写器看哪些图(随开关自动选,不用手动接线)\n- 模板随「模式」自动选:参考图臂用参考图模板,首帧臂用首帧模板。\n- 「形态开关」= False(出厂):扩写器只看「① 参考图1·主图」这一张。\n- 「形态开关」= True:首帧臂下要给「④ 尾帧」供图(用首尾帧模板);参考图臂下要给「② 参考图2」「② 参考图3」供图(用三张引用块,官方原文)。\n- 选了 True 却没给够图,或给了图却没选 True:扩写器不知道画面有几张图,可能自己编一个结尾或漏看参考。画面不会替你拦截。\n- 「④ 尾帧」「② 参考图2」「② 参考图3」出厂是旁路(Bypass,右键节点看 Mode 里勾的是 Bypass,不执行):要用时右键该节点 → Mode → Always 打开。\n- 「模式:√r2v多参考 / i2v首帧锚定」在这张图里 = True 走首帧臂,= False 走参考图臂(App 发车模板的既有口径,与仓库画布件相反)。\n\n## 要知道的事\n- 扩写器会把旁白写进提示词、让模型自己配画外音。本项目产线的口径是旁白走外部配音:要沿用产线口径,就不要把旁白写进提示词。\n- 扩写器写的是英文描述;台词按原语言原样保留。\n- 扩写器运行中报错(例如显存不足)时整单失败;把「扩写开关」改成 False 就回到原文字出片。\n- 引擎的 models/text_encoders 里没有这份权重时整单会被拒——扩写开关是 False 也一样,因为引擎在提交时会检查每一个连着的加载器。这时把「扩写开关」改成 False,再把本组其余节点(「扩写开关」「提示词选择」「最终提示词」三件除外)设为 Never(右键 → Mode → Never)再发:不执行的节点不会发给引擎。\n- 首次扩写要先把权重装进显卡:1207 在 Windows RTX PRO 4000(24 GB)上实测,第一单扩写节点 195 秒(含装权重),权重在位时 70~180 秒(参考图模板长,更慢)。\n\n## 出处\nWuli-art/Gemma4-for-MiniMax-H3-Prompt-Extend(Apache-2.0)。「扩写·模板·首尾帧」「扩写·模板·参考图」「扩写·引用块·3 张」是官方原文;「扩写·模板·首帧」「扩写·引用块·1 张」是按官方模板自带的规则改写的推导件。\n"
+        "# 提示词扩写(Gemma4 PE)·使用说明\n\n本组先把「③ 提示词」交给扩写器,扩写成 H3 官方格式的完整提示词(镜头、动作、运镜、音效、配乐)再出片。出片段没有改动,加速仍用机器上已有的底模和 LoRA,只多一份扩写器权重 gemma4_12b_h3_pe_fp8_scaled.safetensors。\n\n## 怎么用\n1. 在「③ 提示词」里写清画面:主体、动作、运镜;要说的话原样写进去(用「」括住即可)。扩写器读的就是这一格。\n2. 「扩写开关」保持 True:先扩写、再出片。「最终提示词」里显示的就是真正送去出片的那段文字。改成 False 就用原文字出片,扩写器不运行。\n3. 其余操作与以前相同:选图、设时长和画幅、选模式、点 Queue。\n\n## 要知道的事\n- 扩写器偶尔会写崩成空稿(引擎照报成功,不报错):这时本组自动改用原提示词出片。「扩写状态」显示 True 表示这一单用的是原提示词——扩写开关是 False 时它本来就一直显示 True,不是出了问题;扩写开关是 True 时它显示 True,才说明空稿已自动回退。正常出稿显示 False。\n- 引擎的 models/text_encoders 里没有这份权重时整单会被拒(扩写开关是 False 也一样:引擎提交时会检查每个连着的加载器)。把「扩写开关」改成 False,再把「扩写器 Gemma4 PE」和给它供料的各节点(各「扩写·…」与「图 2 闸」「图 3 闸」「图 2 来源」「模板族选择」「首帧族模板」「引用块选择」)设为 Never(右键 → Mode → Never,不执行的节点不会发给引擎)再发;「扩写开关」「提示词选择」「最终提示词」留着,四个回退节点留不留都行。\n- 扩写器运行中报错(例如显存不足)时整单失败;把「扩写开关」改成 False 就回到原文字出片。\n- 扩写器会把旁白写进提示词、让模型自己配画外音;本项目产线旁白走外部配音,不要把旁白写进提示词。\n- 扩写器写的是英文描述;台词按原语言原样保留。\n- 首次扩写要先把权重装进显卡:1207 在 Windows RTX PRO 4000(24 GB)上实测,第一单扩写节点 195 秒(含装权重),之后 70~180 秒(参考图模板长,更慢)。\n## 扩写器看哪些图(随开关自动选,不用手动接线)\n- 模板随「模式」自动选:参考图臂用参考图模板,首帧臂用首帧模板。\n- 哪个选择节点跟着哪个开关:「首帧族模板」「图 2 闸」「图 3 闸」「引用块选择」跟着「形态开关」;「模板族选择」「图 2 来源」跟着「模式」。标题里的「假=…/真=…」就是那个开关取 False / True 时各选哪一支。\n- 「形态开关」= False(出厂):扩写器只看「① 参考图1·主图」这一张。\n- 「形态开关」= True:首帧臂下要给「④ 尾帧」供图(用首尾帧模板);参考图臂下要给「② 参考图2」「② 参考图3」供图(用三张引用块,官方原文)。\n- 选了 True 却没给够图,或给了图却没选 True:扩写器不知道画面有几张图,可能自己编一个结尾或漏看参考。画面不会替你拦截。\n- 「④ 尾帧」「② 参考图2」「② 参考图3」出厂是旁路(Bypass,右键节点看 Mode 里勾的是 Bypass,不执行):要用时右键该节点 → Mode → Always 打开。\n- 「模式:√r2v多参考 / i2v首帧锚定」在这张图里 = True 走首帧臂,= False 走参考图臂(App 发车模板的既有口径,与仓库画布件相反)。\n\n## 出处\nWuli-art/Gemma4-for-MiniMax-H3-Prompt-Extend(Apache-2.0)。「扩写·模板·首尾帧」「扩写·模板·参考图」「扩写·引用块·3 张」是官方原文;「扩写·模板·首帧」「扩写·引用块·1 张」是按官方模板自带的规则改写的推导件。\n"
       ],
       "title": "使用说明"
     }
@@ -6658,7 +6853,7 @@
     ],
     [
       934,
-      6022,
+      6035,
       0,
       6032,
       2,
@@ -6698,6 +6893,62 @@
     ],
     [
       939,
+      6022,
+      0,
+      6036,
+      0,
+      "STRING"
+    ],
+    [
+      940,
+      6036,
+      0,
+      6035,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      941,
+      21,
+      0,
+      6035,
+      2,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      942,
+      6022,
+      0,
+      6035,
+      1,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      943,
+      6032,
+      0,
+      6037,
+      0,
+      "STRING"
+    ],
+    [
+      944,
+      21,
+      0,
+      6037,
+      1,
+      "STRING"
+    ],
+    [
+      945,
+      6037,
+      0,
+      6038,
+      0,
+      "*"
+    ],
+    [
+      946,
       6009,
       0,
       6011,
@@ -6705,7 +6956,7 @@
       "COMFY_MATCHTYPE_V3"
     ],
     [
-      940,
+      947,
       6010,
       0,
       6011,
@@ -6713,7 +6964,7 @@
       "COMFY_MATCHTYPE_V3"
     ],
     [
-      941,
+      948,
       31,
       0,
       6033,
@@ -6721,7 +6972,7 @@
       "COMFY_MATCHTYPE_V3"
     ],
     [
-      942,
+      949,
       11,
       0,
       6033,
@@ -6729,7 +6980,7 @@
       "COMFY_MATCHTYPE_V3"
     ],
     [
-      943,
+      950,
       6033,
       0,
       6013,
@@ -6737,7 +6988,7 @@
       "COMFY_MATCHTYPE_V3"
     ],
     [
-      944,
+      951,
       6034,
       0,
       6014,
@@ -6817,7 +7068,7 @@
       "bounding": [
         150,
         2790,
-        2100,
+        2060,
         1766
       ],
       "color": "#335588",

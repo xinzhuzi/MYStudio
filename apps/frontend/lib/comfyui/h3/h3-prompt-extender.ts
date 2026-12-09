@@ -20,9 +20,29 @@
 
 import { type ApiGraph, type WorkflowNode, setFirstWidget, setNamedWidget } from "./h3-workflow-shared";
 
-/** API 图里的扩写段节点(两个预览与说明只在画布件里,不进 API 面)。 */
+/** API 图里的扩写段节点(两个预览与说明只在画布件里,不进 API 面;「扩写状态」6038 是第三个预览,
+ *  它挂在「提示词选择」6032 下游、扩写关时不会反过来拉起扩写器,所以进 API 面——给 App 读空稿回退痕迹,1209)。 */
 export const PE_NODE_IDS = ["6002", "6003", "6004", "6005", "6006", "6007", "6008", "6009", "6010",
-  "6011", "6012", "6013", "6014", "6021", "6022", "6025", "6026", "6031", "6032", "6033", "6034"] as const;
+  "6011", "6012", "6013", "6014", "6021", "6022", "6025", "6026", "6031", "6032", "6033", "6034",
+  "6035", "6036", "6037", "6038"] as const;
+
+/** 「扩写状态」预览节点(PreviewAny 6038):吃「最终提示词是否等于原提示词」6037 的比对结果。 */
+const PE_STATUS_NODE_ID = "6038";
+
+/** 读段A 回执里的空稿回退痕迹(1209;扩写器偶发写崩成空稿,引擎照报成功,工作流自动改用原提示词出片):
+ *  true = 这一镜用的是原提示词。回执 texts 是 PreviewAny 类节点的文本({ nodeId, text }),6038 显示 True 即回退。
+ *  只在扩写开时有意义——扩写关时「提示词选择」恒出原文,6038 恒显示 True,那不是痕迹。 */
+export function peUsedOriginalPrompt(
+  texts: ReadonlyArray<{ nodeId?: string; text?: string }> | null | undefined,
+): boolean {
+  return texts?.some((item) => item.nodeId === PE_STATUS_NODE_ID && item.text?.trim() === "True") ?? false;
+}
+
+/** 空稿回退的提示文案:单镜重生成不带镜序;批量出片批末提示一次,列出回退的镜序。 */
+export function peFallbackToastMessage(shotIndexes: ReadonlyArray<number> = []): string {
+  const listed = shotIndexes.map((index) => String(index).padStart(2, "0")).join(" S");
+  return listed ? `扩写稿是空的,已自动改用原提示词出片:S${listed}` : "扩写稿是空的,已自动改用原提示词出片";
+}
 
 /** 扩写器最多看的图数(官方引用块上限)。 */
 export const PE_MAX_PICTURES = 3;

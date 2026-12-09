@@ -28,6 +28,8 @@ import { batchDispatchableH3Recipes, type H3ResolutionTier } from "@/lib/comfyui
 import { dialogueAudioPolicy } from "@/lib/comfyui/h3/h3-shot-prompt";
 import { ensureShotH3DescEn } from "@/lib/comfyui/h3/h3-desc-en";
 import { storyboardH3DispatchIssues } from "@/lib/comfyui/h3/h3-dispatch-gate";
+import { peUsedOriginalPrompt } from "@/lib/comfyui/h3/h3-prompt-extender";
+import { flushPromptFallbacks, notePromptFallback } from "@/lib/comfyui/h3/h3-prompt-fallback-note";
 import { defaultEnsureDeps } from "./h3-desc-en-runtime";
 import { resolveShotAudioRefMaterialForStep } from "./storyboard-h3-shot-audio";
 import { comfySidecarJson, persistComfyVideosFromResult, requestComfyEngineFree, type ComfyExecuteJobReply } from "@/lib/comfyui/comfy/comfy-execute";
@@ -59,13 +61,7 @@ export interface StoryboardH3VideoBatchState {
   currentShotIndex: number | null;
 }
 
-const IDLE_STATE: StoryboardH3VideoBatchState = {
-  running: false,
-  total: 0,
-  done: 0,
-  failed: 0,
-  currentShotIndex: null,
-};
+const IDLE_STATE: StoryboardH3VideoBatchState = { running: false, total: 0, done: 0, failed: 0, currentShotIndex: null };
 
 /** 批量存活标记(模块级):面板重挂载重置 hook 内 runningRef,批量闭包仍在跑——
  *  挡住重挂实例的二次启动(照批量生图线范式)。 */
@@ -426,7 +422,7 @@ export async function runStoryboardH3ShotVideoStep(input: {
   const sancai = (assembled as ShotH3SancaiApiWorkflowResult).stageBGraph
     ? (assembled as ShotH3SancaiApiWorkflowResult)
     : null;
-  let directLanded = false;
+  let directLanded = false, promptFellBack = false;
   if (sancai) {
     // 两段拆链(Note103 法则①;超时=两段档 900s/300s;提示词扩写开时段A 加扩写预算)
     const { stageA, stageB } = resolveSancaiStageTimeoutS(input.promptExtend === true);
@@ -438,6 +434,7 @@ export async function runStoryboardH3ShotVideoStep(input: {
       originProjectId: input.originProjectId,
       onJobId: input.onJobId,
     });
+    promptFellBack = input.promptExtend === true && peUsedOriginalPrompt(resultA.texts); // 空稿回退(1209):段A 回执「扩写状态」6038 读到 True;这里只记下,留痕在函数末尾
     // 段A 终档节点=锚表单源(45faa181 千位段重编号:4→3071;锚表随重编号免疫,
     // 1116 门禁红实录抢救的 C 阶段前置修复——旧裸号 "4" 在新母体必扑空=三采永不跑)
     const finalVideo = (resultA.videos ?? []).find(
@@ -482,6 +479,7 @@ export async function runStoryboardH3ShotVideoStep(input: {
       throw new Error(`视频已生成但 60 秒内未回收到项目(收件箱条目保留,画布在场或下轮批量可补收)`);
     }
   }
+  if (promptFellBack) notePromptFallback(shot.index, liveH3BatchRunning); // 空稿回退留痕(1209):这一镜落账之后才算(段B 或回收失败的镜不算);批量进行中攒到批末提示
 }
 
 export interface StoryboardH3VideoBatchStartOptions {
@@ -772,6 +770,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
         if (audioRefDrive && audioMaterialNotes.length > 0) {
           toast.info(`出视频时自动带配音,各镜用的素材:${audioMaterialNotes.join(";")}`);
         }
+        flushPromptFallbacks(); // 空稿回退的镜(1209):批量攒下的镜序,收尾一次提示
         if (done > 0) {
           const failedLabel = failed > 0
             ? `(失败 ${failed} 镜:S${failedShotIds.map((id) => {

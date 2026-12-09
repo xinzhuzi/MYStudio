@@ -381,11 +381,14 @@ def test_absorbed_fl2v_firstframe_mode():
 
 def test_prompt_extender_segment_1207():
     """提示词扩写段(12-07-h3-gemma4-pe-graft 阶段二,用户令「扩写提示词这个必须要加,单镜这个工作流,
-    以及 api 等,都要加上」):6000 段 24 节点自成一组,把节点 21 的文字先交 Gemma4 PE 扩写成 H3 官方
-    格式再送去出片;出片段零改动(原链仍由上面各测试把守)。三件真源由 h3_pe_segment_build.py 生成。
+    以及 api 等,都要加上」):6000 段 28 节点自成一组(1207 的 24 件 + 1209 空稿回退 4 件),把节点 21 的文字
+    先交 Gemma4 PE 扩写成 H3 官方格式再送去出片;出片段零改动(原链仍由上面各测试把守)。
+    三件真源由 h3_pe_segment_build.py 生成。
     出厂:扩写开(6031 True)、只看主图(形态开关 6008 False)、思考过程预览 Never。
     极性:本件 1061 真 = 参考图臂,所以模板族/图2来源/图3闸三个开关的真支都对着参考图侧
-    (App 两件极性相反,由模板同步门 test_single_shot_prompt_extender_synced 把守)。"""
+    (App 两件极性相反,由模板同步门 test_single_shot_prompt_extender_synced 把守)。
+    空稿回退(1209):扩写器偶发写崩成空稿、引擎照报成功——6036 判扩写稿是否为空串,为真时 6035 改用
+    节点 21 原文送进 6032 真支;6037 + 预览 6038 留痕(6038 显示 True = 用的是原提示词)。"""
     import hashlib
     import re
 
@@ -405,6 +408,7 @@ def test_prompt_extender_segment_1207():
           6025: "StringFormat", 6026: "StringFormat", 6008: "PrimitiveBoolean", 6031: "PrimitiveBoolean",
           6009: "ComfySwitchNode", 6011: "ComfySwitchNode", 6012: "ComfySwitchNode", 6013: "ComfySwitchNode",
           6033: "ComfySwitchNode", 6014: "ComfySwitchNode", 6034: "ComfySwitchNode", 6032: "ComfySwitchNode",
+          6035: "ComfySwitchNode", 6036: "StringCompare", 6037: "StringCompare", 6038: "PreviewAny",
           6021: "CLIPLoader", 6022: "TextGenerateV2", 6023: "PreviewAny", 6024: "PreviewAny",
           6041: "MarkdownNote"}
     assert {nid: n["type"] for nid, n in nodes.items() if 6000 <= nid <= 6099} == pe, "扩写段节点册漂移"
@@ -412,12 +416,29 @@ def test_prompt_extender_segment_1207():
     # 出厂开关与执行态
     assert nodes[6031]["widgets_values"] == [True] and nodes[6008]["widgets_values"] == [False]
     assert nodes[6024]["mode"] == 4 and all(nodes[nid]["mode"] == 0 for nid in pe if nid != 6024)
-    # 提示词入口:三个条件节点都改吃「提示词选择」;假支=节点 21 原文字,真支=扩写结果
+    # 提示词入口:三个条件节点都改吃「提示词选择」;假支=节点 21 原文字,真支=空稿回退(1209 起不再直连扩写节点)
     for target in (2002, 2001, 3031):
         assert src_of(target, "prompt") == (6032, 0), f"[{target}].prompt 应接提示词选择"
     assert src_of(6032, "switch")[0] == 6031 and src_of(6032, "on_false") == (21, 0)
-    assert src_of(6032, "on_true") == (6022, 0)
+    assert src_of(6032, "on_true") == (6035, 0), "[6032].on_true 应接空稿回退 6035"
     assert src_of(6023, "source") == (6032, 0) and src_of(6024, "source") == (6022, 1)
+    # 空稿回退(1209):6036 拿扩写稿与空串比(区分大小写);6035 真=节点 21 原文(不经过 6002)、假=扩写稿;
+    # 6037 拿最终提示词与原文比,结果经 6038「扩写状态(True=原提示词)」预览。StringCompare 只列已转插口的控件。
+    # 版面尺寸不得小于真实前端的最小尺寸(1209 实测:小了,载入后节点被标题撑开压住右邻)——生成器的终态断言把门。
+    # 标题过长会被截成「…」:六条缩短后的标题(6009、6012 与两件各自的 6011、6033)由生成器的
+    # TITLES/POLAR_TITLES 定稿、--check 逐字节对账把门;这里只钉「扩写状态」6038 的标题。
+    assert nodes[6036]["widgets_values"] == ["", "", "Equal", True] and nodes[6037]["widgets_values"] == ["", "", "Equal", True]
+    assert [e["name"] for e in nodes[6036]["inputs"]] == ["string_a"], "[6036] 只把 string_a 转成插口(string_b 留作控件,空串)"
+    assert [e["name"] for e in nodes[6037]["inputs"]] == ["string_a", "string_b"]
+    assert all(nodes[nid]["outputs"][0]["name"] == "BOOLEAN" and nodes[nid]["outputs"][0]["type"] == "BOOLEAN"
+               for nid in (6036, 6037)), "StringCompare 单出口 BOOLEAN"
+    assert nodes[6036]["properties"] == {"Node name for S&R": "StringCompare", "cnr_id": "comfy-core"}
+    assert nodes[6037]["properties"] == {"Node name for S&R": "StringCompare", "cnr_id": "comfy-core"}
+    assert src_of(6036, "string_a") == (6022, 0), "[6036].string_a 应接扩写稿(6022 生成文本出口)"
+    assert (src_of(6035, "switch"), src_of(6035, "on_true"), src_of(6035, "on_false")) == ((6036, 0), (21, 0), (6022, 0))
+    assert (src_of(6037, "string_a"), src_of(6037, "string_b")) == ((6032, 0), (21, 0))
+    assert src_of(6038, "source") == (6037, 0) and nodes[6038]["mode"] == 0, "[6038] 扩写状态预览开着(给 App 读痕迹)"
+    assert "扩写状态" in nodes[6038]["title"]
     # 扩写节点:加载器 + 模板族 + 三张图;采样参数=官方工作流原值
     assert nodes[6021]["widgets_values"] == ["gemma4_12b_h3_pe_fp8_scaled.safetensors", "stable_diffusion", "default"]
     assert src_of(6022, "clip") == (6021, 0)
@@ -461,9 +482,9 @@ def test_prompt_extender_segment_1207():
     gemma = sorted({m.group(0) for n in nodes.values() for v in (n.get("widgets_values") or [])
                     if isinstance(v, str) for m in [re.search(r"gemma[\w.\-]*\.safetensors", v)] if m})
     assert gemma == ["gemma4_12b_h3_pe_fp8_scaled.safetensors"], f"扩写段引用的模型文件漂移: {gemma}"
-    # 说明节点写明要知道的事:怎么开关、旁白会被写进提示词、尾帧/参考图出厂 Never、缺权重时的绕法
+    # 说明节点写明要知道的事:怎么开关、旁白会被写进提示词、尾帧/参考图出厂 Never、缺权重时的绕法、空稿自动回退
     note = nodes[6041]["widgets_values"][0]
-    for kw in ("扩写开关", "旁白", "Never", "Mode → Always", "没有这份权重"):
+    for kw in ("扩写开关", "旁白", "Never", "Mode → Always", "没有这份权重", "写崩成空稿", "「扩写状态」显示 True"):
         assert kw in note, f"说明节点缺要点: {kw}"
 
 
@@ -517,8 +538,8 @@ def test_facerefine_inline_arm_1118():
     arm = {25, 1065, 4100, 5002, 5006, 5011, 5012, 5013, 5014, 5015,
            5016, 5017, 5018, 5019, 5020, 5021, 5022, 5023, 5100}
     assert arm <= set(nodes), f"四采臂缺件: {arm - set(nodes)}"
-    assert len(nodes) == 120, \
-        "画布节点数=120(66+19 四采臂+lowvram役#1072+clip_vision#800+6 双档+3 音频参考件 1130+24 提示词扩写段 1207)"
+    assert len(nodes) == 124, \
+        "画布节点数=124(66+19 四采臂+lowvram役#1072+clip_vision#800+6 双档+3 音频参考件 1130+24 提示词扩写段 1207+4 空稿回退 1209)"
     assert nodes[1065]["type"] == "PrimitiveBoolean" and nodes[1065]["widgets_values"] == [False], \
         "[1065] 四采开关出厂必须 False(默认旁路,PRD 单向门#1)"
     assert nodes[25]["type"] == "PrimitiveStringMultiline" and \
@@ -583,7 +604,7 @@ def test_facerefine_dual_mode_1119():
     d, nodes, links = _load()
     hd = {5109, 5110, 5111, 5113, 5024, 5025}
     assert hd <= set(nodes), f"双档段缺件: {hd - set(nodes)}"
-    assert len(nodes) == 120, "画布节点数=120(87+6 双档+3 音频参考件 1130+24 提示词扩写段 1207,V2.2 砍 SAM3 后)"
+    assert len(nodes) == 124, "画布节点数=124(87+6 双档+3 音频参考件 1130+24 提示词扩写段 1207+4 空稿回退 1209,V2.2 砍 SAM3 后)"
 
     def src_of(nid, slot_name):
         s = next(e for e in nodes[nid]["inputs"] if e["name"] == slot_name)

@@ -31,7 +31,8 @@ WORKFLOWS = TESTS.parents[0] / "workflows"
 UI_ONLY = {"Note", "MarkdownNote", "Reroute"}
 # 命名口(开关分支/prompt):画布侧按输入口名回溯,不按槽类型筛(开关节点的分支槽类型随载荷变)
 NAMED_SLOTS = ("on_true", "on_false", "switch", "prompt")
-# 提示词扩写段(1207):6000 段里不进 API 面的件(两个预览 + 说明)
+# 提示词扩写段(1207):6000 段里不进 API 面的件(两个预览 + 说明)。「扩写状态」预览 6038 不在此列:
+# 它挂在 6032 下游,进 API 面给 App 读空稿回退痕迹(1209)。
 PE_PREVIEW_IDS = {6023, 6024}
 PE_NOTE_ID = 6041
 # 三个开关在画布件与 API 模板里真假支互换(两边模式开关 1061 的极性相反,是既有状态)
@@ -151,16 +152,19 @@ PAIRS = [
         # 模板四针适配摘 MyShot 收件箱锚(3061),UI 回写锚不进 API 直投面——1113 双胎役设计;
         # LoadAudio/AudioLock=音频参考注入组装期动态面(组装器注入),画布旁路承载(mode=4)供手动直跑,
         # .api 母本零改动——1130 单镜参考音频役裁定(design.md;1130 宿主批准加法式扩类)
-        # PreviewAny=扩写段两个预览节点(最终提示词/思考过程),画布给人看用;预览是输出节点,
-        # 进了 API 面会在扩写关时强拉扩写器——1207 提示词扩写役(逐节点同步另见
-        # test_single_shot_prompt_extender_synced)
+        # PreviewAny=扩写段的预览节点,画布给人看用;预览是输出节点,进了 API 面会在扩写关时强拉扩写器——1207 提示词扩写役
+        # (逐节点同步另见 test_single_shot_prompt_extender_synced)。例外是「扩写状态」6038:它挂在「提示词选择」6032
+        # 下游,不会反过来拉起扩写器,所以进 API 面(1209 空稿回退留痕,App 从段A 回执读它),见上方 PE_PREVIEW_IDS。
         "class_allowed": {"MyShot", "LoadAudio", "MiniMaxH3NativeAudioLock", "PreviewAny"},
-        "class_why": "MyShot=UI收件箱锚,API 面摘除(四针适配);LoadAudio/MiniMaxH3NativeAudioLock=音频参考注入组装期动态面,画布旁路承载,.api 零改动(design.md 裁定);PreviewAny=扩写段预览节点,画布专属,不进 API 面(1207)",
+        "class_why": "MyShot=UI收件箱锚,API 面摘除(四针适配);LoadAudio/MiniMaxH3NativeAudioLock=音频参考注入组装期动态面,画布旁路承载,.api 零改动(design.md 裁定);PreviewAny=扩写段预览节点,最终提示词/思考过程两个画布专属、不进 API 面(1207);「扩写状态」6038 例外,进 API 面给 App 读空稿回退痕迹(1209)",
         "edges": [("5002", "video", "ReCaVSRUpscale"), ("5100", "on_false", "ReCaVSRUpscale"),
                   # 提示词扩写段(1207):三个条件节点的 prompt 都改吃「提示词选择」;选择的假支=原文字(节点 21)、
-                  # 真支=扩写节点;画布与 API 两侧同锚同查(极性相反的三个开关另测)
+                  # 真支=空稿回退(1209 起不再直连扩写节点);画布与 API 两侧同锚同查(极性相反的三个开关另测)
                   ("6032", "switch", "PrimitiveBoolean"), ("6032", "on_false", "PrimitiveStringMultiline"),
-                  ("6032", "on_true", "TextGenerateV2"),
+                  ("6032", "on_true", "ComfySwitchNode"),
+                  # 空稿回退(1209):6035 的真支=原文字、假支=扩写稿,switch=「扩写稿是否为空」
+                  ("6035", "switch", "StringCompare"), ("6035", "on_true", "PrimitiveStringMultiline"),
+                  ("6035", "on_false", "TextGenerateV2"),
                   ("2002", "prompt", "ComfySwitchNode"), ("2001", "prompt", "ComfySwitchNode"),
                   ("3031", "prompt", "ComfySwitchNode")],
     },
@@ -323,7 +327,15 @@ class TestWorkflowTemplateSync(unittest.TestCase):
         src = lambda nid, name: int(api[str(nid)]["inputs"][name][0])  # noqa: E731
         # 接线锚(App 极性):原文字 → 去空白/提示词选择假支;扩写节点吃加载器、模板族、三张图
         self.assertEqual(src(6002, "string"), 21)
-        self.assertEqual((src(6032, "switch"), src(6032, "on_false"), src(6032, "on_true")), (6031, 21, 6022))
+        self.assertEqual((src(6032, "switch"), src(6032, "on_false"), src(6032, "on_true")), (6031, 21, 6035))
+        # 空稿回退(1209):6035 真支=原文、假支=扩写稿,switch=扩写稿是否为空;6036 只把 string_a 转成插口
+        # (string_b 留作控件 = 空串),6037 两个都转;6038 预览 6037 的比对结果,进 API 面给 App 读痕迹
+        self.assertEqual((src(6035, "switch"), src(6035, "on_true"), src(6035, "on_false")), (6036, 21, 6022))
+        self.assertEqual(api["6036"]["inputs"], {"string_a": ["6022", 0], "string_b": "", "mode": "Equal", "case_sensitive": True})
+        self.assertEqual(api["6037"]["inputs"], {"string_a": ["6032", 0], "string_b": ["21", 0], "mode": "Equal", "case_sensitive": True})
+        self.assertEqual((api["6038"]["class_type"], src(6038, "source")), ("PreviewAny", 6037))
+        self.assertEqual((cnodes[6038]["type"], cnodes[6038]["mode"], link_src[cnodes[6038]["inputs"][0]["link"]]),
+                         ("PreviewAny", 0, 6037))
         self.assertEqual((src(6022, "clip"), src(6022, "prompt")), (6021, 6011))
         self.assertEqual((src(6022, "images.image1"), src(6022, "images.image2"), src(6022, "images.image3")),
                          (1, 6013, 6014))

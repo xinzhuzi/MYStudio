@@ -7,10 +7,11 @@
 做什么
   在三件里各加一段「提示词扩写」(6000 段,与两件测试夹同一段号),把提示词入口的三条连线
   (节点 21 → 2002 / 2001 / 3031 的 prompt 口)改接经「提示词选择」(6032):
-    apps/backend/comfyui/workflows/2_视频/H3视频/1_漫影自研/单镜.json            画布件,96 → 120 节点
-    apps/frontend/lib/comfyui/h3/templates/h3-single-shot-template.api.json  App 发车模板,91 → 112 节点
-    apps/frontend/lib/comfyui/h3/templates/h3-single-shot-template.json      App 界面图,70 → 94 节点
+    apps/backend/comfyui/workflows/2_视频/H3视频/1_漫影自研/单镜.json            画布件,96 → 124 节点
+    apps/frontend/lib/comfyui/h3/templates/h3-single-shot-template.api.json  App 发车模板,91 → 116 节点
+    apps/frontend/lib/comfyui/h3/templates/h3-single-shot-template.json      App 界面图,70 → 98 节点
   出片段一个节点不改;加速仍用机器上已有的底模和 LoRA,只多引用扩写器权重一件。
+  (节点数含 1209 加的空稿回退四节点 6035–6038;此前 120 / 112 / 94。)
 
 一段怎么工作(四个开关位组合,全靠接线自动跟随,用户只动两个开关)
   扩写开关 6031:假 = 节点 21 原文字直出(扩写器不运行);真 = 先扩写再出片。出厂真。
@@ -22,6 +23,15 @@
   (6013 ← 6033;6014 ← 6034);条件不满足的那一支不接线,引擎按空图处理
   (execution.py:惰性输入未连线时取 None,TextGenerateV2 跳过 None 图)。
 
+空稿回退(1209;扩写器偶发写崩成空稿,引擎照报成功)
+  「扩写稿是否为空」6036:StringCompare,扩写稿(6022 出口 0)与空串比对(TextGenerateV2 的生成文本
+                出口已去掉首尾空白,空稿就是空串)。
+  「空稿回退」6035:ComfySwitchNode,switch ← 6036;真支 = 节点 21 原提示词(不经过 6002),假支 = 扩写稿。
+  「提示词选择」6032 的真支改吃 6035。6035 / 6036 的分支是惰性输入,扩写开关 6031 为假时都不执行。
+  「最终提示词是否等于原提示词」6037 + 预览「扩写状态」6038:留痕——6038 显示 True = 这一镜用的是
+                原提示词(扩写关,或扩写稿为空已自动回退);正常出稿显示 False。6038 挂在 6032 下游,
+                扩写关时不会反过来拉起扩写器,所以它进 API 面(App 从段A 回执的 texts 里读它)。
+
 极性(三件不一致,是既有状态,本脚本只保证各自接对)
   画布件:1061 真 = 参考图臂(2011 真支 ← 2001)。
   App 两件:1061 真 = 首帧臂(2011 真支 ← 2002),组装器按 !r2v 置位。
@@ -32,16 +42,18 @@
 五段模板文字另按 SHA256 钉死(官方三段 + 推导两段)。
 
 App 发车模板与画布件的合法差异(同步门 test_workflow_template_sync 白名单口径)
-  两个预览节点 6023/6024 与说明节点不进 API 面:预览是输出节点,进了会在扩写关时强拉扩写器。
+  两个预览节点 6023/6024 与说明节点不进 API 面:这两个预览直接挂在扩写器与选择闸上,进了会在
+  扩写关时强拉扩写器。「扩写状态」6038 同为 PreviewAny,但挂在 6032 下游,进 API 面(见「空稿回退」)。
   注意:API 模板出厂 6031 = 真(与画布件布尔默认谱一致),发车方必须显式置位——
   组装器在未要求扩写时把整段摘除;发车脚本的探针配置置假并摘掉四个选择闸。
 
 版面(画布件;1207 用布局机器门逐点实测定稿,详见任务档 design §12)
   在役件有「全图连线恒向右」契约:节点 52 的 x 是 1080、1061 是 2570、2001/2002 是 3510,
   所以本段整体落在 x ∈ (1080, 3510),吃 1061 的三个开关(6011/6033/6014)落在 (2570, 3510)。
+  (1209 空稿回退四节点并入后组框右缘到 x = 3550:那一带 y > 2882 没有在役节点与在役组框,恒向右只看连线两端。)
   组框放加载模型组与一采组下方的空带,底缘留在说明节点 9999 上方。段内远距 0。
   代价:在役节点新添远距 5 处(旁路参考图 16/17/18 各一处、1041 与 1072 各一处),
-  全区扫描实测这是下限;间距棘轮基线由 67 登记为 72。
+  全区扫描实测这是下限;间距棘轮基线由 67 登记为 72(1209 并入四节点后读数不变)。
   已知:整理器(layout_normalize)对这三件不是不动点——它会把右侧 48 个在役节点左移
   50–97 像素(交叉数 1710→1704),远距不变;本脚本不代做这次挪动,留给专门的布局整理。
 
@@ -93,7 +105,8 @@ TEXT_PINS = {
 PE_WEIGHT = "gemma4_12b_h3_pe_fp8_scaled.safetensors"
 GROUP_TITLE = "提示词扩写(Gemma4 PE)"
 PROMPT_TARGETS = (2002, 2001, 3031)
-PE_PREVIEW = (6023, 6024)            # 预览节点:画布两件有,API 面没有
+PE_PREVIEW = (6023, 6024)            # 两个预览:画布两件有,API 面没有(「扩写状态」6038 不是这一类,进 API 面)
+PE_STATUS = 6038                    # 扩写状态预览:给 App 读空稿回退痕迹,进 API 面
 PE_NOTE = 6041
 # 接线会碰到连线登记的在役节点(远端 outputs[].links / prompt 口 inputs[].link)。
 TOUCHED = {21, 53, 52, 1, 31, 11, 12, 1061, *PROMPT_TARGETS}
@@ -113,6 +126,9 @@ SOURCES = {
     6021: ("fl", 6021), 6022: ("fl", 6022),
     6023: ("fl", 6023), 6024: ("fl", 6024),
     6031: ("fl", 6031), 6032: ("fl", 6032),
+    6035: ("fl", 6032),                                    # 空稿回退:形状照「提示词选择」
+    6036: ("sc", 6036), 6037: ("sc", 6037),                # StringCompare:两件测试夹里没有,形状写死(见 string_compare_shape)
+    PE_STATUS: ("fl", 6023),                               # 扩写状态:形状照「最终提示词」预览
     PE_NOTE: ("fl", PE_NOTE),
 }
 CANVAS_IDS = tuple(sorted(SOURCES))
@@ -124,9 +140,10 @@ NODE_TYPES = {
     6008: "PrimitiveBoolean", 6031: "PrimitiveBoolean",
     6009: "ComfySwitchNode", 6011: "ComfySwitchNode", 6012: "ComfySwitchNode",
     6013: "ComfySwitchNode", 6033: "ComfySwitchNode", 6014: "ComfySwitchNode",
-    6034: "ComfySwitchNode", 6032: "ComfySwitchNode",
+    6034: "ComfySwitchNode", 6032: "ComfySwitchNode", 6035: "ComfySwitchNode",
+    6036: "StringCompare", 6037: "StringCompare",
     6021: "CLIPLoader", 6022: "TextGenerateV2",
-    6023: "PreviewAny", 6024: "PreviewAny", PE_NOTE: "MarkdownNote",
+    6023: "PreviewAny", 6024: "PreviewAny", PE_STATUS: "PreviewAny", PE_NOTE: "MarkdownNote",
 }
 
 TITLES = {
@@ -135,42 +152,64 @@ TITLES = {
     6010: "扩写·模板·参考图(官方原文)",
     6025: "扩写·引用块·1 张(推导件)", 6026: "扩写·引用块·3 张(官方原文)",
     6008: "形态开关:False=只看主图 / True=多图(首尾帧或三张参考)",
-    6009: "首帧族模板选择(形态开关:假=首帧/真=首尾帧)",
-    6012: "引用块选择(形态开关:假=1 张/真=3 张)",
+    6009: "首帧族模板(假=首帧/真=首尾帧)",
+    6012: "引用块选择(假=1 张/真=3 张)",
     6013: "图 2 闸(形态开关:真=放行)",
     6034: "图 3 闸(形态开关:真=放行)",
     6021: "扩写器 Gemma4 PE", 6022: "Gemma4 PE 扩写",
     6023: "最终提示词(开=扩写/关=原提示词)", 6024: "扩写·思考过程(默认不执行)",
     6031: "扩写开关:False=原提示词/True=扩写", 6032: "提示词选择",
+    6036: "扩写稿是否为空", 6035: "空稿回退(True=原提示词)",
+    6037: "最终提示词是否等于原提示词",
+    PE_STATUS: "扩写状态(True=原提示词)",
     PE_NOTE: "使用说明",
 }
 # 极性相关的三个开关,标题随件写明真假支各是什么(用户看标题就知道)。
+# 1209:引擎前端载入时按标题宽度把节点撑开,标题比版面宽就会压住右邻;所以这几个标题不写「模式开关」
+# 前缀(哪个开关管哪个选择,写在说明节点里),长度以真实前端量出的最小宽度为准(见 FRONTEND_MIN_SIZE)。
 POLAR_TITLES = {
     "canvas": {
-        6011: "模板族选择(模式开关:假=首帧族/真=参考图族)",
-        6033: "图 2 来源(模式开关:假=尾帧/真=参考图 2)",
+        6011: "模板族选择(假=首帧/真=参考图)",
+        6033: "图 2 来源(假=尾帧/真=参考图 2)",
         6014: "图 3 闸(模式开关:真=参考图族)",
     },
     "app": {
-        6011: "模板族选择(模式开关:真=首帧族/假=参考图族)",
-        6033: "图 2 来源(模式开关:真=尾帧/假=参考图 2)",
+        6011: "模板族选择(假=参考图/真=首帧)",
+        6033: "图 2 来源(真=尾帧/假=参考图 2)",
         6014: "图 3 闸(模式开关:假=参考图族)",
     },
 }
 # 参数:None = 照出处节点原样;其余逐位照此。
-WIDGETS = {6008: [False], 6031: [True]}          # 说明文字见 note_text()
+WIDGETS = {6008: [False], 6031: [True],          # 说明文字见 note_text()
+           # StringCompare 控件序:string_a、string_b、mode、case_sensitive(与空串比、区分大小写)
+           6036: ["", "", "Equal", True], 6037: ["", "", "Equal", True]}
 
+# 说明节点的文字分三段:NOTE_COMMON(怎么用 + 要知道的事)→ NOTE_IMAGES(扩写器看哪些图)→ 出处。
+# 顺序是给读的人排的:节点高 460、可视高度 438 像素,放不下全文(1209 在真实前端量过),
+# 而组框底缘须留在原有说明节点 9999 上方(见下方「落位约束」③),加不高——所以操作上必须知道的六条
+# 排在上半、不滚动就能看全;「扩写器看哪些图」的细节与出处留在滚动区里(改前就是如此)。
+# 「哪个选择节点跟着哪个开关」一条不能删:节点的标题为了放得下缩短过(去掉「模式开关/形态开关」前缀),
+# 哪个开关管哪个选择节点只在这里交代。改完文字要在真实前端量一次:要知道的事最后一条的底边 ≤ 438。
 NOTE_COMMON = """# 提示词扩写(Gemma4 PE)·使用说明
 
-本组把「③ 提示词」里的文字先交给扩写器,扩写成 H3 官方格式的完整提示词(镜头、动作、运镜、音效、配乐),再送去出片。出片段没有改动,加速仍用机器上已有的底模和 LoRA;只多了一份扩写器权重 gemma4_12b_h3_pe_fp8_scaled.safetensors。
+本组先把「③ 提示词」交给扩写器,扩写成 H3 官方格式的完整提示词(镜头、动作、运镜、音效、配乐)再出片。出片段没有改动,加速仍用机器上已有的底模和 LoRA,只多一份扩写器权重 gemma4_12b_h3_pe_fp8_scaled.safetensors。
 
 ## 怎么用
 1. 在「③ 提示词」里写清画面:主体、动作、运镜;要说的话原样写进去(用「」括住即可)。扩写器读的就是这一格。
 2. 「扩写开关」保持 True:先扩写、再出片。「最终提示词」里显示的就是真正送去出片的那段文字。改成 False 就用原文字出片,扩写器不运行。
 3. 其余操作与以前相同:选图、设时长和画幅、选模式、点 Queue。
 
-## 扩写器看哪些图(随开关自动选,不用手动接线)
+## 要知道的事
+- 扩写器偶尔会写崩成空稿(引擎照报成功,不报错):这时本组自动改用原提示词出片。「扩写状态」显示 True 表示这一单用的是原提示词——扩写开关是 False 时它本来就一直显示 True,不是出了问题;扩写开关是 True 时它显示 True,才说明空稿已自动回退。正常出稿显示 False。
+- 引擎的 models/text_encoders 里没有这份权重时整单会被拒(扩写开关是 False 也一样:引擎提交时会检查每个连着的加载器)。把「扩写开关」改成 False,再把「扩写器 Gemma4 PE」和给它供料的各节点(各「扩写·…」与「图 2 闸」「图 3 闸」「图 2 来源」「模板族选择」「首帧族模板」「引用块选择」)设为 Never(右键 → Mode → Never,不执行的节点不会发给引擎)再发;「扩写开关」「提示词选择」「最终提示词」留着,四个回退节点留不留都行。
+- 扩写器运行中报错(例如显存不足)时整单失败;把「扩写开关」改成 False 就回到原文字出片。
+- 扩写器会把旁白写进提示词、让模型自己配画外音;本项目产线旁白走外部配音,不要把旁白写进提示词。
+- 扩写器写的是英文描述;台词按原语言原样保留。
+- 首次扩写要先把权重装进显卡:1207 在 Windows RTX PRO 4000(24 GB)上实测,第一单扩写节点 195 秒(含装权重),之后 70~180 秒(参考图模板长,更慢)。
+"""
+NOTE_IMAGES = """## 扩写器看哪些图(随开关自动选,不用手动接线)
 - 模板随「模式」自动选:参考图臂用参考图模板,首帧臂用首帧模板。
+- 哪个选择节点跟着哪个开关:「首帧族模板」「图 2 闸」「图 3 闸」「引用块选择」跟着「形态开关」;「模板族选择」「图 2 来源」跟着「模式」。标题里的「假=…/真=…」就是那个开关取 False / True 时各选哪一支。
 - 「形态开关」= False(出厂):扩写器只看「① 参考图1·主图」这一张。
 - 「形态开关」= True:首帧臂下要给「④ 尾帧」供图(用首尾帧模板);参考图臂下要给「② 参考图2」「② 参考图3」供图(用三张引用块,官方原文)。
 - 选了 True 却没给够图,或给了图却没选 True:扩写器不知道画面有几张图,可能自己编一个结尾或漏看参考。画面不会替你拦截。
@@ -179,13 +218,6 @@ NOTE_COMMON = """# 提示词扩写(Gemma4 PE)·使用说明
 NOTE_MODE_CANVAS = "- 「模式:√r2v多参考 / i2v首帧锚定」= True 走参考图臂,= False 走首帧臂(与在役件以前相同)。\n"
 NOTE_MODE_APP = "- 「模式:√r2v多参考 / i2v首帧锚定」在这张图里 = True 走首帧臂,= False 走参考图臂(App 发车模板的既有口径,与仓库画布件相反)。\n"
 NOTE_TAIL = """
-## 要知道的事
-- 扩写器会把旁白写进提示词、让模型自己配画外音。本项目产线的口径是旁白走外部配音:要沿用产线口径,就不要把旁白写进提示词。
-- 扩写器写的是英文描述;台词按原语言原样保留。
-- 扩写器运行中报错(例如显存不足)时整单失败;把「扩写开关」改成 False 就回到原文字出片。
-- 引擎的 models/text_encoders 里没有这份权重时整单会被拒——扩写开关是 False 也一样,因为引擎在提交时会检查每一个连着的加载器。这时把「扩写开关」改成 False,再把本组其余节点(「扩写开关」「提示词选择」「最终提示词」三件除外)设为 Never(右键 → Mode → Never)再发:不执行的节点不会发给引擎。
-- 首次扩写要先把权重装进显卡:1207 在 Windows RTX PRO 4000(24 GB)上实测,第一单扩写节点 195 秒(含装权重),权重在位时 70~180 秒(参考图模板长,更慢)。
-
 ## 出处
 Wuli-art/Gemma4-for-MiniMax-H3-Prompt-Extend(Apache-2.0)。「扩写·模板·首尾帧」「扩写·模板·参考图」「扩写·引用块·3 张」是官方原文;「扩写·模板·首帧」「扩写·引用块·1 张」是按官方模板自带的规则改写的推导件。
 """
@@ -193,7 +225,7 @@ Wuli-art/Gemma4-for-MiniMax-H3-Prompt-Extend(Apache-2.0)。「扩写·模板·�
 
 def note_text(polarity: str) -> str:
     mode = NOTE_MODE_CANVAS if polarity == "canvas" else NOTE_MODE_APP
-    return NOTE_COMMON + mode + NOTE_TAIL
+    return NOTE_COMMON + NOTE_IMAGES + mode + NOTE_TAIL
 
 
 # --- 接线 ----------------------------------------------------------------------------
@@ -221,9 +253,14 @@ COMMON_WIRING = [
     (6021, 0, 6022, "clip"), (6011, 0, 6022, "prompt"),
     (1, 0, 6022, "images.image1"), (6013, 0, 6022, "images.image2"), (6014, 0, 6022, "images.image3"),
     (6022, 1, 6024, "source"),
-    (6031, 0, 6032, "switch"), (21, 0, 6032, "on_false"), (6022, 0, 6032, "on_true"),
+    (6031, 0, 6032, "switch"), (21, 0, 6032, "on_false"), (6035, 0, 6032, "on_true"),
     (6032, 0, 2002, "prompt"), (6032, 0, 2001, "prompt"), (6032, 0, 3031, "prompt"),
     (6032, 0, 6023, "source"),
+    # 空稿回退(1209):6036 判扩写稿是否为空串;6035 真=节点 21 原文(不经过 6002)、假=扩写稿;
+    # 6037 判最终提示词是否等于原文,6038 预览结果(True=用的是原提示词)
+    (6022, 0, 6036, "string_a"), (6036, 0, 6035, "switch"),
+    (21, 0, 6035, "on_true"), (6022, 0, 6035, "on_false"),
+    (6032, 0, 6037, "string_a"), (21, 0, 6037, "string_b"), (6037, 0, PE_STATUS, "source"),
 ]
 # 随极性翻转的三处:画布件 1061 真 = 参考图臂;App 两件真 = 首帧臂。
 POLAR_WIRING = {
@@ -405,14 +442,40 @@ CANVAS_LAYOUT = {
     6010: (400, 1246, 400, 520),
     6034: (840, 80, 270, 166),
     6009: (830, 286, 270, 166),
-    6033: (1120, 286, 240, 166), 6014: (1120, 492, 240, 166),
-    6011: (1120, 698, 240, 166), 6021: (1120, 904, 270, 178),
+    6033: (1120, 286, 280, 166), 6014: (1120, 492, 260, 166),
+    6011: (1120, 698, 290, 166), 6021: (1120, 904, 270, 178),
     6013: (1410, 80, 270, 166),
-    6022: (1420, 286, 320, 646), 6031: (1410, 972, 270, 120),
+    6022: (1420, 286, 320, 646),
     6024: (1770, 80, 260, 348),
-    6032: (1770, 608, 270, 166), 6023: (1780, 816, 320, 420),
-    PE_NOTE: (1120, 1170, 580, 460),
+    6032: (1770, 608, 270, 166), 6037: (1780, 794, 270, 190), PE_STATUS: (1790, 1004, 270, 166),
+    6023: (1780, 1194, 280, 260),
+    6036: (1440, 972, 270, 190), 6035: (1460, 1198, 270, 166),
+    6031: (1120, 1150, 300, 120),
+    PE_NOTE: (830, 1294, 560, 460),
 }
+# 版面不得小于的尺寸(宽, 高)。引擎前端载入时把每个节点撑到「版面尺寸与它自身最小尺寸里较大的那个」,
+# 最小尺寸由标题宽度与控件决定:版面比它小,真实画布上节点就变宽变高,压住右邻或伸出组框
+# (1209 在 Windows 引擎 0.46.3 的真实前端里实测到:6038 标题过长被撑到 447 宽,盖住 6037;
+#  1207 遗留的 6009、6011 也各压住右邻三四十像素)。另外,标题前的折叠箭头不计入最小宽度,
+# 节点宽度正好等于最小宽度时标题会被截成「…」,所以宽度一律再留 24 像素(6023 在 280 宽时正好显示完整)。
+# 数字:高是该前端对各节点(载入真实内容后)computeSize 的读数向上取整,宽是读数向上取整再加 24;
+# 改标题或控件后要重新量(6011、6033、6014 三个标题在两件里不同,取两者较大的数)。读数会有零点几像素的
+# 浮动(同一天两次量,6007、6008、6010 各差 0.2 左右),所以宽取多次实测里较大的那个。
+FRONTEND_MIN_SIZE = {
+    6002: (234, 112), 6003: (234, 128), 6004: (234, 128), 6005: (234, 128), 6006: (234, 168),
+    6007: (237, 168), 6008: (427, 58), 6009: (266, 78), 6010: (237, 188), 6011: (266, 78),
+    6012: (246, 78), 6013: (234, 78), 6014: (258, 78), 6021: (234, 106), 6022: (248, 516),
+    6023: (280, 122), 6024: (234, 122), 6025: (234, 88), 6026: (235, 88), 6031: (297, 58),
+    6032: (234, 78), 6033: (267, 78), 6034: (234, 78), 6035: (234, 78), 6036: (234, 190),
+    6037: (246, 190), PE_STATUS: (234, 122), PE_NOTE: (234, 88),
+}
+# 1209 空稿回退四节点的落位约束(实测,改版面前先看):两件共用这张表,所以同时受两边约束——
+#  ① 画布件在役节点 2032 的 x 跨相对 2170–2420,段内节点右缘一旦过 2170 就会多出一对远距(读数顶在 72,不能再涨);
+#  ② 节点 6010(y 1246–1766)右侧 x > 800 的带内不能有别的可计节点,除非 x ≤ 1120 处有它的近邻——扩写开关 6031
+#     放在 (1120, 1150) 正是当这个近邻(离 6010 右缘 320、离上方 6021 底 68),6035 才能落进那条带;
+#     说明节点不计数(间距检查豁免 MarkdownNote),所以它能放在 6010 右下 (830, 1294);
+#  ③ 组框底缘须留在说明节点 9999 上方(相对 y ≤ 1816),App 界面图右缘须让开「输入」组框(相对 x < 2275)。
+#  照此落位后两件的远距读数都不变:画布件 72、App 界面图 43。
 CANVAS_ORIGIN = (1460, 2890)
 # App 界面图自成一套坐标(各组从 y=40 起横排),沿用同一相对版面,放在「加载模型」组下方的空带:
 # 右缘让开「输入」组框(x 2395 起)。它不在「恒向右」契约与布局机器门的范围内;
@@ -473,6 +536,14 @@ def to_api_node(doc: dict, node: dict) -> dict:
         for key, value in zip(("thinking", "use_default_template", "mtp"), wv[10:13]):
             inputs[key] = value
         return {"class_type": node["type"], "inputs": inputs}
+    if node["type"] == "PreviewAny":        # 「扩写状态」6038:挂在 6032 下游,进 API 面给 App 读痕迹
+        return {"class_type": node["type"], "inputs": {"source": ln("source")}}
+    if node["type"] == "StringCompare":     # 已转成插口的口用连线,没转的用控件值(6036 只转 string_a)
+        inputs = {}
+        for key, value in zip(("string_a", "string_b"), wv[:2]):
+            linked = ln(key) if any(e.get("name") == key for e in node.get("inputs") or []) else None
+            _put(inputs, key, value if linked is None else linked)
+        return {"class_type": node["type"], "inputs": {**inputs, "mode": wv[2], "case_sensitive": wv[3]}}
     _die(1, f"节点 {nid} 的类型 {node['type']} 没有对应的 API 转换")
 
 
@@ -498,6 +569,25 @@ def build_api(api: dict, canvas: dict) -> dict:
     return api
 
 
+def string_compare_shape(nid: int, converted: tuple) -> dict:
+    """StringCompare 的画布形状(两件测试夹里没有,写死)。converted = 已转成插口的控件名,按控件序。
+
+    读数出处:主会话 1209 从引擎真实前端取到——控件序 string_a、string_b、mode、case_sensitive,前端新建件
+    widgets_values 形如 ["", "", "Starts With", True];出口的 name 与 type 都是 BOOLEAN;properties 照同类的
+    StringTrim(Node name for S&R = StringCompare,cnr_id = comfy-core)。输入口照两件测试夹的既有写法:只列
+    已转成插口的控件(条目带 widget 字段),localized_name 用控件名。6036 只转 string_a,6037 两个都转。
+    (1209 施工时只读核对本机引擎源码 0.47.5 comfy_extras/nodes_string.py 的 StringCompare.define_schema:
+    两个多行 String、mode 选项 Starts With / Ends With / Equal、case_sensitive 默认真、单出口 Boolean,同序。)"""
+    return {
+        "id": nid, "type": "StringCompare", "pos": [0, 0], "size": [270, 166], "flags": {}, "order": 0, "mode": 0,
+        "inputs": [{"localized_name": key, "name": key, "type": "STRING", "widget": {"name": key}, "link": None}
+                   for key in converted],
+        "outputs": [{"localized_name": "BOOLEAN", "name": "BOOLEAN", "type": "BOOLEAN", "links": []}],
+        "properties": {"Node name for S&R": "StringCompare", "cnr_id": "comfy-core"},
+        "widgets_values": ["", "", "Equal", True],
+    }
+
+
 def load_shapes() -> dict:
     """读并锚定两件测试夹;哈希不对退出码 2。"""
     out = {}
@@ -508,6 +598,7 @@ def load_shapes() -> dict:
         if got != want:
             _die(2, f"输入锚定哈希不对: {path}\n  盘上 {got}\n  锚定 {want}")
         out["fl" if path == SHAPE_FL else "rf"] = json.loads(path.read_text(encoding="utf-8"))
+    out["sc"] = {"nodes": [string_compare_shape(6036, ("string_a",)), string_compare_shape(6037, ("string_a", "string_b"))]}
     return out
 
 
@@ -604,6 +695,10 @@ def assert_canvas(doc: dict, stripped: dict, shapes: dict, polarity: str, requir
             _fail(problems, f"{label}:节点 {nid} 的模板文字与钉死的哈希不符({digest[:16]})")
     if nodes[6021]["widgets_values"][0] != PE_WEIGHT:
         _fail(problems, f"{label}:扩写器加载器引用的不是 {PE_WEIGHT}")
+    for nid in CANVAS_IDS:           # 版面尺寸不得小于前端最小尺寸:小了,真实画布上节点被撑开,压住右邻或伸出组框
+        (width, height), (min_w, min_h) = nodes[nid]["size"], FRONTEND_MIN_SIZE[nid]
+        if width < min_w or height < min_h:
+            _fail(problems, f"{label}:节点 {nid} 的版面 {width}×{height} 小于前端最小尺寸 {min_w}×{min_h}")
     # 极性:模板族选择、图 2 来源的真假支必须与本件 2011 的既有极性同向
     arm, family = _src(doc, 2011, "on_true"), _src(doc, 6011, "on_true")
     first_frame = "canvas" if polarity == "canvas" else "app"
@@ -667,12 +762,17 @@ def assert_api(api: dict, stripped: dict, label: str) -> list:
               "6012": {"switch": ["6008", 0], "on_false": ["6025", 0], "on_true": ["6026", 0]},
               "6022": {"clip": ["6021", 0], "prompt": ["6011", 0], "images.image1": ["1", 0],
                        "images.image2": ["6013", 0], "images.image3": ["6014", 0]},
-              "6032": {"switch": ["6031", 0], "on_false": ["21", 0], "on_true": ["6022", 0]}}
+              "6032": {"switch": ["6031", 0], "on_false": ["21", 0], "on_true": ["6035", 0]},   # 真支改吃空稿回退(1209)
+              "6035": {"switch": ["6036", 0], "on_true": ["21", 0], "on_false": ["6022", 0]},
+              "6038": {"source": ["6037", 0]}}
     for key, want in expect.items():   # 只核这里列出的口(扩写节点的采样参数等另由形状断言覆盖)
         if {slot: api[key]["inputs"].get(slot) for slot in want} != want:
             _fail(problems, f"{label}:API 节点 {key} 的接线不对: {api[key]['inputs']}")
     if api["6021"]["inputs"] != {"clip_name": PE_WEIGHT, "type": "stable_diffusion", "device": "default"}:
         _fail(problems, f"{label}:API 扩写器加载器参数不对")
+    if (api["6036"]["inputs"] != {"string_a": ["6022", 0], "string_b": "", "mode": "Equal", "case_sensitive": True}
+            or api["6037"]["inputs"] != {"string_a": ["6032", 0], "string_b": ["21", 0], "mode": "Equal", "case_sensitive": True}):
+        _fail(problems, f"{label}:API 空稿比对节点 6036/6037 的接线或参数不对")
     return problems
 
 

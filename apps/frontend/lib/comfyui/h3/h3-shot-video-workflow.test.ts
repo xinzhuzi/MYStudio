@@ -1526,7 +1526,7 @@ describe("组装器读取英译 h3DescEn(12-01)", () => {
 // (段A 逐键等于扩写段入模板之前的产物——1207 用 HEAD 版组装器+模板七种入参逐字节对拍过,
 // 证据 .tmp/bili-h3-prompt-enhancer-1207/stage2/pe-equiv.report.json);开=按臂定模板与图数。
 
-import { PE_NODE_IDS, PE_STAGE_A_BUDGET_S, buildPeReferencesBlock, setCanvasPromptExtender } from "./h3-prompt-extender";
+import { PE_NODE_IDS, PE_STAGE_A_BUDGET_S, buildPeReferencesBlock, peFallbackToastMessage, peUsedOriginalPrompt, setCanvasPromptExtender } from "./h3-prompt-extender";
 import type { ShotH3SancaiApiWorkflowResult } from "./h3-shot-video-workflow";
 import type { WorkflowNode } from "./h3-workflow-shared";
 
@@ -1660,6 +1660,76 @@ describe("提示词扩写 promptExtend(1207 Gemma4 PE):三采组装器两态", (
     for (const id of PE_NODE_IDS) expect(legacy.apiGraph[id]).toBeUndefined();
   });
 
+  it("空稿回退(1209):扩写开的段A 带四个回退节点——提示词选择的真支改吃空稿回退(不再直连扩写节点),「扩写状态」6038 进执行图;关态与段B 都不带", () => {
+    const result = buildShotH3SancaiApiWorkflow(sancaiInput({ r2v: false, promptExtend: true }));
+    const a = result.apiGraph;
+    expect(a["6036"]).toEqual({ class_type: "StringCompare", inputs: { string_a: ["6022", 0], string_b: "", mode: "Equal", case_sensitive: true } });
+    expect(a["6035"]).toEqual({ class_type: "ComfySwitchNode", inputs: { switch: ["6036", 0], on_false: ["6022", 0], on_true: ["21", 0] } });
+    expect(a["6032"]!.inputs).toEqual({ switch: ["6031", 0], on_false: ["21", 0], on_true: ["6035", 0] });
+    expect(a["6037"]).toEqual({ class_type: "StringCompare", inputs: { string_a: ["6032", 0], string_b: ["21", 0], mode: "Equal", case_sensitive: true } });
+    expect(a["6038"]).toEqual({ class_type: "PreviewAny", inputs: { source: ["6037", 0] } });
+    for (const target of ["2002", "2001", "3031"]) expect(a[target]!.inputs.prompt).toEqual(["6032", 0]);
+    expect(danglingRefs(a)).toEqual([]);
+    for (const id of ["6035", "6036", "6037", "6038"]) expect(result.stageBGraph[id]).toBeUndefined();
+    // 关态:四个回退节点与扩写段其余节点一并摘净(漏摘一个就悬空),prompt 回接节点 21
+    const off = buildShotH3SancaiApiWorkflow(sancaiInput({ r2v: false }));
+    for (const id of ["6035", "6036", "6037", "6038"]) expect(off.apiGraph[id]).toBeUndefined();
+    for (const target of ["2002", "2001", "3031"]) expect(off.apiGraph[target]!.inputs.prompt).toEqual(["21", 0]);
+    expect(danglingRefs(off.apiGraph)).toEqual([]);
+    // 参考图臂一张参考(界面图现装两行引用块、拆图 3 口那条路)同样不悬空
+    const one = [{ name: "角色甲", kind: "character" as const, imageName: "ref-a.png" }];
+    expect(danglingRefs(buildShotH3SancaiApiWorkflow(sancaiInput({ promptExtend: true, refs: one })).apiGraph)).toEqual([]);
+  });
+
+  it("空稿回退·记账界面图同态:开态与关态都留着四个回退节点(执行状态同模板),空稿回退 → 提示词选择那条线在", () => {
+    type UiLinkRow = [number, number, number, number, number, string];
+    /** 节点某输入口登记的连线号;口不在或没连线 = 模板漂移,抛错不静默。 */
+    const slotLink = (ui: Record<string, unknown>, id: number, name: string): number => {
+      const slot = ((uiNode(ui, id) as unknown as { inputs: Array<{ name: string; link: number | null }> }).inputs).find((item) => item.name === name);
+      if (!slot || typeof slot.link !== "number") throw new Error(`节点 ${id} 的 ${name} 口没有连线`);
+      return slot.link;
+    };
+    /** 连线表里这条线的前五位:连线号、起点节点、起点出口序号、终点节点、终点入口序号。 */
+    const linkEnds = (ui: Record<string, unknown>, linkId: number): unknown[] => {
+      const row = (ui.links as UiLinkRow[]).find((item) => item[0] === linkId);
+      if (!row) throw new Error(`连线 ${linkId} 不在连线表里`);
+      return row.slice(0, 5);
+    };
+    // 终点口 → 期望的起点:[终点节点, 终点口, 起点节点, 起点出口序号, 终点节点, 终点入口序号]
+    const wiring: Array<[number, string, number, number, number, number]> = [
+      [6032, "on_true", 6035, 0, 6032, 2],
+      [6035, "switch", 6036, 0, 6035, 0], [6035, "on_true", 21, 0, 6035, 2], [6035, "on_false", 6022, 0, 6035, 1],
+      [6036, "string_a", 6022, 0, 6036, 0],
+      [6037, "string_a", 6032, 0, 6037, 0], [6037, "string_b", 21, 0, 6037, 1],
+      [6038, "source", 6037, 0, 6038, 0],
+    ];
+    for (const promptExtend of [false, true]) {
+      const result = buildShotH3SancaiApiWorkflow(sancaiInput({ r2v: false, ...(promptExtend ? { promptExtend } : {}) }));
+      const ui = result.uiWorkflow;
+      const state = `扩写${promptExtend ? "开" : "关"}`;
+      for (const id of [6035, 6036, 6037, 6038]) {
+        expect(uiNode(ui, id)?.mode, `${state} 节点 ${id}`).toBe(uiNode(sancaiTemplate, id)?.mode);
+        expect(uiNode(ui, id)?.widgets_values, `${state} 节点 ${id}`).toEqual(uiNode(sancaiTemplate, id)?.widgets_values);
+      }
+      for (const [id, name, src, srcSlot, dst, dstSlot] of wiring) {
+        expect(linkEnds(ui, slotLink(ui, id, name)), `${state} ${id}.${name}`).toEqual([slotLink(ui, id, name), src, srcSlot, dst, dstSlot]);
+      }
+    }
+  });
+
+  it("读痕迹 peUsedOriginalPrompt(1209):段A 回执 texts 里节点 6038 的文本为 True = 这一镜用的是原提示词;提示文案带镜序", () => {
+    expect(peUsedOriginalPrompt([{ nodeId: "6038", text: "True" }])).toBe(true);
+    expect(peUsedOriginalPrompt([{ nodeId: "2061", text: "p1" }, { nodeId: "6038", text: " True" }])).toBe(true);
+    expect(peUsedOriginalPrompt([{ nodeId: "6038", text: "False" }])).toBe(false);
+    expect(peUsedOriginalPrompt([{ nodeId: "6023", text: "True" }])).toBe(false); // 别的预览说了 True 不算
+    expect(peUsedOriginalPrompt([{ text: "True" }])).toBe(false);
+    expect(peUsedOriginalPrompt([])).toBe(false);
+    expect(peUsedOriginalPrompt(undefined)).toBe(false);
+    expect(peFallbackToastMessage()).toBe("扩写稿是空的,已自动改用原提示词出片");
+    expect(peFallbackToastMessage([1])).toBe("扩写稿是空的,已自动改用原提示词出片:S01");
+    expect(peFallbackToastMessage([2, 11])).toBe("扩写稿是空的,已自动改用原提示词出片:S02 S11");
+  });
+
   it("界面图同态·参考图臂一张参考:引用块换成两行版、图 3 口拆线(连线表/起点出口/终点入口三处一致),其余连线不变", () => {
     const one = [{ name: "角色甲", kind: "character" as const, imageName: "ref-a.png" }];
     const off = buildShotH3SancaiApiWorkflow(sancaiInput({ refs: one }));
@@ -1689,7 +1759,7 @@ describe("提示词扩写 promptExtend(1207 Gemma4 PE):三采组装器两态", (
 
   it("画布直开链(1208 评审补):扩写开关缺省关、节点留着;显式传 promptExtend 才开并按图数置形态开关;模式开关按臂置位", () => {
     const refs = [{ name: "角色甲", kind: "character" as const, imageName: "ref-a.png" }];
-    // 按号段筛(6000–6099),把只在画布里的两个预览与说明也数进来;PE_NODE_IDS 只有进执行图的 21 个
+    // 按号段筛(6000–6099),把只在画布里的两个预览与说明也数进来;PE_NODE_IDS 只有进执行图的 25 个(含 1209 空稿回退四节点)
     const peModes = (ui: Record<string, unknown>) => (ui.nodes as Array<{ id: number; mode?: number }>)
       .filter((node) => node.id >= 6000 && node.id <= 6099)
       .map((node) => [node.id, node.mode]);
@@ -1798,7 +1868,7 @@ describe("同图单槽(1208 用户裁定):同一张参考图只占一个参考�
   }> = [
     { label: "首帧臂(产线真实入参,零参考)", extra: { r2v: false }, loadImages: ["1"], ports: 1, size: "max", nodes: 51 },
     { label: "首帧臂带尾帧", extra: { r2v: false, endFrame: "tail.png" }, loadImages: ["1", "31"], ports: 1, size: "max", nodes: 52 },
-    { label: "首帧臂扩写开", extra: { r2v: false, promptExtend: true }, loadImages: ["1"], ports: 1, size: "max", nodes: 72 },
+    { label: "首帧臂扩写开", extra: { r2v: false, promptExtend: true }, loadImages: ["1"], ports: 1, size: "max", nodes: 76 },
     { label: "参考图臂零张参考", extra: {}, loadImages: ["1"], ports: 1, size: "max", nodes: 51 },
     { label: "参考图臂两张参考", extra: { refs: distinctRefs(2) }, loadImages: ["1", "11", "12"], ports: 3, size: "max", nodes: 53 },
     { label: "参考图臂三张参考", extra: { refs: distinctRefs(3) }, loadImages: ["1", "11", "12", "13"], ports: 4, size: "max", nodes: 54 },

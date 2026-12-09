@@ -1550,7 +1550,7 @@
         0
       ],
       "on_true": [
-        "6022",
+        "6035",
         0
       ]
     }
@@ -1581,6 +1581,59 @@
       ],
       "on_true": [
         "12",
+        0
+      ]
+    }
+  },
+  "6035": {
+    "class_type": "ComfySwitchNode",
+    "inputs": {
+      "switch": [
+        "6036",
+        0
+      ],
+      "on_false": [
+        "6022",
+        0
+      ],
+      "on_true": [
+        "21",
+        0
+      ]
+    }
+  },
+  "6036": {
+    "class_type": "StringCompare",
+    "inputs": {
+      "string_a": [
+        "6022",
+        0
+      ],
+      "string_b": "",
+      "mode": "Equal",
+      "case_sensitive": true
+    }
+  },
+  "6037": {
+    "class_type": "StringCompare",
+    "inputs": {
+      "string_a": [
+        "6032",
+        0
+      ],
+      "string_b": [
+        "21",
+        0
+      ],
+      "mode": "Equal",
+      "case_sensitive": true
+    }
+  },
+  "6038": {
+    "class_type": "PreviewAny",
+    "inputs": {
+      "source": [
+        "6037",
         0
       ]
     }

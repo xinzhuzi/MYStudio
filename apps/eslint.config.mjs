@@ -76,6 +76,12 @@ export default [
       // 同款「显式传入被忽略文件 → File ignored warning → --max-warnings 0 红」;
       // 再包含后内容已过全规则(--no-ignore 实测零告警)。
       '!frontend/components/panels/settings/McpSettingsTab.test.tsx',
+      // 12-09 空稿回退役(循例追加):门禁改动清单含下述 3 个 test 文件,同款
+      // 「显式传入被忽略文件 → File ignored warning → --max-warnings 0 红」;再包含后内容过全规则
+      // (--no-ignore 实测:workflow 与留痕两个测试零告警;batch 测试存量 3 处 no-explicit-any 同批改成类型化写法)。
+      '!frontend/components/panels/studio/image-workflow/use-storyboard-h3-video-batch.test.tsx',
+      '!frontend/lib/comfyui/h3/h3-shot-video-workflow.test.ts',
+      '!frontend/lib/comfyui/h3/h3-prompt-fallback-note.test.ts',
     ],
   },
   // 外来预设统一收窄到 ts/tsx(预设自身无 files 键 = 全文件适用,会波及 js/mjs/cjs)
