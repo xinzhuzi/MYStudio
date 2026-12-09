@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import { existsSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   createStoredStudioSkillFile,
   deleteStoredStudioSkillFile,
@@ -19,10 +19,11 @@ import {
   writeStoredStudioSkillText,
 } from "./studio-skills-storage";
 
+const fixtures = createStorageTestFixtures();
 const tempRoots: string[] = [];
 
 async function createTempRoot() {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "manying-skills-"));
+  const root = fixtures.makeDir("manying-skills-");
   tempRoots.push(root);
   return root;
 }

@@ -1,13 +1,15 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   ASSET_NAME_FOLDERS_MARKER,
   applyAssetFileRefRewrite,
   rewriteAssetFileRefs,
   runAssetNameFolderMigration,
 } from "./asset-name-folder-migration";
+
+const fixtures = createStorageTestFixtures();
 
 /**
  * 资产按名分夹存量迁移例程测试(10-19-asset-name-folders L2 步6/7)。
@@ -76,7 +78,7 @@ type Fixture = {
  * (manifest 在场索引;image-workflows 分片持 asset-file:// 引用,raw 与 URL 编码双形态)。
  */
 function createFixture(rows: FixtureRow[]): Fixture {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-asset-name-folders-"));
+  const tmp = fixtures.makeDir("mystudio-asset-name-folders-");
   const projectRoot = path.join(tmp, "proj");
   const assetRoot = path.join(projectRoot, "store", "assets");
   const storeDir = path.join(projectRoot, "store");
@@ -259,7 +261,7 @@ describe("rewriteAssetFileRefs 改写器(design §6 纯函数)", () => {
   });
 
   it("applyAssetFileRefRewrite 文件级应用器:有命中才写盘", () => {
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-ref-apply-"));
+    const tmp = fixtures.makeDir("mystudio-ref-apply-");
     const target = path.join(tmp, "shard.json");
     fs.writeFileSync(target, '{"ref":"asset-file://role/晏燎_1.png"}', "utf-8");
     const mapping = new Map([["role/晏燎_1.png", "role/晏燎/晏燎_1.png"]]);
@@ -579,7 +581,7 @@ describe("runAssetNameFolderMigration 迁移状态机(design §5 P0-P6)", () => 
 
   it("默认根枚举:内部 _p/* 与位置表外部位置去重后逐根执行", async () => {
     // 用真实默认枚举路径(不注入 assetRoots)验证 _p/* + locationStore 双源枚举
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-asset-name-folders-enum-"));
+    const tmp = fixtures.makeDir("mystudio-asset-name-folders-enum-");
     const internalProject = path.join(tmp, "storage", "_p", "pid-internal");
     const externalProject = path.join(tmp, "external", "proj-a");
     for (const projectRoot of [internalProject, externalProject]) {

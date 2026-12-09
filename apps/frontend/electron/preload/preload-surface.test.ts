@@ -340,7 +340,7 @@ describe("preload IPC surface", () => {
     expect(preloadSource).toContain("clearCache: (options?: { olderThanDays?: number }) => ipcRenderer.invoke('storage-clear-cache', options)");
     expect(preloadSource).toContain("ipcRenderer.invoke('storage-update-config', config)");
     expect(electronTypesSource).toContain("storageManager?:");
-    expect(electronTypesSource).toContain("getPaths: () => Promise<{\n        basePath: string;\n        projectPath: string;\n        mediaPath: string;\n        assetsPath: string;\n        skillsPath: string;\n        pythonRuntimeDir: string;\n        modelCacheDir: string;\n        cachePath: string;\n      }>;");
+    expect(electronTypesSource).toContain("getPaths: () => Promise<{\n        basePath: string; defaultStorageBasePath?: string;\n        projectPath: string;\n        mediaPath: string;\n        assetsPath: string;\n        skillsPath: string;\n        pythonRuntimeDir: string;\n        modelCacheDir: string;\n        cachePath: string;\n      }>;");
     expect(electronTypesSource).toContain("selectDirectory: (defaultPath?: string) => Promise<string | null>");
     expect(electronTypesSource).toContain("validateDataDir: (dirPath: string)");
     expect(electronTypesSource).toContain("moveData: (newPath: string)");

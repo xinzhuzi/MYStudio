@@ -1,19 +1,20 @@
 // @vitest-environment node
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { isDefaultLocationProjectId, locateDefaultProjectLocation } from "./default-project-locations";
 
+const fixtures = createStorageTestFixtures();
 const roots: string[] = [];
 afterEach(() => {
   vi.restoreAllMocks();
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
-/** 规范数据根(别名的 tmpdir 路径先 realpath,对应 main-paths.ts getDataDir() 在根解析处做的那一次)。 */
+/** 规范数据根,对应 main-paths.ts getDataDir() 在根解析处做的那一次。 */
 function fixture() {
-  const dataRoot = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "default-location-unit-")));
+  const dataRoot = fs.realpathSync.native(fixtures.makeDir("default-location-unit-"));
   roots.push(dataRoot);
   const container = path.join(dataRoot, "_p");
   const root = (projectId: string) => path.join(container, projectId);
@@ -54,7 +55,7 @@ describe("default-location project locator", () => {
 
   it("refuses a location occupied by a symlink or a regular file instead of a project directory", () => {
     const f = fixture();
-    const target = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "default-location-unit-target-")));
+    const target = fs.realpathSync.native(fixtures.makeDir("default-location-unit-target-"));
     roots.push(target);
     fs.mkdirSync(f.container, { recursive: true });
     fs.symlinkSync(target, f.root("linked-project"));
@@ -66,7 +67,7 @@ describe("default-location project locator", () => {
 
   it("refuses a project reached through a symlinked _p container", () => {
     const f = fixture();
-    const elsewhere = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "default-location-unit-elsewhere-")));
+    const elsewhere = fs.realpathSync.native(fixtures.makeDir("default-location-unit-elsewhere-"));
     roots.push(elsewhere);
     fs.mkdirSync(path.join(elsewhere, "relocated-project"));
     fs.symlinkSync(elsewhere, f.container);

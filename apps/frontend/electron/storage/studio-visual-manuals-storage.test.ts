@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   createStoredVisualManual,
   listStoredVisualManuals,
@@ -11,6 +11,7 @@ import {
 } from "./studio-visual-manuals-storage";
 import { resetStudioSkillsSyncState } from "./studio-skills-storage";
 
+const fixtures = createStorageTestFixtures();
 let tempRoot = "";
 let sourceRoot = "";
 let storageRoot = "";
@@ -18,7 +19,7 @@ let storageRoot = "";
 describe("studio visual manuals storage", () => {
   beforeEach(async () => {
     resetStudioSkillsSyncState();
-    tempRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), "mystudio-visual-manuals-"));
+    tempRoot = fixtures.makeDir("mystudio-visual-manuals-");
     sourceRoot = path.join(tempRoot, "source");
     storageRoot = path.join(tempRoot, "storage");
     await seedVisualManual(sourceRoot);

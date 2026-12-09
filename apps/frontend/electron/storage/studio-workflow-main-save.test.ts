@@ -1,9 +1,9 @@
 // @vitest-environment node
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 import type { StudioWorkflowWindowReadResponse, StudioWorkflowWindowSaveRequest } from "../../types/studio-workflow-window";
 import { createStudioWorkflowMainSaveService } from "./studio-workflow-main-save";
@@ -11,11 +11,13 @@ import { createStudioWorkflowProjectGate, type StudioWorkflowSessionOwner } from
 import { readStudioWorkflowWindow } from "./studio-workflow-read-window";
 import { withFileStorageMutationLock } from "./storage-mutation-locks";
 
+const fixtures = createStorageTestFixtures();
+
 afterEach(() => vi.restoreAllMocks());
 
 function fixture() {
   const pid = `project-${crypto.randomUUID()}`;
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-main-save-")));
+  const root = fs.realpathSync(fixtures.makeDir("workflow-main-save-"));
   const write = (name: string, value: string) => {
     const target = path.join(root, name);
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -228,7 +230,7 @@ describe("whole main SHARDED window publication", { timeout: 120_000 }, () => {
   });
 
   it("requires registered root identity and refuses owner changes before registry access", async () => {
-    const f = fixture(); const a = await f.read(); const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-other-")));
+    const f = fixture(); const a = await f.read(); const other = fs.realpathSync(fixtures.makeDir("workflow-other-"));
     f.relocate({ [f.pid]: other });
     expect((await f.service.save(f.request(a, "moved"), f.owner)).status).toBe("conflict");
     f.invalidate(); f.allLocations.mockClear();

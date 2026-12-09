@@ -1,9 +1,9 @@
 // @vitest-environment node
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 import {
   captureStudioWorkflowWindow,
@@ -12,10 +12,11 @@ import {
   readStudioWorkflowWindow,
 } from "./studio-workflow-read-window";
 
+const fixtures = createStorageTestFixtures();
 afterEach(() => vi.restoreAllMocks());
 
 function fixture() {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-window-main-")));
+  const root = fixtures.makeDir("studio-window-main-");
   const allLocations = () => ({ project: root });
   const request = { projectId: "project", readId: "read-1" };
   const state = {
@@ -251,7 +252,7 @@ describe("main complete sampled workflow window", { timeout: 15_000 }, () => {
 
 /** A multi-chapter SHARDED store: every chapter owns shards under `chapters/<id>/`, plus project-level shards. */
 function windowedStore(chapters: number) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-window-remembered-")));
+  const root = fixtures.makeDir("studio-window-remembered-");
   const id = (index: number) => `chapter-${String(index).padStart(3, "0")}`;
   const state = {
     sourceBible: { title: "core" },
@@ -290,7 +291,7 @@ function watchListings() {
 
 /** macOS/Windows default volumes resolve a name regardless of case; only there can a differently-spelled name resolve at all. */
 function caseInsensitiveVolume(): boolean {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "studio-window-spelling-"));
+  const directory = fixtures.makeDir("studio-window-spelling-");
   try {
     fs.writeFileSync(path.join(directory, "Spelling.json"), "{}");
     return fs.existsSync(path.join(directory, "SPELLING.JSON"));
@@ -419,7 +420,7 @@ describe("remembered directory listings last for one synchronous section of path
   const pastQuietWindow = () => vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
 
   function section() {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-probe-listing-")));
+    const root = fixtures.makeDir("studio-probe-listing-");
     const dir = path.join(root, "d");
     fs.mkdirSync(dir);
     fs.writeFileSync(path.join(dir, "keep.json"), "{}");

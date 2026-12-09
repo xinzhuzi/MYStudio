@@ -1,10 +1,10 @@
 // @vitest-environment node
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 
 const boundary = vi.hoisted(() => ({ handlers: new Map<string, (...args: unknown[]) => unknown>() }));
 vi.mock("electron", () => ({ ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => boundary.handlers.set(name, handler) } }));
@@ -20,6 +20,7 @@ const BUNDLES = ".studio-workflow-save-bundles";
 const BEFORE = '{"state":{"workflowConfig":{"name":"original"}},"version":10}';
 const AFTER = '{"state":{"workflowConfig":{"name":"new"}},"version":10}';
 const resolverKey = Symbol.for("mystudio.project-location-resolver");
+const fixtures = createStorageTestFixtures();
 const fixtureCleanups: Array<() => void> = [];
 afterEach(() => {
   let failure: unknown;
@@ -31,7 +32,7 @@ afterEach(() => {
 });
 
 function fixture(options: { external?: boolean; locations?: (id: string, root: string) => Record<string, string> } = {}) {
-  const dataRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-journal-fences-")));
+  const dataRoot = fs.realpathSync(fixtures.makeDir("workflow-journal-fences-"));
   const id = `journal-fences-${crypto.randomUUID()}`;
   const root = options.external ? path.join(dataRoot, "external-project") : path.join(dataRoot, "_p", id);
   fs.mkdirSync(path.join(root, "store"), { recursive: true });
@@ -136,11 +137,12 @@ async function expectNoEffects(f: Fixture, action: () => void | Promise<void>) {
   }
 }
 
-function useVarAlias(f: Fixture): string {
-  // This macOS regression exercises the real system alias, without making links.
-  expect(fs.realpathSync("/var")).toBe("/private/var");
-  expect(f.root.startsWith("/private/var/")).toBe(true);
-  const alias = f.root.slice("/private".length);
+function useParentAlias(f: Fixture): string {
+  // Model /var as a parent-component alias, outside the project image.
+  const parentLink = path.join(fixtures.makeDir("workflow-journal-alias-"), "parent");
+  fs.symlinkSync(path.dirname(f.root), parentLink, "junction");
+  const alias = path.join(parentLink, path.basename(f.root));
+  expect(alias).not.toBe(f.root);
   expect(fs.realpathSync(alias)).toBe(f.root);
   setProjectLocationResolver((id) => id === f.id ? alias : undefined);
   return alias;
@@ -200,7 +202,7 @@ describe("journal review regressions through existing raw and IPC APIs", { timeo
   it("keeps unbound /var alias raw read, exists and write compatible without a journal", () => {
     const f = fixture();
     try {
-      useVarAlias(f);
+      useParentAlias(f);
       expect(readStudioWorkflowStore(f.dataRoot, f.id)).toMatchObject({ raw: BEFORE, source: "legacy" });
       expect(studioWorkflowStoreExists(f.dataRoot, f.id)).toBe(true);
       expect(writeStudioWorkflowStore(f.dataRoot, f.id, AFTER).shardNames.length).toBeGreaterThan(0);
@@ -215,7 +217,7 @@ describe("journal review regressions through existing raw and IPC APIs", { timeo
         const f = fixture();
         try {
           pendingJournal(f, mode);
-          useVarAlias(f);
+          useParentAlias(f);
           await expectNoEffects(f, () => {
             const call = () => operation === "read" ? readStudioWorkflowStore(f.dataRoot, f.id)
               : operation === "write" ? writeStudioWorkflowStore(f.dataRoot, f.id, AFTER)

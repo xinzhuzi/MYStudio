@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { initAssetsStorage } from "./assets-sqlite";
 import { ensureProductsTable, getProduct, listProducts, upsertProduct } from "./products-sqlite";
 import type { Product } from "../../types/product";
 
+const fixtures = createStorageTestFixtures();
 let tempAssetRoot: string | undefined;
 
 /** 与 studio-assets-storage.test.ts 同一范式：临时资产根 + 真 sqlite3，不碰用户资产库。 */
 function initTempProductsDb() {
-  tempAssetRoot = mkdtempSync(join(tmpdir(), "mystudio-products-test-"));
+  tempAssetRoot = fixtures.makeDir("mystudio-products-test-");
   initAssetsStorage(tempAssetRoot);
   ensureProductsTable();
 }

@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   createAssetFileUrl,
   createProjectFileUrl,
@@ -17,6 +17,8 @@ import {
   resolveProjectScopedFilePath,
   setProjectLocationResolver,
 } from "./storage-paths";
+
+const fixtures = createStorageTestFixtures();
 
 describe("storage path helpers", () => {
   it("keeps file-storage keys inside the data root", () => {
@@ -44,9 +46,9 @@ describe("storage path helpers", () => {
   });
 
   it("rejects a local media path whose existing parent symlink escapes the media root", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-storage-paths-"));
+    const root = fixtures.makeDir("mystudio-storage-paths-");
     const mediaRoot = path.join(root, "media");
-    const outsideRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-storage-outside-"));
+    const outsideRoot = fixtures.makeDir("mystudio-storage-outside-");
     fs.mkdirSync(mediaRoot);
     fs.symlinkSync(outsideRoot, path.join(mediaRoot, "link"));
     try {
@@ -103,11 +105,11 @@ describe("storage path helpers", () => {
   });
 
   it("resolves the project root and rejects invalid or symlinked project ids", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-project-root-"));
+    const root = fixtures.makeDir("mystudio-project-root-");
     const dataRoot = path.join(root, "data");
     const projectsRoot = path.join(dataRoot, "_p");
     const projectRoot = path.join(projectsRoot, "project-safe");
-    const outsideRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-project-outside-"));
+    const outsideRoot = fixtures.makeDir("mystudio-project-outside-");
     fs.mkdirSync(projectRoot, { recursive: true });
     fs.symlinkSync(outsideRoot, path.join(projectsRoot, "project-escaped"));
     try {
@@ -128,7 +130,7 @@ describe("project location resolver", () => {
   });
 
   function makeExternalRoot() {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-location-"));
+    const root = fixtures.makeDir("mystudio-location-");
     return { root, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
   }
 
@@ -156,7 +158,7 @@ describe("project location resolver", () => {
   });
 
   it("store 布局 v1（内部 _p 项目）：迁移后保留 _p/{pid} 前缀，不落共享 <dataRoot>/store/", () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-internal-layout-"));
+    const root = fixtures.makeDir("mystudio-internal-layout-");
     const dataRoot = path.join(root, "data");
     fs.mkdirSync(path.join(dataRoot, "_p", "project-int"), { recursive: true });
     try {
@@ -197,7 +199,7 @@ describe("project location resolver", () => {
 
   it("enforces containment against the external location root", () => {
     const { root: externalRoot, cleanup } = makeExternalRoot();
-    const outsideRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-location-outside-"));
+    const outsideRoot = fixtures.makeDir("mystudio-location-outside-");
     fs.mkdirSync(path.join(externalRoot, "link-target"), { recursive: true });
     fs.symlinkSync(outsideRoot, path.join(externalRoot, "link"));
     setProjectLocationResolver((projectId) => (projectId === "p-ext" ? externalRoot : undefined));

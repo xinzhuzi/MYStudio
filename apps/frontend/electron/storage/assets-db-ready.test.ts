@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import os from "node:os";
+import { existsSync } from "node:fs";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   ensureAssetsDatabaseReady,
   getDbPath,
@@ -9,11 +9,7 @@ import {
   runSqliteJsonSync,
 } from "./assets-sqlite";
 
-const dirs = [mkdtempSync(path.join(os.tmpdir(), "assets-a-")), mkdtempSync(path.join(os.tmpdir(), "assets-b-"))];
-
-afterAll(() => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-});
+const fixtures = createStorageTestFixtures();
 
 describe("资产库库路径就绪闸(1123 启动崩溃根修)", () => {
   it("未初始化时拒绝拼出相对 assets.db(该相对路径正是启动崩溃元凶)", () => {
@@ -21,6 +17,7 @@ describe("资产库库路径就绪闸(1123 启动崩溃根修)", () => {
   });
 
   it("惰性就绪才建库;同根幂等;换根(项目切换)自动重挂", () => {
+    const dirs = [fixtures.makeDir("assets-a-"), fixtures.makeDir("assets-b-")];
     ensureAssetsDatabaseReady(() => dirs[0]);
     expect(getDbPath()).toBe(path.join(dirs[0], "assets.db"));
     expect(existsSync(getDbPath())).toBe(true);

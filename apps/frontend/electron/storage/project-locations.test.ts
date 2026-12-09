@@ -1,9 +1,11 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 
 import { createProjectLocationStore } from "./project-locations";
+
+const fixtures = createStorageTestFixtures();
 
 type Fixture = {
   tmp: string;
@@ -13,7 +15,7 @@ type Fixture = {
 };
 
 function createFixture(): Fixture {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-project-locations-"));
+  const tmp = fixtures.makeDir("mystudio-project-locations-");
   const userData = path.join(tmp, "userData");
   const dataRoot = path.join(tmp, "data", "projects");
   fs.mkdirSync(userData, { recursive: true });

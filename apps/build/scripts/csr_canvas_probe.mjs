@@ -15,7 +15,7 @@
  *   发车/写类接口硬拦;其余非 GET 与跨源请求伪造 200 空响应;websocket 伪造(队列恒 0)。只读引擎前端与节点定义。
  *
  * 用法(仓库根;W=apps/backend/comfyui/workflows/2_视频/H3视频/7_测试):
- *   node apps/build/scripts/csr_canvas_probe_1209.mjs \
+ *   node apps/build/scripts/csr_canvas_probe.mjs \
  *     --base "$W/社区-CSR-人物场景替换-单链四节点.json" --expect "$W/换人-单链四节点-1208-api.json" \
  *     --out-gui <输出画布件> --report <报告 json> --shot <截图 png> [--origin http://192.168.0.101:17000]
  *   只复验已入库的画布件(不重新生成、不写任何文件):加 --verify-only,把 --base 换成已入库的画布件、--expect 照旧。

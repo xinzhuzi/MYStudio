@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   buildIndexSqlite,
   chunkMarkdown,
@@ -9,6 +9,8 @@ import {
   inspectIndexSqlite,
   searchIndexSqlite,
 } from "./source-memory-index";
+
+const fixtures = createStorageTestFixtures();
 
 describe("cjkBigramTokens", () => {
   it("把连续中文切成 bigram 并保留单字，Latin 整词", () => {
@@ -28,7 +30,7 @@ describe("chunkMarkdown", () => {
 
 describe("index + search（真实 node:sqlite）", () => {
   it("中文短词经 bigram 命中，返回来源与 BM25 分数", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sm-idx-"));
+    const dir = fixtures.makeDir("sm-idx-");
     const db = join(dir, "index.sqlite");
     try {
       buildIndexSqlite(

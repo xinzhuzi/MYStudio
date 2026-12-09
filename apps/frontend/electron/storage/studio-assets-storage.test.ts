@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   addAsset,
   addAssetImage,
@@ -25,8 +25,10 @@ import { getAssetSync } from "./assets-queries";
 
 let tempAssetRoot: string | undefined;
 
+const fixtures = createStorageTestFixtures();
+
 function initTempAssetsStorage() {
-  tempAssetRoot = mkdtempSync(join(tmpdir(), "mystudio-assets-test-"));
+  tempAssetRoot = fixtures.makeDir("mystudio-assets-test-");
   initAssetsStorage(tempAssetRoot);
 }
 
@@ -739,7 +741,7 @@ describe("改名联动(R5:文件级挪动+DB 改写+thumbs 镜像+兄弟隔离+�
 
   /** 项目级布局:<tmp>/proj/store/assets(资产根)+ <tmp>/proj/store/studio-workflow(分片)。 */
   function initProjectAssetsStorage() {
-    projectTmp = mkdtempSync(join(tmpdir(), "mystudio-assets-rename-test-"));
+    projectTmp = fixtures.makeDir("mystudio-assets-rename-test-");
     initAssetsStorage(join(projectTmp, "proj", "store", "assets"));
     return projectTmp;
   }
@@ -983,7 +985,7 @@ describe("images 列损坏时的留痕(M3)", () => {
   let projectTmp: string | undefined;
 
   beforeEach(() => {
-    projectTmp = mkdtempSync(join(tmpdir(), "mystudio-assets-images-test-"));
+    projectTmp = fixtures.makeDir("mystudio-assets-images-test-");
     initAssetsStorage(join(projectTmp, "proj", "store", "assets"));
   });
 

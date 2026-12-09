@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   AssetHomeError,
   assetHomeMarkerPath,
@@ -34,8 +34,10 @@ type Fixture = {
   resolveTts: (overrides?: { allLocations?: () => Record<string, string>; legacyBase?: () => string }) => string;
 };
 
+const fixtures = createStorageTestFixtures();
+
 function createFixture(): Fixture {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-asset-home-"));
+  const tmp = fixtures.makeDir("mystudio-asset-home-");
   const userData = path.join(tmp, "userData");
   const projectRoot = path.join(tmp, "MA");
   const legacyBase = path.join(tmp, "legacy-base");

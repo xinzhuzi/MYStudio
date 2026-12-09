@@ -1,14 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { createSourceMemoryService } from "./source-memory-service";
 import { sha256Of } from "./source-memory-index";
 import type { SourceMemoryStagedRecord } from "../../types/source-memory";
 
+const fixtures = createStorageTestFixtures();
+
 function makeProject(): { root: string; cleanup: () => void } {
-  const root = mkdtempSync(join(tmpdir(), "sm-svc-"));
+  const root = fixtures.makeDir("sm-svc-");
   mkdirSync(join(root, "novel", "chapters"), { recursive: true });
   mkdirSync(join(root, "novel", "source-memory"), { recursive: true });
   writeFileSync(

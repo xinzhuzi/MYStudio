@@ -1,12 +1,12 @@
 // @vitest-environment node
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { loadConfigFromFile } from "electron-vite";
 import { build } from "vite";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 import type { StudioWorkflowWindowSaveRequest } from "../../types/studio-workflow-window";
 import { normalizeStoredJson } from "./pretty-json";
@@ -16,6 +16,7 @@ import { setProjectLocationResolver, type ProjectLocationResolver } from "./stor
 import { writeStudioWorkflowStore } from "./studio-workflow-store-io";
 
 const DURABILITY_TEST_TIMEOUT_MS = 65_000;
+const fixtures = createStorageTestFixtures();
 const ownedProjects: string[] = [];
 const ownedLocations: (() => Record<string, string>)[] = [];
 afterEach(() => {
@@ -35,7 +36,7 @@ afterEach(() => {
 it("synchronizes an actual main save and retains a terminal journal with its complete bundle", async () => {
   const projectId = `durability-${crypto.randomUUID()}`;
   ownedProjects.push(projectId);
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-durable-")));
+  const root = fs.realpathSync(fixtures.makeDir("workflow-durable-"));
   const shardRoot = path.join(root, "store", "studio-workflow");
   const plan = planStudioWorkflowShards(JSON.stringify({ version: 10, state: {
     activeChapterId: "chapter-a", novelChapters: [{ id: "chapter-a", index: 1, title: "A", sourceText: "body" }],
@@ -75,7 +76,7 @@ beforeAll(async () => {
   const { config } = await loadConfigFromFile({ command: "build", mode: "production" },
     path.resolve(process.cwd(), "frontend/config/electron-vite.config.ts"));
   if (!config.main?.resolve?.alias) throw new Error("Production main-process aliases are required");
-  const output = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-durable-loader-")));
+  const output = fs.realpathSync(fixtures.makeDir("workflow-durable-loader-"));
   childBundle = path.join(output, "current-main-save.cjs");
   const entry = path.join(output, "actual-main-save-loader.ts");
   fs.writeFileSync(entry, [
@@ -139,7 +140,7 @@ const oldPath = path.join(root, "test-old-request.json");
 function durabilityFixture() {
   const projectId = `durability-${crypto.randomUUID()}`;
   ownedProjects.push(projectId);
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-durable-restart-")));
+  const root = fs.realpathSync(fixtures.makeDir("workflow-durable-restart-"));
   const shardRoot = path.join(root, "store", "studio-workflow");
   const state = { activeChapterId: "chapter-a", unknownKey: { keep: "shared-unknown" }, materials: [{ id: "shared", text: "preserve" }],
     novelChapters: [{ id: "chapter-a", index: 1, title: "A", sourceText: "body-a" }, { id: "chapter-b", index: 2, title: "B", sourceText: "body-b" }],

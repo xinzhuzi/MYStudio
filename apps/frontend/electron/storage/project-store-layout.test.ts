@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   ensureProjectStoreLayout,
   MOVABLE_STORE_SEGMENTS,
@@ -9,10 +9,11 @@ import {
   storeLayoutBase,
 } from "./project-store-layout";
 
+const fixtures = createStorageTestFixtures();
 let root: string;
 
 function makeProjectRoot(files: string[] = [], dirs: string[] = []) {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-store-layout-"));
+  root = fixtures.makeDir("mystudio-store-layout-");
   for (const file of files) fs.writeFileSync(path.join(root, file), "{}", "utf-8");
   for (const dir of dirs) fs.mkdirSync(path.join(root, dir), { recursive: true });
   return root;
@@ -66,8 +67,9 @@ describe("ensureProjectStoreLayout", () => {
   });
 
   it("skips silently when the project root does not exist (no dir side effects)", () => {
-    expect(() => ensureProjectStoreLayout(path.join(os.tmpdir(), "mystudio-no-such-root-xyz"))).not.toThrow();
-    expect(fs.existsSync(path.join(os.tmpdir(), "mystudio-no-such-root-xyz"))).toBe(false);
+    const missingRoot = path.join(fixtures.makeDir("mystudio-store-layout-"), "missing-project");
+    expect(() => ensureProjectStoreLayout(missingRoot)).not.toThrow();
+    expect(fs.existsSync(missingRoot)).toBe(false);
   });
 
   it("keeps conflict targets and quarantines the old file", () => {

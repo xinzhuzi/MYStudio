@@ -2,9 +2,9 @@
 // Copyright (c) 2025 hotflow2024
 // Licensed under AGPL-3.0-or-later. See LICENSE for details.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowSaveQuery, StudioWorkflowWindowSaveRequest } from "@/types/studio-workflow-window";
 
 const io = vi.hoisted(() => ({
@@ -35,6 +35,7 @@ import {
 import { clearPersistenceFailure, getPersistenceFailures } from "./persistence-status";
 import { planStudioWorkflowShards } from "./studio-workflow-shards";
 
+const fixtures = createStorageTestFixtures();
 const PID = "stale-window-project";
 const STORE = "studio-workflow-store";
 const CHAPTER = "chapter-001";
@@ -74,7 +75,7 @@ function recordEvidence(name: string, evidence: unknown): void {
 }
 
 function fixture(options: { legacyBridge?: boolean } = {}) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-stale-window-red-")));
+  const root = fixtures.makeDir("studio-stale-window-red-");
   // All bridge paths remain inside this new temporary root; no registry is imported.
   const shardDirectory = path.join(root, "store/studio-workflow");
   const mutations: Mutation[] = [];

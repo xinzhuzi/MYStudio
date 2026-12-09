@@ -8,12 +8,12 @@
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { loadConfigFromFile } from "electron-vite";
 import { build } from "vite";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   buildAttributionContextFromState,
   chapterKeyOfDomainItem,
@@ -26,6 +26,7 @@ import { captureStudioWorkflowWindow } from "./studio-workflow-read-window";
 import * as snapshotModule from "./studio-workflow-store-snapshot";
 import { captureStudioWorkflowSnapshot } from "./studio-workflow-store-snapshot";
 
+const fixtures = createStorageTestFixtures();
 afterEach(() => vi.restoreAllMocks());
 
 // ---------------------------------------------------------------- 夹具
@@ -138,7 +139,7 @@ const windowed = (shards: readonly ShardSpec[], activeChapterId: string | null =
 const regular = () => windowed(regularShards());
 
 function fixture(build: (root: string) => Layout, mirror?: string) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-window-snapshot-")));
+  const root = fixtures.makeDir("studio-window-snapshot-");
   const layout = build(root);
   if (mirror) writeFile(path.join(root, "novel", "chapters", mirror), MIRROR);
   return {
@@ -174,10 +175,8 @@ function watchOpens(): string[] {
 }
 
 /**
- * 把墙钟拨后一小时(与 studio-workflow-read-window.test.ts 的 pastQuietWindow 同一个办法):读窗口每探一级路径都列一次父目录,
- * 除非父目录安静满 5 秒;夹具在系统临时目录下,那个目录条目极多又不断被别的测试写(1208 实测 33,646 个,列一遍 21 毫秒),
- * 不拨钟时每回读窗口要白等好几秒,还去挤同时在跑的别的例。目录列表记不记住,读出的捕获逐字节相同(既有例钉着这一点),
- * 而这里要拨钟的例钉的都不是探路径。
+ * 把墙钟拨后一小时，令符合条件的父目录超过 5 秒安静门槛，可走缓存。
+ * 这里不测目录探查次数；既有用例已核对有无缓存时的捕获一致。
  */
 const pastQuietWindow = () => vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
 
@@ -204,7 +203,7 @@ describe("R0 小堆读得完大库", { timeout: 240_000 }, () => {
     const { config } = await loadConfigFromFile({ command: "build", mode: "production" },
       path.resolve(process.cwd(), "frontend/config/electron-vite.config.ts"));
     if (!config.main?.resolve?.alias) throw new Error("Production main-process aliases are required");
-    const output = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-window-small-heap-loader-")));
+    const output = fixtures.makeDir("studio-window-small-heap-loader-");
     owned.push(output);
     const bundleFile = path.join(output, "window-read.cjs");
     const entry = path.join(output, "window-read-entry.ts");
@@ -218,7 +217,7 @@ describe("R0 小堆读得完大库", { timeout: 240_000 }, () => {
 
     // 合成存盘:3 章,激活 chapter-003;别章 chapter-001、chapter-002 各 1,050 片、每片约 48 KB、正文以中文为主、
     // 都是合法信封,合计 100 MB 上下;清单带章索引、登记名合法。
-    const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-window-small-heap-store-")));
+    const project = fixtures.makeDir("studio-window-small-heap-store-");
     owned.push(project);
     projectRoot = project;
     const storeRoot = path.join(project, "store", "studio-workflow");
@@ -261,17 +260,10 @@ describe("R0 小堆读得完大库", { timeout: 240_000 }, () => {
     expect(otherChapterBytes).toBeGreaterThanOrEqual(60 * 1024 * 1024);
     // 读两回:一回不带章号(启动那一段),一回带激活章(点开项目那一段);两回的捕获都留到进程结束,
     // 对应保存服务把基线留在会话里(studio-workflow-main-save.ts 的 sources)。
-    // 读窗口每探一级路径都要列一次父目录,除非父目录安静满 5 秒。夹具在系统临时目录下,那个目录是全体测试与别的应用共用的,
-    // 条目极多(1208 实测 33,646 个,列一遍 21 毫秒)且别的测试一边跑一边往里写:不处理的话每片每遍探查都重列一遍,这一例要跑几十秒。
-    // 所以只把这一例不关心的那个目录的列表定在子进程启动那一刻(内容照旧是真列出来的),时钟与别的目录都照旧。
+    // 夹具不再经过共享临时根，子进程照真实目录执行探查。
     const program = String.raw`
-const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { captureStudioWorkflowWindow } = require(process.env.WINDOW_SNAPSHOT_TEST_BUNDLE);
 const allLocations = () => ({ project: process.env.WINDOW_SNAPSHOT_TEST_ROOT });
-const temp = fs.realpathSync(os.tmpdir());
-const tempListing = fs.readdirSync(temp);
-const readdirSync = fs.readdirSync;
-fs.readdirSync = (target, ...options) => (typeof target === "string" && path.resolve(target) === temp ? tempListing : readdirSync(target, ...options));
 const first = captureStudioWorkflowWindow({ projectId: "project", readId: "small-heap-startup" }, allLocations);
 const second = captureStudioWorkflowWindow({ projectId: "project", readId: "small-heap-open", chapterId: first.response.activeChapterId }, allLocations);
 globalThis.__kept = [first, second];

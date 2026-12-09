@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { mergeStudioWorkflowShards, planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 import { buildChapterGenerationScriptPlan } from "../../lib/studio/chapter-generation-script-plan";
 import { buildChapterGenerationStoryboards } from "../../lib/studio/chapter-generation-storyboards";
@@ -19,6 +20,7 @@ type GenerationSave = StudioWorkflowWindowSaveRequest & { generation: { protocol
 const chapterId = "boundary-chapter";
 const sceneId = "boundary-scene";
 const viewpointId = "boundary-viewpoint";
+const fixtures = createStorageTestFixtures();
 
 function formalGeneration() {
   const work = { id: "boundary-work-new", key: "scriptDraft" as const, episodeId: chapterId, sourceId: "boundary-source",
@@ -63,7 +65,7 @@ function diskImage(root: string): Record<string, string> {
 
 function fixture(withContinuity = false, changeBefore: (state: State) => void = () => undefined) {
   const projectId = `boundary-${crypto.randomUUID()}`;
-  const container = fs.realpathSync(fs.mkdtempSync("/private/var/tmp/workflow-generation-boundaries-"));
+  const container = fs.realpathSync(fixtures.makeDir("workflow-generation-boundaries-"));
   const root = path.join(container, "project"), evidence = path.join(container, "evidence");
   fs.mkdirSync(root); fs.mkdirSync(evidence);
   const write = (relative: string, raw: string) => {

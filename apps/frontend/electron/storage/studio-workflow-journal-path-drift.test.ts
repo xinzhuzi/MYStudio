@@ -1,10 +1,10 @@
 // @vitest-environment node
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 
 const electron = vi.hoisted(() => ({
   handlers: new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>(),
@@ -25,6 +25,7 @@ import { createStudioWorkflowProjectGate, isStudioWorkflowProjectProtected } fro
 import { readStudioWorkflowStore, studioWorkflowStoreExists, writeStudioWorkflowStore } from "./studio-workflow-store-io";
 
 const JOURNAL = ".studio-workflow-save-journal.json";
+const fixtures = createStorageTestFixtures();
 const BEFORE = '{"state":{"workflowConfig":{"name":"original"}},"version":10}';
 const AFTER = '{"state":{"workflowConfig":{"name":"changed"}},"version":10}';
 const cleanups: Array<() => void> = [];
@@ -49,7 +50,7 @@ afterEach(() => {
 });
 
 function fixture() {
-  const dataRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-path-drift-")));
+  const dataRoot = fs.realpathSync(fixtures.makeDir("workflow-path-drift-"));
   const id = `path-drift-${crypto.randomUUID()}`;
   const root = path.join(dataRoot, "project-a");
   const otherRoot = path.join(dataRoot, "project-b");

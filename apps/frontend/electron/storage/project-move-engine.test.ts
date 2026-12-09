@@ -1,12 +1,14 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   MoveCancelledError,
   createDefaultProjectMoveEngine,
   type ProjectMoveProgress,
 } from "./project-move-engine";
+
+const fixtures = createStorageTestFixtures();
 
 interface FixtureFile {
   relativePath: string;
@@ -25,7 +27,7 @@ function fixtureBytes(): number {
 }
 
 function createFixture(prefix: string): { root: string; sourceDir: string } {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const root = fixtures.makeDir(prefix);
   const sourceDir = path.join(root, "source");
   for (const file of FIXTURE_FILES) {
     const filePath = path.join(sourceDir, file.relativePath);

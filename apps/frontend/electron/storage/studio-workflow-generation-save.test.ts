@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { buildChapterGenerationScriptPlan } from "../../lib/studio/chapter-generation-script-plan";
 import { buildChapterGenerationStoryboards } from "../../lib/studio/chapter-generation-storyboards";
 import { groupStoryboardsIntoTracks } from "../../lib/studio/production";
@@ -23,6 +24,7 @@ const domains = ["materials", "novelChapters", "activeChapterId", "chapterSwitch
 const emptyDomains = ["entityExtractions", "episodeOutlines", "videoCandidates", "sceneSegments", "imageWorkflows",
   "agentRuns", "mediaTasks", "eventGraph", "projectMemoryRecords"];
 const retainedDomains = ["materials", "sourceBible", "seriesBible", "continuityAssetVersions", "workflowConfig"];
+const fixtures = createStorageTestFixtures();
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -77,7 +79,7 @@ function diskImage(root: string): Record<string, string> {
 
 function fixture(changeBefore: (state: State) => void = () => undefined, options: { catalogs?: boolean; raw?: boolean; shotCount?: number } = {}) {
   const projectId = `generation-${crypto.randomUUID()}`;
-  const container = fs.realpathSync(fs.mkdtempSync("/private/var/tmp/workflow-generation-"));
+  const container = fs.realpathSync(fixtures.makeDir("workflow-generation-"));
   const root = path.join(container, "project"), evidence = path.join(container, "evidence");
   fs.mkdirSync(root); fs.mkdirSync(evidence);
   const fresh = generated(options.shotCount);

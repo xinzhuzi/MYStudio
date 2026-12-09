@@ -1,9 +1,11 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { readAssetHomeMarker } from "./asset-home";
 import { runAssetStoreMigration } from "./asset-store-migration";
+
+const fixtures = createStorageTestFixtures();
 
 /**
  * 资产二段归位迁移例程测试(1016:项目根 assets/ → store/assets/)。
@@ -60,7 +62,7 @@ type Fixture = {
 };
 
 function createFixture(): Fixture {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-asset-store-migration-"));
+  const tmp = fixtures.makeDir("mystudio-asset-store-migration-");
   const userData = path.join(tmp, "userData");
   const legacyBase = path.join(tmp, "legacy");
   const projectRoot = path.join(tmp, "MA");

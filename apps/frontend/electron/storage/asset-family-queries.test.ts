@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import {
   addAsset,
   initAssetsStorage,
@@ -14,10 +14,11 @@ import { getDbPath, runSqliteExec, escapeSql } from "./assets-sqlite";
  * 语义:name 精确/LIKE/remark LIKE,天然含别名件)+ updatedAt 倒序;
  * role/scene/tool 三类同口径。生产体量锚点:晏燎族 31 行(本体+衍生,prd R4)。 */
 
+const fixtures = createStorageTestFixtures();
 let tempAssetRoot: string | undefined;
 
 function initTempAssetsStorage() {
-  tempAssetRoot = mkdtempSync(join(tmpdir(), "mystudio-asset-family-test-"));
+  tempAssetRoot = fixtures.makeDir("mystudio-asset-family-test-");
   initAssetsStorage(tempAssetRoot);
 }
 

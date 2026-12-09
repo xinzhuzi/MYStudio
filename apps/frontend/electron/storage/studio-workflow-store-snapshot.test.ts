@@ -1,15 +1,16 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { assertStudioWorkflowSnapshotCurrent, captureStudioWorkflowSnapshot } from "./studio-workflow-store-snapshot";
 
+const fixtures = createStorageTestFixtures();
 afterEach(() => vi.restoreAllMocks());
 
 function fixture() {
-  // Keep these small, task-owned fixtures as failure evidence; no production paths.
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "studio-import-snapshot-")));
+  // Test-owned data is cleaned after the suite without touching production paths.
+  const root = fixtures.makeDir("studio-import-snapshot-");
   const files = [
     { name: "core-a1.json", raw: '{\r\n "state": {"workflowConfig":{"title":"道劫"}}, "version":10\r\n}\r\n' },
     { name: "chapters/chapter-836/storyboards-001-a2.json", raw: '{"state":{"storyboards":[{"id":"old-other","episodeId":"chapter-836"}]},"version":10}\n' },

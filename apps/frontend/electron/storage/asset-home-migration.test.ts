@@ -1,9 +1,11 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { readAssetHomeMarker } from "./asset-home";
 import { defaultSqliteIoForTest, runAssetHomeMigration } from "./asset-home-migration";
+
+const fixtures = createStorageTestFixtures();
 
 /**
  * 资产归域启动期迁移例程测试(1015)。
@@ -59,7 +61,7 @@ type Fixture = {
 };
 
 function createFixture(options?: { legacyForm?: "flat" | "store" }): Fixture {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-asset-migration-"));
+  const tmp = fixtures.makeDir("mystudio-asset-migration-");
   const userData = path.join(tmp, "userData");
   const legacyBase = path.join(tmp, "legacy");
   const projectRoot = path.join(tmp, "MA");
@@ -633,8 +635,13 @@ describe("1016 双源 legacy 探测与 prefixMappings 双映射", () => {
 // ============================================================================
 
 describe("defaultSqliteIo 大库 maxBuffer(1016 真机回归锁)", () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sqlite-maxbuf-"));
-  afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  let tmp: string;
+  beforeAll(() => {
+    tmp = fixtures.makeDir("sqlite-maxbuf-");
+  });
+  afterAll(() => {
+    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+  });
 
   function writeFakeCli(): string {
     const cli = path.join(tmp, "fake-sqlite3.cjs");

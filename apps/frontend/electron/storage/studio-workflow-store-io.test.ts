@@ -1,12 +1,13 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { readStudioWorkflowStore, studioWorkflowStoreExists, writeStudioWorkflowStore } from "./studio-workflow-store-io";
 import { createStudioWorkflowProjectGate } from "./studio-workflow-project-gate";
 import { setProjectLocationResolver } from "./storage-paths";
 import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 
+const fixtures = createStorageTestFixtures();
 let dataRoot: string;
 const projectId = "proj-f4-test";
 
@@ -15,7 +16,7 @@ function writeFixture(state: Record<string, unknown>): void {
 }
 
 beforeEach(() => {
-  dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-workflow-io-"));
+  dataRoot = fixtures.makeDir("mystudio-workflow-io-");
 });
 
 afterEach(() => {

@@ -1,8 +1,8 @@
 // @vitest-environment node
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { mergeStudioWorkflowShards, planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 import { createStudioWorkflowProjectGate } from "./studio-workflow-project-gate";
 import { mutateStudioWorkflowStore, type StudioWorkflowStoreEnvelope } from "./studio-workflow-store-io";
@@ -34,8 +34,9 @@ afterAll(() => {
   if (evidencePath) fs.writeFileSync(evidencePath, JSON.stringify({ events }, null, 2), { flag: "wx" });
 });
 
+const fixtures = createStorageTestFixtures();
 function fixture(layout: "flat" | "store" = "flat") {
-  const dataRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "store-mutation-")));
+  const dataRoot = fixtures.makeDir("store-mutation-");
   const id = `mutation-${++serial}`;
   const root = path.join(dataRoot, "project");
   const base = layout === "flat" ? root : path.join(root, "store");

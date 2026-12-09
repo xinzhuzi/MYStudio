@@ -1,8 +1,8 @@
 // @vitest-environment node
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 vi.mock("./storage-paths", async () => {
   const nodePath = await import("node:path");
@@ -17,6 +17,7 @@ vi.mock("./project-store-layout", async () => {
 });
 import { writeStudioWorkflowStore } from "./studio-workflow-store-io";
 
+const fixtures = createStorageTestFixtures();
 let root: string;
 const pid = "project-fixture";
 const envelope = (state: Record<string, unknown>) => JSON.stringify({ state, version: 1 });
@@ -28,7 +29,7 @@ function seedFile(name: string, raw: string) {
   fs.writeFileSync(target, raw, "utf8");
   return target;
 }
-beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-immutable-writer-")); });
+beforeEach(() => { root = fixtures.makeDir("mystudio-immutable-writer-"); });
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("full-store writer retains immutable stamped shards", () => {

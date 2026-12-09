@@ -1,9 +1,9 @@
 // @vitest-environment node
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 const mocks = vi.hoisted(() => ({ handlers: new Map<string, (...args: unknown[]) => unknown>() }));
 vi.mock("electron", () => ({ ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => mocks.handlers.set(channel, handler) } }));
 vi.mock("../ipc/trusted-sender", () => ({ isTrustedSenderFrame: () => true }));
@@ -15,9 +15,10 @@ import { readStudioWorkflowStore, writeStudioWorkflowStore } from "./studio-work
 import { setProjectLocationResolver } from "./storage-paths";
 import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 
+const fixtures = createStorageTestFixtures();
 let sequence = 0;
 function fixture() {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-gate-")));
+  const root = fixtures.makeDir("workflow-gate-");
   const id = `gate-${++sequence}`;
   const allLocations = vi.fn(() => ({ [id]: root }));
   const gate = createStudioWorkflowProjectGate(allLocations);
@@ -79,7 +80,7 @@ describe("strict project gate", { timeout: 15_000 }, () => {
   });
   it("re-admits root identity after waiting and honors quarantine", async () => {
     const f = fixture();
-    const replacement = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-gate-other-")));
+    const replacement = fixtures.makeDir("workflow-gate-other-");
     let calls = 0;
     f.allLocations.mockImplementation(() => ({ [f.id]: ++calls === 1 ? f.root : replacement }));
     await expect(f.gate.withProject(f.id, () => true)).rejects.toThrow(/registration changed/);
@@ -171,7 +172,7 @@ describe("strict project gate", { timeout: 15_000 }, () => {
   it("keeps protected raw sharded reads available without consulting native layout resolution", () => {
     const f = fixture();
     const input = JSON.stringify({ state: { workflowConfig: { name: "strict" }, storyboards: [{ id: "s", episodeId: "chapter" }] }, version: 10 });
-    const fixtureData = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-raw-read-")));
+    const fixtureData = fixtures.makeDir("workflow-raw-read-");
     const generatedRoot = path.join(fixtureData, "_p", f.id);
     const shardRoot = path.join(generatedRoot, "studio-workflow");
     const plan = planStudioWorkflowShards(input, { emitChapterIndex: true });
@@ -189,7 +190,7 @@ describe("strict project gate", { timeout: 15_000 }, () => {
   it("uses an admitted different raw project root without a native resolver or migration", () => {
     const f = fixture();
     const otherId = `${f.id}-other`;
-    const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-raw-other-")));
+    const other = fixtures.makeDir("workflow-raw-other-");
     f.allLocations.mockReturnValue({ [f.id]: f.root, [otherId]: other });
     f.gate.protect(f.id);
     const resolver = vi.fn(() => f.root);
@@ -206,7 +207,7 @@ describe("strict project gate", { timeout: 15_000 }, () => {
   it("preserves a pre-existing raw temporary alias when exclusive creation rejects", () => {
     const f = fixture();
     const otherId = `${f.id}-temp-owner`;
-    const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-raw-temp-")));
+    const other = fixtures.makeDir("workflow-raw-temp-");
     f.allLocations.mockReturnValue({ [f.id]: f.root, [otherId]: other });
     const protectedFile = path.join(f.root, "protected.json");
     fs.writeFileSync(protectedFile, "original");
@@ -224,7 +225,7 @@ describe("strict project gate", { timeout: 15_000 }, () => {
   it("rejects an unregistered raw ID whose old fallback directory is a protected registered root", () => {
     const f = fixture();
     const unknownId = `${f.id}-unregistered`;
-    const dataRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-raw-fallback-")));
+    const dataRoot = fixtures.makeDir("workflow-raw-fallback-");
     const protectedRoot = path.join(dataRoot, "_p", unknownId);
     fs.mkdirSync(protectedRoot, { recursive: true });
     f.allLocations.mockReturnValue({ [f.id]: protectedRoot });
@@ -244,7 +245,7 @@ describe("strict project gate", { timeout: 15_000 }, () => {
     const f = fixture();
     f.gate.protect(f.id);
     const otherId = `${f.id}-current`;
-    const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "workflow-raw-current-")));
+    const other = fixtures.makeDir("workflow-raw-current-");
     fs.renameSync(f.root, `${f.root}-retired`);
     f.allLocations.mockReturnValue({ [otherId]: other });
     const resolver = vi.fn(() => { throw new Error("resolver must not run"); });

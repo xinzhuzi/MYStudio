@@ -1,13 +1,13 @@
 // @vitest-environment node
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 
 /**
  * 默认位置项目(<projects 数据根>/_p/<pid>,不在外部位置表里)与别名数据目录
- * (macOS tmpdir 的 /var→/private/var、应用数据目录本身是符号链接)经生产装配
+ * (类似 macOS /var 的父段别名、应用数据目录本身是符号链接)经生产装配
  * (真 main-paths + main-ipc-bootstrap/main.ts 的接线)走真 IPC handler 的回归锁。
  * 夹具照 studio-workflow-project-gate.test.ts:真建目录、真走 handler、不 mock 断言。
  */
@@ -25,6 +25,7 @@ vi.mock("electron", () => ({
 vi.mock("../ipc/trusted-sender", () => ({ isTrustedSenderFrame: () => true }));
 
 type DataHome = "canonical" | "tmpdir-alias" | "symlinked";
+const fixtures = createStorageTestFixtures();
 const homes: string[] = [];
 
 afterEach(() => {
@@ -34,17 +35,25 @@ afterEach(() => {
 
 /** 按 main-ipc-bootstrap.ts:39-49 与 main.ts:412-420 的原样接线装配主进程存储面。 */
 async function compose(kind: DataHome) {
-  // os.tmpdir() 在 macOS 上是 /var/folders/…(/var 是 /private/var 的别名):故意不先 realpath。
-  const made = fs.mkdtempSync(path.join(os.tmpdir(), "default-location-home-"));
-  const real = fs.realpathSync.native(made);
+  const made = fixtures.makeDir("default-location-home-");
+  homes.push(made);
+  const real = path.join(made, "physical-parent", "user-data");
+  fs.mkdirSync(real, { recursive: true });
   let userDataPath = real;
-  if (kind === "tmpdir-alias") userDataPath = made;
+  if (kind === "tmpdir-alias") {
+    const aliasParent = path.join(made, "alias-parent");
+    fs.symlinkSync(path.dirname(real), aliasParent, "junction");
+    userDataPath = path.join(aliasParent, path.basename(real));
+  }
   if (kind === "symlinked") {
     // 本机真实形态:~/Library/Application Support/漫影工作室 本身是指向别处的符号链接。
-    userDataPath = `${made}-app-support`;
-    fs.symlinkSync(real, userDataPath);
+    userDataPath = path.join(made, "app-support");
+    fs.symlinkSync(real, userDataPath, "junction");
   }
-  homes.push(made, userDataPath);
+  if (kind !== "canonical") {
+    expect(userDataPath).not.toBe(real);
+    expect(fs.realpathSync.native(userDataPath)).toBe(real);
+  }
   mocks.userDataPath = userDataPath;
   mocks.handlers.clear();
   vi.resetModules();
@@ -153,7 +162,7 @@ describe("default-location projects through the production composition", { timeo
 
   it("keeps unscoped writes working under an aliased data directory while a registered project is protected", async () => {
     const app = await compose("tmpdir-alias");
-    const external = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "default-location-external-")));
+    const external = fs.realpathSync.native(fixtures.makeDir("default-location-external-"));
     homes.push(external);
     app.mainPaths.projectLocationStore.set("external-project", external);
     fs.mkdirSync(path.join(external, "store", "studio-workflow"), { recursive: true });
@@ -252,7 +261,7 @@ describe("admission boundaries with default-location projects", { timeout: 60_00
     const app = await compose("tmpdir-alias");
     const container = path.join(app.projects, "_p");
     fs.mkdirSync(container, { recursive: true });
-    const elsewhere = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "default-location-elsewhere-")));
+    const elsewhere = fs.realpathSync.native(fixtures.makeDir("default-location-elsewhere-"));
     homes.push(elsewhere);
     fs.writeFileSync(path.join(elsewhere, "tts.json"), "untouched");
     fs.symlinkSync(elsewhere, path.join(container, "symlinked-project"));
@@ -321,7 +330,7 @@ describe("admission boundaries with default-location projects", { timeout: 60_00
     const app = await compose("tmpdir-alias");
     const container = path.join(app.projects, "_p");
     fs.mkdirSync(container, { recursive: true });
-    const target = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "default-location-target-")));
+    const target = fs.realpathSync.native(fixtures.makeDir("default-location-target-"));
     homes.push(target);
     fs.symlinkSync(target, path.join(container, "planted-link"));
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -372,7 +381,7 @@ describe("admission boundaries with default-location projects", { timeout: 60_00
   it("never creates a default-location root through a symlinked _p container", async () => {
     const app = await compose("tmpdir-alias");
     fs.mkdirSync(app.projects, { recursive: true });
-    const elsewhere = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "default-location-container-")));
+    const elsewhere = fs.realpathSync.native(fixtures.makeDir("default-location-container-"));
     homes.push(elsewhere);
     fs.symlinkSync(elsewhere, path.join(app.projects, "_p"));
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -388,7 +397,7 @@ describe("admission boundaries with default-location projects", { timeout: 60_00
     const app = await compose("tmpdir-alias");
     fs.mkdirSync(app.projects, { recursive: true });
     const container = path.join(app.projects, "_p");
-    const elsewhere = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "default-location-container-")));
+    const elsewhere = fs.realpathSync.native(fixtures.makeDir("default-location-container-"));
     homes.push(elsewhere);
     const mkdir = fs.mkdirSync;
     vi.spyOn(fs, "mkdirSync").mockImplementation((...args: Parameters<typeof fs.mkdirSync>) => {
@@ -420,7 +429,7 @@ describe("admission boundaries with default-location projects", { timeout: 60_00
 
   it("keeps a registered external id on its registered root even when a same-named default-location directory exists", async () => {
     const app = await compose("tmpdir-alias");
-    const external = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "default-location-external-")));
+    const external = fs.realpathSync.native(fixtures.makeDir("default-location-external-"));
     homes.push(external);
     fs.writeFileSync(path.join(external, "tts.json"), "registered");
     fs.mkdirSync(path.join(app.projects, "_p", "registered-project"), { recursive: true });
@@ -438,7 +447,7 @@ describe("admission boundaries with default-location projects", { timeout: 60_00
 
   it("keeps every registered-external-location protection in the production composition", async () => {
     const app = await compose("tmpdir-alias");
-    const external = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "default-location-external-")));
+    const external = fs.realpathSync.native(fixtures.makeDir("default-location-external-"));
     homes.push(external);
     app.mainPaths.projectLocationStore.set("external-project", external);
     fs.writeFileSync(path.join(external, "notes.json"), "safe");
@@ -649,7 +658,7 @@ describe("queued access to a not-yet-created default-location project while its 
     // 重新基线只认「同一个根、从缺席到建出」;根换了就是换了,照旧拒绝。
     const app = await compose("tmpdir-alias");
     const projectId = "re-registered-project";
-    const external = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "default-location-external-")));
+    const external = fs.realpathSync.native(fixtures.makeDir("default-location-external-"));
     homes.push(external);
     fs.writeFileSync(path.join(external, "tts.json"), "elsewhere");
     vi.spyOn(console, "error").mockImplementation(() => undefined);
