@@ -3,10 +3,28 @@ import React from "react";
 import { inOffsetFps } from "../cards/types";
 import type { ClipData } from "../types";
 import { CARDS } from "../cards/registry";
-import { useChapterProject, useStore } from "../store";
+import { findClip, useChapterProject, useStore } from "../store";
 import { cardName, tx } from "../i18n";
 
 const SNAP_PX = 6;
+const DRAG_THRESHOLD = 3;
+
+function trackPointer(pointerId: number, move: (event: PointerEvent) => void) {
+  const onMove = (event: PointerEvent) => {
+    if (event.pointerId === pointerId) move(event);
+  };
+  const finish = (event: Event) => {
+    if (event.type !== "blur" && (event as PointerEvent).pointerId !== pointerId) return;
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", finish);
+    window.removeEventListener("pointercancel", finish);
+    window.removeEventListener("blur", finish);
+  };
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", finish);
+  window.addEventListener("pointercancel", finish);
+  window.addEventListener("blur", finish);
+}
 
 /** 吸附候选：其他 clip 的首尾 + 播放头（帧） */
 const collectSnaps = (excludeClipId: string): number[] => {
@@ -47,36 +65,34 @@ export const ClipView: React.FC<{
     if (e.button !== 0) return;
     e.stopPropagation();
     select(clip.id);
-    commit();
     const startX = e.clientX;
+    const startY = e.clientY;
     const orig = { start: clip.start, duration: clip.duration };
-    let curTrack = trackId;
-    let moved = false;
-    const onMove = (ev: PointerEvent) => {
-      moved = true;
+    let committed = false;
+    trackPointer(e.pointerId, (ev) => {
+      if (!committed && Math.max(Math.abs(ev.clientX - startX), Math.abs(ev.clientY - startY)) < DRAG_THRESHOLD) return;
+      const project = useStore.getState().project;
+      const hit = findClip(project, clip.id);
+      if (!hit) return;
       const df = (ev.clientX - startX) / ppf;
       let ns = Math.max(0, Math.round(orig.start + df));
       ns = Math.max(0, applySnap(ns, orig.duration));
-      updateClip(clip.id, { start: ns });
       const tid = trackIdAt(ev.clientY);
-      if (tid && tid !== curTrack) {
-        moveClipToTrack(clip.id, tid);
-        curTrack = tid;
+      const moveTrack = tid !== hit.track.id && project?.tracks.some((track) => track.id === tid);
+      if (ns === hit.clip.start && !moveTrack) return;
+      if (!committed) {
+        commit();
+        committed = true;
       }
-    };
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      if (!moved) return;
-    };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp, { once: true });
+      if (ns !== hit.clip.start) updateClip(clip.id, { start: ns });
+      if (tid && moveTrack) moveClipToTrack(clip.id, tid);
+    });
   };
 
   const onTrimDown = (side: "left" | "right") => (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     select(clip.id);
-    commit();
     const startX = e.clientX;
     const orig = {
       start: clip.start,
@@ -84,26 +100,34 @@ export const ClipView: React.FC<{
       inOffset: clip.inOffset,
       speed: clip.speed,
     };
-    const onMove = (ev: PointerEvent) => {
+    let committed = false;
+    trackPointer(e.pointerId, (ev) => {
+      if (!committed && Math.abs(ev.clientX - startX) < DRAG_THRESHOLD) return;
+      const current = findClip(useStore.getState().project, clip.id)?.clip;
+      if (!current) return;
       const df = Math.round((ev.clientX - startX) / ppf);
+      let patch: Partial<ClipData>;
       if (side === "left") {
         let d = df;
         d = Math.max(d, -orig.start); // 不越过时间轴 0 点
         d = Math.max(d, Math.ceil(-orig.inOffset / orig.speed)); // 裁入点不为负
         d = Math.min(d, orig.duration - 2);
-        updateClip(clip.id, {
+        patch = {
           start: orig.start + d,
           duration: orig.duration - d,
           inOffset: Math.max(0, orig.inOffset + d * orig.speed),
-        });
+        };
       } else {
         const d = Math.max(df, 2 - orig.duration);
-        updateClip(clip.id, { duration: orig.duration + d });
+        patch = { duration: orig.duration + d };
       }
-    };
-    const onUp = () => window.removeEventListener("pointermove", onMove);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp, { once: true });
+      if (Object.entries(patch).every(([key, value]) => current[key as keyof ClipData] === value)) return;
+      if (!committed) {
+        commit();
+        committed = true;
+      }
+      updateClip(clip.id, patch);
+    });
   };
 
   const fps = useChapterProject().fps;
@@ -113,6 +137,7 @@ export const ClipView: React.FC<{
   return (
     <div
       className={`clip${selected ? " selected" : ""}`}
+      data-track-id={trackId}
       style={{
         left: clip.start * ppf,
         width: Math.max(8, clip.duration * ppf),

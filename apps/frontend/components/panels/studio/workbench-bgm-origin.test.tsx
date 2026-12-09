@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   execute: vi.fn(), content: vi.fn(), persist: vi.fn(), readAudio: vi.fn(),
   persistVideos: vi.fn(),
   success: vi.fn(), warning: vi.fn(), fingerprint: vi.fn(), bindingFingerprint: vi.fn(),
+  sfxDialog: vi.fn(),
 }));
 vi.mock("@/lib/comfyui/comfy/comfy-execute", () => ({
   runComfyExecute: mocks.execute, persistComfyAudio: mocks.persist, comfyImageUrlToB64: mocks.readAudio,
@@ -31,7 +32,9 @@ vi.mock("./useSceneSegmentExport", () => ({ useSceneSegmentExport: () => ({ scen
 vi.mock("./VisualContinuityReviewPanel", () => ({ VisualContinuityReviewPanel: () => null }));
 vi.mock("./VideoWorkflowReviewPanel", () => ({ VideoWorkflowReviewPanel: () => null }));
 vi.mock("./ShotProductionOverview", () => ({ ShotProductionOverview: () => null }));
-vi.mock("./SfxGenerateDialog", () => ({ SfxGenerateDialog: () => null }));
+vi.mock("./SfxGenerateDialog", () => ({
+  SfxGenerateDialog: (props: unknown) => { mocks.sfxDialog(props); return null; },
+}));
 vi.mock("./NativeRemotionStudioHost", () => ({ NativeRemotionStudioHost: () => null }));
 vi.mock("abcjs", () => ({ renderAbc: vi.fn() }));
 
@@ -108,6 +111,133 @@ async function start(view: Awaited<ReturnType<typeof mount>>, lane: string) {
   await waitFor(() => expect(mocks.execute).toHaveBeenCalledTimes(1));
   return execution;
 }
+
+describe("Workbench shot SFX writeback", () => {
+  const shot = { id: "shot-1", episodeId: "chapter-a", index: 3, outputVersion: 1 } as Parameters<typeof WorkbenchTab>[0]["storyboards"][number];
+  const originalUpdate = useStudioStore.getState().updateStoryboard;
+  let updateStoryboard: Mock<typeof originalUpdate>;
+
+  beforeEach(() => {
+    updateStoryboard = vi.fn<typeof originalUpdate>();
+    useStudioStore.setState({ storyboards: [shot], updateStoryboard });
+    read.mockImplementation(async ({ projectId, chapterId }) => ({
+      status: "ready",
+      manifest: {
+        ...manifest(projectId, chapterId),
+        shots: [{ shotId: shot.id, revision: 1, audioBindings: [] }],
+      },
+    }));
+  });
+
+  afterEach(() => {
+    useStudioStore.setState({ storyboards: [], updateStoryboard: originalUpdate });
+  });
+
+  async function mountShot(selectAudioFile = vi.fn(async () => "/fixture/sfx.wav")) {
+    Object.assign(window.studioAssets!, { selectAudioFile });
+    const view = render(<WorkbenchTab projectId="project-a" episodeId="chapter-a" storyboards={[shot]} />);
+    const button = view.getByRole("button", { name: "导入音效" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    return { ...view, button };
+  }
+
+  it("discards a file selection from a previous project even after returning to it", async () => {
+    const picked = deferred<string>();
+    const { button } = await mountShot(vi.fn(() => picked.promise));
+    fireEvent.click(button);
+    act(() => {
+      useProjectStore.setState({ activeProjectId: "project-b" });
+      useProjectStore.setState({ activeProjectId: "project-a" });
+    });
+    await act(async () => { picked.resolve("/fixture/sfx.wav"); });
+    expect(importAudio).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("does not write if the shot revision changes while hashing the manifest", async () => {
+    const fingerprint = deferred<string>();
+    mocks.fingerprint.mockReturnValueOnce(fingerprint.promise);
+    const { button } = await mountShot();
+    fireEvent.click(button);
+    await waitFor(() => expect(mocks.fingerprint).toHaveBeenCalledOnce());
+    act(() => { useStudioStore.setState({ storyboards: [{ ...shot, outputVersion: 2 }] }); });
+    await act(async () => { fingerprint.resolve("f".repeat(64)); });
+    expect(write).not.toHaveBeenCalled();
+    expect(updateStoryboard).not.toHaveBeenCalled();
+    expect(button.disabled).toBe(false);
+  });
+
+  it("does not open the file picker from stale chapter controls after the store switches", async () => {
+    const pick = vi.fn(async () => "/fixture/sfx.wav");
+    const { button } = await mountShot(pick);
+    await act(async () => {
+      useStudioStore.setState({ activeChapterId: "chapter-b" });
+      button.click();
+    });
+    expect(pick).not.toHaveBeenCalled();
+    expect(importAudio).not.toHaveBeenCalled();
+  });
+
+  it("does not import an old generation result or close a newer dialog for the same shot", async () => {
+    type SfxDialogProps = Parameters<typeof import("./SfxGenerateDialog").SfxGenerateDialog>[0];
+    const dialog = () => mocks.sfxDialog.mock.lastCall?.[0] as SfxDialogProps;
+    const view = await mountShot();
+    const open = () => fireEvent.click(view.getByRole("button", { name: "生成音效" }));
+    open();
+    const old = dialog();
+    expect(old.shotLabel).toBe("#3");
+    act(() => {
+      useProjectStore.setState({ activeProjectId: "project-b" });
+      useProjectStore.setState({ activeProjectId: "project-a" });
+    });
+    await waitFor(() => expect(view.button.disabled).toBe(false));
+    open();
+    await act(async () => {
+      await old.onGenerated("/fixture/old-sfx.wav");
+      old.onOpenChange(false);
+    });
+    expect(importAudio).not.toHaveBeenCalled();
+    expect(dialog().open).toBe(true);
+    await act(async () => { await dialog().onGenerated("/fixture/new-sfx.wav"); });
+    expect(importAudio).toHaveBeenCalledWith(expect.objectContaining({ sourcePath: "/fixture/new-sfx.wav" }));
+    expect(updateStoryboard).toHaveBeenCalledOnce();
+  });
+
+  it("never mirrors an old write or closes the new chapter's session after switching", async () => {
+    const written = deferred<void>();
+    write.mockReturnValueOnce(written.promise);
+    const view = await mountShot();
+    fireEvent.click(view.button);
+    await waitFor(() => expect(write).toHaveBeenCalledOnce());
+    act(() => { useStudioStore.setState({ activeChapterId: "chapter-b" }); });
+    view.rerender(<WorkbenchTab projectId="project-a" episodeId="chapter-b" storyboards={[]} />);
+    await waitFor(() => expect(read).toHaveBeenCalledWith({ projectId: "project-a", chapterId: "chapter-b" }));
+    await act(async () => { written.resolve(); });
+    expect(updateStoryboard).not.toHaveBeenCalled();
+    expect(closeSession).not.toHaveBeenCalled();
+    expect(view.container.textContent).toContain("第 1 版");
+  });
+
+  it("unlocks after cancellation and write failure, then mirrors only a successful retry", async () => {
+    const pick = vi.fn<() => Promise<string | null>>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue("/fixture/sfx.wav");
+    const view = await mountShot();
+    Object.assign(window.studioAssets!, { selectAudioFile: pick });
+    await act(async () => { fireEvent.click(view.button); });
+    expect(importAudio).not.toHaveBeenCalled();
+    expect(view.button.disabled).toBe(false);
+    write.mockRejectedValueOnce(new Error("sfx write failed"));
+    fireEvent.click(view.button);
+    expect(await view.findByText("sfx write failed")).toBeTruthy();
+    expect(view.container.textContent).toContain("第 1 版");
+    expect(updateStoryboard).not.toHaveBeenCalled();
+    fireEvent.click(view.button);
+    await waitFor(() => expect(updateStoryboard).toHaveBeenCalledOnce());
+    expect(write).toHaveBeenLastCalledWith(expect.objectContaining({ expectedRevision: 1 }));
+    expect(view.container.textContent).toContain("已保存 · 第 2 版");
+  });
+});
 
 describe("Workbench BGM async origin", () => {
   it.each(["single", "batch", "score", "cover"])("%s stops before submission when workflow loading outlives its scope", async (lane) => {

@@ -8,7 +8,7 @@
  * Character generation controls: style, views, description, reference images
  */
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useCharacterLibraryStore, type Character } from "@/stores/library/character-library-store";
 import { useProjectStore } from "@/stores/project/project-store";
 import type {
@@ -78,6 +78,8 @@ interface GenerationPanelProps {
 
  
 export function GenerationPanel({ onCharacterCreated }: GenerationPanelProps) {
+  const sheetFieldId = useId();
+  const referenceInputRef = useRef<HTMLInputElement>(null);
   const { 
     addCharacter, 
     addVariation,
@@ -209,44 +211,6 @@ export function GenerationPanel({ onCharacterCreated }: GenerationPanelProps) {
 
   const removeImage = (index: number) => {
     setReferenceImages(referenceImages.filter((_, i) => i !== index));
-  };
-
- 
-  () => {
-    setName("");
-    setDescription("");
-    setGender("");
-    setAge("");
-    setPersonality("");
-    setRole("");
-    setTraits("");
-    setSkills("");
-    setKeyActions("");
-    setAppearance("");
-    setRelationships("");
-    setTags([]);
-    setNotes("");
-    // === 重置专业视觉提示词 ===
-    setVisualPromptEn("");
-    setVisualPromptZh("");
-    // === 重置6层身份锚点 ===
-    setIdentityAnchors(undefined);
-    setCharNegativePrompt(undefined);
-    // === 重置年代信息 ===
-    setStoryYear(undefined);
-    setEra(undefined);
-    // === 重置集作用域 ===
-    setSourceEpisodeId(undefined);
-    setStageInfo(undefined);
-    setConsistencyElements(undefined);
-    setReferenceImages([]);
-    setStyleId(DEFAULT_STYLE_ID);
-    setSelectedElements(SHEET_ELEMENTS.filter(e => e.default).map(e => e.id));
-    setPreviewUrl(null);
-    setPreviewCharacterId(null);
-    // === 重置 AI 校准状态 ===
-    setCalibrationExpanded(false);
-    setIsManuallyModified(false);
   };
 
   // 创建新角色并生成图片（始终新建，不会覆盖已有角色）
@@ -567,11 +531,11 @@ export function GenerationPanel({ onCharacterCreated }: GenerationPanelProps) {
                     alt={`参考图 ${i + 1}`}
                     className="w-14 h-14 object-cover rounded-md border"
                   />
-                  <ResolutionBadge src={img} className="bottom-0.5 left-0.5 right-auto top-auto" />
                   <button
                     type="button"
+                    aria-label={`删除参考图 ${i + 1}`}
                     onClick={() => removeImage(i)}
-                    className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="absolute top-0.5 right-0.5 bg-destructive text-destructive-foreground rounded-full p-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -580,20 +544,22 @@ export function GenerationPanel({ onCharacterCreated }: GenerationPanelProps) {
               {referenceImages.length < 3 && (
                 <>
                   <input
-                    id="gen-panel-ref-image"
+                    ref={referenceInputRef}
                     type="file"
                     accept="image/*"
                     multiple
                     className="hidden"
                     onChange={handleImageChange}
                   />
-                  <div
+                  <button
+                    type="button"
+                    aria-label="上传参考图片"
                     className="w-14 h-14 border-2 border-dashed rounded-md flex flex-col items-center justify-center text-muted-foreground hover:text-foreground hover:border-foreground/50 transition-colors gap-1 cursor-pointer"
-                    onClick={() => document.getElementById('gen-panel-ref-image')?.click()}
+                    onClick={() => referenceInputRef.current?.click()}
                   >
                     <ImagePlus className="h-4 w-4" />
                     <span className="text-[10px]">上传</span>
-                  </div>
+                  </button>
                 </>
               )}
             </div>
@@ -604,22 +570,24 @@ export function GenerationPanel({ onCharacterCreated }: GenerationPanelProps) {
             <Label className="text-xs">生成内容</Label>
             <div className="space-y-1.5">
               {SHEET_ELEMENTS.map((element) => (
-                <div
+                <label
                   key={element.id}
+                  htmlFor={`${sheetFieldId}-${element.id}`}
                   className={cn(
                     "flex items-center gap-2 p-2 rounded border text-sm cursor-pointer transition-all",
                     "hover:border-foreground/20",
                     selectedElements.includes(element.id) && "border-primary bg-primary/5",
                     isGenerating && "opacity-50 cursor-not-allowed"
                   )}
-                  onClick={() => !isGenerating && toggleElement(element.id)}
                 >
                   <Checkbox
+                    id={`${sheetFieldId}-${element.id}`}
                     checked={selectedElements.includes(element.id)}
                     disabled={isGenerating}
+                    onCheckedChange={() => toggleElement(element.id)}
                   />
                   <span>{element.label}</span>
-                </div>
+                </label>
               ))}
             </div>
           </div>

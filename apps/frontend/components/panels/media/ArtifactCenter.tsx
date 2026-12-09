@@ -2,9 +2,8 @@
 // Licensed under AGPL-3.0-or-later. See LICENSE for details.
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 
-import { useMemo, useState, useCallback, useEffect } from "react";
-import { ArrowUp, ChevronRight, FolderInput, FolderKanban, FolderOpen, Loader2, LucideImage as MediaLibrary, Trash2 } from "lucide-react";
-import { getArtifactDeleteImpact } from "@/lib/artifacts/delete-impact";
+import { useMemo, useState, useCallback, useEffect, useRef } from "react";
+import { ArrowUp, ChevronRight, FolderKanban, LucideImage as MediaLibrary } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -24,17 +23,18 @@ import { normalizeArtifactPhysicalPath } from "@/lib/artifacts/physical-path";
 import { SHARED_BUCKET_PREFIX } from "@/lib/artifacts/project-layout";
 import { logEvent } from "@/lib/diagnostics/logger";
 import { ArtifactTree, type ArtifactChapterTreeNode, type ArtifactFileTreeNode, type ArtifactTreeProject } from "./ArtifactTree";
-import { FilterBar, ArtifactTableSkeleton } from "./artifact-center-parts";
+import { ArtifactTableSkeleton } from "./artifact-center-parts";
+import { ArtifactCenterToolbar } from "./ArtifactCenterToolbar";
+import { ArtifactCenterTable } from "./ArtifactCenterTable";
 import { filterAndSortArtifacts, buildTreeProjects, buildChapterTreeNodes } from "./artifact-center-derivation";
 import { ArtifactDetailPanel } from "./artifact-detail";
 import { ArtifactDeleteDialog } from "./ArtifactDeleteDialog";
 import { ChapterMigrationDialog } from "./ChapterMigrationDialog";
 import { MediaView } from "./index";
 import {
-  findFileTreeNode, fileTreeContainsArtifact, countFileTreeArtifacts,
+  findFileTreeNode, fileTreeContainsArtifact,
   parentDirectory, inferChapterId, chapterIdForDeletionPlan,
-  formatBytes, formatArtifactTooltip, BACKUP_BUCKET_ID, NONE_BUCKET_ID,
-  STATE_LABELS,
+  BACKUP_BUCKET_ID, NONE_BUCKET_ID,
 } from "./artifact-center-utils";
 
 /**
@@ -107,6 +107,7 @@ export function ArtifactCenter({
   const [deletePlan, setDeletePlan] = useState<import("@/types/artifacts").DeletionPlan | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const deletePlanning = useRef(false);
   const activeProjectId = useProjectStore((state) => state.activeProjectId);
   const projectList = useProjectStore((state) => state.projects);
   const setActiveTab = useMediaPanelStore((state) => state.setActiveTab);
@@ -373,10 +374,13 @@ export function ArtifactCenter({
 
   // Delete a single file's artifact through the reviewed deletion plan.
   const openFileDelete = useCallback(async (artifact: ArtifactRecord) => {
+    if (deletePlanning.current || deleteOpen) return;
     if (!activeProjectId) {
       toast.error("无法删除：没有活动项目");
       return;
     }
+    deletePlanning.current = true;
+    setDeleteLoading(true);
     try {
       const result = await createArtifactDeletionPlan({
         projectId: activeProjectId,
@@ -384,42 +388,53 @@ export function ArtifactCenter({
         scope: "artifacts",
         artifactIds: [artifact.id],
       });
+      if (useProjectStore.getState().activeProjectId !== activeProjectId) return;
       if (!result.success) {
         toast.error(result.error);
         return;
       }
       setDeletePlan(result.data);
-      setDeleteLoading(false);
       setDeleteOpen(true);
     } catch (error) {
+      if (useProjectStore.getState().activeProjectId !== activeProjectId) return;
       console.error("[artifact-delete] openFileDelete threw", error);
-      setDeleteLoading(false);
       toast.error(`删除操作失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      deletePlanning.current = false;
+      setDeleteLoading(false);
     }
-  }, [activeProjectId]);
+  }, [activeProjectId, deleteOpen]);
 
   const openChapterDelete = useCallback(async () => {
+    if (deletePlanning.current || deleteOpen) return;
     if (!activeProjectId || !selectedChapterId) {
       toast.error("无法删除：没有活动项目或未选择章节");
       return;
     }
+    deletePlanning.current = true;
+    setDeleteLoading(true);
     try {
       const result = await createArtifactDeletionPlan({ projectId: activeProjectId, chapterId: selectedChapterId, scope: "chapter" });
+      if (useProjectStore.getState().activeProjectId !== activeProjectId) return;
       if (!result.success) {
         toast.error(result.error);
         return;
       }
       setDeletePlan(result.data);
-      setDeleteLoading(false);
       setDeleteOpen(true);
     } catch (error) {
+      if (useProjectStore.getState().activeProjectId !== activeProjectId) return;
       console.error("[artifact-delete] openChapterDelete threw", error);
-      setDeleteLoading(false);
       toast.error(`删除操作失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      deletePlanning.current = false;
+      setDeleteLoading(false);
     }
-  }, [activeProjectId, selectedChapterId]);
+  }, [activeProjectId, deleteOpen, selectedChapterId]);
 
   const openSelectedDelete = useCallback(async () => {
+    if (deletePlanning.current || deleteOpen) return;
+    deletePlanning.current = true;
     try {
       if (!activeProjectId || !selectedChapterId || selectedIds.size === 0) {
         const reason = !activeProjectId
@@ -456,6 +471,7 @@ export function ArtifactCenter({
         scope: "artifacts",
         artifactIds,
       });
+      if (useProjectStore.getState().activeProjectId !== activeProjectId) return;
       if (!result.success) {
         console.error("[artifact-delete] createArtifactDeletionPlan failed", {
           projectId: activeProjectId,
@@ -465,7 +481,6 @@ export function ArtifactCenter({
           artifactIds,
           error: result.error,
         });
-        setDeleteLoading(false);
         toast.error(result.error);
         return;
       }
@@ -481,14 +496,16 @@ export function ArtifactCenter({
         },
       });
       setDeletePlan(result.data);
-      setDeleteLoading(false);
       setDeleteOpen(true);
     } catch (error) {
+      if (useProjectStore.getState().activeProjectId !== activeProjectId) return;
       console.error("[artifact-delete] openSelectedDelete threw", error);
-      setDeleteLoading(false);
       toast.error(`删除操作失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      deletePlanning.current = false;
+      setDeleteLoading(false);
     }
-  }, [activeProjectId, artifacts, selectedChapterId, selectedIds]);
+  }, [activeProjectId, artifacts, deleteOpen, selectedChapterId, selectedIds]);
 
   const toggleArtifactSelection = useCallback((artifactId: string, checked: boolean) => {
     if (!selectedChapterId) return;
@@ -502,6 +519,9 @@ export function ArtifactCenter({
 
   const executePlan = useCallback(async (confirmation: DeletionConfirmation) => {
     if (!deletePlan) throw new Error("删除服务不可用");
+    if (deletePlan.projectId !== useProjectStore.getState().activeProjectId) {
+      throw new Error("活动项目已切换，请关闭后重新选择要删除的产物");
+    }
     const result = await executeArtifactDeletionPlan(deletePlan, confirmation);
     if (!result.success) throw new Error(result.error);
     await refreshInventory();
@@ -578,42 +598,26 @@ export function ArtifactCenter({
             {/* Center Table */}
             <ResizablePanel id="artifact-main" defaultSize={78} minSize={50} className="min-w-0">
               <main className="h-full flex flex-col min-w-0 min-h-0">
-              <div className="flex items-center gap-2 border-b px-3 shrink-0 h-[60px]">
-                <FilterBar
-                  stageFilter={stageFilter}
-                  stateFilter={stateFilter}
-                  onStageFilterChange={setStageFilter}
-                  onStateFilterChange={setStateFilter}
-                  totalArtifacts={filteredArtifacts.length}
-                />
-                {loading && (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                    扫描产物中…
-                  </span>
-                )}
-                <div className="ml-auto flex items-center gap-2">
-                  <Button variant="outline" size="sm" disabled={!activeProjectId} onClick={() => setChapterMigrationOpen(true)} title="把旧平铺分镜目录移入章节子目录,并更新全部引用">
-                    <FolderInput className="mr-1 h-4 w-4" />章节整理
-                  </Button>
-                  <input
-                    type="checkbox"
-                    aria-label="选择全部产物"
-                    className="h-4 w-4 shrink-0"
-                    checked={visibleDirectoryArtifacts.length > 0 && visibleDirectoryArtifacts.every((artifact) => selectedIds.has(artifact.id))}
-                    onChange={(event) => {
-                      for (const artifact of visibleDirectoryArtifacts) toggleArtifactSelection(artifact.id, event.target.checked);
-                    }}
-                    onClick={(event) => event.stopPropagation()}
-                  />
-                  <Button variant="outline" size="sm" disabled={!selectedChapterId || selectedIds.size === 0} onClick={() => void openSelectedDelete()}>
-                    <Trash2 className="mr-1 h-4 w-4" />删除选中 ({selectedIds.size})
-                  </Button>
-                  <Button variant="destructive" size="sm" disabled={fileNavigationActive || !selectedChapterId || selectedChapterId === NONE_BUCKET_ID || selectedChapterId === BACKUP_BUCKET_ID || selectedChapterId.startsWith(SHARED_BUCKET_PREFIX)} onClick={() => void openChapterDelete()}>
-                    <Trash2 className="mr-1 h-4 w-4" />删除当前章节
-                  </Button>
-                </div>
-              </div>
+              <ArtifactCenterToolbar
+                stageFilter={stageFilter}
+                stateFilter={stateFilter}
+                onStageFilterChange={setStageFilter}
+                onStateFilterChange={setStateFilter}
+                totalArtifacts={filteredArtifacts.length}
+                loading={loading}
+                deleteBusy={deleteLoading || deleteOpen}
+                allSelected={visibleDirectoryArtifacts.length > 0 && visibleDirectoryArtifacts.every((artifact) => selectedIds.has(artifact.id))}
+                selectionCount={selectedIds.size}
+                canSelect={Boolean(selectedChapterId)}
+                canMigrate={Boolean(activeProjectId)}
+                canDeleteChapter={Boolean(!fileNavigationActive && selectedChapterId && selectedChapterId !== NONE_BUCKET_ID && selectedChapterId !== BACKUP_BUCKET_ID && !selectedChapterId.startsWith(SHARED_BUCKET_PREFIX))}
+                onSelectAll={(checked) => {
+                  for (const artifact of visibleDirectoryArtifacts) toggleArtifactSelection(artifact.id, checked);
+                }}
+                onMigrate={() => setChapterMigrationOpen(true)}
+                onDeleteSelected={() => void openSelectedDelete()}
+                onDeleteChapter={() => void openChapterDelete()}
+              />
               <div className="flex-1 overflow-auto min-h-0" aria-busy={loading}>
                 {loading ? (
                   <ArtifactTableSkeleton />
@@ -652,109 +656,17 @@ export function ArtifactCenter({
                         </Button>
                       )}
                     </div>
-                  <table className="w-full table-fixed text-sm">
-                    <colgroup>
-                      <col className="w-10" />
-                      <col />
-                      <col className="w-[110px]" />
-                      <col className="w-[100px]" />
-                      <col className="w-[100px]" />
-                      <col className="w-[180px]" />
-                      <col className="w-[200px]" />
-                    </colgroup>
-                    <tbody>
-                      {visibleDirectoryFolders.map((folder) => (
-                        <tr
-                          key={`folder:${folder.path}`}
-                          className="cursor-pointer border-t hover:bg-muted/50 transition-colors"
-                          onClick={() => handleDirectoryClick(folder.path)}
-                        >
-                          <td className="p-2 w-10" />
-                          <td className="p-2 font-medium">
-                            <span className="inline-flex items-center gap-2" title={folder.path}>
-                              <FolderOpen className="h-4 w-4 shrink-0 text-primary" />
-                              <span className="truncate">{folder.name}</span>
-                            </span>
-                          </td>
-                          <td className="p-2 w-[110px] text-xs text-muted-foreground">文件夹</td>
-                          <td className="p-2 w-[100px] text-xs text-muted-foreground">可进入</td>
-                          <td className="p-2 w-[100px] font-mono text-xs">{formatBytes(folder.bytes)}</td>
-                          <td className="p-2 text-muted-foreground text-xs w-[180px]">{countFileTreeArtifacts(folder)} 项</td>
-                        </tr>
-                      ))}
-                      {visibleDirectoryArtifacts.map((artifact) => (
-                            <tr
-                              key={artifact.id}
-                              title={formatArtifactTooltip(artifact)}
-                              onClick={() => handleArtifactClick(artifact)}
-                              className={cn(
-                                "cursor-pointer border-t hover:bg-muted/50 transition-colors",
-                                selectedIds.has(artifact.id) && "bg-muted/50"
-                              )}
-                            >
-                              <td className="p-2 w-10" onClick={(event) => event.stopPropagation()}>
-                                <input
-                                  type="checkbox"
-                                  aria-label={`选择产物 ${artifact.name}`}
-                                  checked={selectedIds.has(artifact.id)}
-                                  disabled={!selectedChapterId || (selectedChapterId !== "__none__" && selectedChapterId !== "__backup__" && inferChapterId(artifact) !== selectedChapterId)}
-                                  onChange={(event) => toggleArtifactSelection(artifact.id, event.target.checked)}
-                                />
-                              </td>
-                              <td className="p-2 font-medium">
-                                <span className="block truncate" title={artifact.name}>{artifact.name}</span>
-                              </td>
-                              <td className="p-2 w-[110px]">
-                                {(() => {
-                                  const impact = getArtifactDeleteImpact(artifact);
-                                  const Icon = impact.icon;
-                                  return (
-                                    <span
-                                      className={cn("inline-flex items-center gap-1 text-xs", impact.className)}
-                                      title={impact.hint}
-                                    >
-                                      <Icon className="h-3.5 w-3.5" />
-                                      {impact.label}
-                                    </span>
-                                  );
-                                })()}
-                              </td>
-                              <td className="p-2 w-[100px]">
-                                <span className={cn(
-                                  "text-xs px-2 py-1 rounded capitalize",
-                                  artifact.state === 'active' && "bg-success/20 text-success",
-                                  artifact.state === 'blocked' && "bg-destructive/20 text-destructive",
-                                  artifact.state === 'orphaned' && "bg-warning/20 text-warning"
-                                )}>
-                                  {STATE_LABELS[artifact.state] || artifact.state}
-                                </span>
-                              </td>
-                              <td className="p-2 font-mono text-xs w-[100px]">
-                                {formatBytes(artifact.bytes)}
-                              </td>
-                              <td className="p-2 text-muted-foreground text-xs w-[180px]">
-                                <span className="flex items-center justify-between gap-2">
-                                  <span>{new Date(artifact.updatedAt).toLocaleString('zh-CN')}</span>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-6 w-6 text-muted-foreground hover:text-destructive"
-                                    aria-label={`删除产物 ${artifact.name}`}
-                                    title="生成永久删除计划"
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      void openFileDelete(artifact);
-                                    }}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                </span>
-                              </td>
-                            </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                    <ArtifactCenterTable
+                      folders={visibleDirectoryFolders}
+                      artifacts={visibleDirectoryArtifacts}
+                      selectedChapterId={selectedChapterId}
+                      selectedIds={selectedIds}
+                      deleteBusy={deleteLoading || deleteOpen}
+                      onDirectoryClick={handleDirectoryClick}
+                      onArtifactClick={handleArtifactClick}
+                      onSelect={toggleArtifactSelection}
+                      onDelete={(artifact) => void openFileDelete(artifact)}
+                    />
                   </>
                 )}
               </div>
@@ -779,7 +691,7 @@ export function ArtifactCenter({
           </div>
         </TabsContent>
 
-        <TabsContent value="media-library" className="flex-1 m-0 overflow-hidden">
+        <TabsContent value="media-library" className="flex-1 min-h-0 m-0 overflow-hidden">
           <MediaView />
         </TabsContent>
       </Tabs>

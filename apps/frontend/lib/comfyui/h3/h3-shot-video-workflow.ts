@@ -605,8 +605,8 @@ export interface ShotH3SancaiApiWorkflowInput extends ShotH3ApiWorkflowInput {
   audioRef?: { name: string; b64: string };
   /** 提示词扩写(1207 Gemma4 PE;缺省 false=现行为零变):true=段A 先把节点 21 的提示词
    *  交给扩写器扩写成 H3 官方格式再出片。首帧臂=只看主图,带尾帧=首尾帧;参考图臂=
-   *  参考图模板,扩写器最多看 3 张(主图+前两张参考)。扩写器会把旁白写进提示词、
-   *  描述用英文(台词原样),与产线「旁白走外部配音」口径相反——开不开归用户定。
+   *  参考图模板,扩写器最多看 3 张(主图+前两张参考)。扩写器把描述改成英文、台词原样;
+   *  旁白行本就不在提示词里(走外部配音),扩写器写不进去(1209 核对,原句「会写旁白」不准)。
    *  缺省 false 时整段摘除:引擎缺扩写器权重时连「扩写关」都会拒单。 */
   promptExtend?: boolean;
   /** 首帧像素宽(AR 阶梯推导源;parseImageSizeFromB64 可解) */
@@ -648,7 +648,7 @@ function extenderPictureCount(r2v: boolean, refs: number, endFrame?: string): nu
  *  原样拷贝语义;画布直开链按 recipe 分派到本壳——旧行为走 buildShotH3Workflow 零变)。
  *  promptExtend(1208 评审补;1209 用户令起 App 两个入口都缺省传开,见 H3_PROMPT_EXTEND_DEFAULT):不传=关,
  *  扩写段节点留着、三个条件节点回接节点 21(引擎缺扩写器权重时只有关态发得出去);传开=按臂定模板与图数。
- *  画布里随时能拨「扩写开关」;旁白/描述会被改写、引擎得有那份权重,这是开态的既定代价。
+ *  画布里随时能拨「扩写开关」;描述段会被改写、引擎得有那份权重,这是开态的既定代价(App 给的提示词没有旁白行;自己往节点 21 写了旁白的会被写成画外音)。
  *  参考图臂(1208 评审顺带查出的既有故障):此前调画布档 R2V 组装器时没给三采母体的参考槽与
  *  锚点,落进 Pika 母体的缺省值(要求节点 4 是 SaveVideo),一调就抛「h3-shot-template drift:
  *  node 4 must be SaveVideo」——三采参考图配方下从分镜直开单镜画布一直打不开;现与 API 组装器

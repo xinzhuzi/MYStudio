@@ -106,6 +106,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
       message: "准备中...",
     });
 
+    let failed = 0;
     for (let i = 0; i < shotsToProcess.length; i++) {
       if (i > 0) await delay(RATE_LIMITS.BATCH_ITEM_DELAY);
 
@@ -118,6 +119,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
 
       try {
         const imageUrl = await onGenerateImage(shot, "start");
+        if (!imageUrl?.trim()) throw new Error("没有返回首帧图片");
         updateShot(projectId, shot.id, {
           keyframes: [
             ...(shot.keyframes?.filter((k) => k.type !== "start") || []),
@@ -133,12 +135,14 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
           imageStatus: "completed",
         });
       } catch (error) {
+        failed++;
         console.error(`Shot ${shot.id} failed:`, error);
       }
     }
 
     setBatchProgress({ isVisible: false, current: 0, total: 0 });
-    toast.success("批量生成完成");
+    if (failed > 0) toast.error(`首帧生成：成功 ${shotsToProcess.length - failed}，失败 ${failed}`);
+    else toast.success(`已生成 ${shotsToProcess.length} 张首帧`);
   };
 
   // Get scene name
@@ -165,7 +169,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
   }
 
   return (
-    <div className="h-full flex flex-col relative">
+    <div className="h-full min-h-0 flex flex-col relative">
       <BatchProgressOverlay
         isVisible={batchProgress.isVisible}
         current={batchProgress.current}
@@ -224,7 +228,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
       </div>
 
       {/* Shot List */}
-      <ScrollArea className="flex-1">
+      <ScrollArea className="min-h-0 flex-1">
         <div className="p-2">
           {viewMode === "grid" ? (
             // Grid View
@@ -265,7 +269,10 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
                             alt={`Shot ${idx + 1}`}
                             className="w-full h-full object-cover"
                           />
-                          <ResolutionBadge src={startKf?.imageUrl || shot.imageUrl} className="right-1 left-auto top-1" />
+                          <ResolutionBadge
+                            src={startKf?.imageUrl || shot.imageUrl}
+                            className={hasVideo ? "bottom-1 left-1 top-auto" : "right-1 left-auto top-1"}
+                          />
                         </>
                       ) : (
                         <div className="absolute inset-0 flex items-center justify-center">
@@ -282,7 +289,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
 
                       {hasVideo && (
                         <div className="absolute top-1 right-1 p-0.5 bg-success rounded">
-                          <Video className="w-2.5 h-2.5 text-foreground" />
+                          <Video className="w-2.5 h-2.5 text-success-foreground" />
                         </div>
                       )}
 

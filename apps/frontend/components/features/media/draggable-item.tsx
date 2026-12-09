@@ -53,6 +53,7 @@ export function DraggableMediaItem({
   const [isDragging, setIsDragging] = useState(false);
   const [dragPosition, setDragPosition] = useState({ x: 0, y: 0 });
   const dragRef = useRef<HTMLDivElement>(null);
+  const emptyDragImgRef = useRef<HTMLImageElement | null>(null);
   const playbackCurrentTime = usePlaybackStore((state) => state.currentTime);
   const currentTime = isDraggable ? playbackCurrentTime : 0;
   const highlightClassName = "ring-2 ring-primary rounded-sm bg-primary/10";
@@ -61,9 +62,13 @@ export function DraggableMediaItem({
     onAddToTimeline?.(currentTime);
   };
 
+  useEffect(() => {
   const emptyImg = new window.Image();
   emptyImg.src =
     "data:image/gif;base64,R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=";
+
+  emptyDragImgRef.current = emptyImg;
+  }, []);
 
   useEffect(() => {
     if (!isDragging) return;
@@ -80,7 +85,7 @@ export function DraggableMediaItem({
   }, [isDragging]);
 
   const handleDragStart = (e: React.DragEvent) => {
-    e.dataTransfer.setDragImage(emptyImg, 0, 0);
+    if (emptyDragImgRef.current) e.dataTransfer.setDragImage(emptyDragImgRef.current, 0, 0);
 
     // Set drag data
     e.dataTransfer.setData(
@@ -126,9 +131,9 @@ export function DraggableMediaItem({
               onDragEnd={isDraggable ? handleDragEnd : undefined}
             >
               {preview}
-              {!isDragging && (
+              {!isDragging && onAddToTimeline && (
                 <PlusButton
-                  className="opacity-0 group-hover:opacity-100"
+                  className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
                   onClick={handleAddToTimeline}
                 />
               )}
@@ -139,9 +144,7 @@ export function DraggableMediaItem({
                 aria-label={name}
                 title={name}
               >
-                {name.length > 8
-                  ? `${name.slice(0, 16)}...${name.slice(-3)}`
-                  : name}
+                {name}
               </span>
             )}
           </div>
@@ -192,7 +195,7 @@ export function DraggableMediaItem({
                 <div className="w-full h-full [&_img]:w-full [&_img]:h-full [&_img]:object-cover [&_img]:rounded-none">
                   {preview}
                 </div>
-                {showPlusOnDrag && (
+                {showPlusOnDrag && onAddToTimeline && (
                   <PlusButton
                     onClick={handleAddToTimeline}
                     tooltipText="Add to timeline or drag to position"
@@ -218,9 +221,11 @@ function PlusButton({
 }) {
   const button = (
     <Button
+      type="button"
+      aria-label="添加到时间轴"
       size="icon"
       className={cn(
-        "absolute bottom-2 right-2 size-5 bg-background hover:bg-panel text-foreground",
+        "absolute bottom-2 right-2 size-5 bg-panel-elevated/95 text-foreground hover:bg-panel focus-visible:opacity-100",
         className
       )}
       onClick={(e) => {

@@ -34,14 +34,14 @@ export function NovelImportDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85vh] max-w-3xl flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 border-b border-border/60 px-6 pb-4 pt-5 pr-12">
           <DialogTitle>导入原文</DialogTitle>
           <DialogDescription>
             TXT/Markdown 会拆成章节，并把原文写成文档保存到当前项目存储位置。
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
+        <div className="scrollbar-thin min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-4">
           <Label className="flex min-h-20 cursor-pointer items-center justify-between gap-4 rounded-lg border border-dashed border-primary/45 bg-primary/5 px-4 py-3 transition-colors hover:bg-primary/10">
             <div className="flex min-w-0 items-center gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
@@ -67,7 +67,7 @@ export function NovelImportDialog({
               onChange={(event) => onFileChange(event.target.files?.[0])}
             />
           </Label>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant={importMode === "append" ? "default" : "secondary"}
               onClick={() => onImportModeChange("append")}
@@ -84,11 +84,11 @@ export function NovelImportDialog({
           <Textarea
             value={novelDraft}
             onChange={(event) => onNovelDraftChange(event.target.value)}
-            className="min-h-[360px] font-mono text-xs"
+            className="h-[min(360px,42vh)] max-h-[42vh] min-h-20 resize-none overflow-y-auto font-mono text-xs"
             placeholder="粘贴小说原文，或选择 .txt/.md 文件。"
           />
         </div>
-        <DialogFooter>
+        <DialogFooter className="shrink-0 gap-2 border-t border-border/60 bg-card/40 px-6 py-4 sm:space-x-0">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             取消
           </Button>

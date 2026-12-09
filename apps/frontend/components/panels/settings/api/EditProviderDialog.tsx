@@ -60,9 +60,9 @@ export function EditProviderDialog({
   // custom 平台协议无法从平台名推断;具名平台由平台推断表兜底,不展示该字段
   const isCustomPlatform = provider?.platform === "custom";
 
-  // Initialize form when provider changes
+  // Initialize from the saved provider on every open.
   useEffect(() => {
-    if (provider) {
+    if (open && provider) {
       setName(provider.name);
       setBaseUrl(provider.baseUrl || (provider.platform === "manying-local-tts" || provider.platform === "tts-compatible" ? LOCAL_TTS_BASE_URL : ""));
       setApiKey(provider.apiKey);
@@ -70,7 +70,7 @@ export function EditProviderDialog({
       setModel(provider.model?.join(', ') || '');
       setApiProtocol(provider.apiProtocol ?? "");
     }
-  }, [provider]);
+  }, [open, provider]);
 
   const handleSave = () => {
     if (!provider) return;
@@ -114,12 +114,12 @@ export function EditProviderDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(760px,calc(100vw-32px))] max-w-none">
-        <DialogHeader>
+      <DialogContent aria-describedby={undefined} className="flex max-h-[85vh] w-[min(760px,calc(100vw-32px))] max-w-none flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 border-b border-border/60 px-6 pt-5 pb-4 pr-12">
           <DialogTitle>编辑供应商</DialogTitle>
         </DialogHeader>
 
-        <div className="grid grid-cols-1 gap-4 py-4 md:grid-cols-2">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto scrollbar-thin px-6 py-4 md:grid-cols-2">
           {/* Platform (read-only) */}
           <div className="space-y-2">
             <Label className="text-muted-foreground">平台</Label>
@@ -202,11 +202,11 @@ export function EditProviderDialog({
           </div>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 border-t border-border/60 bg-card/40 px-6 py-4">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             取消
           </Button>
-          <Button onClick={handleSave}>保存</Button>
+          <Button variant="primary" onClick={handleSave}>保存</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

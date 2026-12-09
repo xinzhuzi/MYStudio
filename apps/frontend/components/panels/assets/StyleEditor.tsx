@@ -179,7 +179,7 @@ export function StyleEditor({ styleId, onClose }: StyleEditorProps) {
     <div className="h-full flex flex-col">
       {/* 顶部栏 */}
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0">
-        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
+        <Button type="button" aria-label="返回风格列表" variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
           <ArrowLeft className="w-4 h-4" />
         </Button>
         <h2 className="text-sm font-semibold flex-1">
@@ -300,7 +300,9 @@ export function StyleEditor({ styleId, onClose }: StyleEditorProps) {
                       />
                       <ResolutionBadge src={img} className="bottom-1 left-1 right-auto top-auto" />
                       <button
-                        className="absolute top-1 right-1 p-0.5 rounded-md bg-background/80 hover:bg-background text-foreground border border-border/40 backdrop-blur-xs opacity-0 group-hover:opacity-100 transition-all"
+                        type="button"
+                        aria-label={`删除参考图 ${i + 1}`}
+                        className="absolute right-1 top-1 rounded-md border border-border/40 bg-panel-elevated/90 p-0.5 text-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
                         onClick={() => removeImage(i)}
                       >
                         <X className="w-3 h-3" />

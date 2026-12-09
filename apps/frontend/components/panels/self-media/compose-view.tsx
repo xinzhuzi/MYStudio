@@ -52,6 +52,9 @@ export function ComposeView() {
   const [utmBaseUrl, setUtmBaseUrl] = useState("");
   const [utmCopied, setUtmCopied] = useState(false);
   const utmCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (utmCopyTimerRef.current) clearTimeout(utmCopyTimerRef.current);
+  }, []);
 
   // 首次进入 ComposeView 时预加载产品列表(不依赖用户先访问「产品」tab)
   useEffect(() => {
@@ -82,8 +85,9 @@ export function ComposeView() {
     [accounts, platform, contentType],
   );
   const selectedAssets = useMemo(
-    () => projectMedia.filter((media) => assetIds.includes(media.id) && Boolean(media.url)),
-    [assetIds, projectMedia],
+    () => projectMedia.filter((media) => assetIds.includes(media.id) && Boolean(media.url)
+      && media.type === (contentType === "video" ? "video" : "image")),
+    [assetIds, contentType, projectMedia],
   );
   const selectedCover = useMemo(() => projectMedia.find((media) => media.id === coverAssetId && Boolean(media.url)), [coverAssetId, projectMedia]);
 
@@ -258,7 +262,12 @@ export function ComposeView() {
               key={type}
               variant={contentType === type ? "primary" : "outline"}
               size="sm"
-              onClick={() => setContentType(type)}
+              onClick={() => {
+                if (type === contentType) return;
+                setContentType(type);
+                setAssetIds([]);
+                setCoverAssetId("");
+              }}
               disabled={type === "video" ? !capability?.supportsVideo : !capability?.supportsImageText}
               className="transition-all duration-200 hover:scale-105"
             >

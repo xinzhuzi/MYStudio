@@ -77,7 +77,7 @@ export function EditImageHostDialog({
     : "输入 API Keys（每行一个，或用逗号分隔）";
 
   useEffect(() => {
-    if (provider) {
+    if (open && provider) {
       setPlatform(provider.platform);
       setName(provider.name || "");
       setBaseUrl(provider.baseUrl || "");
@@ -96,7 +96,7 @@ export function EditImageHostDialog({
       setResponseUrlField(provider.responseUrlField || "");
       setResponseDeleteUrlField(provider.responseDeleteUrlField || "");
     }
-  }, [provider]);
+  }, [open, provider]);
 
   const handlePlatformChange = (value: string) => {
     const nextPlatform = value as ImageHostPlatform;
@@ -162,12 +162,12 @@ export function EditImageHostDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
+      <DialogContent aria-describedby={undefined} className="flex max-h-[85vh] w-[min(512px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 border-b border-border/60 px-6 pt-5 pb-4 pr-12">
           <DialogTitle>编辑图床服务商</DialogTitle>
         </DialogHeader>
 
-        <div className="flex flex-col gap-4 py-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-thin px-6 py-4">
           <div className="space-y-2">
             <Label>平台</Label>
             <Select value={platform} onValueChange={handlePlatformChange}>
@@ -269,9 +269,9 @@ export function EditImageHostDialog({
           </div>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 border-t border-border/60 bg-card/40 px-6 py-4">
           <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
-          <Button onClick={handleSave}>保存</Button>
+          <Button variant="primary" onClick={handleSave}>保存</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

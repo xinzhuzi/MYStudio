@@ -79,6 +79,8 @@ export function SoundEffectTags({
             {getTagLabel(tagId)}
             {!disabled && (
               <button
+                type="button"
+                aria-label={`移除音效：${getTagLabel(tagId)}`}
                 onClick={() => removeTag(tagId)}
                 className="ml-0.5 hover:text-destructive rounded-md"
               >
@@ -112,6 +114,8 @@ export function SoundEffectTags({
                           const isDisabledTag = !isSelected && value.length >= maxTags;
                           return (
                             <button
+                              type="button"
+                              aria-pressed={isSelected}
                               key={tag.id}
                               onClick={() => toggleTag(tag.id as SoundEffectTag)}
                               disabled={isDisabledTag}

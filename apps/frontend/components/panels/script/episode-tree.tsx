@@ -8,7 +8,7 @@
  * 中间栏：层级结构预览（集→场景→分镜）+ 状态追踪 + CRUD管理
  */
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useLayoutEffect, useRef } from "react";
 import type { ScriptData, ScriptCharacter, ScriptScene, Episode, Shot, ProjectBackground, EpisodeRawScript, CalibrationStrictness, FilteredCharacterRecord } from "@/types/script";
 import { getShotCompletionStatus, calculateProgress } from "@/lib/script/shot-utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -77,7 +77,7 @@ interface EpisodeTreeProps {
   sceneCalibrationStatus?: 'idle' | 'calibrating' | 'completed' | 'error';
   // 预告片相关
   trailerConfig?: TrailerConfig | null;
-  onGenerateTrailer?: (duration: TrailerDuration) => void;
+  onGenerateTrailer?: (duration: TrailerDuration) => void | Promise<void>;
   onClearTrailer?: () => void;
   trailerApiOptions?: Record<string, never> | null;
   // 单个分镜校准 callback
@@ -161,6 +161,12 @@ export function EpisodeTree({
   const [episodeDialogOpen, setEpisodeDialogOpen] = useState(false);
   const [sceneDialogOpen, setSceneDialogOpen] = useState(false);
   const [characterDialogOpen, setCharacterDialogOpen] = useState(false);
+  const sceneRequest = useRef(0);
+  const characterRequest = useRef(0);
+  useLayoutEffect(() => () => {
+    sceneRequest.current += 1;
+    characterRequest.current += 1;
+  }, []);
 
   // Edit states
   const [editingItem, setEditingItem] = useState<{ type: "episode" | "scene" | "character" | "shot"; id: string } | null>(null);
@@ -168,6 +174,7 @@ export function EpisodeTree({
 
   // Form states
   const [formData, setFormData] = useState<Record<string, string>>({});
+  const [aiDraftType, setAiDraftType] = useState<"scene" | "character" | null>(null);
   
   // AI 角色查找状态
   const [aiQuery, setAiQuery] = useState("");
@@ -276,7 +283,9 @@ export function EpisodeTree({
   };
 
   const handleAddScene = (episodeId: string) => {
+    sceneRequest.current += 1;
     setEditingItem(null);
+    setAiDraftType(null);
     setTargetEpisodeId(episodeId);
     // 重置 AI 查找状态
     setSceneAiQuery("");
@@ -287,6 +296,8 @@ export function EpisodeTree({
   };
 
   const handleEditScene = (scene: ScriptScene) => {
+    sceneRequest.current += 1;
+    setSceneAiSearching(false);
     setEditingItem({ type: "scene", id: scene.id });
     setFormData({ name: scene.name || "", location: scene.location, time: scene.time || "白天", atmosphere: scene.atmosphere || "" });
     setSceneDialogOpen(true);
@@ -294,13 +305,15 @@ export function EpisodeTree({
 
   // AI 场景查找
   const handleSceneAISearch = useCallback(async () => {
-    if (!sceneAiQuery.trim() || !onAIFindScene) return;
+    if (!sceneDialogOpen || !sceneAiQuery.trim() || !onAIFindScene) return;
+    const request = ++sceneRequest.current;
     
     setSceneAiSearching(true);
     setSceneAiResult(null);
     
     try {
       const result = await onAIFindScene(sceneAiQuery);
+      if (sceneRequest.current !== request) return;
       setSceneAiResult(result);
       
       // 如果找到场景，自动填充表单
@@ -313,46 +326,35 @@ export function EpisodeTree({
         });
       }
     } catch (error) {
+      if (sceneRequest.current !== request) return;
       console.error('[handleSceneAISearch] 错误:', error);
       setSceneAiResult({
         found: false,
         message: '查找失败，请重试',
       });
     } finally {
-      setSceneAiSearching(false);
+      if (sceneRequest.current === request) setSceneAiSearching(false);
     }
-  }, [sceneAiQuery, onAIFindScene]);
-
-  // 确认添加 AI 查找到的场景
-  const handleConfirmAIScene = useCallback(() => {
-    if (!sceneAiResult?.scene) return;
-    onAddScene?.(sceneAiResult.scene, targetEpisodeId || undefined);
-    setSceneDialogOpen(false);
-    setSceneAiQuery("");
-    setSceneAiResult(null);
-    setFormData({});
-    setTargetEpisodeId(null);
-  }, [sceneAiResult, onAddScene, targetEpisodeId]);
+  }, [sceneDialogOpen, sceneAiQuery, onAIFindScene]);
 
   const handleSaveScene = () => {
     if (editingItem?.type === "scene") {
       onUpdateScene?.(editingItem.id, { name: formData.name, location: formData.location, time: formData.time, atmosphere: formData.atmosphere });
     } else {
-      // 如果有 AI 结果，使用 AI 生成的完整场景数据
-      if (sceneAiResult?.scene) {
-        onAddScene?.(sceneAiResult.scene, targetEpisodeId || undefined);
-      } else {
-        const newScene: ScriptScene = {
-          id: `scene_${Date.now()}`,
-          name: formData.name || "新场景",
-          location: formData.location || "未知地点",
-          time: formData.time || "白天",
-          atmosphere: formData.atmosphere,
-        };
-        onAddScene?.(newScene, targetEpisodeId || undefined);
-      }
+      const aiScene = sceneAiResult?.scene;
+      onAddScene?.({
+        ...aiScene,
+        id: aiScene?.id ?? `scene_${Date.now()}`,
+        name: formData.name || formData.location || "新场景",
+        location: formData.location || "未知地点",
+        time: formData.time || "白天",
+        atmosphere: formData.atmosphere,
+      }, targetEpisodeId || undefined);
     }
+    sceneRequest.current += 1;
+    setSceneAiSearching(false);
     setSceneDialogOpen(false);
+    setAiDraftType(null);
     setFormData({});
     setSceneAiQuery("");
     setSceneAiResult(null);
@@ -360,7 +362,9 @@ export function EpisodeTree({
   };
 
   const handleAddCharacter = () => {
+    characterRequest.current += 1;
     setEditingItem(null);
+    setAiDraftType(null);
     // 重置 AI 查找状态
     setAiQuery("");
     setAiResult(null);
@@ -370,6 +374,8 @@ export function EpisodeTree({
   };
 
   const handleEditCharacter = (char: ScriptCharacter) => {
+    characterRequest.current += 1;
+    setAiSearching(false);
     setEditingItem({ type: "character", id: char.id });
     setFormData({ name: char.name, gender: char.gender || "", age: char.age || "", personality: char.personality || "" });
     setCharacterDialogOpen(true);
@@ -377,13 +383,15 @@ export function EpisodeTree({
 
   // AI 角色查找
   const handleAISearch = useCallback(async () => {
-    if (!aiQuery.trim() || !onAIFindCharacter) return;
+    if (!characterDialogOpen || !aiQuery.trim() || !onAIFindCharacter) return;
+    const request = ++characterRequest.current;
     
     setAiSearching(true);
     setAiResult(null);
     
     try {
       const result = await onAIFindCharacter(aiQuery);
+      if (characterRequest.current !== request) return;
       setAiResult(result);
       
       // 如果找到角色，自动填充表单
@@ -397,6 +405,7 @@ export function EpisodeTree({
         });
       }
     } catch (error) {
+      if (characterRequest.current !== request) return;
       console.error('[handleAISearch] 错误:', error);
       setAiResult({
         found: false,
@@ -404,39 +413,29 @@ export function EpisodeTree({
         message: '查找失败，请重试',
       });
     } finally {
-      setAiSearching(false);
+      if (characterRequest.current === request) setAiSearching(false);
     }
-  }, [aiQuery, onAIFindCharacter]);
-
-  // 确认添加 AI 查找到的角色
-  const handleConfirmAICharacter = useCallback(() => {
-    if (!aiResult?.character) return;
-    onAddCharacter?.(aiResult.character);
-    setCharacterDialogOpen(false);
-    setAiQuery("");
-    setAiResult(null);
-    setFormData({});
-  }, [aiResult, onAddCharacter]);
+  }, [characterDialogOpen, aiQuery, onAIFindCharacter]);
 
   const handleSaveCharacter = () => {
     if (editingItem?.type === "character") {
       onUpdateCharacter?.(editingItem.id, { name: formData.name, gender: formData.gender, age: formData.age, personality: formData.personality });
     } else {
-      // 如果有 AI 结果，使用 AI 生成的完整角色数据
-      if (aiResult?.character) {
-        onAddCharacter?.(aiResult.character);
-      } else {
-        const newChar: ScriptCharacter = {
-          id: `char_${Date.now()}`,
-          name: formData.name || "新角色",
-          gender: formData.gender,
-          age: formData.age,
-          personality: formData.personality,
-        };
-        onAddCharacter?.(newChar);
-      }
+      const aiCharacter = aiResult?.character;
+      onAddCharacter?.({
+        ...aiCharacter,
+        id: aiCharacter?.id ?? `char_${Date.now()}`,
+        name: formData.name || "新角色",
+        gender: formData.gender,
+        age: formData.age,
+        personality: formData.personality,
+        role: formData.role,
+      });
     }
+    characterRequest.current += 1;
+    setAiSearching(false);
     setCharacterDialogOpen(false);
+    setAiDraftType(null);
     setFormData({});
     setAiQuery("");
     setAiResult(null);
@@ -551,12 +550,14 @@ export function EpisodeTree({
       <EpisodeTreeEntityDialogs
         sceneOpen={sceneDialogOpen}
         characterOpen={characterDialogOpen}
-        editingType={editingItem?.type || null}
+        editingType={editingItem?.type ?? aiDraftType}
         formData={formData}
         onFormFieldChange={(field, value) => setFormData((current) => ({ ...current, [field]: value }))}
         onSceneOpenChange={(open) => {
           setSceneDialogOpen(open);
           if (!open) {
+            sceneRequest.current += 1;
+            setAiDraftType(null);
             setSceneAiQuery("");
             setSceneAiResult(null);
             setSceneAiSearching(false);
@@ -565,6 +566,8 @@ export function EpisodeTree({
         onCharacterOpenChange={(open) => {
           setCharacterDialogOpen(open);
           if (!open) {
+            characterRequest.current += 1;
+            setAiDraftType(null);
             setAiQuery("");
             setAiResult(null);
             setAiSearching(false);
@@ -577,7 +580,7 @@ export function EpisodeTree({
         onSceneSearch={handleSceneAISearch}
         canFindScene={Boolean(onAIFindScene)}
         onSaveScene={handleSaveScene}
-        onConfirmScene={handleConfirmAIScene}
+        onConfirmScene={() => setAiDraftType("scene")}
         characterQuery={aiQuery}
         characterSearching={aiSearching}
         characterResult={aiResult}
@@ -585,7 +588,7 @@ export function EpisodeTree({
         onCharacterSearch={handleAISearch}
         canFindCharacter={Boolean(onAIFindCharacter)}
         onSaveCharacter={handleSaveCharacter}
-        onConfirmCharacter={handleConfirmAICharacter}
+        onConfirmCharacter={() => setAiDraftType("character")}
       />
 
       <EpisodeTreeDeleteDialog

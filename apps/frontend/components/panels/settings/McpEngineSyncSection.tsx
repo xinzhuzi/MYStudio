@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { ChevronDown } from "lucide-react";
+import { EngineQueueAbandonList } from "./EngineQueueAbandonList";
 import type { useRemoteEngineAdmin } from "./use-remote-engine-admin";
 import type { useSshAdmin } from "./use-ssh-admin";
 import type { useEngineSyncAdmin } from "./use-engine-sync-admin";
@@ -46,6 +47,7 @@ export function EngineSyncSection({
   } = sshAdmin;
   const {
     enginePluginHealth,
+    engineQueue,
     engineRestarting,
     engineRestartOutcome,
     engineSyncChecked,
@@ -437,6 +439,17 @@ export function EngineSyncSection({
                         {engineRestartOutcome.ok ? "✅ " : "❌ "}
                         {engineRestartOutcome.message}
                       </p>
+                    ) : null}
+                    {/* 1209:被队列拦住时列出队列里的单,勾选后带 abandonPromptIds 重发;钩子在重启开始时把结果与清单置空,重启中这张单已卸掉 */}
+                    {engineRestartOutcome &&
+                    !engineRestartOutcome.ok &&
+                    engineRestartOutcome.reason === "queue-busy" &&
+                    engineQueue &&
+                    engineQueue.length > 0 ? (
+                      <EngineQueueAbandonList
+                        jobs={engineQueue}
+                        onRestart={(promptIds) => void restartEngine(promptIds)}
+                      />
                     ) : null}
                     <DialogFooter>
                       <Button

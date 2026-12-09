@@ -9,10 +9,10 @@ export interface ProviderModelMetadata {
 }
 
 interface SyncProviderModelsDependencies {
-  updateProvider: (provider: IProvider) => void;
-  applyEndpointTypes: (updates: Record<string, string[]>) => void;
-  replaceProviderMetadata: (ownedModels: Set<string>, metadata: ProviderModelMetadata) => void;
+  commitCatalog: (models: string[], metadata: ProviderModelMetadata, replaceMetadata: boolean) => boolean;
 }
+
+const staleCatalog = { success: false, count: 0, error: "供应商配置已变更，已取消同步" } as const;
 
 export async function syncProviderModels(
   provider: IProvider | undefined,
@@ -149,21 +149,16 @@ export async function syncProviderModels(
       }
       const modelIds = Array.from(allModelIds);
       const removedModels = configuredModelIds.filter((model) => !allModelIds.has(model));
+      if (!dependencies.commitCatalog(modelIds, metadata, false)) return staleCatalog;
       if (removedModels.length > 0) {
         console.warn(`[APIConfig] 以下已配置模型不在供应商目录中,已随同步移除: ${removedModels.join(", ")}`);
       }
-      const endpointTypes = Object.fromEntries(
-        modelIds.filter((model) => metadata.modelEndpointTypes[model]).map((model) => [model, metadata.modelEndpointTypes[model]]),
-      );
-      if (Object.keys(endpointTypes).length > 0) dependencies.applyEndpointTypes(endpointTypes);
-      dependencies.updateProvider({ ...provider, model: modelIds });
       return { success: true, count: modelIds.length, removed: removedModels.length };
     }
 
     const modelIds = Array.from(allModelIds);
     if (modelIds.length === 0) return { success: false, count: 0, error: "未获取到任何模型" };
-    dependencies.replaceProviderMetadata(new Set([...(provider.model || []), ...modelIds]), metadata);
-    dependencies.updateProvider({ ...provider, model: modelIds });
+    if (!dependencies.commitCatalog(modelIds, metadata, true)) return staleCatalog;
     return { success: true, count: modelIds.length };
   } catch (error) {
     console.error("[APIConfig] Model sync failed:", error);

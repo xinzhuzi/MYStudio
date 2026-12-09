@@ -12,7 +12,7 @@
  *   - Text prompt for fine-grained control
  */
 
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, useId, useLayoutEffect } from "react";
 import {
   type Character,
   type CharacterVariation,
@@ -98,10 +98,28 @@ export function WardrobeModal({
   const [previewData, setPreviewData] = useState<{
     variationId: string;
     imageUrl: string;
+    deferred: boolean;
   } | null>(null);
   const clothingInputRef = useRef<HTMLInputElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const [zoomedImageUrl, setZoomedImageUrl] = useState<string | null>(null);
+  const generationRequestRef = useRef<symbol | null>(null);
+  const zoomTriggerPrefix = useId();
+  const zoomTriggerIdRef = useRef<string | null>(null);
+  const characterId = character?.id;
+
+  useLayoutEffect(() => {
+    setGeneratingVariationId(null);
+    setPreviewData(null);
+    setZoomedImageUrl(null);
+    zoomTriggerIdRef.current = null;
+    return () => { generationRequestRef.current = null; };
+  }, [activeProjectId, characterId, open]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) generationRequestRef.current = null;
+    onOpenChange(nextOpen);
+  };
 
   // Auto-focus name input when custom form opens (fix Radix Dialog focus trap issue)
   useEffect(() => {
@@ -198,60 +216,60 @@ export function WardrobeModal({
 
   // ---- Generate Variation Image ----
   const handleGenerateVariation = async (variation: CharacterVariation) => {
-    if (generateVariationExternally) {
-      setGeneratingVariationId(variation.id);
-      try {
-        const imageUrl = await generateVariationExternally(
-          character.id,
-          variation.id,
-          variation.visualPrompt,
-        );
-        updateVariation(character.id, variation.id, {
-          referenceImage: imageUrl,
-          generatedAt: Date.now(),
-        });
-        toast.success(`变体图片生成完成: ${variation.name}`);
-      } catch (error) {
-        toast.error(`生成失败: ${(error as Error).message}`);
-      } finally {
-        setGeneratingVariationId(null);
-      }
-      return;
-    }
-
-    const featureConfig = aiManager.featureConfig('character_generation');
-    if (!featureConfig) {
+    if (!open || generationRequestRef.current) return;
+    const featureConfig = generateVariationExternally ? undefined : aiManager.featureConfig('character_generation');
+    if (!generateVariationExternally && !featureConfig) {
       toast.error(aiManager.featureNotConfiguredMessage('character_generation'));
       return;
     }
 
     // Need base character image for face consistency
-    if (!characterBaseImage) {
+    if (!generateVariationExternally && !characterBaseImage) {
       toast.error("请先生成角色基础定妆照，以保持一致性");
       return;
     }
 
+    const request = Symbol();
+    generationRequestRef.current = request;
     setGeneratingVariationId(variation.id);
 
     try {
+      if (generateVariationExternally) {
+        const imageUrl = await generateVariationExternally(character.id, variation.id, variation.visualPrompt);
+        if (generationRequestRef.current !== request) return;
+        updateVariation(character.id, variation.id, {
+          referenceImage: imageUrl,
+          generatedAt: Date.now(),
+        });
+        toast.success(`变体图片生成完成: ${variation.name}`);
+        return;
+      }
+      if (!featureConfig) return;
       const imageUrl = await generateVariationImage({
         character,
         variation,
         featureConfig,
       });
 
-      // Show preview
+      if (generationRequestRef.current !== request) return;
+      // Do not replace the current preview before its trigger has regained focus.
       setPreviewData({
         variationId: variation.id,
         imageUrl,
+        deferred: zoomTriggerIdRef.current !== null,
       });
 
       toast.success("变体图片生成完成，请预览确认");
     } catch (error) {
-      const err = error as Error;
-      toast.error(`生成失败: ${err.message}`);
+      if (generationRequestRef.current === request) {
+        const err = error as Error;
+        toast.error(`生成失败: ${err.message}`);
+      }
     } finally {
-      setGeneratingVariationId(null);
+      if (generationRequestRef.current === request) {
+        generationRequestRef.current = null;
+        setGeneratingVariationId(null);
+      }
     }
   };
 
@@ -304,10 +322,10 @@ export function WardrobeModal({
   };
 
   // ======== Preview Dialog ========
-  if (previewData) {
+  if (previewData && !previewData.deferred && !zoomedImageUrl) {
     const variation = variations.find(v => v.id === previewData.variationId);
     return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="max-w-lg max-h-[80vh] p-0 gap-0 flex flex-col">
           <div className="px-6 pt-6 pb-3 shrink-0">
             <DialogHeader>
@@ -358,8 +376,20 @@ export function WardrobeModal({
 
   // ======== Main Dialog ========
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[80vh] p-0 gap-0 flex flex-col">
+    <Dialog open={open && !zoomedImageUrl} onOpenChange={handleOpenChange}>
+      {/* The shared lightbox owns focus while open; don't leave a Radix focus trap behind it. */}
+      {!zoomedImageUrl && <DialogContent
+        className="max-w-2xl max-h-[80vh] p-0 gap-0 flex flex-col"
+        onOpenAutoFocus={(event) => {
+          const triggerId = zoomTriggerIdRef.current;
+          zoomTriggerIdRef.current = null;
+          const trigger = triggerId ? document.getElementById(triggerId) : null;
+          if (trigger) {
+            event.preventDefault();
+            trigger.focus();
+          }
+        }}
+      >
         <div className="px-6 pt-6 pb-3 shrink-0">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -417,14 +447,18 @@ export function WardrobeModal({
                     )}
                   >
                     <div className="flex items-start gap-3 min-w-0">
-                      {/* Thumbnail — double-click to zoom */}
-                      <div
-                        className={cn(
-                          "w-14 h-14 rounded-md bg-muted flex items-center justify-center overflow-hidden flex-shrink-0",
-                          variation.referenceImage && "cursor-pointer ring-offset-background hover:ring-2 hover:ring-primary/40 hover:ring-offset-1 transition-shadow"
-                        )}
-                        onDoubleClick={() => variation.referenceImage && setZoomedImageUrl(variation.referenceImage)}
-                        title={variation.referenceImage ? "双击放大查看" : undefined}
+                      {/* Thumbnail */}
+                      <button
+                        type="button"
+                        id={`${zoomTriggerPrefix}-${variation.id}`}
+                        className="w-14 h-14 rounded-md bg-muted flex items-center justify-center overflow-hidden shrink-0 enabled:cursor-zoom-in enabled:hover:ring-2 enabled:hover:ring-primary/40 focus-visible:ring-2 focus-visible:ring-ring"
+                        disabled={!variation.referenceImage}
+                        onClick={(event) => {
+                          if (!variation.referenceImage) return;
+                          zoomTriggerIdRef.current = event.currentTarget.id;
+                          setZoomedImageUrl(variation.referenceImage);
+                        }}
+                        aria-label={`查看${variation.name}大图`}
                       >
                         {variation.referenceImage ? (
                           <img 
@@ -435,13 +469,15 @@ export function WardrobeModal({
                         ) : (
                           <ImageIcon className="w-6 h-6 text-muted-foreground" />
                         )}
-                      </div>
+                      </button>
 
                       {/* Info */}
                       <div className="flex-1 min-w-0 overflow-hidden">
                         <div className="flex items-center justify-between gap-1">
                           <h4 className="font-medium text-sm truncate flex-1 min-w-0">{variation.name}</h4>
                           <Button
+                            type="button"
+                            aria-label={`删除变体 ${variation.name}`}
                             size="icon"
                             variant="text"
                             className="h-6 w-6 text-destructive"
@@ -473,7 +509,7 @@ export function WardrobeModal({
                           className="mt-2 w-full h-7 text-xs"
                           onClick={() => handleGenerateVariation(variation)}
                           disabled={
-                            generatingVariationId !== null ||
+                            generatingVariationId !== null || previewData !== null ||
                             (!generateVariationExternally && !characterBaseImage)
                           }
                         >
@@ -568,21 +604,21 @@ export function WardrobeModal({
                   {newClothingRefs.map((img, idx) => (
                     <div
                       key={idx}
-                      className="relative w-20 h-20 rounded-lg border-2 border-primary/30 overflow-hidden group"
+                      className="flex w-20 h-20 flex-col rounded-lg border-2 border-primary/30 overflow-hidden group"
                     >
-                      <img
-                        src={img}
-                        alt={`服装参考 ${idx + 1}`}
-                        className="w-full h-full object-cover"
-                      />
-                      <ResolutionBadge src={img} className="left-1 right-auto top-1" />
-                      <button
-                        onClick={() => handleRemoveClothingRef(idx)}
-                        className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-background/80 hover:bg-background text-foreground border border-border/40 backdrop-blur-xs opacity-0 group-hover:opacity-100 transition-all"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                      <div className="absolute bottom-0 left-0 right-0 bg-background/85 backdrop-blur-xs text-[9px] text-foreground font-mono text-center py-0.5 border-t border-border/30">
+                      <div className="relative min-h-0 flex-1">
+                        <img src={img} alt={`服装参考 ${idx + 1}`} className="w-full h-full object-cover" />
+                        <ResolutionBadge src={img} className="bottom-1 left-1 top-auto" />
+                        <button
+                          type="button"
+                          aria-label={`移除服装参考 ${idx + 1}`}
+                          onClick={() => handleRemoveClothingRef(idx)}
+                          className="absolute top-1 right-1 p-0.5 rounded-full bg-panel-elevated/90 hover:bg-panel-elevated text-foreground border border-border/40 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring transition-opacity"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <div className="shrink-0 bg-panel-elevated/85 text-[9px] text-foreground font-mono text-center py-0.5 border-t border-border/30">
                         参考 {idx + 1}
                       </div>
                     </div>
@@ -591,6 +627,8 @@ export function WardrobeModal({
                   {/* Upload button */}
                   {newClothingRefs.length < MAX_CLOTHING_REFS && (
                     <button
+                      type="button"
+                      aria-label="上传服装参考图"
                       onClick={() => clothingInputRef.current?.click()}
                       className="w-20 h-20 rounded-lg border-2 border-dashed border-muted-foreground/30 flex flex-col items-center justify-center gap-1 hover:border-primary/50 hover:bg-muted/50 transition-colors"
                     >
@@ -658,17 +696,22 @@ export function WardrobeModal({
 
         <div className="px-6 pb-6 pt-3 border-t shrink-0">
           <DialogFooter>
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {previewData && (
+              <Button onClick={() => setPreviewData({ ...previewData, deferred: false })}>
+                查看生成结果
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => handleOpenChange(false)}>
               关闭
             </Button>
           </DialogFooter>
         </div>
-      </DialogContent>
+      </DialogContent>}
 
       {/* Fullscreen image preview */}
       <ImagePreviewModal
         imageUrl={zoomedImageUrl || ''}
-        isOpen={!!zoomedImageUrl}
+        isOpen={open && !!zoomedImageUrl}
         onClose={() => setZoomedImageUrl(null)}
       />
     </Dialog>

@@ -11,7 +11,7 @@ from .nodes.director_executor import OUT_DIR_ROOT, P3_NAME
 from pathlib import Path
 import json
 import os
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 import re
 import sys
 
@@ -584,8 +584,15 @@ def _media_url(pid: str, media_ref) -> str:
     rel = _media_rel(media_ref)
     if not rel or str((media_ref or {}).get("kind") or "image") != "image":
         return ""
+    # Decode the stored URI segments before encoding the HTTP query value.
+    try:
+        parts = [unquote(part, errors="strict") for part in rel.split("/")]
+    except UnicodeDecodeError:
+        return ""
+    if any("/" in part or "\\" in part or "\0" in part for part in parts):
+        return ""
     return (f"/my_daoyan/chapter_image?project={quote(pid, safe='')}"
-            f"&rel={quote(rel, safe='')}")
+            f"&rel={quote('/'.join(parts), safe='')}")
 
 
 def _video_url(pid: str, media_ref) -> str:

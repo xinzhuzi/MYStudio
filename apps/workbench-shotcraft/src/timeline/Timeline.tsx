@@ -3,9 +3,16 @@ import React, { useRef, useState } from "react";
 import { projectDuration, useChapterProject, useStore } from "../store";
 import { Ruler } from "./Ruler";
 import { ClipView } from "./ClipView";
-import { useT, useTx } from "../i18n";
+import { useLocale, useT, useTx } from "../i18n";
+import { ConfirmModal } from "../components/ConfirmModal";
+import type { ProjectData, TrackData } from "../types";
 
 const HEADER_W = 140;
+const TRACK_COPY = {
+  zh: { empty: "暂无轨道", add: "新建轨道", cancel: "取消", removeClips: (count: number) => `这条轨道上的 ${count} 个片段也会从时间轴移除。` },
+  en: { empty: "No tracks", add: "Add track", cancel: "Cancel", removeClips: (count: number) => `This also removes the track's ${count} ${count === 1 ? "clip" : "clips"} from the timeline.` },
+  ru: { empty: "Нет дорожек", add: "Добавить дорожку", cancel: "Отмена", removeClips: (count: number) => `Клипы на этой дорожке (${count}) также будут удалены с таймлайна.` },
+};
 
 /** 播放头竖线：唯一订阅 playhead 的时间轨组件——播放中每帧只动它 */
 const PlayheadLine: React.FC = () => {
@@ -21,7 +28,11 @@ const PlayheadLine: React.FC = () => {
 export const Timeline: React.FC = () => {
   const t = useT();
   const tx = useTx();
+  const copy = TRACK_COPY[useLocale((state) => state.locale)];
   const project = useChapterProject();
+  const [pendingDeletion, setPendingDeletion] = useState<{ project: ProjectData; track: TrackData } | null>(null);
+  const deleteTrack = pendingDeletion?.project === project ? pendingDeletion.track : null;
+  if (pendingDeletion && !deleteTrack) setPendingDeletion(null);
   const ppf = useStore((s) => s.pxPerFrame);
   const selectedClipId = useStore((s) => s.selectedClipId);
   const setZoom = useStore((s) => s.setZoom);
@@ -145,10 +156,14 @@ export const Timeline: React.FC = () => {
         >
           {t("tl.del")}
         </button>
-        <span className="tl-sep" />
-        <button className="btn" onClick={addTrack} title={t("tl.addTrack.title")}>
-          {t("tl.addTrack")}
-        </button>
+        {project.tracks.length > 0 && (
+          <>
+            <span className="tl-sep" />
+            <button type="button" className="btn" onClick={addTrack} title={t("tl.addTrack.title")}>
+              {t("tl.addTrack")}
+            </button>
+          </>
+        )}
         <span style={{ marginLeft: "auto" }} />
         <button className="btn" onClick={fit} title={t("tl.fit.title")}>
           {t("tl.fit")}
@@ -157,16 +172,26 @@ export const Timeline: React.FC = () => {
         <input
           type="range"
           min={0.3}
-          max={8}
+          max={10}
           step={0.1}
           value={ppf}
+          aria-label={t("tl.zoom")}
           onChange={(e) => setZoom(Number(e.target.value))}
           style={{ width: 120 }}
         />
       </div>
 
       <div className="tl-scroller" ref={scrollerRef}>
-        <div className="tl-content" style={{ width: contentW + HEADER_W }}>
+        {project.tracks.length === 0 ? (
+          <div className="tl-empty">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="6" rx="2" />
+              <rect x="3" y="14" width="18" height="6" rx="2" />
+            </svg>
+            <span>{copy.empty}</span>
+            <button type="button" className="btn primary" onClick={addTrack}>{copy.add}</button>
+          </div>
+        ) : <div className="tl-content" style={{ width: contentW + HEADER_W }}>
           <div className="tl-ruler-row">
             <div className="tl-corner" style={{ width: HEADER_W }} />
             <Ruler durationFrames={duration} contentW={contentW} />
@@ -195,21 +220,23 @@ export const Timeline: React.FC = () => {
                 </span>
                 <span className="track-actions">
                   <button
+                    type="button"
                     className="mini"
                     title={track.hidden ? t("tl.showTrack") : t("tl.hideTrack")}
+                    aria-label={track.hidden ? t("tl.showTrack") : t("tl.hideTrack")}
                     onClick={() => toggleTrackHidden(track.id)}
                   >
                     {track.hidden ? "🚫" : "👁"}
                   </button>
                   <button
+                    type="button"
                     className="mini"
                     title={t("tl.deleteTrack")}
+                    aria-label={t("tl.deleteTrack")}
                     onClick={() => {
-                      if (
-                        track.clips.length === 0 ||
-                        window.confirm(t("tl.deleteTrack.confirm", { name: tx(track.name), n: track.clips.length }))
-                      )
-                        removeTrack(track.id);
+                      if (useStore.getState().project !== project) return;
+                      if (track.clips.length === 0) removeTrack(track.id);
+                      else setPendingDeletion({ project, track });
                     }}
                   >
                     ✕
@@ -234,8 +261,23 @@ export const Timeline: React.FC = () => {
 
           {dropTop !== null && <div className="track-drop-line" style={{ top: dropTop - 1 }} />}
           <PlayheadLine />
-        </div>
+        </div>}
       </div>
+      {deleteTrack && (
+        <ConfirmModal
+          title={`${t("tl.deleteTrack")}: ${tx(deleteTrack.name)}`}
+          description={copy.removeClips(deleteTrack.clips.length)}
+          cancelText={copy.cancel}
+          confirmText={t("tl.deleteTrack")}
+          onCancel={() => setPendingDeletion(null)}
+          onConfirm={() => {
+            setPendingDeletion(null);
+            // The host can reload the project before React replaces this dialog.
+            const liveProject = useStore.getState().project;
+            if (liveProject === project && liveProject.tracks.includes(deleteTrack)) removeTrack(deleteTrack.id);
+          }}
+        />
+      )}
     </div>
   );
 };

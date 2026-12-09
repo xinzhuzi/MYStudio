@@ -8,7 +8,7 @@
  * Displays shots with character variation selection and generation controls
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { useScriptStore } from "@/stores/script/script-store";
 import { useCharacterLibraryStore, type Character } from "@/stores/library/character-library-store";
 import { aiManager } from "@/lib/ai/ai-manager";
@@ -50,7 +50,8 @@ export function ShotList({ projectId, shots, styleId }: ShotListProps) {
   const { characters, getCharacterById, getVariationById } = useCharacterLibraryStore();
 
   const [isGenerating, setIsGenerating] = useState(false);
-  const [generatingShotId, setGeneratingShotId] = useState<string | null>(null);
+  const [generatingShotIds, setGeneratingShotIds] = useState<Set<string>>(() => new Set());
+  const generationLocks = useRef({ batch: false, shots: new Set<string>() });
 
   // Get style tokens based on styleId (统一使用 visual-styles 风格库)
 // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -90,6 +91,8 @@ export function ShotList({ projectId, shots, styleId }: ShotListProps) {
 
   // Handle single shot image generation
   const handleGenerateImage = useCallback(async (shot: Shot) => {
+    const locks = generationLocks.current;
+    if (locks.batch || locks.shots.has(shot.id) || shot.imageStatus === 'generating') return;
     const imageConfig = aiManager.featureConfig('character_generation');
     if (!imageConfig) {
       toast.error(aiManager.featureNotConfiguredMessage('character_generation'));
@@ -102,10 +105,11 @@ export function ShotList({ projectId, shots, styleId }: ShotListProps) {
       toast.error(aiManager.featureNotConfiguredMessage('character_generation'));
       return;
     }
-    setGeneratingShotId(shot.id);
-    updateShot(projectId, shot.id, { imageStatus: 'generating', imageProgress: 0 });
+    locks.shots.add(shot.id);
+    setGeneratingShotIds(new Set(locks.shots));
 
     try {
+      updateShot(projectId, shot.id, { imageStatus: 'generating', imageProgress: 0 });
       const referenceImages = getCharacterReferenceImages(shot);
       
       const imageUrl = await generateShotImage(
@@ -136,12 +140,15 @@ export function ShotList({ projectId, shots, styleId }: ShotListProps) {
       });
       toast.error(`镜头 ${shot.index} 生成失败: ${err.message}`);
     } finally {
-      setGeneratingShotId(null);
+      locks.shots.delete(shot.id);
+      setGeneratingShotIds(new Set(locks.shots));
     }
   }, [projectId, updateShot, getCharacterReferenceImages, getStyleTokensLocal]);
 
   // Handle single shot video generation
   const handleGenerateVideo = useCallback(async (shot: Shot) => {
+    const locks = generationLocks.current;
+    if (locks.batch || locks.shots.has(shot.id) || shot.videoStatus === 'generating') return;
     if (!shot.imageUrl) {
       toast.error('请先生成图片');
       return;
@@ -159,10 +166,11 @@ export function ShotList({ projectId, shots, styleId }: ShotListProps) {
       toast.error(aiManager.featureNotConfiguredMessage('video_generation'));
       return;
     }
-    setGeneratingShotId(shot.id);
-    updateShot(projectId, shot.id, { videoStatus: 'generating', videoProgress: 0 });
+    locks.shots.add(shot.id);
+    setGeneratingShotIds(new Set(locks.shots));
 
     try {
+      updateShot(projectId, shot.id, { videoStatus: 'generating', videoProgress: 0 });
       const referenceImages = getCharacterReferenceImages(shot);
       
       const videoUrl = await generateShotVideo(
@@ -194,15 +202,20 @@ export function ShotList({ projectId, shots, styleId }: ShotListProps) {
       });
       toast.error(`镜头 ${shot.index} 视频生成失败: ${err.message}`);
     } finally {
-      setGeneratingShotId(null);
+      locks.shots.delete(shot.id);
+      setGeneratingShotIds(new Set(locks.shots));
     }
   }, [projectId, updateShot, getCharacterReferenceImages]);
 
   // Handle batch image generation
   const handleBatchGenerateImages = useCallback(async () => {
-    const pendingShots = shots.filter(s => s.imageStatus !== 'completed');
+    const locks = generationLocks.current;
+    if (locks.batch || locks.shots.size > 0) return;
+    const pendingShots = shots.filter(s => s.imageStatus !== 'completed' && s.imageStatus !== 'generating');
     if (pendingShots.length === 0) {
-      toast.info('所有镜头已生成图片');
+      toast.info(shots.length === 0 ? '没有可生成图片的分镜'
+        : shots.some(s => s.imageStatus === 'generating') ? '分镜图片正在生成，请稍候'
+        : '所有镜头已生成图片');
       return;
     }
 
@@ -218,56 +231,51 @@ export function ShotList({ projectId, shots, styleId }: ShotListProps) {
       toast.error(aiManager.featureNotConfiguredMessage('character_generation'));
       return;
     }
+    locks.batch = true;
     setIsGenerating(true);
 
     let completed = 0;
-    setBatchProgress(projectId, {
-      current: 0,
+    let failed = 0;
+    const inFlight = new Set<string>();
+    const updateProgress = () => setBatchProgress(projectId, {
+      current: completed + failed,
       total: pendingShots.length,
-      message: `正在生成 0/${pendingShots.length}`,
+      message: `正在生成 ${completed + failed}/${pendingShots.length}`,
     });
 
-    await batchGenerateShotImages(
-      pendingShots,
-      {
-        apiKey,
-        baseUrl,
-        model,
-        styleTokens: getStyleTokensLocal(),
-      },
-      (shotId, progress) => {
-        updateShot(projectId, shotId, { imageStatus: 'generating', imageProgress: progress });
-      },
-      (shotId, imageUrl) => {
-        completed++;
-        updateShot(projectId, shotId, {
-          imageStatus: 'completed',
-          imageProgress: 100,
-          imageUrl,
-        });
-        setBatchProgress(projectId, {
-          current: completed,
-          total: pendingShots.length,
-          message: `正在生成 ${completed}/${pendingShots.length}`,
-        });
-      },
-      (shotId, error) => {
-        completed++;
-        updateShot(projectId, shotId, {
-          imageStatus: 'failed',
-          imageError: error,
-        });
-        setBatchProgress(projectId, {
-          current: completed,
-          total: pendingShots.length,
-          message: `正在生成 ${completed}/${pendingShots.length}`,
-        });
-      }
-    );
-
-    setIsGenerating(false);
-    setBatchProgress(projectId, null);
-    toast.success(`批量生成完成: ${completed}/${pendingShots.length}`);
+    try {
+      updateProgress();
+      await batchGenerateShotImages(
+        pendingShots,
+        { apiKey, baseUrl, model, styleTokens: getStyleTokensLocal() },
+        (shotId, progress) => {
+          inFlight.add(shotId);
+          updateShot(projectId, shotId, { imageStatus: 'generating', imageProgress: progress });
+        },
+        (shotId, imageUrl) => {
+          inFlight.delete(shotId);
+          completed++;
+          updateShot(projectId, shotId, { imageStatus: 'completed', imageProgress: 100, imageUrl });
+          updateProgress();
+        },
+        (shotId, error) => {
+          inFlight.delete(shotId);
+          failed++;
+          updateShot(projectId, shotId, { imageStatus: 'failed', imageError: error });
+          updateProgress();
+        },
+      );
+      if (failed) toast.error(`批量生成结束：成功 ${completed}，失败 ${failed}`);
+      else toast.success(`批量生成完成: ${completed}/${pendingShots.length}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      for (const shotId of inFlight) updateShot(projectId, shotId, { imageStatus: 'failed', imageError: message });
+      toast.error(`批量生成失败：${message}`);
+    } finally {
+      locks.batch = false;
+      setIsGenerating(false);
+      setBatchProgress(projectId, null);
+    }
   }, [shots, projectId, updateShot, setBatchProgress, getStyleTokensLocal]);
 
   // Handle character variation change
@@ -302,7 +310,7 @@ export function ShotList({ projectId, shots, styleId }: ShotListProps) {
         <Button
           size="sm"
           onClick={handleBatchGenerateImages}
-          disabled={isGenerating}
+          disabled={isGenerating || generatingShotIds.size > 0}
         >
           {isGenerating ? (
             <>
@@ -329,7 +337,7 @@ export function ShotList({ projectId, shots, styleId }: ShotListProps) {
               onGenerateImage={() => handleGenerateImage(shot)}
               onGenerateVideo={() => handleGenerateVideo(shot)}
               onVariationChange={(charId, varId) => handleVariationChange(shot.id, charId, varId)}
-              isGenerating={generatingShotId === shot.id}
+              isGenerating={isGenerating || generatingShotIds.has(shot.id)}
               getCharacterById={getCharacterById}
             />
           ))}

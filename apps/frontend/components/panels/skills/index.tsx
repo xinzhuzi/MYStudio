@@ -377,8 +377,8 @@ export function SkillsView({
 
   return (
     <div className="skills-workspace flex h-full flex-col overflow-hidden bg-background">
-      <div className="h-16 shrink-0 border-b border-border bg-panel px-6 flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <div className="min-h-16 shrink-0 border-b border-border bg-panel px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           {onToggleSidebar && (
             <SidebarToggleButton
               sidebarCollapsed={sidebarCollapsed}
@@ -391,7 +391,7 @@ export function SkillsView({
           </h2>
           <Badge variant="outline">{files.length} 个 Markdown</Badge>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center rounded-md border border-border bg-background/60 p-1">
             <Button variant="ghost" size="sm" onClick={() => setIsCreateOpen(true)}>
               <Plus className="mr-2 h-4 w-4" />
@@ -547,7 +547,7 @@ export function SkillsView({
                           table: ({ children }) => <table className="w-full border-collapse text-left text-xs">{children}</table>,
                           th: ({ children }) => <th className="border px-2 py-1 font-semibold">{children}</th>,
                           td: ({ children }) => <td className="border px-2 py-1 align-top">{children}</td>,
-                          a: ({ children, href }) => <a className="text-primary underline" href={href}>{children}</a>,
+                          a: ({ children, href }) => <a className="text-primary underline" href={href} target="_blank" rel="noreferrer">{children}</a>,
                         }}
                       >
                         {draft}
@@ -574,7 +574,7 @@ export function SkillsView({
                 id="skill-category"
                 value={createCategory}
                 onChange={(event) => setCreateCategory(event.target.value as StudioSkillFileCategory)}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="h-10 w-full rounded-md border border-input bg-[hsl(var(--popover))] px-3 text-sm text-popover-foreground"
               >
                 {createCategoryOptions.map((option) => (
                   <option key={option.id} value={option.id}>{option.label}</option>

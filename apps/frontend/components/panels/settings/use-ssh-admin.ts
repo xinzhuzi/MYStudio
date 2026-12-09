@@ -264,11 +264,12 @@ export function useSshAdmin() {
     }
   };
 
-  // 测试连接(POST /comfy/ssh/test,仅测不存;后端契约=测当前连接,行内/表单
-  // 钮共用):回执四件——登录用户/服务器版本(SSHServer banner)/令牌读取结果
+  // 测试连接(POST /comfy/ssh/test,仅测不存;后端只测当前连接):
+  // 回执四件——登录用户/服务器版本(SSHServer banner)/令牌读取结果
   // (len 掩码,内容永不回显)/隧道探活。失败态带 reason(needs-runtime/
   // not-configured/disconnected)+message。
-  const testSshConnection = async () => {
+  const testSshConnection = async (presetId: string) => {
+    if (presetId !== activeSshPresetId || sshTesting || sshSwitching) return;
     setSshTesting(true);
     setSshTest({ status: "idle" });
     try {

@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
+import { requestConfirm } from "@/stores/app/confirm-dialog-store";
 import { usePreviewStore } from "@/stores/playback/preview-store";
 import { useDirectorStore } from "@/stores/director/director-store";
 import { useMediaPanelStore } from "@/stores/navigation/media-panel-store";
@@ -442,12 +443,13 @@ export function MediaView() {
 
   // Handle new folder creation
   const handleCreateFolder = () => {
-    if (!newFolderName.trim()) return;
+    const name = newFolderName.trim();
+    if (!name) return;
     const projectId = resourceSharing.shareMedia ? undefined : activeProject?.id;
-    addFolder(newFolderName.trim(), currentFolderId, projectId);
+    addFolder(name, currentFolderId, projectId);
     setNewFolderName("");
     setNewFolderDialogOpen(false);
-    toast.success(`文件夹「${newFolderName}」已创建`);
+    toast.success(`文件夹「${name}」已创建`);
   };
 
   // Handle rename
@@ -464,9 +466,21 @@ export function MediaView() {
   };
 
   // Handle folder delete
-  const handleDeleteFolder = (id: string) => {
+  const handleDeleteFolder = async (id: string) => {
+    const target = visibleFolders.find((folder) => folder.id === id);
+    if (!target || target.isSystem) return;
+    const projectId = useProjectStore.getState().activeProjectId;
+    if (!(await requestConfirm({
+      title: `删除文件夹「${target.name}」`,
+      description: "此文件夹及子文件夹将被移除。其中的媒体会移回媒体库根目录，文件本身不会删除。",
+      confirmText: "删除文件夹",
+      variant: "destructive",
+    }))) return;
+    if (useProjectStore.getState().activeProjectId !== projectId) return;
+    const current = useMediaStore.getState().folders.find((folder) => folder.id === id);
+    if (!current || current.isSystem || current.projectId !== target.projectId) return;
     deleteFolder(id);
-    toast.success("文件夹已删除");
+    toast.success(`文件夹「${current.name}」已删除`);
   };
 
   // Handle move to folder
@@ -556,6 +570,7 @@ export function MediaView() {
                 <Button
                   size="icon"
                   variant="ghost"
+                  aria-label="新建文件夹"
                   onClick={() => setNewFolderDialogOpen(true)}
                   className="h-8 w-8"
                 >
@@ -572,6 +587,7 @@ export function MediaView() {
                 <Button
                   size="icon"
                   variant="ghost"
+                  aria-label={viewMode === "grid" ? "切换到列表视图" : "切换到网格视图"}
                   onClick={() => setViewMode(viewMode === "grid" ? "list" : "grid")}
                   className="h-8 w-8"
                 >
@@ -590,7 +606,7 @@ export function MediaView() {
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="icon" variant="ghost" className="h-8 w-8">
+              <Button type="button" aria-label="媒体排序" size="icon" variant="ghost" className="h-8 w-8">
                 <ArrowDown01 className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -671,6 +687,7 @@ export function MediaView() {
             value={newFolderName}
             onChange={(e) => setNewFolderName(e.target.value)}
             placeholder="文件夹名称"
+            aria-label="文件夹名称"
             onKeyDown={(e) => e.key === 'Enter' && handleCreateFolder()}
             autoFocus
           />
@@ -678,7 +695,7 @@ export function MediaView() {
             <Button variant="outline" onClick={() => setNewFolderDialogOpen(false)}>
               取消
             </Button>
-            <Button onClick={handleCreateFolder}>创建</Button>
+            <Button onClick={handleCreateFolder} disabled={!newFolderName.trim()}>创建</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -693,6 +710,7 @@ export function MediaView() {
             value={renameTarget?.name || ''}
             onChange={(e) => setRenameTarget(prev => prev ? { ...prev, name: e.target.value } : null)}
             placeholder="新名称"
+            aria-label="新名称"
             onKeyDown={(e) => e.key === 'Enter' && handleRename()}
             autoFocus
           />
@@ -700,7 +718,7 @@ export function MediaView() {
             <Button variant="outline" onClick={() => setRenameDialogOpen(false)}>
               取消
             </Button>
-            <Button onClick={handleRename}>确定</Button>
+            <Button onClick={handleRename} disabled={!renameTarget?.name.trim()}>重命名</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

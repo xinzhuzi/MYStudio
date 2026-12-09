@@ -1208,6 +1208,47 @@ class EngineSyncRouteTests(unittest.TestCase):
                 self.assertEqual(body["error"]["code"], "restart-engine-invalid")
                 self.assertEqual(fake.restart_remote_engine.call_count, 0)
 
+    # ── 1209 上午:重启被队列拦住→列单→勾选→带清单重发(只读清单端点) ──
+
+    def test_engine_queue_route_gates_and_passes_through(self) -> None:
+        """GET /comfy/ssh/engine-queue:SSH 断开 503 ssh-disconnected、服务层零调用;
+        通路上服务层零参、回执原样回(只读,不触发重启);远端模块不可用 503 ssh-unavailable;
+        服务层抛 SSHServiceError 也回 503 ssh-disconnected(与相邻端点同一口径)。"""
+        fake = Mock()
+        fake.status.return_value = {"connected": False}
+        with patch("image_gen.server._ssh_service", return_value=fake):
+            body, status = self._comfy("GET", "/comfy/ssh/engine-queue", None)
+        self.assertEqual(status, HTTPStatus.SERVICE_UNAVAILABLE)
+        self.assertEqual(body["error"]["code"], "ssh-disconnected")
+        self.assertEqual(fake.list_remote_engine_queue.call_count, 0)
+
+        with patch("image_gen.server._ssh_service", return_value=None):
+            body, status = self._comfy("GET", "/comfy/ssh/engine-queue", None)
+        self.assertEqual(status, HTTPStatus.SERVICE_UNAVAILABLE)
+        self.assertEqual(body["error"]["code"], "ssh-unavailable")
+
+        reply = {"ok": True, "reason": "ok", "detail": "队列里有 1 个任务",
+                 "jobs": [{"promptId": "pid-a", "state": "running", "number": 3,
+                           "summary": "filename_prefix=x"}]}
+        fake = Mock()
+        fake.status.return_value = {"connected": True}
+        fake.list_remote_engine_queue.return_value = reply
+        with patch("image_gen.server._ssh_service", return_value=fake):
+            body, status = self._comfy("GET", "/comfy/ssh/engine-queue", None)
+        self.assertEqual(status, HTTPStatus.OK)
+        fake.list_remote_engine_queue.assert_called_once_with()
+        fake.restart_remote_engine.assert_not_called()
+        self.assertEqual(body, reply)
+
+        fake = Mock()
+        fake.status.return_value = {"connected": True}
+        fake.list_remote_engine_queue.side_effect = SSHServiceError("SSH session not active")
+        with patch("image_gen.server._ssh_service", return_value=fake):
+            body, status = self._comfy("GET", "/comfy/ssh/engine-queue", None)
+        self.assertEqual(status, HTTPStatus.SERVICE_UNAVAILABLE)
+        self.assertEqual(body["error"]["code"], "ssh-disconnected")
+        fake.restart_remote_engine.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -81,7 +81,16 @@ export function useVideoWorkflowPlugins() {
     let latest: VideoWorkflowActionReplyV1 | undefined;
     for (const pluginId of ordered) {
       const reply = await runAction(pluginId, "prepare");
-      if (!reply || !reply.success) break;
+      if (!reply?.success) {
+        return {
+          schemaVersion: 1,
+          checkedAt: Date.now(),
+          plugins: latest?.plugins ?? [],
+          ...reply,
+          success: false,
+          message: `${pluginId} 准备失败${reply?.message ? `：${reply.message}` : ""}`,
+        } satisfies VideoWorkflowActionReplyV1;
+      }
       latest = reply;
     }
     return latest;

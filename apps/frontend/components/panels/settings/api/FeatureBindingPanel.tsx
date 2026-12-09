@@ -471,10 +471,10 @@ export function FeatureBindingPanel() {
                                         disabled={!optionConfigured}
                                       />
                                       <span className="shrink-0">{getBrandIcon(brandId, 14)}</span>
-                                      <span className="text-xs font-mono text-foreground">
+                                      <span className="min-w-0 truncate text-xs font-mono text-foreground" title={option.model}>
                                         {getModelDisplayName(option.model)}
                                       </span>
-                                      <span className="text-[10px] text-muted-foreground ml-auto">
+                                      <span className="ml-auto min-w-0 max-w-[40%] truncate text-[10px] text-muted-foreground" title={option.name}>
                                         {option.name}
                                       </span>
                                     </label>

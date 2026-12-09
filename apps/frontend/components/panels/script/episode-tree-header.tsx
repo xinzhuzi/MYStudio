@@ -59,15 +59,15 @@ export function EpisodeTreeHeader({
       {activeTab === "structure" && (
         <>
           <div className="p-3 border-b">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-medium text-sm">{title}</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="break-words font-medium text-sm">{title}</h3>
                 {genre && <span className="text-xs text-muted-foreground">{genre}</span>}
               </div>
               <span className="text-xs text-muted-foreground">进度: {overallProgress}</span>
             </div>
           </div>
-          <div className="px-3 py-2 border-b flex items-center justify-between">
+          <div className="px-3 py-2 border-b flex min-w-0 flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               <Filter className="h-3 w-3 text-muted-foreground" />
               <div className="flex gap-1">
@@ -84,7 +84,7 @@ export function EpisodeTreeHeader({
                 ))}
               </div>
             </div>
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {onCalibrateScenes && (
                 <Button
                   size="sm"

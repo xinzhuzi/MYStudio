@@ -59,13 +59,14 @@ type SettingsTabsBarProps = {
 
 export function SettingsTabsBar({ isImageHostConfigured }: SettingsTabsBarProps) {
   return (
-    <div className="settings-tabs-bar border-b border-border px-6">
-      <TabsList className="h-12 bg-transparent p-0 gap-4">
+    <div className="settings-tabs-bar relative min-w-0 shrink-0 overflow-x-auto no-scrollbar border-b border-border">
+      <TabsList className="w-max bg-transparent px-6 py-1.5 gap-4">
         {SETTINGS_TABS.map((tab) => (
           <TabsTrigger
             key={tab.value}
             value={tab.value}
-            className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 h-12"
+            onFocus={(event) => event.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" })}
+            className="shrink-0 scroll-mx-1 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-4 h-12"
           >
             {renderSettingsTabIcon(tab.value)}
             {tab.label}

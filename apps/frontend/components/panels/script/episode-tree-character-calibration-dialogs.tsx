@@ -71,13 +71,13 @@ export function EpisodeTreeCharacterCalibrationDialogs({
   }, [removedCharacters]);
 
   const restoreAllAndConfirm = useCallback(() => {
-    const restored = filteredCharacters.map((item, index): ScriptCharacter => ({
+    const restored = filteredCharacters.map((item, index): ScriptCharacter => removedCharacters.get(item.name) ?? ({
       id: `char_restored_${Date.now()}_${index}`,
       name: item.name,
       tags: ["extra", "restored"],
     }));
     onConfirm?.([...keptCharacters, ...restored], []);
-  }, [filteredCharacters, keptCharacters, onConfirm]);
+  }, [filteredCharacters, keptCharacters, onConfirm, removedCharacters]);
 
   return (
     <>

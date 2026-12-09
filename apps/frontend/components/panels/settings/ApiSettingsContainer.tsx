@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AddProviderDialog, EditProviderDialog } from "./api";
 import { useStudioConfigStore } from "@/stores/app/studio-config-store";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
@@ -32,6 +32,19 @@ function getModelTestKey(providerId: string, model: string) {
   return `${providerId}:${model || "__empty__"}`;
 }
 
+interface ModelTestRow {
+  provider: IProvider;
+  model: string;
+  message: string | null;
+}
+
+function getMatchingProvider(providers: IProvider[], provider: IProvider, model: string) {
+  return providers.find((current) => current.id === provider.id
+    && current.platform === provider.platform && current.baseUrl === provider.baseUrl
+    && current.apiKey === provider.apiKey && current.apiProtocol === provider.apiProtocol
+    && current.model.includes(model));
+}
+
 export function ApiSettingsContainer() {
   const {
     providers,
@@ -46,9 +59,39 @@ export function ApiSettingsContainer() {
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<IProvider | null>(null);
-  const [testingProvider, setTestingProvider] = useState<string | null>(null);
-  const [modelTestMessages, setModelTestMessages] = useState<Record<string, string>>({});
+  const testRows = useRef(new Map<string, ModelTestRow>());
+  const [modelTests, setModelTests] = useState<ReadonlyMap<string, ModelTestRow>>(() => new Map());
   const [syncingProvider, setSyncingProvider] = useState<string | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    const rows = testRows.current;
+    const unsubscribe = useAPIConfigStore.subscribe((state, previous) => {
+      if (state.providers === previous.providers) return;
+      let changed = false;
+      for (const [key, row] of rows) {
+        if (getMatchingProvider(state.providers, row.provider, row.model)) continue;
+        rows.delete(key);
+        changed = true;
+      }
+      if (changed) setModelTests(new Map(rows));
+    });
+    return () => {
+      mounted.current = false;
+      unsubscribe();
+      rows.clear();
+    };
+  }, []);
+
+  const { testingModelKeys, modelTestMessages } = useMemo(() => {
+    const testingModelKeys = new Set<string>();
+    const modelTestMessages: Record<string, string> = {};
+    for (const [key, row] of modelTests) {
+      if (row.message === null) testingModelKeys.add(key);
+      else modelTestMessages[key] = row.message;
+    }
+    return { testingModelKeys, modelTestMessages };
+  }, [modelTests]);
 
   const visibleProviders = useMemo(
     () => providers.filter((provider) => (
@@ -67,11 +110,35 @@ export function ApiSettingsContainer() {
   const runProviderModelTest = async (
     provider: IProvider,
     model: string,
-    options: { showToast?: boolean } = {},
-  ): Promise<ModelTestResult | null> => {
-    const showToast = options.showToast ?? true;
+    automatic = false,
+  ) => {
     const type = inferModelTestType(model);
     const testKey = getModelTestKey(provider.id, model);
+    const rows = testRows.current;
+    const providers = useAPIConfigStore.getState().providers;
+    if (!mounted.current || !getMatchingProvider(providers, provider, model)) return;
+    const pending = rows.get(testKey);
+    if (pending?.message === null && getMatchingProvider([pending.provider], provider, model)) return;
+    const request: ModelTestRow = { provider, model, message: null };
+    const currentTestProvider = () => {
+      if (mounted.current && rows.get(testKey) === request) {
+        return getMatchingProvider(useAPIConfigStore.getState().providers, provider, model);
+      }
+    };
+    const finish = (result: ModelTestResult, current: IProvider) => {
+      rows.set(testKey, {
+        provider: current,
+        model,
+        message: result.message || result.error || (result.success ? "测试通过" : "测试失败"),
+      });
+      setModelTests(new Map(rows));
+      if (result.success) {
+        toast.success(result.message || (automatic ? "模型自动测试通过" : "模型测试通过"));
+        if (automatic && result.protocol === "openai-compatible") void syncModels(current, true);
+      } else {
+        toast.error(result.error || (automatic ? "模型自动测试失败" : "模型测试失败"));
+      }
+    };
     const operationId = createOperationId("model-test");
     const thinkingEnabled = resolveThinkingEnabled(model, getModelThinkingOverride(model));
     const imageTestSettings = {
@@ -99,9 +166,6 @@ export function ApiSettingsContainer() {
         type,
       },
     });
-    setTestingProvider(provider.id);
-    setModelTestMessages((previous) => ({ ...previous, [testKey]: "" }));
-
     if (!prepared.success) {
       void logEvent({
         level: "warn",
@@ -116,25 +180,19 @@ export function ApiSettingsContainer() {
           error: prepared.error,
         },
       });
-      setTestingProvider(null);
-      setModelTestMessages((previous) => ({ ...previous, [testKey]: prepared.error }));
-      if (showToast) toast.error(prepared.error);
-      return null;
+      finish({ success: false, error: prepared.error }, provider);
+      return;
     }
 
     if (!window.electronAPI?.testModel) {
-      setTestingProvider(null);
-      if (prepared.dryRun) {
-        setModelTestMessages((previous) => ({ ...previous, [testKey]: prepared.message }));
-        if (showToast) toast.success(prepared.message);
-        return { success: true, message: prepared.message };
-      }
-      const message = "模型测试接口仅在桌面应用中可用";
-      setModelTestMessages((previous) => ({ ...previous, [testKey]: message }));
-      if (showToast) toast.error(message);
-      return { success: false, error: message };
+      finish(prepared.dryRun
+        ? { success: true, message: prepared.message }
+        : { success: false, error: "模型测试接口仅在桌面应用中可用" }, provider);
+      return;
     }
 
+    rows.set(testKey, request);
+    setModelTests(new Map(rows));
     try {
       const result = await window.electronAPI.testModel({
         operationId,
@@ -151,24 +209,23 @@ export function ApiSettingsContainer() {
         thinkingEnabled,
         imageGenerationSettings: imageTestSettings,
       });
-      setModelTestMessages((previous) => ({
-        ...previous,
-        [testKey]: result.message || result.error || (result.success ? "测试通过" : "测试失败"),
-      }));
-      if (result.success) {
-        if (result.protocol) updateProvider({ ...provider, apiProtocol: result.protocol });
-        if (showToast) toast.success(result.message || "模型测试通过");
-      } else if (showToast) {
-        toast.error(result.error || "模型测试失败");
+      let current = currentTestProvider();
+      if (!current) return;
+      if (result.success && result.protocol && current.apiProtocol !== result.protocol) {
+        current = { ...current, apiProtocol: result.protocol };
+        updateProvider(current);
       }
-      return result;
+      finish(result, current);
     } catch (error) {
+      const current = currentTestProvider();
+      if (!current) return;
       const message = error instanceof Error ? error.message : "连接测试失败，请检查网络";
-      setModelTestMessages((previous) => ({ ...previous, [testKey]: message }));
-      if (showToast) toast.error(message);
-      return { success: false, error: message };
+      finish({ success: false, error: message }, current);
     } finally {
-      setTestingProvider(null);
+      if (rows.get(testKey) === request) {
+        rows.delete(testKey);
+        if (mounted.current) setModelTests(new Map(rows));
+      }
     }
   };
 
@@ -213,16 +270,7 @@ export function ApiSettingsContainer() {
       void discoverProviderModels(provider, emptyModelMessage);
       return;
     }
-    void runProviderModelTest(provider, firstModel, { showToast: false }).then((testResult) => {
-      if (!testResult?.success) {
-        toast.error(testResult?.error || "模型自动测试失败");
-        return;
-      }
-      toast.success(testResult.message || "模型自动测试通过");
-      if (testResult.protocol === "openai-compatible") {
-        void syncModels(provider, true);
-      }
-    });
+    void runProviderModelTest(provider, firstModel, true);
   };
 
   return (
@@ -231,7 +279,7 @@ export function ApiSettingsContainer() {
         providers={visibleProviders}
         configuredCount={configuredCount}
         syncingProviderId={syncingProvider}
-        testingProviderId={testingProvider}
+        testingModelKeys={testingModelKeys}
         modelTestMessages={modelTestMessages}
         onAdd={() => setAddDialogOpen(true)}
         onDelete={(provider) => {

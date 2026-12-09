@@ -9,6 +9,7 @@ import { formatStorageBytes, useStorageSettings } from "./useStorageSettings";
 
 export function StorageSettingsTab() {
   const storage = useStorageSettings();
+  const storageActionsDisabled = !storage.hasStorageManager || storage.busyAction !== null;
 
   return (
     <>
@@ -79,18 +80,38 @@ export function StorageSettingsTab() {
               <div className="flex items-center gap-2">
                 <Input
                   value={storage.storagePaths.basePath || "默认位置"}
+                  title={storage.storagePaths.basePath || "默认位置"}
                   placeholder="默认位置"
                   readOnly
-                  className="font-mono text-xs"
+                  containerClassName="min-w-0 flex-1"
+                  className="truncate font-mono text-xs"
                 />
-                <Button size="sm" onClick={storage.selectStoragePath} disabled={!storage.hasStorageManager}>选择</Button>
+                <Button size="sm" onClick={storage.selectStoragePath} disabled={storageActionsDisabled} aria-busy={storage.busyAction === "move"}>
+                  {storage.busyAction === "move" && <Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />}
+                  选择
+                </Button>
               </div>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={storage.exportData} disabled={!storage.hasStorageManager}>
-                  <Download className="h-3.5 w-3.5 mr-1" />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={storage.restoreDefaultStoragePath}
+                  disabled={storageActionsDisabled || !storage.canRestoreDefaultStoragePath}
+                  aria-busy={storage.busyAction === "restore"}
+                >
+                  {storage.busyAction === "restore" && <Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />}
+                  恢复默认路径
+                </Button>
+                <Button variant="outline" size="sm" onClick={storage.exportData} disabled={storageActionsDisabled} aria-busy={storage.busyAction === "export"}>
+                  {storage.busyAction === "export"
+                    ? <Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />
+                    : <Download aria-hidden="true" className="h-3.5 w-3.5" />}
                   导出
                 </Button>
-                <Button variant="outline" size="sm" onClick={storage.importData} disabled={!storage.hasStorageManager}>导入</Button>
+                <Button variant="outline" size="sm" onClick={storage.importData} disabled={storageActionsDisabled} aria-busy={storage.busyAction === "import"}>
+                  {storage.busyAction === "import" && <Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />}
+                  导入
+                </Button>
               </div>
             </div>
             <p className="text-xs text-muted-foreground">⚠️ 更改位置会复制并迁移 projects/、media/、assets/、skills/；python/ 和 TTS/ 是运行时下载目录，本次不会随数据操作迁移。</p>
@@ -108,10 +129,13 @@ export function StorageSettingsTab() {
                 variant="outline"
                 size="sm"
                 onClick={storage.linkData}
-                disabled={!storage.hasStorageManager}
+                disabled={storageActionsDisabled}
+                aria-busy={storage.busyAction === "link"}
                 className="w-full"
               >
-                <Folder className="h-3.5 w-3.5 mr-1" />
+                {storage.busyAction === "link"
+                  ? <Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />
+                  : <Folder aria-hidden="true" className="h-3.5 w-3.5" />}
                 指向已有数据目录
               </Button>
               <p className="text-xs text-muted-foreground">💡 选择包含 projects/、media/、assets/ 或 skills/ 的数据目录。Python runtime 与 TTS 模型下载目录不属于恢复数据，操作后重启应用。</p>

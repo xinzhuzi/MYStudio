@@ -82,7 +82,7 @@ export function SettingsPanel({
     onInitialTabConsumed?.();
   }, [normalizedInitialTab, onInitialTabConsumed]);
   return (
-    <div className="settings-workspace flex flex-col h-full bg-background overflow-hidden">
+    <div className="settings-workspace flex min-w-0 flex-col h-full bg-background overflow-hidden">
       <ApiSettingsMigration />
       {showHomeChrome ? (
         <div className="dashboard-topbar h-10 pr-8 pl-20 flex items-center justify-between shrink-0">
@@ -100,7 +100,7 @@ export function SettingsPanel({
           </div>
         </div>
       ) : null}
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as SettingsTabId)} className="flex-1 flex flex-col overflow-hidden">
+      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as SettingsTabId)} className="flex min-h-0 min-w-0 flex-1 flex-col">
         <SettingsTabsBar isImageHostConfigured={isImageHostConfigured()} />
 
         <TabsContent value="appearance" className="flex-1 overflow-hidden mt-0">

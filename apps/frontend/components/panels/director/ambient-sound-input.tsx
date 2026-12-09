@@ -28,6 +28,7 @@ export function AmbientSoundInput({
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setEditValue(value);
@@ -67,27 +68,35 @@ export function AmbientSoundInput({
             value={editValue}
             onChange={(e) => setEditValue(e.target.value)}
             onKeyDown={handleKeyDown}
-            onBlur={handleSave}
+            onBlur={(event) => {
+              if (!actionsRef.current?.contains(event.relatedTarget)) handleSave();
+            }}
             placeholder={placeholder}
             className="h-7 text-xs pl-7 pr-2"
           />
         </div>
-        <button
-          onClick={handleSave}
-          aria-label="保存环境音"
-          title="保存"
-          className="p-1 hover:bg-primary/10 rounded-md text-primary focus-visible:ring-2 focus-visible:ring-primary/60"
-        >
-          <Check className="h-3 w-3" />
-        </button>
-        <button
-          onClick={handleCancel}
-          aria-label="取消编辑"
-          title="取消"
-          className="p-1 hover:bg-destructive/10 rounded-md text-muted-foreground hover:text-destructive focus-visible:ring-2 focus-visible:ring-primary/60"
-        >
-          <X className="h-3 w-3" />
-        </button>
+        <div ref={actionsRef} className="flex items-center gap-1">
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={handleSave}
+            aria-label="保存环境音"
+            title="保存"
+            className="p-1 hover:bg-primary/10 rounded-md text-primary focus-visible:ring-2 focus-visible:ring-primary/60"
+          >
+            <Check className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={handleCancel}
+            aria-label="取消编辑"
+            title="取消"
+            className="p-1 hover:bg-destructive/10 rounded-md text-muted-foreground hover:text-destructive focus-visible:ring-2 focus-visible:ring-primary/60"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
       </div>
     );
   }

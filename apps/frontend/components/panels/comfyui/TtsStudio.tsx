@@ -16,6 +16,7 @@ import {
   startTtsRuntime,
 } from "@/lib/tts/client";
 import { aiManager } from "@/lib/ai/ai-manager";
+import { waitForAbortableDelay } from "@/lib/storyboard/image-task-transport";
 import { TTS_MODEL_GROUPS } from "@/lib/tts/model-catalog";
 import type { TtsModelDefinition } from "@/types/tts";
 import type { StudioAssetSummary } from "@/types/studio-assets";
@@ -23,7 +24,7 @@ import type { StudioAssetSummary } from "@/types/studio-assets";
 const VOICE_CLONE_MODELS: TtsModelDefinition[] =
   TTS_MODEL_GROUPS.find((g) => g.id === "voiceClone")?.models ?? [];
 
-const MAX_POLL_ATTEMPTS = 120; // 2 分钟超时
+const MAX_POLL_ATTEMPTS = 120; // 2 秒一拍，最多 4 分钟
 
 interface LocalAudioItem {
   id: string;
@@ -46,11 +47,13 @@ function saveLocalAudio(items: LocalAudioItem[]) {
 
 export function TtsStudio() {
   const [audioAssets, setAudioAssets] = useState<StudioAssetSummary[]>([]);
+  const [assetError, setAssetError] = useState<string | null>(null);
   const [localAudio, setLocalAudio] = useState<LocalAudioItem[]>(loadLocalAudio);
   const [selectedAssetId, setSelectedAssetId] = useState("");
   const [selectedSource, setSelectedSource] = useState<"voice" | "local" | "">("");
   const [text, setText] = useState("");
   const [referenceText, setReferenceText] = useState("");
+  const [loadedReferenceId, setLoadedReferenceId] = useState("");
   const [selectedModelName, setSelectedModelName] = useState(VOICE_CLONE_MODELS[0]?.modelName ?? "");
   const [generating, setGenerating] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -61,6 +64,7 @@ export function TtsStudio() {
   const [localExpanded, setLocalExpanded] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
+  const generationRef = useRef<AbortController | null>(null);
 
   // 检测后端状态
   useEffect(() => {
@@ -88,28 +92,47 @@ export function TtsStudio() {
   useEffect(() => {
     if (!voiceExpanded || audioAssets.length > 0) return;
     const studioAssets = getStudioAssetsBridge();
-    if (!studioAssets?.list) return;
+    if (!studioAssets?.list) {
+      setAssetError("无法读取音色库");
+      return;
+    }
+    let cancelled = false;
+    setAssetError(null);
     studioAssets.list({ type: "audio", limit: 1000 }).then((res) => {
-      setAudioAssets(res.items);
-    }).catch(() => {});
+      if (!cancelled) setAudioAssets(res.items);
+    }).catch((error: unknown) => {
+      if (!cancelled) setAssetError(error instanceof Error ? error.message : "无法读取音色库");
+    });
+    return () => { cancelled = true; };
   }, [voiceExpanded, audioAssets.length]);
 
   // 选中音频时严格读取数据库 description 字段作为参考文本
   useEffect(() => {
-    if (!selectedAssetId || selectedSource !== "voice") { setReferenceText(""); return; }
+    setReferenceText("");
+    setLoadedReferenceId("");
+    if (!selectedAssetId || selectedSource !== "voice") return;
     const studioAssets = getStudioAssetsBridge();
-    if (!studioAssets?.get) { setReferenceText(""); return; }
+    if (!studioAssets?.get) {
+      setLoadedReferenceId(selectedAssetId);
+      return;
+    }
     let cancelled = false;
     studioAssets.get(selectedAssetId).then((detail) => {
       if (cancelled) return;
       setReferenceText(detail?.description?.trim() || "");
-    }).catch(() => { if (!cancelled) setReferenceText(""); });
+    }).catch(() => {
+      if (!cancelled) setReferenceText("");
+    }).finally(() => {
+      if (!cancelled) setLoadedReferenceId(selectedAssetId);
+    });
     return () => { cancelled = true; };
   }, [selectedAssetId, selectedSource]);
 
   // 组件卸载时释放 blob URL
   useEffect(() => {
     return () => {
+      generationRef.current?.abort();
+      generationRef.current = null;
       if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
     };
   }, []);
@@ -122,6 +145,7 @@ export function TtsStudio() {
   const selectedModel = VOICE_CLONE_MODELS.find((m) => m.modelName === selectedModelName);
 
   const handleGenerate = useCallback(async () => {
+    if (generationRef.current || (selectedSource === "voice" && loadedReferenceId !== selectedAssetId)) return;
     if (!selectedAssetPath) {
       toast.error("请选择参考音频");
       return;
@@ -135,6 +159,11 @@ export function TtsStudio() {
       return;
     }
 
+    const controller = new AbortController();
+    const { signal } = controller;
+    generationRef.current = controller;
+    audioRef.current?.pause();
+    setPlaying(false);
     setGenerating(true);
     try {
       // 1. 创建临时 profile（referenceText 用于声音特征对齐，不会出现在合成音频中）
@@ -147,6 +176,7 @@ export function TtsStudio() {
         referenceAudioPath: selectedAssetPath,
         referenceText: referenceText.trim() || undefined,
       });
+      if (signal.aborted) return;
 
       // 2. 生成语音
       const generation = await aiManager.tts({
@@ -156,15 +186,18 @@ export function TtsStudio() {
         modelSize: selectedModel.modelSize,
         language: "zh",
       });
+      if (signal.aborted) return;
 
       // 3. 轮询状态（带超时，容忍推理期间后端阻塞）
       let status = generation;
       let attempts = 0;
       while (status.status === "generating" || status.status === "loading_model") {
         if (++attempts > MAX_POLL_ATTEMPTS) throw new Error("生成超时，请重试");
-        await new Promise((r) => setTimeout(r, 2000));
+        await waitForAbortableDelay(2000, signal);
+        if (signal.aborted) return;
         try {
           status = await getGenerationStatus(generation.id);
+          if (signal.aborted) return;
         } catch {
           // 推理期间后端可能阻塞，忽略请求失败继续等待
         }
@@ -175,7 +208,9 @@ export function TtsStudio() {
       }
 
       // 4. 获取音频
+      if (signal.aborted) return;
       const audioBuffer = await fetchGenerationAudio(generation.id);
+      if (signal.aborted) return;
       if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
       const blob = new Blob([audioBuffer], { type: "audio/wav" });
       const url = URL.createObjectURL(blob);
@@ -198,12 +233,14 @@ export function TtsStudio() {
 
       toast.success("语音生成完成");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "语音生成失败");
+      if (!signal.aborted) toast.error(err instanceof Error ? err.message : "语音生成失败");
     } finally {
-      setGenerating(false);
+      if (generationRef.current === controller) {
+        generationRef.current = null;
+        setGenerating(false);
+      }
     }
-// eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedAssetPath, text, selectedModel, localAudio]);
+  }, [selectedAssetPath, selectedAssetId, selectedSource, loadedReferenceId, text, referenceText, selectedModel, localAudio]);
 
   const handlePlay = () => {
     if (!audioRef.current || !audioUrl) return;
@@ -212,8 +249,12 @@ export function TtsStudio() {
       audioRef.current.currentTime = 0;
       setPlaying(false);
     } else {
-      audioRef.current.play();
-      setPlaying(true);
+      const audio = audioRef.current;
+      void audio.play().catch(() => {
+        if (audioRef.current !== audio) return;
+        setPlaying(false);
+        toast.error("无法播放生成的音频");
+      });
     }
   };
 
@@ -245,6 +286,7 @@ export function TtsStudio() {
             {/* 音色分组 */}
             <button
               type="button"
+              aria-expanded={voiceExpanded}
               onClick={() => setVoiceExpanded(!voiceExpanded)}
               className="w-full flex items-center gap-2 px-3 py-2 text-sm font-medium bg-muted/40 hover:bg-muted/60 rounded-lg"
             >
@@ -253,6 +295,7 @@ export function TtsStudio() {
             </button>
             {voiceExpanded && (
               <div className="max-h-60 overflow-y-auto border-t border-border [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+                {assetError && <p role="alert" className="px-4 py-2 text-xs text-destructive">{assetError}</p>}
                 {audioAssets.map((asset) => (
                   <button
                     key={asset.id}
@@ -338,7 +381,7 @@ export function TtsStudio() {
         {/* 生成按钮 */}
         <Button
           onClick={() => void handleGenerate()}
-          disabled={generating || !selectedAssetPath || !text.trim()}
+          disabled={generating || !selectedAssetPath || !text.trim() || (selectedSource === "voice" && loadedReferenceId !== selectedAssetId)}
           className="w-full"
         >
           {generating ? (
@@ -354,7 +397,7 @@ export function TtsStudio() {
         {/* 播放区域 */}
         {audioUrl && (
           <div className="flex items-center gap-3 rounded-lg border border-border p-4">
-            <Button size="icon" variant="outline" onClick={handlePlay}>
+            <Button type="button" size="icon" variant="outline" aria-label={playing ? "停止播放" : "播放音频"} onClick={handlePlay}>
               {playing ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
             </Button>
             <span className="text-sm text-muted-foreground">
@@ -363,6 +406,9 @@ export function TtsStudio() {
             <audio
               ref={audioRef}
               src={audioUrl}
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              onError={() => setPlaying(false)}
               onEnded={() => setPlaying(false)}
               className="hidden"
             />

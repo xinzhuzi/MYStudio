@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import {
+  ShotCandidateReviewDialog,
   ShotImageCompareDialog,
   ShotVideoCompareDialog,
   shotCompareAvailability,
@@ -37,6 +39,51 @@ function shot(overrides: Partial<StoryboardItem> = {}): StoryboardItem {
 function candidate(id: string, filePath: string, createdAt: number): VideoCandidate {
   return { id, trackId: "001-1", provider: "h3-comfyui", filePath, state: "ready", createdAt };
 }
+
+describe("ShotCandidateReviewDialog", () => {
+  it("blocks all dismissal paths and duplicate submissions while a review is pending", async () => {
+    let reject!: (error: Error) => void;
+    const onReviewVideo = vi.fn().mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }))
+      .mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    const props = {
+      projectId: "p",
+      storyboard: shot(),
+      candidate: { ...candidate("review-1", "project-file://p/v1.mp4", 1), state: "pending-review" as const },
+      onClose,
+      onReviewVideo,
+    };
+    const view = render(<ShotCandidateReviewDialog {...props} open />);
+    fireEvent.change(screen.getByRole("textbox", { name: "驳回原因" }), { target: { value: "构图偏离" } });
+    const submit = screen.getByRole<HTMLButtonElement>("button", { name: "驳回" });
+    act(() => {
+      submit.click();
+      submit.click();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "关闭对比" }));
+    fireEvent.click(screen.getByRole("dialog"));
+    fireEvent.keyDown(document, { key: "Escape" });
+    const dismissals = onClose.mock.calls.length;
+
+    view.rerender(<ShotCandidateReviewDialog {...props} open={false} />);
+    view.rerender(<ShotCandidateReviewDialog {...props} open />);
+    fireEvent.change(screen.getByRole("textbox", { name: "驳回原因" }), { target: { value: "校对构图" } });
+    const reopened = screen.getByRole<HTMLButtonElement>("button", { name: "驳回" });
+    const lockedOnReopen = reopened.disabled;
+    fireEvent.click(reopened);
+    const writes = onReviewVideo.mock.calls.length;
+
+    await act(async () => { reject(new Error("旧操作失败")); });
+    expect(dismissals).toBe(0);
+    expect(lockedOnReopen).toBe(true);
+    expect(writes).toBe(1);
+    expect(toast.error).not.toHaveBeenCalledWith("旧操作失败");
+    expect(reopened.disabled).toBe(false);
+    await act(async () => { fireEvent.click(reopened); });
+    expect(onReviewVideo).toHaveBeenLastCalledWith("sb-1", expect.objectContaining({ reasons: ["校对构图"] }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});
 
 describe("shotCompareAvailability", () => {
   it("图对=帧≥2;视频对=当前成片+历史候选", () => {

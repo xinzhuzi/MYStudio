@@ -1537,6 +1537,23 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self._send_json(svc.restart_remote_engine())
                 return
+            if method == "GET" and path == "/comfy/ssh/engine-queue":
+                # 只读(1209):列远端引擎队列里的单——结果弹窗被队列拦住时列出、
+                # 勾选后带 abandonPromptIds 重发。只发探针,不动引擎。
+                svc = _ssh_service()
+                if svc is None:
+                    self._send_error_json(HTTPStatus.SERVICE_UNAVAILABLE, "remote_ssh 模块不可用(paramiko 未装?)", "ssh-unavailable")
+                    return
+                if not svc.status().get("connected"):
+                    self._send_error_json(HTTPStatus.SERVICE_UNAVAILABLE, "SSH 未连接——需先连接 SSH 才能取引擎队列", "ssh-disconnected")
+                    return
+                from remote_ssh.service import SSHServiceError
+
+                try:
+                    self._send_json(svc.list_remote_engine_queue())
+                except SSHServiceError as exc:
+                    self._send_error_json(HTTPStatus.SERVICE_UNAVAILABLE, f"取引擎队列失败(SSH): {exc}", "ssh-disconnected")
+                return
 
             if method == "POST" and path in ("/comfy/ssh/launch-mystudio", "/comfy/ssh/shutdown-mystudio"):
                 svc = _ssh_service()

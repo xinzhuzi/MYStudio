@@ -2,7 +2,7 @@
 // Licensed under AGPL-3.0-or-later. See LICENSE for details.
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { AlertTriangle, Trash2, Copy, ShieldAlert, Lock, HardDrive, FileWarning, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { DeletionConfirmation, DeletionPlan, PlanItem, BackupImpact } from "@/types/artifacts";
@@ -38,9 +38,14 @@ export function ArtifactDeleteDialog({
 }: ArtifactDeleteDialogProps) {
   const [confirmedText, setConfirmedText] = useState("");
   const [isExecuting, setIsExecuting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const executing = useRef(false);
 
   useEffect(() => {
-    if (isOpen) setConfirmedText("");
+    if (isOpen) {
+      setConfirmedText("");
+      setErrorMessage(null);
+    }
   }, [isOpen, plan?.planId]);
 
   const isConfirmationValid = useMemo(() => {
@@ -60,7 +65,9 @@ export function ArtifactDeleteDialog({
   }, [plan, confirmedText]);
 
   const handleExecute = async () => {
-    if (!isConfirmationValid || !plan) return;
+    if (!isConfirmationValid || !plan || executing.current) return;
+    executing.current = true;
+    setErrorMessage(null);
     try {
       setIsExecuting(true);
       const confirmation: DeletionConfirmation = plan.confirmationRequired.type === "artifact-count"
@@ -70,25 +77,23 @@ export function ArtifactDeleteDialog({
           : { type: "chapter", chapterId: confirmedText };
       await onExecute(confirmation);
       onClose();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : String(error));
     } finally {
+      executing.current = false;
       setIsExecuting(false);
     }
   };
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
-
   // Loading state — dialog appears immediately with a spinner.
   if (loading && !plan) {
     return (
-      <Dialog open={true} onOpenChange={onClose}>
-        <DialogContent className={cn("max-w-lg w-full flex flex-col", className)}>
+      <Dialog open={true}>
+        <DialogContent
+          className={cn("max-w-lg flex flex-col [&>button:last-child]:hidden", className)}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+          onPointerDownOutside={(event) => event.preventDefault()}
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
@@ -107,9 +112,15 @@ export function ArtifactDeleteDialog({
   if (!plan) return null;
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className={cn("max-w-2xl w-full max-h-[85vh] flex flex-col", className)}>
-        <DialogHeader className="flex-shrink-0">
+    <Dialog open={isOpen} onOpenChange={(open) => {
+      if (!open && !executing.current) onClose();
+    }}>
+      <DialogContent
+        className={cn("max-w-2xl max-h-[85vh] flex flex-col gap-0 p-0", isExecuting && "[&>button:last-child]:hidden", className)}
+        onEscapeKeyDown={(event) => { if (loading || executing.current) event.preventDefault(); }}
+        onPointerDownOutside={(event) => { if (executing.current) event.preventDefault(); }}
+      >
+        <DialogHeader className="shrink-0 border-b border-border/60 px-6 pt-5 pb-4 pr-12">
           <DialogTitle className="flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-destructive" />
             确认删除 — {plan.scope === "chapter" ? "整章" : `${plan.deleteItems.length + plan.migrateItems.length} 项`}
@@ -120,7 +131,7 @@ export function ArtifactDeleteDialog({
         </DialogHeader>
 
         <ScrollArea className="flex-1 min-h-0">
-          <div className="space-y-3 py-3">
+          <div className="space-y-3 px-6 py-4">
             {/* Delete Group */}
             {plan.deleteItems.length > 0 && (
               <DeletionGroup title="将删除" items={plan.deleteItems} bytes={plan.byteTotals.deleteBytes} icon={<Trash2 className="w-4 h-4" />} color="red" />
@@ -150,15 +161,16 @@ export function ArtifactDeleteDialog({
             {plan.deleteItems.length === 0 && plan.migrateItems.length === 0 && plan.retainItems.length === 0 && plan.blockerItems.length === 0 && (
               <EmptyState />
             )}
+            {plan.confirmationRequired.type !== "artifact-count" && (
+              <ConfirmInput value={confirmedText} onChange={setConfirmedText} placeholder={plan.confirmationRequired.value ?? ""} label={getConfirmationLabel(plan.confirmationRequired)} />
+            )}
+            {errorMessage && <p role="alert" className="break-words text-sm text-destructive">删除失败：{errorMessage}</p>}
           </div>
         </ScrollArea>
 
-        <DialogFooter className="flex-shrink-0 pt-3 border-t">
-          {plan.confirmationRequired.type !== "artifact-count" && (
-            <ConfirmInput value={confirmedText} onChange={setConfirmedText} placeholder={plan.confirmationRequired.value ?? ""} label={getConfirmationLabel(plan.confirmationRequired)} />
-          )}
+        <DialogFooter className="shrink-0 border-t border-border/60 bg-card/40 px-6 py-4">
           <div className="flex gap-2 ml-auto">
-            <Button variant="outline" onClick={onClose}>取消</Button>
+            <Button variant="outline" disabled={isExecuting} onClick={onClose}>取消</Button>
             <Button variant="destructive" onClick={handleExecute} disabled={!isConfirmationValid || isExecuting}>
               {isExecuting ? "正在删除…" : plan.confirmationRequired.type === "artifact-count" && typeof plan.confirmationRequired.count === "number"
                 ? `确认删除（${plan.confirmationRequired.count} 项）`

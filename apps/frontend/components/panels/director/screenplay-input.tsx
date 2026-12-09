@@ -11,7 +11,7 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { useDirectorStore, useActiveDirectorProject } from "@/stores/director/director-store";
+import { useDirectorStore } from "@/stores/director/director-store";
 import { useAPIConfigStore } from "@/stores/ai/api-config-store";
 import { useCharacterLibraryStore, type Character } from "@/stores/library/character-library-store";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
@@ -44,11 +44,11 @@ import {
   type Resolution 
 } from "@/lib/storyboard/grid-calculator";
 import { uploadMultipleImages } from "@/lib/utils/image-upload";
-import { VISUAL_STYLE_PRESETS, getStyleTokens, type VisualStyleId } from "@/lib/constants/visual-styles";
+import { VISUAL_STYLE_PRESETS, getStyleTokens } from "@/lib/constants/visual-styles";
 import { StylePicker } from "@/components/features/visual-style/style-picker";
-import { normalizeHorizontalVerticalAspectRatio } from "@/lib/ai/image-size-presets";
 import { CharacterPickerPopover } from "./character-picker-popover";
 import { ScreenplayReferenceImages } from "./screenplay-reference-images";
+import { useDebouncedScreenplayDraft, useScreenplayDraftScope, type ScreenplayStyleId as StyleId } from "./screenplay-draft-sync";
 
 const EXAMPLE_PROMPTS = [
   "一只可爱的小猫在草地上玩耍，追逐蝴蝶",
@@ -56,8 +56,6 @@ const EXAMPLE_PROMPTS = [
   "小兔子和小熊在森林里冒险，发现神秘的宝藏",
   "一个小女孩在海边堆沙堡，海浪轻轻拍打",
 ];
-
-type StyleId = VisualStyleId | "random";
 
 // Dragged character info type
 interface DraggedCharacter {
@@ -80,45 +78,40 @@ interface ScreenplayInputProps {
   }) => void;
 }
 
-export function ScreenplayInput({ onGenerateStoryboard }: ScreenplayInputProps) {
-  const activeDirectorProject = useActiveDirectorProject();
+export function ScreenplayInput(props: ScreenplayInputProps) {
+  const activeProjectId = useProjectStore((state) => state.activeProjectId);
+  return <ProjectScreenplayInput key={activeProjectId} {...props} activeProjectId={activeProjectId} />;
+}
+
+function ProjectScreenplayInput({ onGenerateStoryboard, activeProjectId }: ScreenplayInputProps & { activeProjectId: string | null }) {
+  const activeDirectorProject = useDirectorStore((state) => activeProjectId ? state.projects[activeProjectId] : undefined);
   const savedConfig = activeDirectorProject?.storyboardConfig;
   const savedDraft = activeDirectorProject?.screenplayDraft;
   const lastHydratedProjectIdRef = useRef<string | null>(null);
-  const savedStyleId = savedConfig?.visualStyleId;
-  const initialStyleId: StyleId = VISUAL_STYLE_PRESETS.some((s) => s.id === savedStyleId)
-    ? (savedStyleId as StyleId)
-    : "";
-  const { resourceSharing, imageGenerationSettings } = useAppSettingsStore();
-  const initialAspectRatio = normalizeHorizontalVerticalAspectRatio(
-    savedConfig?.aspectRatio ?? imageGenerationSettings.defaultAspectRatio,
-  );
-  const initialResolution: Resolution = savedConfig?.resolution === '4K' || imageGenerationSettings.defaultResolution === '4K' ? '4K' : '2K';
+  const { resourceSharing } = useAppSettingsStore();
+  const {
+    sceneCount, setSceneCount, styleId, setStyleId, aspectRatio, setAspectRatio,
+    resolution, setResolution, images, setImages, isCurrentProject,
+  } = useScreenplayDraftScope(activeProjectId, savedConfig);
 
   const [prompt, setPrompt] = useState(savedDraft?.prompt || "");
-  const [images, setImages] = useState<File[]>([]);
   const imageUrls = useMemo(() => images.map(img => URL.createObjectURL(img)), [images]);
   useEffect(() => {
     return () => { imageUrls.forEach(url => URL.revokeObjectURL(url)); };
   }, [imageUrls]);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [sceneCount, setSceneCount] = useState<number>(savedConfig?.sceneCount || 4);
-  const [styleId, setStyleId] = useState<StyleId>(initialStyleId);
   const [selectedCharacters, setSelectedCharacters] = useState<DraggedCharacter[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isCharacterPopoverOpen, setIsCharacterPopoverOpen] = useState(false);
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>(initialAspectRatio);
-  const [resolution, setResolution] = useState<Resolution>(initialResolution);
   const dropZoneRef = useRef<HTMLDivElement>(null);
 
   // Validate scene count against resolution limit (strong constraint)
   const sceneValidation = validateSceneCount(sceneCount, resolution);
   const isSceneCountValid = sceneValidation.isValid;
 
-  const { startScreenplayGeneration, setScreenplayError, updateConfig, setScreenplayDraft } = useDirectorStore();
+  const { startScreenplayGeneration, setScreenplayError, updateConfig } = useDirectorStore();
   const { checkChatKeys, isFeatureConfigured, getApiKey } = useAPIConfigStore();
   const { characters } = useCharacterLibraryStore();
-  const { activeProjectId } = useProjectStore();
   const visibleCharacters = useMemo(() => {
     if (resourceSharing.shareCharacters) return characters;
     if (!activeProjectId) return [];
@@ -231,35 +224,17 @@ export function ScreenplayInput({ onGenerateStoryboard }: ScreenplayInputProps) 
     activeProjectId,
     savedDraft,
     resolveDraftCharacters,
+    setSceneCount,
+    setStyleId,
   ]);
 
   // Persist screenplay draft to store (debounced) to survive panel/module switching
-  useEffect(() => {
-    if (!activeProjectId || pendingDirectorData) return;
-
-    const savedCharacterIds = savedDraft?.selectedCharacterIds || [];
-    const sameCharacters =
-      selectedCharacterIds.length === savedCharacterIds.length &&
-      selectedCharacterIds.every((id, idx) => id === savedCharacterIds[idx]);
-    const samePrompt = prompt === (savedDraft?.prompt || "");
-    if (samePrompt && sameCharacters) return;
-
-    const timer = window.setTimeout(() => {
-      setScreenplayDraft({
-        prompt,
-        selectedCharacterIds,
-      });
-    }, 300);
-
-    return () => window.clearTimeout(timer);
-  }, [
-    activeProjectId,
-    pendingDirectorData,
-    prompt,
-    selectedCharacterIds,
-    savedDraft,
-    setScreenplayDraft,
-  ]);
+  useDebouncedScreenplayDraft({
+    projectId: activeProjectId,
+    isHydrated: lastHydratedProjectIdRef.current === activeProjectId,
+    hasPendingData: Boolean(pendingDirectorData),
+    prompt, selectedCharacterIds, savedDraft,
+  });
 
   // Get max scene options based on resolution
   const getMaxSceneOptions = () => {
@@ -396,6 +371,7 @@ export function ScreenplayInput({ onGenerateStoryboard }: ScreenplayInputProps) 
   };
 
   const handleSubmit = async () => {
+    if (!isCurrentProject()) return;
     if (!prompt.trim()) {
       toast.error("请输入剧本描述");
       return;
@@ -418,10 +394,12 @@ export function ScreenplayInput({ onGenerateStoryboard }: ScreenplayInputProps) 
           toast.info('正在上传角色参考图...');
           try {
             characterReferenceImages = await uploadMultipleImages(rawCharacterImages);
+            if (!isCurrentProject()) return;
             if (characterReferenceImages.length > 0) {
               toast.success(`成功上传 ${characterReferenceImages.length} 张角色参考图`);
             }
           } catch (uploadError) {
+            if (!isCurrentProject()) return;
             console.warn('[ScreenplayInput] Failed to upload character images:', uploadError);
             toast.warning('角色参考图上传失败，将不使用角色参考图');
           }
@@ -441,7 +419,7 @@ export function ScreenplayInput({ onGenerateStoryboard }: ScreenplayInputProps) 
           characterReferenceImages: characterReferenceImages.length > 0 ? characterReferenceImages : undefined,
         });
       } finally {
-        setIsSubmitting(false);
+        if (isCurrentProject()) setIsSubmitting(false);
       }
       return;
     }
@@ -476,6 +454,7 @@ export function ScreenplayInput({ onGenerateStoryboard }: ScreenplayInputProps) 
     try {
       // Initialize worker and generate screenplay
       const bridge = await aiManager.initWorker();
+      if (!isCurrentProject()) return;
       
       // Get API key and provider
       const chatApiKey = getApiKey('memefast');
@@ -491,18 +470,20 @@ export function ScreenplayInput({ onGenerateStoryboard }: ScreenplayInputProps) 
         baseUrl: typeof window !== 'undefined' ? window.location.origin : '',
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } as any);
+      if (!isCurrentProject()) return;
 
       // DirectorStore will be updated via onScreenplayGenerated callback
       useDirectorStore.getState().onScreenplayGenerated(screenplay);
       
       toast.success("剧本生成成功！");
     } catch (error) {
+      if (!isCurrentProject()) return;
       const err = error as Error;
       console.error("[ScreenplayInput] Generation failed:", err);
       setScreenplayError(err.message);
       toast.error(`剧本生成失败: ${err.message}`);
     } finally {
-      setIsSubmitting(false);
+      if (isCurrentProject()) setIsSubmitting(false);
     }
   };
 
@@ -776,12 +757,14 @@ export function ScreenplayInput({ onGenerateStoryboard }: ScreenplayInputProps) 
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="outline" size="icon" className="h-10 w-10">
-                <Settings className="h-4 w-4" />
-              </Button>
+              <span className="cursor-not-allowed">
+                <Button variant="outline" size="icon" className="h-10 w-10" disabled aria-label="AI 设置（暂未开放）">
+                  <Settings className="h-4 w-4" />
+                </Button>
+              </span>
             </TooltipTrigger>
             <TooltipContent>
-              <p>AI 设置（即将推出）</p>
+              <p>AI 设置（敬请期待）</p>
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>

@@ -66,7 +66,7 @@ export function ShotGridDetailPanel({
   const videoUrl = shot.videoUrl || shot.interval?.videoUrl;
 
   return (
-    <div className="w-[380px] bg-panel flex flex-col h-full animate-in slide-in-from-right-5">
+    <div className="h-full min-h-0 min-w-0 w-[380px] max-w-full bg-card flex flex-col animate-in slide-in-from-right-5">
       <div className="h-14 px-4 border-b border-border flex items-center justify-between bg-card shrink-0">
         <div className="flex items-center gap-2">
           <span className="w-7 h-7 bg-primary/30 text-primary rounded flex items-center justify-center font-bold font-mono text-xs">
@@ -80,6 +80,8 @@ export function ShotGridDetailPanel({
 
         <div className="flex items-center gap-0.5">
           <Button
+            type="button"
+            aria-label="上一个镜头"
             variant="ghost"
             size="icon"
             className="h-7 w-7"
@@ -89,6 +91,8 @@ export function ShotGridDetailPanel({
             <ChevronLeft className="w-4 h-4" />
           </Button>
           <Button
+            type="button"
+            aria-label="下一个镜头"
             variant="ghost"
             size="icon"
             className="h-7 w-7"
@@ -98,6 +102,8 @@ export function ShotGridDetailPanel({
             <ChevronRight className="w-4 h-4" />
           </Button>
           <Button
+            type="button"
+            aria-label="关闭镜头详情"
             variant="ghost"
             size="icon"
             className="h-7 w-7 hover:text-destructive"
@@ -108,7 +114,7 @@ export function ShotGridDetailPanel({
         </div>
       </div>
 
-      <ScrollArea className="flex-1 p-4">
+      <ScrollArea className="min-h-0 flex-1 p-4">
         <div className="space-y-5">
           {scene && (
             <div className="bg-card p-4 rounded-lg border border-border space-y-3">
@@ -154,7 +160,7 @@ export function ShotGridDetailPanel({
                             onVariationChange(shot.id, character.id, value)
                           }
                         >
-                          <SelectTrigger className="h-6 w-24 text-[10px] bg-black border-border">
+                          <SelectTrigger aria-label={`${character.name}的造型`} className="h-6 w-24 text-[10px] bg-panel-elevated border-border/60">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -220,7 +226,7 @@ export function ShotGridDetailPanel({
                     </button>
                   </div>
                 </div>
-                <div className="aspect-video bg-black rounded border border-border overflow-hidden relative">
+                <div className="aspect-video bg-muted/40 rounded-md border border-dashed border-border/70 overflow-hidden relative">
                   {startImageUrl ? (
                     <>
                       <img src={startImageUrl} alt="镜头首帧" className="w-full h-full object-cover" />
@@ -232,7 +238,7 @@ export function ShotGridDetailPanel({
                     </div>
                   )}
                   {processingType === "start" && (
-                    <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+                    <div className="absolute inset-0 bg-panel-elevated/90 flex items-center justify-center">
                       <Loader2 className="w-5 h-5 text-primary animate-spin" />
                     </div>
                   )}
@@ -262,7 +268,7 @@ export function ShotGridDetailPanel({
                     </button>
                   </div>
                 </div>
-                <div className="aspect-video bg-black rounded border border-border overflow-hidden relative">
+                <div className="aspect-video bg-muted/40 rounded-md border border-dashed border-border/70 overflow-hidden relative">
                   {endKeyframe?.imageUrl ? (
                     <>
                       <img src={endKeyframe.imageUrl} alt="镜头结束帧" className="w-full h-full object-cover" />
@@ -270,11 +276,11 @@ export function ShotGridDetailPanel({
                     </>
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <span className="text-[9px] text-foreground">可选</span>
+                      <span className="text-[9px] text-muted-foreground">可选</span>
                     </div>
                   )}
                   {processingType === "end" && (
-                    <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+                    <div className="absolute inset-0 bg-panel-elevated/90 flex items-center justify-center">
                       <Loader2 className="w-5 h-5 text-primary animate-spin" />
                     </div>
                   )}
@@ -296,10 +302,10 @@ export function ShotGridDetailPanel({
               <video
                 src={videoUrl}
                 controls
-                className="w-full aspect-video bg-black rounded border border-border"
+                className="w-full aspect-video bg-panel-elevated/70 rounded-md border border-border/60"
               />
             ) : (
-              <div className="w-full aspect-video bg-muted/60/50 rounded border border-dashed border-border flex items-center justify-center">
+              <div className="w-full aspect-video bg-muted/40 rounded-md border border-dashed border-border/70 flex items-center justify-center">
                 <span className="text-xs text-muted-foreground font-mono">预览区域</span>
               </div>
             )}

@@ -87,8 +87,10 @@ export function DirectorContextTree({
           return (
             <div key={episode.id} className="space-y-0.5">
               <button
+                type="button"
+                aria-expanded={expandedEpisodes.has(episode.id)}
                 onClick={() => onToggleEpisode(episode.id)}
-                className="w-full flex items-center gap-1 px-2 py-1.5 rounded-md hover:bg-muted text-left"
+                className="w-full min-w-0 flex items-center gap-1 px-2 py-1.5 rounded-md hover:bg-muted text-left"
               >
                 {expandedEpisodes.has(episode.id) ? (
                   <ChevronDown className="h-3 w-3" />
@@ -119,9 +121,11 @@ export function DirectorContextTree({
                       <div key={scene.id} className="space-y-0.5">
                         <div className="flex items-center group">
                           <button
+                            type="button"
+                            aria-expanded={sceneShots.length > 0 ? expandedScenes.has(scene.id) : undefined}
                             onClick={() => onToggleScene(scene.id)}
                             className={cn(
-                              "flex-1 flex items-center gap-1 px-2 py-1 rounded-md hover:bg-muted text-left",
+                              "min-w-0 flex-1 flex items-center gap-1 px-2 py-1 rounded-md hover:bg-muted text-left",
                               isSceneSelected &&
                                 "bg-primary/10 ring-1 ring-primary/30",
                             )}
@@ -145,9 +149,11 @@ export function DirectorContextTree({
                             </span>
                           </button>
                           <Button
+                            type="button"
+                            aria-label="添加场景全部分镜"
                             variant="ghost"
                             size="sm"
-                            className="h-6 w-6 p-0 shrink-0 opacity-0 group-hover:opacity-100"
+                            className="h-6 w-6 p-0 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
                             onClick={(event) => {
                               event.stopPropagation();
                               onAddScene(scene);
@@ -157,9 +163,11 @@ export function DirectorContextTree({
                             <Plus className="h-3 w-3 text-success" />
                           </Button>
                           <Button
+                            type="button"
+                            aria-label="发送场景到 AI 导演"
                             variant="ghost"
                             size="sm"
-                            className="h-6 w-6 p-0 shrink-0 opacity-0 group-hover:opacity-100"
+                            className="h-6 w-6 p-0 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
                             onClick={(event) => {
                               event.stopPropagation();
                               onSendScene(scene);
@@ -183,10 +191,11 @@ export function DirectorContextTree({
                                     className="flex items-center group"
                                   >
                                     <button
+                                      type="button"
                                       onClick={() => onSendShot(shot, scene)}
                                       onDoubleClick={() => onAddShot(shot, scene)}
                                       className={cn(
-                                        "flex-1 flex items-center gap-2 px-2 py-1 rounded-md hover:bg-muted text-left",
+                                        "min-w-0 flex-1 flex items-center gap-2 px-2 py-1 rounded-md hover:bg-muted text-left",
                                         isShotSelected &&
                                           "bg-primary/10 ring-1 ring-primary/30",
                                       )}
@@ -204,9 +213,11 @@ export function DirectorContextTree({
                                       />
                                     </button>
                                     <Button
+                                      type="button"
+                                      aria-label="添加当前分镜"
                                       variant="ghost"
                                       size="sm"
-                                      className="h-6 w-6 p-0 shrink-0 opacity-0 group-hover:opacity-100"
+                                      className="h-6 w-6 p-0 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
                                       onClick={(event) => {
                                         event.stopPropagation();
                                         onAddShot(shot, scene);

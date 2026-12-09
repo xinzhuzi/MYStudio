@@ -11,7 +11,7 @@ import {
   Unplug,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import type { TtsModelRow } from "@/types/tts";
 import { formatSizeMb } from "./local-tts-formatters";
@@ -42,6 +42,7 @@ export function LocalTtsModelDetailsDialog({
   selectedState,
   selectedProgress,
   runtimeRunning,
+  busy = false,
   onOpenChange,
   onCancel,
   onDownload,
@@ -52,6 +53,7 @@ export function LocalTtsModelDetailsDialog({
   selectedState: LocalTtsModelState;
   selectedProgress?: ModelProgressEvent;
   runtimeRunning: boolean;
+  busy?: boolean;
   onOpenChange: (open: boolean) => void;
   onCancel: (row: TtsModelRow) => void;
   onDownload: (row: TtsModelRow) => void;
@@ -60,27 +62,27 @@ export function LocalTtsModelDetailsDialog({
 }) {
   return (
     <Dialog open={!!selectedModel} onOpenChange={onOpenChange}>
-      <DialogContent className="tts-glass-dialog max-w-2xl border-white/[0.08] bg-background/80 backdrop-blur-2xl shadow-2xl shadow-black/[0.2]">
+      <DialogContent className="tts-glass-dialog flex max-h-[85dvh] max-w-2xl flex-col gap-0 border-border/60 bg-[hsl(var(--popover))] p-0">
         {selectedModel && (
           <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
+            <DialogHeader className="shrink-0 border-b border-border/60 px-4 pb-4 pt-5 pr-12 sm:pl-6">
+              <DialogTitle className="flex min-w-0 items-center gap-2 text-left [&>svg]:shrink-0">
                 <ModelStateIcon state={selectedState} />
-                {selectedModel.displayName}
+                <span className="min-w-0 break-words">{selectedModel.displayName}</span>
               </DialogTitle>
             </DialogHeader>
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+            <section tabIndex={0} aria-label="模型信息" className="min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-thin px-4 py-4 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6">
+              <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                <div className="min-w-0 rounded-lg border border-border/60 bg-muted/30 p-3">
                   <div className="text-xs text-muted-foreground">HuggingFace Repo</div>
-                  <div className="mt-1 flex items-center gap-2 truncate font-mono text-xs">
-                    {selectedModel.hfRepoId}
-                    <a href={`https://huggingface.co/${selectedModel.hfRepoId}`} target="_blank" rel="noreferrer">
+                  <div className="mt-1 flex min-w-0 items-center gap-2 font-mono text-xs">
+                    <span className="min-w-0 truncate" title={selectedModel.hfRepoId}>{selectedModel.hfRepoId}</span>
+                    <a className="shrink-0" aria-label="在 Hugging Face 查看模型" href={`https://huggingface.co/${selectedModel.hfRepoId}`} target="_blank" rel="noreferrer">
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+                <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
                   <div className="text-xs text-muted-foreground">磁盘大小</div>
                   <div className="mt-1 flex items-center gap-2 text-sm">
                     <HardDrive className="h-4 w-4 text-muted-foreground" />
@@ -88,8 +90,8 @@ export function LocalTtsModelDetailsDialog({
                   </div>
                 </div>
               </div>
-              <p className="text-sm text-muted-foreground">{selectedModel.description}</p>
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
+              <DialogDescription className="break-words">{selectedModel.description}</DialogDescription>
+              <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
                 <div className="text-xs text-muted-foreground">模型位置</div>
                 <div className="mt-1 break-all font-mono text-xs text-foreground">
                   {selectedModel.modelRepoPath || selectedModel.modelCacheDir || (selectedState === "missing" ? "未下载，未找到本地路径" : "启动后扫描")}
@@ -98,7 +100,7 @@ export function LocalTtsModelDetailsDialog({
                   <div className="mt-2 break-all text-xs text-muted-foreground">缓存目录：{selectedModel.modelCacheDir}</div>
                 )}
               </div>
-              <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 text-xs text-muted-foreground">
+              <div className="rounded-lg border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
                 License 以 HuggingFace 模型页为准；MYStudio 仅管理本地缓存和运行入口。
               </div>
               {selectedProgress && (
@@ -110,42 +112,42 @@ export function LocalTtsModelDetailsDialog({
                   </div>
                 </div>
               )}
-              <div className="flex flex-wrap justify-end gap-2">
-                {selectedState === "downloading" ? (
-                  <Button variant="outline" onClick={() => onCancel(selectedModel)}>
-                    <Square className="mr-2 h-4 w-4" />
-                    取消
+            </section>
+            <DialogFooter className="shrink-0 flex-row flex-wrap justify-end gap-2 border-t border-border/60 bg-card/40 px-4 py-4 sm:space-x-0 sm:px-6">
+              {selectedState === "downloading" ? (
+                <Button type="button" variant="outline" disabled={busy} aria-busy={busy} onClick={() => onCancel(selectedModel)}>
+                  <Square className="mr-2 h-4 w-4" />
+                  {busy ? "正在取消…" : "取消"}
+                </Button>
+              ) : selectedState === "missing" || selectedState === "failed" ? (
+                runtimeRunning ? (
+                  <Button disabled={busy} onClick={() => onDownload(selectedModel)}>
+                    <Download className="mr-2 h-4 w-4" />
+                    {selectedState === "failed" ? "重试下载" : "下载"}
                   </Button>
-                ) : selectedState === "missing" || selectedState === "failed" ? (
-                  runtimeRunning ? (
-                    <Button onClick={() => onDownload(selectedModel)}>
-                      <Download className="mr-2 h-4 w-4" />
-                      {selectedState === "failed" ? "重试下载" : "下载"}
-                    </Button>
-                  ) : (
-                    <div className="flex h-9 items-center px-2">
-                      <PendingScanLabel />
-                    </div>
-                  )
                 ) : (
                   <div className="flex h-9 items-center px-2">
-                    <ModelStateLabel state={selectedState} />
+                    <PendingScanLabel />
                   </div>
-                )}
-                {selectedState === "loaded" && (
-                  <Button variant="outline" onClick={() => onUnload(selectedModel)}>
-                    <Unplug className="mr-2 h-4 w-4" />
-                    卸载
-                  </Button>
-                )}
-                {(selectedState === "downloaded" || selectedState === "loaded") && (
-                  <Button variant="destructive" onClick={() => onDelete(selectedModel)}>
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    删除
-                  </Button>
-                )}
-              </div>
-            </div>
+                )
+              ) : (
+                <div className="flex h-9 items-center px-2">
+                  <ModelStateLabel state={selectedState} />
+                </div>
+              )}
+              {selectedState === "loaded" && (
+                <Button type="button" variant="outline" disabled={busy} aria-busy={busy} onClick={() => onUnload(selectedModel)}>
+                  <Unplug className="mr-2 h-4 w-4" />
+                  {busy ? "正在卸载…" : "卸载"}
+                </Button>
+              )}
+              {(selectedState === "downloaded" || selectedState === "loaded") && (
+                <Button variant="destructive" disabled={busy} onClick={() => onDelete(selectedModel)}>
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  删除
+                </Button>
+              )}
+            </DialogFooter>
           </>
         )}
       </DialogContent>

@@ -75,6 +75,7 @@ export function CharacterSelector({
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <button
+          type="button"
           disabled={disabled}
           className="flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-muted-foreground/30 hover:border-primary/50 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
         >
@@ -86,7 +87,7 @@ export function CharacterSelector({
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-64 p-2" align="start">
+      <PopoverContent className="w-64 max-w-[calc(100vw-2rem)] p-2" align="start" collisionPadding={16}>
         <p className="text-sm font-medium mb-2">选择角色</p>
         {visibleCharacters.length === 0 ? (
           <p className="text-xs text-muted-foreground text-center py-4">
@@ -106,6 +107,9 @@ export function CharacterSelector({
               return (
                 <div key={char.id} className="space-y-0.5">
                   <button
+                    type="button"
+                    aria-label={char.name}
+                    aria-pressed={isSelected}
                     onClick={() => toggleCharacter(char.id)}
                     className="w-full flex items-center gap-2 p-1.5 rounded-md hover:bg-muted text-left"
                   >
@@ -129,6 +133,8 @@ export function CharacterSelector({
                     <div className="ml-8 mr-1 mb-1 space-y-0.5">
                       {/* 基础定妆照 */}
                       <button
+                        type="button"
+                        aria-pressed={!selectedVarId}
                         onClick={(e) => { e.stopPropagation(); onChangeVariation(char.id, undefined); }}
                         className={cn(
                           "w-full flex items-center gap-1.5 p-1 rounded-md text-left hover:bg-muted/80 transition-colors",
@@ -148,6 +154,8 @@ export function CharacterSelector({
                       {/* 变体列表 */}
                       {availableVariations.map((v) => (
                         <button
+                          type="button"
+                          aria-pressed={selectedVarId === v.id}
                           key={v.id}
                           onClick={(e) => { e.stopPropagation(); onChangeVariation(char.id, v.id); }}
                           className={cn(

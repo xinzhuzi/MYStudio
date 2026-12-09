@@ -29,16 +29,26 @@ type GenerationConfigWithReferenceImages = GenerationConfig & {
 
 async function prepareGenerationConfigForTransfer(
   config: GenerationConfig,
+  assertCurrent?: () => void,
 ): Promise<GenerationConfig> {
   const referenceImages = (config as GenerationConfigWithReferenceImages).characterReferenceImages;
+  if (assertCurrent && referenceImages?.length) {
+    const prepared: string[] = [];
+    for (const source of referenceImages) {
+      assertCurrent();
+      prepared.push(await prepareReferenceImageForTransfer(source));
+    }
+    return { ...config, characterReferenceImages: prepared } as GenerationConfigWithReferenceImages;
+  }
   const prepared = await prepareReferenceImagesForTransfer(referenceImages);
   if (!prepared) return config;
   return { ...config, characterReferenceImages: prepared } as GenerationConfigWithReferenceImages;
 }
 
-async function prepareScreenplayFramesForTransfer(screenplay: AIScreenplay): Promise<AIScreenplay> {
+async function prepareScreenplayFramesForTransfer(screenplay: AIScreenplay, assertCurrent?: () => void): Promise<AIScreenplay> {
   const scenes: AIScene[] = [];
   for (const scene of screenplay.scenes) {
+    assertCurrent?.();
     scenes.push(scene.imageUrl
       ? { ...scene, imageUrl: await prepareReferenceImageForTransfer(scene.imageUrl) }
       : scene);
@@ -51,6 +61,21 @@ type PromiseCallbacks = {
   reject: (error: Error) => void;
 };
 
+type ScreenplayRunOptions = {
+  signal: AbortSignal;
+  projectId: string;
+  handlers: EventHandlers;
+  isCurrent?: () => boolean;
+};
+
+type ScopedScreenplayRun = ScreenplayRunOptions & {
+  runId: number;
+  screenplayId: string;
+  mediaWrites: Set<Promise<void>>;
+  workerFinished: boolean;
+  detach: () => void;
+};
+
 export class AIWorkerBridge {
   private worker: Worker | null = null;
   private eventHandlers: Partial<EventHandlers> = {};
@@ -59,6 +84,8 @@ export class AIWorkerBridge {
   private readyResolve: (() => void) | null = null;
   private activeRunId: number | null = null;
   private nextRunId = 0;
+  private latestScopedPreparation = 0;
+  private scopedRun: ScopedScreenplayRun | null = null;
 
   constructor() {
     this.readyPromise = new Promise((resolve) => {
@@ -219,29 +246,16 @@ export class AIWorkerBridge {
    * Execute screenplay images only (Step 1)
    * Generates images for all scenes without videos
    */
-  async executeScreenplayImages(screenplay: AIScreenplay, config: GenerationConfig): Promise<void> {
-    const preparedConfig = await prepareGenerationConfigForTransfer(config);
-    const runId = this.beginRun();
-    this.sendCommand({
-      type: 'EXECUTE_SCREENPLAY_IMAGES',
-      runId,
-      payload: { screenplay, config: preparedConfig },
-    });
+  async executeScreenplayImages(screenplay: AIScreenplay, config: GenerationConfig, options?: ScreenplayRunOptions): Promise<void> {
+    await this.executePreparedScreenplay('EXECUTE_SCREENPLAY_IMAGES', screenplay, config, options);
   }
 
   /**
    * Execute screenplay videos only (Step 2)
    * Generates videos from existing scene images
    */
-  async executeScreenplayVideos(screenplay: AIScreenplay, config: GenerationConfig): Promise<void> {
-    const preparedConfig = await prepareGenerationConfigForTransfer(config);
-    const preparedScreenplay = await prepareScreenplayFramesForTransfer(screenplay);
-    const runId = this.beginRun();
-    this.sendCommand({
-      type: 'EXECUTE_SCREENPLAY_VIDEOS',
-      runId,
-      payload: { screenplay: preparedScreenplay, config: preparedConfig },
-    });
+  async executeScreenplayVideos(screenplay: AIScreenplay, config: GenerationConfig, options?: ScreenplayRunOptions): Promise<void> {
+    await this.executePreparedScreenplay('EXECUTE_SCREENPLAY_VIDEOS', screenplay, config, options);
   }
 
   /**
@@ -259,6 +273,7 @@ export class AIWorkerBridge {
    */
   cancel(screenplayId?: string, sceneId?: number): void {
     const runId = this.activeRunId ?? undefined;
+    this.detachScopedRun();
     if (runId !== undefined) {
       this.activeRunId = null;
       this.rejectPendingScreenplay(runId, new Error('Generation cancelled'));
@@ -280,11 +295,124 @@ export class AIWorkerBridge {
   }
 
   private beginRun(): number {
+    this.detachScopedRun();
     if (this.activeRunId !== null) {
       this.rejectPendingScreenplay(this.activeRunId, new Error('Generation superseded by a newer run'));
     }
     this.activeRunId = ++this.nextRunId;
     return this.activeRunId;
+  }
+
+  private async executePreparedScreenplay(
+    type: 'EXECUTE_SCREENPLAY_IMAGES' | 'EXECUTE_SCREENPLAY_VIDEOS',
+    screenplay: AIScreenplay,
+    config: GenerationConfig,
+    options?: ScreenplayRunOptions,
+  ): Promise<void> {
+    const isOwned = () => !options || (!options.signal.aborted
+      && useProjectStore.getState().activeProjectId === options.projectId
+      && (options.isCurrent?.() ?? true));
+    if (!isOwned()) return;
+    const preparationId = options ? ++this.latestScopedPreparation : null;
+    const startedAfter = this.nextRunId;
+    const canStart = () => isOwned() && (!options
+      || (this.nextRunId === startedAfter && this.latestScopedPreparation === preparationId));
+    const assertCurrent = options ? () => {
+      if (!canStart()) throw new Error('Generation no longer current');
+    } : undefined;
+
+    let preparedConfig: GenerationConfig;
+    let preparedScreenplay: AIScreenplay;
+    try {
+      preparedConfig = await prepareGenerationConfigForTransfer(config, assertCurrent);
+      assertCurrent?.();
+      preparedScreenplay = type === 'EXECUTE_SCREENPLAY_VIDEOS'
+        ? await prepareScreenplayFramesForTransfer(screenplay, assertCurrent)
+        : screenplay;
+    } catch (error) {
+      if (canStart()) throw error;
+      return;
+    }
+    if (!canStart()) return;
+
+    const runId = this.beginRun();
+    if (options) {
+      const abort = () => {
+        if (this.activeRunId !== runId) return;
+        const shouldCancelWorker = !this.scopedRun?.workerFinished;
+        this.detachScopedRun();
+        this.activeRunId = null;
+        if (shouldCancelWorker && this.worker) this.sendCommand({ type: 'CANCEL', runId, payload: undefined });
+      };
+      options.signal.addEventListener('abort', abort, { once: true });
+      this.scopedRun = {
+        ...options, runId, screenplayId: screenplay.id, mediaWrites: new Set(), workerFinished: false,
+        detach: () => options.signal.removeEventListener('abort', abort),
+      };
+    }
+    try {
+      this.sendCommand({ type, runId, payload: { screenplay: preparedScreenplay, config: preparedConfig } });
+    } catch (error) {
+      if (options && this.activeRunId === runId) {
+        this.detachScopedRun();
+        this.activeRunId = null;
+      }
+      throw error;
+    }
+  }
+
+  private detachScopedRun(): void {
+    this.scopedRun?.detach();
+    this.scopedRun = null;
+  }
+
+  private isScopedRunCurrent(run: ScopedScreenplayRun): boolean {
+    return this.scopedRun === run && this.activeRunId === run.runId && !run.signal.aborted
+      && useProjectStore.getState().activeProjectId === run.projectId
+      && (run.isCurrent?.() ?? true);
+  }
+
+  private handleScopedEvent(run: ScopedScreenplayRun, event: WorkerEvent): void {
+    if (!this.isScopedRunCurrent(run)) return;
+    if ('screenplayId' in event.payload && event.payload.screenplayId !== run.screenplayId) return;
+
+    const { handlers } = run;
+    const finish = (notify: () => void) => {
+      if (!this.isScopedRunCurrent(run)) return;
+      this.detachScopedRun();
+      this.activeRunId = null;
+      notify();
+    };
+    switch (event.type) {
+      case 'SCENE_PROGRESS':
+        // A video is not complete in the director until its imported media ID is available.
+        if (event.payload.progress.stage !== 'done' || event.payload.progress.status !== 'completed') {
+          handlers.SCENE_PROGRESS?.(event.payload);
+        }
+        break;
+      case 'SCENE_IMAGE_COMPLETED':
+        handlers.SCENE_IMAGE_COMPLETED?.(event.payload);
+        break;
+      case 'SCENE_FAILED':
+        handlers.SCENE_FAILED?.(event.payload);
+        break;
+      case 'SCENE_COMPLETED': {
+        const write = this.handleSceneCompleted(event.payload, run);
+        run.mediaWrites.add(write);
+        void write.finally(() => run.mediaWrites.delete(write));
+        break;
+      }
+      case 'ALL_IMAGES_COMPLETED':
+        finish(() => handlers.ALL_IMAGES_COMPLETED?.(event.payload));
+        break;
+      case 'ALL_SCENES_COMPLETED':
+        run.workerFinished = true;
+        void Promise.all(run.mediaWrites).then(() => finish(() => handlers.ALL_SCENES_COMPLETED?.(event.payload)));
+        break;
+      case 'WORKER_ERROR':
+        handlers.WORKER_ERROR?.(event.payload);
+        break;
+    }
   }
 
   private rejectPendingScreenplay(runId: number, error: Error): void {
@@ -298,6 +426,10 @@ export class AIWorkerBridge {
   private handleWorkerMessage(e: MessageEvent<WorkerEvent>): void {
     const event = e.data;
     if (event.runId !== undefined && event.runId !== this.activeRunId) return;
+    if (this.scopedRun && event.type !== 'WORKER_READY' && event.type !== 'PONG') {
+      if (event.runId === this.scopedRun.runId) this.handleScopedEvent(this.scopedRun, event);
+      return;
+    }
 
     switch (event.type) {
       case 'WORKER_READY':
@@ -411,14 +543,16 @@ export class AIWorkerBridge {
    * Handle completed scene: inject media and replace ghost
    */
   private async handleSceneCompleted(
-    payload: SceneCompletedEvent['payload']
+    payload: SceneCompletedEvent['payload'],
+    run?: ScopedScreenplayRun,
   ): Promise<void> {
  
  const { sceneId, mediaBlob, metadata } = payload;
     
     
     try {
-      const projectId = useProjectStore.getState().activeProject?.id;
+      if (run && !this.isScopedRunCurrent(run)) return;
+      const projectId = run?.projectId ?? useProjectStore.getState().activeProject?.id;
       if (!projectId) {
         console.error('[WorkerBridge] No active project');
         return;
@@ -447,13 +581,18 @@ export class AIWorkerBridge {
       });
       
       // 3. Update director store
-      const directorStore = useDirectorStore.getState();
-      if (mediaFile) {
-        directorStore.onSceneCompleted(sceneId, mediaFile.id);
+      if (run) {
+        if (!this.isScopedRunCurrent(run)) return;
+        if (mediaFile) run.handlers.SCENE_COMPLETED?.({ ...payload, mediaId: mediaFile.id });
+        else run.handlers.SCENE_FAILED?.({ sceneId, screenplayId: run.screenplayId, error: '视频生成完成但未返回 mediaId', retryable: true });
+      } else if (mediaFile) {
+        useDirectorStore.getState().onSceneCompleted(sceneId, mediaFile.id);
       }
       
     } catch (error) {
+      if (run && !this.isScopedRunCurrent(run)) return;
       console.error('[WorkerBridge] Failed to inject scene media:', error);
+      run?.handlers.SCENE_FAILED?.({ sceneId, screenplayId: run.screenplayId, error: '未能保存生成的视频', retryable: true });
     }
   }
 

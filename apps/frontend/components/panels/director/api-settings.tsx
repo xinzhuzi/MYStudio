@@ -39,6 +39,7 @@ export function APISettings({ collapsed = true, onToggleCollapse }: APISettingsP
     isConfigured,
   } = useAPIConfigStore();
 
+  const [concurrencyDraft, setConcurrencyDraft] = useState<string | null>(null);
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({
     memefast: false,
     runninghub: false,
@@ -92,6 +93,8 @@ export function APISettings({ collapsed = true, onToggleCollapse }: APISettingsP
   if (collapsed) {
     return (
       <Button
+        type="button"
+        aria-expanded={false}
         variant="ghost"
         size="sm"
         className="w-full justify-between"
@@ -115,6 +118,9 @@ export function APISettings({ collapsed = true, onToggleCollapse }: APISettingsP
           API 设置
         </h3>
         <Button
+          type="button"
+          aria-expanded
+          aria-label="收起 API 设置"
           variant="ghost"
           size="sm"
           className="h-6 w-6 p-0"
@@ -129,7 +135,7 @@ export function APISettings({ collapsed = true, onToggleCollapse }: APISettingsP
         {providers.map((provider) => (
           <div key={provider.id} className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label className="text-sm font-medium">{provider.name}</Label>
+              <Label htmlFor={`director-key-${provider.id}`} className="text-sm font-medium">{provider.name}</Label>
               {isConfigured(provider.id) && (
                 <span className="text-xs text-success flex items-center gap-1">
                   <Check className="h-3 w-3" />
@@ -141,6 +147,7 @@ export function APISettings({ collapsed = true, onToggleCollapse }: APISettingsP
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
                 <Input
+                  id={`director-key-${provider.id}`}
                   type={showKeys[provider.id] ? "text" : "password"}
                   placeholder={`输入 ${provider.name} API Key`}
                   value={apiKeys[provider.id] || ""}
@@ -148,6 +155,8 @@ export function APISettings({ collapsed = true, onToggleCollapse }: APISettingsP
                   className="pr-10 text-sm"
                 />
                 <Button
+                  type="button"
+                  aria-label={`${showKeys[provider.id] ? "隐藏" : "显示"} ${provider.name} API Key`}
                   variant="ghost"
                   size="sm"
                   className="absolute right-0 top-0 h-full px-3"
@@ -161,6 +170,8 @@ export function APISettings({ collapsed = true, onToggleCollapse }: APISettingsP
                 </Button>
               </div>
               <Button
+                type="button"
+                aria-label={`测试 ${provider.name} API Key`}
                 variant="outline"
                 size="sm"
                 disabled={!isConfigured(provider.id) || testing === provider.id}
@@ -194,14 +205,22 @@ export function APISettings({ collapsed = true, onToggleCollapse }: APISettingsP
 
       {/* Concurrency Setting */}
       <div className="pt-2 border-t space-y-2">
-        <Label className="text-sm font-medium">并发设置</Label>
+        <Label htmlFor="director-api-concurrency" className="text-sm font-medium">并发设置</Label>
         <div className="flex items-center gap-2">
           <Input
-            type="number"
-            min={1}
-            max={5}
-            value={concurrency}
-            onChange={(e) => setConcurrency(parseInt(e.target.value) || 1)}
+            id="director-api-concurrency"
+            inputMode="numeric"
+            value={concurrencyDraft ?? concurrency}
+            onChange={(e) => setConcurrencyDraft(e.target.value)}
+            onBlur={(e) => {
+              const text = e.currentTarget.value.trim();
+              const parsed = Number(text);
+              if (text && Number.isFinite(parsed)) setConcurrency(Math.min(5, Math.max(1, Math.trunc(parsed))));
+              setConcurrencyDraft(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
             className="w-20 text-sm"
           />
           <span className="text-xs text-muted-foreground">

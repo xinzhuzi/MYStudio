@@ -184,6 +184,7 @@ export function AddProviderDialog({
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("");
+  const [modelTouched, setModelTouched] = useState(false);
   // 1011 断点D(apiProtocol 配置期必填):custom 平台协议无法从平台名推断 → 必填下拉
   const [apiProtocol, setApiProtocol] = useState<ProviderApiProtocol | "">("");
 
@@ -200,23 +201,22 @@ export function AddProviderDialog({
       setBaseUrl("");
       setApiKey("");
       setModel("");
+      setModelTouched(false);
       setApiProtocol("");
     }
   }, [open]);
 
-  // Auto-fill when platform changes
-  useEffect(() => {
-    // 切换平台时清掉上一个平台遗留的协议选择,防具名平台误存 custom 期协议
+  const selectPlatform = (nextPlatform: string) => {
+    if (nextPlatform === platform) return;
+    const preset = API_PROVIDER_PRESETS.find((item) => item.platform === nextPlatform);
+    setPlatform(nextPlatform);
     setApiProtocol("");
-    if (selectedPreset && !isCustom) {
-      setName(selectedPreset.name);
-      setBaseUrl(selectedPreset.baseUrl);
-      // 自动填充默认模型
-      if (selectedPreset.models && selectedPreset.models.length > 0) {
-        setModel(selectedPreset.models[0]);
-      }
-    }
-  }, [platform, selectedPreset, isCustom]);
+    setName(preset?.name ?? "");
+    setBaseUrl(preset?.baseUrl ?? "");
+    setApiKey("");
+    setModel(preset?.models[0] ?? "");
+    setModelTouched(false);
+  };
 
   const handleSubmit = () => {
     if (!platform) {
@@ -245,11 +245,11 @@ export function AddProviderDialog({
       return;
     }
 
-    // 保存该平台的所有预设模型，确保 provider.model 不为空
     const presetModels = selectedPreset?.models || [];
-    const modelArray = presetModels.length > 0
-      ? presetModels
-      : (model ? [model] : []);
+    const inputModel = model.trim();
+    const modelArray = modelTouched && inputModel
+      ? [inputModel, ...presetModels.filter((item) => item !== inputModel)]
+      : presetModels;
 
     onSubmit({
       platform,
@@ -273,21 +273,21 @@ export function AddProviderDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(760px,calc(100vw-32px))] max-w-none">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85vh] w-[min(760px,calc(100vw-32px))] max-w-none flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 border-b border-border/60 px-6 pt-5 pb-4 pr-12">
           <DialogTitle>添加 API 供应商</DialogTitle>
           <DialogDescription className="hidden">添加一个新的 API 供应商</DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-1 gap-4 py-4 md:grid-cols-2">
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto scrollbar-thin px-6 py-4 md:grid-cols-2">
           {/* Platform Selection */}
           <div className="space-y-2">
             <Label>平台</Label>
-            <Select value={platform} onValueChange={setPlatform}>
+            <Select value={platform} onValueChange={selectPlatform}>
               <SelectTrigger>
                 <SelectValue placeholder="选择平台" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="max-h-[min(24rem,calc(var(--radix-select-content-available-height)-0.25rem))]">
               {availablePlatforms.map((preset) => (
                   <SelectItem key={preset.platform} value={preset.platform}>
                     {preset.name}
@@ -361,17 +361,20 @@ export function AddProviderDialog({
             <Label>模型 (可选)</Label>
             <Input
               value={model}
-              onChange={(e) => setModel(e.target.value)}
+              onChange={(e) => {
+                setModelTouched(true);
+                setModel(e.target.value);
+              }}
               placeholder="输入模型名称，如 gpt-4o"
             />
           </div>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 border-t border-border/60 bg-card/40 px-6 py-4">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             取消
           </Button>
-          <Button onClick={handleSubmit}>添加</Button>
+          <Button variant="primary" onClick={handleSubmit}>添加</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

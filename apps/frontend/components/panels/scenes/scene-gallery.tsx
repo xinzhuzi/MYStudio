@@ -402,12 +402,20 @@ export function SceneGallery({ onSceneSelect, selectedSceneId }: SceneGalleryPro
                   onDelete={() => handleDeleteFolder(folder.id)}
                 >
                   <div
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`打开文件夹 ${folder.name}`}
                     className={cn(
-                      "flex items-center gap-2 p-2 rounded-md border cursor-pointer transition-colors",
-                      "hover:bg-accent",
+                      "flex min-w-0 items-center gap-2 p-2 rounded-md border cursor-pointer transition-colors",
+                      "hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring",
                       viewMode === "grid" && "flex-col text-center"
                     )}
                     onDoubleClick={() => setCurrentFolder(folder.id)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      setCurrentFolder(folder.id);
+                    }}
                   >
                     <Folder className={cn(
                       "text-warning",
@@ -558,7 +566,7 @@ function FolderContextMenu({
 }) {
   return (
     <ContextMenu>
-      <ContextMenuTrigger>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={onRename}>
           <Pencil className="h-4 w-4 mr-2" />
@@ -590,7 +598,7 @@ function SceneContextMenu({
 }) {
   return (
     <ContextMenu>
-      <ContextMenuTrigger>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuSub>
           <ContextMenuSubTrigger>

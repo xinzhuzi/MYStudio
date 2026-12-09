@@ -89,29 +89,28 @@ export function EditableField({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") {
-      handleSave();
-    } else if (e.key === "Escape") {
-      setTempValue(typeof value === "string" ? value : JSON.stringify(value));
-      setIsEditing(false);
-    }
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    setTempValue(typeof value === "string" ? value : JSON.stringify(value));
+    setIsEditing(false);
   };
 
   if (isEditing) {
     return (
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2" data-artifact-inline-edit onKeyDown={handleKeyDown}>
         <Input
           value={tempValue}
           onChange={(e) => setTempValue(e.target.value)}
-          onKeyDown={handleKeyDown}
+          onKeyDown={(e) => { if (e.key === "Enter") void handleSave(); }}
           placeholder={placeholder}
           autoFocus
           className="flex-1"
         />
-        <Button size="icon" variant="ghost" onClick={handleSave}>
+        <Button type="button" aria-label="保存字段" size="icon" variant="ghost" onClick={handleSave}>
           <Save className="h-3 w-3" />
         </Button>
-        <Button size="icon" variant="ghost" onClick={() => setIsEditing(false)}>
+        <Button type="button" aria-label="取消编辑字段" size="icon" variant="ghost" onClick={() => setIsEditing(false)}>
           <X className="h-3 w-3" />
         </Button>
       </div>
@@ -124,8 +123,10 @@ export function EditableField({
         {value || <span className="italic text-muted-foreground">未设置</span>}
       </div>
       <button
+        type="button"
+        aria-label="编辑字段"
         onClick={() => setIsEditing(true)}
-        className="opacity-0 group-hover:opacity-100 transition-opacity p-1 hover:bg-muted rounded-md"
+        className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity p-1 hover:bg-muted rounded-md"
       >
         <FileText className="h-3 w-3 text-muted-foreground" />
       </button>

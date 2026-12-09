@@ -16,9 +16,10 @@ import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
 
 export type MediaItemPreviewProps = {
   item: MediaFile;
+  compact?: boolean;
 };
 
-export function MediaItemPreview({ item }: MediaItemPreviewProps) {
+export function MediaItemPreview({ item, compact = false }: MediaItemPreviewProps) {
   if (item.type === "image") {
     return (
       <div className="relative w-full h-full flex items-center justify-center">
@@ -28,7 +29,7 @@ export function MediaItemPreview({ item }: MediaItemPreviewProps) {
           className="w-full max-h-full object-cover"
           loading="lazy"
         />
-        <ResolutionBadge src={item.url} className="right-1 left-auto top-1" />
+        {!compact && <ResolutionBadge src={item.url} className="right-1 left-auto top-1" />}
       </div>
     );
   }
@@ -46,7 +47,7 @@ export function MediaItemPreview({ item }: MediaItemPreviewProps) {
           <div className="absolute inset-0 flex items-center justify-center bg-black/20 rounded">
             <Video className="h-6 w-6 text-foreground" />
           </div>
-          {item.duration && (
+          {!compact && item.duration && (
             <div className="absolute bottom-1 right-1 bg-background/85 backdrop-blur-xs text-foreground text-[10px] font-mono px-1.5 py-0.5 rounded border border-border/40">
               {formatMediaDuration(item.duration)}
             </div>
@@ -138,8 +139,15 @@ export function MediaLibraryGrid({
               return (
                 <div
                   key={folder.id}
+                  role="button"
+                  tabIndex={0}
                   className="cursor-pointer hover:opacity-80 transition-opacity"
                   onDoubleClick={() => onSetCurrentFolder(folder.id)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    onSetCurrentFolder(folder.id);
+                  }}
                 >
                   <div className="w-[100px] h-[100px] rounded overflow-hidden bg-primary/5 flex flex-col items-center justify-center border border-primary/20 hover:border-primary/50 gap-1">
                     <IconComp className="h-8 w-8 text-primary/70" />
@@ -179,8 +187,15 @@ export function MediaLibraryGrid({
                   onDelete={onDeleteFolder}
                 >
                   <div
+                    role="button"
+                    tabIndex={0}
                     className="cursor-pointer hover:opacity-80 transition-opacity"
                     onDoubleClick={() => onSetCurrentFolder(folder.id)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      onSetCurrentFolder(folder.id);
+                    }}
                   >
                     <div className="w-[100px] h-[100px] rounded overflow-hidden bg-muted/50 flex flex-col items-center justify-center border-2 border-dashed border-muted-foreground/20 hover:border-primary/50 gap-1">
                       <Folder className="h-8 w-8 text-primary/70" />

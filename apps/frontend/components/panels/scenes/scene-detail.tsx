@@ -48,6 +48,10 @@ interface SceneDetailProps {
 }
 
 export function SceneDetail({ scene }: SceneDetailProps) {
+  return <SceneDetailContent key={scene?.id} scene={scene} />;
+}
+
+function SceneDetailContent({ scene }: SceneDetailProps) {
   const { updateScene, deleteScene, selectScene } = useSceneStore();
   
   const [isEditingName, setIsEditingName] = useState(false);
@@ -170,10 +174,10 @@ export function SceneDetail({ scene }: SceneDetailProps) {
                 if (e.key === "Escape") setIsEditingName(false);
               }}
             />
-            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={handleSaveName}>
+            <Button type="button" aria-label="保存名称" size="icon" variant="ghost" className="h-8 w-8" onClick={handleSaveName}>
               <Check className="h-4 w-4" />
             </Button>
-            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setIsEditingName(false)}>
+            <Button type="button" aria-label="取消改名" size="icon" variant="ghost" className="h-8 w-8" onClick={() => setIsEditingName(false)}>
               <X className="h-4 w-4" />
             </Button>
           </div>
@@ -181,6 +185,8 @@ export function SceneDetail({ scene }: SceneDetailProps) {
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-sm truncate">{scene.name}</h3>
             <Button
+              type="button"
+              aria-label="改名"
               size="icon"
               variant="ghost"
               className="h-6 w-6"
@@ -266,6 +272,8 @@ export function SceneDetail({ scene }: SceneDetailProps) {
                 <Label className="text-xs text-muted-foreground">地点描述</Label>
                 {!isEditingLocation && (
                   <Button
+                    type="button"
+                    aria-label="编辑地点描述"
                     size="icon"
                     variant="ghost"
                     className="h-5 w-5"
@@ -298,7 +306,7 @@ export function SceneDetail({ scene }: SceneDetailProps) {
                 </div>
               ) : (
                 <p className="text-xs whitespace-pre-wrap bg-muted rounded p-2 max-h-[100px] overflow-y-auto">
-                  {scene.location || '点击编辑添加地点描述...'}
+                  {scene.location || '暂无地点描述'}
                 </p>
               )}
             </div>
@@ -309,6 +317,8 @@ export function SceneDetail({ scene }: SceneDetailProps) {
                 <Label className="text-xs text-muted-foreground">视觉提示词</Label>
                 {!isEditingVisualPrompt && (
                   <Button
+                    type="button"
+                    aria-label="编辑视觉提示词"
                     size="icon"
                     variant="ghost"
                     className="h-5 w-5"
@@ -341,7 +351,7 @@ export function SceneDetail({ scene }: SceneDetailProps) {
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground bg-muted rounded p-2 max-h-[80px] overflow-y-auto">
-                  {scene.visualPrompt || '点击编辑添加视觉提示词...'}
+                  {scene.visualPrompt || '暂无视觉提示词'}
                 </p>
               )}
             </div>
@@ -355,6 +365,8 @@ export function SceneDetail({ scene }: SceneDetailProps) {
                 </Label>
                 {!isEditingNotes && (
                   <Button
+                    type="button"
+                    aria-label="编辑地点备注"
                     size="icon"
                     variant="ghost"
                     className="h-5 w-5"
@@ -387,7 +399,7 @@ export function SceneDetail({ scene }: SceneDetailProps) {
                 </div>
               ) : (
                 <p className="text-xs bg-warning/15 dark:bg-warning/30 border border-warning/40 dark:border-warning/40 rounded p-2 text-warning">
-                  {scene.notes || '点击编辑添加备注...'}
+                  {scene.notes || '暂无备注'}
                 </p>
               )}
             </div>
@@ -405,8 +417,10 @@ export function SceneDetail({ scene }: SceneDetailProps) {
                   <Badge key={tag} variant="outline" className="text-xs gap-1 group">
                     #{tag}
                     <button
+                      type="button"
+                      aria-label={`移除标签 ${tag}`}
                       onClick={() => handleRemoveTag(tag)}
-                      className="opacity-0 group-hover:opacity-100 transition-opacity rounded-md"
+                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity rounded-md"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -421,7 +435,7 @@ export function SceneDetail({ scene }: SceneDetailProps) {
                   className="h-7 text-xs"
                   onKeyDown={(e) => e.key === "Enter" && handleAddTag()}
                 />
-                <Button size="sm" variant="outline" className="h-7 px-2" onClick={handleAddTag}>
+                <Button type="button" aria-label="添加标签" size="sm" variant="outline" className="h-7 px-2" onClick={handleAddTag}>
                   <Plus className="h-3 w-3" />
                 </Button>
               </div>

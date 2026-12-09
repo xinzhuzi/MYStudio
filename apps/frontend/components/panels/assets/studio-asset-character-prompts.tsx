@@ -21,38 +21,16 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 function PromptCard({ entry, onEdit }: { entry: CharacterPromptEntry; onEdit?: () => void }) {
   const [expanded, setExpanded] = useState(false);
   return (
+    <div className="relative rounded-md border border-border/60 bg-muted/30 transition-colors hover:border-primary/40">
     <button
       type="button"
-      className="w-full rounded-md border border-border/60 bg-muted/30 px-2.5 py-2 text-left transition-colors hover:border-primary/40"
+      className="w-full rounded-md px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       onClick={() => setExpanded((value) => !value)}
       title={expanded ? "点击收起" : "点击展开全文"}
       aria-expanded={expanded}
     >
-      <div className="flex items-center gap-1.5">
+      <div className={cn("flex items-center gap-1.5", onEdit && "pr-10")}>
         <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground">{entry.title}</span>
-        {/* 1121 布局统一:无真源 role 的主体句卡保编辑口(点击展开原 Textarea;
-            真源角色不传 onEdit=恒只读镜像,语义不变) */}
-        {onEdit ? (
-          <span
-            role="button"
-            tabIndex={0}
-            className="shrink-0 rounded px-1.5 py-px text-[10px] text-primary/80 transition-colors hover:bg-primary/10 hover:text-primary"
-            onClick={(event) => {
-              event.stopPropagation();
-              onEdit();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                event.stopPropagation();
-                onEdit();
-              }
-            }}
-            title="展开编辑该主体句"
-          >
-            编辑
-          </span>
-        ) : null}
         {expanded ? (
           <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
         ) : (
@@ -69,6 +47,19 @@ function PromptCard({ entry, onEdit }: { entry: CharacterPromptEntry; onEdit?: (
       </p>
       {!expanded ? <span className="sr-only">(已截断,点击展开)</span> : null}
     </button>
+    {/* 1121 布局统一:无真源 role 的主体句卡保编辑口(点击展开原 Textarea;
+        真源角色不传 onEdit=恒只读镜像,语义不变) */}
+    {onEdit ? (
+      <button
+        type="button"
+        className="absolute right-2 top-2 rounded-sm px-1.5 py-px text-[10px] text-primary/80 transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+        onClick={onEdit}
+        title="展开编辑该主体句"
+      >
+        编辑
+      </button>
+    ) : null}
+    </div>
   );
 }
 

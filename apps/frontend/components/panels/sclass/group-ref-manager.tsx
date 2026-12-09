@@ -175,47 +175,64 @@ export function GroupRefManager({
   // ========== 文件上传处理 ==========
   const handleFileUpload = useCallback(
     async (files: FileList | null, type: "video" | "audio") => {
-      if (!files || files.length === 0) return;
+      if (readOnly || !files?.length) return;
+      const projectId = useSClassStore.getState().activeProjectId;
+      if (!projectId) return;
 
       const limits = type === "video"
-        ? { max: SEEDANCE_LIMITS.maxVideos, current: videoRefs.length, accept: ["video/mp4", "video/webm", "video/quicktime"] }
-        : { max: SEEDANCE_LIMITS.maxAudios, current: audioRefs.length, accept: ["audio/mpeg", "audio/mp3", "audio/wav", "audio/ogg"] };
+        ? { max: SEEDANCE_LIMITS.maxVideos, label: "视频" }
+        : { max: SEEDANCE_LIMITS.maxAudios, label: "音频" };
 
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
 
-        // 配额检查（单类型）
-        if (limits.current + i >= limits.max) {
-          toast.error(`${type === "video" ? "视频" : "音频"}引用已达上限 ${limits.max} 个`);
-          break;
-        }
-
-        // 配额检查（总文件数）
-        if (totalFiles + i >= SEEDANCE_LIMITS.maxTotalFiles) {
-          toast.error(`总文件数已达上限 ${SEEDANCE_LIMITS.maxTotalFiles}`);
-          break;
-        }
-
         // 文件类型检查
-        if (!limits.accept.some((t) => file.type.startsWith(t.split("/")[0]))) {
+        if (!file.type.startsWith(`${type}/`)) {
           toast.error(`不支持的文件类型: ${file.name}`);
           continue;
         }
 
         // 读取为 data URL
-        const dataUrl = await readFileAsDataUrl(file);
-
         // 检查时长（视频/音频都需 ≤15s）
-        const duration = await getMediaDuration(dataUrl, type);
+        let dataUrl: string;
+        let duration: number;
+        try {
+          dataUrl = await readFileAsDataUrl(file);
+          duration = await getMediaDuration(dataUrl, type);
+        } catch {
+          toast.error(`无法读取${limits.label}：${file.name}`);
+          continue;
+        }
         if (duration > SEEDANCE_LIMITS.maxDuration) {
           toast.error(`${file.name} 时长 ${Math.round(duration)}s 超出 ${SEEDANCE_LIMITS.maxDuration}s 限制`);
           continue;
         }
 
+        const state = useSClassStore.getState();
+        if (state.activeProjectId !== projectId) return;
+        const liveGroup = state.projects[projectId]?.shotGroups.find((item) => item.id === group.id);
+        if (!liveGroup) return;
+        const videos = liveGroup.videoRefs ?? [];
+        const audios = liveGroup.audioRefs ?? [];
+        const refs = type === "video" ? videos : audios;
+        if (refs.length >= limits.max) {
+          toast.error(`${limits.label}引用已达上限 ${limits.max} 个`);
+          break;
+        }
+        if (imageCount + videos.length + audios.length >= SEEDANCE_LIMITS.maxTotalFiles) {
+          toast.error(`总文件数已达上限 ${SEEDANCE_LIMITS.maxTotalFiles}`);
+          break;
+        }
+        const prefix = `@${limits.label}`;
+        const maxIndex = refs.reduce((max, ref) => {
+          const suffix = ref.tag.startsWith(prefix) ? ref.tag.slice(prefix.length) : "";
+          const index = Number(suffix);
+          return Number.isSafeInteger(index) && index > max ? index : max;
+        }, 0);
         const asset: AssetRef = {
-          id: `${type}_upload_${Date.now()}_${i}`,
+          id: `${type}_upload_${crypto.randomUUID()}`,
           type,
-          tag: type === "video" ? `@视频${videoRefs.length + i + 1}` : `@音频${audioRefs.length + i + 1}`,
+          tag: `${prefix}${maxIndex + 1}`,
           localUrl: dataUrl,
           httpUrl: null,
           fileName: file.name,
@@ -228,8 +245,7 @@ export function GroupRefManager({
         toast.success(`已添加 ${type === "video" ? "视频" : "音频"}引用: ${file.name}`);
       }
     },
-// eslint-disable-next-line react-hooks/exhaustive-deps
-    [group.id, videoRefs.length, audioRefs.length, addAssetRef]
+    [group.id, imageCount, readOnly, addAssetRef]
   );
 
   // 删除引用
@@ -429,6 +445,8 @@ function AutoImageSection({
   return (
     <div className="space-y-1">
       <button
+        type="button"
+        aria-expanded={expanded}
         className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors rounded-md"
         onClick={() => setExpanded(!expanded)}
       >
@@ -525,9 +543,10 @@ function UploadZone({
 }) {
   const isVideo = type === "video";
   return (
-    <div
+    <button
+      type="button"
       className={cn(
-        "flex items-center gap-2 px-2 py-1.5 rounded border border-dashed cursor-pointer transition-colors",
+        "flex items-center gap-2 rounded-md border border-dashed px-2 py-1.5 transition-colors",
         isDragOver
           ? isVideo
             ? "border-viz-status-c/40 bg-viz-status-c/10"
@@ -545,7 +564,7 @@ function UploadZone({
           ? "拖放或点击上传视频 (MP4/WebM, ≤15s)"
           : "拖放或点击上传音频 (MP3/WAV, ≤15s)"}
       </span>
-    </div>
+    </button>
   );
 }
 
@@ -576,6 +595,8 @@ function RefChip({
       )}
       {onRemove && (
         <button
+          type="button"
+          aria-label={`移除引用：${ref_.fileName}`}
           className="ml-0.5 hover:text-destructive transition-colors rounded-md"
           onClick={(e) => {
             e.stopPropagation();

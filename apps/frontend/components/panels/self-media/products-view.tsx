@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Box,
   CheckCircle2,
@@ -15,8 +15,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useProductStore } from "@/stores/product/product-store";
+import { requestConfirm } from "@/stores/app/confirm-dialog-store";
 import type { Product, ProductLink, ProductCtaType } from "@/types/product";
 import { getProductBridge } from "./view-helpers";
+
+const CTA_LABELS: Record<ProductCtaType, string> = {
+  access: "接入", read: "阅读", download: "下载", learn_more: "了解更多", community: "加入社区",
+};
 
 function createEmptyProduct(): Product {
   const now = Date.now();
@@ -46,10 +51,16 @@ export function ProductsView() {
   const loading = useProductStore((state) => state.loading);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const pendingDelete = useRef(false);
 
   async function handleSave(product: Product) {
+    if (savingRef.current) return;
     const bridge = getProductBridge();
-    if (!bridge) return;
+    if (!bridge) throw new Error("产品保存仅在桌面应用中可用");
+    savingRef.current = true;
+    setSaving(true);
     setFeedback(null);
     try {
       const reply = await bridge.upsert({ product });
@@ -57,22 +68,34 @@ export function ProductsView() {
       upsertProductLocal(reply.value);
       setEditingProduct(null);
       setFeedback("产品已保存");
-    } catch (error) {
-      setFeedback(error instanceof Error ? error.message : "产品保存失败");
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
   async function handleDelete(id: string) {
     const bridge = getProductBridge();
-    if (!bridge) return;
-    setFeedback(null);
+    const target = products.find((product) => product.id === id);
+    if (!bridge || !target || pendingDelete.current) return;
+    pendingDelete.current = true;
     try {
+      if (!(await requestConfirm({
+        title: `删除产品「${target.name}」`,
+        description: "将移除该产品的资料和推广链接，已创建的发布任务不会撤回。",
+        confirmText: "删除产品",
+        variant: "destructive",
+      }))) return;
+      if (!useProductStore.getState().products.some((product) => product.id === id)) return;
+      setFeedback(null);
       const reply = await bridge.delete({ id });
       if (!reply.success) throw new Error(reply.error.message);
       removeProductLocal(id);
-      if (editingProduct?.id === id) setEditingProduct(null);
+      setEditingProduct((current) => current?.id === id ? null : current);
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : "产品删除失败");
+    } finally {
+      pendingDelete.current = false;
     }
   }
 
@@ -101,6 +124,7 @@ export function ProductsView() {
       <ProductEditForm
         product={editingProduct}
         onSave={handleSave}
+        saving={saving}
         onCancel={() => setEditingProduct(null)}
       />
     );
@@ -156,10 +180,10 @@ export function ProductsView() {
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100">
-                  <Button size="sm" variant="ghost" onClick={() => setEditingProduct(product)}>
+                  <Button type="button" aria-label={`编辑产品 ${product.name}`} size="sm" variant="ghost" onClick={() => setEditingProduct(product)}>
                     <Pencil className="h-4 w-4" />
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => handleDelete(product.id)}>
+                  <Button type="button" aria-label={`删除产品 ${product.name}`} size="sm" variant="ghost" onClick={() => handleDelete(product.id)}>
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
@@ -177,17 +201,28 @@ export function ProductsView() {
   );
 }
 
-function ProductEditForm({ product, onSave, onCancel }: { product: Product; onSave: (product: Product) => void; onCancel: () => void }) {
+function ProductEditForm({ product, onSave, onCancel, saving }: { product: Product; onSave: (product: Product) => Promise<void>; onCancel: () => void; saving: boolean }) {
   const [form, setForm] = useState<Product>(product);
   const [newLink, setNewLink] = useState<ProductLink>({ label: "", url: "", platform: "web" });
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  async function saveDraft() {
+    setSaveError(null);
+    try {
+      await onSave(form);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "产品保存失败");
+    }
+  }
 
   function updateField<K extends keyof Product>(key: K, value: Product[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
   function addLink() {
-    if (!newLink.label || !newLink.url) return;
-    updateField("links", [...form.links, newLink]);
+    const url = newLink.url.trim();
+    if (!url) return;
+    updateField("links", [...form.links, { ...newLink, url, label: newLink.label.trim() || CTA_LABELS[form.promotion.ctaType] }]);
     setNewLink({ label: "", url: "", platform: "web" });
   }
 
@@ -291,6 +326,7 @@ function ProductEditForm({ product, onSave, onCancel }: { product: Product; onSa
                   size="sm" 
                   variant="ghost" 
                   onClick={() => removeLink(index)}
+                  aria-label={`移除链接 ${link.label}`}
                   className="ml-auto h-8 w-8 p-0 transition-all duration-200 hover:scale-110 hover:bg-destructive/10 hover:text-destructive"
                 >
                   <XCircle className="h-4 w-4" />
@@ -303,6 +339,7 @@ function ProductEditForm({ product, onSave, onCancel }: { product: Product; onSa
               value={newLink.label} 
               onChange={(e) => setNewLink({ ...newLink, label: e.target.value })} 
               placeholder="留空按 CTA 类型显示"
+              aria-label="CTA 链接名称"
               className="flex-1 transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
             <Input 
@@ -315,7 +352,8 @@ function ProductEditForm({ product, onSave, onCancel }: { product: Product; onSa
               size="sm" 
               variant="outline" 
               onClick={addLink} 
-              disabled={!newLink.label || !newLink.url}
+              disabled={!newLink.url.trim()}
+              aria-label="添加 CTA 链接"
               className="transition-all duration-200 hover:scale-105 disabled:opacity-50"
             >
               <Plus className="h-4 w-4" />
@@ -383,21 +421,24 @@ function ProductEditForm({ product, onSave, onCancel }: { product: Product; onSa
             </label>
           </div>
         </div>
+        {saveError && <p role="alert" className="break-words text-sm text-destructive">{saveError}</p>}
         <div className="flex justify-end gap-3 border-t border-border/40 pt-5">
           <Button 
             variant="outline" 
             onClick={onCancel}
+            disabled={saving}
             className="transition-all duration-200 hover:scale-105"
           >
             取消
           </Button>
           <Button 
-            onClick={() => onSave(form)} 
-            disabled={!form.name || !form.slug}
+            onClick={saveDraft}
+            disabled={saving || !form.name.trim() || !form.slug.trim()}
+            aria-busy={saving}
             className="gap-1.5 transition-all duration-200 hover:scale-105 disabled:opacity-50"
           >
             <CheckCircle2 className="h-4 w-4" />
-            保存
+            {saving ? "保存中…" : "保存"}
           </Button>
         </div>
       </CardContent>

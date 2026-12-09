@@ -160,23 +160,14 @@ export function ShotGroupCard({
       )}
     >
       {/* ========== 组头 ========== */}
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={expanded}
-        aria-label={`${expanded ? "收起" : "展开"}镜头组 ${group.name}`}
-        className={cn(
-          "flex items-center gap-2 px-3 py-2 cursor-pointer select-none",
-          "bg-muted/30 hover:bg-muted/50 transition-colors focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset",
-        )}
-        onClick={() => setExpanded(!expanded)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            setExpanded(!expanded);
-          }
-        }}
-      >
+      <div className="flex flex-wrap items-center gap-2 bg-muted/30 px-3 py-2">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={`${expanded ? "收起" : "展开"}镜头组 ${group.name}`}
+          className="flex min-w-0 items-center gap-1.5 rounded-md text-left hover:bg-muted/50"
+          onClick={() => setExpanded(!expanded)}
+        >
         {/* 折叠图标 */}
         {expanded ? (
           <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
@@ -185,7 +176,6 @@ export function ShotGroupCard({
         )}
 
         {/* 组名 */}
-        <div className="flex items-center gap-1.5 min-w-0">
           <Layers className="h-3.5 w-3.5 text-primary shrink-0" />
           <span className="text-sm font-medium truncate">{group.name}</span>
           {isExtendChild && (
@@ -194,7 +184,7 @@ export function ShotGroupCard({
           {isEditChild && (
             <span className="text-[10px] px-1.5 py-0.5 bg-warning/10 text-warning rounded-full shrink-0">编辑</span>
           )}
-        </div>
+        </button>
 
         {/* 镜头数 */}
         <span className="text-xs text-muted-foreground shrink-0">
@@ -249,7 +239,7 @@ export function ShotGroupCard({
         )}
 
         {/* 右侧操作区 */}
-        <div className="ml-auto flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <div className="ml-auto flex max-w-full flex-wrap items-center gap-1.5">
           {/* @引用管理按钮 */}
           <Button
             variant="ghost"
@@ -450,30 +440,34 @@ export function ShotGroupCard({
         <div className="px-3 py-2 border-t bg-muted/5 space-y-2">
           {/* 格子图预览 + 下载 */}
           {group.gridImageUrl && (
-            <div className="relative">
+            <div>
               <div className="flex items-center gap-2 mb-1">
                 <ImageIcon className="h-3.5 w-3.5 text-primary" />
                 <span className="text-xs text-primary">格子图</span>
                 <div className="ml-auto flex items-center gap-1">
-                  <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => setGridPreviewOpen(!gridPreviewOpen)}>
+                  <Button type="button" aria-label="切换格子图预览大小" aria-expanded={gridPreviewOpen} variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => setGridPreviewOpen(!gridPreviewOpen)}>
                     <ZoomIn className="h-3 w-3" />
                   </Button>
-                  <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleDownloadGrid}>
+                  <Button type="button" aria-label="下载格子图" variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleDownloadGrid}>
                     <Download className="h-3 w-3" />
                   </Button>
                 </div>
               </div>
               {/* 缩略图（始终显示） */}
-              <img
-                src={group.gridImageUrl}
-                alt="Grid preview"
-                className={cn(
-                  "rounded cursor-pointer transition-all",
-                  gridPreviewOpen ? "w-full" : "w-32 h-20 object-cover",
-                )}
+              <button
+                type="button"
+                aria-label="切换格子图大小"
+                aria-expanded={gridPreviewOpen}
+                className={cn("relative block rounded-md", gridPreviewOpen ? "w-full" : "w-32")}
                 onClick={() => setGridPreviewOpen(!gridPreviewOpen)}
-              />
-              <ResolutionBadge src={group.gridImageUrl} />
+              >
+                <img
+                  src={group.gridImageUrl}
+                  alt="格子图预览"
+                  className={cn("w-full rounded-md", !gridPreviewOpen && "h-20 object-cover")}
+                />
+                <ResolutionBadge src={group.gridImageUrl} className="bottom-1 left-1 top-auto" />
+              </button>
             </div>
           )}
 

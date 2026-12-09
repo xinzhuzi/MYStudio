@@ -9,7 +9,7 @@
  * Features: sticky scene headers, left index bar
  */
 
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 import type { Shot, ScriptScene, ScriptData } from "@/types/script";
 import { cn } from "@/lib/utils";
 import { Camera, MapPin, Clock, MessageSquare, Film } from "lucide-react";
@@ -32,8 +32,6 @@ export function ShotBreakdown({
   onShotClick,
   selectedShotId,
 }: ShotBreakdownProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-
   // Group shots by scene
   const shotsByScene = useMemo<ShotsByScene[]>(() => {
     if (!scriptData?.scenes) return [];
@@ -61,43 +59,15 @@ export function ShotBreakdown({
   }
 
   return (
-    <div ref={containerRef} className="relative h-full overflow-y-auto">
-      {/* Left index bar */}
-      <div className="absolute left-0 top-0 bottom-0 w-8 bg-muted/60/50 border-r border-border z-10 flex flex-col">
-        {shotsByScene.map((group) => (
-          <div key={group.scene.id} className="flex-shrink-0">
-            {/* Scene marker */}
-            <div className="h-10 flex items-center justify-center text-[10px] text-muted-foreground font-mono border-b border-border">
-              S{(scriptData?.scenes.indexOf(group.scene) ?? -1) + 1}
-            </div>
-            {/* Shot indices */}
-            {group.shots.map((shot, _idx) => {
-              const currentGlobalIndex = ++globalIndex;
-              return (
-                <button
-                  key={shot.id}
-                  onClick={() => onShotClick?.(shot)}
-                  className={cn(
-                    "h-8 w-full flex items-center justify-center text-[10px] font-mono transition-colors rounded-lg",
-                    selectedShotId === shot.id
-                      ? "bg-primary/20 text-primary"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-                  )}
-                >
-                  {String(currentGlobalIndex).padStart(2, "0")}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-
-      {/* Main content with sticky headers */}
-      <div className="ml-8">
+    <div className="relative h-full overflow-y-auto scrollbar-thin">
         {shotsByScene.map((group, groupIdx) => (
           <div key={group.scene.id} className="relative">
             {/* Sticky scene header */}
-            <div className="sticky top-0 z-20 bg-muted/60/95 backdrop-blur-sm border-b border-border px-4 py-2">
+            <div className="sticky top-0 z-20 grid grid-cols-[2rem_minmax(0,1fr)] border-b border-border/80 bg-[hsl(var(--card))]">
+              <span className="flex items-center justify-center border-r border-border bg-muted/75 text-[10px] font-mono text-muted-foreground">
+                S{(scriptData?.scenes.indexOf(group.scene) ?? -1) + 1}
+              </span>
+              <div className="min-w-0 px-4 py-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-mono text-primary bg-primary/10 px-1.5 py-0.5 rounded">
@@ -126,22 +96,30 @@ export function ShotBreakdown({
                   </span>
                 )}
               </div>
+              </div>
             </div>
 
             {/* Shots in this scene */}
             <div className="divide-y divide-border/50">
-              {group.shots.map((shot, _shotIdx) => (
-                <ShotRow
-                  key={shot.id}
-                  shot={shot}
-                  isSelected={selectedShotId === shot.id}
-                  onClick={() => onShotClick?.(shot)}
-                />
-              ))}
+              {group.shots.map((shot) => {
+                const index = ++globalIndex;
+                const isSelected = selectedShotId === shot.id;
+                return (
+                  <div key={shot.id} className="grid grid-cols-[2rem_minmax(0,1fr)]">
+                    <button type="button" onClick={() => onShotClick?.(shot)}
+                      aria-label={`选择镜头 ${shot.index}`}
+                      className={cn("rounded-none border-r border-border bg-muted/35 text-[10px] font-mono tabular-nums transition-colors",
+                        isSelected ? "bg-primary/20 text-primary" : "text-muted-foreground hover:bg-muted/75 hover:text-foreground"
+                      )}>
+                      {String(index).padStart(2, "0")}
+                    </button>
+                    <ShotRow shot={shot} isSelected={isSelected} onClick={() => onShotClick?.(shot)} />
+                  </div>
+                );
+              })}
             </div>
           </div>
         ))}
-      </div>
     </div>
   );
 }
@@ -155,12 +133,13 @@ interface ShotRowProps {
 function ShotRow({ shot, isSelected, onClick }: ShotRowProps) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className={cn(
         "w-full text-left px-4 py-3 transition-colors rounded-lg",
         isSelected
           ? "bg-primary/10 border-l-2 border-primary/40"
-          : "hover:bg-muted/60/50 border-l-2 border-transparent"
+          : "hover:bg-muted/35 border-l-2 border-transparent"
       )}
     >
       {/* Shot header */}
@@ -198,7 +177,7 @@ function ShotRow({ shot, isSelected, onClick }: ShotRowProps) {
 
       {/* Dialogue if present */}
       {shot.dialogue && (
-        <div className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground bg-muted/60/30 px-2 py-1.5 rounded">
+        <div className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground bg-muted/35 px-2 py-1.5 rounded">
           <MessageSquare className="w-3 h-3 mt-0.5 shrink-0" />
           <span className="italic line-clamp-1">{shot.dialogue}</span>
         </div>

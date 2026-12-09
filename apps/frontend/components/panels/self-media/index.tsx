@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   AlertCircle,
@@ -231,6 +231,7 @@ function TasksView({ onCompose }: { onCompose?: () => void }) {
   const upsertTask = useSelfMediaStore((state) => state.upsertTask);
   const addHistoryRecord = useSelfMediaStore((state) => state.addHistoryRecord);
   const [actioningTaskId, setActioningTaskId] = useState<string | null>(null);
+  const actionPending = useRef(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const tasks = useMemo(
     () => (activeProjectId ? allTasks.filter((task) => task.projectId === activeProjectId) : []),
@@ -240,7 +241,8 @@ function TasksView({ onCompose }: { onCompose?: () => void }) {
 
   async function cancelTask(task: SelfMediaTask) {
     const bridge = getSelfMediaBridge();
-    if (!activeProjectId || task.projectId !== activeProjectId || !bridge) return;
+    if (actionPending.current || !activeProjectId || task.projectId !== activeProjectId || !bridge) return;
+    actionPending.current = true;
     setActioningTaskId(task.id);
     setFeedback(null);
     try {
@@ -255,12 +257,13 @@ function TasksView({ onCompose }: { onCompose?: () => void }) {
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : "取消任务失败");
     } finally {
+      actionPending.current = false;
       setActioningTaskId(null);
     }
   }
 
   async function retryTask(task: SelfMediaTask) {
-    if (!["failure", "expired-login"].includes(task.status) || task.projectId !== activeProjectId) return;
+    if (actionPending.current || !["failure", "expired-login"].includes(task.status) || task.projectId !== activeProjectId) return;
     const bridge = getSelfMediaBridge();
     if (!bridge?.createTask) {
       setFeedback("当前运行环境缺少创建重试任务所需的自媒体桥接，未创建重试任务。");
@@ -271,6 +274,7 @@ function TasksView({ onCompose }: { onCompose?: () => void }) {
       setFeedback("重试草稿不存在，未创建重试任务。");
       return;
     }
+    actionPending.current = true;
     setActioningTaskId(task.id);
     setFeedback(null);
     try {
@@ -281,6 +285,7 @@ function TasksView({ onCompose }: { onCompose?: () => void }) {
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : "重试任务创建失败");
     } finally {
+      actionPending.current = false;
       setActioningTaskId(null);
     }
   }
@@ -314,7 +319,7 @@ function TasksView({ onCompose }: { onCompose?: () => void }) {
                 size="sm" 
                 variant="destructive" 
                 onClick={() => cancelTask(item.task)} 
-                disabled={actioningTaskId === item.id || !getSelfMediaBridge()}
+                disabled={actioningTaskId !== null || !getSelfMediaBridge()}
                 aria-busy={actioningTaskId === item.id}
                 className="gap-1.5 transition-all duration-200 hover:scale-105"
               >
@@ -327,6 +332,7 @@ function TasksView({ onCompose }: { onCompose?: () => void }) {
                 size="sm" 
                 variant="outline" 
                 onClick={() => retryTask(item.task)}
+                disabled={actioningTaskId !== null}
                 aria-busy={actioningTaskId === item.id}
                 className="gap-1.5 transition-all duration-200 hover:scale-105"
               >
@@ -568,6 +574,11 @@ export function SelfMediaPanel() {
   const activeProjectId = useProjectStore((state) => state.activeProjectId);
   const selfMediaProjectId = useSelfMediaStore((state) => state.activeProjectId);
   const [section, setSection] = useState<SelfMediaSection>("accounts");
+  const [visited, setVisited] = useState<ReadonlySet<SelfMediaSection>>(() => new Set());
+  function openSection(next: SelfMediaSection) {
+    setVisited((current) => current.has(next) ? current : new Set([...current, next]));
+    setSection(next);
+  }
   // L6: 任务台账订阅收拢——进面板拉列表、进度事件更新(不盖写 updatedAt)、
   // 终态防抖重取。返回日志损坏告警文案。
   const journalWarning = useSelfMediaLedger(
@@ -576,12 +587,12 @@ export function SelfMediaPanel() {
 
   const sectionContent = {
     accounts: <AccountsView />,
-    compose: <ComposeView />,
-    batch: <BatchPublishView />,
-    tasks: <TasksView onCompose={() => setSection("compose")} />,
-    history: <HistoryView onCompose={() => setSection("compose")} />,
-    products: <ProductsView />,
-    templates: <TemplateView />,
+    compose: null,
+    batch: null,
+    tasks: null,
+    history: <HistoryView onCompose={() => openSection("compose")} />,
+    products: null,
+    templates: null,
     showcase: <ShowcaseView />,
     global: <GlobalHistoryView />,
   }[section];
@@ -595,7 +606,7 @@ export function SelfMediaPanel() {
               <button
                 key={id}
                 type="button"
-                onClick={() => setSection(id)}
+                onClick={() => openSection(id)}
                 aria-current={section === id ? "page" : undefined}
                 className={`flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-left text-sm font-medium transition-all duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40 ${
                   section === id
@@ -612,6 +623,13 @@ export function SelfMediaPanel() {
             <main className="mx-auto w-full max-w-7xl p-5 md:p-8">
               {journalWarning && <p role="alert" className="mb-3 text-xs text-destructive">{journalWarning}</p>}
               {sectionContent}
+              <div key={activeProjectId}>
+                {visited.has("compose") && <div hidden={section !== "compose"}><ComposeView /></div>}
+                {visited.has("batch") && <div hidden={section !== "batch"}><BatchPublishView /></div>}
+                {visited.has("tasks") && <div hidden={section !== "tasks"}><TasksView onCompose={() => openSection("compose")} /></div>}
+                {visited.has("products") && <div hidden={section !== "products"}><ProductsView /></div>}
+                {visited.has("templates") && <div hidden={section !== "templates"}><TemplateView /></div>}
+              </div>
             </main>
           </ScrollArea>
         </div>

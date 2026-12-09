@@ -65,6 +65,8 @@ export function EmotionTags({ value, onChange, disabled }: EmotionTagsProps) {
           const selected = isSelected(tag.id as EmotionTag);
           return (
             <button
+              type="button"
+              aria-pressed={selected}
               key={tag.id}
               onClick={() => {
                 if (selected) {
@@ -109,6 +111,8 @@ export function EmotionTags({ value, onChange, disabled }: EmotionTagsProps) {
                 <span>{tagInfo.label}</span>
                 {!disabled && (
                   <button
+                    type="button"
+                    aria-label={`移除${tagInfo.label}`}
                     onClick={() => removeTag(tagId)}
                     className="ml-0.5 hover:text-destructive transition-colors rounded-md"
                   >
@@ -125,6 +129,7 @@ export function EmotionTags({ value, onChange, disabled }: EmotionTagsProps) {
       <Popover open={isOpen} onOpenChange={setIsOpen}>
         <PopoverTrigger asChild>
           <Button
+            type="button"
             variant="outline"
             size="sm"
             disabled={disabled}
@@ -134,7 +139,7 @@ export function EmotionTags({ value, onChange, disabled }: EmotionTagsProps) {
             添加情绪标签
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-72 p-3" align="start">
+        <PopoverContent className="w-72 max-w-[calc(100vw-2rem)] p-3" align="start" collisionPadding={16}>
           <div className="space-y-3">
             <p className="text-sm font-medium">选择情绪标签</p>
             <p className="text-xs text-muted-foreground">

@@ -60,7 +60,7 @@ export function AppearanceSettingsTab() {
         <div className="appearance-hero">
           <div className="appearance-hero-copy">
             <div className="appearance-kicker">
-              <Sparkles className="w-3.5 h-3.5 text-warning animate-pulse" />
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
               <span>Studio Look & Atmosphere</span>
             </div>
             <h3 className="appearance-title">外观皮肤</h3>
@@ -75,7 +75,10 @@ export function AppearanceSettingsTab() {
               style={{ background: activeColorPreset?.gradient }}
             />
             <span className="appearance-current-label flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-success/20 animate-ping" />
+              <span className="relative inline-flex size-2 shrink-0" aria-hidden="true">
+                <span className="absolute inset-0 rounded-full bg-success/40 motion-safe:animate-ping" />
+                <span className="relative size-2 rounded-full bg-success" />
+              </span>
               当前生效皮肤
             </span>
             <strong className="text-xl tracking-tight text-foreground">{activeColorPreset?.name}</strong>
@@ -85,12 +88,12 @@ export function AppearanceSettingsTab() {
             <div className="mt-4 flex items-center gap-2">
               <div className="flex items-center gap-1">
                 <span
-                  className="w-5 h-5 rounded-full border border-white/20"
+                  className="w-5 h-5 rounded-full border border-foreground/15"
                   style={{ backgroundColor: activeColorPreset?.color }}
                   title="主调色"
                 />
                 <span
-                  className="w-5 h-5 rounded-full border border-white/20"
+                  className="w-5 h-5 rounded-full border border-foreground/15"
                   style={{ backgroundColor: activeColorPreset?.accentColor }}
                   title="强调色"
                 />
@@ -160,7 +163,7 @@ export function AppearanceSettingsTab() {
           </div>
 
           {/* Preset Cards Grid */}
-          <div className="appearance-preset-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="appearance-preset-grid">
             {filteredPresets.map((preset) => {
               const isActive = colorPreset === preset.id;
               const presetStyle = {
@@ -173,10 +176,11 @@ export function AppearanceSettingsTab() {
                 <button
                   key={preset.id}
                   type="button"
+                  aria-pressed={isActive}
                   onClick={() => setColorPreset(preset.id as ColorPresetId)}
                   className={cn(
-                    "settings-preset-card appearance-preset-card group relative text-left rounded-2xl border bg-card/90 overflow-hidden transition-all duration-300 hover:scale-[1.02] hover:-translate-y-1 focus-visible:ring-2 focus-visible:ring-primary rounded-md",
-                    isActive && "is-active ring-2 ring-primary border-primary"
+                    "settings-preset-card appearance-preset-card group min-w-0 rounded-lg border text-left motion-safe:transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                    isActive && "is-active ring-2 ring-primary/25"
                   )}
                   data-mode={preset.mode}
                   style={presetStyle}
@@ -192,7 +196,7 @@ export function AppearanceSettingsTab() {
                         {preset.mode === "dark" ? "Dark Cinema" : "Light Mode"}
                       </span>
                       {isActive && (
-                        <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-success text-foreground animate-bounce">
+                        <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-success text-success-foreground">
                           <Check className="w-3 h-3 stroke-[3]" /> 生效中
                         </span>
                       )}

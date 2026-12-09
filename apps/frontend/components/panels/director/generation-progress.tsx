@@ -19,15 +19,19 @@ import {
   Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useMemo, useCallback, useEffect, useRef } from "react";
+import { useMemo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { aiManager } from "@/lib/ai/ai-manager";
+import type { EventHandlers } from "@/lib/ai/core";
 import { useAPIConfigStore } from "@/stores/ai/api-config-store";
+import { useProjectStore } from "@/stores/project/project-store";
+import { toast } from "sonner";
 
 export function GenerationProgress() {
   // Get current project data
   const projectData = useActiveDirectorProject();
   const screenplay = projectData?.screenplay || null;
   const screenplayStatus = projectData?.screenplayStatus || 'idle';
+  const projectId = useProjectStore((state) => state.activeProjectId);
   
   const { 
     sceneProgress,
@@ -39,6 +43,7 @@ export function GenerationProgress() {
     onSceneFailed,
     onAllImagesCompleted,
     onAllCompleted,
+    setScreenplayError,
   } = useDirectorStore();
 
   const isGenerating = useIsGenerating();
@@ -94,93 +99,94 @@ export function GenerationProgress() {
     return counts;
   }, [screenplay, sceneProgress]);
 
-  // Determine if we're generating images or videos
   const isImageMode = screenplayStatus === 'generating_images';
- 
+  const shouldGenerate = isImageMode || screenplayStatus === 'generating_videos';
+  const runRef = useRef<AbortController | null>(null);
+  const screenplayId = screenplay?.id;
+  const ownsDirectorState = useCallback(() => {
+    const state = useDirectorStore.getState();
+    const current = projectId ? state.projects[projectId] : undefined;
+    return shouldGenerate && state.activeProjectId === projectId
+      && current?.screenplay?.id === screenplayId && current?.screenplayStatus === screenplayStatus;
+  }, [projectId, screenplayId, screenplayStatus, shouldGenerate]);
 
-  // Start generation handler (images or videos based on mode)
+  const abortOwnedRun = useCallback(() => {
+    const run = runRef.current;
+    runRef.current = null;
+    run?.abort();
+    return !!run;
+  }, []);
+
+  useLayoutEffect(() => {
+    const dispose = () => {
+      if (abortOwnedRun() && ownsDirectorState()) cancelAll();
+    };
+    const unsubscribe = useProjectStore.subscribe((state) => {
+      if (state.activeProjectId !== projectId) dispose();
+    });
+    return () => {
+      unsubscribe();
+      dispose();
+    };
+  }, [abortOwnedRun, cancelAll, ownsDirectorState, projectId]);
+
   const handleStartGeneration = useCallback(async () => {
-    if (!screenplay) return;
-    
+    if (!projectId || !screenplay || runRef.current || !ownsDirectorState()) return;
+    const run = new AbortController();
+    runRef.current = run;
+    const isCurrent = () => runRef.current === run && !run.signal.aborted
+      && useProjectStore.getState().activeProjectId === projectId && ownsDirectorState();
+    const reportError = (message: string) => {
+      if (!isCurrent()) return;
+      abortOwnedRun();
+      setScreenplayError(message);
+      toast.error(`启动生成失败：${message}`);
+    };
+
     try {
       const workerBridge = await aiManager.initWorker();
-      
-      // Register event handlers
-      workerBridge.on('SCENE_PROGRESS', (event) => {
-        onSceneProgressUpdate(event.sceneId, event.progress);
-      });
-      
-      if (isImageMode) {
-        // Image-only mode: listen for image completion
-        workerBridge.on('SCENE_IMAGE_COMPLETED', (event) => {
-          onSceneImageCompleted(event.sceneId, event.imageUrl);
-        });
-        workerBridge.on('ALL_IMAGES_COMPLETED', () => {
-          onAllImagesCompleted();
-        });
-      } else {
-        // Video mode: listen for full completion
-        workerBridge.on('SCENE_COMPLETED', (event) => {
-          if (event.mediaId) {
-            onSceneCompleted(event.sceneId, event.mediaId);
-            return;
-          }
+      if (!isCurrent()) return;
 
-          onSceneFailed(event.sceneId, '视频生成完成但未返回 mediaId');
-        });
-        workerBridge.on('ALL_SCENES_COMPLETED', () => {
-          onAllCompleted();
-        });
-      }
-      
-      workerBridge.on('SCENE_FAILED', (event) => {
-        onSceneFailed(event.sceneId, event.error);
-      });
-      
-      // Prepare config with API keys
-      // Spread apiKeys to avoid zustand proxy serialization issues
-      const apiKeysCopy = { ...apiKeys };
-      
-      const execConfig = {
-        ...config,
-        apiKeys: apiKeysCopy,
-        imageOnly: isImageMode,  // Flag to only generate images
+      const handlers: EventHandlers = {
+        SCENE_PROGRESS: (event) => onSceneProgressUpdate(event.sceneId, event.progress),
+        SCENE_FAILED: (event) => onSceneFailed(event.sceneId, event.error),
+        WORKER_ERROR: (event) => reportError(event.message),
+        ...(isImageMode ? {
+          SCENE_IMAGE_COMPLETED: (event) => onSceneImageCompleted(event.sceneId, event.imageUrl),
+          ALL_IMAGES_COMPLETED: (event) => {
+            if (event.error) reportError(event.error);
+            else onAllImagesCompleted();
+          },
+        } : {
+          SCENE_COMPLETED: (event) => {
+            if (event.mediaId) onSceneCompleted(event.sceneId, event.mediaId);
+          },
+          ALL_SCENES_COMPLETED: () => onAllCompleted(),
+        }),
       };
-      
-      // Execute based on mode
+      const options = { signal: run.signal, projectId, handlers, isCurrent };
+      const execConfig = { ...config, apiKeys: { ...apiKeys }, imageOnly: isImageMode };
       if (isImageMode) {
-        await workerBridge.executeScreenplayImages(screenplay, execConfig);
+        await workerBridge.executeScreenplayImages(screenplay, execConfig, options);
       } else {
-        // Debug: Log each scene's imageUrl before sending to worker
- 
-        for (const _scene of screenplay.scenes) {
-        }
-        await workerBridge.executeScreenplayVideos(screenplay, execConfig);
+        await workerBridge.executeScreenplayVideos(screenplay, execConfig, options);
       }
     } catch (error) {
+      if (!isCurrent()) return;
       console.error('[GenerationProgress] Failed to start generation:', error);
+      reportError(error instanceof Error ? error.message : String(error));
     }
-  }, [screenplay, config, apiKeys, isImageMode, onSceneProgressUpdate, onSceneImageCompleted, onSceneCompleted, onSceneFailed, onAllImagesCompleted, onAllCompleted]);
+  }, [abortOwnedRun, ownsDirectorState, screenplay, projectId, config, apiKeys, isImageMode, onSceneProgressUpdate, onSceneImageCompleted, onSceneCompleted, onSceneFailed, onAllImagesCompleted, onAllCompleted, setScreenplayError]);
 
-  const handleCancelGeneration = useCallback(async () => {
-    try {
-      const workerBridge = await aiManager.initWorker();
-      workerBridge.cancel();
-    } catch (error) {
-      console.error('[GenerationProgress] Failed to cancel generation:', error);
-    }
+  const handleCancelGeneration = useCallback(() => {
+    if (useProjectStore.getState().activeProjectId !== projectId || !ownsDirectorState()) return;
+    abortOwnedRun();
     cancelAll();
-  }, [cancelAll]);
+  }, [abortOwnedRun, cancelAll, ownsDirectorState, projectId]);
 
-  // Track if we've already started generation for this screenplay
-  const hasStartedRef = useRef<string | null>(null);
-  
   // Auto-start generation when component mounts and all scenes are pending
   useEffect(() => {
     if (!screenplay) return;
-    
-    // Prevent double-start
-    if (hasStartedRef.current === screenplay.id) return;
     
     // Check if all scenes are still pending (haven't started yet)
     const allPending = screenplay.scenes.every((scene) => {
@@ -188,10 +194,13 @@ export function GenerationProgress() {
       return !progress || progress.status === 'pending';
     });
     
-    if (allPending) {
-      hasStartedRef.current = screenplay.id;
-      handleStartGeneration();
-    }
+    if (!allPending) return;
+    let disposed = false;
+    // Do not start a run during StrictMode's synchronous effect rehearsal.
+    queueMicrotask(() => {
+      if (!disposed) void handleStartGeneration();
+    });
+    return () => { disposed = true; };
   }, [screenplay, sceneProgress, handleStartGeneration]);
 
   if (!screenplay) return null;

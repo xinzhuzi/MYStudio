@@ -383,7 +383,7 @@ export function PluginSettingsTab() {
       if (!videoReady) {
         const result = await videoPlugins.prepareCurrentWorkflow();
         if (!result?.success) {
-          toast.error(videoPlugins.error || "视频工作流插件准备失败");
+          toast.error(result?.message || videoPlugins.error || "视频工作流插件准备失败");
           return;
         }
         reports.push("视频工作流插件（已就绪）");

@@ -8,7 +8,7 @@
  * 展示本地 skills 副本中的视觉风格，保留旧版 localStorage 风格数据
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCustomStyleStore } from "@/stores/library/custom-style-store";
 import { StyleCard } from "./StyleCard";
 import { StyleEditor } from "./StyleEditor";
@@ -61,12 +61,14 @@ export function CustomStylesGrid() {
   } = useCustomStyleStore();
   const [manuals, setManuals] = useState<StudioVisualManualSummary[]>([]);
   const [selectedManual, setSelectedManual] = useState<StudioVisualManualDetail | null>(null);
-  const [isManualEditorOpen, setIsManualEditorOpen] = useState(false);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [activeDialog, setActiveDialog] = useState<"create" | "edit" | null>(null);
+  const modalRequestRef = useRef<symbol | null>(null);
   const [createName, setCreateName] = useState("");
   const [createPath, setCreatePath] = useState("");
+  const pathManuallyEditedRef = useRef(false);
   const [createSourcePath, setCreateSourcePath] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isReadingManual, setIsReadingManual] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [allManuals, setAllManuals] = useState<StudioVisualManualSummary[]>([]);
 
@@ -75,6 +77,28 @@ export function CustomStylesGrid() {
     () => [...manuals].sort((left, right) => left.name.localeCompare(right.name, "zh-Hans-CN")),
     [manuals],
   );
+
+  useLayoutEffect(() => () => { modalRequestRef.current = null; }, []);
+
+  const openCreateDialog = () => {
+    modalRequestRef.current = null;
+    setIsReadingManual(false);
+    pathManuallyEditedRef.current = false;
+    setCreatePath(createName ? makeDefaultStylePath(createName) : "");
+    setActiveDialog("create");
+  };
+
+  const closeCreateDialog = (open: boolean) => {
+    if (open) return;
+    modalRequestRef.current = null;
+    setIsCreating(false);
+    setActiveDialog((current) => current === "create" ? null : current);
+  };
+
+  const updateCreateName = (value: string) => {
+    setCreateName(value);
+    if (!pathManuallyEditedRef.current) setCreatePath(value ? makeDefaultStylePath(value) : "");
+  };
 
   const loadManuals = async (force = false) => {
     const studioVisualManuals = getStudioVisualManualsBridge();
@@ -110,20 +134,29 @@ export function CustomStylesGrid() {
       toast.error("当前环境不支持编辑我的风格，请在 Electron 中打开");
       return;
     }
-    setIsLoading(true);
+    const request = Symbol();
+    modalRequestRef.current = request;
+    setIsReadingManual(true);
     try {
       const result = await studioVisualManuals.read(manual.stylePath);
+      if (modalRequestRef.current !== request) return;
       if (!result.success || !result.manual) throw new Error(result.error || "读取我的风格失败");
       setSelectedManual(result.manual);
-      setIsManualEditorOpen(true);
+      setActiveDialog("edit");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "读取我的风格失败");
+      if (modalRequestRef.current === request) {
+        toast.error(error instanceof Error ? error.message : "读取我的风格失败");
+      }
     } finally {
-      setIsLoading(false);
+      if (modalRequestRef.current === request) {
+        modalRequestRef.current = null;
+        setIsReadingManual(false);
+      }
     }
   };
 
   const handleCreateManual = async () => {
+    if (activeDialog !== "create" || modalRequestRef.current) return;
     const studioVisualManuals = getStudioVisualManualsBridge();
     if (!studioVisualManuals?.create) {
       toast.error("当前环境不支持新增我的风格，请在 Electron 中打开");
@@ -140,6 +173,8 @@ export function CustomStylesGrid() {
       return;
     }
 
+    const request = Symbol();
+    modalRequestRef.current = request;
     setIsCreating(true);
     try {
       let result: { success: boolean; manual?: StudioVisualManualDetail; error?: string };
@@ -152,24 +187,29 @@ export function CustomStylesGrid() {
       } else {
         result = await studioVisualManuals.create({ name, stylePath });
       }
+      if (modalRequestRef.current !== request) return;
       if (!result.success || !result.manual) throw new Error(result.error || "新增我的风格失败");
       setManuals((current) => [...current.filter((item) => item.stylePath !== result.manual!.stylePath), result.manual!]);
       setSelectedManual(result.manual);
       setCreateName("");
       setCreatePath("");
       setCreateSourcePath("");
-      setIsCreateOpen(false);
-      setIsManualEditorOpen(true);
+      setActiveDialog("edit");
       toast.success(createSourcePath ? "已从默认风格复制创建" : "我的风格已新增");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "新增我的风格失败");
+      if (modalRequestRef.current === request) {
+        toast.error(error instanceof Error ? error.message : "新增我的风格失败");
+      }
     } finally {
-      setIsCreating(false);
+      if (modalRequestRef.current === request) {
+        modalRequestRef.current = null;
+        setIsCreating(false);
+      }
     }
   };
 
   const handleManualSaved = (manual: StudioVisualManualDetail) => {
-    setSelectedManual(manual);
+    setSelectedManual((current) => current?.stylePath === manual.stylePath ? manual : current);
     setManuals((current) => current.map((item) => (
       item.stylePath === manual.stylePath
         ? {
@@ -204,11 +244,11 @@ export function CustomStylesGrid() {
           <span className="text-xs text-muted-foreground">{totalCount} 个</span>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => loadManuals(true)} disabled={isLoading}>
-            <RefreshCw className={isLoading ? "mr-2 h-4 w-4 animate-spin" : "mr-2 h-4 w-4"} />
+          <Button variant="outline" size="sm" onClick={() => loadManuals(true)} disabled={isLoading || isReadingManual}>
+            <RefreshCw className={isLoading || isReadingManual ? "mr-2 h-4 w-4 animate-spin" : "mr-2 h-4 w-4"} />
             刷新
           </Button>
-          <Button size="sm" onClick={() => setIsCreateOpen(true)}>
+          <Button size="sm" onClick={openCreateDialog}>
             <Plus className="w-3.5 h-3.5 mr-1.5" />
             新建风格
           </Button>
@@ -232,7 +272,7 @@ export function CustomStylesGrid() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setIsCreateOpen(true)}
+                onClick={openCreateDialog}
               >
                 <Plus className="w-3.5 h-3.5 mr-1.5" />
                 新建风格
@@ -271,7 +311,7 @@ export function CustomStylesGrid() {
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
                 {styles.map((style) => (
                   <ContextMenu key={style.id}>
-                    <ContextMenuTrigger>
+                    <ContextMenuTrigger asChild>
                       <StyleCard
                         name={style.name}
                         description={style.description}
@@ -309,14 +349,16 @@ export function CustomStylesGrid() {
       </ScrollArea>
 
       <VisualManualEditorDialog
-        open={isManualEditorOpen}
+        open={activeDialog === "edit"}
         manual={selectedManual}
         manualKind="custom"
-        onOpenChange={setIsManualEditorOpen}
+        onOpenChange={(open) => {
+          if (!open) setActiveDialog((current) => current === "edit" ? null : current);
+        }}
         onSaved={handleManualSaved}
       />
 
-      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+      <Dialog open={activeDialog === "create"} onOpenChange={closeCreateDialog}>
         <DialogContent className="w-[min(560px,calc(100vw-32px))] max-w-none">
           <DialogHeader>
             <DialogTitle>新增风格</DialogTitle>
@@ -333,7 +375,7 @@ export function CustomStylesGrid() {
                   setCreateSourcePath(event.target.value);
                   if (event.target.value) {
                     const source = allManuals.find((m) => m.stylePath === event.target.value);
-                    if (source && !createName) setCreateName(source.name + "（副本）");
+                    if (source && !createName) updateCreateName(source.name + "（副本）");
                   }
                 }}
               >
@@ -348,10 +390,7 @@ export function CustomStylesGrid() {
               <Input
                 id="custom-visual-style-name"
                 value={createName}
-                onChange={(event) => {
-                  setCreateName(event.target.value);
-                  if (!createPath) setCreatePath(makeDefaultStylePath(event.target.value));
-                }}
+                onChange={(event) => updateCreateName(event.target.value)}
                 placeholder="例如：新水墨国风"
               />
             </div>
@@ -360,7 +399,10 @@ export function CustomStylesGrid() {
               <Input
                 id="custom-visual-style-path"
                 value={createPath}
-                onChange={(event) => setCreatePath(event.target.value)}
+                onChange={(event) => {
+                  pathManuallyEditedRef.current = true;
+                  setCreatePath(event.target.value);
+                }}
                 placeholder="例如：my_ink_style"
               />
               <div className="break-all text-xs text-muted-foreground">
@@ -369,7 +411,7 @@ export function CustomStylesGrid() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsCreateOpen(false)}>取消</Button>
+            <Button variant="outline" onClick={() => closeCreateDialog(false)}>取消</Button>
             <Button onClick={handleCreateManual} disabled={isCreating}>
               {isCreating ? "新增中" : createSourcePath ? "复制创建" : "新增"}
             </Button>

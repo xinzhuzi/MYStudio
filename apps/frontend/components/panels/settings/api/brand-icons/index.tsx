@@ -7,9 +7,8 @@
  * 拆分为多个文件避免单文件过大
  */
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { BRAND_REGISTRY } from "@/lib/ai/core/providers/brand-mapping";
-import type { BrandIconFn } from "./brand-icon-types";
 import { iconsSmall } from "./icons-small";
 import { iconsMedium } from "./icons-medium";
 import { iconsLarge } from "./icons-large";
@@ -17,11 +16,16 @@ import { iconsLarge } from "./icons-large";
 export type { BrandIconFn } from "./brand-icon-types";
 
 /** 合并所有图标 */
-const ALL_ICONS: Record<string, BrandIconFn> = {
+type IconRenderer = (size: number, id: string) => ReactNode;
+const ALL_ICONS: Record<string, IconRenderer> = {
   ...iconsSmall,
   ...iconsMedium,
   ...iconsLarge,
 };
+
+function ScopedIcon({ render, size }: { render: IconRenderer; size: number }) {
+  return render(size, useId());
+}
 
 /**
  * 获取品牌图标
@@ -31,12 +35,12 @@ const ALL_ICONS: Record<string, BrandIconFn> = {
  */
 export function getBrandIcon(brandId: string, size = 16): ReactNode {
   const iconFn = ALL_ICONS[brandId];
-  if (iconFn) return iconFn(size);
+  if (iconFn) return <ScopedIcon render={iconFn} size={size} />;
 
   // Fallback: 首字母彩色圆形
   const brand = BRAND_REGISTRY[brandId];
   const letter = (brand?.displayName || brandId || "?")[0].toUpperCase();
-  const color = brand?.color || "#6B7280";
+  const color = brand?.color || "hsl(var(--foreground))";
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
       <circle cx="12" cy="12" r="11" fill={color} opacity={0.15} />

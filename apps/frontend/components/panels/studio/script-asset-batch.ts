@@ -231,61 +231,99 @@ export interface ScriptAssetBatchRunView {
 }
 
 interface ScriptAssetBatchState {
-  runsByChapter: Record<string, ScriptAssetBatchRunView>;
-  startRun: (chapterId: string, total: number) => void;
-  updateProgress: (chapterId: string, done: number, total: number, currentName: string) => void;
-  finishRun: (chapterId: string, report: ScriptAssetBatchReport) => void;
-  patchReportRow: (chapterId: string, row: ScriptAssetBatchRowOutcome) => void;
-  clearRun: (chapterId: string) => void;
+  runsByChapter: Partial<Record<ChapterAssetLedgerKey, ScriptAssetBatchRunView>>;
+  startRun: (key: ChapterAssetLedgerKey, chapterId: string, total: number) => void;
+  updateProgress: (key: ChapterAssetLedgerKey, done: number, total: number, currentName: string) => void;
+  finishRun: (key: ChapterAssetLedgerKey, report: ScriptAssetBatchReport) => void;
+  patchReportRow: (key: ChapterAssetLedgerKey, row: ScriptAssetBatchRowOutcome) => void;
+  clearRun: (key: ChapterAssetLedgerKey) => void;
+}
+
+export type ChapterAssetLedgerKey = string & { readonly chapterAssetLedgerKey: unique symbol };
+
+// Duplicating a project preserves chapter IDs; encode the pair without delimiter collisions.
+export function chapterAssetLedgerKey(projectId: string | null, chapterId: string): ChapterAssetLedgerKey {
+  return JSON.stringify([projectId, chapterId]) as ChapterAssetLedgerKey;
+}
+
+const useChapterAssetLedger = create<{ lent: ReadonlySet<ChapterAssetLedgerKey> }>(() => ({ lent: new Set() }));
+
+export function useChapterAssetLedgerBusy(key: ChapterAssetLedgerKey): boolean {
+  return useChapterAssetLedger((state) => state.lent.has(key));
+}
+
+export function isChapterAssetLedgerBusy(key: ChapterAssetLedgerKey): boolean {
+  return useChapterAssetLedger.getState().lent.has(key);
+}
+
+export async function withChapterAssetLedger<T>(key: ChapterAssetLedgerKey, run: () => Promise<T>, whenBusy: T): Promise<T> {
+  const { lent } = useChapterAssetLedger.getState();
+  if (lent.has(key)) {
+    toast.info("本章资产生成或重试进行中，已并入在途批次");
+    return whenBusy;
+  }
+  useChapterAssetLedger.setState({ lent: new Set(lent).add(key) });
+  try {
+    return await run();
+  } finally {
+    useChapterAssetLedger.setState(({ lent: current }) => {
+      const next = new Set(current);
+      next.delete(key);
+      return { lent: next };
+    });
+  }
+}
+
+async function getDerivedReportSpend(key: ChapterAssetLedgerKey): Promise<number> {
+  // The derived runner already imports this module; read its report after initialization.
+  const { useDerivedChainStore } = await import("./derived-asset-chain");
+  return useDerivedChainStore.getState().runsByChapter[key]?.report?.spentCny ?? 0;
 }
 
 export const useScriptAssetBatchStore = create<ScriptAssetBatchState>()((set) => ({
   runsByChapter: {},
-  startRun: (chapterId, total) =>
+  startRun: (key, chapterId, total) =>
     set((state) => ({
       runsByChapter: {
         ...state.runsByChapter,
-        [chapterId]: { chapterId, status: "running", progress: { done: 0, total, currentName: "" } },
+        [key]: { chapterId, status: "running", progress: { done: 0, total, currentName: "" } },
       },
     })),
-  updateProgress: (chapterId, done, total, currentName) =>
+  updateProgress: (key, done, total, currentName) =>
     set((state) => {
-      const run = state.runsByChapter[chapterId];
+      const run = state.runsByChapter[key];
       if (!run || run.status !== "running") return state;
       return {
         runsByChapter: {
           ...state.runsByChapter,
-          [chapterId]: { ...run, progress: { done, total, currentName } },
+          [key]: { ...run, progress: { done, total, currentName } },
         },
       };
     }),
-  finishRun: (chapterId, report) =>
+  finishRun: (key, report) =>
+    set((state) => ({
+      runsByChapter: {
+        ...state.runsByChapter,
+        [key]: { chapterId: report.chapterId, status: "done", report, progress: { done: report.total, total: report.total, currentName: "" } },
+      },
+    })),
+  patchReportRow: (key, row) =>
     set((state) => {
-      const run = state.runsByChapter[chapterId];
-      return {
-        runsByChapter: {
-          ...state.runsByChapter,
-          [chapterId]: { ...(run ?? { chapterId, status: "running", progress: { done: 0, total: 0, currentName: "" } }), status: "done", report, progress: { done: report.total, total: report.total, currentName: "" } },
-        },
-      };
-    }),
-  patchReportRow: (chapterId, row) =>
-    set((state) => {
-      const run = state.runsByChapter[chapterId];
+      const run = state.runsByChapter[key];
       if (!run?.report) return state;
       const rows = run.report.rows.map((item) => (item.targetId === row.targetId ? row : item));
-      const report = recountReport({ ...run.report, rows });
+      const report = recountReport({ ...run.report, rows, spentCny: run.report.spentCny + row.costCny });
       return {
         runsByChapter: {
           ...state.runsByChapter,
-          [chapterId]: { ...run, report },
+          [key]: { ...run, report },
         },
       };
     }),
-  clearRun: (chapterId) =>
+  clearRun: (key) =>
     set((state) => {
-      if (!(chapterId in state.runsByChapter)) return state;
-      const { [chapterId]: _removed, ...rest } = state.runsByChapter;
+      if (isChapterAssetLedgerBusy(key) || !(key in state.runsByChapter)) return state;
+      const { [key]: _removed, ...rest } = state.runsByChapter;
       return { runsByChapter: rest };
     }),
 }));
@@ -295,7 +333,6 @@ function recountReport(report: ScriptAssetBatchReport): ScriptAssetBatchReport {
   let failedCount = 0;
   let skippedCount = 0;
   let blockedCount = 0;
-  let spentCny = 0;
   let unpricedCount = 0;
   const channelCountMap = new Map<string, number>();
   for (const row of report.rows) {
@@ -303,9 +340,8 @@ function recountReport(report: ScriptAssetBatchReport): ScriptAssetBatchReport {
     else if (row.status === "failed") failedCount += 1;
     else if (row.status === "blocked") blockedCount += 1;
     else skippedCount += 1;
-    // 成功/失败/复用=已发车张计成本;跳过(已有图)/拦截=0
+    // Cost includes earlier attempts; these counts describe the latest row outcomes.
     if (row.status !== "skipped-existing" && row.status !== "blocked") {
-      spentCny += row.costCny;
       if (row.unpriced) unpricedCount += 1;
       if (row.channelLabel) {
         channelCountMap.set(row.channelLabel, (channelCountMap.get(row.channelLabel) ?? 0) + 1);
@@ -318,7 +354,6 @@ function recountReport(report: ScriptAssetBatchReport): ScriptAssetBatchReport {
     failedCount,
     skippedCount,
     blockedCount,
-    spentCny,
     unpricedCount,
     channelCounts: [...channelCountMap.entries()].map(([label, count]) => ({ label, count })),
   };
@@ -344,9 +379,14 @@ export interface RunChapterScriptAssetsInput {
  * 一键生成本章提取批次全部资产行。返回跑完报表;防重入/前置不合规则返回 null
  * (原因走 toast,可见不静默)。
  */
-export async function runChapterScriptAssetGeneration(
+export function runChapterScriptAssetGeneration(
   input: RunChapterScriptAssetsInput,
 ): Promise<ScriptAssetBatchReport | null> {
+  const key = chapterAssetLedgerKey(input.projectId, input.chapterId);
+  return withChapterAssetLedger(key, () => generateChapterScriptAssets(input, key), null);
+}
+
+async function generateChapterScriptAssets(input: RunChapterScriptAssetsInput, key: ChapterAssetLedgerKey): Promise<ScriptAssetBatchReport | null> {
   const { chapterId, projectId } = input;
   if (!input.visualManualId) {
     toast.error("请先在「风格与导演」中选择视觉手册");
@@ -364,12 +404,9 @@ export async function runChapterScriptAssetGeneration(
   }
   // 资产库兜底(10-19 匹配大 bug 修):行匹配不只看本地轻量库,assets.db 命中的
   // 实体注入 assetLibrary——库里已有图的行走 skipped-existing,不再重复烧钱。
-  // 预取必须置于防重入门之前:await 让出期间首批已同步推进到 startRun(守卫→行
-  // →startRun 全同步段),再点的调用按 FIFO 微任务序恢复时必见在途并入——
-  // 预取放在门后会让连点双发(门契约败坏,防重入既有测试钉的就是这个)
   const dbMatches = await fetchBatchDatabaseMatches(batch);
   const batchStore = useScriptAssetBatchStore.getState();
-  const running = batchStore.runsByChapter[chapterId];
+  const running = batchStore.runsByChapter[key];
   if (running?.status === "running") {
     toast.info(
       `本章一键生成进行中(${running.progress.done}/${running.progress.total}),已并入在途批次`,
@@ -407,9 +444,11 @@ export async function runChapterScriptAssetGeneration(
     .filter((item) => !item.hasImage)
     .reduce((sum, item) => sum + (item.channel?.priceCny ?? 0), 0);
 
+  const batchSpentBase = running?.report?.spentCny ?? 0;
+  const spentBase = batchSpentBase + await getDerivedReportSpend(key);
   const total = prepared.length;
-  const toastId = `script-asset-batch:${chapterId}`;
-  batchStore.startRun(chapterId, total);
+  const toastId = `script-asset-batch:${key}`;
+  batchStore.startRun(key, chapterId, total);
   const startedAt = Date.now();
   toast.loading(
     `一键生成发车：${pendingCount}/${total} 张待生成，预估 ${formatCny(estimatedCny)}（上限 ${formatCny(capCny)}）`,
@@ -442,37 +481,37 @@ export async function runChapterScriptAssetGeneration(
           unpriced: false,
         });
         done += 1;
-        useScriptAssetBatchStore.getState().updateProgress(chapterId, done, total, "");
+        useScriptAssetBatchStore.getState().updateProgress(key, done, total, "");
         continue;
       }
 
       // 成本护栏(fail-closed):累计+本张>上限→本张不发,已完成不回滚
-      if (!costGuardAllowsDispatch(spentCny, price, capCny)) {
+      if (!costGuardAllowsDispatch(spentBase + spentCny, price, capCny)) {
         outcomes.push({
           targetId,
           name: row.name,
           type: row.type,
           status: "blocked",
           statusLabel: ROW_STATUS_LABELS.blocked,
-          errorReason: `成本护栏：本章累计 ${formatCny(spentCny)} ＋ 本张 ${formatCny(price)} 超单章上限 ${formatCny(capCny)}，未发车（可到 设置·云端AI·成本估价 调整上限后重试）`,
+          errorReason: `成本护栏：本章累计 ${formatCny(spentBase + spentCny)} ＋ 本张 ${formatCny(price)} 超单章上限 ${formatCny(capCny)}，未发车（可到 设置·云端AI·成本估价 调整上限后重试）`,
           costCny: 0,
           unpriced: false,
         });
         done += 1;
-        useScriptAssetBatchStore.getState().updateProgress(chapterId, done, total, "");
+        useScriptAssetBatchStore.getState().updateProgress(key, done, total, "");
         continue;
       }
 
-      useScriptAssetBatchStore.getState().updateProgress(chapterId, done, total, row.name);
+      useScriptAssetBatchStore.getState().updateProgress(key, done, total, row.name);
       toast.loading(`一键生成中（${done}/${total}）：${row.name}`, { id: toastId });
+      // 发车即计成本(计划口径):失败张也可能已烧生成费,fail-closed 方向多计不少计
+      spentCny += price;
       const result = await runScriptAssetMediaTask({
         row,
         visualManualId: input.visualManualId,
         projectId,
         chapterId,
       });
-      // 发车即计成本(计划口径):失败张也可能已烧生成费,fail-closed 方向多计不少计
-      spentCny += price;
       if (unpriced) unpricedCount += 1;
       channelCountMap.set(channelLabel, (channelCountMap.get(channelLabel) ?? 0) + 1);
 
@@ -515,7 +554,7 @@ export async function runChapterScriptAssetGeneration(
         });
       }
       done += 1;
-      useScriptAssetBatchStore.getState().updateProgress(chapterId, done, total, "");
+      useScriptAssetBatchStore.getState().updateProgress(key, done, total, "");
     }
   } catch (error) {
     // 编排循环内不应有未接异常(runScriptAssetMediaTask 自带失败收口);
@@ -537,12 +576,12 @@ export async function runChapterScriptAssetGeneration(
     blockedCount: 0,
     rows: outcomes,
     estimatedCny,
-    spentCny,
+    spentCny: batchSpentBase + spentCny,
     capCny,
     unpricedCount,
     channelCounts: [...channelCountMap.entries()].map(([label, count]) => ({ label, count })),
   });
-  useScriptAssetBatchStore.getState().finishRun(chapterId, report);
+  useScriptAssetBatchStore.getState().finishRun(key, report);
 
   if (loopError) {
     toast.error(
@@ -591,11 +630,17 @@ export interface RetryScriptAssetRowInput {
  * 失败/拦截行单独重试:重走 runScriptAssetMediaTask(产 retryOf 台账链),
  * 发车前仍过成本护栏(以报表累计口径);成功/失败回写报表行。
  */
-export async function retryScriptAssetBatchRow(input: RetryScriptAssetRowInput): Promise<void> {
+export function retryScriptAssetBatchRow(input: RetryScriptAssetRowInput): Promise<void> {
+  const key = chapterAssetLedgerKey(input.projectId, input.chapterId);
+  return withChapterAssetLedger(key, () => retryBatchRow(input, key), undefined);
+}
+
+async function retryBatchRow(input: RetryScriptAssetRowInput, key: ChapterAssetLedgerKey): Promise<void> {
   const { chapterId, projectId } = input;
-  const run = useScriptAssetBatchStore.getState().runsByChapter[chapterId];
+  const run = useScriptAssetBatchStore.getState().runsByChapter[key];
   const targetId = `${input.type}:${input.name}`;
-  const toastId = `script-asset-retry:${chapterId}:${targetId}`;
+  if (!run?.report?.rows.some((row) => row.targetId === targetId && (row.status === "failed" || row.status === "blocked"))) return;
+  const toastId = `script-asset-retry:${key}:${targetId}`;
   if (!input.visualManualId) {
     toast.error("请先在「风格与导演」中选择视觉手册", { id: toastId });
     return;
@@ -621,7 +666,7 @@ export async function retryScriptAssetBatchRow(input: RetryScriptAssetRowInput):
   );
   const price = channel?.priceCny ?? 0;
   const channelLabel = channel ? channelEstimateLabel(channel) : "未绑定通道";
-  const spentBase = run?.report?.spentCny ?? 0;
+  const spentBase = run.report.spentCny + await getDerivedReportSpend(key);
   if (!costGuardAllowsDispatch(spentBase, price, costState.chapterCapCny)) {
     toast.error(
       `成本护栏：重试「${input.name}」需 ${formatCny(price)}，本章已累计 ${formatCny(spentBase)}，超上限 ${formatCny(costState.chapterCapCny)}，未发车`,
@@ -675,7 +720,7 @@ export async function retryScriptAssetBatchRow(input: RetryScriptAssetRowInput):
             unpriced,
             taskId: result.taskId,
           };
-  useScriptAssetBatchStore.getState().patchReportRow(chapterId, outcome);
+  useScriptAssetBatchStore.getState().patchReportRow(key, outcome);
   if (result.status === "failed") {
     toast.error(`重试「${input.name}」失败：${result.errorReason ?? "未知错误"}`, { id: toastId });
   } else if (result.status === "skipped") {

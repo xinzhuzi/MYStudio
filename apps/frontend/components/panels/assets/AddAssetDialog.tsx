@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -38,12 +39,30 @@ export function AddAssetDialog({
   const descRef = useRef<HTMLTextAreaElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const settingRef = useRef<HTMLTextAreaElement>(null);
+  const saveRequestRef = useRef<symbol | null>(null);
+  const fileRequestRef = useRef<symbol | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useLayoutEffect(() => {
+    setSourceFilePath("");
+    setImagePreview("");
+    setSaving(false);
+    return () => {
+      saveRequestRef.current = null;
+      fileRequestRef.current = null;
+    };
+  }, [open, type]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
+      saveRequestRef.current = null;
+      fileRequestRef.current = null;
       setSourceFilePath("");
       setImagePreview("");
+      setSaving(false);
+      for (const field of [nameRef, descRef, promptRef, settingRef]) {
+        if (field.current) field.current.value = "";
+      }
     }
     onOpenChange(nextOpen);
   };
@@ -51,21 +70,33 @@ export function AddAssetDialog({
   const handleSelectImage = async () => {
     const studioAssets = getStudioAssetsBridge();
     if (!studioAssets?.selectImageFile) return;
-    const filePath = await studioAssets.selectImageFile();
-    if (filePath) {
+    await selectFile(() => studioAssets.selectImageFile(), true);
+  };
+
+  const selectFile = async (pick: () => Promise<string | null>, isImage: boolean) => {
+    if (!open) return;
+    const request = Symbol();
+    fileRequestRef.current = request;
+    try {
+      const filePath = await pick();
+      if (fileRequestRef.current !== request || !filePath) return;
       setSourceFilePath(filePath);
-      setImagePreview(`file://${filePath}`);
+      if (isImage) setImagePreview(`file://${filePath}`);
+    } catch {
+      if (fileRequestRef.current === request) toast.error(isImage ? "无法选择图片" : "无法选择音频文件");
+    } finally {
+      if (fileRequestRef.current === request) fileRequestRef.current = null;
     }
   };
 
   const handleSelectAudio = async () => {
     const studioAssets = getStudioAssetsBridge();
     if (!studioAssets?.selectAudioFile) return;
-    const filePath = await studioAssets.selectAudioFile();
-    if (filePath) setSourceFilePath(filePath);
+    await selectFile(() => studioAssets.selectAudioFile(), false);
   };
 
   const handleSave = async () => {
+    if (!open || saveRequestRef.current) return;
     const name = nameRef.current?.value?.trim();
     if (!name) {
       toast.error("请填写名称");
@@ -80,6 +111,8 @@ export function AddAssetDialog({
       toast.error("当前环境不支持添加");
       return;
     }
+    const request = Symbol();
+    saveRequestRef.current = request;
     setSaving(true);
     try {
       const result = await studioAssets.add({
@@ -90,6 +123,7 @@ export function AddAssetDialog({
         prompt: promptRef.current?.value || "",
         setting: settingRef.current?.value || "",
       });
+      if (saveRequestRef.current !== request) return;
       if (result) {
         toast.success(`已添加「${name}」`);
         handleOpenChange(false);
@@ -97,25 +131,32 @@ export function AddAssetDialog({
         toast.error("添加失败");
       }
     } catch {
-      toast.error(type === "audio" ? "添加失败，请确认音频文件仍可读取" : "添加失败");
+      if (saveRequestRef.current === request) {
+        toast.error(type === "audio" ? "添加失败，请确认音频文件仍可读取" : "添加失败");
+      }
     } finally {
-      setSaving(false);
+      if (saveRequestRef.current === request) {
+        saveRequestRef.current = null;
+        setSaving(false);
+      }
     }
   };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="w-[min(600px,90vw)] max-w-none">
-        <DialogHeader>
+      <DialogContent key={type} aria-describedby={undefined} className="flex max-h-[85vh] w-[min(600px,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 border-b border-border/60 px-6 pb-4 pt-5 pr-12">
           <DialogTitle>添加{TYPE_LABEL[type]}</DialogTitle>
         </DialogHeader>
-        <div className="space-y-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-thin px-6 py-4">
           {/* 图片选择 */}
           {type !== "audio" && (
             <div className="space-y-2">
               <div className="text-xs font-medium text-muted-foreground">图片</div>
-              <div
-                className="relative flex h-40 cursor-pointer items-center justify-center rounded-lg border border-dashed border-border bg-muted/30 hover:border-primary/50"
+              <button
+                type="button"
+                aria-label="选择图片"
+                className="relative flex h-40 w-full items-center justify-center rounded-lg border border-dashed border-border bg-muted/30 hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={handleSelectImage}
               >
                 {imagePreview ? (
@@ -129,7 +170,7 @@ export function AddAssetDialog({
                     <span className="text-xs">点击选择图片</span>
                   </div>
                 )}
-              </div>
+              </button>
             </div>
           )}
 
@@ -154,6 +195,7 @@ export function AddAssetDialog({
             <div className="text-xs font-medium text-muted-foreground">名称 *</div>
             <input
               ref={nameRef}
+              aria-label="名称"
               className="w-full rounded-md border border-border bg-muted/20 px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
               placeholder={`输入${TYPE_LABEL[type]}名称，如：主名字;副名字1;副名字2`}
             />
@@ -167,6 +209,7 @@ export function AddAssetDialog({
             <div className="text-xs font-medium text-muted-foreground">描述</div>
             <Textarea
               ref={descRef}
+              aria-label="描述"
               placeholder="外貌/特征描述"
               className="min-h-[60px] resize-none bg-muted/20 text-xs"
             />
@@ -178,6 +221,7 @@ export function AddAssetDialog({
               <div className="text-xs font-medium text-muted-foreground">出图提示词</div>
               <Textarea
                 ref={promptRef}
+                aria-label="出图提示词"
                 placeholder="用于 AI 生成图片的提示词"
                 className="min-h-[60px] resize-none bg-muted/20 text-xs"
               />
@@ -189,19 +233,20 @@ export function AddAssetDialog({
             <div className="text-xs font-medium text-muted-foreground">设定</div>
             <Textarea
               ref={settingRef}
+              aria-label="设定"
               placeholder="角色/场景/道具的详细设定"
               className="min-h-[80px] resize-none bg-muted/20 text-xs"
             />
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={() => handleOpenChange(false)}>取消</Button>
-          <Button onClick={handleSave} disabled={saving}>
+        <DialogFooter className="shrink-0 flex-row justify-end gap-2 space-x-0 border-t border-border/60 bg-card/40 px-6 py-4">
+          <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>取消</Button>
+          <Button type="button" onClick={handleSave} disabled={saving}>
             <Plus className="mr-1.5 h-3.5 w-3.5" />
             {saving ? "添加中..." : "添加"}
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

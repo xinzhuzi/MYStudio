@@ -39,10 +39,10 @@ const Transport: React.FC<{
 
   return (
     <div className="transport">
-      <button className="btn" title={t("prev.toStart")} onClick={() => seekTo(0)}>
+      <button type="button" className="btn" title={t("prev.toStart")} aria-label={t("prev.toStart")} onClick={() => seekTo(0)}>
         ⏮
       </button>
-      <button className="btn btn-play" title={t("prev.playPause")} onClick={togglePlay}>
+      <button type="button" className="btn btn-play" title={t("prev.playPause")} aria-label={t("prev.playPause")} onClick={togglePlay}>
         {playing ? "⏸" : "▶"}
       </button>
       <span className="timecode">
@@ -52,7 +52,7 @@ const Transport: React.FC<{
         <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} />
         {t("prev.loop")}
       </label>
-      <span className="dim" style={{ marginLeft: "auto" }}>
+      <span className="dim transport-size">
         {sizeLabel}
       </span>
     </div>

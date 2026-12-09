@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { toast } from "sonner";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ManualsTab } from "./ManualsTab";
+import { ManualEditDialog } from "./ManualEditDialog";
 import type { StudioManualPreset } from "@/types/studio";
+
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 (globalThis as any).ResizeObserver ??= class {
   observe() {}
@@ -18,7 +22,11 @@ import type { StudioManualPreset } from "@/types/studio";
   removeEventListener() {},
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  delete window.studioSkills;
+  vi.clearAllMocks();
+});
 
 function manual(
   id: string,
@@ -40,6 +48,55 @@ function manual(
 }
 
 describe("ManualsTab", () => {
+  it("keeps the current draft open while saving, then permits cancel and reopen after a failure", async () => {
+    const failures: ((error: Error) => void)[] = [];
+    const writeText = vi.fn(() => new Promise((_resolve, fail) => { failures.push(fail); }));
+    window.studioSkills = { writeText } as unknown as NonNullable<Window["studioSkills"]>;
+    const visual = { ...manual("ink", "visual", "水墨国风"), modules: { README: "原文" } };
+    render(<ManualsTab workflowConfig={{}} setWorkflowConfig={vi.fn()} manualCatalog={{ visual: [visual] }} />);
+    const edit = () => fireEvent.click(screen.getByRole("button", { name: "编辑视觉手册 水墨国风" }));
+    edit();
+    const editor = screen.getByPlaceholderText("该文档暂无内容，可在此编辑");
+    fireEvent.change(editor, { target: { value: "未保存草稿" } });
+    const save = screen.getByRole<HTMLButtonElement>("button", { name: "保存" });
+    const close = screen.getByRole("button", { name: "Close" });
+    act(() => {
+      save.click();
+      save.click();
+    });
+    const writes = writeText.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    fireEvent.click(close);
+    fireEvent.keyDown(document, { key: "Escape" });
+    const keptOpen = screen.queryByRole("dialog") !== null;
+    await act(async () => { failures.forEach((fail) => fail(new Error("手册写入失败"))); });
+    expect(writes).toBe(1);
+    expect(keptOpen).toBe(true);
+    expect(toast.error).toHaveBeenCalledWith("手册写入失败");
+    expect(save.disabled).toBe(false);
+    expect(editor).toHaveProperty("value", "未保存草稿");
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    edit();
+    expect(screen.getByPlaceholderText("该文档暂无内容，可在此编辑")).toHaveProperty("value", "原文");
+  });
+
+  it("does not close a replacement manual when an earlier save returns", async () => {
+    let resolve!: (value: { success: boolean }) => void;
+    const writeText = vi.fn(() => new Promise<{ success: boolean }>((finish) => { resolve = finish; }));
+    window.studioSkills = { writeText } as unknown as NonNullable<Window["studioSkills"]>;
+    const first = manual("ink", "visual", "水墨国风");
+    const next = manual("other", "visual", "另一手册");
+    const onOpenChange = vi.fn();
+    const view = render(<ManualEditDialog open kind="visual" manual={first} onOpenChange={onOpenChange} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "第一份草稿" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    view.rerender(<ManualEditDialog open kind="visual" manual={next} onOpenChange={onOpenChange} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "第二份草稿" } });
+    await act(async () => { resolve({ success: true }); });
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox")).toHaveProperty("value", "第二份草稿");
+  });
+
   it("renders project config and visual/director manual choices", () => {
     render(
       <ManualsTab

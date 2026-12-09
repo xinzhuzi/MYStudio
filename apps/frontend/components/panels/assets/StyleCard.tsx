@@ -8,7 +8,7 @@
  * 默认风格和自定义风格共用
  */
 
-import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useRef, useState, type ComponentPropsWithRef, type CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 import { LocalImage } from "@/components/ui/local-image";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
@@ -29,7 +29,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   'stop_motion': '定格',
 };
 
-interface StyleCardProps {
+interface StyleCardProps extends Omit<ComponentPropsWithRef<"button">, "name" | "onClick" | "onDoubleClick"> {
   name: string;
   description?: string;
   category?: StyleCategory;     // 内置风格分类（用于色块显示）
@@ -56,6 +56,8 @@ function StyleCardComponent({
   isSelected = false,
   onClick,
   onDoubleClick,
+  className,
+  ...triggerProps
 }: StyleCardProps) {
   // 自定义风格用第一张参考图
   const customImage = isCustom ? referenceImages?.[0] : undefined;
@@ -88,20 +90,26 @@ function StyleCardComponent({
   }, [displayImage, shouldLoadImage]);
 
   return (
-    <div
-      ref={cardRef}
+    <button
+      {...triggerProps}
+      type="button"
       className={cn(
-        "group relative flex flex-col rounded-lg border bg-card overflow-hidden cursor-pointer transition-[border-color] hover:border-primary/30",
+        "group relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card text-left transition-[border-color] hover:border-primary/30 focus-visible:outline-2 focus-visible:outline-ring",
         isSelected
           ? "border-primary ring-1 ring-primary/30"
-          : "border-border hover:border-primary/50"
+          : "border-border hover:border-primary/50",
+        className,
       )}
       style={styleCardVisibilityStyle}
-      onClick={onClick}
+      onClick={(event) => {
+        if (event.detail === 0 && !onClick) onDoubleClick?.();
+        else onClick?.();
+      }}
       onDoubleClick={onDoubleClick}
+      aria-label={name}
     >
       {/* 缩略图区域 */}
-      <div className="relative aspect-[4/3] bg-muted overflow-hidden">
+      <div ref={cardRef} className="relative aspect-[4/3] w-full overflow-hidden bg-muted">
         {displayImage && shouldLoadImage ? (
           <>
             <LocalImage
@@ -112,7 +120,7 @@ function StyleCardComponent({
               decoding="async"
               draggable={false}
             />
-            <ResolutionBadge src={displayImage} className="bottom-1 left-1 right-auto top-auto" />
+            <ResolutionBadge src={displayImage} />
           </>
         ) : displayImage ? (
           <div className="h-full w-full bg-muted/70" />
@@ -138,7 +146,7 @@ function StyleCardComponent({
       </div>
 
       {/* 信息区域 */}
-      <div className="p-2 space-y-0.5">
+      <div className="w-full space-y-0.5 p-2">
         <div className="text-sm font-medium truncate">{name}</div>
         {description && (
           <div className="text-xs text-muted-foreground line-clamp-2">
@@ -146,7 +154,7 @@ function StyleCardComponent({
           </div>
         )}
       </div>
-    </div>
+    </button>
   );
 }
 

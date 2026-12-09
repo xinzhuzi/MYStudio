@@ -117,7 +117,7 @@ export function ShotGroupPrompt({
   return (
     <div className="space-y-2">
       {/* ========== @引用配额条 ========== */}
-      <div className="flex items-center gap-3 text-xs">
+      <div className="flex flex-wrap items-center gap-3 text-xs">
         {/* 图片配额 */}
         <TooltipProvider>
           <Tooltip>
@@ -279,18 +279,13 @@ export function ShotGroupPrompt({
           </div>
         ) : (
           <div
-            className={cn(
-              "text-xs bg-muted/30 rounded-md p-2 max-h-32 overflow-y-auto cursor-pointer hover:bg-muted/50 transition-colors group",
-              "whitespace-pre-wrap font-mono",
-              readOnly && "cursor-default hover:bg-muted/30"
-            )}
-            onClick={readOnly ? undefined : handleStartEdit}
+            className="text-xs bg-muted/30 rounded-md p-2 max-h-32 overflow-y-auto whitespace-pre-wrap font-mono break-words"
           >
             {/* 编辑提示 */}
             {!readOnly && (
-              <div className="float-right opacity-0 group-hover:opacity-100 transition-opacity">
+              <button type="button" aria-label="编辑分组提示词" onClick={handleStartEdit} className="float-right rounded-md p-1 hover:bg-muted">
                 <Edit3 className="h-3 w-3 text-muted-foreground" />
-              </div>
+              </button>
             )}
             {/* Prompt 预览：高亮 @引用标签 */}
             {highlightRefs(displayPrompt)}

@@ -62,11 +62,14 @@ function StudioAssetCardComponent({
     <button
       type="button"
       ref={cardRef}
-      className={`group relative h-full w-full overflow-hidden rounded-lg border bg-muted text-left transition-[border-color] hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? "border-primary ring-2 ring-primary/30" : "border-border"}`}
+      className={`group flex h-full w-full flex-col overflow-hidden rounded-lg border bg-muted text-left transition-[border-color] hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? "border-primary ring-2 ring-primary/30" : "border-border"}`}
       style={assetCardVisibilityStyle}
       title={displayName}
+      aria-label={displayName}
+      aria-pressed={selectMode ? !!selected : undefined}
       onClick={() => selectMode ? onToggleSelect?.(asset.id) : onOpen?.(asset)}
     >
+      <div className={`relative w-full flex-1 overflow-hidden ${asset.type === "audio" ? "min-h-[140px]" : "min-h-0"}`}>
       {/* 多选勾选框 */}
       {selectMode && (
         <div className={`absolute left-1.5 top-1.5 z-10 flex h-5 w-5 items-center justify-center rounded border ${selected ? "border-primary bg-primary text-primary-foreground" : "border-foreground/30 bg-background/60 backdrop-blur-xs"}`}>
@@ -78,7 +81,7 @@ function StudioAssetCardComponent({
       {!selectMode && (
         <span className="absolute left-1.5 top-1.5 z-10 flex items-center gap-1 rounded bg-background/70 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground backdrop-blur-xs border border-border/40 opacity-85 group-hover:opacity-100 transition-opacity">
           <Icon className="h-2.5 w-2.5 text-primary/80" />
-          <span>{asset.type === "role" ? "角色" : asset.type === "scene" ? "场景" : asset.type === "tool" ? "道具" : asset.type === "clip" ? "镜头" : "音频"}</span>
+          <span>{asset.type === "role" ? "角色" : asset.type === "scene" ? "场景" : asset.type === "tool" ? "道具" : asset.type === "clip" ? "镜头" : "音频素材"}</span>
         </span>
       )}
 
@@ -97,15 +100,7 @@ function StudioAssetCardComponent({
       )}
 
       {asset.type === "audio" ? (
-        <div className="studio-asset-preview studio-asset-audio-preview flex h-[132px] flex-col justify-between overflow-hidden">
-          <div className="flex items-center justify-between gap-3">
-            <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold tracking-[0.12em] text-primary">
-              音频素材
-            </span>
-            <span className="grid h-8 w-8 place-items-center rounded-full border border-foreground/10 bg-background/45">
-              <Music2 className="h-4 w-4 text-primary" />
-            </span>
-          </div>
+        <div className="studio-asset-preview studio-asset-audio-preview flex flex-col justify-end gap-2 overflow-hidden">
           <div className="studio-audio-waveform" aria-hidden="true">
             {AUDIO_WAVEFORM_BARS.map((height, index) => (
               <span key={`${height}-${index}`} style={{ "--bar-height": `${height}%` } as CSSProperties} />
@@ -123,16 +118,16 @@ function StudioAssetCardComponent({
             decoding="async"
             draggable={false}
           />
-          <ResolutionBadge src={asset.thumbnailUrl} className="bottom-1 right-1 left-auto top-auto" />
+          <ResolutionBadge src={asset.thumbnailUrl} className="bottom-1.5 left-1.5 top-auto" />
         </>
       ) : !asset.thumbnailUrl ? (
         <div className="flex h-full w-full items-center justify-center">
           <Icon className="h-10 w-10 text-muted-foreground/30" />
         </div>
       ) : null}
+      </div>
 
-      {/* 底部名字叠加 */}
-      <div className="absolute inset-x-0 bottom-0 bg-background/85 backdrop-blur-xs border-t border-border/30 px-2 py-1.5">
+      <div className="w-full shrink-0 border-t border-border/50 bg-card/85 px-2.5 py-2">
         <div className="truncate text-xs font-medium text-foreground group-hover:text-primary transition-colors">{displayName}</div>
       </div>
     </button>

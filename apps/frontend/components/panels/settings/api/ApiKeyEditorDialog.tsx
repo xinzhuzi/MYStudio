@@ -9,7 +9,7 @@
  * Based on AionUi's ApiKeyEditorModal pattern
  */
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -64,6 +64,9 @@ export function ApiKeyEditorDialog({
   providerName = "API",
 }: ApiKeyEditorDialogProps) {
   const [keys, setKeys] = useState<ApiKeyItem[]>([]);
+  const [isTestingAll, setIsTestingAll] = useState(false);
+  const testingAll = useRef(false);
+  const activeKeyTests = useRef(new Set<string>());
 
   // Initialize keys when dialog opens
   useEffect(() => {
@@ -106,21 +109,14 @@ export function ApiKeyEditorDialog({
 
   // Delete single key
   const deleteKey = useCallback((id: string) => {
-    setKeys((prev) => {
-      const filtered = prev.filter((k) => k.id !== id);
-      if (filtered.length === 0) {
-        return [
-          { id: crypto.randomUUID(), value: "", status: "pending", editing: true },
-        ];
-      }
-      return filtered;
-    });
+    setKeys((prev) => prev.filter((k) => k.id !== id));
   }, []);
 
   // Test single key core logic
   const executeKeyTest = useCallback(
     async (id: string, value: string) => {
-      if (!onTestKey) return;
+      if (!onTestKey || activeKeyTests.current.has(id)) return;
+      activeKeyTests.current.add(id);
 
       setKeys((prev) =>
         prev.map((k) => (k.id === id ? { ...k, status: "testing" } : k))
@@ -137,6 +133,8 @@ export function ApiKeyEditorDialog({
         setKeys((prev) =>
           prev.map((k) => (k.id === id ? { ...k, status: "invalid" } : k))
         );
+      } finally {
+        activeKeyTests.current.delete(id);
       }
     },
     [onTestKey]
@@ -146,7 +144,7 @@ export function ApiKeyEditorDialog({
   const testKey = useCallback(
     async (id: string) => {
       const key = keys.find((k) => k.id === id);
-      if (!key || !key.value.trim()) return;
+      if (testingAll.current || !key || !key.value.trim()) return;
       await executeKeyTest(id, key.value.trim());
     },
     [keys, executeKeyTest]
@@ -162,11 +160,19 @@ export function ApiKeyEditorDialog({
 
   // Test all keys
   const testAllKeys = useCallback(async () => {
+    if (!onTestKey || testingAll.current || activeKeyTests.current.size > 0) return;
     const keysToTest = keys.filter((k) => k.value.trim());
-    for (const key of keysToTest) {
-      await executeKeyTest(key.id, key.value.trim());
+    testingAll.current = true;
+    setIsTestingAll(true);
+    try {
+      for (const key of keysToTest) {
+        await executeKeyTest(key.id, key.value.trim());
+      }
+    } finally {
+      testingAll.current = false;
+      setIsTestingAll(false);
     }
-  }, [keys, executeKeyTest]);
+  }, [keys, executeKeyTest, onTestKey]);
 
   // Delete invalid keys
   const deleteInvalidKeys = useCallback(() => {
@@ -197,6 +203,7 @@ export function ApiKeyEditorDialog({
     (k) => k.status === "valid" || k.status === "invalid"
   );
   const hasInvalidKeys = keys.some((k) => k.status === "invalid");
+  const hasRunningTest = keys.some((k) => k.status === "testing");
 
   // Get status icon
   const getStatusIcon = (status: KeyStatus) => {
@@ -213,8 +220,8 @@ export function ApiKeyEditorDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (nextOpen || !testingAll.current) onOpenChange(nextOpen); }}>
+      <DialogContent className="max-w-md" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>编辑 {providerName} Keys</DialogTitle>
         </DialogHeader>
@@ -225,30 +232,32 @@ export function ApiKeyEditorDialog({
             <div className="flex flex-col gap-2 pr-4">
               {keys.map((key) => (
                 <div key={key.id} className="flex items-center gap-2">
-                  <div className="flex-1">
+                  <div className="min-w-0 flex-1">
                     <Input
                       type={key.editing ? "text" : "password"}
                       value={key.value}
                       onChange={(e) => updateKeyValue(key.id, e.target.value)}
-                      disabled={!key.editing}
+                      disabled={!key.editing || isTestingAll}
                       placeholder="输入 API Key"
                       className="font-mono text-sm"
                     />
                   </div>
 
                   {/* Action buttons */}
-                  {key.value.trim() && (
-                    <div className="flex items-center gap-1 shrink-0">
-                      {key.editing ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                      {key.value.trim() && (key.editing ? (
                         // Editing: show save button
                         <TooltipProvider>
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <Button
+                                type="button"
+                                aria-label="暂存 Key"
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8"
                                 onClick={() => toggleEditing(key.id)}
+                                disabled={isTestingAll}
                               >
                                 <Save className="h-4 w-4 text-success" />
                               </Button>
@@ -270,11 +279,13 @@ export function ApiKeyEditorDialog({
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <Button
+                                  type="button"
+                                  aria-label="测试 Key"
                                   variant="ghost"
                                   size="icon"
                                   className="h-8 w-8"
                                   onClick={() => testKey(key.id)}
-                                  disabled={key.status === "testing" || !onTestKey}
+                                  disabled={key.status === "testing" || isTestingAll || !onTestKey}
                                 >
                                   <Shield className="h-4 w-4" />
                                 </Button>
@@ -287,10 +298,13 @@ export function ApiKeyEditorDialog({
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <Button
+                                  type="button"
+                                  aria-label="编辑 Key"
                                   variant="ghost"
                                   size="icon"
                                   className="h-8 w-8"
                                   onClick={() => toggleEditing(key.id)}
+                                  disabled={isTestingAll || key.status === "testing"}
                                 >
                                   <Pencil className="h-4 w-4" />
                                 </Button>
@@ -299,25 +313,27 @@ export function ApiKeyEditorDialog({
                             </Tooltip>
                           </TooltipProvider>
 
-                          <TooltipProvider>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                                  onClick={() => deleteKey(key.id)}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>删除</TooltipContent>
-                            </Tooltip>
-                          </TooltipProvider>
                         </>
-                      )}
-                    </div>
-                  )}
+                      ))}
+                      <TooltipProvider>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              aria-label="删除 Key"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                              onClick={() => deleteKey(key.id)}
+                              disabled={isTestingAll || key.status === "testing"}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>删除</TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                  </div>
                 </div>
               ))}
             </div>
@@ -339,6 +355,7 @@ export function ApiKeyEditorDialog({
                             variant="ghost"
                             size="sm"
                             onClick={deleteInvalidKeys}
+                            disabled={isTestingAll}
                             className="text-destructive hover:text-destructive"
                           >
                             <Trash2 className="h-4 w-4" />
@@ -353,8 +370,8 @@ export function ApiKeyEditorDialog({
                     <TooltipProvider>
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <Button variant="ghost" size="sm" onClick={testAllKeys}>
-                            <Shield className="h-4 w-4 mr-1" />
+                          <Button variant="ghost" size="sm" onClick={testAllKeys} disabled={isTestingAll || hasRunningTest} aria-busy={isTestingAll}>
+                            {isTestingAll ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> : <Shield className="h-4 w-4" />}
                             测试全部
                           </Button>
                         </TooltipTrigger>
@@ -365,7 +382,7 @@ export function ApiKeyEditorDialog({
                 </>
               )}
 
-              <Button variant="outline" size="sm" onClick={addKey}>
+              <Button variant="outline" size="sm" onClick={addKey} disabled={isTestingAll}>
                 <Plus className="h-4 w-4 mr-1" />
                 添加
               </Button>
@@ -374,10 +391,10 @@ export function ApiKeyEditorDialog({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isTestingAll}>
             取消
           </Button>
-          <Button onClick={handleSave}>确认</Button>
+          <Button onClick={handleSave} disabled={isTestingAll}>确认</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

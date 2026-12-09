@@ -192,7 +192,7 @@ export function SClassEditingPanel({
         />
       )}
 
-      {scenes.some((scene) => !scene.videoPrompt.trim()) && (
+      {scenes.some((scene) => !scene.videoPromptZh?.trim()) && (
         <div className="flex items-start gap-2 p-2 rounded-md bg-warning/10 border border-warning/20">
           <AlertCircle className="h-4 w-4 text-warning mt-0.5 shrink-0" />
           <div className="text-xs text-warning">

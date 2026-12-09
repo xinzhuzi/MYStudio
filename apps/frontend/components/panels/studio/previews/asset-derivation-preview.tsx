@@ -36,7 +36,7 @@ export function AssetDerivationPreview({
     { id: "tool", label: "道具", count: filterCounts.tool },
   ];
   return (
-    <div className="nodrag nopan nowheel max-h-[560px] space-y-4 overflow-y-auto overscroll-contain pr-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground/25 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5">
+    <div className="@container nodrag nopan nowheel max-h-[560px] min-w-0 space-y-4 overflow-y-auto overscroll-contain pr-1 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground/25 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5">
       {summary ? (
         <div className="asset-derive-summary grid grid-cols-4 gap-2 rounded-md border border-border bg-card p-2 text-card-foreground">
           <AssetSummaryCell label="导演预划" value={summary.planned} />
@@ -82,13 +82,13 @@ export function AssetDerivationPreview({
       </div>
       {visibleGroups.map((group) => (
         <div key={group.source.id} className="space-y-2">
-          <div className="grid grid-cols-[188px_34px_minmax(188px,1fr)] items-stretch gap-3">
+          <div className="grid min-w-0 grid-cols-1 items-stretch gap-3 @min-[460px]:grid-cols-[minmax(0,188px)_34px_minmax(0,1fr)]">
             <AssetFlowCard card={group.source} sourceStage={sourceStage} sourceStageLabel={sourceStageLabel} />
             <div className="flex items-center justify-center text-muted-foreground">
-              <ChevronRight className="h-6 w-6" />
+              <ChevronRight className="h-6 w-6 rotate-90 @min-[460px]:rotate-0" />
             </div>
             {group.derived.length ? (
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid min-w-0 grid-cols-1 gap-3 @min-[640px]:grid-cols-2">
                 {/* 滚动容器已就位(max-h+overflow-y-auto),衍生卡全量展示不截断 */}
                 {group.derived.map((item) => (
                   <AssetFlowCard

@@ -4,7 +4,7 @@
  * 08-31 file-size-reduction 专批拆出,处理器体逐字保留;
  * 闭包引用经 ctx 注入(目录=原 deps 数组+通读核验);any 为迁移期务实妥协。
  */
-import { useMemo, useCallback } from "react";
+import { useMemo, useCallback, useLayoutEffect, useState } from "react";
 import { toast } from "sonner";
 import { aiManager } from "@/lib/ai/ai-manager";
 import { waitForAbortableDelay } from "@/lib/storyboard/image-task-transport";
@@ -16,13 +16,27 @@ import { runStoryboardMergedPages } from "@/components/features/storyboard/story
 import { createStoryboardSingleImageGenerator } from "@/components/features/storyboard/storyboard-single-image-generation";
 import { createSClassMergedPageGenerator } from "./sclass-merged-page-generation";
 import { createSClassEndFrameGenerator } from "./sclass-end-frame-generation";
-import type { SplitScene } from "@/stores/director/director-store-types";
+import type { DirectorStore, SplitScene } from "@/stores/director/director-store-types";
 import {
   buildMergedFrameTasks,
   isStoryboardSceneCompleted,
   paginateMergedFrameTasks,
   type MergedFrameTask as GridTask,
 } from "@/components/features/storyboard/storyboard-merged-grid-utils";
+
+type FrameRole = "first" | "end";
+type FrameRequest = {
+  role: FrameRole;
+  sceneId: number;
+  controller: AbortController;
+  started: boolean;
+};
+type FrameRequestOptions = {
+  assertCurrent: () => void;
+  guard: <Args extends unknown[], R>(write: (...args: Args) => R) => (...args: Args) => R;
+  createAbortController: () => AbortController;
+  setGenerating: (generating: boolean) => void;
+};
 
 export function useSClassScenesGeneration(ctx: {
   splitScenes: SplitScene[];
@@ -34,18 +48,19 @@ export function useSClassScenesGeneration(ctx: {
   getStylePrompt: any;
   getStyleNegativePrompt: any;
   getCharacterReferenceImages: any;
-  updateSplitSceneImage: any;
-  updateSplitSceneImageStatus: any;
-  updateSplitSceneEndFrame: any;
-  updateSplitSceneEndFrameStatus: any;
-  autoSaveImageToLibrary: any;
-  setIsGenerating: any;
+  updateSplitSceneImage: DirectorStore["updateSplitSceneImage"];
+  updateSplitSceneImageStatus: DirectorStore["updateSplitSceneImageStatus"];
+  updateSplitSceneEndFrame: DirectorStore["updateSplitSceneEndFrame"];
+  updateSplitSceneEndFrameStatus: DirectorStore["updateSplitSceneEndFrameStatus"];
+  autoSaveImageToLibrary: (sceneId: number, localPath: string) => unknown;
+  isFrameScopeCurrent: (projectId: string) => boolean;
+  resetCancelledFrame: (projectId: string, role: FrameRole, sceneId: number) => void;
   setIsMergedRunning: any;
   startMergedGeneration: any;
   finishMergedGeneration: any;
   mergedAbortRef: any;
   getImageFolderId: any;
-  mediaProjectId: any;
+  mediaProjectId: string | undefined;
   addMediaFromUrl: any;
   setLastGridImage: any;
 }) {
@@ -64,7 +79,8 @@ export function useSClassScenesGeneration(ctx: {
     updateSplitSceneEndFrame,
     updateSplitSceneEndFrameStatus,
     autoSaveImageToLibrary,
-    setIsGenerating,
+    isFrameScopeCurrent,
+    resetCancelledFrame,
     setIsMergedRunning,
     startMergedGeneration,
     finishMergedGeneration,
@@ -75,9 +91,88 @@ export function useSClassScenesGeneration(ctx: {
     setLastGridImage,
   } = ctx;
 
+  const frameScope = useMemo(() => ({
+    projectId: mediaProjectId,
+    active: false,
+    requests: new Map<string, FrameRequest>(),
+  }), [mediaProjectId]);
+  const [busyFrameScope, setBusyFrameScope] = useState<typeof frameScope | null>(null);
+
+  useLayoutEffect(() => {
+    frameScope.active = true;
+    return () => {
+      frameScope.active = false;
+      for (const request of frameScope.requests.values()) {
+        request.controller.abort();
+        if (request.started && frameScope.projectId) {
+          resetCancelledFrame(frameScope.projectId, request.role, request.sceneId);
+        }
+      }
+      frameScope.requests.clear();
+    };
+  }, [frameScope, resetCancelledFrame]);
+
+  const runFrameRequest = useCallback(async (
+    role: FrameRole,
+    sceneId: number,
+    generate: (options: FrameRequestOptions) => Promise<void>,
+  ) => {
+    const { projectId, requests } = frameScope;
+    const key = `${role}:${sceneId}`;
+    if (!projectId || !frameScope.active || !isFrameScopeCurrent(projectId) || requests.has(key)) return;
+
+    const controller = new AbortController();
+    const request: FrameRequest = { role, sceneId, controller, started: false };
+    requests.set(key, request);
+    const ownsRequest = () => frameScope.active && requests.get(key) === request
+      && !controller.signal.aborted && isFrameScopeCurrent(projectId);
+    const assertCurrent = () => {
+      if (!ownsRequest()) throw new DOMException("Aborted", "AbortError");
+    };
+    // Shared factories call these callbacks after awaits, including persistence.
+    // Throwing also skips their subsequent library save and success notification.
+    const guard: FrameRequestOptions["guard"] = (write) => (...args) => {
+      assertCurrent();
+      return write(...args);
+    };
+
+    try {
+      await generate({
+        assertCurrent,
+        guard,
+        createAbortController: () => controller,
+        setGenerating: (generating) => {
+          if (!generating) return;
+          request.started = true;
+          setBusyFrameScope(frameScope);
+        },
+      });
+    } catch (error) {
+      if (ownsRequest()) throw error;
+    } finally {
+      if (ownsRequest()) {
+        requests.delete(key);
+        if (!requests.size) setBusyFrameScope(null);
+      }
+    }
+  }, [frameScope, isFrameScopeCurrent]);
+
+  const stopFrameGeneration = useCallback((role: FrameRole, sceneId: number) => {
+    const { projectId, requests } = frameScope;
+    if (!projectId || !frameScope.active || !isFrameScopeCurrent(projectId)) return false;
+    const key = `${role}:${sceneId}`;
+    const request = requests.get(key);
+    if (!request) return false;
+    requests.delete(key);
+    request.controller.abort();
+    if (request.started) resetCancelledFrame(projectId, role, sceneId);
+    if (!requests.size) setBusyFrameScope(null);
+    return true;
+  }, [frameScope, isFrameScopeCurrent, resetCancelledFrame]);
+
   // 单图传输由共享控制器负责，S-Class 只提供提示词和参考图适配器。
-  const handleGenerateSingleImage = useMemo(
-    () => createStoryboardSingleImageGenerator({
+  const handleGenerateSingleImage = useCallback(
+    (sceneId: number) => runFrameRequest("first", sceneId, ({ assertCurrent, guard, createAbortController, setGenerating }) => createStoryboardSingleImageGenerator({
       getScene: (sceneId) => splitScenes.find((scene) => scene.id === sceneId),
       aspectRatio: storyboardConfig.aspectRatio || defaultAspectRatio,
       resolution: storyboardConfig.resolution || defaultResolution,
@@ -97,14 +192,15 @@ export function useSClassScenesGeneration(ctx: {
           max: 14,
           onReadError: (url, error) => console.warn('[SplitScenes] Failed to read local image:', url, error),
         });
+        assertCurrent();
         return { prompt, referenceImages: processedReferences };
       },
-      updateStatus: updateSplitSceneImageStatus,
-      updateImage: updateSplitSceneImage,
-      autoSaveImage: autoSaveImageToLibrary,
-      setGenerating: setIsGenerating,
-    }),
-// eslint-disable-next-line react-hooks/exhaustive-deps
+      updateStatus: guard(updateSplitSceneImageStatus),
+      updateImage: guard(updateSplitSceneImage),
+      autoSaveImage: guard(autoSaveImageToLibrary),
+      createAbortController,
+      setGenerating,
+    })(sceneId)),
     [
       splitScenes,
       storyboardConfig,
@@ -112,10 +208,12 @@ export function useSClassScenesGeneration(ctx: {
       defaultAspectRatio,
       defaultResolution,
       currentStyleId,
+      getStylePrompt,
       updateSplitSceneImage,
       updateSplitSceneImageStatus,
       autoSaveImageToLibrary,
       getCharacterReferenceImages,
+      runFrameRequest,
     ],
   );
 
@@ -259,21 +357,22 @@ export function useSClassScenesGeneration(ctx: {
   ]);
 
   // Generate end frame image for a single scene using image API
-  const handleGenerateEndFrameImage = useMemo(
-    () => createSClassEndFrameGenerator({
+  const handleGenerateEndFrameImage = useCallback(
+    (sceneId: number) => runFrameRequest("end", sceneId, ({ guard, createAbortController, setGenerating }) => createSClassEndFrameGenerator({
       getScene: (sceneId) => splitScenes.find((scene) => scene.id === sceneId),
       currentStyleId,
       aspectRatio: storyboardConfig.aspectRatio || defaultAspectRatio,
       resolution: storyboardConfig.resolution || defaultResolution,
       readImage: readImageAsBase64,
       getCharacterReferenceImages,
-      updateStatus: updateSplitSceneEndFrameStatus,
-      updateEndFrame: updateSplitSceneEndFrame,
-      setGenerating: setIsGenerating,
-      folderId: getImageFolderId,
+      updateStatus: guard(updateSplitSceneEndFrameStatus),
+      updateEndFrame: guard(updateSplitSceneEndFrame),
+      createAbortController,
+      setGenerating,
+      folderId: guard(getImageFolderId),
       projectId: mediaProjectId,
-      addMedia: addMediaFromUrl,
-    }),
+      addMedia: guard(addMediaFromUrl),
+    })(sceneId)),
     [
       splitScenes,
       currentStyleId,
@@ -284,12 +383,18 @@ export function useSClassScenesGeneration(ctx: {
       getCharacterReferenceImages,
       updateSplitSceneEndFrameStatus,
       updateSplitSceneEndFrame,
-      setIsGenerating,
       getImageFolderId,
       mediaProjectId,
       addMediaFromUrl,
+      runFrameRequest,
     ],
   );
 
-  return { handleGenerateSingleImage, handleMergedGenerate, handleGenerateEndFrameImage };
+  return {
+    handleGenerateSingleImage,
+    handleMergedGenerate,
+    handleGenerateEndFrameImage,
+    stopFrameGeneration,
+    isFrameGenerating: busyFrameScope === frameScope,
+  };
 }

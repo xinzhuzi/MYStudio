@@ -17,6 +17,7 @@ from remote_ssh import config as ssh_config
 import time
 
 from . import service
+from .engine_queue_probe import probe_engine_queue, queue_entry_prompt_id
 from .service import (
     SSHServiceError,
     TOKEN_FILE_NAME,
@@ -30,15 +31,9 @@ from .service import (
     _torch_powershell,
 )
 
-
-def _queue_entry_prompt_id(entry: object) -> str | None:
-    """/queue 一条单的单号(第 2 项 prompt_id;条目形如 [序号, 单号, 图, 附加数据, 输出节点])。
-
-    形状认不出回 None——带清单重启时,认不出单号的单一律按清单外的单处理。
-    """
-    if isinstance(entry, (list, tuple)) and len(entry) >= 2 and isinstance(entry[1], str) and entry[1]:
-        return entry[1]
-    return None
+# /queue 一条单的单号解析(1209 搬去 engine_queue_probe,这里留别名:形状认不出回 None,
+# 带清单重启时认不出单号的单一律按清单外的单处理)
+_queue_entry_prompt_id = queue_entry_prompt_id
 
 
 class RemoteAppMixin:
@@ -193,33 +188,20 @@ class RemoteAppMixin:
         )
         return code == 0
 
-    def _remote_engine_queue_depth(self) -> tuple[int, bool, list[str | None]]:
-        """curl.exe 查 /queue → (running+pending 总数, 是否拿到有效回执, 逐单的单号)。
+    def _remote_engine_queue_entries(self) -> tuple[int, bool, list[dict]]:
+        """curl.exe 查 /queue → (running+pending 总数, 是否拿到有效回执, 逐单清单)。
 
         引擎没在跑时 curl 连接被拒(exit!=0)→ (0, False, []);回执 JSON 解析不出
-        同样——调用方在引擎仍在应答时把 False 视为「核实不了队列空」
-        拒绝重启,不许在无证据下硬杀。单号与队列里的单一一对应,认不出的记 None。
+        同样——调用方在引擎仍在应答时把 False 视为「核实不了队列空」拒绝重启,
+        不许在无证据下硬杀。逐单清单的形状见 engine_queue_probe.probe_engine_queue。
         """
-        code, out = self.run_remote_command(
-            "curl.exe -s -m 5 http://127.0.0.1:17000/queue",
-            self._RESTART_PROBE_TIMEOUT_S,
-        )
-        if code != 0:
-            return 0, False, []
-        try:
-            data = json.loads(out)
-        except ValueError:
-            return 0, False, []
-        if not isinstance(data, dict):
-            return 0, False, []
-        depth = 0
-        prompt_ids: list[str | None] = []
-        for key in ("queue_running", "queue_pending"):
-            value = data.get(key)
-            if isinstance(value, list):
-                depth += len(value)
-                prompt_ids.extend(_queue_entry_prompt_id(item) for item in value)
-        return depth, True, prompt_ids
+        return probe_engine_queue(self.run_remote_command, self._RESTART_PROBE_TIMEOUT_S)
+
+    def _remote_engine_queue_depth(self) -> tuple[int, bool, list[str | None]]:
+        """重启守卫用的队列探针(返回值不变):(running+pending 总数, 是否拿到
+        有效回执, 逐单的单号)——认不出的记 None。解析在 _remote_engine_queue_entries。"""
+        depth, queue_known, entries = self._remote_engine_queue_entries()
+        return depth, queue_known, [entry["promptId"] or None for entry in entries]
 
     def _stop_remote_engine_processes(self) -> tuple[bool, str]:
         """按 PID 停引擎 main.py 进程,等它不再应答(U3;deploy-dual B3 同款选靶)。
@@ -313,6 +295,22 @@ class RemoteAppMixin:
                               output=f"拉起指令已发但 {self._RESTART_READY_TIMEOUT_S:.0f} 秒内 /system_stats 未应答")
                 return result
             time.sleep(self._RESTART_POLL_INTERVAL_S)
+
+    def list_remote_engine_queue(self) -> dict:
+        """只读:列远端引擎队列里的单(1209;结果弹窗「被拦→列单→勾选→带清单
+        重发」用)。只发探针,不动引擎。ok=拿到并解析出有效的 /queue 回执;
+        jobs 逐单 {promptId, state(running|pending), number, summary},在跑的在前。
+        引擎没在应答 reason=engine-down、回执解析不出 reason=queue-unknown,
+        这两种 jobs 为空。"""
+        depth, queue_known, entries = self._remote_engine_queue_entries()
+        if not queue_known:
+            if self._remote_engine_answering():
+                return {"ok": False, "reason": "queue-unknown",
+                        "detail": "/queue 回执解析失败", "jobs": []}
+            return {"ok": False, "reason": "engine-down",
+                    "detail": "引擎没在应答", "jobs": []}
+        return {"ok": True, "reason": "ok", "detail": f"队列里有 {depth} 个任务",
+                "jobs": entries}
 
     def refresh_remote_token(self, timeout_s: float | None = None) -> bool:
         """R2 令牌自愈:SFTP 依次读 tokenConfigPaths → controlToken → 正则校验

@@ -116,11 +116,13 @@ export function StylePicker({
 
   // 内容面板
   const pickerContent = (
-    <div className={cn("flex", popover ? "w-[520px] h-[400px]" : "w-full h-full", className)}>
+    <div className={cn("flex w-full min-w-0", popover ? "h-[min(400px,var(--radix-popover-content-available-height))]" : "h-full", className)}>
       {/* 左侧：风格列表 */}
-      <ScrollArea className="w-[240px] border-r border-border">
+      <ScrollArea className="min-w-0 w-[46%] max-w-[240px] shrink-0 border-r border-border [&>[data-radix-scroll-area-viewport]>div]:block!">
         <div className="p-2">
           <button
+            type="button"
+            aria-pressed={!value}
             className={cn(
               "mb-3 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent",
               !value && "bg-accent",
@@ -131,7 +133,7 @@ export function StylePicker({
             <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded bg-muted text-muted-foreground">
               <X className="h-4 w-4" />
             </span>
-            <span className="flex-1 truncate text-left">未选择</span>
+            <span className="min-w-0 flex-1 truncate text-left">未选择</span>
             {!value ? <Check className="h-4 w-4 flex-shrink-0 text-primary" /> : null}
           </button>
 
@@ -182,9 +184,9 @@ export function StylePicker({
       </ScrollArea>
 
       {/* 右侧：预览信息 */}
-      <div className="flex-1 p-4 flex flex-col">
+      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto scrollbar-thin p-2 sm:p-4">
         {/* 预览图 + 风格名称 */}
-        <div className="relative flex-1 overflow-hidden rounded-lg bg-muted mb-3">
+        <div className="relative mb-3 min-h-32 flex-1 overflow-hidden rounded-lg bg-muted">
           {!previewStyle ? (
             <div className="flex h-full w-full flex-col items-center justify-center text-muted-foreground">
               <X className="mb-2 h-8 w-8" />
@@ -205,12 +207,12 @@ export function StylePicker({
               "w-full h-full flex flex-col items-center justify-center",
               CATEGORY_COLORS[previewStyle.category] || 'bg-muted/30'
             )}>
-              <div className="text-2xl font-bold mb-2">{previewStyle.name}</div>
+              <div className="mb-2 max-w-full break-words px-2 text-center text-sm font-semibold">{previewStyle.name}</div>
               <div className="text-xs opacity-70">{previewStyle.category.toUpperCase()} · {previewStyle.mediaType}</div>
             </div>
           )}
           <div className="absolute inset-x-0 bottom-0 bg-background/85 backdrop-blur-xs p-3 text-foreground border-t border-border/30">
-            <div className="text-sm font-medium">{previewStyle?.name ?? "未选择"}</div>
+            <div className="truncate text-sm font-medium">{previewStyle?.name ?? "未选择"}</div>
             <div className="text-[11px] opacity-80">
               {previewStyle ? `${previewStyle.category.toUpperCase()} · ${previewStyle.mediaType}` : "不自动套用风格提示词"}
             </div>
@@ -234,18 +236,19 @@ export function StylePicker({
         <PopoverTrigger asChild disabled={disabled}>
           {trigger || (
             <button
+              type="button"
               className={cn(
                 "flex items-center gap-2 px-3 py-2 rounded-md border border-input bg-background",
                 "hover:bg-accent hover:text-accent-foreground",
                 "focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2",
                 "disabled:opacity-50 disabled:cursor-not-allowed",
-                "text-sm w-full justify-between"
+                "min-w-0 w-full justify-between truncate text-sm"
               )}
               disabled={disabled}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 {selectedStyle && (
-                  <span className="w-6 h-6 rounded overflow-hidden bg-muted flex items-center justify-center text-[10px] font-bold">
+                  <span className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-[10px] font-bold">
                     {selectedStyle.id.startsWith('custom_style_') && !selectedStyle.thumbnail ? (
                       "★"
                     ) : (
@@ -258,12 +261,12 @@ export function StylePicker({
                     )}
                   </span>
                 )}
-                <span className={!selectedStyle ? "text-muted-foreground" : ""}>
+                <span className={cn("min-w-0 truncate", !selectedStyle && "text-muted-foreground")}>
                   {selectedStyle?.name || placeholder}
                 </span>
               </div>
               <svg
-                className="w-4 h-4 opacity-50"
+                className="size-4 shrink-0 opacity-50"
                 fill="none"
                 stroke="currentColor"
                 viewBox="0 0 24 24"
@@ -274,8 +277,9 @@ export function StylePicker({
           )}
         </PopoverTrigger>
         <PopoverContent
-          className="p-0 w-auto"
+          className="w-[min(520px,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] min-w-0 p-0"
           align="start"
+          collisionPadding={16}
           sideOffset={4}
         >
           {pickerContent}
@@ -305,6 +309,8 @@ function StyleItem({ style, isSelected, isCustom, onSelect, onHover, onLeave }: 
 
   return (
     <button
+      type="button"
+      aria-pressed={isSelected}
       className={cn(
         "w-full flex items-center gap-2 px-2 py-1.5 rounded-md transition-colors",
         "hover:bg-accent",
@@ -313,6 +319,8 @@ function StyleItem({ style, isSelected, isCustom, onSelect, onHover, onLeave }: 
       onClick={onSelect}
       onMouseEnter={onHover}
       onMouseLeave={onLeave}
+      onFocus={onHover}
+      onBlur={onLeave}
     >
       {/* 缩略图 */}
       <span className={cn(
@@ -331,7 +339,7 @@ function StyleItem({ style, isSelected, isCustom, onSelect, onHover, onLeave }: 
         )}
       </span>
       {/* 名称 */}
-      <span className="flex-1 text-left text-sm truncate">{style.name}</span>
+      <span className="min-w-0 flex-1 truncate text-left text-sm">{style.name}</span>
       {/* 选中标记 */}
       {isSelected && (
         <Check className="w-4 h-4 text-primary flex-shrink-0" />

@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { toast } from "sonner";
 import { aiManager } from "@/lib/ai/ai-manager";
 import { extractLastFrameFromVideo, isContentModerationError } from "@/lib/ai/video-generator";
@@ -9,7 +9,8 @@ import { buildVideoPrompt } from "@/lib/generation/prompt-builder";
 import { persistSceneImage } from "@/lib/utils/image-persist";
 import { splitSceneImageReviewApproved } from "@/components/panels/director/split-scene-image-review";
 import { useAPIConfigStore } from "@/stores/ai/api-config-store";
-import type { DirectorProjectData, DirectorStore, SplitScene } from "@/stores/director/director-store";
+import { useDirectorStore, type DirectorProjectData, type DirectorStore, type SplitScene } from "@/stores/director/director-store";
+import { useProjectStore } from "@/stores/project/project-store";
 import {
   convertStoryboardFrameToHttpUrl,
  
@@ -23,6 +24,13 @@ type StoryboardVideoConfig = Pick<
   DirectorProjectData["storyboardConfig"],
   "aspectRatio" | "videoResolution"
 >;
+
+type VideoGenerationResult = { ok: true } | { ok: false; error: string };
+type VideoJob = { controller: AbortController; pending: boolean };
+type VideoScope = { projectId: string; jobs: Map<number, VideoJob>; batch: boolean };
+
+const cancelled: VideoGenerationResult = { ok: false, error: "用户已取消" };
+const cancelledVideo = { videoStatus: "idle", videoProgress: 0, videoError: cancelled.error } as const;
 
 export interface UseSplitSceneVideoGenerationOptions {
   scenes: readonly SplitScene[];
@@ -51,24 +59,88 @@ export function useSplitSceneVideoGeneration({
   autoSaveVideoToLibrary,
   getCharacterReferenceImages,
 }: UseSplitSceneVideoGenerationOptions) {
-  const videoAbortRef = useRef<AbortController | null>(null);
+  const projectId = useDirectorStore((state) => state.activeProjectId);
+  const routedProjectId = useProjectStore((state) => state.activeProjectId);
+  const scopeRef = useRef<VideoScope | null>(null);
+
+  const isScopeCurrent = useCallback((scope: VideoScope) =>
+    scopeRef.current === scope
+    && useDirectorStore.getState().activeProjectId === scope.projectId
+    && useProjectStore.getState().activeProjectId === scope.projectId, []);
+
+  const getScope = useCallback(() => {
+    const scope = scopeRef.current;
+    return scope && scope.projectId === projectId && isScopeCurrent(scope) ? scope : null;
+  }, [projectId, isScopeCurrent]);
+
+  const syncBusy = useCallback((scope: VideoScope) => {
+    if (!isScopeCurrent(scope)) return;
+    let runningId: number | null = null;
+    for (const [sceneId, job] of scope.jobs) {
+      if (job.pending) runningId = sceneId;
+    }
+    setIsGenerating(scope.batch || runningId !== null);
+    setCurrentGeneratingId(runningId);
+  }, [isScopeCurrent, setCurrentGeneratingId, setIsGenerating]);
+
+  useLayoutEffect(() => {
+    if (!projectId || routedProjectId !== projectId) return;
+    const scope: VideoScope = { projectId, jobs: new Map(), batch: false };
+    scopeRef.current = scope;
+    const dispose = () => {
+      if (scopeRef.current !== scope) return;
+      scopeRef.current = null;
+      let wasBusy = scope.batch;
+      for (const [sceneId, job] of scope.jobs) {
+        job.controller.abort();
+        if (!job.pending) continue;
+        wasBusy = true;
+        if (useDirectorStore.getState().activeProjectId === projectId) {
+          updateSplitSceneVideo(sceneId, cancelledVideo);
+        }
+      }
+      scope.jobs.clear();
+      if (wasBusy) {
+        setIsGenerating(false);
+        setCurrentGeneratingId(null);
+      }
+    };
+    // The router switches before director rehydration; reset the old project while its actions still target it.
+    const unsubscribe = useProjectStore.subscribe((state) => {
+      if (state.activeProjectId !== projectId) dispose();
+    });
+    return () => {
+      unsubscribe();
+      dispose();
+    };
+  }, [projectId, routedProjectId, setCurrentGeneratingId, setIsGenerating, updateSplitSceneVideo]);
 
   const stopVideoGeneration = useCallback((sceneId: number) => {
-    videoAbortRef.current?.abort();
-    videoAbortRef.current = null;
-    updateSplitSceneVideo(sceneId, {
-      videoStatus: "idle",
-      videoProgress: 0,
-      videoError: "用户已取消",
-    });
-    setIsGenerating(false);
-    setCurrentGeneratingId(null);
+    const scope = getScope();
+    const job = scope?.jobs.get(sceneId);
+    if (!scope || !job?.pending) return;
+    scope.jobs.delete(sceneId);
+    job.controller.abort();
+    updateSplitSceneVideo(sceneId, cancelledVideo);
+    syncBusy(scope);
     toast.info(`分镜 ${sceneId + 1} 视频生成已停止`);
-  }, [setCurrentGeneratingId, setIsGenerating, updateSplitSceneVideo]);
+  }, [getScope, syncBusy, updateSplitSceneVideo]);
 
-  const generateSingleVideo = useCallback(async (sceneId: number) => {
+  const generateSingleVideo = useCallback(async (
+    scope: VideoScope,
+    sceneId: number,
+    videoController: AbortController,
+  ): Promise<VideoGenerationResult> => {
+    if (!isScopeCurrent(scope)) return cancelled;
+    const previous = scope.jobs.get(sceneId);
+    if (previous?.pending) return { ok: false, error: "分镜正在生成" };
     const scene = scenes.find((candidate) => candidate.id === sceneId);
-    if (!scene) return;
+    if (!scene) return { ok: false, error: "分镜已不存在" };
+
+    const fail = (error: string): VideoGenerationResult => {
+      toast.error(error);
+      return { ok: false, error };
+    };
 
     useAPIConfigStore.getState();
     if (process.env.NODE_ENV === "development") {
@@ -79,20 +151,17 @@ export function useSplitSceneVideoGeneration({
     }
 
     if (!featureConfig) {
-      toast.error(aiManager.featureNotConfiguredMessage("video_generation"));
-      return;
+      return fail(aiManager.featureNotConfiguredMessage("video_generation"));
     }
 
     const platform = featureConfig.platform;
     const model = featureConfig.models?.[0];
     if (!model) {
-      toast.error("请先在设置中配置视频生成模型");
-      return;
+      return fail("请先在设置中配置视频生成模型");
     }
     const videoBaseUrl = featureConfig.baseUrl?.replace(/\/+$/, "");
     if (!videoBaseUrl) {
-      toast.error("请先在设置中配置视频生成服务映射");
-      return;
+      return fail("请先在设置中配置视频生成服务映射");
     }
 
     if (process.env.NODE_ENV === "development") {
@@ -101,8 +170,7 @@ export function useSplitSceneVideoGeneration({
     const keyManager = featureConfig.keyManager;
     const apiKey = keyManager.getCurrentKey() || "";
     if (!apiKey) {
-      toast.error(`请先配置 ${platform} API Key`);
-      return;
+      return fail(`请先配置 ${platform} API Key`);
     }
 
     if (process.env.NODE_ENV === "development") {
@@ -116,15 +184,15 @@ export function useSplitSceneVideoGeneration({
         videoProgress: 0,
         videoError: "分镜图未通过人审——请先在卡片上通过图片人审",
       });
-      toast.error(`分镜 ${sceneId + 1} 未通过图片人审,禁止出视频——请先点卡片上的「通过人审」`);
-      return;
+      return fail(`分镜 ${sceneId + 1} 未通过图片人审,禁止出视频——请先点卡片上的「通过人审」`);
     }
 
-    setIsGenerating(true);
-    setCurrentGeneratingId(sceneId);
-
-    const videoController = new AbortController();
-    videoAbortRef.current = videoController;
+    previous?.controller.abort();
+    const job = { controller: videoController, pending: true };
+    scope.jobs.set(sceneId, job);
+    syncBusy(scope);
+    const isCurrent = () => isScopeCurrent(scope) && scope.jobs.get(sceneId) === job && !videoController.signal.aborted;
+    let extracting = false;
 
     try {
       updateSplitSceneVideo(sceneId, {
@@ -151,10 +219,9 @@ export function useSplitSceneVideoGeneration({
       }
 
       if (!firstFrameUrl) {
-        toast.error(`分镜 ${sceneId + 1} 没有首帧图片，请先生成图片`);
-        setIsGenerating(false);
-        setCurrentGeneratingId(null);
-        return;
+        const error = `分镜 ${sceneId + 1} 没有首帧图片，请先生成图片`;
+        updateSplitSceneVideo(sceneId, { videoStatus: "idle", videoProgress: 0, videoError: error });
+        return fail(error);
       }
 
       let lastFrameUrl: string | null | undefined = null;
@@ -196,6 +263,7 @@ export function useSplitSceneVideoGeneration({
         frameLabel: "First frame",
         uploadName: `scene_${sceneId}_frame_${Date.now()}`,
       });
+      if (!isCurrent()) return cancelled;
       if (!firstFrameConverted) {
         throw new Error("无法获取首帧图片的 HTTP URL，请重新生成图片");
       }
@@ -207,6 +275,7 @@ export function useSplitSceneVideoGeneration({
           frameLabel: "Last frame",
           uploadName: `scene_${sceneId}_frame_${Date.now()}`,
         });
+        if (!isCurrent()) return cancelled;
         if (lastFrameConverted) {
           imageWithRoles.push({ url: lastFrameConverted, role: "last_frame" });
         }
@@ -221,7 +290,9 @@ export function useSplitSceneVideoGeneration({
         videoDuration,
         storyboardConfig.aspectRatio,
         imageWithRoles,
-        (progress) => updateSplitSceneVideo(sceneId, { videoProgress: progress }),
+        (progress) => {
+          if (isCurrent() && job.pending) updateSplitSceneVideo(sceneId, { videoProgress: progress });
+        },
         keyManager,
         platform,
         storyboardConfig.videoResolution as "480p" | "720p" | "1080p" | undefined,
@@ -231,51 +302,59 @@ export function useSplitSceneVideoGeneration({
         undefined,
         videoController.signal,
       );
+      if (!isCurrent()) return cancelled;
 
       let finalVideoUrl = videoUrl;
       try {
         const filename = `scene_${sceneId + 1}_${Date.now()}.mp4`;
         finalVideoUrl = await saveVideoToLocal(videoUrl, filename);
       } catch (error) {
-        console.warn("[SplitScenes] Failed to save video locally, using URL:", error);
+        if (isCurrent()) console.warn("[SplitScenes] Failed to save video locally, using URL:", error);
       }
+      if (!isCurrent()) return cancelled;
 
       const mediaId = autoSaveVideoToLibrary(sceneId, finalVideoUrl, scene.imageDataUrl, videoDuration);
+      if (!isCurrent()) return cancelled;
       updateSplitSceneVideo(sceneId, {
         videoStatus: "completed",
         videoProgress: 100,
         videoUrl: finalVideoUrl,
         videoMediaId: mediaId,
       });
+      if (!isCurrent()) return cancelled;
       toast.success(`分镜 ${sceneId + 1} 视频生成完成，已保存到素材库`);
 
       const currentScene = scenes.find((candidate) => candidate.id === sceneId);
       const shouldExtractEndFrame = currentScene?.needsEndFrame && !currentScene.endFrameImageUrl;
       if (shouldExtractEndFrame) {
+        extracting = true;
         void (async () => {
           try {
             const lastFrameBase64 = await extractLastFrameFromVideo(finalVideoUrl, 0.1);
+            if (!isCurrent()) return;
             if (!lastFrameBase64) {
               console.warn("[SplitScenes] Failed to extract last frame from video");
               return;
             }
             const persistResult = await persistSceneImage(lastFrameBase64, sceneId, "end");
+            if (!isCurrent()) return;
             updateSplitSceneEndFrame(sceneId, persistResult.localPath, "video-extracted", persistResult.httpUrl || undefined);
           } catch (error) {
-            console.warn("[SplitScenes] Error during frame extraction:", error);
+            if (isCurrent()) console.warn("[SplitScenes] Error during frame extraction:", error);
+          } finally {
+            if (scope.jobs.get(sceneId) === job) scope.jobs.delete(sceneId);
           }
         })();
       } else {
       }
 
-      setIsGenerating(false);
-      setCurrentGeneratingId(null);
+      return { ok: true };
     } catch (error) {
-      const err = error as Error;
+      if (!isCurrent()) return cancelled;
+      const err = error instanceof Error ? error : new Error(String(error));
       if (err.name === "AbortError" || err.message === "用户已取消") {
-        setIsGenerating(false);
-        setCurrentGeneratingId(null);
-        return;
+        updateSplitSceneVideo(sceneId, cancelledVideo);
+        return cancelled;
       }
 
       console.error(`[SplitScenes] Scene ${sceneId} video generation failed:`, err);
@@ -294,25 +373,46 @@ export function useSplitSceneVideoGeneration({
         });
         toast.error(`分镜 ${sceneId + 1} 生成失败: ${err.message}`);
       }
+      return { ok: false, error: err.message };
+    } finally {
+      if (scope.jobs.get(sceneId) === job) {
+        job.pending = false;
+        if (!extracting) scope.jobs.delete(sceneId);
+        syncBusy(scope);
+      }
     }
-
-    setIsGenerating(false);
-    setCurrentGeneratingId(null);
   }, [
     autoSaveVideoToLibrary,
     currentStyleId,
     getCharacterReferenceImages,
+    isScopeCurrent,
     projectData?.cinematographyProfileId,
     scenes,
-    setCurrentGeneratingId,
-    setIsGenerating,
     storyboardConfig.aspectRatio,
     storyboardConfig.videoResolution,
+    syncBusy,
     updateSplitSceneEndFrame,
     updateSplitSceneVideo,
   ]);
 
+  const runVideoJob = useCallback(async (scope: VideoScope, sceneId: number) => {
+    const controller = new AbortController();
+    let onAbort!: () => void;
+    const stopped = new Promise<VideoGenerationResult>((resolve) => {
+      onAbort = () => resolve(cancelled);
+      controller.signal.addEventListener("abort", onAbort, { once: true });
+    });
+    // Frame conversion and local saves cannot take a signal, but do not hold the batch after stop.
+    try {
+      return await Promise.race([generateSingleVideo(scope, sceneId, controller), stopped]);
+    } finally {
+      controller.signal.removeEventListener("abort", onAbort);
+    }
+  }, [generateSingleVideo]);
+
   const generateVideos = useCallback(async () => {
+    const scope = getScope();
+    if (!scope || scope.batch || Array.from(scope.jobs.values()).some((job) => job.pending)) return;
     if (scenes.length === 0) {
       toast.error("没有可生成的分镜");
       return;
@@ -353,31 +453,43 @@ export function useSplitSceneVideoGeneration({
       return;
     }
 
-    setIsGenerating(true);
+    scope.batch = true;
+    syncBusy(scope);
     toast.info(`开始串行生成 ${scenesToGenerate.length} 个视频...每次处理 ${concurrency} 个`);
 
     let successCount = 0;
     const totalCount = scenesToGenerate.length;
-    for (let index = 0; index < scenesToGenerate.length; index += concurrency) {
-      const batch = scenesToGenerate.slice(index, index + concurrency);
-      await Promise.all(batch.map(async (scene) => {
-        try {
-          await generateSingleVideo(scene.id);
-          successCount += 1;
-        } catch (error) {
-          console.error(`[SplitScenes] Batch: Scene ${scene.id} video generation failed:`, error);
-        }
-      }));
+    try {
+      for (let index = 0; index < scenesToGenerate.length && isScopeCurrent(scope); index += concurrency) {
+        const batch = scenesToGenerate.slice(index, index + concurrency);
+        await Promise.all(batch.map(async (scene) => {
+          try {
+            const result = await runVideoJob(scope, scene.id);
+            if (result.ok) successCount += 1;
+          } catch (error) {
+            if (isScopeCurrent(scope)) console.error(`[SplitScenes] Batch: Scene ${scene.id} video generation failed:`, error);
+          }
+        }));
+      }
+    } finally {
+      scope.batch = false;
+      syncBusy(scope);
     }
 
-    setIsGenerating(false);
-    setCurrentGeneratingId(null);
+    if (!isScopeCurrent(scope)) return;
     if (successCount === totalCount) {
       toast.success("所有视频生成完成！");
     } else if (successCount > 0) {
       toast.info(`${successCount}/${totalCount} 个视频生成完成，${totalCount - successCount} 个失败`);
+    } else {
+      toast.error(`没有视频生成完成，${totalCount} 个失败`);
     }
-  }, [concurrency, generateSingleVideo, scenes, setCurrentGeneratingId, setIsGenerating]);
+  }, [concurrency, getScope, isScopeCurrent, runVideoJob, scenes, syncBusy]);
 
-  return { stopVideoGeneration, generateSingleVideo, generateVideos };
+  const handleGenerateSingleVideo = useCallback(async (sceneId: number) => {
+    const scope = getScope();
+    if (scope && !scope.batch) await runVideoJob(scope, sceneId);
+  }, [getScope, runVideoJob]);
+
+  return { stopVideoGeneration, generateSingleVideo: handleGenerateSingleVideo, generateVideos };
 }

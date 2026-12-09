@@ -232,9 +232,9 @@ export function VisualContinuityReviewPanel({
   return (
     <section
       aria-label="分镜视觉连续性人工审核"
-      className="overflow-hidden rounded-xl border border-border/80 bg-muted/60 text-foreground/80 shadow-[0_18px_60px_rgba(0,0,0,0.28)]"
+      className="tts-glass-card overflow-hidden rounded-2xl border border-border bg-card/60 text-foreground backdrop-blur-xl"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-[linear-gradient(110deg,rgba(39,39,42,.96),rgba(9,9,11,.98))] px-4 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 bg-primary/[0.04] px-4 py-3">
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold tracking-wide">
             <Eye className="h-4 w-4 text-warning" />
@@ -259,7 +259,7 @@ export function VisualContinuityReviewPanel({
         </div>
       </header>
 
-      <div className="flex gap-1 overflow-x-auto border-b border-border bg-black/35 p-2" aria-label="选择待审核分镜">
+      <div className="no-scrollbar flex gap-1 overflow-x-auto border-b border-border/50 bg-panel-elevated/70 p-2" aria-label="选择待审核分镜">
         {ordered.map((item) => (
           <button
             key={item.id}
@@ -284,7 +284,7 @@ export function VisualContinuityReviewPanel({
       </div>
 
       <div className="grid gap-3 p-3 xl:grid-cols-[minmax(0,1fr)_310px]">
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3 rounded-xl border border-border/80 bg-card p-3">
           <div className="grid gap-2 md:grid-cols-3">
             <FrameEvidence label="上一镜" storyboard={previous} muted onOpen={previous ? () => setPreviewShotPosition(selectedPosition - 1) : undefined} />
             <FrameEvidence label="当前镜" storyboard={selected} current onOpen={() => setPreviewShotPosition(selectedPosition)} />
@@ -323,7 +323,7 @@ export function VisualContinuityReviewPanel({
           </div>
         </div>
 
-        <div className="space-y-3 rounded-lg border border-border bg-muted/60/60 p-3">
+        <div className="min-w-0 space-y-3 rounded-xl border border-border/80 bg-card p-3">
           {videoCandidates ? (
             <VideoPendingReviewSection
               storyboards={ordered}
@@ -372,7 +372,7 @@ export function VisualContinuityReviewPanel({
                   value={imageRejectionReason}
                   onChange={(event) => setImageRejectionReason(event.target.value)}
                   placeholder="例如:主角画了两个 / 服装与设定不符"
-                  className="mt-1 min-h-14 border-border bg-black/25 text-xs"
+                  className="mt-1 min-h-14 border-input/90 bg-background/85 text-xs"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -454,7 +454,7 @@ export function VisualContinuityReviewPanel({
               value={rejectionReason}
               onChange={(event) => setRejectionReason(event.target.value)}
               placeholder="指出具体换脸、服装、体型、空间或动作问题"
-              className="mt-1 min-h-20 border-border bg-black/25 text-xs"
+              className="mt-1 min-h-20 border-input/90 bg-background/85 text-xs"
             />
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -506,7 +506,7 @@ function CanonicalAssetEvidence({
     versions.map((version) => [`${version.assetId}:${version.versionId}`, version]),
   );
   return (
-    <section aria-label="本镜 canonical 资产对照" className="rounded-lg border border-border bg-black/25 p-2.5">
+    <section aria-label="本镜 canonical 资产对照" className="rounded-lg border border-border/50 bg-panel-elevated/70 p-2.5">
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="text-[11px] font-semibold text-foreground/80">有序 canonical / 场景 / 道具对照</div>
         <div className="text-[10px] text-muted-foreground">按 provider 引用顺序展示</div>
@@ -535,7 +535,7 @@ function CanonicalAssetEvidence({
             ? [version.spatialLayout, version.lightingDesign, version.colorPalette].filter(Boolean).join("；")
             : "";
           return (
-            <article key={`${reference.order}:${reference.assetId}:${reference.versionId ?? ""}`} className="rounded-md border border-border bg-muted/60/80 p-2">
+            <article key={`${reference.order}:${reference.assetId}:${reference.versionId ?? ""}`} className="rounded-md border border-border/50 bg-muted/35 p-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <div className="font-medium text-foreground/80">
                   @{reference.order} · {reference.assetName || reference.assetId} · {reference.versionId || "未设置版本"}
@@ -609,7 +609,7 @@ function CanonicalAssetEvidence({
                     }))}
                     aria-label={`资产审核说明 ${version.assetId} ${version.versionId}`}
                     placeholder="批准可填写核对说明；驳回必须说明具体问题"
-                    className="min-h-16 border-border bg-black/30 text-[10px]"
+                    className="min-h-16 border-input/90 bg-background/85 text-[10px]"
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <Button
@@ -669,12 +669,12 @@ function AssetImageStrip({
   fallback: string;
 }) {
   return (
-    <div aria-label={label} className="rounded border border-border/80 bg-black/20 p-1.5">
+    <div aria-label={label} className="rounded-lg border border-border/50 bg-panel-elevated/70 p-1.5">
       <div className="mb-1 text-[10px] font-medium text-muted-foreground">{label}</div>
       {paths.length ? (
         <div className="grid grid-cols-2 gap-1.5">
           {paths.map((path, index) => (
-            <figure key={`${path}:${index}`} className="relative overflow-hidden rounded border border-border bg-black">
+            <figure key={`${path}:${index}`} className="relative overflow-hidden rounded-md border border-border/50 bg-muted/35">
               <img
                 src={toPreviewSrc(path)}
                 alt={`${altPrefix} ${viewTypes[index] ?? `图${index + 1}`} ${altLabel}`}
@@ -715,21 +715,21 @@ function FrameEvidence({
   ) : null;
   return (
     <figure className={cn(
-      "overflow-hidden rounded-lg border bg-black",
+      "overflow-hidden rounded-lg border bg-panel-elevated/70",
       current ? "border-warning/80 ring-1 ring-warning/25" : "border-border",
       muted && "opacity-75",
     )}>
       <figcaption className="flex items-center justify-between border-b border-border px-2.5 py-1.5 text-[11px] text-muted-foreground">
         <span>{label}</span><span>{storyboard ? `#${storyboard.index}` : "—"}</span>
       </figcaption>
-      <div className="relative aspect-video bg-[radial-gradient(circle_at_50%_45%,#27272a,#09090b_70%)]">
+      <div className="relative aspect-video bg-muted/35">
         {evidencePath ? (
           onOpen ? (
             <button
               type="button"
               onClick={onOpen}
               aria-label={`放大查看${label}第 ${storyboard?.index ?? "—"} 镜画面`}
-              className="block h-full w-full cursor-zoom-in rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-warning/50"
+              className="block h-full w-full cursor-zoom-in rounded-md outline-none focus-visible:ring-2 focus-visible:ring-warning/50 focus-visible:ring-inset"
             >
               {image}
             </button>
@@ -753,7 +753,7 @@ function ReviewCheck({
   onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-2 rounded-md border border-border bg-black/20 px-2.5 py-2 text-[11px] leading-4 text-foreground/80">
+    <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border/50 bg-muted/35 px-2.5 py-2 text-[11px] leading-4 text-foreground/80">
       <Checkbox
         checked={checked}
         onCheckedChange={(value) => onCheckedChange(value === true)}
@@ -772,7 +772,7 @@ function ReviewEvidenceSummary({
 }) {
   if (!review) {
     return (
-      <section aria-label="当前镜审核证据" className="rounded-md border border-border bg-black/20 px-2.5 py-2 text-[10px] text-muted-foreground">
+      <section aria-label="当前镜审核证据" className="rounded-lg border border-border/50 bg-panel-elevated/70 px-2.5 py-2 text-[10px] text-muted-foreground">
         当前镜尚未提交审核记录。
       </section>
     );
@@ -791,7 +791,7 @@ function ReviewEvidenceSummary({
     ? new Date(review.reviewedAt).toLocaleString("zh-CN")
     : "未记录";
   return (
-    <section aria-label="当前镜审核证据" className="rounded-md border border-border bg-black/20 px-2.5 py-2 text-[10px] text-muted-foreground">
+    <section aria-label="当前镜审核证据" className="rounded-lg border border-border/50 bg-panel-elevated/70 px-2.5 py-2 text-[10px] text-muted-foreground">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium text-foreground/80">已提交审核证据</span>
         <Badge variant="outline" className={review.reviewer === "human"
@@ -850,7 +850,7 @@ function ReviewWarnings({
   return (
     <div className={cn(
       "rounded-md border px-2.5 py-2 text-[11px]",
-      reasons.length ? "border-warning/40 bg-warning/30 text-warning/80" : "border-border bg-black/20 text-muted-foreground",
+      reasons.length ? "border-warning/40 bg-warning/30 text-warning/80" : "border-border/50 bg-muted/35 text-muted-foreground",
     )}>
       <div className="flex items-center gap-1.5 font-medium">
         {reasons.length ? <AlertTriangle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5 text-success" />}

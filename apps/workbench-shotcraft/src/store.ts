@@ -205,6 +205,10 @@ export const useStore = create<WorkbenchState>((set, get) => {
       if (!card) return;
       const project = get().project;
       if (!project) return;
+      const trackIndex = trackId === undefined
+        ? project.tracks.length - 1
+        : project.tracks.findIndex((track) => track.id === trackId);
+      if (trackIndex < 0) return;
       get().commit();
       const newId = uid("clip");
       const start = Math.max(0, Math.round(at ?? get().playhead));
@@ -213,10 +217,7 @@ export const useStore = create<WorkbenchState>((set, get) => {
       // durationInFrames 同口径,一并换算
       const { duration, speed } = clipDefaultsFor(card, project.fps, extra?.duration);
       edit((d) => {
-        const track =
-          d.tracks.find((item) => item.id === trackId) ?? d.tracks[d.tracks.length - 1];
-        if (!track) return;
-        track.clips.push({
+        d.tracks[trackIndex].clips.push({
           id: newId,
           cardId,
           start,

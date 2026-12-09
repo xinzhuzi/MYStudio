@@ -165,7 +165,7 @@ describe("buildStageNodePayload(v2 全量内容,照老 flow 画布)", () => {
       { kind: "h3-archive-backfill", label: "把媒体库里的 H3 视频挂回分镜", more: true },
       { kind: "open-final-video", label: "预看成片" },
       { kind: "set-h3-audio-ref-drive", label: "出视频时自动带配音", toggle: "audioRefDrive", more: true },
-      { kind: "set-h3-prompt-extend", label: "出视频前扩写提示词", toggle: "promptExtend", more: true, title: "每镜提示词先交扩写器改写再出片:旁白会被写进提示词、画面描述改成英文,每镜多等约三到五分钟" },
+      { kind: "set-h3-prompt-extend", label: "出视频前扩写提示词", toggle: "promptExtend", more: true, title: "每镜提示词先交扩写器改写再出片:画面描述改成英文、台词原样保留(旁白行不进提示词,照旧走外部配音),每镜多等约三到五分钟" },
     ]);
     expect(byKey("workbench").actions).toEqual([
       { kind: "rebuild-workbench-tracks", label: "重建视频轨道(旧工作台)", more: true },

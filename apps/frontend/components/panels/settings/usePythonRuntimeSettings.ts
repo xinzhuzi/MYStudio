@@ -90,11 +90,14 @@ export function usePythonRuntimeSettings() {
   }, [pythonRuntimeUrlDraft, refreshConfig]);
 
   const resetRuntimeUrl = useCallback(() => {
-    if (!config?.defaultPythonRuntimeUrl) return;
-    setPythonRuntimeUrlDraft(config.defaultPythonRuntimeUrl);
-    void saveConfig(config.defaultPythonRuntimeUrl);
-// eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config, config?.defaultPythonRuntimeUrl, saveConfig]);
+    const defaultUrl = config?.defaultPythonRuntimeUrl?.trim();
+    if (!defaultUrl) {
+      toast.error("当前平台没有可用的默认 Python 下载源，请填写下载地址。");
+      return;
+    }
+    setPythonRuntimeUrlDraft(defaultUrl);
+    void saveConfig(defaultUrl);
+  }, [config?.defaultPythonRuntimeUrl, saveConfig]);
 
   const setupRuntime = useCallback(async () => {
     setIsSettingUp(true);

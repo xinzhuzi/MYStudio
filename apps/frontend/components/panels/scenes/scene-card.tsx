@@ -1,3 +1,4 @@
+import type { ComponentPropsWithRef } from "react";
 import {
   ATMOSPHERE_PRESETS,
   TIME_PRESETS,
@@ -30,6 +31,9 @@ export function SceneCard({
   onToggleExpand,
   onImagePreview,
   generatingTask,
+  className,
+  style,
+  ...triggerProps
 }: {
   scene: Scene;
   isSelected: boolean;
@@ -42,7 +46,7 @@ export function SceneCard({
   onToggleExpand?: () => void;
   onImagePreview?: (url: string) => void;
   generatingTask?: { status: string; progress: number; message?: string };
-}) {
+} & Omit<ComponentPropsWithRef<"div">, "onClick" | "children">) {
   const timeLabel = TIME_PRESETS.find(t => t.id === scene.time)?.label || scene.time;
   const atmosphereLabel = ATMOSPHERE_PRESETS.find(a => a.id === scene.atmosphere)?.label || scene.atmosphere;
  
@@ -56,12 +60,14 @@ export function SceneCard({
   if (viewMode === "grid") {
     return (
       <div
-        style={indentStyle}
+        {...triggerProps}
+        style={style}
         className={cn(
-          "rounded-lg border cursor-pointer transition-all p-2.5 bg-card/60",
+          "relative flex min-w-0 flex-col overflow-hidden rounded-lg border cursor-pointer transition-all bg-card/60 focus-within:ring-2 focus-within:ring-ring",
           "hover:border-primary/40 hover:bg-muted/30",
           isSelected ? "border-primary ring-1 ring-primary/40 bg-primary/5" : "border-border/60",
           depth > 0 && "border-dashed border-muted-foreground/40",
+          className,
         )}
         onClick={onClick}
         onDoubleClick={(e) => {
@@ -71,9 +77,15 @@ export function SceneCard({
           }
         }}
       >
+        <button
+          type="button"
+          aria-label={`选择场景 ${scene.name}`}
+          aria-pressed={isSelected}
+          className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        />
         <div
           className={cn(
-            "aspect-video rounded-md bg-muted flex items-center justify-center overflow-hidden mb-2 relative border border-border/40",
+            "aspect-video bg-muted flex items-center justify-center overflow-hidden relative",
             hasChildren ? "cursor-pointer" : "cursor-zoom-in",
           )}
           title={hasChildren ? (isExpanded ? "双击收起子场景" : "双击展开子场景") : "双击查看大图"}
@@ -94,21 +106,26 @@ export function SceneCard({
                 alt={scene.name}
                 className="w-full h-full object-contain"
               />
-              <ResolutionBadge src={resolvedImage || ''} className="right-1 left-auto top-1" />
+              <ResolutionBadge
+                src={resolvedImage || ''}
+                className={hasChildren && depth > 0
+                  ? "bottom-1.5 left-1.5 top-auto"
+                  : depth > 0 ? "right-1.5 left-auto top-1.5" : "left-1.5 top-1.5"}
+              />
             </>
           ) : (
             <MapPin className="h-8 w-8 text-muted-foreground" />
           )}
           {/* 联合图生成中遮罩 */}
           {generatingTask && generatingTask.status !== 'done' && (
-            <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center gap-1 z-10">
+            <div className="pointer-events-none absolute inset-0 bg-panel-elevated/90 text-foreground backdrop-blur-sm flex flex-col items-center justify-center gap-1 z-10">
               {generatingTask.status === 'error' ? (
                 <span className="text-destructive text-[10px]">❌ 失败</span>
               ) : (
                 <>
                   <Loader2 className="h-6 w-6 text-foreground animate-spin" />
                   <span className="text-foreground text-[10px]">{generatingTask.message || '生成中...'}</span>
-                  <div className="w-3/4 h-1 bg-white/30 rounded-full overflow-hidden">
+                  <div className="w-3/4 h-1 bg-foreground/20 rounded-full overflow-hidden">
                     <div
                       className="h-full bg-primary rounded-full transition-all duration-300"
                       style={{ width: `${generatingTask.progress}%` }}
@@ -120,7 +137,7 @@ export function SceneCard({
           )}
           {/* 子场景标识 */}
           {depth > 0 && (
-            <div className="absolute top-1 left-1 bg-primary text-primary-foreground text-[8px] px-1 py-0.5 rounded font-mono font-medium">
+            <div className="absolute top-1.5 left-1.5 max-w-[55%] truncate bg-primary text-primary-foreground text-[8px] px-1 py-0.5 rounded font-mono font-medium">
               {scene.viewpointName || '视角'}
             </div>
           )}
@@ -129,7 +146,7 @@ export function SceneCard({
             <button
               type="button"
               className={cn(
-                "absolute top-1 right-1 px-1.5 py-0.5 rounded-md bg-primary text-primary-foreground text-[9px] flex items-center gap-0.5 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-primary/70"
+                "absolute z-20 top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-primary text-primary-foreground text-[9px] flex items-center gap-0.5 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-primary/70"
               )}
               aria-expanded={isExpanded}
               aria-label={`${isExpanded ? "收起" : "展开"} ${childCount} 个子场景`}
@@ -137,6 +154,7 @@ export function SceneCard({
                 e.stopPropagation();
                 onToggleExpand?.();
               }}
+              onDoubleClick={(event) => event.stopPropagation()}
               title={isExpanded ? "收起子场景" : "展开子场景"}
             >
               {isExpanded ? (
@@ -147,27 +165,28 @@ export function SceneCard({
               {childCount} 个
             </button>
           )}
-          {/* 父场景预览按钮（有子场景时双击展开，预览通过此按钮） */}
-          {hasChildren && resolvedImage && (
+          {/* 保留双击快捷操作，独立按钮也可用键盘预览。 */}
+          {resolvedImage && onImagePreview && (
             <button
               type="button"
-              className="absolute bottom-1 right-1 bg-background/80 hover:bg-background text-foreground border border-border/40 backdrop-blur-xs rounded-md p-1 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary/70"
-              aria-label="预览父场景大图"
+              className="absolute z-20 bottom-1.5 right-1.5 bg-panel-elevated/90 hover:bg-panel-elevated text-foreground border border-border/40 rounded-md p-1 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary/70"
+              aria-label={hasChildren ? "预览父场景大图" : "预览场景大图"}
               title="预览大图"
               onClick={(e) => {
                 e.stopPropagation();
-                onImagePreview?.(resolvedImage);
+                onImagePreview(resolvedImage);
               }}
+              onDoubleClick={(event) => event.stopPropagation()}
             >
               <Eye className="h-3 w-3" />
             </button>
           )}
         </div>
-        <div>
+        <div className="relative min-w-0 shrink-0 border-t border-border/50 px-2.5 py-2">
           <p className="text-sm font-medium truncate">
             {depth > 0 ? `└ ${scene.viewpointName || scene.name}` : scene.name}
           </p>
-          <div className="flex items-center gap-1 mt-1">
+          <div className="flex flex-wrap items-center gap-1 mt-1">
             {depth === 0 ? (
               <>
                 <span className="text-[10px] bg-muted px-1 py-0.5 rounded flex items-center gap-0.5">
@@ -193,12 +212,14 @@ export function SceneCard({
   // List view
   return (
     <div
-      style={indentStyle}
+      {...triggerProps}
+      style={{ ...style, ...indentStyle }}
       className={cn(
-        "rounded-md border cursor-pointer transition-all p-2 flex items-center gap-2",
+        "relative rounded-md border cursor-pointer transition-all p-2 flex items-center gap-2 focus-within:ring-2 focus-within:ring-ring",
         "hover:border-foreground/30",
         isSelected && "border-primary ring-1 ring-primary",
-        depth > 0 && "border-dashed border-muted-foreground/50"
+        depth > 0 && "border-dashed border-muted-foreground/50",
+        className,
       )}
       onClick={onClick}
       onDoubleClick={(e) => {
@@ -208,12 +229,22 @@ export function SceneCard({
         }
       }}
     >
+      <button type="button" aria-label={`选择场景 ${scene.name}`} aria-pressed={isSelected} className="absolute inset-0 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" />
       {/* 展开/收起指示器 */}
       {hasChildren ? (
-        <ChevronRight className={cn(
-          "h-4 w-4 transition-transform text-muted-foreground flex-shrink-0",
-          isExpanded && "rotate-90"
-        )} />
+        <button
+          type="button"
+          className="relative shrink-0 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          aria-label={`${isExpanded ? "收起" : "展开"} ${childCount} 个子场景`}
+          aria-expanded={isExpanded}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleExpand?.();
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+        >
+          <ChevronRight className={cn("size-4 transition-transform", isExpanded && "rotate-90")} />
+        </button>
       ) : (
         <div className="w-4" /> // 占位
       )}
@@ -230,13 +261,8 @@ export function SceneCard({
         )}
         {/* 列表视图生成中遮罩 */}
         {generatingTask && generatingTask.status !== 'done' && generatingTask.status !== 'error' && (
-          <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
+          <div className="absolute inset-0 bg-panel-elevated/90 text-foreground backdrop-blur-sm flex items-center justify-center">
             <Loader2 className="h-4 w-4 text-foreground animate-spin" />
-          </div>
-        )}
-        {depth > 0 && (
-          <div className="absolute top-0 left-0 bg-primary text-primary-foreground text-[6px] px-0.5 rounded-br font-mono font-medium">
-            视角
           </div>
         )}
       </div>
@@ -265,6 +291,21 @@ export function SceneCard({
           </>
         ) : (
           <span className="bg-primary/15 text-primary px-1 py-0.5 rounded">视角</span>
+        )}
+        {resolvedImage && onImagePreview && (
+          <button
+            type="button"
+            aria-label={hasChildren ? "预览父场景大图" : "预览场景大图"}
+            title="预览大图"
+            className="relative rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={(event) => {
+              event.stopPropagation();
+              onImagePreview(resolvedImage);
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <Eye className="size-4" />
+          </button>
         )}
       </div>
     </div>

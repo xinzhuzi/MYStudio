@@ -108,7 +108,7 @@ export function McpSshConnectionsSection({
                             className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg text-left"
                             data-testid="ssh-connection-select"
                             data-host={preset.host}
-                            disabled={sshSwitching}
+                            disabled={sshSwitching || sshTesting}
                             title={`切换到 ${preset.label}`}
                           >
                             <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted">
@@ -170,13 +170,13 @@ export function McpSshConnectionsSection({
                               size="sm"
                               variant="ghost"
                               className="h-7 px-2 text-xs"
-                              onClick={() => void testSshConnection()}
-                              disabled={sshTesting || sshSwitching}
+                              onClick={() => void testSshConnection(preset.id)}
+                              disabled={!isActive || sshTesting || sshSwitching}
                               data-testid="ssh-row-test"
                               data-host={preset.host}
-                              title="仅探活不保存(测当前连接;后端一时刻一连接)"
+                              title={isActive ? "测试当前连接，不保存配置" : "切换到此连接后可测试"}
                             >
-                              测试
+                              {isActive && sshTesting ? "测试中…" : "测试"}
                             </Button>
                             <Button
                               size="sm"

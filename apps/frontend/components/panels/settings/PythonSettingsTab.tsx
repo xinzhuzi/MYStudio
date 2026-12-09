@@ -77,6 +77,7 @@ export function PythonSettingsTab({ embedded = false }: PythonSettingsTabProps) 
               <Label className="text-xs text-muted-foreground">安装路径</Label>
               <Input
                 value={runtime.config?.pythonRuntimeDir || "启动时读取项目存储路径"}
+                title={runtime.config?.pythonRuntimeDir || undefined}
                 readOnly
                 containerClassName="w-full min-w-0"
                 className="min-w-0 font-mono text-xs truncate"
@@ -99,6 +100,7 @@ export function PythonSettingsTab({ embedded = false }: PythonSettingsTabProps) 
               <Label className="whitespace-nowrap text-xs text-muted-foreground">Python 下载源</Label>
               <Input
                 value={runtime.pythonRuntimeUrlDraft}
+                title={runtime.pythonRuntimeUrlDraft || runtime.config?.defaultPythonRuntimeUrl || undefined}
                 onChange={(event) => runtime.setPythonRuntimeUrlDraft(event.target.value)}
                 placeholder={runtime.config?.defaultPythonRuntimeUrl || "自动检测平台默认源"}
                 containerClassName="w-full min-w-0"

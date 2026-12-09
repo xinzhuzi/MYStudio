@@ -444,7 +444,7 @@ export function StudioAssetLibrary({ type }: { type: StudioAssetKind }) {
                 </Button>
               </>
             )}
-            <Button variant="outline" size="sm" onClick={() => { delete assetCache[getCacheKey(type, search, category)]; loadAssets(0, "replace", true); }} disabled={isLoading}>
+            <Button type="button" aria-label="刷新资产列表" variant="outline" size="sm" onClick={() => { delete assetCache[getCacheKey(type, search, category)]; loadAssets(0, "replace", true); }} disabled={isLoading}>
               <RefreshCw className={isLoading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
             </Button>
           </div>

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
+import { useProjectStore } from "@/stores/project/project-store";
 import type { Components } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -108,18 +109,20 @@ export function AssetsBatchCard({
   getAssetStatus: (type: AssetType, name: string, note?: string) => AssetStatus;
 }) {
   const [scriptDialogOpen, setScriptDialogOpen] = useState(false);
+  const projectId = useProjectStore((state) => state.activeProjectId);
+  useLayoutEffect(() => { setScriptDialogOpen(false); }, [projectId, chapter.id]);
   // AC4/D12:全书提取在飞(running/quota_wait)时锁单章提取按钮——订阅面板
   // 单一状态源,组件零本地复制;切章/查看等其余交互不受阻
   const bookExtractionBusy = useAssetsBookExtractionStore(
-    (state) => state.status === "running" || state.status === "quota_wait",
+    (state) => state.runnerActive || state.status === "running" || state.status === "quota_wait",
   );
   return (
     <Card className="rounded-lg">
-      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0 py-3">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 py-3">
         <button
           type="button"
           aria-label={`${open ? "收起" : "展开"} ${chapter.index}. ${chapter.title}`}
-          className="flex min-w-0 items-center gap-2 text-left rounded-md"
+          className="flex min-w-0 flex-wrap items-center gap-2 rounded-md text-left"
           onClick={() => onToggle(chapter.id)}
         >
           <ChevronDown
@@ -142,7 +145,7 @@ export function AssetsBatchCard({
             </span>
           ) : null}
         </button>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {mode !== "manage" ? (
             <Button
               size="sm"
@@ -253,7 +256,7 @@ export function AssetsBatchCard({
 
       <Dialog open={scriptDialogOpen} onOpenChange={setScriptDialogOpen}>
         <DialogContent className="flex h-[calc(100vh-48px)] w-[calc(100vw-48px)] max-w-none flex-col p-0">
-          <DialogHeader className="border-b border-border px-7 py-5">
+          <DialogHeader className="shrink-0 border-b border-border px-7 py-5 pr-12">
             <DialogTitle className="truncate">
               剧本内容 · {chapter.index}. {chapter.title}
             </DialogTitle>
@@ -342,7 +345,7 @@ function AssetCategory({
                 aria-label={`删除${label} ${name}`}
                 title="删除"
                 onClick={() => onRemoveAsset(batch, type, id)}
-                className="absolute -right-1.5 -top-1.5 hidden h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-bold leading-none text-destructive-foreground shadow group-hover:flex"
+                className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-destructive text-[10px] font-bold leading-none text-destructive-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
               >
                 ×
               </button>

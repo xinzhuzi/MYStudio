@@ -266,6 +266,55 @@ describe("useAPIConfigStore unified model configuration", () => {
     expect(useAPIConfigStore.getState().modelEndpointTypes["gpt-5.4"]).toBeUndefined();
   });
 
+  it.each(["custom", "memefast"] as const)("discards a %s catalog after the provider changes", async (platform) => {
+    const store = useAPIConfigStore;
+    const original = { ...store.getState().providers[0], platform };
+    store.setState({
+      providers: [original],
+      modelEndpointTypes: { retained: ["chat"] },
+      modelTags: { retained: ["original"] },
+    });
+    let resolveCatalog!: (response: Response) => void;
+    const pendingCatalog = new Promise<Response>((resolve) => { resolveCatalog = resolve; });
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockReturnValueOnce(pendingCatalog)
+      .mockImplementation(async () => new Response(JSON.stringify({ data: [{ id: "fresh-model" }] })));
+
+    const pending = store.getState().syncProviderModels(original.id);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    const changed = { ...original, apiKey: "fixture-updated-key", model: ["retained"] };
+    store.getState().updateProvider(changed);
+    resolveCatalog(new Response(JSON.stringify({
+      data: [{ id: "stale-model", model_name: "stale-model", supported_endpoint_types: ["images"], tags: ["old"] }],
+    })));
+
+    const result = await pending;
+    expect(store.getState().providers).toEqual([changed]);
+    expect(store.getState().modelEndpointTypes).toEqual({ retained: ["chat"] });
+    expect(store.getState().modelTags).toEqual({ retained: ["original"] });
+    expect(result).toMatchObject({ success: false, count: 0 });
+  });
+
+  it("publishes a current MemeFast catalog and its metadata together", async () => {
+    const store = useAPIConfigStore;
+    const provider = { ...store.getState().providers[0], platform: "memefast" as const, model: ["removed-model"] };
+    store.setState({ providers: [provider], modelTags: { "removed-model": ["old"], unrelated: ["keep"] } });
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ model_name: "current-model", tags: "new" }] })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ id: "key-specific-model" }] })));
+    const observations: string[][] = [];
+    const unsubscribe = store.subscribe((state) => {
+      observations.push([...(state.providers[0].model ?? []), ...(state.modelTags["current-model"] ?? [])]);
+    });
+    try {
+      expect(await store.getState().syncProviderModels(provider.id)).toEqual({ success: true, count: 2 });
+      expect(observations).toEqual([["current-model", "key-specific-model", "new"]]);
+      expect(store.getState().modelTags).toEqual({ "current-model": ["new"], unrelated: ["keep"] });
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("unions catalogs across all configured keys including models only visible to a later key", async () => {
     useAPIConfigStore.setState({
       providers: [{

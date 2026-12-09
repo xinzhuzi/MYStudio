@@ -8,6 +8,7 @@ import { useProjectStore } from "@/stores/project/project-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import type { ScriptPlan } from "@/types/studio";
 import { createRemotionAudioBindingFingerprint, createRemotionChapterManifestFingerprint } from "@/lib/studio/remotion/remotion-audio-fingerprint";
+import { tryResolveProductionEpisodeId } from "@/lib/studio/workflow-helpers";
 import type { RemotionChapterAudioBindingV2, RemotionChapterManifestV2, RemotionCurrentSlotV1, RemotionRenderJobV1 } from "@/types/remotion-workspace";
 import { Film } from "lucide-react";
 import * as abcjs from "abcjs";
@@ -62,6 +63,27 @@ import { countCurrentShotSlots, formatFirstShotStatus, isCurrentChapterReady, re
 const YUE2_BGM_API_WORKFLOW_ID = "repo:3_声音/Yue2/yue2-bgm-纯音乐-lora版-api.json";
 /** 09-20 实弹定稿的纯音乐构图默认值(风格与歌词五标签铁律,照库工作流原值)。 */
 const YUE2_BGM_STYLE_DEFAULT = "guzheng and bamboo flute, serene traditional chinese instrumental, pentatonic, slow 65 bpm, cinematic ambience";
+
+function readAudioInput(input: HTMLInputElement): number | undefined {
+  const parsed = input.valueAsNumber;
+  const changed = input.value !== input.defaultValue;
+  const valid = Number.isFinite(parsed) && !input.validity.rangeUnderflow && !input.validity.rangeOverflow;
+  // Display committed values until the new manifest revision arrives, including on write failure.
+  input.value = input.defaultValue;
+  return changed && valid ? parsed : undefined;
+}
+
+type ShotSfxOrigin = {
+  scope: BgmOrigin;
+  manifest: RemotionChapterManifestV2;
+  shotId: string;
+  shotRevision: number;
+};
+
+function isCurrentShotSfxScope(scope: BgmOrigin, studio = useStudioStore.getState()) {
+  return scope.isCurrent() && useProjectStore.getState().activeProjectId === scope.projectId
+    && !studio.chapterSwitchLoading && (tryResolveProductionEpisodeId(studio) ?? "episode-1") === scope.chapterId;
+}
 
 export function WorkbenchTab(props: {
   projectId?: string;
@@ -179,7 +201,8 @@ export function WorkbenchTab(props: {
   const [chapterAudioStatus, setChapterAudioStatus] = useState("未读取");
   const [chapterAudioBusy, setChapterAudioBusy] = useState(false);
   const [chapterAudioError, setChapterAudioError] = useState<string | null>(null);
-  const [sfxGenerateTarget, setSfxGenerateTarget] = useState<{ shotId: string; label: string } | null>(null);
+  const [sfxGenerateTarget, setSfxGenerateTarget] = useState<{ origin: ShotSfxOrigin; label: string } | null>(null);
+  const shotSfxLock = useRef<symbol | null>(null);
   const manifestRequestVersion = useRef(0);
   const refreshChapterManifest = useCallback(async () => {
     const origin = captureBgmOrigin();
@@ -628,6 +651,8 @@ export function WorkbenchTab(props: {
     setChapterAudioStatus("未读取");
     setChapterAudioError(null);
     setChapterAudioBusy(false);
+    setSfxGenerateTarget(null);
+    shotSfxLock.current = null;
     setBgmGenerating(false);
     setBgmProgress(null);
     setBgmBatchState(bgmBatchInitialState);
@@ -757,27 +782,62 @@ export function WorkbenchTab(props: {
       setChapterAudioBusy(false);
     }
   }, []);
-  // 把一个绝对路径的 WAV 经 importAudio 绑定为分镜 sfx(本地生成与文件选择共用)。
-  const bindShotSfxFromPath = useCallback(async (shotId: string, sourcePath: string) => {
-    const bridge = window.remotionChapterManifest;
-    const current = chapterManifestRef.current;
-    const storyboard = props.storyboards.find((item) => item.id === shotId);
-    if (!bridge || !props.projectId || !current || !storyboard) {
+  const captureShotSfxOrigin = useCallback((shotId: string): ShotSfxOrigin | null => {
+    const scope = captureBgmOrigin();
+    const studio = useStudioStore.getState();
+    if (!isCurrentShotSfxScope(scope, studio)) return null;
+    const manifest = chapterManifestRef.current;
+    const target = manifest?.shots.find((shot) => shot.shotId === shotId);
+    if (!manifest || manifest.projectId !== scope.projectId || manifest.chapterId !== scope.chapterId || !target) {
       setChapterAudioError("当前分镜缺少音频导入所需的 bridge、manifest 或身份");
+      return null;
+    }
+    const shotRevision = Math.max(1, target.revision);
+    if (!studio.storyboards.some((shot) =>
+      shot.id === shotId && shot.episodeId === scope.chapterId && Math.max(1, shot.outputVersion ?? 1) === shotRevision,
+    )) {
+      setChapterAudioError("分镜版本已更新，请刷新清单后重试");
+      return null;
+    }
+    return { scope, manifest, shotId, shotRevision };
+  }, [captureBgmOrigin]);
+
+  // 文件选择与生成回调共用同一条绑定链，且只允许发起时的版本写回。
+  const bindShotSfxFromPath = useCallback(async (
+    { scope, manifest: current, shotId, shotRevision }: ShotSfxOrigin,
+    resolvePath: () => Promise<string | null>,
+  ) => {
+    const { projectId, chapterId } = scope;
+    const isCurrentScope = () => isCurrentShotSfxScope(scope);
+    const currentStoryboard = () => {
+      const studio = useStudioStore.getState();
+      if (!isCurrentShotSfxScope(scope, studio) || chapterManifestRef.current !== current) return undefined;
+      return studio.storyboards.find((item) =>
+        item.id === shotId && item.episodeId === chapterId && Math.max(1, item.outputVersion ?? 1) === shotRevision,
+      );
+    };
+    if (shotSfxLock.current || !currentStoryboard()) return;
+    const bridge = window.remotionChapterManifest;
+    if (!bridge) {
+      setChapterAudioError("音频导入 bridge 不可用");
       return;
     }
+    const lock = Symbol();
+    shotSfxLock.current = lock;
     setChapterAudioBusy(true);
+    let published = false;
     try {
-      const imported = await bridge.importAudio({ projectId: props.projectId, chapterId, shotId, role: "sfx", sourcePath });
-      const targetShot = current.shots.find((shot) => shot.shotId === shotId);
-      if (!targetShot) throw new Error("当前章节 manifest 缺少目标分镜");
-      const shotRevision = Math.max(1, targetShot.revision);
+      const sourcePath = await resolvePath();
+      if (!sourcePath || !currentStoryboard()) return;
+      const imported = await bridge.importAudio({ projectId, chapterId, shotId, role: "sfx", sourcePath });
+      if (!currentStoryboard()) return;
+      if (imported.source.projectId !== projectId) throw new Error("导入音频不属于发起项目");
       const binding = {
         schemaVersion: 2 as const,
         bindingId: `sfx:${shotId}:${imported.source.contentSha256.slice(0, 16)}`,
         bindingFingerprint: "",
         renderScope: "shot" as const,
-        projectId: props.projectId,
+        projectId,
         chapterId,
         shotId,
         shotRevision,
@@ -794,6 +854,7 @@ export function WorkbenchTab(props: {
         envelope: [{ timeUs: 0, gain: 1 }, { timeUs: imported.durationUs, gain: 1 }],
       };
       binding.bindingFingerprint = await createRemotionAudioBindingFingerprint(binding);
+      if (!currentStoryboard()) return;
       const next: RemotionChapterManifestV2 = {
         ...current,
         revision: current.revision + 1,
@@ -804,40 +865,53 @@ export function WorkbenchTab(props: {
         manifestFingerprint: "",
       };
       next.manifestFingerprint = await createRemotionChapterManifestFingerprint(next);
-      await bridge.write({ projectId: props.projectId, chapterId, expectedRevision: current.revision, manifest: next });
+      if (!currentStoryboard()) return;
+      await bridge.write({ projectId, chapterId, expectedRevision: current.revision, manifest: next });
+      const storyboard = currentStoryboard();
+      if (!storyboard) return;
       setChapterManifest(next);
       useStudioStore.getState().updateStoryboard(shotId, {
         shotAudioBindings: [...(storyboard.shotAudioBindings ?? []).filter((item) => item.role !== "sfx"), binding],
       });
-      await window.remotionStudio?.closeSession(props.projectId);
+      published = true;
+      if (!isCurrentScope()) return;
+      setChapterAudioStatus("已保存");
       setChapterAudioError(null);
+      await window.remotionStudio?.closeSession(projectId);
     } catch (error) {
-      setChapterAudioError(error instanceof Error ? error.message : String(error));
+      if (isCurrentScope() && (published || currentStoryboard())) {
+        setChapterAudioError(error instanceof Error ? error.message : String(error));
+      }
     } finally {
-      setChapterAudioBusy(false);
+      if (shotSfxLock.current === lock) {
+        shotSfxLock.current = null;
+        if (scope.isCurrent()) setChapterAudioBusy(false);
+      }
     }
-  }, [chapterId, props.projectId, props.storyboards, setChapterManifest]);
+  }, [setChapterManifest]);
 
   const importShotSfx = useCallback(async (shotId: string) => {
+    if (shotSfxLock.current) return;
     const picker = window.studioAssets?.selectAudioFile;
     if (!picker) {
       setChapterAudioError("当前分镜缺少音频导入所需的 bridge、manifest 或身份");
       return;
     }
-    const sourcePath = await picker();
-    if (!sourcePath) return;
-    await bindShotSfxFromPath(shotId, sourcePath);
-  }, [bindShotSfxFromPath]);
+    const origin = captureShotSfxOrigin(shotId);
+    if (origin) await bindShotSfxFromPath(origin, picker);
+  }, [bindShotSfxFromPath, captureShotSfxOrigin]);
   const openSfxGenerate = useCallback((shotId: string, label: string) => {
-    setSfxGenerateTarget({ shotId, label });
-  }, []);
+    if (shotSfxLock.current) return;
+    const origin = captureShotSfxOrigin(shotId);
+    if (origin) setSfxGenerateTarget({ origin, label });
+  }, [captureShotSfxOrigin]);
   const closeSfxGenerate = useCallback(() => {
-    setSfxGenerateTarget(null);
-  }, []);
+    setSfxGenerateTarget((current) => current === sfxGenerateTarget ? null : current);
+  }, [sfxGenerateTarget]);
   const handleSfxGenerated = useCallback(async (wavPath: string) => {
     const target = sfxGenerateTarget;
     if (!target) return;
-    await bindShotSfxFromPath(target.shotId, wavPath);
+    await bindShotSfxFromPath(target.origin, async () => wavPath);
   }, [bindShotSfxFromPath, sfxGenerateTarget]);
   const openFirstShotVideo = useCallback(async () => {
     const outputPath = firstShotAbsoluteOutputPath;
@@ -880,7 +954,7 @@ export function WorkbenchTab(props: {
       />
       <section
         aria-label="video-use 章节执行"
-        className="rounded-lg border border-info/30 bg-info/20/[0.06] px-4 py-3 text-xs"
+        className="rounded-lg border border-info/30 bg-info/[0.08] px-4 py-3 text-xs"
         data-video-use-preview
         data-video-use-status={editing.applying ? "applying" : editing.videoUseState}
         data-video-use-mode={videoUseMode}
@@ -1246,7 +1320,7 @@ export function WorkbenchTab(props: {
           </div>
         ) : null}
         {chapterManifest?.sharedAudioBindings.map((binding) => (
-          <div key={binding.bindingId} className="mt-3 grid gap-2 rounded-md border border-border/70 bg-background/30 p-3">
+          <div key={`${props.projectId}:${chapterId}:${chapterManifest.revision}:${binding.bindingId}:${binding.bindingFingerprint}`} className="mt-3 grid gap-2 rounded-md border border-border/70 bg-background/30 p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium">{binding.role === "bgm" ? "BGM" : "环境声"} · {binding.bindingId}</span>
               <span className="text-[10px] text-muted-foreground">仅 chapter-scoped · 未烘入单镜</span>
@@ -1260,7 +1334,7 @@ export function WorkbenchTab(props: {
               ].map(([label, value, toPatch, step]) => (
                 <label key={String(label)} className="grid gap-1 text-[10px] text-muted-foreground">
                   {String(label)}
-                  <input className="h-7 rounded border border-border bg-background px-2 text-foreground" type="number" min="0" step={String(step)} disabled={chapterAudioBusy} defaultValue={Number(value).toFixed(3)} onBlur={(event) => { const parsed = Number(event.currentTarget.value); if (Number.isFinite(parsed)) void updateSharedAudio(binding, (toPatch as (value: number) => Partial<RemotionChapterAudioBindingV2>)(parsed)); }} />
+                  <input className="h-7 min-w-0 rounded border border-border bg-background px-2 text-foreground" type="number" min="0" step={String(step || "any")} disabled={chapterAudioBusy} defaultValue={Number(value).toFixed(3)} onBlur={(event) => { const parsed = readAudioInput(event.currentTarget); if (parsed !== undefined) void updateSharedAudio(binding, (toPatch as (value: number) => Partial<RemotionChapterAudioBindingV2>)(parsed)); }} />
                 </label>
               ))}
               {[
@@ -1270,7 +1344,7 @@ export function WorkbenchTab(props: {
               ].map(([label, value, toPatch]) => (
                 <label key={String(label)} className="grid gap-1 text-[10px] text-muted-foreground">
                   {String(label)}
-                  <input className="h-7 rounded border border-border bg-background px-2 text-foreground" type="number" min="0" step="0.01" disabled={chapterAudioBusy} defaultValue={Number(value).toFixed(3)} onBlur={(event) => { const parsed = Number(event.currentTarget.value); if (Number.isFinite(parsed)) void updateSharedAudio(binding, (toPatch as (value: number) => Partial<RemotionChapterAudioBindingV2>)(parsed)); }} />
+                  <input className="h-7 min-w-0 rounded border border-border bg-background px-2 text-foreground" type="number" min="0" step="0.01" disabled={chapterAudioBusy} defaultValue={Number(value).toFixed(3)} onBlur={(event) => { const parsed = readAudioInput(event.currentTarget); if (parsed !== undefined) void updateSharedAudio(binding, (toPatch as (value: number) => Partial<RemotionChapterAudioBindingV2>)(parsed)); }} />
                 </label>
               ))}
             </div>
@@ -1291,8 +1365,8 @@ export function WorkbenchTab(props: {
                   disabled={chapterAudioBusy}
                   defaultValue={binding.ducking.reductionDb}
                   onBlur={(event) => {
-                    const parsed = Number(event.currentTarget.value);
-                    if (Number.isFinite(parsed)) void updateSharedAudio(binding, { ducking: { ...binding.ducking, reductionDb: parsed } });
+                    const parsed = readAudioInput(event.currentTarget);
+                    if (parsed !== undefined) void updateSharedAudio(binding, { ducking: { ...binding.ducking, reductionDb: parsed } });
                   }}
                 />
               </label>
@@ -1307,8 +1381,8 @@ export function WorkbenchTab(props: {
                   disabled={chapterAudioBusy}
                   defaultValue={binding.ducking.attackUs / 1000}
                   onBlur={(event) => {
-                    const parsed = Number(event.currentTarget.value);
-                    if (Number.isFinite(parsed)) void updateSharedAudio(binding, { ducking: { ...binding.ducking, attackUs: Math.round(parsed * 1000) } });
+                    const parsed = readAudioInput(event.currentTarget);
+                    if (parsed !== undefined) void updateSharedAudio(binding, { ducking: { ...binding.ducking, attackUs: Math.round(parsed * 1000) } });
                   }}
                 />
               </label>
@@ -1323,8 +1397,8 @@ export function WorkbenchTab(props: {
                   disabled={chapterAudioBusy}
                   defaultValue={binding.ducking.releaseUs / 1000}
                   onBlur={(event) => {
-                    const parsed = Number(event.currentTarget.value);
-                    if (Number.isFinite(parsed)) void updateSharedAudio(binding, { ducking: { ...binding.ducking, releaseUs: Math.round(parsed * 1000) } });
+                    const parsed = readAudioInput(event.currentTarget);
+                    if (parsed !== undefined) void updateSharedAudio(binding, { ducking: { ...binding.ducking, releaseUs: Math.round(parsed * 1000) } });
                   }}
                 />
               </label>
@@ -1333,7 +1407,7 @@ export function WorkbenchTab(props: {
         ))}
         {chapterAudioError ? <p className="mt-2 text-destructive">{chapterAudioError}</p> : null}
       </section>
-      <section aria-label="首镜横屏预览" data-first-shot-preview className="rounded-lg border border-info/20 bg-info/20/[0.06] px-4 py-3 text-xs">
+      <section aria-label="首镜横屏预览" data-first-shot-preview className="rounded-lg border border-info/20 bg-info/[0.08] px-4 py-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="font-semibold">首镜横屏预览</span>
@@ -1429,7 +1503,7 @@ export function WorkbenchTab(props: {
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   <Button size="sm" variant="outline" disabled={!chapterManifest || chapterAudioBusy} onClick={() => { void importShotSfx(storyboard.id); }}>导入音效</Button>
-                  <Button size="sm" variant="outline" disabled={!chapterManifest || chapterAudioBusy} onClick={() => openSfxGenerate(storyboard.id, `#${storyboard.index + 1}`)}>生成音效</Button>
+                  <Button size="sm" variant="outline" disabled={!chapterManifest || chapterAudioBusy} onClick={() => openSfxGenerate(storyboard.id, `#${storyboard.index}`)}>生成音效</Button>
                   {job && (job.status === "failed" || job.status === "canceled" || job.status === "stale") ? (
                     <Button size="sm" variant="outline" disabled={chapterAudioBusy} onClick={() => { void handleShotQueueAction(job, "retry"); }}>重试分镜</Button>
                   ) : null}
@@ -1471,7 +1545,7 @@ export function WorkbenchTab(props: {
           <p className="mt-2 text-sm text-muted-foreground">
             当前章节仍在 video-use / HyperFrames 门禁之前。完成 video-use 预览、用户确认与 overlay/no-op 应用后，系统才会加载原生 Remotion Studio。
           </p>
-          <div className="mt-3 rounded-md border border-info/20 bg-info/20/[0.06] px-3 py-2 text-xs text-info">
+          <div className="mt-3 rounded-md border border-info/20 bg-info/[0.08] px-3 py-2 text-xs text-info">
             分镜物料 → <strong>StoryboardShot</strong> 单镜 MP4 → video-use → 用户确认 → HyperFrames overlay/no-op → 原生 Remotion Studio → <strong>ChapterVideo</strong>
           </div>
           {editing.videoUseState === "accepted" && editing.hyperFramesState === "blocked" ? (
@@ -1487,6 +1561,7 @@ export function WorkbenchTab(props: {
         </section>
       )}
       <SfxGenerateDialog
+        key={bgmScopeVersion}
         open={sfxGenerateTarget !== null}
         shotLabel={sfxGenerateTarget?.label ?? ""}
         onOpenChange={(open) => { if (!open) closeSfxGenerate(); }}

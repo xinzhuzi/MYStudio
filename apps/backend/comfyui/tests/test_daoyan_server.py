@@ -19,6 +19,7 @@ import asyncio
 import json
 import sys
 import types
+from urllib.parse import parse_qs, quote, urlsplit
 
 import pytest
 
@@ -629,6 +630,42 @@ def test_shot_detail_keyframe_urls_follow_effective_frames(tmp_path):
     # 既有字段不回归:imageUrl 仍是 mediaRef(不是关键帧首图)
     assert shot["imageUrl"] == "/my_daoyan/chapter_image?project=p1&rel=workflow-images%2Fc1%2Fsb1.png"
     assert shot["videoUrl"] == ""
+
+
+def _shot_with_image_paths(root, main_rel, keyframe_rel=None):
+    shot = {
+        "index": 1, "id": "encoded-shot",
+        "mediaRef": {"kind": "image", "path": f"project-file://p1/{main_rel}"},
+    }
+    if keyframe_rel is not None:
+        shot["keyframes"] = [
+            {"mediaRef": {"kind": "image", "path": f"project-file://p1/{keyframe_rel}"}}
+        ]
+    chapter = "chapter-001"
+    shard = root / "store" / "studio-workflow" / "chapters" / chapter / "storyboards-001.json"
+    shard.parent.mkdir(parents=True)
+    shard.write_text(json.dumps({"state": {"storyboards": [shot]}}), encoding="utf-8")
+    return ds.shot_detail(root, chapter, "encoded-shot", "p1")["shot"]
+
+
+def test_shot_detail_reads_chinese_main_and_keyframe_images(tmp_path):
+    main_rel = "workflow-images/c1/分镜-%20.png"
+    keyframe_rel = "workflow-images/c1/关键帧 2.png"
+    (tmp_path / main_rel).parent.mkdir(parents=True)
+    (tmp_path / main_rel).write_bytes(b"main image")
+    (tmp_path / keyframe_rel).write_bytes(b"keyframe image")
+    shot = _shot_with_image_paths(tmp_path, quote(main_rel), quote(keyframe_rel))
+
+    for url, expected in [(shot["imageUrl"], b"main image"),
+                          (shot["keyframeUrls"][0], b"keyframe image")]:
+        rel = parse_qs(urlsplit(url).query)["rel"][0]
+        assert ds.chapter_image_bytes(tmp_path, rel) == (expected, None)
+
+
+def test_shot_detail_image_path_keeps_parent_guard(tmp_path):
+    shot = _shot_with_image_paths(tmp_path, "workflow-images/c1/%2E%2E/shot.png")
+    rel = parse_qs(urlsplit(shot["imageUrl"]).query)["rel"][0]
+    assert ds.chapter_image_bytes(tmp_path, rel) == (None, "非法路径")
 
 
 def test_shot_detail_video_versions_history_and_current_flag(tmp_path):

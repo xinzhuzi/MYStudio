@@ -89,35 +89,25 @@ export function useSClassGeneration() {
       }
     ): Promise<GroupGenerationResult> => {
       const projectId = activeProjectId;
+      const blocked = (error: string): GroupGenerationResult => {
+        if (projectId) updateGroupVideoStatus(group.id, {
+          videoStatus: "failed", videoProgress: 0, videoError: error,
+        });
+        return { groupId: group.id, success: false, videoUrl: null, error };
+      };
       if (!projectId) {
-        return {
-          groupId: group.id,
-          success: false,
-          videoUrl: null,
-          error: "无活跃项目",
-        };
+        return blocked("无活跃项目");
       }
 
       // 1. 获取 API 配置
       const featureConfig = aiManager.featureConfig("video_generation");
       if (!featureConfig) {
-        const msg = aiManager.featureNotConfiguredMessage("video_generation");
-        return {
-          groupId: group.id,
-          success: false,
-          videoUrl: null,
-          error: msg,
-        };
+        return blocked(aiManager.featureNotConfiguredMessage("video_generation"));
       }
 
       const keyManager = featureConfig.keyManager;
       if (!keyManager.getCurrentKey()) {
-        return {
-          groupId: group.id,
-          success: false,
-          videoUrl: null,
-          error: "请先在设置中配置视频生成 API Key",
-        };
+        return blocked("请先在设置中配置视频生成 API Key");
       }
       const sclassProjectData = getProjectData(projectId);
       const sclassConfig = sclassProjectData.config;
@@ -133,12 +123,7 @@ export function useSClassGeneration() {
       // 2. 获取组内场景
       const groupScenes = getGroupScenes(group);
       if (groupScenes.length === 0) {
-        return {
-          groupId: group.id,
-          success: false,
-          videoUrl: null,
-          error: "组内无场景",
-        };
+        return blocked("组内无场景");
       }
 
       // 1c. 1125 人审硬门:组内每张分镜图须过人审(组视频由组内场景图合成)
@@ -146,12 +131,7 @@ export function useSClassGeneration() {
         (scene: SplitScene) => !splitSceneImageReviewApproved(scene),
       );
       if (unreviewedScenes.length > 0) {
-        return {
-          groupId: group.id,
-          success: false,
-          videoUrl: null,
-          error: `组内 ${unreviewedScenes.length} 张分镜图未通过人审(场景 ${unreviewedScenes.map((scene: SplitScene) => scene.id + 1).join("、")})——请先逐张通过人审`,
-        };
+        return blocked(`组内 ${unreviewedScenes.length} 张分镜图未通过人审(场景 ${unreviewedScenes.map((scene: SplitScene) => scene.id + 1).join("、")})——请先逐张通过人审`);
       }
 
       // 3. 设置生成中状态

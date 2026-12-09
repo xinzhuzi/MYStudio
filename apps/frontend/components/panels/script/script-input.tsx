@@ -28,6 +28,7 @@ import {
   BookOpen,
 } from "lucide-react";
 import type { PromptLanguage } from "@/types/script";
+import { useProjectStore } from "@/stores/project/project-store";
 import { useScriptStore } from "@/stores/script/script-store";
 import { ScriptImportProgress } from "./script-import-progress";
 import { ScriptInputSettings } from "./script-input-settings";
@@ -109,6 +110,7 @@ export function ScriptInput({
   promptLanguage,
   onPromptLanguageChange,
 }: ScriptInputProps) {
+  const activeProjectId = useProjectStore((state) => state.activeProjectId);
   const scriptActiveProjectId = useScriptStore((state) => state.activeProjectId);
   const inputDraft = useScriptStore((state) => {
     if (!state.activeProjectId) return null;
@@ -179,9 +181,9 @@ export function ScriptInput({
   };
 
   return (
-    <div className="h-full flex flex-col p-3 space-y-3">
+    <div className="h-full min-h-0 min-w-0 overflow-y-auto scrollbar-thin p-3 space-y-3">
       {/* 模式切换 */}
-      <Tabs value={mode} onValueChange={(v) => setMode(v as "import" | "create")}>
+      <Tabs value={mode} onValueChange={(v) => setMode(v as "import" | "create")} className="min-h-0 flex flex-col">
         <TabsList className="grid w-full grid-cols-2">
           <TabsTrigger value="import" className="text-xs">
             <FileText className="h-3 w-3 mr-1" />
@@ -194,7 +196,7 @@ export function ScriptInput({
         </TabsList>
 
         {/* 导入模式 */}
-        <TabsContent value="import" className="flex-1 mt-3 overflow-y-auto">
+        <TabsContent value="import" className="min-h-0 flex-1 mt-3 overflow-y-auto scrollbar-thin">
           <div className="space-y-2">
             <Label className="text-xs text-muted-foreground">
               粘贴完整剧本（包含大纲、人物小传、各集内容）
@@ -234,7 +236,7 @@ export function ScriptInput({
         </TabsContent>
 
         {/* 创作模式 */}
-        <TabsContent value="create" className="flex-1 mt-3">
+        <TabsContent value="create" className="min-h-0 flex-1 mt-3 overflow-y-auto scrollbar-thin">
           <div className="space-y-3">
             <div className="space-y-2">
               <Label className="text-xs text-muted-foreground">
@@ -308,6 +310,7 @@ export function ScriptInput({
 
       <div className="space-y-3 pt-2 border-t">
         <ScriptInputSettings
+        key={JSON.stringify([activeProjectId, scriptActiveProjectId])}
         mode={mode}
         language={language}
         targetDuration={targetDuration}

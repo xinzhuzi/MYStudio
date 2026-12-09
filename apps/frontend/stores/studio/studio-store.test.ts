@@ -2932,9 +2932,140 @@ describe("reviewStoryboardVideo(视频级人审唯一写入口,1201 候选门)",
     mediaBridgeHost.window = { ...mediaBridgeHost.window, studioRenderer: { probeMedia: async () => ({ path: "/tmp/v.mp4", sha256, duration: 5.166666, streams: ["video", "audio"] }) } };
   }
 
+  function startPendingApproval(id: string, candidateId: string, checklist = FULL_CHECKLIST) {
+    let resume!: () => void;
+    const pending = new Promise<ProbeMediaFixture>((resolve) => {
+      resume = () => resolve({ path: "/tmp/v.mp4", sha256: SHA_A, duration: 5.166666, streams: ["video", "audio"] });
+    });
+    const probeMedia = vi.fn(() => pending);
+    mediaBridgeHost.window.studioRenderer = { probeMedia };
+    const approval = useStudioStore.getState().reviewStoryboardVideo(id, {
+      candidateId, status: "approved", checklist, reasons: [],
+    });
+    expect(probeMedia).toHaveBeenCalledWith(FILE_URL);
+    return { approval, resume };
+  }
+
+  async function expectStaleApproval({ approval, resume }: ReturnType<typeof startPendingApproval>, message: string) {
+    const { storyboards, videoCandidates } = useStudioStore.getState();
+    resume();
+    await expect(approval).rejects.toThrow(message);
+    expect(useStudioStore.getState().storyboards).toBe(storyboards);
+    expect(useStudioStore.getState().videoCandidates).toBe(videoCandidates);
+  }
+
   afterEach(() => {
     delete mediaBridgeHost.window?.studioRenderer;
   });
+
+  it("rejects an approval from project A after project B loads the same shot and candidate IDs", async () => {
+    await hydrateEmptyStudioProject("p1");
+    const id = addVideoShot();
+    const candidateId = addPendingCandidate(id, SHA_A);
+    const { storyboards, videoCandidates } = useStudioStore.getState();
+    const pending = startPendingApproval(id, candidateId);
+    await prepareStudioProjectFixture("p2", { storyboards, videoCandidates }, STUDIO_WORKFLOW_PERSIST_VERSION, "shards");
+    await useStudioStore.persist.rehydrate();
+    expect(useStudioStore.getState().storyboards[0]?.id).toBe(id);
+    expect(useStudioStore.getState().videoCandidates[0]?.id).toBe(candidateId);
+    await expectStaleApproval(pending, "项目或章节已变化");
+  });
+
+  it.each(["project return", "chapter return", "same-project hydration"] as const)(
+    "rejects a stale approval after %s even when the target rows are unchanged",
+    async (transition) => {
+      await hydrateEmptyStudioProject("p1");
+      const id = addVideoShot();
+      const candidateId = addPendingCandidate(id, SHA_A);
+      const { storyboards, videoCandidates, activeChapterId } = useStudioStore.getState();
+      const pending = startPendingApproval(id, candidateId);
+      if (transition === "project return") {
+        useProjectStore.setState({ activeProjectId: "p2" });
+        useProjectStore.setState({ activeProjectId: "p1" });
+      } else if (transition === "chapter return") {
+        useStudioStore.setState({ activeChapterId: "chapter-002" });
+        useStudioStore.setState({ activeChapterId });
+      } else {
+        await prepareStudioProjectFixture("p1");
+        await useStudioStore.persist.rehydrate();
+      }
+      expect(useStudioStore.getState().storyboards[0]).toBe(storyboards[0]);
+      expect(useStudioStore.getState().videoCandidates[0]).toBe(videoCandidates[0]);
+      await expectStaleApproval(pending, "项目或章节已变化");
+    },
+  );
+
+  it("preserves a same-project rejection when an older approval probe completes", async () => {
+    const id = addVideoShot();
+    const candidateId = addPendingCandidate(id, SHA_A);
+    const pending = startPendingApproval(id, candidateId);
+    await useStudioStore.getState().reviewStoryboardVideo(id, {
+      candidateId, status: "rejected", checklist: FULL_CHECKLIST, reasons: ["构图漂移"],
+    });
+    expect(useStudioStore.getState().videoCandidates[0]).toMatchObject({
+      id: candidateId,
+      state: "rejected",
+      meta: { humanReview: { status: "rejected", reasons: ["构图漂移"] } },
+    });
+    await expectStaleApproval(pending, "候选已变化");
+  });
+
+  it.each(["delete", "replace file", "replace registered fingerprint"] as const)(
+    "rejects a probed approval when the pending candidate changes: %s",
+    async (change) => {
+      const id = addVideoShot();
+      const candidateId = addPendingCandidate(id, SHA_A);
+      const pending = startPendingApproval(id, candidateId);
+      const store = useStudioStore.getState();
+      if (change === "delete") store.deleteVideoCandidate(candidateId);
+      else if (change === "replace file") store.updateVideoCandidate(candidateId, { filePath: "/tmp/replacement.mp4" });
+      else store.recordVideoCandidateMachineCheck(candidateId, {
+        contentSha256: SHA_B,
+        machineCheck: { status: "passed", checkedAt: 2, issues: [] },
+      });
+      await expectStaleApproval(pending, "候选已变化");
+    },
+  );
+
+  it("rejects approval when the loaded shot disappears during the probe", async () => {
+    const id = addVideoShot();
+    const candidateId = addPendingCandidate(id, SHA_A);
+    const pending = startPendingApproval(id, candidateId);
+    useStudioStore.getState().replaceStoryboardsForEpisode("chapter-001", []);
+    await expectStaleApproval(pending, "项目或章节已变化");
+  });
+
+  it.each([false, true])(
+    "rejects an on-screen to offscreen change during the probe (offscreen item checked: %s)",
+    async (offscreenNoTalkingMouth) => {
+      const id = addVideoShot();
+      const candidateId = addPendingCandidate(id, SHA_A);
+      const pending = startPendingApproval(id, candidateId, { ...FULL_CHECKLIST, offscreenNoTalkingMouth });
+      useStudioStore.getState().updateStoryboard(id, { lines: "旁白：雨声压低。" });
+      await expectStaleApproval(pending, "审核清单已变化");
+    },
+  );
+
+  it.each([[undefined, "mixed"], ["tts-stack", "tts-stack"]] as const)(
+    "promotes using current audio settings (%s → %s) when checklist applicability is unchanged",
+    async (audioMix, expected) => {
+      const id = addVideoShot();
+      const candidateId = addPendingCandidate(id, SHA_A);
+      const store = useStudioStore.getState();
+      store.updateTrack(store.productionTracks[0]!.id, { candidateVideoIds: [candidateId] });
+      const { approval, resume } = startPendingApproval(id, candidateId);
+      store.updateStoryboard(id, { lines: "独孤剑尘：台词。\n旁白：雨声压低。", audioMix });
+      expect(useStudioStore.getState().videoCandidates[0]?.stale).toBe(true);
+      resume();
+      await approval;
+      expect(useStudioStore.getState().storyboards[0]).toMatchObject({
+        audioMix: expected,
+        mediaRef: { kind: "video", path: FILE_URL },
+        videoReview: { candidateId, contentSha256: SHA_A },
+      });
+      expect(useStudioStore.getState().videoCandidates[0]?.state).toBe("ready");
+    },
+  );
 
   it("①updateStoryboard 直写 videoReview 被剥离(唯一写入口纪律)", () => {
     const id = addVideoShot();

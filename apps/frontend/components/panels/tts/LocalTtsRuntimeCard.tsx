@@ -22,6 +22,8 @@ export interface LocalTtsRuntimeCardProps {
   modelCacheInfo: TtsModelCacheInfo | null;
   draftModelCacheDir: string;
   starting: boolean;
+  stopping?: boolean;
+  statusError?: boolean;
   refreshing: boolean;
   applyingModelCacheDir: boolean;
   modelCacheDirty: boolean;
@@ -42,6 +44,8 @@ export function LocalTtsRuntimeCard({
   modelCacheInfo,
   draftModelCacheDir,
   starting,
+  stopping = false,
+  statusError = false,
   refreshing,
   applyingModelCacheDir,
   modelCacheDirty,
@@ -80,7 +84,7 @@ export function LocalTtsRuntimeCard({
           <div className="mt-2 space-y-1 text-sm">
             <RuntimeStatusLine
               label="状态"
-              value={runtimeStatus?.running
+              value={!runtimeStatus ? (statusError ? "检测失败" : "检测中…") : runtimeStatus.running
                 ? (runtimeStatus.managed === false ? "运行中（残留进程）" : "运行中")
                 : runtimeStatus?.pythonInstalled && runtimeStatus?.dependenciesReady
                   ? "已安装，未运行"
@@ -104,21 +108,23 @@ export function LocalTtsRuntimeCard({
             刷新 TTS 状态
           </Button>
           {runtimeStatus?.running ? (
-            <Button type="button" variant="outline" onClick={onStop}>
-              <Unplug className="mr-2 h-4 w-4" />
-              停止 TTS 后端服务
+            <Button type="button" variant="outline" onClick={onStop} disabled={stopping || starting} aria-busy={stopping}>
+              {stopping ? <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" /> : <Unplug className="mr-2 h-4 w-4" />}
+              {stopping ? "正在停止…" : "停止 TTS 后端服务"}
             </Button>
           ) : (
-            <Button
-              type="button"
-              onClick={onStart}
-              disabled={starting || runtimeSetupActive || runtimeStatus?.installed === false}
-            >
-              {starting || runtimeSetupActive
-                ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                : <Play className="mr-2 h-4 w-4" />}
-              启动 TTS 后端服务
-            </Button>
+            <fieldset disabled={!runtimeStatus || stopping}>
+              <Button
+                type="button"
+                onClick={onStart}
+                disabled={starting || runtimeSetupActive || runtimeStatus?.installed === false}
+              >
+                {starting || runtimeSetupActive
+                  ? <Loader2 className="mr-2 h-4 w-4 motion-safe:animate-spin" />
+                  : <Play className="mr-2 h-4 w-4" />}
+                启动 TTS 后端服务
+              </Button>
+            </fieldset>
           )}
           {runtimeStatus && !runtimeStatus?.running && runtimeStatus?.pythonInstalled && !runtimeStatus?.dependenciesReady && (
             <span className="text-xs text-muted-foreground">依赖未配置，请到设置→本地配置完成安装</span>

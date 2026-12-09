@@ -8,7 +8,7 @@
  * 显示分镜切割结果，支持编辑提示词、上传尾帧、选择角色库、添加情绪标签
  */
 
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useLayoutEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { 
   useDirectorStore, 
@@ -20,6 +20,7 @@ import {
  
 } from "@/stores/director/director-store";
 import { useCharacterLibraryStore } from "@/stores/library/character-library-store";
+import { useProjectStore } from "@/stores/project/project-store";
 import { 
   ArrowLeft, 
   ImageIcon,
@@ -61,7 +62,7 @@ import { StoryboardScenesTabs } from "../storyboard-scenes-tabs";
 import { useStoryboardResolutionToastHandlers } from "../use-storyboard-resolution-toast-handlers";
 import { useSClassQuadGridController } from "./use-sclass-quad-grid-controller";
 import { createSClassLegacyVideoGenerator } from "./sclass-legacy-video-generation";
-import { createSClassSingleVideoGenerator } from "./sclass-single-video-generation";
+import { createSClassSingleVideoGenerator, createSClassVideoRequests } from "./sclass-single-video-generation";
 import { filterSClassTrailerScenes } from "./sclass-scenes-utils";
 import {
   allocateStoryboardAngles as _allocateAngles,
@@ -78,6 +79,45 @@ interface SplitScenesProps {
 const SceneCard = SClassSceneCard;
 const formatSClassDeletedSceneNumber = (sceneId: number) => sceneId;
 
+const isFrameScopeCurrent = (projectId: string) =>
+  useDirectorStore.getState().activeProjectId === projectId;
+
+function resetCancelledFrame(projectId: string, role: "first" | "end", sceneId: number) {
+  // Project switches may already have changed the active-project store actions' target.
+  useDirectorStore.setState((state) => {
+    const project = state.projects[projectId];
+    const scene = project?.splitScenes.find((item) => item.id === sceneId);
+    if (!scene || (role === "first" ? scene.imageStatus : scene.endFrameStatus) !== "generating") {
+      return state;
+    }
+    const cancelled: SplitScene = role === "first"
+      ? { ...scene, imageStatus: "idle", imageProgress: 0, imageError: "用户已取消" }
+      : { ...scene, endFrameStatus: "idle", endFrameProgress: 0, endFrameError: "用户已取消" };
+    return {
+      projects: {
+        ...state.projects,
+        [projectId]: { ...project, splitScenes: project.splitScenes.map((item) => item === scene ? cancelled : item) },
+      },
+    };
+  });
+}
+
+function resetCancelledVideo(projectId: string, sceneId: number) {
+  useDirectorStore.setState((state) => {
+    const project = state.projects[projectId];
+    const scene = project?.splitScenes.find((item) => item.id === sceneId);
+    if (!scene || (scene.videoStatus !== "uploading" && scene.videoStatus !== "generating")) return state;
+    const cancelled: SplitScene = {
+      ...scene, videoStatus: "idle", videoProgress: 0, videoError: "用户已取消",
+    };
+    return {
+      projects: {
+        ...state.projects,
+        [projectId]: { ...project, splitScenes: project.splitScenes.map((item) => item === scene ? cancelled : item) },
+      },
+    };
+  });
+}
  
 export function SClassScenes({ onBack }: SplitScenesProps) {
   const storyboardUi = useStoryboardGenerationUi({ defaultImageGenMode: "single" });
@@ -87,8 +127,7 @@ export function SClassScenes({ onBack }: SplitScenesProps) {
     isMergedRunning, setIsMergedRunning,
     refStrategy, setRefStrategy,
     useExemplar, setUseExemplar,
-    isGenerating, setIsGenerating,
-    setCurrentGeneratingId,
+    isGenerating: isOtherGenerationRunning, setIsGenerating,
     activeTab, setActiveTab,
     isAngleSwitching,
     isExtractingFrame, setIsExtractingFrame,
@@ -165,6 +204,34 @@ export function SClassScenes({ onBack }: SplitScenesProps) {
     setCinematographyProfileId,
   } = useDirectorStore();
   const mediaProjectId = activeProjectId || undefined;
+  const [busyVideoScope, setBusyVideoScope] = useState<ReturnType<typeof createSClassVideoRequests> | null>(null);
+  const videoRequests = useMemo(() => {
+    const scope: ReturnType<typeof createSClassVideoRequests> = createSClassVideoRequests(
+      () => Boolean(activeProjectId
+        && useProjectStore.getState().activeProjectId === activeProjectId
+        && useDirectorStore.getState().activeProjectId === activeProjectId),
+      (sceneId) => { if (activeProjectId) resetCancelledVideo(activeProjectId, sceneId); },
+      (busy) => setBusyVideoScope((current) => busy ? scope : current === scope ? null : current),
+    );
+    return scope;
+  }, [activeProjectId]);
+  useLayoutEffect(() => {
+    const deactivate = videoRequests.activate();
+    type ProjectScope = { activeProjectId: string | null };
+    const cancelOnLeave = (state: ProjectScope, previous: ProjectScope) => {
+      if (previous.activeProjectId === activeProjectId && state.activeProjectId !== activeProjectId) {
+        videoRequests.cancelAll();
+      }
+    };
+    // The main project changes before director rehydration, while the reset can still persist to its origin.
+    const unsubscribeProject = useProjectStore.subscribe(cancelOnLeave);
+    const unsubscribeDirector = useDirectorStore.subscribe(cancelOnLeave);
+    return () => {
+      unsubscribeProject();
+      unsubscribeDirector();
+      deactivate();
+    };
+  }, [activeProjectId, videoRequests]);
   const {
     updateEndFrame: handleUpdateEndFrame,
     updateCharacters: handleUpdateCharacters,
@@ -283,43 +350,12 @@ export function SClassScenes({ onBack }: SplitScenesProps) {
   });
 
   // ========== 停止生成处理函数 ==========
-  // 停止首帧图片生成
-  const handleStopImageGeneration = useCallback((sceneId: number) => {
-    updateSplitSceneImageStatus(sceneId, {
-      imageStatus: 'idle',
-      imageProgress: 0,
-      imageError: '用户已取消',
-    });
-    setIsGenerating(false);
-    setCurrentGeneratingId(null);
-    toast.info(`分镜 ${sceneId + 1} 首帧生成已停止`);
-// eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [updateSplitSceneImageStatus]);
-
   // 停止视频生成
   const handleStopVideoGeneration = useCallback((sceneId: number) => {
-    updateSplitSceneVideo(sceneId, {
-      videoStatus: 'idle',
-      videoProgress: 0,
-      videoError: '用户已取消',
-    });
-    setIsGenerating(false);
-    setCurrentGeneratingId(null);
-    toast.info(`分镜 ${sceneId + 1} 视频生成已停止`);
-// eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [updateSplitSceneVideo]);
-
-  // 停止尾帧图片生成
-  const handleStopEndFrameGeneration = useCallback((sceneId: number) => {
-    updateSplitSceneEndFrameStatus(sceneId, {
-      endFrameStatus: 'idle',
-      endFrameProgress: 0,
-      endFrameError: '用户已取消',
-    });
-    setIsGenerating(false);
-    toast.info(`分镜 ${sceneId + 1} 尾帧生成已停止`);
-// eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [updateSplitSceneEndFrameStatus]);
+    if (videoRequests.cancelScene(sceneId)) {
+      toast.info(`分镜 ${sceneId + 1} 视频生成已停止`);
+    }
+  }, [videoRequests]);
 
   // 停止合并生成
   const handleStopMergedGeneration = useCallback(() => {
@@ -384,18 +420,16 @@ export function SClassScenes({ onBack }: SplitScenesProps) {
     projectData,
     currentStyleId,
     concurrency,
-    setIsGenerating,
-    setCurrentGeneratingId,
     updateSplitSceneVideo,
+    videoRequests,
   }), [
     concurrency,
     currentStyleId,
     projectData,
-    setCurrentGeneratingId,
-    setIsGenerating,
     splitScenes,
     storyboardConfig,
     updateSplitSceneVideo,
+    videoRequests,
   ]);
 
 
@@ -406,28 +440,32 @@ export function SClassScenes({ onBack }: SplitScenesProps) {
       storyboardConfig,
       projectData,
       currentStyleId,
-      setIsGenerating,
-      setCurrentGeneratingId,
       updateSplitSceneVideo,
       updateSplitSceneEndFrame,
       autoSaveVideoToLibrary,
       getCharacterReferenceImages,
+      videoRequests,
     }),
     [
       splitScenes,
       storyboardConfig,
       projectData,
       currentStyleId,
-      setIsGenerating,
-      setCurrentGeneratingId,
       updateSplitSceneVideo,
       updateSplitSceneEndFrame,
       autoSaveVideoToLibrary,
       getCharacterReferenceImages,
+      videoRequests,
     ],
   );
 
-  const { handleGenerateSingleImage, handleMergedGenerate, handleGenerateEndFrameImage } = useSClassScenesGeneration({
+  const {
+    handleGenerateSingleImage,
+    handleMergedGenerate,
+    handleGenerateEndFrameImage,
+    stopFrameGeneration,
+    isFrameGenerating,
+  } = useSClassScenesGeneration({
     splitScenes,
     storyboardConfig,
     storyboardImage,
@@ -442,7 +480,8 @@ export function SClassScenes({ onBack }: SplitScenesProps) {
     updateSplitSceneEndFrame,
     updateSplitSceneEndFrameStatus,
     autoSaveImageToLibrary,
-    setIsGenerating,
+    isFrameScopeCurrent,
+    resetCancelledFrame,
     setIsMergedRunning,
     startMergedGeneration,
     finishMergedGeneration,
@@ -452,6 +491,14 @@ export function SClassScenes({ onBack }: SplitScenesProps) {
     addMediaFromUrl,
     setLastGridImage,
   });
+  const isGenerating = isOtherGenerationRunning || isFrameGenerating || busyVideoScope === videoRequests;
+  const handleStopImageGeneration = useCallback((sceneId: number) => {
+    if (stopFrameGeneration("first", sceneId)) toast.info(`分镜 ${sceneId + 1} 首帧生成已停止`);
+  }, [stopFrameGeneration]);
+  const handleStopEndFrameGeneration = useCallback((sceneId: number) => {
+    if (stopFrameGeneration("end", sceneId)) toast.info(`分镜 ${sceneId + 1} 尾帧生成已停止`);
+  }, [stopFrameGeneration]);
+
   // Save to media library (image or video) - uses system category folders
   const handleSaveToLibrary = useCallback(async (scene: SplitScene, type: 'image' | 'video') => {
     saveStoryboardSceneToLibrary({

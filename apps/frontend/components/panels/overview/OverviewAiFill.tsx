@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -43,6 +43,7 @@ function formatValue(value: unknown): string {
 }
 
 export function OverviewAiFill(props: {
+  projectId: string;
   meta: SeriesMeta;
   onApply: (updates: Partial<SeriesMeta>) => void;
   buildContext: () => Promise<string | undefined>;
@@ -55,6 +56,22 @@ export function OverviewAiFill(props: {
   const [detailLevel, setDetailLevel] = useState<string>("");
   const [proposal, setProposal] = useState<Record<string, unknown> | null>(null);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const requestId = useRef(0);
+  const proposalRequestId = useRef<number | null>(null);
+  const handingOffPreference = useRef(false);
+
+  useLayoutEffect(() => {
+    setPhase("idle");
+    setTone("");
+    setFocus([]);
+    setDetailLevel("");
+    setProposal(null);
+    setSelected({});
+    return () => {
+      requestId.current += 1;
+      proposalRequestId.current = null;
+    };
+  }, [props.projectId]);
 
   const questions = useMemo<OverviewFillQuestions>(() => ({
     tone: tone || undefined,
@@ -64,15 +81,18 @@ export function OverviewAiFill(props: {
 
   const runFill = useCallback(
     async (withQuestions: boolean) => {
+      const id = ++requestId.current;
       setPhase("loading");
       try {
         const context = (await props.buildContext()) || "";
+        if (requestId.current !== id) return;
         if (!context.trim()) {
           toast.error("暂无可用于填充的素材（原著记忆库/剧本均为空）");
           setPhase("idle");
           return;
         }
         const { aiManager } = await import("@/lib/ai/ai-manager");
+        if (requestId.current !== id) return;
         const result = await runOverviewMetaFill({
           context,
           currentMeta: props.meta,
@@ -91,6 +111,7 @@ export function OverviewAiFill(props: {
             return reply.text;
           },
         });
+        if (requestId.current !== id) return;
         if (!result.ok || !result.fields) {
           toast.error(`AI 填充失败：${result.error ?? "未知错误"}`);
           setPhase("idle");
@@ -104,10 +125,12 @@ export function OverviewAiFill(props: {
           const empty = value === undefined || value === null || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && value.length === 0);
           defaults[key] = empty;
         }
+        proposalRequestId.current = id;
         setProposal(result.fields);
         setSelected(defaults);
         setPhase("preview");
       } catch (error) {
+        if (requestId.current !== id) return;
         toast.error(`AI 填充失败：${error instanceof Error ? error.message : String(error)}`);
         setPhase("idle");
       }
@@ -116,7 +139,7 @@ export function OverviewAiFill(props: {
   );
 
   const applySelected = useCallback(() => {
-    if (!proposal) return;
+    if (!proposal || proposalRequestId.current !== requestId.current) return;
     const chosen: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(proposal)) {
       if (selected[key]) chosen[key] = value;
@@ -127,6 +150,7 @@ export function OverviewAiFill(props: {
     }
     const updates = mergeFillIntoMeta(props.meta, chosen, { overwrite: true });
     props.onApply(updates);
+    proposalRequestId.current = null;
     toast.success(`已填充 ${Object.keys(updates).length} 个字段`);
     setPhase("idle");
     setProposal(null);
@@ -154,8 +178,13 @@ export function OverviewAiFill(props: {
       </Button>
 
       {/* R3 问答：可全部跳过 */}
-      <Dialog open={phase === "questions"} onOpenChange={(open) => !open && setPhase("idle")}>
-        <DialogContent className="max-w-lg">
+      {phase === "questions" && <Dialog open onOpenChange={(open) => !open && setPhase("idle")}>
+        <DialogContent className="max-w-lg" onCloseAutoFocus={(event) => {
+          if (handingOffPreference.current) {
+            event.preventDefault();
+            handingOffPreference.current = false;
+          }
+        }}>
           <DialogHeader>
             <DialogTitle>AI 填充 · 改编意图</DialogTitle>
             <p className="text-xs text-muted-foreground">
@@ -203,7 +232,11 @@ export function OverviewAiFill(props: {
             <p className="text-xs text-muted-foreground">
               常用口味可写入「导演偏好」长期生效。
               {props.onOpenPreference && (
-                <Button variant="link" size="sm" className="h-auto p-0 ml-1 text-xs" onClick={props.onOpenPreference}>
+                <Button variant="link" size="sm" className="h-auto p-0 ml-1 text-xs" onClick={() => {
+                  handingOffPreference.current = true;
+                  setPhase("idle");
+                  props.onOpenPreference?.();
+                }}>
                   去设置
                 </Button>
               )}
@@ -215,7 +248,7 @@ export function OverviewAiFill(props: {
             <Button onClick={() => void runFill(true)}>开始生成</Button>
           </DialogFooter>
         </DialogContent>
-      </Dialog>
+      </Dialog>}
 
       {/* R2 预览：逐字段勾选，默认只勾空字段 */}
       <Dialog open={phase === "preview"} onOpenChange={(open) => !open && setPhase("idle")}>

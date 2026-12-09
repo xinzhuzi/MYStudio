@@ -8,6 +8,7 @@ import type { PhysicalRef } from "@/types/artifacts";
 import { useThemeStore } from "@/stores/app/theme-store";
 import { resolveRefPreview, toFileUrl, type ResolvedRefPreview } from "@/lib/artifacts/ref-preview-loader";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { cn } from "@/lib/utils";
 
 const editorScrollTheme = EditorView.theme({
   ".cm-scroller": { overflowY: "auto" },
@@ -90,7 +91,7 @@ export function RefPreview({ physicalRef, projectId, className }: RefPreviewProp
   }
 
   const result = state.result;
-  const containerClass = className ?? "h-full overflow-auto scrollbar-thin";
+  const containerClass = `h-full min-h-0 overflow-auto scrollbar-thin ${className ?? ""}`;
 
   if (result.mode === "binary") {
     return (
@@ -179,7 +180,7 @@ export function RefPreview({ physicalRef, projectId, className }: RefPreviewProp
   const isJson = result.mode === "json";
   return (
     <div className={containerClass}>
-      <div className="h-full min-h-0 overflow-hidden rounded-md border border-border">
+      <div className={cn("min-h-0 overflow-hidden rounded-md border border-border", result.truncated ? "h-[calc(100%-2.5rem)]" : "h-full")}>
         <CodeMirror
           className="h-full"
           value={result.text}

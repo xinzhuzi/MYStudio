@@ -20,6 +20,7 @@ import {
   type EngineSyncManifestItem,
   type EngineSyncResultItem,
 } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
+import { listRemoteEngineQueue, type RemoteEngineQueueJob } from "@/lib/comfyui/comfy/comfy-engine-queue-bridge";
 import { toast } from "sonner";
 
 /** U3(1125 根修)后端 /comfy/ssh/restart-engine 回执:ok 只在引擎最终应答
@@ -43,6 +44,7 @@ export type EngineRestartOutcome = {
 
 const restartOutcomeFrom = (
   reply: RemoteEngineRestartReply,
+  sentList = false,
 ): EngineRestartOutcome => {
   if (reply.ok && reply.restarted)
     return {
@@ -61,7 +63,10 @@ const restartOutcomeFrom = (
     return {
       ok: false,
       reason: reply.reason,
-      message: `未重启——${reply.detail || "队列里有任务"}(等队列清空后再试)`,
+      // 带了清单还被拦=队列里有清单外的单(没勾全),提示跟没带清单时不同
+      message: sentList
+        ? `未重启——${reply.detail || "队列里有清单外的任务"}(队列里所有的单都勾上才会重启)`
+        : `未重启——${reply.detail || "队列里有任务"}(等队列清空后再试)`,
     };
   if (reply.reason === "queue-unknown")
     return {
@@ -111,6 +116,11 @@ export function useEngineSyncAdmin({
   // 不再只报「重启指令中/成功」;null=尚未重启)
   const [engineRestartOutcome, setEngineRestartOutcome] =
     useState<EngineRestartOutcome | null>(null);
+  // 1209:重启被队列拦住后取的队列清单(逐单:单号/在跑或在排/概要)——结果弹窗
+  // 据此列单、勾选、带 abandonPromptIds 重发;null=没被拦、或清单没取到
+  const [engineQueue, setEngineQueue] = useState<RemoteEngineQueueJob[] | null>(
+    null,
+  );
   // 挂载即取清单(R3):GET manifest → 渲染勾选清单。SSH 未连接(503 ssh-
   // disconnected)/sidecar 未在驾 → 静默留空态+提示,按钮禁用(照 SSH 行范式
   // 首开设置页不弹错)。win-only 默认勾上(1122 用户令「Win 独有也要能更新」,
@@ -271,19 +281,35 @@ export function useEngineSyncAdmin({
   // Stop-Process,禁树杀)→EngineDurable 拉起+轮询 /system_stats 最长 120s;
   // ok 只在引擎最终应答时为真。直调 sidecar 带 240s 超时(缺省 15s 会在
   // 真重启面前假超时——整程最长约 220s);回执 reason/detail 落弹窗+toast。
-  const restartEngine = async () => {
+  // 1209:取一份远端队列清单(只读探针,不动引擎);取不到留空,不打扰
+  const refreshEngineQueue = async () => {
+    try {
+      const reply = await listRemoteEngineQueue();
+      setEngineQueue(reply.ok && Array.isArray(reply.jobs) ? reply.jobs : null);
+    } catch {
+      setEngineQueue(null);
+    }
+  };
+  // 1209:被队列拦住时取队列清单给弹窗列单,勾选后带 abandonPromptIds 重发
+  // (队列里只有清单内的单时后端才放行);不勾直接重启的请求与改前相同(无请求体)。
+  const restartEngine = async (abandonPromptIds?: string[]) => {
+    const ids = (abandonPromptIds ?? []).filter((id) => id.trim().length > 0);
     setEngineRestarting(true);
     setEngineRestartOutcome(null);
+    setEngineQueue(null);
     try {
       const reply = await comfySidecarRequest<RemoteEngineRestartReply>(
         "POST",
         "/comfy/ssh/restart-engine",
-        { timeoutMs: 240_000 },
+        ids.length > 0
+          ? { body: { abandonPromptIds: ids }, timeoutMs: 240_000 }
+          : { timeoutMs: 240_000 },
       );
-      const outcome = restartOutcomeFrom(reply);
+      const outcome = restartOutcomeFrom(reply, ids.length > 0);
       setEngineRestartOutcome(outcome);
       if (outcome.ok) toast.success(outcome.message);
       else toast.error(outcome.message);
+      if (!outcome.ok && outcome.reason === "queue-busy") void refreshEngineQueue();
     } catch (error) {
       const message = error instanceof Error ? error.message : "重启失败";
       setEngineRestartOutcome({ ok: false, reason: "error", message });
@@ -299,7 +325,7 @@ export function useEngineSyncAdmin({
   return {
     engineSyncManifest, enginePluginHealth, engineSyncError, engineSyncChecked,
     engineSyncProgress, engineSyncRunning, engineSyncDialog, setEngineSyncDialog,
-    engineRestarting, engineRestartOutcome, engineSyncRows,
+    engineRestarting, engineRestartOutcome, engineSyncRows, engineQueue,
     refreshEngineSyncManifest, toggleEngineSyncItem, startEngineSync, restartEngine,
   };
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,8 +26,25 @@ export function ScriptInputSettings({
   onLanguageChange, onDurationChange, onStyleChange, onSceneCountChange,
   onShotCountChange, promptLanguage, onPromptLanguageChange,
 }: ScriptInputSettingsProps) {
-  const [showCustomShotInput, setShowCustomShotInput] = useState(false);
-  const [customShotValue, setCustomShotValue] = useState("");
+  const committedCustomCount = shotCount && shotCount !== "auto"
+    && !SHOT_COUNT_OPTIONS.some((option) => option.value === shotCount) ? shotCount : "";
+  const [showCustomShotInput, setShowCustomShotInput] = useState(Boolean(committedCustomCount));
+  const [customShotValue, setCustomShotValue] = useState(committedCustomCount);
+  useEffect(() => {
+    setShowCustomShotInput(Boolean(committedCustomCount));
+    setCustomShotValue(committedCustomCount);
+  }, [mode, shotCount, committedCustomCount]);
+
+  const commitCustomShotCount = () => {
+    const count = Number(customShotValue);
+    if (!Number.isInteger(count) || count < 1 || count > 100 || !onShotCountChange) {
+      setCustomShotValue(committedCustomCount);
+      return;
+    }
+    const canonical = String(count);
+    setCustomShotValue(canonical);
+    if (canonical !== shotCount) onShotCountChange(canonical);
+  };
   return (
     <>
       {/* 导入模式：显示语言、场景数量、分镜数量 */}
@@ -107,20 +124,20 @@ export function ScriptInputSettings({
                     placeholder="输入数量"
                     value={customShotValue}
                     onChange={(e) => setCustomShotValue(e.target.value)}
-                    onBlur={() => {
-                      if (customShotValue && parseInt(customShotValue) > 0) {
-                        onShotCountChange?.(customShotValue);
-                      }
+                    aria-label="自定义分镜数量"
+                    onBlur={(e) => {
+                      if (!e.relatedTarget?.hasAttribute("data-cancel-shot-count")) commitCustomShotCount();
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && customShotValue && parseInt(customShotValue) > 0) {
-                        onShotCountChange?.(customShotValue);
-                      }
+                      if (e.key === "Enter") e.currentTarget.blur();
                     }}
-                    className="h-8 text-xs flex-1"
+                    className="h-8 min-w-0 text-xs flex-1"
                     disabled={parseStatus === "parsing"}
                   />
                   <Button
+                    type="button"
+                    data-cancel-shot-count
+                    onMouseDown={(e) => e.preventDefault()}
                     variant="ghost"
                     size="sm"
                     className="h-8 px-2 text-xs"
@@ -181,7 +198,7 @@ export function ScriptInputSettings({
 
       {/* 创作模式：显示语言、时长、风格、场景数量、分镜数量 */}
       {mode === "create" && (
-        <div className="space-y-3">
+        <div className="@container space-y-3">
           <div className="space-y-1">
             <Label className="text-sm">提示词语言</Label>
             <Select
@@ -204,7 +221,7 @@ export function ScriptInputSettings({
               控制AI生成中/英文提示词，默认仅中文可减少生成压力
             </p>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2">
             <div className="space-y-1">
               <Label className="text-sm">语言</Label>
               <Select
@@ -243,7 +260,7 @@ export function ScriptInputSettings({
               </Select>
             </div>
 
-            <div className="space-y-1">
+            <div className="min-w-0 space-y-1 @sm:col-span-2 [&>button>div]:min-w-0 [&>button>div>span:last-child]:truncate">
               <Label className="text-sm">风格</Label>
               <StylePicker
                 value={styleId}
@@ -286,20 +303,20 @@ export function ScriptInputSettings({
                     placeholder="输入数量"
                     value={customShotValue}
                     onChange={(e) => setCustomShotValue(e.target.value)}
-                    onBlur={() => {
-                      if (customShotValue && parseInt(customShotValue) > 0) {
-                        onShotCountChange?.(customShotValue);
-                      }
+                    aria-label="自定义分镜数量"
+                    onBlur={(e) => {
+                      if (!e.relatedTarget?.hasAttribute("data-cancel-shot-count")) commitCustomShotCount();
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && customShotValue && parseInt(customShotValue) > 0) {
-                        onShotCountChange?.(customShotValue);
-                      }
+                      if (e.key === "Enter") e.currentTarget.blur();
                     }}
-                    className="h-8 text-xs flex-1"
+                    className="h-8 min-w-0 text-xs flex-1"
                     disabled={parseStatus === "parsing"}
                   />
                   <Button
+                    type="button"
+                    data-cancel-shot-count
+                    onMouseDown={(e) => e.preventDefault()}
                     variant="ghost"
                     size="sm"
                     className="h-8 px-2 text-xs"

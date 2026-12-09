@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,35 +33,77 @@ export function DirectorPreferenceDialog(props: {
   const bridge = getFileStorageBridge();
   const [value, setValue] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const saveSession = useRef<{ pending: boolean } | null>(null);
 
   useEffect(() => {
     if (!props.open) return;
+    const session = { pending: false };
+    saveSession.current = session;
+    setSaving(false);
     setLoaded(false);
-    void readDirectorPreference().then((text) => {
+    setLoadError(false);
+    setValue("");
+    let readFailed = false;
+    const read = () => readDirectorPreference(bridge?.getItem ? {
+      // The injection reader treats unavailable preferences as empty; editing must not.
+      getItem: async (key) => {
+        try {
+          return await bridge.getItem(key);
+        } catch (error) {
+          readFailed = true;
+          throw error;
+        }
+      },
+    } : undefined);
+    void read().then((text) => {
+      if (saveSession.current !== session) return;
+      if (readFailed) {
+        setLoadError(true);
+        return;
+      }
       setValue(text.trim() ? text : DIRECTOR_PREFERENCE_TEMPLATE);
       setLoaded(true);
+    }).catch(() => {
+      if (saveSession.current === session) setLoadError(true);
     });
-  }, [props.open]);
+    return () => { saveSession.current = null; };
+  }, [bridge, loadAttempt, props.open]);
 
   const handleSave = useCallback(async () => {
+    const session = saveSession.current;
+    if (!session || session.pending || !loaded || value.length > DIRECTOR_PREFERENCE_MAX_CHARS) return;
     if (!bridge?.setItem) {
       toast.error("当前环境不支持保存导演偏好（需要桌面端文件存储）");
       return;
     }
-    if (value.length > DIRECTOR_PREFERENCE_MAX_CHARS) return;
-    const ok = await bridge.setItem(DIRECTOR_PREFERENCE_STORAGE_KEY, value);
-    if (!ok) {
-      toast.error("导演偏好保存失败");
-      return;
+    session.pending = true;
+    setSaving(true);
+    try {
+      const ok = await bridge.setItem(DIRECTOR_PREFERENCE_STORAGE_KEY, value);
+      if (saveSession.current !== session) return;
+      if (!ok) {
+        toast.error("导演偏好保存失败");
+        return;
+      }
+      props.onOpenChange(false);
+      toast.success("导演偏好已保存，下次 AI 文本阶段生效");
+    } catch {
+      if (saveSession.current === session) toast.error("导演偏好保存失败");
+    } finally {
+      session.pending = false;
+      if (saveSession.current === session) setSaving(false);
     }
-    props.onOpenChange(false);
-    toast.success("导演偏好已保存，下次 AI 文本阶段生效");
-  }, [bridge, props, value]);
+  }, [bridge, loaded, props, value]);
 
   const isOverLimit = value.length > DIRECTOR_PREFERENCE_MAX_CHARS;
 
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+    <Dialog open={props.open} onOpenChange={(open) => {
+      if (open || !saveSession.current?.pending) props.onOpenChange(open);
+    }}>
       <DialogContent className="flex h-[80vh] max-w-[88vw] flex-col gap-3 sm:max-w-[88vw]">
         <DialogHeader>
           <DialogTitle>导演偏好</DialogTitle>
@@ -72,7 +114,12 @@ export function DirectorPreferenceDialog(props: {
           </p>
         </DialogHeader>
         <div className="min-h-0 flex-1">
-          {loaded ? (
+          {loadError ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3">
+              <p role="alert" className="text-sm text-destructive">导演偏好读取失败，原内容未被修改。</p>
+              <Button variant="outline" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>重新读取</Button>
+            </div>
+          ) : loaded ? (
             <MdEditor
               modelValue={value}
               onChange={setValue}
@@ -97,10 +144,10 @@ export function DirectorPreferenceDialog(props: {
             <SlidersHorizontal className="h-3.5 w-3.5" />
             {value.length}/{DIRECTOR_PREFERENCE_MAX_CHARS}
           </span>
-          <Button variant="outline" onClick={() => props.onOpenChange(false)}>
+          <Button variant="outline" disabled={saving} onClick={() => props.onOpenChange(false)}>
             取消
           </Button>
-          <Button disabled={!loaded || isOverLimit} onClick={() => void handleSave()}>
+          <Button disabled={!loaded || isOverLimit || saving} onClick={() => void handleSave()}>
             保存
           </Button>
         </DialogFooter>

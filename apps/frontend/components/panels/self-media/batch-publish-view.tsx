@@ -164,8 +164,9 @@ export function BatchPublishView() {
   );
 
   const selectedAssets = useMemo(
-    () => projectMedia.filter((media) => assetIds.includes(media.id) && Boolean(media.url)),
-    [assetIds, projectMedia],
+    () => projectMedia.filter((media) => assetIds.includes(media.id) && Boolean(media.url)
+      && media.type === (contentType === "video" ? "video" : "image")),
+    [assetIds, contentType, projectMedia],
   );
 
   const selectedCover = useMemo(
@@ -446,7 +447,12 @@ export function BatchPublishView() {
               key={type}
               variant={contentType === type ? "primary" : "outline"}
               size="sm"
-              onClick={() => setContentType(type)}
+              onClick={() => {
+                if (type === contentType) return;
+                setContentType(type);
+                setAssetIds([]);
+                setCoverAssetId("");
+              }}
               className="transition-all duration-200 hover:scale-105"
             >
               {type === "video" ? "视频" : "图文"}

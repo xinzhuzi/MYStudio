@@ -4,9 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ScriptInput } from "./script-input";
 import { ScriptInputSettings } from "./script-input-settings";
 
+const script = vi.hoisted(() => ({ projectId: null as string | null }));
 vi.mock("@/stores/script/script-store", () => ({
   useScriptStore: (selector: (state: unknown) => unknown) => selector({
-    activeProjectId: null,
+    activeProjectId: script.projectId,
     projects: {},
     setInputDraft: vi.fn(),
   }),
@@ -18,7 +19,10 @@ vi.mock("@/components/features/visual-style/style-picker", () => ({
   ),
 }));
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  script.projectId = null;
+});
 
 const baseProps = {
   rawScript: "第1集\n内容",
@@ -35,6 +39,30 @@ const baseProps = {
 };
 
 describe("ScriptInput", () => {
+  it("resets an uncommitted custom shot count on project switch with the same saved count", () => {
+    const onShotCountChange = vi.fn();
+    script.projectId = "first";
+    const props = { ...baseProps, shotCount: "13", onShotCountChange };
+    const view = render(<ScriptInput {...props} />);
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "23" } });
+    script.projectId = "second";
+    view.rerender(<ScriptInput {...props} />);
+    const input = screen.getByRole("spinbutton");
+    expect(input).toHaveProperty("value", "13");
+    fireEvent.blur(input);
+    expect(onShotCountChange).not.toHaveBeenCalled();
+  });
+
+  it.each(["101", "2.5", ""])("restores the committed shot count after invalid input %j", (value) => {
+    const onShotCountChange = vi.fn();
+    render(<ScriptInput {...baseProps} shotCount="13" onShotCountChange={onShotCountChange} />);
+    const input = screen.getByRole("spinbutton");
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+    expect(input).toHaveProperty("value", "13");
+    expect(onShotCountChange).not.toHaveBeenCalled();
+  });
+
   it("shows the complete first-pass import pipeline while work is active", () => {
     render(<ScriptInput {...baseProps} importStatus="importing" />);
 

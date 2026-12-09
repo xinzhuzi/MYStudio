@@ -67,6 +67,10 @@ interface CharacterDetailProps {
 }
 
 export function CharacterDetail({ character }: CharacterDetailProps) {
+  return <CharacterDetailContent key={character?.id} character={character} />;
+}
+
+function CharacterDetailContent({ character }: CharacterDetailProps) {
   const { updateCharacter, deleteCharacter, selectCharacter } = useCharacterLibraryStore();
   
   const [isEditingName, setIsEditingName] = useState(false);
@@ -167,7 +171,8 @@ export function CharacterDetail({ character }: CharacterDetailProps) {
     }
   };
 
-  const currentView = character.views[selectedViewIndex];
+  const activeViewIndex = character.views[selectedViewIndex] ? selectedViewIndex : 0;
+  const currentView = character.views[activeViewIndex];
   const variationCount = character.variations?.length || 0;
 
   return (
@@ -186,10 +191,10 @@ export function CharacterDetail({ character }: CharacterDetailProps) {
                 if (e.key === "Escape") setIsEditingName(false);
               }}
             />
-            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={handleSaveName}>
+            <Button type="button" aria-label="保存名称" size="icon" variant="ghost" className="h-8 w-8" onClick={handleSaveName}>
               <Check className="h-4 w-4" />
             </Button>
-            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setIsEditingName(false)}>
+            <Button type="button" aria-label="取消改名" size="icon" variant="ghost" className="h-8 w-8" onClick={() => setIsEditingName(false)}>
               <X className="h-4 w-4" />
             </Button>
           </div>
@@ -197,6 +202,8 @@ export function CharacterDetail({ character }: CharacterDetailProps) {
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-sm truncate">{character.name}</h3>
             <Button
+              type="button"
+              aria-label="改名"
               size="icon"
               variant="ghost"
               className="h-6 w-6"
@@ -270,10 +277,12 @@ export function CharacterDetail({ character }: CharacterDetailProps) {
                 {character.views.map((view, index) => (
                   <button
                     key={view.viewType}
+                    type="button"
+                    aria-pressed={activeViewIndex === index}
                     className={cn(
                       "w-12 h-12 rounded-md border overflow-hidden transition-all",
                       "hover:ring-1 hover:ring-foreground/30",
-                      selectedViewIndex === index && "ring-2 ring-primary"
+                      activeViewIndex === index && "ring-2 ring-primary"
                     )}
                     onClick={() => setSelectedViewIndex(index)}
                   >
@@ -342,6 +351,8 @@ export function CharacterDetail({ character }: CharacterDetailProps) {
                 </Label>
                 {!isEditingNotes && (
                   <Button
+                    type="button"
+                    aria-label="编辑角色备注"
                     size="icon"
                     variant="ghost"
                     className="h-5 w-5"
@@ -374,7 +385,7 @@ export function CharacterDetail({ character }: CharacterDetailProps) {
                 </div>
               ) : (
                 <p className="text-xs bg-primary/15 dark:bg-primary/30 border border-primary/40 dark:border-primary/40 rounded p-2 text-primary">
-                  {character.notes || '点击编辑添加备注...'}
+                  {character.notes || '暂无备注'}
                 </p>
               )}
             </div>
@@ -392,8 +403,10 @@ export function CharacterDetail({ character }: CharacterDetailProps) {
                   <Badge key={tag} variant="outline" className="text-xs gap-1 group">
                     #{tag}
                     <button
+                      type="button"
+                      aria-label={`移除标签 ${tag}`}
                       onClick={() => handleRemoveTag(tag)}
-                      className="opacity-0 group-hover:opacity-100 transition-opacity rounded-md"
+                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity rounded-md"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -408,7 +421,7 @@ export function CharacterDetail({ character }: CharacterDetailProps) {
                   className="h-7 text-xs"
                   onKeyDown={(e) => e.key === "Enter" && handleAddTag()}
                 />
-                <Button size="sm" variant="outline" className="h-7 px-2" onClick={handleAddTag}>
+                <Button type="button" aria-label="添加标签" size="sm" variant="outline" className="h-7 px-2" onClick={handleAddTag}>
                   <Plus className="h-3 w-3" />
                 </Button>
               </div>
