@@ -1869,3 +1869,273 @@ test("评审② 源码契约: onRootClick 的 shot-detail 分支把行上的 dat
   const shotBranch = click.slice(click.indexOf('"shot-detail"'), click.indexOf('"asset-detail"'));
   assert.match(shotBranch, /idx: actEl\.getAttribute\("data-idx"\) \|\| ""/);
 });
+
+// ── 1210 P3(甲-4、甲-6):动作行吸底 + 宿主回执回到动作行状态字 ──────────────────
+// 甲-6 根因:状态字只有三个写点(提交中/已提交/提交失败),宿主执行完或拒绝之后没有接回执。
+// 行为例走真链:真 DOM(jsdom)+真 openDetail+真点击委托+真 submitBridgeAction+真回执监听;
+// 只有取数(fetch 替身)与「页面轮询器派发回执」的时刻是测试给的。零真盘、零真网络。
+// 让出事件循环几轮只为等未 await 的渲染链收尾(同 F-3b、评审② 各例的写法)。
+
+/** 夹具镜:有图、无视频(动作行出「进入图工作流/本镜 H3 视频/重出本镜/对比两帧/对比上一版」) */
+const RECEIPT_SHOT = { id: "sb-c1-001", columns: [["镜号", 1]], imageUrl: "/x/a.png" };
+/** 第二面夹具镜(换镜守卫各例用:点完镜 1 的钮换到它上面) */
+const RECEIPT_SHOT_2 = { id: "sb-c1-002", columns: [["镜号", 2]], imageUrl: "/x/b.png" };
+
+const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+let receiptMountSeq = 0;
+
+/** 装真 DOM 并重装一份 detail.js(每次换查询串=新模块实例,模块级在途态不串例):回执监听是
+ *  模块装载时向 window 登记的,装载时 window 得在场(node 直跑与 vitest 的 node 环境装本件时都
+ *  没有 window)。开镜 1 的单镜详情;postReject=true 时桥提交一律网络失败(提交失败分支)。
+ *  返回:状态字读取器、屏上镜 id 读取器、换镜/重开(openShot)、点钮、派发回执、桥收到的请求体、
+ *  收摊函数(关浮层+还原全局)。 */
+async function mountReceiptCase({ postReject = false } = {}) {
+  const jsdom = await import("jsdom");
+  const JSDOM = jsdom.JSDOM ?? jsdom.default?.JSDOM;
+  const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", { url: "http://canvas.test/" });
+  const win = dom.window;
+  win.MY_BRIDGE_URL = "http://bridge.test";
+  win.MY_BRIDGE_TOKEN = "test-token";
+  const prev = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
+  globalThis.document = win.document;
+  globalThis.window = win;
+  const posted = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const target = new URL(String(url), "http://canvas.test");
+    const { pathname } = target;
+    if (pathname === "/my_daoyan/shot_detail") {
+      const shot = target.searchParams.get("shot_id") === RECEIPT_SHOT_2.id ? RECEIPT_SHOT_2 : RECEIPT_SHOT;
+      return { ok: true, status: 200, json: async () => ({ shot }) };
+    }
+    if (pathname === "/comfy/bridge/actions") {
+      if (postReject) throw new TypeError("Failed to fetch");
+      posted.push(JSON.parse(init.body));
+      return { ok: true, status: 200, json: async () => ({ id: 7, kind: "", duplicate: false }) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  receiptMountSeq += 1;
+  // 下面这一句带 @vite-ignore:vitest 的构建管线不认「带变量的查询串」(会改写成 glob 表后报
+  // Unknown variable dynamic import),交给运行时原生解析;node 直跑不受该注释影响
+  const detail = await import(/* @vite-ignore */ `./detail.js?receipt-listener=${receiptMountSeq}`);
+  const restore = () => {
+    detail.closeDetail();
+    globalThis.fetch = prev.fetch;
+    if (prev.document === undefined) delete globalThis.document; else globalThis.document = prev.document;
+    if (prev.window === undefined) delete globalThis.window; else globalThis.window = prev.window;
+  };
+  const status = () => win.document.querySelector("[data-live='act-status']");
+  const shownShot = () => win.document.querySelector('[data-live="shot-view"]')?.getAttribute("data-shot-id") || "";
+  /** 开单镜详情(浮层开着时同 id 原位更新=换镜;关着时新开),等正文与状态字渲出来 */
+  const openShot = async (shotId) => {
+    detail.openDetail({ act: "shot-detail", shotId, projectId: "p1", chapter: "chapter-001" });
+    for (let turn = 0; turn < 10 && (shownShot() !== shotId || !status()); turn += 1) {
+      await nextTurn();
+    }
+  };
+  try {
+    await openShot(RECEIPT_SHOT.id);
+  } catch (error) {
+    restore();
+    throw error;
+  }
+  return {
+    detail, win, posted, restore, status, shownShot, openShot,
+    click: (kind) => {
+      win.document.querySelector(`[data-act="bridge-action"][data-kind="${kind}"]`).click();
+      return nextTurn();
+    },
+    dispatch: (acts) => win.dispatchEvent(new win.CustomEvent("my:bridge-last-actions", { detail: acts })),
+  };
+}
+
+test("P3 ①回执到状态字: 桥收下后状态字「已提交,宿主执行中」;对得上(kind、note 相同,at 不早于提交)的回执到了 → 「宿主已执行」", async () => {
+  const fx = await mountReceiptCase();
+  try {
+    assert.ok(fx.status(), "单镜详情已渲染,状态字在场");
+    await fx.click("open-shot-image");
+    assert.equal(fx.status().textContent, "已提交,宿主执行中");
+    // 请求体照旧:种类、note 编码、来源项目与章四项一字未动
+    assert.deepEqual(fx.posted, [{ kind: "open-shot-image", note: "sb-c1-001",
+      originProjectId: "p1", originEpisodeId: "chapter-001" }]);
+    fx.dispatch([{ kind: "open-shot-image", note: "sb-c1-001", ok: true, message: "", at: Date.now() }]);
+    assert.equal(fx.status().textContent, "宿主已执行"); // ← 修前红:没有接回执,停在「已提交,宿主执行中」
+    assert.equal(fx.status().style.color, "");
+  } finally { fx.restore(); }
+});
+
+test("P3 ②回执到状态字: 宿主拒绝(ok:false 带 message)→ 状态字含「宿主已拒绝」与该 message,并置红字", async () => {
+  const fx = await mountReceiptCase();
+  try {
+    await fx.click("generate-shot-image");
+    const message = "上一笔付费生成还没跑完,这次点击没有执行";
+    fx.dispatch([{ kind: "generate-shot-image", note: "sb-c1-001", ok: false, message, at: Date.now() }]);
+    const status = fx.status();
+    assert.match(status.textContent, /宿主已拒绝/); // ← 修前红
+    assert.match(status.textContent, /上一笔付费生成还没跑完,这次点击没有执行/);
+    // 红字=本件出错色 #e06c75(jsdom 读回时序列化成 rgb)
+    assert.match(status.style.color, /^#e06c75$|^rgb\(224, 108, 117\)$/);
+  } finally { fx.restore(); }
+});
+
+test("P3 ③对号: note 对不上、或 at 早于这次提交的旧回执不改状态字;对得上的那条到了才改(几条都合时取最新一条)", async () => {
+  const fx = await mountReceiptCase();
+  try {
+    const before = Date.now();
+    await fx.click("open-shot-image");
+    const submitted = fx.status().textContent;
+    const now = Date.now();
+    fx.dispatch([
+      { kind: "open-shot-image", note: "sb-c1-002", ok: true, message: "", at: now },          // 别的镜
+      { kind: "generate-shot-image", note: "sb-c1-001", ok: false, message: "别的种类", at: now }, // 别的种类
+      { kind: "open-shot-image", note: "sb-c1-001", ok: false, message: "上一笔的旧回执", at: before - 1 }, // 早于这次提交
+    ]);
+    assert.equal(fx.status().textContent, submitted, "对不上的回执不改状态字");
+    assert.equal(fx.status().style.color, "");
+    // 对照:对得上的两条都到了 → 取最新一条(证明上一步的「没改」是监听在对号,不是没接回执)
+    const latest = Date.now();
+    fx.dispatch([
+      { kind: "open-shot-image", note: "sb-c1-001", ok: false, message: "较早的一条", at: latest },
+      { kind: "open-shot-image", note: "sb-c1-001", ok: true, message: "", at: latest + 1 },
+    ]);
+    assert.equal(fx.status().textContent, "宿主已执行"); // ← 修前红
+  } finally { fx.restore(); }
+});
+
+test("P3 ④动作行吸底源钉: .dt-act-row 规则含 position:sticky 与 bottom:0;全件吸底恰三条规则(表头、首列、动作行)", () => {
+  const at = DETAIL_SRC.indexOf(".dt-act-row{");
+  assert.ok(at >= 0, ".dt-act-row 规则在案");
+  const rule = DETAIL_SRC.slice(at).split("}")[0];
+  assert.match(rule, /position:sticky/); // ← 修前红
+  assert.match(rule, /bottom:0/);
+  assert.equal((DETAIL_SRC.match(/position:sticky/g) || []).length, 3,
+    "吸底只加在动作行这一条规则上(表格表头与首列原有的两条不算)");
+});
+
+test("P3 ⑤动作行输出逐字钉(今天就绿,只钉不回退): shotHTML 的动作行与混音下拉那一段输出逐字不变", () => {
+  const html = shotHTML({ id: "sb-c1-001", state: "ready", imageReady: true, imageUrl: "/x/a.png",
+    videoUrl: "/x/v.mp4", audioMix: "mixed", columns: [["镜号", 1]] });
+  const start = html.indexOf('<div class="dt-act-row">');
+  assert.ok(start >= 0, "动作行在输出里");
+  const segment = html.slice(start, html.indexOf("</div>", start) + "</div>".length);
+  assert.equal(segment, `<div class="dt-act-row">
+      
+      <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
+        data-kind="open-shot-image" data-note="sb-c1-001" title="打开本镜图片工作流(编辑/生成)">进入图工作流</button>
+      
+      <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
+        data-kind="open-shot-video" data-note="sb-c1-001" title="打开该镜的漫影 H3 视频制作工作流">本镜 H3 视频</button>
+      
+      <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
+        data-kind="generate-shot-image" data-note="sb-c1-001" title="重出本镜画面(当前画面入库为历史版本)">重出本镜</button>
+      
+      <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
+        data-kind="keyframe-extract" data-note="sb-c1-001|single|0" title="当前画面存为本镜关键帧">存为关键帧</button>
+      
+      <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
+        data-kind="keyframe-extract" data-note="sb-c1-001|uniform|3" title="均匀抽 3 帧回灌关键帧">自动抽帧</button>
+      
+      <button type="button" class="dt-btn dt-btn--act" data-act="compare-local" data-mode="frames"
+        title="在画布内滑帘对比本镜第 1、2 帧关键帧">对比两帧</button>
+      
+      <button type="button" class="dt-btn dt-btn--act" data-act="compare-local" data-mode="video"
+        title="在画布内并排对比当前版与上一版">对比上一版</button>
+      
+      <label class="dt-mix"><span>混音</span>
+        <select class="dt-select" data-act="audio-mix" data-shot-id="sb-c1-001">
+          <option value="h3-baked">用片内声</option>
+          <option value="tts-stack">配音主导</option>
+          <option value="mixed" selected>双层混音</option>
+        </select></label>
+    </div>`);
+  // 结构前提:动作行是自己滚的信息列的最后一个直接子元素(吸底贴的就是这个容器的底边)
+  assert.match(html.slice(start + segment.length), /^\s*<\/div>\s*<\/div>$/, "动作行之后只剩信息列与正文的收尾");
+});
+
+test("P3 ⑥在途查询口 window.__myDetailPending: 桥收下后有在途且未超时回真;认领后、超过 10 分钟、提交失败都回假", async () => {
+  const fx = await mountReceiptCase();
+  const realNow = Date.now;
+  try {
+    await fx.click("open-shot-image");
+    assert.equal(typeof fx.win.__myDetailPending, "function"); // ← 修前红:没有可查询口
+    assert.equal(fx.win.__myDetailPending(), true, "桥已收下、回执未到=在途");
+    fx.dispatch([{ kind: "open-shot-image", note: "sb-c1-001", ok: true, message: "", at: Date.now() }]);
+    assert.equal(fx.win.__myDetailPending(), false, "认领后回假");
+    // 回执永不来:超过 10 分钟窗回假(页面轮询器不再为它取数)
+    await fx.click("generate-shot-image");
+    assert.equal(fx.win.__myDetailPending(), true);
+    Date.now = () => realNow() + 10 * 60 * 1000 + 1000;
+    assert.equal(fx.win.__myDetailPending(), false, "超过 10 分钟窗回假");
+    Date.now = realNow;
+  } finally {
+    Date.now = realNow;
+    fx.restore();
+  }
+  const failed = await mountReceiptCase({ postReject: true });
+  try {
+    await failed.click("open-shot-image");
+    assert.match(failed.status().textContent, /^提交失败\(/);
+    assert.equal(typeof failed.win.__myDetailPending, "undefined", "提交失败那条分支不登记在途");
+    assert.deepEqual(failed.posted, []);
+  } finally { failed.restore(); }
+});
+
+// ── 1210 P3 评审必改(第 1 轮):回执只写回点钮的那一镜自己的状态字 ──────────────
+// 同件人审写路早有守卫与钉例(gone();上面「F-2 写路源码契约」那例):提交期间换镜=不往别镜的
+// 人审条上写状态。本包的回执写路违反同一条不变量——在途态在模块级,命中后写的却是「当下那个」
+// 状态字元素:点了镜 1 的钮、回执到之前换到镜 2(或关浮层后重开别镜),镜 1 的回执会写到镜 2 的
+// 状态字上;超过 10 分钟窗后迟到的回执也照认。下面三例分别钉这三种形态。
+
+test("P3 ⑦换镜守卫: 镜 1 点钮→回执没到就换到镜 2→镜 1 的回执到了:镜 2 的状态字仍为空(不红),可查询口回假", async () => {
+  const fx = await mountReceiptCase();
+  try {
+    await fx.click("open-shot-image");
+    assert.equal(fx.status().textContent, "已提交,宿主执行中");
+    assert.equal(fx.win.__myDetailPending(), true);
+    await fx.openShot(RECEIPT_SHOT_2.id);
+    assert.equal(fx.shownShot(), RECEIPT_SHOT_2.id, "屏上已是镜 2");
+    assert.equal(fx.status().textContent, "", "镜 2 是它自己的空状态字");
+    fx.dispatch([{ kind: "open-shot-image", note: RECEIPT_SHOT.id, ok: false, message: "该镜没有可用的画面", at: Date.now() }]);
+    assert.equal(fx.shownShot(), RECEIPT_SHOT_2.id);
+    assert.equal(fx.status().textContent, ""); // ← 修前红:镜 1 的回执写到了镜 2 的状态字上
+    assert.equal(fx.status().style.color, "");
+    assert.equal(fx.win.__myDetailPending(), false, "镜 1 那笔在途随回执结清(只清不写)");
+  } finally { fx.restore(); }
+});
+
+test("P3 ⑧换镜守卫: 镜 1 点钮→关浮层→重开镜 2(没点任何钮)→镜 1 的回执到了:镜 2 的状态字仍为空;关了再开的是同一镜则照写(守卫按镜对号)", async () => {
+  const fx = await mountReceiptCase();
+  try {
+    await fx.click("generate-shot-image");
+    fx.detail.closeDetail();
+    await fx.openShot(RECEIPT_SHOT_2.id);
+    assert.equal(fx.shownShot(), RECEIPT_SHOT_2.id);
+    assert.equal(fx.status().textContent, "");
+    fx.dispatch([{ kind: "generate-shot-image", note: RECEIPT_SHOT.id, ok: true, message: "", at: Date.now() }]);
+    assert.equal(fx.status().textContent, ""); // ← 修前红:镜 1 的回执写到了新开的镜 2 上
+    assert.equal(fx.win.__myDetailPending(), false);
+    // 对照:在镜 2 上点钮→关浮层→重开的还是镜 2→回执照写回(守卫比的是镜 id,不是「关过浮层就不写」)
+    await fx.click("open-shot-image");
+    fx.detail.closeDetail();
+    await fx.openShot(RECEIPT_SHOT_2.id);
+    fx.dispatch([{ kind: "open-shot-image", note: RECEIPT_SHOT_2.id, ok: true, message: "", at: Date.now() }]);
+    assert.equal(fx.status().textContent, "宿主已执行");
+  } finally { fx.restore(); }
+});
+
+test("P3 ⑨超时不认领: 超过 10 分钟窗才到的回执不认领、不写状态字(监听与可查询口同一个窗)", async () => {
+  const fx = await mountReceiptCase();
+  const realNow = Date.now;
+  try {
+    await fx.click("open-shot-image");
+    assert.equal(fx.status().textContent, "已提交,宿主执行中");
+    Date.now = () => realNow() + 10 * 60 * 1000 + 1000;
+    assert.equal(fx.win.__myDetailPending(), false, "已超窗:可查询口回假");
+    fx.dispatch([{ kind: "open-shot-image", note: RECEIPT_SHOT.id, ok: true, message: "", at: Date.now() }]);
+    assert.equal(fx.status().textContent, "已提交,宿主执行中"); // ← 修前红:迟到的回执照样被认领,写成「宿主已执行」
+  } finally {
+    Date.now = realNow;
+    fx.restore();
+  }
+});

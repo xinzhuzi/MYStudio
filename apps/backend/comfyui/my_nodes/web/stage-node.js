@@ -456,6 +456,9 @@ function applyLastActions(data) {
     ensureActionNoteRow(node);
     if (!hit.ok) myToast(`制作动作执行失败:${hit.message || note.kind}`, { kind: "error" });
   }
+  // 1210 P3(甲-6):这一批回执派发给单镜详情层(动作行状态字接回执,见 stage-ui/detail.js)。
+  // 用浏览器自定义事件,不与别处要加的快照派发共用接口名
+  window.dispatchEvent(new CustomEvent("my:bridge-last-actions", { detail: acts }));
 }
 
 // ── 挂载/渲染/尺寸同步 ────────────────────────────────────────────────
@@ -836,7 +839,10 @@ function installQueuePoller() {
     // 恒不发 fetch,lastActions 终态永远读不到;两者皆无维持空转省流量)
     const queueLive = document.querySelector('.my-stage-body [data-live="queue"]');
     const notePending = document.querySelector('.ms-action-note[data-state="submitted"]');
-    if (!queueLive && !notePending) return;
+    // 1210 P3(甲-6):第三项=单镜详情层有在途且未超时的桥动作(stage-ui/detail.js 在桥收下后挂的
+    // 可查询口;详情模块没装或旧包=缺席,按假算——与前两项皆无时照旧空转)
+    const detailPending = typeof window.__myDetailPending === "function" && window.__myDetailPending();
+    if (!queueLive && !notePending && !detailPending) return;
     // 1105 根治:走 bridgeFetch(令牌陈旧自愈);旧 bridgeToken 引用随之退役
     bridgeFetch(`${BRIDGE_URL}/comfy/bridge/storyboards`)
       .then((response) => (response.ok ? response.json() : null))

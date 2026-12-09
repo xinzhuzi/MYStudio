@@ -552,7 +552,11 @@ const OVERLAY_STYLES = `
   display:inline-flex;align-items:center;gap:6px;padding:0 14px;height:28px;border-radius:8px;
   color:#9ec5fe;background:rgba(110,168,254,.13);border:1px solid rgba(110,168,254,.4);}
 .dt-btn:hover{background:rgba(110,168,254,.22);}
-.dt-act-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;}
+/* 1210 P3(甲-4):动作行吸底——它是自己滚的信息列(.dt-shot-info)的最后一个直接子元素;
+   贴滚动容器底边显示,没滚到底时也看得见,滚到底回原位。只加 CSS,不动 HTML(shotHTML 输出逐字不变) */
+.dt-act-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;
+  position:sticky;bottom:0;z-index:2;background:#121c2e;border-top:1px solid rgba(110,168,254,.18);
+  box-shadow:0 -8px 12px -8px rgba(0,0,0,.6);}
 .dt-act-row .dt-btn{margin-top:0;height:26px;padding:0 10px;font-size:var(--my-fs-secondary);}
 .dt-mix{display:inline-flex;align-items:center;gap:5px;margin-left:auto;
   font-size:var(--my-fs-secondary);color:rgba(160,172,190,.85);}
@@ -694,6 +698,53 @@ function setActStatus(text, isError = false) {
   el.style.color = isError ? "#e06c75" : "";
 }
 
+// ── 1210 P3(甲-6):宿主回执回到动作行状态字 ─────────────────────────────
+// 状态字此前只有三个写点(提交中/已提交/提交失败),宿主执行完或拒绝之后一直停在「已提交,宿主执行中」。
+// 回执由页面 2s 轮询器取回(W/stage-node.js applyLastActions 末尾派发 my:bridge-last-actions)。
+// 对号键=note(动作请求里带的 note;回执项不带桥请求号):同一镜同一种类连点两次只认得出最新一条。
+/** 在途动作等回执的窗:回执若永不来(宿主没消费、或滞留不入环),不让页面轮询器一直为它取数;
+ *  超窗之后才到的回执也不认领(监听与可查询口用同一个窗) */
+const PENDING_ACT_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** 在途动作 {kind, note, at, shotId}:桥收下后登记,只留最近一条(状态字只有一位);命中回执后清。
+ *  shotId=登记时屏上这一镜——回执只写回这一镜自己的状态字(同件人审写路 gone() 守卫的同一条
+ *  不变量:换了镜、关了浮层,就不往别镜的状态字上写) */
+let pendingAct = null;
+
+/** window.__myDetailPending:有在途且未超时回真;认领后、超时后回假(轮询器守卫的第三项) */
+function detailPending() {
+  return pendingAct !== null && Date.now() - pendingAct.at < PENDING_ACT_TIMEOUT_MS;
+}
+
+/** 登记在途动作(记下屏上这一镜),并在 window 上挂可查询口(与 W/stage-node.js 的 __myActionNoteRender 同款解耦手法) */
+function markActPending(kind, note) {
+  pendingAct = { kind, note, at: Date.now(), shotId: currentShotId() };
+  if (typeof window !== "undefined") window.__myDetailPending = detailPending;
+}
+
+/** 回执对号:在途且未超时时,同 kind、同 note、at 不早于这次提交的几条里取最新一条。命中=这笔在途
+ *  结清(先清);屏上已不是点钮的那一镜(换了镜、关了浮层、重开了别镜)就只清不写 */
+function onBridgeLastActions(event) {
+  const pending = pendingAct;
+  if (!detailPending()) return;
+  let hit = null;
+  for (const act of (Array.isArray(event?.detail) ? event.detail : [])) {
+    if (!act || act.kind !== pending.kind || act.note !== pending.note) continue;
+    if (!hit || (Number(act.at) || 0) > (Number(hit.at) || 0)) hit = act;
+  }
+  // 早于这次提交的同号回执=上一次点的,不认领
+  if (!hit || (Number(hit.at) || 0) < pending.at) return;
+  pendingAct = null;
+  if (!pending.shotId || currentShotId() !== pending.shotId) return;
+  if (hit.ok === true) setActStatus("宿主已执行");
+  else setActStatus(`宿主已拒绝:${String(hit.message || "未知原因")}`, true);
+}
+
+// 回执监听登记一次(模块装载时;window 在场且是事件目标才挂)
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("my:bridge-last-actions", onBridgeLastActions);
+}
+
 async function submitBridgeAction(kind, note) {
   const request = current?.request || {};
   setActStatus("提交中…");
@@ -716,6 +767,8 @@ async function submitBridgeAction(kind, note) {
       throw new Error(detail);
     }
     setActStatus(data.duplicate ? "已提交过,等待宿主执行" : "已提交,宿主执行中");
+    // 两个分支(新提交与 duplicate)都登记在途:宿主执行完或拒绝之后,回执回到状态字
+    markActPending(kind, note);
   } catch (error) {
     setActStatus(`提交失败(${readableBridgeError(error)}),请检查宿主状态`, true);
   }

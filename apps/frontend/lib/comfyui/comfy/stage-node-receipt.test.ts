@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import vm from "node:vm";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 
 type StageAction = { kind: string; label: string };
 type Payload = { key: string; actions: StageAction[] };
@@ -33,14 +33,33 @@ type StageNode = {
   onNodeCreated: () => void;
 };
 
+type HostWindow = {
+  app: { canvas: { graph: { _nodes: unknown[] } } };
+  /** applyLastActions 末尾派发回执事件的出口(浏览器里是真 EventTarget;这里只记调用) */
+  dispatchEvent: Mock<(event: CustomEvent) => boolean>;
+  /** 单镜详情层的在途查询口(stage-ui/detail.js 挂;例里直接设) */
+  __myDetailPending?: () => boolean;
+};
+
+/** 等轮询那一拍的 Promise 链走完(取数 → 归因派发 → 收尾,共几拍微任务;空转几轮宏任务) */
+async function settlePoll(): Promise<void> {
+  for (let turn = 0; turn < 5; turn += 1) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
+
 function loadStageNode(graphNodes: unknown[], snapshot: () => unknown) {
   const extensions: Array<{ setup: () => Promise<void>; beforeRegisterNodeDef: (type: unknown, data: unknown) => Promise<void> }> = [];
   // 轮询器那一拍的回调(setInterval 换成假的后由本例手动触发)
   const pollTicks: Array<() => void> = [];
   const myToast = vi.fn();
   const ui = { key: "test", render: () => "" };
+  const hostWindow: HostWindow = {
+    app: { canvas: { graph: { _nodes: graphNodes } } },
+    dispatchEvent: vi.fn(() => true),
+  };
+  // 取数替身单独建:例要数它被调了几次
+  const bridgeFetch = vi.fn(async () => ({ ok: true, json: async () => snapshot() }));
   const context = vm.createContext({
-    window: { app: { canvas: { graph: { _nodes: graphNodes } } } }, document, Element,
+    window: hostWindow, document, Element,
     postAction: vi.fn(), openDetail: vi.fn(), myPrompt: vi.fn(async () => null as string | null), myToast,
     localStorage: { getItem: vi.fn(() => null), setItem: vi.fn() },
     onMarkdownReady: vi.fn(), renderMarkdown: (markdown: string) => markdown,
@@ -55,7 +74,9 @@ function loadStageNode(graphNodes: unknown[], snapshot: () => unknown) {
     storyboardPanelUI: ui, shotProductionUI: ui, workbenchUI: ui,
     // 轮询器的取快照函数与定时器换成假的;桥地址常量随 import 一起被剥,一并给值
     BRIDGE_URL: "http://bridge.test",
-    bridgeFetch: vi.fn(async () => ({ ok: true, json: async () => snapshot() })),
+    bridgeFetch,
+    // applyLastActions 末尾派发回执事件用的构造器:vm 上下文里没有全局,显式给 jsdom 环境现成的那个
+    CustomEvent,
     setInterval: (callback: () => void) => { pollTicks.push(callback); return 1; },
   });
   const source = readFileSync(resolve("backend/comfyui/my_nodes/web/stage-node.js"), "utf8")
@@ -63,7 +84,7 @@ function loadStageNode(graphNodes: unknown[], snapshot: () => unknown) {
   vm.runInContext(source, context);
   const renderActionNote = (context.window as { __myActionNoteRender?: (node: unknown) => void }).__myActionNoteRender;
   if (typeof renderActionNote !== "function") throw new Error("__myActionNoteRender 未挂到 window");
-  return { extensions, pollTicks, myToast, renderActionNote };
+  return { extensions, pollTicks, myToast, renderActionNote, window: hostWindow, bridgeFetch };
 }
 
 afterEach(() => { closeStagePopover(); document.body.replaceChildren(); document.head.replaceChildren(); });
@@ -101,5 +122,49 @@ describe("stage node action receipt", () => {
     expect(row.dataset.state).toBe("failed");
     expect(node.__myActionNote).toMatchObject({ state: "failed", kind: "generate-director-plan", message });
     expect(loaded.myToast).toHaveBeenCalledWith(`制作动作执行失败:${message}`, { kind: "error" });
+  });
+
+  // 1210 P3(甲-6):单镜详情点了动作钮之后,回执要回到动作行状态字。两件前提打在这里:
+  // ①轮询器守卫多看「详情层有在途动作」一项;②取到快照后把 lastActions 派发出事件。
+
+  it("keeps the 2s poller fetching while the shot-detail layer reports a pending action, with no queue slots and no submitted note row on the page", async () => {
+    // 空态章的形态:单镜视频生产节点无镜可列(页面上没有 queue 活位),图里也没有带在途反馈的节点
+    const loaded = loadStageNode([], () => ({ lastActions: [] }));
+    await loaded.extensions[0]!.setup();
+    expect(loaded.pollTicks).toHaveLength(1);
+    expect(document.querySelector('.my-stage-body [data-live="queue"]')).toBeNull();
+    expect(document.querySelector('.ms-action-note[data-state="submitted"]')).toBeNull();
+    // 详情层有在途且未超时的动作:守卫第三项放行 → 这一拍取数
+    loaded.window.__myDetailPending = () => true;
+    loaded.pollTicks[0]!();
+    await vi.waitFor(() => expect(loaded.bridgeFetch).toHaveBeenCalledTimes(1));
+    await settlePoll();
+    // 可查询口回假(认领后/超时后):三项皆无 → 下一拍空转,不增
+    loaded.window.__myDetailPending = () => false;
+    loaded.pollTicks[0]!();
+    await settlePoll();
+    expect(loaded.bridgeFetch).toHaveBeenCalledTimes(1);
+    // 对照:可查询口再回真,同一拍回调照取数(上一拍的「不增」是守卫放的结果,不是轮询器停了)
+    loaded.window.__myDetailPending = () => true;
+    loaded.pollTicks[0]!();
+    await vi.waitFor(() => expect(loaded.bridgeFetch).toHaveBeenCalledTimes(2));
+  });
+
+  it("dispatches the fetched lastActions on window as「my:bridge-last-actions」after the poller gets a snapshot", async () => {
+    const lastActions = [{
+      kind: "open-shot-image", note: "shot-1", ok: false, message: "该镜没有可用的画面", at: Date.now(), originEpisodeId: "chapter-a",
+    }];
+    const loaded = loadStageNode([], () => ({ lastActions })); // 图里没有节点:头区归因循环空转,派发照发
+    await loaded.extensions[0]!.setup();
+    // 节点头区有一条在途反馈行=守卫的旧路放行(本例只钉派发,不借详情在途那一项)
+    const noteRow = document.createElement("div");
+    noteRow.className = "ms-action-note";
+    noteRow.dataset.state = "submitted";
+    document.body.append(noteRow);
+    loaded.pollTicks[0]!();
+    await vi.waitFor(() => expect(loaded.window.dispatchEvent).toHaveBeenCalledTimes(1));
+    const event = loaded.window.dispatchEvent.mock.calls[0]![0];
+    expect(event.type).toBe("my:bridge-last-actions");
+    expect(event.detail).toEqual(lastActions);
   });
 });
