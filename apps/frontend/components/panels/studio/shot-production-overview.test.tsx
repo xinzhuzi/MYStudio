@@ -310,7 +310,7 @@ describe("ShotProductionOverview(单镜生产总览)", () => {
     it("悬停说明里的用时是三采两段配方在真实镜头上量到的数,不再是旧单段线的「18-21 分钟」", () => {
       const title = renderImageShot().title;
       expect(title).toContain("扩写关约 7~11 分钟");
-      expect(title).toContain("扩写开约 11~16 分钟");
+      expect(title).toContain("扩写开约 10~16 分钟");
       expect(title).not.toContain("18-21");
     });
 
