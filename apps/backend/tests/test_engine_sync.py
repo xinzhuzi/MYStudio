@@ -218,8 +218,10 @@ class _SshStub:
                 ]
                 lines.append("PROCDONE")
                 return (0, "\n".join(lines) + "\n")
-        if "dir /b /ad" in command:
-            return (0, "\r\n".join(sorted(self.win_dirs)))
+            if "MYSTUDIO-NODE" in script:
+                # 1209 插件目录枚举改走 EncodedCommand:桩原样回全部目录名(模拟远端没筛),
+                # __pycache__ 过滤的断言因此仍落在产品代码的解析侧
+                return (0, "\r\n".join(f"MYSTUDIO-NODE\t{d}" for d in sorted(self.win_dirs)) + "\r\n")
         if "manifest.json" in command and "import json" in command:
             # 1122 账本补记:引擎仓移动后同步写 Win 账本(python -c 幂等补记)
             self.ledger_patches.append(command)

@@ -137,6 +137,55 @@ def _collect_dep_debts(tail: str) -> tuple[dict, list[str]]:
     return debts, sorted({base for _, base in debts})
 
 
+# 1209 扫描端过滤「非插件目录」:custom_nodes 下一个 .py 都没有的目录不算插件。
+# 起因=comfyui_api_executor_nodes 的路径 bug 自建空壳 workflows(四个空分类夹、0 文件):
+# 引擎每次启动把它当插件加载并报失败,面板出假红行。1125 用 COMFY_HOME 管住了引擎这一路,
+# 1128 又被某个不带该变量的引擎外进程重建(查不出是哪个)——所以不再依赖「目录不存在」,
+# 扫描端直接不把它当插件。远端逐目录惰性找第一个 .py(真插件顶层即命中,不全树遍历)。
+_WIN_NODE_LINE_PREFIX = "MYSTUDIO-NODE\t"
+
+
+def _win_node_names_script() -> str:
+    """Windows custom_nodes 插件目录枚举脚本(PowerShell)。
+
+    完整命令行由 _win_node_names_command 套上进度抑制与 -EncodedCommand:中文根路径随
+    脚本体走,命令行恒 ASCII(绕开 cmd/PS 引号雷)。
+    每行输出带固定前缀——ssh 非交互下 stderr 会混入 CLIXML 进度噪音,Python 侧只认前缀行。
+    目录名在进 try 之前先存进 $name:输出行不依赖 try/catch 与内层管道之后 $_ 还指回当前目录。
+    """
+    root = str(_WIN_CUSTOM_NODES).replace("/", "\\").replace("'", "''")
+    return "\n".join([
+        f"$root = '{root}'",
+        "Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | ForEach-Object {",
+        "  $name = $_.Name",
+        "  if ($name -eq '__pycache__') { return }",
+        "  $hasPy = $true",
+        "  try {",
+        ("    $hasPy = @([System.IO.Directory]::EnumerateFiles($_.FullName, '*.py', "
+         "[System.IO.SearchOption]::AllDirectories) | Select-Object -First 1).Count -gt 0"),
+        "  } catch { $hasPy = $true }",      # 读不了的目录按插件算:宁可多列,不漏报真插件
+        f"  if ($hasPy) {{ Write-Output ('{_WIN_NODE_LINE_PREFIX}' + $name) }}",
+        "}",
+    ])
+
+
+def _win_node_names_command() -> str:
+    """枚举脚本的远端命令行(进度抑制 + -EncodedCommand 封装复用 _torch_powershell)。"""
+    return _torch_powershell(_win_node_names_script())
+
+
+def _parse_win_node_names(output: str) -> set[str]:
+    """枚举脚本输出 → 插件目录名集合:只认前缀行,并兜底滤掉 __pycache__(1126 口径)。"""
+    names: set[str] = set()
+    for ln in output.splitlines():
+        if not ln.startswith(_WIN_NODE_LINE_PREFIX):
+            continue
+        name = ln[len(_WIN_NODE_LINE_PREFIX):].strip()
+        if name and name != "__pycache__":
+            names.add(name)
+    return names
+
+
 def _utc_now_iso() -> str:
     from datetime import datetime, timezone
     return datetime.now(timezone.utc).isoformat()

@@ -138,26 +138,21 @@ class EngineSyncMixin:
     # ── 1104 引擎同步中心(tasks/11-04-engine-sync R2)──────────────────
 
     def _win_custom_nodes_names(self) -> set[str]:
-        """SSH 读 Windows custom_nodes 目录名集合(dir /b /ad;失败回空集)。
+        """SSH 读 Windows custom_nodes 下的插件目录名集合(失败回空集)。
 
         1126 全修:过滤 `__pycache__`——ComfyUI 自带示例节点
         custom_nodes/websocket_image_save.py 每次引擎启动都会被导入,
         Python 随之重建该缓存目录;删目录治不了本(下次启动必回),
         扫描端过滤才是面板「Win 独有 __pycache__」行消失的根治。
+        1209:一个 .py 都没有的目录同样不算插件(第三方插件路径 bug 自建的
+        空壳 workflows,任何不带 COMFY_HOME 的引擎外进程都能重建;1128 实录)。
+        枚举由 `dir /b /ad` 改为 PowerShell -EncodedCommand:命令行由
+        service._win_node_names_command 生成,解析见 _parse_win_node_names(经 service 取,测试可打桩)。
         """
-        code, out = self.run_remote_command(
-            f"dir /b /ad {_WIN_CUSTOM_NODES} 2>nul", 15
-        )
+        code, out = self.run_remote_command(service._win_node_names_command(), 60)
         if code != 0:
             return set()
-        return {
-            line.strip()
-            for line in out.splitlines()
-            if line.strip()
-            and not line.startswith("Volume")
-            and not line.startswith("Directory of")
-            and line.strip() != "__pycache__"
-        }
+        return service._parse_win_node_names(out)
 
     def _win_git_head(self, win_path: str) -> str | None:
         """SSH 读 Windows 侧 git HEAD(目录非 git/不存在/超时 → None)。"""
@@ -264,7 +259,9 @@ class EngineSyncMixin:
         - 引擎日志最新启动段(Total VRAM 之后)的 Cannot import 行 → 挂件+挂因;
         - deps-install.log 尾段 → 近期依赖安装失败(pip 欠账,持续可见不再一闪而过;
           1125 销账:同包其后 OK 或 venv 运行时可导入=已还清,不再标黄)。
-        loaded = Win 现存插件 ∪ 挂件之差;探针失败逐项容错(引擎未启=空图+cause)。
+        plugins = Win 现存插件(一个 .py 都没有的目录不算,1209)里未挂的 ∪ 其中的挂件;
+        扫描失败回空集时无从判定是不是插件,挂件原样保留(与 1209 前一致)。
+        探针失败逐项容错(引擎未启=空图+cause)。
         """
         win_names = self._win_custom_nodes_names()
         health: dict[str, dict] = {}
@@ -302,7 +299,10 @@ class EngineSyncMixin:
         except (SSHServiceError, RuntimeError, ValueError):
             pass  # 欠账日志读失败不拦健康图
         return {
-            "plugins": {**{n: {"loaded": True, "cause": ""} for n in sorted(win_names - failed)}, **health},
+            # 1209:失败项只留插件名集合内的——被扫描端排除的目录(空壳/缓存)不该再以失败项回到图里。
+            # 集合为空=扫描失败(或 Win 侧一个插件都没有),无从判定,失败项不过滤
+            "plugins": {**{n: {"loaded": True, "cause": ""} for n in sorted(win_names - failed)},
+                        **{k: v for k, v in health.items() if k in (win_names or set(health))}},
             "loadedCount": len(win_names - failed),
             "failedCount": len(failed & win_names),
             "depsFailures": deps_failures,
@@ -353,7 +353,7 @@ class EngineSyncMixin:
         """GET /comfy/ssh/engine-sync-manifest:单真源清单 + 双侧实况。
 
         流程(R2):读 engine-sync.json → 扫 Mac custom_nodes(新 git 包追加
-        进清单+回写文件,R1 合并)→ SSH 扫 Windows custom_nodes(dir /b)→
+        进清单+回写文件,R1 合并)→ SSH 扫 Windows custom_nodes(含 .py 的目录,1209)→
         SSH 读 Win 各包/引擎 HEAD → 回 {items: [{name,url,macHead,winHead,status}]}。
         """
         scan = service._scan_mac_git_packages()
