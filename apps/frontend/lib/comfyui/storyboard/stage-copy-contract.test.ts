@@ -1,11 +1,13 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildProductionFlowModel } from "@/components/panels/studio/workflow-node-model";
 import { mapProductionFlowNodesToStagePayloads } from "@/components/panels/comfyui/comfy-canvas/stage-payload-map";
 import { buildStudioFlowData } from "@/lib/studio/studio-flow-data";
 import type { StoryboardItem } from "@/types/studio";
+import type { RemotionStudioEnsureSessionReply } from "@/electron/ipc/studio/remotion-studio-ipc";
+import type { RemotionStudioRenderQueueBridge } from "@rendering/plugins/remotion/studio";
 import { buildStageNodePayload } from "./storyboard-pipeline-comfy";
 
 const web = "backend/comfyui/my_nodes/web";
@@ -21,6 +23,8 @@ const hostFiles = [
   `${main}/main-final-video-pure.ts`,
   `${main}/main-final-video.ts`,
   `${main}/main-workbench-chapter.ts`,
+  // 1210 P5(甲-10):装机版 Remotion Studio 那句的宿主落在这件(主进程 ensureSession 包装入口拒)
+  `${main}/main-hosted-studio.ts`,
 ];
 
 // The parser distinguishes comments from URLs and comment-like text in strings.
@@ -54,6 +58,10 @@ const positiveHostCopy: Array<[string, string[]]> = [
   [`${main}/main-workbench-chapter.ts`, ["文件不存在"]],
   [`${main}/main-workbench-chapter.ts`, ["条素材文件不存在或为空,工作台无法打开:"]],
   [`${main}/main-workbench-chapter.ts`, ["条章共享音频文件缺失,已跳过:"]],
+  // 1210 P5(甲-9):拒空态处置句去内部词(slot 输出)
+  [`${main}/main-workbench-chapter.ts`, ["处置:在产品里重新出本章的分镜视频,或改用素材齐全的章节。"]],
+  // 1210 P5(甲-10):装机版 Remotion Studio 说人话的那句(与节点悬停句同一个说法)
+  [`${main}/main-hosted-studio.ts`, ["Remotion Studio 安装版暂不可用"]],
 ];
 
 describe("WP-9 命名与空态契约", () => {
@@ -132,6 +140,84 @@ describe("WP-9 命名与空态契约", () => {
     }
     for (const [file, snippets] of positiveHostCopy) {
       for (const snippet of snippets) expect(sources.get(file), file).toContain(snippet);
+    }
+  });
+});
+
+// ── 1210 P5(甲-10):装机版 Remotion Studio 在主进程入口拒答 ─────────────────────
+// 主进程 ensureSession 包装入口判 app.isPackaged:装机版直接给说人话的那句(经既有 IPC 包装成
+// {status:"failed", message} 透出),不读盘、不建投影、不建会话;开发版不走这一句,照旧走到
+// 读盘建投影。本件其余例只扫源码文本;这一例真装主进程件(electron 与重依赖全桩,零真盘)。
+const PACKAGED_STUDIO_MESSAGE = "Remotion Studio 安装版暂不可用";
+const HOSTED_STUDIO_MOCK_PATHS = [
+  "electron",
+  "@rendering/plugins/remotion/studio",
+  "@rendering/plugins/remotion/media-bridge/media-bridge-server",
+  "@/electron/ipc/files/file-storage-ipc",
+  "@/electron/main/main-paths",
+  "@/electron/main/main-chapter-projection",
+] as const;
+
+describe("1210 P5(甲-10):装机版 Remotion Studio 在主进程入口拒答", () => {
+  it("装机版:ensureSession 包装入口直接给说人话的那句,不读盘建投影;开发版不走这一句", async () => {
+    const ipcMain = { handle: vi.fn(), removeHandler: vi.fn() };
+    const fake = {
+      isPackaged: true,
+      assertProjectCanEnsure: vi.fn(),
+      loadChapterStudioProjection: vi.fn(async () => { throw new Error("不应读盘建投影"); }),
+    };
+    vi.doMock("electron", () => ({
+      ipcMain,
+      BrowserWindow: { getAllWindows: () => [] },
+      app: { get isPackaged() { return fake.isPackaged; } },
+    }));
+    vi.doMock("@rendering/plugins/remotion/studio", () => ({
+      RemotionStudioService: class {
+        assertProjectCanEnsure(projectId: string) { fake.assertProjectCanEnsure(projectId); }
+      },
+      RemotionStudioRenderQueueBridge: class {},
+      buildMinimalRemotionStudioStartOptions: () => { throw new Error("不应建启动选项"); },
+      generateChapterStudioProjection: () => { throw new Error("不应生成投影"); },
+      watchChapterStudioProjection: () => ({ close: () => undefined }),
+    }));
+    vi.doMock("@rendering/plugins/remotion/media-bridge/media-bridge-server", () => ({
+      MediaBridgeServer: class { async listen() { throw new Error("不应起媒体桥"); } },
+    }));
+    vi.doMock("@/electron/ipc/files/file-storage-ipc", () => ({
+      withFileStorageMutationLock: (_path: string, run: () => unknown) => run(),
+    }));
+    vi.doMock("@/electron/main/main-paths", () => ({ getDataDir: () => "/tmp/p5-unused" }));
+    vi.doMock("@/electron/main/main-chapter-projection", () => ({
+      isRecord: (value: unknown) => typeof value === "object" && value !== null,
+      loadChapterStudioProjection: fake.loadChapterStudioProjection,
+      readEditingProjectSnapshot: vi.fn(),
+    }));
+    try {
+      const { bindHostedStudioRuntime } = await import("@/electron/main/main-hosted-studio");
+      const { REMOTION_STUDIO_ENSURE_SESSION_CHANNEL } = await import("@/electron/ipc/studio/remotion-studio-ipc");
+      const registered = ipcMain.handle.mock.calls
+        .filter(([channel]) => channel === REMOTION_STUDIO_ENSURE_SESSION_CHANNEL);
+      expect(registered).toHaveLength(1);
+      const ensureSession = registered[0]?.[1] as
+        (event: unknown, payload: unknown) => Promise<RemotionStudioEnsureSessionReply>;
+      const request = { projectId: "project-a", chapterId: "chapter-001", revision: 3 };
+      // 装机版:入口即拒,给的那句与节点悬停句同一个说法;不碰会话服务、不读盘建投影
+      fake.isPackaged = true;
+      await expect(ensureSession({}, request)).resolves.toMatchObject({ status: "failed", message: PACKAGED_STUDIO_MESSAGE });
+      expect(fake.assertProjectCanEnsure).not.toHaveBeenCalled();
+      expect(fake.loadChapterStudioProjection).not.toHaveBeenCalled();
+      // 开发版:不走这一句,照旧走到读盘建投影那一步
+      fake.isPackaged = false;
+      bindHostedStudioRuntime({} as RemotionStudioRenderQueueBridge);
+      const devReply = await ensureSession({}, request);
+      expect(devReply).toMatchObject({ status: "failed" });
+      expect(devReply).not.toMatchObject({ message: PACKAGED_STUDIO_MESSAGE });
+      expect(fake.assertProjectCanEnsure).toHaveBeenCalledTimes(1);
+      expect(fake.assertProjectCanEnsure).toHaveBeenCalledWith("project-a");
+      expect(fake.loadChapterStudioProjection).toHaveBeenCalledTimes(1);
+      expect(fake.loadChapterStudioProjection).toHaveBeenCalledWith(request);
+    } finally {
+      for (const path of HOSTED_STUDIO_MOCK_PATHS) vi.doUnmock(path);
     }
   });
 });

@@ -3,7 +3,7 @@
  * 会话状态/关闭/编辑回写/IPC 注册。nativeStudioQueueBridge 由 main.ts 装配后
  * 经 bindHostedStudioRuntime 注入(消费点均在 IPC 调用时,晚于绑定)。
  */
-import { BrowserWindow } from 'electron'
+import { app, BrowserWindow } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 import {
@@ -99,6 +99,10 @@ export async function persistStudioEditingRevision(project: import('../../types/
 }
 export const hostedStudioIpc = registerRemotionStudioIpcHandlers({
   ensureSession: async (request) => {
+    // 1210 P5(甲-10):安装包不携带 Studio/bundler 运行时,装机版这一路到不了会话——此前多半先撞
+    // 投影那句内部报错。装机版在入口直接给说人话的那句(与画布节点悬停句同一个说法),不读盘、
+    // 不建投影、不建会话;由 IPC 包装成 {status:"failed", message} 透出。开发版照旧。
+    if (app.isPackaged) throw new Error('Remotion Studio 安装版暂不可用')
     hostedStudio.assertProjectCanEnsure(request.projectId)
     const nativeStudioQueueBridge = requireBridge()
     const projection = await loadChapterStudioProjection(request)

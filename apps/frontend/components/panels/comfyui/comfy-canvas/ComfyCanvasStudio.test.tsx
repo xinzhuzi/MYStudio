@@ -493,6 +493,96 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     expect(document.querySelector("[data-comfy-canvas-webview]")).toBeTruthy();
   });
 
+  it("1210 P5:加载遮罩只跟主文档的加载走——撤层后再派发 did-start-loading,主框架不在加载(工作台页是 webview 里的 iframe)不重新置遮罩;主框架在加载才置", async () => {
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({
+      installed: true,
+      state: "ready",
+      serviceRunning: true,
+      port: 17001,
+    });
+    render(<ComfyCanvasStudio />);
+    await waitFor(
+      () => expect(document.querySelector("[data-comfy-canvas-webview]")).toBeTruthy(),
+      { timeout: 10000 },
+    );
+    const wv = document.querySelector("[data-comfy-canvas-webview]") as WebviewElement;
+    wv.executeJavaScript = vi.fn(async () => true);
+    // 先撤层(同上一例:did-stop-loading + 根节点探针回 true)
+    act(() => {
+      wv.dispatchEvent(new Event("did-stop-loading"));
+    });
+    await waitFor(
+      () => expect(document.querySelector("[data-comfy-canvas-loading]")).toBeNull(),
+      { timeout: 10000 },
+    );
+    // ① 子帧加载:主框架不在加载 → 遮罩不出现(多等一拍宏任务再断言,免得空过)
+    let mainFrameLoading = false;
+    wv.isLoadingMainFrame = () => mainFrameLoading;
+    await act(async () => {
+      wv.dispatchEvent(new Event("did-start-loading"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.querySelector("[data-comfy-canvas-loading]")).toBeNull();
+    // ② 主文档加载:主框架在加载 → 遮罩出现
+    mainFrameLoading = true;
+    await act(async () => {
+      wv.dispatchEvent(new Event("did-start-loading"));
+    });
+    expect(document.querySelector("[data-comfy-canvas-loading]")).toBeTruthy();
+  });
+
+  it("1210 P5(评审必改 1):自动复活换 key 重挂后,新 webview 的首个 did-start-loading 到达时问主框架的同步方法会抛错(客体还没挂上)→ 按主文档在加载处理:遮罩照起、无未捕获错", async () => {
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({
+      installed: true,
+      state: "ready",
+      serviceRunning: true,
+      port: 17001,
+    });
+    render(<ComfyCanvasStudio />);
+    const first = await waitFor(() => {
+      const el = document.querySelector("[data-comfy-canvas-webview]") as WebviewElement | null;
+      if (!el) throw new Error("webview 未挂");
+      return el;
+    }, { timeout: 10000 });
+    first.executeJavaScript = vi.fn(async () => true);
+    // 界面已就绪 → 撤层(同冷载例:did-stop-loading + 根节点探针回 true)
+    act(() => {
+      first.dispatchEvent(new Event("did-stop-loading"));
+    });
+    await waitFor(
+      () => expect(document.querySelector("[data-comfy-canvas-loading]")).toBeNull(),
+      { timeout: 10000 },
+    );
+    // guest 崩溃 → 换 key 重挂。src 没变,重新武装遮罩的那个 effect 不重跑——重载期遮罩只能靠
+    // did-start-loading 回调置起(回调一抛,重载那几秒就没有遮罩)
+    act(() => {
+      first.dispatchEvent(new Event("crashed"));
+    });
+    const second = await waitFor(() => {
+      const el = document.querySelector("[data-comfy-canvas-webview]") as WebviewElement | null;
+      if (!el || el === first) throw new Error("webview 未换新");
+      return el;
+    }, { timeout: 10000 });
+    expect(document.querySelector("[data-comfy-canvas-loading]")).toBeNull();
+    // Electron:客体挂上之前(dom-ready 前)webview 的同步方法先走 getWebContentsId() 即抛
+    const notAttached = "The WebView must be attached to the DOM and the dom-ready event emitted before this method can be called.";
+    second.isLoadingMainFrame = () => { throw new Error(notAttached); };
+    const windowErrors: string[] = [];
+    const onWindowError = (event: ErrorEvent) => {
+      windowErrors.push(event.error instanceof Error ? event.error.message : event.message);
+    };
+    window.addEventListener("error", onWindowError);
+    try {
+      act(() => {
+        second.dispatchEvent(new Event("did-start-loading"));
+      });
+    } finally {
+      window.removeEventListener("error", onWindowError);
+    }
+    expect(windowErrors).toEqual([]);
+    expect(document.querySelector("[data-comfy-canvas-loading]")).toBeTruthy();
+  });
+
   it("模块分离会话隔离(09-12):models 域 webview 独立 partition,workflow 域不设", async () => {
     (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({
       installed: true,

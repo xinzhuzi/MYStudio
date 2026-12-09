@@ -198,7 +198,20 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
       // 1105 D3 走查 UX:装载覆盖层生命周期——起于 did-start-loading;撤于
       // did-stop-loading 后的根节点探针(ComfyUI 是 JS 应用,资源停≠界面就绪:
       // #comfy-ui/#graph-canvas 真渲染才算数),1.5s 一拍最多 30s 让步撤层。
-      node.addEventListener("did-start-loading", () => setWebviewLoading(true));
+      // 1210 P5(甲-13):遮罩只跟主文档的加载走——并入的工作台页是 webview 里的 iframe,它加载
+      // 也发 did-start-loading,此前一律置遮罩=打开/关闭工作台前后遮罩闪一下;主框架不在加载就不置。
+      node.addEventListener("did-start-loading", () => {
+        let mainFrameLoading = false;
+        try {
+          mainFrameLoading = Boolean(node.isLoadingMainFrame?.());
+        } catch {
+          // 抛错=客体还没挂上(Electron webview 的同步方法在 dom-ready 前调用必抛)。那时能来的
+          // did-start-loading 只能是主文档首载(冷启动、崩溃换 key 重挂——后者 src 没变、遮罩
+          // 不会重新武装,只能靠这里置起)→ 按主文档在加载处理,不留未捕获错。
+          mainFrameLoading = true;
+        }
+        if (mainFrameLoading) setWebviewLoading(true);
+      });
       node.addEventListener("did-stop-loading", () => {
         const startedAt = Date.now();
         const tick = async () => {

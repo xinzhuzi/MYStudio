@@ -619,6 +619,21 @@ test("E6 打开零写入:承载件不写浏览器存储;save 存盘只经宿主�
   assert.match(src, /type: WORKBENCH_MESSAGES\.OPEN_FAILED, message \}/, "open-failed 载荷={message}(拒答原文,逐字)");
 });
 
+test("E7 副题(1210 甲-9):工作台层副题只留章代号,不带项目编号;项目编号仍随地址参数交给页面", async () => {
+  await withHost(undefined, (fx) => {
+    assert.equal(fx.host.open({ projectId: "proj-01", episodeId: "chapter-001" }), true);
+    // 壳头部的副题元素就是用户看到的那一行(层栈快照 state() 不带 sub,读渲染结果)
+    const panel = fx.mask()?.children.find((child) => child.classList.contains("ov-panel"));
+    const sub = panel?.children.find((child) => child.classList.contains("ov-head"))?.querySelector(".ov-sub");
+    assert.ok(sub, "壳头部有副题元素");
+    assert.equal(sub.textContent, "chapter-001");
+    assert.equal(sub.textContent.includes("proj-01"), false, "副题不带项目编号");
+    // 副题去编号不等于页面拿不到项目:地址参数照旧
+    assert.equal(fx.iframe()?.getAttribute("src"), "/extensions/my-nodes/workbench/index.html?project=proj-01&episode=chapter-001");
+    fx.host.close();
+  });
+});
+
 // ── H 第四期 P4 导出(通道 b):壳栏入口 → 存盘管线 → workbench-export ────────
 
 /** 带假桥的承载夹具:记录导出链每一步;页面回执/轮询全注入,零网络 */

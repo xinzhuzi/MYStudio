@@ -700,7 +700,8 @@ export function createWorkbenchHost(deps) {
     const handle = shell.open({
       id: WORKBENCH_LAYER_ID,
       title: WORKBENCH_TITLE,
-      sub: [projectId, episodeId].filter(Boolean).join(" · "),
+      // 1210 P5(甲-9):副题只留章代号,不带项目编号(画布内别的浮层副题同款);项目编号仍随地址参数交给页面
+      sub: episodeId || "",
       content: iframe,
       maximized: true,
       flush: true,

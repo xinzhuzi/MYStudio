@@ -100,6 +100,9 @@ export function buildOverviewOpenScript(
 export type WebviewElement = HTMLElement & {
   insertCSS?: (css: string) => Promise<string>;
   executeJavaScript?: (code: string) => Promise<unknown>;
+  /** Electron webview 的方法,类型表不覆盖:主框架(主文档)是否在加载——子帧(iframe)加载时为假。
+   *  客体挂上之前(dom-ready 前)调用会同步抛错,调用处要自己兜。 */
+  isLoadingMainFrame?: () => boolean;
   __selectionHooked?: boolean;
   /** autoOpen 在途锁:封面转换是 async,dom-ready/did-finish-load 双事件
    * 防并发重复组装注入(完成后复开无害,页内单实例协议自会聚焦既有)。 */

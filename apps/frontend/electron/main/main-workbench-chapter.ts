@@ -236,7 +236,7 @@ async function assertWorkbenchMediaPresent(
   const more = missing.length > 20 ? `\n  …另有 ${missing.length - 20} 条` : "";
   return `本章有 ${missing.length}/${entries.length} 条素材文件不存在或为空,工作台无法打开:\n${shown}${more}\n` +
     `素材路径:${entries[0]?.path.replace(/\/[^/]+\/[^/]+$/, "/…") ?? ""}\n` +
-    `处置:在产品里重跑本章分镜渲染队列补齐 slot 输出,或改用素材齐全的章节。`;
+    `处置:在产品里重新出本章的分镜视频,或改用素材齐全的章节。`;
 }
 
 /** 打开 MediaBridgeServer 会话并为白名单登记 capability URL(路径→URL 回填)。 */
