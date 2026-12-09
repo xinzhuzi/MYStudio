@@ -1,7 +1,9 @@
 import { ensureFixedSpeakerProfiles } from "@/components/panels/studio/fixed-voice-profiles";
 import { getTtsRuntimeBridge } from "@/lib/bridge/tts-runtime";
 import { comfyImageUrlToB64 } from "@/lib/comfyui/comfy/comfy-execute";
+import { audioRefMinSeconds, padWavSilenceToSeconds } from "@/lib/comfyui/h3/h3-audio-ref-pad-silence";
 import { resolveShotAudioRefMaterial } from "@/lib/comfyui/h3/h3-shot-audio-material";
+import { logEvent } from "@/lib/diagnostics/logger";
 import { createStoryboardTtsInputFingerprint, runStoryboardTtsGeneration } from "@/lib/studio/storyboard-tts-runner";
 import { buildProjectFileUrl } from "@/lib/upscale/project-file-url";
 import { useStudioStore } from "@/stores/studio/studio-store";
@@ -125,7 +127,24 @@ export async function resolveShotAudioRefMaterialForStep(input: {
         return resolveShotTtsInputFingerprint({ shot: input.shot, projectId: input.projectId });
       }
     },
-    readSourceB64: (source) => comfyImageUrlToB64(buildProjectFileUrl(source.projectId, source.relativePath)),
+    // 1210 配音短于片长=末尾补数字静音(引擎 AudioLock 对补零的潜变量解出嗡嗡声,见
+    // h3-audio-ref-pad-silence.ts 文件头);不短或补不了=b64 原样
+    readSourceB64: async (source) => {
+      const b64 = await comfyImageUrlToB64(buildProjectFileUrl(source.projectId, source.relativePath));
+      const minSeconds = audioRefMinSeconds(input.shot);
+      const padded = padWavSilenceToSeconds(b64, minSeconds);
+      if (padded.sourceSeconds !== undefined) {
+        void logEvent({
+          level: "info", category: "ai",
+          message: "Storyboard H3 audio reference padded with silence",
+          context: {
+            projectId: input.projectId, shotId: input.shot.id,
+            sourceSeconds: padded.sourceSeconds, minSeconds,
+          },
+        });
+      }
+      return padded.b64;
+    },
     generate: async () => {
       const { profile, profilesBySpeaker, utteranceProfiles } = resolveShotVoiceProfiles({
         shot: input.shot,
