@@ -119,7 +119,7 @@ describe("Comfy writeback explicit project origin", () => {
 
   it("rejects a stale binding snapshot and preserves existing node metadata", async () => {
     const { extensions, node, fetchMock, confirm, toasts } = loadExtension();
-    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ originProjectId: "old-project", updatedAt: Date.now() - 20000, staleAfterMs: 900000 }) });
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ originProjectId: "old-project", updatedAt: Date.now() - 901000, staleAfterMs: 900000 }) });
     let bind: (() => Promise<void>) | undefined;
     class Node {
       widgets = node.widgets;
@@ -131,6 +131,23 @@ describe("Comfy writeback explicit project origin", () => {
     expect(node.widgets[1].value).toBe('{"seed":3}');
     // 快照过期=不弹确认、绑定不改,且失败须现形(经真 myToast 报可读原因),不是无声吞掉
     expect(confirm).not.toHaveBeenCalled();
-    expect(toasts).toEqual([{ message: "项目快照已过期，请打开漫影画布刷新后再绑定", kind: "error" }]);
+    expect(toasts).toEqual([{ message: "项目快照已过期,请点右上角刷新后再点分镜", kind: "error" }]);
+  });
+
+  it("accepts a binding snapshot that is 20 seconds old once the window follows the bridge value", async () => {
+    const { extensions, node, fetchMock, confirm, toasts } = loadExtension();
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ originProjectId: "fresh-project", updatedAt: Date.now() - 20000, staleAfterMs: 900000 }) });
+    let bind: (() => Promise<void>) | undefined;
+    class Node {
+      widgets = node.widgets;
+      addWidget(_kind: string, _name: string, _value: unknown, callback: () => Promise<void>) { bind = callback; return { name: "绑定当前项目" }; }
+    }
+    for (const extension of extensions) extension.beforeRegisterNodeDef?.(Node, { name: "MyGenerated" });
+    (new Node() as Node & { onNodeCreated: () => void }).onNodeCreated();
+    await bind?.();
+    // 快照 20 秒前=仍新鲜(过期窗=桥下发的 staleAfterMs,不再硬截成 15 秒):弹确认、绑定落新项目、零失败提示
+    expect(confirm).toHaveBeenCalled();
+    expect(JSON.parse(node.widgets[1].value)).toMatchObject({ seed: 3, originProjectId: "fresh-project" });
+    expect(toasts).toEqual([]);
   });
 });

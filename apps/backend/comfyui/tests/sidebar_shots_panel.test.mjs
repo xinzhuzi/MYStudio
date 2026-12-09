@@ -69,11 +69,19 @@ const FIXTURE = {
   ],
 };
 
-/** 装载真源 + 跑 renderShotsPane + 等异步链沉淀 → { sandbox, pane, barActions, rec } */
-async function renderPane({ snapshot = FIXTURE, withBarActions = true } = {}) {
+/** 画布上选中的回写节点(comfyClass 判法同 theme.js applyShotToSelection);不给=没选回写节点 */
+const WRITEBACK_NODE = { comfyClass: "MyGenerated" };
+
+/**
+ * 装载真源 + 跑 renderShotsPane + 等异步链沉淀 → { sandbox, pane, barActions, rec }
+ * selectedNode=画布当前选中的节点(缺省 null=没选回写节点);
+ * shotsOnNextFetch=第二回起取数给的那份快照(缺省 null=每回都给同一份;1210 甲-5 点行现取用)。
+ */
+async function renderPane({ snapshot = FIXTURE, withBarActions = true, selectedNode = null, shotsOnNextFetch = null } = {}) {
   const rec = {
     sections: [], buttons: [], badges: [], progress: [], groups: [],
     postJson: [], apply: [], binds: 0, fetchShots: 0, fetchJson: 0,
+    calls: [], // 取数("fetchShots")与回填("apply")的先后次序
   };
   const pane = stubElement();
   const barActions = stubElement();
@@ -95,15 +103,19 @@ async function renderPane({ snapshot = FIXTURE, withBarActions = true } = {}) {
     collapseGroup: (title, count, opts = {}) => { rec.groups.push({ title, count, tone: opts.tone, open: !!opts.open }); return stubElement("details"); },
     actionButton: ({ label, primary }) => { const el = stubElement("button"); el.__btn = { label, primary }; rec.buttons.push(el); return el; },
     fetchJson: async () => { rec.fetchJson += 1; return { currentEpisodeId: snapshot.currentEpisodeId }; },
-    fetchShots: async () => { rec.fetchShots += 1; return snapshot; },
+    fetchShots: async () => {
+      rec.fetchShots += 1;
+      rec.calls.push("fetchShots");
+      return rec.fetchShots > 1 && shotsOnNextFetch ? shotsOnNextFetch : snapshot;
+    },
     postJson: async (url, body) => { rec.postJson.push({ url, body }); return { duplicate: false }; },
     bindSelectedProject: async () => { rec.binds += 1; return { ok: true, message: "已绑定回写项目:project-a" }; },
-    applyShotToSelection: (...args) => { rec.apply.push(args); return { ok: true, message: "已回填" }; },
+    applyShotToSelection: (...args) => { rec.calls.push("apply"); rec.apply.push(args); return { ok: true, message: "已回填" }; },
     snapshotOrigin: (data) => (data && data.originProjectId) || "",
     BRIDGE_URL: "http://bridge.test",
     myScope: () => "studio",
     syncMySettingsFlags: () => {},
-    app: { registerExtension() {} },
+    app: { registerExtension() {}, canvas: { selected_node: selectedNode } },
     MY_STORE_BASE: "", cloneGraph: (g) => g,
     openWorkflowSingleInstance: async () => {}, cleanupLegacyUnsavedTabs: () => {},
     document: { createElement: (tag) => stubElement(tag) },
@@ -126,6 +138,10 @@ function walk(el, out = []) {
 }
 
 const findText = (root, needle) => walk(root).find((el) => String(el.textContent).includes(needle));
+
+/** 镜行=list 树内带 onclick 且携带徽章子的 button(refresh 键无 __kind 子,天然排除) */
+const shotRows = (pane) => walk(pane).filter((el) => el.tagName === "button" && el.onclick
+  && el.children.length === 2 && el.children[1] && el.children[1].__kind);
 
 test("章节徽章=真值(chapter-001 落位)", async () => {
   const { pane } = await renderPane();
@@ -183,14 +199,41 @@ test("视频进度真值:已出视频 1/3 进度条 + 画面 2/3 文本 + 两折
 });
 
 test("镜行回填接线:参数三件套 + 徽章三态(done/pending/idle)", async () => {
-  const { pane, rec } = await renderPane();
+  const { pane, rec } = await renderPane({ selectedNode: WRITEBACK_NODE });
   assert.deepEqual(rec.badges, ["done", "pending", "idle"]);
   // 镜行=list 树内带 onclick 且携带徽章子的 button(refresh 键无 __kind 子,天然排除)
   const rows = walk(pane).filter((el) => el.tagName === "button" && el.onclick
     && el.children.length === 2 && el.children[1] && el.children[1].__kind);
   assert.equal(rows.length, 3);
-  rows[0].onclick();
+  const fetchedAfterRender = rec.fetchShots;
+  await rows[0].onclick(); // 1210 甲-5:点行是异步的(先现取快照,再回填)
   assert.deepEqual(rec.apply, [["sb-1", "S01 · 开篇", "project-a"]]);
+  assert.equal(rec.fetchShots, fetchedAfterRender + 1, "点行时应现取一次快照");
+});
+
+test("镜行现取(甲-5):装载后快照换过项目,回填带现取那一份的项目编号", async () => {
+  const next = { ...FIXTURE, originProjectId: "project-b" };
+  const { pane, rec } = await renderPane({ selectedNode: WRITEBACK_NODE, shotsOnNextFetch: next });
+  await shotRows(pane)[0].onclick();
+  assert.deepEqual(rec.apply, [["sb-1", "S01 · 开篇", "project-b"]]);
+});
+
+test("镜行次序(甲-5):没选回写节点时点行,先报选中提示,不取数也不回填", async () => {
+  const { pane, rec } = await renderPane();
+  const fetchedAfterRender = rec.fetchShots;
+  await shotRows(pane)[0].onclick();
+  assert.equal(rec.fetchShots, fetchedAfterRender, "没选回写节点不应取数");
+  assert.deepEqual(rec.apply, []);
+  const line = findText(pane, "请先选中");
+  assert.ok(line, "状态行应报先选中回写节点");
+  assert.equal(line.textContent, "请先选中一个「漫影 成图回写」节点再点分镜");
+  assert.equal(line.style.color, "#e06c75", "选中提示置红字");
+});
+
+test("镜行次序(甲-5):选了回写节点时点行,取数在前、回填在后", async () => {
+  const { pane, rec } = await renderPane({ selectedNode: WRITEBACK_NODE });
+  await shotRows(pane)[0].onclick();
+  assert.deepEqual(rec.calls, ["fetchShots", "fetchShots", "apply"]); // 渲染取数 1 次 + 点行取数 1 次 + 回填
 });
 
 test("刷新键挂页签动作槽(不占 pane 体);点击真重拉;槽缺席回退 pane 底", async () => {

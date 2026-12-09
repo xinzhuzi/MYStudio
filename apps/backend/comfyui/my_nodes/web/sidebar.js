@@ -125,9 +125,18 @@ function renderShotsPane(pane) {
             row.onmouseleave = () => { row.style.background = "transparent"; };
             row.onpointerdown = () => { row.style.transform = "scale(0.98)"; };
             row.onpointerup = row.onpointerleave = () => { row.style.transform = ""; };
-            row.onclick = () => {
+            row.onclick = async () => {
+              // 1210 甲-5:点行时现取快照(面板只渲染一次,拿装载时那一份判新鲜度=开久必报过期);
+              // 没选回写节点先报这一句、不取数(判法同 theme.js applyShotToSelection)
+              const selected = app.canvas?.selected_node;
+              if (!selected || (selected.comfyClass !== "MyGenerated" && selected.comfyClass !== "ManyingGenerated")) {
+                status.textContent = "请先选中一个「漫影 成图回写」节点再点分镜";
+                status.style.color = "#e06c75";
+                return;
+              }
               try {
-                const result = applyShotToSelection(shot.id, shot.label || shot.id, snapshotOrigin(data));
+                const fresh = await fetchShots();
+                const result = applyShotToSelection(shot.id, shot.label || shot.id, snapshotOrigin(fresh));
                 status.textContent = result.message;
                 status.style.color = result.ok ? "" : "#e06c75";
               } catch (error) { status.textContent = error.message || String(error); }

@@ -124,8 +124,8 @@ function bindWritebackProject(node, originProjectId) {
 function snapshotOrigin(data) {
   const origin = data?.originProjectId;
   if (typeof origin !== "string" || !origin.trim() || !Number.isFinite(data.updatedAt)
-      || Date.now() - data.updatedAt > Math.min(data.staleAfterMs || 15000, 15000)) {
-    throw new Error("项目快照已过期，请打开漫影画布刷新后再绑定");
+      || Date.now() - data.updatedAt > (data.staleAfterMs || 900000)) {
+    throw new Error("项目快照已过期,请点右上角刷新后再点分镜");
   }
   return origin;
 }
