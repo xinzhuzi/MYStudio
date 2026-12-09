@@ -306,5 +306,30 @@ describe("ShotProductionOverview(单镜生产总览)", () => {
       );
       expect((document.querySelector("[data-shot-h3-regen]") as HTMLButtonElement).title).toContain("出视频前扩写提示词:开");
     });
+
+    it("悬停说明里的用时是三采两段配方在真实镜头上量到的数,不再是旧单段线的「18-21 分钟」", () => {
+      const title = renderImageShot().title;
+      expect(title).toContain("扩写关约 7~11 分钟");
+      expect(title).toContain("扩写开约 11~16 分钟");
+      expect(title).not.toContain("18-21");
+    });
+
+    it("超过 15 秒的镜头:悬停说明写明按缺省走分段线、分段线不扩写,不再报扩写开关的开与关和两段的用时", () => {
+      useStoryboardH3VideoHostStore.getState().setPromptExtend(true);
+      render(
+        <ShotProductionOverview
+          projectId="project-a"
+          storyboards={[shot({ id: "shot-long", index: 2, mediaRef: { kind: "image", path: "p2" }, durationTarget: 20 })]}
+          jobs={[]}
+          currentShotSlots={[]}
+        />,
+      );
+      const title = (document.querySelector("[data-shot-h3-regen]") as HTMLButtonElement).title;
+      expect(title).toContain("超过 15 秒");
+      expect(title).toContain("分段线");
+      expect(title).toContain("不扩写");
+      expect(title).not.toContain("出视频前扩写提示词:开");
+      expect(title).not.toContain("扩写关约 7~11 分钟");
+    });
   });
 });

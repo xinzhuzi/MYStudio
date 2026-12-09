@@ -329,9 +329,9 @@ export async function runStoryboardH3ShotVideoStep(input: {
   audioRefDrive?: boolean;
   /** 物料来源标注回调(批量报告列:复用/新生成/回退;批量循环收集收尾汇总) */
   onAudioMaterialNote?: (shotId: string, note: string) => void;
-  /** 提示词扩写(1207 Gemma4 PE;缺省 false=现行为零变):三采族段A 先把提示词扩写成
-   *  H3 官方格式再出片,段A 超时同步加宽;非三采配方忽略。扩写器会把旁白写进提示词、
-   *  描述用英文,与产线「旁白走外部配音」口径相反——开不开归用户定。 */
+  /** 提示词扩写(1207 Gemma4 PE;不传=关,App 两个入口自 1209 起缺省传开):三采族段A 先把提示词扩写成
+   *  H3 官方格式再出片(描述改成英文、台词原样),段A 超时同步加宽;非三采配方忽略(分段线没有扩写段)。
+   *  App 给的提示词里只有张嘴台词行、没有旁白(旁白走外部配音),扩写器写不进去(1209 核对)。 */
   promptExtend?: boolean;
 }): Promise<void> {
   const shot = input.shot;

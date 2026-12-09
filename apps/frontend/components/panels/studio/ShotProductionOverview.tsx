@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronDown, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
-import { runStoryboardH3ShotVideo } from "./image-workflow/use-storyboard-h3-video-batch";
+import { autoRecipeForStoryboards, runStoryboardH3ShotVideo } from "./image-workflow/use-storyboard-h3-video-batch";
 import { Button } from "@/components/ui/button";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
 import { LocalImage } from "@/components/ui/local-image";
@@ -68,12 +68,18 @@ export function ShotProductionOverview({
   // 1209 AC66:出视频前扩写提示词——与批量出片听同一个开关(画布「单镜视频生产」节点「更多」
   // 菜单里那一项的宿主值);配方缺省也与批量同一条时长路由(runStoryboardH3ShotVideo)
   const h3PromptExtend = useStoryboardH3VideoHostStore((store) => store.promptExtend);
-  // 悬停说明写明扩写开关此刻是开还是关、开关在哪(开关不在这一页,在画布的节点菜单里)
-  const h3ExtendNote = `出视频前扩写提示词:${h3PromptExtend ? "开(比关每镜多等约三到五分钟)" : "关"};开关在画布「单镜视频生产」节点的「更多」菜单里`;
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [sfxOpen, setSfxOpen] = useState(false);
   const stripRef = useRef<HTMLDivElement>(null);
   const selected = ordered.find((item) => item.id === selectedId) ?? ordered[0];
+  // 悬停说明写明扩写开关此刻是开还是关、开关在哪(开关不在这一页,在画布的节点菜单里)。
+  // 超过 15 秒的镜头按缺省走分段线,那条线没有扩写段——说明里照实讲,不报开关的开与关(1209 核对)
+  const h3Multiseg = selected ? autoRecipeForStoryboards([selected]) === "my-h3-multiseg" : false;
+  const h3ExtendNote = h3Multiseg
+    ? "本镜超过 15 秒,按缺省走分段线,分段线不扩写提示词"
+    : `出视频前扩写提示词:${h3PromptExtend ? "开(比关每镜多等约三到五分钟)" : "关"};开关在画布「单镜视频生产」节点的「更多」菜单里`;
+  // 用时取 1209 真实镜头实测(片长 9~14 秒,关键帧 2048×1152,两段合计);原「约 18-21 分钟」是旧单段线的数
+  const h3DurationNote = h3Multiseg ? "超过 15 秒走分段线" : "扩写关约 7~11 分钟、扩写开约 11~16 分钟";
 
   // 换镜即收起:试听卡跟着镜头走,新镜默认只看条数(用户裁定 08-27 二轮)。
   useEffect(() => {
@@ -215,7 +221,7 @@ export function ShotProductionOverview({
               || !((selected.mediaRef?.kind === "image" || selected.mediaRef?.kind === "video") && selected.mediaRef.path)}
             title={
               selected.mediaRef?.kind === "image"
-                ? `MiniMax H3 重生成本镜真视频(960P 约 18-21 分钟;产物先落待审候选,人审通过才替换在役)。${h3ExtendNote}`
+                ? `MiniMax H3 重生成本镜真视频(960P;${h3DurationNote};产物先落待审候选,人审通过才替换在役)。${h3ExtendNote}`
                 : selected.mediaRef?.kind === "video"
                   ? `重掷将生成新待审候选;在役片保持不动,人审通过后才替换(首帧按定稿图重锚)。${h3ExtendNote}`
                   : "本镜缺少首帧画面,先在分镜面板生成帧图"
