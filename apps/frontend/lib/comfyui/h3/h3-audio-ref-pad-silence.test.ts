@@ -58,6 +58,20 @@ function expectOriginalKept(bytes: Buffer, original: Buffer): void {
 /** 750 帧 / 24000Hz = 0.03125 秒 */
 const SHORT_WAV = buildWav({ frames: 750 });
 const SHORT_BYTES = Buffer.from(SHORT_WAV, "base64");
+/** 波形数据与 SHORT_WAV 相同、fmt 换成 40 字节扩展头的 WAV;子格式 GUID 是 WAV_FORMAT_PCM
+ *  (00000001-0000-0010-8000-00aa00389b71),只把格式码换成传入的值。 */
+function extensibleWav(format: number): Buffer {
+  const guid = Buffer.from("0000000000001000800000aa00389b71", "hex");
+  guid.writeUInt16LE(format, 0);
+  const fmt = Buffer.concat([SHORT_BYTES.subarray(20, 36), Buffer.from([22, 0, 16, 0]), Buffer.alloc(4), guid]);
+  fmt.writeUInt16LE(0xfffe, 0);
+  const head = Buffer.alloc(12);
+  head.write("RIFF", 0);
+  head.write("WAVE", 8);
+  const source = Buffer.concat([head, chunk("fmt ", fmt), SHORT_BYTES.subarray(36)]);
+  source.writeUInt32LE(source.length - 8, 4);
+  return source;
+}
 
 describe("padWavSilenceToSeconds(带配音出片补静音)", () => {
   it("短于要求秒数=末尾补零采样补到要求秒数,原有字节只改两处长度字段", () => {
@@ -116,17 +130,7 @@ describe("padWavSilenceToSeconds(带配音出片补静音)", () => {
   });
 
   it("扩展头(0xFFFE)里写明是 PCM=照补", () => {
-    const extensible = Buffer.alloc(40);
-    SHORT_BYTES.copy(extensible, 0, 20, 36);
-    extensible.writeUInt16LE(0xfffe, 0);
-    extensible.writeUInt16LE(22, 16);
-    // 子格式 GUID 头两个字节=真实格式码
-    extensible.writeUInt16LE(1, 24);
-    const head = Buffer.alloc(12);
-    head.write("RIFF", 0);
-    head.write("WAVE", 8);
-    const source = Buffer.concat([head, chunk("fmt ", extensible), SHORT_BYTES.subarray(36)]);
-    source.writeUInt32LE(source.length - 8, 4);
+    const source = extensibleWav(1);
     const bytes = Buffer.from(padWavSilenceToSeconds(source.toString("base64"), 0.5).b64, "base64");
     expect(bytes.length - source.length).toBe((0.5 - 0.03125) * 24000 * 2);
   });
@@ -144,11 +148,42 @@ describe("padWavSilenceToSeconds(带配音出片补静音)", () => {
     expect(bytes.readUInt32LE(40)).toBe(1500 + padBytes);
   });
 
-  it("长度字段大于实际数据(文件被截短)=按实际数据算,补完的长度字段与实际对得上", () => {
-    const truncated = Buffer.from(buildWav({ frames: 2400 }), "base64").subarray(0, 44 + 1500);
-    const bytes = Buffer.from(padWavSilenceToSeconds(truncated.toString("base64"), 1).b64, "base64");
-    expect(bytes.readUInt32LE(40)).toBe(1500 + (1 - 0.03125) * 24000 * 2);
+  it.each([
+    { label: "补完变偶数字节:原来那个对齐字节不再跟着,后面的块紧跟在后", frames: 751, minSeconds: 1, padBytes: 23249, align: 0, hadAlign: 1 },
+    { label: "补完变奇数字节:数据后面补 1 个对齐字节,再接后面的块", frames: 750, minSeconds: 753 / 24000, padBytes: 3, align: 1, hadAlign: 0 },
+  ])("8 位单声道,data 是奇偶不一的字节数,后面还有别的块($label)", ({ frames, minSeconds, padBytes, align, hadAlign }) => {
+    const source = buildWav({ bits: 8, frames, trailingChunk: true });
+    const original = Buffer.from(source, "base64");
+    const bytes = Buffer.from(padWavSilenceToSeconds(source, minSeconds).b64, "base64");
+    const dataEnd = 44 + frames;
+    const tailAt = dataEnd + padBytes + align;
+    expect(bytes.readUInt32LE(40)).toBe(frames + padBytes);
+    expect(bytes.subarray(dataEnd, dataEnd + padBytes).every((byte) => byte === 0x80)).toBe(true);
+    // 对齐字节是 0,不算进数据
+    expect(bytes.subarray(dataEnd + padBytes, tailAt).every((byte) => byte === 0)).toBe(true);
+    // 原文件 data 后面那个对齐字节(若有)已并入新的块表,块本身逐字节相同
+    expect(bytes.subarray(tailAt).equals(original.subarray(dataEnd + hadAlign))).toBe(true);
+    expect(bytes.subarray(tailAt, tailAt + 4).toString("latin1")).toBe("LIST");
     expect(bytes.readUInt32LE(4)).toBe(bytes.length - 8);
+  });
+
+  it("长度字段大于实际数据(文件被截短)、data 为空、声道数为 0 的三份坏文件=原样返回", () => {
+    const truncated = Buffer.from(buildWav({ frames: 2400 }), "base64").subarray(0, 44 + 1500).toString("base64");
+    expect(padWavSilenceToSeconds(truncated, 1)).toEqual({ b64: truncated });
+    const empty = buildWav({ frames: 0 });
+    expect(padWavSilenceToSeconds(empty, 1)).toEqual({ b64: empty });
+    const noChannels = Buffer.from(SHORT_WAV, "base64");
+    noChannels.writeUInt16LE(0, 22);
+    noChannels.writeUInt16LE(0, 32);
+    expect(padWavSilenceToSeconds(noChannels.toString("base64"), 1)).toEqual({ b64: noChannels.toString("base64") });
+  });
+
+  it("32 位 PCM=也按整帧补零", () => {
+    const source = buildWav({ bits: 32, frames: 750 });
+    const original = Buffer.from(source, "base64");
+    const bytes = Buffer.from(padWavSilenceToSeconds(source, 0.5).b64, "base64");
+    expect(bytes.length - original.length).toBe((0.5 - 0.03125) * 24000 * 4);
+    expect(allZero(bytes.subarray(original.length))).toBe(true);
   });
 
   it("带换行的 base64(老式 76 列折行)=照样认得,原数据逐字节保留", () => {
@@ -165,19 +200,8 @@ describe("padWavSilenceToSeconds(带配音出片补静音)", () => {
     ["只有文件头 12 字节", Buffer.from("RIFF\x04\x00\x00\x00WAVE", "latin1").toString("base64")],
     ["有 fmt 没有 data", Buffer.concat([SHORT_BYTES.subarray(0, 36)]).toString("base64")],
     ["压缩格式(a-law)", buildWav({ format: 6, frames: 750 })],
-    ["扩展头里是别的格式", (() => {
-      const extensible = Buffer.alloc(40);
-      SHORT_BYTES.copy(extensible, 0, 20, 36);
-      extensible.writeUInt16LE(0xfffe, 0);
-      extensible.writeUInt16LE(22, 16);
-      extensible.writeUInt16LE(6, 24);
-      const head = Buffer.alloc(12);
-      head.write("RIFF", 0);
-      head.write("WAVE", 8);
-      const source = Buffer.concat([head, chunk("fmt ", extensible), SHORT_BYTES.subarray(36)]);
-      source.writeUInt32LE(source.length - 8, 4);
-      return source.toString("base64");
-    })()],
+    ["扩展头里是别的格式", extensibleWav(6).toString("base64")],
+    ["data 长度写成未知(流式文件的 0xFFFFFFFF)", (() => { const wav = Buffer.from(SHORT_WAV, "base64"); wav.writeUInt32LE(0xffffffff, 40); return wav.toString("base64"); })()],
     ["帧字节数与声道位深对不上", (() => { const wav = Buffer.from(SHORT_WAV, "base64"); wav.writeUInt16LE(65535, 32); return wav.toString("base64"); })()],
     ["位深不是整字节", (() => { const wav = Buffer.from(SHORT_WAV, "base64"); wav.writeUInt16LE(12, 34); return wav.toString("base64"); })()],
     ["采样率为 0", (() => { const wav = Buffer.from(SHORT_WAV, "base64"); wav.writeUInt32LE(0, 24); return wav.toString("base64"); })()],

@@ -129,4 +129,18 @@ describe("resolveShotAudioRefMaterialForStep 的补静音接线", () => {
     expect(result.audioRef).toEqual({ name: "h3-ref-sb-1.wav", b64: longVoice });
     expect(logEventMock).not.toHaveBeenCalled();
   });
+
+  it("配音文件头是坏的(补不了)=原样交出、不写日志,这一镜照常带配音参考", async () => {
+    // 独立评审必改 1 的那一类:声道数写成 0。补静音那段不许因此抛异常把配音参考丢掉
+    const broken = Buffer.from(voiceWav(4), "base64");
+    broken.writeUInt16LE(0, 22);
+    broken.writeUInt16LE(0, 32);
+    const brokenVoice = broken.toString("base64");
+    readB64Mock.mockResolvedValue(brokenVoice);
+    const result = await resolveShotAudioRefMaterialForStep({ shot: shot(12), projectId: PROJECT_ID });
+
+    expect(result.audioRef).toEqual({ name: "h3-ref-sb-1.wav", b64: brokenVoice });
+    expect(result.sourceNote).toContain("复用既有配音");
+    expect(logEventMock).not.toHaveBeenCalled();
+  });
 });

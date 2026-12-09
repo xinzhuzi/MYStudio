@@ -80,13 +80,15 @@ function parseWavLayout(bytes: Uint8Array): WavLayout | null {
       blockAlign = readU16(bytes, bodyStart + 12);
       bitsPerSample = readU16(bytes, bodyStart + 14);
     } else if (tag === "data") {
-      data = { dataBodyBytes: bodyEnd - bodyStart, dataEnd: bodyEnd, dataSizeOffset: offset + 4 };
+      // 长度字段与实际数据对不上(文件被截短、流式文件写 0xFFFFFFFF)或没有数据=头不可信
+      if (size === 0 || bodyStart + size > bytes.length) return null;
+      data = { dataBodyBytes: size, dataEnd: bodyStart + size, dataSizeOffset: offset + 4 };
     }
     offset = bodyEnd + (size % 2);
   }
   const isFloat = format === WAVE_FORMAT_IEEE_FLOAT;
   if (!data || (!isFloat && format !== WAVE_FORMAT_PCM)) return null;
-  if (bitsPerSample % 8 !== 0 || bitsPerSample === 0 || blockAlign !== (channels * bitsPerSample) / 8) return null;
+  if (channels <= 0 || bitsPerSample % 8 !== 0 || bitsPerSample === 0 || blockAlign !== (channels * bitsPerSample) / 8) return null;
   // 8 位 PCM 是无符号的,零采样写 0x80
   return { ...data, fillByte: !isFloat && bitsPerSample === 8 ? 0x80 : 0, sampleRate, blockAlign };
 }
@@ -108,29 +110,32 @@ function encodeBase64(bytes: Uint8Array): string {
 }
 
 /** 参考音频(b64 的 WAV)短于 minSeconds 秒就在末尾补数字静音,补到 minSeconds;
- *  不短、不是 WAV、头读不出都原样返回。 */
+ *  不短、不是 WAV、头读不出或不可信都原样返回,任何情况下不抛异常。 */
 export function padWavSilenceToSeconds(b64: string, minSeconds: number): WavSilencePadResult {
   const unchanged: WavSilencePadResult = { b64 };
   if (!b64 || !Number.isFinite(minSeconds) || minSeconds <= 0) return unchanged;
-  let bytes: Uint8Array;
   try {
-    bytes = decodeBase64(b64);
+    const bytes = decodeBase64(b64);
+    const layout = parseWavLayout(bytes);
+    if (!layout || layout.sampleRate <= 0) return unchanged;
+    const sourceSeconds = layout.dataBodyBytes / layout.blockAlign / layout.sampleRate;
+    // 减一个极小量:十进制小数折成二进制会多出一丁点,不让它多补一帧
+    const padFrames = Math.ceil((minSeconds - sourceSeconds) * layout.sampleRate - 1e-6);
+    const padBytes = padFrames * layout.blockAlign;
+    if (!Number.isFinite(padBytes) || padBytes <= 0 || padBytes > MAX_PAD_BYTES) return unchanged;
+    // 块表要求奇数长度的块后面跟 1 个对齐字节:原 data 的那个不再跟着走,补完是奇数就补一个新的
+    const align = (layout.dataBodyBytes + padBytes) % 2;
+    const tailStart = Math.min(bytes.length, layout.dataEnd + (layout.dataBodyBytes % 2));
+    const out = new Uint8Array(layout.dataEnd + padBytes + align + (bytes.length - tailStart));
+    out.set(bytes.subarray(0, layout.dataEnd));
+    out.fill(layout.fillByte, layout.dataEnd, layout.dataEnd + padBytes);
+    // data 之后还有别的块(如 LIST)连同其后内容整体挪到补完的数据后面
+    out.set(bytes.subarray(tailStart), layout.dataEnd + padBytes + align);
+    writeU32(out, 4, out.length - 8);
+    writeU32(out, layout.dataSizeOffset, layout.dataBodyBytes + padBytes);
+    return { b64: encodeBase64(out), sourceSeconds };
   } catch {
+    // 补不了就是改动前的行为:原样交给引擎
     return unchanged;
   }
-  const layout = parseWavLayout(bytes);
-  if (!layout || layout.sampleRate <= 0) return unchanged;
-  const sourceSeconds = layout.dataBodyBytes / layout.blockAlign / layout.sampleRate;
-  // 减一个极小量:十进制小数折成二进制会多出一丁点,不让它多补一帧
-  const padFrames = Math.ceil((minSeconds - sourceSeconds) * layout.sampleRate - 1e-6);
-  const padBytes = padFrames * layout.blockAlign;
-  if (padBytes <= 0 || padBytes > MAX_PAD_BYTES) return unchanged;
-  const out = new Uint8Array(bytes.length + padBytes);
-  out.set(bytes.subarray(0, layout.dataEnd));
-  // data 之后还有别的块(如 LIST)就整体挪到补完静音的数据后面
-  out.set(bytes.subarray(layout.dataEnd), layout.dataEnd + padBytes);
-  out.fill(layout.fillByte, layout.dataEnd, layout.dataEnd + padBytes);
-  writeU32(out, 4, out.length - 8);
-  writeU32(out, layout.dataSizeOffset, layout.dataBodyBytes + padBytes);
-  return { b64: encodeBase64(out), sourceSeconds };
 }
