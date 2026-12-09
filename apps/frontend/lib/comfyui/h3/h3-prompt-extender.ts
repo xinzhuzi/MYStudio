@@ -38,10 +38,26 @@ export function peUsedOriginalPrompt(
   return texts?.some((item) => item.nodeId === PE_STATUS_NODE_ID && item.text?.trim() === "True") ?? false;
 }
 
-/** 空稿回退的提示文案:单镜重生成不带镜序;批量出片批末提示一次,列出回退的镜序。 */
-export function peFallbackToastMessage(shotIndexes: ReadonlyArray<number> = []): string {
-  const listed = shotIndexes.map((index) => String(index).padStart(2, "0")).join(" S");
-  return listed ? `扩写稿是空的,已自动改用原提示词出片:S${listed}` : "扩写稿是空的,已自动改用原提示词出片";
+/** 退回原提示词的原因(1209):空稿(扩写器写崩成空稿)/ 对不上(分段线的整镜扩写稿切不出与分段计划对应的各段)。 */
+export type PeFallbackCause = "empty" | "mismatch";
+
+const PE_FALLBACK_LABEL: Record<PeFallbackCause, string> = { empty: "扩写稿是空的", mismatch: "扩写稿与分段计划对不上" };
+
+/** 镜序列表文案(两位镜序,空格分隔;空清单=空串)。 */
+export function peShotList(shotIndexes: ReadonlyArray<number> = []): string {
+  return shotIndexes.map((index) => String(index).padStart(2, "0")).join(" S");
+}
+
+/** 退回原提示词的提示文案:单镜重生成不带镜序;批量出片批末提示一次,列出回退的镜序。 */
+export function peFallbackToastMessage(shotIndexes: ReadonlyArray<number> = [], cause: PeFallbackCause = "empty"): string {
+  const listed = peShotList(shotIndexes);
+  return `${PE_FALLBACK_LABEL[cause]},已自动改用原提示词出片${listed ? `:S${listed}` : ""}`;
+}
+
+/** 发车前查到引擎上没有扩写器权重、已按扩写关出片的提示文案(镜序口径同上)。 */
+export function peWeightMissingToastMessage(shotIndexes: ReadonlyArray<number>, weight: string): string {
+  const listed = peShotList(shotIndexes);
+  return `引擎里没有扩写器权重 ${weight},已按扩写关出片${listed ? `:S${listed}` : ""}`;
 }
 
 /** 扩写器最多看的图数(官方引用块上限)。 */

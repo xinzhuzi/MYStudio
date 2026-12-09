@@ -73,12 +73,13 @@ export function ShotProductionOverview({
   const stripRef = useRef<HTMLDivElement>(null);
   const selected = ordered.find((item) => item.id === selectedId) ?? ordered[0];
   // 悬停说明写明扩写开关此刻是开还是关、开关在哪(开关不在这一页,在画布的节点菜单里)。
-  // 超过 15 秒的镜头按缺省走分段线,那条线没有扩写段——说明里照实讲,不报开关的开与关(1209 核对)
+  // 超过 15 秒的镜头按缺省走分段线;分段线也扩写(1209):出片前整镜扩写一次,再按分段计划拼回标签行。
   const h3Multiseg = selected ? autoRecipeForStoryboards([selected]) === "my-h3-multiseg" : false;
-  const h3ExtendNote = h3Multiseg
-    ? "本镜超过 15 秒,按缺省走分段线,分段线不扩写提示词"
-    : `出视频前扩写提示词:${h3PromptExtend ? "开(比关每镜多等约三到五分钟)" : "关"};开关在画布「单镜视频生产」节点的「更多」菜单里`;
-  // 用时取 1209 真实镜头实测(片长 9~14 秒,关键帧 2048×1152,两段合计);原「约 18-21 分钟」是旧单段线的数
+  const h3ExtendNote = `出视频前扩写提示词:${
+    h3PromptExtend ? (h3Multiseg ? "开(分段线出片前整镜扩写一次,比关多等约 3~8 分钟)" : "开(比关每镜多等约三到五分钟)") : "关"
+  };开关在画布「单镜视频生产」节点的「更多」菜单里`;
+  // 用时:三采两段取 1209 真实镜头实测(片长 9~14 秒,关键帧 2048×1152,两段合计);原「约 18-21 分钟」是旧单段线的数。
+  // 分段线自身的出片用时没有实测数,只报它走哪条线
   const h3DurationNote = h3Multiseg ? "超过 15 秒走分段线" : "扩写关约 7~11 分钟、扩写开约 10~16 分钟";
 
   // 换镜即收起:试听卡跟着镜头走,新镜默认只看条数(用户裁定 08-27 二轮)。

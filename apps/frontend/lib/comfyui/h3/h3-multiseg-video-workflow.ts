@@ -2,7 +2,7 @@
 // h3-shot-video-workflow.ts 再导出 buildShotH3MultisegApiWorkflow,调用方导入路径不变。
 import multisegTemplateJson from "./templates/h3-multiseg-template.json";
 import multisegApiTemplateJson from "./templates/h3-multiseg-template.api.json";
-import { buildShotH3MultisegPrompt } from "./h3-shot-prompt";
+import { buildShotH3MultisegPrompt, withMultisegSegmentTexts, type H3MultisegPromptResult } from "./h3-shot-prompt";
 import { resolveShotH3DescEn } from "./h3-desc-en";
 import type { ShotH3ApiWorkflowInput, ShotH3ApiWorkflowResult } from "./h3-shot-video-workflow";
 import {
@@ -19,7 +19,7 @@ import {
 
 /** multiseg 档位映射(§14.1.4 M5):960×544=模板原厂值,禁擅改比例;不与 i2v-31 的
  *  1344×768 共用——turbo LoRA 名义 768p,960×544 失配属画质问题非正确性问题,实弹判读后候令对齐。 */
-const MULTISEG_RESOLUTION_TIERS: Record<"960p", readonly [number, number]> = { "960p": [960, 544] };
+export const MULTISEG_RESOLUTION_TIERS: Record<"960p", readonly [number, number]> = { "960p": [960, 544] };
 /** multiseg 记账界面图完整性锚(App 专用四针;1123 D17 起界面图=画布件全图+App 专用三节点,
  *  生成器 build/scripts/multiseg_ui_template_build.py;1027 的 --preset multiseg 已废)。 */
 const MULTISEG_REQUIRED_NODES: Array<[number, string]> = [
@@ -41,13 +41,24 @@ const MULTISEG_UI_MIRROR: ReadonlyArray<readonly [string, string, number]> = [
   ["1065", "value", 0],           // 修脸四采总开关
 ];
 
+/** multiseg API 档输入:分段提示词可以换一份段正文(分段线扩写,1209)。 */
+export interface ShotH3MultisegApiWorkflowInput extends ShotH3ApiWorkflowInput {
+  /** 各段「[Shot 1] …」正文,与分段计划等长;缺省 = App 自己组装的原文。传了就只换段内容——标签行、秒数、声景不变。 */
+  segmentTexts?: readonly string[];
+}
+
+/** multiseg API 档组装结果:多带一份分段计划(最终用的各段正文、秒文本、声景),分段线扩写按它把扩写稿拼回去。 */
+export interface ShotH3MultisegApiWorkflowResult extends ShotH3ApiWorkflowResult {
+  multisegPrompt: H3MultisegPromptResult;
+}
+
 /** multiseg API 档组装器(§14.1.4):克隆同源 UI 模板(h3-multiseg-template.json,1123 D17 起
  *  =画布件全图+App 专用三节点)→注入(long_prompt/宽高 960×544/首帧名/MyShot 四字段+properties 三键/
  *  激活 9+103)→读值直填 apiGraph,再把 apiGraph 的填参位回写界面图(MULTISEG_UI_MIRROR;
  *  照 buildShotH3ApiWorkflow「一份组装产两形态」范式,两形态逐字一致)。
  *  提示词=buildShotH3MultisegPrompt(分段大文本)+文案逐字自检门(同门同文案);
  *  无 seconds 锚——时长在分段文本标签行内(§4.1 修订:multiseg 适配后有 firstFrame 潜空间锚)。 */
-export function buildShotH3MultisegApiWorkflow(input: ShotH3ApiWorkflowInput): ShotH3ApiWorkflowResult {
+export function buildShotH3MultisegApiWorkflow(input: ShotH3MultisegApiWorkflowInput): ShotH3MultisegApiWorkflowResult {
   const tier = input.resolutionTier ?? "960p";
   if (tier !== "960p") {
     throw new Error("my-h3-multiseg 暂只支持 960p 档(960×544 模板原厂比例;480p 属画质对齐议题候令,非档位裁剪)");
@@ -64,7 +75,7 @@ export function buildShotH3MultisegApiWorkflow(input: ShotH3ApiWorkflowInput): S
   // 12-01 R5:英译物料有效→分段提示词描述段取英文(与 i2v/ref 真身同款;
   // MyShot 标签仍中文 description)
   const en = resolveShotH3DescEn(shot);
-  const prompt = buildShotH3MultisegPrompt({
+  const planned = buildShotH3MultisegPrompt({
     videoDesc: en?.videoDesc ?? description,
     durationTarget: durationSec,
     lines: shot.lines,
@@ -74,6 +85,8 @@ export function buildShotH3MultisegApiWorkflow(input: ShotH3ApiWorkflowInput): S
     voiceMood: input.voiceMood,
     fps: 24, // 模板 100.fps 出厂值,组装恒与模板一致
   });
+  // 分段线扩写(1209):调用方给了各段扩写后的正文就换上(标签行、秒数、声景仍由上一行算出来的计划定)
+  const prompt = input.segmentTexts ? withMultisegSegmentTexts(planned, input.segmentTexts) : planned;
   assertPlannedTextVerbatimGate(shot, policy, prompt.longPrompt);
   const label = shotLabel(shot.index);
   const imageName = input.imageName ?? `my-shot-h3-${safeImageId(shot.id)}.jpg`;
@@ -150,5 +163,6 @@ export function buildShotH3MultisegApiWorkflow(input: ShotH3ApiWorkflowInput): S
       frames: prompt.segments.reduce((sum, segment) => sum + segment.frames, 0),
       policy,
     },
+    multisegPrompt: prompt,
   };
 }

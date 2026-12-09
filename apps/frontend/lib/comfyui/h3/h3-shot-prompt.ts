@@ -322,8 +322,16 @@ export const MULTISEG_DURATION_HARD_CAP_S = 40;
 const MULTISEG_NONFIRST_NEW_FRAMES_CAP = 340;
 /** 总帧硬顶(40s×24fps;与 MULTISEG_DURATION_HARD_CAP_S 联动)。 */
 const MULTISEG_TOTAL_FRAMES_CAP = 960;
-/** 非首段锚定语(§14.1.3:固定开头短语,禁自造时间轴)。 */
-const MULTISEG_CONTINUATION_PREFIX = "承接上段结尾画面与人物状态";
+/** 非首段锚定语(§14.1.3:固定开头短语,禁自造时间轴)。分段线扩写拼回段内容时也用它(1209)。 */
+export const MULTISEG_CONTINUATION_PREFIX = "承接上段结尾画面与人物状态";
+
+/** 分段提示词的拼装(插件 h3_utils _split_by_tag 契约):每段 = 标签行独占一行 + 段内容,段间空一行,末块声景。 */
+function renderMultisegLongPrompt(segments: readonly H3MultisegSegment[], soundscape: string): string {
+  return [
+    ...segments.map((segment) => `段${segment.index}:${segment.secondsText}秒\n${segment.text}`),
+    `overall_soundscape: ${soundscape}`,
+  ].join("\n\n");
+}
 
 /** 分段算法(帧优先+17k+5 对齐,§14.1.3):总帧 T=clamp(round(秒×fps),22,960);
  *  段数 N=max(1,ceil((T−5)/340));首段新增=17k+5、非首段新增=17 整倍,总差由末段吸收
@@ -424,9 +432,16 @@ export function buildShotH3MultisegPrompt(input: H3MultisegPromptInput): H3Multi
     return { index: i + 1, frames: segmentFrames, secondsText, text };
   });
 
-  const longPrompt = [
-    ...segments.map((segment) => `段${segment.index}:${segment.secondsText}秒\n${segment.text}`),
-    `overall_soundscape: ${soundscape}`,
-  ].join("\n\n");
-  return { longPrompt, segments, totalSeconds, soundscape };
+  return { longPrompt: renderMultisegLongPrompt(segments, soundscape), segments, totalSeconds, soundscape };
+}
+
+/** 把各段换成另一份段内容(分段线扩写用,1209):分段计划、秒数、声景都不变,只换每段的「[Shot 1] …」正文,
+ *  再按同一契约拼回——标签行永远是这里拼的;换上的段正文里不能再带标签行(否则插件会多切出一段),
+ *  这一条由切稿那边的守卫把着,见 h3-multiseg-prompt-extender.ts。 */
+export function withMultisegSegmentTexts(plan: H3MultisegPromptResult, texts: readonly string[]): H3MultisegPromptResult {
+  if (texts.length !== plan.segments.length) {
+    throw new Error(`分段提示词:段正文 ${texts.length} 份与分段计划 ${plan.segments.length} 段对不上`);
+  }
+  const segments = plan.segments.map((segment, i) => ({ ...segment, text: texts[i]! }));
+  return { ...plan, segments, longPrompt: renderMultisegLongPrompt(segments, plan.soundscape) };
 }

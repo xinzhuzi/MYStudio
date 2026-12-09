@@ -314,7 +314,7 @@ describe("ShotProductionOverview(单镜生产总览)", () => {
       expect(title).not.toContain("18-21");
     });
 
-    it("超过 15 秒的镜头:悬停说明写明按缺省走分段线、分段线不扩写,不再报扩写开关的开与关和两段的用时", () => {
+    it("超过 15 秒的镜头:悬停说明写明按缺省走分段线、分段线也扩写(出片前整镜扩写一次),不报三采两段的用时", () => {
       useStoryboardH3VideoHostStore.getState().setPromptExtend(true);
       render(
         <ShotProductionOverview
@@ -327,9 +327,26 @@ describe("ShotProductionOverview(单镜生产总览)", () => {
       const title = (document.querySelector("[data-shot-h3-regen]") as HTMLButtonElement).title;
       expect(title).toContain("超过 15 秒");
       expect(title).toContain("分段线");
-      expect(title).toContain("不扩写");
-      expect(title).not.toContain("出视频前扩写提示词:开");
+      expect(title).toContain("出视频前扩写提示词:开(分段线出片前整镜扩写一次");
+      expect(title).not.toContain("不扩写");
+      expect(title).not.toContain("多等约三到五分钟"); // 那是三采两段的数
       expect(title).not.toContain("扩写关约 7~11 分钟");
+    });
+
+    it("超过 15 秒的镜头·扩写关:悬停说明写明按缺省走分段线、扩写关,不带整镜扩写的用时", () => {
+      useStoryboardH3VideoHostStore.getState().setPromptExtend(false);
+      render(
+        <ShotProductionOverview
+          projectId="project-a"
+          storyboards={[shot({ id: "shot-long", index: 2, mediaRef: { kind: "image", path: "p2" }, durationTarget: 20 })]}
+          jobs={[]}
+          currentShotSlots={[]}
+        />,
+      );
+      const title = (document.querySelector("[data-shot-h3-regen]") as HTMLButtonElement).title;
+      expect(title).toContain("超过 15 秒");
+      expect(title).toContain("出视频前扩写提示词:关");
+      expect(title).not.toContain("整镜扩写");
     });
   });
 });

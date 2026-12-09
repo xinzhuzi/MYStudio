@@ -82,6 +82,10 @@ export default [
       '!frontend/components/panels/studio/image-workflow/use-storyboard-h3-video-batch.test.tsx',
       '!frontend/lib/comfyui/h3/h3-shot-video-workflow.test.ts',
       '!frontend/lib/comfyui/h3/h3-prompt-fallback-note.test.ts',
+      // 12-09 发车前扩写两道(循例追加):权重预检、分段线扩写两个测试同款「显式传入被忽略文件 → warning → 红」;
+      // 再包含后内容过全规则(--no-ignore 实测零告警)。
+      '!frontend/lib/comfyui/h3/h3-prompt-extender-preflight.test.ts',
+      '!frontend/lib/comfyui/h3/h3-multiseg-prompt-extender.test.ts',
     ],
   },
   // 外来预设统一收窄到 ts/tsx(预设自身无 files 键 = 全文件适用,会波及 js/mjs/cjs)

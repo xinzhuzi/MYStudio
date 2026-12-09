@@ -15,7 +15,6 @@ import { createOperationId, logEvent } from "@/lib/diagnostics/logger";
 
 import {
   DEFAULT_H3_RECIPE_ID,
-  buildShotH3ApiWorkflowForRecipe,
   h3BatchDispatchableRecipeIds,
   resolveH3ShotTimeoutS,
   resolveSancaiStageTimeoutS,
@@ -28,7 +27,8 @@ import { batchDispatchableH3Recipes, type H3ResolutionTier } from "@/lib/comfyui
 import { dialogueAudioPolicy } from "@/lib/comfyui/h3/h3-shot-prompt";
 import { ensureShotH3DescEn } from "@/lib/comfyui/h3/h3-desc-en";
 import { storyboardH3DispatchIssues } from "@/lib/comfyui/h3/h3-dispatch-gate";
-import { peUsedOriginalPrompt } from "@/lib/comfyui/h3/h3-prompt-extender";
+import { peUsedOriginalPrompt, type PeFallbackCause } from "@/lib/comfyui/h3/h3-prompt-extender";
+import { assembleShotH3ForDispatch } from "@/lib/comfyui/h3/h3-prompt-extend-dispatch";
 import { flushPromptFallbacks, notePromptFallback } from "@/lib/comfyui/h3/h3-prompt-fallback-note";
 import { defaultEnsureDeps } from "./h3-desc-en-runtime";
 import { resolveShotAudioRefMaterialForStep } from "./storyboard-h3-shot-audio";
@@ -189,7 +189,8 @@ async function persistRemoteShotVideos(
  *  收件箱回收链。 */
 async function executeShotWorkflow(input: {
   apiGraph: Record<string, { class_type: string; inputs: Record<string, unknown> }>;
-  extraPngInfo: Record<string, unknown>;
+  /** 界面图附件(记账用);缺省=不附(只扩写不出片的图没有界面图) */
+  extraPngInfo?: Record<string, unknown>;
   images: Array<{ key: string; name: string; b64: string }>;
   timeoutS: number;
   /** 发起项目快照(远端回流入库归属;照 persistComfyVideo 防错挂惯例) */
@@ -326,8 +327,8 @@ export async function runStoryboardH3ShotVideoStep(input: {
   /** 物料来源标注回调(批量报告列:复用/新生成/回退;批量循环收集收尾汇总) */
   onAudioMaterialNote?: (shotId: string, note: string) => void;
   /** 提示词扩写(1207 Gemma4 PE;不传=关,App 两个入口自 1209 起缺省传开):三采族段A 先把提示词扩写成
-   *  H3 官方格式再出片(描述改成英文、台词原样),段A 超时同步加宽;非三采配方忽略(分段线没有扩写段)。
-   *  App 给的提示词里只有张嘴台词行、没有旁白(旁白走外部配音),扩写器写不进去(1209 核对)。 */
+   *  H3 官方格式再出片(描述改成英文、台词原样),段A 超时同步加宽;分段线先整镜扩写一次、拼回标签行再出片;
+   *  发车前先查扩写器权重,缺就按关态发车并提示(1209,见 h3-prompt-extend-dispatch.ts)。只有张嘴台词行入稿,旁白不入(1209 核对)。 */
   promptExtend?: boolean;
 }): Promise<void> {
   const shot = input.shot;
@@ -406,7 +407,8 @@ export async function runStoryboardH3ShotVideoStep(input: {
       console.warn(`[h3-video-batch] 音频参考驱动物料回退(${shot.id}):${material.sourceNote}`);
     }
   }
-  const assembled = buildShotH3ApiWorkflowForRecipe(input.recipeId ?? DEFAULT_H3_RECIPE_ID, {
+  // 发车前的扩写两道收在 assembleShotH3ForDispatch(权重预检;分段线先整镜扩写一次再拼回标签行)——本文件行数已到硬门
+  const { assembled, promptFellBack: multisegFellBack } = await assembleShotH3ForDispatch(input.recipeId ?? DEFAULT_H3_RECIPE_ID, {
     shot: withEn,
     chapterId: shot.episodeId,
     chapterLabel: chapter?.title || shot.episodeId,
@@ -418,11 +420,11 @@ export async function runStoryboardH3ShotVideoStep(input: {
     ...(frameSize ? { frameWidth: frameSize.width, frameHeight: frameSize.height } : {}),
     ...(audioRef ? { audioRef } : {}),
     ...(input.promptExtend ? { promptExtend: true } : {}),
-  });
+  }, { shotIndex: shot.index, batchRunning: liveH3BatchRunning, execute: (job) => executeShotWorkflow({ ...job, originProjectId: input.originProjectId, onJobId: input.onJobId }) });
   const sancai = (assembled as ShotH3SancaiApiWorkflowResult).stageBGraph
     ? (assembled as ShotH3SancaiApiWorkflowResult)
     : null;
-  let directLanded = false, promptFellBack = false;
+  let directLanded = false, promptFellBack: PeFallbackCause | null = multisegFellBack;
   if (sancai) {
     // 两段拆链(Note103 法则①;超时=两段档 900s/300s;提示词扩写开时段A 加扩写预算)
     const { stageA, stageB } = resolveSancaiStageTimeoutS(input.promptExtend === true);
@@ -434,7 +436,7 @@ export async function runStoryboardH3ShotVideoStep(input: {
       originProjectId: input.originProjectId,
       onJobId: input.onJobId,
     });
-    promptFellBack = input.promptExtend === true && peUsedOriginalPrompt(resultA.texts); // 空稿回退(1209):段A 回执「扩写状态」6038 读到 True;这里只记下,留痕在函数末尾
+    promptFellBack = input.promptExtend === true && peUsedOriginalPrompt(resultA.texts) ? "empty" : null; // 空稿回退(1209):段A 回执「扩写状态」6038 读到 True;这里只记下,留痕在函数末尾
     // 段A 终档节点=锚表单源(45faa181 千位段重编号:4→3071;锚表随重编号免疫,
     // 1116 门禁红实录抢救的 C 阶段前置修复——旧裸号 "4" 在新母体必扑空=三采永不跑)
     const finalVideo = (resultA.videos ?? []).find(
@@ -479,7 +481,7 @@ export async function runStoryboardH3ShotVideoStep(input: {
       throw new Error(`视频已生成但 60 秒内未回收到项目(收件箱条目保留,画布在场或下轮批量可补收)`);
     }
   }
-  if (promptFellBack) notePromptFallback(shot.index, liveH3BatchRunning); // 空稿回退留痕(1209):这一镜落账之后才算(段B 或回收失败的镜不算);批量进行中攒到批末提示
+  if (promptFellBack) notePromptFallback(shot.index, liveH3BatchRunning, promptFellBack); // 回退留痕(1209):这一镜落账之后才算(段B 或回收失败的镜不算);批量进行中攒到批末提示
 }
 
 export interface StoryboardH3VideoBatchStartOptions {
@@ -497,7 +499,7 @@ export interface StoryboardH3VideoBatchStartOptions {
    *  标注(复用/新生成/回退)批量报告列示。 */
   audioRefDrive?: boolean;
   /** 提示词扩写(1207 Gemma4 PE;缺省 false=现行为零变):逐镜段A 先把提示词扩写成
-   *  H3 官方格式再出片(三采族;非三采配方忽略)。 */
+   *  H3 官方格式再出片(三采族;分段线=先整镜扩写一次再拼回标签行,1209)。 */
   promptExtend?: boolean;
 }
 
@@ -770,7 +772,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
         if (audioRefDrive && audioMaterialNotes.length > 0) {
           toast.info(`出视频时自动带配音,各镜用的素材:${audioMaterialNotes.join(";")}`);
         }
-        flushPromptFallbacks(); // 空稿回退的镜(1209):批量攒下的镜序,收尾一次提示
+        flushPromptFallbacks(); // 回退与缺权重的镜(1209):批量攒下的镜序,收尾一次提示
         if (done > 0) {
           const failedLabel = failed > 0
             ? `(失败 ${failed} 镜:S${failedShotIds.map((id) => {
