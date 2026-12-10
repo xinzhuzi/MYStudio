@@ -969,3 +969,281 @@ class TestFinalVideoRoutes:
         stub.do_POST()
         assert sent[-1][0] == 400 and sent[-1][1]["error"]["code"] == "bridge-final-video-too-large"
         assert server.FINAL_VIDEO_BODY_GUARD_BYTES > bridge_actions.FINAL_VIDEO_STASH_MAX_BYTES
+
+
+# ── 1210 第五期第二段:章节音频与分镜音频入口迁入画布节点 ────────────────────────
+# 十种动作进 ALLOWED_KINDS 且全进 DEDUPE_EXEMPT_KINDS:去重键=种类+项目+章,不带角色/镜号/
+# 字段(同窗先改背景音乐音量再改环境声音量,后一笔会顶掉前一笔的 note;两镜各点一次重试
+# 同理),逐次类逐次送达,连点由宿主在途锁挡(规格 comfy-canvas-bridge.md「防连点不能指望
+# sidecar 去重」)。两类生成的载荷不走 note(歌词/谱文本/提示词必超 NOTE_CAP 2000):经
+# /comfy/bridge/stage/chapter-audio、/comfy/bridge/stage/shot-sfx 文件暂存(≤2MiB,超限 413
+# 绝不截断)→ saveId → 动作 note。暂存段校验 fail-closed:缺字段/类型不对即拒收,不补默认
+# (默认歌词在宿主补)。两组路由的例在 apps/backend/tests/test_image_gen_server.py。
+
+AUDIO_ENTRY_KINDS = (
+    "chapter-audio-import",
+    "chapter-audio-generate",
+    "chapter-audio-bind-batch",
+    "chapter-audio-update",
+    "chapter-audio-discard-batch",
+    "chapter-audio-refresh-assets",
+    "shot-sfx-import",
+    "shot-sfx-generate",
+    "shot-queue-retry",
+    "shot-queue-cancel",
+)
+
+# note 载荷照详设 §3.5 表第二列:角色 / 暂存 saveId / 候选种子号 / 补丁 JSON / 空 / 镜号
+_AUDIO_ENTRY_NOTES = {
+    "chapter-audio-import": "bgm",
+    "chapter-audio-generate": "a" * 32,
+    "chapter-audio-bind-batch": "43",
+    "chapter-audio-update": '{"role":"bgm","patch":{"volume":0.8}}',
+    "chapter-audio-discard-batch": "",
+    "chapter-audio-refresh-assets": "",
+    "shot-sfx-import": "sb-c1-001",
+    "shot-sfx-generate": "b" * 32,
+    "shot-queue-retry": "sb-c1-001",
+    "shot-queue-cancel": "sb-c1-001",
+}
+
+# 本段之前就在豁免表里的十三种(独立评审点②:豁免表只多十种、既有条目没动)
+_DEDUPE_EXEMPT_KINDS_BEFORE_AUDIO_ENTRY = frozenset({
+    "view-doc", "edit-doc", "open-shot-video",
+    "open-shot-image", "compare-frames", "compare-video",
+    "workbench-open", "workbench-save", "workbench-export", "workbench-open-studio",
+    "storyboard-review", "stage-doc-save", "final-video-open",
+})
+
+
+def test_audio_entry_kinds_allowed():
+    """十种各提交一次都不抛:白名单收录(名字与详设 §3.5 表第一列逐字一致),note 原样入队。"""
+    assert len(AUDIO_ENTRY_KINDS) == len(set(AUDIO_ENTRY_KINDS)) == 10
+    for kind in AUDIO_ENTRY_KINDS:
+        result = bridge_actions.submit(
+            kind, _AUDIO_ENTRY_NOTES[kind], origin_project_id="project-a", origin_episode_id="chapter-001")
+        assert result["duplicate"] is False
+    items = [item for item in bridge_actions.list_since(0)["items"] if item["kind"] in AUDIO_ENTRY_KINDS]
+    assert [(item["kind"], item.get("note", "")) for item in items] == list(_AUDIO_ENTRY_NOTES.items())
+
+
+def test_audio_entry_kinds_exempt_from_dedupe():
+    """十种全进豁免表:各连提两次(同 note),第二次拿到不同的 id、回执不是 duplicate。"""
+    for kind in AUDIO_ENTRY_KINDS:
+        bridge_actions.reset_for_tests()  # 逐种清队:本例量的是豁免,不撞队列 20 条上限
+        first = bridge_actions.submit(
+            kind, _AUDIO_ENTRY_NOTES[kind], origin_project_id="project-a", origin_episode_id="chapter-001")
+        second = bridge_actions.submit(
+            kind, _AUDIO_ENTRY_NOTES[kind], origin_project_id="project-a", origin_episode_id="chapter-001")
+        assert first["duplicate"] is False
+        assert second.get("duplicate") is not True and second["id"] != first["id"]
+        assert [item["id"] for item in bridge_actions.list_since(0)["items"]] == [first["id"], second["id"]]
+        assert kind in bridge_actions.DEDUPE_EXEMPT_KINDS
+
+
+def test_audio_entry_dedupe_exempt_table_only_adds_the_ten_kinds():
+    """独立评审点②:豁免表=原十三种加本段十种,既有条目一条没动;白名单是精确匹配,相近名仍拒。"""
+    assert bridge_actions.DEDUPE_EXEMPT_KINDS == (
+        _DEDUPE_EXEMPT_KINDS_BEFORE_AUDIO_ENTRY | frozenset(AUDIO_ENTRY_KINDS))
+    for kind in ("chapter-audio", "shot-sfx", "chapter-audio-generate-force", "shot-queue"):
+        with pytest.raises(ValueError, match="未知动作类型"):
+            bridge_actions.submit(kind, origin_project_id="project-a", origin_episode_id="chapter-001")
+
+
+def _chapter_audio_payload(mode="single", **overrides):
+    """章节音频生成暂存件:五模式共用的底,按 mode 补齐各自的必填项(overrides 可整体换掉键)。"""
+    payload = {
+        "projectId": "project-a",
+        "episodeId": "chapter-001",
+        "mode": mode,
+        "style": "国风管弦,中速,庄重",
+        "lyrics": "[intro]\n[verse]\n[chorus]\n[bridge]\n[outro]",
+    }
+    if mode == "batch":
+        payload["count"] = 2
+    if mode == "render-by-score":
+        payload["abcText"] = "X:1\nT:示例谱\nK:G\n|:GABc d2 e2 |"
+    if mode == "cover":
+        payload["assetId"] = "asset-cover-1"
+    payload.update(overrides)
+    return payload
+
+
+def _chapter_audio_payload_with(mode: str, overrides: dict) -> dict:
+    """在 mode 的底上整体换键(overrides 里可以带 mode 本身)。"""
+    payload = _chapter_audio_payload(mode)
+    payload.update(overrides)
+    return payload
+
+
+def _shot_sfx_payload(**overrides):
+    """分镜音效生成暂存件(默认值照旧页对话框 S/SfxGenerateDialog.tsx:46-48)。"""
+    payload = {
+        "projectId": "project-a",
+        "episodeId": "chapter-001",
+        "shotId": "sb-c1-001",
+        "prompt": "短促的呼啸声,快速掠过",
+        "seed": 42,
+        "seconds": 2,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _without(payload: dict, *keys: str) -> dict:
+    return {key: value for key, value in payload.items() if key not in keys}
+
+
+def test_stage_audio_sections_validate(tmp_path, monkeypatch):
+    """两个暂存段各自带校验(fail-closed:缺字段/取值不对即抛,不补默认);合法件往返一致。"""
+    _patch_stage_dir(monkeypatch, tmp_path)
+    with pytest.raises(ValueError, match="style"):
+        bridge_actions.stash_stage_payload(
+            "chapter-audio-generate", _without(_chapter_audio_payload("single"), "style"))
+    with pytest.raises(ValueError, match="count"):
+        bridge_actions.stash_stage_payload("chapter-audio-generate", _chapter_audio_payload("batch", count=3))
+    with pytest.raises(ValueError, match="seed"):
+        bridge_actions.stash_stage_payload("shot-sfx-generate", _shot_sfx_payload(seed="42"))
+    with pytest.raises(ValueError, match="abcText"):
+        bridge_actions.stash_stage_payload(
+            "chapter-audio-generate", _chapter_audio_payload("render-by-score", abcText="X" * (65_536 + 1)))
+    assert list((tmp_path / "stage").rglob("*.json")) == []  # 拒收件不落盘
+    legal = [
+        ("chapter-audio-generate", _chapter_audio_payload("single")),
+        ("chapter-audio-generate", _chapter_audio_payload("score")),
+        ("chapter-audio-generate", _chapter_audio_payload("render-by-score")),
+        ("chapter-audio-generate", _chapter_audio_payload("batch")),
+        ("chapter-audio-generate", _chapter_audio_payload("cover")),
+        ("shot-sfx-generate", _shot_sfx_payload()),
+    ]
+    for section, payload in legal:
+        reply = bridge_actions.stash_stage_payload(section, payload)
+        assert set(reply) == {"saveId", "bytes"} and re.fullmatch(r"[0-9a-f]{32}", reply["saveId"])
+        assert bridge_actions.read_stage_payload(section, reply["saveId"]) == payload  # 往返一致
+        assert bridge_actions.read_stage_payload(section, reply["saveId"]) is None     # 取件即摘除
+
+
+@pytest.mark.parametrize(("mode", "overrides", "match"), [
+    ("single", {"projectId": ""}, "projectId"),
+    ("single", {"projectId": 7}, "projectId"),
+    ("single", {"episodeId": " "}, "episodeId"),
+    ("single", {"mode": "remix"}, "mode"),
+    ("single", {"mode": None}, "mode"),
+    ("single", {"style": ""}, "style"),              # 空风格:旧页也是「请先填写 BGM 风格描述」不起生成
+    ("single", {"style": "   "}, "style"),
+    ("single", {"style": 7}, "style"),
+    ("single", {"lyrics": None}, "lyrics"),
+    ("single", {"lyrics": 7}, "lyrics"),
+    ("batch", {"count": 3}, "count"),                # 张数只认 2/4/8
+    ("batch", {"count": "2"}, "count"),
+    ("batch", {"count": 2.0}, "count"),              # JSON 里的 2.0 是浮点,不是整数
+    ("batch", {"count": True}, "count"),             # 布尔不是整数
+    ("render-by-score", {"abcText": " \n\t "}, "abcText"),   # 去空白后为空=没有可渲染的谱
+    ("render-by-score", {"abcText": 7}, "abcText"),
+    ("cover", {"assetId": ""}, "assetId"),
+    ("cover", {"assetId": 7}, "assetId"),
+])
+def test_chapter_audio_stash_rejects_wrong_values(tmp_path, monkeypatch, mode, overrides, match):
+    """按 mode 的取值校验:类型不对/取值不对即拒收(fail-closed),不改成缺省值收下。"""
+    _patch_stage_dir(monkeypatch, tmp_path)
+    with pytest.raises(ValueError, match=match):
+        bridge_actions.stash_stage_payload(
+            "chapter-audio-generate", _chapter_audio_payload_with(mode, overrides))
+    assert list((tmp_path / "stage").rglob("*.json")) == []  # 拒收件不落盘
+
+
+@pytest.mark.parametrize(("mode", "missing", "match"), [
+    ("single", "projectId", "projectId"),
+    ("single", "episodeId", "episodeId"),
+    ("single", "mode", "mode"),
+    ("single", "style", "style"),
+    ("score", "lyrics", "lyrics"),
+    ("batch", "count", "count"),
+    ("render-by-score", "abcText", "abcText"),
+    ("cover", "assetId", "assetId"),
+])
+def test_chapter_audio_stash_rejects_missing_fields_without_defaulting(tmp_path, monkeypatch, mode, missing, match):
+    """缺字段抛错、不补默认:五种模式都要 style 与 lyrics(宿主的编排器五个都收 lyrics 串),
+    batch 另要 count、render-by-score 另要 abcText、cover 另要 assetId。"""
+    _patch_stage_dir(monkeypatch, tmp_path)
+    with pytest.raises(ValueError, match=match):
+        bridge_actions.stash_stage_payload(
+            "chapter-audio-generate", _without(_chapter_audio_payload(mode), missing))
+    assert list((tmp_path / "stage").rglob("*.json")) == []
+
+
+@pytest.mark.parametrize(("mode", "overrides"), [
+    ("single", {"lyrics": ""}),                      # 歌词清空照空发(默认歌词在宿主补):空串≠缺字段
+    ("score", {}),
+    ("render-by-score", {"abcText": "X" * 65_536}),  # 谱文本恰在上限:整件收下、不截断
+    ("batch", {"count": 4}),
+    ("batch", {"count": 8}),
+    ("cover", {"lyrics": ""}),                       # 翻唱歌词留空=纯音乐翻唱
+])
+def test_chapter_audio_stash_accepts_legal_variants_and_roundtrips(tmp_path, monkeypatch, mode, overrides):
+    _patch_stage_dir(monkeypatch, tmp_path)
+    payload = _chapter_audio_payload(mode, **overrides)
+    save_id = bridge_actions.stash_stage_payload("chapter-audio-generate", payload)["saveId"]
+    assert bridge_actions.read_stage_payload("chapter-audio-generate", save_id) == payload
+
+
+@pytest.mark.parametrize(("overrides", "match"), [
+    ({"shotId": ""}, "shotId"),
+    ({"shotId": 7}, "shotId"),
+    ({"prompt": "  "}, "prompt"),                    # 旧页空提示词=「请输入音效描述」,不起生成
+    ({"prompt": 7}, "prompt"),
+    ({"seed": "42"}, "seed"),
+    ({"seed": 42.5}, "seed"),
+    ({"seed": True}, "seed"),                        # 布尔不是整数
+    ({"seconds": 0}, "seconds"),
+    ({"seconds": -1}, "seconds"),
+    ({"seconds": "2"}, "seconds"),
+    ({"seconds": True}, "seconds"),
+])
+def test_shot_sfx_stash_rejects_wrong_values(tmp_path, monkeypatch, overrides, match):
+    """音效件取值校验:seed 须为整数、seconds 须为正数;类型不对即拒收,不转成缺省值收下。"""
+    _patch_stage_dir(monkeypatch, tmp_path)
+    with pytest.raises(ValueError, match=match):
+        bridge_actions.stash_stage_payload("shot-sfx-generate", _shot_sfx_payload(**overrides))
+    assert list((tmp_path / "stage").rglob("*.json")) == []
+
+
+@pytest.mark.parametrize(("missing", "match"), [
+    ("projectId", "projectId"),
+    ("episodeId", "episodeId"),
+    ("shotId", "shotId"),
+    ("prompt", "prompt"),
+    ("seed", "seed"),
+    ("seconds", "seconds"),
+])
+def test_shot_sfx_stash_rejects_missing_fields_without_defaulting(tmp_path, monkeypatch, missing, match):
+    _patch_stage_dir(monkeypatch, tmp_path)
+    with pytest.raises(ValueError, match=match):
+        bridge_actions.stash_stage_payload("shot-sfx-generate", _without(_shot_sfx_payload(), missing))
+    assert list((tmp_path / "stage").rglob("*.json")) == []
+
+
+@pytest.mark.parametrize("overrides", [
+    {"seconds": 2.5},                                # 秒数是正数(可为小数),不换算、不封顶(封顶在宿主)
+    {"seconds": 1},
+    {"seed": 0},
+    {"seed": -7},
+])
+def test_shot_sfx_stash_accepts_legal_variants_and_roundtrips(tmp_path, monkeypatch, overrides):
+    _patch_stage_dir(monkeypatch, tmp_path)
+    payload = _shot_sfx_payload(**overrides)
+    save_id = bridge_actions.stash_stage_payload("shot-sfx-generate", payload)["saveId"]
+    assert bridge_actions.read_stage_payload("shot-sfx-generate", save_id) == payload
+
+
+def test_stage_audio_sections_are_isolated_from_each_other_and_older_sections(tmp_path, monkeypatch):
+    """同管线不同段:两个新段与原两段互不可读(同 saveId 也读不到别的段);不对号的取件不摘件。"""
+    _patch_stage_dir(monkeypatch, tmp_path)
+    chapter_id = bridge_actions.stash_stage_payload("chapter-audio-generate", _chapter_audio_payload())["saveId"]
+    sfx_id = bridge_actions.stash_stage_payload("shot-sfx-generate", _shot_sfx_payload())["saveId"]
+    for section in ("storyboard-review", "stage-doc-save", "shot-sfx-generate"):
+        assert bridge_actions.read_stage_payload(section, chapter_id) is None
+    for section in ("storyboard-review", "stage-doc-save", "chapter-audio-generate"):
+        assert bridge_actions.read_stage_payload(section, sfx_id) is None
+    assert bridge_actions.read_stage_payload("chapter-audio-generate", chapter_id) == _chapter_audio_payload()
+    assert bridge_actions.read_stage_payload("shot-sfx-generate", sfx_id) == _shot_sfx_payload()

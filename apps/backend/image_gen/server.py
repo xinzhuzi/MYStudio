@@ -1292,6 +1292,66 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._send_json(stash)
                 return
+            if method == "POST" and path == "/comfy/bridge/stage/chapter-audio":
+                # 1210 第五期第二段:画布「章节音频」面板本地生成的载荷暂存(与 T3 文档暂存同管线
+                # 不同段:结构化 JSON ≤2 MiB,超限 413 绝不截断)→ 原子落 bridge-inbox/stage/
+                # chapter-audio-generate/<saveId>.json → 回 saveId;页面随后发 chapter-audio-generate
+                # 动作(note=saveId),宿主取件校验身份后按 mode 调既有生成编排(歌词/谱文本不走 note)。
+                from comfyui import bridge_actions
+                try:
+                    reply = bridge_actions.stash_stage_payload("chapter-audio-generate", payload)
+                except ValueError as exc:
+                    oversize = "超过" in str(exc)
+                    self._send_error_json(
+                        413 if oversize else 400, str(exc),
+                        "bridge-stage-chapter-audio-too-large" if oversize else "bridge-stage-chapter-audio-invalid",
+                    )
+                    return
+                self._send_json(reply)
+                return
+            if method == "GET" and path == "/comfy/bridge/stage/chapter-audio":
+                # 宿主按 saveId 取章节音频生成暂存件(取件即摘除);404=件不存在(已消费或未提交)
+                from comfyui import bridge_actions
+                try:
+                    stash = bridge_actions.read_stage_payload("chapter-audio-generate", q("saveId"))
+                except ValueError as exc:
+                    self._send_error_json(400, str(exc), "bridge-stage-chapter-audio-invalid")
+                    return
+                if stash is None:
+                    self._send_error_json(404, "章节音频生成暂存件不存在(已消费或未提交)", "bridge-stage-chapter-audio-missing")
+                    return
+                self._send_json(stash)
+                return
+            if method == "POST" and path == "/comfy/bridge/stage/shot-sfx":
+                # 1210 第五期第二段:画布单镜详情音频区「生成音效」的载荷暂存(同管线不同段:
+                # 结构化 JSON ≤2 MiB,超限 413 绝不截断)→ 原子落 bridge-inbox/stage/shot-sfx-generate/
+                # <saveId>.json → 回 saveId;页面随后发 shot-sfx-generate 动作(note=saveId),宿主取件
+                # 校验身份后调既有本地音效生成(提示词不走 note)。
+                from comfyui import bridge_actions
+                try:
+                    reply = bridge_actions.stash_stage_payload("shot-sfx-generate", payload)
+                except ValueError as exc:
+                    oversize = "超过" in str(exc)
+                    self._send_error_json(
+                        413 if oversize else 400, str(exc),
+                        "bridge-stage-shot-sfx-too-large" if oversize else "bridge-stage-shot-sfx-invalid",
+                    )
+                    return
+                self._send_json(reply)
+                return
+            if method == "GET" and path == "/comfy/bridge/stage/shot-sfx":
+                # 宿主按 saveId 取音效生成暂存件(取件即摘除);404=件不存在(已消费或未提交)
+                from comfyui import bridge_actions
+                try:
+                    stash = bridge_actions.read_stage_payload("shot-sfx-generate", q("saveId"))
+                except ValueError as exc:
+                    self._send_error_json(400, str(exc), "bridge-stage-shot-sfx-invalid")
+                    return
+                if stash is None:
+                    self._send_error_json(404, "音效生成暂存件不存在(已消费或未提交)", "bridge-stage-shot-sfx-missing")
+                    return
+                self._send_json(stash)
+                return
             if method == "POST" and path == "/comfy/bridge/final-video":
                 # 1201 第三期 R8(T4;主会话 1202 当场裁定):宿主推成片版本清单进内存独立槽
                 # (1–2 个版本的媒体桥能力 URL+显示名+mtime+size;或读不到成片的失败暂存

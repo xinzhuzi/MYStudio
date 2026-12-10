@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import json
+
 from comfyui import bridge_sidepanel
 
 
@@ -178,4 +180,244 @@ def test_last_actions_keep_note_as_correlation_key():
     assert "note" not in kept[2]
     assert kept[3]["note"] == "x" * 200
     assert "note" not in kept[4] and "note" not in kept[5]
+    bridge_sidepanel.reset_for_tests()
+
+
+# ── 1210 第五期第二段:章节音频面板现态块(audio)与分镜行的三个音频字段 ──────────
+# 传递通道=同端点同节奏只加键:宿主 5 秒 tick 的快照推送多带 payload.audio(面板现态)与
+# 每行的 voiceBound / sfxBound / queueAction(单镜详情音频区),本件清洗后存、snapshot() 带出。
+# 缺省不带 audio(旧宿主零改,既有键的形状不变;缺省形状见 test_snapshot_defaults_empty);
+# 不带 audio 的推送把旧值清掉(整体替换,同 lastActions)。清洗=只留详设 §3.6 第 4 步列的键
+# + 类型(类型不对的键丢弃,不补零值)+ 上限(字符串截 256、bindings 至多 4 条、
+# batch.candidates 至多 8 条、cover.assets 至多 200 条、score.abcText 至多 65,536 字、整块
+# 序列化超 256 KiB 丢弃)。画布不经手路径:表外的 source / filePath / url 不进快照。
+
+_AUDIO_LYRICS_IRON = "[intro]\n[verse]\n[chorus]\n[bridge]\n[outro]"
+
+
+def _audio_block(**overrides):
+    """一份合法的 audio 块(键照详设 §3.6 第 4 步;defaults 两个串的长度同真值 110 与 41)。"""
+    block = {
+        "manifestReady": True,
+        "revision": 3,
+        "status": "已加载",
+        "error": None,
+        "busy": False,
+        "bindings": [{
+            "role": "bgm",
+            "bindingId": "bind-1",
+            "sourceDurationUs": 180_000_000,
+            "sourceStartUs": 0,
+            "chapterStartUs": 0,
+            "durationUs": 180_000_000,
+            "volume": 0.8,
+            "fadeInUs": 2_000_000,
+            "fadeOutUs": 2_000_000,
+            "envelopeGain": 0.9,
+            "ducking": {"enabled": True, "reductionDb": -18, "attackUs": 250_000, "releaseUs": 400_000},
+        }],
+        "generating": None,
+        "batch": {"phase": "selecting", "total": 2, "done": 2, "candidates": [
+            {"index": 0, "filename": "bgm-42.flac", "durationSeconds": 183.2, "seed": 42},
+            {"index": 1, "filename": "bgm-43.flac", "durationSeconds": None, "seed": 43},
+        ]},
+        "score": {"phase": "idle", "abcText": None, "error": None},
+        "cover": {"phase": "ready", "assets": [{"id": "asset-1", "name": "参考曲.mp3"}],
+                  "selectedAssetId": "asset-1", "error": None},
+        "defaults": {"style": "国风" * 55, "lyrics": _AUDIO_LYRICS_IRON},
+    }
+    block.update(overrides)
+    return block
+
+
+def test_audio_block_and_shot_audio_fields_roundtrip():
+    """推送带一份合法 audio 与行内三字段:回读带出且清洗过(300 字的串截 256、9 条候选只留 8、
+    queueAction 闭集外的丢弃);合法部分逐键原样(含 defaults);宿主没给的字段不带键(画布读作
+    未知态),既有键的形状不变。"""
+    candidates = [{"index": index, "filename": f"bgm-{42 + index}.flac", "durationSeconds": 180.0 + index,
+                   "seed": 42 + index} for index in range(9)]
+    block = _audio_block(status="状" * 300,
+                         batch={"phase": "selecting", "total": 9, "done": 9, "candidates": candidates})
+    result = bridge_sidepanel.update(
+        [
+            {"id": "sb-1", "label": "S01", "voiceBound": True, "sfxBound": False, "queueAction": "retry"},
+            {"id": "sb-2", "label": "S02", "voiceBound": False, "sfxBound": True, "queueAction": "cancel"},
+            {"id": "sb-3", "label": "S03", "voiceBound": True, "sfxBound": True, "queueAction": "bogus"},
+            {"id": "sb-4", "label": "S04"},  # 宿主没挂取数回调:三个键都不带
+        ],
+        {"currentEpisodeId": "chapter-001", "audio": block},
+    )
+    snap = bridge_sidepanel.snapshot()
+    audio = snap["audio"]
+    assert len(audio["status"]) == 256 and audio["status"] == "状" * 256      # 字符串截 256
+    assert len(audio["batch"]["candidates"]) == 8                              # 候选至多 8 条(保前 8)
+    assert [entry["seed"] for entry in audio["batch"]["candidates"]] == list(range(42, 50))
+    expected = _audio_block(status="状" * 256,
+                            batch={"phase": "selecting", "total": 9, "done": 9, "candidates": candidates[:8]})
+    assert audio == expected                                                 # 其余合法部分逐键原样(含 defaults)
+    assert audio["defaults"] == {"style": "国风" * 55, "lyrics": _AUDIO_LYRICS_IRON}
+    shots = {shot["id"]: shot for shot in snap["shots"]}
+    assert shots["sb-1"]["voiceBound"] is True and shots["sb-1"]["sfxBound"] is False
+    assert shots["sb-1"]["queueAction"] == "retry"
+    assert shots["sb-2"]["voiceBound"] is False and shots["sb-2"]["sfxBound"] is True
+    assert shots["sb-2"]["queueAction"] == "cancel"
+    assert shots["sb-3"]["voiceBound"] is True and "queueAction" not in shots["sb-3"]   # 闭集外的丢弃
+    # 既有键的形状不变:没带新字段的行与此前逐键相同;带了的只多出给的键
+    assert set(shots["sb-4"]) == {"id", "label", "episodeId", "videoReady", "imageReady", "humanApproved"}
+    assert set(shots["sb-3"]) == {"id", "label", "episodeId", "videoReady", "imageReady",
+                                  "humanApproved", "voiceBound", "sfxBound"}
+    assert {shot["id"]: shot for shot in result["shots"]} == shots          # 回包里的行=回读到的行
+    bridge_sidepanel.reset_for_tests()
+
+
+def test_audio_block_absent_by_default_and_cleared_by_legacy_push():
+    """缺省回读不带 audio;先带 audio 推一次、再不带地推一次(旧宿主/没挂取数回调的宿主),
+    回读不带——整体替换,同 lastActions。类型不对的 audio(不是对象)同样无值,不留上一拍的。"""
+    assert "audio" not in bridge_sidepanel.snapshot()
+    bridge_sidepanel.update([], {"audio": _audio_block()})
+    assert bridge_sidepanel.snapshot()["audio"] == _audio_block()
+    bridge_sidepanel.update([{"id": "sb-1", "label": "S01"}], {"currentEpisodeId": "chapter-001"})
+    snap = bridge_sidepanel.snapshot()
+    assert "audio" not in snap
+    assert snap["currentEpisodeId"] == "chapter-001"                            # 同一拍的其余键照常
+    for bad in ("junk", 7, [{"manifestReady": True}]):
+        bridge_sidepanel.update([], {"audio": _audio_block()})
+        bridge_sidepanel.update([], {"audio": bad})
+        assert "audio" not in bridge_sidepanel.snapshot()
+    bridge_sidepanel.update([], {"audio": _audio_block()})
+    bridge_sidepanel.reset_for_tests()
+    assert "audio" not in bridge_sidepanel.snapshot()
+    bridge_sidepanel.reset_for_tests()
+
+
+def test_audio_block_oversize_dropped():
+    """整块序列化超 256 KiB:整块丢弃(回读不带 audio),不是截一段存下;同一块少一些资产
+    (线下、条数与串长都各在上限内)照常带出——丢的原因是超限,不是这块本身不合法。"""
+    def cover_block(count: int) -> dict:
+        # 每条资产 id、name 各 256 个汉字(UTF-8 每个 3 字节):200 条约 300 KiB、120 条约 180 KiB
+        assets = [{"id": "曲" * 256, "name": "名" * 256}] * count
+        return _audio_block(cover={"phase": "ready", "assets": assets, "selectedAssetId": None, "error": None})
+
+    light, heavy = cover_block(120), cover_block(200)
+    assert len(json.dumps(light, ensure_ascii=False).encode("utf-8")) < 256 * 1024
+    assert len(json.dumps(heavy, ensure_ascii=False).encode("utf-8")) > 256 * 1024
+    bridge_sidepanel.update([], {"audio": light})
+    assert len(bridge_sidepanel.snapshot()["audio"]["cover"]["assets"]) == 120  # 线下:整块带出
+    bridge_sidepanel.update([], {"audio": heavy})
+    assert "audio" not in bridge_sidepanel.snapshot()                           # 超限:整块丢
+    bridge_sidepanel.reset_for_tests()
+
+
+def test_audio_block_drops_mistyped_and_unlisted_keys():
+    """类型不对的键丢弃、其余照带(不补零值);表外的键不进快照——含路径键 source / filePath /
+    url(画布不经手路径)。U-5B-9:defaults 两个串照「字符串截 256」清洗,类型不对的丢弃。"""
+    base = _audio_block()
+    block = _audio_block(
+        manifestReady="yes",                         # 非布尔 → 丢弃
+        revision="3",                                # 非数 → 丢弃
+        error=7,                                     # 非「串或空」 → 丢弃
+        bindings=[{**base["bindings"][0], "source": {"relativePath": "media/audio/x.mp3"}},
+                  "junk",
+                  {"role": "ambience"}],             # 部分键合法:只留合法的
+        generating={"mode": "batch", "message": "抽卡 2/4", "progress": 55},
+        batch="junk",                                # 非对象 → 丢弃
+        defaults={"style": "风" * 300, "lyrics": 7},
+        unexpected={"nested": [1, 2, 3]},
+    )
+    bridge_sidepanel.update([], {"audio": block})
+    assert bridge_sidepanel.snapshot()["audio"] == {
+        "status": "已加载",
+        "busy": False,
+        "bindings": [base["bindings"][0], {"role": "ambience"}],
+        "generating": {"mode": "batch", "message": "抽卡 2/4"},
+        "score": base["score"],
+        "cover": base["cover"],
+        "defaults": {"style": "风" * 256},
+    }
+    bridge_sidepanel.update([], {"audio": _audio_block(
+        batch={"phase": "selecting", "total": 1, "done": 1, "candidates": [
+            {"index": 0, "filename": "bgm-42.flac", "durationSeconds": 183.2, "seed": 42,
+             "filePath": "/proj/media/audio/bgm-42.flac", "url": "asset-file://x"}]},
+        cover={"phase": "ready", "assets": [{"id": "asset-1", "name": "参考曲.mp3",
+                                             "url": "asset-file://y", "filename": "y.mp3"}],
+               "selectedAssetId": "asset-1", "error": None,
+               "result": {"filePath": "/proj/a.flac", "url": None}},
+    )})
+    audio = bridge_sidepanel.snapshot()["audio"]
+    assert audio["batch"]["candidates"] == [{"index": 0, "filename": "bgm-42.flac",
+                                             "durationSeconds": 183.2, "seed": 42}]
+    assert audio["cover"] == {"phase": "ready", "assets": [{"id": "asset-1", "name": "参考曲.mp3"}],
+                              "selectedAssetId": "asset-1", "error": None}
+    bridge_sidepanel.reset_for_tests()
+
+
+def test_audio_block_caps_bindings_assets_and_abc_text():
+    """bindings 至多 4 条、cover.assets 至多 200 条、score.abcText 至多 65,536 字(都保前段)。"""
+    base = _audio_block()
+    bridge_sidepanel.update([], {"audio": _audio_block(
+        bindings=[{**base["bindings"][0], "bindingId": f"bind-{index}"} for index in range(5)],
+        score={"phase": "editing", "abcText": "X" * (65_536 + 1), "error": None},
+        cover={"phase": "ready",
+               "assets": [{"id": f"asset-{index}", "name": "参考曲.mp3"} for index in range(201)],
+               "selectedAssetId": None, "error": None},
+    )})
+    audio = bridge_sidepanel.snapshot()["audio"]
+    assert [entry["bindingId"] for entry in audio["bindings"]] == [f"bind-{index}" for index in range(4)]
+    assert len(audio["cover"]["assets"]) == 200
+    assert audio["cover"]["assets"][-1]["id"] == "asset-199"
+    assert len(audio["score"]["abcText"]) == 65_536 and audio["score"]["phase"] == "editing"
+    bridge_sidepanel.reset_for_tests()
+
+
+def test_audio_block_drops_hollow_and_non_object_entries():
+    """条目不是对象的丢弃;条目里一个合法键都不剩的也丢弃(不给画布出空卡);audio 是空对象
+    或清洗后一个键不剩=无值(回读不带)。"""
+    base = _audio_block()
+    candidate = base["batch"]["candidates"][0]
+    bridge_sidepanel.update([], {"audio": _audio_block(
+        bindings=[{}, "junk", 3, base["bindings"][0]],
+        batch={"phase": "selecting", "total": 1, "done": 1, "candidates": ["junk", {"filename": 7}, candidate]},
+    )})
+    audio = bridge_sidepanel.snapshot()["audio"]
+    assert audio["bindings"] == [base["bindings"][0]]
+    assert audio["batch"]["candidates"] == [candidate]
+    for hollow in ({}, {"manifestReady": "yes", "unexpected": 1}):
+        bridge_sidepanel.update([], {"audio": _audio_block()})
+        bridge_sidepanel.update([], {"audio": hollow})
+        assert "audio" not in bridge_sidepanel.snapshot()
+    bridge_sidepanel.reset_for_tests()
+
+
+def test_audio_block_nullable_fields_and_generating_roundtrip():
+    """可空字段原样(revision/error/selectedAssetId/abcText/durationSeconds 的空值照带);
+    generating 在途时带 {mode, message},错误串带出。"""
+    block = _audio_block(
+        revision=None,
+        error="章清单读取失败",
+        generating={"mode": "score", "message": "出谱中…"},
+        score={"phase": "error", "abcText": None, "error": "引擎超时"},
+        cover={"phase": "generating", "assets": [], "selectedAssetId": None, "error": None},
+    )
+    bridge_sidepanel.update([], {"audio": block})
+    assert bridge_sidepanel.snapshot()["audio"] == block
+    bridge_sidepanel.reset_for_tests()
+
+
+def test_last_actions_keep_audio_entry_kinds():
+    """回执环的 kind 白名单同 ALLOWED_KINDS:新十种的回执入环带出(画布据此知道宿主接没接下),
+    note(暂存 saveId)原样带;相近但没收录的 kind 照旧剔除。"""
+    kinds = (
+        "chapter-audio-import", "chapter-audio-generate", "chapter-audio-bind-batch",
+        "chapter-audio-update", "chapter-audio-discard-batch", "chapter-audio-refresh-assets",
+        "shot-sfx-import", "shot-sfx-generate", "shot-queue-retry", "shot-queue-cancel",
+    )
+    entries = [{"kind": kind, "ok": True, "message": "", "at": 100 + index,
+                "originProjectId": "p1", "originEpisodeId": "chapter-001",
+                "note": "a" * 32 if kind.endswith("-generate") else ""}
+               for index, kind in enumerate(kinds)]
+    entries.append({"kind": "chapter-audio", "ok": True, "at": 200})  # 相近但未收录:剔除
+    bridge_sidepanel.update([], {"lastActions": entries})
+    kept = bridge_sidepanel.snapshot()["lastActions"]
+    assert [entry["kind"] for entry in kept] == list(kinds)
+    assert kept[1]["note"] == "a" * 32 and "note" not in kept[0]
     bridge_sidepanel.reset_for_tests()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import signal
 import tempfile
 import threading
@@ -1448,6 +1449,158 @@ class BridgeActionAccessLogTests(unittest.TestCase):
                 printed = self._log_request(command, path, code)
                 printed.assert_called_once()
                 self.assertIn(str(code), printed.call_args.args[0])
+
+
+class BridgeAudioStageStashRouteTests(unittest.TestCase):
+    """1210 第五期第二段:两组暂存路由(与 T2 人审/T3 文档暂存同管线不同段)——
+    POST /comfy/bridge/stage/chapter-audio、/comfy/bridge/stage/shot-sfx:画布把生成载荷
+    (歌词/谱文本/提示词,必超 note 2000 字上限)暂存进引擎家 bridge-inbox/stage/<段>/
+    <saveId>.json,回 saveId;宿主 GET 同路由按 saveId 取件,取件即摘。状态码与错误码同 doc
+    那组:形状不对 400(-invalid)、超限 413(-too-large)、件不存在 404(-missing)。
+    例里密封 comfyui 家:暂存件只落临时目录。"""
+
+    _CHAPTER_PATH = "/comfy/bridge/stage/chapter-audio"
+    _SFX_PATH = "/comfy/bridge/stage/shot-sfx"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        seal_home = patch("comfyui.manifest.comfy_home", return_value=Path(self._tmp.name))
+        seal_home.start()
+        self.addCleanup(seal_home.stop)
+
+    @staticmethod
+    def _chapter_payload(**overrides) -> dict:
+        payload = {
+            "projectId": "project-a",
+            "episodeId": "chapter-001",
+            "mode": "single",
+            "style": "国风管弦,中速,庄重",
+            "lyrics": "[intro]\n[verse]\n[chorus]\n[bridge]\n[outro]",
+        }
+        payload.update(overrides)
+        return payload
+
+    @staticmethod
+    def _sfx_payload(**overrides) -> dict:
+        payload = {
+            "projectId": "project-a",
+            "episodeId": "chapter-001",
+            "shotId": "sb-c1-001",
+            "prompt": "短促的呼啸声,快速掠过",
+            "seed": 42,
+            "seconds": 2,
+        }
+        payload.update(overrides)
+        return payload
+
+    def _comfy(self, method: str, path: str, payload: dict | None = None, query: dict | None = None) -> _ComfyHandler:
+        handler = _ComfyHandler.__new__(_ComfyHandler)
+        handler._comfy(method, path, payload or {}, query or {})
+        return handler
+
+    def _assert_error(self, handler: _ComfyHandler, status: HTTPStatus, code: str) -> None:
+        body, actual = handler.response
+        self.assertEqual(actual, status)
+        self.assertEqual(body["error"]["code"], code)
+
+    def test_chapter_audio_stash_post_then_host_get_consumes(self) -> None:
+        # 谱文本 >2000 字(note 上限)=结构化暂存的立项理由;完整到达不截断
+        payload = self._chapter_payload(mode="render-by-score", abcText="X:1\n" + "|:GABc d2 e2 |\n" * 900)
+        handler = self._comfy("POST", self._CHAPTER_PATH, payload)
+        body, status = handler.response
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(set(body), {"saveId", "bytes"})
+        self.assertRegex(body["saveId"], r"^[0-9a-f]{32}$")
+        self.assertGreater(body["bytes"], 2000)
+        save_id = body["saveId"]
+        taken = self._comfy("GET", self._CHAPTER_PATH, query={"saveId": [save_id]})
+        self.assertEqual(taken.response, (payload, HTTPStatus.OK))
+        # 取件即摘除:再取=404(宿主消费一次;重复动作幂等空回执)
+        self._assert_error(self._comfy("GET", self._CHAPTER_PATH, query={"saveId": [save_id]}),
+                           HTTPStatus.NOT_FOUND, "bridge-stage-chapter-audio-missing")
+
+    def test_chapter_audio_stash_get_unknown_save_id_is_404(self) -> None:
+        self._assert_error(self._comfy("GET", self._CHAPTER_PATH, query={"saveId": ["0" * 32]}),
+                           HTTPStatus.NOT_FOUND, "bridge-stage-chapter-audio-missing")
+
+    def test_chapter_audio_stash_invalid_is_400_and_oversize_is_413(self) -> None:
+        self._assert_error(self._comfy("POST", self._CHAPTER_PATH, self._chapter_payload(style=" ")),
+                           HTTPStatus.BAD_REQUEST, "bridge-stage-chapter-audio-invalid")
+        self._assert_error(
+            self._comfy("POST", self._CHAPTER_PATH,
+                        self._chapter_payload(mode="render-by-score", abcText="X" * (65_536 + 1))),
+            HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "bridge-stage-chapter-audio-too-large")
+        self._assert_error(
+            self._comfy("POST", self._CHAPTER_PATH, self._chapter_payload(lyrics="词" * (2 * 1024 * 1024))),
+            HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "bridge-stage-chapter-audio-too-large")
+        self._assert_error(self._comfy("GET", self._CHAPTER_PATH, query={"saveId": ["../escape"]}),
+                           HTTPStatus.BAD_REQUEST, "bridge-stage-chapter-audio-invalid")
+
+    def test_shot_sfx_stash_post_then_host_get_consumes(self) -> None:
+        payload = self._sfx_payload(seconds=2.5)
+        handler = self._comfy("POST", self._SFX_PATH, payload)
+        body, status = handler.response
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(set(body), {"saveId", "bytes"})
+        save_id = body["saveId"]
+        taken = self._comfy("GET", self._SFX_PATH, query={"saveId": [save_id]})
+        self.assertEqual(taken.response, (payload, HTTPStatus.OK))
+        self._assert_error(self._comfy("GET", self._SFX_PATH, query={"saveId": [save_id]}),
+                           HTTPStatus.NOT_FOUND, "bridge-stage-shot-sfx-missing")
+
+    def test_shot_sfx_stash_get_unknown_save_id_is_404(self) -> None:
+        self._assert_error(self._comfy("GET", self._SFX_PATH, query={"saveId": ["0" * 32]}),
+                           HTTPStatus.NOT_FOUND, "bridge-stage-shot-sfx-missing")
+
+    def test_shot_sfx_stash_invalid_is_400_and_oversize_is_413(self) -> None:
+        self._assert_error(self._comfy("POST", self._SFX_PATH, self._sfx_payload(seed="42")),
+                           HTTPStatus.BAD_REQUEST, "bridge-stage-shot-sfx-invalid")
+        self._assert_error(self._comfy("POST", self._SFX_PATH, self._sfx_payload(prompt="效" * (2 * 1024 * 1024))),
+                           HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "bridge-stage-shot-sfx-too-large")
+        self._assert_error(self._comfy("GET", self._SFX_PATH, query={"saveId": ["../escape"]}),
+                           HTTPStatus.BAD_REQUEST, "bridge-stage-shot-sfx-invalid")
+
+    def test_stash_routes_only_read_their_own_section(self) -> None:
+        """件只认自己的段:章音频的 saveId 从音效路由取不到(404);不对号的取件不摘件。"""
+        posted, _ = self._comfy("POST", self._CHAPTER_PATH, self._chapter_payload()).response
+        self._assert_error(self._comfy("GET", self._SFX_PATH, query={"saveId": [posted["saveId"]]}),
+                           HTTPStatus.NOT_FOUND, "bridge-stage-shot-sfx-missing")
+        taken = self._comfy("GET", self._CHAPTER_PATH, query={"saveId": [posted["saveId"]]})
+        self.assertEqual(taken.response, (self._chapter_payload(), HTTPStatus.OK))
+
+    def test_post_body_over_cap_rejected_before_reading(self) -> None:
+        """do_POST 读体前按 Content-Length 拒 413:两组新路由与 T2/T3 同一道前置门,不读体、不截断。"""
+
+        class _NoRead:
+            def read(self, *_args, **_kwargs):
+                raise AssertionError("超限请求体不得被读取")
+
+        for path in (self._CHAPTER_PATH, self._SFX_PATH):
+            with self.subTest(path=path):
+                handler = _ComfyHandler.__new__(_ComfyHandler)
+                handler.headers = {"Content-Length": str(2 * 1024 * 1024 + 1)}
+                handler.path = path
+                handler.rfile = _NoRead()
+                handler.do_POST()
+                self._assert_error(handler, HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "bridge-stage-stash-too-large")
+
+    def test_do_post_then_do_get_roundtrip_over_http_entry(self) -> None:
+        """走真入口 do_POST/do_GET(读体、解析查询串)各一次:合法件往返一致。"""
+        payload = self._sfx_payload(seconds=2.5)
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        posted = _ComfyHandler.__new__(_ComfyHandler)
+        posted.headers = Message()
+        posted.headers["Content-Length"] = str(len(body))
+        posted.path = self._SFX_PATH
+        posted.rfile = BytesIO(body)
+        posted.do_POST()
+        self.assertEqual(posted.response[1], HTTPStatus.OK)
+        save_id = posted.response[0]["saveId"]
+        fetched = _ComfyHandler.__new__(_ComfyHandler)
+        fetched.path = f"{self._SFX_PATH}?saveId={save_id}"
+        fetched.do_GET()
+        self.assertEqual(fetched.response, (payload, HTTPStatus.OK))
 
 
 if __name__ == "__main__":

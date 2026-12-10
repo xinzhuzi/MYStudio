@@ -11,6 +11,7 @@ cursor 轮询消费、ack 清理;执行仍在宿主既有批量钩子(零新语�
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 import time
@@ -81,6 +82,19 @@ ALLOWED_KINDS = (
     "set-h3-audio-ref-drive",
     # 1207 提示词扩写开关(同款:note=1 / 0,在途同 kind 只留最后一次意图)
     "set-h3-prompt-extend",
+    # 1210 第五期第二段:章节音频与分镜音频入口迁入画布节点(十种,全进豁免表)。note 只带
+    # 角色/镜号/种子号/暂存 saveId/补丁 JSON,不带文件路径(选框在宿主开);生成类的载荷
+    # (歌词/谱文本/提示词)会超 note 2000 字上限,不走 note,经 /comfy/bridge/stage/<段> 文件暂存
+    "chapter-audio-import",          # 章节音频面板:导入背景音乐/环境声(note=bgm|ambience)
+    "chapter-audio-generate",        # 章节音频面板:本地生成五模式(note=chapter-audio-generate 段暂存 saveId)
+    "chapter-audio-bind-batch",      # 章节音频面板:候选绑定为背景音乐(note=候选种子号的十进制串)
+    "chapter-audio-update",          # 章节音频面板:绑定数值修改(note=JSON {"role","patch"})
+    "chapter-audio-discard-batch",   # 章节音频面板:清空抽卡结果(note 空;宿主清自己的候选表)
+    "chapter-audio-refresh-assets",  # 章节音频面板:重列翻唱参考曲(note 空)
+    "shot-sfx-import",               # 单镜详情音频区:导入音效(note=shotId;选框在宿主链内开)
+    "shot-sfx-generate",             # 单镜详情音频区:生成音效(note=shot-sfx-generate 段暂存 saveId)
+    "shot-queue-retry",              # 单镜详情音频区:重试分镜渲染队列任务(note=shotId)
+    "shot-queue-cancel",             # 单镜详情音频区:取消分镜渲染队列任务(note=shotId)
 )
 CAP = 20
 
@@ -97,6 +111,12 @@ DEDUPE_EXEMPT_KINDS = frozenset({
     "stage-doc-save",
     # 1201 第三期 R8:每次打开都必须送达(note=不同 requestId,去重会吞掉第二次打开)
     "final-video-open",
+    # 1210 第五期第二段:章节音频/分镜音频十种全豁免——去重键是「种类+项目+章」,不带角色/
+    # 镜号/字段:不豁免=同窗先改背景音乐音量再改环境声音量,后一笔会顶掉前一笔的 note;
+    # 两镜各点一次重试同理。逐次类逐次送达,连点由宿主在途锁挡(同上条规格)
+    "chapter-audio-import", "chapter-audio-generate", "chapter-audio-bind-batch",
+    "chapter-audio-update", "chapter-audio-discard-batch", "chapter-audio-refresh-assets",
+    "shot-sfx-import", "shot-sfx-generate", "shot-queue-retry", "shot-queue-cancel",
 })
 
 
@@ -289,6 +309,9 @@ def read_workbench_project(save_id: str) -> dict | None:
 # 可含分隔符与长文,NOTE_CAP 会截断)。零存盘写:暂存件是中间面,宿主消费即摘除。
 
 STAGE_STASH_MAX_BYTES = 2 * 1024 * 1024
+# 1210 第五期第二段:谱文本字数上限(章音频暂存件的 abcText;快照回程的 audio.score.abcText 同数,
+# bridge_sidepanel._clean_audio 取用)
+ABC_TEXT_MAX_CHARS = 65_536
 _STAGE_STASH_DIR = "stage"
 
 
@@ -325,9 +348,75 @@ def _validate_stage_doc_save(payload: dict) -> None:
         raise ValueError("文档暂存件 text 须为字符串")
 
 
+# 1210 第五期第二段:章节音频面板/单镜详情音频区的生成载荷暂存段(路由 /comfy/bridge/stage/
+# chapter-audio、/comfy/bridge/stage/shot-sfx)。校验 fail-closed:缺字段/类型不对即拒收,
+# 不补默认、不转成缺省值——默认歌词、秒数封顶都归宿主;宿主取件后再核一次项目/章与动作来源一致。
+_CHAPTER_AUDIO_MODES = ("single", "score", "render-by-score", "batch", "cover")
+_CHAPTER_AUDIO_BATCH_COUNTS = (2, 4, 8)  # 抽卡张数档位(旧页 YUE2_BGM_BATCH_COUNT_OPTIONS 同数)
+
+
+def _validate_chapter_audio_generate(payload: dict) -> None:
+    """章音频生成载荷:身份两项非空串;mode 限五模式;五种都要 style(去空白非空——空风格旧页
+    也是「请先填写 BGM 风格描述」不起生成)与 lyrics(串;空串合法=歌词清空照空发,默认词在
+    宿主补)。按 mode 另收:batch 的 count 须为 2/4/8 的整数;render-by-score 的 abcText 须为
+    去空白非空的串且至多 65,536 字(超了整件拒收,绝不截断);cover 的 assetId 须为非空串。"""
+    for key in ("projectId", "episodeId"):
+        value = payload.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"章节音频暂存件缺有效 {key}")
+    if payload.get("mode") not in _CHAPTER_AUDIO_MODES:
+        raise ValueError(f"章节音频暂存件 mode 须为 {'/'.join(_CHAPTER_AUDIO_MODES)}")
+    style = payload.get("style")
+    if not isinstance(style, str) or not style.strip():
+        raise ValueError("章节音频暂存件缺有效 style(风格描述)")
+    if not isinstance(payload.get("lyrics"), str):
+        raise ValueError("章节音频暂存件 lyrics 须为字符串(空串合法)")
+    if payload["mode"] == "batch":
+        count = payload.get("count")
+        if type(count) is not int or count not in _CHAPTER_AUDIO_BATCH_COUNTS:
+            raise ValueError(
+                f"章节音频暂存件 count 须为 {'/'.join(str(item) for item in _CHAPTER_AUDIO_BATCH_COUNTS)} 的整数")
+    if payload["mode"] == "render-by-score":
+        abc_text = payload.get("abcText")
+        if not isinstance(abc_text, str) or not abc_text.strip():
+            raise ValueError("章节音频暂存件缺有效 abcText(谱文本)")
+        if len(abc_text) > ABC_TEXT_MAX_CHARS:
+            raise ValueError(f"章节音频暂存件 abcText {len(abc_text)} 字超过上限 {ABC_TEXT_MAX_CHARS}(绝不截断)")
+    if payload["mode"] == "cover":
+        asset_id = payload.get("assetId")
+        if not isinstance(asset_id, str) or not asset_id.strip():
+            raise ValueError("章节音频暂存件缺有效 assetId(参考曲资产)")
+
+
+def _validate_shot_sfx_generate(payload: dict) -> None:
+    """分镜音效生成载荷:身份三项非空串;prompt 须为去空白非空的串(旧页空提示词=「请输入音效
+    描述」,不起生成);seed 须为整数(布尔不算);seconds 须为正的有限数(可为小数,不换算)。"""
+    for key in ("projectId", "episodeId", "shotId"):
+        value = payload.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"音效暂存件缺有效 {key}")
+    prompt = payload.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError("音效暂存件缺有效 prompt(音效描述)")
+    if type(payload.get("seed")) is not int:
+        raise ValueError("音效暂存件 seed 须为整数")
+    seconds = payload.get("seconds")
+    if type(seconds) is int:
+        positive = seconds > 0
+    elif type(seconds) is float:
+        positive = math.isfinite(seconds) and seconds > 0
+    else:
+        positive = False
+    if not positive:
+        raise ValueError("音效暂存件 seconds 须为正数")
+
+
 _STAGE_STASH_SECTIONS = {
     "storyboard-review": _validate_storyboard_review,
     "stage-doc-save": _validate_stage_doc_save,
+    # 1210 第五期第二段:章节音频生成(五模式)/分镜音效生成;页面暂存 → 动作 note=saveId
+    "chapter-audio-generate": _validate_chapter_audio_generate,
+    "shot-sfx-generate": _validate_shot_sfx_generate,
 }
 
 
