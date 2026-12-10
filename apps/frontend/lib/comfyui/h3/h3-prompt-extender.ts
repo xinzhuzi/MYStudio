@@ -58,6 +58,11 @@ export function pePausedSingleToastMessage(shotIndex: number): string {
   return `S${peShotList([shotIndex])} 扩写稿是空的,这一镜没有出片;可在关掉「${PE_SWITCH_HINT}」后重试`;
 }
 
+/** 上面两句停住提示停留多久(毫秒)。应用里的提示缺省只停 4 秒,这两句有四十到九十多个字,4 秒读不完就没了;
+ *  停住又是要人来处理的事(这一镜得关掉扩写再单独重生成),所以多留一会儿(鼠标悬在提示上时计时暂停,提示组件自带)。
+ *  事后要查仍有日志(操作号 h3-prompt-paused-)。 */
+export const PE_PAUSED_TOAST_DURATION_MS = 20_000;
+
 /** 退回原提示词的提示文案(1210 起只剩「扩写稿与分段计划对不上」;空稿改成立即暂停,见 PeEmptyDraftPausedError):
  *  单镜重生成不带镜序;批量出片批末提示一次,列出回退的镜序。 */
 export function peFallbackToastMessage(shotIndexes: ReadonlyArray<number> = []): string {

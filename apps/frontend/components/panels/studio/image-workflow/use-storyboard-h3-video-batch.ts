@@ -27,7 +27,7 @@ import { batchDispatchableH3Recipes, type H3ResolutionTier } from "@/lib/comfyui
 import { dialogueAudioPolicy } from "@/lib/comfyui/h3/h3-shot-prompt";
 import { ensureShotH3DescEn } from "@/lib/comfyui/h3/h3-desc-en";
 import { storyboardH3DispatchIssues } from "@/lib/comfyui/h3/h3-dispatch-gate";
-import { PeEmptyDraftPausedError, pePausedBatchToastMessage } from "@/lib/comfyui/h3/h3-prompt-extender";
+import { PeEmptyDraftPausedError, PE_PAUSED_TOAST_DURATION_MS, pePausedBatchToastMessage } from "@/lib/comfyui/h3/h3-prompt-extender";
 import { assembleShotH3ForDispatch } from "@/lib/comfyui/h3/h3-prompt-extend-dispatch";
 import { flushPromptFallbacks, notePromptFallback } from "@/lib/comfyui/h3/h3-prompt-fallback-note";
 import { defaultEnsureDeps } from "./h3-desc-en-runtime";
@@ -731,8 +731,8 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
             // 真引擎失败区分(C2:续跑可辨;failedShotIds 语义不变可补,C4)
             const message = stopRequestedRef.current ? `已按停止请求取消:${raw}` : raw;
             console.error("[h3-video-batch] 单镜失败", shot.id, message);
-            toast.error(error instanceof PeEmptyDraftPausedError ? pePausedBatchToastMessage(shot.index, done) : `S${String(shot.index).padStart(2, "0")} 出片失败:${message.slice(0, 120)}`);
-            if (error instanceof PeEmptyDraftPausedError) { stopRequestedRef.current = true; pausedAt = shot.index; } // 扩写空稿即停(1210):这一镜记失败,批量到此停,后面的镜头不发
+            if (error instanceof PeEmptyDraftPausedError) { toast.error(pePausedBatchToastMessage(shot.index, done), { duration: PE_PAUSED_TOAST_DURATION_MS }); stopRequestedRef.current = true; pausedAt = shot.index; } // 扩写空稿即停(1210):这一镜记失败,批量到此停,后面的镜头不发;这句提示多停一会儿(见常量处说明)
+            else toast.error(`S${String(shot.index).padStart(2, "0")} 出片失败:${message.slice(0, 120)}`);
           } finally {
             currentJobIdRef.current = null;
           }

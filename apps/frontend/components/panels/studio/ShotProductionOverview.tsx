@@ -9,7 +9,7 @@ import { toPreviewSrc, withThumbVariant } from "@/lib/media/preview-src";
 import { buildProjectFileUrl } from "@/lib/upscale/project-file-url";
 import type { StoryboardItem } from "@/types/studio";
 import { useStoryboardH3VideoHostStore } from "@/stores/studio/storyboard-h3-video-host-store";
-import { PeEmptyDraftPausedError, pePausedSingleToastMessage } from "@/lib/comfyui/h3/h3-prompt-extender";
+import { PeEmptyDraftPausedError, PE_PAUSED_TOAST_DURATION_MS, pePausedSingleToastMessage } from "@/lib/comfyui/h3/h3-prompt-extender";
 import type {
   RemotionCurrentSlotV1,
   RemotionRenderJobV1,
@@ -233,10 +233,9 @@ export function ShotProductionOverview({
               setH3RegenShotId(shot.id);
               void runStoryboardH3ShotVideo(shot, { tier: "960p", promptExtend: h3PromptExtend })
                 .catch((error: unknown) => {
-                  // 扩写稿是空的(1210):发车链在发车前就停了;单镜没有批量可停——不说「失败」,说这一镜没出片、怎么办
-                  toast.error(error instanceof PeEmptyDraftPausedError
-                    ? pePausedSingleToastMessage(shot.index)
-                    : `S${String(shot.index).padStart(2, "0")} H3 重生成失败:${error instanceof Error ? error.message : String(error)}`);
+                  // 扩写稿是空的(1210):发车链在发车前就停了;单镜没有批量可停——不说「失败」,说这一镜没出片、怎么办;提示多停一会儿
+                  if (error instanceof PeEmptyDraftPausedError) toast.error(pePausedSingleToastMessage(shot.index), { duration: PE_PAUSED_TOAST_DURATION_MS });
+                  else toast.error(`S${String(shot.index).padStart(2, "0")} H3 重生成失败:${error instanceof Error ? error.message : String(error)}`);
                 })
                 .finally(() => setH3RegenShotId(null));
             }}

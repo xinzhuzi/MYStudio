@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   PeEmptyDraftPausedError,
+  PE_PAUSED_TOAST_DURATION_MS,
   pePausedBatchToastMessage,
   pePausedSingleToastMessage,
   PE_EMPTY_DRAFT_PAUSED,
@@ -150,5 +151,11 @@ describe("空稿暂停(1210 用户令「扩写出现空稿时,立即暂停执行
       "S02 扩写稿是空的,批量已停在这一镜(这一镜没有出片),已出片 1 镜待审;再点一次出片会跳过这一镜、从后面的镜头接着出;这一镜可在关掉「出视频前扩写提示词」后单独重生成",
     );
     expect(pePausedSingleToastMessage(15)).toBe("S15 扩写稿是空的,这一镜没有出片;可在关掉「出视频前扩写提示词」后重试");
+  });
+
+  it("两句都够长,停留时间按字数留够:按每秒 5 个字读也读得完(应用里提示缺省只停 4 秒,读不完就没了)", () => {
+    const longest = Math.max(pePausedBatchToastMessage(15, 12).length, pePausedSingleToastMessage(15).length);
+    expect(longest).toBeGreaterThan(40); // 缺省那 4 秒读不完的长度
+    expect(PE_PAUSED_TOAST_DURATION_MS).toBeGreaterThanOrEqual(Math.ceil(longest / 5) * 1000);
   });
 });
