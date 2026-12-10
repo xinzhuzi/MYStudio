@@ -416,6 +416,52 @@ test("克隆种子报告:buildCloneSeed 暴露 engineRemoteTokenCopied(随 engin
   assert.equal(missing.engineRemoteTokenCopied, false);
 });
 
+// 1211（打包后规范门命令二根修）：页内核对数据只读「项目级 + 目标章」的片。真项目库已到
+// 一万多片，按 manifest.shards 逐片经进程通信读一遍约三分半，逐阶段流程 245 秒的预算在第一个
+// 阶段开始之前就耗尽（12-04 起这道门恒红）。筛选式与应用窗口化读同一张（electron/storage/
+// studio-workflow-read-window.ts 的 inWindowScope）；清单没有章索引的旧式全量分片布局照旧全读。
+test("页内读存盘只取窗口内的片:带章索引=项目级+目标章;旧式全量布局=全读;坏清单=null", () => {
+  const { selectWorkflowReadShards } = loadSmokeFunctions(
+    ["selectWorkflowReadShards"],
+    {},
+    "selectWorkflowReadShards (extracted from run-visible-workflow-smoke.mjs)",
+  );
+  const manifest = {
+    layout: "sharded",
+    version: 7,
+    shards: [
+      "core.json",
+      "video-candidates-shared-001-aaaa.json",
+      "chapters/chapter-001/storyboards-001-aaaa.json",
+      "chapters/chapter-001/media-tasks-001-aaaa.json",
+      "chapters/chapter-002/storyboards-001-bbbb.json",
+    ],
+    chapterIndex: [{ id: "chapter-001", index: 1 }, { id: "chapter-002", index: 2 }],
+    activeChapterId: "chapter-002",
+  };
+  assert.deepEqual(selectWorkflowReadShards(manifest, "chapter-001"), [
+    "core.json",
+    "video-candidates-shared-001-aaaa.json",
+    "chapters/chapter-001/storyboards-001-aaaa.json",
+    "chapters/chapter-001/media-tasks-001-aaaa.json",
+  ]);
+  const { chapterIndex: _chapterIndex, activeChapterId: _activeChapterId, ...legacy } = manifest;
+  assert.deepEqual(selectWorkflowReadShards(legacy, "chapter-001"), manifest.shards);
+  assert.equal(selectWorkflowReadShards({ shards: "不是数组" }, "chapter-001"), null);
+  assert.equal(selectWorkflowReadShards(null, "chapter-001"), null);
+});
+
+test("页内读存盘走的是这个筛选函数(不是按 manifest.shards 全量读)", () => {
+  assert.ok(
+    smokeSource.includes("of ${selectWorkflowReadShards.toString()}(manifest, chapterId)) {"),
+    "页内 readWorkflowStore 的分片循环必须用 selectWorkflowReadShards 筛过的清单",
+  );
+  assert.ok(
+    !smokeSource.includes("for (const shardName of manifest.shards) {"),
+    "页内不许再按 manifest.shards 全量读",
+  );
+});
+
 // 1129 复核补(契约 ⑥–⑨):克隆 comfy 家里的 remote-image-token.txt 是远端 sidecar
 // 活凭据(与真源家逐字节同)。跑中必须留(克隆实例过远端闸全靠它),进程收摊即抹,
 // 且不限 KEEP_CLONE(该开关只管留不留克隆;留它凭据也照抹)。钩子须先于建克隆挂好

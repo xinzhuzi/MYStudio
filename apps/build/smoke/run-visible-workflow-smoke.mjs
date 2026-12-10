@@ -1925,6 +1925,23 @@ function visibleWorkflowExpression(delayMs, focusWindow) {
   })()`;
 }
 
+/**
+ * 页内核对数据只读「项目级的片，或 chapters/<目标章>/ 下的片」——与应用窗口化读同一张筛选式
+ * （electron/storage/studio-workflow-read-window.ts 的 inWindowScope）。清单带章索引才裁；
+ * 旧的全量分片布局（清单没有 chapterIndex）照旧全读。返回 null = 清单不合用。
+ * 1211：真项目库已到一万多片，按 manifest.shards 逐片经进程通信读一遍约三分半，245 秒的流程
+ * 预算在第一个阶段开始之前就耗尽（打包后规范门命令二 12-04 起恒红）。原文经 toString() 注入页内脚本，
+ * 所以本函数不用模板字面量、不依赖模块作用域里的任何东西。
+ * 这一改只解决「读」的那一半：清单带上章索引后窗口存盘被放行，而一万片的库一次窗口存盘要十分钟级
+ * （存盘事务按全库计，见任务 12-08-workflow-window-save-bundle-too-large），所以该门在那边落地前
+ * 仍会超时——卡在「切换到该阶段」、克隆项目根下有 .studio-workflow-save-bundles/ 大文件即是这个原因。
+ */
+function selectWorkflowReadShards(manifest, chapterId) {
+  if (!manifest || !Array.isArray(manifest.shards)) return null;
+  if (manifest.chapterIndex === undefined) return manifest.shards;
+  return manifest.shards.filter((name) => !name.startsWith("chapters/") || name.split("/")[1] === chapterId);
+}
+
 function realProjectWorkflowExpression(
   delayMs,
   realProjectRunData,
@@ -2085,7 +2102,8 @@ function realProjectWorkflowExpression(
         let version = 0;
         let readError = null;
         try {
-          for (const shardName of manifest.shards) {
+          // 1211：只读窗口内的片（项目级 + 目标章）；筛选函数原文由脚本的 selectWorkflowReadShards 注入
+          for (const shardName of ${selectWorkflowReadShards.toString()}(manifest, chapterId)) {
             const raw = await window.fileStorage?.getItem?.(shardDirKey + '/' + shardName.replace(/\.json$/, ''));
             if (!raw) throw new Error('studio-workflow 分片缺失: ' + shardName);
             const envelope = JSON.parse(raw);

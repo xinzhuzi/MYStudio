@@ -204,6 +204,29 @@ describe("studio-workflow-store mjs twin parity", () => {
     assert.ok(ts.manifest.shards.filter((n) => n.startsWith("chapters/")).every((n) => n.startsWith("chapters/chapter-002/")));
   });
 
+  it("writeStudioWorkflowStore 发布带章索引的清单（与应用写回同一协议；缺章索引的旧式全量布局应用只读不省）", async () => {
+    const { planStudioWorkflowShards: planTs } = await import("../../frontend/lib/storage/studio-workflow-shards");
+    const projectDir = makeProjectDir();
+    const state = {
+      activeChapterId: "chapter-002",
+      novelChapters: [
+        { id: "chapter-001", index: 1, title: "一", sourceText: "正文".repeat(60) },
+        { id: "chapter-002", index: 2, title: "二", sourceText: "正文".repeat(60) },
+      ],
+      storyboards: [{ id: "sb-1", episodeId: "chapter-002", index: 1 }],
+    };
+    const value = JSON.stringify({ state, version: 10 });
+    writeStudioWorkflowStore(projectDir, value);
+    const manifest = JSON.parse(fs.readFileSync(path.join(projectDir, "studio-workflow", "manifest.json"), "utf8"));
+    // 与应用主进程写回（electron/storage/studio-workflow-store-io.ts，同带 emitChapterIndex）发出的清单同形
+    assert.deepEqual(manifest, planTs(value, { emitChapterIndex: true }).manifest);
+    assert.ok(Array.isArray(manifest.chapterIndex), "清单必须带章索引：应用只给带索引的库做窗口存盘");
+    assert.equal(manifest.activeChapterId, "chapter-002");
+    assert.ok(manifest.chapterIndex.every((chapter) => !("sourceText" in chapter)), "章索引是轻条目，不带正文");
+    // 写回后照旧能整库读回
+    assert.deepEqual(readStudioWorkflowStore(projectDir).state, state);
+  });
+
   it("writeStudioWorkflowStore cleans previous-generation orphans", () => {
     const projectDir = makeProjectDir();
     const value = JSON.stringify({ state: buildState(), version: 10 });

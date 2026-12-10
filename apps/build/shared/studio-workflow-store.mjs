@@ -393,7 +393,11 @@ function reuseImmutableStudioWorkflowShard(filePath, content) {
  * 协议与渲染进程一致：先写分片 → manifest 最后换新 → legacy 单文件改名保留 → 清孤儿。
  */
 export function writeStudioWorkflowStore(projectDir, envelopeRaw) {
-  const plan = planStudioWorkflowShards(envelopeRaw);
+  // 清单带章索引：与应用主进程写回同一协议（electron/storage/studio-workflow-store-io.ts 同带
+  // emitChapterIndex）。1211：此前这里没带开关，冒烟克隆重写后清单丢了章索引——应用把这种
+  // 旧式全量分片布局当「只读不省」（窗口存盘被拒：Window save requires a chapter index），
+  // 冒烟页内核对数据也只能全库逐片读（一万多片读一遍约三分半，流程预算才 245 秒）。
+  const plan = planStudioWorkflowShards(envelopeRaw, { emitChapterIndex: true });
   const shardDir = path.join(resolveStoreBase(projectDir), SHARD_DIR);
   // Refuse every planned collision before this writer starts mutating the store.
   for (const file of plan.files) {
