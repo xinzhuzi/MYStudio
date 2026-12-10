@@ -104,3 +104,72 @@ def test_template_assets_node_hangs_below_script():
     assert [row1[i + 1][0] - row1[i][0] for i in range(5)] == [960.0] * 5
     note = next(n for n in data["nodes"] if n["type"] == "MarkdownNote")
     assert note["pos"] == [1010.0, 960.0]
+
+
+def test_template_default_viewport_clears_comfy_chrome():
+    """1210 P1(甲-1):默认视口下,七个环节节点的标题条与剧本节点身都不被 ComfyUI
+    自己的界面压住(标题条拖得动、右键点得到;「全文」「编辑」两键在剧本身内,身
+    不撞则键不撞);同时钉住节点位置、尺寸与连线不动——这一包只动 extra.ds。
+
+    常量写死在例内,出处=施工案 implement.md「P1 默认视口」读数表(原始读数
+    research/evidence-accept-1205/p5-ctx-r2-wb.json 的 before.spot):
+    屏上 = (图内坐标 + ds.offset) × ds.scale + 画布矩形左/上;视口 1920×1050、
+    dpr 2,画布矩形 [0, 16, 1920, 988.5],标题条高 30(图内像素)。界面各块边界
+    是 CSS 像素(对 evidence-accept-1205/p5-desc-base-0-page.png 按颜色分段量的;
+    库面板与「任务队列」浮板是 ComfyUI 记住的开合状态,别的机器可能不同)。"""
+    canvas_left, canvas_top = 0.0, 16.0
+    title_h = 30.0
+    # ComfyUI 界面各块:(x0, y0, x1, y1),单位 CSS 像素
+    chrome = {
+        "A1 左侧工具条": (0, 16, 64, 1014),
+        "A2 顶部动作条左段": (56, 63, 199, 99),
+        "A2 顶部动作条右段": (1176, 63, 1918, 99),
+        "A3 顶部页签条": (0, 16, 1919, 62),
+        "B1 左侧库面板": (56, 63, 237, 280),
+        "B2 任务队列浮板": (1563, 100, 1910, 238),
+        "B3 右下视图控制钮": (1672, 960, 1908, 994),
+    }
+    # 节点 id:(pos, size)——位置与尺寸
+    geometry = {
+        1: ([80.0, 100.0], [760, 680]), 2: ([1040.0, 100.0], [760, 680]),
+        7: ([160.0, 960.0], [760, 680]), 3: ([2000.0, 100.0], [760, 680]),
+        4: ([2960.0, 100.0], [760, 680]), 5: ([3920.0, 100.0], [760, 680]),
+        6: ([4880.0, 100.0], [760, 680]),
+    }
+    # 六条链整行:[id, origin_id, slot, target_id, slot, type]
+    flow_links = [
+        [1, 1, 0, 2, 0, "MY_FLOW"], [2, 1, 0, 7, 0, "MY_FLOW"],
+        [3, 2, 0, 3, 0, "MY_FLOW"], [4, 3, 0, 4, 0, "MY_FLOW"],
+        [5, 4, 0, 5, 0, "MY_FLOW"], [6, 5, 0, 6, 0, "MY_FLOW"],
+    ]
+    data = _load()
+    stages = _stages(data)
+    scale = data["extra"]["ds"]["scale"]
+    off_x, off_y = data["extra"]["ds"]["offset"]
+
+    def body(node_id):
+        """节点身在屏上的矩形 (x0, y0, x1, y1)。"""
+        n = stages[node_id]
+        x = (n["pos"][0] + off_x) * scale + canvas_left
+        y = (n["pos"][1] + off_y) * scale + canvas_top
+        return (x, y, x + n["size"][0] * scale, y + n["size"][1] * scale)
+
+    def covered_by(rect):
+        """与 rect 相交的界面块(贴边不算相交)。"""
+        return [name for name, (x0, y0, x1, y1) in chrome.items()
+                if rect[0] < x1 and x0 < rect[2] and rect[1] < y1 and y0 < rect[3]]
+
+    # ① 标题条 = 节点身顶往上 title_h × scale 那一条,对各界块逐一不相交
+    title_hits = {}
+    for node_id in sorted(stages):
+        b = body(node_id)
+        hit = covered_by((b[0], b[1] - title_h * scale, b[2], b[1]))
+        if hit:
+            title_hits[_STAGE_BY_ID[node_id]] = hit
+    assert not title_hits, f"节点标题条被 ComfyUI 界面压住: {title_hits}"
+    # ② 剧本节点身对同上各块逐一不相交
+    body_hits = covered_by(body(1))
+    assert not body_hits, f"剧本节点身被 ComfyUI 界面压住: {body_hits}"
+    # ③ 位置、尺寸、连线一字不动
+    assert {nid: (n["pos"], n["size"]) for nid, n in stages.items()} == geometry
+    assert [l for l in data["links"] if l[5] == "MY_FLOW"] == flow_links
