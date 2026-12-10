@@ -107,7 +107,7 @@ const STYLE_HINT = "请先填写风格描述";
 const COVER_STYLE_HINT = "请先填写翻唱新风格描述";
 const NO_ASSET_HINT = "请先选择翻唱参考曲";
 const UNBOUND_HINT = "此工作流未绑定来源项目与章节，请从漫影项目重新打开后再执行";
-const NO_RECEIPT_HINT = "已提交，宿主还没有回执；处理结果稍后显示在状态行";
+const NO_RECEIPT_HINT = "已提交，宿主还没有回执；处理结果稍后会更新到这里的显示";
 
 const isObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const listOf = (value) => (Array.isArray(value) ? value.filter((item) => isObject(item)) : []);

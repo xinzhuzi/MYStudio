@@ -374,7 +374,7 @@ test("AC-21.2 ④ 数值换算与转义: 秒位取微秒除一百万、毫秒位
   assert.match(evil, /&lt;script&gt;alert/);
 });
 
-test("AC-21.2 版面: 280px 那一档只给横排行里的字段——纵向排的字段盒(风格、歌词槽、谱文本、翻唱两个文本域)没有写死的 flex 基准,算过样式不是 1 1 280px;两个下拉所在的内联字段照旧是 0 1 auto", async () => {
+test("AC-21.2 版面: 纵向排的字段盒(风格、歌词槽、谱文本、翻唱两个文本域)没有写死的 flex 基准;两个下拉所在的内联字段是 0 1 auto", async () => {
   const fx = await mountPanel();
   try {
     await fx.open(ORIGIN, { expand: true });
@@ -1012,6 +1012,18 @@ test("AC-21.2 ⑤ 回执与处理中: 等回执时那枚键置「处理中…」
     assert.match(broken.notice(), /^提交失败\(/);
     assert.equal(broken.el(["act", "refresh-assets"]).disabled, false, "失败也恢复");
   } finally { broken.restore(); }
+});
+
+test("AC-21.2 ⑤ 没有回执的提示句: 全文是「已提交，宿主还没有回执；处理结果稍后会更新到这里的显示」,不带「状态行」(界面上没有东西叫这个名;与单镜详情音频区同口径)", async () => {
+  // 永不见回执;上限与间隔换成零、睡眠换成即回,不占真时间
+  const silent = await mountPanel({ noReceipt: true });
+  try {
+    silent.mod.setChapterAudioReceiptOptionsForTests({ timeoutMs: 0, intervalMs: 0, sleep: async () => undefined });
+    await silent.open(ORIGIN, { expand: true });
+    await silent.click(["act", "refresh-assets"]);
+    assert.equal(silent.notice(), "已提交，宿主还没有回执；处理结果稍后会更新到这里的显示", "提示句全文");
+    assert.doesNotMatch(silent.notice(), /状态行/, "提示句不带开发叫法「状态行」");
+  } finally { silent.restore(); }
 });
 
 test("AC-21.2 ⑤ 没绑定来源项目与章节的画布: 不发,错误行给一句可读话", async () => {
