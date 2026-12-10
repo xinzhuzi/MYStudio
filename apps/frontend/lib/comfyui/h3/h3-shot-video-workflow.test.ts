@@ -1526,7 +1526,7 @@ describe("组装器读取英译 h3DescEn(12-01)", () => {
 // (段A 逐键等于扩写段入模板之前的产物——1207 用 HEAD 版组装器+模板七种入参逐字节对拍过,
 // 证据 .tmp/bili-h3-prompt-enhancer-1207/stage2/pe-equiv.report.json);开=按臂定模板与图数。
 
-import { PE_NODE_IDS, PE_STAGE_A_BUDGET_S, buildPeReferencesBlock, peFallbackToastMessage, peUsedOriginalPrompt, setCanvasPromptExtender } from "./h3-prompt-extender";
+import { PE_NODE_IDS, PE_STAGE_A_BUDGET_S, buildPeReferencesBlock, peFallbackToastMessage, setCanvasPromptExtender } from "./h3-prompt-extender";
 import type { ShotH3SancaiApiWorkflowResult } from "./h3-shot-video-workflow";
 import type { WorkflowNode } from "./h3-workflow-shared";
 
@@ -1717,17 +1717,10 @@ describe("提示词扩写 promptExtend(1207 Gemma4 PE):三采组装器两态", (
     }
   });
 
-  it("读痕迹 peUsedOriginalPrompt(1209):段A 回执 texts 里节点 6038 的文本为 True = 这一镜用的是原提示词;提示文案带镜序", () => {
-    expect(peUsedOriginalPrompt([{ nodeId: "6038", text: "True" }])).toBe(true);
-    expect(peUsedOriginalPrompt([{ nodeId: "2061", text: "p1" }, { nodeId: "6038", text: " True" }])).toBe(true);
-    expect(peUsedOriginalPrompt([{ nodeId: "6038", text: "False" }])).toBe(false);
-    expect(peUsedOriginalPrompt([{ nodeId: "6023", text: "True" }])).toBe(false); // 别的预览说了 True 不算
-    expect(peUsedOriginalPrompt([{ text: "True" }])).toBe(false);
-    expect(peUsedOriginalPrompt([])).toBe(false);
-    expect(peUsedOriginalPrompt(undefined)).toBe(false);
-    expect(peFallbackToastMessage()).toBe("扩写稿是空的,已自动改用原提示词出片");
-    expect(peFallbackToastMessage([1])).toBe("扩写稿是空的,已自动改用原提示词出片:S01");
-    expect(peFallbackToastMessage([2, 11])).toBe("扩写稿是空的,已自动改用原提示词出片:S02 S11");
+  it("退回原文的提示文案(1210 起只剩「与分段计划对不上」;空稿改成立即暂停,不再退回原文出片):带镜序", () => {
+    expect(peFallbackToastMessage()).toBe("扩写稿与分段计划对不上,已自动改用原提示词出片");
+    expect(peFallbackToastMessage([1])).toBe("扩写稿与分段计划对不上,已自动改用原提示词出片:S01");
+    expect(peFallbackToastMessage([2, 11])).toBe("扩写稿与分段计划对不上,已自动改用原提示词出片:S02 S11");
   });
 
   it("界面图同态·参考图臂一张参考:引用块换成两行版、图 3 口拆线(连线表/起点出口/终点入口三处一致),其余连线不变", () => {

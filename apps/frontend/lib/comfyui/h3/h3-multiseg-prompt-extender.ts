@@ -14,7 +14,8 @@
 // 同一份说明模板、同一张首帧),拿到扩写稿后取其中的镜头描述、按标记切成各段正文,再重新组装出片图——标签行、
 // 秒数、声景仍按 App 的分段计划拼(见 h3-shot-prompt.ts 的 withMultisegSegmentTexts)。
 // 在役分段工作流(一镜到底-分段.json)不动。
-// 扩写稿用不了(空稿、标记与分段计划对不上、台词被改动、混进标签行)→ 整镜退回原文出片并留痕(照空稿回退)。
+// 扩写稿用不了(标记与分段计划对不上、台词被改动、混进标签行)→ 整镜退回原文出片并留痕;空稿不退回——发车链在拿到
+// 稿子的那一步就停(1210,见 h3-prompt-extend-dispatch.ts)。
 // 本件只做纯装配与纯文本处理;发图与编排见 h3-prompt-extend-dispatch.ts。
 import apiTemplateJson from "./templates/h3-single-shot-template.api.json";
 

@@ -74,7 +74,7 @@ vi.mock("@/components/panels/settings/comfy-engine/comfy-engine-contract", () =>
 vi.mock("sonner", () => ({ toast }));
 
 import { useStoryboardH3VideoBatch, planStoryboardH3VideoBatch, runStoryboardH3ShotVideo, runStoryboardH3ShotVideoStep, autoRecipeForStoryboards } from "./use-storyboard-h3-video-batch";
-import { PE_NODE_IDS, PE_STAGE_A_BUDGET_S } from "@/lib/comfyui/h3/h3-prompt-extender";
+import { PE_NODE_IDS, PE_STAGE_A_BUDGET_S, PeEmptyDraftPausedError, pePausedBatchToastMessage } from "@/lib/comfyui/h3/h3-prompt-extender";
 import { PE_WEIGHT } from "@/lib/comfyui/h3/h3-prompt-extender-preflight";
 import { resolveSancaiStageTimeoutS, buildShotH3ApiWorkflowForRecipe, h3BatchDispatchableRecipeIds } from "@/lib/comfyui/h3/h3-shot-video-workflow";
 import { expansionAppliesTo } from "@/lib/comfyui/h3/h3-prompt-extend-dispatch";
@@ -774,11 +774,23 @@ const PNG_960_544 = "iVBORw0KGgoAAAANSUhEUgAAA8AAAAIgCAIAAADFh5f6AAAAAElFTkSuQmC
 // 1125 人审硬门:三采链测试的批准指纹=实际读回的 PNG 字节哈希(内容对账恒过)
 const PNG_960_544_SHA = await sha256FromBase64Image(PNG_960_544);
 
+/** 只扩写的那一单交回的稿子(三采线,1210):非空稿 + 引擎的「空稿比对」节点 6040 说 False。 */
+const EXPAND_DRAFT = "integrated_multimodal_description: 2D hand-drawn animation. A stone bridge in the rainy night.\noverall_soundscape: Rain.\nnon_diegetic_music: N/A";
+const EXPAND_TEXTS = [{ nodeId: "6039", text: EXPAND_DRAFT }, { nodeId: "6040", text: "False" }];
+/** 空稿的回执:稿子是空串,引擎的「空稿比对」说 True。 */
+const EMPTY_EXPAND_TEXTS = [{ nodeId: "6039", text: "" }, { nodeId: "6040", text: "True" }];
+/** 三采线的三张图按形状认:只扩写的图带预览节点 6039;段B 带 4003(三采存盘);其余是段A。 */
+function sancaiJobOf(body: unknown): "expand" | "stageA" | "stageB" {
+  const graph = (body as { graph?: Record<string, unknown> } | undefined)?.graph ?? {};
+  return graph["6039"] ? "expand" : graph["4003"] ? "stageB" : "stageA";
+}
+
 describe("runStoryboardH3ShotVideoStep(三采两段拆链,1112 recavsr-mainline)", () => {
-  /** 两段引擎状态机(45faa181 千位段编号同构 mock,1116 门禁红实录摘伪造掩盖):
-   *  段A complete 带 nodeId=2061 一采预览+3071 终档产物;段B complete 带 4003 终档。
+  /** 三采引擎状态机:每张图按形状认(只扩写 / 段A / 段B,见 sancaiJobOf)。
+   *  只扩写的一单(1210 起扩写开时先发它)complete 带稿子(EXPAND_TEXTS);段A complete 带 nodeId=2061 一采预览+3071
+   *  终档产物;段B complete 带 4003 终档。
    *  GET 恒回 complete(假时钟不推进 sleep,首轮即终态——照既有 programEngine 范式)。
-   *  返回提交体捕获数组(断言段A/段B 图形状)。 */
+   *  返回提交体捕获数组(断言各图的形状)。 */
   function programSancaiEngine(executeBodies: Array<Record<string, unknown>>): void {
     let jobSeq = 0;
     comfyJsonMock.mockImplementation(async (method: string, path: string, options?: { body?: unknown }) => {
@@ -788,8 +800,11 @@ describe("runStoryboardH3ShotVideoStep(三采两段拆链,1112 recavsr-mainline)
         return { jobId: `job-${jobSeq}` };
       }
       if (method === "GET" && path.startsWith("/comfy/jobs/")) {
-        return jobSeq === 1
-          ? {
+        const kind = sancaiJobOf(executeBodies[executeBodies.length - 1]);
+        if (kind === "expand") return { status: "complete", result: { texts: EXPAND_TEXTS } };
+        return kind === "stageB"
+          ? { status: "complete", result: { videos: [{ nodeId: "4003", filename: "ambient_00001_.mp4", subfolder: "video/漫影/chapter-001/a", type: "output" }] } }
+          : {
             status: "complete",
             result: {
               videos: [
@@ -797,8 +812,7 @@ describe("runStoryboardH3ShotVideoStep(三采两段拆链,1112 recavsr-mainline)
                 { nodeId: "3071", filename: "ambient_00002_.mp4", subfolder: "video/漫影/chapter-001/a", type: "output" },
               ],
             },
-          }
-          : { status: "complete", result: { videos: [{ nodeId: "4003", filename: "ambient_00001_.mp4", subfolder: "video/漫影/chapter-001/a", type: "output" }] } };
+          };
       }
       throw new Error(`unexpected ${method} ${path}`);
     });
@@ -845,8 +859,12 @@ describe("runStoryboardH3ShotVideoStep(三采两段拆链,1112 recavsr-mainline)
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("已出片并回收"));
   });
 
-  type ExecBody = { graph: Record<string, { inputs: Record<string, unknown> }>; timeoutS: number };
-  /** 单镜三采两段跑一遍,返回段A/段B 两次提交体(同镜不在一个用例里跑两遍:第二遍进回收窗等待)。 */
+  type ExecBody = {
+    graph: Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    timeoutS: number;
+    inputs?: { images?: Array<{ key: string; name: string; b64: string }> };
+  };
+  /** 单镜三采跑一遍,返回各次提交体(同镜不在一个用例里跑两遍:第二遍进回收窗等待)。 */
   async function runSancaiOnce(opts: Record<string, unknown>): Promise<ExecBody[]> {
     seedShots([shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } })]);
     readB64Mock.mockResolvedValue(PNG_960_544);
@@ -857,15 +875,26 @@ describe("runStoryboardH3ShotVideoStep(三采两段拆链,1112 recavsr-mainline)
     return bodies;
   }
 
-  it("提示词扩写开(1207):段A 带扩写段且开关置位、段A 超时加扩写预算,段B 不带", async () => {
+  it("提示词扩写开(1207;1210 起先单独扩写):先发只扩写的一单,再发段A(装回扩写稿、不再带扩写器)与段B;两张三采图的超时与改前相同", async () => {
     const on = await runSancaiOnce({ recipeId: "my-h3-sancai-i2v", promptExtend: true });
-    expect(on.length).toBe(2);
-    expect(on[0]!.graph["6031"]!.inputs.value).toBe(true);
+    expect(on.length).toBe(3);
+    expect(engineFreeMock).toHaveBeenCalledTimes(2); // 扩写单之后卸扩写器权重;段A 与段B 之间那一次照旧
+    // 只扩写的一单:带扩写器与两个预览节点,一张出片的节点都没有
+    expect(on[0]!.graph["6022"]!.class_type).toBe("TextGenerateV2");
     expect(on[0]!.graph["6022"]!.inputs["images.image1"]).toEqual(["1", 0]);
-    expect(on[0]!.graph["2002"]!.inputs.prompt).toEqual(["6032", 0]);
+    expect(on[0]!.graph["6039"]).toEqual({ class_type: "PreviewAny", inputs: { source: ["6022", 0] } });
+    expect(on[0]!.graph["2002"]).toBeUndefined();
+    expect(on[0]!.inputs?.images).toEqual([{ key: "1.image", name: expect.any(String), b64: PNG_960_544 }]);
     expect(on[0]!.timeoutS).toBe(900 + PE_STAGE_A_BUDGET_S);
-    for (const id of PE_NODE_IDS) expect(on[1]!.graph[id]).toBeUndefined();
-    expect(on[1]!.timeoutS).toBe(300);
+    // 段A:扩写节点换成原样出稿的字符串节点,扩写器加载器与说明模板摘掉;放行链留着、开关置位
+    expect(on[1]!.graph["6022"]).toEqual({ class_type: "PrimitiveStringMultiline", inputs: { value: EXPAND_DRAFT } });
+    expect(on[1]!.graph["6021"]).toBeUndefined();
+    expect(on[1]!.graph["6031"]!.inputs.value).toBe(true);
+    expect(on[1]!.graph["2002"]!.inputs.prompt).toEqual(["6032", 0]);
+    expect(on[1]!.inputs?.images).toEqual(on[0]!.inputs?.images); // 首帧照常随段A 上传
+    expect(on[1]!.timeoutS).toBe(900 + PE_STAGE_A_BUDGET_S);
+    for (const id of PE_NODE_IDS) expect(on[2]!.graph[id]).toBeUndefined();
+    expect(on[2]!.timeoutS).toBe(300);
   });
 
   it("提示词扩写缺省关(1207):段A 无任何扩写节点、prompt 回接节点 21、超时与改前相同", async () => {
@@ -878,18 +907,19 @@ describe("runStoryboardH3ShotVideoStep(三采两段拆链,1112 recavsr-mainline)
   it("重生成按钮的缺省配方(1209 AC66:与批量出片同一条时长路由):不点名配方的 ≤15s 镜走三采两段,扩写开关照常生效", async () => {
     // 改前:不点名配方时缺省是旧单段线 my-h3-i2v-31——只提交 1 次、没有扩写段,开关传了也无效
     const bodies = await runSancaiOnce({ tier: "960p", promptExtend: true });
-    expect(bodies.length).toBe(2);
-    expect(engineFreeMock).toHaveBeenCalledTimes(1);
-    expect(bodies[0]!.graph["6031"]!.inputs.value).toBe(true);
-    expect(bodies[0]!.graph["2002"]!.inputs.prompt).toEqual(["6032", 0]);
-    expect(bodies[0]!.timeoutS).toBe(900 + PE_STAGE_A_BUDGET_S);
-    for (const id of PE_NODE_IDS) expect(bodies[1]!.graph[id]).toBeUndefined();
-    expect(bodies[1]!.timeoutS).toBe(300);
+    expect(bodies.length).toBe(3);
+    expect(engineFreeMock).toHaveBeenCalledTimes(2);
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand", "stageA", "stageB"]);
+    expect(bodies[1]!.graph["6031"]!.inputs.value).toBe(true);
+    expect(bodies[1]!.graph["2002"]!.inputs.prompt).toEqual(["6032", 0]);
+    expect(bodies[1]!.timeoutS).toBe(900 + PE_STAGE_A_BUDGET_S);
+    for (const id of PE_NODE_IDS) expect(bodies[2]!.graph[id]).toBeUndefined();
+    expect(bodies[2]!.timeoutS).toBe(300);
     expect(powerSave.start).toHaveBeenCalled();
     expect(powerSave.stop).toHaveBeenCalled();
   });
 
-  it("重生成(缺省链)与批量出片发往引擎的两段执行图逐字节相同(1209 AC66:同镜、同开关、同档位)", async () => {
+  it("重生成(缺省链)与批量出片发往引擎的三张执行图逐字节相同(1209 AC66:同镜、同开关、同档位)", async () => {
     const approved = () => shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } });
     // 批量出片:舞台节点「出片」/ Studio 批量,960P、扩写开
     seedShots([approved()]);
@@ -900,7 +930,7 @@ describe("runStoryboardH3ShotVideoStep(三采两段拆链,1112 recavsr-mainline)
     const { result } = renderHook(() => useStoryboardH3VideoBatch({ storyboards: useStudioStore.getState().storyboards }));
     act(() => { result.current.start({ tier: "960p", promptExtend: true }); });
     await pumpUntilDone(result);
-    expect(batchBodies).toHaveLength(2);
+    expect(batchBodies).toHaveLength(3);
     expect(result.current.state.done).toBe(1);
     // 单镜重生成:同镜、同开关、同档位,不点名配方(缺省链)
     seedShots([approved()]);
@@ -908,8 +938,8 @@ describe("runStoryboardH3ShotVideoStep(三采两段拆链,1112 recavsr-mainline)
     const regenBodies: Array<Record<string, unknown>> = [];
     programSancaiEngine(regenBodies);
     await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "960p", promptExtend: true });
-    expect(regenBodies).toHaveLength(2);
-    for (const stage of [0, 1] as const) {
+    expect(regenBodies).toHaveLength(3);
+    for (const stage of [0, 1, 2] as const) {
       expect(JSON.stringify((regenBodies[stage] as { graph: unknown }).graph)).toBe(JSON.stringify((batchBodies[stage] as { graph: unknown }).graph));
       expect((regenBodies[stage] as { timeoutS: number }).timeoutS).toBe((batchBodies[stage] as { timeoutS: number }).timeoutS);
     }
@@ -1561,15 +1591,22 @@ type ExecBody = {
   inputs?: { images?: Array<{ key: string; name: string; b64: string }> };
 };
 
-/** 三采两段引擎状态机:奇数单 = 段A(回执可带 PreviewAny 文本 texts),偶数单 = 段B;stageBError = 段B 一律报错。
+  /** 三采引擎状态机(每张图按形状认:只扩写 / 段A / 段B,见 sancaiJobOf)。
+ *  opts.expandReply(第几张只扩写的图,从 1 数)= 那一单的回执文本,缺省 = 非空稿 + 引擎的「空稿比对」说 False;
+ *  expandError = 只扩写的那一单一律报错;stageBError = 段B 一律报错。
  *  weight(1209)=发车前问「引擎上有没有扩写器权重」时怎么答:有权重(缺省)/ 没有权重 / 引擎不在线。 */
 function programSancaiEngineTexts(
   executeBodies: ExecBody[],
-  stageATexts: Array<Array<{ nodeId: string; text: string }>> = [],
-  stageBError = false,
-  weight: "present" | "missing" | "offline" = "present",
+  opts: {
+    expandReply?: (ordinal: number) => Array<{ nodeId: string; text: string }>;
+    expandError?: string;
+    stageBError?: boolean;
+    weight?: "present" | "missing" | "offline";
+  } = {},
 ): void {
+  const weight = opts.weight ?? "present";
   let jobSeq = 0;
+  let expandSeq = 0;
   comfyJsonMock.mockImplementation(async (method: string, path: string, options?: { body?: unknown }) => {
     if (method === "GET" && path === "/comfy/engine/object-info") {
       return weight === "offline"
@@ -1582,189 +1619,265 @@ function programSancaiEngineTexts(
       return { jobId: `job-${jobSeq}` };
     }
     if (method === "GET" && path.startsWith("/comfy/jobs/")) {
-      return jobSeq % 2 === 1
-        ? {
-          status: "complete",
-          result: {
-            videos: [{ nodeId: "3071", filename: "fallback_00002_.mp4", subfolder: "video/漫影/chapter-001/a", type: "output" }],
-            ...(stageATexts[(jobSeq - 1) / 2] ? { texts: stageATexts[(jobSeq - 1) / 2] } : {}),
-          },
-        }
-        : stageBError
+      const kind = sancaiJobOf(executeBodies[executeBodies.length - 1]);
+      if (kind === "expand") {
+        expandSeq += 1;
+        if (opts.expandError) return { status: "error", error: opts.expandError };
+        return { status: "complete", result: { texts: (opts.expandReply ?? (() => EXPAND_TEXTS))(expandSeq) } };
+      }
+      return kind === "stageB"
+        ? (opts.stageBError
           ? { status: "error", error: "三采超分失败" }
-          : { status: "complete", result: { videos: [{ nodeId: "4003", filename: "fallback_00001_.mp4", subfolder: "video/漫影/chapter-001/a", type: "output" }] } };
+          : { status: "complete", result: { videos: [{ nodeId: "4003", filename: "fallback_00001_.mp4", subfolder: "video/漫影/chapter-001/a", type: "output" }] } })
+        : { status: "complete", result: { videos: [{ nodeId: "3071", filename: "fallback_00002_.mp4", subfolder: "video/漫影/chapter-001/a", type: "output" }] } };
     }
     throw new Error(`unexpected ${method} ${path}`);
   });
 }
 
-// ── 1209 空稿回退留痕:扩写器偶发写崩成空稿(引擎照报成功),工作流自动改用原提示词出片,段A 回执的
-// 「扩写状态」(PreviewAny 6038)显示 True。发车链扩写开且读到 True 时留痕,时机=该镜落账之后(三采第二段
-// 或回收失败的镜不算「已改用原提示词出片」):每镜落一条带镜序的日志(toast 数秒即逝,事后要查得到);提示则
-// 单镜重生成当场给,批量攒到批末一次并列镜序(照音频物料标注的既有做法)。扩写关时 6038 恒显示 True,不是痕迹。
+// ── 1210 空稿即停(用户令「扩写出现空稿时,立即暂停执行」):扩写器写崩成空稿时,不再换成原提示词接着出片。
+// 三采线与分段线都是先单独扩写一单(1209 起分段线如此,1210 起三采线也如此),拿到空稿就停在这一镜:不发车;批量到此停,
+// 会话留档(再点一次出片跳过这一镜、接着出后面的);当场提示是哪一镜、为什么停,另落一条带镜序的日志(toast 数秒即逝)。
 
-describe("空稿回退留痕(1209):扩写开且段A 回执的「扩写状态」6038 读到 True", () => {
+describe("空稿即停(1210):扩写开而扩写稿是空的,这一镜停住不出片、批量停在这一镜", () => {
   const approved = (id: string, index: number) => shot({
     id, index, mediaRef: { kind: "image", path: `p-${id}` },
     imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA },
   });
-  const warningMessages = () => toast.warning.mock.calls.map(([message]) => String(message));
-  /** 空稿回退日志:操作号以 h3-prompt-fallback 起头的那些(批末另有一条「批量结束」日志,不算);每镜一条、带镜序。 */
-  const fallbackLogs = () => logEventMock.mock.calls
-    .map(([entry]) => entry as { operationId?: string; level?: string; message: string; context?: Record<string, unknown> })
-    .filter((entry) => String(entry.operationId).startsWith("h3-prompt-fallback"));
-  /** 批量出片跑完(960P),断言出片数 = done。 */
-  const startBatch = async (done: number, opts: { promptExtend?: boolean }) => {
+  type LogEntry = { operationId?: string; level?: string; category?: string; message: string; context?: Record<string, unknown> };
+  const logsStarting = (prefix: string) => logEventMock.mock.calls
+    .map(([entry]) => entry as LogEntry)
+    .filter((entry) => String(entry.operationId).startsWith(prefix));
+  /** 空稿暂停日志:每镜一条、带镜序(批末另有一条「批量结束」日志,不算)。 */
+  const pausedLogs = () => logsStarting("h3-prompt-paused");
+  const fallbackLogs = () => logsStarting("h3-prompt-fallback");
+  const errorMessages = () => toast.error.mock.calls.map(([message]) => String(message));
+  /** 批量出片跑完(960P 三采),返回 hook 结果。 */
+  const startBatch = async (opts: { promptExtend?: boolean; audioRefDrive?: boolean } = {}) => {
     const { result } = renderHook(() => useStoryboardH3VideoBatch({ storyboards: useStudioStore.getState().storyboards }));
     act(() => { result.current.start({ tier: "960p", ...opts }); });
     await pumpUntilDone(result);
-    expect(result.current.state.done).toBe(done);
+    return result;
   };
+  const session = () => useStoryboardH3VideoSessionStore.getState().session;
 
   beforeEach(() => {
     flushPromptFallbacks(); // 清掉上一个用例批量攒下的镜序(模块级清单);它可能带出一条提示,所以排在清提示之前
     toast.warning.mockClear();
+    toast.error.mockClear();
+    toast.success.mockClear();
+    logEventMock.mockClear();
     engineFreeMock.mockReset();
     engineFreeMock.mockResolvedValue(true);
     readB64Mock.mockResolvedValue(PNG_960_544);
   });
 
-  it("批量出片·扩写开·6038 = True:批末提示一次并列出镜序,同时落一条带镜序的日志;段A 图带「扩写状态」节点,段B 不带", async () => {
+  it("批量出片·三采线·空稿:只发了扩写那一单就停,出片的两张图没有发;这一镜记失败、出片数 0;当场提示并落一条带镜序的日志", async () => {
     seedShots([approved("a", 1)]);
     const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [[{ nodeId: "3071", text: "" }, { nodeId: "6038", text: "True" }]]);
+    programSancaiEngineTexts(bodies, { expandReply: () => EMPTY_EXPAND_TEXTS });
     programLanding(["a"]);
-    await startBatch(1, { promptExtend: true });
-    expect(warningMessages()).toEqual(["扩写稿是空的,已自动改用原提示词出片:S01"]);
-    expect(bodies[0]!.graph["6038"]).toEqual({ class_type: "PreviewAny", inputs: { source: ["6037", 0] } });
-    expect(bodies[1]!.graph["6038"]).toBeUndefined();
-    expect(fallbackLogs()).toHaveLength(1);
-    expect(fallbackLogs()[0]).toMatchObject({ level: "warn", message: "H3 提示词扩写稿为空,已自动改用原提示词出片", context: { shotIndex: 1 } });
+    const result = await startBatch({ promptExtend: true });
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand"]);
+    expect(result.current.state).toMatchObject({ running: false, done: 0, failed: 1 });
+    // 整批只有这一句提示:批末不再报「出片全部失败」(后面的镜头其实没有发)
+    expect(errorMessages()).toEqual([pePausedBatchToastMessage(1, 0)]);
+    expect(pausedLogs()).toHaveLength(1);
+    expect(pausedLogs()[0]).toMatchObject({ level: "warn", category: "workflow", message: "H3 提示词扩写稿是空的,已暂停出片", context: { shotIndex: 1, shotId: "a", episodeId: "chapter-001", batchRunning: true } });
+    expect(fallbackLogs()).toHaveLength(0);
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(engineFreeMock).toHaveBeenCalledTimes(1); // 扩写器权重照常卸掉,不给引擎留下 12 GB 上下
+    expect(session()).toMatchObject({ status: "interrupted", doneShotIds: [], failedShotIds: ["a"] });
+    expect(result.current.resumable).not.toBeNull();
   });
 
-  it("批量出片·扩写开·正常出稿(6038 = False,或回执没有文本):不提示、不记日志", async () => {
-    for (const texts of [[{ nodeId: "6038", text: "False" }], []]) {
-      // 上一轮落账的待审候选会让同一镜不再入队(1201 候选门),两轮之间清掉
-      useStudioStore.setState({ videoCandidates: [] } as never, false);
-      seedShots([approved("a", 1)]);
-      toast.warning.mockClear();
-      const bodies: ExecBody[] = [];
-      programSancaiEngineTexts(bodies, [texts]);
-      programLanding(["a"]);
-      await startBatch(1, { promptExtend: true });
-      expect(bodies).toHaveLength(2);
-      expect(warningMessages()).toEqual([]);
-      expect(fallbackLogs()).toHaveLength(0);
-    }
-  });
-
-  it("批量出片·两镜里只有第二镜回退:只列那一镜,整批只提示一次、只记一条日志", async () => {
-    seedShots([approved("a", 1), approved("b", 2)]);
+  it("正常出稿:不停、不提示、不记暂停日志;三张图照常发,段A 装的就是那份稿子", async () => {
+    seedShots([approved("a", 1)]);
     const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [[{ nodeId: "6038", text: "False" }], [{ nodeId: "6038", text: "True" }]]);
-    programLanding(["a", "b"]);
-    await startBatch(2, { promptExtend: true });
-    expect(bodies).toHaveLength(4);
-    expect(warningMessages()).toEqual(["扩写稿是空的,已自动改用原提示词出片:S02"]);
-    expect(fallbackLogs()).toHaveLength(1);
-    expect(fallbackLogs()[0]!.context).toEqual({ shotIndex: 2 });
+    programSancaiEngineTexts(bodies);
+    programLanding(["a"]);
+    const result = await startBatch({ promptExtend: true });
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand", "stageA", "stageB"]);
+    expect(result.current.state).toMatchObject({ done: 1, failed: 0 });
+    expect(bodies[1]!.graph["6022"]).toEqual({ class_type: "PrimitiveStringMultiline", inputs: { value: EXPAND_DRAFT } });
+    expect(bodies[1]!.graph["6038"]).toEqual({ class_type: "PreviewAny", inputs: { source: ["6037", 0] } });
+    expect(pausedLogs()).toHaveLength(0);
+    expect(fallbackLogs()).toHaveLength(0);
+    expect(errorMessages()).toEqual([]);
+    expect(session()).toBeNull();
   });
 
-  it("批量出片·扩写开·三镜都回退:三镜各落一条日志,整批仍只提示一次、按镜序列全", async () => {
+  it("三镜里第二镜空稿:第一镜照常出片,第二镜只发了扩写单就停,第三镜没有发;再点一次出片 = 跳过第二镜、只出第三镜", async () => {
     seedShots([approved("a", 1), approved("b", 2), approved("c", 3)]);
     const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [[{ nodeId: "6038", text: "True" }], [{ nodeId: "6038", text: "True" }], [{ nodeId: "6038", text: "True" }]]);
-    programLanding(["a", "b", "c"]);
-    await startBatch(3, { promptExtend: true });
-    expect(bodies).toHaveLength(6);
-    expect(warningMessages()).toEqual(["扩写稿是空的,已自动改用原提示词出片:S01 S02 S03"]);
-    expect(fallbackLogs().map((entry) => entry.context)).toEqual([{ shotIndex: 1 }, { shotIndex: 2 }, { shotIndex: 3 }]);
+    programSancaiEngineTexts(bodies, { expandReply: (ordinal) => (ordinal === 2 ? EMPTY_EXPAND_TEXTS : EXPAND_TEXTS) });
+    programLanding(["a", "c"]);
+    const first = await startBatch({ promptExtend: true });
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand", "stageA", "stageB", "expand"]);
+    expect(first.current.state).toMatchObject({ done: 1, failed: 1 });
+    // 提示里带着停之前已出片的镜数;批末不再报「出片完成:1 镜已出片待审」
+    expect(errorMessages()).toEqual([pePausedBatchToastMessage(2, 1)]);
+    expect(errorMessages()[0]).toContain("已出片 1 镜待审");
+    expect(toast.success.mock.calls.some(([message]) => String(message).startsWith("出片完成"))).toBe(false); // 批末也不再报「出片完成:1 镜已出片待审」
+    expect(session()).toMatchObject({ status: "interrupted", doneShotIds: ["a"], failedShotIds: ["b"] });
+    // 再点一次出片:续跑会话里在档的失败镜不重发,只出第三镜
+    const again: ExecBody[] = [];
+    programSancaiEngineTexts(again);
+    const second = await startBatch({ promptExtend: true });
+    expect(again.map(sancaiJobOf)).toEqual(["expand", "stageA", "stageB"]);
+    expect(second.current.state).toMatchObject({ done: 1, failed: 0 });
+    expect(session()).toBeNull(); // 这一轮跑完,会话照常清掉
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("跳过上轮失败镜 1 个"));
+    expect(pausedLogs()).toHaveLength(1);
   });
 
-  it("批量出片·扩写开·段A 已回退但段B 失败:这一镜没出片,不算回退——不提示、不记日志", async () => {
+  it("引擎的「空稿比对」说 True、稿子里其实只有空白:同样停(判据用引擎那个节点,不在 App 这边另比一次)", async () => {
     seedShots([approved("a", 1)]);
     const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [[{ nodeId: "6038", text: "True" }]], true);
+    programSancaiEngineTexts(bodies, { expandReply: () => [{ nodeId: "6039", text: "  \n" }, { nodeId: "6040", text: "True" }] });
+    await startBatch({ promptExtend: true });
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand"]);
+    expect(pausedLogs()).toHaveLength(1);
+  });
+
+  it("正常出稿但三采那一段失败:这一镜按出片失败计(与空稿无关),批量照常收尾;不暂停、不留痕", async () => {
+    seedShots([approved("a", 1)]);
+    const bodies: ExecBody[] = [];
+    programSancaiEngineTexts(bodies, { stageBError: true });
+    await startBatch({ promptExtend: true });
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand", "stageA", "stageB"]);
+    expect(errorMessages()).toContain("S01 出片失败:三采超分失败");
+    expect(pausedLogs()).toHaveLength(0);
+    expect(fallbackLogs()).toHaveLength(0);
+    expect(session()).toBeNull();
+  });
+
+  it("回执里读不到稿子(没有 6039 那一条):同样停,不拿读不到的稿子出片", async () => {
+    seedShots([approved("a", 1)]);
+    const bodies: ExecBody[] = [];
+    programSancaiEngineTexts(bodies, { expandReply: () => [{ nodeId: "6040", text: "False" }] });
+    await startBatch({ promptExtend: true });
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand"]);
+    expect(pausedLogs()).toHaveLength(1);
+    expect(errorMessages()).toEqual([pePausedBatchToastMessage(1, 0)]);
+  });
+
+  it("稿子是空串或只有空白、而回执里没有比对结果:同样停(读不到「不是空稿」,就不拿它出片)", async () => {
+    seedShots([approved("a", 1)]);
+    for (const texts of [[{ nodeId: "6039", text: "" }], [{ nodeId: "6039", text: " \n " }]]) {
+      useStoryboardH3VideoSessionStore.setState({ session: null }); // 上一轮停下的会话会让这一镜不再入队
+      const bodies: ExecBody[] = [];
+      programSancaiEngineTexts(bodies, { expandReply: () => texts });
+      await startBatch({ promptExtend: true });
+      expect(bodies.map(sancaiJobOf)).toEqual(["expand"]);
+    }
+    expect(pausedLogs()).toHaveLength(2);
+  });
+
+  it("只扩写的那一单自己失败了:这一镜按出片失败计(不是空稿暂停)——批量不停,后面的镜头照常发;不记暂停日志", async () => {
+    seedShots([approved("a", 1), approved("b", 2)]);
+    const bodies: ExecBody[] = [];
+    programSancaiEngineTexts(bodies, { expandError: "ComfyUI 执行失败: 扩写器装载失败" });
+    const result = await startBatch({ promptExtend: true });
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand", "expand"]);
+    expect(result.current.state).toMatchObject({ done: 0, failed: 2 });
+    expect(errorMessages()).toContain("S01 出片失败:ComfyUI 执行失败: 扩写器装载失败");
+    expect(errorMessages()).toContain("S02 出片失败:ComfyUI 执行失败: 扩写器装载失败");
+    expect(pausedLogs()).toHaveLength(0);
+    expect(session()).toBeNull(); // 跑完了(两镜都失败),不是停
+  });
+
+  it("带配音参考时:只扩写的那一单只上传首帧,不带配音文件(配音那几个节点不在只扩写的图里);出片的段A 照常带", async () => {
+    seedShots([shot({ id: "a", index: 1, lines: "独孤剑尘:你走。", mediaRef: { kind: "image", path: "p1" }, imageReview: { status: "approved", reviewedAt: 1, reasons: [], singleAppearancePassed: true, contentSha256: PNG_960_544_SHA } })]);
+    resolveMaterialMock.mockResolvedValue({ audioRef: { name: "h3-ref-a.wav", b64: "d2F2YmFzZTY0" }, sourceNote: "复用既有配音(台词指纹匹配)" });
+    const bodies: ExecBody[] = [];
+    programSancaiEngineTexts(bodies);
     programLanding(["a"]);
-    await startBatch(0, { promptExtend: true });
-    expect(bodies).toHaveLength(2);
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("S01 出片失败"));
-    expect(warningMessages()).toEqual([]);
-    expect(fallbackLogs()).toHaveLength(0);
+    const result = await startBatch({ promptExtend: true, audioRefDrive: true });
+    expect(result.current.state.done).toBe(1);
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand", "stageA", "stageB"]);
+    // 配音文件跟着只扩写的图上传,会被 sidecar 拒单(「注入点 1005.audio 不在工作流里」)——那一单里没有配音节点
+    expect(bodies[0]!.inputs?.images?.map((item) => item.key)).toEqual(["1.image"]);
+    expect(bodies[0]!.graph["1005"]).toBeUndefined();
+    expect(bodies[1]!.inputs?.images?.map((item) => item.key)).toEqual(["1.image", "1005.audio"]);
+    expect(bodies[1]!.graph["1005"]!.class_type).toBe("LoadAudio");
+    expect(pausedLogs()).toHaveLength(0);
   });
 
-  it("批量出片·扩写开·段A 已回退但成片没回收到项目:不算回退——不提示、不记日志", async () => {
-    seedShots([approved("a", 1)]);
-    const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [[{ nodeId: "6038", text: "True" }]]);
-    // 不安排落账:回收窗里没有新候选(缺省 consume 桩=0 落位),这一镜按回收失败计
-    await startBatch(0, { promptExtend: true });
-    expect(bodies).toHaveLength(2);
-    expect(warningMessages()).toEqual([]);
-    expect(fallbackLogs()).toHaveLength(0);
-  });
-
-  it("批量出片·扩写开·6038 = True·远端引擎直落成账(远端 settings 生效,不经回收窗):一样留痕", async () => {
+  it("连着远端引擎(成片本该直接落库)时空稿:一样停,零入库调用", async () => {
     seedShots([approved("a", 1)]);
     getRemoteEngineMock.mockResolvedValue({ url: "http://192.168.0.101:17598", effective: "http://192.168.0.101:17598", source: "settings" });
-    persistVideosMock.mockResolvedValue({
-      persisted: 1,
-      failed: 0,
-      items: [{
-        url: "project-file://proj-1/media/ai-video/2026-11/comfy_video_1.mp4",
-        engineFilename: "fallback_00001_.mp4",
-        subfolder: "video/漫影/chapter-001/a",
-      }],
-    });
     const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [[{ nodeId: "6038", text: "True" }]]);
-    // 不安排收件箱落账:这一镜成账只靠远端直落(直落没成,回收窗也收不到,出片数就不是 1)
-    await startBatch(1, { promptExtend: true });
-    expect(persistVideosMock).toHaveBeenCalledTimes(1);
-    expect(warningMessages()).toEqual(["扩写稿是空的,已自动改用原提示词出片:S01"]);
-    expect(fallbackLogs()).toHaveLength(1);
-    expect(fallbackLogs()[0]!.context).toEqual({ shotIndex: 1 });
+    programSancaiEngineTexts(bodies, { expandReply: () => EMPTY_EXPAND_TEXTS });
+    await startBatch({ promptExtend: true });
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand"]);
+    expect(persistVideosMock).not.toHaveBeenCalled();
+    expect(pausedLogs()).toHaveLength(1);
   });
 
-  it("扩写关:6038 恒显示 True,不是痕迹——段A 图里没有「扩写状态」节点;回执即便带着 6038 = True 也不提示", async () => {
+  it("扩写关:不发扩写单,两张出片图照旧(整段摘除);与空稿无关——不提示、不记日志", async () => {
     seedShots([approved("a", 1)]);
     const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [[{ nodeId: "6038", text: "True" }]]);
+    programSancaiEngineTexts(bodies);
     programLanding(["a"]);
-    await startBatch(1, {});
+    const result = await startBatch({});
+    expect(bodies.map(sancaiJobOf)).toEqual(["stageA", "stageB"]);
+    expect(result.current.state.done).toBe(1);
     expect(bodies[0]!.graph["6038"]).toBeUndefined();
     expect(bodies[0]!.graph["6032"]).toBeUndefined();
-    expect(warningMessages()).toEqual([]);
-    expect(fallbackLogs()).toHaveLength(0);
+    expect(pausedLogs()).toHaveLength(0);
+    expect(errorMessages()).toEqual([]);
   });
 
-  it("单镜重生成·扩写开·6038 = True:提示一次并记日志;正常出稿不提示", async () => {
+  it("单镜重生成·空稿:抛出「扩写稿是空的,已暂停出片」(按钮拿这句话报错),只发了扩写那一单;落一条带镜序的日志;防休眠照常收尾", async () => {
     seedShots([approved("a", 1)]);
     const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [[{ nodeId: "6038", text: "True" }]]);
+    programSancaiEngineTexts(bodies, { expandReply: () => EMPTY_EXPAND_TEXTS });
+    const attempt = runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "960p", promptExtend: true });
+    await expect(attempt).rejects.toBeInstanceOf(PeEmptyDraftPausedError);
+    await expect(attempt).rejects.toThrow("扩写稿是空的,已暂停出片(这一镜没有出片)");
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand"]);
+    expect(pausedLogs()[0]).toMatchObject({ context: { shotIndex: 1, shotId: "a", episodeId: "chapter-001", batchRunning: false } });
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled(); // 提示由按钮给(制作台页的 catch),这一层只抛
+    expect(powerSave.stop).toHaveBeenCalled();
+    // 正常出稿:照常出片,不停
+    seedShots([approved("a", 1)]);
+    const normal: ExecBody[] = [];
+    programSancaiEngineTexts(normal);
     programLanding(["a"]);
     await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "960p", promptExtend: true });
-    expect(warningMessages()).toEqual(["扩写稿是空的,已自动改用原提示词出片:S01"]);
-    expect(fallbackLogs()).toHaveLength(1);
-    expect(fallbackLogs()[0]!.context).toEqual({ shotIndex: 1 });
+    expect(normal.map(sancaiJobOf)).toEqual(["expand", "stageA", "stageB"]);
     expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("已出片并回收"));
-    toast.warning.mockClear();
-    seedShots([approved("a", 1)]);
-    useStudioStore.setState({ videoCandidates: [] } as never, false);
-    programSancaiEngineTexts(bodies, [[{ nodeId: "6038", text: "False" }]]);
-    await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "960p", promptExtend: true });
-    expect(warningMessages()).toEqual([]);
+    expect(pausedLogs()).toHaveLength(1);
   });
 
-  it("单镜重生成·扩写开·段A 已回退但段B 失败:出片失败,不提示、不记日志", async () => {
+  it("只扩写那一单在途时点停止:取消打到这一单,出片的两张图不再发;这一镜按「已按停止请求取消」计,不算空稿暂停", async () => {
     seedShots([approved("a", 1)]);
-    const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [[{ nodeId: "6038", text: "True" }]], true);
-    programLanding(["a"]);
-    await expect(runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "960p", promptExtend: true }))
-      .rejects.toThrow("三采超分失败");
-    expect(warningMessages()).toEqual([]);
-    expect(fallbackLogs()).toHaveLength(0);
+    let cancelRequested = false;
+    let executePosts = 0;
+    comfyJsonMock.mockImplementation(async (method: string, path: string) => {
+      if (method === "GET" && path === "/comfy/engine/object-info") return { engineOnline: true, detail: { input: { required: { clip_name: [[PE_WEIGHT]] } } } }; // 形状照真回包:clip_name 的第 0 项才是清单
+      if (method === "POST" && path === "/comfy/execute") { executePosts += 1; return { jobId: `job-${executePosts}` }; }
+      if (method === "POST" && path === "/comfy/jobs/job-1/cancel") { cancelRequested = true; return { cancelled: true, reason: "forwarded" }; }
+      if (method === "GET" && path === "/comfy/jobs/job-1") {
+        // 引擎打断收尾链:cancel 后这一单转 error(前端轮询见错抛出)
+        return cancelRequested ? { status: "error", error: "ComfyUI 执行失败: Prompt was cancelled" } : { status: "running" };
+      }
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+    const { result } = renderHook(() => useStoryboardH3VideoBatch({ storyboards: useStudioStore.getState().storyboards }));
+    act(() => { result.current.start({ tier: "960p", promptExtend: true }); });
+    // 泵一步让只扩写那一单提交落定、单号记上(此时它还在跑,轮询在睡)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(executePosts).toBe(1);
+    act(() => { result.current.stop(); });
+    await pumpUntilDone(result);
+    expect(comfyJsonMock.mock.calls.filter(([method, path]) => method === "POST" && String(path).includes("/cancel")).map(([, path]) => String(path))).toEqual(["/comfy/jobs/job-1/cancel"]);
+    expect(executePosts).toBe(1);
+    expect(result.current.state.failed).toBe(1);
+    expect(errorMessages().some((message) => message.includes("已按停止请求取消"))).toBe(true);
+    expect(pausedLogs()).toHaveLength(0);
   });
 });
 
@@ -1800,7 +1913,7 @@ describe("发车前查扩写器权重(1209):扩写开而引擎上没有这份权
     // 上一轮落账的待审候选会让同一镜不再入队(1201 候选门),两轮之间清掉
     useStudioStore.setState({ videoCandidates: [] } as never, false);
     const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [], false, "missing");
+    programSancaiEngineTexts(bodies, { weight: "missing" });
     seedShots([approved("a", 1)]);
     programLanding(["a"]);
     await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "960p", promptExtend: true });
@@ -1820,7 +1933,7 @@ describe("发车前查扩写器权重(1209):扩写开而引擎上没有这份权
   it("批量出片·扩写开·清单里没有权重:每镜都按关态发车、各落一条日志,批末提示一次并列镜序", async () => {
     seedShots([approved("a", 1), approved("b", 2)]);
     const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [], false, "missing");
+    programSancaiEngineTexts(bodies, { weight: "missing" });
     programLanding(["a", "b"]);
     const { result } = renderHook(() => useStoryboardH3VideoBatch({ storyboards: useStudioStore.getState().storyboards }));
     act(() => { result.current.start({ tier: "960p", promptExtend: true }); });
@@ -1835,11 +1948,13 @@ describe("发车前查扩写器权重(1209):扩写开而引擎上没有这份权
   it("扩写开·问不出来(引擎不在线):照旧按开态发车,不提示、不记日志", async () => {
     seedShots([approved("a", 1)]);
     const bodies: ExecBody[] = [];
-    programSancaiEngineTexts(bodies, [], false, "offline");
+    programSancaiEngineTexts(bodies, { weight: "offline" });
     programLanding(["a"]);
     await runStoryboardH3ShotVideo(useStudioStore.getState().storyboards[0]!, { tier: "960p", promptExtend: true });
-    expect(bodies[0]!.graph["6038"]).toEqual({ class_type: "PreviewAny", inputs: { source: ["6037", 0] } });
+    expect(bodies.map(sancaiJobOf)).toEqual(["expand", "stageA", "stageB"]);
+    expect(bodies[0]!.graph["6022"]!.class_type).toBe("TextGenerateV2");
     expect(bodies[0]!.timeoutS).toBe(resolveSancaiStageTimeoutS(true).stageA);
+    expect(bodies[1]!.graph["6038"]).toEqual({ class_type: "PreviewAny", inputs: { source: ["6037", 0] } });
     expect(warnings()).toEqual([]);
     expect(weightLogs()).toHaveLength(0);
   });
@@ -2001,20 +2116,28 @@ describe("分段线扩写(1209):一镜到底-分段 + 扩写开 = 先整镜扩�
     expect(fallbackLogs()[0]).toMatchObject({
       level: "warn",
       message: "H3 提示词扩写稿与分段计划对不上,已自动改用原提示词出片",
-      context: { shotIndex: 1, cause: "mismatch" },
+      context: { shotIndex: 1 },
     });
   });
 
-  it("扩写开·扩写单交了白卷(空稿):同样整镜退回原文,留痕说的是「扩写稿是空的」", async () => {
+  it("扩写开·扩写单交了白卷(空稿):停在这一镜,不发出片单(1210 用户令「扩写出现空稿时,立即暂停执行」;此前是整镜退回原文出片)", async () => {
     seedShots([longShot("a", 1)]);
     const bodies: ExecBody[] = [];
     programMultisegEngine(bodies, "");
     programLanding(["a"]);
-    expect((await startMultiseg({ promptExtend: true })).done).toBe(1);
-    expect(bodies).toHaveLength(2);
-    expect(String(bodies[1]!.graph["100"]!.inputs.long_prompt)).toContain("段1:10.125秒\n[Shot 1] A stone bridge in the rainy night No dialogue");
-    expect(warnings()).toEqual(["扩写稿是空的,已自动改用原提示词出片:S01"]);
-    expect(fallbackLogs()[0]!.context).toEqual({ shotIndex: 1 });
+    const state = await startMultiseg({ promptExtend: true });
+    expect(state).toMatchObject({ done: 0, failed: 1 });
+    expect(bodies).toHaveLength(1);
+    expect(engineFreeMock).toHaveBeenCalledTimes(1);
+    expect(toast.error.mock.calls.map(([message]) => String(message))).toContain(pePausedBatchToastMessage(1, 0));
+    const paused = logEventMock.mock.calls
+      .map(([entry]) => entry as { operationId?: string; level?: string; message: string; context?: Record<string, unknown> })
+      .filter((entry) => String(entry.operationId).startsWith("h3-prompt-paused"));
+    expect(paused).toHaveLength(1);
+    expect(paused[0]).toMatchObject({ level: "warn", message: "H3 提示词扩写稿是空的,已暂停出片", context: { shotIndex: 1, shotId: "a", episodeId: "chapter-001", batchRunning: true } });
+    expect(warnings()).toEqual([]);
+    expect(fallbackLogs()).toHaveLength(0);
+    expect(useStoryboardH3VideoSessionStore.getState().session).toMatchObject({ status: "interrupted", failedShotIds: ["a"] });
   });
 
   it("扩写开·扩写单失败:这一镜按失败计,不发出片单,不留痕", async () => {

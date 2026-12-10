@@ -27,7 +27,7 @@ import { batchDispatchableH3Recipes, type H3ResolutionTier } from "@/lib/comfyui
 import { dialogueAudioPolicy } from "@/lib/comfyui/h3/h3-shot-prompt";
 import { ensureShotH3DescEn } from "@/lib/comfyui/h3/h3-desc-en";
 import { storyboardH3DispatchIssues } from "@/lib/comfyui/h3/h3-dispatch-gate";
-import { peUsedOriginalPrompt, type PeFallbackCause } from "@/lib/comfyui/h3/h3-prompt-extender";
+import { PeEmptyDraftPausedError, pePausedBatchToastMessage } from "@/lib/comfyui/h3/h3-prompt-extender";
 import { assembleShotH3ForDispatch } from "@/lib/comfyui/h3/h3-prompt-extend-dispatch";
 import { flushPromptFallbacks, notePromptFallback } from "@/lib/comfyui/h3/h3-prompt-fallback-note";
 import { defaultEnsureDeps } from "./h3-desc-en-runtime";
@@ -326,9 +326,9 @@ export async function runStoryboardH3ShotVideoStep(input: {
   audioRefDrive?: boolean;
   /** 物料来源标注回调(批量报告列:复用/新生成/回退;批量循环收集收尾汇总) */
   onAudioMaterialNote?: (shotId: string, note: string) => void;
-  /** 提示词扩写(1207 Gemma4 PE;不传=关,App 两个入口自 1209 起缺省传开):三采族段A 先把提示词扩写成
-   *  H3 官方格式再出片(描述改成英文、台词原样),段A 超时同步加宽;分段线先整镜扩写一次、拼回标签行再出片;
-   *  发车前先查扩写器权重,缺就按关态发车并提示(1209,见 h3-prompt-extend-dispatch.ts)。只有张嘴台词行入稿,旁白不入(1209 核对)。 */
+  /** 提示词扩写(1207 Gemma4 PE;不传=关,App 两个入口自 1209 起缺省传开):三采族与分段线都先单独扩写一单拿到稿子
+   *  (三采族把稿子装回段A 出片;分段线按分段计划拼回标签行),描述改成英文、台词原样;扩写出空稿就停在这一镜、
+   *  不出片(1210)。发车前先查扩写器权重,缺就按关态发车并提示(1209,见 h3-prompt-extend-dispatch.ts)。只有张嘴台词行入稿,旁白不入(1209 核对)。 */
   promptExtend?: boolean;
 }): Promise<void> {
   const shot = input.shot;
@@ -407,8 +407,8 @@ export async function runStoryboardH3ShotVideoStep(input: {
       console.warn(`[h3-video-batch] 音频参考驱动物料回退(${shot.id}):${material.sourceNote}`);
     }
   }
-  // 发车前的扩写两道收在 assembleShotH3ForDispatch(权重预检;分段线先整镜扩写一次再拼回标签行)——本文件行数已到硬门
-  const { assembled, promptFellBack: multisegFellBack } = await assembleShotH3ForDispatch(input.recipeId ?? DEFAULT_H3_RECIPE_ID, {
+  // 发车前的扩写三道收在 assembleShotH3ForDispatch(权重预检;三采线与分段线都先单独扩写一次,空稿即停)——本文件行数已到硬门
+  const { assembled, promptFellBack } = await assembleShotH3ForDispatch(input.recipeId ?? DEFAULT_H3_RECIPE_ID, {
     shot: withEn,
     chapterId: shot.episodeId,
     chapterLabel: chapter?.title || shot.episodeId,
@@ -424,9 +424,9 @@ export async function runStoryboardH3ShotVideoStep(input: {
   const sancai = (assembled as ShotH3SancaiApiWorkflowResult).stageBGraph
     ? (assembled as ShotH3SancaiApiWorkflowResult)
     : null;
-  let directLanded = false, promptFellBack: PeFallbackCause | null = multisegFellBack;
+  let directLanded = false; // promptFellBack(是否退回了原文)只可能来自分段线的「与分段计划对不上」:空稿在发车前就停了
   if (sancai) {
-    // 两段拆链(Note103 法则①;超时=两段档 900s/300s;提示词扩写开时段A 加扩写预算)
+    // 两段拆链(Note103 法则①;超时=两段档 900s/300s;扩写开时段A 仍沿用加宽的预算——扩写已挪到它自己那一单,留宽无害)
     const { stageA, stageB } = resolveSancaiStageTimeoutS(input.promptExtend === true);
     const { result: resultA } = await executeShotWorkflow({
       apiGraph: sancai.apiGraph,
@@ -436,7 +436,6 @@ export async function runStoryboardH3ShotVideoStep(input: {
       originProjectId: input.originProjectId,
       onJobId: input.onJobId,
     });
-    promptFellBack = input.promptExtend === true && peUsedOriginalPrompt(resultA.texts) ? "empty" : null; // 空稿回退(1209):段A 回执「扩写状态」6038 读到 True;这里只记下,留痕在函数末尾
     // 段A 终档节点=锚表单源(45faa181 千位段重编号:4→3071;锚表随重编号免疫,
     // 1116 门禁红实录抢救的 C 阶段前置修复——旧裸号 "4" 在新母体必扑空=三采永不跑)
     const finalVideo = (resultA.videos ?? []).find(
@@ -481,7 +480,7 @@ export async function runStoryboardH3ShotVideoStep(input: {
       throw new Error(`视频已生成但 60 秒内未回收到项目(收件箱条目保留,画布在场或下轮批量可补收)`);
     }
   }
-  if (promptFellBack) notePromptFallback(shot.index, liveH3BatchRunning, promptFellBack); // 回退留痕(1209):这一镜落账之后才算(段B 或回收失败的镜不算);批量进行中攒到批末提示
+  if (promptFellBack) notePromptFallback(shot.index, liveH3BatchRunning); // 回退留痕(1209):这一镜落账之后才算(段B 或回收失败的镜不算);批量进行中攒到批末提示
 }
 
 export interface StoryboardH3VideoBatchStartOptions {
@@ -498,8 +497,8 @@ export interface StoryboardH3VideoBatchStartOptions {
    *  回退该镜配音物料喂 AudioLock(声线克隆),画外镜回退 mixed 档;物料来源
    *  标注(复用/新生成/回退)批量报告列示。 */
   audioRefDrive?: boolean;
-  /** 提示词扩写(1207 Gemma4 PE;缺省 false=现行为零变):逐镜段A 先把提示词扩写成
-   *  H3 官方格式再出片(三采族;分段线=先整镜扩写一次再拼回标签行,1209)。 */
+  /** 提示词扩写(1207 Gemma4 PE;缺省 false=现行为零变):出片前先把提示词单独扩写成一单(三采族把稿子装回段A 出片;
+   *  分段线按分段计划拼回标签行,1209),描述改成英文、台词原样;扩写出空稿就停在这一镜(1210)。 */
   promptExtend?: boolean;
 }
 
@@ -698,6 +697,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
       let failed = 0;
       const durations: number[] = [];
       let degradationWarned = false;
+      let pausedAt: number | null = null; // 因扩写空稿停在哪一镜(1210):记下镜序,批末的通盘提示不再报
       // 1130 音频参考驱动物料标注(批量报告列;收尾汇总 toast+控制台)
       const audioMaterialNotes: string[] = [];
       const audioRefDrive = opts.audioRefDrive === true;
@@ -731,7 +731,8 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
             // 真引擎失败区分(C2:续跑可辨;failedShotIds 语义不变可补,C4)
             const message = stopRequestedRef.current ? `已按停止请求取消:${raw}` : raw;
             console.error("[h3-video-batch] 单镜失败", shot.id, message);
-            toast.error(`S${String(shot.index).padStart(2, "0")} 出片失败:${message.slice(0, 120)}`);
+            toast.error(error instanceof PeEmptyDraftPausedError ? pePausedBatchToastMessage(shot.index, done) : `S${String(shot.index).padStart(2, "0")} 出片失败:${message.slice(0, 120)}`);
+            if (error instanceof PeEmptyDraftPausedError) { stopRequestedRef.current = true; pausedAt = shot.index; } // 扩写空稿即停(1210):这一镜记失败,批量到此停,后面的镜头不发
           } finally {
             currentJobIdRef.current = null;
           }
@@ -773,7 +774,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
           toast.info(`出视频时自动带配音,各镜用的素材:${audioMaterialNotes.join(";")}`);
         }
         flushPromptFallbacks(); // 回退与缺权重的镜(1209):批量攒下的镜序,收尾一次提示
-        if (done > 0) {
+        if (done > 0 && pausedAt === null) { // 扩写空稿停的批量(1210)不报「出片完成/全部失败」:停在哪一镜、为什么停在发生时已经提示过
           const failedLabel = failed > 0
             ? `(失败 ${failed} 镜:S${failedShotIds.map((id) => {
               const shot = storyboards.find((item) => item.id === id);
@@ -781,7 +782,7 @@ export function useStoryboardH3VideoBatch(input: { storyboards: StoryboardItem[]
             }).join(" S")})`
             : "";
           toast.success(`出片完成:${done} 镜已出片待审,请走工作台『视频人审』区逐镜通过${failedLabel}`);
-        } else if (failed > 0) {
+        } else if (failed > 0 && pausedAt === null) {
           toast.error(`出片全部失败(${failed} 镜),详见控制台与失败清单`);
         }
       }

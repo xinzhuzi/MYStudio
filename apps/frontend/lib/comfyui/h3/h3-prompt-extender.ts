@@ -21,37 +21,48 @@
 import { type ApiGraph, type WorkflowNode, setFirstWidget, setNamedWidget } from "./h3-workflow-shared";
 
 /** API 图里的扩写段节点(两个预览与说明只在画布件里,不进 API 面;「扩写状态」6038 是第三个预览,
- *  它挂在「提示词选择」6032 下游、扩写关时不会反过来拉起扩写器,所以进 API 面——给 App 读空稿回退痕迹,1209)。 */
+ *  它挂在「提示词选择」6032 下游、扩写关时不会反过来拉起扩写器,所以进 API 面)。1210 起发车链不再读 6038:
+ *  空稿在发车前就停了(见 h3-sancai-prompt-extender.ts),这个节点留在图里只是比对的留痕。 */
 export const PE_NODE_IDS = ["6002", "6003", "6004", "6005", "6006", "6007", "6008", "6009", "6010",
   "6011", "6012", "6013", "6014", "6021", "6022", "6025", "6026", "6031", "6032", "6033", "6034",
   "6035", "6036", "6037", "6038"] as const;
 
-/** 「扩写状态」预览节点(PreviewAny 6038):吃「最终提示词是否等于原提示词」6037 的比对结果。 */
-const PE_STATUS_NODE_ID = "6038";
+export const PE_EMPTY_DRAFT_PAUSED = "扩写稿是空的,已暂停出片(这一镜没有出片)";
 
-/** 读段A 回执里的空稿回退痕迹(1209;扩写器偶发写崩成空稿,引擎照报成功,工作流自动改用原提示词出片):
- *  true = 这一镜用的是原提示词。回执 texts 是 PreviewAny 类节点的文本({ nodeId, text }),6038 显示 True 即回退。
- *  只在扩写开时有意义——扩写关时「提示词选择」恒出原文,6038 恒显示 True,那不是痕迹。 */
-export function peUsedOriginalPrompt(
-  texts: ReadonlyArray<{ nodeId?: string; text?: string }> | null | undefined,
-): boolean {
-  return texts?.some((item) => item.nodeId === PE_STATUS_NODE_ID && item.text?.trim() === "True") ?? false;
+/** 扩写稿是空的(1210 用户令「扩写出现空稿时,立即暂停执行」):这一镜停在这里、不出片——此前是换成原提示词接着出片。
+ *  发车链在拿到扩写稿的那一步抛它;批量循环认出它就把批量停在这一镜,单镜重生成由按钮把话报给用户。 */
+export class PeEmptyDraftPausedError extends Error {
+  constructor() {
+    super(PE_EMPTY_DRAFT_PAUSED);
+    this.name = "PeEmptyDraftPausedError";
+  }
 }
 
-/** 退回原提示词的原因(1209):空稿(扩写器写崩成空稿)/ 对不上(分段线的整镜扩写稿切不出与分段计划对应的各段)。 */
-export type PeFallbackCause = "empty" | "mismatch";
-
-const PE_FALLBACK_LABEL: Record<PeFallbackCause, string> = { empty: "扩写稿是空的", mismatch: "扩写稿与分段计划对不上" };
+/** 「出视频前扩写提示词」开关在界面上的叫法(与制作台页重生成按钮的悬停说明同一句;开关在画布节点菜单里)。 */
+const PE_SWITCH_HINT = "出视频前扩写提示词";
 
 /** 镜序列表文案(两位镜序,空格分隔;空清单=空串)。 */
 export function peShotList(shotIndexes: ReadonlyArray<number> = []): string {
   return shotIndexes.map((index) => String(index).padStart(2, "0")).join(" S");
 }
 
-/** 退回原提示词的提示文案:单镜重生成不带镜序;批量出片批末提示一次,列出回退的镜序。 */
-export function peFallbackToastMessage(shotIndexes: ReadonlyArray<number> = [], cause: PeFallbackCause = "empty"): string {
+/** 批量出片停在某一镜时的提示(done = 停之前这一批已出片的镜数):说清停在哪一镜、为什么停、批量怎么了、怎么接着出、
+ *  这一镜怎么办。扩写器固定种子,同一输入必复现——这一镜带着扩写再发一次还是空稿。 */
+export function pePausedBatchToastMessage(shotIndex: number, done = 0): string {
+  const produced = done > 0 ? `,已出片 ${done} 镜待审` : "";
+  return `S${peShotList([shotIndex])} 扩写稿是空的,批量已停在这一镜(这一镜没有出片)${produced};再点一次出片会跳过这一镜、从后面的镜头接着出;这一镜可在关掉「${PE_SWITCH_HINT}」后单独重生成`;
+}
+
+/** 单镜重生成遇到空稿时的提示:单镜没有批量可停,只说这一镜没出片、怎么办。 */
+export function pePausedSingleToastMessage(shotIndex: number): string {
+  return `S${peShotList([shotIndex])} 扩写稿是空的,这一镜没有出片;可在关掉「${PE_SWITCH_HINT}」后重试`;
+}
+
+/** 退回原提示词的提示文案(1210 起只剩「扩写稿与分段计划对不上」;空稿改成立即暂停,见 PeEmptyDraftPausedError):
+ *  单镜重生成不带镜序;批量出片批末提示一次,列出回退的镜序。 */
+export function peFallbackToastMessage(shotIndexes: ReadonlyArray<number> = []): string {
   const listed = peShotList(shotIndexes);
-  return `${PE_FALLBACK_LABEL[cause]},已自动改用原提示词出片${listed ? `:S${listed}` : ""}`;
+  return `扩写稿与分段计划对不上,已自动改用原提示词出片${listed ? `:S${listed}` : ""}`;
 }
 
 /** 发车前查到引擎上没有扩写器权重、已按扩写关出片的提示文案(镜序口径同上)。 */
