@@ -21,6 +21,8 @@ import { openDetail } from "./stage-ui/detail.js";
 import { openDocEditor, openDocView } from "./stage-ui/doc.js";
 // 1201 第三期 R8(T4):「打开预看成片」改本地动作,直开画布内预看成片浮层(不再过桥)
 import { openFinalVideo } from "./stage-ui/final-video.js";
+// 1210 第五期第二段(WP-4):后期制作「章节音频」面板(本地开铺满浮层,不过桥;开着时挂既有 2 秒轮询刷新)
+import { openChapterAudioFor, chapterAudioOnSnapshot } from "./stage-ui/chapter-audio.js";
 import scriptUI from "./stage-ui/script.js";
 import directorPlanUI from "./stage-ui/director-plan.js";
 import assetsUI from "./stage-ui/assets.js";
@@ -334,6 +336,9 @@ const docButtons = (key, payload) => {
     // 点击=桥动作 workbench-open-studio(宿主 ensureSession→跨源 iframe),经既有 postAction
     // 通道;U2 裁定①=装机版按钮保留、可用性不在节点面拦(开发版外由宿主提示,不静默半开)。
     buttons.push({ kind: "workbench-open-studio", label: "Remotion Studio", more: true, title: "备选:用 Remotion Studio 剪辑本章;安装版暂不可用" });
+    // 1210 第五期第二段(WP-4):「章节音频」收进「更多」,右键菜单同款入口(本地动作:开画布内铺满
+    // 面板,导入、生成、绑定与对白闪避参数都在里面;不过桥、不写任何文件)
+    buttons.push({ kind: "open-chapter-audio", label: "章节音频", more: true });
   }
   if (DOC_VIEWER_KEYS.has(key)) {
     buttons.push({ kind: "view-doc", label: DOC_VIEW_LABELS[key] || "全文", noteKey: key });
@@ -654,6 +659,11 @@ function wireActions(node, el) {
       openWorkbenchFor(node);
       return;
     }
+    // 1210 第五期第二段(WP-4):「章节音频」=本地动作(统一壳铺满面板;面板里的键各自过桥),不过桥
+    if (kind0 === "open-chapter-audio") {
+      openChapterAudioFor(node);
+      return;
+    }
     // 1115 详情入 ComfyUI:五型 view-doc(标签=「详情」)本地开浮层,
     // 不再 postAction 回 App 阶段页。
     if (kind0 === "view-doc") {
@@ -842,7 +852,10 @@ function installQueuePoller() {
     // 1210 P3(甲-6):第三项=单镜详情层有在途且未超时的桥动作(stage-ui/detail.js 在桥收下后挂的
     // 可查询口;详情模块没装或旧包=缺席,按假算——与前两项皆无时照旧空转)
     const detailPending = typeof window.__myDetailPending === "function" && window.__myDetailPending();
-    if (!queueLive && !notePending && !detailPending) return;
+    // 1210 第五期第二段(WP-4):第四项=「章节音频」面板开着(stage-ui/chapter-audio.js 的面板根带
+    // 在场标记;面板关了=缺席)
+    const audioPanelLive = document.querySelector('[data-live="chapter-audio"]');
+    if (!queueLive && !notePending && !detailPending && !audioPanelLive) return;
     // 1105 根治:走 bridgeFetch(令牌陈旧自愈);旧 bridgeToken 引用随之退役
     bridgeFetch(`${BRIDGE_URL}/comfy/bridge/storyboards`)
       .then((response) => (response.ok ? response.json() : null))
@@ -856,6 +869,9 @@ function installQueuePoller() {
           const live = row.querySelector(".ms-live");
           if (live) live.innerHTML = liveBadgesHTML(item.status, item.progress);
         }
+        // 1210 第五期第二段(WP-4):整份快照交给「章节音频」面板(没开着它自己直接返回;面板模块
+        // 没装或旧包=这个名字缺席,按假算——派发带缺席守卫,不拖累上面的回执与队列徽章)
+        if (typeof chapterAudioOnSnapshot === "function") chapterAudioOnSnapshot(data);
       })
       .catch(() => undefined);
   }, 2000);
@@ -1097,6 +1113,14 @@ app.registerExtension({
               content: `漫影 · ${action.label}`,
               disabled: Boolean(action.disabled),
               callback: () => { if (!action.disabled) openWorkbenchFor(this); },
+            });
+            continue;
+          }
+          // 1210 第五期第二段(WP-4):「章节音频」与 DOM 面板同款本地动作(双入口一致,不过桥)
+          if (action.kind === "open-chapter-audio") {
+            options.push({
+              content: `漫影 · ${action.label}`,
+              callback: () => { try { openChapterAudioFor(this); } catch (error) { /* 浮层失败静默 */ } },
             });
             continue;
           }

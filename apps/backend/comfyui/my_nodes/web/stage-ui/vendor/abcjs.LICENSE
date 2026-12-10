@@ -1,0 +1,31 @@
+/**!
+Copyright (c) 2009-2026 Paul Rosen and Gregory Dyke
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+ **This text is from: http://opensource.org/licenses/MIT**
+!**/
+
+abcjs 6.7.1 — Copyright (c) 2009-2026 Paul Rosen and Gregory Dyke
+MIT License(上面一段是上游随发行件带的许可原文,原样拷入)
+来源:apps/node_modules/abcjs/dist/abcjs-basic-min.js 及其 .LICENSE(应用侧旧工作台页谱面预览
+用的是同一个包);本夹的 abcjs.min.mjs 与它字节相同。
+后缀是 .mjs 而不是 .js:引擎前端会把扩展目录下的 .js 逐个当扩展模块装载,这件的包装末分支是
+e.ABCJS=t()(e 绑 this),当模块装载时一装就抛;.mjs 不进那个清单,画布面板件自己按经典脚本装载它。
+按「MIT 才拷+留版权」铁律原样内嵌,升级随应用依赖同步(先例=同夹 markdown-it.min.js 与其许可件)。
