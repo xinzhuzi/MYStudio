@@ -154,11 +154,60 @@ function reviewBarHTML(humanApproved) {
       </div>`;
 }
 
+// ── 1210 第五期第二段(WP-5):单镜详情音频区(对照表 B01–B07;纯 HTML 面)──────────
+
+/** 音频区认的五项 → 渲染用的态(纯函数)。audio 缺席或不是对象=未知态(快照没取到、宿主当前章≠本浮层章、
+ *  镜不在快照、读失败——宁可不显示动作,不显示错的状态)。配音、音效两个绑定位三值:真/假/未知。 */
+function audioStateOf(audio) {
+  const source = audio && typeof audio === "object" ? audio : null;
+  const tri = (value) => (value === true ? true : value === false ? false : null);
+  const action = source?.queueAction;
+  return {
+    known: source !== null,
+    manifestReady: source?.manifestReady === true,
+    busy: source?.busy === true,
+    voiceBound: tri(source?.voiceBound),
+    sfxBound: tri(source?.sfxBound),
+    queueAction: action === "retry" || action === "cancel" ? action : "",
+  };
+}
+
+/** 音频区根里面的内容(状态字、四枚键、提示行)。local=画布本地态 { busyKey, notice, noticeError }
+ *  (在途的那一枚键置「处理中…」、提示句);导出的 audioRowHTML 不带它。动作键只在已知态、且镜有 id
+ *  时出(桥 note 按镜 id 编码;缺 id 无从编码=零动作面,与动作行同一条不变量)。可用条件照旧页:
+ *  「导入音效」「生成音效」看 manifestReady 与 busy,「重试分镜」「取消分镜」只看 busy、出不出看 queueAction。 */
+function audioRowInner(shot, audio, local) {
+  const state = audioStateOf(audio);
+  const busyKey = String(local?.busyKey || "");
+  const notice = String(local?.notice || "");
+  const voice = state.voiceBound === true ? "已绑定" : state.voiceBound === false ? "缺失" : "未知";
+  const sfx = state.sfxBound === true ? "已绑定" : state.sfxBound === false ? "未添加" : "未知";
+  const locked = !state.manifestReady || state.busy;
+  const keys = !state.known || !shot?.id ? "" : `
+          <button type="button" class="dt-btn dt-btn--act" data-audio-act="sfx-import"${locked || busyKey === "sfx-import" ? " disabled" : ""}>${busyKey === "sfx-import" ? "处理中…" : "导入音效"}</button>
+          <button type="button" class="dt-btn dt-btn--act" data-audio-act="sfx-generate"${locked || busyKey === "sfx-generate" ? " disabled" : ""}>${busyKey === "sfx-generate" ? "处理中…" : "生成音效"}</button>
+          ${state.queueAction === "retry" ? `<button type="button" class="dt-btn dt-btn--act" data-audio-act="queue-retry"${state.busy || busyKey === "queue-retry" ? " disabled" : ""}>${busyKey === "queue-retry" ? "处理中…" : "重试分镜"}</button>` : ""}
+          ${state.queueAction === "cancel" ? `<button type="button" class="dt-btn dt-btn--act" data-audio-act="queue-cancel"${state.busy || busyKey === "queue-cancel" ? " disabled" : ""}>${busyKey === "queue-cancel" ? "处理中…" : "取消分镜"}</button>` : ""}`;
+  return `
+        <div class="dt-audio-row">
+          <span class="dt-audio-state">旁白配音 <b data-audio-ui="voice-state">${voice}</b> · 音效 <b data-audio-ui="sfx-state">${sfx}</b></span>${keys}
+        </div>
+        <div class="dt-audio-notice${local?.noticeError === true ? " dt-audio-notice--error" : ""}" data-live="audio-notice">${esc(notice)}</div>`;
+}
+
+/** 音频区根里面那一段(纯函数;开浮层后 refreshAudioRow 把它换进根里,根节点不换)。不给 audio=
+ *  未知态:只出两个状态字,四枚动作键都不出。 */
+export function audioRowHTML(shot, audio) {
+  return audioRowInner(shot, audio, null);
+}
+
 /**
  * 单镜详情正文。1201 第三期 T2(R6):左图右信息——图列占满可用高度保持原画幅
  * (contain),信息列(列值/台词/徽章/动作面/人审条)自己滚;无图镜=单栏。
  * 图源=分镜图(图片镜 mediaRef;视频镜=关键帧首图,亦是视频镜的审核所见)。
- * @param {object} options {humanApproved:boolean|null} 人审态(缺=未知)
+ * @param {object} options {humanApproved:boolean|null} 人审态(缺=未知);
+ *   {audio:{manifestReady,busy,voiceBound,sfxBound,queueAction}|null} 音频区初值(缺=未知态;
+ *   实际开浮层时初值一律未知,由 refreshAudioRow 事后自拉快照重画,见下文)
  */
 export function shotHTML(shot, options = {}) {
   const columns = Array.isArray(shot?.columns) ? shot.columns : [];
@@ -214,6 +263,12 @@ export function shotHTML(shot, options = {}) {
           <option value="mixed"${shot?.audioMix === "mixed" ? " selected" : ""}>双层混音</option>
         </select></label>` : ""}
     </div>` : "";
+  // 1210 第五期第二段(WP-5):音频区根(在场标记,页面轮询的探针认它;初值未知,开浮层后由
+  // refreshAudioRow 自拉重画根里的内容)。缺 id 的镜(换代兜底)查不到也写不了=不出,同动作行的规矩。
+  // 位置在动作行之前:动作行吸底、须是信息列最后一个直接子元素(见 .dt-act-row 注;1210 主会话裁定)
+  const audioKnown = audioStateOf(options.audio ?? null).known;
+  const audio = shot?.id || audioKnown ? `<div class="dt-audio" data-live="shot-audio" data-state="${
+    audioKnown ? "known" : "unknown"}">${audioRowHTML(shot, options.audio ?? null)}</div>` : "";
   return `
     <div class="dt-shot${image ? " dt-shot--media" : ""}" data-live="shot-view" data-shot-id="${esc(shot?.id || "")}">
       ${image}
@@ -223,6 +278,7 @@ export function shotHTML(shot, options = {}) {
         ${review}
         <dl class="dt-cols">${rows}</dl>
         ${video}
+        ${audio}
         ${actions}
       </div>
     </div>`;
@@ -564,6 +620,29 @@ const OVERLAY_STYLES = `
   background:rgba(110,168,254,.1);border:1px solid rgba(110,168,254,.35);
   border-radius:6px;padding:4px 6px;height:26px;}
 .dt-act-status{margin-top:8px;font-size:var(--my-fs-secondary);color:rgba(160,172,190,.8);min-height:14px;}
+/* 1210 第五期第二段(WP-5):单镜详情音频区——状态字与四枚键一行、提示行一行(画布内画,零持久化);
+   「生成音效」的小面是音频区根后面的一个本地块(点了才建,关了即拆;三个输入的值只住 DOM) */
+.dt-audio{margin-top:8px;padding:8px 10px;border-radius:8px;
+  background:rgba(110,168,254,.07);border:1px solid rgba(110,168,254,.22);}
+.dt-audio-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;}
+.dt-audio-state{font-size:var(--my-fs-secondary);color:rgba(226,232,242,.92);}
+.dt-audio-state b{font-weight:600;color:#9ec5fe;}
+.dt-audio button{margin-top:0;height:26px;padding:0 10px;font-size:var(--my-fs-secondary);}
+.dt-audio button:disabled,.dt-sfx button:disabled{opacity:.38;cursor:not-allowed;}
+.dt-audio-notice{margin-top:6px;font-size:var(--my-fs-secondary);color:rgba(160,172,190,.9);}
+.dt-audio-notice:empty{display:none;}
+.dt-audio-notice--error{color:#e06c75;}
+.dt-sfx{margin-top:8px;padding:8px 10px;border-radius:8px;
+  background:rgba(0,0,0,.18);border:1px dashed rgba(110,168,254,.3);}
+.dt-sfx-fields{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px;gap:8px;}
+.dt-sfx-field{display:flex;flex-direction:column;gap:4px;min-width:0;
+  font-size:var(--my-fs-secondary);color:rgba(160,172,190,.88);}
+.dt-sfx-input{pointer-events:auto;box-sizing:border-box;min-width:0;height:26px;padding:0 8px;
+  border-radius:6px;font-weight:400;font-size:var(--my-fs-secondary);font-family:inherit;
+  color:rgba(226,232,242,.92);background:rgba(0,0,0,.3);border:1px solid rgba(110,168,254,.35);outline:none;}
+.dt-sfx-input:focus{border-color:rgba(110,168,254,.7);}
+.dt-sfx-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;}
+.dt-sfx button{margin-top:0;height:26px;padding:0 10px;font-size:var(--my-fs-secondary);}
 .dt-back{pointer-events:auto;cursor:pointer;margin-bottom:10px;font-weight:600;font-size:var(--my-fs-secondary);font-family:inherit;
   background:transparent;border:none;color:#9ec5fe;padding:2px 0;}
 .dt-back:hover{text-decoration:underline;}
@@ -1142,6 +1221,279 @@ async function submitStoryboardReview(status) {
   return true;
 }
 
+// ── 1210 第五期第二段(WP-5):单镜详情音频区(对照表 B01–B07)────────────────
+// 数据来路同人审条(F10):三个字段(配音、音效、队列动作)与可用条件由浮层自己读快照——开浮层、
+// 浮层内换镜、音频动作收到回执后各拉一次,开着期间由页面 2 秒轮询把整份快照交到
+// detailOnBridgeSnapshot(本件零定时器)。取不到=未知态,四枚动作键都不出。
+// 四枚键只发意图,选文件、生成、存盘都在宿主:导入、重试、取消直接发桥动作(note=镜 id);
+// 「生成并绑定」先把 {shotId,prompt,seed,seconds} 暂存到 /comfy/bridge/stage/shot-sfx,note=暂存回的 saveId。
+// 回执对号(详设 §3.5):note 会重复的三种按提交时刻认;生成按 saveId 认。
+
+/** 小面三个输入的默认值(同旧页对话框 S/SfxGenerateDialog.tsx 的初值) */
+const SFX_DEFAULTS = { prompt: "短促的呼啸声,快速掠过", seed: "42", seconds: "2" };
+const AUDIO_NO_RECEIPT_HINT = "已提交,宿主还没有回执;处理结果稍后会更新到这里的显示";
+const AUDIO_UNBOUND_HINT = "此工作流未绑定来源项目与章节/镜,无法执行音频操作";
+/** 音频区三枚直发键 → 桥动作种类 */
+const AUDIO_ACTION_KINDS = {
+  "sfx-import": "shot-sfx-import",
+  "queue-retry": "shot-queue-retry",
+  "queue-cancel": "shot-queue-cancel",
+};
+
+let audioLocal = { shotId: "", busyKey: "", notice: "", noticeError: false }; // 画布本地态(只住内存;换了镜、浮层关过再开=清)
+let audioHostError = ""; // 最近一份快照里宿主回的章音频错误句(小面开着时显示到提示行)
+let audioLatest = null; // 最近一份快照里本镜的音频态(本地态变了、小面开合时拿它重画)
+let audioPainted = null; // { box, html }:音频区根上一次画进去的内容(没变不重建,键上的焦点与按压不丢)
+let audioReceiptOptions = {}; // 等回执的参数(生产用 waitForActionReceipt 的缺省 20 秒有界;例里换成假时钟)
+
+function audioRowEl() {
+  return root?.querySelector?.('[data-live="shot-audio"]') || null;
+}
+
+function sfxPanelEl() {
+  return root?.querySelector?.(".dt-sfx") || null;
+}
+
+/** 快照 → 本镜音频区认的五项(纯函数;data=整份快照)。宿主当前章≠本浮层章、镜不在快照、行上没有
+ *  两个绑定位字段=null(未知态,不冒充);audio 块没带(旧宿主)按未就绪、不忙算。 */
+function audioOfSnapshot(data, shotId, chapter) {
+  if (chapter && data?.currentEpisodeId && data.currentEpisodeId !== chapter) return null;
+  const hit = (Array.isArray(data?.shots) ? data.shots : [])
+    .find((item) => item && item.id === shotId);
+  if (!hit || typeof hit.voiceBound !== "boolean" || typeof hit.sfxBound !== "boolean") return null;
+  const block = data?.audio && typeof data.audio === "object" ? data.audio : {};
+  return {
+    manifestReady: block.manifestReady === true,
+    busy: block.busy === true,
+    voiceBound: hit.voiceBound,
+    sfxBound: hit.sfxBound,
+    queueAction: hit.queueAction === "retry" || hit.queueAction === "cancel" ? hit.queueAction : "",
+    error: typeof block.error === "string" ? block.error : "",
+  };
+}
+
+/** 换了镜、或浮层关过又开(上一次画的那个根已不在文档里)=本地态清零 */
+function syncAudioLocal() {
+  if (audioLocal.shotId === currentShotId() && (!audioPainted?.box || audioPainted.box.isConnected)) return;
+  audioLocal = { shotId: currentShotId(), busyKey: "", notice: "", noticeError: false };
+  audioHostError = "";
+}
+
+/** 提示行显示什么:本地提示句在前;小面开着时其次显示宿主回的错误句(缺模型那一句只经它回来) */
+function audioNoticeView() {
+  if (audioLocal.notice) return { notice: audioLocal.notice, noticeError: audioLocal.noticeError };
+  const host = sfxPanelEl() ? audioHostError : "";
+  return { notice: host, noticeError: host !== "" };
+}
+
+/** 把一份音频态画到根上(根节点不换,动作行与「混音」下拉不受扰;内容没变不重建) */
+function paintAudioRow() {
+  const box = audioRowEl();
+  if (!box) return false;
+  syncAudioLocal();
+  const known = audioStateOf(audioLatest).known;
+  const html = audioRowInner(current?.shot || null, audioLatest,
+    { busyKey: audioLocal.busyKey, ...audioNoticeView() });
+  if (!audioPainted || audioPainted.box !== box || audioPainted.html !== html || box.dataset.state !== (known ? "known" : "unknown")) {
+    box.dataset.state = known ? "known" : "unknown";
+    box.innerHTML = html;
+    audioPainted = { box, html };
+  }
+  syncSfxPanel();
+  return true;
+}
+
+/** 记下一条本地提示句并显示到音频区(提交失败、宿主拒绝、没回执、小面输入不合法) */
+function setAudioNotice(notice, isError = false) {
+  audioLocal.notice = String(notice || "");
+  audioLocal.noticeError = isError;
+  paintAudioRow();
+}
+
+/** 一份快照落到音频区:记下宿主的错误句与本镜的音频态,重画 */
+function applyAudioSnapshot(data) {
+  const value = audioOfSnapshot(data, currentShotId(), current?.request?.chapter);
+  audioHostError = typeof data?.audio?.error === "string" ? data.audio.error : "";
+  audioLatest = value;
+  paintAudioRow();
+  return value;
+}
+
+/** 浮层开时、浮层内换镜后、音频动作收到回执后各拉一次(F10);期间已换镜=只回值不写。
+ *  取数口可注入(showRequest 的 deps.fetchSnapshot;例里换替身)。 */
+async function refreshAudioRow(fetchSnapshot = fetchReviewSnapshot) {
+  const shotId = currentShotId();
+  if (!shotId) return null;
+  let data = null;
+  try { data = await fetchSnapshot(); } catch (error) { data = null; }
+  if (!root || currentShotId() !== shotId) return audioOfSnapshot(data, shotId, current?.request?.chapter);
+  return applyAudioSnapshot(data);
+}
+
+/**
+ * 页面 2 秒轮询交来的整份快照 → 音频区(W/stage-node.js 的 installQueuePoller 回调末尾派发)。
+ * 没开浮层、或屏上不是单镜=直接返回(不取数、不碰 DOM)。
+ * @returns {boolean} 是否重画了
+ */
+export function detailOnBridgeSnapshot(data) {
+  if (!root) return false;
+  if (!currentShotId() || !audioRowEl()) return false;
+  applyAudioSnapshot(data);
+  return true;
+}
+
+/** 「生成音效」小面正文(纯串;三个输入的值只经 .value 赋,初值见 SFX_DEFAULTS) */
+function sfxPanelHTML() {
+  return `
+    <div class="dt-sfx-fields">
+      <label class="dt-sfx-field"><span>音效描述</span><input type="text" class="dt-sfx-input" data-audio-field="prompt" aria-label="音效描述"></label>
+      <label class="dt-sfx-field"><span>种子</span><input type="text" class="dt-sfx-input" data-audio-field="seed" inputmode="numeric" aria-label="种子"></label>
+      <label class="dt-sfx-field"><span>秒数</span><input type="text" class="dt-sfx-input" data-audio-field="seconds" inputmode="decimal" aria-label="秒数"></label>
+    </div>
+    <div class="dt-sfx-actions">
+      <button type="button" class="dt-btn dt-btn--act" data-audio-act="sfx-run">生成并绑定</button>
+      <button type="button" class="dt-btn dt-btn--act" data-audio-act="sfx-cancel">取消</button>
+    </div>`;
+}
+
+/** 小面的忙态(等回执期间两枚键都禁用,「生成并绑定」置「处理中…」;照旧页对话框) */
+function syncSfxPanel() {
+  const panel = sfxPanelEl();
+  if (!panel) return;
+  const busy = audioLocal.busyKey === "sfx-run";
+  for (const button of panel.querySelectorAll("button[data-audio-act]")) {
+    button.disabled = busy;
+    if (button.getAttribute("data-audio-act") === "sfx-run") button.textContent = busy ? "处理中…" : "生成并绑定";
+  }
+}
+
+/** 开小面(画布本地,不过桥、不取数):音频区根后面的一个块,每次开从默认值起 */
+function openSfxPanel() {
+  const box = audioRowEl();
+  if (!box || sfxPanelEl()) return false;
+  const panel = document.createElement("div");
+  panel.className = "dt-sfx";
+  panel.innerHTML = sfxPanelHTML();
+  for (const input of panel.querySelectorAll("[data-audio-field]")) {
+    input.value = SFX_DEFAULTS[input.getAttribute("data-audio-field")] ?? "";
+  }
+  box.parentNode.insertBefore(panel, box.nextSibling);
+  setAudioNotice("");
+  return true;
+}
+
+/** 关小面(「取消」键;浮层重渲或换镜时随内容一起没了,只住 DOM 的输入随之清掉)。小面的提示句
+ *  (输入不合法、宿主的错)跟着小面走:关了就清 */
+function closeSfxPanel() {
+  const panel = sfxPanelEl();
+  if (!panel) return false;
+  panel.remove();
+  setAudioNotice("");
+  return true;
+}
+
+/** 小面某个输入框的现值 */
+function readSfxField(key) {
+  for (const input of sfxPanelEl()?.querySelectorAll("[data-audio-field]") || []) {
+    if (input.getAttribute("data-audio-field") === key) return String(input.value ?? "");
+  }
+  return "";
+}
+
+/** 页面暂存(结构化载荷,不走 note 编码)→ saveId */
+async function stashShotSfx(payload) {
+  const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/stage/shot-sfx`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || typeof data?.saveId !== "string" || !data.saveId) throw new Error(sidecarError(data, response.status));
+  return data.saveId;
+}
+
+/**
+ * 音频区一次「过桥 + 等回执 + 重拉快照」。唯一发起点=用户本人点击(onRootClick 的音频键分支)。
+ *  等回执期间那一枚键置「处理中…」并禁用;回执到=宿主已执行(不留提示)或宿主已拒绝(回执句进
+ *  提示行);超时=如实「没有回执」。提交期间换镜=不往别镜的音频区上写(同件人审写路的守卫)。
+ * @returns {Promise<boolean>} 是否已提交
+ */
+async function runAudioAction(act, kind, note = "", stash = null) {
+  const request = current?.request || {};
+  const shotId = currentShotId();
+  if (!shotId || !request.projectId || !request.chapter) {
+    setAudioNotice(AUDIO_UNBOUND_HINT, true);
+    return false;
+  }
+  const gone = () => currentShotId() !== shotId;
+  syncAudioLocal();
+  audioLocal.busyKey = act;
+  setAudioNotice("");
+  let receiptNote = "";
+  let submittedAt = 0;
+  try {
+    if (stash) receiptNote = await stashShotSfx(stash);
+    submittedAt = Date.now();
+    await postActionAwaitable(kind, receiptNote || note, request.projectId, request.chapter);
+  } catch (error) {
+    if (audioLocal.busyKey === act) audioLocal.busyKey = "";
+    if (!gone()) setAudioNotice(`提交失败(${readableBridgeError(error)})`, true);
+    return false;
+  }
+  let receipt = null;
+  try {
+    // note 每次都不同的(生成,note=暂存 saveId)按 note 认;其余三种 note 会重复,按提交时刻认
+    receipt = await waitForActionReceipt(kind, submittedAt, { ...audioReceiptOptions, note: receiptNote });
+  } catch (error) {
+    receipt = null;
+  }
+  if (!gone()) {
+    audioLocal.busyKey = "";
+    setAudioNotice(!receipt ? AUDIO_NO_RECEIPT_HINT
+      : receipt.ok !== true ? `宿主已拒绝:${receipt.message || "未知原因"}` : "", receipt !== null && receipt.ok !== true);
+  }
+  await refreshAudioRow();
+  return true;
+}
+
+/** 「生成并绑定」(小面唯一发起点=用户本人点击):三个输入照旧页对话框的判法本地校验——提示词
+ *  去空白非空、种子是整数、秒数是正数(不换算、不封顶:封顶在宿主);不过=不发,回那句。 */
+function submitSfxGenerate() {
+  const prompt = readSfxField("prompt");
+  const seed = Number.parseInt(readSfxField("seed"), 10);
+  const seconds = Number.parseFloat(readSfxField("seconds"));
+  const problem = prompt.trim() === "" ? "请输入音效描述"
+    : !Number.isInteger(seed) ? "种子必须是整数"
+      : !Number.isFinite(seconds) || seconds <= 0 ? "时长必须是正数" : "";
+  if (problem) {
+    setAudioNotice(problem, true);
+    return Promise.resolve(false);
+  }
+  return runAudioAction("sfx-run", "shot-sfx-generate", "", {
+    projectId: current?.request?.projectId, episodeId: current?.request?.chapter,
+    shotId: currentShotId(), prompt, seed, seconds,
+  });
+}
+
+/** 音频区的键:两枚本地的(开小面、关小面,不过桥);「生成并绑定」经暂存发 shot-sfx-generate;
+ *  导入、重试、取消三枚直发桥动作,note 是镜 id */
+function handleAudioAct(act) {
+  if (act === "sfx-generate") return openSfxPanel();
+  if (act === "sfx-cancel") return closeSfxPanel();
+  if (act === "sfx-run") {
+    void submitSfxGenerate();
+    return undefined;
+  }
+  const kind = AUDIO_ACTION_KINDS[act];
+  if (kind) void runAudioAction(act, kind, currentShotId());
+  return undefined;
+}
+
+/** 测试注入面:等回执的参数(超时、间隔、睡眠;生产恒用 waitForActionReceipt 的缺省,本件不改) */
+export function setAudioReceiptOptionsForTests(options) {
+  audioReceiptOptions = options && typeof options === "object" ? { ...options } : {};
+}
+
 export async function showRequest(request, deps = {}) {
   // 可注入缝(F-3b 行为例用):渲染与取数可替换;生产恒走真函数
   const render = deps.renderShell || renderShell;
@@ -1209,6 +1561,7 @@ export async function showRequest(request, deps = {}) {
       current.shot = data.shot || null;
       render(TITLES.shot, sub, shotPaneHTML(data.shot, back), { flush: true });
       void refreshReviewBar(); // 人审态:浮层开时自拉一次(F10)
+      void refreshAudioRow(deps.fetchSnapshot); // 音频区:同上(渲染出的是未知态,取到快照后重画)
       return true;
     }
     if (request.mode === "asset") {
@@ -1296,6 +1649,7 @@ async function showTableSelection(next) {
     current.shot = data.shot || null;
     pane.innerHTML = shotPaneHTML(data.shot, "table");
     void refreshReviewBar(); // 人审态:开浮层时自拉一次(F10)
+    void refreshAudioRow(); // 音频区:浮层内换镜后自拉一次
   } catch (error) {
     if (!tableState || tableState.seq !== token) return true;
     pane.innerHTML = errorHTML(readableLoadError(error)); // 引擎停=说人话,不吐裸 Failed to fetch
@@ -1395,6 +1749,12 @@ function onRootClick(event) {
     const video = window.DaoyanVideo;
     if (video?.open) video.open(actEl.getAttribute("data-url") || "",
       actEl.getAttribute("data-title") || "单镜视频回看");
+    return;
+  }
+  // 1210 第五期第二段(WP-5):音频区的键(两枚本地开合小面不过桥;四枚过桥的走 runAudioAction)
+  const audioAct = target.closest("[data-audio-act]");
+  if (audioAct) {
+    if (!audioAct.disabled) handleAudioAct(audioAct.getAttribute("data-audio-act") || "");
     return;
   }
   // 1120 单镜动作面:桥动作直发宿主(与节点按钮同通道,note=镜 id 编码)

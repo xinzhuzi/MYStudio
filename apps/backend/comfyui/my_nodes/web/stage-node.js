@@ -16,7 +16,7 @@ import { openStagePopover, closeStagePopover, syncStagePopover } from "./stage-m
 // stage-ui/ 下七型各一文件+common 公共件+vendor(markdown-it MIT);
 // 本文件只做壳(头区/动作/组稿器/速查卡/轮询/高度)与按 payload.key 分发。
 import { esc, liveBadgesHTML, onMarkdownReady, renderMarkdown } from "./stage-ui/common.js";
-import { openDetail } from "./stage-ui/detail.js";
+import { openDetail, detailOnBridgeSnapshot } from "./stage-ui/detail.js";
 // 1201 第三期 T3(R7):script/scriptPlan「全文」与三型「编辑」本地开文档浮层(不再过桥)
 import { openDocEditor, openDocView } from "./stage-ui/doc.js";
 // 1201 第三期 R8(T4):「打开预看成片」改本地动作,直开画布内预看成片浮层(不再过桥)
@@ -855,7 +855,10 @@ function installQueuePoller() {
     // 1210 第五期第二段(WP-4):第四项=「章节音频」面板开着(stage-ui/chapter-audio.js 的面板根带
     // 在场标记;面板关了=缺席)
     const audioPanelLive = document.querySelector('[data-live="chapter-audio"]');
-    if (!queueLive && !notePending && !detailPending && !audioPanelLive) return;
+    // 1210 第五期第二段(WP-5):第五项=单镜详情开着且有音频区(stage-ui/detail.js 的音频区根带在场标记;
+    // 详情模块没装或旧包=没有这个标记,按假算——与前四项皆无时照旧空转)
+    const audioRowLive = document.querySelector('[data-live="shot-audio"]');
+    if (!queueLive && !notePending && !detailPending && !audioPanelLive && !audioRowLive) return;
     // 1105 根治:走 bridgeFetch(令牌陈旧自愈);旧 bridgeToken 引用随之退役
     bridgeFetch(`${BRIDGE_URL}/comfy/bridge/storyboards`)
       .then((response) => (response.ok ? response.json() : null))
@@ -872,6 +875,9 @@ function installQueuePoller() {
         // 1210 第五期第二段(WP-4):整份快照交给「章节音频」面板(没开着它自己直接返回;面板模块
         // 没装或旧包=这个名字缺席,按假算——派发带缺席守卫,不拖累上面的回执与队列徽章)
         if (typeof chapterAudioOnSnapshot === "function") chapterAudioOnSnapshot(data);
+        // 1210 第五期第二段(WP-5):整份快照交给单镜详情的音频区(没开着它自己直接返回;带缺席守卫,
+        // 详情模块没装或旧包=这个名字缺席,按假算——不拖累上面的回执与队列徽章)
+        if (typeof detailOnBridgeSnapshot === "function") detailOnBridgeSnapshot(data);
       })
       .catch(() => undefined);
   }, 2000);

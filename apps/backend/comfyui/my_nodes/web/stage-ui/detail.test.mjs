@@ -2139,3 +2139,758 @@ test("P3 ⑨超时不认领: 超过 10 分钟窗才到的回执不认领、不�
     fx.restore();
   }
 });
+
+// ── 1210 第五期第二段(WP-5):单镜详情音频区(对照表 B01–B07;AC-22.1 / 22.2)──────────
+// 施工案 WP-5 RED ①–⑩。纯函数面(①–⑤、⑨)直 import 与源码串;浮层自拉与发出的动作(⑥–⑧、⑩)走真链:
+// 真 DOM(jsdom)+真 openDetail+真点击委托+真对号骨架,只有取数(fetch 替身)是测试给的;零真盘、零真网络。
+// 让出事件循环几轮只为等未 await 的链(渲染 → 自拉快照 → 回画)收尾(P3 各例同款写法)。
+// 音频区在动作行之前(动作行吸底、须是信息列最后一个直接子元素——P3 ⑤ 钉着;1210 主会话裁定);
+// 本段各例不钉两者先后,将来要挪位置只动 shotHTML 模板一处。
+
+const wp5Count = (html, pattern) => (html.match(pattern) || []).length;
+const wp5KeyCount = (html) => wp5Count(html, /data-audio-act=/g);
+/** 带某个动作键的整个开标签(标签内属性值不含尖括号) */
+const wp5KeyTag = (html, act) => html.match(new RegExp(`<button\\b[^>]*data-audio-act="${act}"[^>]*>`))?.[0] || "";
+const WP5_SHOT = { id: "sb-c1-001", columns: [["镜号", 1]], imageUrl: "/x/a.png" };
+const WP5_AUDIO = { manifestReady: true, busy: false, voiceBound: true, sfxBound: false, queueAction: "retry" };
+/** 宿主 5s 快照的样子(行上三个字段 + audio 块)。patch = { shot: 覆盖本镜那一行, audio: 覆盖 audio 块,
+ *  其余键覆盖顶层 }(三处各改各的,不互相顶) */
+const WP5_SNAPSHOT = ({ shot = {}, audio = {}, ...top } = {}) => ({
+  currentEpisodeId: "chapter-001",
+  shots: [{ id: "sb-c1-001", voiceBound: true, sfxBound: false, queueAction: "retry", ...shot }],
+  queue: [], audio: { manifestReady: true, busy: false, ...audio }, ...top,
+});
+
+test("WP-5 ① 已知态(两参调用): shotHTML(镜, { audio })出带 data-live=\"shot-audio\" 的音频区——配音、音效两个状态字各一次,「导入音效」「生成音效」在场,「重试分镜」随 queueAction 出;小面没开=三个输入零次", () => {
+  const html = shotHTML(WP5_SHOT, { audio: WP5_AUDIO });
+  assert.equal(wp5Count(html, /data-live="shot-audio"/g), 1, "音频区根恰一个");
+  assert.match(html, /<div class="dt-audio" data-live="shot-audio" data-state="known">/);
+  assert.match(html, /旁白配音 <[^>]*data-audio-ui="voice-state"[^>]*>已绑定<[^>]+> · 音效 <[^>]*data-audio-ui="sfx-state"[^>]*>未添加</);
+  assert.equal(wp5Count(html, /data-audio-ui="voice-state"/g), 1);
+  assert.equal(wp5Count(html, /data-audio-ui="sfx-state"/g), 1);
+  for (const [act, label] of [["sfx-import", "导入音效"], ["sfx-generate", "生成音效"], ["queue-retry", "重试分镜"]]) {
+    assert.equal(wp5Count(html, new RegExp(`data-audio-act="${act}"`, "g")), 1, act);
+    assert.equal(wp5Count(html, new RegExp(label, "g")), 1, label);
+  }
+  assert.equal(wp5Count(html, /取消分镜/g), 0);
+  assert.equal(wp5Count(html, /data-audio-act="queue-cancel"/g), 0);
+  assert.equal(wp5KeyCount(html), 3);
+  assert.equal(wp5Count(html, /data-audio-field=/g), 0, "小面没开");
+  assert.equal(wp5Count(html, /data-audio-act="sfx-run"|data-audio-act="sfx-cancel"/g), 0, "小面的两枚键不出");
+});
+
+test("WP-5 ② 显隐由 queueAction 决定(宿主算好随快照下发): cancel→「取消分镜」出、「重试分镜」不出;空串与闭集外的值→两枚都不出;导入、生成两枚不受它影响", () => {
+  const cancel = shotHTML(WP5_SHOT, { audio: { ...WP5_AUDIO, queueAction: "cancel" } });
+  assert.equal(wp5Count(cancel, /data-audio-act="queue-cancel"/g), 1);
+  assert.equal(wp5Count(cancel, /取消分镜/g), 1);
+  assert.equal(wp5Count(cancel, /data-audio-act="queue-retry"/g), 0);
+  assert.equal(wp5Count(cancel, /重试分镜/g), 0);
+  assert.equal(wp5KeyCount(cancel), 3);
+  for (const queueAction of ["", undefined, "boom"]) {
+    const html = shotHTML(WP5_SHOT, { audio: { ...WP5_AUDIO, queueAction } });
+    assert.equal(wp5KeyCount(html), 2, `queueAction=${String(queueAction)}:只剩导入、生成两枚`);
+    assert.doesNotMatch(html, /重试分镜|取消分镜/);
+    assert.equal(wp5Count(html, /导入音效/g), 1);
+    assert.equal(wp5Count(html, /生成音效/g), 1);
+  }
+});
+
+test("WP-5 ③ 未知态(不给 options.audio,或给 null): 状态字含「未知」、四枚动作键零次——宁可不显示动作,不显示错的状态;缺 id 的镜零动作面(与动作行同一条不变量)", () => {
+  for (const options of [undefined, {}, { audio: null }]) {
+    const html = shotHTML(WP5_SHOT, options);
+    assert.equal(wp5Count(html, /data-live="shot-audio"/g), 1);
+    assert.match(html, /<div class="dt-audio" data-live="shot-audio" data-state="unknown">/);
+    assert.match(html, /旁白配音 <[^>]*data-audio-ui="voice-state"[^>]*>未知</);
+    assert.match(html, /音效 <[^>]*data-audio-ui="sfx-state"[^>]*>未知</);
+    assert.equal(wp5KeyCount(html), 0, "未知态不显示任何动作键");
+    assert.equal(wp5Count(html, /data-audio-field=/g), 0);
+  }
+  // 缺 id(换代兜底):桥 note 无从编码=零动作面;状态字照出
+  const noId = shotHTML({ columns: [["镜号", 3]] }, { audio: WP5_AUDIO });
+  assert.match(noId, /<div class="dt-audio" data-live="shot-audio" data-state="known">/);
+  assert.equal(wp5KeyCount(noId), 0);
+  assert.match(noId, /data-audio-ui="voice-state">已绑定</);
+});
+
+test("WP-5 ④ 可用条件(照旧页): manifestReady 为假→「导入音效」「生成音效」禁用;busy 为真→在场的四枚都禁用;「重试分镜」「取消分镜」只看 busy", () => {
+  const noManifest = shotHTML(WP5_SHOT, { audio: { ...WP5_AUDIO, manifestReady: false } });
+  assert.match(wp5KeyTag(noManifest, "sfx-import"), /\sdisabled/);
+  assert.match(wp5KeyTag(noManifest, "sfx-generate"), /\sdisabled/);
+  assert.doesNotMatch(wp5KeyTag(noManifest, "queue-retry"), /\sdisabled/, "重试、取消不看 manifestReady");
+  const noManifestCancel = shotHTML(WP5_SHOT, { audio: { ...WP5_AUDIO, manifestReady: false, queueAction: "cancel" } });
+  assert.doesNotMatch(wp5KeyTag(noManifestCancel, "queue-cancel"), /\sdisabled/);
+  // 就绪、不忙:一枚都不禁用
+  assert.doesNotMatch(shotHTML(WP5_SHOT, { audio: WP5_AUDIO }), /<button\b[^>]*data-audio-act="[^"]*"[^>]*\sdisabled/);
+  // busy 为真:四枚都带(重试、取消各占一个夹具)
+  const busyRetry = shotHTML(WP5_SHOT, { audio: { ...WP5_AUDIO, busy: true } });
+  const busyCancel = shotHTML(WP5_SHOT, { audio: { ...WP5_AUDIO, busy: true, queueAction: "cancel" } });
+  for (const [html, act] of [[busyRetry, "sfx-import"], [busyRetry, "sfx-generate"], [busyRetry, "queue-retry"],
+    [busyCancel, "sfx-import"], [busyCancel, "sfx-generate"], [busyCancel, "queue-cancel"]]) {
+    const tag = wp5KeyTag(html, act);
+    assert.ok(tag, `${act} 在场`);
+    assert.match(tag, /\sdisabled/, `${act} 在忙时禁用`);
+  }
+  // 快照里没带 manifestReady 键(旧宿主):导入、生成按未就绪禁用
+  const legacy = shotHTML(WP5_SHOT, { audio: { busy: false, voiceBound: false, sfxBound: false, queueAction: "" } });
+  assert.match(wp5KeyTag(legacy, "sfx-import"), /\sdisabled/);
+  assert.match(wp5KeyTag(legacy, "sfx-generate"), /\sdisabled/);
+});
+
+test("WP-5 ⑤ 动作行输出逐字钉(今天就绿,只钉不回退;夹具取 P3 提交后的输出): 动作行与混音下拉那一段与本包改动前逐字相同,音频区不混进动作行", () => {
+  const html = shotHTML({ id: "sb-c1-007", state: "pending", imageReady: false, imageUrl: "/x/a.png",
+    videoUrl: "/x/v.mp4", audioMix: "tts-stack", columns: [["镜号", 7]] },
+  { audio: { ...WP5_AUDIO, queueAction: "cancel" } });
+  const start = html.indexOf('<div class="dt-act-row">');
+  assert.ok(start >= 0, "动作行在输出里");
+  const segment = html.slice(start, html.indexOf("</div>", start) + "</div>".length);
+  // 夹具里只写一个「·」的行=动作行里那些只含 6 个空格的行(照实还原,免得编辑器把尾随空格吃掉)
+  assert.equal(segment, `<div class="dt-act-row">
+·
+      <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
+        data-kind="open-shot-image" data-note="sb-c1-007" title="打开本镜图片工作流(编辑/生成)">进入图工作流</button>
+·
+      <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
+        data-kind="open-shot-video" data-note="sb-c1-007" title="先生成画面" disabled>本镜 H3 视频</button>
+·
+      <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
+        data-kind="generate-shot-image" data-note="sb-c1-007" title="重出本镜画面(当前画面入库为历史版本)">重出本镜</button>
+·
+      <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
+        data-kind="keyframe-extract" data-note="sb-c1-007|single|0" title="当前画面存为本镜关键帧">存为关键帧</button>
+·
+      <button type="button" class="dt-btn dt-btn--act" data-act="bridge-action"
+        data-kind="keyframe-extract" data-note="sb-c1-007|uniform|3" title="均匀抽 3 帧回灌关键帧">自动抽帧</button>
+·
+      <button type="button" class="dt-btn dt-btn--act" data-act="compare-local" data-mode="frames"
+        title="在画布内滑帘对比本镜第 1、2 帧关键帧">对比两帧</button>
+·
+      <button type="button" class="dt-btn dt-btn--act" data-act="compare-local" data-mode="video"
+        title="在画布内并排对比当前版与上一版">对比上一版</button>
+·
+      <label class="dt-mix"><span>混音</span>
+        <select class="dt-select" data-act="audio-mix" data-shot-id="sb-c1-007">
+          <option value="h3-baked">用片内声</option>
+          <option value="tts-stack" selected>配音主导</option>
+          <option value="mixed">双层混音</option>
+        </select></label>
+    </div>`.replace(/^·$/gm, "      ")); // ← 突变见红①:动作行里改一个字,这一句红
+  assert.doesNotMatch(segment, /data-audio-(act|field|ui)=|data-live="shot-audio"/);
+});
+
+// ── 行为例的夹具与替身(真 DOM + fetch 替身;P3 的 mountReceiptCase 同款写法)────────
+
+/** 让出事件循环几轮,等未 await 的链(取数 → 渲染 → 自拉快照 → 回画 / 动作 → 回执 → 重拉)收尾 */
+async function wp5Settle(turns = 10) {
+  for (let turn = 0; turn < turns; turn += 1) await nextTurn();
+}
+
+let wp5MountSeq = 0;
+
+/** 装真 DOM(jsdom)并重装一份 detail.js(每次换查询串=新模块实例,模块级状态不串例),不动浮层。
+ *  fetch 替身记下:动作路由收到的请求体(calls.actions)、暂存路由收到的入参与请求行(calls.stashes /
+ *  calls.stashRequests)、两者的先后(calls.order)、读了几次快照(calls.snapshots)。回执环由替身代发:
+ *  暂存一回就记一条生成的成功回执(note=它回的 saveId),动作一到即视作宿主处理完那条(onAction 可改
+ *  回执的 ok / message;decoy 在动作自己的回执之前先放一条别的 note 的回执;noReceipt=动作不发回执;
+ *  holdAction=动作请求悬着,由例手动放行)。ring=环里恒在的几条。 */
+async function mountAudioCase({
+  snapshot, ring = [], noReceipt = false, holdAction = false, onAction, decoy,
+} = {}) {
+  const jsdom = await import("jsdom");
+  const JSDOM = jsdom.JSDOM ?? jsdom.default?.JSDOM;
+  const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", { url: "http://canvas.test/" });
+  const win = dom.window;
+  win.MY_BRIDGE_URL = "http://bridge.test";
+  win.MY_BRIDGE_TOKEN = "test-token";
+  const prev = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
+  globalThis.document = win.document;
+  globalThis.window = win;
+  const calls = { actions: [], stashes: [], stashRequests: [], order: [], snapshots: 0 };
+  const receipts = [];
+  let saveSeq = 0;
+  let releaseAction = null;
+  const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+  const snapshotOf = () => (typeof snapshot === "function" ? snapshot(calls) : snapshot) ?? WP5_SNAPSHOT();
+  globalThis.fetch = async (url, init = {}) => {
+    const target = new URL(String(url), "http://canvas.test");
+    const { pathname } = target;
+    if (pathname === "/my_daoyan/shot_detail") {
+      const id = target.searchParams.get("shot_id") || "";
+      return { ok: true, status: 200, json: async () => ({ shot: { id, columns: [["镜号", Number(id.slice(-3)) || 1]], imageUrl: `/x/${id}.png` } }) };
+    }
+    if (pathname === "/my_daoyan/shot_table") {
+      return reply({ labels: ["镜号", "场景"], rows: [{ id: "sb-c1-001", index: 1, values: [1, "夜街"] }] });
+    }
+    if (pathname === "/comfy/bridge/storyboards") {
+      calls.snapshots += 1;
+      return reply({ ...snapshotOf(), lastActions: [...ring, ...receipts.map((item) => ({ ...item }))] });
+    }
+    if (pathname === "/comfy/bridge/stage/shot-sfx") {
+      calls.order.push("stash");
+      calls.stashRequests.push(`${init.method} ${pathname}`);
+      const body = JSON.parse(init.body);
+      calls.stashes.push(body);
+      const saveId = `save-${++saveSeq}`;
+      if (!noReceipt) receipts.push({ kind: "shot-sfx-generate", note: saveId, ok: true, message: "", at: Date.now() + 1 });
+      return reply({ saveId, bytes: 1 });
+    }
+    if (pathname === "/comfy/bridge/actions") {
+      calls.order.push("action");
+      const body = JSON.parse(init.body);
+      calls.actions.push(body);
+      if (holdAction) await new Promise((resolve) => { releaseAction = resolve; });
+      if (decoy) receipts.push(...decoy(body));
+      if (!noReceipt) {
+        const note = body.note || "";
+        const verdict = { ok: true, message: "", ...(onAction ? onAction(body) : {}) };
+        const open = receipts.find((item) => item.kind === body.kind && item.note === note);
+        if (open) Object.assign(open, verdict, { at: Date.now() + 1 });
+        else receipts.push({ kind: body.kind, note, ...verdict, at: Date.now() + 1 });
+      }
+      return reply({ id: receipts.length, kind: body.kind, duplicate: false });
+    }
+    return reply({ error: "not found" }, 404);
+  };
+  const detail = await import(/* @vite-ignore */ `./detail.js?audio-row=${++wp5MountSeq}`);
+  const doc = win.document;
+  const restore = () => {
+    detail.closeDetail();
+    globalThis.fetch = prev.fetch;
+    if (prev.document === undefined) delete globalThis.document; else globalThis.document = prev.document;
+    if (prev.window === undefined) delete globalThis.window; else globalThis.window = prev.window;
+  };
+  const el = (attribute, value) => doc.querySelector(`[${attribute}="${value}"]`);
+  return {
+    detail, win, doc, calls, restore, settle: wp5Settle,
+    row: () => doc.querySelector('[data-live="shot-audio"]'),
+    panel: () => doc.querySelector(".dt-sfx"),
+    notice: () => doc.querySelector('[data-live="audio-notice"]')?.textContent ?? "",
+    el,
+    /** 开一镜的单镜详情(浮层铺满),等正文与音频区自拉的那一次收尾 */
+    open: async (shotId = "sb-c1-001", chapter = "chapter-001") => {
+      detail.openDetail({ act: "shot-detail", shotId, projectId: "p1", chapter });
+      await wp5Settle();
+    },
+    click: async (act) => {
+      const button = el("data-audio-act", act);
+      assert.ok(button, `音频动作键 ${act} 在场`);
+      button.click();
+      await wp5Settle();
+      return button;
+    },
+    type: async (field, value) => {
+      const input = el("data-audio-field", field);
+      assert.ok(input, `小面输入 ${field} 在场`);
+      input.value = value;
+      return input;
+    },
+    /** 页面 2 秒轮询那一拍:整份快照交到 detailOnBridgeSnapshot(不取数) */
+    push: async (data) => { detail.detailOnBridgeSnapshot(data); await wp5Settle(2); },
+    release: () => { releaseAction?.(); releaseAction = null; },
+  };
+}
+
+/** 假时钟:sleep 推进时钟(零真定时器),3 秒超时——等回执的 20 秒有界在例里一眼走完 */
+function wp5FakeClock() {
+  let clock = Date.now();
+  return { sleep: async (ms) => { clock += ms; }, now: () => clock, timeoutMs: 3000, intervalMs: 1000 };
+}
+
+test("WP-5 ⑥ detailOnBridgeSnapshot 没开浮层=直接返回: 回 false、零 DOM 查询、零取数;没有 document 的环境不抛", async () => {
+  const { detailOnBridgeSnapshot } = detailT1;
+  assert.equal(typeof detailOnBridgeSnapshot, "function"); // ← 修前红:没有这个导出
+  assert.equal(detailOnBridgeSnapshot(WP5_SNAPSHOT()), false, "没有 document 的环境不抛、回 false");
+  const fx = await mountAudioCase();
+  try {
+    let queries = 0;
+    for (const name of ["querySelector", "querySelectorAll"]) {
+      const real = fx.doc[name].bind(fx.doc);
+      fx.doc[name] = (...args) => { queries += 1; return real(...args); };
+    }
+    const fetches = fx.calls.snapshots;
+    assert.equal(fx.detail.detailOnBridgeSnapshot(WP5_SNAPSHOT()), false);
+    assert.equal(queries, 0, "没开浮层:一次 DOM 查询都不做");
+    assert.equal(fx.calls.snapshots, fetches, "不取数");
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑦ 三个调用点(源文本,照人审条的钉法): 单镜分支与表格态右栏渲染后各紧跟一次 refreshAudioRow();音频动作等到回执(或超时)之后再拉一次", () => {
+  assert.equal(typeof detailT1.audioRowHTML, "function"); // ← 修前红:没有这个导出
+  const show = sliceFn("export async function showRequest(", "function applyTableSort(");
+  assert.match(show, /void refreshReviewBar\(\);[^\n]*\n\s*void refreshAudioRow\(/);
+  const selection = fnBody(DETAIL_SRC, "showTableSelection");
+  assert.match(selection, /void refreshReviewBar\(\);[^\n]*\n\s*void refreshAudioRow\(\);/);
+  const run = fnBody(DETAIL_SRC, "runAudioAction");
+  assert.match(run, /await refreshAudioRow\(\);/);
+  // 浮层自拉与页面轮询交来的快照走同一个读法(章、镜、三字段);取数口可注入
+  const read = fnBody(DETAIL_SRC, "applyAudioSnapshot");
+  assert.match(read, /audioOfSnapshot\(/);
+  assert.match(fnBody(DETAIL_SRC, "refreshAudioRow"), /applyAudioSnapshot\(/);
+  assert.match(fnBody(DETAIL_SRC, "detailOnBridgeSnapshot"), /applyAudioSnapshot\(/);
+  assert.match(fnBody(DETAIL_SRC, "refreshAudioRow"), /fetchSnapshot = fetchReviewSnapshot/);
+  // 两个现调用点都不经渲染传初值(shotPaneHTML 不传 audio):开浮层、浮层内换镜一律先出未知态
+  assert.doesNotMatch(fnBody(DETAIL_SRC, "shotPaneHTML"), /audio/);
+});
+
+test("WP-5 ⑦ 浮层开时自拉(单镜分支,注入 fetchSnapshot 替身): 首帧未知态→取到本章本镜的三字段就画出;音频区取数恰一次", async () => {
+  const fx = await mountAudioCase();
+  try {
+    await fx.open();
+    let calls = 0;
+    let release;
+    const parked = new Promise((resolve) => { release = resolve; });
+    const request = { mode: "shot", shotId: "sb-c1-001", projectId: "p1", chapter: "chapter-001" };
+    assert.equal(await fx.detail.showRequest(request, { fetchSnapshot: () => { calls += 1; return parked; } }), true);
+    await fx.settle(2);
+    assert.equal(calls, 1, "渲染后音频区自己取数一次");
+    assert.equal(fx.row().dataset.state, "unknown", "首帧:未知态(初值不经渲染传)");
+    assert.match(fx.row().textContent, /旁白配音 未知 · 音效 未知/);
+    assert.equal(wp5KeyCount(fx.row().innerHTML), 0);
+    release(WP5_SNAPSHOT({ shot: { queueAction: "cancel", sfxBound: true } }));
+    await fx.settle();
+    assert.equal(calls, 1);
+    assert.equal(fx.row().dataset.state, "known");
+    assert.match(fx.row().textContent, /旁白配音 已绑定 · 音效 已绑定/);
+    assert.equal(wp5KeyCount(fx.row().innerHTML), 3, "导入、生成、取消三枚");
+    assert.ok(fx.el("data-audio-act", "queue-cancel"));
+    assert.equal(fx.el("data-audio-act", "queue-retry"), null);
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑦ 画成未知态的三种情形: 宿主当前章≠浮层的章、镜不在快照、读失败——此前画着的状态字与动作键都被撤掉(不冒充);行里没有三个字段同样算未知", async () => {
+  const fx = await mountAudioCase();
+  try {
+    await fx.open();
+    assert.equal(fx.row().dataset.state, "known", "前置:已画出");
+    const box = fx.row();
+    const fetches = fx.calls.snapshots;
+    // ① 宿主当前章≠浮层的章(快照顶层 currentEpisodeId 对不上)
+    await fx.push(WP5_SNAPSHOT({ currentEpisodeId: "chapter-002" }));
+    assert.equal(fx.row(), box, "根节点不换");
+    assert.equal(fx.row().dataset.state, "unknown");
+    assert.match(fx.row().textContent, /旁白配音 未知 · 音效 未知/);
+    assert.equal(wp5KeyCount(fx.row().innerHTML), 0);
+    // ② 镜不在快照
+    await fx.push(WP5_SNAPSHOT({ shots: [{ id: "sb-c1-999", voiceBound: true, sfxBound: true, queueAction: "retry" }] }));
+    assert.equal(fx.row().dataset.state, "unknown");
+    assert.equal(wp5KeyCount(fx.row().innerHTML), 0);
+    assert.equal(fx.calls.snapshots, fetches, "轮询交来的快照直接画,不再取数");
+    // 对得上时照常
+    await fx.push(WP5_SNAPSHOT());
+    assert.equal(fx.row().dataset.state, "known");
+    assert.equal(wp5KeyCount(fx.row().innerHTML), 3);
+    // 行在快照里、但没有三个字段(旧宿主):同未知态
+    await fx.push({ currentEpisodeId: "chapter-001", shots: [{ id: "sb-c1-001" }], queue: [], audio: { manifestReady: true, busy: false } });
+    assert.equal(fx.row().dataset.state, "unknown");
+    assert.equal(wp5KeyCount(fx.row().innerHTML), 0);
+    // ③ 读失败(浮层自己拉快照):网络抛错、非 2xx,都画成未知态
+    const request = { mode: "shot", shotId: "sb-c1-001", projectId: "p1", chapter: "chapter-001" };
+    await fx.detail.showRequest(request, { fetchSnapshot: async () => { throw new TypeError("Failed to fetch"); } });
+    await fx.settle();
+    assert.equal(fx.row().dataset.state, "unknown");
+    assert.equal(wp5KeyCount(fx.row().innerHTML), 0);
+    await fx.detail.showRequest(request, { fetchSnapshot: async () => ({ ok: false, status: 503 }) });
+    await fx.settle();
+    assert.equal(fx.row().dataset.state, "unknown");
+    assert.equal(wp5KeyCount(fx.row().innerHTML), 0);
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑦ 表格态右栏: 点行填右栏后音频区自拉一次(与人审条各一次),画出三字段", async () => {
+  const fx = await mountAudioCase();
+  try {
+    fx.detail.openDetail({ kind: "storyboardTable", projectId: "p1", chapter: "chapter-001" });
+    await fx.settle();
+    const tr = fx.doc.querySelector('tr[data-shot-id="sb-c1-001"]');
+    assert.ok(tr, "整章真表在场");
+    assert.equal(fx.calls.snapshots, 0, "开整章表不取快照");
+    tr.click();
+    await fx.settle();
+    assert.equal(fx.row().dataset.state, "known");
+    assert.match(fx.row().textContent, /旁白配音 已绑定 · 音效 未添加/);
+    assert.equal(fx.calls.snapshots, 2, "人审条一次 + 音频区一次");
+    // 换一行=换镜:右栏重渲后照旧先未知、再自拉
+    tr.click();
+    await fx.settle();
+    assert.equal(fx.calls.snapshots, 4);
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑦ 开着期间随快照重画: 重试、取消两枚随任务态变,状态字随绑定变;快照没变不重建(根上的键还是同一个元素)", async () => {
+  const fx = await mountAudioCase();
+  try {
+    await fx.open();
+    const retry = fx.el("data-audio-act", "queue-retry");
+    assert.ok(retry, "任务失败态出「重试分镜」");
+    await fx.push(WP5_SNAPSHOT());
+    assert.equal(fx.el("data-audio-act", "queue-retry"), retry, "快照没变:不重建");
+    await fx.push(WP5_SNAPSHOT({ shot: { queueAction: "cancel", sfxBound: true }, audio: { busy: true } }));
+    assert.equal(fx.el("data-audio-act", "queue-retry"), null);
+    assert.equal(fx.el("data-audio-act", "queue-cancel").disabled, true, "忙时禁用");
+    assert.match(fx.row().textContent, /音效 已绑定/);
+    // 小面的三个输入不在音频区根里(根重画不碰它)
+    assert.equal(wp5Count(fx.row().outerHTML, /data-audio-field=/g), 0);
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑧ 导入音效: 点「导入音效」→ POST /comfy/bridge/actions 请求体 {kind:\"shot-sfx-import\", note:<镜 id>, originProjectId, originEpisodeId};不发暂存;回执后重拉一次快照", async () => {
+  // note 是镜 id(详设 §3.5 的载荷表写 shotId;宿主处理器 runCanvasShotSfxImport(input, shotId) 按 note 取镜)
+  const fx = await mountAudioCase();
+  try {
+    await fx.open();
+    const before = fx.calls.snapshots;
+    await fx.click("sfx-import");
+    assert.deepEqual(fx.calls.actions, [{ kind: "shot-sfx-import", note: "sb-c1-001",
+      originProjectId: "p1", originEpisodeId: "chapter-001" }]);
+    assert.deepEqual(fx.calls.stashes, []);
+    assert.deepEqual(fx.calls.stashRequests, []);
+    assert.equal(fx.calls.snapshots, before + 2, "等回执取一次 + 回执后重拉一次");
+    assert.equal(fx.notice(), "", "宿主已执行:不留提示");
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑧ 生成音效(画布本地开小面): 点「生成音效」不过桥、不发暂存、不取数;小面三个输入的默认值同旧页对话框;开着期间快照来了不冲掉输入;点「取消」关小面", async () => {
+  const fx = await mountAudioCase();
+  try {
+    await fx.open();
+    const before = fx.calls.snapshots;
+    assert.equal(fx.panel(), null, "小面缺省收着");
+    assert.equal(fx.doc.querySelectorAll("[data-audio-field]").length, 0);
+    await fx.click("sfx-generate");
+    assert.ok(fx.panel(), "小面开了");
+    const field = (key) => fx.el("data-audio-field", key);
+    for (const key of ["prompt", "seed", "seconds"]) assert.ok(field(key), key);
+    assert.equal(field("prompt").value, "短促的呼啸声,快速掠过"); // 旧页 S/SfxGenerateDialog.tsx 的初值
+    assert.equal(field("seed").value, "42");
+    assert.equal(field("seconds").value, "2");
+    assert.equal(fx.el("data-audio-act", "sfx-run").textContent, "生成并绑定");
+    assert.equal(fx.el("data-audio-act", "sfx-cancel").textContent, "取消");
+    assert.deepEqual(fx.calls.actions, []);
+    assert.deepEqual(fx.calls.stashes, []);
+    assert.equal(fx.calls.snapshots, before, "开小面不取数");
+    // 开着期间快照来了(重试→取消,音频区根重画):小面与里面的输入不被冲掉
+    const prompt = field("prompt");
+    prompt.value = "自己改的提示词";
+    await fx.push(WP5_SNAPSHOT({ shot: { queueAction: "cancel" } }));
+    assert.equal(fx.el("data-audio-act", "queue-cancel") !== null, true, "音频区根确实重画了");
+    assert.equal(field("prompt"), prompt, "还是原来那个输入框");
+    assert.equal(prompt.value, "自己改的提示词");
+    await fx.click("sfx-cancel");
+    assert.equal(fx.panel(), null, "小面关了");
+    assert.equal(fx.doc.querySelectorAll("[data-audio-field]").length, 0);
+    assert.deepEqual(fx.calls.actions, []);
+    assert.deepEqual(fx.calls.stashes, []);
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑧ 生成并绑定: 先把 {projectId, episodeId, shotId, prompt, seed, seconds} 暂存到 /comfy/bridge/stage/shot-sfx,再发 shot-sfx-generate、note 是暂存回的 saveId;prompt 取输入框原串,seed、seconds 取输入框的数(不换算)", async () => {
+  const fx = await mountAudioCase();
+  try {
+    await fx.open();
+    await fx.click("sfx-generate");
+    await fx.type("prompt", "  低沉的雷声,由远及近  ");
+    await fx.type("seed", "7");
+    await fx.type("seconds", "2.5");
+    await fx.click("sfx-run");
+    assert.deepEqual(fx.calls.stashRequests, ["POST /comfy/bridge/stage/shot-sfx"]);
+    assert.deepEqual(fx.calls.stashes, [{ projectId: "p1", episodeId: "chapter-001", shotId: "sb-c1-001",
+      prompt: "  低沉的雷声,由远及近  ", seed: 7, seconds: 2.5 }]);
+    assert.deepEqual(fx.calls.actions, [{ kind: "shot-sfx-generate", note: "save-1",
+      originProjectId: "p1", originEpisodeId: "chapter-001" }]);
+    assert.deepEqual(fx.calls.order, ["stash", "action"], "先暂存、后发动作");
+    // 画布只发意图:暂存件与动作里都不带文件路径
+    assert.doesNotMatch(JSON.stringify([...fx.calls.stashes, ...fx.calls.actions]), /\/Users\/|\/Volumes\/|[A-Za-z]:\\\\/);
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑧ 重试分镜、取消分镜: 各发一个桥动作,note 是镜 id,带来源项目与章;不发暂存", async () => {
+  const fx = await mountAudioCase();
+  try {
+    await fx.open();
+    await fx.click("queue-retry");
+    await fx.push(WP5_SNAPSHOT({ shot: { queueAction: "cancel" } }));
+    await fx.click("queue-cancel");
+    assert.deepEqual(fx.calls.actions, [
+      { kind: "shot-queue-retry", note: "sb-c1-001", originProjectId: "p1", originEpisodeId: "chapter-001" },
+      { kind: "shot-queue-cancel", note: "sb-c1-001", originProjectId: "p1", originEpisodeId: "chapter-001" },
+    ]);
+    assert.deepEqual(fx.calls.stashRequests, []);
+    // 键是灰的点不动(任务态变了以后,旧键随快照撤下;忙时两枚都禁用)
+    await fx.push(WP5_SNAPSHOT({ shot: { queueAction: "" }, audio: { busy: true } }));
+    assert.equal(fx.el("data-audio-act", "queue-retry"), null);
+    assert.equal(fx.el("data-audio-act", "queue-cancel"), null);
+    assert.equal(fx.calls.actions.length, 2);
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑧ 小面输入不合法(照旧页对话框三句): 提示词空白、种子非整数、秒数非正数——本地拦下,不发暂存也不发动作;改对后照发", async () => {
+  const fx = await mountAudioCase();
+  try {
+    await fx.open();
+    await fx.click("sfx-generate");
+    await fx.type("prompt", "   ");
+    await fx.click("sfx-run");
+    assert.equal(fx.notice(), "请输入音效描述");
+    await fx.type("prompt", "短促的呼啸声,快速掠过");
+    await fx.type("seed", "abc");
+    await fx.click("sfx-run");
+    assert.equal(fx.notice(), "种子必须是整数");
+    await fx.type("seed", "42");
+    await fx.type("seconds", "0");
+    await fx.click("sfx-run");
+    assert.equal(fx.notice(), "时长必须是正数");
+    await fx.type("seconds", "-1");
+    await fx.click("sfx-run");
+    assert.equal(fx.notice(), "时长必须是正数");
+    await fx.type("seconds", "abc");
+    await fx.click("sfx-run");
+    assert.equal(fx.notice(), "时长必须是正数");
+    assert.deepEqual(fx.calls.stashes, []);
+    assert.deepEqual(fx.calls.actions, []);
+    await fx.type("seconds", "30"); // 画布不封顶(宿主封顶 SFX_MAX_DURATION_S)
+    await fx.click("sfx-run");
+    assert.deepEqual(fx.calls.stashes.map((item) => [item.prompt, item.seed, item.seconds]),
+      [["短促的呼啸声,快速掠过", 42, 30]]);
+    assert.deepEqual(fx.calls.actions.map((item) => item.kind), ["shot-sfx-generate"]);
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑧ 小面忙时(照旧页对话框): 等回执期间「生成并绑定」置「处理中…」,小面两枚键都禁用、点「取消」关不掉;回执到了恢复", async () => {
+  const fx = await mountAudioCase({ holdAction: true });
+  try {
+    await fx.open();
+    await fx.click("sfx-generate");
+    await fx.click("sfx-run");
+    assert.equal(fx.el("data-audio-act", "sfx-run").disabled, true);
+    assert.equal(fx.el("data-audio-act", "sfx-run").textContent, "处理中…");
+    assert.equal(fx.el("data-audio-act", "sfx-cancel").disabled, true);
+    fx.el("data-audio-act", "sfx-cancel").click();
+    await fx.settle(2);
+    assert.ok(fx.panel(), "忙时关不掉");
+    assert.equal(fx.calls.actions.length, 1, "忙时不重复提交");
+    // 期间快照来了:小面的忙态不被冲掉
+    await fx.push(WP5_SNAPSHOT({ shot: { queueAction: "cancel" } }));
+    assert.equal(fx.el("data-audio-act", "sfx-run").textContent, "处理中…");
+    fx.release();
+    await fx.settle();
+    assert.equal(fx.el("data-audio-act", "sfx-run").disabled, false);
+    assert.equal(fx.el("data-audio-act", "sfx-run").textContent, "生成并绑定");
+    assert.equal(fx.el("data-audio-act", "sfx-cancel").disabled, false);
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑧ 等回执时那一枚键置「处理中…」并禁用(重画不丢);宿主拒绝的回执句进提示行(红字);没回执给可读句", async () => {
+  const held = await mountAudioCase({ holdAction: true });
+  try {
+    await held.open();
+    await held.click("sfx-import");
+    assert.equal(held.el("data-audio-act", "sfx-import").disabled, true);
+    assert.equal(held.el("data-audio-act", "sfx-import").textContent, "处理中…");
+    // 期间快照来了(音频区根重画):仍是在途的那一枚
+    await held.push(WP5_SNAPSHOT({ queueAction: "cancel" }));
+    assert.equal(held.el("data-audio-act", "sfx-import").textContent, "处理中…");
+    held.release();
+    await held.settle();
+    assert.equal(held.el("data-audio-act", "sfx-import").textContent, "导入音效");
+    assert.equal(held.el("data-audio-act", "sfx-import").disabled, false);
+  } finally { held.restore(); }
+  const rejected = await mountAudioCase({ onAction: () => ({ ok: false, message: "上一笔分镜音效还在处理，等它结束再试" }) });
+  try {
+    await rejected.open();
+    await rejected.click("sfx-import");
+    assert.equal(rejected.notice(), "宿主已拒绝:上一笔分镜音效还在处理，等它结束再试");
+    assert.match(rejected.doc.querySelector('[data-live="audio-notice"]').className, /dt-audio-notice--error/);
+    // 下一份快照来了,提示句还在(本地态,不随重画丢)
+    await rejected.push(WP5_SNAPSHOT());
+    assert.match(rejected.notice(), /宿主已拒绝/);
+  } finally { rejected.restore(); }
+  const blind = await mountAudioCase({ noReceipt: true });
+  try {
+    blind.detail.setAudioReceiptOptionsForTests(wp5FakeClock());
+    await blind.open();
+    await blind.click("queue-retry");
+    assert.match(blind.notice(), /宿主还没有回执/);
+    assert.equal(blind.el("data-audio-act", "queue-retry").disabled, false, "超时后键恢复");
+  } finally { blind.restore(); }
+});
+
+test("WP-5 ⑧ 按提交时刻对号(note 会重复的三种): 环里同 kind 同 note、但早于这次提交的旧回执不认领——如实「没有回执」,不冒充成功;提交之后到的那条才认", async () => {
+  for (const [act, kind] of [["queue-retry", "shot-queue-retry"], ["queue-cancel", "shot-queue-cancel"], ["sfx-import", "shot-sfx-import"]]) {
+    const stale = [{ kind, note: "sb-c1-001", ok: true, message: "", at: Date.now() - 60_000 }];
+    const fx = await mountAudioCase({ ring: stale, noReceipt: true });
+    try {
+      fx.detail.setAudioReceiptOptionsForTests(wp5FakeClock());
+      await fx.open();
+      await fx.push(WP5_SNAPSHOT({ shot: { queueAction: act === "queue-cancel" ? "cancel" : "retry" } }));
+      await fx.click(act);
+      assert.match(fx.notice(), /宿主还没有回执/, `${kind}:旧回执不认领`);
+    } finally { fx.restore(); }
+  }
+  // 对照:提交之后到的回执照认
+  const fresh = await mountAudioCase();
+  try {
+    fresh.detail.setAudioReceiptOptionsForTests(wp5FakeClock());
+    await fresh.open();
+    await fresh.click("queue-retry");
+    assert.equal(fresh.notice(), "");
+  } finally { fresh.restore(); }
+});
+
+test("WP-5 ⑧ 生成按 saveId 认回执: 环里别的 saveId 的回执(哪怕时刻更新)不认;暂存回的那个 saveId 的回执才认", async () => {
+  const other = [{ kind: "shot-sfx-generate", note: "save-0", ok: false, message: "上一笔的回执", at: Date.now() + 5000 }];
+  const foreign = await mountAudioCase({ ring: other, noReceipt: true });
+  try {
+    foreign.detail.setAudioReceiptOptionsForTests(wp5FakeClock());
+    await foreign.open();
+    await foreign.click("sfx-generate");
+    await foreign.click("sfx-run");
+    assert.equal(foreign.calls.stashes.length, 1);
+    assert.match(foreign.notice(), /宿主还没有回执/, "别的 saveId 的回执不认");
+  } finally { foreign.restore(); }
+  // 动作自己的回执之前先放一条别的 note、时刻更新(提交之后)的拒绝回执:按时刻认会领错它,按 note 认不受影响
+  const mine = await mountAudioCase({ decoy: (body) => [{ kind: body.kind, note: "save-0", ok: false, message: "上一笔的回执", at: Date.now() }] });
+  try {
+    await mine.open();
+    await mine.click("sfx-generate");
+    await mine.click("sfx-run");
+    assert.deepEqual(mine.calls.actions.map((item) => [item.kind, item.note]), [["shot-sfx-generate", "save-1"]]);
+    assert.equal(mine.notice(), "", "暂存回的那个 saveId 的回执照认");
+  } finally { mine.restore(); }
+});
+
+test("WP-5 ⑧ 缺模型照旧(画布小面只收到回执句): 宿主回的 audio.error 句在音频区提示行看得见(小面开着时);本地提示优先;小面关了就不显示", async () => {
+  const fx = await mountAudioCase();
+  try {
+    await fx.open();
+    assert.equal(fx.notice(), "", "小面没开:不显示宿主的错");
+    await fx.push(WP5_SNAPSHOT({ audio: { manifestReady: true, busy: false, error: "音效模型未就绪，请到设置里下载" } }));
+    assert.equal(fx.notice(), "");
+    await fx.click("sfx-generate");
+    assert.equal(fx.notice(), "音效模型未就绪，请到设置里下载");
+    await fx.type("prompt", "  ");
+    await fx.click("sfx-run");
+    assert.equal(fx.notice(), "请输入音效描述", "本地提示优先");
+    await fx.click("sfx-cancel");
+    assert.equal(fx.notice(), "", "小面关了就不显示宿主的错");
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑧ 换镜守卫(同人审写路): 点了镜 1 的键、回执没到就换到镜 2——镜 1 那笔的提示不写到镜 2 的音频区上;镜 2 的小面不带镜 1 的输入", async () => {
+  const twoShots = () => ({ ...WP5_SNAPSHOT(),
+    shots: [...WP5_SNAPSHOT().shots, { id: "sb-c1-002", voiceBound: false, sfxBound: false, queueAction: "retry" }] });
+  const fx = await mountAudioCase({ snapshot: twoShots, holdAction: true });
+  try {
+    await fx.open();
+    await fx.click("sfx-generate");
+    await fx.type("prompt", "镜 1 的提示词");
+    await fx.click("sfx-run");
+    assert.equal(fx.el("data-audio-act", "sfx-run").disabled, true, "镜 1 那笔在途");
+    await fx.open("sb-c1-002");
+    assert.equal(fx.doc.querySelector('[data-live="shot-view"]').getAttribute("data-shot-id"), "sb-c1-002", "屏上已是镜 2");
+    assert.equal(fx.panel(), null, "换了镜:镜 1 的小面不在了");
+    assert.equal(fx.el("data-audio-act", "sfx-import").textContent, "导入音效", "镜 2 的键不带镜 1 的在途态");
+    fx.release();
+    await fx.settle();
+    assert.equal(fx.notice(), "", "镜 1 那笔的结局不写到镜 2 上");
+    assert.equal(fx.el("data-audio-act", "sfx-import").textContent, "导入音效");
+    await fx.click("sfx-generate");
+    assert.equal(fx.el("data-audio-field", "prompt").value, "短促的呼啸声,快速掠过", "镜 2 的小面从默认值起");
+    assert.deepEqual(fx.calls.stashes.map((item) => [item.shotId, item.prompt]), [["sb-c1-001", "镜 1 的提示词"]]);
+  } finally { fx.restore(); }
+});
+
+test("WP-5 ⑨ 源文本: detail.js 零浏览器存储、零 setInterval((改前就绿,只钉不回退)", () => {
+  assert.doesNotMatch(DETAIL_SRC, /localStorage|sessionStorage|indexedDB/);
+  assert.equal(wp5Count(DETAIL_SRC, /setInterval\(/g), 0);
+});
+
+test("WP-5 标记闭集(详设 §3.11 的 B 部分;给 WP-6 的对照表例打底): detail.js 源文本里三族标记恰是 B01–B07 的十一个值、各恰一次;配音没有动作;六个章节音频种类不在这一件里", () => {
+  const markers = [...DETAIL_SRC.matchAll(/\sdata-audio-(act|field|ui)="([^"]*)"/g)].map((m) => `${m[1]}:${m[2]}`);
+  assert.deepEqual(markers.sort(), [
+    "act:queue-cancel", "act:queue-retry", "act:sfx-cancel", "act:sfx-generate", "act:sfx-import", "act:sfx-run",
+    "field:prompt", "field:seconds", "field:seed", "ui:sfx-state", "ui:voice-state",
+  ].sort());
+  assert.equal(new Set(markers).size, 11, "十一个值不重复");
+  const code = DETAIL_SRC.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  assert.doesNotMatch(code, /"chapter-audio-(import|generate|bind-batch|update|discard-batch|refresh-assets)"/);
+});
+
+// ── ⑩ stage-node.js:轮询守卫探针与派发 ─────────────────────────────────────
+
+test("WP-5 ⑩ installQueuePoller(源文本): 认 [data-live=\"shot-audio\"] 探针并进放行判定;回调末尾把整份快照交给 detailOnBridgeSnapshot(data) 且带缺席守卫;import 单行;detailContext 没动", () => {
+  const poller = fnBody(STAGE_NODE_SRC, "installQueuePoller");
+  assert.match(poller, /document\.querySelector\('\[data-live="shot-audio"\]'\)/); // ← 修前红:没有这个探针
+  const probe = poller.match(/const (\w+) = document\.querySelector\('\[data-live="shot-audio"\]'\)/)?.[1];
+  assert.ok(probe, "探针存进一个变量");
+  assert.match(poller, new RegExp(`if \\([^\\n]*!${probe}\\) return;`), "探针进放行判定");
+  assert.match(poller, /if \(typeof detailOnBridgeSnapshot === "function"\) detailOnBridgeSnapshot\(data\);/);
+  assert.ok(poller.indexOf("detailOnBridgeSnapshot(data)") > poller.indexOf("applyLastActions(data)"), "派发在回执归因之后");
+  assert.match(STAGE_NODE_SRC, /^import \{ openDetail, detailOnBridgeSnapshot \} from "\.\/stage-ui\/detail\.js";$/m);
+  assert.doesNotMatch(STAGE_NODE_SRC, /^import \{[^}\n]*$/m, "没有开了花括号不在同一行收尾的 import");
+  assert.doesNotMatch(fnBody(STAGE_NODE_SRC, "detailContext"), /shot-audio|detailOnBridgeSnapshot|voiceBound|queueAction|sfxBound/);
+});
+
+/** 装一份 stage-node.js 进 vm 上下文(三件既有装载件同款:剥掉 import 行后整件跑);上下文里默认没有
+ *  detailOnBridgeSnapshot——要挂由 hooks 给。 */
+async function wp5LoadStageNode(snapshot, hooks = {}) {
+  const jsdom = await import("jsdom");
+  const JSDOM = jsdom.JSDOM ?? jsdom.default?.JSDOM;
+  const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", { url: "http://canvas.test/" });
+  const win = dom.window;
+  win.app = { canvas: { graph: { _nodes: [] } } };
+  const { popoverItemsOf, resolveStageSurfaces, runningSignalOf } = await import("../stage-actions.mjs");
+  const extensions = [];
+  const ticks = [];
+  const fetched = [];
+  const ui = { key: "test", render: () => "" };
+  const context = (await import("node:vm")).createContext({
+    window: win, document: win.document, Element: win.Element,
+    postAction() {}, openDetail() {}, myPrompt: async () => null, myToast() {},
+    localStorage: { getItem: () => null, setItem() {} },
+    onMarkdownReady() {}, renderMarkdown: (markdown) => markdown,
+    openStagePopover() {}, closeStagePopover() {}, syncStagePopover() {},
+    popoverItemsOf, resolveStageSurfaces, runningSignalOf,
+    app: { registerExtension: (extension) => extensions.push(extension), canvas: {} },
+    THEME: {}, CINEMA_TOKENS: { status: {} }, SIZE: { hardMax: 760, defaultSize: 520 },
+    esc: (value) => String(value ?? ""),
+    requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    workbenchAvailability: () => ({ available: true }), WORKBENCH_UNAVAILABLE_TEXT: "", openWorkbench() {},
+    openDocEditor() {}, openDocView() {}, openFinalVideo() {},
+    scriptUI: ui, directorPlanUI: ui, assetsUI: ui, storyboardTableUI: ui,
+    storyboardPanelUI: ui, shotProductionUI: ui, workbenchUI: ui,
+    BRIDGE_URL: "http://bridge.test",
+    bridgeFetch: async (url) => { fetched.push(String(url)); return { ok: true, json: async () => snapshot() }; },
+    CustomEvent: win.CustomEvent,
+    setInterval: (callback) => { ticks.push(callback); return 1; },
+    ...hooks,
+  });
+  (await import("node:vm")).runInContext(STAGE_NODE_SRC.replace(/^import .*;$/gm, ""), context);
+  return { win, doc: win.document, extensions, ticks, fetched };
+}
+
+test("WP-5 ⑩ 轮询守卫与派发(行为): 单镜详情的音频区在场时轮询那一拍才取数,并把整份快照原样交给 detailOnBridgeSnapshot;上下文里没有这个名字时那一拍照过(不抛)", async () => {
+  const snapshot = () => ({ currentEpisodeId: "chapter-001", shots: [], queue: [],
+    lastActions: [], audio: { manifestReady: true } });
+  // 上下文里没有派发出口(三件 vm 装载件同款):探针在场、那一拍走完不抛
+  const bare = await wp5LoadStageNode(snapshot);
+  await bare.extensions[0].setup();
+  bare.doc.body.innerHTML = '<div data-live="shot-audio"></div>';
+  bare.ticks[0]();
+  await wp5Settle();
+  assert.equal(bare.fetched.length, 1, "探针在场=那一拍取数");
+  // 挂了出口:整份快照原样交到
+  const received = [];
+  const hooked = await wp5LoadStageNode(snapshot, { detailOnBridgeSnapshot: (data) => received.push(data) });
+  await hooked.extensions[0].setup();
+  hooked.doc.body.innerHTML = '<div data-live="shot-audio"></div>';
+  hooked.ticks[0]();
+  await wp5Settle();
+  assert.equal(received.length, 1, "派发到了");
+  assert.deepEqual(received[0], snapshot());
+  assert.equal(hooked.fetched.length, 1);
+  // 浮层关了、也没有在途动作与队列活位:照旧空转不取数
+  hooked.doc.body.innerHTML = "";
+  hooked.ticks[0]();
+  await wp5Settle();
+  assert.equal(hooked.fetched.length, 1, "探针不在场=空转");
+  assert.equal(received.length, 1);
+});
