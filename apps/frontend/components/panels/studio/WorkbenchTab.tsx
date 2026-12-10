@@ -2,13 +2,23 @@ import { Button } from "@/components/ui/button";
 import { buildProjectFileUrl } from "@/lib/artifacts/ref-preview-loader";
 import { getCinematicPresetShortLabel, getStoryboardCinematic } from "@/lib/studio/cinematic-preset";
 import { comfyImageUrlToB64, runComfyExecute, persistComfyAudio, persistComfyVideosFromResult } from "@/lib/comfyui/comfy/comfy-execute";
-import { unwrapComfyApiGraph } from "@/lib/comfyui/comfy/comfy-workflow-import";
 import { getComfyWorkflowLibraryTransport } from "@/lib/comfyui/comfy/comfy-workflow-library";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import type { ScriptPlan } from "@/types/studio";
-import { createRemotionAudioBindingFingerprint, createRemotionChapterManifestFingerprint } from "@/lib/studio/remotion/remotion-audio-fingerprint";
-import { tryResolveProductionEpisodeId } from "@/lib/studio/workflow-helpers";
+import {
+  YUE2_BGM_API_WORKFLOW_ID,
+  YUE2_BGM_STYLE_DEFAULT,
+  bindChapterShotSfx,
+  captureChapterShotSfxOrigin,
+  importChapterAudioFromPath,
+  runChapterBgmGenerate,
+  runShotQueueAction,
+  updateChapterSharedAudio,
+  type ChapterAudioDeps,
+  type ChapterBgmGenerateDeps,
+  type ShotSfxOrigin,
+} from "@/lib/studio/workbench-chapter/chapter-audio-io";
 import type { RemotionChapterAudioBindingV2, RemotionChapterManifestV2, RemotionCurrentSlotV1, RemotionRenderJobV1 } from "@/types/remotion-workspace";
 import { Film } from "lucide-react";
 import * as abcjs from "abcjs";
@@ -59,11 +69,6 @@ import { ShotProductionOverview } from "./ShotProductionOverview";
 import type { VideoUseDerivedInputPolicy, VideoUseStoryboardSourcePolicy } from "@rendering/contracts/video-workflow";
 import { countCurrentShotSlots, formatFirstShotStatus, isCurrentChapterReady, resolveWorkbenchRemotionShotSlots, selectCurrentShotJobForStoryboard, summarizeSubtitleAuthority } from "./workbench-status";
 
-/** 库内 YuE2 BGM API 工作流(repo 源只读 id;桥模板格式,画布侧栏不可见)。 */
-const YUE2_BGM_API_WORKFLOW_ID = "repo:3_声音/Yue2/yue2-bgm-纯音乐-lora版-api.json";
-/** 09-20 实弹定稿的纯音乐构图默认值(风格与歌词五标签铁律,照库工作流原值)。 */
-const YUE2_BGM_STYLE_DEFAULT = "guzheng and bamboo flute, serene traditional chinese instrumental, pentatonic, slow 65 bpm, cinematic ambience";
-
 function readAudioInput(input: HTMLInputElement): number | undefined {
   const parsed = input.valueAsNumber;
   const changed = input.value !== input.defaultValue;
@@ -71,18 +76,6 @@ function readAudioInput(input: HTMLInputElement): number | undefined {
   // Display committed values until the new manifest revision arrives, including on write failure.
   input.value = input.defaultValue;
   return changed && valid ? parsed : undefined;
-}
-
-type ShotSfxOrigin = {
-  scope: BgmOrigin;
-  manifest: RemotionChapterManifestV2;
-  shotId: string;
-  shotRevision: number;
-};
-
-function isCurrentShotSfxScope(scope: BgmOrigin, studio = useStudioStore.getState()) {
-  return scope.isCurrent() && useProjectStore.getState().activeProjectId === scope.projectId
-    && !studio.chapterSwitchLoading && (tryResolveProductionEpisodeId(studio) ?? "episode-1") === scope.chapterId;
 }
 
 export function WorkbenchTab(props: {
@@ -261,101 +254,34 @@ export function WorkbenchTab(props: {
       setLogBundleExporting(false);
     }
   }, [chapterId, props.projectId]);
-  const writeSharedAudio = useCallback(async (
-    binding: RemotionChapterAudioBindingV2,
-    origin: BgmOrigin = captureBgmOrigin(),
-  ) => {
-    origin.assertCurrent();
-    const bridge = window.remotionChapterManifest;
-    // 写时取 ref 最新快照:长任务旧闭包不得用陈旧 revision 打乐观锁
-    const current = chapterManifestRef.current;
-    if (!bridge || !origin.projectId || !current) throw new Error("当前章节缺少可写的 V2 manifest");
-    if (current.projectId !== origin.projectId || current.chapterId !== origin.chapterId
-      || binding.projectId !== origin.projectId || binding.chapterId !== origin.chapterId
-      || binding.source.projectId !== origin.projectId) throw new Error("章节音频配置身份不匹配");
-    setChapterAudioBusy(true);
-    try {
-      const next: RemotionChapterManifestV2 = {
-        ...current,
-        revision: current.revision + 1,
-        updatedAt: Date.now(),
-        sharedAudioBindings: [
-          ...current.sharedAudioBindings.filter((item) => item.role !== binding.role),
-          binding,
-        ],
-        manifestFingerprint: "",
-      };
-      next.manifestFingerprint = await createRemotionChapterManifestFingerprint(next);
-      origin.assertCurrent();
-      await bridge.write({
-        projectId: origin.projectId,
-        chapterId: origin.chapterId,
-        expectedRevision: current.revision,
-        manifest: next,
-      });
-      origin.assertCurrent();
-      setChapterManifest(next);
-      setChapterAudioStatus("已保存");
-      await window.remotionStudio?.closeSession(origin.projectId);
-    } finally {
-      if (origin.isCurrent()) setChapterAudioBusy(false);
-    }
+  // 章音频 / 分镜音效写函数的依赖包(写函数本体在 @/lib/studio/workbench-chapter/chapter-audio-io)。
+  // 调用时现取:范围、桥、store 都在调用那一刻读,不在 memo 时把值存起来(与抽出前「调用时现取」相同)。
+  const audioDeps = useCallback((): ChapterAudioDeps => {
+    // 只转交、不调用:两个窗口桥原样交给模块,写入全在模块里。同函数钉要求旧页不直接取
+    // window.remotionQueue(AC-21.3 第二条),所以只在这一处解构;别处不要再解构一次拿去用。
+    const { remotionChapterManifest: bridge, remotionQueue } = window;
+    return {
+      origin: captureBgmOrigin(),
+      captureOrigin: captureBgmOrigin,
+      getManifest: () => chapterManifestRef.current,
+      setManifest: setChapterManifest,
+      setStatus: setChapterAudioStatus,
+      setBusy: setChapterAudioBusy,
+      setError: setChapterAudioError,
+      closeSession: (projectId) => window.remotionStudio?.closeSession(projectId),
+      bridge: bridge!,
+      remotionQueue: remotionQueue!,
+      getStudioState: () => useStudioStore.getState(),
+      getActiveProjectId: () => useProjectStore.getState().activeProjectId,
+      updateStoryboard: (shotId, patch) => useStudioStore.getState().updateStoryboard(shotId, patch),
+      shotSfxLock,
+    };
   }, [captureBgmOrigin, setChapterManifest]);
   // 把一个绝对路径的音频经 importAudio 绑定为章级共享音频(文件选择器与本地生成分镜共用)。
   // 返回是否绑定成功(批量抽卡点选绑定据此决定是否清结果;其余调用方忽略返回值)。
   const bindSharedAudioFromPath = useCallback(async (role: "bgm" | "ambience", sourcePath: string, origin: BgmOrigin = captureBgmOrigin()): Promise<boolean> => {
-    if (!origin.isCurrent()) return false;
-    const bridge = window.remotionChapterManifest;
-    if (!bridge || !origin.projectId || !chapterManifestRef.current) {
-      setChapterAudioError("音频导入 bridge 不可用");
-      return false;
-    }
-    setChapterAudioBusy(true);
-    try {
-      const current = chapterManifestRef.current;
-      if (current.projectId !== origin.projectId || current.chapterId !== origin.chapterId) throw new Error("章节音频配置身份不匹配");
-      const imported = await bridge.importAudio({ projectId: origin.projectId, chapterId: origin.chapterId, role, sourcePath });
-      origin.assertCurrent();
-      if (imported.source.projectId !== origin.projectId) throw new Error("导入音频不属于发起项目");
-      const durationUs = imported.durationUs;
-      const binding: RemotionChapterAudioBindingV2 = {
-        schemaVersion: 2,
-        bindingId: `${role}:${imported.source.contentSha256.slice(0, 16)}`,
-        bindingFingerprint: "",
-        projectId: origin.projectId,
-        chapterId: origin.chapterId,
-        source: imported.source,
-        sourceFingerprint: imported.source.contentSha256,
-        sourceDurationUs: durationUs,
-        sourceStartUs: 0,
-        chapterStartUs: 0,
-        durationUs,
-        volume: role === "bgm" ? 0.25 : 0.2,
-        fadeInUs: 120_000,
-        fadeOutUs: 400_000,
-        envelope: [{ timeUs: 0, gain: 1 }, { timeUs: durationUs, gain: 1 }],
-        renderScope: "chapter",
-        role,
-        ducking: {
-          enabled: role === "bgm",
-          reductionDb: -12,
-          attackUs: 120_000,
-          releaseUs: 400_000,
-        },
-      };
-      binding.bindingFingerprint = await createRemotionAudioBindingFingerprint(binding);
-      origin.assertCurrent();
-      await writeSharedAudio(binding, origin);
-      origin.assertCurrent();
-      setChapterAudioError(null);
-      return true;
-    } catch (error) {
-      if (origin.isCurrent()) setChapterAudioError(error instanceof Error ? error.message : String(error));
-      return false;
-    } finally {
-      if (origin.isCurrent()) setChapterAudioBusy(false);
-    }
-  }, [captureBgmOrigin, writeSharedAudio]);
+    return importChapterAudioFromPath(audioDeps(), role, sourcePath, origin);
+  }, [captureBgmOrigin, audioDeps]);
   const importSharedAudio = useCallback(async (role: "bgm" | "ambience") => {
     const origin = beginBgmOperation();
     if (!origin.isCurrent()) return;
@@ -369,7 +295,7 @@ export function WorkbenchTab(props: {
     await bindSharedAudioFromPath(role, sourcePath, origin);
   }, [beginBgmOperation, bindSharedAudioFromPath]);
   // 本地生成 BGM(09-20 YuE2 接线):库取 API 工作流 → /comfy/execute(音频长任务)
-  // → writeBinary 落项目 → 复用 importAudio(role:"bgm")+writeSharedAudio 绑定链。
+  // → writeBinary 落项目 → 复用 importAudio(role:"bgm")+章级写口 writeChapterSharedAudio(在 chapter-audio-io) 绑定链。
   // 整段生成期间置 chapterAudioBusy=true:锁住同节点的导入/绑定/数值编辑等 manifest 写入口,
   // 防止分钟级窗口内并发改版(绑定本身也改走 ref 最新快照,双保险)。
   const [bgmPanelOpen, setBgmPanelOpen] = useState(false);
@@ -393,45 +319,23 @@ export function WorkbenchTab(props: {
     setChapterAudioBusy(true);
     setBgmProgress("准备执行…");
     try {
-      const transport = getComfyWorkflowLibraryTransport();
-      if (!transport) throw new Error("工作流库通道不可用(需在桌面应用内使用)");
-      const workflowText = await transport.content(YUE2_BGM_API_WORKFLOW_ID);
-      origin.assertCurrent();
-      const parsed = unwrapComfyApiGraph(JSON.parse(workflowText));
-      if (!parsed.ok) throw new Error(parsed.error);
-      // UI 面 PrimitiveNode「一处改两节点同源」在 API 面的内联承接:两节点注入同值。
-      const lyrics = bgmLyrics.trim() || YUE2_BGM_LYRICS_IRON;
-      const result = await runComfyExecute(
-        {
-          graph: parsed.graph,
-          inputs: {
-            strings: { "22.style": style, "23.style": style, "22.lyrics": lyrics, "23.lyrics": lyrics },
-            images: [],
-          },
-          timeoutS: 1200,
+      const gen: ChapterBgmGenerateDeps = {
+        defaultLyrics: YUE2_BGM_LYRICS_IRON,
+        fetchWorkflowText: async (workflowId) => {
+          const transport = getComfyWorkflowLibraryTransport();
+          if (!transport) throw new Error("工作流库通道不可用(需在桌面应用内使用)");
+          return transport.content(workflowId);
         },
-        (progress) => { if (origin.isCurrent()) setBgmProgress(progress.message); },
-        { pollTimeoutMs: 1_230_000 },
-      );
-      // T7(10-29 D1):execute 结果的 videos 与 images/audios 同等待遇——循环入库
-      // 项目 media/ai-video/+媒体库+ledger;persist 成功即从 result 剥离 b64 换
-      // {url, persisted}(防 MB 级 b64 随结果对象常驻);入库失败仅 toast 不阻断
-      // 音频主链(照 persistComfyImage「失败不阻断回显」惯例)。置于音频断言前:
-      // 视频产物不因「工作流没输出音频」而丢入库窗口。
-      const videosPersisted = await persistComfyVideosFromResult(result, origin.projectId);
-      if (videosPersisted.persisted > 0 && origin.isCurrent()) {
-        toast.success(`已存 ${videosPersisted.persisted} 段视频到项目媒体库`);
-      }
-      if (videosPersisted.failed > 0 && origin.isCurrent()) {
-        toast.warning(`有 ${videosPersisted.failed} 段视频入库失败(产物仍在引擎输出目录,可重试)`);
-      }
-      const audio = result.audios?.[0];
-      if (!audio) throw new Error("工作流已完成但没有输出音频(缺 SaveAudio 类输出节点?)");
-      if (origin.isCurrent()) setBgmProgress("写入项目并绑定本章 BGM…");
-      const saved = await persistComfyAudio(audio.b64, audio.filename ?? "bgm.flac", origin.projectId);
-      origin.assertCurrent();
-      const bound = await bindSharedAudioFromPath("bgm", saved.filePath, origin);
-      if (!bound || !origin.isCurrent()) return;
+        execute: runComfyExecute,
+        persistAudio: persistComfyAudio,
+        persistVideos: persistComfyVideosFromResult,
+        onProgress: setBgmProgress,
+        onToast: (level, message) => {
+          if (level === "success") toast.success(message);
+          else toast.warning(message);
+        },
+      };
+      if (!await runChapterBgmGenerate(audioDeps(), { style, lyrics: bgmLyrics }, gen, origin)) return;
       setBgmPanelOpen(false);
       setBgmProgress(null);
       toast.success("本地 BGM 已生成并绑定到本章");
@@ -446,7 +350,7 @@ export function WorkbenchTab(props: {
         setBgmProgress(null);
       }
     }
-  }, [beginBgmOperation, bgmLyrics, bgmStyle, bindSharedAudioFromPath, props.projectId]);
+  }, [beginBgmOperation, bgmLyrics, bgmStyle, props.projectId, audioDeps]);
   // 批量抽卡(N 连抽,09-20):复用单发的库取工作流/execute/persistComfyAudio/绑定链全机制,
   // 差异只在「逐首串行提交 + 派生种子(42+序号)+ 结果落列表待点选」。
   // 与单发互斥:全程共用 bgmGenerating + chapterAudioBusy(单发按钮/抽卡按钮/manifest 写入口同锁);
@@ -751,144 +655,22 @@ export function WorkbenchTab(props: {
     binding: RemotionChapterAudioBindingV2,
     patch: Partial<RemotionChapterAudioBindingV2>,
   ) => {
-    const origin = captureBgmOrigin();
-    try {
-      const next = { ...binding, ...patch, bindingFingerprint: "" };
-      next.bindingFingerprint = await createRemotionAudioBindingFingerprint(next);
-      origin.assertCurrent();
-      await writeSharedAudio(next, origin);
-      origin.assertCurrent();
-      setChapterAudioError(null);
-    } catch (error) {
-      if (origin.isCurrent()) setChapterAudioError(error instanceof Error ? error.message : String(error));
-    }
-  }, [captureBgmOrigin, writeSharedAudio]);
+    await updateChapterSharedAudio(audioDeps(), binding, patch);
+  }, [audioDeps]);
   const handleShotQueueAction = useCallback(async (job: RemotionRenderJobV1, action: "retry" | "cancel") => {
-    const queue = window.remotionQueue;
-    if (!queue) return;
-    setChapterAudioBusy(true);
-    try {
-      if (action === "retry") {
-        const result = await queue.retry(job.jobId);
-        if (!result.accepted) throw new Error('message' in result ? result.message : `无法重试：${result.reason}`);
-      } else {
-        const result = await queue.cancel(job.jobId);
-        if (!result.success || !result.canceled) throw new Error(result.error ?? '取消未成功');
-      }
-      setChapterAudioError(null);
-    } catch (error) {
-      setChapterAudioError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setChapterAudioBusy(false);
-    }
-  }, []);
+    await runShotQueueAction(audioDeps(), job.jobId, action);
+  }, [audioDeps]);
   const captureShotSfxOrigin = useCallback((shotId: string): ShotSfxOrigin | null => {
-    const scope = captureBgmOrigin();
-    const studio = useStudioStore.getState();
-    if (!isCurrentShotSfxScope(scope, studio)) return null;
-    const manifest = chapterManifestRef.current;
-    const target = manifest?.shots.find((shot) => shot.shotId === shotId);
-    if (!manifest || manifest.projectId !== scope.projectId || manifest.chapterId !== scope.chapterId || !target) {
-      setChapterAudioError("当前分镜缺少音频导入所需的 bridge、manifest 或身份");
-      return null;
-    }
-    const shotRevision = Math.max(1, target.revision);
-    if (!studio.storyboards.some((shot) =>
-      shot.id === shotId && shot.episodeId === scope.chapterId && Math.max(1, shot.outputVersion ?? 1) === shotRevision,
-    )) {
-      setChapterAudioError("分镜版本已更新，请刷新清单后重试");
-      return null;
-    }
-    return { scope, manifest, shotId, shotRevision };
-  }, [captureBgmOrigin]);
+    return captureChapterShotSfxOrigin(audioDeps(), shotId);
+  }, [audioDeps]);
 
   // 文件选择与生成回调共用同一条绑定链，且只允许发起时的版本写回。
   const bindShotSfxFromPath = useCallback(async (
-    { scope, manifest: current, shotId, shotRevision }: ShotSfxOrigin,
+    origin: ShotSfxOrigin,
     resolvePath: () => Promise<string | null>,
   ) => {
-    const { projectId, chapterId } = scope;
-    const isCurrentScope = () => isCurrentShotSfxScope(scope);
-    const currentStoryboard = () => {
-      const studio = useStudioStore.getState();
-      if (!isCurrentShotSfxScope(scope, studio) || chapterManifestRef.current !== current) return undefined;
-      return studio.storyboards.find((item) =>
-        item.id === shotId && item.episodeId === chapterId && Math.max(1, item.outputVersion ?? 1) === shotRevision,
-      );
-    };
-    if (shotSfxLock.current || !currentStoryboard()) return;
-    const bridge = window.remotionChapterManifest;
-    if (!bridge) {
-      setChapterAudioError("音频导入 bridge 不可用");
-      return;
-    }
-    const lock = Symbol();
-    shotSfxLock.current = lock;
-    setChapterAudioBusy(true);
-    let published = false;
-    try {
-      const sourcePath = await resolvePath();
-      if (!sourcePath || !currentStoryboard()) return;
-      const imported = await bridge.importAudio({ projectId, chapterId, shotId, role: "sfx", sourcePath });
-      if (!currentStoryboard()) return;
-      if (imported.source.projectId !== projectId) throw new Error("导入音频不属于发起项目");
-      const binding = {
-        schemaVersion: 2 as const,
-        bindingId: `sfx:${shotId}:${imported.source.contentSha256.slice(0, 16)}`,
-        bindingFingerprint: "",
-        renderScope: "shot" as const,
-        projectId,
-        chapterId,
-        shotId,
-        shotRevision,
-        role: "sfx" as const,
-        source: imported.source,
-        sourceFingerprint: imported.source.contentSha256,
-        sourceDurationUs: imported.durationUs,
-        sourceStartUs: 0,
-        shotStartUs: 0,
-        durationUs: imported.durationUs,
-        volume: 1,
-        fadeInUs: 0,
-        fadeOutUs: 0,
-        envelope: [{ timeUs: 0, gain: 1 }, { timeUs: imported.durationUs, gain: 1 }],
-      };
-      binding.bindingFingerprint = await createRemotionAudioBindingFingerprint(binding);
-      if (!currentStoryboard()) return;
-      const next: RemotionChapterManifestV2 = {
-        ...current,
-        revision: current.revision + 1,
-        updatedAt: Date.now(),
-        shots: current.shots.map((shot) => shot.shotId === shotId
-          ? { ...shot, revision: shotRevision, audioBindings: [...shot.audioBindings.filter((item) => item.role !== "sfx"), binding] }
-          : shot),
-        manifestFingerprint: "",
-      };
-      next.manifestFingerprint = await createRemotionChapterManifestFingerprint(next);
-      if (!currentStoryboard()) return;
-      await bridge.write({ projectId, chapterId, expectedRevision: current.revision, manifest: next });
-      const storyboard = currentStoryboard();
-      if (!storyboard) return;
-      setChapterManifest(next);
-      useStudioStore.getState().updateStoryboard(shotId, {
-        shotAudioBindings: [...(storyboard.shotAudioBindings ?? []).filter((item) => item.role !== "sfx"), binding],
-      });
-      published = true;
-      if (!isCurrentScope()) return;
-      setChapterAudioStatus("已保存");
-      setChapterAudioError(null);
-      await window.remotionStudio?.closeSession(projectId);
-    } catch (error) {
-      if (isCurrentScope() && (published || currentStoryboard())) {
-        setChapterAudioError(error instanceof Error ? error.message : String(error));
-      }
-    } finally {
-      if (shotSfxLock.current === lock) {
-        shotSfxLock.current = null;
-        if (scope.isCurrent()) setChapterAudioBusy(false);
-      }
-    }
-  }, [setChapterManifest]);
+    await bindChapterShotSfx(audioDeps(), origin, resolvePath);
+  }, [audioDeps]);
 
   const importShotSfx = useCallback(async (shotId: string) => {
     if (shotSfxLock.current) return;
