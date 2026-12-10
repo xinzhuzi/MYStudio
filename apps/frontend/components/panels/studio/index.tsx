@@ -35,6 +35,8 @@ import { readStoryboardImageB64 } from "@/lib/comfyui/storyboard/storyboard-over
 // F-8(1202 晚整改):人审钩体与文档保存钩体抽到 canvas-stage-hooks(取件→校验→读盘→写入口 /
 // 取件→校验项目章→三型保存管线;依赖全可注入;人审写入口由本件注入)
 import { runCanvasStageDocSave, runCanvasStoryboardReview } from "./canvas-stage-hooks";
+// 1210 第五期第二段(WP-3):画布「章节音频」面板与单镜详情音频区的宿主钩(九个回调加两个取数回调)
+import { useCanvasAudioActions } from "./useCanvasAudioActions";
 
 export function StudioView() {
   const viewModel = useStudioViewModel();
@@ -245,6 +247,10 @@ export function StudioView() {
     visualManualId: viewModel.workflowConfig.visualManualId,
     storyboards: viewModel.chapterStoryboards,
   });
+  // 1210 第五期第二段(WP-3):画布「章节音频」面板与单镜详情音频区的宿主钩——状态与在途锁住 ref,
+  // 两个取数回调由画布的 5 秒 tick 同步现取、随快照下发(画布侧读 audio 块定键灰不灰)。
+  // 本钩只经桥动作消费映射触达(ComfyCanvasStudio handlerFor),无轮询 / 定时 / 自动调用路径。
+  const canvasAudio = useCanvasAudioActions({ projectId: viewModel.projectId, chapterId: viewModel.productionEpisodeId });
   // 漫影侧栏制作动作宿主侧(09-11 旧画布功能迁移收口):运行中防重入
   const sidebarActions = {
     onGenerateImages: () => {
@@ -455,6 +461,20 @@ export function StudioView() {
       if (!shotId || !value) return;
       useStudioStore.getState().updateStoryboard(shotId, { audioMix: value as StoryboardItem["audioMix"] });
     },
+    // 1210 第五期第二段(WP-3):画布章节音频面板与单镜详情音频区——九个回调加两个取数回调,钩体与
+    // 写入都在 useCanvasAudioActions / canvas-audio-hooks / chapter-audio-io(与旧页同一个保存函数)。
+    // 钩抛出的可读原因经动作结果环回画布(消费器 await handler 那里接住)。
+    onChapterAudioImport: canvasAudio.onChapterAudioImport,
+    onChapterAudioGenerate: canvasAudio.onChapterAudioGenerate,
+    onChapterAudioBindBatch: canvasAudio.onChapterAudioBindBatch,
+    onChapterAudioUpdate: canvasAudio.onChapterAudioUpdate,
+    onChapterAudioDiscardBatch: canvasAudio.onChapterAudioDiscardBatch,
+    onChapterAudioRefreshAssets: canvasAudio.onChapterAudioRefreshAssets,
+    onShotSfxImport: canvasAudio.onShotSfxImport,
+    onShotSfxGenerate: canvasAudio.onShotSfxGenerate,
+    onShotQueueAction: canvasAudio.onShotQueueAction,
+    getChapterAudioPanelState: canvasAudio.getChapterAudioPanelState,
+    getShotAudioFields: canvasAudio.getShotAudioFields,
   };
 
   return (

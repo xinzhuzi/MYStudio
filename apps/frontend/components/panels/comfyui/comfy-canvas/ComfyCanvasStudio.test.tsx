@@ -11,7 +11,13 @@ import { resetBridgeActionErrorReportForTests, resetBridgeActionResultRingForTes
 import { createMockComfyEngineClient } from "@/components/panels/settings/comfy-engine/mock-comfy-engine-client";
 import { resetComfyEngineAutoStartStateForTests, useComfyEngineSettings } from "@/components/panels/settings/comfy-engine/useComfyEngineSettings";
 import type { ComfyEngineClient, ComfyEngineStatus } from "@/components/panels/settings/comfy-engine/comfy-engine-contract";
-import type { ComfyRemoteEngineStatus } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
+import {
+  createHttpComfyEngineClient,
+  setComfySidecarLivenessProbeForTests,
+  type BridgeAudioPanelState,
+  type ComfyRemoteEngineStatus,
+  type StoryboardsPushWithLastActions,
+} from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import {
   notifyRemoteEngineChanged,
   resetRemoteEngineVersionForTests,
@@ -2816,5 +2822,85 @@ describe("WP-8 派发前先消化回写(1207 AC-2):画布接线", () => {
     } finally {
       delete (window as unknown as { electronAPI?: unknown }).electronAPI;
     }
+  });
+});
+
+// 1210 第五期第二段 WP-3:画布「章节音频」面板与单镜详情音频区的宿主接线——处理器表加十行、
+// 5 秒 tick 的快照推送多带 audio 块与分镜行三个字段。只加例;既有例一条不动。
+describe("第五期第二段 WP-3 章节音频宿主接线", () => {
+  const AUDIO_KINDS = [
+    "chapter-audio-import", "chapter-audio-generate", "chapter-audio-bind-batch", "chapter-audio-update",
+    "chapter-audio-discard-batch", "chapter-audio-refresh-assets",
+    "shot-sfx-import", "shot-sfx-generate", "shot-queue-retry", "shot-queue-cancel",
+  ];
+  const audioState: BridgeAudioPanelState = {
+    manifestReady: true, revision: 3, status: "已加载", error: null, busy: false,
+    bindings: [], generating: null,
+    batch: { phase: "idle", total: 0, done: 0, candidates: [] },
+    score: { phase: "idle", abcText: null, error: null },
+    cover: { phase: "idle", assets: [], selectedAssetId: null, error: null },
+    defaults: { style: "calm guzheng", lyrics: "[intro]" },
+  };
+
+  it("⑬ 处理器表里十个音频种类字面量各恰一次(表里只加行)", () => {
+    const source = readFileSync(resolve(process.cwd(), "frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.tsx"), "utf8");
+    const start = source.indexOf("const handlers: Record<string");
+    expect(start).toBeGreaterThan(-1);
+    const table = source.slice(start, source.indexOf("\n        };", start));
+    for (const kind of AUDIO_KINDS) {
+      expect(table.split(`"${kind}": [`).length - 1, kind).toBe(1);
+    }
+  });
+
+  it("⑭ 挂了两个取数回调:一次 tick 后推送入参带 audio(等于取数回调的返回)与行内三字段", async () => {
+    storeState.storyboards = [{ id: "sb-a", index: 1, episodeId: "chapter-a" }];
+    const getChapterAudioPanelState = vi.fn(() => audioState);
+    const getShotAudioFields = vi.fn(() => ({ voiceBound: true, sfxBound: false, queueAction: "retry" as const }));
+    const push = vi.fn(async (..._args: unknown[]) => true);
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready" }),
+      pushBridgeStoryboards: push as unknown as ComfyEngineClient["pushBridgeStoryboards"],
+    };
+    render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn(), getChapterAudioPanelState, getShotAudioFields }} />);
+    await waitFor(() => expect(push).toHaveBeenCalled(), { timeout: 10000 });
+    const call = push.mock.calls.at(-1)!;
+    expect(call[5]).toEqual(audioState);
+    expect(call[0]).toEqual([expect.objectContaining({ id: "sb-a", voiceBound: true, sfxBound: false, queueAction: "retry" })]);
+    expect(getShotAudioFields).toHaveBeenCalledWith(expect.objectContaining({ id: "sb-a" }));
+  });
+
+  it("⑮ 没挂这两个取数回调:推送不带 audio(第 6 参是 null 或缺席)、请求体里没有 audio 键、行内没有那三个键", async () => {
+    storeState.storyboards = [{ id: "sb-a", index: 1, episodeId: "chapter-a" }];
+    const push = vi.fn(async (..._args: unknown[]) => true);
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready" }),
+      pushBridgeStoryboards: push as unknown as ComfyEngineClient["pushBridgeStoryboards"],
+    };
+    render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn() }} />);
+    await waitFor(() => expect(push).toHaveBeenCalled(), { timeout: 10000 });
+    const call = push.mock.calls.at(-1)!;
+    expect(call[5] ?? null).toBeNull();
+    const [row] = call[0] as Array<Record<string, unknown>>;
+    expect(row).not.toHaveProperty("voiceBound");
+    expect(row).not.toHaveProperty("sfxBound");
+    expect(row).not.toHaveProperty("queueAction");
+    // 请求体这一层:假 fetch 记下入参——第 6 参为 null 时不带 audio 键,带了真值才带
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_input: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      return new Response(JSON.stringify({ updatedAt: 1 }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }));
+    setComfySidecarLivenessProbeForTests(async () => true);
+    try {
+      const client = createHttpComfyEngineClient() as unknown as StoryboardsPushWithLastActions;
+      await client.pushBridgeStoryboards([{ id: "sb-a", label: "S01" }], "episode-1", [], "project-a", [], null);
+      await client.pushBridgeStoryboards([{ id: "sb-a", label: "S01", voiceBound: true, queueAction: "retry" }], "episode-1", [], "project-a", [], audioState);
+    } finally {
+      setComfySidecarLivenessProbeForTests(null);
+      vi.unstubAllGlobals();
+    }
+    expect(bodies[0]).not.toHaveProperty("audio");
+    expect((bodies[0]!.shots as unknown[])[0]).not.toHaveProperty("voiceBound");
+    expect(bodies[1]).toMatchObject({ audio: audioState, shots: [{ id: "sb-a", voiceBound: true, queueAction: "retry" }] });
   });
 });

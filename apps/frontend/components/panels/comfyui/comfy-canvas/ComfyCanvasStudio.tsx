@@ -22,7 +22,7 @@ import { getComfyEngineClient } from "@/components/panels/settings/comfy-engine/
 import { tryResolveProductionEpisodeId } from "@/components/panels/studio/workflow-helpers";
 import { consumeComfyBridgeWritebacks, waitForComfyBridgeWritebacksIdle } from "@/lib/comfyui/comfy/comfy-bridge-writeback-consumer";
 import { consumeComfyBridgeActions } from "@/lib/comfyui/comfy/comfy-bridge-action-consumer";
-import { probeEngineUrl, type StoryboardsPushWithLastActions } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
+import { probeEngineUrl, type BridgeAudioPanelState, type BridgeShotAudioFields, type StoryboardsPushWithLastActions } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import {
   getRemoteEngineVersion,
   resolveEngineBase,
@@ -129,6 +129,22 @@ export interface ComfyCanvasStudioProps {
     /** 1201 第三期 T3(R7;U-P8①):画布内文档编辑保存(note=暂存 saveId)。宿主钩取件校验后
      *  调既有三型保存管线;只经桥动作消费映射触达 */
     onStageDocSave?: (saveId: string) => void | Promise<void>;
+    /** 1210 第五期第二段(WP-3):画布「章节音频」面板与单镜详情音频区。note=角色 / 暂存 saveId / 候选种子号 /
+     *  JSON 补丁 / 镜号;宿主钩=panels/studio/useCanvasAudioActions,只经桥动作消费映射触达(用户本人点击生效);
+     *  被在途锁挡下或校验不过=钩抛可读原因,经动作结果环回画布。 */
+    onChapterAudioImport?: (role: string) => void;
+    onChapterAudioGenerate?: (saveId: string) => void;
+    onChapterAudioBindBatch?: (seed: string) => void;
+    onChapterAudioUpdate?: (note: string) => void;
+    onChapterAudioDiscardBatch?: () => void;
+    onChapterAudioRefreshAssets?: () => void;
+    onShotSfxImport?: (shotId: string) => void;
+    onShotSfxGenerate?: (saveId: string) => void;
+    onShotQueueAction?: (shotId: string, action: "retry" | "cancel") => void;
+    /** 「章节音频」面板现态(5 秒 tick 随快照下发;宿主当前章≠钩的章时回 null=不带) */
+    getChapterAudioPanelState?: () => BridgeAudioPanelState | null;
+    /** 分镜行三个字段(配音 / 音效是否已绑定、重试或取消);缺键=画布读作未知态 */
+    getShotAudioFields?: (shot: { id: string }) => BridgeShotAudioFields | null;
   };
   /** 老画布节点模型(viewModel.productionFlowNodes;v4 内容全量喂入) */
   stageFlowNodes?: ProductionFlowNodeModel[];
@@ -314,6 +330,18 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
             if (note === "1" || note === "0") actions.onH3PromptExtendToggle?.(note === "1");
             else if (note === "") toast.info("出视频前扩写提示词:引擎重启后可用");
           } : undefined],
+          // 1210 第五期第二段(WP-3):画布章节音频面板与单镜详情音频区十种(kind 豁免去重逐次送达,连点由
+          // 宿主钩的在途锁挡);队列两行 note=镜号,生成两行只起任务不等完成(处理器「起了就走」)
+          "chapter-audio-import": [actions?.onChapterAudioImport],
+          "chapter-audio-generate": [actions?.onChapterAudioGenerate],
+          "chapter-audio-bind-batch": [actions?.onChapterAudioBindBatch],
+          "chapter-audio-update": [actions?.onChapterAudioUpdate],
+          "chapter-audio-discard-batch": [actions?.onChapterAudioDiscardBatch],
+          "chapter-audio-refresh-assets": [actions?.onChapterAudioRefreshAssets],
+          "shot-sfx-import": [actions?.onShotSfxImport],
+          "shot-sfx-generate": [actions?.onShotSfxGenerate],
+          "shot-queue-retry": [actions?.onShotQueueAction ? (note) => actions.onShotQueueAction?.(note, "retry") : undefined],
+          "shot-queue-cancel": [actions?.onShotQueueAction ? (note) => actions.onShotQueueAction?.(note, "cancel") : undefined],
         };
         // 第四期 P3/P4:工作台打开/存盘/导出(宿主件;不经 sidebarActions 钩——动作自带
         // origin 身份,note=saveId 透传;打开零写入,存盘走宿主互斥锁,导出经存盘工程
@@ -400,22 +428,24 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           const queue = await readRenderQueueSnapshot(episodeId, storyboards);
           if (stopped || projectChanged || (useProjectStore.getState().activeProjectId ?? undefined) !== originProjectId
             || (tryResolveProductionEpisodeId(useStudioStore.getState()) ?? "episode-1") !== episodeId) return;
-          await (client as unknown as StoryboardsPushWithLastActions | undefined)?.pushBridgeStoryboards(
-            storyboards.map((item) => ({
-              id: item.id,
-              label: `S${String(item.index).padStart(2, "0")}${item.videoDesc ? ` · ${item.videoDesc.slice(0, 12)}` : ""}`,
-              episodeId: item.episodeId,
-              videoReady: item.mediaRef?.kind === "video" && Boolean(item.mediaRef.path),
-              imageReady: item.mediaRef?.kind === "image" && Boolean(item.mediaRef.path),
-              // 1125 人审硬门:宿主门禁现算的图片人审结论位——引擎侧队列钩子
-              // (theme.js)对 MyShot/导演台发车按此对账;缺快照/过期照 origin 规则拒。
-              humanApproved: storyboardImageHumanApproved(item),
-            })),
-            episodeId,
-            queue,
-            originProjectId,
-            bridgeActionResultsForPush(),
-          );
+          // 1210 第五期第二段(WP-3):面板现态与分镜行三字段在 tick 这一刻经取数回调同步现取(宿主当前章≠钩的章回 null)
+          const sidebar = sidebarActionsRef.current;
+          const audio = sidebar?.getChapterAudioPanelState?.() ?? null;
+          const pusher = client as unknown as StoryboardsPushWithLastActions | undefined;
+          const rows = storyboards.map((item) => ({
+            id: item.id,
+            label: `S${String(item.index).padStart(2, "0")}${item.videoDesc ? ` · ${item.videoDesc.slice(0, 12)}` : ""}`,
+            episodeId: item.episodeId,
+            videoReady: item.mediaRef?.kind === "video" && Boolean(item.mediaRef.path),
+            imageReady: item.mediaRef?.kind === "image" && Boolean(item.mediaRef.path),
+            // 1125 人审硬门:宿主门禁现算的图片人审结论位——引擎侧队列钩子
+            // (theme.js)对 MyShot/导演台发车按此对账;缺快照/过期照 origin 规则拒。
+            humanApproved: storyboardImageHumanApproved(item),
+            ...((sidebar?.getShotAudioFields?.(item) ?? {}) as BridgeShotAudioFields),
+          }));
+          // 没挂取数回调(或回 null)=不带第 6 参,调用面与改前相同;门面实现只在 audio 为真值时才往请求体带键
+          if (audio) await pusher?.pushBridgeStoryboards(rows, episodeId, queue, originProjectId, bridgeActionResultsForPush(), audio);
+          else await pusher?.pushBridgeStoryboards(rows, episodeId, queue, originProjectId, bridgeActionResultsForPush());
         })().catch(() => undefined);
         // 主视图 ComfyUI 化(批8):总览图库内保鲜(指纹守卫,分镜未动不导入)
         void syncStoryboardOverviewToLibrary({

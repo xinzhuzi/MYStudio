@@ -649,17 +649,54 @@ export type BridgeLastAction = {
   originEpisodeId?: string;
 };
 
+/** 1210 第五期第二段(WP-3):单镜详情音频区的三个可选行内字段(宿主 getShotAudioFields 现算;缺键=画布读作未知态)。 */
+export type BridgeShotAudioFields = { voiceBound?: boolean; sfxBound?: boolean; queueAction?: "retry" | "cancel" };
+
+/** 1210 第五期第二段(WP-3):「章节音频」面板现态块——宿主 5 秒 tick 随快照推送下发(字段照任务
+ *  design §3.6 第 4 步;全部有界、不带任何路径:bindings 没有 source、候选没有 filePath、参考曲没有读址)。
+ *  三个 phase 的取值照三个编排器的状态类型(panels/studio 的 bgm-batch / bgm-score / bgm-cover;
+ *  lib 层不 import 它们,按字面量写)。 */
+export type BridgeAudioPanelState = {
+  manifestReady: boolean;
+  revision: number | null;
+  status: string;
+  error: string | null;
+  busy: boolean;
+  bindings: Array<{
+    role: string; bindingId: string; sourceDurationUs: number; sourceStartUs: number; chapterStartUs: number;
+    durationUs: number; volume: number; fadeInUs: number; fadeOutUs: number; envelopeGain: number;
+    ducking: { enabled: boolean; reductionDb: number; attackUs: number; releaseUs: number };
+  }>;
+  generating: { mode: "single" | "score" | "render-by-score" | "batch"; message: string } | null;
+  batch: {
+    phase: "idle" | "generating" | "selecting" | "error";
+    total: number;
+    done: number;
+    candidates: Array<{ index: number; filename: string; durationSeconds: number | null; seed: number }>;
+  };
+  score: { phase: "idle" | "scoring" | "editing" | "rendering" | "error"; abcText: string | null; error: string | null };
+  cover: {
+    phase: "idle" | "loading-assets" | "ready" | "generating" | "done" | "error";
+    assets: Array<{ id: string; name: string }>;
+    selectedAssetId: string | null;
+    error: string | null;
+  };
+  defaults: { style: string; lyrics: string };
+};
+
 /** pushBridgeStoryboards 的 lastActions 扩参调用面。共享接口件
  *  ComfyEngineClient(types/comfy-engine.ts)的 pushBridgeStoryboards 仍是 4 参,第 5 个
  *  lastActions 靠本别名补(别名今天仍有用)——类型面经本门面放宽(structural:可选尾参
  *  不破坏原 4 参签名),消费方以 as 转入,零改共享件。 */
 export type StoryboardsPushWithLastActions = {
   pushBridgeStoryboards(
-    shots: Array<{ id: string; label: string; episodeId?: string; videoReady?: boolean; imageReady?: boolean; humanApproved?: boolean }>,
+    shots: Array<{ id: string; label: string; episodeId?: string; videoReady?: boolean; imageReady?: boolean; humanApproved?: boolean } & BridgeShotAudioFields>,
     currentEpisodeId?: string,
     queue?: Array<{ index: number; status: string; progress: number }>,
     originProjectId?: string,
     lastActions?: BridgeLastAction[],
+    /** 1210 第五期第二段(WP-3):「章节音频」面板现态块;实现只在真值时才往请求体带键(同 lastActions 的写法)。 */
+    audio?: BridgeAudioPanelState | null,
   ): Promise<boolean>;
 };
 
@@ -932,11 +969,12 @@ export function createHttpComfyEngineClient(): ComfyEngineClient {
         videoReady?: boolean;
         imageReady?: boolean;
         humanApproved?: boolean;
-      }>,
+      } & BridgeShotAudioFields>,
       currentEpisodeId?: string,
       queue?: Array<{ index: number; status: string; progress: number }>,
       originProjectId?: string,
       lastActions?: BridgeLastAction[],
+      audio?: BridgeAudioPanelState | null,
     ): Promise<boolean> {
       try {
         await comfySidecarRequest<{ updatedAt?: number }>(
@@ -949,6 +987,7 @@ export function createHttpComfyEngineClient(): ComfyEngineClient {
               ...(queue && queue.length > 0 ? { queue } : {}),
               ...(originProjectId ? { originProjectId } : {}),
               ...(lastActions && lastActions.length > 0 ? { lastActions } : {}),
+              ...(audio ? { audio } : {}),
             },
           },
         );
