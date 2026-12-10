@@ -46,6 +46,16 @@ describe("resolveWorkflowNodeDocumentText(第三期 T3:存盘原文解析单源)
     const noDraft = snapshot({ novelChapters: [{ id: "chapter-1", sourceText: "章源文" }] });
     expect(resolveWorkflowNodeDocumentText(noDraft as never, "script", "chapter-1")).toBe("章源文");
     expect(resolveWorkflowNodeDocumentText(snapshot() as never, "script", "chapter-1")).toBe("");
+    // 1211 第五期 P6 独立评审必改 1:本章没有草稿、窗口里有前一章的草稿(切章时窗口会并入前一章的
+    // 工作数据)→ 不拿前一章的草稿预填。章定位改成界面当前章优先之后新章开工是常态,拿错章草稿
+    // 预填、再点保存,就把前一章的正文写进本章。本章有源文=源文,没有=空串。
+    const freshChapter = snapshot({
+      activeChapterId: "chapter-2",
+      agentWorkData: [{ key: "scriptDraft", episodeId: "chapter-1", data: "前一章草稿", updatedAt: 9 }],
+      novelChapters: [{ id: "chapter-2", sourceText: "本章源文" }],
+    });
+    expect(resolveWorkflowNodeDocumentText(freshChapter as never, "script", "chapter-2")).toBe("本章源文");
+    expect(resolveWorkflowNodeDocumentText({ ...freshChapter, novelChapters: [] } as never, "script", "chapter-2")).toBe("");
   });
 
   it("scriptPlan:本章 directorPlan 草稿;无草稿=格式化本章 ScriptPlan(与 App 编辑器同函数)", () => {
@@ -62,6 +72,9 @@ describe("resolveWorkflowNodeDocumentText(第三期 T3:存盘原文解析单源)
     expect(resolveWorkflowNodeDocumentText(fromPlan as never, "scriptPlan", "chapter-1"))
       .toContain("①主题立意：主题甲");
     expect(resolveWorkflowNodeDocumentText(snapshot() as never, "scriptPlan", "chapter-1")).toBe("");
+    // 1211 P6 独立评审必改 1(同上):本章没有规划草稿、窗口里有前一章的 → 空串,不跨章回落
+    const freshPlan = snapshot({ agentWorkData: [{ key: "directorPlan", episodeId: "chapter-1", data: "前一章规划", updatedAt: 9 }] });
+    expect(resolveWorkflowNodeDocumentText(freshPlan as never, "scriptPlan", "chapter-2")).toBe("");
   });
 
   it("storyboardTable:本章 storyboardTable 草稿,不跨章回落;他章草稿=空串", () => {

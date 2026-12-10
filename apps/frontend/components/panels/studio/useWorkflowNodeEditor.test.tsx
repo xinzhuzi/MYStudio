@@ -106,6 +106,112 @@ describe("useWorkflowNodeEditor", () => {
     expect(result.current.workflowNodeEditWritable).toBe(true);
   });
 
+  // 1211 第五期 P6(画布跟界面当前章)条件①:章定位改成界面当前章优先之后,枢纽章随界面章变。
+  // 编辑浮层开着的时候界面切了章,正文还是打开那一章的——保存不许把它写进新章。
+  it("refuses to save into a chapter that changed while the editor was open", async () => {
+    useStudioStore.setState({
+      novelChapters: [
+        { id: "chapter-1", index: 1, title: "第一章", sourceText: "原文一", importedAt: 1 },
+        { id: "chapter-2", index: 2, title: "第二章", sourceText: "原文二", importedAt: 1 },
+      ],
+      agentWorkData: [
+        { id: "work-1", key: "scriptDraft", episodeId: "chapter-1", data: "第一章剧本", createdAt: 1, updatedAt: 1 },
+      ],
+    });
+    const saveAgentWorkData = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ episodeId }: { episodeId: string }) =>
+        useWorkflowNodeEditor({
+          productionFlowModel: flowModel,
+          projectId: "project-1",
+          productionEpisodeId: episodeId,
+          saveAgentWorkData,
+          saveScriptPlan: useStudioStore.getState().saveScriptPlan,
+        }),
+      { initialProps: { episodeId: "chapter-1" } },
+    );
+    act(() => result.current.openNodeEditor("script"));
+    expect(result.current.workflowNodeDraft).toBe("第一章剧本");
+
+    // 浮层开着,界面切到第二章
+    rerender({ episodeId: "chapter-2" });
+    act(() => result.current.setWorkflowNodeDraft("第一章剧本(改)"));
+    await act(async () => result.current.saveWorkflowNodeEdit());
+
+    expect(saveAgentWorkData).not.toHaveBeenCalled();
+    expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining("第一章"));
+    expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining("第二章"));
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(result.current.editingWorkflowNodeId).toBe("script");
+    expect(result.current.workflowNodeDraft).toBe("第一章剧本(改)");
+  });
+
+  it("saves again once the interface is switched back to the chapter being edited", async () => {
+    useStudioStore.setState({
+      novelChapters: [
+        { id: "chapter-1", index: 1, title: "第一章", sourceText: "原文一", importedAt: 1 },
+        { id: "chapter-2", index: 2, title: "第二章", sourceText: "原文二", importedAt: 1 },
+      ],
+      agentWorkData: [
+        { id: "work-1", key: "scriptDraft", episodeId: "chapter-1", data: "第一章剧本", createdAt: 1, updatedAt: 1 },
+      ],
+    });
+    const saveAgentWorkData = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ episodeId }: { episodeId: string }) =>
+        useWorkflowNodeEditor({
+          productionFlowModel: flowModel,
+          projectId: "project-1",
+          productionEpisodeId: episodeId,
+          saveAgentWorkData,
+          saveScriptPlan: useStudioStore.getState().saveScriptPlan,
+        }),
+      { initialProps: { episodeId: "chapter-1" } },
+    );
+    act(() => result.current.openNodeEditor("script"));
+    rerender({ episodeId: "chapter-2" });
+    rerender({ episodeId: "chapter-1" });
+    act(() => result.current.setWorkflowNodeDraft("第一章剧本(改)"));
+    await act(async () => result.current.saveWorkflowNodeEdit());
+
+    expect(saveAgentWorkData).toHaveBeenCalledTimes(1);
+    expect(saveAgentWorkData.mock.calls[0].slice(0, 3)).toEqual(["scriptDraft", "第一章剧本(改)", "chapter-1"]);
+    expect(result.current.editingWorkflowNodeId).toBeNull();
+  });
+
+  // P6 独立评审建议 3:查看模式(canonical JSON,可写)是另一个打开入口,记章与拒存都要钉住
+  it("refuses to save in canonical JSON view mode as well when the chapter changed while open", async () => {
+    useStudioStore.setState({
+      novelChapters: [
+        { id: "chapter-1", index: 1, title: "第一章", sourceText: "原文一", importedAt: 1 },
+        { id: "chapter-2", index: 2, title: "第二章", sourceText: "原文二", importedAt: 1 },
+      ],
+    });
+    const saveAgentWorkData = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ episodeId }: { episodeId: string }) =>
+        useWorkflowNodeEditor({
+          productionFlowModel: storyboardFlowModel,
+          projectId: "project-1",
+          productionEpisodeId: episodeId,
+          saveAgentWorkData,
+          saveScriptPlan: useStudioStore.getState().saveScriptPlan,
+        }),
+      { initialProps: { episodeId: "chapter-1" } },
+    );
+    act(() => result.current.openNodeJson("storyboardTable"));
+    expect(result.current.workflowNodeEditJson).toBe(true);
+    expect(result.current.workflowNodeEditWritable).toBe(true);
+
+    rerender({ episodeId: "chapter-2" });
+    await act(async () => result.current.saveWorkflowNodeEdit());
+
+    expect(saveAgentWorkData).not.toHaveBeenCalled();
+    expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining("第一章"));
+    expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining("第二章"));
+    expect(result.current.editingWorkflowNodeId).toBe("storyboardTable");
+  });
+
   it("names the canonical storyboard source for Remotion", () => {
     const { result } = renderHook(() =>
       useWorkflowNodeEditor({

@@ -200,6 +200,11 @@ export async function saveWorkflowNodeDocument(input: {
   throw new Error(STRUCTURED_NODE_NOTICE);
 }
 
+/** 章名(提示里用):章记录不在内存窗口里就退回章号。 */
+function chapterTitleOf(store: ReturnType<typeof useStudioStore.getState>, episodeId: string): string {
+  return store.novelChapters.find((item) => item.id === episodeId)?.title?.trim() || episodeId;
+}
+
 export function useWorkflowNodeEditor({
   productionFlowModel,
   projectId,
@@ -219,6 +224,12 @@ export function useWorkflowNodeEditor({
     useState<ProductionFlowNodeId | null>(null);
   const [workflowNodeDraft, setWorkflowNodeDraft] = useState("");
   const [workflowNodeJsonMode, setWorkflowNodeJsonMode] = useState<"canonical" | "remotion" | null>(null);
+  // 1211 第五期 P6 条件①:浮层打开时的章。章定位改成界面当前章优先之后,枢纽章随界面章变;
+  // 保存时拿它和现读的章比,不等=浮层开着的时候界面切了章,拒存。
+  const [workflowNodeEditEpisode, setWorkflowNodeEditEpisode] = useState<{
+    id: string;
+    label: string;
+  } | null>(null);
 
   const workflowNodeEditTitle = useMemo(() => {
     const node = productionFlowModel.nodes.find(
@@ -343,14 +354,18 @@ export function useWorkflowNodeEditor({
     (nodeId: ProductionFlowNodeId) => {
       // D6:章定位不可定位时严格版抛错——节点编辑是动作面,现形为 toast 而非静默猜章。
       try {
+        // 1211 第五期 P6 条件①:记下打开时的章(正文从这一章预填)。
+        const store = useStudioStore.getState();
+        const episodeId = resolveProductionEpisodeId(store, productionEpisodeId);
         setWorkflowNodeJsonMode(null);
         setEditingWorkflowNodeId(nodeId);
+        setWorkflowNodeEditEpisode({ id: episodeId, label: chapterTitleOf(store, episodeId) });
         setWorkflowNodeDraft(buildWorkflowNodeDraft(nodeId, null));
       } catch (error) {
         toast.error(error instanceof Error ? error.message : String(error));
       }
     },
-    [buildWorkflowNodeDraft],
+    [buildWorkflowNodeDraft, productionEpisodeId],
   );
 
   const openNodeJson = useCallback(
@@ -379,6 +394,7 @@ export function useWorkflowNodeEditor({
       const mode = nodeId === "storyboardTable" ? "canonical" : "remotion";
       setWorkflowNodeJsonMode(mode);
       setEditingWorkflowNodeId(nodeId);
+      setWorkflowNodeEditEpisode({ id: episodeId, label: chapterTitleOf(store, episodeId) });
       setWorkflowNodeDraft(buildWorkflowNodeDraft(nodeId, mode));
     },
     [buildWorkflowNodeDraft, projectId, productionEpisodeId],
@@ -387,6 +403,7 @@ export function useWorkflowNodeEditor({
   const closeNodeEditor = useCallback(() => {
     setEditingWorkflowNodeId(null);
     setWorkflowNodeJsonMode(null);
+    setWorkflowNodeEditEpisode(null);
   }, []);
 
   const saveWorkflowNodeEdit = useCallback(async () => {
@@ -401,6 +418,15 @@ export function useWorkflowNodeEditor({
       episodeId = resolveProductionEpisodeId(useStudioStore.getState(), productionEpisodeId);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    // 1211 第五期 P6 条件①:浮层开着时章变了(界面切章,枢纽章随界面章)——正文还是打开
+    // 那一章的,存下去就落进新章。拒存、零写、浮层不关;切回原章再存。
+    const openedEpisode = workflowNodeEditEpisode;
+    if (openedEpisode && openedEpisode.id !== episodeId) {
+      const currentLabel = chapterTitleOf(useStudioStore.getState(), episodeId);
+      toast.error(`未保存：你编辑的是「${openedEpisode.label}」的内容，而界面当前已切到「${currentLabel}」。`
+        + `请先把界面切回「${openedEpisode.label}」，再保存。`);
       return;
     }
     // 1201 第三期 T3:三型保存经抽出的共用管线 saveWorkflowNodeDocument(画布内编辑
@@ -432,6 +458,7 @@ export function useWorkflowNodeEditor({
     saveScriptPlan,
     workflowNodeDraft,
     workflowNodeJsonMode,
+    workflowNodeEditEpisode,
   ]);
 
   return {

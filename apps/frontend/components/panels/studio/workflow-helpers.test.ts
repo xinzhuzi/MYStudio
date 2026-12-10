@@ -73,8 +73,9 @@ describe("scriptPlanSourceFingerprint 预划剧本锚(二期 R1)", () => {
 // GitNexus impact(2026-10-14 实跑,upstream):CRITICAL——23 符号/13 直接调用方/
 // 7 流程/6 模块(d1=AppOrb、ComfyCanvasStudio 四入口、useChapterStoryboards、
 // handleEntityExtraction、handleDirectorPlan、useStudioViewModel、
-// useWorkflowNodeEditor 三入口、resolveScriptPlanEpisodeId)。下方 legacy 锁
-// (episode-1 草稿在场/显式章 id 直通)就是多调用方兼容面的回归护栏。
+// useWorkflowNodeEditor 三入口、resolveScriptPlanEpisodeId)。下方「显式章 id 直通」
+// 是多调用方兼容面的回归护栏;legacy 锁(episode-1 草稿在场)1211 第五期 P6 起改指
+// (界面当前章优先,见下方 P6 组)。
 
 type SnapshotParam = Parameters<typeof resolveProductionEpisodeId>[0];
 
@@ -116,13 +117,17 @@ describe("D6 · resolveProductionEpisodeId 无草稿不回落第 1 章", () => {
     expect(() => resolveProductionEpisodeId(store, "episode-1")).toThrow();
   });
 
-  it("兼容锁:legacy episode-1 项目(episode-1 草稿在场)行为不回归——legacy 分支优先于 activeChapterId", () => {
+  // 1211 第五期 P6(画布跟界面当前章)改指:10-14 立的兼容锁是「episode-1 草稿在场 → 仍是
+  // episode-1,优先于 activeChapterId」。界面当前章优先之后,界面选着别的章就跟界面走;
+  // 旧数据兜底只留给「界面没有当前章」(下一组 P6 钉)。真项目存盘快照 1211 实数:草稿全在
+  // chapter-编号 下、"episode-1" 零出现,改指不动真项目上的任何解析结果。
+  it("兼容锁(1211 改指):episode-1 草稿在场、界面选着别的章 → 跟界面当前章", () => {
     const store = makeStore({
       agentWorkData: [draftEntry({ id: "d-legacy", episodeId: "episode-1", data: "老单章草稿", updatedAt: 1 })],
       novelChapters: [{ id: "chapter-001" }, { id: "chapter-002" }],
       activeChapterId: "chapter-002",
     });
-    expect(resolveProductionEpisodeId(store, "episode-1")).toBe("episode-1");
+    expect(resolveProductionEpisodeId(store, "episode-1")).toBe("chapter-002");
   });
 
   it("兼容锁:显式非 episode-1 章号直通,不走任何回落", () => {
@@ -131,6 +136,56 @@ describe("D6 · resolveProductionEpisodeId 无草稿不回落第 1 章", () => {
       activeChapterId: "chapter-001",
     });
     expect(resolveProductionEpisodeId(store, "chapter-009")).toBe("chapter-009");
+  });
+});
+
+// ── 1211 第五期 P6(画布跟界面当前章):界面当前章优先 ───────────────────────────
+// 改前:窗口里 episode-1 有草稿 → episode-1;否则取最新草稿所在的章;都没有才用
+// activeChapterId。多章项目里界面选在第 5 章、第 4 章的草稿更新,画布、枢纽、本章分镜就
+// 都停在第 4 章(量测:第五期任务 research/p6-impact-measure-1210.md)。
+// 改后:界面有当前章就用它;没有才走原三步(三步本身不动)。
+
+describe("P6 · resolveProductionEpisodeId 界面当前章优先", () => {
+  it("别章的草稿更新 + 界面选在本章 → 返界面当前章(不再取最新草稿的章)", () => {
+    const store = makeStore({
+      agentWorkData: [
+        draftEntry({ id: "d-5", episodeId: "chapter-005", data: "第 5 章草稿(较旧)", updatedAt: 100 }),
+        draftEntry({ id: "d-4", episodeId: "chapter-004", data: "第 4 章草稿(更新)", updatedAt: 300 }),
+      ],
+      activeChapterId: "chapter-005",
+    });
+    expect(resolveProductionEpisodeId(store, "episode-1")).toBe("chapter-005");
+    expect(tryResolveProductionEpisodeId(store)).toBe("chapter-005");
+  });
+
+  it("界面选在本章、本章还没有草稿 → 仍返界面当前章(新章开工)", () => {
+    const store = makeStore({
+      agentWorkData: [draftEntry({ id: "d-4", episodeId: "chapter-004", data: "第 4 章草稿", updatedAt: 300 })],
+      activeChapterId: "chapter-005",
+    });
+    expect(resolveProductionEpisodeId(store)).toBe("chapter-005");
+  });
+
+  it("界面选的章就是 episode-1 → 返 episode-1(不被当成缺省)", () => {
+    const store = makeStore({
+      agentWorkData: [draftEntry({ id: "d-2", episodeId: "chapter-002", data: "第 2 章草稿", updatedAt: 300 })],
+      activeChapterId: "episode-1",
+    });
+    expect(resolveProductionEpisodeId(store, "episode-1")).toBe("episode-1");
+  });
+
+  it("界面没有当前章 → 与改前逐位相同:episode-1 旧草稿在场仍是 episode-1,否则取最新草稿的章", () => {
+    expect(resolveProductionEpisodeId(makeStore({
+      agentWorkData: [draftEntry({ id: "d-legacy", episodeId: "episode-1", data: "老单章草稿", updatedAt: 1 })],
+    }))).toBe("episode-1");
+    expect(resolveProductionEpisodeId(makeStore({
+      agentWorkData: [
+        draftEntry({ id: "d-2", episodeId: "chapter-002", data: "新", updatedAt: 200 }),
+        draftEntry({ id: "d-1", episodeId: "chapter-001", data: "旧", updatedAt: 100 }),
+      ],
+    }))).toBe("chapter-002");
+    // 空白章号视同没设:仍走三步,皆空=报错
+    expect(() => resolveProductionEpisodeId(makeStore({ activeChapterId: "   " }))).toThrow();
   });
 });
 

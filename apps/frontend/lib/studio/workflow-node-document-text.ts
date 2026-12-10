@@ -11,7 +11,7 @@
  * 载荷构建器(lib 层与组件层两路)够不着——抽到 lib 层此件,三处共用一个函数,
  * 才有「画布编辑预填 === App 编辑器预填 === 存盘原文」。
  *
- * 口径逐字照 buildWorkflowNodeDraft 的三型分支:
+ * 口径逐字照 buildWorkflowNodeDraft 的三型分支(1211 P6 起三型都不跨章回落):
  *   script         = 本章最新 scriptDraft 草稿;无草稿=本章小说源文
  *   scriptPlan     = 本章 directorPlan 草稿;无草稿=格式化的本章 ScriptPlan
  *   storyboardTable= 本章 storyboardTable 草稿(不跨章回落)
@@ -57,12 +57,15 @@ export function resolveWorkflowNodeDocumentText(
   episodeId: string,
 ): string {
   if (!episodeId || !isWorkflowNodeDocumentKind(kind)) return "";
+  // 1211 第五期 P6(独立评审必改 1):三型都不许跨章回落。章定位改成界面当前章优先之后,
+  // 新章开工是常态——本章没有草稿而窗口里有前一章的(切章时并入),不关回落就会拿前一章的
+  // 草稿预填,再点保存把它写进本章。
   if (kind === "script") {
-    return latestAgentWork(store.agentWorkData, "scriptDraft", episodeId)
+    return latestAgentWork(store.agentWorkData, "scriptDraft", episodeId, { allowUnscopedFallback: false })
       || resolveScriptTextForEpisode(store as Parameters<typeof resolveScriptTextForEpisode>[0], episodeId);
   }
   if (kind === "scriptPlan") {
-    const raw = latestAgentWork(store.agentWorkData, "directorPlan", episodeId);
+    const raw = latestAgentWork(store.agentWorkData, "directorPlan", episodeId, { allowUnscopedFallback: false });
     if (raw) return raw;
     const plan = store.scriptPlans.find((item) => item.episodeId === episodeId);
     return plan ? formatScriptPlanContext(plan) : "";

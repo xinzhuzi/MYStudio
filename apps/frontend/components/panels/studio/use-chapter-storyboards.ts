@@ -4,10 +4,11 @@ import { tryResolveProductionEpisodeId } from "./workflow-helpers";
 
 /**
  * 本章分镜唯一口径(08-30 收敛:此前 useStudioViewModel 与 ImageWorkflowCanvas
- * 各写一份同公式,第三处复制已在路上)。生产章=最近一次剧本草稿所属章
- * (resolveProductionEpisodeId,updatedAt 最新,D7 单源;无草稿回落当前章
- * activeChapterId——D6,不再猜第 1 章),与分镜面板/导演规划同源;新消费方一律用本
- * hook,禁止再手写 filter,防跨章泄漏复发(切换器多章分镜事故的根)。
+ * 各写一份同公式,第三处复制已在路上)。生产章=界面当前章 activeChapterId
+ * (1211 第五期 P6 起,resolveProductionEpisodeId 界面当前章优先);界面没有当前章才
+ * 回落草稿(episode-1 旧草稿在场取它,否则 updatedAt 最新那条所在章——D7;不再猜第 1 章
+ * ——D6)。与分镜面板/导演规划同源;新消费方一律用本 hook,禁止再手写 filter,防跨章泄漏
+ * 复发(切换器多章分镜事故的根)。
  */
 export function useChapterStoryboards() {
   const storyboards = useStudioStore((state) => state.storyboards);

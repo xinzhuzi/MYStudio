@@ -12,8 +12,9 @@ type WorkflowStoreSnapshot = {
   novelChapters: Array<{ id: string; sourceText?: string }>;
   scriptPlans: Array<{ episodeId: string }>;
   /**
-   * D6(10-13-audit4-downstream,design §2):当前章真源(studio-store,由
-   * 10-13-audit4-gen-chain G1 接活)。无草稿时章定位回落到它,不再猜 novelChapters[0]。
+   * 当前章真源(studio-store,由 10-13-audit4-gen-chain G1 接活)。1211 第五期 P6 起
+   * 章定位先用它(界面当前章优先);没有它才走草稿兜底(D6 之前只在无草稿时才回落到它,
+   * 不再猜 novelChapters[0])。
    */
   activeChapterId?: string | null;
 };
@@ -130,6 +131,14 @@ export function resolveProductionEpisodeId(
   episodeId = "episode-1",
 ): string {
   if (episodeId !== "episode-1") return episodeId;
+  // 1211 第五期 P6(画布跟界面当前章):界面有当前章就用它。此前它排第三(D6:只在一条
+  // 草稿都没有时才用),多章项目里界面选在第 N 章、第 N-1 章的草稿更新,画布、枢纽、
+  // 本章分镜就都停在第 N-1 章(量测:第五期任务 research/p6-impact-measure-1210.md)。
+  // 显式传章的调用方不受影响;下面三步只在没有界面当前章时才走。
+  const activeChapterId = store.activeChapterId;
+  if (typeof activeChapterId === "string" && activeChapterId.trim()) {
+    return activeChapterId;
+  }
   const hasLegacyDraft = store.agentWorkData.some(
     (item) => item.key === "scriptDraft" && item.episodeId === episodeId,
   );
@@ -138,11 +147,7 @@ export function resolveProductionEpisodeId(
   const latestDraft = latestScriptDraftEntry(store);
   if (latestDraft?.episodeId) return latestDraft.episodeId;
   // D6(design §2):无草稿不回落第 1 章——多章项目里 novelChapters[0] 是猜测,
-  // 会拿到错章的章身份;改用当前章真源(activeChapterId,G1 接活),皆空=报错。
-  const activeChapterId = store.activeChapterId;
-  if (typeof activeChapterId === "string" && activeChapterId.trim()) {
-    return activeChapterId;
-  }
+  // 会拿到错章的章身份;皆空=报错。
   throw new Error(
     "无法定位剧本章：既无剧本草稿，也未设置当前章（activeChapterId）——请先导入/选择章节或保存剧本草稿",
   );
