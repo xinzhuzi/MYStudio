@@ -70,6 +70,22 @@ vi.mock("@/lib/comfyui/h3/h3-video-machine-check", async (importOriginal) => ({
   runH3VideoCandidateMachineCheck: machineCheckMock,
 }));
 vi.mock("@/lib/comfyui/storyboard/storyboard-overview-sync", () => ({ readStoryboardImageB64: readB64Mock }));
+// 1211 间歇红根因:字节对账用的 sha256FromBase64Image 走 Web Crypto 的 digest——回执来自线程池、不靠
+// 定时器;而本文件的泵只推假时钟(一轮往返只有微秒级,120 秒预算真实约 1 毫秒就推完)。机器忙时(整套
+// 并行跑)回执赶不上,批量还挂在字节对账上,成片红。这里把摘要换成同算法的同步实现:解码那一步与真身
+// 逐字相同,只把最后一步换成 node:crypto;比对逻辑照旧走产品代码。下方「间歇红根因守卫」一例盯着它。
+vi.mock("@/lib/studio/image-content-hash", async (importOriginal) => {
+  const { createHash } = await import("node:crypto");
+  return {
+    ...(await importOriginal<typeof import("@/lib/studio/image-content-hash")>()),
+    sha256FromBase64Image: async (base64: string) => {
+      const binary = atob(base64.slice(base64.indexOf(",") + 1));
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      return createHash("sha256").update(bytes).digest("hex");
+    },
+  };
+});
 vi.mock("@/components/panels/settings/comfy-engine/comfy-engine-contract", () => ({ getComfyEngineClient: () => ({}) }));
 vi.mock("sonner", () => ({ toast }));
 
@@ -226,6 +242,29 @@ describe("H3 批量运行信号诊断", () => {
       "Storyboard H3 video batch started", "Storyboard H3 video batch finished",
     ]);
     expect(events[1].operationId).toBe(events[0].operationId);
+  });
+
+  it("泵只推假时钟:批量全程不走真实的 Web Crypto 摘要(1211 间歇红根因守卫)", async () => {
+    // 只记调用、不改行为。真身一旦被走到 = 文件顶上的即时摘要没接上,或被测链上又添了不靠定时器的
+    // 真异步等待:泵一轮往返只有微秒级,120 秒假时间真实约 1 毫秒就推完,机器忙时等不到它的回执。
+    const realDigest = vi.spyOn(globalThis.crypto.subtle, "digest");
+    try {
+      seedShots([
+        shot({ id: "a", index: 1, mediaRef: { kind: "image", path: "p1" } }),
+        shot({ id: "b", index: 2, mediaRef: { kind: "image", path: "p2" } }),
+      ]);
+      programEngine(["complete"]);
+      programLanding(["a", "b"]);
+      const { result } = renderHook(() => useStoryboardH3VideoBatch({
+        storyboards: useStudioStore.getState().storyboards,
+      }));
+      act(() => { result.current.start({ recipeId: "my-h3-i2v-31" }); });
+      await pumpUntilDone(result);
+      expect(result.current.state).toMatchObject({ running: false, total: 2, done: 2, failed: 0 });
+      expect(realDigest).not.toHaveBeenCalled();
+    } finally {
+      realDigest.mockRestore();
+    }
   });
 });
 
