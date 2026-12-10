@@ -202,6 +202,15 @@ function ensureRoot() {
   }
 }
 
+export function releasePlayerVideo(container) {
+  const video = container?.querySelector('[data-live="fv-video"]');
+  if (!video) return false;
+  try { video.pause(); } catch { /* 暂停失败仍卸载片源 */ }
+  video.removeAttribute("src");
+  video.load();
+  return true;
+}
+
 function mount(episodeId, html) {
   overlayOpen({
     id: FINAL_VIDEO_LAYER_ID,
@@ -213,8 +222,12 @@ function mount(episodeId, html) {
     onClose: () => {
       runSeq += 1; // 关浮层=在途等待作废
       playback = null;
-      if (root && root.remove) { try { root.remove(); } catch (error) { /* stub 容错 */ } }
-      root = null;
+      try {
+        releasePlayerVideo(root);
+      } finally {
+        if (root && root.remove) { try { root.remove(); } catch (error) { /* stub 容错 */ } }
+        root = null;
+      }
     },
   });
   root.innerHTML = html;

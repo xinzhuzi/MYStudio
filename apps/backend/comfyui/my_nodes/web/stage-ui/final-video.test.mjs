@@ -214,6 +214,48 @@ test("R8 open/close 契约: 统一壳承载铺满;无 DOM 环境=false;零浏览
   assert.doesNotMatch(FV_CODE, /window\.open\(|openPath/); // 不唤外部播放器
 });
 
+test("R8 关层释放片源: 暂停、去掉 src、重新加载；暂停失败仍卸载", () => {
+  const { releasePlayerVideo } = fv;
+  assert.equal(typeof releasePlayerVideo, "function");
+  assert.equal(releasePlayerVideo({ querySelector: () => null }), false);
+
+  for (const pauseThrows of [false, true]) {
+    const calls = [];
+    const video = {
+      pause() {
+        calls.push("pause");
+        if (pauseThrows) throw new Error("pause failed");
+      },
+      removeAttribute(attribute) { calls.push(`removeAttribute:${attribute}`); },
+      load() { calls.push("load"); },
+    };
+    const container = {
+      querySelector(selector) {
+        return selector === '[data-live="fv-video"]' ? video : null;
+      },
+    };
+    assert.equal(releasePlayerVideo(container), true);
+    assert.deepEqual(calls, ["pause", "removeAttribute:src", "load"]);
+  }
+});
+
+test("R8 关层先作废等待，再释放片源，最后拆播放器容器", () => {
+  const onClose = FV_CODE.slice(FV_CODE.indexOf("onClose: () => {"), FV_CODE.indexOf("root.innerHTML = html"));
+  const invalidate = onClose.indexOf("runSeq += 1");
+  const release = onClose.indexOf("releasePlayerVideo(root)");
+  const remove = onClose.indexOf("root.remove()");
+  assert.ok(invalidate >= 0 && release > invalidate && remove > release,
+    "onClose must invalidate the request and release the video before removing the player");
+});
+
+test("R8 关层释放片源出错也拆播放器容器(try/finally 兜底)", () => {
+  const onClose = FV_CODE.slice(FV_CODE.indexOf("onClose: () => {"), FV_CODE.indexOf("root.innerHTML = html"));
+  const order = ["try {", "releasePlayerVideo(root)", "} finally {", "root.remove()", "root = null"]
+    .map((mark) => onClose.indexOf(mark));
+  assert.ok(order.every((index) => index >= 0) && order.every((index, i) => i === 0 || index > order[i - 1]),
+    "onClose must release the video inside try and remove the player in finally");
+});
+
 test("R8 stage-node 入口契约: 「打开预看成片」改本地动作(DOM 钮+右键菜单双入口),不再 postAction 过桥", () => {
   assert.match(STAGE_NODE_SRC, /import \{ openFinalVideo \} from "\.\/stage-ui\/final-video\.js"/);
   const wire = STAGE_NODE_SRC.slice(
