@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { ShotProductionOverview } from "./ShotProductionOverview";
 import { makeCurrentSlot } from "@/lib/studio/remotion/remotion-workspace-test-fixtures";
 import type { StoryboardItem } from "@/types/studio";
 import type { RemotionCurrentSlotV1 } from "@/types/remotion-workspace";
 import { useStoryboardH3VideoHostStore } from "@/stores/studio/storyboard-h3-video-host-store";
+import { PeEmptyDraftPausedError, PE_NOTICE_TOAST_DURATION_MS, pePausedSingleToastMessage } from "@/lib/comfyui/h3/h3-prompt-extender";
 
 // 1209 AC66:单镜函数打桩(真身要引擎;这里只量按钮传了什么)。真模块照常加载,既有用例环境不变。
 const runShotVideoMock = vi.hoisted(() => vi.fn());
@@ -276,6 +278,34 @@ describe("ShotProductionOverview(单镜生产总览)", () => {
       fireEvent.click(button);
       expect(runShotVideoMock).toHaveBeenCalledTimes(1);
       expect(runShotVideoMock.mock.calls[0]?.[1]).toEqual({ tier: "960p", promptExtend: false });
+    });
+
+    it("扩写稿是空的(1210):按钮报「这一镜没有出片、怎么办」那句并多停一会儿;不说「H3 重生成失败」;报完按钮恢复可点", async () => {
+      const errorSpy = vi.spyOn(toast, "error").mockReturnValue("" as never);
+      try {
+        runShotVideoMock.mockRejectedValue(new PeEmptyDraftPausedError());
+        const button = renderImageShot();
+        fireEvent.click(button);
+        await waitFor(() => { expect(errorSpy).toHaveBeenCalledTimes(1); });
+        expect(errorSpy).toHaveBeenCalledWith(pePausedSingleToastMessage(1), { duration: PE_NOTICE_TOAST_DURATION_MS });
+        expect(String(errorSpy.mock.calls[0]?.[0])).not.toContain("重生成失败");
+        await waitFor(() => { expect(button.disabled).toBe(false); });
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it("别的错误照旧:「S01 H3 重生成失败:原因」,只传一句话(停留时长不动)", async () => {
+      const errorSpy = vi.spyOn(toast, "error").mockReturnValue("" as never);
+      try {
+        runShotVideoMock.mockRejectedValue(new Error("引擎拒绝工作流"));
+        const button = renderImageShot();
+        fireEvent.click(button);
+        await waitFor(() => { expect(errorSpy).toHaveBeenCalledTimes(1); });
+        expect(errorSpy).toHaveBeenCalledWith("S01 H3 重生成失败:引擎拒绝工作流");
+      } finally {
+        errorSpy.mockRestore();
+      }
     });
 
     it("悬停说明写明扩写是开还是关、开关在哪;开时带「多等约三到五分钟」,关时不带", () => {

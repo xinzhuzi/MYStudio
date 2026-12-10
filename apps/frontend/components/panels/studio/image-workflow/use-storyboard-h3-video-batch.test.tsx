@@ -74,7 +74,7 @@ vi.mock("@/components/panels/settings/comfy-engine/comfy-engine-contract", () =>
 vi.mock("sonner", () => ({ toast }));
 
 import { useStoryboardH3VideoBatch, planStoryboardH3VideoBatch, runStoryboardH3ShotVideo, runStoryboardH3ShotVideoStep, autoRecipeForStoryboards } from "./use-storyboard-h3-video-batch";
-import { PE_NODE_IDS, PE_PAUSED_TOAST_DURATION_MS, PE_STAGE_A_BUDGET_S, PeEmptyDraftPausedError, pePausedBatchToastMessage } from "@/lib/comfyui/h3/h3-prompt-extender";
+import { PE_NODE_IDS, PE_NOTICE_TOAST_DURATION_MS, PE_STAGE_A_BUDGET_S, PeEmptyDraftPausedError, pePausedBatchToastMessage } from "@/lib/comfyui/h3/h3-prompt-extender";
 import { PE_WEIGHT } from "@/lib/comfyui/h3/h3-prompt-extender-preflight";
 import { resolveSancaiStageTimeoutS, buildShotH3ApiWorkflowForRecipe, h3BatchDispatchableRecipeIds } from "@/lib/comfyui/h3/h3-shot-video-workflow";
 import { expansionAppliesTo } from "@/lib/comfyui/h3/h3-prompt-extend-dispatch";
@@ -1683,7 +1683,7 @@ describe("空稿即停(1210):扩写开而扩写稿是空的,这一镜停住不�
     // 整批只有这一句提示:批末不再报「出片全部失败」(后面的镜头其实没有发)
     expect(errorMessages()).toEqual([pePausedBatchToastMessage(1, 0)]);
     // 这一句要多停一会儿(九十来个字,缺省 4 秒读不完)
-    expect(toast.error).toHaveBeenLastCalledWith(pePausedBatchToastMessage(1, 0), { duration: PE_PAUSED_TOAST_DURATION_MS });
+    expect(toast.error).toHaveBeenLastCalledWith(pePausedBatchToastMessage(1, 0), { duration: PE_NOTICE_TOAST_DURATION_MS });
     expect(pausedLogs()).toHaveLength(1);
     expect(pausedLogs()[0]).toMatchObject({ level: "warn", category: "workflow", message: "H3 提示词扩写稿是空的,已暂停出片", context: { shotIndex: 1, shotId: "a", episodeId: "chapter-001", batchRunning: true } });
     expect(fallbackLogs()).toHaveLength(0);

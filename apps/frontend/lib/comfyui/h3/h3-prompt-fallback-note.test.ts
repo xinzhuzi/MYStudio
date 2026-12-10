@@ -7,10 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   PeEmptyDraftPausedError,
-  PE_PAUSED_TOAST_DURATION_MS,
+  PE_NOTICE_TOAST_DURATION_MS,
+  peFallbackToastMessage,
   pePausedBatchToastMessage,
   pePausedSingleToastMessage,
   PE_EMPTY_DRAFT_PAUSED,
+  peWeightMissingToastMessage,
 } from "./h3-prompt-extender";
 import { flushPromptFallbacks, notePeWeightMissing, notePromptFallback, pauseForEmptyDraft } from "./h3-prompt-fallback-note";
 
@@ -36,7 +38,8 @@ describe("退回原文留痕(1209;1210 起只剩「与分段计划对不上」)"
   it("单镜(notePromptFallback 镜序,不在批量中):当场提示一次并列镜序,同时落一条 warn 日志", () => {
     notePromptFallback(2);
     expect(toast.warning).toHaveBeenCalledTimes(1);
-    expect(toast.warning).toHaveBeenCalledWith("扩写稿与分段计划对不上,已自动改用原提示词出片:S02");
+    // 这句三十来个字,比缺省的 4 秒多停一会儿
+    expect(toast.warning).toHaveBeenCalledWith("扩写稿与分段计划对不上,已自动改用原提示词出片:S02", { duration: PE_NOTICE_TOAST_DURATION_MS });
     expect(logEntries()).toHaveLength(1);
     expect(logEntries()[0]).toMatchObject({
       level: "warn",
@@ -55,7 +58,7 @@ describe("退回原文留痕(1209;1210 起只剩「与分段计划对不上」)"
     expect(logEntries().map((entry) => entry.context)).toEqual([{ shotIndex: 2 }, { shotIndex: 5 }, { shotIndex: 7 }]);
     flushPromptFallbacks();
     expect(toast.warning).toHaveBeenCalledTimes(1);
-    expect(toast.warning).toHaveBeenCalledWith("扩写稿与分段计划对不上,已自动改用原提示词出片:S02 S05 S07");
+    expect(toast.warning).toHaveBeenCalledWith("扩写稿与分段计划对不上,已自动改用原提示词出片:S02 S05 S07", { duration: PE_NOTICE_TOAST_DURATION_MS });
     flushPromptFallbacks();
     expect(toast.warning).toHaveBeenCalledTimes(1);
   });
@@ -77,7 +80,7 @@ describe("缺权重按关态出片留痕(1209:发车前查到引擎上没有扩�
   it("单镜:当场提示(带权重件名与镜序),同时落一条带镜序与权重的 warn 日志", () => {
     notePeWeightMissing(2, false, "gemma4_12b_h3_pe_fp8_scaled.safetensors");
     expect(toast.warning).toHaveBeenCalledTimes(1);
-    expect(toast.warning).toHaveBeenCalledWith("引擎里没有扩写器权重 gemma4_12b_h3_pe_fp8_scaled.safetensors,已按扩写关出片:S02");
+    expect(toast.warning).toHaveBeenCalledWith("引擎里没有扩写器权重 gemma4_12b_h3_pe_fp8_scaled.safetensors,已按扩写关出片:S02", { duration: PE_NOTICE_TOAST_DURATION_MS });
     expect(weightLogs()).toHaveLength(1);
     expect(weightLogs()[0]).toMatchObject({
       level: "warn",
@@ -99,6 +102,9 @@ describe("缺权重按关态出片留痕(1209:发车前查到引擎上没有扩�
     ]);
     flushPromptFallbacks();
     expect(toast.warning).toHaveBeenCalledTimes(2);
+    // 批末那两句同样多停一会儿(批量攒下的镜序一多,句子更长)
+    expect(toast.warning).toHaveBeenCalledWith("扩写稿与分段计划对不上,已自动改用原提示词出片:S09", { duration: PE_NOTICE_TOAST_DURATION_MS });
+    expect(toast.warning).toHaveBeenCalledWith("引擎里没有扩写器权重 gemma4_12b_h3_pe_fp8_scaled.safetensors,已按扩写关出片:S02 S05", { duration: PE_NOTICE_TOAST_DURATION_MS });
   });
 });
 
@@ -153,9 +159,15 @@ describe("空稿暂停(1210 用户令「扩写出现空稿时,立即暂停执行
     expect(pePausedSingleToastMessage(15)).toBe("S15 扩写稿是空的,这一镜没有出片;可在关掉「出视频前扩写提示词」后重试");
   });
 
-  it("两句都够长,停留时间按字数留够:按每秒 5 个字读也读得完(应用里提示缺省只停 4 秒,读不完就没了)", () => {
-    const longest = Math.max(pePausedBatchToastMessage(15, 12).length, pePausedSingleToastMessage(15).length);
+  it("几句都够长,停留时间按字数留够:按每秒 5 个字读也读得完(应用里提示缺省只停 4 秒,读不完就没了)", () => {
+    const weight = "gemma4_12b_h3_pe_fp8_scaled.safetensors";
+    const longest = Math.max(
+      pePausedBatchToastMessage(15, 12).length,
+      pePausedSingleToastMessage(15).length,
+      peFallbackToastMessage([2, 5, 7]).length,
+      peWeightMissingToastMessage([2, 5, 7, 9, 11], weight).length,
+    );
     expect(longest).toBeGreaterThan(40); // 缺省那 4 秒读不完的长度
-    expect(PE_PAUSED_TOAST_DURATION_MS).toBeGreaterThanOrEqual(Math.ceil(longest / 5) * 1000);
+    expect(PE_NOTICE_TOAST_DURATION_MS).toBeGreaterThanOrEqual(Math.ceil(longest / 5) * 1000);
   });
 });

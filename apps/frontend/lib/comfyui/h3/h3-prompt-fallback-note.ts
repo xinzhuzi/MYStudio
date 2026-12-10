@@ -10,7 +10,7 @@
 import { createOperationId, logEvent } from "@/lib/diagnostics/logger";
 import { toast } from "sonner";
 
-import { PeEmptyDraftPausedError, peFallbackToastMessage, peWeightMissingToastMessage } from "./h3-prompt-extender";
+import { PeEmptyDraftPausedError, PE_NOTICE_TOAST_DURATION_MS, peFallbackToastMessage, peWeightMissingToastMessage } from "./h3-prompt-extender";
 
 /** 批量进行中攒下的「退回原文出片」的镜序(模块级):批量逐镜出片,批末 flushPromptFallbacks 提示一次(照音频物料标注的做法)。 */
 const pendingFallbacks: number[] = [];
@@ -29,7 +29,7 @@ export function notePromptFallback(shotIndex: number, batchRunning = false): voi
     context: { shotIndex },
   });
   if (batchRunning) pendingFallbacks.push(shotIndex);
-  else toast.warning(peFallbackToastMessage([shotIndex]));
+  else toast.warning(peFallbackToastMessage([shotIndex]), { duration: PE_NOTICE_TOAST_DURATION_MS });
 }
 
 /** 发车前查到引擎上没有扩写器权重、这一镜已改按扩写关发车时调用:日志与提示的口径同上,日志另带权重件名。 */
@@ -42,7 +42,7 @@ export function notePeWeightMissing(shotIndex: number, batchRunning: boolean, we
     context: { shotIndex, weight },
   });
   if (batchRunning) pendingWeightMissing.push({ shotIndex, weight });
-  else toast.warning(peWeightMissingToastMessage([shotIndex], weight));
+  else toast.warning(peWeightMissingToastMessage([shotIndex], weight), { duration: PE_NOTICE_TOAST_DURATION_MS });
 }
 
 /** 停住时写日志要认的镜:镜序、镜号、章号。 */
@@ -69,9 +69,9 @@ export function pauseForEmptyDraft(shot: PausedShotKey, batchRunning: boolean): 
 /** 批量收尾调用:攒下的留痕各提示一次(退回原文一次,缺权重一次;没有就不提示)。 */
 export function flushPromptFallbacks(): void {
   const shotIndexes = pendingFallbacks.splice(0);
-  if (shotIndexes.length > 0) toast.warning(peFallbackToastMessage(shotIndexes));
+  if (shotIndexes.length > 0) toast.warning(peFallbackToastMessage(shotIndexes), { duration: PE_NOTICE_TOAST_DURATION_MS });
   if (pendingWeightMissing.length > 0) {
     const pending = pendingWeightMissing.splice(0);
-    toast.warning(peWeightMissingToastMessage(pending.map((item) => item.shotIndex), pending[0]!.weight));
+    toast.warning(peWeightMissingToastMessage(pending.map((item) => item.shotIndex), pending[0]!.weight), { duration: PE_NOTICE_TOAST_DURATION_MS });
   }
 }
