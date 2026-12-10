@@ -140,6 +140,21 @@ def test_krea2_author_archives_are_outside_layout_scope(gate_survey):
     assert not keys.intersection(gate_survey), "Author archives must not enter layout normalization"
 
 
+def test_storyboard_template_is_outside_layout_scope(gate_survey):
+    """分镜通用模板在布局整治范围之外(1210 P1b):整理器按节点可视盒重算主图
+    extra.ds,不看文件里原来的值;模板默认视口是人工定的(让七个环节节点与剧本
+    底部两键避开 ComfyUI 界面),留在范围内就会被人工 --apply 原样写回。
+    三条断言各管一事:文件在、不在门的范围里、登记在批处理的不碰清单里
+    (最后一条钉住登记本身——谁把登记删了,这一条红)。"""
+    key = "workflows/0_分镜/分镜工作流.json"
+    load = _load_campaign()
+    if load["mod"] is None:
+        pytest.fail(load["err"])
+    assert (COMFYUI / key).is_file()
+    assert key not in gate_survey, f"{key} 仍在布局整治范围内"
+    assert key in load["mod"].EXCLUDE, f"{key} 未登记进批处理的 EXCLUDE"
+
+
 def test_group_overlap_is_zero(gate_survey):
     """分组互遮(1007 用户令「组与组之间不能重叠」)每件每作用域恒 0;
     无解钉册件(UNRESOLVED_PINS,A14 用户取舍待定)改按整治前实测数只降不升。"""

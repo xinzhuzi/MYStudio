@@ -57,7 +57,7 @@ COMFYUI = REPO / "apps" / "backend" / "comfyui"
 ROOTS = (REPO / "apps/backend/comfyui/workflows",
          REPO / "apps/backend/comfyui/my_nodes/subgraphs")
 
-# 13 件不碰(官方件 5、原件 2、收据钉死件 2、Krea2 作者存档 4)。
+# 14 件不碰(官方件 5、原件 2、收据钉死件 2、Krea2 作者存档 4、分镜通用模板 1)。
 # 前 9 件遵用户 2026-11-27 裁决 Q2。
 # flux3-文生图.json 为 1127 回归补登记的普查漏件:其字节被 10-16-flux3-daojie-ten-types
 # 收据 artifacts/source-hashes.json 钉着(test_flux3_daojie_workflow_contract),
@@ -77,6 +77,10 @@ EXCLUDE = {
     "workflows/1_图片/krea2/3_改图/K2-图像编辑-V2.json",
     "workflows/1_图片/krea2/3_改图/K2-局部重绘修复.json",
     "workflows/1_图片/krea2/3_改图/K2-自动遮罩抠图.json",
+    # 1210 P1b: 分镜通用模板的默认视口是人工定的(4e0646b0c:让七个环节节点与剧本
+    # 底部两键避开 ComfyUI 界面);整理器对主图按节点可视盒重算 extra.ds、不看原值,
+    # 留在范围内就会被人工 --apply 写回,不参与布局整治(布局门有钉例)。
+    "workflows/0_分镜/分镜工作流.json",
 }
 
 REPORT_JSON = REPO / "apps/output/automation/workflow-layout-report.json"
