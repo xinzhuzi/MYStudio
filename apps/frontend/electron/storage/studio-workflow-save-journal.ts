@@ -1,90 +1,106 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { isSafeShardFileName, parseStudioWorkflowShardManifest } from "../../lib/storage/studio-workflow-shards";
+import { isSafeShardFileName, parseStudioWorkflowShardManifest, type StudioWorkflowShardManifest } from "../../lib/storage/studio-workflow-shards";
 import { normalizeStoredJson } from "./pretty-json";
-import { captureStudioWorkflowReadLayout, probeStudioWorkflowReadPath, type StudioWorkflowWindowCapture } from "./studio-workflow-read-window";
-import { readStudioWorkflowWindowShardText } from "./studio-workflow-store-snapshot";
+import {
+  captureStudioWorkflowReadLayout,
+  createStudioWorkflowDirectoryListings,
+  probeStudioWorkflowReadPath,
+  type StudioWorkflowDirectoryListings,
+  type StudioWorkflowWindowCapture,
+} from "./studio-workflow-read-window";
+import {
+  assertStudioWorkflowShardEnvelope,
+  exact,
+  hash,
+  isHash,
+  isIdentity,
+  relative,
+  strictStudioWorkflowJson,
+  studioWorkflowSaveProjection,
+  validateBinding,
+  validateStudioWorkflowSaveWitnessBundle,
+  type StudioWorkflowSaveProjectionItem,
+  type StudioWorkflowSaveWitness,
+  type StudioWorkflowSaveWitnessBundle,
+} from "./studio-workflow-save-witness";
 
 const JOURNAL = ".studio-workflow-save-journal.json";
 const BUNDLES = ".studio-workflow-save-bundles";
 type Phase = "prepared" | "commit-ready" | "committed" | "aborted";
 interface FileImage { name: string; raw: string; sha256: string; byteLength: number; identity: string | null }
 interface Image { manifest: FileImage; shards: FileImage[] }
+/** 磁盘协议 1 的保存包:前后镜像带全文。新事务不再写它;已有日志照旧读取、校验与恢复。 */
 export interface StudioWorkflowSaveBundle {
   protocol: 1; transactionId: string; projectId: string; projectRoot: string; projectIdentity: string;
   shardDirectory: string; layoutSignature: string; readId: string; requestId: string; digest: string;
   canonical: { relativePath: string; raw: string | null; identity: string | null } | null;
   before: Image; after: Image;
 }
-interface Journal { protocol: 1; transactionId: string; projectId: string; projectIdentity: string; phase: Phase; bundleFile: string; bundleSha256: string }
+interface Journal { protocol: 1 | 2; transactionId: string; projectId: string; projectIdentity: string; phase: Phase; bundleFile: string; bundleSha256: string }
+/** 一个登记片的前镜像证据:名、摘要、长度与采样时记下的身份。 */
+interface ShardWitness extends StudioWorkflowSaveWitness { readonly name: string }
+/** 发布计划里的一片:本次新建的带全文、身份为 null;沿用盘上原字节的只带证据。 */
+interface PlannedShard extends ShardWitness { readonly raw: string | null }
+/** 协议 2 事务的发布计划,只活在发布它的进程内存里。 */
+interface Publication {
+  readonly before: { readonly manifest: StudioWorkflowSaveWitness; readonly shards: readonly ShardWitness[] };
+  readonly after: { readonly manifest: FileImage; readonly shards: readonly PlannedShard[] };
+  readonly createdShards: readonly string[];
+  readonly raw: string;
+}
+/**
+ * 运行期的一次保存事务。协议 1 的镜像全文就在磁盘包里;协议 2 的磁盘包只留证据,后像每片的全文只在发布计划里,
+ * 崩溃后的恢复从盘面读。
+ */
+export interface StudioWorkflowSaveTransaction {
+  readonly disk: StudioWorkflowSaveBundle | StudioWorkflowSaveWitnessBundle;
+  readonly publication: Publication | null;
+  /** 日志现记的包哈希;发布进程里包落盘之后才有。 */
+  bundleSha256: string;
+}
+/** 发布要落盘的后像文件:清单在前,登记片按后清单的次序。 */
+interface AfterFile { readonly name: string; readonly raw: string | null; readonly sha256: string; readonly byteLength: number; readonly identity: string | null }
 // Bind this publication's new files without changing the frozen persisted bundle.
 // Fresh recovery loads have no runtime identities: new-file identities remain null on disk.
-const publicationIdentities = new WeakMap<StudioWorkflowSaveBundle, Map<string, string>>();
-const hash = (raw: string) => crypto.createHash("sha256").update(raw, "utf8").digest("hex");
+const publicationIdentities = new WeakMap<StudioWorkflowSaveTransaction, Map<string, string>>();
 const identity = (stat: fs.Stats) => `${stat.dev}:${stat.ino}`;
-const isIdentity = (value: unknown): value is string => typeof value === "string" && /^\d+:\d+$/.test(value);
-const isHash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-const isLabel = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200 && !value.includes("\0");
-function exact(value: unknown, fields: string[]): asserts value is Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== fields.length ||
-      fields.some((field) => !Object.hasOwn(value, field))) throw new Error("Invalid workflow journal envelope fields");
+const projectionItems = (shards: readonly ShardWitness[]) => shards.map((file) =>
+  ({ relativePath: file.name, byteLength: file.byteLength, sha256: file.sha256, identity: file.identity }));
+/**
+ * 磁盘证据与发布计划在预检时定稿,之后冻结:任何一处被改动都会在严格模式下当场抛错,
+ * 发布与恢复用的一定是预检验过的那一份。
+ */
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
+  }
+  return value;
 }
-function relative(value: unknown): asserts value is string {
-  if (typeof value !== "string" || !value || value.includes("\\") || value.includes("\0") || value.includes(":") ||
-      path.isAbsolute(value) || value.split("/").some((part) => !part || part === "." || part === "..")) throw new Error("Invalid workflow journal relative path");
-}
-/** JSON.parse alone silently accepts duplicate own keys. Scan every object first. */
-function strictJson(raw: string): unknown {
-  let offset = 0;
-  const space = () => { while (/\s/.test(raw[offset] ?? "") && offset < raw.length) offset += 1; };
-  const string = (): string => {
-    const start = offset++;
-    while (offset < raw.length) {
-      const char = raw[offset++];
-      if (char === "\\") offset += 1;
-      else if (char === '"') return JSON.parse(raw.slice(start, offset)) as string;
-    }
-    throw new Error("Unterminated workflow journal JSON string");
-  };
-  const value = (): void => {
-    space();
-    if (raw[offset] === '"') { string(); return; }
-    if (raw[offset] === "{" || raw[offset] === "[") {
-      const object = raw[offset++] === "{";
-      const close = object ? "}" : "]";
-      const keys = new Set<string>();
-      space();
-      if (raw[offset] === close) { offset += 1; return; }
-      for (;;) {
-        space();
-        if (object) {
-          if (raw[offset] !== '"') throw new Error("Invalid workflow journal object");
-          const key = string();
-          if (keys.has(key)) throw new Error("Duplicate workflow journal JSON key");
-          keys.add(key); space();
-          if (raw[offset++] !== ":") throw new Error("Invalid workflow journal JSON colon");
-        }
-        value(); space();
-        if (raw[offset] === close) { offset += 1; return; }
-        if (raw[offset++] !== ",") throw new Error("Invalid workflow journal JSON separator");
-      }
-    }
-    const start = offset;
-    while (offset < raw.length && !/[\s,}\]]/.test(raw[offset])) offset += 1;
-    if (offset === start) throw new Error("Invalid workflow journal JSON value");
-    JSON.parse(raw.slice(start, offset));
-  };
-  value(); space();
-  if (offset !== raw.length) throw new Error("Trailing workflow journal JSON data");
-  return JSON.parse(raw);
-}
-function fileImage(name: string, raw: string, physical: string | null): FileImage {
-  if (Buffer.from(raw, "utf8").toString("utf8") !== raw) throw new Error("Invalid workflow journal UTF-8 string");
-  return { name, raw, sha256: hash(raw), byteLength: Buffer.byteLength(raw, "utf8"), identity: physical };
-}
-function readFile(target: string): { raw: string; identity: string } | null {
-  const before = probeStudioWorkflowReadPath(target);
+const registeredNames = (names: readonly string[]) => {
+  const seen = new Set(["manifest.json"]);
+  for (const name of names) {
+    const parts = name.split("/");
+    const folded = name.normalize("NFC").toLowerCase();
+    if (!isSafeShardFileName(name) || !name.endsWith(".json") || (parts.length !== 1 && !(parts.length === 3 && parts[0] === "chapters")) || seen.has(folded)) throw new Error("Invalid or aliased workflow journal shard");
+    seen.add(folded);
+  }
+};
+
+/**
+ * 一个同步段的账:目录列表缓存,加上父目录同步账。缓存只在本段内活着,每个探测点照旧逐级 lstat 并解析;
+ * 父目录只在「本段头一回同步到它」或「此后它又有新目录项」时才同步——新目录项的产生点(新建文件、新建目录、改名
+ * 进目录)在本模块里都有显式记账,不靠时间戳猜。
+ */
+interface Ledger { readonly listings: StudioWorkflowDirectoryListings; readonly synced: Map<string, string> }
+const ledger = (): Ledger => ({ listings: createStudioWorkflowDirectoryListings(), synced: new Map() });
+function directoryChanged(directory: string, book: Ledger): void { book.synced.delete(directory); }
+
+interface ReadFile { raw: string; identity: string; sha256: string; byteLength: number }
+function readFile(target: string, book: Ledger, digest: boolean): ReadFile | null {
+  const before = probeStudioWorkflowReadPath(target, book.listings);
   if (!before) return null;
   if (!before.isFile() || before.nlink !== 1) throw new Error("Workflow journal requires unaliased regular files");
   const descriptor = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
@@ -94,11 +110,16 @@ function readFile(target: string): { raw: string; identity: string } | null {
     if (!unchanged(fs.fstatSync(descriptor))) throw new Error("Workflow journal file changed before read");
     const bytes = fs.readFileSync(descriptor);
     const raw = bytes.toString("utf8");
-    if (!Buffer.from(raw, "utf8").equals(bytes) || !unchanged(fs.fstatSync(descriptor)) || !unchanged(probeStudioWorkflowReadPath(target))) {
+    if (!Buffer.from(raw, "utf8").equals(bytes) || !unchanged(fs.fstatSync(descriptor)) || !unchanged(probeStudioWorkflowReadPath(target, book.listings))) {
       throw new Error("Workflow journal file changed or invalid UTF-8");
     }
-    return { raw, identity: identity(before) };
+    // 摘要对读到的字节算;回编校验已保证这些字节就是原文的
+    return { raw, identity: identity(before), sha256: digest ? crypto.createHash("sha256").update(bytes).digest("hex") : "", byteLength: digest ? bytes.length : 0 };
   } finally { fs.closeSync(descriptor); }
+}
+function fileImage(name: string, raw: string, physical: string | null): FileImage {
+  if (Buffer.from(raw, "utf8").toString("utf8") !== raw) throw new Error("Invalid workflow journal UTF-8 string");
+  return { name, raw, sha256: hash(raw), byteLength: Buffer.byteLength(raw, "utf8"), identity: physical };
 }
 function validateFile(input: unknown, before: boolean): asserts input is FileImage {
   exact(input, ["name", "raw", "sha256", "byteLength", "identity"]);
@@ -110,11 +131,11 @@ function validateFile(input: unknown, before: boolean): asserts input is FileIma
 function validateImage(input: unknown, before: boolean): asserts input is Image {
   exact(input, ["manifest", "shards"]); validateFile(input.manifest, before);
   if (input.manifest.name !== "manifest.json" || !Array.isArray(input.shards)) throw new Error("Invalid workflow journal image");
-  strictJson(input.manifest.raw);
+  strictStudioWorkflowJson(input.manifest.raw);
   const manifest = parseStudioWorkflowShardManifest(input.manifest.raw);
   if (!manifest || !Number.isSafeInteger(manifest.version) || manifest.version < 0 || manifest.chapterIndex === undefined || manifest.shards.length !== input.shards.length) throw new Error("Invalid workflow journal manifest");
   const names = new Set(["manifest.json"]);
-  const identities = new Set(input.manifest.identity === null ? [] : [input.manifest.identity]);
+  const identities = new Set<string>(input.manifest.identity === null ? [] : [input.manifest.identity]);
   input.shards.forEach((file: unknown, index: number) => {
     validateFile(file, before);
     const parts = file.name.split("/");
@@ -123,28 +144,13 @@ function validateImage(input: unknown, before: boolean): asserts input is Image 
         (parts.length !== 1 && !(parts.length === 3 && parts[0] === "chapters")) || names.has(folded) ||
         manifest.shards[index] !== file.name || file.identity !== null && identities.has(file.identity)) throw new Error("Invalid or aliased workflow journal shard");
     names.add(folded); if (file.identity !== null) identities.add(file.identity);
-    const envelope = strictJson(file.raw);
-    if (!envelope || typeof envelope !== "object" || Array.isArray(envelope) || !Object.hasOwn(envelope, "state") ||
-        !("state" in envelope) || !envelope.state || typeof envelope.state !== "object" || Array.isArray(envelope.state) ||
-        !("version" in envelope) || envelope.version !== manifest.version) throw new Error("Invalid workflow journal shard envelope");
+    assertStudioWorkflowShardEnvelope(file.raw, manifest.version);
   });
 }
 function validateBundle(input: unknown): asserts input is StudioWorkflowSaveBundle {
   exact(input, ["protocol", "transactionId", "projectId", "projectRoot", "projectIdentity", "shardDirectory", "layoutSignature", "readId", "requestId", "digest", "canonical", "before", "after"]);
-  if (input.protocol !== 1 || typeof input.transactionId !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(input.transactionId) ||
-      !isLabel(input.projectId) || input.projectId.includes("/") || input.projectId.includes("\\") || input.projectId === "." || input.projectId === ".." ||
-      typeof input.projectRoot !== "string" || !path.isAbsolute(input.projectRoot) || path.resolve(input.projectRoot) !== input.projectRoot || !isIdentity(input.projectIdentity) ||
-      !["studio-workflow", "store/studio-workflow"].includes(input.shardDirectory as string) || typeof input.layoutSignature !== "string" ||
-      !isLabel(input.readId) || !isLabel(input.requestId) || !isHash(input.digest)) throw new Error("Invalid workflow bundle binding");
-  const layout = strictJson(input.layoutSignature);
-  if (!Array.isArray(layout) || layout.length !== 2 || !(layout[0] === null || isIdentity(layout[0])) || !Array.isArray(layout[1]) || layout[1].length !== 2) throw new Error("Invalid workflow bundle layout");
-  layout[1].forEach((entry: unknown, index: number) => {
-    exact(entry, ["shardDirectory", "legacyPath", "shard", "legacy"]);
-    const base = index === 0 ? input.projectRoot as string : path.join(input.projectRoot as string, "store");
-    const selected = path.join(base, "studio-workflow") === path.join(input.projectRoot as string, input.shardDirectory as string);
-    if (entry.shardDirectory !== path.join(base, "studio-workflow") || entry.legacyPath !== path.join(base, "studio-workflow-store.json") ||
-        entry.legacy !== null || (selected ? !isIdentity(entry.shard) : entry.shard !== null)) throw new Error("Invalid workflow bundle layout binding");
-  });
+  if (input.protocol !== 1) throw new Error("Invalid workflow bundle binding");
+  validateBinding(input);
   if (input.canonical !== null) {
     exact(input.canonical, ["relativePath", "raw", "identity"]); relative(input.canonical.relativePath);
     if (!(input.canonical.raw === null && input.canonical.identity === null || typeof input.canonical.raw === "string" &&
@@ -158,55 +164,82 @@ function validateBundle(input: unknown): asserts input is StudioWorkflowSaveBund
     if (file.name === "manifest.json" && (file.raw === input.before.manifest.raw ? file.identity !== input.before.manifest.identity : file.identity !== null)) throw new Error("Invalid after manifest identity");
   }
 }
-function load(root: string, projectId?: string): { journal: Journal; bundle: StudioWorkflowSaveBundle } | null {
-  const disk = readFile(path.join(root, JOURNAL));
+interface Entry { journal: Journal; transaction: StudioWorkflowSaveTransaction }
+/** 读日志与包:两种协议各自校验形状、绑定与包哈希。终态的包不与当前盘面比。 */
+function load(root: string, projectId: string | undefined, book: Ledger): Entry | null {
+  const disk = readFile(path.join(root, JOURNAL), book, true);
   if (!disk) return null;
-  const input = strictJson(disk.raw);
+  const input = strictStudioWorkflowJson(disk.raw);
   exact(input, ["protocol", "transactionId", "projectId", "projectIdentity", "phase", "bundleFile", "bundleSha256"]);
-  if (input.protocol !== 1 || !["prepared", "commit-ready", "committed", "aborted"].includes(input.phase as string) || !isHash(input.bundleSha256) ||
-      input.bundleFile !== `${BUNDLES}/${input.transactionId}.json`) throw new Error("Invalid workflow save journal");
-  relative(input.bundleFile);
-  const data = readFile(path.join(root, input.bundleFile));
-  if (!data || hash(data.raw) !== input.bundleSha256) throw new Error("Missing or corrupt workflow save bundle");
-  const bundle = strictJson(data.raw); validateBundle(bundle);
-  const stat = probeStudioWorkflowReadPath(root);
-  if (!stat?.isDirectory() || identity(stat) !== bundle.projectIdentity || bundle.projectRoot !== root || input.projectIdentity !== bundle.projectIdentity ||
-      input.transactionId !== bundle.transactionId || input.projectId !== bundle.projectId || projectId !== undefined && bundle.projectId !== projectId) throw new Error("Workflow save journal project binding changed");
-  return { journal: input as unknown as Journal, bundle };
+  const { protocol, transactionId, projectId: owner, projectIdentity, phase, bundleFile, bundleSha256 } = input;
+  if ((protocol !== 1 && protocol !== 2) || (phase !== "prepared" && phase !== "commit-ready" && phase !== "committed" && phase !== "aborted") || !isHash(bundleSha256) ||
+      typeof transactionId !== "string" || bundleFile !== `${BUNDLES}/${transactionId}.json`) throw new Error("Invalid workflow save journal");
+  relative(bundleFile);
+  const data = readFile(path.join(root, bundleFile), book, true);
+  if (!data || data.sha256 !== bundleSha256) throw new Error("Missing or corrupt workflow save bundle");
+  const parsed = strictStudioWorkflowJson(data.raw);
+  let bundle: StudioWorkflowSaveBundle | StudioWorkflowSaveWitnessBundle;
+  if (protocol === 1) { validateBundle(parsed); bundle = parsed; }
+  else { validateStudioWorkflowSaveWitnessBundle(parsed); bundle = parsed; }
+  const stat = probeStudioWorkflowReadPath(root, book.listings);
+  if (!stat?.isDirectory() || identity(stat) !== bundle.projectIdentity || bundle.projectRoot !== root || projectIdentity !== bundle.projectIdentity ||
+      transactionId !== bundle.transactionId || owner !== bundle.projectId || projectId !== undefined && bundle.projectId !== projectId) throw new Error("Workflow save journal project binding changed");
+  return { journal: { protocol, transactionId, projectId: bundle.projectId, projectIdentity: bundle.projectIdentity, phase, bundleFile, bundleSha256 },
+    transaction: { disk: deepFreeze(bundle), publication: null, bundleSha256 } };
+}
+function assertSettled(root: string, projectId: string | undefined, book: Ledger): void {
+  const entry = load(root, projectId, book);
+  if (entry && entry.journal.phase !== "committed" && entry.journal.phase !== "aborted") throw new Error("Pending workflow save journal requires project-gate recovery");
 }
 export function assertStudioWorkflowJournalSettled(root: string, projectId?: string): void {
-  const entry = load(root, projectId);
-  if (entry && entry.journal.phase !== "committed" && entry.journal.phase !== "aborted") throw new Error("Pending workflow save journal requires project-gate recovery");
+  assertSettled(root, projectId, ledger());
 }
 export function isStudioWorkflowSaveReservedPath(relativePath: string): boolean {
   relativePath = relativePath.normalize("NFC").toLowerCase();
   return [JOURNAL, JOURNAL.slice(0, -5), BUNDLES].some((reserved) =>
     relativePath === reserved || relativePath.startsWith(`${reserved}/`));
 }
-function syncPath(target: string, directory: boolean): void {
-  const before = probeStudioWorkflowReadPath(target);
+function syncPath(target: string, directory: boolean, book: Ledger): void {
+  const before = probeStudioWorkflowReadPath(target, book.listings);
   if (!before || (directory ? !before.isDirectory() : !before.isFile() || before.nlink !== 1)) throw new Error("Invalid workflow sync target");
   const descriptor = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const opened = fs.fstatSync(descriptor);
     if (identity(opened) !== identity(before) || (directory ? !opened.isDirectory() : !opened.isFile() || opened.nlink !== 1)) throw new Error("Workflow sync target changed");
     fs.fsyncSync(descriptor);
-    const after = probeStudioWorkflowReadPath(target);
+    const after = probeStudioWorkflowReadPath(target, book.listings);
     if (!after || identity(after) !== identity(before)) throw new Error("Workflow sync target changed after sync");
   } finally { fs.closeSync(descriptor); }
 }
-function syncParents(target: string, root: string): void {
+function syncParents(target: string, root: string, book: Ledger): void {
   let current = path.dirname(target);
   for (;;) {
-    syncPath(current, true);
+    const before = probeStudioWorkflowReadPath(current, book.listings);
+    if (!before) throw new Error("Invalid workflow sync target");
+    if (book.synced.get(current) !== identity(before)) {
+      syncPath(current, true, book);
+      const after = probeStudioWorkflowReadPath(current, book.listings);
+      if (!after || identity(after) !== identity(before)) throw new Error("Workflow sync target changed after sync");
+      book.synced.set(current, identity(after));
+    }
     if (current === root) break;
     const parent = path.dirname(current);
     if (parent === current || !current.startsWith(`${root}${path.sep}`)) throw new Error("Workflow sync escaped root");
     current = parent;
   }
 }
-function create(target: string, raw: string): string {
-  if (probeStudioWorkflowReadPath(target)) throw new Error("Exclusive workflow journal output already exists");
+/** 新建目录之后,它自己连同到项目根的每一级都记作有新目录项。 */
+function ensureDirectory(directory: string, root: string, book: Ledger): void {
+  if (probeStudioWorkflowReadPath(directory, book.listings)) return;
+  fs.mkdirSync(directory, { recursive: true });
+  for (let current = directory; ; current = path.dirname(current)) {
+    directoryChanged(current, book);
+    if (current === root) break;
+    if (path.dirname(current) === current || !current.startsWith(`${root}${path.sep}`)) throw new Error("Workflow sync escaped root");
+  }
+}
+function create(target: string, raw: string, book: Ledger): string {
+  if (probeStudioWorkflowReadPath(target, book.listings)) throw new Error("Exclusive workflow journal output already exists");
   const descriptor = fs.openSync(target, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0));
   let createdIdentity: string;
   try {
@@ -218,55 +251,139 @@ function create(target: string, raw: string): string {
     const after = fs.fstatSync(descriptor);
     if (identity(before) !== identity(after) || after.nlink !== 1 || after.size !== Buffer.byteLength(raw, "utf8")) throw new Error("Workflow journal output changed");
   } finally { fs.closeSync(descriptor); }
-  const verified = readFile(target);
+  const verified = readFile(target, book, false);
   if (verified?.raw !== raw || verified.identity !== createdIdentity) throw new Error("Workflow journal output verification failed");
-  return verified.identity;
+  directoryChanged(path.dirname(target), book);
+  return createdIdentity;
 }
-function writeJournal(bundle: StudioWorkflowSaveBundle, phase: Phase): void {
-  const root = bundle.projectRoot;
-  const bundleFile = `${BUNDLES}/${bundle.transactionId}.json`;
-  const data = readFile(path.join(root, bundleFile));
-  if (!data || data.raw !== JSON.stringify(bundle)) throw new Error("Workflow bundle changed before journal publication");
+/** 阶段更新只按落盘原字节核对:协议 1 的包重建全文比对,协议 2 的包对它冻结时的哈希与原文。 */
+function writeJournal(transaction: StudioWorkflowSaveTransaction, phase: Phase, book: Ledger): void {
+  const disk = transaction.disk;
+  const root = disk.projectRoot;
+  const bundleFile = `${BUNDLES}/${disk.transactionId}.json`;
+  const data = readFile(path.join(root, bundleFile), book, true);
+  if (!data) throw new Error("Workflow bundle changed before journal publication");
+  const intact = disk.protocol === 1 ? data.raw === JSON.stringify(disk)
+    : data.sha256 === transaction.bundleSha256 && (!transaction.publication || data.raw === transaction.publication.raw);
+  if (!intact) throw new Error("Workflow bundle changed before journal publication");
   // Validate any existing journal before replacing it, including terminal data.
-  load(root, bundle.projectId);
-  const journal: Journal = { protocol: 1, transactionId: bundle.transactionId, projectId: bundle.projectId,
-    projectIdentity: bundle.projectIdentity, phase, bundleFile, bundleSha256: hash(data.raw) };
+  load(root, disk.projectId, book);
+  const journal: Journal = { protocol: disk.protocol, transactionId: disk.transactionId, projectId: disk.projectId,
+    projectIdentity: disk.projectIdentity, phase, bundleFile, bundleSha256: data.sha256 };
   const temporary = path.join(root, `.studio-workflow-save-journal-${crypto.randomUUID()}.tmp`);
-  create(temporary, JSON.stringify(journal));
+  create(temporary, JSON.stringify(journal), book);
   fs.renameSync(temporary, path.join(root, JOURNAL));
-  syncPath(root, true);
+  syncPath(root, true, book);
+  const rootStat = probeStudioWorkflowReadPath(root, book.listings);
+  if (!rootStat) throw new Error("Invalid workflow sync target");
+  book.synced.set(root, identity(rootStat));
 }
-export function matchesStudioWorkflowSaveImage(bundle: StudioWorkflowSaveBundle, which: "before" | "after"): boolean {
-  const expectedIdentities = which === "after" ? publicationIdentities.get(bundle) : undefined;
-  const rootStat = probeStudioWorkflowReadPath(bundle.projectRoot);
-  if (!rootStat?.isDirectory() || identity(rootStat) !== bundle.projectIdentity || captureStudioWorkflowReadLayout(bundle.projectRoot).signature !== bundle.layoutSignature) return false;
-  if (bundle.canonical) {
-    const actual = readFile(path.join(bundle.projectRoot, bundle.canonical.relativePath));
-    if (actual?.raw !== (bundle.canonical.raw ?? undefined) || actual?.identity !== (bundle.canonical.identity ?? undefined)) return false;
+
+/** 协议 2 的包里没有逐片证据:登记名与版本取自盘上清单,连同它读回的摘要与长度一起交回。 */
+function witnessManifest(transaction: StudioWorkflowSaveTransaction, book: Ledger): (ReadFile & { manifest: StudioWorkflowShardManifest }) | null {
+  if (transaction.disk.protocol !== 2) return null;
+  const witness = transaction.disk;
+  const read = readFile(path.join(witness.projectRoot, witness.shardDirectory, "manifest.json"), book, true);
+  if (!read) return null;
+  const manifest = parseStudioWorkflowShardManifest(read.raw);
+  return manifest && Number.isSafeInteger(manifest.version) && manifest.version >= 0 && manifest.chapterIndex !== undefined ? { ...read, manifest } : null;
+}
+/**
+ * 协议 2 的镜像匹配:盘上清单的摘要等于证据,每个登记片读回的摘要、长度与身份按清单次序重算投影,与包里的投影相等。
+ * 崩溃后的恢复另对盘面做严格语义验证;同一次运行里的字节是预检验过的,不必重验。
+ */
+function matchesWitnessImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean): boolean {
+  if (transaction.disk.protocol !== 2) return false;
+  const witness = transaction.disk;
+  const image = witness[which];
+  const expectedIdentities = which === "after" ? publicationIdentities.get(transaction) : undefined;
+  const current = witnessManifest(transaction, book);
+  if (!current || current.sha256 !== image.manifest.sha256 || current.byteLength !== image.manifest.byteLength) return false;
+  // 清单的物理身份:包里记了就必须对上——前像必有;后像只在清单字节没变时带着前清单的身份
+  if (image.manifest.identity !== null && current.identity !== image.manifest.identity) return false;
+  if (expectedIdentities?.has("manifest.json") && current.identity !== expectedIdentities.get("manifest.json")) return false;
+  if (strict) { try { strictStudioWorkflowJson(current.raw); } catch { return false; } }
+  const created = new Set(which === "after" ? witness.createdShards : []);
+  const items: StudioWorkflowSaveProjectionItem[] = [];
+  const names = new Set(["manifest.json".normalize("NFC").toLowerCase()]);
+  const identities = new Set<string>([current.identity]);
+  let cursor = 0;
+  for (const name of current.manifest.shards) {
+    const parts = name.split("/");
+    const folded = name.normalize("NFC").toLowerCase();
+    if (!isSafeShardFileName(name) || !name.endsWith(".json") || (parts.length !== 1 && !(parts.length === 3 && parts[0] === "chapters")) || names.has(folded)) return false;
+    names.add(folded);
+    const file = readFile(path.join(witness.projectRoot, witness.shardDirectory, name), book, true);
+    if (!file) return false;
+    if (strict) { try { assertStudioWorkflowShardEnvelope(file.raw, current.manifest.version); } catch { return false; } }
+    if (identities.has(file.identity)) return false;
+    identities.add(file.identity);
+    if (expectedIdentities?.has(name) && file.identity !== expectedIdentities.get(name)) return false;
+    if (created.has(name)) { if (witness.createdShards[cursor] !== name) return false; cursor += 1; }
+    items.push({ relativePath: name, byteLength: file.byteLength, sha256: file.sha256, identity: created.has(name) ? null : file.identity });
   }
-  for (const file of [bundle[which].manifest, ...bundle[which].shards]) {
-    const actual = readFile(path.join(bundle.projectRoot, bundle.shardDirectory, file.name));
+  // 后镜像:新建片恰是后清单按序的一个子序列;前镜像:新建片都还不曾登记
+  if (which === "after" ? cursor !== witness.createdShards.length : cursor !== 0 || witness.createdShards.some((name) => names.has(name.normalize("NFC").toLowerCase()))) return false;
+  // 首尾复核:逐片比对期间清单没有被换过,读完还是开头读到的那一份(字节与物理身份)
+  const again = readFile(path.join(witness.projectRoot, witness.shardDirectory, "manifest.json"), book, true);
+  if (!again || again.sha256 !== current.sha256 || again.identity !== current.identity) return false;
+  return studioWorkflowSaveProjection(items) === image.projectionSha256;
+}
+function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean): boolean {
+  const disk = transaction.disk;
+  const expectedIdentities = which === "after" ? publicationIdentities.get(transaction) : undefined;
+  const rootStat = probeStudioWorkflowReadPath(disk.projectRoot, book.listings);
+  if (!rootStat?.isDirectory() || identity(rootStat) !== disk.projectIdentity || captureStudioWorkflowReadLayout(disk.projectRoot).signature !== disk.layoutSignature) return false;
+  if (disk.protocol === 2) {
+    if (disk.canonical) {
+      const evidence = disk.canonical.evidence;
+      const actual = evidence ? readFile(path.join(disk.projectRoot, disk.canonical.relativePath), book, true) : null;
+      if (evidence ? !actual || actual.sha256 !== evidence.sha256 || actual.byteLength !== evidence.byteLength || actual.identity !== evidence.identity
+        : probeStudioWorkflowReadPath(path.join(disk.projectRoot, disk.canonical.relativePath), book.listings) !== null) return false;
+    }
+    return matchesWitnessImage(transaction, which, book, strict);
+  }
+  if (disk.canonical) {
+    const actual = readFile(path.join(disk.projectRoot, disk.canonical.relativePath), book, false);
+    if (actual?.raw !== (disk.canonical.raw ?? undefined) || actual?.identity !== (disk.canonical.identity ?? undefined)) return false;
+  }
+  for (const file of [disk[which].manifest, ...disk[which].shards]) {
+    const actual = readFile(path.join(disk.projectRoot, disk.shardDirectory, file.name), book, false);
     if (!actual || actual.raw !== file.raw || file.identity !== null && actual.identity !== file.identity) return false;
     if (expectedIdentities && actual.identity !== expectedIdentities.get(file.name)) return false;
   }
   return true;
 }
-function syncImage(bundle: StudioWorkflowSaveBundle): void {
-  for (const file of [bundle.after.manifest, ...bundle.after.shards]) {
-    const target = path.join(bundle.projectRoot, bundle.shardDirectory, file.name);
-    syncPath(target, false); syncParents(target, bundle.projectRoot);
+export function matchesStudioWorkflowSaveImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after"): boolean {
+  // 同一次运行里的匹配:比对的是预检已验过的字节,不必再过严格语义
+  return matchesImage(transaction, which, ledger(), false);
+}
+function syncImage(transaction: StudioWorkflowSaveTransaction, book: Ledger): void {
+  const disk = transaction.disk;
+  let names: readonly string[];
+  if (disk.protocol === 1) names = [disk.after.manifest, ...disk.after.shards].map((file) => file.name);
+  else {
+    const current = witnessManifest(transaction, book);
+    if (!current) throw new Error("Invalid workflow journal manifest");
+    names = ["manifest.json", ...current.manifest.shards];
+  }
+  for (const name of names) {
+    const target = path.join(disk.projectRoot, disk.shardDirectory, name);
+    syncPath(target, false, book); syncParents(target, disk.projectRoot, book);
   }
 }
 export function recoverStudioWorkflowSave(projectId: string, project: { root: string; identity: string }): void {
-  const entry = load(project.root, projectId);
+  const book = ledger();
+  const entry = load(project.root, projectId, book);
   if (!entry || entry.journal.phase === "committed" || entry.journal.phase === "aborted") return;
-  const { bundle } = entry;
-  if (bundle.projectIdentity !== project.identity) throw new Error("Workflow recovery root identity changed");
-  if (matchesStudioWorkflowSaveImage(bundle, "after")) {
-    syncImage(bundle);
-    if (!matchesStudioWorkflowSaveImage(bundle, "after")) throw new Error("Workflow recovery after-image changed during sync");
-    writeJournal(bundle, "committed");
-  } else if (matchesStudioWorkflowSaveImage(bundle, "before")) writeJournal(bundle, "aborted");
+  const { transaction } = entry;
+  const strict = transaction.disk.protocol === 2;
+  if (transaction.disk.projectIdentity !== project.identity) throw new Error("Workflow recovery root identity changed");
+  if (matchesImage(transaction, "after", book, strict)) {
+    syncImage(transaction, book);
+    if (!matchesImage(transaction, "after", book, strict)) throw new Error("Workflow recovery after-image changed during sync");
+    writeJournal(transaction, "committed", book);
+  } else if (matchesImage(transaction, "before", book, strict)) writeJournal(transaction, "aborted", book);
   else throw new Error("Workflow recovery matches neither complete image; journal retained");
 }
 
@@ -276,84 +393,144 @@ export function prepareStudioWorkflowSaveBundle(
   manifestRaw: string,
   plannedFiles: ReadonlyMap<string, string>,
   request: { projectId: string; readId: string; requestId: string; digest: string },
-): StudioWorkflowSaveBundle {
+): StudioWorkflowSaveTransaction {
   if (!capture.snapshot || capture.response.kind !== "project-shards") throw new Error("Durable workflow save requires stable SHARDED layout");
   const snapshot = capture.snapshot;
   const manifest = parseStudioWorkflowShardManifest(manifestRaw);
-  if (!manifest) throw new Error("Invalid durable workflow after manifest");
-  // 读窗口的捕获不再带登记片的全文:前镜像每片的全文按摘要从盘上重读,对不上摘要就抛;身份仍取采样时记下的那一个。
-  const before: Image = { manifest: fileImage("manifest.json", snapshot.manifest.raw, capture.registeredIdentities[0]),
-    shards: snapshot.shards.map((file, index) => fileImage(file.name, readStudioWorkflowWindowShardText(snapshot, file), capture.registeredIdentities[index + 1])) };
-  const retained = new Map(before.shards.map((file) => [file.name, file]));
+  if (!manifest || !Number.isSafeInteger(manifest.version) || manifest.version < 0 || manifest.chapterIndex === undefined) throw new Error("Invalid durable workflow after manifest");
+  const book = ledger();
+  // 前镜像每片的证据取采样时记下的摘要与身份;再逐片读当前盘面核对,过严格语义,读完即弃
+  const before: Publication["before"] = { manifest: { sha256: snapshot.manifest.sha256, byteLength: snapshot.manifest.byteLength, identity: capture.registeredIdentities[0] },
+    shards: snapshot.shards.map((file, index) => ({ name: file.name, sha256: file.sha256, byteLength: file.byteLength, identity: capture.registeredIdentities[index + 1] })) };
+  const sampled = readFile(path.join(snapshot.shardDirectory, "manifest.json"), book, true);
+  if (!sampled || sampled.sha256 !== before.manifest.sha256 || sampled.byteLength !== before.manifest.byteLength || sampled.identity !== before.manifest.identity) throw new Error("Workflow source changed during durability preflight");
+  strictStudioWorkflowJson(sampled.raw);
+  const sampledManifest = parseStudioWorkflowShardManifest(sampled.raw);
+  if (!sampledManifest || !Number.isSafeInteger(sampledManifest.version) || sampledManifest.version < 0 || sampledManifest.chapterIndex === undefined || sampledManifest.shards.length !== before.shards.length) throw new Error("Invalid workflow journal manifest");
+  registeredNames(sampledManifest.shards);
+  const aliases = new Set<string>([sampled.identity]);
+  before.shards.forEach((file, index) => {
+    const actual = readFile(path.join(snapshot.shardDirectory, file.name), book, true);
+    if (!actual || actual.sha256 !== file.sha256 || actual.byteLength !== file.byteLength || actual.identity !== file.identity || sampledManifest.shards[index] !== file.name) throw new Error("Workflow source changed during durability preflight");
+    if (aliases.has(actual.identity)) throw new Error("Invalid or aliased workflow journal shard");
+    aliases.add(actual.identity);
+    assertStudioWorkflowShardEnvelope(actual.raw, sampledManifest.version);
+  });
+  const retained = new Map<string, PlannedShard>(before.shards.map((file) => [file.name, { ...file, raw: null }]));
   // Preflight all planned collisions, even if a planner accidentally omits one from registration.
-  const planned = new Map<string, FileImage>();
+  const planned = new Map<string, PlannedShard>();
   for (const [name, raw] of plannedFiles) {
     relative(name);
-    const existing = readFile(path.join(snapshot.shardDirectory, name));
+    const existing = readFile(path.join(snapshot.shardDirectory, name), book, true);
     if (existing && normalizeStoredJson(existing.raw) !== normalizeStoredJson(raw)) throw new Error(`Immutable workflow shard collision: ${name}`);
-    planned.set(name, fileImage(name, existing?.raw ?? raw, existing?.identity ?? null));
+    // 撞名沿用的字节与全新片同一道严格校验:已登记的片按后清单的版本再验一遍,未登记的孤儿片在这里头一回验
+    if (existing) assertStudioWorkflowShardEnvelope(existing.raw, manifest.version);
+    const fresh = fileImage(name, raw, null);
+    planned.set(name, existing ? { name, raw: null, sha256: existing.sha256, byteLength: existing.byteLength, identity: existing.identity } : { ...fresh });
   }
-  const after: Image = { manifest: fileImage("manifest.json", manifestRaw, manifestRaw === snapshot.manifest.raw ? capture.registeredIdentities[0] : null),
-    shards: manifest.shards.map((name) => {
-      const file = planned.get(name) ?? retained.get(name);
-      if (!file) throw new Error("Missing planned or retained workflow shard");
-      return file;
-    }) };
-  const bundle: StudioWorkflowSaveBundle = { protocol: 1, transactionId: crypto.randomUUID(), ...request,
+  strictStudioWorkflowJson(manifestRaw);
+  registeredNames(manifest.shards);
+  const staged = fileImage("manifest.json", manifestRaw, null);
+  const afterManifest: FileImage = { ...staged, identity: staged.sha256 === before.manifest.sha256 && staged.byteLength === before.manifest.byteLength ? before.manifest.identity : null };
+  const afterShards: PlannedShard[] = manifest.shards.map((name) => {
+    const file = planned.get(name) ?? retained.get(name);
+    if (!file) throw new Error("Missing planned or retained workflow shard");
+    return file;
+  });
+  const afterIdentities = new Set<string>(afterManifest.identity === null ? [] : [afterManifest.identity]);
+  for (const file of afterShards) {
+    const old = retained.get(file.name);
+    if (old && (old.sha256 !== file.sha256 || old.byteLength !== file.byteLength || old.identity !== file.identity)) throw new Error("Workflow bundle rewrites immutable shard");
+    if (file.identity !== null && afterIdentities.has(file.identity)) throw new Error("Invalid or aliased workflow journal shard");
+    if (file.identity !== null) afterIdentities.add(file.identity);
+    if (file.raw !== null) assertStudioWorkflowShardEnvelope(file.raw, manifest.version);
+  }
+  const createdShards = afterShards.filter((file) => file.identity === null).map((file) => file.name);
+  const disk: StudioWorkflowSaveWitnessBundle = {
+    protocol: 2, transactionId: crypto.randomUUID(), ...request,
     projectRoot: capture.project.root, projectIdentity: capture.project.identity,
     shardDirectory: path.relative(capture.project.root, snapshot.shardDirectory).split(path.sep).join("/"),
     layoutSignature: capture.layout.signature,
     canonical: capture.response.canonical ? { relativePath: capture.response.canonical.relativePath,
-      raw: capture.canonicalFile?.raw ?? null, identity: capture.canonicalFile?.identity ?? null } : null,
-    before, after };
-  validateBundle(bundle);
-  if (!matchesStudioWorkflowSaveImage(bundle, "before")) throw new Error("Workflow source changed during durability preflight");
-  return bundle;
+      evidence: capture.canonicalFile ? { sha256: hash(capture.canonicalFile.raw), byteLength: Buffer.byteLength(capture.canonicalFile.raw, "utf8"), identity: capture.canonicalFile.identity } : null } : null,
+    before: { manifest: before.manifest, projectionSha256: studioWorkflowSaveProjection(projectionItems(before.shards)) },
+    after: { manifest: { sha256: afterManifest.sha256, byteLength: afterManifest.byteLength, identity: afterManifest.identity },
+      projectionSha256: studioWorkflowSaveProjection(projectionItems(afterShards)) },
+    createdShards,
+  };
+  validateStudioWorkflowSaveWitnessBundle(disk);
+  const transaction: StudioWorkflowSaveTransaction = { disk: deepFreeze(disk), publication: deepFreeze({ before, after: { manifest: afterManifest, shards: afterShards }, createdShards, raw: JSON.stringify(disk) }), bundleSha256: "" };
+  if (!matchesImage(transaction, "before", book, false)) throw new Error("Workflow source changed during durability preflight");
+  return transaction;
 }
 
 /** Caller holds the admitted project sentinel and all planned file locks. */
-export function publishStudioWorkflowSaveBundle(bundle: StudioWorkflowSaveBundle, assertBefore: () => void, assertOwner: () => void): void {
+export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveTransaction, assertBefore: () => void, assertOwner: () => void): void {
+  const book = ledger();
+  const disk = transaction.disk;
+  let afterFiles: readonly AfterFile[];
+  let afterManifestRaw: string;
+  let manifestUnchanged: boolean;
+  let bundleRaw: string;
+  if (disk.protocol === 1) {
+    afterFiles = [disk.after.manifest, ...disk.after.shards];
+    afterManifestRaw = disk.after.manifest.raw;
+    manifestUnchanged = disk.before.manifest.raw === disk.after.manifest.raw;
+    bundleRaw = JSON.stringify(disk);
+  } else {
+    const publication = transaction.publication;
+    if (!publication) throw new Error("Missing workflow publication plan");
+    afterFiles = [publication.after.manifest, ...publication.after.shards];
+    afterManifestRaw = publication.after.manifest.raw;
+    manifestUnchanged = publication.after.manifest.sha256 === disk.before.manifest.sha256 && publication.after.manifest.byteLength === disk.before.manifest.byteLength;
+    bundleRaw = publication.raw;
+  }
   const expectedIdentities = new Map<string, string>();
-  for (const file of [bundle.after.manifest, ...bundle.after.shards]) {
+  for (const file of afterFiles) {
     if (file.identity !== null) expectedIdentities.set(file.name, file.identity);
   }
-  publicationIdentities.set(bundle, expectedIdentities);
-  validateBundle(bundle); assertOwner(); assertBefore();
-  assertStudioWorkflowJournalSettled(bundle.projectRoot, bundle.projectId);
-  const bundleDirectory = path.join(bundle.projectRoot, BUNDLES);
-  const existingDirectory = probeStudioWorkflowReadPath(bundleDirectory);
+  publicationIdentities.set(transaction, expectedIdentities);
+  if (disk.protocol === 1) validateBundle(disk); else validateStudioWorkflowSaveWitnessBundle(disk);
+  assertOwner(); assertBefore();
+  assertSettled(disk.projectRoot, disk.projectId, book);
+  const bundleDirectory = path.join(disk.projectRoot, BUNDLES);
+  const existingDirectory = probeStudioWorkflowReadPath(bundleDirectory, book.listings);
   if (existingDirectory && !existingDirectory.isDirectory()) throw new Error("Invalid workflow bundle directory");
-  fs.mkdirSync(bundleDirectory, { recursive: true });
-  const bundlePath = path.join(bundleDirectory, `${bundle.transactionId}.json`);
-  create(bundlePath, JSON.stringify(bundle)); syncParents(bundlePath, bundle.projectRoot);
-  writeJournal(bundle, "prepared");
-  for (const file of bundle.after.shards) {
+  ensureDirectory(bundleDirectory, disk.projectRoot, book);
+  const bundlePath = path.join(bundleDirectory, `${disk.transactionId}.json`);
+  create(bundlePath, bundleRaw, book); transaction.bundleSha256 = hash(bundleRaw);
+  syncParents(bundlePath, disk.projectRoot, book);
+  writeJournal(transaction, "prepared", book);
+  for (const file of afterFiles.slice(1)) {
     assertOwner();
-    const target = path.join(bundle.projectRoot, bundle.shardDirectory, file.name);
+    const target = path.join(disk.projectRoot, disk.shardDirectory, file.name);
     if (file.identity === null) {
-      if (probeStudioWorkflowReadPath(target)) throw new Error("New immutable workflow shard appeared after preflight");
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      if (!probeStudioWorkflowReadPath(path.dirname(target))?.isDirectory()) throw new Error("Invalid workflow shard directory");
-      expectedIdentities.set(file.name, create(target, file.raw));
+      if (file.raw === null) throw new Error("Missing planned workflow shard content");
+      if (probeStudioWorkflowReadPath(target, book.listings)) throw new Error("New immutable workflow shard appeared after preflight");
+      ensureDirectory(path.dirname(target), disk.projectRoot, book);
+      if (!probeStudioWorkflowReadPath(path.dirname(target), book.listings)?.isDirectory()) throw new Error("Invalid workflow shard directory");
+      expectedIdentities.set(file.name, create(target, file.raw, book));
     } else {
-      const existing = readFile(target);
-      if (existing?.raw !== file.raw || existing.identity !== file.identity) throw new Error("Reused workflow shard changed");
-      syncPath(target, false);
+      const existing = readFile(target, book, disk.protocol === 2);
+      const sameBytes = existing && (disk.protocol === 2 ? existing.sha256 === file.sha256 && existing.byteLength === file.byteLength : existing.raw === file.raw);
+      if (!sameBytes || existing?.identity !== file.identity) throw new Error("Reused workflow shard changed");
+      syncPath(target, false, book);
     }
-    syncParents(target, bundle.projectRoot);
+    syncParents(target, disk.projectRoot, book);
   }
-  writeJournal(bundle, "commit-ready");
-  const manifestPath = path.join(bundle.projectRoot, bundle.shardDirectory, "manifest.json");
+  writeJournal(transaction, "commit-ready", book);
+  const shardDirectory = path.join(disk.projectRoot, disk.shardDirectory);
+  const manifestPath = path.join(shardDirectory, "manifest.json");
   let temporary: string | null = null;
-  if (bundle.before.manifest.raw !== bundle.after.manifest.raw) {
-    temporary = path.join(bundle.projectRoot, bundle.shardDirectory, `.manifest-${crypto.randomUUID()}.tmp`);
-    expectedIdentities.set("manifest.json", create(temporary, bundle.after.manifest.raw));
+  if (!manifestUnchanged) {
+    temporary = path.join(shardDirectory, `.manifest-${crypto.randomUUID()}.tmp`);
+    expectedIdentities.set("manifest.json", create(temporary, afterManifestRaw, book));
   }
   assertOwner(); assertBefore();
-  if (!matchesStudioWorkflowSaveImage(bundle, "before")) throw new Error("Workflow full before-image CAS conflict");
-  if (temporary) fs.renameSync(temporary, manifestPath);
-  else syncPath(manifestPath, false);
-  syncParents(manifestPath, bundle.projectRoot);
-  if (!matchesStudioWorkflowSaveImage(bundle, "after")) throw new Error("Workflow complete after-image verification failed");
-  writeJournal(bundle, "committed");
+  if (!matchesImage(transaction, "before", book, false)) throw new Error("Workflow full before-image CAS conflict");
+  if (temporary) { fs.renameSync(temporary, manifestPath); directoryChanged(shardDirectory, book); }
+  else syncPath(manifestPath, false, book);
+  syncParents(manifestPath, disk.projectRoot, book);
+  if (!matchesImage(transaction, "after", book, false)) throw new Error("Workflow complete after-image verification failed");
+  writeJournal(transaction, "committed", book);
 }

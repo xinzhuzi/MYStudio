@@ -62,9 +62,14 @@ it("synchronizes an actual main save and retains a terminal journal with its com
   expect(receipt).toMatchObject({ status: "published", durable: false });
   expect(synchronize).toHaveBeenCalled();
   const journal = JSON.parse(fs.readFileSync(path.join(root, ".studio-workflow-save-journal.json"), "utf8"));
-  expect(journal).toMatchObject({ protocol: 1, projectId, phase: "committed" });
+  expect(journal).toMatchObject({ protocol: 2, projectId, phase: "committed" });
   const bundle = fs.readFileSync(path.join(root, journal.bundleFile));
   expect(crypto.createHash("sha256").update(bundle).digest("hex")).toBe(journal.bundleSha256);
+  // 包只留前后镜像的证据与本次新建的片路径,不带全文
+  const witness = JSON.parse(bundle.toString("utf8"));
+  expect(witness).toMatchObject({ protocol: 2, projectId, requestId: "save-a", transactionId: journal.transactionId });
+  expect(witness.createdShards.length).toBeGreaterThan(0);
+  expect(witness).not.toHaveProperty("before.shards");
 }, DURABILITY_TEST_TIMEOUT_MS);
 
 const journalName = ".studio-workflow-save-journal.json";
@@ -167,8 +172,10 @@ function durabilityFixture() {
 }
 
 type Fixture = ReturnType<typeof durabilityFixture>;
-type BundleFile = { name: string; raw: string; sha256: string; byteLength: number; identity: string | null };
-type Bundle = { protocol: number; projectId: string; before: { manifest: BundleFile; shards: BundleFile[] }; after: { manifest: BundleFile; shards: BundleFile[] } };
+type Witness = { sha256: string; byteLength: number; identity: string | null };
+/** 磁盘协议 2 的保存包:前后镜像各留清单文件的证据与登记片的顺序投影,另列本次新建的片路径。 */
+type Bundle = { protocol: number; projectId: string; transactionId: string; createdShards: string[];
+  before: { manifest: Witness; projectionSha256: string }; after: { manifest: Witness; projectionSha256: string } };
 function journalAt(f: Fixture): { protocol: number; projectId: string; phase: string; bundleFile: string; bundleSha256: string } {
   return JSON.parse(fs.readFileSync(path.join(f.root, journalName), "utf8"));
 }
@@ -177,6 +184,20 @@ function bundleAt(f: Fixture): Bundle {
   const raw = fs.readFileSync(path.join(f.root, journal.bundleFile));
   expect(crypto.createHash("sha256").update(raw).digest("hex")).toBe(journal.bundleSha256);
   return JSON.parse(raw.toString("utf8"));
+}
+/** 按包自己的编码独立重算一个镜像的证据:清单文件的身份,加上登记片逐项 [路径, 字节数, sha256, 身份] 的顺序投影。 */
+function imageWitness(f: Fixture, created: readonly string[] = []): { manifest: Witness; projectionSha256: string } {
+  const manifestRaw = fs.readFileSync(f.manifestPath);
+  const manifestStat = fs.statSync(f.manifestPath);
+  const digest = crypto.createHash("sha256").update("mystudio.workflow.save-image.v2\n");
+  for (const name of JSON.parse(manifestRaw.toString("utf8")).shards as string[]) {
+    const target = path.join(f.shardRoot, name);
+    const stat = fs.statSync(target);
+    digest.update(`${JSON.stringify([name, stat.size, crypto.createHash("sha256").update(fs.readFileSync(target)).digest("hex"),
+      created.includes(name) ? null : `${stat.dev}:${stat.ino}`])}\n`);
+  }
+  return { manifest: { sha256: crypto.createHash("sha256").update(manifestRaw).digest("hex"), byteLength: manifestStat.size, identity: `${manifestStat.dev}:${manifestStat.ino}` },
+    projectionSha256: digest.digest("hex") };
 }
 function diskImage(root: string): Record<string, string> {
   const image: Record<string, string> = {};
@@ -209,7 +230,7 @@ function restart(f: Fixture) {
 }
 
 it("syncs bundle and manifest files before rename, then their parent directories before terminal publication", async () => {
-  const f = durabilityFixture(); const input = await f.request();
+  const f = durabilityFixture(); const input = await f.request(); const before = imageWitness(f);
   const events: { type: string; target: string; directory?: boolean; phase?: string }[] = [];
   const descriptors = new Map<number, string>();
   const open = fs.openSync, close = fs.closeSync, sync = fs.fsyncSync, rename = fs.renameSync;
@@ -236,7 +257,7 @@ it("syncs bundle and manifest files before rename, then their parent directories
     previousJournal = renamed;
   }
   const bundle = bundleAt(f);
-  const newShards = bundle.after.shards.filter(file => !bundle.before.shards.some(old => old.name === file.name));
+  const newShards = bundle.createdShards.map((name) => ({ name }));
   expect(newShards).not.toHaveLength(0);
   const commitReady = events.findIndex(e => e.phase === "commit-ready");
   for (const file of newShards) {
@@ -245,15 +266,13 @@ it("syncs bundle and manifest files before rename, then their parent directories
     expect(synced).toBeGreaterThan(prepared); expect(synced).toBeLessThan(commitReady);
     expect(events.slice(synced + 1, commitReady).some(e => e.type === "sync" && e.directory && e.target === path.dirname(target))).toBe(true);
   }
-  for (const image of [bundle.before, bundle.after]) {
-    expect(image.shards.map(file => file.name)).toEqual(JSON.parse(image.manifest.raw).shards);
-    for (const file of [image.manifest, ...image.shards]) {
-      expect(file.sha256).toBe(crypto.createHash("sha256").update(file.raw).digest("hex"));
-      expect(file.byteLength).toBe(Buffer.byteLength(file.raw));
-    }
-  }
-  expect(bundle).toMatchObject({ protocol: 1, projectId: f.projectId });
-  expect(bundle.after.manifest.raw).toBe(fs.readFileSync(f.manifestPath, "utf8"));
+  // 包里的证据与按它自己的编码从盘面独立重算的一致:前镜像取保存前的盘面,后镜像取现在的盘面,新建片的身份不进投影
+  const publishedNames = (JSON.parse(fs.readFileSync(f.manifestPath, "utf8")) as { shards: string[] }).shards;
+  expect(publishedNames.filter((name) => bundle.createdShards.includes(name))).toEqual(bundle.createdShards);
+  expect(bundle.before).toEqual(before);
+  const after = imageWitness(f, bundle.createdShards);
+  expect(bundle.after).toEqual({ manifest: { sha256: after.manifest.sha256, byteLength: after.manifest.byteLength, identity: null }, projectionSha256: after.projectionSha256 });
+  expect(bundle).toMatchObject({ protocol: 2, projectId: f.projectId });
 }, DURABILITY_TEST_TIMEOUT_MS);
 
 it.each(["prepared", "commit-ready", "manifest"])("recovers actual %s interruption in a fresh Node process and rejects old save/query tokens", (stage) => {
@@ -266,7 +285,7 @@ it.each(["prepared", "commit-ready", "manifest"])("recovers actual %s interrupti
   expect(journalAt(f).phase).toBe(stage === "manifest" ? "committed" : "aborted");
   expect(recovered.token).toMatch(/^[A-Za-z0-9_-]{43}$/); expect(recovered.token).not.toBe(old.sourceToken);
   expect(recovered.oldSaveError).toMatch(/capability|expired/); expect(recovered.oldQueryError).toMatch(/capability|expired/);
-  expect(bundleAt(f)).toHaveProperty("before.shards");
+  expect(bundleAt(f)).toHaveProperty("before.projectionSha256");
 }, DURABILITY_TEST_TIMEOUT_MS);
 
 it.each(["corrupt", "missing"])("refuses a %s bundle left by actual interrupted save without changing the pending journal", (mode) => {
@@ -282,22 +301,22 @@ it.each(["corrupt", "missing"])("refuses a %s bundle left by actual interrupted 
 
 it("refuses a mixed image after actual manifest publication and preserves the evidence without rollback", () => {
   const f = durabilityFixture(); interrupt(f, "manifest");
-  const bundle = bundleAt(f); const after = bundle.after.shards.find(file => !bundle.before.shards.some(old => old.name === file.name));
-  expect(after).toBeDefined();
-  fs.appendFileSync(path.join(f.shardRoot, after!.name), " ");
+  const bundle = bundleAt(f); expect(bundle.createdShards).not.toHaveLength(0); const after = { name: bundle.createdShards[0] };
+  const published = fs.readFileSync(path.join(f.shardRoot, after.name), "utf8");
+  fs.appendFileSync(path.join(f.shardRoot, after.name), " ");
   const manifest = fs.readFileSync(f.manifestPath), journal = fs.readFileSync(path.join(f.root, journalName));
   const beforeRecovery = diskImage(f.root);
   const recovered = restart(f); expect(recovered.ok).toBe(false);
   expect(fs.readFileSync(f.manifestPath)).toEqual(manifest); expect(fs.readFileSync(path.join(f.root, journalName))).toEqual(journal);
-  expect(fs.readFileSync(path.join(f.shardRoot, after!.name), "utf8")).toBe(`${after!.raw} `);
+  expect(fs.readFileSync(path.join(f.shardRoot, after.name), "utf8")).toBe(`${published} `);
   expect(diskImage(f.root)).toEqual(beforeRecovery);
 }, DURABILITY_TEST_TIMEOUT_MS);
 
 it("chooses committed when an actual no-op interruption has identical complete before and after images", async () => {
   const f = durabilityFixture(); expect((await f.service.save(await f.request("before"), f.owner)).status).toBe("published");
   interrupt(f, "commit-ready:noop"); const bundle = bundleAt(f);
-  expect(bundle.before.manifest.raw).toBe(bundle.after.manifest.raw);
-  expect(bundle.before.shards.map(file => [file.name, file.raw])).toEqual(bundle.after.shards.map(file => [file.name, file.raw]));
+  expect(bundle.after).toEqual(bundle.before);
+  expect(bundle.createdShards).toEqual([]);
   expect(restart(f).ok).toBe(true); expect(journalAt(f).phase).toBe("committed");
 }, DURABILITY_TEST_TIMEOUT_MS);
 
@@ -452,16 +471,18 @@ it.each(["commit-ready", "committed"])("rejects a %s journal bundle with a lone-
   expect(await f.service.save(await f.request(), f.owner)).toMatchObject({ status: "published", durable: false });
   const journal = journalAt(f);
   expect(journal.phase, "Prerequisite: actual ordinary save must create its committed journal").toBe("committed");
-  const bundle = bundleAt(f) as Bundle & { canonical: { relativePath: string; raw: string; identity: string } };
+  const bundle = bundleAt(f) as Bundle & { canonical: { relativePath: string; evidence: Witness } };
   const canonicalStat = fs.statSync(canonicalPath);
-  expect(bundle.canonical).toEqual({ relativePath: sampled.canonical!.relativePath, raw: canonicalRaw, identity: `${canonicalStat.dev}:${canonicalStat.ino}` });
-  bundle.canonical.raw = "\ud800";
+  expect(bundle.canonical).toEqual({ relativePath: sampled.canonical!.relativePath,
+    evidence: { sha256: crypto.createHash("sha256").update(canonicalRaw).digest("hex"), byteLength: Buffer.byteLength(canonicalRaw), identity: `${canonicalStat.dev}:${canonicalStat.ino}` } });
+  // 协议 2 的包里规范文本位置只留证据、不带正文:这里把证据的摘要换成一个孤立代理
+  bundle.canonical.evidence.sha256 = "\ud800";
   const raw = JSON.stringify(bundle);
   fs.writeFileSync(path.join(f.root, journal.bundleFile), raw);
   journal.phase = phase;
   journal.bundleSha256 = crypto.createHash("sha256").update(Buffer.from(raw, "utf8")).digest("hex");
   fs.writeFileSync(path.join(f.root, journalName), JSON.stringify(journal));
-  expect(bundleAt(f)).toMatchObject({ canonical: { raw: "\ud800" } });
+  expect(bundleAt(f)).toMatchObject({ canonical: { evidence: { sha256: "\ud800" } } });
   const before = diskImage(f.root);
   const recovered = restart(f);
   expect(recovered.ok).toBe(false);

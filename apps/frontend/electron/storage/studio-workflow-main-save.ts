@@ -23,7 +23,7 @@ import {
 } from "./studio-workflow-read-window";
 import type { createStudioWorkflowProjectGate, StudioWorkflowSessionOwner } from "./studio-workflow-project-gate";
 
-import { matchesStudioWorkflowSaveImage, prepareStudioWorkflowSaveBundle, publishStudioWorkflowSaveBundle, type StudioWorkflowSaveBundle } from "./studio-workflow-save-journal";
+import { matchesStudioWorkflowSaveImage, prepareStudioWorkflowSaveBundle, publishStudioWorkflowSaveBundle, type StudioWorkflowSaveTransaction } from "./studio-workflow-save-journal";
 import { sameStudioWorkflowSnapshotDigest } from "./studio-workflow-store-snapshot";
 
 type Capture = StudioWorkflowWindowCapture;
@@ -224,7 +224,7 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
           try { assertGenerationCatalogCurrent(source.catalog!); }
           catch (error) { source.closed = true; return result(submission, "conflict", String(error)); }
         }
-        let expected: StudioWorkflowSaveBundle | null = null;
+        let expected: StudioWorkflowSaveTransaction | null = null;
         const classify = (error: unknown): Receipt => {
           try {
             const observed = capture(source);
