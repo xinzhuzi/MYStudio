@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-HOME = Path('E:/IP/manying-studio/resources/backend/comfyui/workflows')
+HOME = Path('D:/MYStudio/resources/backend/comfyui/workflows')
 EXPECTED = {
     'qi21-道劫-t2i.json': 'b0565d44a7e8d8064712fe47edf4e5df49ff5b57f3981c497faf1962cdf5a442',
     'qi21-道劫-i2i.json': '6ea7c7d23bedddbbb356b64072dd2a6d373ee8ee1a5a01dedfead566d2d87c1b',

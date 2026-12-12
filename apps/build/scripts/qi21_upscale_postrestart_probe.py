@@ -9,7 +9,7 @@ from qi21_upscale_windows_acceptance import run_case
 
 
 async def main():
-    root = Path('E:/IP/manying-studio/resources/backend/comfyui/workflows')
+    root = Path('D:/MYStudio/resources/backend/comfyui/workflows')
     path = next(root.rglob('qwen21-道劫-t2i-api.json'))
     graph = json.loads(path.read_text(encoding='utf-8'))['graph']
     graph['6:4010']['inputs']['base'] = '道具'

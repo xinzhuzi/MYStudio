@@ -311,7 +311,7 @@ def remote_worker(action, data):
     work = root / 'flux3-style-v2-1016'
     targets = {
         'repo': root / 'MYStudio/apps/frontend/assets/studio-manuals/art_skills/daojie_ink_guofeng/json/qi21_bases.json',
-        'app': root / 'manying-studio/resources/studio-manuals/art_skills/daojie_ink_guofeng/json/qi21_bases.json',
+        'app': Path('D:/MYStudio/resources/studio-manuals/art_skills/daojie_ink_guofeng/json/qi21_bases.json'),
         'runtime': home / 'daojie-data/qi21_bases.json',
     }
     if action == 'inspect':

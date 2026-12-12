@@ -36,6 +36,6 @@ test("Windows native foreground process is used", () => {
   assert.equal(hasMYStudioForegroundViolation([value]), false);
 });
 test("Windows MYStudio foreground still blocks", () => {
-  const value = sampleFrontmostApplication("test", { platform: "win32", run: () => ({status: 0, stderr: "", stdout: JSON.stringify({applicationName:"manying-studio",processId:123,bundlePath:"E:/IP/manying-studio/manying-studio.exe"})}) });
+  const value = sampleFrontmostApplication("test", { platform: "win32", run: () => ({status: 0, stderr: "", stdout: JSON.stringify({applicationName:"manying-studio",processId:123,bundlePath:"D:/MYStudio/manying-studio.exe"})}) });
   assert.equal(hasMYStudioForegroundViolation([value]), true);
 });
