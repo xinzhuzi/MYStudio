@@ -460,12 +460,18 @@ export function prepareStudioWorkflowSaveBundle(
   };
   validateStudioWorkflowSaveWitnessBundle(disk);
   const transaction: StudioWorkflowSaveTransaction = { disk: deepFreeze(disk), publication: deepFreeze({ before, after: { manifest: afterManifest, shards: afterShards }, createdShards, raw: JSON.stringify(disk) }), bundleSha256: "" };
-  if (!matchesImage(transaction, "before", book, false)) throw new Error("Workflow source changed during durability preflight");
+  // The before image is not compared with the disk again here. Its manifest and every shard were just read and
+  // compared with the sampled digests, lengths and identities above; the caller samples the whole store again
+  // before it writes anything; and the full before-image comparison before the manifest flip reads it once more.
   return transaction;
 }
 
-/** Caller holds the admitted project sentinel and all planned file locks. */
-export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveTransaction, assertBefore: () => void, assertOwner: () => void): void {
+/**
+ * Caller holds the admitted project sentinel and all planned file locks.
+ * `assertBefore` is called once before anything is written and once just before the manifest flip;
+ * `assertBeforeFlip`, when given, is called instead of the second one.
+ */
+export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveTransaction, assertBefore: () => void, assertOwner: () => void, assertBeforeFlip: () => void = assertBefore): void {
   const book = ledger();
   const disk = transaction.disk;
   let afterFiles: readonly AfterFile[];
@@ -526,7 +532,7 @@ export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveT
     temporary = path.join(shardDirectory, `.manifest-${crypto.randomUUID()}.tmp`);
     expectedIdentities.set("manifest.json", create(temporary, afterManifestRaw, book));
   }
-  assertOwner(); assertBefore();
+  assertOwner(); assertBeforeFlip();
   if (!matchesImage(transaction, "before", book, false)) throw new Error("Workflow full before-image CAS conflict");
   if (temporary) { fs.renameSync(temporary, manifestPath); directoryChanged(shardDirectory, book); }
   else syncPath(manifestPath, false, book);

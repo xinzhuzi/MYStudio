@@ -56,9 +56,10 @@ export type StudioWorkflowFilesystemType = (directory: string) => number;
 /**
  * Directory listings remembered across the path probes of one synchronous section. Its owner creates
  * it for that section alone, passes it to each probe and drops it; nothing here outlives it. Every
- * probe still lstats every ancestor and resolves it. Only the parent listing is reused, and only on the
- * measured filesystem, for a parent that has been quiet, and only while it answers with the identity it
- * had when its listing was remembered. A probe given none lists its parents afresh every time.
+ * probe still lstats every ancestor, and resolves the whole path once, at its end. Only the parent
+ * listing is reused, and only on the measured filesystem, for a parent that has been quiet, and only
+ * while it answers with the identity it had when its listing was remembered. A probe given none
+ * lists its parents afresh every time.
  */
 export interface StudioWorkflowDirectoryListings {
   /** Reads a directory's filesystem type code. Production reads the real one; tests substitute others. */
@@ -102,13 +103,29 @@ function directoryKey(stat: fs.Stats): string {
   return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
 }
 
+/**
+ * Which directories a section has found to be on the measured filesystem, each under the identity it
+ * answered with. A directory cannot move to another filesystem while it is the same directory, so a
+ * section asks once; the answer lives no longer than the section. Another type, and a type that cannot
+ * be had, are not remembered: those are asked again every time, and every such answer lists afresh.
+ */
+const measuredFilesystems = new WeakMap<StudioWorkflowDirectoryListings, Map<string, number>>();
+
 /** Whether a directory is on the measured filesystem. Another code, none at all or a read that fails is not. */
-function onMeasuredFilesystem(listings: StudioWorkflowDirectoryListings, directory: string): boolean {
+function onMeasuredFilesystem(listings: StudioWorkflowDirectoryListings, directory: string, stated: fs.Stats): boolean {
+  const key = identity(stated);
+  if (measuredFilesystems.get(listings)?.has(key)) return true;
+  let type: number;
   try {
-    return listings.filesystemType(directory) === MEASURED_FILESYSTEM_TYPE;
+    type = listings.filesystemType(directory);
   } catch {
     return false;
   }
+  if (type !== MEASURED_FILESYSTEM_TYPE) return false;
+  let measured = measuredFilesystems.get(listings);
+  if (!measured) { measured = new Map(); measuredFilesystems.set(listings, measured); }
+  measured.set(key, type);
+  return true;
 }
 
 /** `segment` must be an entry of `current` under exactly that spelling. */
@@ -120,7 +137,7 @@ function listed(current: string, segment: string, listings?: StudioWorkflowDirec
   const now = Date.now();
   // Every way of not being certain lands on the unchanged check: another filesystem, a type code that
   // cannot be had or read, a directory changed too recently, an identity that moved.
-  if (!onMeasuredFilesystem(listings, current) || now - parent.mtimeMs < DIRECTORY_QUIET_MS ||
+  if (!onMeasuredFilesystem(listings, current, parent) || now - parent.mtimeMs < DIRECTORY_QUIET_MS ||
       now - parent.ctimeMs < DIRECTORY_QUIET_MS) {
     return fs.readdirSync(current).includes(segment);
   }
@@ -140,6 +157,13 @@ function probe(filePath: string, listings?: StudioWorkflowDirectoryListings): fs
   }
   const root = path.parse(filePath).root;
   const segments = filePath.slice(root.length).split(path.sep).filter(Boolean);
+  // Resolving a path resolves every segment of it, and a path with an alias anywhere — a symbolic link, or
+  // another spelling of a name on disk — does not resolve to itself. So one resolution of the whole path
+  // judges what resolving it at each level judged, without resolving the ancestors over again per level.
+  // It is taken at the end for a path that exists, and for the part that exists before answering absent.
+  const withoutAlias = (resolved: string): void => {
+    if (fs.realpathSync(resolved) !== resolved) throw new Error("Read requires canonical path segments, without alias");
+  };
   let current = root;
   let last = fs.lstatSync(root);
   for (const [index, segment] of segments.entries()) {
@@ -148,15 +172,17 @@ function probe(filePath: string, listings?: StudioWorkflowDirectoryListings): fs
     try {
       last = fs.lstatSync(next);
     } catch (error) {
-      if (record(error) && error.code === "ENOENT") return null;
+      if (record(error) && error.code === "ENOENT") { withoutAlias(current); return null; }
       throw error;
     }
-    if (!listed(current, segment, listings) || last.isSymbolicLink() || fs.realpathSync(next) !== next) {
+    if (!listed(current, segment, listings) || last.isSymbolicLink()) {
       throw new Error("Read requires canonical path segments, without alias");
     }
-    if (index < segments.length - 1 && !last.isDirectory()) throw new Error("Read path requires regular directory parents");
+    // An alias is reported before a parent that is not a directory, as it was when each level was resolved in turn.
+    if (index < segments.length - 1 && !last.isDirectory()) { withoutAlias(next); throw new Error("Read path requires regular directory parents"); }
     current = next;
   }
+  withoutAlias(current);
   return last;
 }
 

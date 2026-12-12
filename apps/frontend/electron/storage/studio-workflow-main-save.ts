@@ -18,6 +18,8 @@ import type {
 import { normalizeStoredJson } from "./pretty-json";
 import { withFileStorageMutationLocks } from "./storage-mutation-locks";
 import {
+  admitStudioWorkflowReadProject,
+  captureStudioWorkflowReadLayout,
   captureStudioWorkflowWindow,
   type StudioWorkflowWindowCapture,
 } from "./studio-workflow-read-window";
@@ -265,17 +267,34 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
             if (baseline.response.canonical) targets.push(path.join(baseline.project.root, baseline.response.canonical.relativePath));
           }
           return await withFileStorageMutationLocks(targets, () => {
-            const assertBefore = () => {
+            const assertAdmitted = () => {
               if (submission.generation) {
                 assertGenerationCatalogCurrent(source.catalog!);
                 assertGenerationShardBytes(baseline.snapshot!.shardDirectory, plan.files);
               }
               const current = context.gate.admit(source.request.projectId);
-              if (current.root !== baseline.project.root || current.identity !== baseline.project.identity || !sameImage(baseline, capture(source))) {
+              if (current.root !== baseline.project.root || current.identity !== baseline.project.identity) {
                 throw new Error("Workflow source changed before manifest publication");
               }
             };
-            publishStudioWorkflowSaveBundle(expected!, assertBefore, () => assertOwner(source.owner));
+            const assertBefore = () => {
+              assertAdmitted();
+              if (!sameImage(baseline, capture(source))) throw new Error("Workflow source changed before manifest publication");
+            };
+            // Just before the manifest flip the whole store is not sampled a second time. The full before-image
+            // comparison that follows at once, with nothing written in between, reads the manifest and every
+            // registered shard, the canonical chapter file, the project root and the layout at that same moment.
+            // Everything else the sample judged is still judged here: owner, generation catalog and shard bytes,
+            // admission, the registration of the project and the layout signature.
+            const assertBeforeFlip = () => {
+              assertAdmitted();
+              const project = admitStudioWorkflowReadProject(source.request.projectId, context.allLocations);
+              if (project.root !== baseline.project.root || project.identity !== baseline.project.identity ||
+                  captureStudioWorkflowReadLayout(project.root).signature !== baseline.layout.signature) {
+                throw new Error("Workflow source changed before manifest publication");
+              }
+            };
+            publishStudioWorkflowSaveBundle(expected!, assertBefore, () => assertOwner(source.owner), assertBeforeFlip);
             // Owner/navigation and terminal-log failures never roll back an
             // observed publication; pending records still fence future access.
             return classify(new Error("Expected post-image was not verified"));

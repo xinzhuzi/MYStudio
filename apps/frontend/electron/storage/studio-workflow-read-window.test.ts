@@ -563,4 +563,31 @@ describe("remembered directory listings last for one synchronous section of path
     expect(fs.existsSync(path.join(exact, "x.json"))).toBe(true);
     expect(() => probeStudioWorkflowReadPath(path.join(exact, "x.json"), listings)).toThrow(/alias/);
   });
+
+  it("resolves the whole path once per probe, however deep, and resolves what exists before answering absent", () => {
+    const f = section();
+    const resolved: string[] = [];
+    const realpathSync: (target: fs.PathLike) => string = fs.realpathSync;
+    vi.spyOn(fs, "realpathSync").mockImplementation(((...args: Parameters<typeof fs.realpathSync>) => {
+      resolved.push(String(args[0]));
+      return realpathSync(args[0]);
+    }) as unknown as typeof fs.realpathSync);
+    expect(probeStudioWorkflowReadPath(f.keep)?.isFile()).toBe(true);
+    // Resolving the whole path judges every segment at once: none is resolved again per level.
+    expect(resolved).toEqual([f.keep]);
+    resolved.length = 0;
+    expect(probeStudioWorkflowReadPath(path.join(f.dir, "absent.json"))).toBeNull();
+    expect(resolved).toEqual([f.dir]);
+  });
+
+  it("asks a directory for its filesystem type once within a section, however many probes pass through it", () => {
+    const f = section(); pastQuietWindow();
+    const asked: string[] = [];
+    const listings = createStudioWorkflowDirectoryListings((directory) => { asked.push(directory); return MEASURED_TYPE; });
+    // Every level from the root to the file's directory is asked once: the root, and one per directory below it.
+    const levels = f.keep.split(path.sep).filter(Boolean).length;
+    for (let probe = 0; probe < 3; probe += 1) expect(probeStudioWorkflowReadPath(f.keep, listings)?.isFile()).toBe(true);
+    expect(asked).toHaveLength(levels);
+    expect(new Set(asked).size).toBe(levels);
+  });
 });

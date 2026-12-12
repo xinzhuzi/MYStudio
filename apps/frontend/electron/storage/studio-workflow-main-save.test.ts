@@ -348,4 +348,42 @@ describe("whole main SHARDED window publication", { timeout: 120_000 }, () => {
     expect(() => f.service.save(f.request(old, "expired"), f.owner)).toThrow(/expired/);
     expect(f.allLocations).not.toHaveBeenCalled(); expect(reads).not.toHaveBeenCalled(); expect(writes).not.toHaveBeenCalled();
   });
+
+  // Pass-through count of opens by path, for the manifest and for a shard this save neither rewrites nor plans.
+  function countOpens(f: ReturnType<typeof fixture>, input: StudioWorkflowWindowSaveRequest) {
+    const store = path.join(f.root, "store/studio-workflow");
+    const manifestPath = path.join(store, "manifest.json");
+    const planned = new Set(planStudioWorkflowShards(input.value, { emitChapterIndex: true }).files.map((file) => file.name));
+    const retained = f.plan.manifest.shards.find((name) => name.startsWith("chapters/chapter-1/") && !planned.has(name))!;
+    const retainedPath = path.join(store, retained);
+    const opened = new Map<string, number>([[manifestPath, 0], [retainedPath, 0]]);
+    const openSync = fs.openSync;
+    vi.spyOn(fs, "openSync").mockImplementation(((...args: Parameters<typeof fs.openSync>) => {
+      const target = String(args[0]);
+      if (opened.has(target)) opened.set(target, opened.get(target)! + 1);
+      return openSync(...args);
+    }) as unknown as typeof fs.openSync);
+    return { manifest: () => opened.get(manifestPath)!, shard: () => opened.get(retainedPath)! };
+  }
+
+  it("samples the whole registered store three times in one published save: at entry, before the first write and for the receipt", async () => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, "sample-count");
+    const opens = countOpens(f, input);
+    expect((await f.service.save(input, f.owner)).status).toBe("published");
+    // A whole-store sample reads the manifest six times (first read, reread and closing read, then the same three
+    // to recompare). Three samples: 18. The journal's own checks read it seven times (preflight 1, before the
+    // flip 2, after the flip 2, receipt 2): the preflight does not compare the before image again at its end.
+    expect(opens.manifest()).toBe(25);
+  });
+
+  it("opens a retained registered shard 18 times in one published save, none of them a repeat at one instant", async () => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, "shard-read-count");
+    const opens = countOpens(f, input);
+    expect((await f.service.save(input, f.owner)).status).toBe("published");
+    // Three whole-store samples read every shard four times each (twice to sample, twice to recompare): 12.
+    // The journal's preflight reads it once, the write loop reads it once and opens it once more to fsync, and the
+    // before-image, after-image and receipt comparisons read it once each: 6. No second sample right before the
+    // manifest flip: the full before-image comparison follows at once, with nothing written in between.
+    expect(opens.shard()).toBe(18);
+  });
 });
