@@ -487,9 +487,11 @@ export function StudioView() {
       {/* 09-10 终裁:唯一悬浮球上提至 Layout 应用层(全视图在场),
           本视图不再单独挂球 */}
       <ScrollArea className="h-full min-h-0 flex-1 scrollbar-hidden">
-          {/* 画布阶段(分镜制作/分镜画布)去内边距贴边全屏;内容阶段保留 p-5 */}
+          {/* 画布阶段(分镜制作/分镜画布)去内边距贴边全屏;内容阶段保留 p-5;
+              app-shell-atmosphere-surface:深色下保持透明,让工作区氛围底透上来
+              (1207 把 .dark .bg-background 透明规则收窄到这个标记类,包层漏迁成了不透明 sheet) */}
           <div
-            className={`flex h-full min-h-0 flex-col bg-background ${
+            className={`flex h-full min-h-0 flex-col bg-background app-shell-atmosphere-surface ${
               viewModel.activeWorkflowTab === "storyboard" || viewModel.activeWorkflowTab === "imageWorkflow" ? "p-0" : "p-5"
             }`}
           >
