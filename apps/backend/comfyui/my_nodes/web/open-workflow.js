@@ -36,6 +36,62 @@ function mainlineTabMatcher(libraryPath) {
 }
 
 /**
+ * 1213 默认视口修法(第五期 P1「默认打开时节点被 ComfyUI 界面压住」真机没收口的
+ * 那一项,取证见第五期 research/real-machine-acceptance-1211.md §4.1):ComfyUI
+ * 前端每次装载,开头给当前页签的视口拍快照(ChangeTracker.deactivate → store),
+ * 收尾写回(resetAndRestoreTracker → reset → restore)——页签自己记的位置优先于
+ * 图里的 extra.ds。进画布那一刻页签里记的是空白画布的 100%/原点,模板自带的视口
+ * (分镜工作流.json 的 extra.ds)中段写上去、收尾被盖掉,画布按 100% 打开。
+ * 做法:本文档头一回装载阶段图之前,先把画布摆到图自带的视口,快照拍到的就是
+ * 模板视口。
+ * 只管头一回:之后用户摆过的视口照旧保留(装载本身就会保留;之后的装载每 5 秒
+ * 就来一次,若按「画布是否空白」判,用户重置的视图会被摆回去)。头一回走了不装载
+ * 的短路(主线签有未保存修改 / 同章不重开)同样算用过;头一回在装载之前抛了错
+ * 不算用过(宿主吞掉异常后 5 秒重发,那一次照摆)。「用过」记在 window.__myStageViewOpened
+ * (一个文档一个;重载画布页即重来)。旧前端没有页签服务的那条兜底不在此列。
+ */
+
+/** 阶段图 = 含漫影环节节点的图(与 cleanupLegacyUnsavedTabs 的 isOurStage 同款双型)。 */
+function isStageGraph(graph) {
+  return Array.isArray(graph?.nodes)
+    && graph.nodes.some((n) => n && (n.type === "MyStage" || n.type === "ManyingStage"));
+}
+
+/** 本次打开要不要摆视口:是阶段图,且本文档还没为它装载过。调用处紧挨装载之前。 */
+function stageViewSeedPending(graph) {
+  return isStageGraph(graph) && window.__myStageViewOpened !== true;
+}
+
+/** 装载阶段图之前调:记下「本文档已装载过」,并把画布摆到图自带的视口。图自带的视口
+ *  用不了(缺、缩放不在 0.1–10 之间〔上游装载时的钳制范围〕、平移不是两个有限数)就
+ *  只记不摆,交给上游装载自己处理。 */
+function seedStageView(app2, graph) {
+  window.__myStageViewOpened = true;
+  try {
+    const view = graph?.extra?.ds;
+    const ds = app2?.canvas?.ds;
+    const offset = ds?.offset;
+    if (!Array.isArray(offset) || !view || !Number.isFinite(view.scale) || !(view.scale >= 0.1 && view.scale <= 10)
+      || !Array.isArray(view.offset) || !Number.isFinite(view.offset[0]) || !Number.isFinite(view.offset[1])) return false;
+    ds.scale = view.scale;
+    offset[0] = view.offset[0];
+    offset[1] = view.offset[1];
+    if (typeof app2.canvas.setDirty === "function") app2.canvas.setDirty(true, true);
+    return true;
+  } catch (error) { return false; /* 摆不了就按原样走 */ }
+}
+
+/** 字符串名装载(第 4 参是名字、不是条目)前摆视口:这条路上装载开头拍快照的是当时的
+ *  活跃签,活跃签不是我们的签就不摆——否则那张页签记下的位置变成模板视口,用户切回去
+ *  视图就错了。 */
+function seedStageViewOnOwnTab(app2, graph, svc, matcher) {
+  window.__myStageViewOpened = true;
+  const active = svc.activeWorkflow;
+  if (active && !matcher(active)) return false;
+  return seedStageView(app2, graph);
+}
+
+/**
  * 打开漫影工作流(单实例,v3=实例分支)。
  * 09-12 实弹定谳:字符串名分支的 id 配对(activeState.id vs 画布 serialize id)
  * 在「库条目会被重派 id、画布 id 不随 configure 走」的现实下结构性不可满足
@@ -56,6 +112,8 @@ async function openWorkflowSingleInstanceInner({ name, graph }) {
     await app2.loadGraphData(cloneGraph(graph), true, true, name);
     return { ok: true, mode: "named-temp" };
   }
+  // 1213 本文档还没为阶段图装载过:下面各装载点紧挨 loadGraphData 之前把画布摆到模板视口
+  const seedView = stageViewSeedPending(graph);
   // Q3a 顺带清场:自动打开的历史 Unsaved 产物(可从应用数据再生)静默关
   await cleanupLegacyUnsavedTabs();
   // 索引每页一次(重复 loadWorkflows 会重载条目重派 id,实例引用也会换——
@@ -87,6 +145,7 @@ async function openWorkflowSingleInstanceInner({ name, graph }) {
   // 只确保激活,不重载(主线条目与同名临时签都算"我们的主线")
   if (active && (active.path === libraryPath || matcher(active)) && active.isModified) {
     try { await svc.openWorkflow(active); } catch (error) { /* 已活跃:幂等 */ }
+    if (seedView) window.__myStageViewOpened = true; // 1213 不装载也算用过:之后用户摆的视口不再动
     return { ok: true, mode: "kept-modified" };
   }
   // 短路判定收进纯函数 resolveOpenWorkflowDecision(四审E组 L3,design §1.2 案A):
@@ -117,14 +176,19 @@ async function openWorkflowSingleInstanceInner({ name, graph }) {
     samePath: !!(active && active.path === libraryPath),
     contentAnchorMatch,
   });
-  if (decision === "named-active") return { ok: true, mode: "named-active" };
+  if (decision === "named-active") {
+    if (seedView) window.__myStageViewOpened = true; // 1213 同上:不装载也算用过
+    return { ok: true, mode: "named-active" };
+  }
   if (decision === "refresh-active-content") {
     // 1015 甲案:同路径残余窗(签停旧章)——同款 loadGraphData 装当前签,不开新签
     // 零叠号;注入图自带新章戳,盖戳无需引擎侧补动作,mode 串即收据见证。
+    if (seedView) seedStageViewOnOwnTab(app2, graph, svc, matcher);
     await app2.loadGraphData(cloneGraph(graph), true, true, name);
     return { ok: true, mode: "named-active-content-refreshed" };
   }
   if (decision === "refresh-active") {
+    if (seedView) seedStageViewOnOwnTab(app2, graph, svc, matcher);
     await app2.loadGraphData(cloneGraph(graph), true, true, name);
     return { ok: true, mode: "named-active-refreshed" };
   }
@@ -153,12 +217,14 @@ async function openWorkflowSingleInstanceInner({ name, graph }) {
         graph,
       });
       await svc.openWorkflow(entry); // 未开→注册+激活;已开→激活;活跃→早退(路径注册=单实例)
+      if (seedView) seedStageView(app2, binding.content); // 1213 紧挨装载之前摆(条目没开着时 openWorkflow 先装载了一次,上一张页签的快照在那次装载开头已经拍完)
       await app2.loadGraphData(cloneGraph(binding.content), true, true, entry); // 实例分支:零临时签
       try { entry.changeTracker?.updateModified(); } catch (error) { /* 装载后重评:消程序化装载的假「未保存」点 */ }
       await cleanupLegacyUnsavedTabs(); // 主线接管活跃位后,再清一轮旧 Unsaved
       return { ok: true, mode: binding.mode };
     }
   }
+  if (seedView) seedStageViewOnOwnTab(app2, graph, svc, matcher);
   await app2.loadGraphData(cloneGraph(graph), true, true, name);
   return { ok: true, mode: "named-temp" };
 }
