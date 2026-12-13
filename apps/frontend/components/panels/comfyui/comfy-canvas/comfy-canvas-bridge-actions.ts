@@ -120,8 +120,9 @@ export async function openRemotionStudioIntoCanvas(node: WebviewElement | null):
 
 /**
  * 1203 预看成片「再开耗时」:动作消费快轮询本体(从 ComfyCanvasStudio 的 5 秒 tick 末腿拆出)。
- * 此前动作消费排在 5 秒 tick 末腿,点击入队后要等下一拍才派发(0–5s);拆出后 intervalMs 一拍
- * (画布传 500)。5 秒 tick 其余职责(侧栏快照推送/保鲜/回写消费)与间隔原样不动。
+ * 此前动作消费排在 5 秒 tick 末腿,点击入队后要等下一拍才派发(0–5s);拆出后 intervalMs 一拍(画布传 100;
+ * 1203 定 500,1214 预看成片首开提速收到 100——入队到被宿主取走 0–500ms → 0–100ms)。5 秒 tick 其余职责
+ * (侧栏快照推送/保鲜/回写消费)与间隔原样不动。
  * 硬约束(1201 定谳:另一个 5 秒 tick 的上传风暴把渲染进程堆耗尽)——新逻辑必须带在途锁、
  * 不得叠加轮次:照 5 秒 tick 的写法 `if (inFlight || stopped) return` + finally 释放,上一拍
  * 没结清就跳过本拍、不排 Promise。

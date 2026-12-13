@@ -492,10 +492,10 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
     };
   }, [client, hasBridge, consumeSidebarActions, stageFlowNodesRef]);
 
-  // 1203 预看成片「再开耗时」:动作消费拆出上面的 5 秒 tick(此前排在其末腿,点击入队后要等下一拍才派发=0–5s),改 500ms 快轮询;在途锁(上一拍没结清就跳拍、不排 Promise)与身份闩语义照 tick 原样,见 startSidebarActionPolling。上方 tick 依赖表保留 consumeSidebarActions(myScope 翻转时照旧重起拍,零行为变化)。
+  // 1203 预看成片「再开耗时」:动作消费拆出上面的 5 秒 tick(此前排在其末腿,点击入队后要等下一拍才派发=0–5s),改快轮询(1203 定 500ms;1214 预看成片首开提速收到 100ms——入队到被宿主取走 0–500ms → 0–100ms,已知代价:空闲时取动作请求每个挂载每秒 2 次 → 10 次);在途锁(上一拍没结清就跳拍、不排 Promise)与身份闩语义照 tick 原样,见 startSidebarActionPolling。上方 tick 依赖表保留 consumeSidebarActions(myScope 翻转时照旧重起拍,零行为变化)。
   useEffect(() => {
     if (!hasBridge) return;
-    return startSidebarActionPolling(consumeSidebarActions, 500);
+    return startSidebarActionPolling(consumeSidebarActions, 100);
   }, [hasBridge, consumeSidebarActions]);
 
   const installing = activeJob?.state === "running" && activeJob.kind === "install";

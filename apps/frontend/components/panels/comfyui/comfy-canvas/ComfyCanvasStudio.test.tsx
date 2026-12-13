@@ -156,7 +156,8 @@ function stubClient(status: Partial<ComfyEngineStatus>): ComfyEngineClient {
 }
 
 /** 截住指定间隔(毫秒)的 window.setInterval:回调攒进返回数组由用例手动打,真定时器不排。
- *  缺省只截 5000(画布 5 秒 tick);1203 起动作消费是 500ms 快轮询,要手动打它的用例传 500。 */
+ *  缺省只截 5000(画布 5 秒 tick);1203 起动作消费是快轮询(1203 定 500ms,1214 预看成片首开提速收到 100ms),
+ *  要手动打它的用例传 100——传旧值 500 截不到,真 100ms 定时器会漏进来。 */
 function captureActionPolls(...intervals: number[]): Array<() => void> {
   const wanted = intervals.length > 0 ? intervals : [5000];
   const polls: Array<() => void> = [];
@@ -797,7 +798,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
   it("制作动作通道:轮询到侧栏提交即分发宿主批量钩子并 ack(09-11 收口)", async () => {
     const calls: string[] = [];
     // 1203 快轮询复核:真 sidecar ack 即删项——夹具照此,ack 后列表回空。此前夹具恒回这 5 项,
-    // 5 秒一拍时无碍;改 500ms 一拍后每拍都会再 ack:5 一次,把 calls 的精确断言冲掉。
+    // 5 秒一拍时无碍;改快轮询(1203 定 500ms,1214 起 100ms)一拍后每拍都会再 ack:5 一次,把 calls 的精确断言冲掉。
     let queued = true;
     (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
       ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
@@ -843,7 +844,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
   });
 
   it("WP-5:生图动作经桥派发并透传补充要求,不弹指令提示", async () => {
-    captureActionPolls(500, 5000);
+    captureActionPolls(100, 5000);
     const note = "保持人物服饰与上一镜一致";
     const onGenerateImages = vi.fn();
     const onGenerateImagesForce = vi.fn();
@@ -867,7 +868,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
   });
 
   it("WP-5:撤指令提示不影响 workbench-open 被拒的错误提示", async () => {
-    captureActionPolls(500, 5000);
+    captureActionPolls(100, 5000);
     const note = "c".repeat(32);
     const bridgeAction = vi.fn(async () => ({ ok: false, message: "素材文件不存在,工作台无法打开" }));
     (window as unknown as { electronAPI?: unknown }).electronAPI = { comfyWorkbench: { bridgeAction } };
@@ -893,9 +894,9 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
   });
 
   it.each(["null", "rejection"])("ack %s 重试不重复派发付费动作", async (failure) => {
-    // 1203 快轮询复核:ack 重试由 500ms 快轮询驱动——连它一并截住手动打(真定时器不排),
-    // 否则真 500ms 一拍会抢在「恰 1 次」断言窗口(500ms)之外,慢机器上必串成 2 次。
-    const polls = captureActionPolls(500, 5000);
+    // 1203 快轮询复核:ack 重试由快轮询驱动——连它一并截住手动打(真定时器不排),
+    // 否则真 100ms 一拍(1203 定 500ms,1214 起 100ms)会抢在「恰 1 次」断言窗口之外,慢机器上必串成 2 次。
+    const polls = captureActionPolls(100, 5000);
     const action = { id: 11, kind: "generate-director-plan", originProjectId: "project-a", originEpisodeId: "episode-1" };
     const ack = vi.fn(async () => {
       if (failure === "rejection") throw new Error("connection lost");
@@ -1275,7 +1276,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
   // useRef,谁派发回执只进谁的环——没派发的那个挂载 5 秒拍推空环,而桥服务对 lastActions 是
   // 整体替换,后一拍把前一拍的回执抹掉。派发不重复由上一例钉(处理函数恰 1 次),本例钉后半。
   it("R-F3:两个画布共用一份回执环——一条动作只派发一次,之后任一挂载的每次快照推送都带这条终态", async () => {
-    const polls = captureActionPolls(500, 5000);
+    const polls = captureActionPolls(100, 5000);
     let queued = true;
     const list = vi.fn(async (cursor: number) => (queued
       ? { cursor: 0, queueId: "shared-result-ring", items: [
@@ -1302,7 +1303,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
       await act(async () => { await new Promise<void>((resolve) => window.setTimeout(resolve, 0)); });
     };
     // captureActionPolls 的回调不分家:打完看谁被调——pushBridgeStoryboards 被调的是 5 秒拍,
-    // getBridgeActions 被调的是 500 毫秒拍,两者都不调的是引擎状态看门狗(与本题无关)。
+    // getBridgeActions 被调的是 100 毫秒拍(快轮询),两者都不调的是引擎状态看门狗(与本题无关)。
     const fastTicks: Array<() => void> = [];
     const slowTicks: Array<() => void> = [];
     for (const poll of polls) {
@@ -1314,7 +1315,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     }
     expect(fastTicks).toHaveLength(2); // 两个挂载各一条快轮询
     expect(slowTicks).toHaveLength(2); // 两个挂载各一条 5 秒拍
-    // 两个挂载的 500 毫秒拍各打过一拍:动作只派发一次、只确认一次
+    // 两个挂载的 100 毫秒拍各打过一拍:动作只派发一次、只确认一次
     expect(onGenerateImages).toHaveBeenCalledTimes(1);
     expect(ack).toHaveBeenCalledTimes(1);
     // 交替打两个挂载的 5 秒拍各三次
@@ -1393,7 +1394,8 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     expect(ack).not.toHaveBeenCalled();
   });
 
-  // ── 1203 预看成片「再开耗时」:动作消费拆出 5 秒 tick,改 500ms 快轮询 ──────────────
+  // ── 1203 预看成片「再开耗时」:动作消费拆出 5 秒 tick,改快轮询(1203 定 500ms;1214 预看成片首开提速
+  // 收到 100ms,间隔由下方 describe("startSidebarActionPolling") 末例钉住)──────────
   // 假时钟三例(辅助函数见文件头 advanceFakeTimers/drainFakeTimers);调度器本体直测见
   // 下方 describe("startSidebarActionPolling")。
   it("1203 再开耗时:动作消费不等 5 秒 tick——挂载首轮回空、次轮回动作,推进 1000ms 即派发", async () => {
@@ -1441,7 +1443,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
       expect(generate).toHaveBeenCalledTimes(1);
       await advanceFakeTimers(10_000);
       expect(list).toHaveBeenCalledTimes(1);
-      // 结清后(不推时间):有锁=只等下一到点;无锁=10s 里排进的 20 拍逐拍补拉列表
+      // 结清后(不推时间):有锁=只等下一到点;无锁=10s 里排进的 100 拍逐拍补拉列表
       await act(async () => { release(); });
       await drainFakeTimers();
       expect(list).toHaveBeenCalledTimes(1);
@@ -2152,6 +2154,7 @@ describe("buildOverviewOpenScript(工作流阶段自动打开分镜总览 09-10;
 // 上方组件级三例钉可观察面(1000ms 内派发/在途不叠加/卸载停);这里直测调度器:在途锁是否
 // 真跳拍(不排 Promise)只有数 consume 的调用次数才看得出——消费器内部有串行链,没锁时
 // getBridgeActions 次数也会被它压住。store 面沿用文件头同款桩(projectState/storeState)。
+// 前两例的间隔入参只是取值(传多少走多少),钉的是锁与闩;画布实际传给调度器的间隔由末例钉(1214)。
 describe("startSidebarActionPolling(1203 再开耗时:动作消费快轮询本体)", () => {
   it("挂载即首拍;每拍现读项目/章身份传入;清理函数调后不再调", async () => {
     vi.useFakeTimers();
@@ -2204,6 +2207,41 @@ describe("startSidebarActionPolling(1203 再开耗时:动作消费快轮询本�
       expect(consume).toHaveBeenLastCalledWith("project-b", "episode-1", expect.any(Function));
       stop();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // 1214 预看成片首开提速:画布传给调度器的间隔由 500 收到 100(入队到被宿主取走 0–500ms → 0–100ms)。
+  // 调度器本体的间隔是入参(上两例传多少走多少),组件传多少只有挂载组件才钉得住——所以本例走组件。
+  it("画布传给调度器的间隔=100ms(1214 预看成片首开提速):入队刚好错过一拍,99ms 不取、满 100ms 即取走并派发预看成片", async () => {
+    vi.useFakeTimers();
+    try {
+      let lists = 0;
+      const list = vi.fn(async () => ({ cursor: 0, queueId: "fast-poll-100ms", items: ++lists === 1 ? [] : [
+        { id: 64, kind: "final-video-open", note: "req-100ms", originProjectId: "project-a", originEpisodeId: "episode-1" },
+      ] }));
+      const bridgeAction = vi.fn(async () => ({ ok: true, message: "" }));
+      (window as unknown as { electronAPI?: unknown }).electronAPI = { comfyWorkbench: { bridgeAction } };
+      (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+        ...stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 }),
+        getBridgeActions: list,
+        ackBridgeActions: vi.fn(async () => 1),
+      };
+      render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages: vi.fn(), onGenerateVideos: vi.fn() }} />);
+      await drainFakeTimers();
+      expect(list).toHaveBeenCalledTimes(1); // 挂载即首轮(回空):动作在这一拍之后才入队=刚好错过一拍
+      expect(bridgeAction).not.toHaveBeenCalled();
+      await advanceFakeTimers(99);
+      expect(list).toHaveBeenCalledTimes(1); // 下一拍还没到:不取
+      await advanceFakeTimers(1);
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(bridgeAction).toHaveBeenCalledOnce();
+      expect(bridgeAction).toHaveBeenCalledWith({
+        kind: "final-video-open", note: "req-100ms", originProjectId: "project-a", originEpisodeId: "episode-1",
+      });
+    } finally {
+      cleanup();
+      delete (window as unknown as { electronAPI?: unknown }).electronAPI;
       vi.useRealTimers();
     }
   });
@@ -2517,11 +2555,11 @@ describe("第三期 T2 画布内图片人审(宿主半边)", () => {
   });
 
   it("1207 R-F2:收据损坏持续 60 秒,提示不刷屏;键修好后下一拍照常派发", async () => {
-    // 假时钟=限频看 Date.now()。captureActionPolls(500) 截住的快轮询拍不排进时钟,逐拍手动打、
-    // 假钟每拍跟着走 500ms(120 拍=60 秒)。
+    // 假时钟=限频看 Date.now()。captureActionPolls(100) 截住的快轮询拍不排进时钟,逐拍手动打、
+    // 假钟每拍跟着走 100ms(600 拍=60 秒)。
     vi.useFakeTimers();
     try {
-      const polls = captureActionPolls(500);
+      const polls = captureActionPolls(100);
       window.localStorage.setItem("mystudio-comfy-action-receipts-v1", "broken");
       const onGenerateImages = vi.fn();
       (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
@@ -2533,9 +2571,9 @@ describe("第三期 T2 画布内图片人审(宿主半边)", () => {
       } as ComfyEngineClient;
       render(<ComfyCanvasStudio sidebarActions={{ onGenerateImages, onGenerateVideos: vi.fn() }} />);
       await drainFakeTimers();
-      for (let beat = 0; beat < 120; beat += 1) {
+      for (let beat = 0; beat < 600; beat += 1) {
         polls.forEach((poll) => poll());
-        await advanceFakeTimers(500);
+        await advanceFakeTimers(100);
       }
       const hits = toasts.error.mock.calls
         .filter((call) => String(call[0]).includes("制作动作收据无法安全保存"));
@@ -2846,7 +2884,7 @@ describe("第三期 R8 预看成片(渲染层分发)", () => {
 describe("WP-8 派发前先消化回写(1207 AC-2):画布接线", () => {
   it("有状态依赖的动作派发前先读一次回写收件箱,预看成片不读", async () => {
     // 两个间隔都截住手动打:5 秒拍自己也读回写收件箱,真定时器漏进来会冲掉「派发之前读了没有」的次序断言
-    const polls = captureActionPolls(500, 5000);
+    const polls = captureActionPolls(100, 5000);
     const calls: string[] = [];
     // 编号递增(真 sidecar 的队列编号不复用):同一个编号复用会撞上消费器的派发收据,被当成已派发
     let queued: Array<{ id: number; kind: string }> = [];
@@ -2880,7 +2918,7 @@ describe("WP-8 派发前先消化回写(1207 AC-2):画布接线", () => {
         await act(async () => { poll(); });
         await act(async () => { await new Promise<void>((resolve) => window.setTimeout(resolve, 0)); });
       };
-      // 分家(同 R-F3 例):逐个打一拍,动作列表(getBridgeActions)被调的那条就是 500 毫秒拍。
+      // 分家(同 R-F3 例):逐个打一拍,动作列表(getBridgeActions)被调的那条就是 100 毫秒拍(快轮询)。
       // 分家期间队列为空;5 秒拍打了会读一次回写收件箱,故分家后清记录再断言。
       let fastTick: (() => void) | undefined;
       for (const poll of polls) {
@@ -2888,7 +2926,7 @@ describe("WP-8 派发前先消化回写(1207 AC-2):画布接线", () => {
         await fire(poll);
         if (list.mock.calls.length > listsBefore) fastTick = poll;
       }
-      if (!fastTick) throw new Error("没截到动作消费的 500 毫秒拍");
+      if (!fastTick) throw new Error("没截到动作消费的 100 毫秒拍");
       calls.length = 0;
       // ① 有状态依赖的动作:读回写收件箱在处理函数之前
       queued = [{ id: 1, kind: "generate-images" }];

@@ -266,7 +266,7 @@ class Handler(BaseHTTPRequestHandler):
         print(f"[image-sidecar] {fmt % args}", flush=True)
 
     def log_request(self, code="-", size="-"):  # noqa: N802 — stdlib signature
-        # 只停「取动作」的成功行(500 毫秒快轮询);非 2xx(如 403)照记,别的端点与 POST 照记
+        # 只停「取动作」的成功行(快轮询:1203 定 500 毫秒,1214 预看成片首开提速收到 100 毫秒);非 2xx(如 403)照记,别的端点与 POST 照记
         status = code.value if isinstance(code, HTTPStatus) else code
         if (self.command == "GET" and urlparse(self.path).path == "/comfy/bridge/actions"
                 and isinstance(status, int) and 200 <= status < 300):
