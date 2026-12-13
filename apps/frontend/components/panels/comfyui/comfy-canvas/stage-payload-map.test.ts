@@ -382,3 +382,163 @@ describe("mapProductionFlowNodesToStagePayloads · docText(第三期 T3:载荷�
     expect(tile.humanApproved).toBe(true);
   });
 });
+
+// ── 1214 节点状态口径统一:「有没有视频」只认在役媒体(章验收卡同判据 storyboardHasVideo)──
+// 生产路径此前三处各说各的:进度「视频」行与逐镜 videoReady 读 Remotion 队列的成功+产物
+// 路径(job 成功但 current slot 没对上=0/N、待出),磁贴 hasVideo 写死为否;分镜面板与章
+// 验收卡读在役 mediaRef——同一张画布两种说法。三处改同判据,与回落构建器同值。
+import { buildProductionFlowModel } from "../../studio/workflow-node-model";
+import { makeCurrentSlot } from "@/lib/studio/remotion/remotion-workspace-test-fixtures";
+
+describe("mapProductionFlowNodesToStagePayloads · 视频口径统一(1214:在役媒体)", () => {
+  /** 在役镜头:video=true 落 video mediaRef,否则是图稿 */
+  const servedShot = (n: number, video: boolean): StoryboardItem => ({
+    id: `sb-${n}`, index: n, episodeId: "chapter-001", trackKey: `track-${n}`, trackId: `track-${n}`,
+    assetIds: [],
+    mediaRef: video
+      ? { kind: "video", path: `project-file://p/videos-4k/s${n}.mp4` }
+      : { kind: "image", path: `project-file://p/workflow-images/s${n}.png` },
+  } as unknown as StoryboardItem);
+  const mediaPathOf = (item: StoryboardItem) => item.mediaRef!.path;
+  const videoRow = (payload: { progress?: Array<{ label: string }> }) =>
+    payload.progress!.find((row) => row.label === "视频");
+
+  it("镜子:19 镜在役视频齐全、队列 19 个 job 成功但槽位没对上 → 视频 19/19、逐镜不再待出、磁贴带视频", () => {
+    const storyboards = Array.from({ length: 19 }, (_, i) => servedShot(i + 1, true));
+    const payloads = mapProductionFlowNodesToStagePayloads([
+      node("storyboard", {
+        storyboardTiles: storyboards.map((item) => ({
+          id: item.id, index: item.index, title: `S${item.index}`, state: "ready", mediaPath: mediaPathOf(item),
+        })),
+      }),
+      // 照节点模型实况:队列 job 成功但 current slot 没对上 → 逐镜行 blocked、无产物路径
+      node("remotionProduction", {
+        remotionShots: storyboards.map((item) => shot({
+          shotId: item.id, index: item.index, title: `第${item.index}镜`, status: "blocked", progress: 1,
+          mediaPath: mediaPathOf(item),
+        })),
+      }),
+    ], { storyboards });
+    const remotion = payloads.find((p) => p.key === "remotionProduction")!;
+    expect(videoRow(remotion)).toEqual({ label: "视频", done: 19, total: 19 });
+    expect(remotion.shots!.map((item) => item.videoReady)).toEqual(storyboards.map(() => true));
+    // 队列侧逐镜状态原样透传(本包不动它)
+    expect(remotion.shots!.every((item) => item.status === "blocked")).toBe(true);
+    expect(payloads.find((p) => p.key === "storyboard")!.tiles!.map((tile) => tile.hasVideo))
+      .toEqual(storyboards.map(() => true));
+    // 「生成视频草稿」的禁用实参不动:队列没算全就绪,按钮照旧可点
+    expect(remotion.actions![0]).toMatchObject({ kind: "generate-videos", label: "生成视频草稿", disabled: false });
+  });
+
+  it("逐镜位只认在役视频:队列成功+有产物路径但分镜没落视频=待出;在役有视频、队列没 job=视频✓;查不到的镜=无视频", () => {
+    const storyboards = [servedShot(1, true), servedShot(2, false), servedShot(3, false), servedShot(4, true)];
+    const payloads = mapProductionFlowNodesToStagePayloads([
+      node("storyboard", {
+        storyboardTiles: [
+          ...storyboards.map((item) => ({
+            id: item.id, index: item.index, title: `S${item.index}`, state: "ready" as const, mediaPath: mediaPathOf(item),
+          })),
+          { id: "sb-404", index: 5, title: "S05", state: "ready" as const },
+        ],
+      }),
+      node("remotionProduction", {
+        remotionShots: [
+          shot({ shotId: "sb-1", index: 1, status: "pending", progress: 0, mediaPath: mediaPathOf(storyboards[0]) }),
+          shot({ shotId: "sb-2", index: 2, status: "succeeded", outputPath: "/out/2.mp4", mediaPath: mediaPathOf(storyboards[1]) }),
+          shot({ shotId: "sb-3", index: 3, status: "pending", progress: 0, mediaPath: mediaPathOf(storyboards[2]) }),
+          shot({ shotId: "sb-4", index: 4, status: "pending", progress: 0, mediaPath: mediaPathOf(storyboards[3]) }),
+        ],
+      }),
+    ], { storyboards });
+    const remotion = payloads.find((p) => p.key === "remotionProduction")!;
+    expect(videoRow(remotion)).toEqual({ label: "视频", done: 2, total: 4 });
+    expect(remotion.shots!.map((item) => item.videoReady)).toEqual([true, false, false, true]);
+    expect(payloads.find((p) => p.key === "storyboard")!.tiles!.map((tile) => tile.hasVideo))
+      .toEqual([true, false, false, true, false]);
+  });
+
+  it("成片登记行:载荷 finalExport 与节点成片芯片、状态同源(有登记=已导出;只有渲染证据=没出)", () => {
+    const base = {
+      episodeId: "chapter-001",
+      entityExtractions: [], scriptPlans: [],
+      storyboards: [servedShot(1, false)], productionTracks: [], videoCandidates: [],
+    };
+    const workbenchOf = (input: Parameters<typeof buildProductionFlowModel>[0]) =>
+      mapProductionFlowNodesToStagePayloads(buildProductionFlowModel(input).nodes)
+        .find((p) => p.key === "workbench")!;
+    const registered = workbenchOf({
+      ...base,
+      agentWorkData: [{
+        id: "work-export", key: "productionPlan",
+        data: "本地成片输出: /tmp/1214-final.mp4", createdAt: 1, updatedAt: 1,
+      }],
+    });
+    // 同一张卡:头部「已导出成片」(finalExport)与状态行、成片芯片是同一个说法
+    expect(registered).toMatchObject({ finalExport: true, status: "ready", statusText: "已完成" });
+    expect(registered.metrics).toContain("已导出章节成片");
+    expect(registered.metrics).not.toContain("章节成片还没出");
+    const renderOnly = workbenchOf({
+      ...base,
+      agentWorkData: [],
+      rendererSummary: { requested: "remotion", actual: "remotion", outputPath: "/tmp/1214-render.mp4" },
+    });
+    expect(renderOnly).toMatchObject({ finalExport: false });
+    expect(renderOnly.metrics).toContain("章节成片还没出");
+    expect(renderOnly.metrics).not.toContain("已导出章节成片");
+  });
+
+  // 评审必改补的两格(载荷层=画布真渲染的那一份):状态行、进度「视频」行、逐镜位同向。
+  // 此前两个节点只认 Remotion 队列:格一报「已完成 · 0/19」,格二报「未开始 · 10/19」。
+  it("队列全成功但在役未齐 / 在役部分且队列空:载荷状态跟着在役实数走,不跟着队列报已完成或未开始", () => {
+    const base = {
+      episodeId: "chapter-001", agentWorkData: [], entityExtractions: [], scriptPlans: [],
+      productionTracks: [], videoCandidates: [],
+    };
+    const acceptanceOf = (videoReady: number) => ({
+      assets: { total: 0, success: 0, failed: 0 },
+      derived: { total: 0, success: 0, failed: 0 },
+      storyboard: { totalShots: 19, videoReady, ready: videoReady },
+    });
+    const payloadsOf = (input: Parameters<typeof buildProductionFlowModel>[0]) => new Map(
+      mapProductionFlowNodesToStagePayloads(buildProductionFlowModel(input).nodes, { storyboards: input.storyboards })
+        .map((p) => [p.key, p]),
+    );
+
+    // 格一:在役 0/19(全是图稿)、队列 19 个 job 成功且槽位对上
+    const draftsOnly = Array.from({ length: 19 }, (_, i) => servedShot(i + 1, false));
+    const slot = makeCurrentSlot();
+    const jobs = draftsOnly.map((item, i) => ({
+      ...slot.job,
+      jobId: `shot:job-${i + 1}`,
+      target: { kind: "shot" as const, chapterId: "chapter-001", shotId: item.id, shotRevision: 1 },
+    }));
+    const allDrafts = payloadsOf({
+      ...base, storyboards: draftsOnly, acceptance: acceptanceOf(0),
+      remotionQueueJobs: jobs,
+      remotionCurrentShotSlots: jobs.map((job) => ({ ...slot, target: job.target, job })),
+    });
+    expect(allDrafts.get("storyboard")).toMatchObject({ status: "warning", statusText: "缺视频 19 镜" });
+    expect(allDrafts.get("remotionProduction")).toMatchObject({
+      status: "empty", statusText: "未开始", metrics: ["0/19 个分镜视频"],
+    });
+    expect(videoRow(allDrafts.get("remotionProduction")!)).toEqual({ label: "视频", done: 0, total: 19 });
+    expect(allDrafts.get("remotionProduction")!.shots!.filter((item) => item.videoReady)).toHaveLength(0);
+    expect(allDrafts.get("workbench")).toMatchObject({
+      status: "empty", statusText: "未开始", metrics: ["0/19 个分镜已就绪", "章节成片还没出"], finalExport: false,
+    });
+    expect(allDrafts.get("workbench")!.previewLines).not.toContain("章节工作台 · 可进入");
+
+    // 格二:在役 10/19、队列空
+    const partial = Array.from({ length: 19 }, (_, i) => servedShot(i + 1, i < 10));
+    const someServed = payloadsOf({ ...base, storyboards: partial, acceptance: acceptanceOf(10) });
+    expect(someServed.get("storyboard")).toMatchObject({ status: "warning", statusText: "缺视频 9 镜" });
+    expect(someServed.get("remotionProduction")).toMatchObject({
+      status: "pending", statusText: "进行中", metrics: ["10/19 个分镜视频"],
+    });
+    expect(videoRow(someServed.get("remotionProduction")!)).toEqual({ label: "视频", done: 10, total: 19 });
+    expect(someServed.get("remotionProduction")!.shots!.filter((item) => item.videoReady)).toHaveLength(10);
+    expect(someServed.get("workbench")).toMatchObject({
+      status: "pending", statusText: "进行中", metrics: ["10/19 个分镜已就绪", "章节成片还没出"], finalExport: false,
+    });
+  });
+});

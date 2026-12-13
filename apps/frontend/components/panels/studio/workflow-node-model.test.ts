@@ -192,6 +192,221 @@ describe("production workflow node model", () => {
     expect(blockedProduction?.statusText).toBe("阻塞 1 镜");
   });
 
+  // 1214 节点状态口径统一:「视频出了没有」只认在役媒体(章验收卡同判据 storyboardHasVideo
+  // 现算);成片只认工作台登记的成片路径。镜子里的情形:19 镜在役视频齐全、Remotion 队列
+  // 19 个 job 成功但 current slot 一个没对上——逐镜行照旧记 blocked,单镜视频生产与
+  // 后期制作此前只读这份队列,跟着报「阻塞 19 镜」「0/19」,与分镜面板「已完成 · 分镜视频
+  // 19/19」同屏打架。
+  /** 一章 count 镜:前 withVideo 镜带在役视频(mediaRef=video);Remotion 队列每镜一个
+   *  成功 job(夹具 job 换 id 与镜)。不传 current slot=逐镜行全记 blocked。 */
+  function queueChapter(count: number, withVideo: number) {
+    const slot = makeCurrentSlot();
+    const storyboards = Array.from({ length: count }, (_, i) => ({
+      id: `shot-${String(i + 1).padStart(3, "0")}`,
+      episodeId: "chapter-001",
+      index: i + 1,
+      trackKey: `track-${i + 1}`,
+      trackId: `track-${i + 1}`,
+      duration: 5,
+      prompt: `第${i + 1}镜`,
+      videoDesc: `第${i + 1}镜`,
+      assetIds: [],
+      state: "ready" as const,
+      ...(i < withVideo
+        ? { mediaRef: { kind: "video" as const, path: `project-file://p/videos-4k/s${i + 1}.mp4` } }
+        : {}),
+    })) satisfies StoryboardItem[];
+    const remotionQueueJobs = storyboards.map((item, i) => ({
+      ...slot.job,
+      jobId: `shot:job-${i + 1}`,
+      target: { kind: "shot" as const, chapterId: "chapter-001", shotId: item.id, shotRevision: 1 },
+    }));
+    return { storyboards, remotionQueueJobs };
+  }
+
+  it("1214:在役视频出齐时,单镜视频生产与后期制作跟分镜面板同数同态,不再叠报 Remotion 队列的阻塞与 0/N", () => {
+    const { storyboards, remotionQueueJobs } = queueChapter(19, 19);
+    const model = buildProductionFlowModel({
+      episodeId: "chapter-001",
+      agentWorkData: [],
+      entityExtractions: [],
+      scriptPlans: [],
+      storyboards,
+      productionTracks: [],
+      videoCandidates: [],
+      remotionQueueJobs,
+      remotionCurrentShotSlots: [],
+      acceptance: {
+        assets: { total: 0, success: 0, failed: 0 },
+        derived: { total: 0, success: 0, failed: 0 },
+        storyboard: { totalShots: 19, videoReady: 19, ready: 19 },
+      },
+    });
+    const production = model.nodes.find((node) => node.id === "remotionProduction");
+    const workbench = model.nodes.find((node) => node.id === "workbench");
+    const panel = model.nodes.find((node) => node.id === "storyboard");
+    // 前提:队列侧 19 镜全是 blocked(本包不动 buildRemotionShots/summarizeRemotionShots)
+    expect(production?.remotionSummary).toMatchObject({
+      total: 19, succeeded: 0, blocked: 19, chapterReady: false,
+    });
+    // 参照:分镜面板读在役媒体=已完成 · 19/19
+    expect(panel?.status).toBe("ready");
+    expect(panel?.metrics).toContain("分镜视频 19/19");
+    // 单镜视频生产:与面板同数同态,不再出现阻塞/失败
+    expect(production?.status).toBe("ready");
+    expect(production?.statusText).toBeUndefined();
+    expect(production?.metrics).toEqual(["19/19 个分镜视频"]);
+    // 后期制作:同一个数;没有成片登记行=成片芯片照旧说没出
+    expect(workbench?.status).toBe("ready");
+    expect(workbench?.metrics).toEqual(["19/19 个分镜已就绪", "章节成片还没出"]);
+  });
+
+  it("1214 反例:在役未齐时照旧上报队列的阻塞,视频数按在役实数(2 镜只 1 镜在役)", () => {
+    const { storyboards, remotionQueueJobs } = queueChapter(2, 1);
+    const model = buildProductionFlowModel({
+      episodeId: "chapter-001",
+      agentWorkData: [],
+      entityExtractions: [],
+      scriptPlans: [],
+      storyboards,
+      productionTracks: [],
+      videoCandidates: [],
+      remotionQueueJobs,
+      remotionCurrentShotSlots: [],
+    });
+    const production = model.nodes.find((node) => node.id === "remotionProduction");
+    const workbench = model.nodes.find((node) => node.id === "workbench");
+    expect(production?.remotionSummary).toMatchObject({ total: 2, succeeded: 0, blocked: 2 });
+    // 队列的阻塞照旧上报(警示文字+芯片),但「几个分镜视频」是与面板同一个在役实数
+    expect(production?.status).toBe("warning");
+    expect(production?.statusText).toBe("阻塞 2 镜");
+    expect(production?.metrics).toEqual(["1/2 个分镜视频", "阻塞 2"]);
+    // 后期制作不看队列:在役有 1 镜=进行中,与芯片 1/2 同一个说法(此前读队列「没有
+    // 成功镜」报未开始,同卡打架);没出齐就不说工作台可进入
+    expect(workbench?.status).toBe("pending");
+    expect(workbench?.metrics).toEqual(["1/2 个分镜已就绪", "章节成片还没出"]);
+    expect(workbench?.previewLines).toContain("章节工作台 · 等待全部分镜成功");
+  });
+
+  // 评审必改补的两格(此前两个测试件都没有):队列全成功但在役未齐、在役部分且队列空。
+  // 状态此前只认 Remotion 队列,同一张卡的芯片已改认在役——这两格里卡内自相矛盾,
+  // 并与分镜面板唱反调(「已完成 · 0/19」对「缺视频 19 镜」;「未开始 · 10/19」对「缺视频 9 镜」)。
+  /** 队列全成功且槽位对上:每个 job 配一个与之相符的 current slot(逐镜行记 succeeded) */
+  function matchedSlots(jobs: ReturnType<typeof queueChapter>["remotionQueueJobs"]) {
+    const base = makeCurrentSlot();
+    return jobs.map((job) => ({ ...base, target: job.target, job }));
+  }
+
+  it("1214:队列全成功但在役未齐时,两个节点不得报已完成(与分镜面板同向、同卡不打架)", () => {
+    const { storyboards, remotionQueueJobs } = queueChapter(19, 0);
+    const model = buildProductionFlowModel({
+      episodeId: "chapter-001",
+      agentWorkData: [],
+      entityExtractions: [],
+      scriptPlans: [],
+      storyboards,
+      productionTracks: [],
+      videoCandidates: [],
+      remotionQueueJobs,
+      remotionCurrentShotSlots: matchedSlots(remotionQueueJobs),
+      acceptance: {
+        assets: { total: 0, success: 0, failed: 0 },
+        derived: { total: 0, success: 0, failed: 0 },
+        storyboard: { totalShots: 19, videoReady: 0, ready: 0 },
+      },
+    });
+    const production = model.nodes.find((node) => node.id === "remotionProduction");
+    const workbench = model.nodes.find((node) => node.id === "workbench");
+    const panel = model.nodes.find((node) => node.id === "storyboard");
+    // 前提:队列侧 19 镜全成功(chapterReady),但在役一条视频都没落
+    expect(production?.remotionSummary).toMatchObject({ total: 19, succeeded: 19, blocked: 0, chapterReady: true });
+    // 参照:分镜面板读在役媒体=缺视频 19 镜
+    expect(panel?.status).toBe("warning");
+    expect(panel?.statusText).toBe("缺视频 19 镜");
+    expect(panel?.metrics).toContain("分镜视频 0/19");
+    // 单镜视频生产:在役一条都没有=未开始,芯片同一个数;不得跟着队列报已完成
+    expect(production?.status).toBe("empty");
+    expect(production?.statusText).toBeUndefined();
+    expect(production?.metrics).toEqual(["0/19 个分镜视频"]);
+    // 后期制作:同向(没就绪),不说工作台可进入
+    expect(workbench?.status).toBe("empty");
+    expect(workbench?.metrics).toEqual(["0/19 个分镜已就绪", "章节成片还没出"]);
+    expect(workbench?.previewLines).toContain("章节工作台 · 等待全部分镜成功");
+  });
+
+  it("1214:在役部分且队列空时,两个节点按在役实数说话(有=进行中),不得报未开始或已完成", () => {
+    const { storyboards } = queueChapter(19, 10);
+    const model = buildProductionFlowModel({
+      episodeId: "chapter-001",
+      agentWorkData: [],
+      entityExtractions: [],
+      scriptPlans: [],
+      storyboards,
+      productionTracks: [],
+      videoCandidates: [],
+      acceptance: {
+        assets: { total: 0, success: 0, failed: 0 },
+        derived: { total: 0, success: 0, failed: 0 },
+        storyboard: { totalShots: 19, videoReady: 10, ready: 10 },
+      },
+    });
+    const production = model.nodes.find((node) => node.id === "remotionProduction");
+    const workbench = model.nodes.find((node) => node.id === "workbench");
+    const panel = model.nodes.find((node) => node.id === "storyboard");
+    // 前提:队列空,在役 10/19
+    expect(production?.remotionSummary).toMatchObject({ total: 19, succeeded: 0, blocked: 0, chapterReady: false });
+    // 参照:分镜面板读在役媒体=缺视频 9 镜
+    expect(panel?.status).toBe("warning");
+    expect(panel?.statusText).toBe("缺视频 9 镜");
+    expect(panel?.metrics).toContain("分镜视频 10/19");
+    // 单镜视频生产:在役有=进行中,芯片同一个数;不得因为队列空报未开始
+    expect(production?.status).toBe("pending");
+    expect(production?.statusText).toBeUndefined();
+    expect(production?.metrics).toEqual(["10/19 个分镜视频"]);
+    // 后期制作:同向(在役有=进行中),没出齐不说工作台可进入
+    expect(workbench?.status).toBe("pending");
+    expect(workbench?.metrics).toEqual(["10/19 个分镜已就绪", "章节成片还没出"]);
+    expect(workbench?.previewLines).toContain("章节工作台 · 等待全部分镜成功");
+  });
+
+  it("1214:有成片登记行时后期制作的成片芯片与状态一致;渲染证据不再单独冒充成片", () => {
+    const base = {
+      episodeId: "chapter-001",
+      entityExtractions: [],
+      scriptPlans: [],
+      // 一镜图稿(无在役视频)、队列空:节点就绪与否只可能来自成片登记行
+      storyboards: queueChapter(1, 0).storyboards,
+      productionTracks: [],
+      videoCandidates: [],
+    };
+    const registered = buildProductionFlowModel({
+      ...base,
+      agentWorkData: [{
+        id: "work-export",
+        key: "productionPlan",
+        data: "本地成片输出: /tmp/1214-final.mp4",
+        createdAt: 1,
+        updatedAt: 1,
+      }],
+    });
+    const registeredWorkbench = registered.nodes.find((node) => node.id === "workbench");
+    expect(registeredWorkbench?.finalExportPath).toBe("/tmp/1214-final.mp4");
+    expect(registeredWorkbench?.metrics).toEqual(["0/1 个分镜已就绪", "已导出章节成片"]);
+    expect(registeredWorkbench?.status).toBe("ready");
+
+    // 反向:只有原生 Remotion 的渲染证据、没有登记行 → 不说已导出(与载荷 finalExport 同向)
+    const renderOnly = buildProductionFlowModel({
+      ...base,
+      agentWorkData: [],
+      rendererSummary: { requested: "remotion", actual: "remotion", outputPath: "/tmp/1214-render.mp4" },
+    });
+    const renderOnlyWorkbench = renderOnly.nodes.find((node) => node.id === "workbench");
+    expect(renderOnlyWorkbench?.rendererSummary?.outputPath).toBe("/tmp/1214-render.mp4");
+    expect(renderOnlyWorkbench?.finalExportPath).toBeUndefined();
+    expect(renderOnlyWorkbench?.metrics).toEqual(["0/1 个分镜已就绪", "章节成片还没出"]);
+    expect(renderOnlyWorkbench?.status).toBe("empty");
+  });
+
   it("projects requested renderer and current render evidence into the workbench node", () => {
     const withoutEvidence = buildProductionFlowModel({
       agentWorkData: [],
@@ -391,7 +606,9 @@ describe("production workflow node model", () => {
       .every((node) => node.status === "ready"))
       .toBe(true);
     expect(model.nodes.find((node) => node.id === "remotionProduction")?.status).toBe("empty");
-    expect(model.nodes.find((node) => node.id === "workbench")?.status).toBe("empty");
+    // 1214:本例 agentWorkData 带成片登记行(本地成片输出:…SMOKE_FINAL_EXPORT.mp4)→
+    // 后期制作为已完成;此前读渲染证据,登记了成片也算未开始
+    expect(model.nodes.find((node) => node.id === "workbench")?.status).toBe("ready");
     expect(model.nodes.map((node) => node.id)).toContain("assets");
     expect(model.nodes.find((node) => node.id === "assets")?.label).toBe(
       "衍生资产",
@@ -440,7 +657,8 @@ describe("production workflow node model", () => {
     ).not.toContain("资产");
     expect(model.nodes.find((node) => node.id === "remotionProduction")?.metrics).toContain("0/1 个分镜视频");
     expect(model.nodes.find((node) => node.id === "remotionProduction")?.metrics).not.toContain("Remotion renderer");
-    expect(model.nodes.find((node) => node.id === "workbench")?.metrics).toEqual(["0/1 个分镜已就绪", "章节成片还没出"]);
+    // 1214:成片芯片读登记行(本例带成片登记行),条数不变;此前与载荷 finalExport 打架
+    expect(model.nodes.find((node) => node.id === "workbench")?.metrics).toEqual(["0/1 个分镜已就绪", "已导出章节成片"]);
     expect(model.nodes.find((node) => node.id === "workbench")?.metrics).not.toContain("原生 Remotion Studio");
     expect(model.nodes.find((node) => node.id === "script")?.metrics).toEqual([
       expect.stringMatching(/^\d+ 字$/),

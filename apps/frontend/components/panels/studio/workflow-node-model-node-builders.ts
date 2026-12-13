@@ -16,6 +16,7 @@ import {
   previewTextLines,
 } from "./workflow-node-model-skills";
 import type { ProductionFlowModelInput } from "./workflow-asset-types";
+import { storyboardHasVideo } from "./storyboard-asset-binding";
 
 export function buildScriptNode(ctx: ProductionFlowBuildContext): ProductionFlowNodeModel {
   return {
@@ -180,29 +181,45 @@ export function buildStoryboardPanelNode(ctx: ProductionFlowBuildContext): Produ
   };
 }
 
+/** 1214 节点状态口径统一:本章在役视频数与是否出齐——与章验收卡、分镜面板同判据
+ *  (storyboardHasVideo 现算:video mediaRef 落账且 path 可定位),不看 Remotion 队列。 */
+function inServiceVideos(ctx: ProductionFlowBuildContext): { videos: number; complete: boolean } {
+  const videos = ctx.chapterStoryboards.filter(storyboardHasVideo).length;
+  return { videos, complete: ctx.chapterStoryboards.length > 0 && videos >= ctx.chapterStoryboards.length };
+}
+
 export function buildRemotionProductionNode(ctx: ProductionFlowBuildContext): ProductionFlowNodeModel {
   const summary = ctx.remotionSummary;
+  // 1214 节点状态口径统一:「几个分镜视频」与状态都只认在役媒体(与分镜面板、章验收卡
+  // 同一个数);队列 job 成功但 current slot 没对上只算队列自己的事。在役出齐=已完成,
+  // 不再叠报队列的阻塞/失败;在役未齐=照旧上报队列的阻塞与失败(警示文字+芯片)。队列
+  // 安静时状态走在役式(照回落构建器 buildStageNodePayload:有=进行中、没有=未开始),
+  // 不再跟着队列的 chapterReady 报已完成——队列出的全是草稿,在役可能一条都没落。
+  // 渲染中/排队不是阻塞,照旧显示。
+  const { videos, complete } = inServiceVideos(ctx);
   return {
     id: "remotionProduction",
     label: "单镜视频生产",
     description: "给本章每个分镜各出一条视频,带配音和音效。",
-    status: summary.failed || summary.blocked
+    status: !complete && (summary.failed || summary.blocked)
       ? "warning"
       : summary.running || summary.queued
         ? "pending"
-        : summary.chapterReady
+        : complete
           ? "ready"
-          : "empty",
+          : videos > 0
+            ? "pending"
+            : "empty",
     // 1128 状态文字说真话:警示态给具体口径(有失败=失败镜数;仅阻塞=阻塞镜数),
     // 不设则载荷映射回落默认「有失败」(同文件资产/分镜面板两处的范式)
-    ...(summary.failed
+    ...(!complete && summary.failed
       ? { statusText: `失败 ${summary.failed} 镜` }
-      : summary.blocked ? { statusText: `阻塞 ${summary.blocked} 镜` } : {}),
+      : !complete && summary.blocked ? { statusText: `阻塞 ${summary.blocked} 镜` } : {}),
     metrics: [
-      `${summary.succeeded}/${summary.total} 个分镜视频`,
+      `${videos}/${summary.total} 个分镜视频`,
       ...(summary.running ? [`渲染中 ${summary.running}`] : []),
-      ...(summary.failed ? [`失败 ${summary.failed}`] : []),
-      ...(summary.blocked ? [`阻塞 ${summary.blocked}`] : []),
+      ...(complete ? [] : summary.failed ? [`失败 ${summary.failed}`] : []),
+      ...(complete ? [] : summary.blocked ? [`阻塞 ${summary.blocked}`] : []),
     ],
     previewTitle: "逐镜 Remotion 队列",
     previewLines: ctx.remotionShots.length
@@ -231,31 +248,40 @@ export function buildRemotionProductionNode(ctx: ProductionFlowBuildContext): Pr
 
 export function buildWorkbenchNode(ctx: ProductionFlowBuildContext): ProductionFlowNodeModel {
   const summary = ctx.remotionSummary;
+  // 1214 节点状态口径统一:分镜视频数与单镜视频生产同一个在役判据;成片只认工作台
+  // 登记的成片路径(与回落构建器同式),原生 Remotion 的渲染证据不再单独作判据——
+  // 此前芯片读渲染证据、载荷 finalExport 读登记行,同一张卡会同时出现
+  // 「已导出成片」与「章节成片还没出」。
+  const { videos, complete } = inServiceVideos(ctx);
+  const finalExportPath = ctx.flowData.workbench.finalExportPath;
   return {
     id: "workbench",
     label: "后期制作",
     description: "摆本章的镜头、配音、字幕和音乐,导出章节成片;也可改用 Remotion Studio。",
-    status: summary.chapterReady || ctx.remotionFinalExportReady
+    // 与回落构建器同式(buildStageNodePayload):成片登记行或在役出齐=已完成,在役有=
+    // 进行中,否则未开始。不读 Remotion 队列——此前多留 chapterReady 与「有成功镜」两条
+    // 队列来路,队列全成功而在役未齐时会报「已完成 · 0/19 个分镜已就绪」,与芯片打架。
+    status: finalExportPath || complete
       ? "ready"
-      : summary.succeeded > 0
+      : videos > 0
         ? "pending"
         : "empty",
     metrics: [
-      `${summary.succeeded}/${summary.total} 个分镜已就绪`,
-      ctx.remotionFinalExportReady ? "已导出章节成片" : "章节成片还没出",
+      `${videos}/${summary.total} 个分镜已就绪`,
+      finalExportPath ? "已导出章节成片" : "章节成片还没出",
       ...(ctx.rendererSummary.actual === "ffmpeg"
         && (ctx.rendererSummary.lastRequested ?? ctx.rendererSummary.requested) === "remotion"
         ? ["渲染回退到 FFmpeg"] : []),
     ],
     previewTitle: "后期制作",
     previewLines: [
-      `章节工作台 · ${summary.chapterReady ? "可进入" : "等待全部分镜成功"}`,
-      `${summary.succeeded}/${summary.total} 个分镜视频已就绪`,
-      ...(ctx.rendererSummary.outputPath ? [`成片文件 · ${ctx.rendererSummary.outputPath}`] : []),
+      `章节工作台 · ${complete || finalExportPath ? "可进入" : "等待全部分镜成功"}`,
+      `${videos}/${summary.total} 个分镜视频已就绪`,
+      ...(finalExportPath ? [`成片文件 · ${finalExportPath}`] : []),
     ],
     previewKind: "workbench-lanes",
     workbenchTracks: ctx.workbenchTracks,
-    finalExportPath: ctx.flowData.workbench.finalExportPath,
+    finalExportPath,
     rendererSummary: ctx.rendererSummary,
     remotionSummary: summary,
     targetStage: "workbench",

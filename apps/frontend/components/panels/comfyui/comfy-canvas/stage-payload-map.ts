@@ -15,6 +15,7 @@ import { shotPreviewName, shotPreviewNameForId } from "@/lib/comfyui/storyboard/
 import { storyboardImageHumanApproved } from "@/lib/studio/storyboard-image-review-gate";
 import { resolveDocumentEpisodeId, resolveWorkflowNodeDocumentText } from "@/lib/studio/workflow-node-document-text";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { storyboardHasVideo } from "../../studio/storyboard-asset-binding";
 import {
   remotionProductionStageActions,
   resolveWorkbenchAvailability,
@@ -48,10 +49,13 @@ function wrapLines(lines: string[]): string[] {
 }
 
 /** 进度对(09-13 用户裁定:要做多少/已做多少;total 缺省=纯计数)——
- * 全部从节点既有数据推导,零新数据源 */
+ *  全部从节点既有数据推导,零新数据源;1214 起一处例外:单镜生产的「视频」行改读
+ *  逐镜在役视频位(videoServedOf,按镜 id 查分镜现算,见映射器内) */
 function buildProgress(
   key: PipelineStageKey,
   node: ProductionFlowNodeModel,
+  /** 逐镜在役视频位(1214 视频口径统一:章验收卡同判据 storyboardHasVideo 现算) */
+  videoServedOf: (shotId: string) => boolean,
 ): { label: string; done: number; total?: number }[] {
   if (key === "storyboard" && node.storyboardTiles?.length) {
     return [{ label: "已出图", done: node.storyboardTiles.filter((t) => t.mediaPath).length, total: node.storyboardTiles.length }];
@@ -59,7 +63,9 @@ function buildProgress(
   if (key === "remotionProduction" && node.remotionShots?.length) {
     const total = node.remotionShots.length;
     return [
-      { label: "视频", done: node.remotionShots.filter((s) => s.status === "succeeded" && s.outputPath).length, total },
+      // 1214:「视频」行只认在役媒体(与分镜面板、章验收卡同数),不读 Remotion 队列——
+      // 队列 job 成功但 current slot 没对上时,队列口径会报 0/N
+      { label: "视频", done: node.remotionShots.filter((s) => videoServedOf(s.shotId)).length, total },
       { label: "配音", done: node.remotionShots.filter((s) => s.ttsStatus === "ready").length, total },
     ];
   }
@@ -77,7 +83,9 @@ function buildProgress(
  *  载荷 workbenchAvailable=false(节点显示「本机暂未开放」且「打开工作台」不可点)。
  *  options.storyboards=人审结论位的分镜源(1201 第三期 T2):缺省读 studio store 当前
  *  分镜——磁贴人审角标 tiles[].humanApproved 不在节点模型里,按镜 id 查分镜后与 5s
- *  快照同一函数现算(storyboardImageHumanApproved);测试可注入。
+ *  快照同一函数现算(storyboardImageHumanApproved);测试可注入。1214 起在役视频位同源:
+ *  进度「视频」行、shots[].videoReady、tiles[].hasVideo 也按镜 id 查这份分镜现算
+ *  (storyboardHasVideo,与章验收卡同判据),同样不在节点模型里。
  *  options.state/episodeId=存盘原文的 store 快照与章身份(1201 第三期 T3):载荷 docText
  *  不在节点模型里(模型只有归一化重排版的 previewLines),经解析单源
  *  resolveWorkflowNodeDocumentText 现算;缺省读 studio store、章身份按当前章真源定位;
@@ -104,6 +112,13 @@ export function mapProductionFlowNodesToStagePayloads(
   const humanApprovedOf = (shotId?: string): boolean => {
     const shot = shotId ? shotById.get(shotId) : undefined;
     return shot ? storyboardImageHumanApproved(shot) : false;
+  };
+  /** 1214 视频口径统一:逐镜在役视频位与章验收卡同判据(storyboardHasVideo 现算);
+   *  查不到的镜=无视频(fail-closed,同上)。逐镜 videoReady、磁贴 hasVideo 与进度
+   *  「视频」行共用它——此前三处各读各的(队列成功+产物路径/写死为否)。 */
+  const videoServedOf = (shotId?: string): boolean => {
+    const shot = shotId ? shotById.get(shotId) : undefined;
+    return shot ? storyboardHasVideo(shot) : false;
   };
   const keys: PipelineStageKey[] = [
     "script", "scriptPlan", "assets", "storyboardTable", "storyboard", "remotionProduction", "workbench",
@@ -194,7 +209,7 @@ export function mapProductionFlowNodesToStagePayloads(
         })),
       } : {}),
       ...(() => {
-        const progress = buildProgress(key, node);
+        const progress = buildProgress(key, node, videoServedOf);
         return progress.length ? { progress } : {};
       })(),
       ...(key === "storyboard" && node.storyboardTiles ? {
@@ -214,7 +229,7 @@ export function mapProductionFlowNodesToStagePayloads(
           // 1201 第三期 T2(U-P6①/F8):人审结论位——生产路径也必须带,漏此一路=主路径磁贴角标恒不亮
           humanApproved: humanApprovedOf(tile.id),
           hasImage: Boolean(tile.mediaPath),
-          hasVideo: false,
+          hasVideo: videoServedOf(tile.id),
           ...(tile.lines ? { lines: String(tile.lines) } : {}),
           ...(tile.state ? { state: String(tile.state) } : {}),
         })),
@@ -226,7 +241,8 @@ export function mapProductionFlowNodesToStagePayloads(
           // shot.id,此前生产路径丢此字段→H3 小钮恒不渲染)
           id: shot.shotId,
           label: shot.title || `分镜 ${shot.index}`,
-          videoReady: shot.status === "succeeded" && Boolean(shot.outputPath),
+          // 1214:只认在役视频(章验收卡同判据),不读队列的成功+产物路径
+          videoReady: videoServedOf(shot.shotId),
           imageReady: Boolean(shot.mediaPath),
           ttsReady: shot.ttsStatus === "ready",
           sfxReady: shot.sfxStatus === "ready",
