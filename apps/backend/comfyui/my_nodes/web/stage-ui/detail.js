@@ -265,7 +265,8 @@ export function shotHTML(shot, options = {}) {
     </div>` : "";
   // 1210 第五期第二段(WP-5):音频区根(在场标记,页面轮询的探针认它;初值未知,开浮层后由
   // refreshAudioRow 自拉重画根里的内容)。缺 id 的镜(换代兜底)查不到也写不了=不出,同动作行的规矩。
-  // 位置在动作行之前:动作行吸底、须是信息列最后一个直接子元素(见 .dt-act-row 注;1210 主会话裁定)
+  // 位置(1214 首屏可达):人审条之后、信息列之前——信息列很长,排在它后面=一打开看不到音频区;
+  // 动作行吸底、仍须是信息列最后一个直接子元素(见 .dt-act-row 注;1210 主会话裁定)
   const audioKnown = audioStateOf(options.audio ?? null).known;
   const audio = shot?.id || audioKnown ? `<div class="dt-audio" data-live="shot-audio" data-state="${
     audioKnown ? "known" : "unknown"}">${audioRowHTML(shot, options.audio ?? null)}</div>` : "";
@@ -276,9 +277,9 @@ export function shotHTML(shot, options = {}) {
         <div class="dt-shot-head"><b>#${String(columns.find(([l]) => l === "镜号")?.[1] ?? "").padStart(2, "0")}</b>
           <code>${esc(shot?.id || "")}</code>${badges ? `<span class="dt-badges">${badges}</span>` : ""}</div>
         ${review}
+        ${audio}
         <dl class="dt-cols">${rows}</dl>
         ${video}
-        ${audio}
         ${actions}
       </div>
     </div>`;
@@ -624,6 +625,8 @@ const OVERLAY_STYLES = `
    「生成音效」的小面是音频区根后面的一个本地块(点了才建,关了即拆;三个输入的值只住 DOM) */
 .dt-audio{margin-top:8px;padding:8px 10px;border-radius:8px;
   background:rgba(110,168,254,.07);border:1px solid rgba(110,168,254,.22);}
+/* 1214 首屏可达:音频区(与开着的小面)排在信息列前面——与信息列之间留 8px(原先由音频区自己的 margin-top 隔开上一块) */
+.dt-audio+.dt-cols,.dt-sfx+.dt-cols{margin-top:8px;}
 .dt-audio-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;}
 .dt-audio-state{font-size:var(--my-fs-secondary);color:rgba(226,232,242,.92);}
 .dt-audio-state b{font-weight:600;color:#9ec5fe;}
@@ -1367,7 +1370,9 @@ function syncSfxPanel() {
   }
 }
 
-/** 开小面(画布本地,不过桥、不取数):音频区根后面的一个块,每次开从默认值起 */
+/** 开小面(画布本地,不过桥、不取数):音频区根后面的一个块,每次开从默认值起。开了就滚进视野(1214
+ *  首屏可达):调用点=小面自己的 scrollIntoView(测试环境没实现它,例里在元素原型上换替身;缺席不滚不抛)。
+ *  取居中——吸底的动作行盖着信息列底边,贴底对齐会把小面下沿(「生成并绑定」那一行)压在它底下 */
 function openSfxPanel() {
   const box = audioRowEl();
   if (!box || sfxPanelEl()) return false;
@@ -1379,6 +1384,7 @@ function openSfxPanel() {
   }
   box.parentNode.insertBefore(panel, box.nextSibling);
   setAudioNotice("");
+  panel.scrollIntoView?.({ block: "center" });
   return true;
 }
 

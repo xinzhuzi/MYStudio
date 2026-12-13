@@ -2144,8 +2144,8 @@ test("P3 ⑨超时不认领: 超过 10 分钟窗才到的回执不认领、不�
 // 施工案 WP-5 RED ①–⑩。纯函数面(①–⑤、⑨)直 import 与源码串;浮层自拉与发出的动作(⑥–⑧、⑩)走真链:
 // 真 DOM(jsdom)+真 openDetail+真点击委托+真对号骨架,只有取数(fetch 替身)是测试给的;零真盘、零真网络。
 // 让出事件循环几轮只为等未 await 的链(渲染 → 自拉快照 → 回画)收尾(P3 各例同款写法)。
-// 音频区在动作行之前(动作行吸底、须是信息列最后一个直接子元素——P3 ⑤ 钉着;1210 主会话裁定);
-// 本段各例不钉两者先后,将来要挪位置只动 shotHTML 模板一处。
+// 音频区在人审条之后、信息列之前(1214 首屏可达;次序由文末「首屏可达 ①」两例钉);动作行吸底、须是
+// 信息列最后一个直接子元素——P3 ⑤ 钉着;1210 主会话裁定不变。本段各例不钉音频区与别处的先后。
 
 const wp5Count = (html, pattern) => (html.match(pattern) || []).length;
 const wp5KeyCount = (html) => wp5Count(html, /data-audio-act=/g);
@@ -2893,4 +2893,111 @@ test("WP-5 ⑩ 轮询守卫与派发(行为): 单镜详情的音频区在场时�
   await wp5Settle();
   assert.equal(hooked.fetched.length, 1, "探针不在场=空转");
   assert.equal(received.length, 1);
+});
+
+// ── 1214 首屏可达:单镜详情音频区上移到人审条之后、信息列之前;「生成音效」小面开了就滚进视野 ──────
+// 验收:单镜详情一打开,不用滚动就能看到音频区(配音、音效两个状态字与「生成音效」入口);点「生成音效」后
+// 小面自动进入视野。原先音频区排在 16 列的信息列后面=被压到下面;openSfxPanel 插入小面后也没滚。
+// 测试环境量不了「可见」,这里量 DOM 次序与「调用过滚入视野」。1210 的裁定不变:动作行吸底、是信息列
+// 最后一个直接子元素(P3 ⑤ 钉着)。整页单镜与表格右栏同一个模板(shotPaneHTML → shotHTML)。
+
+test("首屏可达 ① 音频区次序(shotHTML 输出): 音频区在人审条之后、信息列之前;单镜视频钮留在信息列之后;动作行排在最后", () => {
+  const at = (html, needle, what) => {
+    const index = html.indexOf(needle);
+    assert.ok(index >= 0, `${what}在输出里`);
+    return index;
+  };
+  // 有图镜(出人审条)+ 有视频(出单镜视频钮):由上到下=头 → 人审条 → 音频区 → 信息列 → 单镜视频钮 → 动作行
+  const html = shotHTML({ id: "sb-c1-001", imageUrl: "/x/a.png", videoUrl: "/x/v.mp4", columns: [["镜号", 1]] },
+    { humanApproved: true, audio: WP5_AUDIO });
+  const head = at(html, 'class="dt-shot-head"', "头部");
+  const review = at(html, 'data-live="review-bar"', "人审条");
+  const audio = at(html, 'data-live="shot-audio"', "音频区");
+  const cols = at(html, '<dl class="dt-cols">', "信息列");
+  const video = at(html, 'data-act="shot-video"', "单镜视频钮");
+  const actions = at(html, '<div class="dt-act-row">', "动作行");
+  assert.ok(head < review, "头在人审条之前");
+  assert.ok(review < audio, "音频区在人审条之后");
+  assert.ok(audio < cols, "音频区在信息列之前"); // ← 修前红:音频区排在信息列后面
+  assert.ok(cols < video, "单镜视频钮留在信息列之后");
+  assert.ok(video < actions, "动作行排在最后");
+  // 无图镜(不出人审条、没有视频):音频区紧跟头部,仍在信息列之前
+  const plain = shotHTML({ id: "sb-c1-002", columns: [["镜号", 2]] }, { audio: WP5_AUDIO });
+  assert.doesNotMatch(plain, /dt-review|data-act="shot-video"/);
+  const plainHead = at(plain, 'class="dt-shot-head"', "头部");
+  const plainAudio = at(plain, 'data-live="shot-audio"', "音频区");
+  assert.ok(plainHead < plainAudio && plainAudio < at(plain, '<dl class="dt-cols">', "信息列"),
+    "没有人审条的镜:音频区紧跟头部、在信息列之前");
+});
+
+test("首屏可达 ① 真 DOM 次序(整页单镜与表格右栏): 音频区根的前一个兄弟是人审条、后一个兄弟是信息列;动作行是信息列最后一个直接子元素", async () => {
+  const fx = await mountAudioCase();
+  const check = (scope, note) => {
+    const info = scope.querySelector(".dt-shot-info");
+    assert.ok(info, `${note}:信息列容器在`);
+    const row = info.querySelector('[data-live="shot-audio"]');
+    assert.ok(row, `${note}:音频区在信息列里`);
+    assert.equal(row.previousElementSibling, info.querySelector('[data-live="review-bar"]'), `${note}:音频区紧跟人审条`); // ← 修前红:前面是信息列
+    assert.match(row.nextElementSibling?.className ?? "", /(^|\s)dt-cols(\s|$)/, `${note}:音频区的下一个兄弟就是信息列`); // 修前同样红(后面是动作行)
+    assert.match(info.lastElementChild?.className ?? "", /(^|\s)dt-act-row(\s|$)/, `${note}:动作行是信息列最后一个直接子元素`);
+  };
+  try {
+    await fx.open();
+    check(fx.doc, "整页单镜");
+    fx.detail.openDetail({ kind: "storyboardTable", projectId: "p1", chapter: "chapter-001" });
+    await fx.settle();
+    const tr = fx.doc.querySelector('tr[data-shot-id="sb-c1-001"]');
+    assert.ok(tr, "整章真表在场");
+    tr.click();
+    await fx.settle();
+    assert.equal(fx.row().dataset.state, "known", "右栏的音频区已画出(填的是右栏,不是上一屏的残留)");
+    check(fx.doc.querySelector('[data-live="shot-pane"]'), "表格右栏");
+  } finally { fx.restore(); }
+});
+
+test("首屏可达 ② 点「生成音效」开小面: 小面插进音频区根之后后滚入视野(调用点=小面自己的 scrollIntoView,例里在元素原型上换替身);开浮层、根重画不滚;关了再开再滚一次", async () => {
+  const fx = await mountAudioCase();
+  const scrolled = [];
+  // 替身记下调用那一刻的三样:元素、参数、元素当时是否已在文档里。「先插后滚」这个先后本身就是契约:
+  // 对没入文档的元素调 scrollIntoView,浏览器里是空操作(没有布局盒;独立评审在 Chromium 实测 scrollTop 不动),
+  // 事后查兄弟节点钉不住它——所以调用当时就把 isConnected 记下来
+  fx.win.Element.prototype.scrollIntoView = function (options) {
+    scrolled.push({ element: this, options, connected: this.isConnected });
+  };
+  try {
+    await fx.open();
+    assert.deepEqual(scrolled, [], "开浮层、音频区自拉重画:不滚");
+    await fx.click("sfx-generate");
+    assert.equal(scrolled.length, 1, "小面插入后滚入视野恰一次"); // ← 修前红:0 !== 1(插了没滚)
+    assert.equal(scrolled[0].element, fx.panel(), "滚的是小面本体");
+    assert.equal(scrolled[0].connected, true, "滚的那一刻小面已在文档里(先插后滚)"); // ← 突变见红:把调用挪到 insertBefore 之前=false !== true
+    assert.equal(scrolled[0].element.previousElementSibling, fx.row(), "小面紧跟音频区根");
+    const panel = fx.panel();
+    await fx.push(WP5_SNAPSHOT({ shot: { queueAction: "cancel" } }));
+    assert.equal(fx.el("data-audio-act", "queue-cancel") !== null, true, "音频区根确实重画了");
+    assert.equal(fx.panel(), panel, "小面还是原来那个");
+    assert.equal(scrolled.length, 1, "开着期间根重画:不重复滚");
+    await fx.click("sfx-cancel");
+    assert.equal(fx.panel(), null, "小面关了");
+    await fx.click("sfx-generate");
+    assert.equal(scrolled.length, 2, "关了再开:再滚一次");
+    assert.equal(scrolled[1].element, fx.panel(), "滚的还是小面本体");
+    assert.equal(scrolled[1].connected, true, "再开的那一次同样是先插后滚");
+  } finally {
+    delete fx.win.Element.prototype.scrollIntoView;
+    fx.restore();
+  }
+});
+
+test("首屏可达 ② 环境里没有 scrollIntoView(jsdom 就是这样): 开小面照常走完、点击处理器里不抛", async () => {
+  const fx = await mountAudioCase();
+  const errors = [];
+  fx.win.addEventListener("error", (event) => { errors.push(event.error ?? event.message); });
+  try {
+    await fx.open();
+    assert.equal(typeof fx.win.Element.prototype.scrollIntoView, "undefined", "前置:环境里没有这个方法");
+    await fx.click("sfx-generate");
+    assert.ok(fx.panel(), "小面开了");
+    assert.deepEqual(errors, [], "点击处理器里没有抛"); // ← 突变见红:把调用点的缺席守卫去掉=TypeError
+  } finally { fx.restore(); }
 });
