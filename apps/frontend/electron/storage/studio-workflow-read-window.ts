@@ -11,7 +11,6 @@ import { novelChapterMirrorRelativePath, parseNovelChapterMirror } from "../../l
 import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowReadResponse } from "../../types/studio-workflow-window";
 import type { ProjectLocationRegistry } from "./project-locations";
 import {
-  assertStudioWorkflowWindowSnapshotCurrent,
   captureStudioWorkflowWindowSnapshot,
   type StudioWorkflowSnapshotObserver,
 } from "./studio-workflow-store-snapshot";
@@ -288,7 +287,8 @@ export function captureStudioWorkflowWindow(
     canonical = { chapterId: activeChapterId as string, relativePath, raw: canonicalFile?.raw ?? null };
   }
   if (snapshot) {
-    assertStudioWorkflowWindowSnapshotCurrent(snapshot, section);
+    // 采样器读完之后不再整库重采(1214 C):首读加复核读已经确立「全部登记片在同一个时刻是这批字节」,重采只是把这个时刻
+    // 再往后确认一次。采样前后的两次身份登记照旧,这里是第二次:每一片重新 lstat,还得是登记时那一个。
     [snapshot.manifest, ...snapshot.shards].forEach((file, index) => {
       const current = probeStudioWorkflowSectionPath(path.join(snapshot.shardDirectory, file.name), section);
       if (!current?.isFile() || identity(current) !== registeredIdentities[index]) throw new Error("Registered file identity changed");

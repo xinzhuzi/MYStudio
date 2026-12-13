@@ -168,28 +168,37 @@ describe("main complete sampled workflow window", { timeout: 15_000 }, () => {
     const canonical = path.join(f.root, "novel/chapters/chapter-002.md");
     const raw = "# mirror\n\nstable";
     if (mode !== "created") f.write("novel/chapters/chapter-002.md", raw);
-    const read = fs.readFileSync;
-    let manifestReads = 0;
     let changed = false;
-    vi.spyOn(fs, "readFileSync").mockImplementation((...args: Parameters<typeof fs.readFileSync>) => {
-      const result = read(...args);
-      if (typeof args[0] === "number" && String(result).includes('"layout":"studio-workflow-shards-v1"')) {
-        manifestReads += 1;
-        // Existing capture reads manifest three times; the fourth begins recompare.
-        if (manifestReads === 4) {
-          changed = true;
-          if (mode === "created") f.write("novel/chapters/chapter-002.md", raw);
-          if (mode === "replaced") {
-            const replacement = f.write("preserved-replacement.md", raw);
-            fs.renameSync(canonical, path.join(f.root, "preserved-original.md"));
-            fs.renameSync(replacement, canonical);
-          }
-          if (mode === "removed") fs.renameSync(canonical, path.join(f.root, "preserved-original.md"));
-          if (mode === "content") fs.writeFileSync(canonical, "# mirror\n\nnew body");
-        }
+    const change = () => {
+      changed = true;
+      if (mode === "created") f.write("novel/chapters/chapter-002.md", raw);
+      if (mode === "replaced") {
+        const replacement = f.write("preserved-replacement.md", raw);
+        fs.renameSync(canonical, path.join(f.root, "preserved-original.md"));
+        fs.renameSync(replacement, canonical);
       }
-      return result;
-    });
+      if (mode === "removed") fs.renameSync(canonical, path.join(f.root, "preserved-original.md"));
+      if (mode === "content") fs.writeFileSync(canonical, "# mirror\n\nnew body");
+    };
+    // 动手的时刻:正文镜像头一回读完、它的描述符关上之后(头一回读已经验完);原先没有正文镜像的,探它的时候在 novel
+    // 这一级就报缺席,报缺席之后动手。1214 C 之前挂在重采的第一次清单读上;读窗口不再重采,清单一回只读三遍。
+    const open = fs.openSync; const close = fs.closeSync; const lstat = fs.lstatSync;
+    let descriptor: number | null = null;
+    vi.spyOn(fs, "openSync").mockImplementation(((...args: Parameters<typeof fs.openSync>) => {
+      const opened = open(...args);
+      if (String(args[0]) === canonical) descriptor = opened;
+      return opened;
+    }) as typeof fs.openSync);
+    vi.spyOn(fs, "closeSync").mockImplementation(((...args: Parameters<typeof fs.closeSync>) => {
+      close(...args);
+      if (descriptor !== null && args[0] === descriptor && !changed) change();
+    }) as typeof fs.closeSync);
+    vi.spyOn(fs, "lstatSync").mockImplementation(((...args: Parameters<typeof fs.lstatSync>) => {
+      try { return lstat(...args); } catch (error) {
+        if (!changed && String(args[0]).startsWith(path.join(f.root, "novel"))) change();
+        throw error;
+      }
+    }) as typeof fs.lstatSync);
     expect(() => readStudioWorkflowWindow(f.request, f.allLocations)).toThrow(/Canonical file changed/);
     expect(changed).toBe(true);
   });
@@ -233,10 +242,13 @@ describe("main complete sampled workflow window", { timeout: 15_000 }, () => {
     expect(() => readStudioWorkflowWindow(f.request, f.allLocations)).toThrow(/positive index/);
   });
 
-  it("recompares complete baseline after canonical read, including unselected chapters", () => {
+  it("does not recompare the store after the canonical read: a shard changed then is returned as sampled, and the next capture sees it", () => {
+    // 1214 C 起采样器读完之后不再整库重采。采样之后、返回之前别章的片变了:这一回交回采样时的样子;
+    // 拦它在保存入口(进项目门那次比对、预检、翻清单前的整像比对),见 studio-workflow-main-save.test.ts。
     const f = fixture(); const { plan, prefix } = f.sharded();
     f.write("novel/chapters/chapter-002.md", "# mirror\n\nbody");
     const other = plan.files.find((file) => file.name.startsWith("chapters/chapter-3/"))!;
+    const before = readStudioWorkflowWindow(f.request, f.allLocations);
     const read = fs.readFileSync; let changed = false;
     vi.spyOn(fs, "readFileSync").mockImplementation((...args: Parameters<typeof fs.readFileSync>) => {
       const result = read(...args);
@@ -245,8 +257,10 @@ describe("main complete sampled workflow window", { timeout: 15_000 }, () => {
       }
       return result;
     });
-    expect(() => readStudioWorkflowWindow(f.request, f.allLocations)).toThrow(/changed/);
+    const during = readStudioWorkflowWindow(f.request, f.allLocations);
     expect(changed).toBe(true);
+    expect(during.fingerprint).toBe(before.fingerprint);
+    expect(readStudioWorkflowWindow(f.request, f.allLocations).fingerprint).not.toBe(before.fingerprint);
   });
 });
 

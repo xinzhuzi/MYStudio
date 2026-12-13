@@ -772,16 +772,17 @@ describe("C2 读的次数与次序不变", { timeout: 30_000 }, () => {
   const names = regularShards().map((shard) => shard.name);
   const sample = ["manifest.json", ...names, "manifest.json", ...names, "manifest.json"];
 
-  it("C2 读窗口一回:每片开 4 次、清单开 6 次,次序是两遍「清单、各片、清单、各片、清单」", () => {
+  it("C2 读窗口一回:每片开 2 次、清单开 3 次,次序是「清单、各片、清单」", () => {
     pastQuietWindow();
     const f = fixture(regular(), "chapter-002.md");
     const store = f.layout.shardDirectory!;
     const opened = watchOpens();
     captureStudioWorkflowWindow(f.request, f.allLocations);
     const inStore = opened.filter((file) => file.startsWith(`${store}${path.sep}`)).map((file) => path.relative(store, file));
-    expect(inStore).toEqual([...sample, ...sample]);
-    expect(inStore.filter((name) => name === "manifest.json")).toHaveLength(6);
-    for (const name of names) expect(inStore.filter((entry) => entry === name)).toHaveLength(4);
+    // 采样器首读加复核读之后不再整库重采(1214 C):读窗口一回与全文式采样同一个次序。
+    expect(inStore).toEqual(sample);
+    expect(inStore.filter((name) => name === "manifest.json")).toHaveLength(3);
+    for (const name of names) expect(inStore.filter((entry) => entry === name)).toHaveLength(2);
   });
 
   it("C2 全文式采样的打开次序等于写死的清单(清单、各片、清单、各片、清单)", () => {
@@ -824,7 +825,7 @@ describe("C4 捕获的形状", { timeout: 30_000 }, () => {
   });
 });
 
-describe("C5 读窗口层的清单漂移照拒", { timeout: 30_000 }, () => {
+describe("C5 读窗口层的清单漂移", { timeout: 30_000 }, () => {
   const names = regularShards().map((shard) => shard.name);
   const drifts: ReadonlyArray<readonly [string, (store: string) => void]> = [
     ["清单原地追加一个换行", (store) => fs.appendFileSync(manifestPath(store), "\n")],
@@ -834,15 +835,17 @@ describe("C5 读窗口层的清单漂移照拒", { timeout: 30_000 }, () => {
     }],
     ["退登记", (store) => reregister(store, names.filter((name) => name !== OTHER_SHARD))],
   ];
-  it.each(drifts)("C5 两份采样之间 %s(清单同一个 inode)→ 读窗口拒", (_kind, drift) => {
+  // 1214 C 起采样器读完之后不再整库重采:采样之后、返回之前清单漂移,读窗口交回采样时的样子,自己不拦;
+  // 拦它在保存入口(进项目门那次比对清单原文),见 studio-workflow-main-save.test.ts。原先这里断言读窗口拒。
+  it.each(drifts)("C5 采样之后、返回之前 %s(清单同一个 inode)→ 读窗口照采样时的样子返回,下一回才看得出", (_kind, drift) => {
     pastQuietWindow();
     const f = fixture(regular(), "chapter-002.md");
     const store = f.layout.shardDirectory!;
     const before = fs.lstatSync(manifestPath(store));
+    const sampled = fs.readFileSync(manifestPath(store), "utf8");
     const read = fs.readFileSync;
     let changed = false;
-    // 照 studio-workflow-read-window.test.ts「recompares complete baseline after canonical read」的办法挂钩:
-    // 在正文镜像读完后动手,这时第一份采样与身份探查都已做完,拦它的只剩重采与基线的比对。
+    // 在正文镜像读完后动手:这时采样与第一遍身份登记都已做完。
     vi.spyOn(fs, "readFileSync").mockImplementation((...args: Parameters<typeof fs.readFileSync>) => {
       const result = read(...args);
       if (!changed && typeof args[0] === "number" && String(result).startsWith("# second")) {
@@ -851,9 +854,11 @@ describe("C5 读窗口层的清单漂移照拒", { timeout: 30_000 }, () => {
       }
       return result;
     });
-    expect(() => captureStudioWorkflowWindow(f.request, f.allLocations)).toThrow(/changed since baseline/);
+    const capture = captureStudioWorkflowWindow(f.request, f.allLocations);
     expect(changed).toBe(true);
-    // 清单是原地改写:同一个 inode。身份重探只比 dev:ino、布局签名只比目录身份,都拦不住它。
+    expect(capture.snapshot!.manifest.raw).toBe(sampled);
+    expect(capture.snapshot!.shards.map((shard) => shard.name)).toEqual(names);
     expect(fs.lstatSync(manifestPath(store)).ino).toBe(before.ino);
+    expect(fs.readFileSync(manifestPath(store), "utf8")).not.toBe(sampled);
   });
 });

@@ -330,11 +330,12 @@ export function captureStudioWorkflowWindowSnapshot(
 }
 
 /**
- * 读窗口用的重采:每片两遍都只读字节;回来与 baseline 逐项比对(consistency、version、清单四样、片数、逐片摘要),
+ * 整库重采:每片两遍都只读字节;回来与 baseline 逐项比对(consistency、version、清单四样、片数、逐片摘要),
  * 一项不同就抛 `Registered studio-workflow snapshot changed since baseline`。与 assertStudioWorkflowSnapshotCurrent 逐项对应。
  * Recompare all registered bytes. A future writer must still hold its own lock/CAS gate.
  * 清单那四样一样都不能省:两份采样之间清单被原地改写(同 inode、登记名不变)时,身份重探与布局签名都拦不住,拦它的只有清单原文。
  * 段的交法与 `captureStudioWorkflowWindowSnapshot` 相同。
+ * 1214 C 起读窗口不再调它(采样器自己的复核读确立了「同一时刻是这批字节」,重采只是再确认一次);现在只有测试直接调它。
  */
 export function assertStudioWorkflowWindowSnapshotCurrent(
   baseline: StudioWorkflowWindowSnapshot,

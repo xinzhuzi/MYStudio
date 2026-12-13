@@ -25,7 +25,7 @@ import {
 } from "./studio-workflow-read-window";
 import type { createStudioWorkflowProjectGate, StudioWorkflowSessionOwner } from "./studio-workflow-project-gate";
 
-import { matchesStudioWorkflowSaveImage, prepareStudioWorkflowSaveBundle, publishStudioWorkflowSaveBundle, type StudioWorkflowSaveTransaction } from "./studio-workflow-save-journal";
+import { matchesStudioWorkflowSaveImage, prepareStudioWorkflowSaveBundle, publishStudioWorkflowSaveBundle, studioWorkflowSavePlan, type StudioWorkflowSavePlan, type StudioWorkflowSaveTransaction } from "./studio-workflow-save-journal";
 import { sameStudioWorkflowSnapshotDigest } from "./studio-workflow-store-snapshot";
 
 type Capture = StudioWorkflowWindowCapture;
@@ -106,6 +106,28 @@ function sameImage(left: Capture, right: Capture): boolean {
   return left.snapshot.manifest.raw === right.snapshot.manifest.raw &&
     left.snapshot.shards.length === right.snapshot.shards.length &&
     left.snapshot.shards.every((file, index) => sameStudioWorkflowSnapshotDigest(file, right.snapshot!.shards[index]));
+}
+
+/**
+ * 出回执那次采样与发布计划逐项比(1214 C):项目根与身份、布局签名、清单原文与清单的物理身份、每片的名、sha256、字节数、
+ * 物理身份、正文文件的证据。采样器自己已经核过的不再重复:登记片不互为别名、登记次序就是清单次序、清单采样期间没被换过。
+ * 计划里哪一项没有身份可比(发布正常返回之后不会这样),就不比,交回调用方照旧整读。
+ */
+function matchesPlan(plan: StudioWorkflowSavePlan, observed: Capture): boolean {
+  const snapshot = observed.snapshot;
+  if (!snapshot || observed.project.root !== plan.projectRoot || observed.project.identity !== plan.projectIdentity ||
+      observed.layout.signature !== plan.layoutSignature || plan.manifest.identity === null) return false;
+  if (snapshot.manifest.raw !== plan.manifest.raw || observed.registeredIdentities[0] !== plan.manifest.identity) return false;
+  if (snapshot.shards.length !== plan.shards.length) return false;
+  if (!plan.shards.every((shard, index) => shard.identity !== null && sameStudioWorkflowSnapshotDigest(snapshot.shards[index], shard) &&
+      observed.registeredIdentities[index + 1] === shard.identity)) return false;
+  if (!plan.canonical) return observed.response.canonical === null;
+  if (observed.response.canonical?.relativePath !== plan.canonical.relativePath) return false;
+  const file = observed.canonicalFile;
+  const evidence = plan.canonical.evidence;
+  return evidence ? file !== null && file.identity === evidence.identity && Buffer.byteLength(file.raw, "utf8") === evidence.byteLength &&
+      crypto.createHash("sha256").update(file.raw, "utf8").digest("hex") === evidence.sha256
+    : file === null;
 }
 
 function ownSet(target: Record<string, unknown>, key: string, value: unknown): void {
@@ -227,10 +249,13 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
           catch (error) { source.closed = true; return result(submission, "conflict", String(error)); }
         }
         let expected: StudioWorkflowSaveTransaction | null = null;
-        const classify = (error: unknown): Receipt => {
+        const classify = (error: unknown, published: boolean = false): Receipt => {
           try {
             const observed = capture(source);
-            if (expected && matchesStudioWorkflowSaveImage(expected, "after")) {
+            // 发布正常返回:出回执这次采样与发布计划逐项对上就是已发布,后镜像不再整读一遍(1214 C)。
+            // 对不上,或者发布抛错走了失败路径:照旧整读。
+            const plan = expected && published ? studioWorkflowSavePlan(expected) : null;
+            if (expected && ((plan && matchesPlan(plan, observed)) || matchesStudioWorkflowSaveImage(expected, "after"))) {
               submission.image = intern(observed);
               if (submission.generation) source.closed = true;
               return result(submission, "published", null, observed.response.fingerprint);
@@ -297,7 +322,7 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
             publishStudioWorkflowSaveBundle(expected!, assertBefore, () => assertOwner(source.owner), assertBeforeFlip);
             // Owner/navigation and terminal-log failures never roll back an
             // observed publication; pending records still fence future access.
-            return classify(new Error("Expected post-image was not verified"));
+            return classify(new Error("Expected post-image was not verified"), true);
           });
         } catch (error) {
           return classify(error);

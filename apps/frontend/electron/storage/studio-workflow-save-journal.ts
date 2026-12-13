@@ -370,6 +370,31 @@ export function matchesStudioWorkflowSaveImage(transaction: StudioWorkflowSaveTr
   closeStudioWorkflowSection(book.listings);
   return matched;
 }
+/**
+ * 发布要落盘的后像,给发布正常返回之后出回执那次采样直接比对(1214 C):项目根与身份、布局签名,清单的原文、sha256、字节数、
+ * 物理身份,每片的名、sha256、字节数、物理身份,正文文件的证据。身份取发布时记下的:新建的文件是落盘时记下的那一个,
+ * 沿用的文件是预检时记下的那一个。协议 1 的包没有发布计划(后像全文在盘上包里),回 null,调用方照旧整读。
+ */
+export interface StudioWorkflowSavePlan {
+  readonly projectRoot: string;
+  readonly projectIdentity: string;
+  readonly layoutSignature: string;
+  readonly manifest: Readonly<{ raw: string; sha256: string; byteLength: number; identity: string | null }>;
+  readonly shards: readonly Readonly<{ name: string; sha256: string; byteLength: number; identity: string | null }>[];
+  readonly canonical: StudioWorkflowSaveWitnessBundle["canonical"];
+}
+export function studioWorkflowSavePlan(transaction: StudioWorkflowSaveTransaction): StudioWorkflowSavePlan | null {
+  const publication = transaction.publication;
+  if (transaction.disk.protocol !== 2 || !publication) return null;
+  const identities = publicationIdentities.get(transaction);
+  const { manifest, shards } = publication.after;
+  return deepFreeze({
+    projectRoot: transaction.disk.projectRoot, projectIdentity: transaction.disk.projectIdentity, layoutSignature: transaction.disk.layoutSignature,
+    manifest: { raw: manifest.raw, sha256: manifest.sha256, byteLength: manifest.byteLength, identity: identities?.get("manifest.json") ?? manifest.identity },
+    shards: shards.map((file) => ({ name: file.name, sha256: file.sha256, byteLength: file.byteLength, identity: identities?.get(file.name) ?? file.identity })),
+    canonical: transaction.disk.canonical,
+  });
+}
 function syncImage(transaction: StudioWorkflowSaveTransaction, book: Ledger): void {
   const disk = transaction.disk;
   let names: readonly string[];

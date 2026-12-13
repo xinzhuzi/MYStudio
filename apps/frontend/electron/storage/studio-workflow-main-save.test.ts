@@ -373,24 +373,71 @@ describe("whole main SHARDED window publication", { timeout: 120_000 }, () => {
     const f = fixture(); const a = await f.read(); const input = f.request(a, "sample-count");
     const opens = countOpens(f, input);
     expect((await f.service.save(input, f.owner)).status).toBe("published");
-    // A whole-store sample reads the manifest six times (first read, reread and closing read, then the same three
-    // to recompare). Three samples: 18. The journal's own checks read it seven times (preflight 1, before the
-    // flip 2, after the flip 2, receipt 2): the preflight does not compare the before image again at its end.
-    expect(opens.manifest()).toBe(25);
+    // A whole-store sample reads the manifest three times (first read, reread and closing read); the store is not
+    // sampled a second time to recompare (1214 C). Three samples: 9. The journal's own checks read it five times
+    // (preflight 1, before the flip 2, after the flip 2): the receipt no longer rereads the after image when the
+    // receipt-time sample matches the publication plan.
+    expect(opens.manifest()).toBe(14);
   });
 
-  it("opens a retained registered shard 18 times in one published save, none of them a repeat at one instant", async () => {
+  it("opens a retained registered shard 11 times in one published save, none of them a repeat at one instant", async () => {
     const f = fixture(); const a = await f.read(); const input = f.request(a, "shard-read-count");
     const opens = countOpens(f, input);
     expect((await f.service.save(input, f.owner)).status).toBe("published");
-    // Three whole-store samples read every shard four times each (twice to sample, twice to recompare): 12.
+    // Three whole-store samples read every shard twice each (to sample, and the reread that bounds the sample): 6.
     // The journal's preflight reads it once, the write loop reads it once and opens it once more to fsync, and the
-    // before-image, after-image and receipt comparisons read it once each: 6. No second sample right before the
+    // before-image and after-image comparisons read it once each: 5. The receipt no longer rereads the after image
+    // when the receipt-time sample matches the publication plan (1214 C). No second sample right before the
     // manifest flip: the full before-image comparison follows at once, with nothing written in between.
-    expect(opens.shard()).toBe(18);
+    expect(opens.shard()).toBe(11);
   });
 
-  it("resolves a retained registered shard's own path six times in one published save when its directory is quiet and on the measured filesystem (42 before)", async () => {
+  /** 提交日志改名之后做一次 action:后像已经落盘并核过,出回执那次采样还没开始。 */
+  function afterCommittedJournal(f: ReturnType<typeof fixture>, action: () => void) {
+    const journal = path.join(f.root, ".studio-workflow-save-journal.json");
+    const original = fs.renameSync;
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      const committing = String(to) === journal && JSON.parse(fs.readFileSync(from, "utf8")).phase === "committed";
+      original(from, to);
+      if (committing) action();
+    });
+  }
+
+  it("still rereads the after image for the receipt when publication throws after the manifest flip: 12 shard opens, 16 manifest opens", async () => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, "committed-journal-error");
+    const opens = countOpens(f, input);
+    afterCommittedJournal(f, () => { throw new Error("committed journal transport error"); });
+    expect((await f.service.save(input, f.owner)).status).toBe("published");
+    // 抛错走的是失败路径:出回执那次采样之后照旧把后镜像整读一遍——片 11 + 1,清单 14 + 2。
+    expect(opens.shard()).toBe(12);
+    expect(opens.manifest()).toBe(16);
+  });
+
+  it.each(["content", "identity", "manifest"])("does not publish when the published %s is not what the receipt-time sample finds, the committed journal being already in place", async (kind) => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, `after-commit-${kind}`);
+    const target = retainedShardPath(f, input);
+    afterCommittedJournal(f, () => {
+      // 同长改内容(仍是合法 JSON、信封不变):sha256 变,长度与身份不变。或换一份同字节的别的 inode。
+      // 或清单原地追加一个换行:登记片一片没变,变的只有清单原文。
+      if (kind === "content") {
+        const raw = fs.readFileSync(target, "utf8");
+        const literal = /"([^"\\\n]{8,})"/.exec(raw)!;
+        const changed = literal[1].endsWith("a") ? "b" : "a";
+        fs.writeFileSync(target, raw.slice(0, literal.index) + `"${literal[1].slice(0, -1)}${changed}"` + raw.slice(literal.index + literal[0].length));
+      } else if (kind === "identity") {
+        const replacement = f.write("replacement-registered-shard.json", fs.readFileSync(target, "utf8"));
+        fs.renameSync(replacement, target);
+      } else {
+        fs.appendFileSync(f.manifestPath, "\n");
+      }
+    });
+    const receipt = await f.service.save(input, f.owner);
+    expect(receipt.status).toBe("unknown");
+    expect(await f.service.query(query(input), f.owner)).toEqual(receipt);
+    await expect(f.read()).rejects.toThrow();
+  });
+
+  it("resolves a retained registered shard's own path five times in one published save when its directory is quiet and on the measured filesystem (42 before)", async () => {
     const f = fixture(); const a = await f.read(); const input = f.request(a, "path-resolution-count");
     // 目录安静满 5 秒(墙钟拨快一小时)、文件系统报实测类型码(APFS 的 26):每一段里这个目录头一探全探,之后只快探。
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
@@ -404,8 +451,30 @@ describe("whole main SHARDED window publication", { timeout: 120_000 }, () => {
     }) as unknown as typeof fs.realpathSync);
     expect((await f.service.save(input, f.owner)).status).toBe("published");
     // 这一片是它所在目录按清单次序的头一片(本例 chapter-1 没有要写的片),所以每一段都由它那一次把整条路径解析一遍:
-    // 三次整库采样各一次(采样器读这个目录的头一片之前;采样器与身份登记共用一段),保存日志三段各一次(预检、发布的写循环、
-    // 出回执后的比对)。改之前实测 42 次:保存日志每探一次解析一次,采样器每读两次,身份登记每片每遍一次。
-    expect(resolved).toHaveLength(6);
+    // 三次整库采样各一次(采样器读这个目录的头一片之前;采样器与身份登记共用一段),保存日志两段各一次(预检、发布的写循环)。
+    // 出回执后的比对(1214 C 起)只在采样对不上发布计划、或发布抛错时才做,这里没有。改之前实测 42 次:保存日志每探一次解析一次,
+    // 采样器每读两次,身份登记每片每遍一次。
+    expect(resolved).toHaveLength(5);
+  });
+
+  it.each(["shard", "manifest"])("refuses, without writing, a save whose read sampled the store just before a registered %s changed", async (kind) => {
+    // 读窗口不再整库重采(1214 C):采样之后、返回之前登记片或清单变了,读窗口照采样时的样子交回;拦它在保存入口。
+    const f = fixture();
+    f.write("novel/chapters/chapter-002.md", "# two\n\nsecond body");
+    const target = kind === "manifest" ? f.manifestPath
+      : path.join(f.root, "store/studio-workflow", f.plan.manifest.shards.find((name) => name.startsWith("chapters/chapter-1/"))!);
+    const read = fs.readFileSync;
+    let changed = false;
+    vi.spyOn(fs, "readFileSync").mockImplementation((...args: Parameters<typeof fs.readFileSync>) => {
+      const result = read(...args);
+      // 正文镜像读完之后动手(这时采样与身份登记都已做完);原地追加,清单还是同一个 inode。
+      if (!changed && typeof args[0] === "number" && String(result).startsWith("# two")) { changed = true; fs.appendFileSync(target, "\n"); }
+      return result;
+    });
+    const a = await f.read();
+    expect(changed).toBe(true);
+    const write = vi.spyOn(fs, "writeFileSync");
+    expect((await f.service.save(f.request(a, `drifted-${kind}`), f.owner)).status).toBe("conflict");
+    expect(write).not.toHaveBeenCalled();
   });
 });
