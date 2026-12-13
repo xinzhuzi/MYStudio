@@ -266,7 +266,9 @@ export function planStudioWorkflowShards(value, options = {}) {
       if (!shard) openShard();
       const itemPart = `      ${reindentJson(JSON.stringify(item, null, 2), 6)}`;
       const projected = batchTotalBytes(shard, version, itemPart);
-      if (utf8Bytes(projected) > limitBytes && shard.parts.length > 0) {
+      // 1213:此处原写成 utf8Bytes(projected) > limitBytes——projected 已是字节数,再求字节长度恒小于预算,
+      // 非章节数组从不切分(真库 agentRuns 是 5 片,冒烟克隆重写后成了一大片)。与 TS 权威同判:按大小切。
+      if (projected > limitBytes && shard.parts.length > 0) {
         closeBatch(shard, version, files, oversized, limitBytes);
         openShard();
       }

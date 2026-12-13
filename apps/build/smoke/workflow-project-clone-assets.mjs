@@ -198,6 +198,9 @@ export function copyReferencedWorkflowAssets({
   sourceAssetsRoot,
   targetProjectRoot,
   targetAssetsRoot,
+  // 1213:按 store 布局 v1 造的克隆(带 store/ 夹与布局标记)传它的 store/ 夹——白名单段的引用直接写进夹里。
+  // 应用见到布局标记就不再做布局迁移,平铺写到项目根的这类文件它会到 store/ 下去找,找不到。
+  targetStoreRoot = null,
 }) {
   const copied = [];
   const blocked = [];
@@ -211,6 +214,10 @@ export function copyReferencedWorkflowAssets({
     else if (result.reason === "source-missing") missing.push(result);
     else blocked.push(result);
   };
+  // 目标根:给了克隆的 store/ 夹时,白名单段落进夹里(与读侧 resolveProjectSourceRoot 的规则同一张表);其余照旧落项目根。
+  const targetRootFor = (relativePath) => (
+    targetStoreRoot !== null && STORE_LAYOUT_SEGMENTS.has(relativePath.split("/")[0]) ? targetStoreRoot : targetProjectRoot
+  );
   for (const reference of references) {
     try {
       if (reference.startsWith("project-file://")) {
@@ -225,7 +232,7 @@ export function copyReferencedWorkflowAssets({
           protocol: "project-file",
           cloneRoot,
           sourceRoot: resolveProjectSourceRoot(sourceProjectRoot, parsed.relativePath),
-          targetRoot: targetProjectRoot,
+          targetRoot: targetRootFor(parsed.relativePath),
           relativePath: parsed.relativePath,
         }));
         continue;

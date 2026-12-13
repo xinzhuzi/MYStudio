@@ -1503,3 +1503,103 @@ test("1203 行为例:父进程交出描述符后先退,孙进程晚些时候的 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// ── 1213 存盘提速任务(规范门命令二红因):门二克隆与真项目同形——store 布局 v1。
+// 定谳链(.trellis/tasks/12-12-workflow-window-save-speed-gate-two/research/gate-two-cause-investigation-1213.md 1.2):
+// 克隆原先按平铺造(各域 json 在项目根、分片库在项目根的 studio-workflow/、不写布局标记)。应用走到资产页
+// 第一次显示图片时做了一次布局迁移(白名单各段改名搬进新建的 store/ 再写标记),保存入口看到 store/ 夹换了人
+// 就判冲突并关掉整条保存链,规范门命令二恒红在第五、六笔保存。真项目自 08-18 起就带着 store/ 夹与布局标记,
+// 触发不到。修法落点只在冒烟驱动:克隆按真项目的样子造。
+const PRODUCT_STORE_LAYOUT = join(SMOKE_DIR, "..", "..", "frontend", "electron", "storage", "project-store-layout.ts");
+
+test("1213 行为:克隆的 store 夹随建即带布局标记(版本 1、ISO 时刻、两格缩进加末尾换行,与产品写的同形)", () => {
+  const root = mkdtempSync(join(tmpdir(), "mystudio-smoke-clone-layout-"));
+  try {
+    const projectDir = join(root, "projects", "_p", "project-1");
+    mkdirSync(projectDir, { recursive: true });
+    const { prepareClonedStoreLayout } = loadSmokeFunctions(
+      ["prepareClonedStoreLayout"],
+      { CLONED_STORE_LAYOUT_MARKER_FILE: "_store-layout-v1.json", resolve, mkdirSync, writeFileSync },
+      "prepareClonedStoreLayout (extracted from run-visible-workflow-smoke.mjs)",
+    );
+    const storeDir = prepareClonedStoreLayout(projectDir);
+    assert.equal(storeDir, join(projectDir, "store"), "返回的须是克隆项目下的 store 夹");
+    assert.deepEqual(readdirSync(projectDir), ["store"], "项目根下只多出 store 夹,不落别的");
+    const markerPath = join(storeDir, "_store-layout-v1.json");
+    assert.ok(existsSync(markerPath), "布局标记须随 store 夹一起落");
+    const raw = readFileSync(markerPath, "utf8");
+    const parsed = JSON.parse(raw);
+    // 字节形状与产品侧 prettyJson 相同:两格缩进加末尾换行
+    assert.equal(`${JSON.stringify(parsed, null, 2)}\n`, raw);
+    assert.deepEqual(Object.keys(parsed).sort(), ["migratedAt", "version"]);
+    assert.equal(parsed.version, 1);
+    assert.ok(typeof parsed.migratedAt === "string" && !Number.isNaN(Date.parse(parsed.migratedAt)), "migratedAt 须是 ISO 时刻");
+    // 再调一次幂等:夹已在、标记仍在
+    assert.equal(prepareClonedStoreLayout(projectDir), storeDir);
+    assert.equal(readFileSync(markerPath, "utf8").length > 0, true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("1213 源码契约:克隆函数按 store 布局 v1 造——先建 store 夹写标记,各域 json、分片库、缩略图修复、资源文档、旧单文件写回都落在 store/ 下,项目根不再有平铺的域 json", () => {
+  const cloneFunctionSource = withoutCommentLines(extractFunctionSource("cloneRealProjectUserData"));
+  const layoutAt = cloneFunctionSource.indexOf("prepareClonedStoreLayout(clonedProjectDir)");
+  assert.notEqual(layoutAt, -1, "cloneRealProjectUserData 须调用 prepareClonedStoreLayout 建 store 夹与布局标记");
+  const copyLoopAt = cloneFunctionSource.indexOf("copyIfExists(\n      storeFileSource(storeName),\n      storeFileTarget(storeName),\n    )");
+  assert.notEqual(copyLoopAt, -1, "各域 json 须拷到 store/ 下(storeFileTarget)");
+  const shardDirAt = cloneFunctionSource.indexOf("copyStudioWorkflowStoreDir(projectDir, clonedProjectDir)");
+  assert.notEqual(shardDirAt, -1, "分片库照旧整夹拷");
+  // 次序:store 夹与标记先于一切落盘——分片库落在 store/studio-workflow/,应用启动时布局已是终局
+  assert.ok(layoutAt < copyLoopAt && copyLoopAt < shardDirAt, "须先建 store 夹写标记,再拷各域 json,再拷分片库");
+  assert.equal(
+    cloneFunctionSource.includes("resolve(clonedProjectDir, `${storeName}.json`)"),
+    false,
+    "各域 json 不得再平铺到克隆项目根",
+  );
+  assert.ok(
+    cloneFunctionSource.includes("const storeFileTarget = (name) => resolve(clonedStoreDir, `${name}.json`);"),
+    "store/ 下的目标路径须从 prepareClonedStoreLayout 返回的夹推",
+  );
+  assert.ok(
+    cloneFunctionSource.includes('characterStorePath: storeFileTarget("characters")'),
+    "修人物缩略图读写的 characters.json 须取 store/ 下那一份",
+  );
+  assert.ok(
+    cloneFunctionSource.includes("const storePath = storeFileTarget(storeName);"),
+    "收集资源文档须读 store/ 下的各域 json",
+  );
+  assert.ok(
+    cloneFunctionSource.includes('writeFileSync(storeFileTarget("studio-workflow-store"), nextRaw, "utf8")'),
+    "旧单文件源项目的写回也须落在 store/ 下",
+  );
+  assert.equal(
+    cloneFunctionSource.includes('resolve(clonedProjectDir, "studio-workflow-store.json")'),
+    false,
+    "不得再留指向项目根下旧单文件的路径",
+  );
+  // 被引用的项目文件:白名单段的引用落进克隆的 store/ 夹(应用不再迁移,平铺写就找不到)
+  assert.ok(
+    cloneFunctionSource.includes("targetStoreRoot: clonedStoreDir,"),
+    "copyReferencedWorkflowAssets 须把白名单段的引用写进克隆的 store/ 夹",
+  );
+});
+
+test("1213 源码契约:布局标记文件名与克隆搬的九个域名,逐字对上产品侧 project-store-layout.ts", () => {
+  const productSource = readFileSync(PRODUCT_STORE_LAYOUT, "utf8");
+  const marker = /export const LAYOUT_MARKER_FILE = "([^"]+)";/.exec(productSource);
+  assert.ok(marker, "产品侧须有 LAYOUT_MARKER_FILE 常量");
+  assert.ok(
+    smokeSource.includes(`const CLONED_STORE_LAYOUT_MARKER_FILE = "${marker[1]}";`),
+    "冒烟克隆写的布局标记文件名须与产品侧常量逐字同(改名即红,克隆契约须随改)",
+  );
+  const whitelist = /export const MOVABLE_STORE_SEGMENTS: readonly string\[\] = \[([\s\S]*?)\];/.exec(productSource);
+  assert.ok(whitelist, "产品侧须有 MOVABLE_STORE_SEGMENTS 白名单");
+  const movable = new Set([...whitelist[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]));
+  const cloneFunctionSource = withoutCommentLines(extractFunctionSource("cloneRealProjectUserData"));
+  const copied = /for \(const storeName of \[([\s\S]*?)\]\) \{\s*copyIfExists\(/.exec(cloneFunctionSource);
+  assert.ok(copied, "克隆函数须有逐个拷域 json 的循环");
+  const names = [...copied[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(names.length >= 9, `克隆搬的域 json 应有九个,实得 ${names.length}`);
+  for (const name of names) assert.ok(movable.has(name), `克隆搬进 store/ 的域 ${name} 须在产品侧布局白名单里(否则应用到根下找,找不到)`);
+});

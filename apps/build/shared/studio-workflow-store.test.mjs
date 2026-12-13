@@ -69,6 +69,35 @@ describe("studio-workflow-store mjs twin parity", () => {
     assert.deepEqual(jsPlan.oversizedFiles, tsPlan.oversizedFiles);
   });
 
+  it("splits an oversized non-chapter array exactly as the TS implementation does (agentRuns, materials: by size)", () => {
+    // 1213 存盘提速任务:这一支原先写成 utf8Bytes(projected) > limitBytes——对一个字节数再求字节长度,
+    // 恒不成立,于是从不切分;真库里 agentRuns 是 5 片,冒烟克隆重写后却成了一大片。
+    const state = {
+      ...buildState(),
+      // 三条各约 300KB,合起来约 900KB,超过 512KB 的单片预算
+      agentRuns: Array.from({ length: 3 }, (_, index) => ({ id: `run-${index}`, episodeId: "chapter-001", log: "甲".repeat(100_000) })),
+      // 两条各约 450KB:单片放不下两条,切成两片(单条自身不超限)
+      materials: Array.from({ length: 2 }, (_, index) => ({ id: `material-${index}`, note: "乙".repeat(150_000) })),
+    };
+    const value = JSON.stringify({ state, version: 10 });
+    const tsPlan = planTs(value);
+    const jsPlan = planStudioWorkflowShards(value);
+    assert.ok(tsPlan.manifest.shards.filter((name) => name.startsWith("agent-runs")).length > 1, "前提:TS 权威对超限的 agentRuns 切成多片");
+    assert.deepEqual(jsPlan.manifest, tsPlan.manifest);
+    assert.deepEqual(
+      jsPlan.files.map((file) => [file.name, file.content]),
+      tsPlan.files.map((file) => [file.name, file.content]),
+    );
+    assert.deepEqual(jsPlan.oversizedFiles, [], "每条自身都在预算内,不应有独占的超限片");
+    const projectDir = makeProjectDir();
+    writeStudioWorkflowStore(projectDir, value);
+    assert.deepEqual(readStudioWorkflowStore(projectDir).state, state);
+    for (const name of jsPlan.manifest.shards.filter((entry) => entry.startsWith("agent-runs") || entry.startsWith("materials"))) {
+      const bytes = fs.statSync(path.join(projectDir, "studio-workflow", name)).size;
+      assert.ok(bytes <= 512 * 1024, `分片超限: ${name} ${bytes}`);
+    }
+  });
+
   it("merges shard sets identically to the TS implementation", () => {
     const value = JSON.stringify({ state: buildState(), version: 10 });
     const plan = planStudioWorkflowShards(value, { limitBytes: 1024 });

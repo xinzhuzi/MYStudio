@@ -598,6 +598,21 @@ function readRealProjectRoleAssets() {
   return output ? JSON.parse(output) : [];
 }
 
+// 1213 存盘提速任务(规范门命令二红因):门二克隆与真项目同形——store 布局 v1。克隆原先保持平铺,应用走到资产页
+// 第一次显示图片时做了一次布局迁移(白名单各段改名搬进新建的 store/ 再写标记),保存入口看到 store/ 夹换了人就判
+// 冲突并关掉整条保存链,门二恒红在第五、六笔保存;真项目自 08-18 起就带着 store/ 夹,触发不到。
+// 布局标记文件名与产品侧 LAYOUT_MARKER_FILE(electron/storage/project-store-layout.ts)逐字同(契约测试钉)。
+const CLONED_STORE_LAYOUT_MARKER_FILE = "_store-layout-v1.json";
+// 建 store/ 夹并落布局标记(内容形状与产品侧 ensureProjectStoreLayout 写的相同:版本 1 加 ISO 时刻、两格缩进加末尾
+// 换行)。标记在场,应用打开克隆时不再做布局迁移。返回 store 夹的路径。
+function prepareClonedStoreLayout(clonedProjectDir) {
+  const storeDir = resolve(clonedProjectDir, "store");
+  mkdirSync(storeDir, { recursive: true });
+  const marker = { migratedAt: new Date().toISOString(), version: 1 };
+  writeFileSync(resolve(storeDir, CLONED_STORE_LAYOUT_MARKER_FILE), `${JSON.stringify(marker, null, 2)}\n`, "utf-8");
+  return storeDir;
+}
+
 function cloneRealProjectUserData() {
   const sourceProjectsDir = resolve(realProjectSourceStorageBasePath, "projects");
   const projectStorePath = resolve(sourceProjectsDir, "mystudio-project-store.json");
@@ -716,10 +731,13 @@ function cloneRealProjectUserData() {
     copyIfExists(resolve(sourceProjectsDir, fileName), resolve(clonedProjectsDir, fileName));
   }
 
-  // store 布局 v1 感知：注册外部项目各域 json 在 <root>/store/ 下；克隆目标保持平铺
-  // （应用读侧 resolveStoreBase 会兼容无 store/ 的克隆布局）
+  // 1213:克隆目标按真项目的样子造(store 布局 v1)——带 store/ 夹与布局标记,各域 json 与分片库都在夹里
+  // (见 prepareClonedStoreLayout)。源项目是平铺的时候读法不变(从根下取),克隆照样按 v1 造:那是应用第一次
+  // 打开它时会迁成的样子。
+  const clonedStoreDir = prepareClonedStoreLayout(clonedProjectDir);
   const storeLayoutSource = existsSync(resolve(projectDir, "store"));
   const storeFileSource = (name) => resolve(projectDir, storeLayoutSource ? "store" : "", `${name}.json`);
+  const storeFileTarget = (name) => resolve(clonedStoreDir, `${name}.json`);
   for (const storeName of [
     "scenes",
     "sclass",
@@ -733,7 +751,7 @@ function cloneRealProjectUserData() {
   ]) {
     copyIfExists(
       storeFileSource(storeName),
-      resolve(clonedProjectDir, `${storeName}.json`),
+      storeFileTarget(storeName),
     );
   }
   copyStudioWorkflowStoreDir(projectDir, clonedProjectDir);
@@ -742,8 +760,7 @@ function cloneRealProjectUserData() {
   copyProjectDirectoryIfExists(sourceSkillsDir, clonedSkillsDir);
 
   // Patch cloned storyboards with sourceId/revision so chapter auto-video identity checks pass.
-  // 克隆 store 可能是分片布局——读写均走分片感知入口，原布局按原布局写回。
-  const clonedWorkflowStorePath = resolve(clonedProjectDir, "studio-workflow-store.json");
+  // 克隆 store 可能是分片布局——读写均走分片感知入口（两者都认 store/ 夹，与上面的克隆布局一致）。
   const clonedWorkflowStore = readStudioWorkflowStore(clonedProjectDir);
   if (clonedWorkflowStore) {
     const state = clonedWorkflowStore.state || {};
@@ -782,7 +799,7 @@ function cloneRealProjectUserData() {
         version: clonedWorkflowStore.version,
       });
       if (clonedWorkflowStore.sharded) writeStudioWorkflowStore(clonedProjectDir, nextRaw);
-      else writeFileSync(clonedWorkflowStorePath, nextRaw, "utf8");
+      else writeFileSync(storeFileTarget("studio-workflow-store"), nextRaw, "utf8");
     }
   }
 
@@ -794,14 +811,14 @@ function cloneRealProjectUserData() {
   }
 
   const assetReferenceRepairs = repairMissingCharacterThumbnails({
-    characterStorePath: resolve(clonedProjectDir, "characters.json"),
+    characterStorePath: storeFileTarget("characters"),
     sourceAssetFilesRoot: resolve(realProjectSourceStorageBasePath, "assets", "files"),
     roleAssets: readRealProjectRoleAssets(),
   });
 
   const clonedResourceDocuments = [readStudioWorkflowStore(clonedProjectDir)?.state];
   for (const storeName of ["scenes", "sclass", "script", "characters", "props", "director", "media", "tts"]) {
-    const storePath = resolve(clonedProjectDir, `${storeName}.json`);
+    const storePath = storeFileTarget(storeName);
     if (existsSync(storePath)) clonedResourceDocuments.push(readJsonFile(storePath));
   }
   for (const storeName of ["scenes", "characters", "media"]) {
@@ -816,6 +833,8 @@ function cloneRealProjectUserData() {
     sourceAssetsRoot: resolve(realProjectSourceStorageBasePath, "assets"),
     targetProjectRoot: clonedProjectDir,
     targetAssetsRoot: resolve(clonedUserDataDir, "assets"),
+    // 1213:克隆带 store/ 夹,白名单段(如 media/)的被引用文件直接写进夹里——应用不再做布局迁移
+    targetStoreRoot: clonedStoreDir,
   });
   if (workflowResourceAssets.blocked.length > 0) {
     const reasons = workflowResourceAssets.blocked.map((item) => item.reason).join(", ");

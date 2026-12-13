@@ -175,3 +175,64 @@ describe("copyReferencedWorkflowAssets", () => {
     expect(fs.existsSync(path.join(outsideRoot, "assets", "files", "role", "project.png"))).toBe(false);
   });
 });
+
+// 1213 存盘提速任务:门二克隆改按 store 布局 v1 造(带 store/ 夹与布局标记),应用不再做布局迁移,
+// 所以白名单段(如 media/)的项目文件必须直接写进克隆的 store/ 夹;以前靠应用迁移才找得到。
+describe("copyReferencedWorkflowAssets with a store-layout clone", () => {
+  it("writes store-layout segments of a store-layout clone under the clone's store directory, and leaves other project files at the project root", () => {
+    const fixture = createFixture();
+    const targetStoreRoot = path.join(fixture.targetProjectRoot, "store");
+    const storedMedia = path.join(fixture.sourceProjectRoot, "store", "media", "ai-image", "stored.png");
+    const rootImage = path.join(fixture.sourceProjectRoot, "workflow-images", "root.png");
+    fs.mkdirSync(path.dirname(storedMedia), { recursive: true });
+    fs.mkdirSync(path.dirname(rootImage), { recursive: true });
+    fs.writeFileSync(storedMedia, "stored-media", "utf8");
+    fs.writeFileSync(rootImage, "root-image", "utf8");
+
+    const result = copyReferencedWorkflowAssets({
+      documents: [{
+        media: "project-file://project-1/media/ai-image/stored.png",
+        image: "project-file://project-1/workflow-images/root.png",
+      }],
+      cloneRoot: fixture.cloneRoot,
+      projectId: "project-1",
+      sourceProjectRoot: fixture.sourceProjectRoot,
+      sourceAssetsRoot: fixture.sourceAssetsRoot,
+      targetProjectRoot: fixture.targetProjectRoot,
+      targetAssetsRoot: fixture.targetAssetsRoot,
+      targetStoreRoot,
+    });
+
+    expect(result.blocked).toEqual([]);
+    expect(result.copied).toHaveLength(2);
+    expect(fs.readFileSync(path.join(targetStoreRoot, "media", "ai-image", "stored.png"), "utf8")).toBe("stored-media");
+    expect(fs.existsSync(path.join(fixture.targetProjectRoot, "media")), false);
+    expect(fs.readFileSync(path.join(fixture.targetProjectRoot, "workflow-images", "root.png"), "utf8")).toBe("root-image");
+  });
+
+  it("refuses a store directory reached through a symbolic link, like any other unsafe target", () => {
+    const fixture = createFixture();
+    const outsideRoot = path.join(fixture.root, "outside-clone");
+    fs.mkdirSync(fixture.targetProjectRoot, { recursive: true });
+    fs.mkdirSync(outsideRoot, { recursive: true });
+    fs.symlinkSync(outsideRoot, path.join(fixture.targetProjectRoot, "store"));
+    const storedMedia = path.join(fixture.sourceProjectRoot, "store", "media", "stored.png");
+    fs.mkdirSync(path.dirname(storedMedia), { recursive: true });
+    fs.writeFileSync(storedMedia, "stored-media", "utf8");
+
+    const result = copyReferencedWorkflowAssets({
+      documents: [{ media: "project-file://project-1/media/stored.png" }],
+      cloneRoot: fixture.cloneRoot,
+      projectId: "project-1",
+      sourceProjectRoot: fixture.sourceProjectRoot,
+      sourceAssetsRoot: fixture.sourceAssetsRoot,
+      targetProjectRoot: fixture.targetProjectRoot,
+      targetAssetsRoot: fixture.targetAssetsRoot,
+      targetStoreRoot: path.join(fixture.targetProjectRoot, "store"),
+    });
+
+    expect(result.copied).toEqual([]);
+    expect(result.blocked).toEqual([expect.objectContaining({ reason: "unsafe-target" })]);
+    expect(fs.existsSync(path.join(outsideRoot, "media", "stored.png"))).toBe(false);
+  });
+});
