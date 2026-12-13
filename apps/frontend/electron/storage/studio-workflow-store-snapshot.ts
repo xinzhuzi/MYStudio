@@ -6,6 +6,7 @@ import {
   closeStudioWorkflowSection,
   createStudioWorkflowDirectoryListings,
   probeStudioWorkflowSectionPath,
+  studioWorkflowFileAttribute,
   type StudioWorkflowDirectoryListings,
 } from "./studio-workflow-path-probe";
 
@@ -68,20 +69,22 @@ function sameFile(left: fs.Stats, right: fs.Stats): boolean {
     left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs;
 }
 
+/** 采样器自己的验法(段内头一探的验法):整条路径解析一次(任何一级是别名都解析不回自己),再 lstat。 */
+function resolveSnapshotFile(filePath: string, name: string): fs.Stats {
+  if (fs.realpathSync(filePath) !== filePath) {
+    throw new Error(`Snapshot requires a canonical file path: ${name}`);
+  }
+  return fs.lstatSync(filePath);
+}
+
 /**
- * 读保护的每一步都在这里,只交回身份与字节。不给段(按摘要取全文那种单次读):系统调用的种类、次序、次数与分拆之前相同。
- * 给了段(一次采样):片所在目录在本次采样里已经整条路径验过、还是记下的样子并且安静时,读前读后各只 lstat 目录与片自己;
- * 用不上(头一片、目录不安静、不在实测文件系统上)走原路。
+ * 读保护的每一步都在这里,只交回身份、字节,与读之前那一下 lstat 的属性签名。不给段(按摘要取全文那种单次读):系统调用的种类、次序、
+ * 次数与分拆之前相同,签名回 null。给了段(一次采样):片所在目录在本次采样里已经整条路径验过、还是记下的样子并且安静时,
+ * 读前读后各只 lstat 目录与片自己;用不上(头一片、目录不安静、不在实测文件系统上)走原路。
  */
-function readSnapshotBytes(root: string, name: string, listings?: StudioWorkflowDirectoryListings): { identity: string; bytes: Buffer } {
+function readSnapshotBytes(root: string, name: string, listings?: StudioWorkflowDirectoryListings): { identity: string; bytes: Buffer; signature: string | null } {
   const filePath = path.join(root, name);
-  // 原来的读前检查,原样,也是段内头一探的验法:整条路径解析一次(任何一级是别名都解析不回自己),再 lstat。
-  const resolve = (): fs.Stats => {
-    if (fs.realpathSync(filePath) !== filePath) {
-      throw new Error(`Snapshot requires a canonical file path: ${name}`);
-    }
-    return fs.lstatSync(filePath);
-  };
+  const resolve = () => resolveSnapshotFile(filePath, name);
   let before: fs.Stats;
   try {
     // 探到缺席:原路再走一遍,由 lstat 报出与原先同一个错。
@@ -121,7 +124,28 @@ function readSnapshotBytes(root: string, name: string, listings?: StudioWorkflow
   } finally {
     fs.closeSync(descriptor);
   }
-  return { identity: `${before.dev}:${before.ino}`, bytes };
+  return { identity: `${before.dev}:${before.ino}`, bytes,
+    // 读之前那一下 lstat 的读数就是签名(1214 D):它与读到的字节是同一时刻的,不留「读完到取签名之间被换」的缝。
+    // 实测的文件系统上、退路关着才给;其余回 null,复核读照旧读字节。
+    signature: listings ? studioWorkflowFileAttribute(listings, path.dirname(filePath), before) : null };
+}
+
+/**
+ * 复核读(1214 D):只取这一片此刻的属性签名,不读。探法、验法、报错都与读之前那一下相同(验法仍是采样器自己那一套,不列目录)。
+ * 这一片不在了:与读之前一样,由原路的 lstat 报出系统错误(ENOENT),照旧往外抛——改之前读字节的复核读也是这样报的。
+ * 不报错却已经不是普通文件,回 null,调用方按「变了」处理。
+ */
+function readSnapshotSignature(root: string, name: string, listings: StudioWorkflowDirectoryListings): string | null {
+  const filePath = path.join(root, name);
+  const resolve = () => resolveSnapshotFile(filePath, name);
+  try {
+    const before = probeStudioWorkflowSectionPath(filePath, listings, resolve) ?? resolve();
+    return before.isFile() ? studioWorkflowFileAttribute(listings, path.dirname(filePath), before) : null;
+  } catch (error) {
+    // 系统错误(无权等)照旧往外抛;探路径自己的判定(这一项成了链接、名字不是精确拼写)报成读之前那一句。
+    if (systemError(error)) throw error;
+    throw new Error(`Snapshot requires a canonical file path: ${name}`);
+  }
 }
 
 function readSnapshotFile(root: string, name: string, listings?: StudioWorkflowDirectoryListings) {
@@ -169,8 +193,8 @@ function parseShardEnvelope(file: StudioWorkflowSnapshotFile, version: number): 
 
 /** 采样留什么(三种留法的说明在 sampleStudioWorkflowStore 上)。 */
 type Keep = "text" | "digest" | "bytes";
-/** 采样里每个读过首遍的文件:identity 给复核遍比;全文留法下另有 file(复核遍重读全文比原文),否则只有摘要。 */
-interface SampledFile { readonly identity: string; readonly digest: StudioWorkflowSnapshotDigest; readonly file?: StudioWorkflowSnapshotFile }
+/** 采样里每个读过首遍的文件:identity 给复核遍比;全文留法下另有 file(复核遍重读全文比原文),否则只有摘要;实测的文件系统上另有属性签名(复核遍比它,不读)。 */
+interface SampledFile { readonly identity: string; readonly digest: StudioWorkflowSnapshotDigest; readonly file?: StudioWorkflowSnapshotFile; readonly signature: string | null }
 
 /**
  * 一份采样循环,三种留法;读保护的每一步只写一遍,三种留法都走它,清单在三种留法下都读全文。
@@ -228,31 +252,36 @@ function sampleStudioWorkflowStore(
       const read = readSnapshotBytes(root, name, listings);
       if (keep === "bytes") {
         // 字节的 sha256 之后要与第一份已验过的采样比对;别名检查照做。
-        if (identities.has(read.identity)) throw new Error(`Snapshot registration alias: ${name}`);
-        identities.add(read.identity);
-        return { identity: read.identity, digest: snapshotDigest(name, read.bytes) };
-      }
-      // 与留全文时同一个次序:解码、回编校验、sha256,然后比身份、校信封。
-      const file = snapshotText(name, read.bytes);
       if (identities.has(read.identity)) throw new Error(`Snapshot registration alias: ${name}`);
       identities.add(read.identity);
-      const state = parseShardEnvelope(file, parsed.version);
-      if (keep === "digest") observe?.shard?.(file, state);
-      return keep === "text" ? { identity: read.identity, digest: file, file }
-        : { identity: read.identity, digest: digestOf(file) };
-    });
+      return { identity: read.identity, digest: snapshotDigest(name, read.bytes), signature: read.signature };
+    }
+    // 与留全文时同一个次序:解码、回编校验、sha256,然后比身份、校信封。
+    const file = snapshotText(name, read.bytes);
+    if (identities.has(read.identity)) throw new Error(`Snapshot registration alias: ${name}`);
+    identities.add(read.identity);
+    const state = parseShardEnvelope(file, parsed.version);
+    if (keep === "digest") observe?.shard?.(file, state);
+    return keep === "text" ? { identity: read.identity, digest: file, file, signature: read.signature }
+      : { identity: read.identity, digest: digestOf(file), signature: read.signature };
+  });
   // 复核遍仍在全部首读之后:这是「全部片在同一个时刻是这批字节」的依据。留全文的重读全文比原文;
-  // 只留摘要的只读字节,比身份、sha256、字节数(字节是 sha256 与首读相同的那一批)。清单在三种留法下都比原文。
+  // 只留摘要的:实测的文件系统上只比属性签名(1214 D),其余读字节,比身份、sha256、字节数。清单在三种留法下都比原文。
   const stableAcrossReread = (before: SampledFile): boolean => {
     if (before.file) {
       const after = readSnapshotFile(root, before.digest.name, listings);
       return after.identity === before.identity && after.file.raw === before.file.raw;
     }
+    if (before.signature !== null) {
+      // 设备号、inode、长度、修改时刻、变更时刻、连接数都没变,就还是首读到的那批字节,不再读。对不上就是变了;
+      // 这一片不在了,由 readSnapshotSignature 照读之前那样报系统错误。
+      return readSnapshotSignature(root, before.digest.name, listings) === before.signature;
+    }
     const after = readSnapshotBytes(root, before.digest.name, listings);
     return after.identity === before.identity && after.bytes.length === before.digest.byteLength &&
       crypto.createHash("sha256").update(after.bytes).digest("hex") === before.digest.sha256;
   };
-  for (const before of [{ identity: manifestRead.identity, digest: manifest, file: manifest }, ...shardReads]) {
+  for (const before of [{ identity: manifestRead.identity, digest: manifest, file: manifest, signature: null }, ...shardReads]) {
     if (!stableAcrossReread(before)) {
       throw new Error(`Snapshot file changed during capture: ${before.digest.name}`);
     }

@@ -27,7 +27,7 @@ import * as snapshotModule from "./studio-workflow-store-snapshot";
 import { captureStudioWorkflowSnapshot } from "./studio-workflow-store-snapshot";
 
 const fixtures = createStorageTestFixtures();
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 // ---------------------------------------------------------------- 夹具
 
@@ -179,6 +179,25 @@ function watchOpens(): string[] {
  * 这里不测目录探查次数；既有用例已核对有无缓存时的捕获一致。
  */
 const pastQuietWindow = () => vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+
+/** 让文件系统报实测类型码(APFS 的 26)或不认识的类型码(24):信不信属性签名只看这个,与跑测试的机器无关(1214 D)。 */
+const filesystemType = (type: number) =>
+  vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type })) as unknown as typeof fs.statfsSync);
+
+/** 原地改一片的内容(同一个 inode、同一个长度、仍是合法 JSON),再把修改时刻拨回原值;变更时刻拨不回去。 */
+function rewriteInPlace(target: string) {
+  const before = fs.statSync(target);
+  const raw = fs.readFileSync(target, "utf8");
+  const literal = /"([^"\\\n]{8,})"/.exec(raw)!;
+  const changed = literal[1].endsWith("a") ? "b" : "a";
+  const descriptor = fs.openSync(target, "r+");
+  try { fs.writeSync(descriptor, `"${literal[1].slice(0, -1)}${changed}"`, literal.index, "utf8"); } finally { fs.closeSync(descriptor); }
+  // 时刻按「秒(小数)」传:Node 传 Date 只回到毫秒,传小数才回到纳秒(1214 实测),否则修改时刻对不上、前提不成立。
+  fs.utimesSync(target, before.atimeMs / 1000, before.mtimeMs / 1000);
+  const after = fs.statSync(target);
+  expect([after.ino, after.size, after.mtimeMs]).toEqual([before.ino, before.size, before.mtimeMs]);
+  expect(after.ctimeMs).not.toBe(before.ctimeMs);
+}
 
 const manifestPath = (store: string) => path.join(store, "manifest.json");
 /** 原地重写清单(同一个 inode),登记名换成 `names`。 */
@@ -382,6 +401,8 @@ describe("R6 读窗口采样不留全文、重采比摘要;基线漂移一律拒
   const other = (store: string) => path.join(store, OTHER_SHARD);
 
   it("R6 例一 读窗口采样每片只有三个字段、可达字符串里没有片的全文;没动时重采的返回值与基线逐项相同;打开次序不变", () => {
+    // 未实测的文件系统上复核读照旧读字节(1214 D),打开次序才与原来相同;实测的文件系统上见「D」那一组。
+    filesystemType(24);
     const f = fixture(regular());
     const store = f.layout.shardDirectory!;
     const names = regularShards().map((shard) => shard.name);
@@ -493,7 +514,9 @@ describe("R6 读窗口采样不留全文、重采比摘要;基线漂移一律拒
     expect(() => snapshotModule.assertStudioWorkflowWindowSnapshotCurrent(baseline)).toThrow(/Snapshot file changed/);
   });
 
-  it.each([1, 2] as const)("R6 例三 只读字节的那一份采样靠 sha256 认出内容变了:第 %i 次打开前同长改内容、身份读数照旧", (beforeOpen) => {
+  it.each([1, 2] as const)("R6 例三 只读字节的那一份采样靠 sha256 认出内容变了(未实测的文件系统上):第 %i 次打开前同长改内容、身份读数照旧", (beforeOpen) => {
+    // 未实测的文件系统上复核读照旧读字节(1214 D);实测的文件系统上复核读只比属性签名,这种造出来的改动见「D」那一组。
+    filesystemType(24);
     const f = fixture(regular());
     const store = f.layout.shardDirectory!;
     const baseline = captureWindowSnapshot(store);
@@ -531,6 +554,8 @@ describe("R6 读窗口采样不留全文、重采比摘要;基线漂移一律拒
   });
 
   it("R6 例四 采样把验过的东西交给采集器:清单读完、登记名查完之后、读任何片之前调一次 begin;每片首读过了别名与信封检查之后按清单顺序调一次 shard", () => {
+    // 未实测的文件系统上复核读照旧读字节(1214 D),事件序列才与原来相同;实测的文件系统上复核读不再打开片。
+    filesystemType(24);
     const f = fixture(regular());
     const store = f.layout.shardDirectory!;
     const names = regularShards().map((shard) => shard.name);
@@ -772,8 +797,10 @@ describe("C2 读的次数与次序不变", { timeout: 30_000 }, () => {
   const names = regularShards().map((shard) => shard.name);
   const sample = ["manifest.json", ...names, "manifest.json", ...names, "manifest.json"];
 
-  it("C2 读窗口一回:每片开 2 次、清单开 3 次,次序是「清单、各片、清单」", () => {
+  it("C2 读窗口一回(未实测的文件系统上,复核读照旧读字节):每片开 2 次、清单开 3 次,次序是「清单、各片、清单」", () => {
     pastQuietWindow();
+    // 未实测的文件系统上不信属性签名(1214 D):读数与 D 之前相同。实测的文件系统上见下面「D」那一组。
+    filesystemType(24);
     const f = fixture(regular(), "chapter-002.md");
     const store = f.layout.shardDirectory!;
     const opened = watchOpens();
@@ -791,6 +818,136 @@ describe("C2 读的次数与次序不变", { timeout: 30_000 }, () => {
     const opened = watchOpens();
     captureStudioWorkflowSnapshot(store);
     expect(opened.filter((file) => file.startsWith(`${store}${path.sep}`)).map((file) => path.relative(store, file))).toEqual(sample);
+  });
+});
+
+// ---------------------------------------------------------------- D(实测文件系统上复核读只比属性签名;1214)
+
+describe("D 实测的文件系统上,采样的复核读只比属性签名", { timeout: 30_000 }, () => {
+  const names = regularShards().map((shard) => shard.name);
+
+  it("D 读窗口一回:每片只开 1 次、清单开 3 次,次序是「清单、各片、清单」", () => {
+    pastQuietWindow();
+    filesystemType(26);
+    const f = fixture(regular(), "chapter-002.md");
+    const store = f.layout.shardDirectory!;
+    const opened = watchOpens();
+    captureStudioWorkflowWindow(f.request, f.allLocations);
+    const inStore = opened.filter((file) => file.startsWith(`${store}${path.sep}`)).map((file) => path.relative(store, file));
+    // 复核读只 lstat 比签名(设备号、inode、长度、修改时刻、变更时刻、连接数),不再读;清单三遍照读(清单会被原地改写,拦它的只有原文)。
+    expect(inStore).toEqual(["manifest.json", ...names, "manifest.json", "manifest.json"]);
+    for (const name of names) expect(inStore.filter((entry) => entry === name)).toHaveLength(1);
+  });
+
+  it("D 退路开着(MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD=1):回到每片 2 次、清单 3 次", () => {
+    vi.stubEnv("MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD", "1");
+    pastQuietWindow();
+    filesystemType(26);
+    const f = fixture(regular(), "chapter-002.md");
+    const store = f.layout.shardDirectory!;
+    const opened = watchOpens();
+    captureStudioWorkflowWindow(f.request, f.allLocations);
+    const inStore = opened.filter((file) => file.startsWith(`${store}${path.sep}`)).map((file) => path.relative(store, file));
+    expect(inStore).toEqual(["manifest.json", ...names, "manifest.json", ...names, "manifest.json"]);
+  });
+
+  it("D 首读之后、复核读之前片被原地改写并拨回修改时刻(变更时刻动了)→ 报采样期间变了,不交回采样", () => {
+    filesystemType(26);
+    const f = fixture(regular(), "chapter-002.md");
+    const target = path.join(f.layout.shardDirectory!, OTHER_SHARD);
+    // 这一片首读的描述符关上之后动手:这时它读过了,复核遍还没到。
+    const open = fs.openSync;
+    const close = fs.closeSync;
+    let targetDescriptor: number | null = null;
+    let rewritten = false;
+    vi.spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
+      const descriptor = open(file, flags, mode);
+      if (file === target) targetDescriptor = descriptor;
+      return descriptor;
+    });
+    vi.spyOn(fs, "closeSync").mockImplementation(((...args: Parameters<typeof fs.closeSync>) => {
+      if (args[0] === targetDescriptor && !rewritten) { rewritten = true; rewriteInPlace(target); }
+      return close(...args);
+    }) as typeof fs.closeSync);
+    expect(() => captureStudioWorkflowWindow(f.request, f.allLocations))
+      .toThrow(/Snapshot file changed during capture: chapters\/chapter-3\/storyboards-002-6565\.json/);
+  });
+
+  it("D 复核读时这一片的 inode 已经换了、时刻读数却照旧(伪造)→ 也报采样期间变了:签名里有 inode", () => {
+    filesystemType(26);
+    const f = fixture(regular(), "chapter-002.md");
+    const target = path.join(f.layout.shardDirectory!, OTHER_SHARD);
+    const open = fs.openSync;
+    const close = fs.closeSync;
+    const lstat = fs.lstatSync;
+    // 这一片首读的描述符关上之后,对它的 lstat 报一个 inode 不同的读数,其余照旧。
+    let targetDescriptor: number | null = null;
+    let read = false;
+    vi.spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
+      const descriptor = open(file, flags, mode);
+      if (file === target) targetDescriptor = descriptor;
+      return descriptor;
+    });
+    vi.spyOn(fs, "closeSync").mockImplementation(((...args: Parameters<typeof fs.closeSync>) => {
+      if (args[0] === targetDescriptor) { targetDescriptor = null; read = true; }
+      return close(...args);
+    }) as typeof fs.closeSync);
+    vi.spyOn(fs, "lstatSync").mockImplementation(((...args: Parameters<typeof fs.lstatSync>) => {
+      const stat = lstat(...args) as fs.Stats;
+      return read && args[0] === target ? Object.defineProperty(Object.create(stat), "ino", { value: stat.ino + 1 }) : stat;
+    }) as typeof fs.lstatSync);
+    expect(() => snapshotModule.captureStudioWorkflowWindowSnapshot(f.layout.shardDirectory!)).toThrow(/Snapshot file changed during capture: /);
+  });
+
+  /**
+   * 与 R6 例三同一种改动:各片都首读过之后(清单第二遍打开之前)把 OTHER_SHARD 同长改了内容,lstat/fstat 对它仍报改之前的读数。
+   * 回来改动之前的字节,与一个做采样的函数。
+   */
+  function forgedAfterFirstRead() {
+    const f = fixture(regular(), "chapter-002.md");
+    const store = f.layout.shardDirectory!;
+    const target = path.join(store, OTHER_SHARD);
+    const original = fs.readFileSync(target);
+    const corrupt = () => fs.writeFileSync(target,
+      Buffer.from(original.toString("utf8").replace("second shard of the chapter", "second shard lf the chapter")));
+    const lstat = fs.lstatSync;
+    const fstat = fs.fstatSync;
+    const close = fs.closeSync;
+    const unchangedStat = lstat(target);
+    // 描述符号会被复用(逐个打开、读完即关),所以只在这一片打开着的时候认它。
+    let targetDescriptor: number | null = null;
+    let manifestOpens = 0;
+    const open = fs.openSync;
+    vi.spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
+      if (file === manifestPath(store) && ++manifestOpens === 2) corrupt();
+      const descriptor = open(file, flags, mode);
+      if (file === target) targetDescriptor = descriptor;
+      return descriptor;
+    });
+    vi.spyOn(fs, "closeSync").mockImplementation(((...args: Parameters<typeof fs.closeSync>) => {
+      if (args[0] === targetDescriptor) targetDescriptor = null;
+      return close(...args);
+    }) as typeof fs.closeSync);
+    vi.spyOn(fs, "lstatSync").mockImplementation(((...args: Parameters<typeof fs.lstatSync>) =>
+      args[0] === target ? unchangedStat : lstat(...args)) as typeof fs.lstatSync);
+    vi.spyOn(fs, "fstatSync").mockImplementation(((...args: Parameters<typeof fs.fstatSync>) =>
+      args[0] === targetDescriptor ? unchangedStat : fstat(...args)) as typeof fs.fstatSync);
+    return { original, capture: () => snapshotModule.captureStudioWorkflowWindowSnapshot(store) };
+  }
+
+  it("D 边界:实测的文件系统上,改动者连 lstat/fstat 的读数也伪造成原样时复核读认不出——交回的是首读时那批字节的摘要", () => {
+    // 设计第 13 节写明会漏的一类:能伪造变更时刻的写者。真实的 APFS 上原地改写一定动变更时刻(上一条例),这里是造出来的情形。
+    filesystemType(26);
+    const forged = forgedAfterFirstRead();
+    const captured = forged.capture();
+    expect(captured.shards.find((shard) => shard.name === OTHER_SHARD)?.sha256)
+      .toBe(crypto.createHash("sha256").update(forged.original).digest("hex"));
+  });
+
+  it("D 退路开着:同一种伪造改动靠复核读的 sha256 认得出", () => {
+    vi.stubEnv("MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD", "1");
+    filesystemType(26);
+    expect(() => forgedAfterFirstRead().capture()).toThrow(/Snapshot file changed during capture: /);
   });
 });
 

@@ -8,7 +8,9 @@ import {
   closeStudioWorkflowSection,
   createStudioWorkflowDirectoryListings,
   invalidateStudioWorkflowSectionDirectory,
+  probeStudioWorkflowAttribute,
   probeStudioWorkflowSectionPath,
+  studioWorkflowFileAttribute,
   type StudioWorkflowDirectoryListings,
 } from "./studio-workflow-path-probe";
 import {
@@ -104,7 +106,7 @@ function directoryChanged(directory: string, book: Ledger): void {
   invalidateStudioWorkflowSectionDirectory(book.listings, directory);
 }
 
-interface ReadFile { raw: string; identity: string; sha256: string; byteLength: number }
+interface ReadFile { raw: string; identity: string; sha256: string; byteLength: number; signature: string | null }
 function readFile(target: string, book: Ledger, digest: boolean): ReadFile | null {
   const before = probeStudioWorkflowSectionPath(target, book.listings);
   if (!before) return null;
@@ -120,8 +122,36 @@ function readFile(target: string, book: Ledger, digest: boolean): ReadFile | nul
       throw new Error("Workflow journal file changed or invalid UTF-8");
     }
     // 摘要对读到的字节算;回编校验已保证这些字节就是原文的
-    return { raw, identity: identity(before), sha256: digest ? crypto.createHash("sha256").update(bytes).digest("hex") : "", byteLength: digest ? bytes.length : 0 };
+    return { raw, identity: identity(before), sha256: digest ? crypto.createHash("sha256").update(bytes).digest("hex") : "", byteLength: digest ? bytes.length : 0,
+      // 读之前那一下探到的读数就是属性签名(1214 D):打开的、读完的、探回去的都是同一个文件、同一个长度、两个时刻没变。
+      // 实测的文件系统上、退路关着才给;其余回 null,调用方照旧整读。
+      signature: studioWorkflowFileAttribute(book.listings, path.dirname(target), before) };
   } finally { fs.closeSync(descriptor); }
+}
+/** 一个登记片此刻的证据,不带全文。 */
+type ShardEvidence = Pick<ReadFile, "identity" | "sha256" | "byteLength">;
+/** 预检时整读并比过摘要之后记下的:这一片的属性签名,连同读到的 sha256、字节数、身份(1214 D)。 */
+interface RecordedShard extends ShardEvidence { readonly key: string }
+/**
+ * 每个事务一张旁表(1214 D),只活在发布它的进程内存里,不落盘:预检逐片整读并比过摘要之后,记下那一刻的属性签名与读到的证据;
+ * 之后的核对拿签名比,对得上就拿记下的证据,不再读。崩溃恢复是另一个进程,没有这张表,照旧整读。
+ */
+const shardAttributes = new WeakMap<StudioWorkflowSaveTransaction, Map<string, RecordedShard>>();
+/**
+ * 一个沿用片此刻的证据(1214 D):预检记下的属性签名对得上,就拿记下的 sha256、字节数与身份,不再读;签名对不上回 null(变了)。
+ * 表里没有这一片(新片;崩溃恢复)、不在实测的文件系统上、退路开着——读一遍,按原来的办法。
+ * 清单不走这里:清单会被原地改写而身份不变,拦它的只有原文。
+ */
+function retainedShard(transaction: StudioWorkflowSaveTransaction, name: string, book: Ledger): ShardEvidence | null {
+  const target = path.join(transaction.disk.projectRoot, transaction.disk.shardDirectory, name);
+  const recorded = shardAttributes.get(transaction)?.get(name);
+  if (recorded) {
+    const current = probeStudioWorkflowAttribute(target, book.listings);
+    if (current !== null) {
+      return current === recorded.key ? { identity: recorded.identity, sha256: recorded.sha256, byteLength: recorded.byteLength } : null;
+    }
+  }
+  return readFile(target, book, true);
 }
 function fileImage(name: string, raw: string, physical: string | null): FileImage {
   if (Buffer.from(raw, "utf8").toString("utf8") !== raw) throw new Error("Invalid workflow journal UTF-8 string");
@@ -298,10 +328,12 @@ function witnessManifest(transaction: StudioWorkflowSaveTransaction, book: Ledge
   return manifest && Number.isSafeInteger(manifest.version) && manifest.version >= 0 && manifest.chapterIndex !== undefined ? { ...read, manifest } : null;
 }
 /**
- * 协议 2 的镜像匹配:盘上清单的摘要等于证据,每个登记片读回的摘要、长度与身份按清单次序重算投影,与包里的投影相等。
+ * 协议 2 的镜像匹配:盘上清单的摘要等于证据,每个登记片的摘要、长度与身份按清单次序重算投影,与包里的投影相等。
  * 崩溃后的恢复另对盘面做严格语义验证;同一次运行里的字节是预检验过的,不必重验。
+ * 沿用片比预检记下的属性签名(1214 D),对得上就拿记下的证据,不再读;新建片、严格模式、`whole`(调用方要整读的场合:失败路径上
+ * 出回执后的后镜像重读)读一遍。清单开头、结尾各整读一遍。
  */
-function matchesWitnessImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean): boolean {
+function matchesWitnessImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean, whole: boolean): boolean {
   if (transaction.disk.protocol !== 2) return false;
   const witness = transaction.disk;
   const image = witness[which];
@@ -322,9 +354,17 @@ function matchesWitnessImage(transaction: StudioWorkflowSaveTransaction, which: 
     const folded = name.normalize("NFC").toLowerCase();
     if (!isSafeShardFileName(name) || !name.endsWith(".json") || (parts.length !== 1 && !(parts.length === 3 && parts[0] === "chapters")) || names.has(folded)) return false;
     names.add(folded);
-    const file = readFile(path.join(witness.projectRoot, witness.shardDirectory, name), book, true);
-    if (!file) return false;
-    if (strict) { try { assertStudioWorkflowShardEnvelope(file.raw, current.manifest.version); } catch { return false; } }
+    let file: ShardEvidence;
+    if (created.has(name) || strict || whole) {
+      const read = readFile(path.join(witness.projectRoot, witness.shardDirectory, name), book, true);
+      if (!read) return false;
+      if (strict) { try { assertStudioWorkflowShardEnvelope(read.raw, current.manifest.version); } catch { return false; } }
+      file = read;
+    } else {
+      const retained = retainedShard(transaction, name, book);
+      if (!retained) return false;
+      file = retained;
+    }
     if (identities.has(file.identity)) return false;
     identities.add(file.identity);
     if (expectedIdentities?.has(name) && file.identity !== expectedIdentities.get(name)) return false;
@@ -338,7 +378,8 @@ function matchesWitnessImage(transaction: StudioWorkflowSaveTransaction, which: 
   if (!again || again.sha256 !== current.sha256 || again.identity !== current.identity) return false;
   return studioWorkflowSaveProjection(items) === image.projectionSha256;
 }
-function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean): boolean {
+/** 协议 2:`whole` 的含义见 `matchesWitnessImage`;协议 1 的包里带着全文,本来就整读。 */
+function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean, whole: boolean): boolean {
   const disk = transaction.disk;
   const expectedIdentities = which === "after" ? publicationIdentities.get(transaction) : undefined;
   const rootStat = probeStudioWorkflowSectionPath(disk.projectRoot, book.listings);
@@ -350,7 +391,7 @@ function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before
       if (evidence ? !actual || actual.sha256 !== evidence.sha256 || actual.byteLength !== evidence.byteLength || actual.identity !== evidence.identity
         : probeStudioWorkflowSectionPath(path.join(disk.projectRoot, disk.canonical.relativePath), book.listings) !== null) return false;
     }
-    return matchesWitnessImage(transaction, which, book, strict);
+    return matchesWitnessImage(transaction, which, book, strict, whole);
   }
   if (disk.canonical) {
     const actual = readFile(path.join(disk.projectRoot, disk.canonical.relativePath), book, false);
@@ -363,10 +404,13 @@ function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before
   }
   return true;
 }
-export function matchesStudioWorkflowSaveImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after"): boolean {
-  // 同一次运行里的匹配:比对的是预检已验过的字节,不必再过严格语义
+/**
+ * 同一次运行里的匹配:比对的是预检已验过的字节,不必再过严格语义。沿用片比预检记下的属性签名(1214 D);
+ * `whole` 为真一律整读——失败路径上出回执后的后镜像重读用它。
+ */
+export function matchesStudioWorkflowSaveImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", whole: boolean = false): boolean {
   const book = ledger();
-  const matched = matchesImage(transaction, which, book, false);
+  const matched = matchesImage(transaction, which, book, false, whole);
   closeStudioWorkflowSection(book.listings);
   return matched;
 }
@@ -416,11 +460,12 @@ export function recoverStudioWorkflowSave(projectId: string, project: { root: st
   const { transaction } = entry;
   const strict = transaction.disk.protocol === 2;
   if (transaction.disk.projectIdentity !== project.identity) throw new Error("Workflow recovery root identity changed");
-  if (matchesImage(transaction, "after", book, strict)) {
+  // 恢复一律整读:新进程里没有预检记下的属性签名。
+  if (matchesImage(transaction, "after", book, strict, true)) {
     syncImage(transaction, book);
-    if (!matchesImage(transaction, "after", book, strict)) throw new Error("Workflow recovery after-image changed during sync");
+    if (!matchesImage(transaction, "after", book, strict, true)) throw new Error("Workflow recovery after-image changed during sync");
     writeJournal(transaction, "committed", book);
-  } else if (matchesImage(transaction, "before", book, strict)) writeJournal(transaction, "aborted", book);
+  } else if (matchesImage(transaction, "before", book, strict, true)) writeJournal(transaction, "aborted", book);
   else throw new Error("Workflow recovery matches neither complete image; journal retained");
   closeStudioWorkflowSection(book.listings);
 }
@@ -447,12 +492,19 @@ export function prepareStudioWorkflowSaveBundle(
   if (!sampledManifest || !Number.isSafeInteger(sampledManifest.version) || sampledManifest.version < 0 || sampledManifest.chapterIndex === undefined || sampledManifest.shards.length !== before.shards.length) throw new Error("Invalid workflow journal manifest");
   registeredNames(sampledManifest.shards);
   const aliases = new Set<string>([sampled.identity]);
+  // 沿用片的属性签名(1214 D):这里整读并比过摘要之后记下这一刻的读数,连同读到的证据;之后的核对拿它比,不再读。
+  // 只在实测的文件系统上记(其余 readFile 回的签名是 null)。不落盘,只挂在下面的事务上。
+  const attributes = new Map<string, RecordedShard>();
+  const remember = (name: string, read: ReadFile): void => {
+    if (read.signature !== null) attributes.set(name, { key: read.signature, sha256: read.sha256, byteLength: read.byteLength, identity: read.identity });
+  };
   before.shards.forEach((file, index) => {
     const actual = readFile(path.join(snapshot.shardDirectory, file.name), book, true);
     if (!actual || actual.sha256 !== file.sha256 || actual.byteLength !== file.byteLength || actual.identity !== file.identity || sampledManifest.shards[index] !== file.name) throw new Error("Workflow source changed during durability preflight");
     if (aliases.has(actual.identity)) throw new Error("Invalid or aliased workflow journal shard");
     aliases.add(actual.identity);
     assertStudioWorkflowShardEnvelope(actual.raw, sampledManifest.version);
+    remember(file.name, actual);
   });
   const retained = new Map<string, PlannedShard>(before.shards.map((file) => [file.name, { ...file, raw: null }]));
   // Preflight all planned collisions, even if a planner accidentally omits one from registration.
@@ -463,6 +515,8 @@ export function prepareStudioWorkflowSaveBundle(
     if (existing && normalizeStoredJson(existing.raw) !== normalizeStoredJson(raw)) throw new Error(`Immutable workflow shard collision: ${name}`);
     // 撞名沿用的字节与全新片同一道严格校验:已登记的片按后清单的版本再验一遍,未登记的孤儿片在这里头一回验
     if (existing) assertStudioWorkflowShardEnvelope(existing.raw, manifest.version);
+    // 撞名沿用的片同样记下:它之后的核对与别的沿用片一样比签名(已登记的片在这里再读一遍,记下的是更新的一刻)。
+    if (existing) remember(name, existing);
     const fresh = fileImage(name, raw, null);
     planned.set(name, existing ? { name, raw: null, sha256: existing.sha256, byteLength: existing.byteLength, identity: existing.identity } : { ...fresh });
   }
@@ -498,9 +552,12 @@ export function prepareStudioWorkflowSaveBundle(
   };
   validateStudioWorkflowSaveWitnessBundle(disk);
   const transaction: StudioWorkflowSaveTransaction = { disk: deepFreeze(disk), publication: deepFreeze({ before, after: { manifest: afterManifest, shards: afterShards }, createdShards, raw: JSON.stringify(disk) }), bundleSha256: "" };
+  if (attributes.size > 0) shardAttributes.set(transaction, attributes);
   // The before image is not compared with the disk again here. Its manifest and every shard were just read and
-  // compared with the sampled digests, lengths and identities above; the caller samples the whole store again
-  // before it writes anything; and the full before-image comparison before the manifest flip reads it once more.
+  // compared with the sampled digests, lengths and identities above; before anything is written the caller has
+  // this before image compared with the disk once more (retained shards by the attribute signature recorded
+  // above, 1214 D; the manifest and the canonical file read whole); and the full before-image comparison before
+  // the manifest flip does the same again.
   closeStudioWorkflowSection(book.listings);
   return transaction;
 }
@@ -555,10 +612,14 @@ export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveT
       ensureDirectory(path.dirname(target), disk.projectRoot, book);
       if (!probeStudioWorkflowSectionPath(path.dirname(target), book.listings)?.isDirectory()) throw new Error("Invalid workflow shard directory");
       expectedIdentities.set(file.name, create(target, file.raw, book));
+    } else if (disk.protocol === 2) {
+      // 沿用片:预检记下的属性签名对得上就是预检验过的那一份(1214 D),不再读;读不了签名的情形在它里头退回整读。fsync 照做。
+      const existing = retainedShard(transaction, file.name, book);
+      if (!existing || existing.sha256 !== file.sha256 || existing.byteLength !== file.byteLength || existing.identity !== file.identity) throw new Error("Reused workflow shard changed");
+      syncPath(target, false, book);
     } else {
-      const existing = readFile(target, book, disk.protocol === 2);
-      const sameBytes = existing && (disk.protocol === 2 ? existing.sha256 === file.sha256 && existing.byteLength === file.byteLength : existing.raw === file.raw);
-      if (!sameBytes || existing?.identity !== file.identity) throw new Error("Reused workflow shard changed");
+      const existing = readFile(target, book, false);
+      if (!existing || existing.raw !== file.raw || existing.identity !== file.identity) throw new Error("Reused workflow shard changed");
       syncPath(target, false, book);
     }
     syncParents(target, disk.projectRoot, book);
@@ -572,11 +633,12 @@ export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveT
     expectedIdentities.set("manifest.json", create(temporary, afterManifestRaw, book));
   }
   assertOwner(); assertBeforeFlip();
-  if (!matchesImage(transaction, "before", book, false)) throw new Error("Workflow full before-image CAS conflict");
+  // 翻清单前后的两次整像核对:沿用片比预检记下的属性签名(1214 D),清单与新片整读。
+  if (!matchesImage(transaction, "before", book, false, false)) throw new Error("Workflow full before-image CAS conflict");
   if (temporary) { fs.renameSync(temporary, manifestPath); directoryChanged(shardDirectory, book); }
   else syncPath(manifestPath, false, book);
   syncParents(manifestPath, disk.projectRoot, book);
-  if (!matchesImage(transaction, "after", book, false)) throw new Error("Workflow complete after-image verification failed");
+  if (!matchesImage(transaction, "after", book, false, false)) throw new Error("Workflow complete after-image verification failed");
   writeJournal(transaction, "committed", book);
   // 段尾放在写 committed 之后:它之前那几句(读包、写日志、改名、同步)自己的探也要段尾覆盖。真有外部写者在段进行中动了祖先,
   // 段尾在这里抛,走的是调用方「发布抛了但可能已发布」的既有通道:盘面仍是完整后像就回执 published,证明不了才判 unknown

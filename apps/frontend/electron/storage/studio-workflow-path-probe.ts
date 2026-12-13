@@ -269,4 +269,36 @@ export function invalidateStudioWorkflowSectionDirectory(listings: StudioWorkflo
   listings.sections.delete(directory);
 }
 
+/**
+ * 属性签名(1214 D):设备号、inode、长度、修改时刻、变更时刻、连接数。代替「再读一遍比摘要」去判一个登记片还是不是读到的那一份。
+ * 1213 实测(APFS,`research/investigation-1213/ctime-forgery-test.out`):文件被原地改写成同样长度、再把修改时刻拨回去之后,
+ * 身份、长度、修改时刻与原来完全一样,只有变更时刻变了,而且拨不回去。所以变更时刻一定要在里面。
+ */
+export function studioWorkflowAttributeKey(stat: fs.Stats): string {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.nlink}`;
+}
+
+/** 退路(1214 D):环境量 `MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD=1` 时,每次核对都整读登记片,不拿属性签名代替读。 */
+export function studioWorkflowReadEveryShard(): boolean {
+  return process.env.MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD === "1";
+}
+
+/**
+ * stat 是调用方刚探到的一个普通文件的读数,directory 是它所在的目录。回它的属性签名;只在实测的文件系统上给(与段内快探、
+ * 记目录同一个判据),退路开着时也不给,目录已经不在了也不给——这几种情形回 null,调用方照旧整读。
+ * 目录在不在实测的文件系统上,按目录自己的身份记(一个同步段里每个目录只问一次),所以这里多的一次是 lstat 目录自己:
+ * 文件的读数不能拿来当目录的键,那样每个文件都要问一次类型(1214 试验台上一笔保存从约 2.5 万次问到约 8.7 万次,已改)。
+ */
+export function studioWorkflowFileAttribute(listings: StudioWorkflowDirectoryListings, directory: string, stat: fs.Stats): string | null {
+  if (studioWorkflowReadEveryShard()) return null;
+  const parent = statedOrNull(directory);
+  return parent && onMeasuredFilesystem(listings, directory, parent) ? studioWorkflowAttributeKey(stat) : null;
+}
+
+/** 这一条路径上的普通文件此刻的属性签名。路径的别名、拼写照探路径的规矩报;不在、不是普通文件、用不上(见上)回 null。 */
+export function probeStudioWorkflowAttribute(target: string, listings: StudioWorkflowDirectoryListings): string | null {
+  const stat = probeStudioWorkflowSectionPath(target, listings);
+  return stat?.isFile() ? studioWorkflowFileAttribute(listings, path.dirname(target), stat) : null;
+}
+
 export { probe as probeStudioWorkflowReadPath };

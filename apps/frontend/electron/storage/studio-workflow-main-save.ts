@@ -253,9 +253,9 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
           try {
             const observed = capture(source);
             // 发布正常返回:出回执这次采样与发布计划逐项对上就是已发布,后镜像不再整读一遍(1214 C)。
-            // 对不上,或者发布抛错走了失败路径:照旧整读。
+            // 对不上,或者发布抛错走了失败路径:照旧整读(不走属性签名)。
             const plan = expected && published ? studioWorkflowSavePlan(expected) : null;
-            if (expected && ((plan && matchesPlan(plan, observed)) || matchesStudioWorkflowSaveImage(expected, "after"))) {
+            if (expected && ((plan && matchesPlan(plan, observed)) || matchesStudioWorkflowSaveImage(expected, "after", true))) {
               submission.image = intern(observed);
               if (submission.generation) source.closed = true;
               return result(submission, "published", null, observed.response.fingerprint);
@@ -302,15 +302,18 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
                 throw new Error("Workflow source changed before manifest publication");
               }
             };
+            // Before anything is written the whole store is no longer sampled a second time (1214 D): the journal's own
+            // before-image comparison judges it — the project root and identity, the layout signature, the manifest read
+            // whole at the start and again at the end, every retained shard against the attribute signature recorded at
+            // preflight (created shards and any case without a signature are read), the canonical chapter file, the
+            // registration order and aliases. Everything else the sample judged is still judged here: owner, generation
+            // catalog and shard bytes, admission, the registration of the project and the layout signature.
             const assertBefore = () => {
               assertAdmitted();
-              if (!sameImage(baseline, capture(source))) throw new Error("Workflow source changed before manifest publication");
+              if (!expected || !matchesStudioWorkflowSaveImage(expected, "before")) throw new Error("Workflow source changed before manifest publication");
             };
-            // Just before the manifest flip the whole store is not sampled a second time. The full before-image
-            // comparison that follows at once, with nothing written in between, reads the manifest and every
-            // registered shard, the canonical chapter file, the project root and the layout at that same moment.
-            // Everything else the sample judged is still judged here: owner, generation catalog and shard bytes,
-            // admission, the registration of the project and the layout signature.
+            // Just before the manifest flip the whole store is not sampled a second time either. The full before-image
+            // comparison that follows at once, with nothing written in between, judges the same facts at that same moment.
             const assertBeforeFlip = () => {
               assertAdmitted();
               const project = admitStudioWorkflowReadProject(source.request.projectId, context.allLocations);

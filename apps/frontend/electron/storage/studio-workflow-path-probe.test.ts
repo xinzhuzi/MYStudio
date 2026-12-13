@@ -7,12 +7,15 @@ import {
   closeStudioWorkflowSection,
   createStudioWorkflowDirectoryListings,
   invalidateStudioWorkflowSectionDirectory,
+  probeStudioWorkflowAttribute,
   probeStudioWorkflowReadPath,
   probeStudioWorkflowSectionPath,
+  studioWorkflowFileAttribute,
+  studioWorkflowReadEveryShard,
 } from "./studio-workflow-path-probe";
 
 const fixtures = createStorageTestFixtures();
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 /** `fs.statfsSync(path).type`: APFS 报 26(1213 实测),exFAT 报 24。测试自己报,不依赖跑在哪块盘上。 */
 const MEASURED_TYPE = 26;
@@ -535,5 +538,79 @@ describe("closing a section", { timeout: 15_000 }, () => {
     expect(calls.realpath).toEqual([]);
     expect(probeStudioWorkflowSectionPath(f.file("b.json"), listings)?.isFile()).toBe(true);
     expect(calls.realpath).toEqual([f.file("b.json")]);
+  });
+});
+
+describe("a file's attribute signature (1214 D): its directory's filesystem type is asked once per section, however many files are asked", { timeout: 15_000 }, () => {
+  const SIGNATURE = /^\d+:\d+:\d+:[\d.]+:[\d.]+:1$/;
+
+  it("asks the type of the directory once for three files in it", () => {
+    const f = section();
+    const asked: string[] = [];
+    const listings = measuredListings(asked);
+    const signatures = ["a.json", "b.json", "c.json"].map((name) => studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file(name))));
+    for (const signature of signatures) expect(signature).toMatch(SIGNATURE);
+    // 问的是目录自己,按目录的身份记:一个同步段里每个目录只问一次。拿文件的读数当键的话,每个文件都要问一次。
+    expect(asked).toEqual([f.dir]);
+  });
+
+  it("asks again once the directory is another directory under the same name", () => {
+    const f = section();
+    const asked: string[] = [];
+    const listings = measuredListings(asked);
+    studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json")));
+    fs.renameSync(f.dir, `${f.dir}-old`);
+    fs.mkdirSync(f.dir);
+    fs.writeFileSync(f.file("b.json"), "{}");
+    studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("b.json")));
+    expect(asked).toEqual([f.dir, f.dir]);
+  });
+
+  it("answers null on a filesystem that was not measured, asking that one again every time", () => {
+    const f = section();
+    const asked: string[] = [];
+    const listings = createStudioWorkflowDirectoryListings((directory) => { asked.push(directory); return UNMEASURED_TYPE; });
+    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json")))).toBeNull();
+    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("b.json")))).toBeNull();
+    expect(asked).toEqual([f.dir, f.dir]);
+  });
+
+  it("answers null and asks nothing while MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD=1 is set, and a signature again once it is gone", () => {
+    vi.stubEnv("MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD", "1");
+    const f = section();
+    const asked: string[] = [];
+    const listings = measuredListings(asked);
+    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json")))).toBeNull();
+    // 这一步不问文件系统类型(探路径自己问的那几次不算在这里)。
+    expect(asked).toEqual([]);
+    expect(probeStudioWorkflowAttribute(f.file("a.json"), listings)).toBeNull();
+    vi.stubEnv("MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD", "");
+    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json")))).toMatch(SIGNATURE);
+  });
+
+  it("answers null when the directory is not there", () => {
+    const f = section();
+    const stat = fs.lstatSync(f.file("a.json"));
+    for (const name of ["a.json", "b.json", "c.json"]) fs.rmSync(f.file(name));
+    fs.rmdirSync(f.dir);
+    expect(studioWorkflowFileAttribute(measuredListings(), f.dir, stat)).toBeNull();
+  });
+
+  it("studioWorkflowReadEveryShard reads the variable every time it is asked", () => {
+    expect(studioWorkflowReadEveryShard()).toBe(false);
+    vi.stubEnv("MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD", "1");
+    expect(studioWorkflowReadEveryShard()).toBe(true);
+    vi.stubEnv("MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD", "0");
+    expect(studioWorkflowReadEveryShard()).toBe(false);
+  });
+
+  it("probeStudioWorkflowAttribute: a regular file's signature on the path's own terms; absent or a directory answer null, a link is rejected", () => {
+    const f = section(); pastQuietWindow();
+    const listings = measuredListings();
+    expect(probeStudioWorkflowAttribute(f.file("a.json"), listings)).toMatch(SIGNATURE);
+    expect(probeStudioWorkflowAttribute(f.file("none.json"), listings)).toBeNull();
+    expect(probeStudioWorkflowAttribute(f.dir, listings)).toBeNull();
+    fs.symlinkSync(f.file("a.json"), f.file("link.json"));
+    expect(() => probeStudioWorkflowAttribute(f.file("link.json"), listings)).toThrow(/without alias/);
   });
 });
