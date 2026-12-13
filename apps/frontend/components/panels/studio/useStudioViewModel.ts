@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { useWorkflowStageStore } from "@/stores/studio/workflow-stage-store";
 import { useMediaPanelStore } from "@/stores/navigation/media-panel-store";
 import { loadSourceBibleMirrorForActiveProject } from "@/stores/studio/studio-store-runtime";
 import { aiManager } from "@/lib/ai/ai-manager";
@@ -56,9 +57,11 @@ export function useStudioViewModel() {
     saveSeriesBible,
   } = useStudioStore();
   const [novelDraft, setNovelDraft] = useState("");
+  // 阶段位置住按项目分键的小存储(1214),不在大店铺的 workflowConfig 里
+  const workflowStage = useWorkflowStageStore((state) => state.workflowStage);
   const { activeWorkflowTab, handleStageChange } = useWorkflowStageState({
     activeProjectId: activeProject?.id,
-    workflowStage: workflowConfig.workflowStage,
+    workflowStage,
     setWorkflowConfig,
   });
   const [assetImageWorkflowContext, setAssetImageWorkflowContext] =

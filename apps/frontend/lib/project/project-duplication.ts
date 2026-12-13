@@ -23,6 +23,8 @@ export const PROJECT_SCOPED_STORE_NAMES = [
   "overview",
   // 剧本 store 中文名(08-18 改名裁定);保留 script 兼容未迁移旧项目
   "剧本",
+  // 工作流阶段位置的按项目分键小存储(1214):复制项目时阶段位置跟着走
+  "workflow-stage",
 ] as const;
 
 export function buildProjectStoreKeys(

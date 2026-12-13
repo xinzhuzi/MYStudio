@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { useWorkflowStageStore } from "@/stores/studio/workflow-stage-store";
 import { toast } from "sonner";
 import { resolveVisibleWorkflowStage } from "./workflow-tabs";
 
@@ -41,7 +42,7 @@ export function useWorkflowStageState({
       prevProjectIdRef.current = activeProjectId;
       setActiveWorkflowTab(
         resolveVisibleWorkflowStage(
-          useStudioStore.getState().workflowConfig.workflowStage,
+          useWorkflowStageStore.getState().workflowStage,
         ),
       );
     }

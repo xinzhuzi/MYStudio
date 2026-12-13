@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Layout } from "./Layout";
 import { useMediaPanelStore } from "@/stores/navigation/media-panel-store";
+import { useWorkflowStageStore } from "@/stores/studio/workflow-stage-store";
 import { getProjectWorkspaceLabel } from "./ProjectHeader";
 
 const { skillsProps } = vi.hoisted(() => ({ skillsProps: vi.fn() }));
@@ -17,6 +18,7 @@ vi.mock("./TabBar", () => ({
 vi.mock("./Dashboard", () => ({
   Dashboard: () => <div data-testid="dashboard-stub" />,
 }));
+vi.mock("@/components/panels/studio", () => ({ StudioView: () => <div>工作流面板</div> }));
 vi.mock("@/components/panels/assets", () => ({ AssetsView: () => <input aria-label="资产筛选" /> }));
 vi.mock("@/components/panels/skills", () => ({ SkillsView: (props: Record<string, unknown>) => { skillsProps(props); return <input aria-label="技能草稿" />; } }));
 vi.mock("@/components/panels/overview", () => ({ OverviewPanel: () => <div>项目概览</div> }));
@@ -29,6 +31,7 @@ vi.mock("./SimpleTimeline", () => ({ SimpleTimeline: () => <div>时间线面板<
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+  useWorkflowStageStore.setState({ activeProjectId: undefined, workflowStage: undefined });
   useMediaPanelStore.setState({
     activeTab: "dashboard",
     inProject: false,
@@ -65,6 +68,21 @@ describe("Layout panel lifetime", () => {
 
   it("names the self media workspace", () => {
     expect(getProjectWorkspaceLabel("self-media", "script")).toBe("当前工作区：自媒体");
+  });
+
+  it("工作流画布阶段的沉浸判定读小店铺里的阶段(1214 起阶段位置不在大店铺里)", () => {
+    // 画布阶段(storyboard / imageWorkflow):零应用 chrome,顶栏换成拖拽条
+    useWorkflowStageStore.setState({ workflowStage: "storyboard" });
+    useMediaPanelStore.setState({ activeTab: "studio", inProject: true });
+    const first = render(<Layout />);
+    expect(document.querySelector("[data-freedom-drag-strip]")).not.toBeNull();
+    expect(screen.queryByTestId("tab-bar-stub")).toBeNull();
+    first.unmount();
+    // 内容阶段:常规 chrome 回来
+    useWorkflowStageStore.setState({ workflowStage: "novel" });
+    render(<Layout />);
+    expect(document.querySelector("[data-freedom-drag-strip]")).toBeNull();
+    expect(screen.getByTestId("tab-bar-stub")).not.toBeNull();
   });
 });
 

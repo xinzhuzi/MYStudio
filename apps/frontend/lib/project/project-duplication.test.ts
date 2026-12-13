@@ -32,6 +32,8 @@ describe("project duplication storage boundary", () => {
     expect(keys).toContain("_p/source/剧本");
     expect(keys).toContain("_p/source/editing");
     expect(keys).toContain("_p/source/self-media");
+    // 1214 E:阶段位置住独立的小存储,复制项目时要跟着走
+    expect(keys).toContain("_p/source/workflow-stage");
     expect(keys).not.toContain("_p/other/ignored");
   });
 

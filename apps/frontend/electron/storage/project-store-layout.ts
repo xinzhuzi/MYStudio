@@ -34,6 +34,8 @@ export const MOVABLE_STORE_SEGMENTS: readonly string[] = [
   "studio-workflow",
   "studio-workflow-store",
   "overview",
+  // 1214 E:工作流阶段位置的按项目分键小存储,与其余店铺一样收进 store/
+  "workflow-stage",
   "image-studio",
   "剧本",
 ];

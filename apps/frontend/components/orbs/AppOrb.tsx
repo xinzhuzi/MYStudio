@@ -21,6 +21,7 @@ import { tabs as TAB_LABELS } from "@/components/nav-config";
 import { useMediaPanelStore, type Tab } from "@/stores/navigation/media-panel-store";
 import { useFreedomStore, type StudioMode } from "@/stores/comfyui/freedom-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { useWorkflowStageStore } from "@/stores/studio/workflow-stage-store";
 import { useWorkflowReadiness, resolveVisibleWorkflowStage } from "@/components/panels/studio/workflow-stage";
 import { tryResolveProductionEpisodeId } from "@/components/panels/studio/workflow-helpers";
 import type { WorkflowReadiness } from "@/lib/studio/workflow-readiness";
@@ -100,7 +101,9 @@ export function AppOrb() {
 
   const inStudio = activeTab === "studio";
   const inFreedom = activeTab === "freedom";
-  const activeStage = resolveVisibleWorkflowStage(workflowConfig.workflowStage);
+  // 阶段位置住按项目分键的小存储(1214),不在大店铺的 workflowConfig 里
+  const workflowStage = useWorkflowStageStore((state) => state.workflowStage);
+  const activeStage = resolveVisibleWorkflowStage(workflowStage);
   const moduleLabel = TAB_LABELS[activeTab]?.label ?? "导航";
 
   // 阶段直达(任何视图):手册门禁→落档→跳工作流该阶段(工作流内=就地切换)

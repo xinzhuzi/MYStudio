@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useWorkflowStageState } from "./useWorkflowStageState";
+import { useWorkflowStageStore } from "@/stores/studio/workflow-stage-store";
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
@@ -14,7 +15,7 @@ let manualIds: { visualManualId?: string; directorManualId?: string } = {
 vi.mock("@/stores/studio/studio-store", () => ({
   useStudioStore: {
     getState: () => ({
-      workflowConfig: { ...manualIds, workflowStage: "novel" },
+      workflowConfig: { ...manualIds },
     }),
   },
 }));
@@ -50,5 +51,21 @@ describe("useWorkflowStageState 阶段切换(门闸已退役 09-03:画布性能�
       result.current.handleStageChange("workbench");
     });
     expect(result.current.activeWorkflowTab).toBe("storyboard");
+  });
+
+  it("切项目那一下,阶段从小店铺里取(1214 起阶段位置不在大店铺里)", () => {
+    useWorkflowStageStore.setState({ activeProjectId: "p2", workflowStage: "assets" });
+    const { result, rerender } = renderHook(
+      (props: { activeProjectId: string }) =>
+        useWorkflowStageState({
+          activeProjectId: props.activeProjectId,
+          workflowStage: "manuals",
+          setWorkflowConfig,
+        }),
+      { initialProps: { activeProjectId: "p1" } },
+    );
+    expect(result.current.activeWorkflowTab).toBe("manuals");
+    rerender({ activeProjectId: "p2" });
+    expect(result.current.activeWorkflowTab).toBe("assets");
   });
 });

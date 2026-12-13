@@ -21,7 +21,7 @@ let manualIds: { visualManualId?: string; directorManualId?: string } = {
 vi.mock("@/stores/studio/studio-store", () => ({
   useStudioStore: {
     getState: () => ({
-      workflowConfig: { ...manualIds, workflowStage: "storyboard" },
+      workflowConfig: { ...manualIds },
     }),
   },
 }));

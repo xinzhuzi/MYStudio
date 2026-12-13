@@ -132,7 +132,9 @@ describe("actual Studio main window packet installation", () => {
     expect.soft(useStudioStore.getState().novelChapters[0]?.sourceText).toBe("same packet canonical body");
     expect.soft(io.mirror).not.toHaveBeenCalled();
     expect(io.main).toHaveBeenCalledTimes(1);
-    expect(io.read).not.toHaveBeenCalled();
+    // 1214 E:阶段位置住独立的小存储 workflow-stage,水合时另读它这一笔(只读项目键);
+    // 大店铺自己的数据仍只来自主进程窗口包,不做独立读
+    expect(io.read.mock.calls.map(([key]) => key)).toEqual(["_p/proj-a/workflow-stage"]);
   });
   it("uses packet previous work/canonical once and installs a matching fresh save source", async () => {
     await hydrate(); const before = io.options?.getReadOwnership?.().memory;

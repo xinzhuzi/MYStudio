@@ -11,6 +11,7 @@ import { snapToNearestEdge } from "./use-orb-position";
 import { useMediaPanelStore } from "@/stores/navigation/media-panel-store";
 import { useFreedomStore } from "@/stores/comfyui/freedom-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { useWorkflowStageStore } from "@/stores/studio/workflow-stage-store";
 import { toast } from "sonner";
 
 vi.mock("sonner", () => ({
@@ -23,12 +24,13 @@ afterEach(() => {
   delete (window as { remotionQueue?: unknown }).remotionQueue;
   useMediaPanelStore.setState({ activeTab: "studio" });
   useFreedomStore.getState().setActiveStudio("comfy");
+  // 1214 E:阶段位置住按项目分键的小存储,不再在大店铺的 workflowConfig 里
+  useWorkflowStageStore.setState({ workflowStage: "manuals" });
   useStudioStore.setState({
     mediaTasks: [],
     agentRuns: [],
     workflowConfig: {
       ...useStudioStore.getState().workflowConfig,
-      workflowStage: "manuals",
       visualManualId: undefined,
       directorManualId: undefined,
     },
@@ -182,6 +184,8 @@ describe("AppOrb(交互回归,接棒原工作流球)", () => {
 describe("AppOrb(分域矩阵·09-11:阶段仅工作流)", () => {
   it("工作流:待推进恒显+切换阶段默认展开+导航收起;阶段就地切换", async () => {
     useMediaPanelStore.setState({ activeTab: "studio" });
+    // 从别的阶段点回「手册」,才算验到就地切换(阶段位置在小店铺里)
+    useWorkflowStageStore.setState({ workflowStage: "novel" });
     render(<AppOrb />);
     openPanel();
     expect(await screen.findByText(/待推进：/)).toBeTruthy();
@@ -189,12 +193,18 @@ describe("AppOrb(分域矩阵·09-11:阶段仅工作流)", () => {
     expect(
       document.querySelectorAll("[data-orb-stage-item]").length,
     ).toBeGreaterThan(0);
+    const activeStageOnOrb = () =>
+      document.querySelector("[data-workflow-active-stage]")?.getAttribute("data-workflow-active-stage");
     expect(
       screen.getByRole("button", { name: /^导航$/ }).getAttribute("aria-expanded"),
     ).toBe("false");
+    // 球面上显示的当前阶段读的也是小店铺
+    expect(activeStageOnOrb()).toBe("novel");
     const item = document.querySelector('[data-orb-stage-item="manuals"]') as HTMLElement;
     fireEvent.click(item);
-    expect(useStudioStore.getState().workflowConfig.workflowStage).toBe("manuals");
+    expect(useWorkflowStageStore.getState().workflowStage).toBe("manuals");
+    expect(useStudioStore.getState().workflowConfig).not.toHaveProperty("workflowStage");
+    expect(activeStageOnOrb()).toBe("manuals");
     expect(useMediaPanelStore.getState().activeTab).toBe("studio");
   });
 

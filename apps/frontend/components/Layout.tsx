@@ -20,7 +20,7 @@ const SimpleTimeline = lazy(() =>
   import("./SimpleTimeline").then((m) => ({ default: m.SimpleTimeline })),
 );
 import { useMediaPanelStore } from "@/stores/navigation/media-panel-store";
-import { useStudioStore } from "@/stores/studio/studio-store";
+import { useWorkflowStageStore } from "@/stores/studio/workflow-stage-store";
 import { resolveVisibleWorkflowStage } from "@/components/panels/studio/workflow-stage/workflow-tabs";
 import {
   ResizablePanelGroup,
@@ -100,10 +100,10 @@ export function Layout() {
     settingsTabRequest,
     clearSettingsTabRequest,
   } = useMediaPanelStore();
-  // 工作流阶段真源(studio-store 持久):画布阶段沉浸判定用(hooks 须在
-  // 任何 early return 之前,值在沉浸分支处消费)
-  const workflowStageRaw = useStudioStore(
-    (state) => state.workflowConfig.workflowStage,
+  // 工作流阶段真源(1214 起住按项目分键的小存储 workflow-stage,不再在大店铺里):
+  // 画布阶段沉浸判定用(hooks 须在任何 early return 之前,值在沉浸分支处消费)
+  const workflowStageRaw = useWorkflowStageStore(
+    (state) => state.workflowStage,
   );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const previousInProjectRef = useRef(inProject);

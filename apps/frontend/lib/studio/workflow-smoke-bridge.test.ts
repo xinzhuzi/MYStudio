@@ -3,6 +3,7 @@ import { useCharacterLibraryStore } from "@/stores/library/character-library-sto
 import { usePropsLibraryStore } from "@/stores/library/props-library-store";
 import { useSceneStore } from "@/stores/library/scene-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { useWorkflowStageStore } from "@/stores/studio/workflow-stage-store";
 import { useTtsStore } from "@/stores/tts/tts-store";
 import { useEditingStore } from "@/stores/editing/editing-store";
 import {
@@ -402,7 +403,9 @@ describe("workflow smoke bridge isolation", () => {
     installWorkflowSmokeBridge();
 
     await expect(window.mystudioWorkflowSmoke?.setWorkflowStage("future-stage")).resolves.toBe(true);
-    expect(useStudioStore.getState().workflowConfig.workflowStage).toBe("future-stage");
+    // 1214 E:阶段位置住按项目分键的小存储,不再在大店铺的 workflowConfig 里
+    expect(useWorkflowStageStore.getState().workflowStage).toBe("future-stage");
+    expect(useStudioStore.getState().workflowConfig).not.toHaveProperty("workflowStage");
   });
 
   it("seeds a complete project-scoped workflow for every node preview", async () => {

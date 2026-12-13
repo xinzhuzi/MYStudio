@@ -18,6 +18,12 @@ import { createMaterialSliceActions } from "./material-slice";
 import { createRunTaskSliceActions } from "./run-task-slice";
 import { createImageWorkflowSliceActions } from "./image-workflow-slice";
 import { createConfigSliceActions, clampEpisodeDurationMin } from "./config-slice";
+import {
+  inheritWorkflowStage,
+  readStoredWorkflowStage,
+  restoreWorkflowStage,
+  workflowStageWriteCount,
+} from "./workflow-stage-store";
 import { createNovelSliceActions } from "./novel-slice";
 import { createMemorySliceActions } from "./memory-slice";
 import { createEntitySliceActions } from "./entity-slice";
@@ -95,6 +101,8 @@ const studioCanonicalConsumedSources = new WeakSet<StudioWorkflowReadSource>();
 let studioHydrationAttempt = 0;
 let studioMergedHydrationAttempt = 0;
 let studioMergeAdmission: { attempt: number; source: StudioWorkflowReadSource } | null = null;
+// E(1214):阶段位置住小存储 workflow-stage。水合读盘时一并读出来,按水合尝试号记在这里,merge 准入的那条路上放回内存
+let studioStoredWorkflowStage: { attempt: number; stage: string | null } | null = null;
 
 const currentStudioSource = (): StudioWorkflowReadSource | null => {
   const source = studioMemorySource;
@@ -630,11 +638,19 @@ export const useStudioStore = create<StudioWorkflowStore>()(
             const attempt = studioHydrationAttempt;
             const result = storage.getItem(name);
             const started = studioReadSource;
+            // E(1214):小存储的读与大店铺的读同一拍发起。记下发起时的阶段写入次数——读回来以后又写过阶段
+            // (读盘期间点了一下),读到的就是旧值,不记这份读数,内存里留着读盘期间写进去的那个
+            const stageWrites = workflowStageWriteCount();
+            const storedStage = readStoredWorkflowStage();
             const envelope = await result;
             const completed = studioReadSource;
             if (attempt === studioHydrationAttempt && started && completed
               && started.generation === completed.generation && completed.kind !== 'pending') {
               studioMergeAdmission = { attempt, source: completed };
+            }
+            const stage = await storedStage;
+            if (attempt === studioHydrationAttempt && workflowStageWriteCount() === stageWrites) {
+              studioStoredWorkflowStage = { attempt, stage };
             }
             return envelope;
           },
@@ -645,7 +661,10 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       // 会在下次启动水合出 true，生成/审核/可编辑被恒禁用且无恢复入口
       partialize: (state) => {
         const { chapterSwitchLoading: _transientLoading, ...rest } = state;
-        return rest as StudioWorkflowStore;
+        // E(1214):阶段位置住小存储 workflow-stage,大店铺的存盘快照不带它(水合之后内存里本就没有,这里兜底)
+        if (!("workflowStage" in rest.workflowConfig)) return rest as StudioWorkflowStore;
+        const { workflowStage: _workflowStage, ...workflowConfig } = rest.workflowConfig;
+        return { ...rest, workflowConfig } as StudioWorkflowStore;
       },
       migrate: (persistedState) => migrateStudioWorkflowState(persistedState),
       merge: (persistedState, currentState) => {
@@ -665,6 +684,10 @@ export const useStudioStore = create<StudioWorkflowStore>()(
           : {};
         // 存量钳制：单集参考时长上限 3 分钟，老版本写过的超限值（如 8）水合即归一
         const persistedConfig = persisted.workflowConfig;
+        // E(1214):阶段位置改住小存储。大店铺存盘里的旧值只在这一步用一次(小存储没有值时继承),不再进内存
+        const persistedConfigRest: NonNullable<typeof persistedConfig> = { ...persistedConfig };
+        const legacyStage = typeof persistedConfigRest.workflowStage === "string" ? persistedConfigRest.workflowStage : null;
+        delete persistedConfigRest.workflowStage;
         // 水合收割(1016 控制球僵尸徽章修复):上一会话退出时卡在
         // queued/running 的台账没有在途 runner 会再落终态,水合即改判
         // failed(应用重启，任务中断),否则徽章计数永久挂死
@@ -698,7 +721,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
           ...(persistedConfig
             ? {
                 workflowConfig: {
-                  ...persistedConfig,
+                  ...persistedConfigRest,
                   ...("episodeDurationMin" in persistedConfig
                     ? { episodeDurationMin: clampEpisodeDurationMin(persistedConfig.episodeDurationMin) }
                     : {}),
@@ -728,6 +751,19 @@ export const useStudioStore = create<StudioWorkflowStore>()(
               }
             }
             studioCanonicalConsumedSources.add(source);
+          }
+        }
+        // E(1214):阶段位置放回内存,与该项目的数据同一拍落地。小存储的读数与这次水合对得上才用;
+        // 小存储没有值而大店铺存盘里有旧值,继承旧值并写进小存储一次。没有项目号的来源阶段回默认。
+        const storedStage = studioStoredWorkflowStage;
+        studioStoredWorkflowStage = null;
+        if (unassigned) {
+          restoreWorkflowStage(undefined, undefined);
+        } else if (storedStage && storedStage.attempt === admission.attempt) {
+          const stageProjectId = source.projectId ?? undefined;
+          restoreWorkflowStage(stageProjectId, storedStage.stage ?? legacyStage ?? undefined);
+          if (storedStage.stage === null && legacyStage !== null && stageProjectId) {
+            inheritWorkflowStage(stageProjectId, legacyStage);
           }
         }
         // 构造失败时 Zustand 尚未替换内存，来源也必须保留在上一已合并项目。

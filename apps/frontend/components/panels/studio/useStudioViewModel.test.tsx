@@ -58,6 +58,7 @@ import { useStudioViewModel } from "./useStudioViewModel";
 import { useProductionFlowModel } from "./useProductionFlowModel";
 import { scriptPlanSourceFingerprint } from "./workflow-helpers";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { useWorkflowStageStore } from "@/stores/studio/workflow-stage-store";
 import { useProjectStore } from "@/stores/project/project-store";
 
 describe("useStudioViewModel 数据枢纽契约(08-24 审查补测)", () => {
@@ -80,10 +81,11 @@ describe("useStudioViewModel 数据枢纽契约(08-24 审查补测)", () => {
       productionTracks: [],
       videoCandidates: [],
       workflowConfig: {
-        workflowStage: "storyboard",
         platformSpec: "16:9",
       } as never,
     });
+    // 阶段位置住按项目分键的小存储(1214 E),不在大店铺的 workflowConfig 里
+    useWorkflowStageStore.setState({ workflowStage: "storyboard" });
     useProjectStore.setState({ activeProject: undefined });
   });
 
@@ -96,6 +98,11 @@ describe("useStudioViewModel 数据枢纽契约(08-24 审查补测)", () => {
   it("无激活项目时 projectName 回落到默认名,不裸用品牌名", () => {
     const { result } = renderHook(() => useStudioViewModel());
     expect(result.current.projectName).toBe("漫影工作室项目");
+  });
+
+  it("activeWorkflowTab 取小存储里的阶段(1214 起阶段位置不在大店铺里)", () => {
+    const { result } = renderHook(() => useStudioViewModel());
+    expect(result.current.activeWorkflowTab).toBe("storyboard");
   });
 
   it("productionFlowNodes 原样透传节点模型", () => {

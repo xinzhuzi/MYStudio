@@ -90,6 +90,8 @@ describe("ensureProjectStoreLayout", () => {
     expect(MOVABLE_STORE_SEGMENTS).toContain("studio-workflow-store");
     // 09-03 画布落项目存储:必须收进 store/(否则项目根平铺,克隆也带不走)
     expect(MOVABLE_STORE_SEGMENTS).toContain("image-studio");
+    // 1214 E:阶段位置改住按项目分键的小存储,与其余店铺一样收进 store/
+    expect(MOVABLE_STORE_SEGMENTS).toContain("workflow-stage");
     expect(MOVABLE_STORE_SEGMENTS).not.toContain("novel");
     expect(MOVABLE_STORE_SEGMENTS).not.toContain("source-memory");
   });

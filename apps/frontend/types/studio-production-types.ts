@@ -278,7 +278,11 @@ export interface StudioWorkflowConfig {
    * 按项目持久化；章节投影创建时注入 renderSettings.beatSnapEnabled。
    */
   beatSnapEnabled?: boolean;
-  /** 当前所处的工作流阶段（tab value），随项目保存，下次进入自动恢复 */
+  /**
+   * 当前所处的工作流阶段（tab value），随项目保存，下次进入自动恢复。
+   * 1214 起住按项目分键的小存储 workflow-stage（stores/studio/workflow-stage-store）:
+   * 这里只作 setWorkflowConfig 的入参,大店铺的内存与存盘都不带它,读阶段去 useWorkflowStageStore。
+   */
   workflowStage?: string;
   projectType?: string;
   novelGenre?: string;
