@@ -3,13 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { isSafeShardFileName, parseStudioWorkflowShardManifest, type StudioWorkflowShardManifest } from "../../lib/storage/studio-workflow-shards";
 import { normalizeStoredJson } from "./pretty-json";
+import { captureStudioWorkflowReadLayout, type StudioWorkflowWindowCapture } from "./studio-workflow-read-window";
 import {
-  captureStudioWorkflowReadLayout,
+  closeStudioWorkflowSection,
   createStudioWorkflowDirectoryListings,
-  probeStudioWorkflowReadPath,
+  invalidateStudioWorkflowSectionDirectory,
+  probeStudioWorkflowSectionPath,
   type StudioWorkflowDirectoryListings,
-  type StudioWorkflowWindowCapture,
-} from "./studio-workflow-read-window";
+} from "./studio-workflow-path-probe";
 import {
   assertStudioWorkflowShardEnvelope,
   exact,
@@ -90,17 +91,22 @@ const registeredNames = (names: readonly string[]) => {
 };
 
 /**
- * 一个同步段的账:目录列表缓存,加上父目录同步账。缓存只在本段内活着,每个探测点照旧逐级 lstat 并解析;
+ * 一个同步段的账:目录列表缓存,加上父目录同步账。缓存只在本段内活着:目录头一探照旧逐级 lstat 并解析,
+ * 之后探同一目录下的片只 lstat 目录与片自己(1213 B),段尾(`closeStudioWorkflowSection`)把记下的目录各全探一遍。
  * 父目录只在「本段头一回同步到它」或「此后它又有新目录项」时才同步——新目录项的产生点(新建文件、新建目录、改名
  * 进目录)在本模块里都有显式记账,不靠时间戳猜。
  */
 interface Ledger { readonly listings: StudioWorkflowDirectoryListings; readonly synced: Map<string, string> }
 const ledger = (): Ledger => ({ listings: createStudioWorkflowDirectoryListings(), synced: new Map() });
-function directoryChanged(directory: string, book: Ledger): void { book.synced.delete(directory); }
+/** directory 的目录项动了(本进程新建文件、新建目录、改名之后调):它要重新同步,段内也不再用它的记录快探。 */
+function directoryChanged(directory: string, book: Ledger): void {
+  book.synced.delete(directory);
+  invalidateStudioWorkflowSectionDirectory(book.listings, directory);
+}
 
 interface ReadFile { raw: string; identity: string; sha256: string; byteLength: number }
 function readFile(target: string, book: Ledger, digest: boolean): ReadFile | null {
-  const before = probeStudioWorkflowReadPath(target, book.listings);
+  const before = probeStudioWorkflowSectionPath(target, book.listings);
   if (!before) return null;
   if (!before.isFile() || before.nlink !== 1) throw new Error("Workflow journal requires unaliased regular files");
   const descriptor = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
@@ -110,7 +116,7 @@ function readFile(target: string, book: Ledger, digest: boolean): ReadFile | nul
     if (!unchanged(fs.fstatSync(descriptor))) throw new Error("Workflow journal file changed before read");
     const bytes = fs.readFileSync(descriptor);
     const raw = bytes.toString("utf8");
-    if (!Buffer.from(raw, "utf8").equals(bytes) || !unchanged(fs.fstatSync(descriptor)) || !unchanged(probeStudioWorkflowReadPath(target, book.listings))) {
+    if (!Buffer.from(raw, "utf8").equals(bytes) || !unchanged(fs.fstatSync(descriptor)) || !unchanged(probeStudioWorkflowSectionPath(target, book.listings))) {
       throw new Error("Workflow journal file changed or invalid UTF-8");
     }
     // 摘要对读到的字节算;回编校验已保证这些字节就是原文的
@@ -181,7 +187,7 @@ function load(root: string, projectId: string | undefined, book: Ledger): Entry 
   let bundle: StudioWorkflowSaveBundle | StudioWorkflowSaveWitnessBundle;
   if (protocol === 1) { validateBundle(parsed); bundle = parsed; }
   else { validateStudioWorkflowSaveWitnessBundle(parsed); bundle = parsed; }
-  const stat = probeStudioWorkflowReadPath(root, book.listings);
+  const stat = probeStudioWorkflowSectionPath(root, book.listings);
   if (!stat?.isDirectory() || identity(stat) !== bundle.projectIdentity || bundle.projectRoot !== root || projectIdentity !== bundle.projectIdentity ||
       transactionId !== bundle.transactionId || owner !== bundle.projectId || projectId !== undefined && bundle.projectId !== projectId) throw new Error("Workflow save journal project binding changed");
   return { journal: { protocol, transactionId, projectId: bundle.projectId, projectIdentity: bundle.projectIdentity, phase, bundleFile, bundleSha256 },
@@ -190,6 +196,7 @@ function load(root: string, projectId: string | undefined, book: Ledger): Entry 
 function assertSettled(root: string, projectId: string | undefined, book: Ledger): void {
   const entry = load(root, projectId, book);
   if (entry && entry.journal.phase !== "committed" && entry.journal.phase !== "aborted") throw new Error("Pending workflow save journal requires project-gate recovery");
+  closeStudioWorkflowSection(book.listings);
 }
 export function assertStudioWorkflowJournalSettled(root: string, projectId?: string): void {
   assertSettled(root, projectId, ledger());
@@ -200,25 +207,25 @@ export function isStudioWorkflowSaveReservedPath(relativePath: string): boolean 
     relativePath === reserved || relativePath.startsWith(`${reserved}/`));
 }
 function syncPath(target: string, directory: boolean, book: Ledger): void {
-  const before = probeStudioWorkflowReadPath(target, book.listings);
+  const before = probeStudioWorkflowSectionPath(target, book.listings);
   if (!before || (directory ? !before.isDirectory() : !before.isFile() || before.nlink !== 1)) throw new Error("Invalid workflow sync target");
   const descriptor = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
     const opened = fs.fstatSync(descriptor);
     if (identity(opened) !== identity(before) || (directory ? !opened.isDirectory() : !opened.isFile() || opened.nlink !== 1)) throw new Error("Workflow sync target changed");
     fs.fsyncSync(descriptor);
-    const after = probeStudioWorkflowReadPath(target, book.listings);
+    const after = probeStudioWorkflowSectionPath(target, book.listings);
     if (!after || identity(after) !== identity(before)) throw new Error("Workflow sync target changed after sync");
   } finally { fs.closeSync(descriptor); }
 }
 function syncParents(target: string, root: string, book: Ledger): void {
   let current = path.dirname(target);
   for (;;) {
-    const before = probeStudioWorkflowReadPath(current, book.listings);
+    const before = probeStudioWorkflowSectionPath(current, book.listings);
     if (!before) throw new Error("Invalid workflow sync target");
     if (book.synced.get(current) !== identity(before)) {
       syncPath(current, true, book);
-      const after = probeStudioWorkflowReadPath(current, book.listings);
+      const after = probeStudioWorkflowSectionPath(current, book.listings);
       if (!after || identity(after) !== identity(before)) throw new Error("Workflow sync target changed after sync");
       book.synced.set(current, identity(after));
     }
@@ -230,7 +237,7 @@ function syncParents(target: string, root: string, book: Ledger): void {
 }
 /** 新建目录之后,它自己连同到项目根的每一级都记作有新目录项。 */
 function ensureDirectory(directory: string, root: string, book: Ledger): void {
-  if (probeStudioWorkflowReadPath(directory, book.listings)) return;
+  if (probeStudioWorkflowSectionPath(directory, book.listings)) return;
   fs.mkdirSync(directory, { recursive: true });
   for (let current = directory; ; current = path.dirname(current)) {
     directoryChanged(current, book);
@@ -239,7 +246,7 @@ function ensureDirectory(directory: string, root: string, book: Ledger): void {
   }
 }
 function create(target: string, raw: string, book: Ledger): string {
-  if (probeStudioWorkflowReadPath(target, book.listings)) throw new Error("Exclusive workflow journal output already exists");
+  if (probeStudioWorkflowSectionPath(target, book.listings)) throw new Error("Exclusive workflow journal output already exists");
   const descriptor = fs.openSync(target, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0));
   let createdIdentity: string;
   try {
@@ -273,8 +280,10 @@ function writeJournal(transaction: StudioWorkflowSaveTransaction, phase: Phase, 
   const temporary = path.join(root, `.studio-workflow-save-journal-${crypto.randomUUID()}.tmp`);
   create(temporary, JSON.stringify(journal), book);
   fs.renameSync(temporary, path.join(root, JOURNAL));
+  // 临时件换成日志件,项目根又动了一次目录项:记上,下面照旧把根重新同步并记账。
+  directoryChanged(root, book);
   syncPath(root, true, book);
-  const rootStat = probeStudioWorkflowReadPath(root, book.listings);
+  const rootStat = probeStudioWorkflowSectionPath(root, book.listings);
   if (!rootStat) throw new Error("Invalid workflow sync target");
   book.synced.set(root, identity(rootStat));
 }
@@ -332,14 +341,14 @@ function matchesWitnessImage(transaction: StudioWorkflowSaveTransaction, which: 
 function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean): boolean {
   const disk = transaction.disk;
   const expectedIdentities = which === "after" ? publicationIdentities.get(transaction) : undefined;
-  const rootStat = probeStudioWorkflowReadPath(disk.projectRoot, book.listings);
+  const rootStat = probeStudioWorkflowSectionPath(disk.projectRoot, book.listings);
   if (!rootStat?.isDirectory() || identity(rootStat) !== disk.projectIdentity || captureStudioWorkflowReadLayout(disk.projectRoot).signature !== disk.layoutSignature) return false;
   if (disk.protocol === 2) {
     if (disk.canonical) {
       const evidence = disk.canonical.evidence;
       const actual = evidence ? readFile(path.join(disk.projectRoot, disk.canonical.relativePath), book, true) : null;
       if (evidence ? !actual || actual.sha256 !== evidence.sha256 || actual.byteLength !== evidence.byteLength || actual.identity !== evidence.identity
-        : probeStudioWorkflowReadPath(path.join(disk.projectRoot, disk.canonical.relativePath), book.listings) !== null) return false;
+        : probeStudioWorkflowSectionPath(path.join(disk.projectRoot, disk.canonical.relativePath), book.listings) !== null) return false;
     }
     return matchesWitnessImage(transaction, which, book, strict);
   }
@@ -356,7 +365,10 @@ function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before
 }
 export function matchesStudioWorkflowSaveImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after"): boolean {
   // 同一次运行里的匹配:比对的是预检已验过的字节,不必再过严格语义
-  return matchesImage(transaction, which, ledger(), false);
+  const book = ledger();
+  const matched = matchesImage(transaction, which, book, false);
+  closeStudioWorkflowSection(book.listings);
+  return matched;
 }
 function syncImage(transaction: StudioWorkflowSaveTransaction, book: Ledger): void {
   const disk = transaction.disk;
@@ -375,7 +387,7 @@ function syncImage(transaction: StudioWorkflowSaveTransaction, book: Ledger): vo
 export function recoverStudioWorkflowSave(projectId: string, project: { root: string; identity: string }): void {
   const book = ledger();
   const entry = load(project.root, projectId, book);
-  if (!entry || entry.journal.phase === "committed" || entry.journal.phase === "aborted") return;
+  if (!entry || entry.journal.phase === "committed" || entry.journal.phase === "aborted") { closeStudioWorkflowSection(book.listings); return; }
   const { transaction } = entry;
   const strict = transaction.disk.protocol === 2;
   if (transaction.disk.projectIdentity !== project.identity) throw new Error("Workflow recovery root identity changed");
@@ -385,6 +397,7 @@ export function recoverStudioWorkflowSave(projectId: string, project: { root: st
     writeJournal(transaction, "committed", book);
   } else if (matchesImage(transaction, "before", book, strict)) writeJournal(transaction, "aborted", book);
   else throw new Error("Workflow recovery matches neither complete image; journal retained");
+  closeStudioWorkflowSection(book.listings);
 }
 
 /** Pure preflight: preserve every reused file's original bytes and physical identity. */
@@ -463,6 +476,7 @@ export function prepareStudioWorkflowSaveBundle(
   // The before image is not compared with the disk again here. Its manifest and every shard were just read and
   // compared with the sampled digests, lengths and identities above; the caller samples the whole store again
   // before it writes anything; and the full before-image comparison before the manifest flip reads it once more.
+  closeStudioWorkflowSection(book.listings);
   return transaction;
 }
 
@@ -500,7 +514,7 @@ export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveT
   assertOwner(); assertBefore();
   assertSettled(disk.projectRoot, disk.projectId, book);
   const bundleDirectory = path.join(disk.projectRoot, BUNDLES);
-  const existingDirectory = probeStudioWorkflowReadPath(bundleDirectory, book.listings);
+  const existingDirectory = probeStudioWorkflowSectionPath(bundleDirectory, book.listings);
   if (existingDirectory && !existingDirectory.isDirectory()) throw new Error("Invalid workflow bundle directory");
   ensureDirectory(bundleDirectory, disk.projectRoot, book);
   const bundlePath = path.join(bundleDirectory, `${disk.transactionId}.json`);
@@ -512,9 +526,9 @@ export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveT
     const target = path.join(disk.projectRoot, disk.shardDirectory, file.name);
     if (file.identity === null) {
       if (file.raw === null) throw new Error("Missing planned workflow shard content");
-      if (probeStudioWorkflowReadPath(target, book.listings)) throw new Error("New immutable workflow shard appeared after preflight");
+      if (probeStudioWorkflowSectionPath(target, book.listings)) throw new Error("New immutable workflow shard appeared after preflight");
       ensureDirectory(path.dirname(target), disk.projectRoot, book);
-      if (!probeStudioWorkflowReadPath(path.dirname(target), book.listings)?.isDirectory()) throw new Error("Invalid workflow shard directory");
+      if (!probeStudioWorkflowSectionPath(path.dirname(target), book.listings)?.isDirectory()) throw new Error("Invalid workflow shard directory");
       expectedIdentities.set(file.name, create(target, file.raw, book));
     } else {
       const existing = readFile(target, book, disk.protocol === 2);
@@ -539,4 +553,8 @@ export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveT
   syncParents(manifestPath, disk.projectRoot, book);
   if (!matchesImage(transaction, "after", book, false)) throw new Error("Workflow complete after-image verification failed");
   writeJournal(transaction, "committed", book);
+  // 段尾放在写 committed 之后:它之前那几句(读包、写日志、改名、同步)自己的探也要段尾覆盖。真有外部写者在段进行中动了祖先,
+  // 段尾在这里抛,走的是调用方「发布抛了但可能已发布」的既有通道:盘面仍是完整后像就回执 published,证明不了才判 unknown
+  // 并闸住项目门;日志此时已是 committed,不回滚。中途抛错的路径不跑段尾:那一步已经失败,没有基于这些读的后续动作。
+  closeStudioWorkflowSection(book.listings);
 }

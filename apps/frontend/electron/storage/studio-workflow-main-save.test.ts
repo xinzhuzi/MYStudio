@@ -350,12 +350,15 @@ describe("whole main SHARDED window publication", { timeout: 120_000 }, () => {
   });
 
   // Pass-through count of opens by path, for the manifest and for a shard this save neither rewrites nor plans.
+  function retainedShardPath(f: ReturnType<typeof fixture>, input: StudioWorkflowWindowSaveRequest) {
+    const planned = new Set(planStudioWorkflowShards(input.value, { emitChapterIndex: true }).files.map((file) => file.name));
+    const retained = f.plan.manifest.shards.find((name) => name.startsWith("chapters/chapter-1/") && !planned.has(name))!;
+    return path.join(f.root, "store/studio-workflow", retained);
+  }
   function countOpens(f: ReturnType<typeof fixture>, input: StudioWorkflowWindowSaveRequest) {
     const store = path.join(f.root, "store/studio-workflow");
     const manifestPath = path.join(store, "manifest.json");
-    const planned = new Set(planStudioWorkflowShards(input.value, { emitChapterIndex: true }).files.map((file) => file.name));
-    const retained = f.plan.manifest.shards.find((name) => name.startsWith("chapters/chapter-1/") && !planned.has(name))!;
-    const retainedPath = path.join(store, retained);
+    const retainedPath = retainedShardPath(f, input);
     const opened = new Map<string, number>([[manifestPath, 0], [retainedPath, 0]]);
     const openSync = fs.openSync;
     vi.spyOn(fs, "openSync").mockImplementation(((...args: Parameters<typeof fs.openSync>) => {
@@ -385,5 +388,24 @@ describe("whole main SHARDED window publication", { timeout: 120_000 }, () => {
     // before-image, after-image and receipt comparisons read it once each: 6. No second sample right before the
     // manifest flip: the full before-image comparison follows at once, with nothing written in between.
     expect(opens.shard()).toBe(18);
+  });
+
+  it("resolves a retained registered shard's own path six times in one published save when its directory is quiet and on the measured filesystem (42 before)", async () => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, "path-resolution-count");
+    // 目录安静满 5 秒(墙钟拨快一小时)、文件系统报实测类型码(APFS 的 26):每一段里这个目录头一探全探,之后只快探。
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+    vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type: 26 })) as unknown as typeof fs.statfsSync);
+    const retained = retainedShardPath(f, input);
+    const realpathSync: (target: fs.PathLike) => string = fs.realpathSync;
+    const resolved: string[] = [];
+    vi.spyOn(fs, "realpathSync").mockImplementation(((...args: Parameters<typeof fs.realpathSync>) => {
+      if (String(args[0]) === retained) resolved.push(String(args[0]));
+      return realpathSync(args[0]);
+    }) as unknown as typeof fs.realpathSync);
+    expect((await f.service.save(input, f.owner)).status).toBe("published");
+    // 这一片是它所在目录按清单次序的头一片(本例 chapter-1 没有要写的片),所以每一段都由它那一次把整条路径解析一遍:
+    // 三次整库采样各一次(采样器读这个目录的头一片之前;采样器与身份登记共用一段),保存日志三段各一次(预检、发布的写循环、
+    // 出回执后的比对)。改之前实测 42 次:保存日志每探一次解析一次,采样器每读两次,身份登记每片每遍一次。
+    expect(resolved).toHaveLength(6);
   });
 });

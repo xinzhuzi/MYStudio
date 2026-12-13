@@ -15,6 +15,7 @@ import {
   captureStudioWorkflowWindowSnapshot,
   type StudioWorkflowSnapshotObserver,
 } from "./studio-workflow-store-snapshot";
+import { closeStudioWorkflowSection, createStudioWorkflowDirectoryListings, probeStudioWorkflowReadPath as probe, probeStudioWorkflowSectionPath } from "./studio-workflow-path-probe";
 
 interface StrictFile {
   raw: string;
@@ -48,142 +49,6 @@ function identity(stat: fs.Stats): string {
 function unchanged(left: fs.Stats, right: fs.Stats): boolean {
   return identity(left) === identity(right) && left.size === right.size &&
     left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs;
-}
-
-/** The type code `fs.statfsSync` reports for a directory. */
-export type StudioWorkflowFilesystemType = (directory: string) => number;
-
-/**
- * Directory listings remembered across the path probes of one synchronous section. Its owner creates
- * it for that section alone, passes it to each probe and drops it; nothing here outlives it. Every
- * probe still lstats every ancestor, and resolves the whole path once, at its end. Only the parent
- * listing is reused, and only on the measured filesystem, for a parent that has been quiet, and only
- * while it answers with the identity it had when its listing was remembered. A probe given none
- * lists its parents afresh every time.
- */
-export interface StudioWorkflowDirectoryListings {
-  /** Reads a directory's filesystem type code. Production reads the real one; tests substitute others. */
-  readonly filesystemType: StudioWorkflowFilesystemType;
-  /** Remembered listings, each under the identity its directory had when it was listed. */
-  readonly names: Map<string, ReadonlySet<string>>;
-}
-
-export function createStudioWorkflowDirectoryListings(
-  filesystemType: StudioWorkflowFilesystemType = statfsFileType,
-): StudioWorkflowDirectoryListings {
-  return { filesystemType, names: new Map() };
-}
-
-/**
- * `fs.statfsSync(path).type` of APFS. Measured on 2026-12-06 on this Mac's system disk: `/`,
- * `/System/Volumes/Data` and the store's own directory `/Users/zhengbingjin/Project/IP/MA/store/studio-workflow/chapters`
- * each answered 26 to `node -e 'console.log(require("node:fs").statfsSync(process.argv[1]).type)' <path>`,
- * with `mount` showing them on /dev/disk3s1s1 and /dev/disk3s5 (apfs). The exFAT volume mounted beside
- * them answers 24. APFS is the only filesystem on which it was measured that adding or removing an entry
- * moves a directory's mtime and ctime every time, so it is the only one on which a listing is reused.
- * Anywhere else — external and network volumes, Windows — every probe lists afresh, as before.
- */
-const MEASURED_FILESYSTEM_TYPE = 26;
-
-function statfsFileType(directory: string): number {
-  return fs.statfsSync(directory).type;
-}
-
-/**
- * A listing is remembered only for a directory that has been quiet this long. Adding, removing or
- * renaming an entry moves its directory's mtime and ctime, but on a filesystem with coarse timestamps
- * two changes inside one tick leave them as they were. A directory changed that recently cannot be
- * trusted to move them again, so it is listed afresh until it has been quiet this long. Measured
- * against the wall clock: a clock that disagrees only falls back to listing afresh.
- */
-const DIRECTORY_QUIET_MS = 5_000;
-
-/** The fields `unchanged` trusts for a file, for a directory. */
-function directoryKey(stat: fs.Stats): string {
-  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
-}
-
-/**
- * Which directories a section has found to be on the measured filesystem, each under the identity it
- * answered with. A directory cannot move to another filesystem while it is the same directory, so a
- * section asks once; the answer lives no longer than the section. Another type, and a type that cannot
- * be had, are not remembered: those are asked again every time, and every such answer lists afresh.
- */
-const measuredFilesystems = new WeakMap<StudioWorkflowDirectoryListings, Map<string, number>>();
-
-/** Whether a directory is on the measured filesystem. Another code, none at all or a read that fails is not. */
-function onMeasuredFilesystem(listings: StudioWorkflowDirectoryListings, directory: string, stated: fs.Stats): boolean {
-  const key = identity(stated);
-  if (measuredFilesystems.get(listings)?.has(key)) return true;
-  let type: number;
-  try {
-    type = listings.filesystemType(directory);
-  } catch {
-    return false;
-  }
-  if (type !== MEASURED_FILESYSTEM_TYPE) return false;
-  let measured = measuredFilesystems.get(listings);
-  if (!measured) { measured = new Map(); measuredFilesystems.set(listings, measured); }
-  measured.set(key, type);
-  return true;
-}
-
-/** `segment` must be an entry of `current` under exactly that spelling. */
-function listed(current: string, segment: string, listings?: StudioWorkflowDirectoryListings): boolean {
-  if (!listings) return fs.readdirSync(current).includes(segment);
-  // Stated now, at the moment the listing would have been read, and before reading it: a listing taken
-  // before its identity would outlive a change made in between.
-  const parent = fs.lstatSync(current);
-  const now = Date.now();
-  // Every way of not being certain lands on the unchanged check: another filesystem, a type code that
-  // cannot be had or read, a directory changed too recently, an identity that moved.
-  if (!onMeasuredFilesystem(listings, current, parent) || now - parent.mtimeMs < DIRECTORY_QUIET_MS ||
-      now - parent.ctimeMs < DIRECTORY_QUIET_MS) {
-    return fs.readdirSync(current).includes(segment);
-  }
-  const key = directoryKey(parent);
-  let names = listings.names.get(key);
-  if (!names) {
-    names = new Set(fs.readdirSync(current));
-    listings.names.set(key, names);
-  }
-  return names.has(segment);
-}
-
-/** Exact segments, regular parents and ENOENT only. Never resolves an alias for use. */
-function probe(filePath: string, listings?: StudioWorkflowDirectoryListings): fs.Stats | null {
-  if (!path.isAbsolute(filePath) || path.resolve(filePath) !== filePath) {
-    throw new Error("Read requires a canonical absolute path");
-  }
-  const root = path.parse(filePath).root;
-  const segments = filePath.slice(root.length).split(path.sep).filter(Boolean);
-  // Resolving a path resolves every segment of it, and a path with an alias anywhere — a symbolic link, or
-  // another spelling of a name on disk — does not resolve to itself. So one resolution of the whole path
-  // judges what resolving it at each level judged, without resolving the ancestors over again per level.
-  // It is taken at the end for a path that exists, and for the part that exists before answering absent.
-  const withoutAlias = (resolved: string): void => {
-    if (fs.realpathSync(resolved) !== resolved) throw new Error("Read requires canonical path segments, without alias");
-  };
-  let current = root;
-  let last = fs.lstatSync(root);
-  for (const [index, segment] of segments.entries()) {
-    if (!last.isDirectory() || last.isSymbolicLink()) throw new Error("Read path requires regular directory parents");
-    const next = path.join(current, segment);
-    try {
-      last = fs.lstatSync(next);
-    } catch (error) {
-      if (record(error) && error.code === "ENOENT") { withoutAlias(current); return null; }
-      throw error;
-    }
-    if (!listed(current, segment, listings) || last.isSymbolicLink()) {
-      throw new Error("Read requires canonical path segments, without alias");
-    }
-    // An alias is reported before a parent that is not a directory, as it was when each level was resolved in turn.
-    if (index < segments.length - 1 && !last.isDirectory()) { withoutAlias(next); throw new Error("Read path requires regular directory parents"); }
-    current = next;
-  }
-  withoutAlias(current);
-  return last;
 }
 
 function readFile(filePath: string): StrictFile | null {
@@ -363,18 +228,18 @@ export function captureStudioWorkflowWindow(
   const project = admitProject(request.projectId, allLocations);
   const layout = layoutAt(project.root);
   const active = layout.active;
+  // 采样器、两次身份登记共用一段(1213 B)。段里每个目录头一回用到时把整条路径探一遍(采样器:读这个目录第一片之前解析一次;
+  // 身份登记:逐级 lstat、查父目录列表、整条路径解析一次)并记下它;之后探这个目录下的片,目录还是记下的样子并且安静
+  // (5 秒内没动过目录项),就只 lstat 目录与片自己。目录不安静,或不在实测文件系统(APFS)上,每探照旧走原路。
+  // 段尾(第二次登记之后)把记下的目录各核一遍:还得是同一个目录,路径上没有别名、拼写精确。
+  // 每一片自己每次登记都重新 lstat:存在、是普通文件、不是链接、名字是精确拼写。
+  const section = createStudioWorkflowDirectoryListings();
   // 每片读完即放:采样里只留名、sha256、字节数;窗口要用的片的全文由 retention 边读边留。
   const retention = createWindowRetention(request);
-  const snapshot = active?.shard ? captureStudioWorkflowWindowSnapshot(active.shardDirectory, retention.observer) : null;
-  // Each identity pass remembers directory listings for its own duration alone, so that registering
-  // every shard does not list the same large directory once per shard. Each registered file is still
-  // probed for exact segments, regular parents and no alias, every ancestor lstat'ed afresh; a parent
-  // is listed afresh unless it is on the measured filesystem and answers with the identity it had when
-  // its listing was remembered. The recheck after the recompare remembers nothing of the first pass.
-  const sampledListings = createStudioWorkflowDirectoryListings();
+  const snapshot = active?.shard ? captureStudioWorkflowWindowSnapshot(active.shardDirectory, retention.observer, section) : null;
   const registeredIdentities = snapshot
     ? [snapshot.manifest, ...snapshot.shards].map((file) => {
-      const stat = probe(path.join(snapshot.shardDirectory, file.name), sampledListings);
+      const stat = probeStudioWorkflowSectionPath(path.join(snapshot.shardDirectory, file.name), section);
       if (!stat?.isFile()) throw new Error("Registered shard changed during capture");
       return identity(stat);
     })
@@ -423,12 +288,12 @@ export function captureStudioWorkflowWindow(
     canonical = { chapterId: activeChapterId as string, relativePath, raw: canonicalFile?.raw ?? null };
   }
   if (snapshot) {
-    assertStudioWorkflowWindowSnapshotCurrent(snapshot);
-    const recheckedListings = createStudioWorkflowDirectoryListings();
+    assertStudioWorkflowWindowSnapshotCurrent(snapshot, section);
     [snapshot.manifest, ...snapshot.shards].forEach((file, index) => {
-      const current = probe(path.join(snapshot.shardDirectory, file.name), recheckedListings);
+      const current = probeStudioWorkflowSectionPath(path.join(snapshot.shardDirectory, file.name), section);
       if (!current?.isFile() || identity(current) !== registeredIdentities[index]) throw new Error("Registered file identity changed");
     });
+    closeStudioWorkflowSection(section);
   }
   if (legacy && JSON.stringify(readFile(active!.legacyPath)) !== JSON.stringify(legacy)) throw new Error("Legacy baseline changed");
   if (canonical && JSON.stringify(readFile(path.join(project.root, canonical.relativePath))) !== JSON.stringify(canonicalFile)) {
@@ -458,5 +323,8 @@ export function readStudioWorkflowWindow(
   return captureStudioWorkflowWindow(request, allLocations).response;
 }
 
-export { admitProject as admitStudioWorkflowReadProject, probe as probeStudioWorkflowReadPath, layoutAt as captureStudioWorkflowReadLayout };
+export { admitProject as admitStudioWorkflowReadProject, layoutAt as captureStudioWorkflowReadLayout };
+// 探路径与目录列表那一套 1213 挪进了 studio-workflow-path-probe;这里用原名转出,使用方不动。
+export { createStudioWorkflowDirectoryListings, probeStudioWorkflowReadPath } from "./studio-workflow-path-probe";
+export type { StudioWorkflowDirectoryListings, StudioWorkflowFilesystemType } from "./studio-workflow-path-probe";
 export type StudioWorkflowWindowCapture = ReturnType<typeof captureStudioWorkflowWindow>;

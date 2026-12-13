@@ -3,7 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
-import { assertStudioWorkflowSnapshotCurrent, captureStudioWorkflowSnapshot } from "./studio-workflow-store-snapshot";
+import { closeStudioWorkflowSection, createStudioWorkflowDirectoryListings } from "./studio-workflow-path-probe";
+import {
+  assertStudioWorkflowSnapshotCurrent,
+  captureStudioWorkflowSnapshot,
+  captureStudioWorkflowWindowSnapshot,
+} from "./studio-workflow-store-snapshot";
 
 const fixtures = createStorageTestFixtures();
 afterEach(() => vi.restoreAllMocks());
@@ -309,5 +314,75 @@ describe("scoped registered Store snapshot (按章读只读所选登记片)", ()
     const before = fixture();
     fs.writeFileSync(shardPath(before, 2), '{"state":"not-an-object","version":10}\n');
     expect(() => captureStudioWorkflowSnapshot(before.root, selection(before))).toThrow(/envelope or version/);
+  });
+});
+
+describe("a sampling resolves every read's path twice, unless the directory was probed whole earlier in the same sampling (1213 B)", () => {
+  type Before = ReturnType<typeof fixture>;
+  const selection = (before: Before) => ({ onlyShards: [before.files[0].name, before.files[2].name] });
+  const manifestPath = (before: Before) => path.join(before.root, "manifest.json");
+  const shardPath = (before: Before, index: number) => path.join(before.root, before.files[index]!.name);
+
+  function watch() {
+    const realpathSync: (target: fs.PathLike) => string = fs.realpathSync;
+    const readdir = fs.readdirSync;
+    const resolved: string[] = [];
+    const listed: string[] = [];
+    vi.spyOn(fs, "realpathSync").mockImplementation(((...args: Parameters<typeof fs.realpathSync>) => {
+      resolved.push(String(args[0]));
+      return realpathSync(args[0]);
+    }) as unknown as typeof fs.realpathSync);
+    vi.spyOn(fs, "readdirSync").mockImplementation(((target: fs.PathLike) => {
+      listed.push(String(target));
+      return readdir(target);
+    }) as unknown as typeof fs.readdirSync);
+    return { resolved, listed };
+  }
+  /** 只数库根之下的那些;库根自己的祖先目录不算。 */
+  const under = (root: string, targets: string[]) => targets.filter((target) => target.startsWith(`${root}${path.sep}`));
+
+  it("on a filesystem that was not measured every read resolves its path before and after, and no directory is listed: as before", () => {
+    const before = fixture();
+    // 目录安静、只是文件系统没实测过:保持原样(Windows、外接盘上不能因为这一步变慢)。
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+    vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type: 24 })) as unknown as typeof fs.statfsSync);
+    const calls = watch();
+    const snapshot = captureStudioWorkflowSnapshot(before.root, selection(before));
+    expect(snapshot.shards.map((file) => file.name)).toEqual([before.files[0].name, before.files[2].name]);
+    // 七次打开(清单三读、两片各两读),每次读前、读后各解析一次。
+    expect(under(before.root, calls.resolved)).toHaveLength(14);
+    expect(under(before.root, calls.listed)).toEqual([]);
+  });
+
+  it("on the measured filesystem with quiet directories: the first file of each directory once, later reads not at all, and each directory once more at the close", () => {
+    const before = fixture();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+    vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type: 26 })) as unknown as typeof fs.statfsSync);
+    const calls = watch();
+    const snapshot = captureStudioWorkflowSnapshot(before.root, selection(before));
+    expect(snapshot.shards.map((file) => file.name)).toEqual([before.files[0].name, before.files[2].name]);
+    // 头一个是采样开头确认库根那一次。之后:清单首读解析一次,同时把库根记进段里——库根的片(core-a1)、清单的复核读与收尾读
+    // 都走段内快探,不解析;chapter-837 的片首读解析一次;段尾把记下的两个目录(库根、chapter-837)各全探一次。
+    expect(calls.resolved).toEqual([before.root, manifestPath(before), shardPath(before, 2),
+      before.root, path.join(before.root, "chapters", "chapter-837")]);
+    // 快探查片名要父目录的列表:chapter-837 列一次就记住,库根自己也只列一次;段尾全探 chapter-837 时查它自己的名字,
+    // 列一次它的上一级 chapters。
+    expect(calls.listed.filter((target) => target === before.root)).toHaveLength(1);
+    expect(under(before.root, calls.listed)).toEqual([path.join(before.root, "chapters", "chapter-837"), path.join(before.root, "chapters")]);
+  });
+
+  it("uses the section its caller hands in and leaves it open for the caller to close", () => {
+    const before = fixture();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
+    vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type: 26 })) as unknown as typeof fs.statfsSync);
+    const listings = createStudioWorkflowDirectoryListings();
+    const calls = watch();
+    captureStudioWorkflowWindowSnapshot(before.root, undefined, listings);
+    // 采样自己不收尾:除了开头确认库根那一次,只有清单、chapter-836 的片、chapter-837 的片各自所在目录的头一读解析一次。
+    expect(calls.resolved).toEqual([before.root, manifestPath(before), shardPath(before, 1), shardPath(before, 2)]);
+    // 调用方收尾:记下的三个目录各解析一次。
+    closeStudioWorkflowSection(listings);
+    expect(calls.resolved.slice(4)).toEqual([before.root,
+      path.join(before.root, "chapters", "chapter-836"), path.join(before.root, "chapters", "chapter-837")]);
   });
 });

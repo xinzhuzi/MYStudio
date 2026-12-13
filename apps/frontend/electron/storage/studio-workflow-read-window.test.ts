@@ -289,6 +289,17 @@ function watchListings() {
   return { listed, of: (directory: string) => listed.filter((entry) => entry === directory).length };
 }
 
+/** Pass-through spy on path resolution: which paths `fs.realpathSync` was asked for, in order. */
+function watchResolutions() {
+  const realpathSync: (target: fs.PathLike) => string = fs.realpathSync;
+  const resolved: string[] = [];
+  vi.spyOn(fs, "realpathSync").mockImplementation(((...args: Parameters<typeof fs.realpathSync>) => {
+    resolved.push(String(args[0]));
+    return realpathSync(args[0]);
+  }) as unknown as typeof fs.realpathSync);
+  return resolved;
+}
+
 /** macOS/Windows default volumes resolve a name regardless of case; only there can a differently-spelled name resolve at all. */
 function caseInsensitiveVolume(): boolean {
   const directory = fixtures.makeDir("studio-window-spelling-");
@@ -361,12 +372,14 @@ describe("window capture with remembered directory listings", { timeout: 15_000 
     vi.spyOn(Date, "now").mockReturnValue(realNow + 3_600_000);
     reportFilesystemType(MEASURED_TYPE);
     const remembered = captureStudioWorkflowWindow(f.request, f.allLocations);
-    expect(listings.of(chapters)).toBe(2 * f.chapterShards.length + 2);
+    // The measured filesystem remembered within the section (1213 B 重钉,原为 +2): one section now covers the
+    // samplers and both identity passes, and only its close lists `chapters`: once, not 2 × shards more.
+    expect(listings.of(chapters)).toBe(2 * f.chapterShards.length + 1);
     // response, project, layout signature, snapshot bytes, registered identities and canonical file alike
     expect(JSON.stringify(remembered)).toBe(JSON.stringify(listedAfresh));
   });
 
-  it("lists each shard directory once per identity pass instead of once per registered shard", () => {
+  it("lists each shard directory a fixed number of times per capture instead of once per registered shard", () => {
     const f = windowedStore(12);
     expect(f.chapterShards.length).toBeGreaterThan(12);
     pastQuietWindow();
@@ -374,9 +387,10 @@ describe("window capture with remembered directory listings", { timeout: 15_000 
     const listings = watchListings();
     const capture = captureStudioWorkflowWindow(f.request, f.allLocations);
     expect(capture.registeredIdentities).toHaveLength(f.plan.manifest.shards.length + 1);
-    // Two identity passes: identities taken after the first snapshot, rechecked after the recompare.
-    expect(listings.of(path.join(f.store, "chapters"))).toBe(2);
-    for (const name of f.chapterShards) expect(listings.of(path.join(f.store, path.dirname(name)))).toBe(2);
+    // 1213 B 重钉(原为 2):采样器、两次身份登记共用一段。`chapters` 一次——段尾查各章节目录自己的名字时列一次;
+    // 每个章节目录一次——采样器读完该目录第一片之后的快探查片名时列一次。之后都记住了。
+    expect(listings.of(path.join(f.store, "chapters"))).toBe(1);
+    for (const name of f.chapterShards) expect(listings.of(path.join(f.store, path.dirname(name)))).toBe(1);
   });
 
   it("on a filesystem that was not measured it lists every parent afresh on every probe and returns the same window", () => {
@@ -389,8 +403,8 @@ describe("window capture with remembered directory listings", { timeout: 15_000 
     expect(listings.of(chapters)).toBe(2 * f.chapterShards.length);
     reportFilesystemType(MEASURED_TYPE);
     const remembered = captureStudioWorkflowWindow(f.request, f.allLocations);
-    // The measured filesystem remembered within each pass: two more listings, not 2 × shards more.
-    expect(listings.of(chapters)).toBe(2 * f.chapterShards.length + 2);
+    // The measured filesystem remembered within the section: one more (the close), not 2 × shards more.
+    expect(listings.of(chapters)).toBe(2 * f.chapterShards.length + 1);
     expect(JSON.stringify(unmeasured)).toBe(JSON.stringify(remembered));
   });
 
@@ -405,6 +419,20 @@ describe("window capture with remembered directory listings", { timeout: 15_000 
     reportFilesystemType(MEASURED_TYPE);
     const remembered = captureStudioWorkflowWindow(f.request, f.allLocations);
     expect(JSON.stringify(unreadable)).toBe(JSON.stringify(remembered));
+  });
+
+  it("resolves each shard directory's chain twice in a capture, however many registered shards it holds", () => {
+    const f = windowedStore(6);
+    pastQuietWindow();
+    reportFilesystemType(MEASURED_TYPE);
+    const resolved = watchResolutions();
+    captureStudioWorkflowWindow(f.request, f.allLocations);
+    // 一次采集一段(采样器与两次身份登记共用):采样器读每个章节目录的头一片之前把整条路径解析一次并记下这个目录,
+    // 段尾把目录自己解析一次,共两次;目录里其余的片、复核读、两次身份登记都只在段内快探(lstat 目录与片自己),不解析。
+    // 改之前每片六次:采样器首读、复核读各两次,两次身份登记各一次(本例实测 130 次)。
+    const directories = new Set(f.chapterShards.map((name) => path.dirname(path.join(f.store, name))));
+    expect(2 * directories.size).toBeLessThan(6 * f.chapterShards.length);
+    expect(resolved.filter((target) => target.startsWith(`${path.join(f.store, "chapters")}${path.sep}`))).toHaveLength(2 * directories.size);
   });
 
   it("still rejects a registered directory that exists on disk under another spelling", (ctx) => {

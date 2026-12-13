@@ -1,0 +1,272 @@
+import fs from "node:fs";
+import path from "node:path";
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+const identity = (stat: fs.Stats): string => `${stat.dev}:${stat.ino}`;
+
+/** The type code `fs.statfsSync` reports for a directory. */
+export type StudioWorkflowFilesystemType = (directory: string) => number;
+
+/** 段内全探过的一个目录:探它那一刻的身份,与那一刻它的样子(`directoryKey` 的那几样)。 */
+export interface StudioWorkflowSectionDirectory { readonly identity: string; readonly key: string }
+
+/**
+ * Directory listings, and the directories probed whole, remembered across the path probes of one synchronous
+ * section. Its owner creates it for that section alone, passes it to each probe and drops it; nothing here
+ * outlives it. A whole probe (`probeStudioWorkflowReadPath`) given this object still lstats every ancestor, and
+ * resolves the whole path once, at its end. Only the parent listing is reused, and only on the measured
+ * filesystem, for a parent that has been quiet, and only while it answers with the identity it had when its
+ * listing was remembered. A probe given none lists its parents afresh every time.
+ * A probe within the section (`probeStudioWorkflowSectionPath`) goes further once a directory has been probed
+ * whole: while that directory is as it was remembered and quiet, it lstats the directory and the entry only.
+ */
+export interface StudioWorkflowDirectoryListings {
+  /** Reads a directory's filesystem type code. Production reads the real one; tests substitute others. */
+  readonly filesystemType: StudioWorkflowFilesystemType;
+  /** Remembered listings, each under the identity its directory had when it was listed. */
+  readonly names: Map<string, ReadonlySet<string>>;
+  /** 本段全探过的目录:目录路径 → 探它那一刻的身份与样子。 */
+  readonly sections: Map<string, StudioWorkflowSectionDirectory>;
+}
+
+export function createStudioWorkflowDirectoryListings(
+  filesystemType: StudioWorkflowFilesystemType = statfsFileType,
+): StudioWorkflowDirectoryListings {
+  return { filesystemType, names: new Map(), sections: new Map() };
+}
+
+/**
+ * `fs.statfsSync(path).type` of APFS. Measured on 2026-12-06 on this Mac's system disk: `/`,
+ * `/System/Volumes/Data` and the store's own directory `/Users/zhengbingjin/Project/IP/MA/store/studio-workflow/chapters`
+ * each answered 26 to `node -e 'console.log(require("node:fs").statfsSync(process.argv[1]).type)' <path>`,
+ * with `mount` showing them on /dev/disk3s1s1 and /dev/disk3s5 (apfs). The exFAT volume mounted beside
+ * them answers 24. APFS is the only filesystem on which it was measured that adding or removing an entry
+ * moves a directory's mtime and ctime every time, so it is the only one on which a listing is reused.
+ * Anywhere else — external and network volumes, Windows — every probe lists afresh, as before.
+ */
+const MEASURED_FILESYSTEM_TYPE = 26;
+
+function statfsFileType(directory: string): number {
+  return fs.statfsSync(directory).type;
+}
+
+/**
+ * A listing is remembered only for a directory that has been quiet this long. Adding, removing or
+ * renaming an entry moves its directory's mtime and ctime, but on a filesystem with coarse timestamps
+ * two changes inside one tick leave them as they were. A directory changed that recently cannot be
+ * trusted to move them again, so it is listed afresh until it has been quiet this long. Measured
+ * against the wall clock: a clock that disagrees only falls back to listing afresh.
+ */
+const DIRECTORY_QUIET_MS = 5_000;
+
+/** 安静:最近 `DIRECTORY_QUIET_MS` 之内目录项没有动过。同一条规矩的另一个用处:段内记目录、用记录都要它成立。 */
+function quiet(stat: fs.Stats): boolean {
+  const now = Date.now();
+  return now - stat.mtimeMs >= DIRECTORY_QUIET_MS && now - stat.ctimeMs >= DIRECTORY_QUIET_MS;
+}
+
+/** The fields `unchanged` trusts for a file, for a directory. */
+function directoryKey(stat: fs.Stats): string {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+}
+
+/**
+ * Which directories a section has found to be on the measured filesystem, each under the identity it
+ * answered with. A directory cannot move to another filesystem while it is the same directory, so a
+ * section asks once; the answer lives no longer than the section. Another type, and a type that cannot
+ * be had, are not remembered: those are asked again every time, and every such answer lists afresh.
+ */
+const measuredFilesystems = new WeakMap<StudioWorkflowDirectoryListings, Map<string, number>>();
+
+/** Whether a directory is on the measured filesystem. Another code, none at all or a read that fails is not. */
+function onMeasuredFilesystem(listings: StudioWorkflowDirectoryListings, directory: string, stated: fs.Stats): boolean {
+  const key = identity(stated);
+  if (measuredFilesystems.get(listings)?.has(key)) return true;
+  let type: number;
+  try {
+    type = listings.filesystemType(directory);
+  } catch {
+    return false;
+  }
+  if (type !== MEASURED_FILESYSTEM_TYPE) return false;
+  let measured = measuredFilesystems.get(listings);
+  if (!measured) { measured = new Map(); measuredFilesystems.set(listings, measured); }
+  measured.set(key, type);
+  return true;
+}
+
+/** `segment` must be an entry of `current` under exactly that spelling. `stated` is `current`'s own stat, taken at the moment of this check, when the caller has it already. */
+function listed(current: string, segment: string, listings?: StudioWorkflowDirectoryListings, stated?: fs.Stats): boolean {
+  if (!listings) return fs.readdirSync(current).includes(segment);
+  // Stated now, at the moment the listing would have been read, and before reading it: a listing taken
+  // before its identity would outlive a change made in between.
+  const parent = stated ?? fs.lstatSync(current);
+  const now = Date.now();
+  // Every way of not being certain lands on the unchanged check: another filesystem, a type code that
+  // cannot be had or read, a directory changed too recently, an identity that moved.
+  if (!onMeasuredFilesystem(listings, current, parent) || now - parent.mtimeMs < DIRECTORY_QUIET_MS ||
+      now - parent.ctimeMs < DIRECTORY_QUIET_MS) {
+    return fs.readdirSync(current).includes(segment);
+  }
+  const key = directoryKey(parent);
+  let names = listings.names.get(key);
+  if (!names) {
+    names = new Set(fs.readdirSync(current));
+    listings.names.set(key, names);
+  }
+  return names.has(segment);
+}
+
+/** Exact segments, regular parents and ENOENT only. Never resolves an alias for use. */
+function probe(filePath: string, listings?: StudioWorkflowDirectoryListings): fs.Stats | null {
+  if (!path.isAbsolute(filePath) || path.resolve(filePath) !== filePath) {
+    throw new Error("Read requires a canonical absolute path");
+  }
+  const root = path.parse(filePath).root;
+  const segments = filePath.slice(root.length).split(path.sep).filter(Boolean);
+  // Resolving a path resolves every segment of it, and a path with an alias anywhere — a symbolic link, or
+  // another spelling of a name on disk — does not resolve to itself. So one resolution of the whole path
+  // judges what resolving it at each level judged, without resolving the ancestors over again per level.
+  // It is taken at the end for a path that exists, and for the part that exists before answering absent.
+  const withoutAlias = (resolved: string): void => {
+    if (fs.realpathSync(resolved) !== resolved) throw new Error("Read requires canonical path segments, without alias");
+  };
+  let current = root;
+  let last = fs.lstatSync(root);
+  for (const [index, segment] of segments.entries()) {
+    if (!last.isDirectory() || last.isSymbolicLink()) throw new Error("Read path requires regular directory parents");
+    const next = path.join(current, segment);
+    try {
+      last = fs.lstatSync(next);
+    } catch (error) {
+      if (record(error) && error.code === "ENOENT") { withoutAlias(current); return null; }
+      throw error;
+    }
+    if (!listed(current, segment, listings) || last.isSymbolicLink()) {
+      throw new Error("Read requires canonical path segments, without alias");
+    }
+    // An alias is reported before a parent that is not a directory, as it was when each level was resolved in turn.
+    if (index < segments.length - 1 && !last.isDirectory()) { withoutAlias(next); throw new Error("Read path requires regular directory parents"); }
+    current = next;
+  }
+  withoutAlias(current);
+  return last;
+}
+
+/** lstat 一次;探不到(不在、无权等)交回 null,由随后的全探照原话回答。 */
+function statedOrNull(target: string): fs.Stats | null {
+  try { return fs.lstatSync(target); } catch { return null; }
+}
+
+/**
+ * 记下 directory 此刻的样子,三个条件都成立才记:目录在,并且全探之前、之后一个样子(全探的当口被换掉就不记,
+ * 下一次照旧全探、由它报错);已经安静满 5 秒;在实测文件系统上——别的文件系统每次探都现列目录,记下来不省,反而慢。
+ */
+function rememberStudioWorkflowSectionDirectory(
+  listings: StudioWorkflowDirectoryListings, directory: string, before: fs.Stats | null,
+): void {
+  if (!before || !quiet(before) || !onMeasuredFilesystem(listings, directory, before)) return;
+  const after = statedOrNull(directory);
+  if (after && directoryKey(after) === directoryKey(before)) {
+    listings.sections.set(directory, { identity: identity(before), key: directoryKey(before) });
+  }
+}
+
+/**
+ * 一个同步段里探一条路径。段里头一回探到某个目录下的路径,或者这个目录已经不是记下的样子:整条路径全探一遍
+ * (默认就是 `probe`;调用方也可以交自己的验法,采样器交的是它原先那一套),探过之后把这个目录记下来。
+ * 之后探这个目录下的片,目录还是记下的样子并且安静:只 lstat 目录一次、片自己一次——片在,是它自己(不是链接),
+ * 名字在目录列表里是精确拼写;哪一样对不上都退回全探。
+ * 「这一串祖先不是别名」由段首的全探与段尾的复查(`closeStudioWorkflowSection`)把关:段进行中某一级祖先换成指回原处的
+ * 别名,要到段尾才查出,这期间读到的仍是同一批物理文件(片打开之后比身份)。
+ */
+export function probeStudioWorkflowSectionPath(
+  filePath: string,
+  listings: StudioWorkflowDirectoryListings,
+  resolve: (target: string) => fs.Stats | null = (target) => probe(target, listings),
+): fs.Stats | null {
+  // 与 `probe` 开头是同一句:动盘之前先看拼写。
+  if (!path.isAbsolute(filePath) || path.resolve(filePath) !== filePath) {
+    throw new Error("Read requires a canonical absolute path");
+  }
+  const directory = path.dirname(filePath);
+  const remembered = listings.sections.get(directory);
+  if (remembered) {
+    const stated = statedOrNull(directory);
+    if (stated && directoryKey(stated) === remembered.key && quiet(stated)) {
+      let stat: fs.Stats;
+      try {
+        stat = fs.lstatSync(filePath);
+      } catch (error) {
+        if (record(error) && error.code === "ENOENT") return null;
+        throw error;
+      }
+      if (!listed(directory, path.basename(filePath), listings, stated) || stat.isSymbolicLink()) {
+        throw new Error("Read requires canonical path segments, without alias");
+      }
+      return stat;
+    }
+    // 不是记下的样子,或者还在安静期内:这份记录作废,下面全探之后再说。
+    listings.sections.delete(directory);
+  }
+  const before = statedOrNull(directory);
+  const stat = resolve(filePath);
+  rememberStudioWorkflowSectionDirectory(listings, directory, before);
+  return stat;
+}
+
+/**
+ * 段尾。段里记下的每个目录再核一遍:它还得是同一个目录(设备号加 inode),路径上没有别名、拼写精确、父目录都是
+ * 常规目录,否则抛——报错与「每个目录各做一次整条路径全探」逐一相同。目录的时刻变了不在此列:那只是目录里多了或少了一项,不是别名。
+ * 按目录批量核,检查项一样不少:公共祖先开头、结尾各核一遍(否则每个目录都要把自己的祖先各探一遍);每个目录核一遍自己。
+ */
+export function closeStudioWorkflowSection(listings: StudioWorkflowDirectoryListings): void {
+  // 段里记下的目录的公共祖先,不含各目录自己,一直收到文件系统根。次序自根向下,与 probe 逐级行走的次序相同:
+  // 否则更上一级出了问题时,先查到的是它下面那一级,报出来的话就不一样了(1214 独立评审第二轮的必改项)。
+  const ancestors = new Set<string>();
+  const collect = (directory: string): void => {
+    const parent = path.dirname(directory);
+    if (parent === directory || ancestors.has(parent)) return;
+    collect(parent);
+    ancestors.add(parent);
+  };
+  for (const directory of listings.sections.keys()) collect(directory);
+  const withoutAlias = (resolved: string): void => {
+    if (fs.realpathSync(resolved) !== resolved) throw new Error("Read requires canonical path segments, without alias");
+  };
+  const changed = () => new Error("Read section directory changed before it closed");
+  const alias = () => new Error("Read requires canonical path segments, without alias");
+  // 不在了:答复照整条路径全探来——它先把存在的那一段解析一遍(有别名报别名),否则答缺席;这里把缺席说成「变了」。
+  function absent(target: string): never {
+    probe(target, listings);
+    throw changed();
+  }
+  // 祖先:在,是常规目录、不是链接,名字在上一级的目录列表里是精确拼写(查的时候现 lstat 上一级,不用早先的);文件系统根只查是不是目录。
+  const requireDirectory = (target: string): void => {
+    const stat = statedOrNull(target);
+    const parent = path.dirname(target);
+    if (!stat) absent(target);
+    if (stat.isSymbolicLink() || (parent !== target && !listed(parent, path.basename(target), listings))) throw alias();
+    if (!stat.isDirectory()) throw new Error("Read path requires regular directory parents");
+  };
+  for (const ancestor of ancestors) requireDirectory(ancestor);
+  for (const [directory, remembered] of listings.sections) {
+    const parent = path.dirname(directory);
+    const stat = statedOrNull(directory);
+    if (!stat) absent(directory);
+    if (stat.isSymbolicLink() || !listed(parent, path.basename(directory), listings)) throw alias();
+    withoutAlias(directory);
+    if (!stat.isDirectory() || identity(stat) !== remembered.identity) throw changed();
+  }
+  for (const ancestor of ancestors) requireDirectory(ancestor);
+}
+
+/** 本进程改了 directory 的目录项之后调:段内不再拿它的记录快探,下一次探到它重新全探。 */
+export function invalidateStudioWorkflowSectionDirectory(listings: StudioWorkflowDirectoryListings, directory: string): void {
+  listings.sections.delete(directory);
+}
+
+export { probe as probeStudioWorkflowReadPath };

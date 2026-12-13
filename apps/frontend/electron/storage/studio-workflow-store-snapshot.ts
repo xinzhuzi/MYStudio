@@ -2,6 +2,21 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isSafeShardFileName, parseStudioWorkflowShardManifest, type StudioWorkflowShardManifest } from "../../lib/storage/studio-workflow-shards";
+import {
+  closeStudioWorkflowSection,
+  createStudioWorkflowDirectoryListings,
+  probeStudioWorkflowSectionPath,
+  type StudioWorkflowDirectoryListings,
+} from "./studio-workflow-path-probe";
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** 系统错误带错误码;探路径自己的判定不带。 */
+function systemError(error: unknown): boolean {
+  return record(error) && typeof error.code === "string";
+}
 
 export interface StudioWorkflowSnapshotFile {
   readonly name: string;
@@ -53,13 +68,29 @@ function sameFile(left: fs.Stats, right: fs.Stats): boolean {
     left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs;
 }
 
-/** 读保护的每一步都在这里,只交回身份与字节;系统调用的种类、次序、次数与分拆之前相同。 */
-function readSnapshotBytes(root: string, name: string): { identity: string; bytes: Buffer } {
+/**
+ * 读保护的每一步都在这里,只交回身份与字节。不给段(按摘要取全文那种单次读):系统调用的种类、次序、次数与分拆之前相同。
+ * 给了段(一次采样):片所在目录在本次采样里已经整条路径验过、还是记下的样子并且安静时,读前读后各只 lstat 目录与片自己;
+ * 用不上(头一片、目录不安静、不在实测文件系统上)走原路。
+ */
+function readSnapshotBytes(root: string, name: string, listings?: StudioWorkflowDirectoryListings): { identity: string; bytes: Buffer } {
   const filePath = path.join(root, name);
-  if (fs.realpathSync(filePath) !== filePath) {
+  // 原来的读前检查,原样,也是段内头一探的验法:整条路径解析一次(任何一级是别名都解析不回自己),再 lstat。
+  const resolve = (): fs.Stats => {
+    if (fs.realpathSync(filePath) !== filePath) {
+      throw new Error(`Snapshot requires a canonical file path: ${name}`);
+    }
+    return fs.lstatSync(filePath);
+  };
+  let before: fs.Stats;
+  try {
+    // 探到缺席:原路再走一遍,由 lstat 报出与原先同一个错。
+    before = (listings ? probeStudioWorkflowSectionPath(filePath, listings, resolve) : null) ?? resolve();
+  } catch (error) {
+    // 探路径自己的判定(这一项是链接、名字不是精确拼写)报成原来的话;系统错误照旧往外抛。
+    if (systemError(error)) throw error;
     throw new Error(`Snapshot requires a canonical file path: ${name}`);
   }
-  const before = fs.lstatSync(filePath);
   if (!before.isFile()) throw new Error(`Snapshot requires a regular file: ${name}`);
   // Avoid blocking if a special file is swapped in after lstat. These flags are
   // best-effort on platforms without them; this reader is not a hostile-writer lock.
@@ -72,7 +103,18 @@ function readSnapshotBytes(root: string, name: string): { identity: string; byte
       throw new Error(`Snapshot file changed before read: ${name}`);
     }
     bytes = fs.readFileSync(descriptor);
-    if (!sameFile(opened, fs.fstatSync(descriptor)) ||
+    if (listings) {
+      let after: fs.Stats | null = null;
+      try {
+        after = probeStudioWorkflowSectionPath(filePath, listings, resolve) ?? resolve();
+      } catch (error) {
+        // 系统错误(读的期间被拿走、无权)照旧往外抛;探路径自己的判定(读的期间成了链接)落在下面那句「读的期间变了」。
+        if (systemError(error)) throw error;
+      }
+      if (!after || !sameFile(opened, fs.fstatSync(descriptor)) || !sameFile(opened, after)) {
+        throw new Error(`Snapshot file changed during read: ${name}`);
+      }
+    } else if (!sameFile(opened, fs.fstatSync(descriptor)) ||
         !sameFile(opened, fs.lstatSync(filePath)) || fs.realpathSync(filePath) !== filePath) {
       throw new Error(`Snapshot file changed during read: ${name}`);
     }
@@ -82,8 +124,8 @@ function readSnapshotBytes(root: string, name: string): { identity: string; byte
   return { identity: `${before.dev}:${before.ino}`, bytes };
 }
 
-function readSnapshotFile(root: string, name: string) {
-  const read = readSnapshotBytes(root, name);
+function readSnapshotFile(root: string, name: string, listings?: StudioWorkflowDirectoryListings) {
+  const read = readSnapshotBytes(root, name, listings);
   return { identity: read.identity, file: snapshotText(name, read.bytes) };
 }
 
@@ -136,10 +178,10 @@ interface SampledFile { readonly identity: string; readonly digest: StudioWorkfl
  * `digest` 留摘要、首读做全部检查(读窗口第一份采样);`bytes` 只读字节算 sha256、不解码不校信封(读窗口的重采)。
  */
 function sampleStudioWorkflowStore(shardDirectory: string, options: { selection?: StudioWorkflowSnapshotSelection; keep: "text" }): StudioWorkflowSnapshot;
-function sampleStudioWorkflowStore(shardDirectory: string, options: { keep: "digest" | "bytes"; observe?: StudioWorkflowSnapshotObserver }): StudioWorkflowWindowSnapshot;
+function sampleStudioWorkflowStore(shardDirectory: string, options: { keep: "digest" | "bytes"; observe?: StudioWorkflowSnapshotObserver; listings?: StudioWorkflowDirectoryListings }): StudioWorkflowWindowSnapshot;
 function sampleStudioWorkflowStore(
   shardDirectory: string,
-  options: { selection?: StudioWorkflowSnapshotSelection; keep: Keep; observe?: StudioWorkflowSnapshotObserver },
+  options: { selection?: StudioWorkflowSnapshotSelection; keep: Keep; observe?: StudioWorkflowSnapshotObserver; listings?: StudioWorkflowDirectoryListings },
 ): StudioWorkflowSnapshot | StudioWorkflowWindowSnapshot {
   const { selection, keep, observe } = options;
   if (!path.isAbsolute(shardDirectory) || path.resolve(shardDirectory) !== shardDirectory) {
@@ -149,7 +191,12 @@ function sampleStudioWorkflowStore(
   if (root !== shardDirectory || !fs.lstatSync(root).isDirectory()) {
     throw new Error("Snapshot requires a canonical directory");
   }
-  const manifestRead = readSnapshotFile(root, "manifest.json");
+  // 同一目录里的片,头一片读之前把整条路径验一遍并记下这个目录,后面的片读前读后只 lstat 目录与片自己。
+  // 没交段:一次采样自开一段,段尾把记下的每个目录核一遍。交了段(读窗口:采样器与身份登记共用一段):用它,段尾由调用方做。
+  // 目录不安静、不在实测文件系统上时每读走原路。
+  const own = options.listings === undefined;
+  const listings = options.listings ?? createStudioWorkflowDirectoryListings();
+  const manifestRead = readSnapshotFile(root, "manifest.json", listings);
   const manifest = manifestRead.file;
   const parsed = parseStudioWorkflowShardManifest(manifest.raw);
   if (!parsed) throw new Error("Invalid studio-workflow manifest");
@@ -178,7 +225,7 @@ function sampleStudioWorkflowStore(
   const shardReads: SampledFile[] = parsed.shards
     .filter((name) => !selected || selected.has(name))
     .map((name) => {
-      const read = readSnapshotBytes(root, name);
+      const read = readSnapshotBytes(root, name, listings);
       if (keep === "bytes") {
         // 字节的 sha256 之后要与第一份已验过的采样比对;别名检查照做。
         if (identities.has(read.identity)) throw new Error(`Snapshot registration alias: ${name}`);
@@ -198,10 +245,10 @@ function sampleStudioWorkflowStore(
   // 只留摘要的只读字节,比身份、sha256、字节数(字节是 sha256 与首读相同的那一批)。清单在三种留法下都比原文。
   const stableAcrossReread = (before: SampledFile): boolean => {
     if (before.file) {
-      const after = readSnapshotFile(root, before.digest.name);
+      const after = readSnapshotFile(root, before.digest.name, listings);
       return after.identity === before.identity && after.file.raw === before.file.raw;
     }
-    const after = readSnapshotBytes(root, before.digest.name);
+    const after = readSnapshotBytes(root, before.digest.name, listings);
     return after.identity === before.identity && after.bytes.length === before.digest.byteLength &&
       crypto.createHash("sha256").update(after.bytes).digest("hex") === before.digest.sha256;
   };
@@ -212,10 +259,11 @@ function sampleStudioWorkflowStore(
   }
   // Bound the shard reread window with another manifest read. This is sampling,
   // not protection against a concurrent writer or an undetectable ABA change.
-  const finalManifest = readSnapshotFile(root, "manifest.json");
+  const finalManifest = readSnapshotFile(root, "manifest.json", listings);
   if (finalManifest.identity !== manifestRead.identity || finalManifest.file.raw !== manifest.raw) {
     throw new Error("Snapshot manifest changed during capture");
   }
+  if (own) closeStudioWorkflowSection(listings);
   return keep === "text"
     ? Object.freeze({ shardDirectory: root, version: parsed.version, consistency: "sampled-byte-stable" as const, manifest,
         shards: Object.freeze(shardReads.map((read) => read.file!)) })
@@ -269,12 +317,16 @@ export function sameStudioWorkflowSnapshotDigest(
     left.byteLength === right.byteLength;
 }
 
-/** 读窗口用的第一份采样:每片首读做全部检查,复核读只读字节。 */
+/**
+ * 读窗口用的第一份采样:每片首读做全部检查,复核读只读字节。
+ * 交了段(读窗口的采样器与身份登记共用一段)就用它、不收尾;没交就自开自合。
+ */
 export function captureStudioWorkflowWindowSnapshot(
   shardDirectory: string,
   observer?: StudioWorkflowSnapshotObserver,
+  listings?: StudioWorkflowDirectoryListings,
 ): StudioWorkflowWindowSnapshot {
-  return sampleStudioWorkflowStore(shardDirectory, { keep: "digest", observe: observer });
+  return sampleStudioWorkflowStore(shardDirectory, { keep: "digest", observe: observer, listings });
 }
 
 /**
@@ -282,9 +334,13 @@ export function captureStudioWorkflowWindowSnapshot(
  * 一项不同就抛 `Registered studio-workflow snapshot changed since baseline`。与 assertStudioWorkflowSnapshotCurrent 逐项对应。
  * Recompare all registered bytes. A future writer must still hold its own lock/CAS gate.
  * 清单那四样一样都不能省:两份采样之间清单被原地改写(同 inode、登记名不变)时,身份重探与布局签名都拦不住,拦它的只有清单原文。
+ * 段的交法与 `captureStudioWorkflowWindowSnapshot` 相同。
  */
-export function assertStudioWorkflowWindowSnapshotCurrent(baseline: StudioWorkflowWindowSnapshot): StudioWorkflowWindowSnapshot {
-  const current = sampleStudioWorkflowStore(baseline.shardDirectory, { keep: "bytes" });
+export function assertStudioWorkflowWindowSnapshotCurrent(
+  baseline: StudioWorkflowWindowSnapshot,
+  listings?: StudioWorkflowDirectoryListings,
+): StudioWorkflowWindowSnapshot {
+  const current = sampleStudioWorkflowStore(baseline.shardDirectory, { keep: "bytes", listings });
   if (baseline.consistency !== current.consistency || baseline.version !== current.version ||
       !sameSnapshotFile(baseline.manifest, current.manifest) ||
       baseline.shards.length !== current.shards.length) {
