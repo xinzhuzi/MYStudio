@@ -37,6 +37,26 @@ it("adjusts azimuth and elevation with the keyboard", () => {
   expect(onAngleChange).toHaveBeenLastCalledWith(expect.objectContaining({ elevation: "elevated" }));
 });
 
+it("zooms the orbit with Page Up and Page Down", () => {
+  const onAngleChange = vi.fn();
+  render(<AngleController onAngleChange={onAngleChange} />);
+  const orbit = screen.getByRole("slider", { name: "调整视角" });
+  orbit.focus();
+  fireEvent.keyDown(orbit, { key: "PageUp" });
+  expect(onAngleChange).toHaveBeenLastCalledWith(expect.objectContaining({ shotSize: "close-up" }));
+  fireEvent.keyDown(orbit, { key: "PageDown" });
+  expect(onAngleChange).toHaveBeenLastCalledWith(expect.objectContaining({ shotSize: "medium-shot" }));
+});
+
+it("keeps the orbit preview frame when its image fails", () => {
+  const { container } = render(<AngleController previewUrl="local-image://test/missing.png" />);
+  const preview = container.querySelector("img");
+  expect(preview).not.toBeNull();
+  const frame = preview!.parentElement;
+  fireEvent.error(preview!);
+  expect(frame?.contains(screen.getByText("图片加载失败"))).toBe(true);
+});
+
 it("does not duplicate suffixes in 9 to 18 character media labels", () => {
   const name = "twelve-frame.png";
   render(<DraggableMediaItem name={name} preview={<span />} dragData={{ id: "fixture" }} />);

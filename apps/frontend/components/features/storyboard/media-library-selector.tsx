@@ -20,6 +20,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
+import { toPreviewSrc } from "@/lib/media/preview-src";
 
 interface MediaLibrarySelectorProps {
   sceneId: number;
@@ -164,12 +166,12 @@ export function MediaLibrarySelector({
                         className="group flex min-w-0 flex-col overflow-hidden rounded-md border-2 border-transparent text-left transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-ring"
                       >
                         <div className="relative aspect-video w-full overflow-hidden">
-                          <img
+                          <LocalImage
                             src={imageUrl}
-                          alt={img.name}
-                          className="w-full h-full object-cover"
+                            alt={img.name}
+                            className="w-full h-full object-cover"
                           />
-                          <ResolutionBadge src={imageUrl} className={img.source === 'ai-image' ? "right-1 left-auto top-1" : undefined} />
+                          <ResolutionBadge src={toPreviewSrc(imageUrl)} className={img.source === 'ai-image' ? "right-1 left-auto top-1" : undefined} />
                         {/* 悬停遮罩 */}
                         <div className="absolute inset-0 flex items-center justify-center bg-panel-elevated/90 opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                           <Check className="h-6 w-6 text-foreground" />

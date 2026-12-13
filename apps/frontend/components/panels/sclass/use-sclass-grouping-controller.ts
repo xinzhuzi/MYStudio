@@ -1,17 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { requestConfirm } from "@/stores/app/confirm-dialog-store";
 import type { Character } from "@/stores/library/character-library-store";
-import type { SplitScene } from "@/stores/director/director-store";
+import { useDirectorStore, type SplitScene } from "@/stores/director/director-store";
 import type { Scene } from "@/stores/library/scene-store";
 import { useSClassStore, useShotGroups, type ShotGroup } from "@/stores/sclass/sclass-store";
 import { autoGroupScenes, generateGroupName } from "./auto-grouping";
 import type { ExtendEditMode } from "./extend-edit-dialog";
 import { runBatchCalibration, runCalibration } from "./sclass-calibrator";
+import { SClassGroupConfirmPreview, type SClassGroupConfirmInputs } from "./sclass-group-confirm-preview";
+import { watchProductionApprovalScope } from "../director/use-shot-batch-intent";
 
 type GenerateGroupVideo = (
   group: ShotGroup,
-  options?: { confirmBeforeGenerate?: () => Promise<boolean> },
+  options?: {
+    confirmBeforeGenerate?: (inputs?: SClassGroupConfirmInputs) => Promise<boolean>;
+    isApprovalCurrent?: () => boolean;
+    isRequestScopeCurrent?: () => boolean;
+  },
 ) => Promise<{ success: boolean; error?: string | null }>;
 
 interface UseSClassGroupingControllerOptions {
@@ -41,6 +48,12 @@ export function useSClassGroupingController({
   const [extendEditOpen, setExtendEditOpen] = useState(false);
   const [extendEditMode, setExtendEditMode] = useState<ExtendEditMode>("extend");
   const [extendEditSourceGroup, setExtendEditSourceGroup] = useState<ShotGroup | null>(null);
+  const pendingGroup = useRef(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const sceneMap = useMemo(
     () => new Map(splitScenes.map((scene) => [scene.id, scene])),
     [splitScenes],
@@ -104,25 +117,64 @@ export function useSClassGroupingController({
   }, [allCharacters, getGroupScenes, sceneLibrary]);
 
   const generateGroup = useCallback(async (groupId: string) => {
+    if (!mounted.current || pendingGroup.current) return;
     const group = shotGroups.find((item) => item.id === groupId);
     if (!group) {
       toast.error("未找到镜头组");
       return;
     }
+    const { activeProjectId: projectId, selectedGroupId, generationMode: mode } = useSClassStore.getState();
+    if (!projectId || group.videoStatus === "generating") return;
+
+    const matchesGroup = (state: ReturnType<typeof useSClassStore.getState>) =>
+      state.activeProjectId === projectId
+      && state.selectedGroupId === selectedGroupId && state.generationMode === mode
+      && state.projects[projectId]?.shotGroups.find((item) => item.id === groupId) === group;
+    const matchesScenes = (state: ReturnType<typeof useDirectorStore.getState>) =>
+      state.activeProjectId === projectId && state.projects[projectId]?.splitScenes === splitScenes;
+    const scope = watchProductionApprovalScope(projectId);
+    let stale = !matchesGroup(useSClassStore.getState());
+    const stopGroup = useSClassStore.subscribe((state, previous) => {
+      if (!matchesGroup(state) || !matchesGroup(previous)) stale = true;
+    });
+    const stopScenes = useDirectorStore.subscribe((state, previous) => {
+      if (!matchesScenes(state) || !matchesScenes(previous)) stale = true;
+    });
+    const isRequestScopeCurrent = () => mounted.current && scope.isCurrent();
+    const isCurrent = () => !stale && isRequestScopeCurrent()
+      && matchesGroup(useSClassStore.getState()) && matchesScenes(useDirectorStore.getState());
+    let asked = false;
+    pendingGroup.current = true;
     setIsGenerating(true);
     try {
+      if (!isCurrent()) return;
       const result = await generateGroupVideo(group, {
-        confirmBeforeGenerate: async () => window.confirm(
-          "格子图和提示词已准备完毕，可在分组卡片中预览和下载。\n\n是否继续调用 API 生成视频？",
-        ),
+        isApprovalCurrent: isCurrent,
+        isRequestScopeCurrent,
+        confirmBeforeGenerate: async (inputs) => {
+          if (asked || !isCurrent()) return false;
+          asked = true;
+          const approved = await requestConfirm({
+            title: `为「${group.name}」生成视频`,
+            description: "格子图和提示词已准备好。生成将调用视频 API，可能消耗额度并替换当前组的视频。",
+            details: inputs ? createElement(SClassGroupConfirmPreview, inputs) : undefined,
+            confirmText: "生成组视频",
+            cancelText: "暂不生成",
+          });
+          return approved && isCurrent();
+        },
       });
-      if (!result.success && result.error) toast.error(result.error);
+      if (!result.success && result.error && isRequestScopeCurrent()) toast.error(result.error);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "分组视频生成失败");
+      if (isRequestScopeCurrent()) toast.error(error instanceof Error ? error.message : "分组视频生成失败");
     } finally {
-      setIsGenerating(false);
+      scope.dispose();
+      stopGroup();
+      stopScenes();
+      pendingGroup.current = false;
+      if (mounted.current) setIsGenerating(false);
     }
-  }, [generateGroupVideo, setIsGenerating, shotGroups]);
+  }, [generateGroupVideo, setIsGenerating, shotGroups, splitScenes]);
 
   const openExtendEdit = useCallback((groupId: string, mode: ExtendEditMode) => {
     const group = shotGroups.find((item) => item.id === groupId);

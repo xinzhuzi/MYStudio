@@ -19,6 +19,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Check, X, RotateCw, Download } from "lucide-react";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
+import { toPreviewSrc } from "@/lib/media/preview-src";
 
 export interface AngleSwitchResult {
   originalImage: string;
@@ -96,12 +98,12 @@ export function AngleSwitchResultDialog({
             <div>
               <div className="text-xs text-muted-foreground mb-1">原图</div>
               <div className="relative aspect-video bg-muted rounded overflow-hidden border-2 border-border">
-                <img
+                <LocalImage
                   src={result.originalImage}
                   alt="原图"
                   className="w-full h-full object-cover"
                 />
-                <ResolutionBadge src={result.originalImage} />
+                <ResolutionBadge src={toPreviewSrc(result.originalImage)} />
               </div>
             </div>
 
@@ -109,12 +111,12 @@ export function AngleSwitchResultDialog({
             <div>
               <div className="text-xs text-primary mb-1">当前选中</div>
               <div className="relative aspect-video bg-muted rounded overflow-hidden border-2 border-primary">
-                <img
+                <LocalImage
                   src={currentImage}
                   alt="当前选中"
                   className="w-full h-full object-cover"
                 />
-                <ResolutionBadge src={currentImage} />
+                <ResolutionBadge src={toPreviewSrc(currentImage)} />
               </div>
               <div className="text-xs text-center mt-1 text-muted-foreground">{currentLabel}</div>
             </div>
@@ -138,12 +140,12 @@ export function AngleSwitchResultDialog({
                         : "border-border hover:border-primary/50"
                     }`}
                   >
-                    <img
+                    <LocalImage
                       src={item.imageUrl}
                       alt={item.angleLabel}
                       className="w-full h-full object-cover"
                     />
-                    <ResolutionBadge src={item.imageUrl} />
+                    <ResolutionBadge src={toPreviewSrc(item.imageUrl)} />
                   </button>
                 ))}
               </div>

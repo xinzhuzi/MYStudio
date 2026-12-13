@@ -12,6 +12,7 @@ import {
   type TimelineClip,
 } from "@/stores/editing/simple-timeline-store";
 import { Button } from "@/components/ui/button";
+import { LocalImage } from "@/components/ui/local-image";
 import {
   Play,
   Pause,
@@ -371,7 +372,7 @@ export function SimpleTimeline() {
                   {/* Thumbnail */}
                   <div className="flex-1 relative overflow-hidden bg-muted cursor-pointer">
                     {clip.thumbnailUrl ? (
-                      <img
+                      <LocalImage
                         src={clip.thumbnailUrl}
                         alt={clip.name}
                         className="w-full h-full object-cover"

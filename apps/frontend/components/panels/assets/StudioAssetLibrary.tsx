@@ -29,6 +29,7 @@ import {
 import { aiManager } from "@/lib/ai/ai-manager";
 import { getStudioAssetsBridge } from "@/lib/bridge/studio-assets";
 import { getTtsRuntimeBridge } from "@/lib/bridge/tts-runtime";
+import { useLibraryDeleteConfirm, watchLibraryDelete } from "./use-library-delete-confirm";
 import {
   resolveCanonicalSpeakerId,
   type VoiceoverCharacterIdentity,
@@ -77,7 +78,7 @@ const ASSET_KIND_CONFIG = {
   },
 } as const;
 
-export function StudioAssetLibrary({ type }: { type: StudioAssetKind }) {
+export function StudioAssetLibrary({ type, active = true }: { type: StudioAssetKind; active?: boolean }) {
   const config = ASSET_KIND_CONFIG[type];
   const Icon = config.icon;
   const [searchInput, setSearchInput] = useState(() => libraryUiStateCache[type]?.searchInput ?? "");
@@ -283,6 +284,7 @@ export function StudioAssetLibrary({ type }: { type: StudioAssetKind }) {
 
   const canLoadMore = runtimeItems.length < total;
   const loadedTotal = localItems.length + runtimeItems.length;
+  const confirmDelete = useLibraryDeleteConfirm(active, type, searchInput, category, selectMode, selectedIds, items);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -297,18 +299,33 @@ export function StudioAssetLibrary({ type }: { type: StudioAssetKind }) {
 
   const handleBatchDelete = async () => {
     const studioAssets = getStudioAssetsBridge();
-    if (!selectedIds.size || !studioAssets?.delete) return;
-    if (!confirm(`确定删除选中的 ${selectedIds.size} 个素材？此操作不可撤销。`)) return;
-    let deleted = 0;
-    for (const id of selectedIds) {
-      const ok = await studioAssets.delete(id);
-      if (ok) deleted++;
-    }
-    toast.success(`已删除 ${deleted} 个素材`);
-    setSelectedIds(new Set());
-    setSelectMode(false);
-    delete assetCache[getCacheKey(type, search, category)];
-    void loadAssets(0, "replace", true);
+    if (!active || !selectMode || !selectedIds.size || !studioAssets?.delete) return;
+    const targets = items.filter(({ id }) => selectedIds.has(id));
+    if (targets.length !== selectedIds.size) return;
+    await confirmDelete({
+      title: `删除${config.title}中的 ${targets.length} 个素材`,
+      description: `所选素材「${targets.slice(0, 3).map(({ name }) => name).join("、")}」${targets.length > 3 ? "等" : ""}将从资产库移除，操作不可撤销。`,
+      confirmText: "删除所选素材",
+      cancelText: "保留素材",
+      variant: "destructive",
+    }, async (isCurrent) => {
+      let deleted = 0;
+      try {
+        for (const { id } of targets) {
+          if (!isCurrent()) break;
+          if (await studioAssets.delete(id)) deleted++;
+        }
+      } catch (error) {
+        if (isCurrent()) toast.error(error instanceof Error ? error.message : "删除所选素材失败");
+        return;
+      } finally {
+        delete assetCache[getCacheKey(type, search, category)];
+      }
+      if (!isCurrent()) return;
+      toast.success(`已删除 ${deleted} 个素材`);
+      deselectAll();
+      void loadAssets(0, "replace", true);
+    }, watchLibraryDelete(useAssetDetailViewStore, (state) => state.target));
   };
 
   const [isAddOpen, setIsAddOpen] = useState(false);

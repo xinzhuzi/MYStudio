@@ -60,6 +60,7 @@ export function EpisodeTreeCharacterList({
   const renderCharacterItem = (character: ScriptCharacter) => (
     <div key={character.id} className="flex items-center group">
       <button
+        type="button"
         onClick={() => onSelectItem(character.id, "character")}
         className={cn(
           "flex items-center gap-1 px-2 py-1 rounded-md text-xs hover:bg-muted",
@@ -71,7 +72,7 @@ export function EpisodeTreeCharacterList({
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button aria-label={`管理${character.name}`} variant="ghost" size="sm" className="h-5 w-5 p-0 opacity-0 group-hover:opacity-100">
+          <Button type="button" aria-label={`管理${character.name}`} variant="ghost" size="sm" className="h-5 w-5 p-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100">
             <MoreHorizontal className="h-3 w-3" />
           </Button>
         </DropdownMenuTrigger>
@@ -124,7 +125,7 @@ export function EpisodeTreeCharacterList({
       </div>
       {extraCharacters.length > 0 && (
         <div className="mt-2 border-t border-dashed pt-2">
-          <button onClick={() => setExtrasExpanded((expanded) => !expanded)} className="w-full px-2 py-1 text-xs text-muted-foreground flex items-center justify-between hover:bg-muted/50 rounded-md">
+          <button type="button" aria-expanded={extrasExpanded} onClick={() => setExtrasExpanded((expanded) => !expanded)} className="w-full px-2 py-1 text-xs text-muted-foreground flex items-center justify-between hover:bg-muted/50 rounded-md">
             <div className="flex items-center gap-1">
               {extrasExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
               <span>群演配角 ({extraCharacters.length})</span>

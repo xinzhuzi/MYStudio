@@ -1,4 +1,5 @@
 import type { ChangeEventHandler } from "react";
+import { LocalImage } from "@/components/ui/local-image";
 import { Check, Copy, Grid3X3, Image as ImageIcon, Loader2, Scissors, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -209,7 +210,7 @@ export function ContactSheetGenerationView({
               <Label className="text-xs">联合图预览</Label>
               <div className="relative rounded-lg overflow-hidden border bg-muted">
                 <>
-                  <img src={image} alt="联合图预览" className="w-full h-auto" />
+                  <LocalImage src={image} alt="联合图预览" className="w-full h-auto" />
                   <ResolutionBadge src={image} />
                 </>
               </div>
@@ -234,7 +235,7 @@ export function ContactSheetGenerationView({
                       <div className={`relative ${aspectRatio === "9:16" ? "aspect-[9/16]" : "aspect-video"} rounded overflow-hidden border bg-muted`}>
                         {imageData ? (
                           <>
-                            <img src={imageData.imageUrl} alt={viewpoint.name} className="w-full h-full object-cover" />
+                            <LocalImage src={imageData.imageUrl} alt={viewpoint.name} className="w-full h-full object-cover" />
                             <ResolutionBadge src={imageData.imageUrl} />
                           </>
                         ) : (

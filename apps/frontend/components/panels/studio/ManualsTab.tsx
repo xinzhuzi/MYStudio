@@ -9,6 +9,7 @@ import { BookMarked, Check, Edit3, Palette } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ManualEditDialog } from "./ManualEditDialog";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 import { clampEpisodeDurationMin } from "@/stores/studio/config-slice";
 
 /** 显示层默认 3 分钟；非法/缺省值回落默认。 */
@@ -178,7 +179,7 @@ export function ManualsTab(props: {
                   <span className="relative block aspect-video overflow-hidden bg-muted">
                     {manual.images?.[0] ? (
                       <>
-                        <img
+                        <LocalImage
                           src={manual.images[0]}
                           alt={manual.name}
                           className="h-full w-full object-cover"

@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ArtifactStage } from "@/types/artifacts";
 import { ArtifactTree, type ArtifactTreeProject } from "./ArtifactTree";
+
+afterEach(cleanup);
 
 const project: ArtifactTreeProject = {
   id: "project-1",
@@ -32,6 +34,30 @@ const project: ArtifactTreeProject = {
 };
 
 describe("ArtifactTree", () => {
+  it("uses one tab stop and arrows move between visible files in tree order", () => {
+    const onExpandToggle = vi.fn();
+    const onDirectoryClick = vi.fn();
+    render(<ArtifactTree
+      projects={[project]}
+      expandedNodes={new Set(["files:project-1"])}
+      onExpandToggle={onExpandToggle}
+      onDirectoryClick={onDirectoryClick}
+    />);
+    const tree = screen.getByRole("tree", { name: "项目产物文件树" });
+    const files = screen.getByRole("treeitem", { name: /本地文件/ });
+    const exports = screen.getByRole("treeitem", { name: "exports" });
+    files.focus();
+    fireEvent.keyDown(files, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(exports);
+    expect(Array.from(tree.querySelectorAll("[tabindex='0']"))).toEqual([exports]);
+    fireEvent.keyDown(exports, { key: "ArrowRight" });
+    expect(onExpandToggle).toHaveBeenCalledExactlyOnceWith("file:project-1:exports");
+    fireEvent.keyDown(exports, { key: "Enter" });
+    expect(onDirectoryClick).toHaveBeenCalledExactlyOnceWith("exports");
+    fireEvent.keyDown(exports, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(files);
+  });
+
   it("renders local files → folders/files and chapter → stage branches directly in single-project mode", () => {
     const onExpandToggle = vi.fn();
     const onDirectoryClick = vi.fn();
@@ -76,7 +102,9 @@ describe("ArtifactTree", () => {
     expect(onChapterClick).toHaveBeenCalledWith("chapter-001");
     expect(onStageClick).toHaveBeenCalledWith("export", "chapter-001");
 
-    fireEvent.click(screen.getAllByRole("button", { name: "折叠" })[0]);
+    const toggle = screen.getByRole("button", { name: "折叠 exports" });
+    expect(toggle.closest('[role="treeitem"]')).toBeNull();
+    fireEvent.click(toggle);
     expect(onExpandToggle).toHaveBeenCalled();
   });
 

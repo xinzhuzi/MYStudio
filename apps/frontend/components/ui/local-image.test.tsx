@@ -90,6 +90,57 @@ describe("LocalImage", () => {
     expect(container.textContent).toContain("自定义文案");
   });
 
+  it("shows a stable placeholder if both image requests fail", () => {
+    const { container } = render(
+      <LocalImage src="primary.png" fallback="backup.png" alt="frame" />,
+    );
+    fireEvent.error(screen.getByAltText("frame"));
+    expect(screen.getByAltText("frame").getAttribute("src")).toBe("backup.png");
+    fireEvent.error(screen.getByAltText("frame"));
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("图片加载失败")).toBeTruthy();
+  });
+
+  it("uses the fallback even when the caller listens for image errors", () => {
+    const onError = vi.fn();
+    render(
+      <LocalImage
+        src="primary.png"
+        srcSet="primary-2x.png 2x"
+        fallback="backup.png"
+        alt="frame"
+        onError={onError}
+        loading="eager"
+      />,
+    );
+
+    fireEvent.error(screen.getByAltText("frame"));
+    const backup = screen.getByAltText("frame");
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(backup.getAttribute("src")).toBe("backup.png");
+    expect(backup.hasAttribute("srcset")).toBe(false);
+    expect(backup.getAttribute("loading")).toBe("eager");
+  });
+
+  it("does not retry an equivalent fallback URL", () => {
+    const { container } = render(
+      <LocalImage src="/tmp/same frame.png" fallback="file:///tmp/same%20frame.png" alt="frame" />,
+    );
+    fireEvent.error(screen.getByAltText("frame"));
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("图片加载失败")).toBeTruthy();
+  });
+
+  it("starts at the replacement source when the fallback changes", () => {
+    const { rerender } = render(<LocalImage src="" fallback="backup.png" alt="frame" />);
+    expect(screen.getByAltText("frame").getAttribute("src")).toBe("backup.png");
+    fireEvent.error(screen.getByAltText("frame"));
+    expect(screen.getByText("图片加载失败")).toBeTruthy();
+
+    rerender(<LocalImage src="" fallback="replacement.png" alt="frame" />);
+    expect(screen.getByAltText("frame").getAttribute("src")).toBe("replacement.png");
+  });
+
   it("wraps with a positioned span only in resolutionBadge mode", () => {
     vi.stubGlobal(
       "Image",

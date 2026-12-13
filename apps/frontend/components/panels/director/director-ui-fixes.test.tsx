@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SplitScene } from "@/stores/director/director-store";
 import type { Shot } from "@/types/script";
+import { useStudioStore } from "@/stores/studio/studio-store";
+import { useConfirmDialogStore } from "@/stores/app/confirm-dialog-store";
 import { AmbientSoundInput } from "./ambient-sound-input";
 import { GenerationProgress } from "./generation-progress";
 import { ScreenplayInput } from "./screenplay-input";
@@ -22,8 +24,9 @@ const mocks = vi.hoisted(() => ({
     id: "shot-1", index: 0, sceneRefId: "scene-1", actionSummary: "首帧",
     characterIds: [], characterVariations: {}, imageStatus: "idle", imageProgress: 0,
     videoStatus: "idle", videoProgress: 0,
-  }] satisfies Shot[],
+  }] as Shot[],
   activeProjectId: "a",
+  projectListeners: new Set<(state: { activeProjectId: string }, previous: { activeProjectId: string }) => void>(),
   projects: {
     a: {
       storyboardConfig: { sceneCount: 2, aspectRatio: "16:9", resolution: "2K", visualStyleId: "3d_xuanhuan" },
@@ -64,7 +67,13 @@ vi.mock("@/stores/project/project-store", () => ({
       const state = { activeProjectId: mocks.activeProjectId };
       return select ? select(state) : state;
     },
-    { getState: () => ({ activeProjectId: mocks.activeProjectId }), subscribe: () => () => undefined },
+    {
+      getState: () => ({ activeProjectId: mocks.activeProjectId }),
+      subscribe: (listener: (state: { activeProjectId: string }, previous: { activeProjectId: string }) => void) => {
+        mocks.projectListeners.add(listener);
+        return () => mocks.projectListeners.delete(listener);
+      },
+    },
   ),
 }));
 vi.mock("@/stores/director/director-store", () => {
@@ -100,9 +109,16 @@ vi.mock("@/stores/navigation/media-panel-store", () => ({
   useMediaPanelStore: () => ({ pendingDirectorData: null }),
 }));
 vi.mock("@/stores/script/script-store", () => ({
-  useScriptStore: () => ({ updateShot: mocks.updateShot }),
+  useScriptStore: Object.assign(
+    () => ({ updateShot: mocks.updateShot }),
+    { getState: () => ({ activeProjectId: mocks.activeProjectId, projects: { a: { shots: mocks.shots } } }), subscribe: () => () => undefined },
+  ),
   useActiveScriptProject: () => ({ shots: mocks.shots }),
 }));
+vi.mock("@/stores/studio/studio-store", async () => {
+  const { create } = await import("zustand");
+  return { useStudioStore: create(() => ({ activeChapterId: "chapter-a" })) };
+});
 vi.mock("@/stores/director/director-shot-store", () => ({
   useDirectorShotStore: () => ({ selectedShotId: null }),
 }));
@@ -116,6 +132,8 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   mocks.activeProjectId = "a";
+  useStudioStore.setState({ activeChapterId: "chapter-a" });
+  useConfirmDialogStore.getState().cancelAll();
 });
 
 function renderVideoGeneration() {
@@ -268,4 +286,49 @@ it.each([
   await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining("失败 1")));
   expect(mocks.updateShot).not.toHaveBeenCalled();
   expect(mocks.toast.success).not.toHaveBeenCalled();
+});
+
+describe.each([
+  { Panel: ShotListPanel, buttonName: "重新生成" },
+  { Panel: ShotGridView, buttonName: "重新生成首帧" },
+])("$buttonName confirmation", ({ Panel, buttonName }) => {
+  let originalShot: Shot;
+  beforeEach(() => {
+    originalShot = mocks.shots[0];
+    mocks.shots[0] = { ...originalShot, imageUrl: "media://old" };
+    mocks.updateShot.mockClear();
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+  });
+  afterEach(() => { mocks.shots[0] = originalShot; });
+
+  it.each(["cancel", "approve", "project round trip", "chapter round trip"] as const)(
+    "%s only writes for a current, approved batch",
+    async (outcome) => {
+      const generate = vi.fn(async () => "media://new");
+      render(<Panel onGenerateImage={generate} />);
+      const button = screen.getByRole("button", { name: buttonName });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      const { current, queue, answer } = useConfirmDialogStore.getState();
+      expect(current?.title).toContain("首帧");
+      expect(queue).toHaveLength(0);
+      expect(generate).not.toHaveBeenCalled();
+      await act(async () => {
+        if (outcome === "project round trip") {
+          for (const id of ["b", "a"]) {
+            const previous = { activeProjectId: mocks.activeProjectId };
+            mocks.activeProjectId = id;
+            mocks.projectListeners.forEach((listener) => listener({ activeProjectId: id }, previous));
+          }
+        }
+        if (outcome === "chapter round trip") {
+          useStudioStore.setState({ activeChapterId: "chapter-b" });
+          useStudioStore.setState({ activeChapterId: "chapter-a" });
+        }
+        answer(current!.id, outcome !== "cancel");
+      });
+      expect(generate).toHaveBeenCalledTimes(outcome === "approve" ? 1 : 0);
+      expect(mocks.updateShot).toHaveBeenCalledTimes(outcome === "approve" ? 1 : 0);
+    },
+  );
 });

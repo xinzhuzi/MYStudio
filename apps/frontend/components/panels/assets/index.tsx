@@ -66,10 +66,10 @@ export function AssetsView() {
               <>
             {mounted.has("style-default") && <div className={activeSection === "style-default" ? "h-full" : "hidden"}><DefaultStylesGrid /></div>}
             {mounted.has("style-custom") && <div className={activeSection === "style-custom" ? "h-full" : "hidden"}><CustomStylesGrid /></div>}
-            {mounted.has("asset-role") && <div className={activeSection === "asset-role" ? "h-full" : "hidden"}><StudioAssetLibrary type="role" /></div>}
-            {mounted.has("asset-scene") && <div className={activeSection === "asset-scene" ? "h-full" : "hidden"}><StudioAssetLibrary type="scene" /></div>}
-            {mounted.has("asset-tool") && <div className={activeSection === "asset-tool" ? "h-full" : "hidden"}><StudioAssetLibrary type="tool" /></div>}
-            {mounted.has("asset-audio") && <div className={activeSection === "asset-audio" ? "h-full" : "hidden"}><StudioAssetLibrary type="audio" /></div>}
+            {mounted.has("asset-role") && <div className={activeSection === "asset-role" ? "h-full" : "hidden"}><StudioAssetLibrary type="role" active={activeSection === "asset-role"} /></div>}
+            {mounted.has("asset-scene") && <div className={activeSection === "asset-scene" ? "h-full" : "hidden"}><StudioAssetLibrary type="scene" active={activeSection === "asset-scene"} /></div>}
+            {mounted.has("asset-tool") && <div className={activeSection === "asset-tool" ? "h-full" : "hidden"}><StudioAssetLibrary type="tool" active={activeSection === "asset-tool"} /></div>}
+            {mounted.has("asset-audio") && <div className={activeSection === "asset-audio" ? "h-full" : "hidden"}><StudioAssetLibrary type="audio" active={activeSection === "asset-audio"} /></div>}
               </>
             )}
           </div>

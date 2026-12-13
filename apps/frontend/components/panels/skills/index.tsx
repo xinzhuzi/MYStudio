@@ -3,7 +3,7 @@
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SidebarToggleButton } from "@/components/ChromeControls";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LocalImage } from "@/components/ui/local-image";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
@@ -29,6 +30,9 @@ import {
   type StudioSkillFileCategory,
 } from "@/lib/studio/skill-files";
 import { cn } from "@/lib/utils";
+import { useAppSettingsStore } from "@/stores/app/app-settings-store";
+import { requestConfirm, type ConfirmRequestOptions } from "@/stores/app/confirm-dialog-store";
+import { useMediaPanelStore } from "@/stores/navigation/media-panel-store";
 import {
   BookOpenText,
   Clapperboard,
@@ -94,12 +98,15 @@ export function SkillsView({
   const [createPath, setCreatePath] = useState("new_skill.md");
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const editorRevision = useRef(0);
+  const skillActionPending = useRef(false);
 
   const selectedFile = useMemo(
     () => files.find((file) => file.relativePath === selectedPath) ?? files[0] ?? null,
     [files, selectedPath],
   );
   const isDirty = draft !== savedContent;
+  useLayoutEffect(() => () => { editorRevision.current += 1; }, [draft, savedContent, selectedPath, files]);
   const canRestore = Boolean(selectedFile?.sourceExists && (selectedFile.isDeleted || selectedFile.isCustomized));
   const createRelativePath = useMemo(
     () => buildSkillCreatePath(createCategory, createPath),
@@ -138,6 +145,7 @@ export function SkillsView({
   const visibleFiles = useMemo(() => filteredFiles.slice(0, visibleCount), [filteredFiles, visibleCount]);
 
   const loadFile = useCallback(async (file: EditableSkillFile) => {
+    editorRevision.current += 1;
     setSelectedPath(file.relativePath);
     setIsLoading(true);
     try {
@@ -222,25 +230,54 @@ export function SkillsView({
 // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bundledFiles, loadFile]);
 
-  const handleSelectFile = (file: EditableSkillFile) => {
-    if (file.relativePath === selectedPath) return;
-    if (isDirty && !window.confirm("当前技能尚未保存，切换文件会丢弃未保存内容。继续切换？")) return;
-    void loadFile(file);
+  const runSkillAction = async (options: ConfirmRequestOptions | null, run: () => Promise<void>) => {
+    if (skillActionPending.current || isLoading || isSaving) return;
+    skillActionPending.current = true;
+    const revision = editorRevision.current;
+    const bridge = getStudioSkillsBridge();
+    const basePath = useAppSettingsStore.getState().storagePaths.basePath;
+    let stale = useMediaPanelStore.getState().activeTab !== "skills";
+    const stopStorage = useAppSettingsStore.subscribe((state) => { stale ||= state.storagePaths.basePath !== basePath; });
+    const stopNavigation = useMediaPanelStore.subscribe((state) => { stale ||= state.activeTab !== "skills"; });
+    try {
+      if (options && !(await requestConfirm({ cancelText: "取消", ...options }))) return;
+      if (stale || editorRevision.current !== revision || getStudioSkillsBridge() !== bridge) return;
+      await run();
+    } finally {
+      stopNavigation();
+      stopStorage();
+      skillActionPending.current = false;
+    }
   };
 
-  const handleReload = () => {
-    if (!selectedFile) return;
-    if (isDirty && !window.confirm("重新加载会丢弃未保存内容。继续？")) return;
-    void loadFile(selectedFile);
+  const handleSelectFile = async (file: EditableSkillFile) => {
+    if (file.relativePath === selectedPath) return;
+    await runSkillAction(isDirty ? {
+      title: `切换到「${file.relativePath}」`,
+      description: `「${selectedFile?.relativePath ?? selectedPath}」中未保存的修改将丢失。`,
+      confirmText: "切换文件",
+      variant: "destructive",
+    } : null, () => loadFile(file));
+  };
+
+  const handleReload = async () => {
+    if (!selectedFile || selectedFile.isDeleted) return;
+    await runSkillAction(isDirty ? {
+      title: `重载「${selectedFile.relativePath}」`,
+      description: "将读取已保存的版本，当前未保存的修改会丢失。",
+      confirmText: "重载文件",
+      variant: "destructive",
+    } : null, () => loadFile(selectedFile));
   };
 
   const handleSave = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || skillActionPending.current || isLoading || isSaving) return;
     const studioSkills = getStudioSkillsBridge();
     if (!studioSkills?.writeText) {
       toast.error("当前环境不支持写回技能文件，请在 Electron 中打开");
       return;
     }
+    skillActionPending.current = true;
     setIsSaving(true);
     try {
       const result = await studioSkills.writeText(selectedFile.relativePath, draft);
@@ -262,11 +299,13 @@ export function SkillsView({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "保存技能文件失败");
     } finally {
+      skillActionPending.current = false;
       setIsSaving(false);
     }
   };
 
   const handleCreate = async () => {
+    if (skillActionPending.current || isLoading || isSaving) return;
     const studioSkills = getStudioSkillsBridge();
     if (!studioSkills?.createText) {
       toast.error("当前环境不支持新增技能文件，请在 Electron 中打开");
@@ -278,6 +317,7 @@ export function SkillsView({
       return;
     }
     const initialContent = `# ${getSkillTitleFromPath(relativePath)}\n\n`;
+    skillActionPending.current = true;
     setIsSaving(true);
     try {
       const result = await studioSkills.createText(relativePath, initialContent);
@@ -300,39 +340,46 @@ export function SkillsView({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "新增技能文件失败");
     } finally {
+      skillActionPending.current = false;
       setIsSaving(false);
     }
   };
 
-  const handleDelete = async () => {
-    if (!selectedFile) return;
+  const handleDelete = () => {
+    if (!selectedFile || selectedFile.isDeleted) return;
     const studioSkills = getStudioSkillsBridge();
     if (!studioSkills?.deleteText) {
       toast.error("当前环境不支持删除技能文件，请在 Electron 中打开");
       return;
     }
-    if (!window.confirm(`删除技能文件：${selectedFile.relativePath}\n删除后会记录在存储目录中，不会修改内置种子。继续？`)) return;
-    setIsSaving(true);
-    try {
-      const result = await studioSkills.deleteText(selectedFile.relativePath);
-      if (!result.success) throw new Error(result.error || "删除技能文件失败");
-      const remaining = files.filter((item) => item.relativePath !== selectedFile.relativePath);
-      setFiles(remaining);
-      const nextFile = remaining[0] ?? null;
-      setSelectedPath(nextFile?.relativePath ?? "");
-      setDraft(nextFile?.content ?? "");
-      setSavedContent(nextFile?.content ?? "");
-      if (nextFile) void loadFile(nextFile);
-      toast.success("技能文件已删除");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "删除技能文件失败");
-    } finally {
-      setIsSaving(false);
-    }
+    return runSkillAction({
+      title: `删除技能「${selectedFile.relativePath}」`,
+      description: "将从技能列表移除此文件并丢弃未保存的修改。内置副本不会被修改。",
+      confirmText: "删除技能",
+      variant: "destructive",
+    }, async () => {
+      setIsSaving(true);
+      try {
+        const result = await studioSkills.deleteText(selectedFile.relativePath);
+        if (!result.success) throw new Error(result.error || "删除技能文件失败");
+        const remaining = files.filter((item) => item.relativePath !== selectedFile.relativePath);
+        setFiles(remaining);
+        const nextFile = remaining[0] ?? null;
+        setSelectedPath(nextFile?.relativePath ?? "");
+        setDraft(nextFile?.content ?? "");
+        setSavedContent(nextFile?.content ?? "");
+        if (nextFile) await loadFile(nextFile);
+        toast.success("技能文件已删除");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "删除技能文件失败");
+      } finally {
+        setIsSaving(false);
+      }
+    });
   };
 
-  const handleRestore = async () => {
-    if (!selectedFile) return;
+  const handleRestore = () => {
+    if (!selectedFile || (!selectedFile.isDeleted && !selectedFile.isCustomized)) return;
     const studioSkills = getStudioSkillsBridge();
     if (!studioSkills?.restoreText) {
       toast.error("当前环境不支持恢复技能文件，请在 Electron 中打开");
@@ -342,37 +389,40 @@ export function SkillsView({
       toast.error("这个技能没有内置副本，无法恢复");
       return;
     }
-    const confirmMessage = selectedFile.isDeleted
-      ? `从内置副本恢复技能文件：${selectedFile.relativePath}`
-      : `用内置副本覆盖当前技能文件：${selectedFile.relativePath}`;
-    if (!window.confirm(`${confirmMessage}\n继续？`)) return;
-    setIsSaving(true);
-    try {
-      const result = await studioSkills.restoreText(selectedFile.relativePath);
-      if (!result.success || !result.relativePath) throw new Error(result.error || "恢复技能文件失败");
-      const nextFile = {
-        ...selectedFile,
-        relativePath: result.relativePath,
-        id: result.relativePath,
-        filePath: result.filePath ?? selectedFile.filePath,
-        storagePath: result.storagePath ?? selectedFile.storagePath,
-        sourcePath: result.sourcePath ?? selectedFile.sourcePath,
-        size: result.size ?? selectedFile.size,
-        updatedAt: result.updatedAt ?? selectedFile.updatedAt,
-        isCustomized: result.isCustomized ?? false,
-        isDeleted: result.isDeleted ?? false,
-        sourceExists: result.sourceExists ?? true,
-      } satisfies EditableSkillFile;
-      setFiles((current) => current.map((item) => (
-        item.relativePath === selectedFile.relativePath ? nextFile : item
-      )));
-      await loadFile(nextFile);
-      toast.success("已从内置副本恢复");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "恢复技能文件失败");
-    } finally {
-      setIsSaving(false);
-    }
+    return runSkillAction({
+      title: `恢复技能「${selectedFile.relativePath}」`,
+      description: selectedFile.isDeleted ? "将从内置副本重新建立此文件。" : "本地修改及未保存的内容将被内置副本覆盖。",
+      confirmText: "恢复内置副本",
+      variant: selectedFile.isDeleted ? "default" : "destructive",
+    }, async () => {
+      setIsSaving(true);
+      try {
+        const result = await studioSkills.restoreText(selectedFile.relativePath);
+        if (!result.success || !result.relativePath) throw new Error(result.error || "恢复技能文件失败");
+        const nextFile = {
+          ...selectedFile,
+          relativePath: result.relativePath,
+          id: result.relativePath,
+          filePath: result.filePath ?? selectedFile.filePath,
+          storagePath: result.storagePath ?? selectedFile.storagePath,
+          sourcePath: result.sourcePath ?? selectedFile.sourcePath,
+          size: result.size ?? selectedFile.size,
+          updatedAt: result.updatedAt ?? selectedFile.updatedAt,
+          isCustomized: result.isCustomized ?? false,
+          isDeleted: result.isDeleted ?? false,
+          sourceExists: result.sourceExists ?? true,
+        } satisfies EditableSkillFile;
+        setFiles((current) => current.map((item) => (
+          item.relativePath === selectedFile.relativePath ? nextFile : item
+        )));
+        await loadFile(nextFile);
+        toast.success("已从内置副本恢复");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "恢复技能文件失败");
+      } finally {
+        setIsSaving(false);
+      }
+    });
   };
 
   return (
@@ -519,7 +569,10 @@ export function SkillsView({
                   <div className="mb-2 text-xs font-medium text-muted-foreground">Markdown 编辑</div>
                   <Textarea
                     value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
+                    onChange={(event) => {
+                      editorRevision.current += 1;
+                      setDraft(event.target.value);
+                    }}
                     readOnly={!selectedFile || selectedFile.isDeleted || isLoading}
                     className="markdown-editor-textarea h-full min-h-0 flex-1 resize-none font-mono text-xs leading-5"
                     placeholder={selectedFile?.isDeleted ? "这个技能已删除，点击恢复从内置副本补回" : "选择左侧技能文件后编辑 Markdown"}
@@ -548,6 +601,12 @@ export function SkillsView({
                           th: ({ children }) => <th className="border px-2 py-1 font-semibold">{children}</th>,
                           td: ({ children }) => <td className="border px-2 py-1 align-top">{children}</td>,
                           a: ({ children, href }) => <a className="text-primary underline" href={href} target="_blank" rel="noreferrer">{children}</a>,
+                          img: ({ src, alt }) => {
+                            try {
+                              if (src) return <LocalImage src={new URL(src, document.baseURI).href} alt={alt} className="max-w-full" />;
+                            } catch { /* Render a placeholder for malformed Markdown URLs. */ }
+                            return <span>{alt || "图片加载失败"}</span>;
+                          },
                         }}
                       >
                         {draft}

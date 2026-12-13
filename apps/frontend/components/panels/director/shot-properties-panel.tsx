@@ -17,6 +17,7 @@ import { useDirectorShotStore } from "@/stores/director/director-shot-store";
 import { usePreviewStore } from "@/stores/playback/preview-store";
 import { ShotFrameGenerationSection } from "./shot-frame-generation-section";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { LocalImage } from "@/components/ui/local-image";
 import {
   Select,
   SelectContent,
@@ -509,7 +510,7 @@ export function ShotPropertiesPanel({
                     <div className="flex items-center gap-2">
                       <div className="w-6 h-6 rounded-full bg-muted overflow-hidden">
                         {char.thumbnailUrl ? (
-                          <img src={char.thumbnailUrl} alt={`${char.name} 造型缩略图`} className="w-full h-full object-cover" />
+                          <LocalImage src={char.thumbnailUrl} alt={`${char.name} 造型缩略图`} fallbackLabel="" className="w-full h-full object-cover" />
                         ) : (
                           <User className="w-full h-full p-1 text-muted-foreground" />
                         )}

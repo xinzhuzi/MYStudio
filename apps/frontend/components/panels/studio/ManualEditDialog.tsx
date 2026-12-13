@@ -12,6 +12,7 @@ import type { StudioManualPreset } from "@/types/studio";
 import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 
 type ManualKind = "visual" | "director";
 
@@ -99,7 +100,7 @@ export function ManualEditDialog({
           <div className="flex gap-2 overflow-x-auto pb-1">
             {manual.images.map((src, i) => (
               <span key={i} className="relative inline-flex h-16 w-24 shrink-0 overflow-hidden rounded-md border">
-                <img src={src} alt={`${manual.name}-${i}`} className="h-full w-full object-cover" />
+                <LocalImage src={src} alt={`${manual.name}-${i}`} className="h-full w-full object-cover" />
                 <ResolutionBadge src={src} />
               </span>
             ))}

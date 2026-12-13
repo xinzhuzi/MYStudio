@@ -70,3 +70,15 @@ it("keeps the anchor badge local and download buttons separate from selection", 
   expect(screen.getAllByRole("button", { name: /下载/ })).toHaveLength(2);
   expect(screen.getByRole("button", { name: "应用到首帧" }).classList.contains("text-foreground")).toBe(false);
 });
+
+it("keeps a failed result in its selection tile and preserves the applied index", () => {
+  const props = makeProps();
+  render(<QuadGridResultDialog {...props} />);
+  const option = screen.getByRole("button", { name: "选择 第二张" });
+  fireEvent.error(screen.getByAltText("第二张"));
+
+  expect(option.contains(screen.getByText("图片加载失败"))).toBe(true);
+  fireEvent.click(option);
+  fireEvent.click(screen.getByRole("button", { name: "应用到首帧" }));
+  expect(props.onApply).toHaveBeenCalledWith(1);
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LocalImage } from "@/components/ui/local-image";
 import {
   Dialog,
   DialogContent,
@@ -339,7 +340,7 @@ export function StudioAssetGenerationResultDialog({
                 </span>
               </div>
               {selected.previewUrl ? (
-                <img
+                <LocalImage
                   src={selected.previewUrl}
                   alt={selected.imageName}
                   className="max-h-[35vh] w-full rounded-md border border-border object-contain"

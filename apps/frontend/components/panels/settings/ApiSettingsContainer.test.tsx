@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelTestResult } from "@/lib/ai/model-test";
 import type { IProvider } from "@/stores/ai/api-config-store";
+import { useConfirmDialogStore } from "@/stores/app/confirm-dialog-store";
 
 const mocks = vi.hoisted(() => ({
   provider: {
@@ -158,9 +159,41 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useConfirmDialogStore.getState().cancelAll();
+});
 
 describe("ApiSettingsContainer", () => {
+  it("rejects duplicate, cancelled and stale delete intents even if the same provider returns", async () => {
+    const provider = storeProviders[0];
+    render(<ApiSettingsContainer />);
+    const button = screen.getByRole("button", { name: `删除供应商 ${provider.name}` });
+    expect(button.className).toContain("md:group-focus-within:opacity-100");
+    const request = () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+      const { current, queue } = useConfirmDialogStore.getState();
+      expect(current?.title).toContain(provider.name);
+      expect(queue).toHaveLength(0);
+      return current!.id;
+    };
+    const answer = (id: string, ok: boolean) => act(async () => useConfirmDialogStore.getState().answer(id, ok));
+    await answer(request(), false);
+    const staleId = request();
+    act(() => {
+      let previous = storeProviders;
+      storeProviders = [{ ...provider, name: "Replacement" }];
+      mocks.providerListeners.forEach((notify) => notify(storeProviders, previous));
+      previous = storeProviders;
+      storeProviders = [provider];
+      mocks.providerListeners.forEach((notify) => notify(storeProviders, previous));
+    });
+    await answer(staleId, true);
+    expect(mocks.removeProvider).not.toHaveBeenCalled();
+    await answer(request(), true);
+    expect(mocks.removeProvider).toHaveBeenCalledExactlyOnceWith(provider.id);
+  });
   it("requires a new key after changing platforms and never submits the old key", () => {
     storeProviders = [];
     render(<ApiSettingsContainer />);

@@ -14,6 +14,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { LocalImage } from '@/components/ui/local-image';
 import {
   buildShowcaseLinkUrl,
   escapeHtml,
@@ -248,6 +249,9 @@ const DETAIL_MARKDOWN_COMPONENTS: Components = {
   ol: ({ children }) => <ol className="mb-2 list-decimal space-y-1 pl-5">{children}</ol>,
   code: ({ children }) => <code className="rounded bg-muted px-1 py-0.5 text-xs">{children}</code>,
   pre: ({ children }) => <pre className="mb-2 overflow-auto rounded bg-muted p-2 text-xs">{children}</pre>,
+  img: ({ src, alt, title }) => (
+    <LocalImage src={typeof src === 'string' ? src : ''} alt={alt ?? ''} title={title} className="max-h-80 max-w-full rounded-md object-contain" />
+  ),
 };
 
 function ProductCard({ product }: { product: Product }) {
@@ -256,13 +260,13 @@ function ProductCard({ product }: { product: Product }) {
   // A2:封面地址只放行 http/https,否则跳过整个 img
   const showCover = product.coverImage !== '' && isSafeHttpUrl(product.coverImage);
   return (
-    <Card className="group overflow-hidden border-border/50 bg-card shadow-sm transition-all duration-300 hover:border-primary/30 hover:shadow-xl">
+    <Card className="group overflow-hidden border-border/50 bg-card shadow-sm transition-colors hover:border-primary/30">
       {showCover && (
         <div className="aspect-video overflow-hidden bg-muted/80">
-          <img
+          <LocalImage
             src={product.coverImage}
             alt={product.name}
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
+            className="h-full w-full object-cover"
           />
         </div>
       )}
@@ -286,6 +290,7 @@ function ProductCard({ product }: { product: Product }) {
           <div className="space-y-2">
             <button
               type="button"
+              aria-expanded={detailOpen}
               onClick={() => setDetailOpen(!detailOpen)}
               className="inline-flex items-center gap-1 text-xs font-medium text-primary transition-colors hover:text-primary/80"
             >

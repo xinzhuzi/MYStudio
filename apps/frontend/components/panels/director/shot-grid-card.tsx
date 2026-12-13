@@ -2,6 +2,7 @@ import { Image as ImageIcon, Video } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Shot } from "@/types/script";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 
 interface ShotGridCardProps {
   shot: Shot;
@@ -57,7 +58,7 @@ export function ShotGridCard({
       <div className="aspect-video bg-muted/60 relative overflow-hidden">
         {imageUrl ? (
           <>
-            <img
+            <LocalImage
               src={imageUrl}
               alt={`Shot ${index + 1}`}
               className="w-full h-full object-cover transition-transform group-hover:scale-105"

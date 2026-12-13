@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
+import { requestConfirm } from "@/stores/app/confirm-dialog-store";
 import type { DiagnosticsLogInfo } from "@/types/diagnostics";
 import { getDiagnosticsBridge } from "@/lib/bridge/diagnostics";
 
@@ -13,7 +14,12 @@ export function useDevelopmentSettings() {
   const [isExportingDiagnostics, setIsExportingDiagnostics] = useState(false);
   const [isClearingDiagnostics, setIsClearingDiagnostics] = useState(false);
   const hasDevTools = typeof window !== "undefined" && !!window.electronAPI?.openDevTools;
-  const hasDiagnostics = Boolean(getDiagnosticsBridge());
+  const diagnosticsBridge = getDiagnosticsBridge();
+  const hasDiagnostics = Boolean(diagnosticsBridge);
+  const diagnosticsDirectory = diagnosticsInfo?.directory;
+  const diagnosticsRevision = useRef(0);
+  const clearPending = useRef(false);
+  useLayoutEffect(() => () => { diagnosticsRevision.current += 1; }, [diagnosticsBridge, diagnosticsDirectory]);
 
   const refreshDiagnostics = useCallback(async () => {
     const diagnostics = getDiagnosticsBridge();
@@ -80,23 +86,37 @@ export function useDevelopmentSettings() {
   }, [refreshDiagnostics]);
 
   const clearDiagnostics = useCallback(async () => {
+    if (clearPending.current) return;
     const diagnostics = getDiagnosticsBridge();
     if (!diagnostics) {
       toast.error("请在桌面应用中使用此功能");
       return;
     }
-    if (!window.confirm("清理诊断日志？这不会影响项目资产和配置。")) return;
-    setIsClearingDiagnostics(true);
+    clearPending.current = true;
+    const revision = diagnosticsRevision.current;
+    const isCurrent = () => diagnosticsRevision.current === revision && getDiagnosticsBridge() === diagnostics;
     try {
-      const result = await diagnostics.clear();
-      if (result.success) {
-        toast.success(`已清理 ${result.removedFiles} 个日志文件`);
-        await refreshDiagnostics();
-      } else {
-        toast.error(result.error || "清理诊断日志失败");
+      if (!(await requestConfirm({
+        title: "清理本机诊断日志",
+        description: "已保存的日志将被删除，不能再导出这些诊断记录。项目资产和配置不受影响。",
+        confirmText: "清理日志",
+        variant: "destructive",
+      })) || !isCurrent()) return;
+      setIsClearingDiagnostics(true);
+      try {
+        const result = await diagnostics.clear();
+        if (!isCurrent()) return;
+        if (result.success) {
+          toast.success(`已清理 ${result.removedFiles} 个日志文件`);
+          await refreshDiagnostics();
+        } else {
+          toast.error(result.error || "清理诊断日志失败");
+        }
+      } finally {
+        setIsClearingDiagnostics(false);
       }
     } finally {
-      setIsClearingDiagnostics(false);
+      clearPending.current = false;
     }
   }, [refreshDiagnostics]);
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import { LocalImage } from "@/components/ui/local-image";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -161,7 +162,7 @@ export function AddAssetDialog({
               >
                 {imagePreview ? (
                   <>
-                    <img src={imagePreview} alt="预览" className="h-full w-full rounded-lg object-contain" />
+                    <LocalImage src={imagePreview} alt="预览" className="h-full w-full rounded-lg object-contain" />
                     <ResolutionBadge src={imagePreview} />
                   </>
                 ) : (

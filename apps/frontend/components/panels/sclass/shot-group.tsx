@@ -49,6 +49,7 @@ import type { ShotGroup } from "@/stores/sclass/sclass-store";
 import { recalcGroupDuration } from "./auto-grouping";
 import { GroupRefManager } from "./group-ref-manager";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 
 // ==================== Types ====================
 
@@ -461,7 +462,7 @@ export function ShotGroupCard({
                 className={cn("relative block rounded-md", gridPreviewOpen ? "w-full" : "w-32")}
                 onClick={() => setGridPreviewOpen(!gridPreviewOpen)}
               >
-                <img
+                <LocalImage
                   src={group.gridImageUrl}
                   alt="格子图预览"
                   className={cn("w-full rounded-md", !gridPreviewOpen && "h-20 object-cover")}

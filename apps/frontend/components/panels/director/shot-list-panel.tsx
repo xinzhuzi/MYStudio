@@ -31,6 +31,8 @@ import { toast } from "sonner";
 import { delay, RATE_LIMITS } from "@/lib/utils/rate-limiter";
 import type { Shot } from "@/types/script";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
+import { useShotBatchIntent } from "./use-shot-batch-intent";
 
 interface ShotListPanelProps {
   onGenerateImage?: (shot: Shot, type: "start" | "end") => Promise<string>;
@@ -53,6 +55,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
   const projectId = activeProjectId || "";
 // eslint-disable-next-line react-hooks/exhaustive-deps
   const shots = scriptProject?.shots || [];
+  const runShotBatch = useShotBatchIntent(projectId, shots, onGenerateImage);
   const scriptData = scriptProject?.scriptData;
 
   // Group shots by scene
@@ -95,10 +98,13 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
 
     if (shotsToProcess.length === 0) return;
 
-    if (allStartFramesGenerated && !confirm("确定要重新生成所有首帧吗？")) {
-      return;
-    }
+    await runShotBatch(allStartFramesGenerated, () => generateStartFrames(shotsToProcess, onGenerateImage));
+  };
 
+  const generateStartFrames = async (
+    shotsToProcess: Shot[],
+    generateImage: NonNullable<ShotListPanelProps["onGenerateImage"]>,
+  ) => {
     setBatchProgress({
       isVisible: true,
       current: 0,
@@ -118,7 +124,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
       }));
 
       try {
-        const imageUrl = await onGenerateImage(shot, "start");
+        const imageUrl = await generateImage(shot, "start");
         if (!imageUrl?.trim()) throw new Error("没有返回首帧图片");
         updateShot(projectId, shot.id, {
           keyframes: [
@@ -184,6 +190,9 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
           <h3 className="font-medium text-sm">镜头列表</h3>
           <div className="flex items-center gap-1">
             <Button
+              type="button"
+              aria-label="镜头网格视图"
+              aria-pressed={viewMode === "grid"}
               variant={viewMode === "grid" ? "secondary" : "ghost"}
               size="icon"
               className="h-6 w-6"
@@ -192,6 +201,9 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
               <LayoutGrid className="h-3 w-3" />
             </Button>
             <Button
+              type="button"
+              aria-label="镜头列表视图"
+              aria-pressed={viewMode === "list"}
               variant={viewMode === "list" ? "secondary" : "ghost"}
               size="icon"
               className="h-6 w-6"
@@ -235,7 +247,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
             <div className="grid grid-cols-2 gap-2">
               {shots.map((shot, idx) => {
                 const startKf = shot.keyframes?.find((k) => k.type === "start");
-                const hasImage = !!(startKf?.imageUrl || shot.imageUrl);
+                const imageUrl = startKf?.imageUrl || shot.imageUrl;
                 const hasVideo = !!(shot.videoUrl || shot.interval?.videoUrl);
                 const isSelected = selectedShotId === shot.id;
 
@@ -262,15 +274,15 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
                   >
                     {/* Thumbnail */}
                     <div className="aspect-video bg-muted relative">
-                      {hasImage ? (
+                      {imageUrl ? (
                         <>
-                          <img
-                            src={startKf?.imageUrl || shot.imageUrl}
+                          <LocalImage
+                            src={imageUrl}
                             alt={`Shot ${idx + 1}`}
                             className="w-full h-full object-cover"
                           />
                           <ResolutionBadge
-                            src={startKf?.imageUrl || shot.imageUrl}
+                            src={imageUrl}
                             className={hasVideo ? "bottom-1 left-1 top-auto" : "right-1 left-auto top-1"}
                           />
                         </>
@@ -323,7 +335,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
                     {sceneShots.map((shot, _idx) => {
                       const globalIdx = shots.findIndex((s) => s.id === shot.id);
                       const startKf = shot.keyframes?.find((k) => k.type === "start");
-                      const hasImage = !!(startKf?.imageUrl || shot.imageUrl);
+                      const imageUrl = startKf?.imageUrl || shot.imageUrl;
                       const hasVideo = !!(shot.videoUrl || shot.interval?.videoUrl);
                       const isSelected = selectedShotId === shot.id;
 
@@ -350,10 +362,11 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
                         >
                           {/* Thumbnail */}
                           <div className="w-12 h-8 rounded bg-muted overflow-hidden shrink-0">
-                            {hasImage ? (
-                              <img
-                                src={startKf?.imageUrl || shot.imageUrl}
+                            {imageUrl ? (
+                              <LocalImage
+                                src={imageUrl}
                                 alt={`镜头 ${globalIdx + 1} 首帧缩略图`}
+                                fallbackLabel=""
                                 className="w-full h-full object-cover"
                               />
                             ) : (
@@ -380,7 +393,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
 
                           {/* Status */}
                           <div className="flex items-center gap-1 shrink-0">
-                            {hasImage && (
+                            {imageUrl && (
                               <CheckCircle2 className="w-3 h-3 text-success" />
                             )}
                             {hasVideo && (

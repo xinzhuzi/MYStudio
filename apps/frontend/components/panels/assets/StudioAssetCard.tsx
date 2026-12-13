@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
+import { LocalImage } from "@/components/ui/local-image";
 import { getPrimaryAssetName } from "@/lib/studio/asset-names";
 import type { StudioAssetSummary } from "@/types/studio-assets";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
@@ -110,7 +111,7 @@ function StudioAssetCardComponent({
         </div>
       ) : asset.thumbnailUrl && shouldLoad ? (
         <>
-          <img
+          <LocalImage
             src={asset.thumbnailUrl}
             alt={displayName}
             className="absolute inset-0 h-full w-full object-cover"

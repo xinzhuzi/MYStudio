@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { LocalImage } from "@/components/ui/local-image";
 import type { LucideIcon } from "lucide-react";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
 import {
@@ -304,15 +305,15 @@ export function StudioAssetDetailPreviewPane({
           aria-pressed={selected}
           aria-label={`选中图片 ${image.name}`}
         >
-          <img
-            src={image.url}
+          <LocalImage
+            src={image.url ?? ""}
             alt={image.name}
             className="h-40 w-full object-contain"
             draggable={false}
           />
           <ResolutionBadge src={image.url} />
         </button>
-        <div className="absolute right-1 top-1 z-[1] flex gap-0.5 rounded-md bg-background/80 p-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        <div className="absolute right-1 top-1 z-[1] flex gap-0.5 rounded-md bg-background/80 p-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
           {onImageClick && (
             <button
               type="button"

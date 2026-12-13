@@ -303,6 +303,8 @@ export function DirectorView() {
                   </span>
                   {(screenplay?.scenes.length || 0) > 0 && (
                     <Button
+                      type="button"
+                      aria-label="删除全部场景"
                       variant="ghost"
                       size="sm"
                       className="h-6 px-2 text-xs text-muted-foreground hover:text-destructive"
@@ -340,6 +342,8 @@ export function DirectorView() {
                 生成场景图片
               </Button>
               <Button
+                type="button"
+                aria-label="重置故事板"
                 variant="outline"
                 onClick={reset}
               >
@@ -398,6 +402,8 @@ export function DirectorView() {
                 </span>
                 {(screenplay?.scenes.length || 0) > 0 && (
                   <Button
+                    type="button"
+                    aria-label="删除全部场景"
                     variant="ghost"
                     size="sm"
                     className="h-6 px-2 text-xs text-muted-foreground hover:text-destructive"
@@ -439,6 +445,8 @@ export function DirectorView() {
                 确认并生成视频
               </Button>
               <Button
+                type="button"
+                aria-label="重置故事板"
                 variant="outline"
                 onClick={reset}
               >

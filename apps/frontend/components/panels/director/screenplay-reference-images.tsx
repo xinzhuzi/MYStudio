@@ -1,6 +1,7 @@
 import type { ChangeEvent } from "react";
 import { ImagePlus, X } from "lucide-react";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 
 interface ScreenplayReferenceImagesProps {
   images: File[];
@@ -28,10 +29,10 @@ export function ScreenplayReferenceImages({
         {images.map((_image, index) => (
           <div key={index} className="relative group">
             <>
-              <img
+              <LocalImage
                 src={imageUrls[index]}
-              alt={`Reference ${index + 1}`}
-              className="w-16 h-16 object-cover rounded-md border"
+                alt={`Reference ${index + 1}`}
+                className="w-16 h-16 object-cover rounded-md border"
               />
               <ResolutionBadge src={imageUrls[index]} />
             </>

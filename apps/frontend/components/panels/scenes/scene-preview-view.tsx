@@ -1,4 +1,5 @@
 import { Check, RotateCcw } from "lucide-react";
+import { LocalImage } from "@/components/ui/local-image";
 
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -26,7 +27,7 @@ export function ScenePreviewView({
         <div className="space-y-4">
           <div className="relative rounded-lg overflow-hidden border-2 border-warning/50 bg-muted">
             <>
-              <img
+              <LocalImage
                 src={previewUrl}
                 alt="场景概念图预览"
                 className="w-full h-auto"

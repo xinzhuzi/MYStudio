@@ -154,8 +154,9 @@ export function ApiSettingsTab({
                           type="button"
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 shrink-0 text-muted-foreground opacity-70 hover:text-destructive md:opacity-0 md:group-hover:opacity-100"
+                          className="h-7 w-7 shrink-0 text-muted-foreground opacity-70 hover:text-destructive md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
                           title="删除供应商"
+                          aria-label={`删除供应商 ${getProviderDisplayName(provider)}`}
                           onClick={(event) => {
                             event.stopPropagation();
                             onDelete(provider);

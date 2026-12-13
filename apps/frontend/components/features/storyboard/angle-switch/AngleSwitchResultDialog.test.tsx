@@ -42,3 +42,22 @@ it("downloads the displayed history image instead of the latest generated image"
   await waitFor(() => expect(download).toHaveBeenCalledOnce());
   expect(fetchImage).toHaveBeenCalledExactlyOnceWith(previous);
 });
+
+it("shows a failed history thumbnail but keeps its selection button available", () => {
+  const onSelectHistory = vi.fn();
+  render(<AngleSwitchResultDialog
+    open
+    onOpenChange={vi.fn()}
+    result={{ originalImage: "original.png", newImage: "latest.png", angleLabel: "最新视角" }}
+    history={[{ imageUrl: "missing.png", angleLabel: "历史视角", timestamp: 1 }]}
+    onSelectHistory={onSelectHistory}
+    onApply={vi.fn()}
+    onRegenerate={vi.fn()}
+  />);
+
+  const option = screen.getByRole("button", { name: "历史视角" });
+  fireEvent.error(screen.getByAltText("历史视角"));
+  expect(option.contains(screen.getByText("图片加载失败"))).toBe(true);
+  fireEvent.click(option);
+  expect(onSelectHistory).toHaveBeenCalledWith(0);
+});

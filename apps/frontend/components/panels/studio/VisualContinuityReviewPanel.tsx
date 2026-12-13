@@ -26,6 +26,7 @@ import type {
   VideoCandidate,
 } from "@/types/studio";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 import { ImagePreviewModal } from "@/components/ui/media-preview-modal";
 import { VideoPendingReviewSection } from "./video-pending-review-section";
 import { toPreviewSrc } from "@/lib/media/preview-src";
@@ -675,8 +676,7 @@ function AssetImageStrip({
         <div className="grid grid-cols-2 gap-1.5">
           {paths.map((path, index) => (
             <figure key={`${path}:${index}`} className="relative overflow-hidden rounded-md border border-border/50 bg-muted/35">
-              <img
-                src={toPreviewSrc(path)}
+              <LocalImage src={path}
                 alt={`${altPrefix} ${viewTypes[index] ?? `图${index + 1}`} ${altLabel}`}
                 className="aspect-video h-full w-full object-contain"
               />
@@ -707,8 +707,8 @@ function FrameEvidence({
 }) {
   const evidencePath = firstStoryboardEvidencePath(storyboard);
   const image = evidencePath ? (
-    <img
-      src={toPreviewSrc(evidencePath)}
+    <LocalImage
+      src={evidencePath}
       alt={`${label}第 ${storyboard?.index ?? "—"} 镜画面`}
       className="h-full w-full object-contain"
     />

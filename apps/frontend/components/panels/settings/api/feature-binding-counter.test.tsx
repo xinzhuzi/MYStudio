@@ -3,7 +3,7 @@
 // Licensed under AGPL-3.0-or-later. See LICENSE for details.
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, fireEvent } from "@testing-library/react";
 import { FeatureBindingPanel } from "./FeatureBindingPanel";
 import { useAPIConfigStore } from "@/stores/ai/api-config-store";
 
@@ -35,6 +35,18 @@ describe("FeatureBindingPanel 已配置计数器", () => {
 
   afterEach(() => {
     useAPIConfigStore.setState(snapshot, true);
+  });
+
+  it("exposes feature expansion as a named button with its expanded state", () => {
+    const { unmount } = render(<FeatureBindingPanel />);
+    const header = screen.getByRole("button", { name: /剧本分析 \/ 对话/ });
+    expect(header.tagName).toBe("BUTTON");
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(header);
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(header);
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    unmount();
   });
 
   it("仅变更 featureBindings 时计数器即时跟随(陈旧 useMemo 缓存回归锁)", () => {

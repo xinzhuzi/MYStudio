@@ -17,6 +17,8 @@ import { useResolvedImageUrl } from "@/hooks/use-resolved-image-url";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
 import { useProjectStore } from "@/stores/project/project-store";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
+import { toPreviewSrc } from "@/lib/media/preview-src";
 import {
   Popover,
   PopoverContent,
@@ -51,12 +53,12 @@ function ResolvedImg({
   showResolutionBadge?: boolean;
 }) {
   const resolved = useResolvedImageUrl(src);
-  const image = <img src={resolved || ''} alt={alt} className={className} />;
+  const image = <LocalImage src={resolved || ''} alt={alt} aria-hidden={!showResolutionBadge} className={className} />;
   if (!showResolutionBadge) return image;
   return (
     <span className="relative block">
       {image}
-      {resolved ? <ResolutionBadge src={resolved} /> : null}
+      {resolved ? <ResolutionBadge src={toPreviewSrc(resolved)} /> : null}
     </span>
   );
 }

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /**
- * 资产详情对话框动作钩子——润色/保存/删除/一键生图/带入重生成/打开/增删换图/转写。
+ * 资产详情对话框动作钩子——润色/保存/一键生图/带入重生成/打开/增删换图/转写。
  * 08-31 file-size-reduction 专批拆出,处理器体逐字保留;闭包引用经 ctx 注入
  * (通读人工核验,非正则法);any 为迁移期务实妥协。
  */
@@ -11,7 +11,6 @@ import { createOperationId, logEvent } from "@/lib/diagnostics/logger";
 import type { AssetImage, StudioAssetSummary } from "@/types/studio-assets";
 import { eventBus } from "@/lib/event-bus";
 import { getStudioAssetsBridge } from "@/lib/bridge/studio-assets";
-import { usePropsLibraryStore } from "@/stores/library/props-library-store";
 import { polishAssetPrompt, type AssetType, type PolishResult } from "@/lib/ai/prompt-polisher";
 import { generateAsset } from "@/lib/studio/asset-generation-orchestrator";
 import { generateAssetStyleTransferImage } from "@/lib/studio/asset-style-transfer";
@@ -307,36 +306,6 @@ export function useStudioAssetDialogActions(ctx: {
       }
     } catch (error: unknown) {
       toast.error(getAssetOperationError(error, "保存失败"));
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!confirm(`确定删除「${asset.name}」？此操作不可撤销。`)) return;
-
-    let success = false;
-    try {
-      if (asset.id.startsWith("manying-prop:")) {
-        // 本地道具库数据，从 localStorage store 删除
-        const realId = asset.id.replace("manying-prop:", "");
-        usePropsLibraryStore.getState().deleteProp(realId);
-        success = true;
-      } else if (getStudioAssetsBridge()?.delete) {
-        success = await getStudioAssetsBridge()!.delete(asset.id);
-      } else {
-        toast.error("当前环境不支持删除");
-        return;
-      }
-    } catch (error: unknown) {
-      toast.error(getAssetOperationError(error, "删除失败"));
-      return;
-    }
-
-    if (success) {
-      toast.success("已删除");
-      eventBus.emit("asset:deleted", { id: asset.id, type: asset.type });
-      onOpenChange(false);
-    } else {
-      toast.error("删除失败");
     }
   };
 
@@ -1893,7 +1862,7 @@ export function useStudioAssetDialogActions(ctx: {
   };
 
   return {
-    handlePolishPrompt, handleSave, handleDelete, copyText,
+    handlePolishPrompt, handleSave, copyText,
     handleOneClickGenerateAssetImage, handleImageToImageStyle, handleRegenerate,
     handleOpenSource, handleOpenFolder, handleAddImage, handleReplaceImage,
     handleRemoveImage, handleTranscribe, handleFacePortraitFromImage, handleExpressionSheet,

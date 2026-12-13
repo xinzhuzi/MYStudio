@@ -37,41 +37,36 @@ export function AssetGenerationRow({
   const roleVoiceSpeakerIds = getRoleVoiceSpeakerIds(row);
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={`打开资产 ${row.name}`}
-      onClick={() => onOpenAsset(row)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onOpenAsset(row);
-        }
-      }}
-      className="flex min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-border/80 bg-card/55 p-3 text-left transition-colors hover:border-primary/35 hover:bg-muted/40"
-    >
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
-        {image ? (
-          <LocalImage src={image} alt={row.name} className="h-full w-full object-cover" />
-        ) : (
-          <Icon className="h-4 w-4 text-muted-foreground" />
-        )}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-medium">{row.name}</span>
-          <StatusBadge
-            type={row.type}
-            state={row.asset?.promptState}
-            hasAsset={hasRowAsset(row)}
-            hasAssetLibrary={Boolean(row.assetLibrary)}
-            hasImage={Boolean(image)}
-          />
+    <div className="flex min-w-0 items-center gap-3 rounded-lg border border-border/80 bg-card/55 p-3 transition-colors hover:border-primary/35 hover:bg-muted/40 focus-within:border-primary/35">
+      <button
+        type="button"
+        aria-label={`打开资产 ${row.name}`}
+        onClick={() => onOpenAsset(row)}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
+          {image ? (
+            <LocalImage src={image} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <Icon aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+          )}
         </span>
-        <span className="mt-1 block truncate text-xs text-muted-foreground">
-          {description || row.note || "暂无资产描述"}
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-sm font-medium">{row.name}</span>
+            <StatusBadge
+              type={row.type}
+              state={row.asset?.promptState}
+              hasAsset={hasRowAsset(row)}
+              hasAssetLibrary={Boolean(row.assetLibrary)}
+              hasImage={Boolean(image)}
+            />
+          </span>
+          <span className="mt-1 block truncate text-xs text-muted-foreground">
+            {description || row.note || "暂无资产描述"}
+          </span>
         </span>
-      </span>
+      </button>
       <span className="flex shrink-0 items-center gap-2">
         {!row.assetLibrary && onStoreAsset ? (
           <Button

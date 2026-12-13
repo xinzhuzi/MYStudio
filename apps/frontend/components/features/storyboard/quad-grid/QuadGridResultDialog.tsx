@@ -34,6 +34,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
+import { toPreviewSrc } from "@/lib/media/preview-src";
 
 export interface QuadGridResult {
   originalImage: string;
@@ -118,14 +120,12 @@ function QuadGridResultContent({
             <div className="w-full sm:w-1/4">
               <div className="text-[10px] text-muted-foreground mb-1">锚点原图</div>
               <div className="relative aspect-video overflow-hidden rounded-md border border-border">
-                <>
-                  <img
-                    src={result.originalImage}
+                <LocalImage
+                  src={result.originalImage}
                   alt="原图"
                   className="w-full h-full object-cover"
-                  />
-                  <ResolutionBadge src={result.originalImage} />
-                </>
+                />
+                <ResolutionBadge src={toPreviewSrc(result.originalImage)} />
               </div>
             </div>
 
@@ -152,17 +152,17 @@ function QuadGridResultContent({
                       aria-label={`选择 ${result.variationLabels[index] ?? index + 1}`}
                       className="relative block aspect-video w-full rounded-t-sm bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     >
-                    <img
-                      src={img}
-                      alt={result.variationLabels[index]}
-                      className="w-full h-full object-cover"
-                    />
-                    <ResolutionBadge src={img} className="right-1.5 left-auto top-1.5" />
-                    {activeIndex === index && (
-                      <span className="absolute left-1.5 top-1.5 rounded border border-primary/40 bg-primary px-1 py-0.5 text-[9px] font-medium text-primary-foreground">
-                        已选中
-                      </span>
-                    )}
+                      <LocalImage
+                        src={img}
+                        alt={result.variationLabels[index] ?? `结果 ${index + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      <ResolutionBadge src={toPreviewSrc(img)} className="right-1.5 left-auto top-1.5" />
+                      {activeIndex === index && (
+                        <span className="absolute left-1.5 top-1.5 rounded border border-primary/40 bg-primary px-1 py-0.5 text-[9px] font-medium text-primary-foreground">
+                          已选中
+                        </span>
+                      )}
                     </button>
                     <div className="flex min-w-0 items-center gap-2 border-t border-border/50 bg-card/85 px-2 py-1">
                       <span className="min-w-0 flex-1 truncate font-mono text-[10px]" title={result.variationLabels[index]}>

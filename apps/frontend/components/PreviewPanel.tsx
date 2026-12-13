@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { usePreviewStore } from "@/stores/playback/preview-store";
 import { Video } from "lucide-react";
 import { ResolutionBadge } from "@/components/ui/image-resolution-badge";
+import { LocalImage } from "@/components/ui/local-image";
 
 export function PreviewPanel() {
   const { previewItem, shouldAutoPlay, setVideoRef, playNext, playlist } = usePreviewStore();
@@ -54,10 +55,11 @@ export function PreviewPanel() {
       <div className="flex-1 min-h-0 flex items-center justify-center overflow-hidden [container-type:size]">
         {previewItem.type === "image" ? (
           <div className="relative inline-block max-h-full max-w-full">
-            <img
+            <LocalImage
               src={previewItem.url}
               alt={previewItem.name || "Preview"}
               className="block max-w-[100cqw] max-h-[100cqh] object-contain"
+              eager
             />
             <ResolutionBadge src={previewItem.url} />
           </div>
