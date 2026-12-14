@@ -13,6 +13,9 @@ import { useFreedomStore } from "@/stores/comfyui/freedom-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useWorkflowStageStore } from "@/stores/studio/workflow-stage-store";
 import { toast } from "sonner";
+import * as sidecar from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
+import { createMockComfyEngineClient } from "../panels/settings/comfy-engine/mock-comfy-engine-client";
+import { resetComfyEngineAutoStartStateForTests } from "../panels/settings/comfy-engine/useComfyEngineSettings";
 
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), info: vi.fn() }),
@@ -178,6 +181,86 @@ describe("AppOrb(交互回归,接棒原工作流球)", () => {
     } finally {
       Object.defineProperty(window, "innerHeight", { value: realH, configurable: true });
     }
+  });
+});
+
+describe("AppOrb(进画布预热·1214:切到画布阶段前先发起引擎检查)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    resetComfyEngineAutoStartStateForTests();
+  });
+
+  // 手册门禁按 withManuals 给;引擎用桩,记下查状态、拉起与切阶段各自的调用
+  function stubEngine(withManuals: boolean) {
+    useMediaPanelStore.setState({ activeTab: "studio" });
+    useWorkflowStageStore.setState({ workflowStage: "manuals" });
+    useStudioStore.setState({
+      workflowConfig: {
+        ...useStudioStore.getState().workflowConfig,
+        visualManualId: withManuals ? "visual-1" : undefined,
+        directorManualId: withManuals ? "director-1" : undefined,
+      },
+    });
+    const base = createMockComfyEngineClient({
+      initialStatus: { installed: true, state: "ready", port: 17123, serviceRunning: false },
+    });
+    const getEngineStatus = vi.fn(base.getEngineStatus);
+    const startEngine = vi.fn(base.startEngine);
+    vi.stubGlobal("comfyEngine", { ...base, getEngineStatus, startEngine });
+    const remote = vi.spyOn(sidecar, "getRemoteEngine").mockResolvedValue({
+      source: "managed", url: null, effective: "http://127.0.0.1:17123",
+    });
+    const setWorkflowConfig = vi.spyOn(useStudioStore.getState(), "setWorkflowConfig");
+    return { getEngineStatus, startEngine, remote, setWorkflowConfig };
+  }
+
+  function clickStage(id: string) {
+    const item = document.querySelector(`[data-orb-stage-item="${id}"]`) as HTMLElement | null;
+    expect(item).toBeTruthy();
+    fireEvent.click(item!);
+  }
+
+  it("切到分镜画布:引擎检查发生在切阶段之前,随后拉起一次", async () => {
+    const { getEngineStatus, startEngine, remote, setWorkflowConfig } = stubEngine(true);
+    render(<AppOrb />);
+    openPanel();
+    await waitFor(() => {
+      expect(document.querySelector('[data-orb-stage-item="storyboard"]')).toBeTruthy();
+    });
+    clickStage("storyboard");
+    expect(useWorkflowStageStore.getState().workflowStage).toBe("storyboard");
+    expect(remote).toHaveBeenCalled();
+    expect(getEngineStatus).toHaveBeenCalledBefore(setWorkflowConfig);
+    await waitFor(() => expect(startEngine).toHaveBeenCalledTimes(1));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("手册门禁没过:拦下,不发起引擎检查", async () => {
+    const { getEngineStatus, startEngine } = stubEngine(false);
+    render(<AppOrb />);
+    openPanel();
+    await waitFor(() => {
+      expect(document.querySelector('[data-orb-stage-item="storyboard"]')).toBeTruthy();
+    });
+    clickStage("storyboard");
+    expect(toast.error).toHaveBeenCalled();
+    expect(useWorkflowStageStore.getState().workflowStage).toBe("manuals");
+    expect(getEngineStatus).not.toHaveBeenCalled();
+    expect(startEngine).not.toHaveBeenCalled();
+  });
+
+  it("切到非画布阶段:照常切换,不发起引擎检查", async () => {
+    const { getEngineStatus, startEngine } = stubEngine(true);
+    render(<AppOrb />);
+    openPanel();
+    await waitFor(() => {
+      expect(document.querySelector('[data-orb-stage-item="script"]')).toBeTruthy();
+    });
+    clickStage("script");
+    expect(useWorkflowStageStore.getState().workflowStage).toBe("script");
+    expect(getEngineStatus).not.toHaveBeenCalled();
+    expect(startEngine).not.toHaveBeenCalled();
   });
 });
 

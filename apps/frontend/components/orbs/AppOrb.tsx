@@ -23,6 +23,7 @@ import { useFreedomStore, type StudioMode } from "@/stores/comfyui/freedom-store
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useWorkflowStageStore } from "@/stores/studio/workflow-stage-store";
 import { useWorkflowReadiness, resolveVisibleWorkflowStage } from "@/components/panels/studio/workflow-stage";
+import { prewarmComfyEngine } from "@/components/panels/settings/comfy-engine/useComfyEngineSettings";
 import { tryResolveProductionEpisodeId } from "@/components/panels/studio/workflow-helpers";
 import type { WorkflowReadiness } from "@/lib/studio/workflow-readiness";
 import { cn } from "@/lib/utils";
@@ -117,6 +118,9 @@ export function AppOrb() {
       toast.error("请先选择视觉风格与导演手册，才能进入下一步");
       return;
     }
+    // 1214 进画布提速:切到画布阶段前先发引擎拉起请求(与总览页、工作室页的入口同一做法;
+    // 手册门禁没过的跳转在上面就拦下,不抢启)
+    if (visibleStage === "storyboard" || visibleStage === "imageWorkflow") void prewarmComfyEngine();
     setWorkflowConfig({ workflowStage: visibleStage });
     setActiveTab("studio");
   };
