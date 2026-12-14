@@ -22,11 +22,14 @@ function renderShotsPane(pane) {
   pane.style.cssText = "padding:10px 12px;display:flex;flex-direction:column;gap:2px;";
   // ── 章节徽章(顶部,主色描边胶囊) ──
   const chapterPill = document.createElement("div");
-  chapterPill.style.cssText = `display:inline-flex;align-items:center;gap:6px;align-self:flex-start;padding:3px 10px;border-radius:999px;border:1px solid ${THEME.accent}55;background:${THEME.accentDim};color:${THEME.accent};font-size:var(--my-fs-secondary);font-weight:600;letter-spacing:0.02em;`;
+  // 1214(1204 详设 X2):徽章显示章名——章名可长,胶囊不超侧栏宽(border-box 让 max-width 连内边距描边一起管),
+  // 文字单行省略(全名在悬停提示里)
+  chapterPill.style.cssText = `display:inline-flex;align-items:center;gap:6px;align-self:flex-start;max-width:100%;box-sizing:border-box;padding:3px 10px;border-radius:999px;border:1px solid ${THEME.accent}55;background:${THEME.accentDim};color:${THEME.accent};font-size:var(--my-fs-secondary);font-weight:600;letter-spacing:0.02em;`;
   const chapterDot = document.createElement("span");
-  chapterDot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${THEME.accent};box-shadow:0 0 6px ${THEME.accent}88;`;
+  chapterDot.style.cssText = `width:7px;height:7px;border-radius:50%;background:${THEME.accent};box-shadow:0 0 6px ${THEME.accent}88;flex:none;`;
   const chapterText = document.createElement("span");
   chapterText.textContent = "获取章节…";
+  chapterText.style.cssText = "min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
   chapterPill.append(chapterDot, chapterText);
 
   // 09-14 主线卡退役(零文件,进入「分镜制作」阶段即自动打开),面板不再设区块。
@@ -66,16 +69,24 @@ function renderShotsPane(pane) {
 
   // 09-11 续:按当前章节过滤+视频进度分类+镜列表默认折叠
   let currentEpisodeId = "";
+  // 1214(1204 详设 X2):当前章章名(快照顶层 currentEpisodeTitle,宿主取内存里的章记录随推);
+  // 与代号成对取自同一份快照——换成没带章名的另一章时不沿用上一章的章名
+  let currentEpisodeTitle = "";
   const isCurrentChapter = (text) => !currentEpisodeId || String(text || "").includes(currentEpisodeId);
 
   const applyChapter = () => {
-    chapterText.textContent = currentEpisodeId ? currentEpisodeId : "未获取到章节";
+    // 章名拿到才显示;拿不到(旧宿主/旧 sidecar 没这个键、空串、不是字符串)照旧显示代号,不留空白
+    const name = typeof currentEpisodeTitle === "string" ? currentEpisodeTitle.trim() : "";
+    chapterText.textContent = name || (currentEpisodeId ? currentEpisodeId : "未获取到章节");
+    // 显示章名时代号不再直接可见、长章名会被省略:悬停提示给全章名与代号
+    chapterPill.title = name && currentEpisodeId ? `${name} · ${currentEpisodeId}` : "";
   };
   applyChapter();
 
   void fetchJson(`${BRIDGE_URL}/comfy/bridge/storyboards`)
     .then((data) => {
       currentEpisodeId = data.currentEpisodeId || "";
+      currentEpisodeTitle = currentEpisodeId ? data.currentEpisodeTitle : "";
       applyChapter();
     })
     .catch(() => undefined);
@@ -87,7 +98,10 @@ function renderShotsPane(pane) {
     try {
       const data = await fetchShots();
       const allShots = data.shots || [];
-      currentEpisodeId = data.currentEpisodeId || currentEpisodeId;
+      if (data.currentEpisodeId) {
+        currentEpisodeId = data.currentEpisodeId;
+        currentEpisodeTitle = data.currentEpisodeTitle;
+      }
       applyChapter();
       const shots = allShots.filter((shot) => isCurrentChapter(shot.episodeId));
       if (shots.length === 0) {

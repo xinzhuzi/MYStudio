@@ -456,7 +456,11 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
             ...((sidebar?.getShotAudioFields?.(item) ?? {}) as BridgeShotAudioFields),
           }));
           // 没挂取数回调(或回 null)=不带第 6 参,调用面与改前相同;门面实现只在 audio 为真值时才往请求体带键
-          if (audio) await pusher?.pushBridgeStoryboards(rows, episodeId, queue, originProjectId, bridgeActionResultsForPush(), audio);
+          // 1214(1204 详设 X2):当前章章名(画布侧栏章节徽章显示章名)——取内存里的章记录(查法同
+          // comfy-canvas-open-workflow 的章名解析),不碰存盘读口;章记录不在内存或 title 空白=不带
+          const episodeTitle = studioState.novelChapters.find((item) => item.id === episodeId)?.title?.trim() || "";
+          // 有音频块或有章名才往后传(门面实现只在真值时才往请求体带键);两者都没有=调用面与改前相同
+          if (audio || episodeTitle) await pusher?.pushBridgeStoryboards(rows, episodeId, queue, originProjectId, bridgeActionResultsForPush(), audio, episodeTitle);
           else await pusher?.pushBridgeStoryboards(rows, episodeId, queue, originProjectId, bridgeActionResultsForPush());
         })().catch(() => undefined);
         // 主视图 ComfyUI 化(批8):总览图库内保鲜(指纹守卫,分镜未动不导入)

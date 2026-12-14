@@ -421,3 +421,28 @@ def test_last_actions_keep_audio_entry_kinds():
     assert [entry["kind"] for entry in kept] == list(kinds)
     assert kept[1]["note"] == "a" * 32 and "note" not in kept[0]
     bridge_sidepanel.reset_for_tests()
+
+
+def test_episode_title_roundtrip_clean_and_cap():
+    """1214(1204 详设 X2):当前章章名(画布侧栏章节徽章显示章名)——只认字符串、去首尾空白、
+    截 64 字(同 currentEpisodeId 的上限);有值才带键(同 originProjectId/lastActions 的约定);
+    不带键或清洗后为空的推送把上一拍的清掉(章名跟着同一拍的代号走,不给下一章挂上一章的名字)。"""
+    result = bridge_sidepanel.update([], {"currentEpisodeId": "chapter-001", "currentEpisodeTitle": "  第一章 雨夜  "})
+    assert result["currentEpisodeTitle"] == "第一章 雨夜"                      # POST 回包
+    assert bridge_sidepanel.snapshot()["currentEpisodeTitle"] == "第一章 雨夜"  # GET 回包
+    # 截 64 字
+    bridge_sidepanel.update([], {"currentEpisodeId": "chapter-001", "currentEpisodeTitle": "章" * 80})
+    assert bridge_sidepanel.snapshot()["currentEpisodeTitle"] == "章" * 64
+    # 不是字符串 / 纯空白:不带键,且把上一拍的章名清掉
+    for bad in (123, True, None, ["第一章 雨夜"], {"title": "第一章 雨夜"}, "   "):
+        bridge_sidepanel.update([], {"currentEpisodeId": "chapter-001", "currentEpisodeTitle": bad})
+        assert "currentEpisodeTitle" not in bridge_sidepanel.snapshot(), bad
+    # 换章后的推送不带章名(旧宿主):新代号照常,不沿用上一章的章名
+    bridge_sidepanel.update([], {"currentEpisodeId": "chapter-001", "currentEpisodeTitle": "第一章 雨夜"})
+    bridge_sidepanel.update([], {"currentEpisodeId": "chapter-002"})
+    snap = bridge_sidepanel.snapshot()
+    assert snap["currentEpisodeId"] == "chapter-002" and "currentEpisodeTitle" not in snap
+    # reset 同步清
+    bridge_sidepanel.update([], {"currentEpisodeId": "chapter-001", "currentEpisodeTitle": "第一章 雨夜"})
+    bridge_sidepanel.reset_for_tests()
+    assert "currentEpisodeTitle" not in bridge_sidepanel.snapshot()

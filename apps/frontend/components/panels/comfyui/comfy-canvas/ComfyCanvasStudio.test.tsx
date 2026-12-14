@@ -3,8 +3,10 @@
 
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
+import vm from "node:vm";
 import { ComfyCanvasStudio, buildCanvasFitScript, buildOverviewOpenScript, openRemotionStudioIntoCanvas } from "./ComfyCanvasStudio";
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
 import { resetBridgeActionErrorReportForTests, resetBridgeActionResultRingForTests, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
@@ -3021,5 +3023,139 @@ describe("第五期第二段 WP-3 章节音频宿主接线", () => {
     expect(bodies[0]).not.toHaveProperty("audio");
     expect((bodies[0]!.shots as unknown[])[0]).not.toHaveProperty("voiceBound");
     expect(bodies[1]).toMatchObject({ audio: audioState, shots: [{ id: "sb-a", voiceBound: true, queueAction: "retry" }] });
+  });
+});
+
+// 1214(1204 详设 X2):画布侧栏章节徽章显示章名——宿主 5 秒拍的快照推送多带当前章章名(可选第 7 参;取内存里的
+// 章记录,不碰存盘读口;拿不到=不带,调用面与改前相同)。⑯⑰=宿主这一层;⑱⑲=贯通例(真宿主 tick → 真门面请求体
+// → 真 sidecar(python 子进程)→ GET 快照 → 真侧栏徽章)。只加例;既有例一条不动。
+describe("画布侧栏章节徽章显示章名(1214)宿主接线与贯通", () => {
+  type PushArgs = Parameters<StoryboardsPushWithLastActions["pushBridgeStoryboards"]>;
+
+  /** 挂载画布、等首拍、截住 5 秒拍的推送入参 */
+  async function mountAndCapturePush() {
+    const push = vi.fn(async (..._args: unknown[]) => true);
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = {
+      ...stubClient({ installed: true, state: "ready" }),
+      pushBridgeStoryboards: push as unknown as ComfyEngineClient["pushBridgeStoryboards"],
+    };
+    const view = render(<ComfyCanvasStudio />);
+    await waitFor(() => expect(push).toHaveBeenCalled(), { timeout: 10000 });
+    return { args: push.mock.calls.at(-1) as unknown as PushArgs, view };
+  }
+
+  /** 真门面:把推送入参变成真请求体(假 fetch 只负责截住;请求体这一层的做法同上面 ⑮) */
+  async function requestBodyOf(args: PushArgs): Promise<Record<string, unknown>> {
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_input: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      return new Response(JSON.stringify({ updatedAt: 1 }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }));
+    setComfySidecarLivenessProbeForTests(async () => true);
+    try {
+      await (createHttpComfyEngineClient() as unknown as StoryboardsPushWithLastActions)
+        .pushBridgeStoryboards(...args);
+    } finally {
+      setComfySidecarLivenessProbeForTests(null);
+      vi.unstubAllGlobals();
+    }
+    return bodies[0]!;
+  }
+
+  /** 真 sidecar:推送体喂给 python 子进程里的 bridge_sidepanel.update(调用同 image_gen/server.py 的路由层),
+   *  回 GET /comfy/bridge/storyboards 给的那份快照。 */
+  function snapshotFromRealSidecar(pushBody: Record<string, unknown>): Record<string, unknown> {
+    const script = [
+      "import json, sys",
+      "from comfyui import bridge_sidepanel",
+      "body = json.load(sys.stdin)",
+      "bridge_sidepanel.reset_for_tests()",
+      "bridge_sidepanel.update(body.get('shots') or [], body)",
+      "json.dump(bridge_sidepanel.snapshot(), sys.stdout, ensure_ascii=False)",
+    ].join("\n");
+    const run = spawnSync("python3", ["-B", "-c", script], {
+      cwd: process.cwd(), encoding: "utf8", input: JSON.stringify(pushBody),
+      env: { ...process.env, PYTHONPATH: "backend" },
+    });
+    if (run.error || run.status !== 0) throw new Error(`sidecar 子进程失败:${run.error?.message ?? run.stderr}`);
+    return JSON.parse(run.stdout) as Record<string, unknown>;
+  }
+
+  /** 真侧栏:my_nodes/web/sidebar.js 的 renderShotsPane 吃一份快照 → 页签根元素
+   *  (剥 ES 模块语法后 vm 直跑,theme 依赖全桩;装载法同 lib/comfyui/comfy/comfy-action-origin.test.ts) */
+  function renderSidebarWith(snapshot: Record<string, unknown>): HTMLElement {
+    const make = () => document.createElement("div");
+    const context = vm.createContext({
+      window: {}, document,
+      app: { registerExtension: vi.fn() }, BRIDGE_URL: "http://bridge",
+      THEME: { accent: "#6ea8fe", accentDim: "rgba(0,0,0,.2)", text2: "#9aa4b2", line: "#333a45", ok: "#4ade80", pending: "#fbbf24", idle: "#7d8ba1" },
+      ICONS: new Proxy({}, { get: () => "M0 0" }),
+      fetchShots: async () => snapshot, fetchJson: async () => snapshot, // 两回取数读同一端点
+      snapshotOrigin: () => "", myScope: () => "studio", syncMySettingsFlags: () => {},
+      sectionLabel: make, paneStatus: make, progressBar: make, collapseGroup: make,
+      statusBadge: () => document.createElement("span"), icon: () => document.createElement("span"),
+      actionButton: () => document.createElement("button"),
+      bindSelectedProject: async () => ({ ok: true, message: "" }),
+      applyShotToSelection: () => ({ ok: true, message: "" }),
+    });
+    const source = readFileSync(resolve(process.cwd(), "backend/comfyui/my_nodes/web/sidebar.js"), "utf8")
+      .replace(/^import\s+[\s\S]*?from\s+"[^"]+";\s*$/gm, "")
+      .replace(/export\s*\{[^}]+\};/g, "");
+    vm.runInContext(`${source}\nglobalThis.renderPane = renderShotsPane;`, context);
+    const pane = document.createElement("div");
+    (context as unknown as { renderPane: (element: HTMLElement) => void }).renderPane(pane);
+    return pane;
+  }
+
+  /** 章节徽章文字=页签首子(胶囊)的第二个子(圆点之后) */
+  const badgeTextOf = (pane: HTMLElement) => pane.firstElementChild?.children[1]?.textContent;
+
+  it("⑯ 一次 tick 后推送入参带章名:第 7 参=章记录的 title(去空白),第 2 参=代号;没挂音频取数回调时第 6 参是 null", async () => {
+    storeState.storyboards = [{ id: "sb-a", index: 1, episodeId: "chapter-001" }];
+    storeState.novelChapters = [{ id: "chapter-001", title: "  第一章 雨夜  " }, { id: "chapter-002", title: "第二章 追凶" }];
+    storeState.activeChapterId = "chapter-001"; // D6 后章身份真源=activeChapterId(夹具同步建模)
+    const { args } = await mountAndCapturePush();
+    expect(args[1]).toBe("chapter-001");
+    expect(args[0]).toEqual([expect.objectContaining({ id: "sb-a", episodeId: "chapter-001" })]);
+    expect(args[6]).toBe("第一章 雨夜");
+    expect(args[5] ?? null).toBeNull();
+  });
+
+  it("⑰ 章记录不在内存、或 title 是空白:推送不带第 7 参(调用面与改前相同,5 参)", async () => {
+    storeState.activeChapterId = "chapter-001"; // D6 后章身份真源=activeChapterId(夹具同步建模)
+    storeState.novelChapters = [];
+    const absent = await mountAndCapturePush();
+    expect(absent.args[1]).toBe("chapter-001");
+    expect(absent.args.length).toBe(5);
+    absent.view.unmount();
+    storeState.novelChapters = [{ id: "chapter-001", title: "   " }];
+    const blank = await mountAndCapturePush();
+    expect(blank.args.length).toBe(5);
+  });
+
+  it("⑱ 贯通:真宿主 tick → 真门面请求体 → 真 sidecar → GET 快照 → 真侧栏徽章显示章名", async () => {
+    storeState.storyboards = [{ id: "sb-a", index: 1, episodeId: "chapter-001" }];
+    storeState.novelChapters = [{ id: "chapter-001", title: "  第一章 雨夜  " }];
+    storeState.activeChapterId = "chapter-001"; // D6 后章身份真源=activeChapterId(夹具同步建模)
+    const { args } = await mountAndCapturePush();
+    const pushBody = await requestBodyOf(args);
+    const snapshot = snapshotFromRealSidecar(pushBody);
+    expect(snapshot.currentEpisodeTitle).toBe("第一章 雨夜"); // 请求体经 sidecar 清洗后仍在快照里
+    const pane = renderSidebarWith(snapshot);
+    await vi.waitFor(() => expect(badgeTextOf(pane)).toBe("第一章 雨夜"));
+    expect(pane.firstElementChild?.getAttribute("title")).toBe("第一章 雨夜 · chapter-001");
+  });
+
+  it("⑲ 贯通·回落:章记录不在内存 → 请求体与快照一路不带章名 → 徽章照旧显示代号、不留空白", async () => {
+    storeState.storyboards = [{ id: "sb-a", index: 1, episodeId: "chapter-001" }];
+    storeState.novelChapters = [];
+    storeState.activeChapterId = "chapter-001"; // D6 后章身份真源=activeChapterId(夹具同步建模)
+    const { args } = await mountAndCapturePush();
+    const pushBody = await requestBodyOf(args);
+    expect(pushBody).not.toHaveProperty("currentEpisodeTitle");
+    const snapshot = snapshotFromRealSidecar(pushBody);
+    expect(snapshot).not.toHaveProperty("currentEpisodeTitle");
+    const pane = renderSidebarWith(snapshot);
+    await vi.waitFor(() => expect(badgeTextOf(pane)).toBe("chapter-001"));
   });
 });

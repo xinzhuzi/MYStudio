@@ -697,6 +697,8 @@ export type StoryboardsPushWithLastActions = {
     lastActions?: BridgeLastAction[],
     /** 1210 第五期第二段(WP-3):「章节音频」面板现态块;实现只在真值时才往请求体带键(同 lastActions 的写法)。 */
     audio?: BridgeAudioPanelState | null,
+    /** 1214(1204 详设 X2):当前章章名(画布侧栏章节徽章显示章名);实现只在非空时才往请求体带键,空=不带(侧栏回落代号)。 */
+    currentEpisodeTitle?: string,
   ): Promise<boolean>;
 };
 
@@ -975,6 +977,7 @@ export function createHttpComfyEngineClient(): ComfyEngineClient {
       originProjectId?: string,
       lastActions?: BridgeLastAction[],
       audio?: BridgeAudioPanelState | null,
+      currentEpisodeTitle?: string,
     ): Promise<boolean> {
       try {
         await comfySidecarRequest<{ updatedAt?: number }>(
@@ -984,6 +987,7 @@ export function createHttpComfyEngineClient(): ComfyEngineClient {
             body: {
               shots,
               ...(currentEpisodeId ? { currentEpisodeId } : {}),
+              ...(currentEpisodeTitle ? { currentEpisodeTitle } : {}),
               ...(queue && queue.length > 0 ? { queue } : {}),
               ...(originProjectId ? { originProjectId } : {}),
               ...(lastActions && lastActions.length > 0 ? { lastActions } : {}),

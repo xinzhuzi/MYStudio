@@ -21,7 +21,7 @@ from .bridge_actions import ABC_TEXT_MAX_CHARS
 from .bridge_actions import ALLOWED_KINDS as ACTION_KINDS
 
 _LOCK = threading.Lock()
-_STATE: dict = {"updatedAt": 0, "shots": [], "currentEpisodeId": "", "queue": [], "lastActions": [], "audio": None}
+_STATE: dict = {"updatedAt": 0, "shots": [], "currentEpisodeId": "", "currentEpisodeTitle": "", "queue": [], "lastActions": [], "audio": None}
 
 STALE_S = 900.0  # 渲染层停推 15 分钟后侧栏仍可显示旧快照(标注时间)
 QUEUE_STATUS = ("pending", "blocked", "ready", "running", "succeeded", "failed", "canceled")
@@ -255,6 +255,18 @@ def _clean_audio(raw) -> dict | None:
     return clean
 
 
+# 1214(1204 详设 X2):当前章章名——画布侧栏章节徽章显示章名。宿主从内存里的章记录取 title 随推;本层只认字符串、
+# 去首尾空白、截 EPISODE_TITLE_CAP 字(同 currentEpisodeId 的上限);有值才带键(同 originProjectId/lastActions/audio
+# 的约定,旧宿主零改);不带键或清洗后为空的推送把上一拍的清掉——章名跟着同一拍的代号走,不给下一章挂上一章的名字。
+EPISODE_TITLE_CAP = 64
+
+
+def _clean_episode_title(value) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value.strip()[:EPISODE_TITLE_CAP]
+
+
 def update(shots: list, payload: dict | None = None) -> dict:
     if not isinstance(shots, list):
         raise ValueError("shots 必须是数组")
@@ -294,6 +306,7 @@ def update(shots: list, payload: dict | None = None) -> dict:
         _STATE["shots"] = clean
         _STATE["updatedAt"] = now
         _STATE["currentEpisodeId"] = str((payload or {}).get("currentEpisodeId") or "")[:64]
+        _STATE["currentEpisodeTitle"] = _clean_episode_title((payload or {}).get("currentEpisodeTitle"))
         _STATE["queue"] = queue
         _STATE["originProjectId"] = origin
         _STATE["lastActions"] = last_actions
@@ -303,6 +316,7 @@ def update(shots: list, payload: dict | None = None) -> dict:
             "staleAfterMs": int(STALE_S * 1000),
             "shots": list(clean),
             "currentEpisodeId": _STATE["currentEpisodeId"],
+            **({"currentEpisodeTitle": _STATE["currentEpisodeTitle"]} if _STATE["currentEpisodeTitle"] else {}),
             "queue": list(queue),
             **({"originProjectId": origin} if origin else {}),
             **({"lastActions": list(last_actions)} if last_actions else {}),
@@ -316,6 +330,8 @@ def snapshot() -> dict:
             "staleAfterMs": int(STALE_S * 1000),
             "shots": list(_STATE["shots"]),
             "currentEpisodeId": _STATE.get("currentEpisodeId", ""),
+            # 1214:章名有值才带(缺省不带,同 lastActions 的约定;旧宿主零改)
+            **({"currentEpisodeTitle": _STATE["currentEpisodeTitle"]} if _STATE.get("currentEpisodeTitle") else {}),
             "queue": list(_STATE.get("queue", [])),
             **({"originProjectId": _STATE["originProjectId"]} if _STATE.get("originProjectId") else {}),
             **({"lastActions": list(_STATE.get("lastActions", []))} if _STATE.get("lastActions") else {}),
@@ -329,6 +345,7 @@ def reset_for_tests() -> None:
         _STATE["shots"] = []
         _STATE["updatedAt"] = 0
         _STATE["currentEpisodeId"] = ""
+        _STATE["currentEpisodeTitle"] = ""
         _STATE["queue"] = []
         _STATE["originProjectId"] = ""
         _STATE["lastActions"] = []

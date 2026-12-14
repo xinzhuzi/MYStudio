@@ -170,6 +170,27 @@ describe("bridge origin snapshot", () => {
     await createHttpComfyEngineClient().pushBridgeStoryboards([], undefined, [], "project-a");
     expect(router.calls[0]?.body).not.toHaveProperty("lastActions");
   });
+
+  // ── 1214(1204 详设 X2):画布侧栏章节徽章显示章名——快照多带当前章章名(可选尾参,同 audio;没给=不带键) ──
+
+  it("carries the current chapter title in the storyboards push body when supplied", async () => {
+    router.on("POST", "/comfy/bridge/storyboards", { updatedAt: 1 });
+    await (createHttpComfyEngineClient() as unknown as StoryboardsPushWithLastActions)
+      .pushBridgeStoryboards([], "chapter-001", [], "project-a", [], null, "第一章 雨夜");
+    expect(router.calls[0]?.body).toMatchObject({ currentEpisodeId: "chapter-001", currentEpisodeTitle: "第一章 雨夜" });
+  });
+
+  it("omits currentEpisodeTitle from the storyboards push body when the 7th argument is absent or empty", async () => {
+    router.on("POST", "/comfy/bridge/storyboards", { updatedAt: 1 });
+    const client = createHttpComfyEngineClient() as unknown as StoryboardsPushWithLastActions;
+    await client.pushBridgeStoryboards([], "chapter-001", [], "project-a", [], null); // 第 7 参缺席(旧调用面)
+    await client.pushBridgeStoryboards([], "chapter-001", [], "project-a", [], null, ""); // 第 7 参是空串(章记录不在内存)
+    expect(router.calls).toHaveLength(2);
+    for (const call of router.calls) {
+      expect(call.body).not.toHaveProperty("currentEpisodeTitle");
+      expect(call.body).toMatchObject({ shots: [], currentEpisodeId: "chapter-001" });
+    }
+  });
 });
 
 describe("exact bridge acknowledgement", () => {
