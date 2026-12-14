@@ -86,6 +86,29 @@ export default [
       // 再包含后内容过全规则(--no-ignore 实测零告警)。
       '!frontend/lib/comfyui/h3/h3-prompt-extender-preflight.test.ts',
       '!frontend/lib/comfyui/h3/h3-multiseg-prompt-extender.test.ts',
+      // 12-14 分镜界面收尾·单镜详情音频区包(循例追加):门禁改动清单含 stage-ui 的 detail.js 与
+      // detail.test.mjs,js/mjs 全局忽略撞同款「显式传入被忽略文件 → File ignored warning →
+      // --max-warnings 0 红」;再包含后零规则段适用(全规则段恒 tsFiles 收窄),实 lint 零告警
+      // (--no-ignore 实测两件零告警)。
+      '!backend/comfyui/my_nodes/web/stage-ui/detail.js',
+      '!backend/comfyui/my_nodes/web/stage-ui/detail.test.mjs',
+      // 12-14 分镜界面收尾·预看成片首开提速包(循例追加):门禁改动清单含 ComfyCanvasStudio.test.tsx,
+      // `**/*.test.tsx` 全局忽略 × 门禁配方「改动文件 + --max-warnings 0」撞同款「显式传入被忽略文件
+      // → File ignored warning → 红」;再包含后内容过全规则(--no-ignore 实测零告警)。
+      '!frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasStudio.test.tsx',
+      // 12-14 分镜界面收尾·节点状态口径统一包(循例追加):门禁改动清单含 workflow-node-model.test.ts 与
+      // stage-payload-map.test.ts,`**/*.test.ts` 全局忽略 × 门禁配方「改动文件 + --max-warnings 0」
+      // 撞同款「显式传入被忽略文件 → File ignored warning → 红」;再包含后内容过全规则
+      // (--no-ignore 实测两件零告警)。
+      '!frontend/components/panels/studio/workflow-node-model.test.ts',
+      '!frontend/components/panels/comfyui/comfy-canvas/stage-payload-map.test.ts',
+      // 12-14 分镜界面收尾·画布侧栏章节徽章显示章名包(循例追加):门禁改动清单含 my_nodes/web 的 sidebar.js 与
+      // sidebar-chapter-badge.test.mjs(js/mjs 全局忽略)及 comfy-sidecar-bridge.test.ts(`**/*.test.ts` 全局忽略),
+      // 同款「显式传入被忽略文件 → File ignored warning → --max-warnings 0 红」;再包含后 js/mjs 零规则段适用
+      // (全规则段恒 tsFiles 收窄),test 文件内容过全规则(--no-ignore 实测三件零告警)。
+      '!backend/comfyui/my_nodes/web/sidebar.js',
+      '!backend/comfyui/my_nodes/web/sidebar-chapter-badge.test.mjs',
+      '!frontend/lib/comfyui/comfy/comfy-sidecar-bridge.test.ts',
     ],
   },
   // 外来预设统一收窄到 ts/tsx(预设自身无 files 键 = 全文件适用,会波及 js/mjs/cjs)
