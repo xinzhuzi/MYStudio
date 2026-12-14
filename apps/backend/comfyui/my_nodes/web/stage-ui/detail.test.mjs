@@ -308,7 +308,7 @@ test("workbenchHTML: 轨道+finalExport 徽章+逐镜队列(载荷直渲)", () =
   assert.match(html, /轨道一/);
   assert.match(html, /remotion → h3/);
   assert.match(html, /分镜 1/);
-  assert.match(workbenchHTML({}), /暂无轨道\/队列数据/);
+  assert.equal(workbenchHTML({}), '<div class="dt-empty">本章暂无轨道或分镜任务</div>');
 });
 
 // ── D3 属性钉:三型渲染 HTML 含点击属性 ──────────────────────────────
@@ -1098,6 +1098,7 @@ test("T1 样式契约:横向滚动容器+首列 sticky 冻结+表头吸顶;表�
   assert.match(rule(".dt-table th:first-child,.dt-table td:first-child{"), /white-space:nowrap/);
   assert.match(rule(".dt-table th{"), /position:sticky;top:0/);
   assert.match(rule(".dt-split-left{"), /overflow:auto/);
+  assert.match(rule(".dt-split-right{"), /display:flex;flex-direction:column/);
   assert.match(rule(".dt-table{"), /width:max-content/);
   // 表格态用壳的零内边距层:内滚动归本件两栏,两栏撑满铺满浮层
   assert.match(DETAIL_SRC, /flush: true/);
@@ -1178,6 +1179,9 @@ test("T2 单镜详情=左图右信息:图列+信息列两栏;图 contain 占满�
   assert.match(noImage, /class="dt-shot"/);
   assert.doesNotMatch(noImage, /dt-shot-media/);
   const rule = (anchor) => DETAIL_SRC.slice(DETAIL_SRC.indexOf(anchor)).split("}")[0];
+  // 单栏也要限制信息列高度，否则长正文把吸底操作推出浮层。
+  assert.match(rule(".dt-shot{"), /display:grid/);
+  assert.match(rule(".dt-shot{"), /grid-template-rows:minmax\(0,1fr\)/);
   assert.match(rule(".dt-shot--media{"), /grid-template-columns:minmax\(0,1\.1fr\) minmax\(0,1fr\)/);
   assert.match(rule(".dt-shot-media{"), /min-height:0/);
   // 图盒撑满图列(宽高 100%)+contain:放大到列允许的最大尺寸且保持原画幅
@@ -1187,6 +1191,14 @@ test("T2 单镜详情=左图右信息:图列+信息列两栏;图 contain 占满�
   assert.doesNotMatch(DETAIL_SRC, /max-height:320px/);
   // 信息列自己滚(图列不随长文被推走)
   assert.match(rule(".dt-shot-info{"), /overflow:auto/);
+});
+
+test("分镜表窄栏: 音效描述独占一行，不被种子和秒数挤掉", () => {
+  const styles = DETAIL_SRC.slice(DETAIL_SRC.indexOf(".dt-sfx{"), DETAIL_SRC.indexOf(".dt-sfx-input{"));
+  assert.match(styles, /\.dt-sfx\{[^}]*container-type:inline-size/);
+  const narrow = styles.split("@container (max-width:320px)")[1] ?? "";
+  assert.match(narrow, /\.dt-sfx-fields\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(narrow, /\.dt-sfx-field:first-child\{[^}]*grid-column:1\/-1/);
 });
 
 test("T2 人审条:有图镜出条(状态+勾选+原因+两钮,初始禁用);通过须勾选、驳回须原因;无图镜不出条", () => {

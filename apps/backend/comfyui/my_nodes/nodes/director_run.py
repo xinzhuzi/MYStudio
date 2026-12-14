@@ -468,7 +468,7 @@ def bind_engine_hooks():
 
     def save_image(images, prefix):
         ui = comfy_nodes.NODE_CLASS_MAPPINGS["SaveImage"]().save_images(
-            images, filename_prefix=prefix)[0]["ui"]["images"][0]
+            images, filename_prefix=prefix)["ui"]["images"][0]
         return ui
 
     def load_video(name):
@@ -512,7 +512,7 @@ def bind_engine_hooks():
 
     def send_event(etype, payload):
         try:
-            PromptServer.Instance.send_sync(etype, payload)
+            PromptServer.instance.send_sync(etype, payload)
         except Exception as err:  # 事件哑发留痕(面板不在线/程序化直投)
             print(f"[daoyan] 事件 {etype} 发送失败(面板不在线?):{err}",
                   flush=True)

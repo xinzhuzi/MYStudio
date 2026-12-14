@@ -20,12 +20,13 @@ import { withFileStorageMutationLocks } from "./storage-mutation-locks";
 import {
   admitStudioWorkflowReadProject,
   captureStudioWorkflowReadLayout,
-  captureStudioWorkflowWindow,
+  captureStudioWorkflowWindowCooperative,
   type StudioWorkflowWindowCapture,
 } from "./studio-workflow-read-window";
 import type { createStudioWorkflowProjectGate, StudioWorkflowSessionOwner } from "./studio-workflow-project-gate";
+import { createStudioWorkflowCooperative, type StudioWorkflowCooperative } from "./studio-workflow-cooperative";
 
-import { matchesStudioWorkflowSaveImage, prepareStudioWorkflowSaveBundle, publishStudioWorkflowSaveBundle, studioWorkflowSavePlan, type StudioWorkflowSavePlan, type StudioWorkflowSaveTransaction } from "./studio-workflow-save-journal";
+import { matchesStudioWorkflowSaveImage, matchesStudioWorkflowSaveImageCooperative, prepareStudioWorkflowSaveBundleCooperative, publishStudioWorkflowSaveBundleCooperative, studioWorkflowSavePlan, type StudioWorkflowSavePlan, type StudioWorkflowSaveTransaction } from "./studio-workflow-save-journal";
 import { sameStudioWorkflowSnapshotDigest } from "./studio-workflow-store-snapshot";
 
 type Capture = StudioWorkflowWindowCapture;
@@ -88,8 +89,11 @@ function validateQuery(value: unknown, save: boolean): asserts value is StudioWo
   }
 }
 
+/** Internal marker so the receipt can tell a lost window owner from a project gate rejection. */
+class OwnerChangedError extends Error {}
+
 function assertOwner(owner: StudioWorkflowSessionOwner): void {
-  if (!owner || !owner.isCurrent()) throw new Error("Main-window owner changed");
+  if (!owner || !owner.isCurrent()) throw new OwnerChangedError("Main-window owner changed");
 }
 
 function sameOwner(left: StudioWorkflowSessionOwner, right: StudioWorkflowSessionOwner): boolean {
@@ -101,11 +105,38 @@ function imageKey(capture: Capture): string {
     capture.registeredIdentities, capture.canonicalFile]);
 }
 
+function contentKey(capture: Capture): string {
+  return JSON.stringify([capture.project, capture.response.fingerprint, capture.registeredIdentities, capture.canonicalFile]);
+}
+
+function sameBytes(left: Capture, right: Capture): boolean {
+  return Boolean(left.snapshot && right.snapshot) &&
+    left.snapshot!.manifest.raw === right.snapshot!.manifest.raw &&
+    left.snapshot!.shards.length === right.snapshot!.shards.length &&
+    left.snapshot!.shards.every((file, index) => sameStudioWorkflowSnapshotDigest(file, right.snapshot!.shards[index]));
+}
+
 function sameImage(left: Capture, right: Capture): boolean {
-  if (imageKey(left) !== imageKey(right) || !left.snapshot || !right.snapshot) return false;
-  return left.snapshot.manifest.raw === right.snapshot.manifest.raw &&
-    left.snapshot.shards.length === right.snapshot.shards.length &&
-    left.snapshot.shards.every((file, index) => sameStudioWorkflowSnapshotDigest(file, right.snapshot!.shards[index]));
+  if (imageKey(left) !== imageKey(right)) return false;
+  return sameBytes(left, right);
+}
+
+/** 同一份内容(逐片字节与身份全同),布局签名不计。改名迁移后用它证明"盘面没变/已发布"。 */
+function sameContentImage(left: Capture, right: Capture): boolean {
+  return contentKey(left) === contentKey(right) && left.response.kind === right.response.kind && sameBytes(left, right);
+}
+
+/** 只有布局签名变了:内容逐片可证相同。分型用它(方向不限)。 */
+function layoutOnlyChange(baseline: Capture, observed: Capture): boolean {
+  return sameContentImage(baseline, observed) && observed.layout.signature !== baseline.layout.signature;
+}
+
+/** C 采纳判据(design §4.2):只认应用自己的"平铺 → store/"改名迁移,绝不把保存搬回旧布局。 */
+function adoptableLayoutMigration(baseline: Capture, observed: Capture): boolean {
+  if (!layoutOnlyChange(baseline, observed) || !baseline.snapshot || !observed.snapshot) return false;
+  const root = baseline.project.root;
+  return baseline.snapshot.shardDirectory === path.join(root, "studio-workflow") &&
+    observed.snapshot.shardDirectory === path.join(root, "store", "studio-workflow");
 }
 
 /**
@@ -113,10 +144,10 @@ function sameImage(left: Capture, right: Capture): boolean {
  * 物理身份、正文文件的证据。采样器自己已经核过的不再重复:登记片不互为别名、登记次序就是清单次序、清单采样期间没被换过。
  * 计划里哪一项没有身份可比(发布正常返回之后不会这样),就不比,交回调用方照旧整读。
  */
-function matchesPlan(plan: StudioWorkflowSavePlan, observed: Capture): boolean {
+function matchesPlan(plan: StudioWorkflowSavePlan, observed: Capture, allowLayoutChange = false): boolean {
   const snapshot = observed.snapshot;
   if (!snapshot || observed.project.root !== plan.projectRoot || observed.project.identity !== plan.projectIdentity ||
-      observed.layout.signature !== plan.layoutSignature || plan.manifest.identity === null) return false;
+      (!allowLayoutChange && observed.layout.signature !== plan.layoutSignature) || plan.manifest.identity === null) return false;
   if (snapshot.manifest.raw !== plan.manifest.raw || observed.registeredIdentities[0] !== plan.manifest.identity) return false;
   if (snapshot.shards.length !== plan.shards.length) return false;
   if (!plan.shards.every((shard, index) => shard.identity !== null && sameStudioWorkflowSnapshotDigest(snapshot.shards[index], shard) &&
@@ -191,7 +222,7 @@ function planWindow(value: string, baseline: Capture) {
 }
 
 /** Session-only SHARDED saves. No exported raw writer and no maintenance side effects. */
-export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLocations: () => Record<string, string> }) {
+export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLocations: () => Record<string, string>; yieldSliceMs?: number }) {
   const sources = new Map<string, Source>();
   const submissions = new Map<string, Submission>();
   // Weak interning shares raw snapshots for equal concurrent read windows. The
@@ -217,55 +248,96 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
     }
     return source;
   };
-  const result = (submission: Submission, status: Receipt["status"], reason: string | null, fingerprint: string | null = null): Receipt => {
-    const receipt: Receipt = { ...submission.receiptId, status, reason, fingerprint, durable: false };
+  const result = (submission: Submission, status: Receipt["status"], reason: string | null, cause: Receipt["cause"], fingerprint: string | null = null): Receipt => {
+    const receipt: Receipt = { ...submission.receiptId, status, cause, reason, fingerprint, durable: false };
     submission.receipt = Object.freeze(receipt);
     return receipt;
   };
-  const capture = (source: Source) => captureStudioWorkflowWindow(source.request, context.allLocations);
+  const capture = (source: Source, coop: StudioWorkflowCooperative) =>
+    captureStudioWorkflowWindowCooperative(source.request, context.allLocations, coop);
 
   const apply = async (submission: Submission): Promise<Receipt> => {
     const source = submission.source;
+    const coop = createStudioWorkflowCooperative(context.yieldSliceMs);
     if (submission.predecessor) await submission.predecessor.done;
-    const baseline = submission.predecessor?.image ?? source.baseline;
-    if (source.closed || !baseline || (submission.predecessor && submission.predecessor.receipt.status !== "published")) {
+    const candidate = submission.predecessor?.image ?? source.baseline;
+    if (source.closed || !candidate || (submission.predecessor && submission.predecessor.receipt.status !== "published")) {
       source.closed = true;
       submission.value = null;
       source.baseline = null;
       source.catalog = null;
       if (submission.predecessor) submission.predecessor.image = null;
-      return result(submission, "conflict", "The captured predecessor did not publish; a fresh read is required");
+      return result(submission, "conflict", "The captured predecessor did not publish; a fresh read is required", "predecessor-not-published");
     }
+    // 协作步骤会 await；这里落成非空常量，闭包里不再依赖收窄。
+    const admittedBaseline: Capture = candidate;
     try {
       assertOwner(source.owner);
-      return await context.gate.withProject(source.request.projectId, async (project) => {
+      return await context.gate.withProject(source.request.projectId, async (_project) => {
         assertOwner(source.owner);
-        if (project.root !== baseline.project.root || project.identity !== baseline.project.identity || !sameImage(baseline, capture(source))) {
-          source.closed = true;
-          return result(submission, "conflict", "Captured workflow source changed; a fresh read is required");
+        await coop.boundary();
+        // 项目根/身份、内容、注册次序都交给下面的采样与判据一起判,避免两处口径分叉。
+        let drift: Receipt["cause"] = null;
+        let driftReason = "Captured workflow source changed; a fresh read is required";
+        let currentImage: Capture = admittedBaseline;
+        if (drift === null) {
+          try {
+            const observed = await capture(source, coop);
+            if (!sameImage(currentImage, observed)) {
+              if (layoutOnlyChange(currentImage, observed)) {
+                // 只采纳一次"平铺 → store/"改名迁移;生成保存是章级一次性凭证,不采纳;反向搬家也不采纳。
+                if (submission.generation === null && adoptableLayoutMigration(currentImage, observed)) {
+                  currentImage = observed;
+                  source.baseline = observed;
+                } else {
+                  drift = "layout-migrated";
+                }
+              } else {
+                drift = "source-changed";
+              }
+            }
+          } catch (error) {
+            // The sample itself failed: never guess a layout-only migration, but keep the
+            // original error text for receipts and evidence.
+            drift = "source-changed";
+            driftReason = `${driftReason}; capture failed: ${String(error)}`;
+          }
         }
+        await coop.boundary();
+        if (drift !== null) {
+          source.closed = true;
+          return result(submission, "conflict", driftReason, drift);
+        }
+        // 采纳改名迁移时上面会把基线换成 observed；后续协作步骤还要 await，落成非空常量再往下用。
+        const image: Capture = currentImage;
         if (submission.generation) {
           try { assertGenerationCatalogCurrent(source.catalog!); }
-          catch (error) { source.closed = true; return result(submission, "conflict", String(error)); }
+          catch (error) { source.closed = true; return result(submission, "conflict", String(error), "generation-changed"); }
         }
         let expected: StudioWorkflowSaveTransaction | null = null;
-        const classify = (error: unknown, published: boolean = false): Receipt => {
+        const classify = async (error: unknown, published: boolean = false): Promise<Receipt> => {
           try {
-            const observed = capture(source);
+            const observed = await capture(source, coop);
+            // 协作让出期间,进程内别的读者可能触发应用自己的布局迁移(ensureProjectStoreLayout 不拿项目锁)。
+            // 只要内容与发布计划逐片同一、身份因改名未变,布局搬过也算已发布;盘面与基线同一内容则算未写成。
+            const layoutMoved = observed.snapshot !== null && image.snapshot !== null &&
+              observed.layout.signature !== image.layout.signature;
             // 发布正常返回:出回执这次采样与发布计划逐项对上就是已发布,后镜像不再整读一遍(1214 C)。
             // 对不上,或者发布抛错走了失败路径:照旧整读(不走属性签名)。
-            const plan = expected && published ? studioWorkflowSavePlan(expected) : null;
-            if (expected && ((plan && matchesPlan(plan, observed)) || matchesStudioWorkflowSaveImage(expected, "after", true))) {
+            // 发布正常返回、或确实检测到布局迁移时,才用发布计划直接证明后像;其余失败路径照旧整读。
+            const plan = expected && (published || layoutMoved) ? studioWorkflowSavePlan(expected) : null;
+            if (expected && ((plan && (matchesPlan(plan, observed) || layoutMoved && matchesPlan(plan, observed, true))) ||
+                await matchesStudioWorkflowSaveImageCooperative(expected, "after", true, coop))) {
               submission.image = intern(observed);
               if (submission.generation) source.closed = true;
-              return result(submission, "published", null, observed.response.fingerprint);
+              return result(submission, "published", null, null, observed.response.fingerprint);
             }
-            if (sameImage(baseline, observed)) {
+            if (sameImage(image, observed) || layoutMoved && sameContentImage(image, observed)) {
               if (submission.generation) {
                 try { assertGenerationCatalogCurrent(source.catalog!); }
-                catch (catalogError) { source.closed = true; return result(submission, "conflict", String(catalogError)); }
+                catch (catalogError) { source.closed = true; return result(submission, "conflict", String(catalogError), "generation-changed"); }
               }
-              return result(submission, "not-published", String(error));
+              return result(submission, "not-published", String(error), "not-published");
             }
           } catch (comparisonError) {
             // A failed comparison cannot establish either registered image.
@@ -273,32 +345,38 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
           }
           source.closed = true;
           context.gate.block(source.request.projectId, "Unknown workflow publication image");
-          return result(submission, "unknown", String(error));
+          return result(submission, "unknown", String(error), "unknown-image");
         };
         try {
-          result(submission, "applying", null);
+          result(submission, "applying", null, null);
           const { plan, manifestRaw } = submission.generation
-            ? planStudioWorkflowGeneration(submission.value!, baseline, submission.generation.chapterId, source.catalog!)
-            : planWindow(submission.value!, baseline);
+            ? planStudioWorkflowGeneration(submission.value!, image, submission.generation.chapterId, source.catalog!)
+            : planWindow(submission.value!, image);
           const planned = new Map(plan.files.map((file) => [file.name, file.content]));
-          if (submission.generation) assertGenerationShardBytes(baseline.snapshot!.shardDirectory, plan.files);
-          expected = prepareStudioWorkflowSaveBundle(baseline, manifestRaw, planned, {
+          if (submission.generation) assertGenerationShardBytes(image.snapshot!.shardDirectory, plan.files);
+          expected = await prepareStudioWorkflowSaveBundleCooperative(image, manifestRaw, planned, {
             ...submission.receiptId, digest: submission.digest,
-          });
-          const targets = [...plan.manifest.shards, "manifest.json"].map((name) => path.join(baseline.snapshot!.shardDirectory, name));
+          }, coop);
+          await coop.boundary();
+          const targets = [...plan.manifest.shards, "manifest.json"].map((name) => path.join(image.snapshot!.shardDirectory, name));
           if (submission.generation) {
             targets.push(...source.catalog!.files.map((file) => file.path),
-              ...baseline.snapshot!.shards.map((file) => path.join(baseline.snapshot!.shardDirectory, file.name)));
-            if (baseline.response.canonical) targets.push(path.join(baseline.project.root, baseline.response.canonical.relativePath));
+              ...image.snapshot!.shards.map((file) => path.join(image.snapshot!.shardDirectory, file.name)));
+            if (image.response.canonical) targets.push(path.join(image.project.root, image.response.canonical.relativePath));
           }
-          return await withFileStorageMutationLocks(targets, () => {
+          return await withFileStorageMutationLocks(targets, async () => {
+            // 收窄在异步闭包里会丢（1214）:把非空基线里要用的几项先取出来。
+            const baselineRoot = image.project.root;
+            const baselineIdentity = image.project.identity;
+            const baselineLayout = image.layout.signature;
+            const baselineShardDirectory = image.snapshot!.shardDirectory;
             const assertAdmitted = () => {
               if (submission.generation) {
                 assertGenerationCatalogCurrent(source.catalog!);
-                assertGenerationShardBytes(baseline.snapshot!.shardDirectory, plan.files);
+                assertGenerationShardBytes(baselineShardDirectory, plan.files);
               }
               const current = context.gate.admit(source.request.projectId);
-              if (current.root !== baseline.project.root || current.identity !== baseline.project.identity) {
+              if (current.root !== baselineRoot || current.identity !== baselineIdentity) {
                 throw new Error("Workflow source changed before manifest publication");
               }
             };
@@ -317,18 +395,18 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
             const assertBeforeFlip = () => {
               assertAdmitted();
               const project = admitStudioWorkflowReadProject(source.request.projectId, context.allLocations);
-              if (project.root !== baseline.project.root || project.identity !== baseline.project.identity ||
-                  captureStudioWorkflowReadLayout(project.root).signature !== baseline.layout.signature) {
+              if (project.root !== baselineRoot || project.identity !== baselineIdentity ||
+                  captureStudioWorkflowReadLayout(project.root).signature !== baselineLayout) {
                 throw new Error("Workflow source changed before manifest publication");
               }
             };
-            publishStudioWorkflowSaveBundle(expected!, assertBefore, () => assertOwner(source.owner), assertBeforeFlip);
+            await publishStudioWorkflowSaveBundleCooperative(expected!, assertBefore, () => assertOwner(source.owner), assertBeforeFlip, coop);
             // Owner/navigation and terminal-log failures never roll back an
             // observed publication; pending records still fence future access.
-            return classify(new Error("Expected post-image was not verified"), true);
+            return await classify(new Error("Expected post-image was not verified"), true);
           });
         } catch (error) {
-          return classify(error);
+          return await classify(error);
         }
       }, () => assertOwner(source.owner));
     } catch (error) {
@@ -336,7 +414,7 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
       // A gate/owner rejection occurs before this service mutates the disk. It
       // cannot prove a complete original image, so it is a conflict, not a lie
       // that this request is definitely not published.
-      return result(submission, "conflict", String(error));
+      return result(submission, "conflict", String(error), error instanceof OwnerChangedError ? "session-changed" : "gate-rejected");
     } finally {
       submission.value = null;
       source.baseline = null;
@@ -356,13 +434,14 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
       // A pure read (it only registers the session protection a shards-bearing project always gets):
       // queued behind another access of a not-yet-created project, it must survive that project's
       // first write instead of failing admission.
-      return context.gate.withProject(fixed.projectId, () => {
+      return context.gate.withProject(fixed.projectId, async () => {
         assertOwner(owner);
-        const sampled = intern(captureStudioWorkflowWindow(fixed, context.allLocations));
+        const coop = createStudioWorkflowCooperative(context.yieldSliceMs);
+        const sampled = intern(await captureStudioWorkflowWindowCooperative(fixed, context.allLocations, coop));
         assertOwner(owner);
         if (sampled.response.kind !== "project-shards") return sampled.response;
         const catalog = generation ? captureGenerationCatalog(sampled.project.root, fixed.projectId) : null;
-        if (catalog && !sameImage(sampled, captureStudioWorkflowWindow(fixed, context.allLocations))) throw new Error("Workflow changed during generation catalog capture");
+        if (catalog && !sameImage(sampled, await captureStudioWorkflowWindowCooperative(fixed, context.allLocations, coop))) throw new Error("Workflow changed during generation catalog capture");
         context.gate.protect(fixed.projectId);
         // Retire idle capabilities rather than retaining unbounded project raw
         // snapshots. Pending submissions and their fixed predecessors survive.
@@ -399,7 +478,7 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
       if (source.tail !== null && !predecessor) throw new Error("Missing workflow request predecessor");
       const receiptId = Object.freeze({ projectId: fixed.projectId, readId: fixed.readId, requestId: fixed.requestId });
       const submission: Submission = { source, digest, generation: fixed.generation ?? null, predecessor, receiptId, value: fixed.value, image: null,
-        receipt: Object.freeze({ ...receiptId, status: "queued", fingerprint: null, reason: null, durable: false }),
+        receipt: Object.freeze({ ...receiptId, status: "queued", cause: null, fingerprint: null, reason: null, durable: false }),
         done: Promise.resolve(null as unknown as Receipt) };
       submissions.set(fixed.requestId, submission);
       source.tail = fixed.requestId;

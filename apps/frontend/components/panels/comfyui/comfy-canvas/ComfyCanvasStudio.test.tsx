@@ -11,7 +11,7 @@ import { ComfyCanvasStudio, buildCanvasFitScript, buildOverviewOpenScript, openR
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
 import { resetBridgeActionErrorReportForTests, resetBridgeActionResultRingForTests, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
 import { createMockComfyEngineClient } from "@/components/panels/settings/comfy-engine/mock-comfy-engine-client";
-import { resetComfyEngineAutoStartStateForTests, useComfyEngineSettings } from "@/components/panels/settings/comfy-engine/useComfyEngineSettings";
+import { prewarmComfyEngine, resetComfyEngineAutoStartStateForTests, useComfyEngineSettings } from "@/components/panels/settings/comfy-engine/useComfyEngineSettings";
 import type { ComfyEngineClient, ComfyEngineStatus } from "@/components/panels/settings/comfy-engine/comfy-engine-contract";
 import {
   createHttpComfyEngineClient,
@@ -25,6 +25,8 @@ import {
   resetRemoteEngineVersionForTests,
 } from "@/lib/studio/engine-line/resolve-engine-base-url";
 import { H3_PROMPT_EXTEND_DEFAULT } from "@/lib/comfyui/h3/h3-prompt-extender";
+import * as overviewSync from "@/lib/comfyui/storyboard/storyboard-overview-sync";
+import * as readers from "./storyboard-reader";
 
 // 全量 vitest 并行负载下,本文件「多段 waitFor/findBy 轮询串联」的用例可超 vitest 默认
 // 5000ms 用例预算(vitest 4 resolve.testTimeout ??= 5e3;vi.setConfig 写入 worker state
@@ -215,6 +217,146 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     render(<ComfyCanvasStudio />);
     const installButton = await screen.findByRole("button", { name: "安装引擎" }, { timeout: 10000 });
     expect(installButton).toBeTruthy();
+  });
+
+  it("双画布启动时共用 800ms 状态轮询,不被先挂的 5000ms 锁住,就绪后恢复慢拍", async () => {
+    // 保鲜链另有 5 秒一次的引擎探测,不计入状态轮询。
+    vi.spyOn(overviewSync, "syncStoryboardOverviewToLibrary").mockResolvedValue(false);
+    vi.useFakeTimers();
+    const intervals = vi.fn(window.setInterval);
+    vi.stubGlobal("setInterval", intervals);
+    let finish = () => {};
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    try {
+      const base = stubClient({ installed: true, state: "ready", serviceRunning: false, port: 17123 });
+      const getEngineStatus = vi.fn(base.getEngineStatus);
+      const startEngine = vi.fn(async () => { await pending; return { accepted: true }; });
+      const client = { ...base, getEngineStatus, startEngine };
+      (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = client;
+      const slow = renderHook(() => useComfyEngineSettings({ client, statusPollIntervalMs: 5000 }));
+      await drainFakeTimers();
+      remoteEngineMock.mockResolvedValue({ source: "managed", url: null, effective: "http://127.0.0.1:17123" });
+      const warming = prewarmComfyEngine();
+      await drainFakeTimers();
+      expect(startEngine).toHaveBeenCalledTimes(1);
+      const first = render(<ComfyCanvasStudio autoOpenOverview myScope="workflow" />);
+      await drainFakeTimers();
+      const second = render(<ComfyCanvasStudio myScope="workflow" />);
+      await drainFakeTimers();
+      expect(startEngine).toHaveBeenCalledTimes(1);
+      getEngineStatus.mockClear();
+      await advanceFakeTimers(799);
+      expect(getEngineStatus).not.toHaveBeenCalled();
+      await advanceFakeTimers(1);
+      expect(getEngineStatus).toHaveBeenCalledTimes(3);
+      expect(intervals.mock.calls.filter(([, ms]) => ms === 800)).toHaveLength(1);
+      await base.startEngine(); // 状态先就绪,启动 job 的回执还在路上
+      await advanceFakeTimers(800);
+      expect(first.container.querySelector("webview")).toBeTruthy();
+      expect(second.container.querySelector("webview")).toBeTruthy();
+      getEngineStatus.mockClear();
+      await advanceFakeTimers(4999);
+      expect(getEngineStatus).not.toHaveBeenCalled();
+      await advanceFakeTimers(1);
+      expect(getEngineStatus).toHaveBeenCalledTimes(3);
+      await act(async () => { finish(); await warming; });
+      first.unmount();
+      second.unmount();
+      slow.unmount();
+      getEngineStatus.mockClear();
+      await advanceFakeTimers(5000);
+      expect(getEngineStatus).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      finish();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("点击预热和挂载共用失败后的 30 秒冷却,不弹提示", async () => {
+    vi.useFakeTimers();
+    try {
+      remoteEngineMock.mockResolvedValue({ source: "managed", url: null, effective: "http://127.0.0.1:17123" });
+      const base = stubClient({ installed: true, state: "ready", serviceRunning: false, port: 17123 });
+      const startEngine = vi.fn(async () => ({ accepted: false }));
+      const client = { ...base, startEngine };
+      (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = client;
+      await Promise.all([prewarmComfyEngine(), prewarmComfyEngine()]);
+      const settings = renderHook(() => useComfyEngineSettings({ client }));
+      await advanceFakeTimers(29_999);
+      await act(async () => { await settings.result.current.ensureServiceRunning(); });
+      await prewarmComfyEngine();
+      expect(startEngine).toHaveBeenCalledTimes(1);
+      await advanceFakeTimers(1);
+      await prewarmComfyEngine();
+      expect(startEngine).toHaveBeenCalledTimes(2);
+      expect(toasts.error).not.toHaveBeenCalled();
+      expect(toasts.success).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("点击预热:地址未知、远端生效、未装或已在跑时不启动;缺端口仍不算在跑", async () => {
+    const base = stubClient({ installed: true, state: "ready", serviceRunning: false, port: 17123 });
+    const status = await base.getEngineStatus();
+    const getEngineStatus = vi.fn(base.getEngineStatus);
+    const startEngine = vi.fn(base.startEngine);
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = { ...base, getEngineStatus, startEngine };
+    await prewarmComfyEngine(); // 地址探测默认拒绝
+    const remote = "http://192.0.2.10:17000";
+    remoteEngineMock.mockResolvedValue({ source: "settings", url: remote, effective: remote });
+    await prewarmComfyEngine();
+    remoteEngineMock.mockResolvedValue({ source: "managed", url: null, effective: "http://127.0.0.1:17123" });
+    getEngineStatus.mockResolvedValueOnce({ ...status, installed: false, state: "not-installed" });
+    await prewarmComfyEngine();
+    getEngineStatus.mockResolvedValueOnce({ ...status, serviceRunning: true });
+    await prewarmComfyEngine();
+    expect(startEngine).not.toHaveBeenCalled();
+    getEngineStatus.mockResolvedValueOnce({ ...status, serviceRunning: true, port: null });
+    await prewarmComfyEngine();
+    expect(startEngine).toHaveBeenCalledTimes(1);
+  });
+
+  it("点击预热撞上侧车自愈,等待期间手停后绝不补发或因冷却到期重启", async () => {
+    vi.useFakeTimers();
+    try {
+      remoteEngineMock.mockResolvedValue({ source: "managed", url: null, effective: "http://127.0.0.1:17123" });
+      const base = stubClient({ installed: true, state: "ready", serviceRunning: false, port: 17123 });
+      const startEngine = vi.fn(base.startEngine).mockRejectedValueOnce(new Error("本地生图服务未运行"));
+      const client = { ...base, startEngine };
+      (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = client;
+      const settings = renderHook(() => useComfyEngineSettings({ client }));
+      const warming = prewarmComfyEngine();
+      await drainFakeTimers();
+      expect(startEngine).toHaveBeenCalledTimes(1);
+      await act(async () => { await settings.result.current.stopService(); });
+      await advanceFakeTimers(35_000);
+      await warming;
+      await prewarmComfyEngine();
+      expect(startEngine).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("远端配置晚于本机状态返回时,画布不能抢先启动本机", async () => {
+    let resolveRemote = () => {};
+    const pending = new Promise<void>((resolve) => { resolveRemote = resolve; });
+    const remote = "http://192.0.2.10:17000";
+    remoteEngineMock.mockImplementation(async () => {
+      await pending;
+      return { source: "settings", url: remote, effective: remote };
+    });
+    const base = stubClient({ installed: true, state: "ready", serviceRunning: false, port: 17123 });
+    const startEngine = vi.fn(base.startEngine);
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = { ...base, startEngine };
+    render(<ComfyCanvasStudio />);
+    await act(async () => undefined);
+    await act(async () => { resolveRemote(); });
+    expect(probeEngineUrlMock).toHaveBeenCalledWith(remote);
+    expect(startEngine).not.toHaveBeenCalled();
   });
 
   it("引擎就绪未跑:进视图即静默自动启动(09-29 打开视图即确保就绪),零 toast 一发", async () => {
@@ -1835,6 +1977,37 @@ describe("远端引擎接管(1102 S2:src 跟随/可达态/拉起抑制/零重启
     }));
   }
 
+  it("远端只给工作流画布登记：挂载后随快照更新，卸载后旧页面不再续期", async () => {
+    setRemoteConfigured();
+    setRemoteProbeOk(true);
+    storeState.activeChapterId = "chapter-001";
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({ installed: true, state: "ready" });
+    const polls = captureActionPolls();
+    const renew = vi.fn(async () => {});
+    const factory = vi.spyOn(readers, "makeStoryboardReader").mockReturnValue(renew);
+    const { rerender, unmount } = render(<ComfyCanvasStudio myScope="models" />);
+    await waitFor(() => expect(document.querySelector("webview")).toBeTruthy());
+    expect(factory).not.toHaveBeenCalled();
+    rerender(<ComfyCanvasStudio myScope="workflow" />);
+    await waitFor(() => expect(factory).toHaveBeenCalledTimes(1));
+    const [view, origin, scope] = factory.mock.calls[0];
+    expect(origin).toBe(REMOTE_URL);
+    expect(scope()).toEqual({ originProjectId: "project-a", currentEpisodeId: "chapter-001" });
+    const webview = view as WebviewElement;
+    webview.dispatchEvent(new Event("dom-ready"));
+    expect(renew).toHaveBeenCalled();
+    renew.mockClear();
+    storeState.activeChapterId = "chapter-002";
+    await act(async () => { for (const tick of polls) tick(); });
+    expect(renew).toHaveBeenCalled();
+    expect(scope()?.currentEpisodeId).toBe("chapter-002");
+    unmount();
+    renew.mockClear();
+    webview.dispatchEvent(new Event("dom-ready"));
+    expect(renew).not.toHaveBeenCalled();
+    expect(scope()).toBeNull();
+  });
+
   it("远端生效+探活 ok:webview src=远端 URL,本机引擎未跑不挡画布", async () => {
     setRemoteConfigured();
     setRemoteProbeOk(true);
@@ -3109,6 +3282,32 @@ describe("画布侧栏章节徽章显示章名(1214)宿主接线与贯通", () =
 
   /** 章节徽章文字=页签首子(胶囊)的第二个子(圆点之后) */
   const badgeTextOf = (pane: HTMLElement) => pane.firstElementChild?.children[1]?.textContent;
+
+  it("跨章总数超过桥上限时，保留当前章末尾的镜和没有章号的人审行", async () => {
+    storeState.activeChapterId = "chapter-001";
+    storeState.storyboards = [
+      ...Array.from({ length: 500 }, (_, index) => ({ id: `other-${index}`, index, episodeId: "chapter-0010" })),
+      { id: "legacy", index: 1, mediaRef: { kind: "image", path: "project-file://pending.png" } },
+      { id: "current", index: 2, episodeId: "chapter-001" },
+    ];
+    const { args } = await mountAndCapturePush();
+    const snapshot = snapshotFromRealSidecar(await requestBodyOf(args));
+    expect(snapshot.shots).toEqual([
+      expect.objectContaining({ id: "legacy", humanApproved: false }),
+      expect.objectContaining({ id: "current", episodeId: "chapter-001" }),
+    ]);
+  });
+
+  it("单章自身超过 500 镜不截断，不向人审传残缺清单", async () => {
+    storeState.activeChapterId = "chapter-001";
+    storeState.storyboards = Array.from({ length: 501 }, (_, index) => ({
+      id: `current-${index}`, index, episodeId: "chapter-001",
+    }));
+    const { args } = await mountAndCapturePush();
+    expect(args[0]).toHaveLength(501);
+    const body = await requestBodyOf(args);
+    expect(() => snapshotFromRealSidecar(body)).toThrow("shots 超过 500 条上限");
+  });
 
   it("⑯ 一次 tick 后推送入参带章名:第 7 参=章记录的 title(去空白),第 2 参=代号;没挂音频取数回调时第 6 参是 null", async () => {
     storeState.storyboards = [{ id: "sb-a", index: 1, episodeId: "chapter-001" }];

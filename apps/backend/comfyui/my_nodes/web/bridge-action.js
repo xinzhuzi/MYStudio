@@ -21,14 +21,20 @@ function myToast(message, options) {
 // 由 engine_manager launch_env 注入的 MYSTUDIO_BRIDGE_TOKEN 下发)> 空
 // (fail-closed,sidecar 侧全 403)。结果按进程缓存。
 let bridgeTokenPromise = null;
+let lastInjection;
+
+function readBridgeToken() {
+  return fetch("/my_bridge/config", { cache: "no-store" })
+    .then((response) => (response.ok ? response.json() : {}))
+    .then((config) => typeof config?.bridgeToken === "string" ? config.bridgeToken : "")
+    .catch(() => "");
+}
+
 export function bridgeToken() {
   const injected = window.MY_BRIDGE_TOKEN || window.MANYING_BRIDGE_TOKEN;
-  if (injected) return Promise.resolve(injected);
-  if (!bridgeTokenPromise) {
-    bridgeTokenPromise = fetch("/my_bridge/config")
-      .then((response) => (response.ok ? response.json() : {}))
-      .then((config) => config.bridgeToken || "")
-      .catch(() => "");
+  if (!bridgeTokenPromise || injected !== lastInjection) {
+    lastInjection = injected;
+    bridgeTokenPromise = injected ? Promise.resolve(injected) : readBridgeToken();
   }
   return bridgeTokenPromise;
 }
@@ -40,19 +46,67 @@ export function invalidateBridgeToken() {
   bridgeTokenPromise = null;
 }
 
+// Per document only. The renderer registers a digest, never its own control token.
+let readerKey = "";
+let readerGeneration = 0;
+let readerFallbackFor = null;
+const readerWaiters = new Set();
+
+export function prepareStoryboardReader() {
+  if (!readerKey) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    readerKey = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  return readerKey;
+}
+
+export function confirmStoryboardReader() {
+  if (!readerKey) return;
+  readerGeneration++;
+  for (const resolve of readerWaiters) resolve();
+}
+
+function waitForStoryboardReader(rejected) {
+  if (readerGeneration > rejected || !window.navigator?.userAgent?.includes("MYStudioEmbed/1 myScope=workflow")) return;
+  if (!readerKey && ["localhost", "127.0.0.1", "[::1]"].includes(window.location?.hostname)) return;
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      readerWaiters.delete(done);
+      resolve();
+    };
+    // 首次登记允许 3 秒；漏掉首轮时仍可等到宿主下一个 5 秒快照。
+    const timer = setTimeout(done, 5500);
+    readerWaiters.add(done);
+  });
+}
+
 // 统一带令牌取数口:401/403=令牌陈旧指纹 → 作废缓存 → 重取 → 重试一次。
-// POST 重放安全(403=请求被拒未执行)。window 注入令牌的旧 asar 路径下
-// 重试同令牌无害(至多多一发请求)。
-export async function bridgeFetch(url, init = {}) {
-  const doFetch = async () => {
+// 同一轮请求共用刷新；晚到的拒绝不能作废已刷新的配置。旧注入只在值变化时再用。
+export async function bridgeFetch(url, { allowChapterOnly = false, ...init } = {}) {
+  // 队列、音频、回执和人审也读这个 URL，不能拿精简的镜列表当作完整快照。
+  const chapterRead = allowChapterOnly === true && url === "http://127.0.0.1:17595/comfy/bridge/storyboards" &&
+    (init.method ?? "GET").toUpperCase() === "GET";
+  const doFetch = async (pending, scoped) => {
     const headers = new Headers(init.headers || {});
-    headers.set("X-Manying-Image-Token", await bridgeToken());
+    if (scoped && !headers.has("Authorization")) {
+      headers.delete("X-Manying-Image-Token");
+      headers.set("Authorization", "Storyboard " + readerKey);
+      return fetch(url, { ...init, headers, redirect: "error", cache: "no-store" });
+    }
+    headers.set("X-Manying-Image-Token", await pending);
     return fetch(url, { ...init, headers });
   };
-  let response = await doFetch();
+  const initial = bridgeToken();
+  const used = chapterRead && initial === readerFallbackFor ? readerGeneration : 0;
+  let response = await doFetch(initial, used);
   if (response.status === 401 || response.status === 403) {
-    invalidateBridgeToken();
-    response = await doFetch();
+    if (initial === bridgeTokenPromise) bridgeTokenPromise = readBridgeToken();
+    if (chapterRead) await waitForStoryboardReader(used);
+    const fresh = bridgeToken();
+    const scoped = chapterRead && readerGeneration > used;
+    response = await doFetch(fresh, scoped);
+    if (scoped && response.status === 200) readerFallbackFor = fresh;
   }
   return response;
 }

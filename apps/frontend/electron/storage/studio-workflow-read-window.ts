@@ -11,10 +11,12 @@ import { novelChapterMirrorRelativePath, parseNovelChapterMirror } from "../../l
 import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowReadResponse } from "../../types/studio-workflow-window";
 import type { ProjectLocationRegistry } from "./project-locations";
 import {
-  captureStudioWorkflowWindowSnapshot,
+  sampleStudioWorkflowStoreSteps,
   type StudioWorkflowSnapshotObserver,
+  type StudioWorkflowWindowSnapshot,
 } from "./studio-workflow-store-snapshot";
-import { closeStudioWorkflowSection, createStudioWorkflowDirectoryListings, probeStudioWorkflowReadPath as probe, probeStudioWorkflowSectionPath } from "./studio-workflow-path-probe";
+import { closeStudioWorkflowSectionSteps, createStudioWorkflowDirectoryListings, probeStudioWorkflowReadPath as probe, probeStudioWorkflowSectionPath } from "./studio-workflow-path-probe";
+import { drainStudioWorkflowSteps, drainStudioWorkflowStepsCooperative, type StudioWorkflowCooperative } from "./studio-workflow-cooperative";
 
 interface StrictFile {
   raw: string;
@@ -218,8 +220,8 @@ function createWindowRetention(request: StudioWorkflowWindowReadRequest) {
   return { observer, kept, previousWork: () => (workIsArray ? previousWork : []) };
 }
 
-/** Complete registered-byte sampling, never a save capability or durable receipt. */
-export function captureStudioWorkflowWindow(
+/** Complete registered-byte sampling, never a save capability or durable receipt. 步骤版在每个登记片/目录边界让出（1214）。 */
+export function* captureStudioWorkflowWindowSteps(
   request: StudioWorkflowWindowReadRequest,
   allLocations: Locations,
 ) {
@@ -235,16 +237,21 @@ export function captureStudioWorkflowWindow(
   const section = createStudioWorkflowDirectoryListings();
   // 每片读完即放:采样里只留名、sha256、字节数;窗口要用的片的全文由 retention 边读边留。
   const retention = createWindowRetention(request);
-  const snapshot = active?.shard ? captureStudioWorkflowWindowSnapshot(active.shardDirectory, retention.observer, section) : null;
-  const registeredIdentities = snapshot
-    ? [snapshot.manifest, ...snapshot.shards].map((file) => {
+  const snapshot: StudioWorkflowWindowSnapshot | null = active?.shard
+    ? (yield* sampleStudioWorkflowStoreSteps(active.shardDirectory, { keep: "digest", observe: retention.observer, listings: section })) as StudioWorkflowWindowSnapshot
+    : null;
+  const registeredIdentities: string[] = [];
+  if (snapshot) {
+    for (const file of [snapshot.manifest, ...snapshot.shards]) {
       const stat = probeStudioWorkflowSectionPath(path.join(snapshot.shardDirectory, file.name), section);
       if (!stat?.isFile()) throw new Error("Registered shard changed during capture");
-      return identity(stat);
-    })
-    : [];
+      registeredIdentities.push(identity(stat));
+      yield;
+    }
+  }
   const legacy = active?.legacy ? readFile(active.legacyPath) : null;
   if (active?.legacy && !legacy) throw new Error("Legacy file changed during capture");
+  yield;
   const manifest = snapshot ? parseStudioWorkflowShardManifest(snapshot.manifest.raw) : null;
   if (snapshot && !manifest) throw new Error("Invalid sampled manifest");
   // 清单带章索引(manifest 非空当且仅当 snapshot 非空):窗口状态只合并「项目级 + 本章」的片,全库不合并;
@@ -269,6 +276,7 @@ export function captureStudioWorkflowWindow(
       }) : value]));
   }
   const fullChapters = chapterRecords(windowState.novelChapters);
+  yield;
   const novelChapters = chapters.map((entry) => {
     if (entry.id === activeChapterId) return fullChapters.find((full) => full.id === activeChapterId) ?? entry;
     // Do not expose other chapter bodies from a legacy/non-windowed store.
@@ -286,14 +294,16 @@ export function captureStudioWorkflowWindow(
     }
     canonical = { chapterId: activeChapterId as string, relativePath, raw: canonicalFile?.raw ?? null };
   }
+  yield;
   if (snapshot) {
     // 采样器读完之后不再整库重采(1214 C):首读加复核读已经确立「全部登记片在同一个时刻是这批字节」,重采只是把这个时刻
     // 再往后确认一次。采样前后的两次身份登记照旧,这里是第二次:每一片重新 lstat,还得是登记时那一个。
-    [snapshot.manifest, ...snapshot.shards].forEach((file, index) => {
+    for (const [index, file] of [snapshot.manifest, ...snapshot.shards].entries()) {
       const current = probeStudioWorkflowSectionPath(path.join(snapshot.shardDirectory, file.name), section);
       if (!current?.isFile() || identity(current) !== registeredIdentities[index]) throw new Error("Registered file identity changed");
-    });
-    closeStudioWorkflowSection(section);
+      yield;
+    }
+    yield* closeStudioWorkflowSectionSteps(section);
   }
   if (legacy && JSON.stringify(readFile(active!.legacyPath)) !== JSON.stringify(legacy)) throw new Error("Legacy baseline changed");
   if (canonical && JSON.stringify(readFile(path.join(project.root, canonical.relativePath))) !== JSON.stringify(canonicalFile)) {
@@ -303,6 +313,7 @@ export function captureStudioWorkflowWindow(
   if (JSON.stringify(currentProject) !== JSON.stringify(project) || layoutAt(project.root).signature !== layout.signature) {
     throw new Error("Project registration or workflow layout changed during capture");
   }
+  yield;
   const kind = snapshot ? "project-shards" : legacy ? "project-legacy" : "empty";
   const value = active ? JSON.stringify({ state: { ...windowState, novelChapters, activeChapterId }, version: snapshot ? snapshot.version : base.version }) : null;
   // 指纹对各登记片的名、字节数、sha256 再哈希,不再把全部片的全文拼成一个大串;旧单文件手里只有已验过严格 UTF-8 的文本,字节数与 sha256 从它算。
@@ -313,6 +324,23 @@ export function captureStudioWorkflowWindow(
   ])).digest("hex");
   const response: StudioWorkflowWindowReadResponse = freeze({ projectId: request.projectId, readId: request.readId, kind, value, activeChapterId, previousAgentWorkData, canonical, fingerprint });
   return freeze({ response, project, layout, snapshot, registeredIdentities, canonicalFile });
+}
+
+/** 同步导出：一次跑完，既有调用方与测试行为不变。 */
+export function captureStudioWorkflowWindow(
+  request: StudioWorkflowWindowReadRequest,
+  allLocations: Locations,
+) {
+  return drainStudioWorkflowSteps(captureStudioWorkflowWindowSteps(request, allLocations));
+}
+
+/** 保存链/读入口用的协作版本：同一份步骤体，按预算让出（1214）。 */
+export function captureStudioWorkflowWindowCooperative(
+  request: StudioWorkflowWindowReadRequest,
+  allLocations: Locations,
+  coop: StudioWorkflowCooperative,
+): Promise<StudioWorkflowWindowCapture> {
+  return drainStudioWorkflowStepsCooperative(captureStudioWorkflowWindowSteps(request, allLocations), coop) as Promise<StudioWorkflowWindowCapture>;
 }
 
 /** Preserve the original synchronous, pure-reader interface for older callers. */

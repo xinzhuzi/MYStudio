@@ -6,9 +6,10 @@ import { ScriptTab } from "./ScriptTab";
 import { WorkbenchTab } from "./WorkbenchTab";
 import { ScriptAssetManagementTab } from "./ScriptAssetManagementTab";
 import { ComfyCanvasSwap } from "../comfyui/comfy-canvas/ComfyCanvasSwap";
+import { prewarmComfyEngine } from "../settings/comfy-engine/useComfyEngineSettings";
 import { useStudioViewModel } from "./useStudioViewModel";
 import { useCanvasStageExit } from "./workflow-stage/useCanvasStageExit";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useEditingStore } from "@/stores/editing/editing-store";
 import { toast } from "sonner";
 import { importDaoyanChapterVideos } from "@/lib/comfyui/storyboard/daoyan-video-import";
@@ -18,7 +19,7 @@ import { getProjectFilesBridge } from "@/lib/bridge/project-files";
 import { buildProjectFileUrl, parseProjectFileUrl } from "@/lib/upscale/project-file-url";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useStoryboardH3VideoHostStore } from "@/stores/studio/storyboard-h3-video-host-store";
-import type { StoryboardItem } from "@/types/studio";
+import type { ImageWorkflowOpenContext, StoryboardItem } from "@/types/studio";
 import { buildStoryboardItemOpenContext } from "./storyboard-open-context";
 import { saveVideoFramesAsKeyframes } from "@/lib/comfyui/storyboard/shot-keyframe-extraction";
 import { ShotImageCompareDialog, ShotVideoCompareDialog } from "./shot-compare-dialogs";
@@ -38,8 +39,24 @@ import { runCanvasStageDocSave, runCanvasStoryboardReview } from "./canvas-stage
 // 1210 第五期第二段(WP-3):画布「章节音频」面板与单镜详情音频区的宿主钩(九个回调加两个取数回调)
 import { useCanvasAudioActions } from "./useCanvasAudioActions";
 
+function prewarmCanvasStage(stage: string) {
+  if (stage !== "storyboard" && stage !== "imageWorkflow") return;
+  // 与阶段切换同读点击当时的手册门禁,被拒的跳转不抢启引擎。
+  const config = useStudioStore.getState().workflowConfig;
+  if (config.visualManualId && config.directorManualId) void prewarmComfyEngine();
+}
+
 export function StudioView() {
   const viewModel = useStudioViewModel();
+  const { handleStageChange, openAssetImageWorkflow } = viewModel;
+  const enterStage = useCallback((stage: string) => {
+    prewarmCanvasStage(stage);
+    handleStageChange(stage);
+  }, [handleStageChange]);
+  const enterImageWorkflow = useCallback((context: ImageWorkflowOpenContext) => {
+    prewarmCanvasStage("imageWorkflow");
+    openAssetImageWorkflow(context);
+  }, [openAssetImageWorkflow]);
   // 1203 成片役后续·问题③:画布占位页(引擎未起等)的返回入口——回上一个非画布阶段;
   // 手册门禁没过时回「风格与导演」(门禁只放行它,保证出得去)。去向判据在 useCanvasStageExit。
   const exitCanvasStage = useCanvasStageExit(viewModel.activeWorkflowTab, viewModel.handleStageChange);
@@ -307,7 +324,7 @@ export function StudioView() {
         return;
       }
       if (stageKey === "storyboard" || stageKey === "storyboardTable") {
-        viewModel.handleStageChange("storyboard");
+        enterStage("storyboard");
         return;
       }
       // 工作台→视频工作台页;单镜生产→回分镜画布(引擎详情浮层本地承载)
@@ -316,7 +333,7 @@ export function StudioView() {
         return;
       }
       if (stageKey === "remotionProduction") {
-        viewModel.handleStageChange("storyboard");
+        enterStage("storyboard");
         return;
       }
       setDocNodeId(stageKey);
@@ -386,7 +403,7 @@ export function StudioView() {
         return;
       }
       // sourceStage 归一 storyboard(原面板写 storyboardPanel):回跳落分镜画布
-      viewModel.openAssetImageWorkflow({
+      enterImageWorkflow({
         ...buildStoryboardItemOpenContext(shot),
         sourceStage: "storyboard",
         sourceStageLabel: "分镜画布",
@@ -481,7 +498,7 @@ export function StudioView() {
     <div className="studio-workspace studio-workspace-workflow h-full bg-panel">
       <Tabs
         value={viewModel.activeWorkflowTab}
-        onValueChange={viewModel.handleStageChange}
+        onValueChange={enterStage}
         className="flex h-full flex-col"
       >
       {/* 09-10 终裁:唯一悬浮球上提至 Layout 应用层(全视图在场),
@@ -548,7 +565,7 @@ export function StudioView() {
                 derivationNode={viewModel.productionFlowNodes.find(
                   (n) => n.previewKind === "asset-derivation",
                 )}
-                onOpenAssetImageWorkflow={viewModel.openAssetImageWorkflow}
+                onOpenAssetImageWorkflow={enterImageWorkflow}
               />
             </TabsContent>
 
@@ -586,7 +603,7 @@ export function StudioView() {
                 aspectRatio={viewModel.aspectRatio}
                 storyboards={viewModel.chapterStoryboards}
                 remotionShotSlots={viewModel.remotionShotSlots ?? []}
-                onBackToCanvas={() => viewModel.handleStageChange("storyboard")}
+                onBackToCanvas={() => enterStage("storyboard")}
               />
             </TabsContent>
 
@@ -603,7 +620,7 @@ export function StudioView() {
           }}
           onEnterStage={(id) => {
             const target = viewModel.productionFlowNodes.find((n) => n.id === id)?.targetStage;
-            if (target) viewModel.handleStageChange(target);
+            if (target) enterStage(target);
           }}
         />
       ) : null}

@@ -49,6 +49,9 @@ LOG = 'E:/IP/\u6f2b\u5f71\u5de5\u4f5c\u5ba4/comfyui/logs/engine.log'
 CUSTOM_NODES = CWD + '/custom_nodes'
 STAMPS = 'E:/IP/\u6f2b\u5f71\u5de5\u4f5c\u5ba4/comfyui/logs/req_stamps.json'
 DEPS_LOG = 'E:/IP/\u6f2b\u5f71\u5de5\u4f5c\u5ba4/comfyui/logs/deps-install.log'
+# 1214:Tela 节点包把输入临时文件路径原样交给 ffmpeg 当参数;引擎家在中文路径下会被
+# ANSI 参数打不开(Stub: media: ffprobe failed)。临时目录固定到 ASCII 中转区,其余目录不动。
+TEMP_DIR = 'E:/IP/tmp/comfy-temp'
 # 清华 .cn 直连（Clash 路由直连不篡改；1107 torch 役刻碑：镜像优先于对抗）
 PIP_MIRROR = 'https://pypi.tuna.tsinghua.edu.cn/simple'
 # 「Cannot import ...custom_nodes\NAME module ...: No module named 'X'」→ 欠件插件
@@ -358,10 +361,11 @@ def main():
     # ②spawn 引擎(1105 用户令拔除 --lowvram:Cobijada 19.5G<24G 可整模驻显存,
     #   小显存时代遗产每步白走 PCIe 流送)
     offset = os.path.getsize(LOG) if os.path.exists(LOG) else 0
+    os.makedirs(TEMP_DIR, exist_ok=True)
     subprocess.Popen(
         [VENV_PY, MAIN, '--listen', '0.0.0.0', '--port', '17000',
          '--enable-manager', '--use-pytorch-cross-attention',
-         '--output-directory', OUT],
+         '--output-directory', OUT, '--temp-directory', TEMP_DIR],
         cwd=CWD, stdout=_log_fh(), stderr=subprocess.STDOUT,
         creationflags=0x00000208, env=env)
     # ③验愈分身(detached 自身 --heal-watch):本进程保持秒退契约——调度任务即刻
@@ -409,10 +413,11 @@ def heal_watch(offset):
                    capture_output=True, timeout=60)
     time.sleep(3)
     # gen2:重启引擎,不再派分身(防循环)
+    os.makedirs(TEMP_DIR, exist_ok=True)
     subprocess.Popen(
         [VENV_PY, MAIN, '--listen', '0.0.0.0', '--port', '17000',
          '--enable-manager', '--use-pytorch-cross-attention',
-         '--output-directory', OUT],
+         '--output-directory', OUT, '--temp-directory', TEMP_DIR],
         cwd=CWD, stdout=_log_fh(), stderr=subprocess.STDOUT,
         creationflags=0x00000208, env=env)
     _say('heal-watch: gen2 引擎已重启(只愈一轮,收工)')

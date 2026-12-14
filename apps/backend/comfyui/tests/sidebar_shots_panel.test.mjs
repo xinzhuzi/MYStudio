@@ -115,7 +115,8 @@ async function renderPane({ snapshot = FIXTURE, withBarActions = true, selectedN
     BRIDGE_URL: "http://bridge.test",
     myScope: () => "studio",
     syncMySettingsFlags: () => {},
-    app: { registerExtension() {}, canvas: { selected_node: selectedNode } },
+    selectedWritebackNode: () => selectedNode,
+    app: { registerExtension() {} },
     MY_STORE_BASE: "", cloneGraph: (g) => g,
     openWorkflowSingleInstance: async () => {}, cleanupLegacyUnsavedTabs: () => {},
     document: { createElement: (tag) => stubElement(tag) },
@@ -216,6 +217,23 @@ test("镜行现取(甲-5):装载后快照换过项目,回填带现取那一份�
   const { pane, rec } = await renderPane({ selectedNode: WRITEBACK_NODE, shotsOnNextFetch: next });
   await shotRows(pane)[0].onclick();
   assert.deepEqual(rec.apply, [["sb-1", "S01 · 开篇", "project-b"]]);
+});
+
+test("章号必须相等，旧镜移除、重号或切章后不能回填", async () => {
+  const another = { ...FIXTURE.shots[0], episodeId: "chapter-0010" };
+  const mixed = { ...FIXTURE, shots: [...FIXTURE.shots, another] };
+  assert.equal(shotRows((await renderPane({ snapshot: mixed })).pane).length, 3);
+  for (const next of [
+    { ...FIXTURE, originProjectId: "project-b", shots: FIXTURE.shots.slice(1) },
+    { ...FIXTURE, currentEpisodeId: another.episodeId, shots: [another] },
+    { ...FIXTURE, shots: [another] },
+    { ...FIXTURE, shots: [...FIXTURE.shots, FIXTURE.shots[0]] },
+  ]) {
+    const { pane, rec } = await renderPane({ selectedNode: WRITEBACK_NODE, shotsOnNextFetch: next });
+    await shotRows(pane)[0].onclick();
+    assert.deepEqual(rec.apply, []);
+    assert.ok(findText(pane, "请刷新分镜列表"));
+  }
 });
 
 test("镜行次序(甲-5):没选回写节点时点行,先报选中提示,不取数也不回填", async () => {

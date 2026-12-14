@@ -338,7 +338,7 @@ export function workbenchHTML(payload) {
       <span class="dt-meta">${s.videoReady ? "视频✓" : "待出"}${s.ttsReady ? " · 配音✓" : ""}${
         s.sfxReady ? " · 音效✓" : ""}${Number(s.revision) > 1 ? ` · v${s.revision}` : ""}</span></div>`).join("");
   if (shots) parts.push(`<div class="dt-list">${shots}</div>`);
-  if (!parts.length) return `<div class="dt-empty">暂无轨道/队列数据（载荷直渲分支）</div>`;
+  if (!parts.length) return `<div class="dt-empty">本章暂无轨道或分镜任务</div>`;
   return parts.join("");
 }
 
@@ -570,8 +570,8 @@ const OVERLAY_STYLES = `
    (contain),320px 上限语义退役;信息列自己滚(长文/动作面不把图推走);无图镜=单栏。
    .dt-shot-view 是「单镜视图」的弹性宿主:表格右栏与整页单镜共用一份正文 */
 .dt-shot-view{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding:14px 16px 16px;}
-.dt-shot{flex:1 1 auto;min-height:0;}
-.dt-shot--media{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;}
+.dt-shot{flex:1 1 auto;min-height:0;display:grid;grid-template-rows:minmax(0,1fr);}
+.dt-shot--media{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px;}
 .dt-shot-media{min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;
   border-radius:10px;background:rgba(0,0,0,.35);border:1px solid rgba(110,168,254,.2);overflow:hidden;}
 .dt-shot-media img{display:block;width:100%;height:100%;object-fit:contain;}
@@ -635,9 +635,13 @@ const OVERLAY_STYLES = `
 .dt-audio-notice{margin-top:6px;font-size:var(--my-fs-secondary);color:rgba(160,172,190,.9);}
 .dt-audio-notice:empty{display:none;}
 .dt-audio-notice--error{color:#e06c75;}
-.dt-sfx{margin-top:8px;padding:8px 10px;border-radius:8px;
+.dt-sfx{container-type:inline-size;margin-top:8px;padding:8px 10px;border-radius:8px;
   background:rgba(0,0,0,.18);border:1px dashed rgba(110,168,254,.3);}
 .dt-sfx-fields{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px;gap:8px;}
+@container (max-width:320px){
+  .dt-sfx-fields{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .dt-sfx-field:first-child{grid-column:1/-1;}
+}
 .dt-sfx-field{display:flex;flex-direction:column;gap:4px;min-width:0;
   font-size:var(--my-fs-secondary);color:rgba(160,172,190,.88);}
 .dt-sfx-input{pointer-events:auto;box-sizing:border-box;min-width:0;height:26px;padding:0 8px;
@@ -666,7 +670,7 @@ const OVERLAY_STYLES = `
 .dt-split--only{grid-template-columns:minmax(0,1fr);}
 .dt-split-left{min-height:0;min-width:0;overflow:auto;border:1px solid rgba(110,168,254,.18);
   border-radius:10px;background:rgba(0,0,0,.18);}
-.dt-split-right{min-height:0;min-width:0;overflow:auto;padding-left:4px;}
+.dt-split-right{min-height:0;min-width:0;overflow:auto;padding-left:4px;display:flex;flex-direction:column;}
 .dt-table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;
   font-size:var(--my-fs-body);line-height:1.6;}
 .dt-table th,.dt-table td{border-bottom:1px solid rgba(110,168,254,.14);
@@ -722,6 +726,8 @@ let tableState = null;
 // bridge-action.js:它顶层裸读 window,node --test 直跑会炸;此处运行时才触
 // fetch,纯函数测试面零依赖(旧 BRIDGE_URL 常量同款纪律)。
 let bridgeConfigPromise = null;
+let lastBridgeInjection;
+let lastBridgeAddress;
 
 function bridgeConfig() {
   const win = typeof window !== "undefined" ? window : null;
@@ -729,15 +735,24 @@ function bridgeConfig() {
     bridgeUrl: String((win && (win.MY_BRIDGE_URL || win.MANYING_BRIDGE_URL)) || ""),
     bridgeToken: String((win && (win.MY_BRIDGE_TOKEN || win.MANYING_BRIDGE_TOKEN)) || ""),
   };
-  if (injected.bridgeUrl && injected.bridgeToken) return Promise.resolve(injected);
+  if (injected.bridgeToken !== lastBridgeInjection || injected.bridgeUrl !== lastBridgeAddress) {
+    lastBridgeInjection = injected.bridgeToken;
+    lastBridgeAddress = injected.bridgeUrl;
+    bridgeConfigPromise = injected.bridgeUrl && injected.bridgeToken ? Promise.resolve(injected) : null;
+  }
   if (!bridgeConfigPromise) {
-    bridgeConfigPromise = fetch("/my_bridge/config")
+    const pending = fetch("/my_bridge/config", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : {}))
       .then((config) => ({
-        bridgeUrl: injected.bridgeUrl || String(config?.bridgeUrl || ""),
-        bridgeToken: injected.bridgeToken || String(config?.bridgeToken || ""),
+        bridgeUrl: String(config?.bridgeUrl || injected.bridgeUrl || ""),
+        bridgeToken: String(config?.bridgeToken || ""),
       }))
-      .catch(() => injected);
+      .catch(() => ({ bridgeUrl: "", bridgeToken: "" }))
+      .then((value) => {
+        if ((!value.bridgeUrl || !value.bridgeToken) && bridgeConfigPromise === pending) invalidateBridgeConfig();
+        return value;
+      });
+    bridgeConfigPromise = pending;
   }
   return bridgeConfigPromise;
 }
@@ -747,16 +762,20 @@ function bridgeConfig() {
 function invalidateBridgeConfig() { bridgeConfigPromise = null; }
 
 async function bridgePost(url, init = {}) {
-  const doFetch = async () => {
-    const { bridgeToken } = await bridgeConfig();
+  const doFetch = async (pending) => {
+    const { bridgeUrl, bridgeToken } = await pending;
+    if (!bridgeToken || !bridgeUrl || new URL(url).origin !== new URL(bridgeUrl).origin) {
+      throw new Error("桥配置已变更，请重新提交");
+    }
     const headers = new Headers(init.headers || {});
     headers.set("X-Manying-Image-Token", bridgeToken);
-    return fetch(url, { ...init, headers });
+    return fetch(url, { ...init, headers, redirect: "error" });
   };
-  let response = await doFetch();
+  const initial = bridgeConfig();
+  let response = await doFetch(initial);
   if (response.status === 401 || response.status === 403) {
-    invalidateBridgeConfig();
-    response = await doFetch();
+    if (initial === bridgeConfigPromise) invalidateBridgeConfig();
+    response = await doFetch(bridgeConfig());
   }
   return response;
 }

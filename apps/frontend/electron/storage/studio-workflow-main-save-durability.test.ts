@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { loadConfigFromFile } from "electron-vite";
 import { build } from "vite";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
@@ -16,6 +17,8 @@ import { setProjectLocationResolver, type ProjectLocationResolver } from "./stor
 import { writeStudioWorkflowStore } from "./studio-workflow-store-io";
 
 const DURABILITY_TEST_TIMEOUT_MS = 65_000;
+/** 本测试所属的应用根（apps/）：不依赖 process.cwd()——确定性门可能从仓库根带 --root apps 跑。 */
+const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const fixtures = createStorageTestFixtures();
 const ownedProjects: string[] = [];
 const ownedLocations: (() => Record<string, string>)[] = [];
@@ -79,7 +82,7 @@ let childBundle: string;
 // Each spawn is a genuinely new Node process with empty capabilities/protections.
 beforeAll(async () => {
   const { config } = await loadConfigFromFile({ command: "build", mode: "production" },
-    path.resolve(process.cwd(), "frontend/config/electron-vite.config.ts"));
+    path.join(APP_ROOT, "frontend/config/electron-vite.config.ts"));
   if (!config.main?.resolve?.alias) throw new Error("Production main-process aliases are required");
   const output = fs.realpathSync(fixtures.makeDir("workflow-durable-loader-"));
   childBundle = path.join(output, "current-main-save.cjs");
@@ -90,7 +93,7 @@ beforeAll(async () => {
   ].join("\n"));
   // Reuse production's ordered aliases, including its images-only stub; Vite
   // still transforms the real manuals' import.meta.glob and raw text imports.
-  await build({ configFile: false, root: process.cwd(), publicDir: false, envDir: false,
+  await build({ configFile: false, root: APP_ROOT, publicDir: false, envDir: false,
     logLevel: "silent", resolve: config.main.resolve, ssr: { noExternal: true },
     build: { ssr: true, target: "node22", outDir: output, emptyOutDir: false, minify: false,
       lib: { entry, formats: ["cjs"] },

@@ -184,18 +184,20 @@ function normalizeLocal(local) {
   return {
     open: source.open === true,
     abcText: textOf(source.abcText),
+    editingScore: source.touched?.abcText === true,
     scoreCleared: source.scoreCleared === true,
     foreign: source.foreign === true,
     busy: textOf(source.busy),
     notice: textOf(source.notice),
     count: BATCH_COUNTS.includes(count) ? count : 4,
-    assetId: textOf(source.assetId),
+    assetId: textOf(source.assetId, null),
   };
 }
 
-/** 选中的参考曲:画布下拉里选的那条优先(宿主只在翻唱做过一次后才有选中项),其次宿主带的选中项 */
+/** null 表示还没动过下拉框；主动选空或选项失效时不能退回宿主的旧曲。 */
 function selectedAssetId(s, ui) {
-  return ui.assetId || s.cover.selectedAssetId || "";
+  const id = ui.assetId ?? s.cover.selectedAssetId;
+  return s.cover.assets.some((asset) => asset.id === id) ? id : "";
 }
 
 /** 动作键标签=写死的标记 + 这一段(禁用态与「处理中…」文案) */
@@ -242,11 +244,12 @@ function singleHTML(s, ui) {
 
 function scoreHTML(s, ui) {
   const scoreBusy = s.generating !== null || s.busy || s.score.phase === "scoring" || s.score.phase === "rendering";
-  const hasScore = ui.abcText.trim() !== ""; // 「谱文本可渲染」=去空白后非空,画布本地就能判
+  const renderable = ui.abcText.trim() !== "";
+  const hasScore = renderable || ui.editingScore; // 手动删空仍可继续编辑，只有「清空乐谱」收起
   return `<section class="ca-sec ca-gen" data-audio-part="gen-score"><div class="ca-row"><button type="button" class="ca-btn" data-audio-act="run-score"${
     actTail("run-score", s.score.phase === "scoring" ? "出谱中…" : "先出谱（生成乐谱）", scoreBusy, ui)}${
     hasScore ? `<button type="button" class="ca-btn" data-audio-act="render-by-score"${
-      actTail("render-by-score", s.score.phase === "rendering" ? "按谱渲染中…" : "按谱渲染并绑定", scoreBusy, ui)
+      actTail("render-by-score", s.score.phase === "rendering" ? "按谱渲染中…" : "按谱渲染并绑定", scoreBusy || !renderable, ui)
     }<button type="button" class="ca-btn ca-btn--ghost" data-audio-act="clear-score"${
       actTail("clear-score", "清空乐谱", scoreBusy, ui)}` : ""}</div>${
     hasScore ? `<label class="ca-field"><span class="ca-label">谱文本（可编辑；改完再按谱渲染）</span><textarea class="ca-textarea ca-mono" data-audio-field="abcText" rows="10" spellcheck="false"${scoreBusy ? " disabled" : ""}></textarea></label><div class="ca-preview-box"><div class="ca-preview-cap">谱面预览（解析失败时留空，不影响文本编辑）</div><div class="ca-preview" data-audio-ui="score-preview"></div></div>` : ""}</section>`;
@@ -405,31 +408,32 @@ let root = null; // 内容宿主(面板根;在场标记就是它)
 let ctx = null; // { projectId, episodeId } 开面板时的上下文(动作与暂存件的身份取自这里)
 let state = null; // 最近一份快照里的 audio 块(没有=未知态)
 let session = 0; // 开合计数:关了再开=新一轮,上一轮没跑完的收尾不碰新面板
-let freshOpen = false; // 开面板后的第一份快照还没到(采谱规则认「开面板那一次」)
-let scorePhase = ""; // 上次看到的出谱阶段(采谱规则认「出谱那一次」)
+let freshOpen = false; // 刚开面板,还没采到第一份可编辑的谱(快照可能跳过出谱中)
+let scoreRequest = null; // 观察到出谱或本面板发起的请求；手改和清空都结束本轮采谱
 let previewText = null; // 预览区已画的谱文本(没变不重画)
 let previewBox = null; // 画着谱面的那一个预览区元素(它所在分区重建后换成了新元素=要重画)
 let abcLoading = null; // 谱面库装载中的一次性凭据
 let refreshSeq = 0; // 读快照的对号(叠着的旧回包丢弃)
 let receiptOptions = {}; // 等回执的参数(生产用缺省的 20 秒有界;例里换成零)
 const painted = new Map(); // 分区名 → 上次画进去的 HTML(只换变了的那一块)
+const clearedScores = new Set(); // 本页清空过的项目与章；不保存谱文
 let holdPart = null; // 刚失焦的数值框所在的那一块:失焦那一拍不重建它(缓存不更新,下一次重画再换)
 let reordering = false; // 归位(移动既有的那一块)进行中:浏览器若因此给里面的数值框派发失焦,不当作用户失焦
 /** 画布本地态(只住内存;关面板即清,只有 scoreCleared 记到页面生命周期结束) */
 const local = {
   open: false, abcText: "", scoreCleared: false, foreign: false, busy: "", notice: "",
-  style: "", lyrics: "", coverStyle: "", coverLyrics: "", count: 4, assetId: "",
-  touched: { style: false, lyrics: false, coverStyle: false }, defaultsSeen: false,
+  style: "", lyrics: "", coverStyle: "", coverLyrics: "", count: 4, assetId: null,
+  touched: { style: false, lyrics: false, coverStyle: false, abcText: false }, defaultsSeen: false,
 };
 
-function resetLocal() {
-  const scoreCleared = local.scoreCleared;
+function resetLocal(scoreScope) {
+  const scoreCleared = clearedScores.has(scoreScope);
   const touched = local.touched;
   Object.assign(local, {
     open: false, abcText: "", foreign: false, busy: "", notice: "",
-    style: "", lyrics: "", coverStyle: "", coverLyrics: "", count: 4, assetId: "", defaultsSeen: false,
+    style: "", lyrics: "", coverStyle: "", coverLyrics: "", count: 4, assetId: null, defaultsSeen: false,
   });
-  Object.assign(touched, { style: false, lyrics: false, coverStyle: false });
+  Object.assign(touched, { style: false, lyrics: false, coverStyle: false, abcText: false });
   local.scoreCleared = scoreCleared;
 }
 
@@ -633,35 +637,57 @@ function invalidate(...names) {
   for (const name of names) painted.delete(name);
 }
 
-/** 采谱规则:出谱那一次(阶段由出谱中变成可编辑)把谱文本填进文本域,之后文本域归用户;
- *  开面板那一次宿主已有乐谱也带进来(重开面板不丢);清空乐谱之后同一页面内不再采回,
- *  除非又出了一次谱。 */
+/** 开面板采第一份谱,此后文本域归用户。两拍之间可能已出完谱,回执本身不算新谱。 */
 function adoptScore(block) {
-  const score = isObject(block?.score) ? block.score : {};
+  const score = block?.score;
+  if (!isObject(score) || !score.phase) return;
   const phase = textOf(score.phase);
-  const text = typeof score.abcText === "string" ? score.abcText : "";
-  if (phase === "scoring") local.scoreCleared = false; // 又出了一次谱:这一轮的结果照采
-  const arrived = phase === "editing" && text.trim() !== "" && (scorePhase === "scoring" || freshOpen);
-  if (arrived && !local.scoreCleared) {
+  const text = textOf(score.abcText);
+  // 重试回执可能先于宿主下一拍。重复读到上一轮的失败不代表重试也失败了。
+  const previous = ctx.lastScore;
+  const repeatedError = previous?.phase === "error" && previous.error === score.error && previous.abcText === score.abcText;
+  if (phase === "error" && !repeatedError) {
+    if (scoreRequest) freshOpen = false; // 本次出谱已失败，不能再借开面板的机会采谱
+    scoreRequest = null;
+  }
+  if (phase === "rendering") scoreRequest = null;
+  // 只在进入 scoring 时认领一次。断档期间用户改过谱，重复进度不能重新认领。
+  if (phase === "scoring" && previous?.phase !== "scoring") scoreRequest = { observed: true };
+  const arrived = scoreRequest?.observed && previous?.phase === "scoring";
+  const requested = scoreRequest?.accepted && text !== scoreRequest.previous;
+  if (phase === "editing" && text.trim() !== ""
+      && (arrived || (freshOpen && !local.scoreCleared) || requested)) {
     local.abcText = text;
+    local.scoreCleared = false;
+    clearedScores.delete(ctx.scoreScope);
+    freshOpen = false;
+    scoreRequest = null;
     invalidate("gen-score");
   }
-  freshOpen = false;
-  scorePhase = phase;
+  ctx.lastScore = score;
+  if (text.trim()) ctx.lastScoreText = text; // 缺谱的错误拍不改重试基线
 }
 
 /**
  * 页面 2 秒轮询交来的整份快照 → 面板。没开面板=直接返回(不碰 DOM)。
- * 宿主当前章≠本节点的章(快照顶层 currentEpisodeId 对不上)=那份 audio 块不是本章的,读作未知态。
+ * 快照来自面板自拉和页面轮询，旧包不能覆盖新包；异项目、异章或过期数据读作未知态。
  * @returns {boolean} 是否刷新了面板
  */
 export function chapterAudioOnSnapshot(data) {
   if (!root || !ctx) return false;
+  const updatedAt = numOf(data?.updatedAt);
+  if (updatedAt && updatedAt < ctx.lastSnapshotAt) return false;
+  const project = textOf(data?.originProjectId);
   const episode = textOf(data?.currentEpisodeId);
-  local.foreign = Boolean(ctx.episodeId && episode && episode !== ctx.episodeId);
-  state = !local.foreign && isObject(data?.audio) ? data.audio : null;
+  local.foreign = Boolean((ctx.projectId && project && project !== ctx.projectId)
+    || (ctx.episodeId && episode && episode !== ctx.episodeId));
+  const ttl = numOf(data?.staleAfterMs);
+  const stale = updatedAt > 0 && ttl > 0 && Date.now() - updatedAt > ttl;
+  state = !local.foreign && !stale && isObject(data?.audio) ? data.audio : null;
+  if (updatedAt && !local.foreign && !stale) ctx.lastSnapshotAt = updatedAt;
+  if (state?.cover && local.assetId && !selectedAssetId(normalize(state), local)) local.assetId = "";
   adoptDefaults(state);
-  adoptScore(state);
+  if (state) adoptScore(state);
   paint();
   return true;
 }
@@ -716,6 +742,8 @@ async function runBridge(busyKey, mapped) {
   }
   const round = session;
   const alive = () => Boolean(root) && session === round;
+  const request = busyKey === "run-score" ? { previous: ctx.lastScoreText, accepted: false } : null;
+  if (request) scoreRequest = request;
   local.busy = busyKey;
   local.notice = "";
   paint();
@@ -731,6 +759,7 @@ async function runBridge(busyKey, mapped) {
     await postActionAwaitable(mapped.kind, note, projectId, episodeId);
   } catch (error) {
     if (alive()) {
+      if (request && request === scoreRequest) scoreRequest = null;
       local.busy = "";
       local.notice = `提交失败(${readableError(error)})`;
       paint();
@@ -745,6 +774,11 @@ async function runBridge(busyKey, mapped) {
   }
   if (alive()) {
     local.busy = "";
+    if (busyKey === "refresh-assets" && receipt?.ok === true) local.assetId = "";
+    if (request && request === scoreRequest) {
+      if (receipt?.ok === true) request.accepted = true;
+      else scoreRequest = null;
+    }
     // 「起了就走」的回执只表示宿主已接下;生成的成败看状态行(宿主给的错随快照回来)
     local.notice = !receipt ? NO_RECEIPT_HINT
       : receipt.ok !== true ? `宿主已拒绝:${receipt.message || "未知原因"}` : "";
@@ -794,7 +828,10 @@ function onRootClick(event) {
   }
   if (act === "clear-score") {
     local.abcText = "";
+    local.touched.abcText = false;
     local.scoreCleared = true;
+    clearedScores.add(ctx.scoreScope);
+    scoreRequest = null;
     paint();
     return;
   }
@@ -814,9 +851,14 @@ function onRootInput(event) {
   const field = event.target?.closest?.("textarea[data-audio-field]");
   if (!field) return;
   const key = field.getAttribute("data-audio-field");
+  const renderabilityChanged = key === "abcText" && Boolean(local.abcText.trim()) !== Boolean(field.value.trim());
   if (key in local.touched) local.touched[key] = true;
   if (key in local) local[key] = field.value;
-  if (key === "abcText") renderPreview(); // 谱文本变了预览跟着重画(谱面是库画的,不走分区比对)
+  if (key === "abcText") {
+    scoreRequest = null;
+    if (renderabilityChanged) paint();
+    else renderPreview();
+  }
 }
 
 function onRootChange(event) {
@@ -872,11 +914,12 @@ export function openChapterAudioFor(node) {
   const episodeId = textOf(node?.properties?.myOriginEpisodeId);
   ensureStyles();
   session += 1;
-  resetLocal();
-  ctx = { projectId, episodeId };
+  const scoreScope = JSON.stringify([projectId, episodeId]);
+  resetLocal(scoreScope);
+  ctx = { projectId, episodeId, scoreScope, lastScore: null, lastScoreText: "", lastSnapshotAt: 0 };
   state = null;
   freshOpen = true;
-  scorePhase = "";
+  scoreRequest = null;
   if (!root) {
     root = document.createElement("div");
     root.className = "ca-root";

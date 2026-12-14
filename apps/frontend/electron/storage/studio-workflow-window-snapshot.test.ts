@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { loadConfigFromFile } from "electron-vite";
 import { build } from "vite";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -27,6 +28,8 @@ import * as snapshotModule from "./studio-workflow-store-snapshot";
 import { captureStudioWorkflowSnapshot } from "./studio-workflow-store-snapshot";
 
 const fixtures = createStorageTestFixtures();
+/** 本测试所属的应用根（apps/）：不依赖 process.cwd()——确定性门可能从仓库根带 --root apps 跑。 */
+const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 // ---------------------------------------------------------------- 夹具
@@ -220,14 +223,14 @@ describe("R0 小堆读得完大库", { timeout: 240_000 }, () => {
     // 子进程跑的是工作树里的 TypeScript:照 studio-workflow-main-save-durability.test.ts 的办法,
     // 用 electron-vite 的别名配置经 Vite 打一个 cjs 包;入口只导出 captureStudioWorkflowWindow。
     const { config } = await loadConfigFromFile({ command: "build", mode: "production" },
-      path.resolve(process.cwd(), "frontend/config/electron-vite.config.ts"));
+      path.join(APP_ROOT, "frontend/config/electron-vite.config.ts"));
     if (!config.main?.resolve?.alias) throw new Error("Production main-process aliases are required");
     const output = fixtures.makeDir("studio-window-small-heap-loader-");
     owned.push(output);
     const bundleFile = path.join(output, "window-read.cjs");
     const entry = path.join(output, "window-read-entry.ts");
     fs.writeFileSync(entry, 'export { captureStudioWorkflowWindow } from "@/electron/storage/studio-workflow-read-window";\n');
-    await build({ configFile: false, root: process.cwd(), publicDir: false, envDir: false,
+    await build({ configFile: false, root: APP_ROOT, publicDir: false, envDir: false,
       logLevel: "silent", resolve: config.main.resolve, ssr: { noExternal: true },
       build: { ssr: true, target: "node22", outDir: output, emptyOutDir: false, minify: false,
         lib: { entry, formats: ["cjs"] },

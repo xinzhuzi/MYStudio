@@ -9,7 +9,7 @@ import { app } from "/scripts/app.js";
  */
 
 import {
-  BRIDGE_URL, fetchShots, applyShotToSelection, bindSelectedProject, snapshotOrigin, myScope,
+  BRIDGE_URL, fetchShots, selectedWritebackNode, applyShotToSelection, bindSelectedProject, snapshotOrigin, myScope,
   fetchJson, THEME, icon, ICONS, sectionLabel, statusBadge,
   progressBar, collapseGroup, actionButton, paneStatus,
   syncMySettingsFlags,
@@ -72,7 +72,7 @@ function renderShotsPane(pane) {
   // 1214(1204 详设 X2):当前章章名(快照顶层 currentEpisodeTitle,宿主取内存里的章记录随推);
   // 与代号成对取自同一份快照——换成没带章名的另一章时不沿用上一章的章名
   let currentEpisodeTitle = "";
-  const isCurrentChapter = (text) => !currentEpisodeId || String(text || "").includes(currentEpisodeId);
+  const isCurrentChapter = (id) => !currentEpisodeId || id === currentEpisodeId;
 
   const applyChapter = () => {
     // 章名拿到才显示;拿不到(旧宿主/旧 sidecar 没这个键、空串、不是字符串)照旧显示代号,不留空白
@@ -83,25 +83,20 @@ function renderShotsPane(pane) {
   };
   applyChapter();
 
-  void fetchJson(`${BRIDGE_URL}/comfy/bridge/storyboards`)
-    .then((data) => {
-      currentEpisodeId = data.currentEpisodeId || "";
-      currentEpisodeTitle = currentEpisodeId ? data.currentEpisodeTitle : "";
-      applyChapter();
-    })
-    .catch(() => undefined);
-
+  // 章名和列表必须来自同一次读取。刷新后，旧请求和旧行都不能再更新本页。
+  let revision = 0;
   const load = async () => {
+    const request = ++revision;
     status.textContent = "加载分镜…";
+    status.style.color = "";
     list.innerHTML = "";
     progressHost.innerHTML = "";
     try {
-      const data = await fetchShots();
+      const data = await fetchShots({ allowChapterOnly: true });
+      if (request !== revision) return;
       const allShots = data.shots || [];
-      if (data.currentEpisodeId) {
-        currentEpisodeId = data.currentEpisodeId;
-        currentEpisodeTitle = data.currentEpisodeTitle;
-      }
+      currentEpisodeId = data.currentEpisodeId || "";
+      currentEpisodeTitle = currentEpisodeId ? data.currentEpisodeTitle : "";
       applyChapter();
       const shots = allShots.filter((shot) => isCurrentChapter(shot.episodeId));
       if (shots.length === 0) {
@@ -142,25 +137,38 @@ function renderShotsPane(pane) {
             row.onclick = async () => {
               // 1210 甲-5:点行时现取快照(面板只渲染一次,拿装载时那一份判新鲜度=开久必报过期);
               // 没选回写节点先报这一句、不取数(判法同 theme.js applyShotToSelection)
-              const selected = app.canvas?.selected_node;
-              if (!selected || (selected.comfyClass !== "MyGenerated" && selected.comfyClass !== "ManyingGenerated")) {
+              const target = selectedWritebackNode(app.canvas);
+              if (!target) {
                 status.textContent = "请先选中一个「漫影 成图回写」节点再点分镜";
                 status.style.color = "#e06c75";
                 return;
               }
               try {
-                const fresh = await fetchShots();
-                const result = applyShotToSelection(shot.id, shot.label || shot.id, snapshotOrigin(fresh));
+                const fresh = await fetchShots({ allowChapterOnly: true });
+                if (request !== revision) return;
+                if (selectedWritebackNode(app.canvas) !== target) {
+                  status.textContent = "选中的节点已变更，请重新点选分镜";
+                  return;
+                }
+                const matches = fresh.shots?.filter((item) => item.id === shot.id && item.episodeId === shot.episodeId);
+                if ((fresh.currentEpisodeId || "") !== currentEpisodeId || matches?.length !== 1) {
+                  status.textContent = "章节或镜头已变更，请刷新分镜列表";
+                  status.style.color = "#e06c75";
+                  return;
+                }
+                const result = applyShotToSelection(shot.id, matches[0].label || shot.id, snapshotOrigin(fresh));
                 status.textContent = result.message;
                 status.style.color = result.ok ? "" : "#e06c75";
-              } catch (error) { status.textContent = error.message || String(error); }
+              } catch (error) {
+                if (request === revision) status.textContent = error.message || String(error);
+              }
             };
             details.append(row);
           }
         list.append(details);
       }
     } catch (error) {
-      status.textContent = `取不到分镜(${error.message || error});请确认漫影软件在运行`;
+      if (request === revision) status.textContent = `取不到分镜(${error.message || error});请确认漫影软件在运行`;
     }
   };
   refresh.onclick = () => void load();

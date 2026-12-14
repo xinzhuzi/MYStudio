@@ -72,7 +72,7 @@ describe("workflow whole-save IPC integration", () => {
     const read = vi.fn(async () => ({ projectId: "project", readId: "r", kind: "empty" as const,
       value: null, activeChapterId: null, previousAgentWorkData: [], canonical: null, fingerprint: "a".repeat(64) }));
     const receipt = { projectId: "project", readId: "r", requestId: "q", status: "published" as const,
-      fingerprint: "b".repeat(64), reason: null, durable: false as const };
+      cause: null, fingerprint: "b".repeat(64), reason: null, durable: false as const };
     const save = vi.fn(async () => receipt); const query = vi.fn(async () => receipt);
     registerStudioWorkflowWindowIpcHandlers({ allLocations: f.allLocations, getWindow: f.getWindow, saveService: { read, save, query } });
     const handlers = new Map(mocks.handle.mock.calls.map(([channel, handler]) => [channel, handler]));

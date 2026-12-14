@@ -1961,6 +1961,76 @@ function selectWorkflowReadShards(manifest, chapterId) {
   return manifest.shards.filter((name) => !name.startsWith("chapters/") || name.split("/")[1] === chapterId);
 }
 
+// Serialized into the renderer. Only the guest's own extension authenticates a guest read.
+async function probeStoryboardBridge(projectId, chapterId, expectedStoryboards) {
+  const result = { ready: false, mode: "unknown", hostShots: 0, guestStatus: 0, guestShots: 0 };
+  function chapterIds(data, project, chapter) {
+    const age = Date.now() - data?.updatedAt;
+    if (data?.originProjectId !== project || data.currentEpisodeId !== chapter ||
+        !Number.isFinite(data.updatedAt) || age < 0 || age > 20000 || !Array.isArray(data.shots)) return [];
+    const ids = data.shots.filter((row) => row?.episodeId === chapter).map((row) => row.id);
+    if (ids.some((id) => typeof id !== "string" || !id.trim()) || new Set(ids).size !== ids.length) return [];
+    return ids.sort();
+  }
+  async function readGuest(origin, base, project, chapter, expectedIds, identify) {
+    if (location.origin !== origin) return null;
+    const { bridgeFetch, BRIDGE_URL } = await import("/extensions/my-nodes/bridge-action.js");
+    if (BRIDGE_URL !== base) return null;
+    const response = await bridgeFetch(base + "/comfy/bridge/storyboards", {
+      allowChapterOnly: true, signal: AbortSignal.timeout(3000),
+    });
+    const data = response.ok ? await response.json() : null;
+    const ids = identify(data, project, chapter);
+    return { status: response.status, shots: ids.length,
+      matched: ids.length === expectedIds.length && ids.every((id, i) => id === expectedIds[i]) };
+  }
+  const run = async () => {
+    const base = window.MYSTUDIO_SMOKE_BRIDGE_URL || "http://127.0.0.1:17595";
+    const token = await window.imageGenRuntime?.localImageToken?.();
+    if (!token) return result;
+    const get = async (path) => {
+      const reply = await fetch(base + path, {
+        headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout(3000), cache: "no-store",
+      });
+      return reply.ok ? reply.json() : null;
+    };
+    const [route, host] = await Promise.all([get("/comfy/engine/remote"), get("/comfy/bridge/storyboards")]);
+    const ids = chapterIds(host, projectId, chapterId);
+    result.hostShots = ids.length;
+    if (!ids.length || ids.length !== expectedStoryboards || !route?.effective) return result;
+    const engine = new URL(route.effective);
+    if (!["http:", "https:"].includes(engine.protocol)) return result;
+    if (route.source === "managed" && !route.url && ["127.0.0.1", "localhost", "[::1]"].includes(engine.hostname)) {
+      return { ...result, mode: "local", ready: true };
+    }
+    if (route.source !== "settings" || new URL(route.url).origin !== engine.origin) return result;
+    result.mode = "remote";
+    const views = Array.from(document.querySelectorAll("webview[data-comfy-canvas-webview]")).filter((view) => {
+      const box = view.getBoundingClientRect();
+      const src = new URL(view.getAttribute("src"));
+      return box.width > 0 && box.height > 0 && src.searchParams.get("myScope") === "workflow" &&
+        src.origin === engine.origin && new URL(view.getURL()).origin === engine.origin;
+    });
+    if (views.length !== 1) return result;
+    const args = [engine.origin, base, projectId, chapterId, ids].map((v) => JSON.stringify(v));
+    const guest = await views[0].executeJavaScript("(" + readGuest.toString() + ")(" + args.join(",") + "," + chapterIds.toString() + ")");
+    if (Number.isInteger(guest?.status)) result.guestStatus = guest.status;
+    if (Number.isInteger(guest?.shots)) result.guestShots = guest.shots;
+    result.ready = result.guestStatus === 200 && guest?.matched === true && result.guestShots === expectedStoryboards;
+    return result;
+  };
+  let timer;
+  try {
+    return await Promise.race([run(), new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ ...result, ready: false }), 4000);
+    })]);
+  } catch {
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function realProjectWorkflowExpression(
   delayMs,
   realProjectRunData,
@@ -2298,7 +2368,8 @@ function realProjectWorkflowExpression(
         hasSmokeTemplate: normalize(document.body).includes('Smoke 第一章') || chapter?.title?.includes('Smoke') || false,
       };
     };
-    const verifyRealProjectStageEvidence = (stage, data) => {
+    const probeBridge = ${probeStoryboardBridge.toString()};
+    const verifyRealProjectStageEvidence = (stage, data, bridgeEvidence) => {
       const domEvidence = captureVisibleWorkflowDomEvidence();
       const body = domEvidence.bodyText;
       const manualsReady = data.manualsReady || body.includes('视觉') || body.includes('导演');
@@ -2313,14 +2384,12 @@ function realProjectWorkflowExpression(
       // 1129 AC11 判据对齐 1120 契约:面板卡锚/节点指针锚已随分镜面板退役
       // (前端已无 data-node-pointer-enter,实测定谳恒 false=冒烟自家的陈旧
       // 判据,非产品回归)。storyboard 就绪的 DOM 腿改引擎桥快照镜清单——
-      // 由 stage 循环谓词异步取 bridge GET storyboards 注入
-      // window.__smokeStageSnapshotShots(与引擎侧栏同源数据面,sidecar 链
-      // 真打通才算数);旧 hasStoryboardNodePointer 字段保留采集仅作记录。
+      // 本机检查宿主快照，远端还须从当前工作流画布经扩展读到同一项目、章节和镜数。
       const storyboardReady =
         data.storyboards === ${expectedStoryboards} &&
         data.storyboardsWithMediaPath === ${expectedStoryboards} &&
         data.storyboardImageWorkflowsReady === data.storyboardImageWorkflows &&
-        Number(window.__smokeStageSnapshotShots || 0) >= ${expectedStoryboards} &&
+        bridgeEvidence?.ready === true &&
         Boolean(data.firstFramePath);
       const workbenchReady = data.productionTracks >= 1 && data.videoCandidates >= 1 && (body.includes('添加 track') || body.includes('导出成片') || Boolean(data.finalVideoPath));
       const ready =
@@ -2338,7 +2407,8 @@ function realProjectWorkflowExpression(
         storyboardsWithMediaPath: data.storyboardsWithMediaPath,
         storyboardImageWorkflows: data.storyboardImageWorkflows,
         storyboardImageWorkflowsReady: data.storyboardImageWorkflowsReady,
-        snapshotShots: Number(window.__smokeStageSnapshotShots || 0),
+        snapshotShots: bridgeEvidence?.hostShots || 0,
+        bridgeEvidence,
         hasStoryboardNodePointer: domEvidence.hasStoryboardNodePointer,
         firstFramePath: Boolean(data.firstFramePath),
       };
@@ -3066,20 +3136,10 @@ function realProjectWorkflowExpression(
       const stageClick = await clickStage(stage);
       let lastStoryboardDetail = null;
       const evidence = await waitFor(async () => {
-        // storyboard 就绪的桥快照腿(1129 判据对齐):与引擎侧栏同源的
-        // GET storyboards,取到章内镜数即 sidecar 快照链真打通。
-        if (stage.id === 'storyboard') {
-          try {
-            const token = await (window.imageGenRuntime?.localImageToken?.() || '');
-            const snap = await fetch((window.MYSTUDIO_SMOKE_BRIDGE_URL || 'http://127.0.0.1:17595') + '/comfy/bridge/storyboards', { headers: { Authorization: 'Bearer ' + token } });
-            const reply = snap.ok ? await snap.json() : null;
-            window.__smokeStageSnapshotShots = (reply?.shots || []).length;
-          } catch {
-            window.__smokeStageSnapshotShots = 0;
-          }
-        }
+        const bridgeEvidence = stage.id === 'storyboard'
+          ? await probeBridge(projectId, chapterId, expectedStoryboards) : null;
         const data = await inspectProjectData();
-        const checked = verifyRealProjectStageEvidence(stage, data);
+        const checked = verifyRealProjectStageEvidence(stage, data, bridgeEvidence);
         if (checked?.storyboardDetail) lastStoryboardDetail = checked.storyboardDetail;
         return checked.ready ? { ...checked, data } : null;
         // 1129 AC11:storyboard 阶段证据含画布冷载(远端引擎 UI 首挂约
@@ -3094,6 +3154,7 @@ function realProjectWorkflowExpression(
         clicked: Boolean(stageClick.clicked),
         clickedText: stageClick.text,
         ready: Boolean(evidence?.ready),
+        ...(stage.id === 'storyboard' ? { storyboardDetail: lastStoryboardDetail } : {}),
         domEvidence: evidence?.domEvidence || captureVisibleWorkflowDomEvidence(),
       });
     }

@@ -448,7 +448,7 @@ const DISABLE_ROWS = [
     absent: [["act", "render-by-score"], ["act", "clear-score"], ["field", "abcText"], ["ui", "score-preview"]] },
   { name: "行 11 出现条件·不在点选期:三个都不出", state: fixture({}, {}, {}, { phase: "idle" }), disabled: [],
     absent: [["act", "bind-batch"], ["act", "discard-batch"], ["ui", "batch-candidates"]] },
-  { name: "行 12·没有可选音频资产", state: fixture({}, { assets: [] }), disabled: [...AST] },
+  { name: "行 12、15·没有可选音频资产", state: fixture({}, { assets: [] }), disabled: [...AST, ...RUNC] },
   { name: "行 15·没有选中的参考曲", state: fixture({}, { selectedAssetId: null }), disabled: [...RUNC],
     enabled: [...AST, ...REF, ...CST] },
   { name: "行 15·画布本地选了参考曲(WP-3 卡点 1):宿主没有选中项也可点", state: fixture({}, { selectedAssetId: null }),
@@ -734,6 +734,34 @@ test("AC-21.2 ⑤ 选完参考曲、换完抽卡张数不用等下一份快照: 
   } finally { fx.restore(); }
 });
 
+test("AC-21.2 参考曲失效或手动取消选择后，不能用旧选择或另一首宿主曲提交翻唱", async () => {
+  const two = SNAPSHOT(fixture({}, { assets: [...F0.cover.assets, { id: "asset-2", name: "second.wav" }] }));
+  const fx = await mountPanel({ snapshot: two });
+  try {
+    await fx.open(ORIGIN, { expand: true });
+    await fx.type(["field", "coverStyle"], TYPED.coverStyle);
+    const selected = () => fx.el(["field", "assetId"]).value;
+    assert.equal(selected(), "asset-1");
+    await fx.change(["field", "assetId"], "asset-2");
+    await fx.push(SNAPSHOT());
+    assert.equal(selected(), "");
+    assert.equal(fx.el(["act", "run-cover"]).disabled, true);
+    await fx.click(["act", "run-cover"]);
+    await fx.push(two);
+    assert.equal(selected(), "", "失效后不自动复选");
+    await fx.change(["field", "assetId"], "asset-1");
+    await fx.change(["field", "assetId"], "");
+    await fx.push(two);
+    assert.equal(selected(), "");
+    await fx.click(["act", "run-cover"]);
+    assert.deepEqual(fx.calls.stashes, []);
+    assert.deepEqual(fx.calls.actions, []);
+    await fx.change(["field", "assetId"], "asset-2");
+    await fx.click(["act", "run-cover"]);
+    assert.deepEqual(fx.calls.stashes.map((item) => item.assetId), ["asset-2"]);
+  } finally { fx.restore(); }
+});
+
 test("AC-21.2 ⑤ 绑定候选: 点某候选的「绑定为背景音乐」→ chapter-audio-bind-batch,note 是该候选的种子号;不发暂存", async () => {
   const two = fixture({}, {}, {}, {
     candidates: [F0.batch.candidates[0], { index: 2, filename: "cand-2.flac", durationSeconds: 80, seed: 57, filePath: "/Users/ nobody/cand-2.flac" }],
@@ -832,6 +860,23 @@ test("AC-21.2 ⑤ 宿主重排绑定(改过的那条挪到列表末尾)之后角
     await edit("背景音乐", "fadeIn", "1.5");
     assert.deepEqual(lastNote(), { role: "bgm", patch: { fadeIn: 1.5 } });
     assert.equal(fx.calls.actions.length, 3);
+  } finally { fx.restore(); }
+});
+
+test("AC-21.2 刷新资产被拒保留选择，成功后即使旧快照仍有同一首曲也要重选", async () => {
+  let ok = false;
+  const fx = await mountPanel({ onAction: () => ({ ok }) });
+  try {
+    await fx.open(ORIGIN, { expand: true });
+    await fx.change(["field", "assetId"], "asset-1");
+    await fx.click(["act", "refresh-assets"]);
+    assert.equal(fx.el(["field", "assetId"]).value, "asset-1");
+    ok = true;
+    await fx.click(["act", "refresh-assets"]);
+    await fx.push(SNAPSHOT());
+    assert.equal(fx.el(["field", "assetId"]).value, "");
+    assert.equal(fx.el(["act", "run-cover"]).disabled, true);
+    assert.deepEqual(fx.calls.stashes, []);
   } finally { fx.restore(); }
 });
 
@@ -1061,6 +1106,7 @@ test("AC-21.5 ⑥ 三条零(构造结果): 六个章节音频种类的动作与�
     await fx.click(["act", "bind-batch"]);
     await fx.click(["act", "discard-batch"]);
     await fx.click(["act", "refresh-assets"]);
+    await fx.change(["field", "assetId"], "asset-1");
     await fx.type(["field", "style"], "guzheng");
     await fx.type(["field", "coverStyle"], "piano");
     for (const act of ["run-single", "run-score", "render-by-score", "run-batch", "run-cover"]) await fx.click(["act", act]);
@@ -1169,6 +1215,187 @@ test("AC-21.1 ⑨ 宿主当前不在本章(快照顶层 currentEpisodeId 对不�
   } finally { fx.restore(); }
 });
 
+test("AC-21.1 ⑨ 初次出谱跳过 scoring: 空拍后采第一份有效 editing,后续快照不改手填谱", async () => {
+  const fx = await mountPanel({ snapshot: SNAPSHOT(fixture({}, {}, { phase: "idle", abcText: null })) });
+  try {
+    await fx.open(ORIGIN, { expand: true });
+    await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "  \n" })));
+    assert.equal(fx.el(["field", "abcText"]), null);
+    await fx.push(SNAPSHOT());
+    assert.equal(fx.el(["field", "abcText"])?.value, "X:1\n");
+    assert.ok(fx.el(["ui", "score-preview"]));
+    await fx.type(["field", "abcText"], "X:2");
+    await fx.push(SNAPSHOT(fixture({ status: "已更新" }, {}, { abcText: "X:3" })));
+    assert.equal(fx.el(["field", "abcText"]).value, "X:2");
+    assert.deepEqual(fx.calls.actions, []);
+  } finally { fx.restore(); }
+});
+
+test("AC-21.1 ⑨ 首次出谱失败后不采无关谱,主动重试仍可出谱", async () => {
+  let current = SNAPSHOT(fixture({}, {}, { phase: "idle", abcText: null }));
+  const fx = await mountPanel({ snapshot: () => current });
+  try {
+    await fx.open(ORIGIN, { expand: true });
+    await fx.type(["field", "style"], TYPED.style);
+    await fx.click(["act", "run-score"]);
+    await fx.push(SNAPSHOT(fixture({}, {}, { phase: "error", error: "失败", abcText: null })));
+    current = SNAPSHOT();
+    await fx.push(current);
+    assert.equal(fx.el(["field", "abcText"]), null);
+    await fx.click(["act", "run-score"]);
+    await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "X:2" })));
+    assert.equal(fx.el(["field", "abcText"])?.value, "X:2");
+  } finally { fx.restore(); }
+});
+
+test("AC-21.1 ⑨ 再出谱跳过 scoring: 受理和重复的旧谱不算结果,只采一次新谱,清空后也能再出", async () => {
+  let current = SNAPSHOT();
+  const fx = await mountPanel({ snapshot: () => current });
+  try {
+    await fx.open(ORIGIN, { expand: true });
+    await fx.type(["field", "style"], TYPED.style);
+    await fx.type(["field", "abcText"], "手填谱");
+    await fx.click(["act", "run-score"]);
+    assert.equal(fx.calls.stashes[0].mode, "score");
+    await fx.push(SNAPSHOT(fixture({ revision: 4 })));
+    assert.equal(fx.el(["field", "abcText"]).value, "手填谱", "受理后仍是旧谱");
+    current = SNAPSHOT(fixture({}, {}, { abcText: "X:2" }));
+    await fx.push(current);
+    assert.equal(fx.el(["field", "abcText"]).value, "X:2");
+    await fx.type(["field", "abcText"], "改过第二份");
+    await fx.push(current);
+    await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "无关变化" })));
+    assert.equal(fx.el(["field", "abcText"]).value, "改过第二份");
+    await fx.push(current);
+    await fx.click(["act", "clear-score"]);
+    await fx.click(["act", "run-score"]);
+    assert.equal(fx.el(["field", "abcText"]), null, "受理后不复活已清空的谱");
+    await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "X:3" })));
+    assert.equal(fx.el(["field", "abcText"])?.value, "X:3");
+    assert.equal(fx.calls.actions.length, 2);
+  } finally { fx.restore(); }
+});
+
+test("AC-21.1 ⑨ 失败后重试: 重复旧错误不吞新谱,本次的新错误仍终止等待", async () => {
+  let current = SNAPSHOT();
+  const fx = await mountPanel({ snapshot: () => current });
+  try {
+    await fx.open(ORIGIN, { expand: true });
+    await fx.type(["field", "style"], TYPED.style);
+    await fx.click(["act", "run-score"]);
+    current = SNAPSHOT(fixture({}, {}, { phase: "error", error: "第一次失败" }));
+    await fx.push(current);
+    await fx.click(["act", "run-score"]);
+    await fx.push(current);
+    await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "X:2" })));
+    assert.equal(fx.el(["field", "abcText"]).value, "X:2");
+
+    await fx.push(current);
+    await fx.click(["act", "run-score"]);
+    await fx.push(SNAPSHOT(fixture({}, {}, { phase: "error", error: "另外一次失败" })));
+    await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "无关的谱" })));
+    assert.equal(fx.el(["field", "abcText"]).value, "X:2");
+  } finally { fx.restore(); }
+});
+
+test("AC-21.1 ⑨ 出谱后又手改、清空或出谱失败: 不再认领后续无关的 editing", async () => {
+  let refuse = false;
+  const fx = await mountPanel({ onAction: () => ({ ok: !refuse }) });
+  try {
+    await fx.open(ORIGIN, { expand: true });
+    await fx.type(["field", "style"], TYPED.style);
+    for (const reason of ["手改", "失败", "拒绝", "清空"]) {
+      refuse = reason === "拒绝";
+      await fx.push(SNAPSHOT());
+      await fx.click(["act", "run-score"]);
+      if (reason === "手改") await fx.type(["field", "abcText"], "继续手填");
+      if (reason === "失败") await fx.push(SNAPSHOT(fixture({}, {}, { phase: "error", error: "出谱失败" })));
+      if (reason === "清空") await fx.click(["act", "clear-score"]);
+      await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "无关的谱" })));
+      assert.equal(fx.el(["field", "abcText"])?.value, reason === "清空" ? undefined : "继续手填", reason);
+    }
+    assert.equal(fx.calls.actions.length, 4);
+  } finally { fx.restore(); }
+});
+
+for (const edit of ["手改", "清空"]) {
+  test(`AC-21.1 ⑨ 出谱中快照断档时${edit}: 同轮进度和结果不能覆盖用户操作`, async () => {
+    const fx = await mountPanel();
+    try {
+      await fx.open(ORIGIN, { expand: true });
+      const scoring = SNAPSHOT(fixture({}, {}, { phase: "scoring" }));
+      await fx.push(scoring);
+      await fx.push(SNAPSHOT(null));
+      if (edit === "手改") await fx.type(["field", "abcText"], "手填谱");
+      else await fx.click(["act", "clear-score"]);
+      await fx.push(scoring);
+      await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "迟到的谱" })));
+      assert.equal(fx.el(["field", "abcText"])?.value, edit === "手改" ? "手填谱" : undefined);
+      await fx.push(scoring);
+      await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "下一轮新谱" })));
+      assert.equal(fx.el(["field", "abcText"])?.value, "下一轮新谱");
+    } finally { fx.restore(); }
+  });
+}
+
+test("AC-21.1 ⑨ 清空后快照断档再出谱: 旧谱先返回不能顶掉新结果", async () => {
+  const fx = await mountPanel();
+  try {
+    await fx.open(ORIGIN, { expand: true });
+    await fx.type(["field", "style"], TYPED.style);
+    await fx.click(["act", "clear-score"]);
+    await fx.push(SNAPSHOT(null));
+    await fx.click(["act", "run-score"]);
+    assert.equal(fx.calls.stashes[0].mode, "score");
+    assert.equal(fx.el(["field", "abcText"])?.value, undefined);
+    await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "X:2" })));
+    assert.equal(fx.el(["field", "abcText"])?.value, "X:2");
+  } finally { fx.restore(); }
+});
+
+test("AC-21.1 ⑨ 失败快照没有谱文时重试: 仍以最近的有效谱区分新旧", async () => {
+  const fx = await mountPanel();
+  try {
+    await fx.open(ORIGIN, { expand: true });
+    await fx.type(["field", "style"], TYPED.style);
+    await fx.click(["act", "clear-score"]);
+    await fx.click(["act", "run-score"]);
+    await fx.push(SNAPSHOT(fixture({}, {}, { phase: "error", error: "失败", abcText: null })));
+    await fx.push(SNAPSHOT(null));
+    await fx.click(["act", "run-score"]);
+    assert.equal(fx.el(["field", "abcText"])?.value, undefined);
+    await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "X:2" })));
+    assert.equal(fx.el(["field", "abcText"])?.value, "X:2");
+  } finally { fx.restore(); }
+});
+
+test("AC-21.1 ⑨ 重新出谱: 乱序、过期、跨章、同章号的别项目都不采,也不消耗本次请求", async () => {
+  const before = Date.now() - 10_000;
+  const fx = await mountPanel({ snapshot: SNAPSHOT(F0, { updatedAt: before }) });
+  try {
+    await fx.open(ORIGIN, { expand: true });
+    await fx.type(["field", "style"], TYPED.style);
+    await fx.type(["field", "abcText"], "手填谱");
+    await fx.click(["act", "run-score"]);
+    const other = fixture({}, {}, { abcText: "过期或别章的谱" });
+    for (const extra of [
+      { updatedAt: before - 1 },
+      { updatedAt: before + 1, staleAfterMs: 1000 },
+      { currentEpisodeId: "chapter-009" },
+      { originProjectId: "p2" },
+    ]) {
+      await fx.push(SNAPSHOT(other, extra));
+      assert.equal(fx.el(["field", "abcText"]).value, "手填谱");
+    }
+    await fx.push(SNAPSHOT(fixture({}, {}, { abcText: "X:4" }), { updatedAt: Date.now(), originProjectId: "p1" }));
+    assert.equal(fx.el(["field", "abcText"]).value, "X:4");
+    await fx.click(["act", "clear-score"]);
+    await fx.push(SNAPSHOT(fixture({}, {}, { phase: "scoring" }), { updatedAt: before }));
+    await fx.push(SNAPSHOT());
+    assert.equal(fx.el(["field", "abcText"]), null, "乱序的 scoring 不能复活已清空的谱");
+  } finally { fx.restore(); }
+});
+
 test("AC-21.1 ⑨ 采谱规则: 先出谱那一次(phase 由 scoring 变 editing)把谱文本填进文本域;之后文本域归用户,快照不再覆盖;清空乐谱后同一页面内不再采回", async () => {
   const fx = await mountPanel({ snapshot: SNAPSHOT(fixture({}, {}, { phase: "idle", abcText: null })) });
   try {
@@ -1199,6 +1426,24 @@ test("AC-21.1 ⑨ 采谱规则: 先出谱那一次(phase 由 scoring 变 editing
   } finally { fx.restore(); }
 });
 
+test("AC-21.1 ⑨ 清空只作用于本项目本章: 换章、换项目能读谱,切回原章仍保持清空", async () => {
+  let scope = ORIGIN;
+  const fx = await mountPanel({ snapshot: () => SNAPSHOT(F0, {
+    originProjectId: scope.originProjectId, currentEpisodeId: scope.originEpisodeId,
+  }) });
+  try {
+    await fx.open(scope, { expand: true });
+    await fx.click(["act", "clear-score"]);
+    for (scope of [{ ...ORIGIN, originEpisodeId: "chapter-002" }, { ...ORIGIN, originProjectId: "p2" }, ORIGIN]) {
+      fx.mod.closeChapterAudio();
+      await settle();
+      await fx.open(scope, { expand: true });
+      assert.equal(fx.el(["field", "abcText"])?.value, scope === ORIGIN ? undefined : "X:1\n");
+    }
+    assert.deepEqual(fx.calls.actions, []);
+  } finally { fx.restore(); }
+});
+
 test("AC-21.1 ⑨ 重开面板时宿主已有乐谱(editing): 开面板那一次带进文本域;关面板再开、文本域里手填的内容清掉(只住画布内存)", async () => {
   const fx = await mountPanel();
   try {
@@ -1211,6 +1456,29 @@ test("AC-21.1 ⑨ 重开面板时宿主已有乐谱(editing): 开面板那一次
     await fx.open(ORIGIN, { expand: true });
     assert.equal(fx.el(["field", "style"]).value, "", "关面板即清:手填的风格没了");
     assert.equal(fx.el(["field", "abcText"]).value, "X:1\n", "谱回到宿主那一份(本地改过的那份不保留)");
+  } finally { fx.restore(); }
+});
+
+test("AC-21.2 手动删空乐谱后刷新仍能编辑，空白不渲染，点清空才收起", async () => {
+  const fx = await mountPanel();
+  try {
+    await fx.open(ORIGIN, { expand: true });
+    await fx.type(["field", "style"], TYPED.style);
+    await fx.type(["field", "abcText"], "");
+    await fx.push(SNAPSHOT());
+    const editor = fx.el(["field", "abcText"]);
+    assert.equal(editor?.value, "");
+    assert.equal(fx.doc.activeElement, editor);
+    assert.equal(fx.el(["act", "render-by-score"]).disabled, true);
+    await fx.type(["field", "abcText"], " \n ");
+    await fx.click(["act", "render-by-score"]);
+    assert.deepEqual(fx.calls.stashes, []);
+    await fx.type(["field", "abcText"], "X:2");
+    assert.equal(fx.el(["act", "render-by-score"]).disabled, false);
+    await fx.click(["act", "clear-score"]);
+    await fx.push(SNAPSHOT());
+    assert.equal(fx.el(["field", "abcText"]), null);
+    assert.deepEqual(fx.calls.actions, []);
   } finally { fx.restore(); }
 });
 

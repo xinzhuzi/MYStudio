@@ -8,7 +8,8 @@ import { useProjectStore } from "@/stores/project/project-store";
 import type { StateStorage } from "zustand/middleware";
 import type { StudioWorkflowWindowReadResponse } from "@/types/studio-workflow-window";
 import { isAcceptedStudioWorkflowWindowRead, readStudioWorkflowWindowFromMain } from "./studio-workflow-window-bridge";
-import { submitStudioWorkflowWindowSave } from "./studio-workflow-window-save-bridge";
+import { submitStudioWorkflowWindowSave, StudioWorkflowWindowSaveFailure } from "./studio-workflow-window-save-bridge";
+import { describeStudioWorkflowSaveFailure } from "./studio-workflow-save-recovery";
 import { retainStudioWorkflowWindowShardReferences } from "./studio-workflow-window-plan";
 
 /**
@@ -438,7 +439,11 @@ export function createStudioWorkflowShardedStorage(
           await saving;
           clearPersistenceFailure(saveFailureKey);
         } catch (error) {
-          reportPersistenceFailure({ key: saveFailureKey, operation: 'write', message: '工作流窗口保存未确认，请重新装载后处理冲突。' });
+          // 分型文案由主进程回执的 cause 单点映射；无 cause 的传输/关链失败保留原文案。P1 不带 retry。
+          const message = error instanceof StudioWorkflowWindowSaveFailure && error.cause !== null
+            ? describeStudioWorkflowSaveFailure(error.cause).message
+            : '工作流窗口保存未确认，请重新装载后处理冲突。';
+          reportPersistenceFailure({ key: saveFailureKey, operation: 'write', message });
           throw error;
         }
         return;

@@ -196,6 +196,152 @@ test("R8 waitForFinalVideoStash 取件节奏(R-C): 一直没备好,到上限回�
   assert.equal(now - 1_000_000, FINAL_VIDEO_WAIT_TIMEOUT_MS, "到上限那一刻才回空(上限不变)");
 });
 
+test("R8 取件期限: 10000 毫秒的末次机会仍可命中，10001 毫秒才返回的清单不采纳", async () => {
+  const identity = { projectId: "p1", episodeId: "chapter-001", requestId: "r-1" };
+  const stash = stashOf([]);
+  for (const latency of [0, 1]) {
+    let now = 0;
+    let calls = 0;
+    const out = await fv.waitForFinalVideoStash(identity, {
+      now: () => now,
+      sleep: async (ms) => { now += ms; },
+      fetchStash: async () => {
+        calls += 1;
+        if (now < 10000) return null;
+        now += latency;
+        return stash;
+      },
+    });
+    assert.equal(calls, 20);
+    assert.equal(out, latency ? null : stash);
+  }
+});
+
+test("R8 取件期限: 时钟停滞也不发第 21 次请求", async () => {
+  const identity = { projectId: "p1", episodeId: "chapter-001", requestId: "r-1" };
+  let calls = 0;
+  const out = await fv.waitForFinalVideoStash(identity, {
+    now: () => 0,
+    sleep: async () => {},
+    fetchStash: async () => { calls += 1; return calls === 21 ? stashOf([]) : null; },
+  });
+  assert.equal(calls, 20);
+  assert.equal(out, null);
+});
+
+async function expectBoundedTimeout(result, guardMs) {
+  let guard;
+  try {
+    const stuck = new Promise((resolve) => { guard = setTimeout(() => resolve("仍在等待"), guardMs); });
+    assert.equal(await Promise.race([result, stuck]), null);
+  } finally {
+    clearTimeout(guard);
+  }
+}
+
+async function withStashFetch(respond, check) {
+  const { BRIDGE_URL, invalidateBridgeToken } = await import("../bridge-action.js");
+  const previous = { fetch: globalThis.fetch, window: globalThis.window };
+  globalThis.window = {};
+  globalThis.fetch = async (url, init) => {
+    if (url === "/my_bridge/config") return { ok: false };
+    assert.equal(url, `${BRIDGE_URL}/comfy/bridge/final-video?projectId=p1&episodeId=chapter-001&requestId=r-1`);
+    return respond(init);
+  };
+  try {
+    await check({ projectId: "p1", episodeId: "chapter-001", requestId: "r-1" });
+  } finally {
+    invalidateBridgeToken();
+    globalThis.fetch = previous.fetch;
+    if (previous.window === undefined) delete globalThis.window;
+    else globalThis.window = previous.window;
+  }
+}
+
+for (const phase of ["请求", "读体"]) {
+  test(`R8 取件期限: ${phase}挂起且忽略取消，仍到期回空并中止桥请求`, async () => {
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    let signal;
+    let reading = false;
+    const response = { ok: true, status: 200, json: () => { reading = true; return pending; } };
+    await withStashFetch((init) => {
+      signal = init.signal;
+      return phase === "请求" ? pending : response;
+    }, async (identity) => {
+      await expectBoundedTimeout(fv.waitForFinalVideoStash(identity, { timeoutMs: 25 }), 140);
+      assert.equal(reading, phase === "读体");
+      assert.ok(signal instanceof AbortSignal && signal.aborted);
+      release(phase === "请求" ? response : stashOf([]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.equal(reading, phase === "读体", "迟到的响应不再启动读体");
+    });
+  });
+}
+
+test("R8 取件期限: 超时前的读体错误原样抛出，非 2xx 无可读错误时仍报 HTTP 状态", async () => {
+  const failure = new TypeError("读取中断");
+  for (const status of [200, 500]) {
+    await withStashFetch(() => ({ status, ok: status === 200, json: async () => { throw failure; } }), async (identity) => {
+      const result = fv.waitForFinalVideoStash(identity, { timeoutMs: 25 });
+      await assert.rejects(result, status === 200 ? (error) => error === failure : /HTTP 500/);
+    });
+  }
+});
+
+test("R8 取件期限: 睡眠超时即回空，之后唤醒也不再取件", async () => {
+  const identity = { projectId: "p1", episodeId: "chapter-001", requestId: "r-1" };
+  let wake;
+  let calls = 0;
+  const result = fv.waitForFinalVideoStash(identity, {
+    timeoutMs: 100,
+    now: () => 0,
+    sleep: () => new Promise((resolve) => { wake = resolve; }),
+    fetchStash: async () => { calls += 1; return null; },
+  });
+  try {
+    await expectBoundedTimeout(result, 350);
+    assert.equal(typeof wake, "function");
+  } finally {
+    wake?.();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls, 1);
+});
+
+test("R8 取件期限: 睡过截止点或关层，醒来不再发请求", async () => {
+  const identity = { projectId: "p1", episodeId: "chapter-001", requestId: "r-1" };
+  for (const closed of [true, false]) {
+    let now = 0;
+    let calls = 0;
+    const out = await fv.waitForFinalVideoStash(identity, {
+      now: () => now,
+      shouldStop: () => closed && now > 0,
+      sleep: async () => { now = closed ? 100 : 10001; },
+      fetchStash: async () => { calls += 1; return null; },
+    });
+    assert.equal(out, null);
+    assert.equal(calls, 1);
+  }
+});
+
+test("R8 取件期限: 到期前的异常原样抛出，迟到的异常不能盖过超时", async () => {
+  const identity = { projectId: "p1", episodeId: "chapter-001", requestId: "r-1" };
+  for (const phase of ["fetchStash", "sleep"]) {
+    const failure = new Error(phase);
+    for (const at of [9999, 10001]) {
+      let now = 0;
+      const result = fv.waitForFinalVideoStash(identity, {
+        now: () => now,
+        fetchStash: async () => null,
+        [phase]: async () => { now = at; throw failure; },
+      });
+      if (at < 10000) await assert.rejects(result, (error) => error === failure);
+      else assert.equal(await result, null);
+    }
+  }
+});
+
 test("R8 open/close 契约: 统一壳承载铺满;无 DOM 环境=false;零浏览器持久化、零 setInterval;画布→sidecar 一律 bridgeFetch;写路唯一触发=本地动作", async () => {
   const { openFinalVideo, closeFinalVideo, FINAL_VIDEO_LAYER_ID } = fv;
   assert.equal(typeof openFinalVideo, "function");
@@ -206,7 +352,7 @@ test("R8 open/close 契约: 统一壳承载铺满;无 DOM 环境=false;零浏览
   assert.match(FV_CODE, /from "\.\/overlay\.js"/);
   assert.match(FV_CODE, /maximized: true/);
   assert.match(FV_CODE, /from "\.\.\/bridge-action\.js"/);
-  assert.match(FV_CODE, /bridgeFetch\(`\$\{BRIDGE_URL\}\/comfy\/bridge\/final-video\?\$\{query\}`\)/);
+  assert.match(FV_CODE, /bridgeFetch\(`\$\{BRIDGE_URL\}\/comfy\/bridge\/final-video\?\$\{query\}`, \{ signal \}\)/);
   assert.equal((FV_CODE.match(/postActionAwaitable\("final-video-open", requestId, projectId, episodeId\)/g) || []).length, 1);
   assert.match(FV_CODE, /projectId, episodeId, requestId/); // 取件带身份+对号
   assert.doesNotMatch(FV_CODE, /localStorage|sessionStorage|indexedDB/);

@@ -806,6 +806,21 @@
       "scopes": {
         "main": 70
       }
+    },
+    "workflows/2_视频/H3视频/7_测试/换人-单链四节点-1208.json": {
+      "scopes": {
+        "main": 0
+      }
+    },
+    "workflows/2_视频/H3视频/7_测试/社区-CSR-人物场景替换-单链四节点.json": {
+      "scopes": {
+        "main": 0
+      }
+    },
+    "workflows/2_视频/H3视频/7_测试/社区-Tela-首帧出片.json": {
+      "scopes": {
+        "main": 0
+      }
     }
   }
 }

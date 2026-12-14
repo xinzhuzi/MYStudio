@@ -3,6 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SeriesMeta } from "@/types/script";
+import * as sidecar from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
+import { createMockComfyEngineClient } from "../settings/comfy-engine/mock-comfy-engine-client";
+import { resetComfyEngineAutoStartStateForTests } from "../settings/comfy-engine/useComfyEngineSettings";
+import { OVERVIEW_STAGE_GUIDE } from "./stage-guide";
 import { OverviewPanel } from "./index";
 
 // MdEditor 在 jsdom 里不可靠，用最小替身（值展示 + 回写）
@@ -97,6 +101,61 @@ afterEach(() => {
 });
 
 describe("OverviewPanel", () => {
+  describe("进入工作流预热", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      resetComfyEngineAutoStartStateForTests();
+    });
+
+    it.each([true, false])("项目有元数据=%s:只在点击时检查引擎,切页不等画布挂载或启动回执", async (hasMeta) => {
+      if (!hasMeta) mocks.meta = null;
+      const base = createMockComfyEngineClient({
+        initialStatus: { installed: true, state: "ready", port: 17123, serviceRunning: false },
+      });
+      const getEngineStatus = vi.fn(base.getEngineStatus);
+      const startEngine = vi.fn(base.startEngine);
+      vi.stubGlobal("comfyEngine", { ...base, getEngineStatus, startEngine });
+      const remote = vi.spyOn(sidecar, "getRemoteEngine").mockResolvedValue({
+        source: "managed", url: null, effective: "http://127.0.0.1:17123",
+      });
+      render(<OverviewPanel />);
+      fireEvent.click(screen.getByRole("button", { name: "查看资产库" }));
+      expect(remote).not.toHaveBeenCalled();
+      expect(getEngineStatus).not.toHaveBeenCalled();
+      expect(startEngine).not.toHaveBeenCalled();
+      mocks.setActiveTab.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: "进入工作流" }));
+      expect(mocks.setActiveTab).toHaveBeenCalledWith("studio");
+      expect(getEngineStatus).toHaveBeenCalledBefore(mocks.setActiveTab);
+      expect(remote).toHaveBeenCalledBefore(mocks.setActiveTab);
+      await waitFor(() => expect(startEngine).toHaveBeenCalledTimes(1));
+    });
+
+    it.each(["storyboard", "imageWorkflow", "assets"])("直达 %s 时只为画布提前发起检查", async (stageId) => {
+      const base = createMockComfyEngineClient({
+        initialStatus: { installed: true, state: "ready", port: 17123, serviceRunning: false },
+      });
+      const getEngineStatus = vi.fn(base.getEngineStatus);
+      const startEngine = vi.fn(base.startEngine);
+      vi.stubGlobal("comfyEngine", { ...base, getEngineStatus, startEngine });
+      vi.spyOn(sidecar, "getRemoteEngine").mockResolvedValue({
+        source: "managed", url: null, effective: "http://127.0.0.1:17123",
+      });
+      render(<OverviewPanel />);
+      const index = OVERVIEW_STAGE_GUIDE.findIndex((stage) => stage.id === stageId);
+      fireEvent.click(screen.getAllByRole("button", { name: "进入阶段" })[index]);
+      expect(mocks.setWorkflowConfig).toHaveBeenCalledWith({ workflowStage: stageId });
+      expect(mocks.setActiveTab).toHaveBeenCalledWith("studio");
+      if (stageId === "assets") {
+        expect(getEngineStatus).not.toHaveBeenCalled();
+      } else {
+        expect(getEngineStatus).toHaveBeenCalledBefore(mocks.setWorkflowConfig);
+        await waitFor(() => expect(startEngine).toHaveBeenCalledTimes(1));
+      }
+    });
+  });
+
   it("discards unsaved metadata on project change even when the titles match", () => {
     const view = render(<OverviewPanel />);
     fireEvent.click(screen.getByRole("button", { name: "原始标题" }));

@@ -36,6 +36,8 @@ export const FINAL_VIDEO_RETRY_INTERVAL_MS = 1000;
 export const FINAL_VIDEO_FAST_INTERVAL_MS = 100;
 /** 快档窗口:离开起点不足这个时长时,未就绪的取件间隔用 FINAL_VIDEO_FAST_INTERVAL_MS */
 export const FINAL_VIDEO_FAST_WINDOW_MS = 1000;
+/** 0–900 毫秒 10 次，1–10 秒 10 次；时钟回拨也不追加取件。 */
+const FINAL_VIDEO_MAX_ATTEMPTS = 20;
 
 // ── 纯函数面 ─────────────────────────────────────────────────────────────
 
@@ -125,13 +127,16 @@ function readableError(error) {
 
 /** 取件(画布→sidecar 一律 bridgeFetch):身份+requestId 全对号才给且取件即摘;
  *  404=未就绪/不对号→null(调用方有界重试);其余非 2xx=如实抛(不当未就绪白等)。 */
-export async function fetchFinalVideoStash({ projectId, episodeId, requestId }) {
+export async function fetchFinalVideoStash({ projectId, episodeId, requestId }, signal) {
   const query = new URLSearchParams({ projectId, episodeId, requestId });
-  const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/final-video?${query}`);
-  if (response.status === 404) return null;
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(sidecarError(data, response.status));
-  if (data?.requestId !== requestId) return null; // 不对号的件不认
+  const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/final-video?${query}`, { signal });
+  if (signal?.aborted || response.status === 404) return null;
+  if (!response.ok) {
+    const failure = await response.json().catch(() => ({}));
+    throw new Error(sidecarError(failure, response.status));
+  }
+  const data = await response.json();
+  if (signal?.aborted || data?.requestId !== requestId) return null; // 不对号的件不认
   return data;
 }
 
@@ -145,18 +150,38 @@ export async function waitForFinalVideoStash(identity, deps = {}) {
   const timeoutMs = Number(deps.timeoutMs ?? FINAL_VIDEO_WAIT_TIMEOUT_MS);
   const intervalMs = Number(deps.intervalMs ?? FINAL_VIDEO_RETRY_INTERVAL_MS);
   const now = deps.now || Date.now;
-  const sleep = deps.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  let sleepTimer;
+  const sleep = deps.sleep || ((ms) => new Promise((resolve) => { sleepTimer = setTimeout(resolve, ms); }));
   const fetchStash = deps.fetchStash || fetchFinalVideoStash;
   const startedAt = now();
   const deadline = startedAt + timeoutMs;
-  for (;;) {
-    if (deps.shouldStop && deps.shouldStop()) return null; // 浮层已关/已换一次打开
-    const stash = await fetchStash(identity);
-    if (stash) return stash;
-    // 按「离开起点多久」选间隔:头 1 秒快档,之后慢档;剩下时间不够一个间隔就放弃
-    const wait = now() - startedAt < FINAL_VIDEO_FAST_WINDOW_MS ? FINAL_VIDEO_FAST_INTERVAL_MS : intervalMs;
-    if (now() + wait > deadline) return null;
-    await sleep(wait);
+  const controller = new AbortController();
+  const expired = () => controller.signal.aborted || now() > deadline;
+  let timer;
+  // 请求、读体和睡眠共用一个期限；即使在途操作忽略取消，等待也要结束。
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      resolve(null);
+      controller.abort();
+    }, timeoutMs);
+  });
+  try {
+    for (let attempt = 1; ; attempt += 1) {
+      if (expired() || deps.shouldStop?.()) return null; // 超时、浮层已关或已换一次打开
+      const stash = await Promise.race([fetchStash(identity, controller.signal), timeout]);
+      if (expired()) return null;
+      if (stash) return stash;
+      // 按「离开起点多久」选间隔:头 1 秒快档,之后慢档;剩下时间不够一个间隔就放弃
+      const wait = now() - startedAt < FINAL_VIDEO_FAST_WINDOW_MS ? FINAL_VIDEO_FAST_INTERVAL_MS : intervalMs;
+      if (attempt >= FINAL_VIDEO_MAX_ATTEMPTS || now() + wait > deadline) return null;
+      await Promise.race([sleep(wait), timeout]);
+    }
+  } catch (error) {
+    if (expired()) return null;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    clearTimeout(sleepTimer);
   }
 }
 

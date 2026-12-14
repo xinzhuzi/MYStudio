@@ -39,10 +39,11 @@ def install() -> None:
 
         @PromptServer.instance.routes.get("/my_bridge/config")
         async def _config(_request):
+            headers = {"Cache-Control": "no-store"}
             try:
-                return web.json_response(config_payload())
-            except Exception as error:  # noqa: BLE001 - 只读路由,失败给出可读错误
-                return web.json_response({"error": str(error)}, status=500)
+                return web.json_response(config_payload(), headers=headers)
+            except Exception:  # noqa: BLE001 - 配置异常细节不得回显到画布
+                return web.json_response({"error": "桥配置暂不可用"}, status=500, headers=headers)
 
         _installed = True
         print("[MYbridge] 路由已挂载:/my_bridge/config", flush=True)

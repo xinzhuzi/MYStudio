@@ -6,6 +6,7 @@ import { normalizeStoredJson } from "./pretty-json";
 import { captureStudioWorkflowReadLayout, type StudioWorkflowWindowCapture } from "./studio-workflow-read-window";
 import {
   closeStudioWorkflowSection,
+  closeStudioWorkflowSectionSteps,
   createStudioWorkflowDirectoryListings,
   invalidateStudioWorkflowSectionDirectory,
   probeStudioWorkflowAttribute,
@@ -13,6 +14,7 @@ import {
   studioWorkflowFileAttribute,
   type StudioWorkflowDirectoryListings,
 } from "./studio-workflow-path-probe";
+import { drainStudioWorkflowSteps, drainStudioWorkflowStepsCooperative, type StudioWorkflowCooperative } from "./studio-workflow-cooperative";
 import {
   assertStudioWorkflowShardEnvelope,
   exact,
@@ -333,7 +335,7 @@ function witnessManifest(transaction: StudioWorkflowSaveTransaction, book: Ledge
  * 沿用片比预检记下的属性签名(1214 D),对得上就拿记下的证据,不再读;新建片、严格模式、`whole`(调用方要整读的场合:失败路径上
  * 出回执后的后镜像重读)读一遍。清单开头、结尾各整读一遍。
  */
-function matchesWitnessImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean, whole: boolean): boolean {
+function* matchesWitnessImageSteps(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean, whole: boolean): Generator<void, boolean, void> {
   if (transaction.disk.protocol !== 2) return false;
   const witness = transaction.disk;
   const image = witness[which];
@@ -344,6 +346,7 @@ function matchesWitnessImage(transaction: StudioWorkflowSaveTransaction, which: 
   if (image.manifest.identity !== null && current.identity !== image.manifest.identity) return false;
   if (expectedIdentities?.has("manifest.json") && current.identity !== expectedIdentities.get("manifest.json")) return false;
   if (strict) { try { strictStudioWorkflowJson(current.raw); } catch { return false; } }
+  yield;
   const created = new Set(which === "after" ? witness.createdShards : []);
   const items: StudioWorkflowSaveProjectionItem[] = [];
   const names = new Set(["manifest.json".normalize("NFC").toLowerCase()]);
@@ -370,6 +373,7 @@ function matchesWitnessImage(transaction: StudioWorkflowSaveTransaction, which: 
     if (expectedIdentities?.has(name) && file.identity !== expectedIdentities.get(name)) return false;
     if (created.has(name)) { if (witness.createdShards[cursor] !== name) return false; cursor += 1; }
     items.push({ relativePath: name, byteLength: file.byteLength, sha256: file.sha256, identity: created.has(name) ? null : file.identity });
+    yield;
   }
   // 后镜像:新建片恰是后清单按序的一个子序列;前镜像:新建片都还不曾登记
   if (which === "after" ? cursor !== witness.createdShards.length : cursor !== 0 || witness.createdShards.some((name) => names.has(name.normalize("NFC").toLowerCase()))) return false;
@@ -379,7 +383,7 @@ function matchesWitnessImage(transaction: StudioWorkflowSaveTransaction, which: 
   return studioWorkflowSaveProjection(items) === image.projectionSha256;
 }
 /** 协议 2:`whole` 的含义见 `matchesWitnessImage`;协议 1 的包里带着全文,本来就整读。 */
-function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean, whole: boolean): boolean {
+function* matchesImageSteps(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean, whole: boolean): Generator<void, boolean, void> {
   const disk = transaction.disk;
   const expectedIdentities = which === "after" ? publicationIdentities.get(transaction) : undefined;
   const rootStat = probeStudioWorkflowSectionPath(disk.projectRoot, book.listings);
@@ -391,7 +395,7 @@ function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before
       if (evidence ? !actual || actual.sha256 !== evidence.sha256 || actual.byteLength !== evidence.byteLength || actual.identity !== evidence.identity
         : probeStudioWorkflowSectionPath(path.join(disk.projectRoot, disk.canonical.relativePath), book.listings) !== null) return false;
     }
-    return matchesWitnessImage(transaction, which, book, strict, whole);
+    return yield* matchesWitnessImageSteps(transaction, which, book, strict, whole);
   }
   if (disk.canonical) {
     const actual = readFile(path.join(disk.projectRoot, disk.canonical.relativePath), book, false);
@@ -401,18 +405,30 @@ function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before
     const actual = readFile(path.join(disk.projectRoot, disk.shardDirectory, file.name), book, false);
     if (!actual || actual.raw !== file.raw || file.identity !== null && actual.identity !== file.identity) return false;
     if (expectedIdentities && actual.identity !== expectedIdentities.get(file.name)) return false;
+    yield;
   }
   return true;
+}
+/** 同步驱动：恢复/既有调用方用，行为不变。 */
+function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean, whole: boolean): boolean {
+  return drainStudioWorkflowSteps(matchesImageSteps(transaction, which, book, strict, whole));
 }
 /**
  * 同一次运行里的匹配:比对的是预检已验过的字节,不必再过严格语义。沿用片比预检记下的属性签名(1214 D);
  * `whole` 为真一律整读——失败路径上出回执后的后镜像重读用它。
  */
-export function matchesStudioWorkflowSaveImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", whole: boolean = false): boolean {
+function* matchesStudioWorkflowSaveImageSteps(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", whole: boolean): Generator<void, boolean, void> {
   const book = ledger();
-  const matched = matchesImage(transaction, which, book, false, whole);
-  closeStudioWorkflowSection(book.listings);
+  const matched = yield* matchesImageSteps(transaction, which, book, false, whole);
+  yield* closeStudioWorkflowSectionSteps(book.listings);
   return matched;
+}
+export function matchesStudioWorkflowSaveImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", whole: boolean = false): boolean {
+  return drainStudioWorkflowSteps(matchesStudioWorkflowSaveImageSteps(transaction, which, whole));
+}
+/** 保存链用的协作版本：同一份比对体，按预算让出（1214）。 */
+export function matchesStudioWorkflowSaveImageCooperative(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", whole: boolean, coop: StudioWorkflowCooperative): Promise<boolean> {
+  return drainStudioWorkflowStepsCooperative(matchesStudioWorkflowSaveImageSteps(transaction, which, whole), coop);
 }
 /**
  * 发布要落盘的后像,给发布正常返回之后出回执那次采样直接比对(1214 C):项目根与身份、布局签名,清单的原文、sha256、字节数、
@@ -470,13 +486,13 @@ export function recoverStudioWorkflowSave(projectId: string, project: { root: st
   closeStudioWorkflowSection(book.listings);
 }
 
-/** Pure preflight: preserve every reused file's original bytes and physical identity. */
-export function prepareStudioWorkflowSaveBundle(
+/** Pure preflight: preserve every reused file's original bytes and physical identity. 步骤版逐片让出（1214）。 */
+export function* prepareStudioWorkflowSaveBundleSteps(
   capture: StudioWorkflowWindowCapture,
   manifestRaw: string,
   plannedFiles: ReadonlyMap<string, string>,
   request: { projectId: string; readId: string; requestId: string; digest: string },
-): StudioWorkflowSaveTransaction {
+): Generator<void, StudioWorkflowSaveTransaction, void> {
   if (!capture.snapshot || capture.response.kind !== "project-shards") throw new Error("Durable workflow save requires stable SHARDED layout");
   const snapshot = capture.snapshot;
   const manifest = parseStudioWorkflowShardManifest(manifestRaw);
@@ -498,14 +514,15 @@ export function prepareStudioWorkflowSaveBundle(
   const remember = (name: string, read: ReadFile): void => {
     if (read.signature !== null) attributes.set(name, { key: read.signature, sha256: read.sha256, byteLength: read.byteLength, identity: read.identity });
   };
-  before.shards.forEach((file, index) => {
+  for (const [index, file] of before.shards.entries()) {
     const actual = readFile(path.join(snapshot.shardDirectory, file.name), book, true);
     if (!actual || actual.sha256 !== file.sha256 || actual.byteLength !== file.byteLength || actual.identity !== file.identity || sampledManifest.shards[index] !== file.name) throw new Error("Workflow source changed during durability preflight");
     if (aliases.has(actual.identity)) throw new Error("Invalid or aliased workflow journal shard");
     aliases.add(actual.identity);
     assertStudioWorkflowShardEnvelope(actual.raw, sampledManifest.version);
     remember(file.name, actual);
-  });
+    yield;
+  }
   const retained = new Map<string, PlannedShard>(before.shards.map((file) => [file.name, { ...file, raw: null }]));
   // Preflight all planned collisions, even if a planner accidentally omits one from registration.
   const planned = new Map<string, PlannedShard>();
@@ -519,16 +536,19 @@ export function prepareStudioWorkflowSaveBundle(
     if (existing) remember(name, existing);
     const fresh = fileImage(name, raw, null);
     planned.set(name, existing ? { name, raw: null, sha256: existing.sha256, byteLength: existing.byteLength, identity: existing.identity } : { ...fresh });
+    yield;
   }
   strictStudioWorkflowJson(manifestRaw);
   registeredNames(manifest.shards);
   const staged = fileImage("manifest.json", manifestRaw, null);
   const afterManifest: FileImage = { ...staged, identity: staged.sha256 === before.manifest.sha256 && staged.byteLength === before.manifest.byteLength ? before.manifest.identity : null };
-  const afterShards: PlannedShard[] = manifest.shards.map((name) => {
+  const afterShards: PlannedShard[] = [];
+  for (const name of manifest.shards) {
     const file = planned.get(name) ?? retained.get(name);
     if (!file) throw new Error("Missing planned or retained workflow shard");
-    return file;
-  });
+    afterShards.push(file);
+    yield;
+  }
   const afterIdentities = new Set<string>(afterManifest.identity === null ? [] : [afterManifest.identity]);
   for (const file of afterShards) {
     const old = retained.get(file.name);
@@ -536,6 +556,7 @@ export function prepareStudioWorkflowSaveBundle(
     if (file.identity !== null && afterIdentities.has(file.identity)) throw new Error("Invalid or aliased workflow journal shard");
     if (file.identity !== null) afterIdentities.add(file.identity);
     if (file.raw !== null) assertStudioWorkflowShardEnvelope(file.raw, manifest.version);
+    yield;
   }
   const createdShards = afterShards.filter((file) => file.identity === null).map((file) => file.name);
   const disk: StudioWorkflowSaveWitnessBundle = {
@@ -551,6 +572,7 @@ export function prepareStudioWorkflowSaveBundle(
     createdShards,
   };
   validateStudioWorkflowSaveWitnessBundle(disk);
+  yield;
   const transaction: StudioWorkflowSaveTransaction = { disk: deepFreeze(disk), publication: deepFreeze({ before, after: { manifest: afterManifest, shards: afterShards }, createdShards, raw: JSON.stringify(disk) }), bundleSha256: "" };
   if (attributes.size > 0) shardAttributes.set(transaction, attributes);
   // The before image is not compared with the disk again here. Its manifest and every shard were just read and
@@ -558,8 +580,29 @@ export function prepareStudioWorkflowSaveBundle(
   // this before image compared with the disk once more (retained shards by the attribute signature recorded
   // above, 1214 D; the manifest and the canonical file read whole); and the full before-image comparison before
   // the manifest flip does the same again.
-  closeStudioWorkflowSection(book.listings);
+  yield* closeStudioWorkflowSectionSteps(book.listings);
   return transaction;
+}
+
+/** 同步导出：现有调用方（含测试）行为不变。 */
+export function prepareStudioWorkflowSaveBundle(
+  capture: StudioWorkflowWindowCapture,
+  manifestRaw: string,
+  plannedFiles: ReadonlyMap<string, string>,
+  request: { projectId: string; readId: string; requestId: string; digest: string },
+): StudioWorkflowSaveTransaction {
+  return drainStudioWorkflowSteps(prepareStudioWorkflowSaveBundleSteps(capture, manifestRaw, plannedFiles, request));
+}
+
+/** 保存链用的协作版本：同一份预检体，按预算让出（1214）。 */
+export function prepareStudioWorkflowSaveBundleCooperative(
+  capture: StudioWorkflowWindowCapture,
+  manifestRaw: string,
+  plannedFiles: ReadonlyMap<string, string>,
+  request: { projectId: string; readId: string; requestId: string; digest: string },
+  coop: StudioWorkflowCooperative,
+): Promise<StudioWorkflowSaveTransaction> {
+  return drainStudioWorkflowStepsCooperative(prepareStudioWorkflowSaveBundleSteps(capture, manifestRaw, plannedFiles, request), coop);
 }
 
 /**
@@ -567,7 +610,7 @@ export function prepareStudioWorkflowSaveBundle(
  * `assertBefore` is called once before anything is written and once just before the manifest flip;
  * `assertBeforeFlip`, when given, is called instead of the second one.
  */
-export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveTransaction, assertBefore: () => void, assertOwner: () => void, assertBeforeFlip: () => void = assertBefore): void {
+export function* publishStudioWorkflowSaveBundleSteps(transaction: StudioWorkflowSaveTransaction, assertBefore: () => void, assertOwner: () => void, assertBeforeFlip: () => void = assertBefore): Generator<void, void, void> {
   const book = ledger();
   const disk = transaction.disk;
   let afterFiles: readonly AfterFile[];
@@ -595,6 +638,7 @@ export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveT
   if (disk.protocol === 1) validateBundle(disk); else validateStudioWorkflowSaveWitnessBundle(disk);
   assertOwner(); assertBefore();
   assertSettled(disk.projectRoot, disk.projectId, book);
+  yield;
   const bundleDirectory = path.join(disk.projectRoot, BUNDLES);
   const existingDirectory = probeStudioWorkflowSectionPath(bundleDirectory, book.listings);
   if (existingDirectory && !existingDirectory.isDirectory()) throw new Error("Invalid workflow bundle directory");
@@ -603,6 +647,7 @@ export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveT
   create(bundlePath, bundleRaw, book); transaction.bundleSha256 = hash(bundleRaw);
   syncParents(bundlePath, disk.projectRoot, book);
   writeJournal(transaction, "prepared", book);
+  yield;
   for (const file of afterFiles.slice(1)) {
     assertOwner();
     const target = path.join(disk.projectRoot, disk.shardDirectory, file.name);
@@ -623,8 +668,10 @@ export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveT
       syncPath(target, false, book);
     }
     syncParents(target, disk.projectRoot, book);
+    yield;
   }
   writeJournal(transaction, "commit-ready", book);
+  yield;
   const shardDirectory = path.join(disk.projectRoot, disk.shardDirectory);
   const manifestPath = path.join(shardDirectory, "manifest.json");
   let temporary: string | null = null;
@@ -633,15 +680,28 @@ export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveT
     expectedIdentities.set("manifest.json", create(temporary, afterManifestRaw, book));
   }
   assertOwner(); assertBeforeFlip();
+  yield;
   // 翻清单前后的两次整像核对:沿用片比预检记下的属性签名(1214 D),清单与新片整读。
-  if (!matchesImage(transaction, "before", book, false, false)) throw new Error("Workflow full before-image CAS conflict");
+  if (!(yield* matchesImageSteps(transaction, "before", book, false, false))) throw new Error("Workflow full before-image CAS conflict");
   if (temporary) { fs.renameSync(temporary, manifestPath); directoryChanged(shardDirectory, book); }
   else syncPath(manifestPath, false, book);
   syncParents(manifestPath, disk.projectRoot, book);
-  if (!matchesImage(transaction, "after", book, false, false)) throw new Error("Workflow complete after-image verification failed");
+  yield;
+  if (!(yield* matchesImageSteps(transaction, "after", book, false, false))) throw new Error("Workflow complete after-image verification failed");
   writeJournal(transaction, "committed", book);
+  yield;
   // 段尾放在写 committed 之后:它之前那几句(读包、写日志、改名、同步)自己的探也要段尾覆盖。真有外部写者在段进行中动了祖先,
   // 段尾在这里抛,走的是调用方「发布抛了但可能已发布」的既有通道:盘面仍是完整后像就回执 published,证明不了才判 unknown
   // 并闸住项目门;日志此时已是 committed,不回滚。中途抛错的路径不跑段尾:那一步已经失败,没有基于这些读的后续动作。
-  closeStudioWorkflowSection(book.listings);
+  yield* closeStudioWorkflowSectionSteps(book.listings);
+}
+
+/** 同步导出：恢复与既有调用方行为不变。 */
+export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveTransaction, assertBefore: () => void, assertOwner: () => void, assertBeforeFlip: () => void = assertBefore): void {
+  drainStudioWorkflowSteps(publishStudioWorkflowSaveBundleSteps(transaction, assertBefore, assertOwner, assertBeforeFlip));
+}
+
+/** 保存链用的协作版本：同一份发布体，按预算让出（1214）。 */
+export function publishStudioWorkflowSaveBundleCooperative(transaction: StudioWorkflowSaveTransaction, assertBefore: () => void, assertOwner: () => void, assertBeforeFlip: () => void, coop: StudioWorkflowCooperative): Promise<void> {
+  return drainStudioWorkflowStepsCooperative(publishStudioWorkflowSaveBundleSteps(transaction, assertBefore, assertOwner, assertBeforeFlip), coop);
 }

@@ -32,6 +32,7 @@ import { invalidateOverviewSyncForEngineStart, syncStoryboardOverviewToLibrary }
 import { buildStageNodePayloadFromState, type StageLiveSignals } from "@/lib/comfyui/storyboard/storyboard-pipeline-comfy";
 import { storyboardImageHumanApproved } from "@/lib/studio/storyboard-image-review-gate";
 import { mapProductionFlowNodesToStagePayloads } from "./stage-payload-map";
+import { makeStoryboardReader } from "./storyboard-reader";
 import type { ProductionFlowNodeModel } from "../../studio/workflow-node-model-schema";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -161,6 +162,7 @@ export interface ComfyCanvasStudioProps {
 
 export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarActions, stageFlowNodes, liveSignals, onCanvasRunningChange }: ComfyCanvasStudioProps = {}) {
   const webviewRef = useRef<WebviewElement | null>(null);
+  const renewReader = useRef<(() => Promise<void>) | null>(null);
   const cancelLoadingProbe = useRef<(() => void) | null>(null);
   // 1105 D3 走查 UX 补:webview 冷载(远端 20-30s)此前全程无反馈=白屏假死。
   // 覆盖层随 did-start-loading 出,ComfyUI 根节点探针确认 UI 真渲染后撤;
@@ -272,7 +274,9 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
     startService,
     ensureServiceRunning,
     isStartingService,
-    } = useComfyEngineSettings({ client, pollIntervalMs: 1200, statusPollIntervalMs: 5000 });
+  } = useComfyEngineSettings({
+    client, pollIntervalMs: 1200, statusPollIntervalMs: 5000, startingStatusPollIntervalMs: 800,
+  });
 
   const sidebarActionsRef = useRef(sidebarActions);
   sidebarActionsRef.current = sidebarActions;
@@ -435,7 +439,8 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
         const storyboards = studioState.storyboards;
         // 09-12 B2:同跳附带渲染队列实时快照(window.remotionQueue 投影→
         // 桥→画布 stage-node 轮询同端点活更徽章;不经保鲜链重写库文件)。
-        const episodeId = tryResolveProductionEpisodeId(studioState) ?? "episode-1";
+        const resolvedEpisode = tryResolveProductionEpisodeId(studioState);
+        const episodeId = resolvedEpisode ?? "episode-1";
         await (async () => {
           const queue = await readRenderQueueSnapshot(episodeId, storyboards);
           if (stopped || projectChanged || (useProjectStore.getState().activeProjectId ?? undefined) !== originProjectId
@@ -444,7 +449,11 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           const sidebar = sidebarActionsRef.current;
           const audio = sidebar?.getChapterAudioPanelState?.() ?? null;
           const pusher = client as unknown as StoryboardsPushWithLastActions | undefined;
-          const rows = storyboards.map((item) => ({
+          // bridge_sidepanel.update 最多收 500 镜。仅在超限时收窄到当前章，保留无章号的人审行，绝不截断。
+          const bridgeShots = resolvedEpisode && storyboards.length > 500
+            ? storyboards.filter((item) => !item.episodeId || item.episodeId === resolvedEpisode)
+            : storyboards;
+          const rows = bridgeShots.map((item) => ({
             id: item.id,
             label: `S${String(item.index).padStart(2, "0")}${item.videoDesc ? ` · ${item.videoDesc.slice(0, 12)}` : ""}`,
             episodeId: item.episodeId,
@@ -462,6 +471,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
           // 有音频块或有章名才往后传(门面实现只在真值时才往请求体带键);两者都没有=调用面与改前相同
           if (audio || episodeTitle) await pusher?.pushBridgeStoryboards(rows, episodeId, queue, originProjectId, bridgeActionResultsForPush(), audio, episodeTitle);
           else await pusher?.pushBridgeStoryboards(rows, episodeId, queue, originProjectId, bridgeActionResultsForPush());
+          if (!stopped && !projectChanged) void renewReader.current?.();
         })().catch(() => undefined);
         // 主视图 ComfyUI 化(批8):总览图库内保鲜(指纹守卫,分镜未动不导入)
         void syncStoryboardOverviewToLibrary({
@@ -511,6 +521,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
   // 挡画布——纯备胎(Q2)。remoteEngineVersion=设置页保存/一键切换/清空引擎
   // 地址的通知面(订阅零重启动态切)。
   const remoteEngineVersion = useSyncExternalStore(subscribeRemoteEngineChanged, getRemoteEngineVersion);
+  const [resolvedRemoteVersion, setResolvedRemoteVersion] = useState<number | null>(null);
   const [engineBase, setEngineBase] = useState<string | null>(null);
   const [remoteActive, setRemoteActive] = useState(false);
   // 1102 复核修:远端地址 A→B 直切必须重探——remoteReady 只由探活回调置位,
@@ -530,6 +541,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
       }
       setEngineBase(next);
       setRemoteActive(resolution.remoteActive);
+      setResolvedRemoteVersion(remoteEngineVersion);
     });
     return () => { cancelled = true; };
   }, [port, remoteEngineVersion]);
@@ -580,6 +592,28 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
   const src = running && engineBase
     ? `${engineBase}/${myScope ? `?myScope=${myScope}` : ""}`
     : null;
+  // Pair only the selected remote workflow document. The existing snapshot tick renews its read.
+  useEffect(() => {
+    const view = webviewRef.current;
+    if (!view || !src || !engineBase || !remoteActive || myScope !== "workflow"
+        || resolvedRemoteVersion !== remoteEngineVersion) return;
+    let active = true;
+    const renew = makeStoryboardReader(view, engineBase, () => {
+      if (!active || view !== webviewRef.current || remoteEngineVersion !== getRemoteEngineVersion()) return null;
+      const originProjectId = useProjectStore.getState().activeProjectId;
+      const currentEpisodeId = tryResolveProductionEpisodeId(useStudioStore.getState());
+      return originProjectId && currentEpisodeId ? { originProjectId, currentEpisodeId } : null;
+    });
+    renewReader.current = renew;
+    view.addEventListener("dom-ready", renew);
+    view.addEventListener("did-finish-load", renew);
+    return () => {
+      active = false;
+      renewReader.current = null;
+      view.removeEventListener("dom-ready", renew);
+      view.removeEventListener("did-finish-load", renew);
+    };
+  }, [src, engineBase, remoteActive, myScope, remoteEngineVersion, resolvedRemoteVersion, webviewEpoch]);
   // 1105 D3:src 重建(远端/本机切换、引擎复活保鲜重挂)→ 覆盖层重新武装;
   // 90s 硬超时=探针失灵时的最后兜底(宁早撤勿困死)。
   useEffect(() => {
@@ -662,7 +696,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
   //   顶共享态)。
   // status 未就位(null)时不发——挂载探测/有界重试拉到状态后本 effect 重跑补发。
   // 0930 画布周期轮询役:本 effect 不再只护挂载时点——上方 hook 调用以
-  // statusPollIntervalMs:5000 开启挂载期常驻状态轮询(module 级单 interval,
+  // 启动期 800ms、平时 5000ms 的挂载期状态轮询(module 级单 interval,
   // 仅画布开,设置页零变化):
   // ①引擎中途死:轮询把 serviceRunning 翻假 → 本 effect 谓词重评 → 静默
   //   ensure 自动复活(复用 start job 路由,幂等防抖三闸不变);
@@ -674,12 +708,12 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
   useEffect(() => {
     // Q2 纯备胎不启动(1102 S6):远端生效期间跳过本机引擎拉起(含 install/
     // start 自动链)——远端模式下画布视图不碰本机引擎,本机仅由本地配置页维护。
-    if (remoteActive) return;
+    if (remoteActive || resolvedRemoteVersion !== remoteEngineVersion) return;
     if (!status?.installed || status.state !== "ready") return;
     if (running || isStartingService) return;
     if (activeJob?.state === "running") return;
     void ensureServiceRunning();
-  }, [status, running, isStartingService, activeJob, ensureServiceRunning, remoteActive]);
+  }, [status, running, isStartingService, activeJob, ensureServiceRunning, remoteActive, resolvedRemoteVersion, remoteEngineVersion]);
 
   if (!hasBridge) {
     return <ComfyCanvasNoBridge />;

@@ -18,9 +18,10 @@ export let myTooltipsEnabled = true;
 export async function syncMySettingsFlags() {
   try {
     const settings = window.app?.ui?.settings;
-    if (settings?.getSettingValueAsync) {
-      myAnimationsEnabled = (await settings.getSettingValueAsync("Comfy.Appearance.DisableAnimations")) !== true;
-      myTooltipsEnabled = (await settings.getSettingValueAsync("Comfy.EnableTooltips")) !== false;
+    const read = typeof settings?.getSettingValue === "function" ? settings.getSettingValue : settings?.getSettingValueAsync;
+    if (typeof read === "function") {
+      myAnimationsEnabled = (await read.call(settings, "Comfy.Appearance.DisableAnimations")) !== true;
+      myTooltipsEnabled = (await read.call(settings, "Comfy.EnableTooltips")) !== false;
     }
     document.documentElement.dataset.myNoAnim = myAnimationsEnabled ? "" : "1";
   } catch (error) { /* 保底全开 */ }
@@ -92,9 +93,9 @@ import { myConfirm, myToast } from "./ui-feedback.js";
 
 const BRIDGE_URL = (window.MY_BRIDGE_URL || window.MANYING_BRIDGE_URL || "http://127.0.0.1:17595").replace(/\/$/, "");
 
-async function fetchShots() {
+async function fetchShots(options) {
   // 1105 根治:统一走 bridgeFetch(令牌陈旧自愈)
-  const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/storyboards`);
+  const response = await bridgeFetch(`${BRIDGE_URL}/comfy/bridge/storyboards`, options);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
@@ -130,9 +131,18 @@ function snapshotOrigin(data) {
   return origin;
 }
 
+function selectedWritebackNode(canvas) {
+  // 1.59.15 的 selectedItems 还包含组等非节点项。空选和多选都不能回落到旧单选。
+  const selection = canvas?.selectedItems ?? canvas?.selectionView?.selectedNodes
+    ?? canvas?.selectedNodes ?? canvas?.selected_nodes ?? [canvas?.selected_node];
+  const nodes = typeof selection.values === "function" ? [...selection.values()] : Object.values(selection);
+  const node = nodes.length === 1 ? nodes[0] : null;
+  return ["MyGenerated", "ManyingGenerated"].includes(node?.comfyClass) ? node : null;
+}
+
 async function bindSelectedProject() {
-  const node = app.canvas?.selected_node;
-  if (!node || !["MyGenerated", "ManyingGenerated"].includes(node.comfyClass)) {
+  const node = selectedWritebackNode(app.canvas);
+  if (!node) {
     return { ok: false, message: "请先选中一个「漫影 成图回写」节点" };
   }
   const origin = snapshotOrigin(await fetchShots());
@@ -141,16 +151,15 @@ async function bindSelectedProject() {
     title: "绑定回写项目",
     message: `将成图回写绑定到项目：${origin}？\n切换项目不会自动改变此绑定。`,
   });
-  if (!confirmed) {
+  if (!confirmed || selectedWritebackNode(app.canvas) !== node) {
     return { ok: false, message: "已取消绑定" };
   }
   return bindWritebackProject(node, origin);
 }
 
 function applyShotToSelection(shotId, label, originProjectId) {
-  const node = app.canvas?.selected_node;
-  // 旧名 ManyingGenerated=存量画布节点兼容(09-14 manying→my 改名)
-  if (!node || (node.comfyClass !== "MyGenerated" && node.comfyClass !== "ManyingGenerated")) {
+  const node = selectedWritebackNode(app.canvas);
+  if (!node) {
     return { ok: false, message: "请先选中一个「漫影 成图回写」节点再点分镜" };
   }
   const widget = (node.widgets || []).find((item) => item.name === "shot_target");
@@ -558,7 +567,7 @@ function paneStatus(text) {
 // 降级底线:扩展面缺席(旧前端)→带名临时打开(零 Unsaved 仍成立,仅失去文件绑定)。
 
 export {
-  BRIDGE_URL, fetchShots, applyShotToSelection, bindSelectedProject, snapshotOrigin, myScope,
+  BRIDGE_URL, fetchShots, selectedWritebackNode, applyShotToSelection, bindSelectedProject, snapshotOrigin, myScope,
   fetchJson, postJson, THEME, icon, ICONS, sectionLabel, statusBadge,
   progressBar, collapseGroup, actionButton, paneStatus,
 };

@@ -498,6 +498,17 @@ class Handler(BaseHTTPRequestHandler):
                 }
             )
             return
+        # An explicit chapter read must never fall through to the full snapshot.
+        reader = self.headers.get("Authorization", "") if path == "/comfy/bridge/storyboards" else ""
+        if reader.startswith("Storyboard "):
+            if self.path == path and local_token():
+                from comfyui import storyboard_reader
+                chapter = storyboard_reader.read(self.headers.get("Origin", ""), reader)
+                if chapter is not None:
+                    self._send_json(chapter)
+                    return
+            self._send_error_json(HTTPStatus.FORBIDDEN, "画布读取权限已失效", "invalid_storyboard_reader")
+            return
         if not self._authorized():
             self._send_error_json(HTTPStatus.FORBIDDEN, "无效本地令牌", "invalid_local_token")
             return
@@ -1128,6 +1139,15 @@ class Handler(BaseHTTPRequestHandler):
                 from comfyui import uploads
                 result = uploads.upload_reference(image_b64, name)
                 self._send_json({"accepted": True, "name": result.get("name"), "subfolder": result.get("subfolder", "")})
+                return
+            if method == "POST" and path == "/comfy/bridge/storyboards/reader":
+                from comfyui import storyboard_reader
+                token = local_token()
+                if (not token or self.headers.get("Authorization") != f"Bearer {token}"
+                        or not storyboard_reader.register(payload)):
+                    self._send_error_json(403, "无法登记当前画布", "invalid_storyboard_reader")
+                    return
+                self._send_json({"accepted": True})
                 return
             if method == "POST" and path == "/comfy/bridge/storyboards":
                 # 业务侧栏数据面(阶段2 批3):渲染层推分镜快照

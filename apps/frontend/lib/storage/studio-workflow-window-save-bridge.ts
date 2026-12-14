@@ -1,4 +1,5 @@
 import type {
+  StudioWorkflowSaveCause,
   StudioWorkflowWindowReadResponse,
   StudioWorkflowWindowSaveQuery,
   StudioWorkflowWindowSaveRequest,
@@ -12,21 +13,52 @@ interface SaveChain {
   closed: boolean;
 }
 
+type UnpublishedStatus = "queued" | "applying" | "not-published" | "conflict" | "unknown";
+
+const SAVE_CAUSES: readonly StudioWorkflowSaveCause[] = [
+  "predecessor-not-published", "layout-migrated", "source-changed", "generation-changed",
+  "unknown-image", "gate-rejected", "session-changed", "not-published",
+];
+
+/** A non-published receipt keeps its machine-readable cause for the renderer's recovery text. */
+export class StudioWorkflowWindowSaveFailure extends Error {
+  readonly status: UnpublishedStatus;
+  /** null only for queued/applying, which are not yet a terminal conflict. */
+  readonly cause: StudioWorkflowSaveCause | null;
+  readonly reason: string | null;
+  readonly fingerprint: string | null;
+
+  constructor(status: UnpublishedStatus, cause: StudioWorkflowSaveCause | null, reason: string | null, fingerprint: string | null) {
+    super(`Studio window save ${status}: ${reason ?? "publication unconfirmed"}`);
+    this.status = status;
+    this.cause = cause;
+    this.reason = reason;
+    this.fingerprint = fingerprint;
+  }
+}
+
 const chains = new WeakMap<StudioWorkflowWindowReadResponse, SaveChain>();
 let requestSequence = 0;
+
+function isSaveCause(value: unknown): value is StudioWorkflowSaveCause {
+  return typeof value === "string" && (SAVE_CAUSES as readonly string[]).includes(value);
+}
 
 function validateReceipt(value: unknown, request: StudioWorkflowWindowSaveQuery): StudioWorkflowWindowSaveResult {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid studio save receipt");
   const fields = Object.getOwnPropertyDescriptors(value);
-  for (const key of ["projectId", "readId", "requestId", "status", "fingerprint", "reason", "durable"]) {
+  for (const key of ["projectId", "readId", "requestId", "status", "cause", "fingerprint", "reason", "durable"]) {
     if (!fields[key] || !("value" in fields[key])) throw new Error("Invalid studio save receipt fields");
   }
   const receipt = value as Record<string, unknown>;
+  const status = receipt.status;
   if (receipt.projectId !== request.projectId || receipt.readId !== request.readId || receipt.requestId !== request.requestId
-    || receipt.durable !== false || typeof receipt.status !== "string" || !["queued", "applying", "published", "not-published", "conflict", "unknown"].includes(receipt.status)
+    || receipt.durable !== false || typeof status !== "string" || !["queued", "applying", "published", "not-published", "conflict", "unknown"].includes(status)
     || !(receipt.fingerprint === null || typeof receipt.fingerprint === "string" && /^[a-f0-9]{64}$/.test(receipt.fingerprint))
     || !(receipt.reason === null || typeof receipt.reason === "string")
-    || receipt.status === "published" && (receipt.fingerprint === null || receipt.reason !== null)) {
+    || !(receipt.cause === null || isSaveCause(receipt.cause))
+    || (status === "published" || status === "queued" || status === "applying" ? receipt.cause !== null : receipt.cause === null)
+    || status === "published" && (receipt.fingerprint === null || receipt.reason !== null)) {
     throw new Error("Invalid studio save receipt identity/status");
   }
   return receipt as unknown as StudioWorkflowWindowSaveResult;
@@ -73,7 +105,9 @@ export function submitStudioWorkflowWindowSave(response: StudioWorkflowWindowRea
       result = await query.call(bridge, statusRequest);
     }
     const receipt = validateReceipt(result, statusRequest);
-    if (receipt.status !== "published") throw new Error(`Studio window save ${receipt.status}: ${receipt.reason ?? "publication unconfirmed"}`);
+    if (receipt.status !== "published") {
+      throw new StudioWorkflowWindowSaveFailure(receipt.status, receipt.cause, receipt.reason, receipt.fingerprint);
+    }
     if (predecessor) await predecessor;
   };
   const submittedChain = chain;

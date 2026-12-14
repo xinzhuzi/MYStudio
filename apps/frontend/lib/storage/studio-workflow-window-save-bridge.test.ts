@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowSaveQuery, StudioWorkflowWindowSaveRequest } from "@/types/studio-workflow-window";
 import { readStudioWorkflowWindowFromMain } from "./studio-workflow-window-bridge";
-import { submitStudioWorkflowWindowSave } from "./studio-workflow-window-save-bridge";
+import { submitStudioWorkflowWindowSave, StudioWorkflowWindowSaveFailure } from "./studio-workflow-window-save-bridge";
 
 function receipt(request: StudioWorkflowWindowSaveQuery) {
   return { projectId: request.projectId, readId: request.readId, requestId: request.requestId,
-    status: "published", fingerprint: "a".repeat(64), reason: null, durable: false };
+    status: "published", cause: null, fingerprint: "a".repeat(64), reason: null, durable: false };
 }
 
 async function fixture() {
@@ -73,7 +73,8 @@ describe("studio whole-window save bridge", () => {
 
   it.each(["queued", "applying", "not-published", "conflict", "unknown"])("rejects %s and closes the source chain", async (status) => {
     const f = await fixture();
-    f.save.mockImplementation(async (request) => ({ ...receipt(request), status, fingerprint: null, reason: "unconfirmed" }));
+    f.save.mockImplementation(async (request) => ({ ...receipt(request), status, fingerprint: null, reason: "unconfirmed",
+      cause: status === "queued" || status === "applying" ? null : "not-published" }));
     await expect(submitStudioWorkflowWindowSave(f.response, "one")).rejects.toThrow(status);
     expect(() => submitStudioWorkflowWindowSave(f.response, "two")).toThrow("closed");
     expect(f.save).toHaveBeenCalledTimes(1);
@@ -138,5 +139,40 @@ describe("studio whole-window save bridge", () => {
     const f = await fixture();
     expect(() => submitStudioWorkflowWindowSave({ ...f.response }, "payload")).toThrow("Unaccepted");
     expect(f.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("studio whole-window save receipt cause contract", () => {
+  it.each([
+    ["missing cause", (value: Record<string, unknown>) => { delete value.cause; }],
+    ["unknown cause", (value: Record<string, unknown>) => { value.cause = "mystery-cause"; }],
+    ["published with a cause", (value: Record<string, unknown>) => { value.cause = "not-published"; }],
+    ["conflict with a null cause", (value: Record<string, unknown>) => {
+      Object.assign(value, { status: "conflict", cause: null, fingerprint: null, reason: "unconfirmed" });
+    }],
+    ["not-published with a null cause", (value: Record<string, unknown>) => {
+      Object.assign(value, { status: "not-published", cause: null, fingerprint: null, reason: "unconfirmed" });
+    }],
+  ])("rejects %s without querying or rereading", async (_name, patch) => {
+    const f = await fixture();
+    f.save.mockImplementation(async (request) => {
+      const value: Record<string, unknown> = { ...receipt(request) };
+      patch(value);
+      return value;
+    });
+    await expect(submitStudioWorkflowWindowSave(f.response, "payload")).rejects.toThrow("receipt");
+    expect(f.save).toHaveBeenCalledTimes(1);
+    expect(f.query).not.toHaveBeenCalled();
+    expect(f.read).toHaveBeenCalledTimes(1);
+  });
+
+  it("throws a typed failure carrying the receipt's status, cause, reason and fingerprint", async () => {
+    const f = await fixture();
+    f.save.mockImplementation(async (request) => ({ ...receipt(request), status: "conflict", cause: "source-changed",
+      fingerprint: null, reason: "external rewrite" }));
+    const error: unknown = await submitStudioWorkflowWindowSave(f.response, "payload").catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(StudioWorkflowWindowSaveFailure);
+    expect(error).toMatchObject({ status: "conflict", cause: "source-changed", reason: "external rewrite", fingerprint: null,
+      message: "Studio window save conflict: external rewrite" });
   });
 });

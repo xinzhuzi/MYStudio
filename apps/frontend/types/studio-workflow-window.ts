@@ -46,11 +46,24 @@ export interface StudioWorkflowWindowSaveRequest extends StudioWorkflowWindowSav
   generation?: { protocol: 1; chapterId: string };
 }
 
+/** Machine-readable reason a save did not publish; the renderer maps it to user text. */
+export type StudioWorkflowSaveCause =
+  | "predecessor-not-published"
+  | "layout-migrated"
+  | "source-changed"
+  | "generation-changed"
+  | "unknown-image"
+  | "gate-rejected"
+  | "session-changed"
+  | "not-published";
+
 export interface StudioWorkflowWindowSaveResult {
   projectId: string;
   readId: string;
   requestId: string;
   status: "queued" | "applying" | "published" | "not-published" | "conflict" | "unknown";
+  /** Always null for published/queued/applying; non-null for every other status. */
+  cause: StudioWorkflowSaveCause | null;
   fingerprint: string | null;
   reason: string | null;
   durable: false;

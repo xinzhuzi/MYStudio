@@ -109,6 +109,18 @@ export default [
       '!backend/comfyui/my_nodes/web/sidebar.js',
       '!backend/comfyui/my_nodes/web/sidebar-chapter-badge.test.mjs',
       '!frontend/lib/comfyui/comfy/comfy-sidecar-bridge.test.ts',
+      // 12-14 分镜界面收尾第二批：只再包含本轮显式传给 lint 的桥、冒烟、面板与入口测试。
+      '!backend/comfyui/my_nodes/web/bridge-action.js',
+      '!backend/comfyui/my_nodes/web/bridge-action.test.mjs',
+      '!backend/comfyui/my_nodes/web/theme.js',
+      '!backend/comfyui/my_nodes/web/theme.test.mjs',
+      '!backend/comfyui/my_nodes/web/sidebar.test.mjs',
+      '!backend/comfyui/tests/sidebar_shots_panel.test.mjs',
+      '!build/smoke/run-visible-workflow-smoke.mjs',
+      '!build/smoke/storyboard-bridge-probe.test.mjs',
+      '!frontend/components/panels/overview/index.test.tsx',
+      '!frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasEntry.test.tsx',
+      '!frontend/components/panels/comfyui/comfy-canvas/storyboard-reader.test.ts',
     ],
   },
   // 外来预设统一收窄到 ts/tsx(预设自身无 files 键 = 全文件适用,会波及 js/mjs/cjs)

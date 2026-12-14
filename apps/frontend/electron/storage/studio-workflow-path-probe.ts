@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { drainStudioWorkflowSteps } from "./studio-workflow-cooperative";
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -222,8 +223,9 @@ export function probeStudioWorkflowSectionPath(
  * 段尾。段里记下的每个目录再核一遍:它还得是同一个目录(设备号加 inode),路径上没有别名、拼写精确、父目录都是
  * 常规目录,否则抛——报错与「每个目录各做一次整条路径全探」逐一相同。目录的时刻变了不在此列:那只是目录里多了或少了一项,不是别名。
  * 按目录批量核,检查项一样不少:公共祖先开头、结尾各核一遍(否则每个目录都要把自己的祖先各探一遍);每个目录核一遍自己。
+ * 步骤版在每个目录之后 `yield`(1214 让出);同步导出一次跑完,行为不变。
  */
-export function closeStudioWorkflowSection(listings: StudioWorkflowDirectoryListings): void {
+export function* closeStudioWorkflowSectionSteps(listings: StudioWorkflowDirectoryListings): Generator<void, void, void> {
   // 段里记下的目录的公共祖先,不含各目录自己,一直收到文件系统根。次序自根向下,与 probe 逐级行走的次序相同:
   // 否则更上一级出了问题时,先查到的是它下面那一级,报出来的话就不一样了(1214 独立评审第二轮的必改项)。
   const ancestors = new Set<string>();
@@ -252,7 +254,7 @@ export function closeStudioWorkflowSection(listings: StudioWorkflowDirectoryList
     if (stat.isSymbolicLink() || (parent !== target && !listed(parent, path.basename(target), listings))) throw alias();
     if (!stat.isDirectory()) throw new Error("Read path requires regular directory parents");
   };
-  for (const ancestor of ancestors) requireDirectory(ancestor);
+  for (const ancestor of ancestors) { requireDirectory(ancestor); yield; }
   for (const [directory, remembered] of listings.sections) {
     const parent = path.dirname(directory);
     const stat = statedOrNull(directory);
@@ -260,8 +262,14 @@ export function closeStudioWorkflowSection(listings: StudioWorkflowDirectoryList
     if (stat.isSymbolicLink() || !listed(parent, path.basename(directory), listings)) throw alias();
     withoutAlias(directory);
     if (!stat.isDirectory() || identity(stat) !== remembered.identity) throw changed();
+    yield;
   }
-  for (const ancestor of ancestors) requireDirectory(ancestor);
+  for (const ancestor of ancestors) { requireDirectory(ancestor); yield; }
+}
+
+/** 同步导出：一次跑完，所有既有调用方（含恢复与断言）行为不变。 */
+export function closeStudioWorkflowSection(listings: StudioWorkflowDirectoryListings): void {
+  drainStudioWorkflowSteps(closeStudioWorkflowSectionSteps(listings));
 }
 
 /** 本进程改了 directory 的目录项之后调:段内不再拿它的记录快探,下一次探到它重新全探。 */

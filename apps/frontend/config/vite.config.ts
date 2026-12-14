@@ -11,6 +11,9 @@ const configDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(configDir, '..', '..');
 
 export default defineConfig({
+  // 根固定为 apps/:确定性门可能从仓库根带 --root apps 跑,vitest/jsdom 对相对测试路径的解析会以 cwd 为准而落到 /frontend/…。
+  // 这行让 root 与 cwd 无关(1214)。
+  root: projectRoot,
   publicDir: false,
   // vitest 专用兜底(本 config 仅 test/test:related 消费,打包走 electron-vite.config.ts):
   // vitest 1.6.1 `related` 的模块图分析会把 `.md?raw` import 解析成裸 .md 路径(query 剥失),

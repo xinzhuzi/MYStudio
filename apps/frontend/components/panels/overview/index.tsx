@@ -47,6 +47,7 @@ import { OVERVIEW_STAGE_GUIDE } from "./stage-guide";
 import { DirectorPreferenceDialog } from "./DirectorPreferenceDialog";
 import { readSourceMemoryActionContext } from "@/lib/studio/source-memory";
 import { OverviewAiFill } from "./OverviewAiFill";
+import { prewarmComfyEngine } from "../settings/comfy-engine/useComfyEngineSettings";
 
 /** 工作流门户区头部（两分支共用）：导览标题/摘要 + 进入工作流/查看资产库 CTA。 */
 function WorkflowGuideHeader(props: { onPrimary: () => void; onSecondary: () => void }) {
@@ -135,9 +136,15 @@ export function OverviewPanel() {
     updateSeriesMeta,
   } = useScriptStore();
 
-const { setActiveTab } = useMediaPanelStore();
+  const { setActiveTab } = useMediaPanelStore();
+
+  const handleEnterWorkflow = () => {
+    void prewarmComfyEngine();
+    setActiveTab(OVERVIEW_WORKFLOW_GUIDE.primaryAction.targetTab);
+  };
 
   const handleEnterStage = useCallback((stageId: string) => {
+    if (stageId === "storyboard" || stageId === "imageWorkflow") void prewarmComfyEngine();
     useStudioStore.getState().setWorkflowConfig({ workflowStage: stageId });
     setActiveTab("studio");
   }, [setActiveTab]);
@@ -213,9 +220,7 @@ const { setActiveTab } = useMediaPanelStore();
             </div>
             <div className="mt-2">
               <WorkflowGuideHeader
-                onPrimary={() =>
-                  setActiveTab(OVERVIEW_WORKFLOW_GUIDE.primaryAction.targetTab)
-                }
+                onPrimary={handleEnterWorkflow}
                 onSecondary={() =>
                   setActiveTab(OVERVIEW_WORKFLOW_GUIDE.secondaryAction.targetTab)
                 }
@@ -251,9 +256,7 @@ const { setActiveTab } = useMediaPanelStore();
               </div>
               <div className="mt-2">
                 <WorkflowGuideHeader
-                  onPrimary={() =>
-                    setActiveTab(OVERVIEW_WORKFLOW_GUIDE.primaryAction.targetTab)
-                  }
+                  onPrimary={handleEnterWorkflow}
                   onSecondary={() =>
                     setActiveTab(OVERVIEW_WORKFLOW_GUIDE.secondaryAction.targetTab)
                   }

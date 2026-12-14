@@ -4,6 +4,9 @@ export type PersistenceFailure = {
   operation: 'read' | 'write';
   message: string;
   retry?: () => Promise<void>;
+  /** P3 确认行用:P1 只加类型,不加行为。 */
+  confirmMessage?: string;
+  confirmRetry?: () => Promise<void>;
 };
 const listeners = new Set<() => void>();
 let failures: readonly PersistenceFailure[] = [];

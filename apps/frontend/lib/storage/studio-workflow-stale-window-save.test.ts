@@ -374,4 +374,15 @@ describe("ordinary window save source generation admission", { timeout: 15_000 }
     expect.soft(afterTree, "G1 complete file bytes and directory inventory must remain unchanged").toEqual(beforeTree);
     expect.soft(staleMutations, "Conflict must precede every shard, manifest, backup, trash and README mutation").toEqual([]);
   }, 30_000);
+
+  it("reports the receipt cause as user-facing text through the real save bridge, without retry", async () => {
+    const f = fixture();
+    const a = f.adapter(); const b = f.adapter();
+    const aG0 = await a.storage.getItem(STORE); const bG0 = await b.storage.getItem(STORE);
+    await b.storage.setItem(STORE, changePrompt(bG0!, G1_PROMPT));
+    await expect(a.storage.setItem(STORE, aG0!)).rejects.toThrow("conflict");
+    const failure = getPersistenceFailures().find((item) => item.key === `write:_p/${PID}/studio-workflow/manifest`);
+    expect(failure?.message).toBe("盘上这个项目的工作流文件被别处改过。");
+    expect(failure?.retry).toBeUndefined();
+  }, 30_000);
 });

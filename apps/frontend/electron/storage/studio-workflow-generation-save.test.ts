@@ -510,6 +510,12 @@ describe("main public chapter generation save", { timeout: 120_000 }, () => {
     await refused(f, input, /catalog|source changed|fresh read/i, "conflict");
   });
 
+  it("labels catalog drift after a generation read as generation-changed", async () => {
+    const f = fixture(); const input = f.request(await f.read());
+    f.write("store/scenes.json", `${JSON.stringify(f.catalogs.scenes)}\n`);
+    expect(await f.service.save(input, f.owner)).toMatchObject({ status: "conflict", cause: "generation-changed" });
+  });
+
   it("rejects same-byte catalog physical replacement after generation read", async () => {
     const f = fixture(); const input = f.request(await f.read());
     const file = path.join(f.root, "store/scenes.json"), raw = fs.readFileSync(file, "utf8");

@@ -3,12 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { isSafeShardFileName, parseStudioWorkflowShardManifest, type StudioWorkflowShardManifest } from "../../lib/storage/studio-workflow-shards";
 import {
-  closeStudioWorkflowSection,
+  closeStudioWorkflowSectionSteps,
   createStudioWorkflowDirectoryListings,
   probeStudioWorkflowSectionPath,
   studioWorkflowFileAttribute,
   type StudioWorkflowDirectoryListings,
 } from "./studio-workflow-path-probe";
+import { drainStudioWorkflowSteps } from "./studio-workflow-cooperative";
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -201,12 +202,14 @@ interface SampledFile { readonly identity: string; readonly digest: StudioWorkfl
  * `text` 留全文(按章 raw 读与既有测试用,行为与分拆之前的 captureStudioWorkflowSnapshot 相同);
  * `digest` 留摘要、首读做全部检查(读窗口第一份采样);`bytes` 只读字节算 sha256、不解码不校信封(读窗口的重采)。
  */
-function sampleStudioWorkflowStore(shardDirectory: string, options: { selection?: StudioWorkflowSnapshotSelection; keep: "text" }): StudioWorkflowSnapshot;
-function sampleStudioWorkflowStore(shardDirectory: string, options: { keep: "digest" | "bytes"; observe?: StudioWorkflowSnapshotObserver; listings?: StudioWorkflowDirectoryListings }): StudioWorkflowWindowSnapshot;
-function sampleStudioWorkflowStore(
+/**
+ * 采样步骤(1214 让出):每个条目边界 `yield` 一次,由同步/协作驱动器决定跑法。体里的读、检查、次序与
+ * 分拆之前逐字相同;同步导出 `sampleStudioWorkflowStore` 由同步驱动器一次跑完(行为不变),保存链用协作驱动器。
+ */
+export function* sampleStudioWorkflowStoreSteps(
   shardDirectory: string,
   options: { selection?: StudioWorkflowSnapshotSelection; keep: Keep; observe?: StudioWorkflowSnapshotObserver; listings?: StudioWorkflowDirectoryListings },
-): StudioWorkflowSnapshot | StudioWorkflowWindowSnapshot {
+): Generator<void, StudioWorkflowSnapshot | StudioWorkflowWindowSnapshot, void> {
   const { selection, keep, observe } = options;
   if (!path.isAbsolute(shardDirectory) || path.resolve(shardDirectory) !== shardDirectory) {
     throw new Error("Snapshot requires a canonical absolute directory");
@@ -246,15 +249,17 @@ function sampleStudioWorkflowStore(
   }
   observe?.begin?.(parsed);
   const identities = new Set([manifestRead.identity]);
-  const shardReads: SampledFile[] = parsed.shards
-    .filter((name) => !selected || selected.has(name))
-    .map((name) => {
-      const read = readSnapshotBytes(root, name, listings);
-      if (keep === "bytes") {
-        // 字节的 sha256 之后要与第一份已验过的采样比对;别名检查照做。
+  const shardReads: SampledFile[] = [];
+  for (const name of parsed.shards) {
+    if (selected && !selected.has(name)) continue;
+    const read = readSnapshotBytes(root, name, listings);
+    if (keep === "bytes") {
+      // 字节的 sha256 之后要与第一份已验过的采样比对;别名检查照做。
       if (identities.has(read.identity)) throw new Error(`Snapshot registration alias: ${name}`);
       identities.add(read.identity);
-      return { identity: read.identity, digest: snapshotDigest(name, read.bytes), signature: read.signature };
+      shardReads.push({ identity: read.identity, digest: snapshotDigest(name, read.bytes), signature: read.signature });
+      yield;
+      continue;
     }
     // 与留全文时同一个次序:解码、回编校验、sha256,然后比身份、校信封。
     const file = snapshotText(name, read.bytes);
@@ -262,9 +267,10 @@ function sampleStudioWorkflowStore(
     identities.add(read.identity);
     const state = parseShardEnvelope(file, parsed.version);
     if (keep === "digest") observe?.shard?.(file, state);
-    return keep === "text" ? { identity: read.identity, digest: file, file, signature: read.signature }
-      : { identity: read.identity, digest: digestOf(file), signature: read.signature };
-  });
+    shardReads.push(keep === "text" ? { identity: read.identity, digest: file, file, signature: read.signature }
+      : { identity: read.identity, digest: digestOf(file), signature: read.signature });
+    yield;
+  }
   // 复核遍仍在全部首读之后:这是「全部片在同一个时刻是这批字节」的依据。留全文的重读全文比原文;
   // 只留摘要的:实测的文件系统上只比属性签名(1214 D),其余读字节,比身份、sha256、字节数。清单在三种留法下都比原文。
   const stableAcrossReread = (before: SampledFile): boolean => {
@@ -285,6 +291,7 @@ function sampleStudioWorkflowStore(
     if (!stableAcrossReread(before)) {
       throw new Error(`Snapshot file changed during capture: ${before.digest.name}`);
     }
+    yield;
   }
   // Bound the shard reread window with another manifest read. This is sampling,
   // not protection against a concurrent writer or an undetectable ABA change.
@@ -292,12 +299,22 @@ function sampleStudioWorkflowStore(
   if (finalManifest.identity !== manifestRead.identity || finalManifest.file.raw !== manifest.raw) {
     throw new Error("Snapshot manifest changed during capture");
   }
-  if (own) closeStudioWorkflowSection(listings);
+  yield;
+  if (own) yield* closeStudioWorkflowSectionSteps(listings);
   return keep === "text"
     ? Object.freeze({ shardDirectory: root, version: parsed.version, consistency: "sampled-byte-stable" as const, manifest,
         shards: Object.freeze(shardReads.map((read) => read.file!)) })
     : Object.freeze({ shardDirectory: root, version: parsed.version, consistency: "sampled-byte-stable" as const, manifest,
         shards: Object.freeze(shardReads.map((read) => read.digest)) });
+}
+
+function sampleStudioWorkflowStore(shardDirectory: string, options: { selection?: StudioWorkflowSnapshotSelection; keep: "text" }): StudioWorkflowSnapshot;
+function sampleStudioWorkflowStore(shardDirectory: string, options: { keep: "digest" | "bytes"; observe?: StudioWorkflowSnapshotObserver; listings?: StudioWorkflowDirectoryListings }): StudioWorkflowWindowSnapshot;
+function sampleStudioWorkflowStore(
+  shardDirectory: string,
+  options: { selection?: StudioWorkflowSnapshotSelection; keep: Keep; observe?: StudioWorkflowSnapshotObserver; listings?: StudioWorkflowDirectoryListings },
+): StudioWorkflowSnapshot | StudioWorkflowWindowSnapshot {
+  return drainStudioWorkflowSteps(sampleStudioWorkflowStoreSteps(shardDirectory, options));
 }
 
 /**
