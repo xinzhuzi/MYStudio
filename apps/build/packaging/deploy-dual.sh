@@ -12,7 +12,8 @@ set -euo pipefail
 # ── 配置区 ────────────────────────────────────────────────────────
 REPO_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 MAC_BUILD_SCRIPT="$REPO_ROOT/apps/build/packaging/build-mac.sh"
-WIN_HOST="zbj@192.168.0.101"
+# Windows 地址会随网络变化(1214:192.168.0.101 → 192.168.1.5),默认值可被 DEPLOY_WIN_HOST 覆盖,不必改代码
+WIN_HOST="${DEPLOY_WIN_HOST:-zbj@192.168.0.101}"
 WIN_REPO="E:\\IP\\MYStudio"
 WIN_INSTALL="D:\\MYStudio"
 WIN_ENGINE_HOME="E:\\IP\\漫影工作室\\comfyui"
