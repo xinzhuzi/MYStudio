@@ -821,6 +821,11 @@
       "scopes": {
         "main": 0
       }
+    },
+    "workflows/2_视频/H3视频/7_测试/单镜-tela.json": {
+      "scopes": {
+        "main": 2
+      }
     }
   }
 }

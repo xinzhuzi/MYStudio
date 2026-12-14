@@ -52,6 +52,13 @@ DEPS_LOG = 'E:/IP/\u6f2b\u5f71\u5de5\u4f5c\u5ba4/comfyui/logs/deps-install.log'
 # 1214:Tela 节点包把输入临时文件路径原样交给 ffmpeg 当参数;引擎家在中文路径下会被
 # ANSI 参数打不开(Stub: media: ffprobe failed)。临时目录固定到 ASCII 中转区,其余目录不动。
 TEMP_DIR = 'E:/IP/tmp/comfy-temp'
+
+
+def _ensure_temp_dir() -> None:
+    """只在 Windows 上建目录：本脚本的离线测试会在 macOS 上真实执行 main()，
+    而 'E:/…' 在 POSIX 上不是绝对路径，会相对 cwd 造出 E: 目录（评审 1214）。"""
+    if os.name == 'nt':
+        os.makedirs(TEMP_DIR, exist_ok=True)
 # 清华 .cn 直连（Clash 路由直连不篡改；1107 torch 役刻碑：镜像优先于对抗）
 PIP_MIRROR = 'https://pypi.tuna.tsinghua.edu.cn/simple'
 # 「Cannot import ...custom_nodes\NAME module ...: No module named 'X'」→ 欠件插件
@@ -361,7 +368,7 @@ def main():
     # ②spawn 引擎(1105 用户令拔除 --lowvram:Cobijada 19.5G<24G 可整模驻显存,
     #   小显存时代遗产每步白走 PCIe 流送)
     offset = os.path.getsize(LOG) if os.path.exists(LOG) else 0
-    os.makedirs(TEMP_DIR, exist_ok=True)
+    _ensure_temp_dir()
     subprocess.Popen(
         [VENV_PY, MAIN, '--listen', '0.0.0.0', '--port', '17000',
          '--enable-manager', '--use-pytorch-cross-attention',
@@ -413,7 +420,7 @@ def heal_watch(offset):
                    capture_output=True, timeout=60)
     time.sleep(3)
     # gen2:重启引擎,不再派分身(防循环)
-    os.makedirs(TEMP_DIR, exist_ok=True)
+    _ensure_temp_dir()
     subprocess.Popen(
         [VENV_PY, MAIN, '--listen', '0.0.0.0', '--port', '17000',
          '--enable-manager', '--use-pytorch-cross-attention',

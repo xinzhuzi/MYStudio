@@ -1,0 +1,2231 @@
+{
+  "id": "1227af6a-14bc-4204-a947-bd4ca3fabb57",
+  "revision": 0,
+  "last_node_id": 21,
+  "last_link_id": 22,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "EmptyMiniMaxH3LatentAV",
+      "pos": [
+        535,
+        745.0
+      ],
+      "size": [
+        290,
+        106
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "EmptyMiniMaxH3LatentAV"
+      },
+      "inputs": [
+        {
+          "localized_name": "宽度",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "高度",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "长度",
+          "name": "length",
+          "type": "INT",
+          "widget": {
+            "name": "length"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "Latent",
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            9
+          ]
+        }
+      ],
+      "widgets_values": [
+        960,
+        544,
+        226
+      ],
+      "widgets_values_named": {
+        "width": 320,
+        "height": 192,
+        "length": 73
+      }
+    },
+    {
+      "id": 2,
+      "type": "PrimitiveStringMultiline",
+      "pos": [
+        80,
+        445.0
+      ],
+      "size": [
+        345,
+        220
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline"
+      },
+      "inputs": [
+        {
+          "localized_name": "值",
+          "name": "value",
+          "type": "STRING",
+          "widget": {
+            "name": "value"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "字符串",
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            8,
+            15
+          ]
+        }
+      ],
+      "widgets_values": [
+        "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\nintegrated_multimodal_description: [Shot 1] A 9.416666666666666-second cinematic clip. The camera uses a Push In. 全景推中景 Daytime inside a Chinese herb shop, exactly as in the first frame, seen from a low camera directly behind Tieshan: a lean young man in a plain white robe tied with a cloth sash, long black hair pulled into a topknot bound by a white ribbon, fills the centre of the frame with his back three-quarters to the camera; his head is turned to the right so that his profile shows, brows knotted, the skin around his eyes dark and bruised, mouth open. His right arm reaches out to the right and his spread hand presses a leafy green herb, roots still attached, against the edge of the dark wooden counter. His left shoulder is bare where the sleeve has torn away, a white cloth bandage wound around the upper arm is stained with dark red blood, and the empty sleeve hangs loose below it. Behind the counter rise tall dark-wood cabinets of many small drawers; a brass balance scale on a stand rises at the right edge of the frame; at the left the shop door stands open onto a daylight street of grey tiled roofs, hanging yellow paper lanterns and a yellow cloth shop banner. 2D hand-drawn animation, not live-action. Tieshan is the only person in frame. He speaks from the first moment right through to the end of the shot, his head held in profile and his mouth moving; he never turns to face the camera, never steps away from the counter and never lifts his hand off the herb. As he speaks he leans his weight into the counter and his spread fingers press the herb down harder; his shoulders heave; the hanging empty sleeve sways slightly. He is still speaking in the last moment of the shot, his hand remaining pressed on the herb. Tieshan's spread right hand is already pressing the leafy herb against the counter edge, exactly as in the first frame, and he begins to speak with his head turned in profile, his back to the camera. His hand remains pressed on the herb and his head remains turned in profile; he is speaking right through to the end of the shot. 铁山（嘶哑） (S1) says in a 愤懑 tone: <d>[Chinese] 钱掌柜！这半株凝血草，是我拿命从黑风谷刨的。上面还沾着我兄弟的血——他中了尸毒，就等这个救命。</d> At 00:04.000. At 00:04.000, the described action is visible.\n\noverall_soundscape: Quiet daytime interior of a Chinese herb shop: faint air off the street through the open door, the dull knock of a palm and leafy herb pressed against the wooden counter, a dry rustle of cloth bandage and empty sleeve, and a faint clatter of abacus beads from behind the tall counter.\n\nnon_diegetic_music: None."
+      ],
+      "widgets_values_named": {
+        "value": "A close view of the tabby cat from <Picture 1>, sitting on a windowsill in soft morning light. It looks outside, turns toward the camera, and gives a short meow. A gentle breeze moves the curtains. Quiet room tone, no music."
+      }
+    },
+    {
+      "id": 3,
+      "type": "LoadImage",
+      "pos": [
+        80,
+        760.0
+      ],
+      "size": [
+        345,
+        235
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "inputs": [
+        {
+          "localized_name": "图像",
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "图像",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        },
+        {
+          "localized_name": "遮罩",
+          "name": "MASK",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "S05-final-1203.png",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "cat1.jpg",
+        "upload": "image"
+      }
+    },
+    {
+      "id": 4,
+      "type": "MieTelaFL2VAReferences",
+      "pos": [
+        535,
+        900.0
+      ],
+      "size": [
+        290,
+        192
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MieTelaRef2VAReferences"
+      },
+      "inputs": [
+        {
+          "name": "first_frame",
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "name": "last_frame",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "source_audio",
+          "type": "AUDIO",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "references",
+          "type": "MIE_TELA_FL2VA_REFERENCES",
+          "links": [
+            2
+          ],
+          "slot_index": 0
+        }
+      ],
+      "widgets_values": null
+    },
+    {
+      "id": 5,
+      "type": "MieTelaRuntimeSettings",
+      "pos": [
+        270,
+        90.0
+      ],
+      "size": [
+        235,
+        135
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MieTelaRuntimeSettings"
+      },
+      "inputs": [
+        {
+          "localized_name": "VRAM Budget",
+          "name": "vram_budget",
+          "type": "COMBO",
+          "widget": {
+            "name": "vram_budget"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Custom VRAM Budget",
+          "name": "custom_vram_budget",
+          "type": "STRING",
+          "widget": {
+            "name": "custom_vram_budget"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Attention",
+          "name": "attention_mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "attention_mode"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "INT8 TileShare",
+          "name": "vae_tileshare",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "vae_tileshare"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "options",
+          "name": "options",
+          "shape": 7,
+          "type": "MIE_TELA_OPTIONS",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "options",
+          "name": "options",
+          "type": "MIE_TELA_OPTIONS",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "widgets_values": [
+        "auto",
+        "",
+        "default",
+        false
+      ],
+      "widgets_values_named": {
+        "vram_budget": "auto",
+        "custom_vram_budget": "",
+        "attention_mode": "default",
+        "vae_tileshare": false
+      }
+    },
+    {
+      "id": 6,
+      "type": "MieTelaWindowSettings",
+      "pos": [
+        535,
+        90.0
+      ],
+      "size": [
+        240,
+        205
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MieTelaWindowSettings"
+      },
+      "inputs": [
+        {
+          "localized_name": "Force Single Pass",
+          "name": "force_single_pass",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "force_single_pass"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Window Blend",
+          "name": "window_blend",
+          "type": "COMBO",
+          "widget": {
+            "name": "window_blend"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Window Frames",
+          "name": "window_frames",
+          "type": "INT",
+          "widget": {
+            "name": "window_frames"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Window Overlap",
+          "name": "window_overlap",
+          "type": "INT",
+          "widget": {
+            "name": "window_overlap"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Warm-up Steps",
+          "name": "warmup_steps",
+          "type": "INT",
+          "widget": {
+            "name": "warmup_steps"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Carry Frames",
+          "name": "carry_frames",
+          "type": "INT",
+          "widget": {
+            "name": "carry_frames"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Window RoPE",
+          "name": "window_rope",
+          "type": "COMBO",
+          "widget": {
+            "name": "window_rope"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "options",
+          "name": "options",
+          "shape": 7,
+          "type": "MIE_TELA_OPTIONS",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "options",
+          "name": "options",
+          "type": "MIE_TELA_OPTIONS",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "widgets_values": [
+        false,
+        "auto",
+        0,
+        0,
+        0,
+        0,
+        "local"
+      ],
+      "widgets_values_named": {
+        "force_single_pass": false,
+        "window_blend": "auto",
+        "window_frames": 0,
+        "window_overlap": 0,
+        "warmup_steps": 0,
+        "carry_frames": 0,
+        "window_rope": "local"
+      }
+    },
+    {
+      "id": 7,
+      "type": "MieTelaPreviewSettings",
+      "pos": [
+        805,
+        90.0
+      ],
+      "size": [
+        230,
+        180
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MieTelaPreviewSettings"
+      },
+      "inputs": [
+        {
+          "localized_name": "Live Preview",
+          "name": "live_preview",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "live_preview"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Refresh Interval (s)",
+          "name": "preview_interval",
+          "type": "FLOAT",
+          "widget": {
+            "name": "preview_interval"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Long Edge",
+          "name": "preview_size",
+          "type": "INT",
+          "widget": {
+            "name": "preview_size"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Frames",
+          "name": "preview_frames",
+          "type": "INT",
+          "widget": {
+            "name": "preview_frames"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Playback FPS",
+          "name": "preview_fps",
+          "type": "INT",
+          "widget": {
+            "name": "preview_fps"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Decoder",
+          "name": "preview_decoder",
+          "type": "COMBO",
+          "widget": {
+            "name": "preview_decoder"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "options",
+          "name": "options",
+          "shape": 7,
+          "type": "MIE_TELA_OPTIONS",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "options",
+          "name": "options",
+          "type": "MIE_TELA_OPTIONS",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "widgets_values": [
+        false,
+        1,
+        256,
+        1,
+        12,
+        "Latent2RGB"
+      ],
+      "widgets_values_named": {
+        "live_preview": false,
+        "preview_interval": 1,
+        "preview_size": 256,
+        "preview_frames": 1,
+        "preview_fps": 12,
+        "preview_decoder": "Latent2RGB"
+      }
+    },
+    {
+      "id": 8,
+      "type": "MieTelaAddLoRA",
+      "pos": [
+        535,
+        415.0
+      ],
+      "size": [
+        290,
+        106
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MieTelaAddLoRA"
+      },
+      "inputs": [
+        {
+          "localized_name": "lora",
+          "name": "lora",
+          "type": "COMBO",
+          "widget": {
+            "name": "lora"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "strength",
+          "name": "strength",
+          "type": "FLOAT",
+          "widget": {
+            "name": "strength"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "apply_mode",
+          "name": "apply_mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "apply_mode"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "stack",
+          "name": "stack",
+          "shape": 7,
+          "type": "MIE_TELA_LORA_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "stack",
+          "name": "stack",
+          "type": "MIE_TELA_LORA_STACK",
+          "links": [
+            6
+          ]
+        }
+      ],
+      "widgets_values": [
+        "pika_turbo_8step_fl2va.safetensors",
+        1.0,
+        "branch"
+      ],
+      "widgets_values_named": {
+        "lora": "MiniMax-H3\\pika_h3_flex_ref2va_v1_bf16.safetensors",
+        "strength": 1,
+        "apply_mode": "branch"
+      }
+    },
+    {
+      "id": 9,
+      "type": "MieTelaH3Models",
+      "title": "Tela H3 Models 🐑 · Ref2VA",
+      "pos": [
+        535,
+        570.0
+      ],
+      "size": [
+        290,
+        150
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MieTelaH3Models"
+      },
+      "inputs": [
+        {
+          "localized_name": "Main Model (FL2VA / Ref2VA)",
+          "name": "checkpoint",
+          "type": "COMBO",
+          "widget": {
+            "name": "checkpoint"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Text Encoder (Qwen3-VL 32B)",
+          "name": "text_encoder",
+          "type": "COMBO",
+          "widget": {
+            "name": "text_encoder"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Video VAE (H3)",
+          "name": "video_vae",
+          "type": "COMBO",
+          "widget": {
+            "name": "video_vae"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Audio VAE (H3)",
+          "name": "audio_vae",
+          "type": "COMBO",
+          "widget": {
+            "name": "audio_vae"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "lora_stack",
+          "name": "lora_stack",
+          "shape": 7,
+          "type": "MIE_TELA_LORA_STACK",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "MIE_TELA_MODEL",
+          "links": [
+            7
+          ]
+        }
+      ],
+      "widgets_values": [
+        "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "minimax_h3_video_vae_int8_convrot.safetensors",
+        "minimax_h3_audio_vae_fp32.safetensors"
+      ],
+      "widgets_values_named": {
+        "checkpoint": "MiniMax-H3\\minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "text_encoder": "MiniMax-H3\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "video_vae": "MiniMax-H3\\minimax_h3_video_vae_int8_convrot.safetensors",
+        "audio_vae": "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors"
+      }
+    },
+    {
+      "id": 10,
+      "type": "MieTelaFL2VASamplerV2",
+      "pos": [
+        875,
+        605.0
+      ],
+      "size": [
+        300,
+        380
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MieTelaRef2VASamplerV2"
+      },
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MIE_TELA_MODEL",
+          "link": 7
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "link": 8
+        },
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 9
+        },
+        {
+          "name": "start_from",
+          "type": "COMBO",
+          "link": null
+        },
+        {
+          "name": "seed",
+          "type": "INT",
+          "link": null
+        },
+        {
+          "name": "steps",
+          "type": "INT",
+          "link": null
+        },
+        {
+          "name": "sampler",
+          "type": "COMBO",
+          "link": null
+        },
+        {
+          "name": "scheduler",
+          "type": "COMBO",
+          "link": null
+        },
+        {
+          "name": "denoise",
+          "type": "FLOAT",
+          "link": null
+        },
+        {
+          "name": "references",
+          "type": "MIE_TELA_FL2VA_REFERENCES",
+          "link": 2
+        },
+        {
+          "name": "options",
+          "type": "MIE_TELA_OPTIONS",
+          "link": 5
+        },
+        {
+          "name": "video_shift",
+          "type": "FLOAT",
+          "link": null
+        },
+        {
+          "name": "audio_shift",
+          "type": "FLOAT",
+          "link": null
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": null
+        },
+        {
+          "name": "sampler_override",
+          "type": "SAMPLER",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video_latent",
+          "type": "LATENT",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            17
+          ],
+          "slot_index": 1
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null,
+          "slot_index": 2
+        },
+        {
+          "name": "AV Latent",
+          "type": "LATENT",
+          "links": [
+            11
+          ],
+          "slot_index": 3
+        }
+      ],
+      "widgets_values": [
+        "empty latent",
+        20261213,
+        "fixed",
+        8,
+        "lcm",
+        "simple",
+        1.0,
+        6.0,
+        3.0
+      ],
+      "widgets_values_named": {
+        "start_from": "empty latent",
+        "seed": 77,
+        "control_after_generate": "randomize",
+        "steps": 6,
+        "sampler": "pika_6",
+        "scheduler": "default",
+        "denoise": 1,
+        "video_shift": 12,
+        "audio_shift": 3
+      }
+    },
+    {
+      "id": 11,
+      "type": "LatentUpscaleModelLoader",
+      "pos": [
+        1285,
+        415.0
+      ],
+      "size": [
+        315,
+        65
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LatentUpscaleModelLoader"
+      },
+      "inputs": [
+        {
+          "localized_name": "模型",
+          "name": "model_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "model_name"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "LATENT_UPSCALE_MODEL",
+          "name": "LATENT_UPSCALE_MODEL",
+          "type": "LATENT_UPSCALE_MODEL",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "widgets_values": [
+        "minimax_h3_latent_upscaler_3d_bf16.safetensors"
+      ],
+      "widgets_values_named": {
+        "model_name": "minimax_h3_latent_upscaler_3d_conv_v1\\minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+      }
+    },
+    {
+      "id": 12,
+      "type": "MiniMaxH3LatentUpscaleWithModel",
+      "pos": [
+        1285,
+        650.0
+      ],
+      "size": [
+        315,
+        110
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MiniMaxH3LatentUpscaleWithModel"
+      },
+      "inputs": [
+        {
+          "localized_name": "模型",
+          "name": "model",
+          "type": "LATENT_UPSCALE_MODEL",
+          "link": 10
+        },
+        {
+          "localized_name": "样本",
+          "name": "samples",
+          "type": "LATENT",
+          "link": 11
+        },
+        {
+          "localized_name": "宽度",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "高度",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "Latent",
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "widgets_values": [
+        1440,
+        832
+      ],
+      "widgets_values_named": {
+        "width": 480,
+        "height": 288
+      }
+    },
+    {
+      "id": 13,
+      "type": "MieTelaAddLoRA",
+      "pos": [
+        1710,
+        415.0
+      ],
+      "size": [
+        300,
+        106
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MieTelaAddLoRA"
+      },
+      "inputs": [
+        {
+          "localized_name": "lora",
+          "name": "lora",
+          "type": "COMBO",
+          "widget": {
+            "name": "lora"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "strength",
+          "name": "strength",
+          "type": "FLOAT",
+          "widget": {
+            "name": "strength"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "apply_mode",
+          "name": "apply_mode",
+          "type": "COMBO",
+          "widget": {
+            "name": "apply_mode"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "stack",
+          "name": "stack",
+          "shape": 7,
+          "type": "MIE_TELA_LORA_STACK",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "stack",
+          "name": "stack",
+          "type": "MIE_TELA_LORA_STACK",
+          "links": [
+            13
+          ]
+        }
+      ],
+      "widgets_values": [
+        "taomate_h3_3step.safetensors",
+        0.7,
+        "branch"
+      ],
+      "widgets_values_named": {
+        "lora": "MiniMax-H3\\TaoMate-H3-3step-ComfyUI.safetensors",
+        "strength": 0.75,
+        "apply_mode": "branch"
+      }
+    },
+    {
+      "id": 14,
+      "type": "MieTelaH3Models",
+      "title": "Tela H3 Models 🐑 · FL2VA",
+      "pos": [
+        1710,
+        570.0
+      ],
+      "size": [
+        300,
+        150
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MieTelaH3Models"
+      },
+      "inputs": [
+        {
+          "localized_name": "Main Model (FL2VA / Ref2VA)",
+          "name": "checkpoint",
+          "type": "COMBO",
+          "widget": {
+            "name": "checkpoint"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Text Encoder (Qwen3-VL 32B)",
+          "name": "text_encoder",
+          "type": "COMBO",
+          "widget": {
+            "name": "text_encoder"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Video VAE (H3)",
+          "name": "video_vae",
+          "type": "COMBO",
+          "widget": {
+            "name": "video_vae"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "Audio VAE (H3)",
+          "name": "audio_vae",
+          "type": "COMBO",
+          "widget": {
+            "name": "audio_vae"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "lora_stack",
+          "name": "lora_stack",
+          "shape": 7,
+          "type": "MIE_TELA_LORA_STACK",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "model",
+          "name": "model",
+          "type": "MIE_TELA_MODEL",
+          "links": [
+            14
+          ]
+        }
+      ],
+      "widgets_values": [
+        "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "minimax_h3_video_vae_int8_convrot.safetensors",
+        "minimax_h3_audio_vae_fp32.safetensors"
+      ],
+      "widgets_values_named": {
+        "checkpoint": "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "text_encoder": "MiniMax-H3\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "video_vae": "MiniMax-H3\\minimax_h3_video_vae_int8_convrot.safetensors",
+        "audio_vae": "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors"
+      }
+    },
+    {
+      "id": 15,
+      "type": "MieTelaFL2VASamplerV2",
+      "pos": [
+        2055,
+        605.0
+      ],
+      "size": [
+        300,
+        380
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MieTelaFL2VASamplerV2"
+      },
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MIE_TELA_MODEL",
+          "link": 14
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "link": 16
+        },
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 12
+        },
+        {
+          "name": "start_from",
+          "type": "COMBO",
+          "link": null
+        },
+        {
+          "name": "seed",
+          "type": "INT",
+          "link": null
+        },
+        {
+          "name": "steps",
+          "type": "INT",
+          "link": null
+        },
+        {
+          "name": "sampler",
+          "type": "COMBO",
+          "link": null
+        },
+        {
+          "name": "scheduler",
+          "type": "COMBO",
+          "link": null
+        },
+        {
+          "name": "denoise",
+          "type": "FLOAT",
+          "link": null
+        },
+        {
+          "name": "references",
+          "type": "MIE_TELA_FL2VA_REFERENCES",
+          "link": null
+        },
+        {
+          "name": "options",
+          "type": "MIE_TELA_OPTIONS",
+          "link": null
+        },
+        {
+          "name": "video_shift",
+          "type": "FLOAT",
+          "link": null
+        },
+        {
+          "name": "audio_shift",
+          "type": "FLOAT",
+          "link": null
+        },
+        {
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": null
+        },
+        {
+          "name": "sampler_override",
+          "type": "SAMPLER",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video_latent",
+          "type": "LATENT",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": [
+            16,
+            22
+          ],
+          "slot_index": 2
+        },
+        {
+          "name": "AV Latent",
+          "type": "LATENT",
+          "links": null,
+          "slot_index": 3
+        }
+      ],
+      "widgets_values": [
+        "input latent",
+        20261213,
+        "fixed",
+        3,
+        "lcm",
+        "simple",
+        0.2,
+        12.0,
+        3.0
+      ],
+      "widgets_values_named": {
+        "start_from": "input latent",
+        "seed": 77,
+        "control_after_generate": "randomize",
+        "steps": 3,
+        "sampler": "euler",
+        "scheduler": "default",
+        "denoise": 0.2,
+        "video_shift": 12,
+        "audio_shift": 3
+      }
+    },
+    {
+      "id": 16,
+      "type": "CreateVideo",
+      "pos": [
+        2515,
+        605.0
+      ],
+      "size": [
+        295,
+        185
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "CreateVideo"
+      },
+      "inputs": [
+        {
+          "localized_name": "图像",
+          "name": "images",
+          "type": "IMAGE",
+          "link": 16
+        },
+        {
+          "localized_name": "帧率",
+          "name": "fps",
+          "type": "FLOAT",
+          "widget": {
+            "name": "fps"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "音频",
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 17
+        },
+        {
+          "localized_name": "bit_depth",
+          "name": "bit_depth",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "bit_depth"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "color_space",
+          "name": "color_space",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "color_space"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "色度子采样",
+          "name": "chroma_subsampling",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "chroma_subsampling"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "codec",
+          "name": "codec",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "codec"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "视频",
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            18,
+            20
+          ]
+        }
+      ],
+      "widgets_values": [
+        24,
+        "auto",
+        "sRGB",
+        "auto",
+        "none"
+      ],
+      "widgets_values_named": {
+        "fps": 24,
+        "bit_depth": "auto",
+        "color_space": "sRGB",
+        "chroma_subsampling": "auto",
+        "codec": "none"
+      }
+    },
+    {
+      "id": 17,
+      "type": "SaveVideo",
+      "pos": [
+        2515,
+        855.0
+      ],
+      "size": [
+        295,
+        125
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "properties": {},
+      "inputs": [
+        {
+          "localized_name": "视频",
+          "name": "video",
+          "type": "VIDEO",
+          "link": 18
+        },
+        {
+          "localized_name": "文件名前缀",
+          "name": "filename_prefix",
+          "type": "STRING",
+          "widget": {
+            "name": "filename_prefix"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "编解码器",
+          "name": "format.codec",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "widget": {
+            "name": "format.codec"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "格式",
+          "name": "format",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "widget": {
+            "name": "format"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "编码器",
+          "name": "codec",
+          "shape": 7,
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "widget": {
+            "name": "codec"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "video",
+          "name": "video",
+          "type": "VIDEO",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "video/取证/tela-trial-1213/s05-tela-two-1440",
+        "auto",
+        "auto",
+        "auto"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "Tela/V2_two_stage",
+        "format": "auto",
+        "format.codec": "auto",
+        "codec": "auto"
+      }
+    },
+    {
+      "id": 19,
+      "type": "ReCaVSRLoader",
+      "pos": [
+        1765,
+        555.0
+      ],
+      "size": [
+        270,
+        118
+      ],
+      "flags": {},
+      "order": 4001,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "transformer",
+          "type": "COMBO",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "RECAVSR",
+          "links": [
+            21
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ReCaVSRLoader"
+      },
+      "widgets_values": [
+        "transformer_int8_convrot.safetensors"
+      ],
+      "widgets_values_named": {
+        "transformer": "transformer_int8_convrot.safetensors"
+      }
+    },
+    {
+      "id": 20,
+      "type": "ReCaVSRUpscale",
+      "pos": [
+        1765,
+        700.0
+      ],
+      "size": [
+        270,
+        430
+      ],
+      "flags": {},
+      "order": 3071,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "RECAVSR",
+          "link": 21
+        },
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 20
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            22
+          ],
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ReCaVSRUpscale"
+      },
+      "widgets_values": [
+        2.667,
+        "none",
+        42,
+        "fixed",
+        "flashdecoder",
+        "fast",
+        false,
+        "auto",
+        30
+      ],
+      "widgets_values_named": {
+        "scale": 2,
+        "color_fix": "none",
+        "seed": 42,
+        "control_after_generate": "fixed",
+        "decoder": "flashdecoder",
+        "kernels": "fast"
+      }
+    },
+    {
+      "id": 21,
+      "type": "SaveVideo",
+      "pos": [
+        2095,
+        815.0
+      ],
+      "size": [
+        310,
+        106
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 22
+        },
+        {
+          "name": "filename_prefix",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "filename_prefix"
+          }
+        },
+        {
+          "name": "format",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "link": null,
+          "widget": {
+            "name": "format"
+          }
+        },
+        {
+          "name": "format.codec",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "link": null,
+          "widget": {
+            "name": "format.codec"
+          }
+        },
+        {
+          "name": "codec",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "link": null,
+          "widget": {
+            "name": "codec"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "SaveVideo"
+      },
+      "widgets_values": [
+        "video/取证/tela-trial-1213/s05-tela-two-4k",
+        "auto",
+        "auto",
+        "auto"
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      4,
+      0,
+      10,
+      9,
+      "MIE_TELA_FL2VA_REFERENCES"
+    ],
+    [
+      3,
+      5,
+      0,
+      6,
+      7,
+      "MIE_TELA_OPTIONS"
+    ],
+    [
+      4,
+      6,
+      0,
+      7,
+      6,
+      "MIE_TELA_OPTIONS"
+    ],
+    [
+      5,
+      7,
+      0,
+      10,
+      10,
+      "MIE_TELA_OPTIONS"
+    ],
+    [
+      6,
+      8,
+      0,
+      9,
+      4,
+      "MIE_TELA_LORA_STACK"
+    ],
+    [
+      7,
+      9,
+      0,
+      10,
+      0,
+      "MIE_TELA_MODEL"
+    ],
+    [
+      8,
+      2,
+      0,
+      10,
+      1,
+      "STRING"
+    ],
+    [
+      9,
+      1,
+      0,
+      10,
+      2,
+      "LATENT"
+    ],
+    [
+      10,
+      11,
+      0,
+      12,
+      0,
+      "LATENT_UPSCALE_MODEL"
+    ],
+    [
+      11,
+      10,
+      3,
+      12,
+      1,
+      "LATENT"
+    ],
+    [
+      12,
+      12,
+      0,
+      15,
+      2,
+      "LATENT"
+    ],
+    [
+      13,
+      13,
+      0,
+      14,
+      4,
+      "MIE_TELA_LORA_STACK"
+    ],
+    [
+      14,
+      14,
+      0,
+      15,
+      0,
+      "MIE_TELA_MODEL"
+    ],
+    [
+      15,
+      2,
+      0,
+      15,
+      1,
+      "STRING"
+    ],
+    [
+      16,
+      15,
+      2,
+      16,
+      0,
+      "IMAGE"
+    ],
+    [
+      17,
+      10,
+      1,
+      16,
+      2,
+      "AUDIO"
+    ],
+    [
+      18,
+      16,
+      0,
+      17,
+      0,
+      "VIDEO"
+    ],
+    [
+      20,
+      16,
+      0,
+      20,
+      1,
+      "VIDEO"
+    ],
+    [
+      21,
+      19,
+      0,
+      20,
+      0,
+      "RECAVSR"
+    ],
+    [
+      22,
+      20,
+      0,
+      21,
+      0,
+      "VIDEO"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "Stage 1 Options",
+      "bounding": [
+        240,
+        40,
+        825,
+        285
+      ],
+      "color": "#586574",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "Prompt & Reference",
+      "bounding": [
+        50,
+        395,
+        405,
+        630
+      ],
+      "color": "#52677f",
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "1 · Ref2VA Generation",
+      "bounding": [
+        505,
+        365,
+        700,
+        757
+      ],
+      "color": "#4e6e60",
+      "flags": {}
+    },
+    {
+      "id": 4,
+      "title": "Upscale AV Latent",
+      "bounding": [
+        1255,
+        365,
+        375,
+        425
+      ],
+      "color": "#645e7b",
+      "flags": {}
+    },
+    {
+      "id": 5,
+      "title": "2 · FL2VA Refinement",
+      "bounding": [
+        1680,
+        365,
+        755,
+        795
+      ],
+      "color": "#7d674d",
+      "flags": {}
+    },
+    {
+      "id": 6,
+      "title": "Save Video",
+      "bounding": [
+        2485,
+        555,
+        355,
+        455
+      ],
+      "color": "#52677f",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.557,
+      "offset": [
+        -5,
+        110
+      ]
+    },
+    "linkExtensions": [
+      {
+        "id": 5,
+        "parentId": 3
+      },
+      {
+        "id": 6,
+        "parentId": 6
+      },
+      {
+        "id": 8,
+        "parentId": 8
+      },
+      {
+        "id": 10,
+        "parentId": 11
+      },
+      {
+        "id": 12,
+        "parentId": 13
+      },
+      {
+        "id": 13,
+        "parentId": 16
+      },
+      {
+        "id": 15,
+        "parentId": 19
+      },
+      {
+        "id": 17,
+        "parentId": 23
+      },
+      {
+        "id": 18,
+        "parentId": 26
+      }
+    ],
+    "reroutes": [
+      {
+        "id": 1,
+        "parentId": null,
+        "pos": [
+          852,
+          323
+        ],
+        "linkIds": [
+          5
+        ],
+        "floating": null
+      },
+      {
+        "id": 2,
+        "parentId": 1,
+        "pos": [
+          810,
+          360
+        ],
+        "linkIds": [
+          5
+        ],
+        "floating": null
+      },
+      {
+        "id": 3,
+        "parentId": 2,
+        "pos": [
+          810,
+          678
+        ],
+        "linkIds": [
+          5
+        ],
+        "floating": null
+      },
+      {
+        "id": 4,
+        "parentId": null,
+        "pos": [
+          797,
+          438
+        ],
+        "linkIds": [
+          6
+        ],
+        "floating": null
+      },
+      {
+        "id": 5,
+        "parentId": 4,
+        "pos": [
+          797,
+          542
+        ],
+        "linkIds": [
+          6
+        ],
+        "floating": null
+      },
+      {
+        "id": 6,
+        "parentId": 5,
+        "pos": [
+          482,
+          542
+        ],
+        "linkIds": [
+          6
+        ],
+        "floating": null
+      },
+      {
+        "id": 7,
+        "parentId": null,
+        "pos": [
+          453,
+          723
+        ],
+        "linkIds": [
+          8
+        ],
+        "floating": null
+      },
+      {
+        "id": 8,
+        "parentId": 7,
+        "pos": [
+          802,
+          723
+        ],
+        "linkIds": [
+          8
+        ],
+        "floating": null
+      },
+      {
+        "id": 9,
+        "parentId": null,
+        "pos": [
+          1540,
+          425
+        ],
+        "linkIds": [
+          10
+        ],
+        "floating": null
+      },
+      {
+        "id": 10,
+        "parentId": 9,
+        "pos": [
+          1540,
+          540
+        ],
+        "linkIds": [
+          10
+        ],
+        "floating": null
+      },
+      {
+        "id": 11,
+        "parentId": 10,
+        "pos": [
+          1195,
+          540
+        ],
+        "linkIds": [
+          10
+        ],
+        "floating": null
+      },
+      {
+        "id": 12,
+        "parentId": null,
+        "pos": [
+          1560,
+          749
+        ],
+        "linkIds": [
+          12
+        ],
+        "floating": null
+      },
+      {
+        "id": 13,
+        "parentId": 12,
+        "pos": [
+          1913,
+          749
+        ],
+        "linkIds": [
+          12
+        ],
+        "floating": null
+      },
+      {
+        "id": 14,
+        "parentId": null,
+        "pos": [
+          1908,
+          438
+        ],
+        "linkIds": [
+          13
+        ],
+        "floating": null
+      },
+      {
+        "id": 15,
+        "parentId": 14,
+        "pos": [
+          1908,
+          543
+        ],
+        "linkIds": [
+          13
+        ],
+        "floating": null
+      },
+      {
+        "id": 16,
+        "parentId": 15,
+        "pos": [
+          1581,
+          543
+        ],
+        "linkIds": [
+          13
+        ],
+        "floating": null
+      },
+      {
+        "id": 17,
+        "parentId": null,
+        "pos": [
+          450,
+          325
+        ],
+        "linkIds": [
+          15
+        ],
+        "floating": null
+      },
+      {
+        "id": 18,
+        "parentId": 17,
+        "pos": [
+          1920,
+          325
+        ],
+        "linkIds": [
+          15
+        ],
+        "floating": null
+      },
+      {
+        "id": 19,
+        "parentId": 18,
+        "pos": [
+          1920,
+          645
+        ],
+        "linkIds": [
+          15
+        ],
+        "floating": null
+      },
+      {
+        "id": 20,
+        "parentId": null,
+        "pos": [
+          1172,
+          656
+        ],
+        "linkIds": [
+          17
+        ],
+        "floating": null
+      },
+      {
+        "id": 21,
+        "parentId": 20,
+        "pos": [
+          1172,
+          1145
+        ],
+        "linkIds": [
+          17
+        ],
+        "floating": null
+      },
+      {
+        "id": 22,
+        "parentId": 21,
+        "pos": [
+          2277,
+          1145
+        ],
+        "linkIds": [
+          17
+        ],
+        "floating": null
+      },
+      {
+        "id": 23,
+        "parentId": 22,
+        "pos": [
+          2277,
+          662
+        ],
+        "linkIds": [
+          17
+        ],
+        "floating": null
+      },
+      {
+        "id": 24,
+        "parentId": null,
+        "pos": [
+          2623,
+          625
+        ],
+        "linkIds": [
+          18
+        ],
+        "floating": null
+      },
+      {
+        "id": 25,
+        "parentId": 24,
+        "pos": [
+          2623,
+          826
+        ],
+        "linkIds": [
+          18
+        ],
+        "floating": null
+      },
+      {
+        "id": 26,
+        "parentId": 25,
+        "pos": [
+          2302,
+          826
+        ],
+        "linkIds": [
+          18
+        ],
+        "floating": null
+      }
+    ]
+  },
+  "version": 0.4
+}
