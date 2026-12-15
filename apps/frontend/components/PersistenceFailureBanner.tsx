@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
 import { getPersistenceFailures, subscribePersistenceFailures } from '@/lib/storage/persistence-status';
-import { serializeStudioRescueSnapshot } from '@/stores/studio/studio-store';
+import { serializeStudioRescueSnapshot } from '@/stores/studio/studio-store-rescue';
 import { useProjectStore } from '@/stores/project/project-store';
 
 /** B(1215):救援文件名带项目名(可辨识)与导出时刻;非法字符按文件名规则替换。 */

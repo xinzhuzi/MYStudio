@@ -63,37 +63,9 @@ import type {
   SceneSegmentRecord,
 } from "@/types/studio";
 import type { StudioWorkflowActions, StudioWorkflowState, StudioWorkflowStore } from "./studio-store-types";
+import { freshStudioState } from "./studio-store-initial";
 
 export type { StudioWorkflowState } from "./studio-store-types";
-const initialState: StudioWorkflowState = {
-  materials: [],
-  novelChapters: [],
-  activeChapterId: null,
-  chapterSwitchLoading: false,
-  sourceBible: "",
-  agentWorkData: [],
-  entityExtractions: [],
-  scriptPlans: [],
-  seriesBible: null,
-  episodeOutlines: [],
-  storyboards: [],
-  continuityAssetVersions: [],
-  productionTracks: [],
-  videoCandidates: [],
-  sceneSegments: [],
-  imageWorkflows: [],
-  agentRuns: [],
-  mediaTasks: [],
-  eventGraph: [],
-  projectMemoryRecords: [],
-  workflowConfig: {
-    autoAnalyzeEventsOnImport: false,
-    episodeDurationMin: 3,
-  },
-};
-
-// 跨项目必须创建完整新默认域；JSON 数据默认值不含 action/运行时对象。
-const freshStudioState = (): StudioWorkflowState => JSON.parse(JSON.stringify(initialState)) as StudioWorkflowState;
 let studioOriginalActions: StudioWorkflowActions;
 let studioReadSource: StudioWorkflowReadSource | null = null;
 let studioMemorySource: StudioWorkflowReadSource | null = null;
@@ -807,19 +779,6 @@ export const useStudioStore = create<StudioWorkflowStore>()(
     },
   ),
 );
-
-/**
- * B(1215):fatal 保存失败时给用户一条真出路——把当前内存态落成救援文件(JSON)。
- * 信封与 persist 完全同源:partialize 与 version 都从 persist 选项取,输出
- * `{"state": partialize(get()),"version": …}`——与每次自动存盘写出的字符串同构,
- * 去掉的字段(chapterSwitchLoading、workflowConfig.workflowStage)随 partialize 走,
- * 这里不另列一份清单,也不写任何存盘/分片。
- */
-export const serializeStudioRescueSnapshot = (): string => {
-  const options = useStudioStore.persist.getOptions();
-  const state = (options.partialize ?? ((value: StudioWorkflowStore) => value))({ ...useStudioStore.getState() });
-  return JSON.stringify({ state, version: options.version ?? STUDIO_WORKFLOW_PERSIST_VERSION });
-};
 
 function syncNovelChapterMirrors(chapters: NovelChapter[]) {
   syncNovelChapterMirrorsForActiveProject(chapters);

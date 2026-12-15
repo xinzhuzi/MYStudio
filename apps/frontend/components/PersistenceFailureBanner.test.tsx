@@ -8,7 +8,7 @@ const rescue = vi.hoisted(() => ({
   serialize: vi.fn(() => '{"state":{"sourceBible":"救援副本"},"version":11}'),
   projectName: '漫影工作室项目' as string | null,
 }));
-vi.mock('@/stores/studio/studio-store', () => ({ serializeStudioRescueSnapshot: rescue.serialize }));
+vi.mock('@/stores/studio/studio-store-rescue', () => ({ serializeStudioRescueSnapshot: rescue.serialize }));
 vi.mock('@/stores/project/project-store', () => ({
   useProjectStore: { getState: () => ({ activeProject: rescue.projectName ? { name: rescue.projectName } : null }) },
 }));

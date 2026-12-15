@@ -34,7 +34,8 @@ vi.mock("@/stores/app/app-settings-store", () => ({
   useAppSettingsStore: { getState: () => ({ resourceSharing: {} }) },
 }));
 
-import { serializeStudioRescueSnapshot, useStudioStore } from "./studio-store";
+import { useStudioStore } from "./studio-store";
+import { serializeStudioRescueSnapshot } from "./studio-store-rescue";
 import { STUDIO_WORKFLOW_PERSIST_VERSION } from "./studio-store-persistence";
 
 const originalOptions = useStudioStore.persist.getOptions();
