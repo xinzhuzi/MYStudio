@@ -30,10 +30,10 @@ vi.mock("electron", () => ({
   app: { getPath: vi.fn(() => "/tmp/x"), getName: vi.fn(() => "x"), isReady: vi.fn(() => true), on: vi.fn(), whenReady: vi.fn(async () => undefined) },
   BrowserWindow: { getAllWindows: vi.fn(() => []) },
 }));
-vi.mock("./main-final-video", () => ({ handleFinalVideoOpen: vi.fn() }));
+vi.mock("./main-final-video", () => ({ handleFinalVideoOpen: vi.fn(), prewarmFinalVideo: vi.fn() }));
 
 import { ipcMain } from "electron";
-import { handleFinalVideoOpen } from "./main-final-video";
+import { handleFinalVideoOpen, prewarmFinalVideo } from "./main-final-video";
 import { registerWorkbenchChapterIpcHandlers } from "./main-workbench-chapter";
 
 type BridgeActionHandler = (event: unknown, payload: unknown) => Promise<unknown>;
@@ -54,6 +54,8 @@ describe("F-4 R8 IPC 白名单/分发(行为例;1202 晚整改:此前零测试)"
     vi.mocked(ipcMain.handle).mockClear();
     vi.mocked(handleFinalVideoOpen).mockReset();
     vi.mocked(handleFinalVideoOpen).mockResolvedValue({ ok: true, message: "" });
+    vi.mocked(prewarmFinalVideo).mockReset();
+    vi.mocked(prewarmFinalVideo).mockReturnValue({ ok: true, message: "" });
   });
 
   it("注册面:单通道 comfy-workbench:bridge-action 经 ipcMain.handle 注册(不另起 R8 专用通道)", () => {
@@ -70,6 +72,18 @@ describe("F-4 R8 IPC 白名单/分发(行为例;1202 晚整改:此前零测试)"
     expect(reply).toEqual({ ok: true, message: "" });
   });
 
+  // 1215 预看成片首开提速:宿主在画布装好后发一次预读(同一通道,不另起)
+  it("final-video-prewarm 收:分发到 prewarmFinalVideo,只带来源项目/章(note 不参与),回执原样回;不碰打开那条链", async () => {
+    const handler = registeredHandler();
+    const reply = await handler({}, { kind: "final-video-prewarm", note: "", ...origin });
+    expect(vi.mocked(prewarmFinalVideo).mock.calls).toEqual([["project-a", "chapter-001"]]);
+    expect(reply).toEqual({ ok: true, message: "" });
+    expect(vi.mocked(handleFinalVideoOpen)).not.toHaveBeenCalled();
+    // 宿主件抛错(参数非法/运行时未装配)=原样拒绝到 IPC 调用方,不吞成成功
+    vi.mocked(prewarmFinalVideo).mockImplementationOnce(() => { throw new Error("章 id 非法"); });
+    await expect(handler({}, { kind: "final-video-prewarm", note: "", ...origin })).rejects.toThrow(/章 id 非法/);
+  });
+
   it("final-video-open 缺 note=空串透传(不传 undefined);宿主件抛错=原样拒绝到 IPC 调用方(不吞成成功)", async () => {
     const handler = registeredHandler();
     await handler({}, { kind: "final-video-open", ...origin });
@@ -80,10 +94,11 @@ describe("F-4 R8 IPC 白名单/分发(行为例;1202 晚整改:此前零测试)"
 
   it("未知 kind 仍拒:IPC 白名单外的 kind(含合法桥 kind 与形近名)一律「工作台桥动作未知」,不分发", async () => {
     const handler = registeredHandler();
-    for (const kind of ["final-video-close", "final-video", "storyboard-review", "workbench-open-studio", "open-final-video", "", "__proto__"]) {
+    for (const kind of ["final-video-close", "final-video", "finalvideo-prewarm", "storyboard-review", "workbench-open-studio", "open-final-video", "", "__proto__"]) {
       await expect(handler({}, { kind, note: "x", ...origin }), `kind=${JSON.stringify(kind)}`).rejects.toThrow(/工作台桥动作未知/);
     }
     expect(vi.mocked(handleFinalVideoOpen)).not.toHaveBeenCalled();
+    expect(vi.mocked(prewarmFinalVideo)).not.toHaveBeenCalled();
   });
 
   it("缺来源项目/章节=拒;非对象载荷=拒;均不分发", async () => {
@@ -98,9 +113,10 @@ describe("F-4 R8 IPC 白名单/分发(行为例;1202 晚整改:此前零测试)"
     expect(vi.mocked(handleFinalVideoOpen)).not.toHaveBeenCalled();
   });
 
-  it("白名单闭合(源码钉):IPC 只收 workbench-open/workbench-save/workbench-export/final-video-open 四 kind;分发实参=(来源项目,章,note)", () => {
-    expect(src).toMatch(/kind !== "workbench-open" && kind !== "workbench-save" && kind !== "workbench-export"\s*&& kind !== "final-video-open"\) throw new Error\(`工作台桥动作未知: \$\{kind\}`\)/);
+  it("白名单闭合(源码钉):IPC 只收 workbench-open/workbench-save/workbench-export/final-video-open/final-video-prewarm 五 kind;分发实参=打开(来源项目,章,note)、预读(来源项目,章)", () => {
+    expect(src).toMatch(/kind !== "workbench-open" && kind !== "workbench-save" && kind !== "workbench-export"\s*&& kind !== "final-video-open" && kind !== "final-video-prewarm"\) throw new Error\(`工作台桥动作未知: \$\{kind\}`\)/);
     expect(src).toContain("return handleFinalVideoOpen(input.originProjectId, input.originEpisodeId, input.note);");
+    expect(src).toContain("return prewarmFinalVideo(input.originProjectId, input.originEpisodeId);");
   });
 });
 

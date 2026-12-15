@@ -3051,6 +3051,62 @@ describe("第三期 R8 预看成片(渲染层分发)", () => {
     expect(source).toContain('"open-final-video": [actions?.onOpenFinalVideo]');
     expect(source).toContain('"final-video-open"');
   });
+
+  // 1215 预看成片首开提速(桥 AC-3):画布界面装好、错开几秒后给主进程发一次预读。
+  // 只把 setTimeout / clearTimeout 换成假时钟(4 秒延迟由用例推进),其余定时器照旧走真时间。
+  const settleCanvasReady = async (element: unknown) => {
+    const wv = element as HTMLElement & { executeJavaScript?: (code: string) => Promise<unknown> };
+    wv.executeJavaScript = vi.fn(async () => true);
+    await act(async () => { wv.dispatchEvent(new Event("did-stop-loading")); });
+    await waitFor(() => expect(document.querySelector("[data-comfy-canvas-loading]")).toBeNull(), { timeout: 10000 });
+  };
+
+  it("画布界面装好 4 秒后发一次 final-video-prewarm(当前项目 + 当前章);装好之前不发", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    const previousChapter = storeState.activeChapterId; // 本文件的 studio / project 仓是手写替身(项目固定 project-a)
+    storeState.activeChapterId = "chapter-009";
+    const bridgeAction = vi.fn(async (_payload: { kind: string; note: string; originProjectId: string; originEpisodeId: string }) => ({ ok: true, message: "" }));
+    (window as unknown as { electronAPI?: unknown }).electronAPI = { comfyWorkbench: { bridgeAction } };
+    try {
+      await mountWithActions([]);
+      const wv = document.querySelector("[data-comfy-canvas-webview]")!;
+      await act(async () => { vi.advanceTimersByTime(30_000); });
+      expect(bridgeAction).not.toHaveBeenCalled(); // 界面没装好(覆盖层还在)=不开始计时
+      expect(document.querySelector("[data-comfy-canvas-loading]")).toBeTruthy();
+      await settleCanvasReady(wv);
+      // 装好那一刻起计时(4 秒的边界由钩自己的例子守;假时钟在这里跟着真实时间走,不再卡 3999)
+      await act(async () => { vi.advanceTimersByTime(5_000); });
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      expect(bridgeAction.mock.calls).toEqual([[
+        { kind: "final-video-prewarm", note: "", originProjectId: "project-a", originEpisodeId: "chapter-009" },
+      ]]);
+    } finally {
+      vi.useRealTimers();
+      delete (window as { electronAPI?: unknown }).electronAPI;
+      storeState.activeChapterId = previousChapter;
+    }
+  });
+
+  it("大模型模块的画布(纯浏览)装好以后也不发预读", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    const bridgeAction = vi.fn(async (_payload: { kind: string; note: string; originProjectId: string; originEpisodeId: string }) => ({ ok: true, message: "" }));
+    (window as unknown as { electronAPI?: unknown }).electronAPI = { comfyWorkbench: { bridgeAction } };
+    try {
+      (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17007 });
+      render(<ComfyCanvasStudio myScope="models" />);
+      const wv = (await waitFor(() => {
+        const el = document.querySelector("[data-comfy-canvas-webview]") as HTMLElement | null;
+        if (!el) throw new Error("webview 未挂");
+        return el;
+      }, { timeout: 10000 }))!;
+      await settleCanvasReady(wv);
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      expect(bridgeAction.mock.calls.filter(([payload]) => payload.kind === "final-video-prewarm")).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      delete (window as { electronAPI?: unknown }).electronAPI;
+    }
+  });
 });
 
 // ── 1207 AC-2(design §3.2):派发前先消化回写——画布接线。有状态依赖的动作(generate-images 等读 store 分镜)

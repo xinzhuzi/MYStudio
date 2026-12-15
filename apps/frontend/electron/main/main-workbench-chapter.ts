@@ -544,6 +544,12 @@ export async function handleWorkbenchBridgeAction(input: {
     const { handleFinalVideoOpen } = await import("./main-final-video");
     return handleFinalVideoOpen(input.originProjectId, input.originEpisodeId, input.note);
   }
+  if (input.kind === "final-video-prewarm") {
+    // 1215 预看成片首开提速(桥 AC-3):宿主在画布装好后经同一通道发一次——把主进程那一下同步读
+    // 存盘从「点击」挪到点击之前(main-final-video 预读并缓存);不开会话、不推暂存、零写入
+    const { prewarmFinalVideo } = await import("./main-final-video");
+    return prewarmFinalVideo(input.originProjectId, input.originEpisodeId);
+  }
   throw new Error(`工作台桥动作未知: ${input.kind}`);
 }
 
@@ -604,7 +610,7 @@ function validateActionPayload(payload: unknown): { kind: string; note: string; 
   const record = payload as Record<string, unknown>;
   const kind = String(record.kind ?? "");
   if (kind !== "workbench-open" && kind !== "workbench-save" && kind !== "workbench-export"
-    && kind !== "final-video-open") throw new Error(`工作台桥动作未知: ${kind}`); // final-video-open=第三期 R8 预看成片
+    && kind !== "final-video-open" && kind !== "final-video-prewarm") throw new Error(`工作台桥动作未知: ${kind}`); // final-video-open=第三期 R8 预看成片;final-video-prewarm=1215 预读
   const originProjectId = String(record.originProjectId ?? "");
   const originEpisodeId = String(record.originEpisodeId ?? "");
   if (!originProjectId.trim() || !originEpisodeId.trim()) throw new Error("工作台桥动作缺来源项目/章节");

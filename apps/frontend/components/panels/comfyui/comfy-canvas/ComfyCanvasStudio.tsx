@@ -51,6 +51,7 @@ import { useProjectStore } from "@/stores/project/project-store";
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
 import { openStageWorkflowIntoCanvas, openShotVideoWorkflowIntoCanvas } from "./comfy-canvas-open-workflow";
 import { bridgeActionResultsForPush, openRemotionStudioIntoCanvas, pushBridgeActionResult, reportBridgeActionError, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
+import { useFinalVideoPrewarm } from "./comfy-canvas-final-video-prewarm";
 import {
   WEBVIEW_SELECTION_CSS,
   buildSignInCloakScript,
@@ -511,6 +512,10 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, myScope, sidebarAc
     if (!hasBridge) return;
     return startSidebarActionPolling(consumeSidebarActions, 100);
   }, [hasBridge, consumeSidebarActions]);
+
+  // 1215 预看成片首开提速(桥 AC-3):画布装好、错开几秒后给主进程发一次预读——把「读成片登记行」
+  // 那一下同步读存盘从点击挪到进画布之后;大模型模块的纯浏览画布不发。
+  useFinalVideoPrewarm({ ready: hasBridge && !webviewLoading, disabled: myScope === "models" });
 
   const installing = activeJob?.state === "running" && activeJob.kind === "install";
   const port = status?.port ?? null;

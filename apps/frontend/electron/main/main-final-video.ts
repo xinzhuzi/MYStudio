@@ -21,14 +21,28 @@
  *
  * 本件零 Electron import(装配面在 main.ts),fetch/存盘读口可注入——编排面可单测
  * (main-final-video.test.ts 用真 MediaBridgeServer 端到端跑)。
+ *
+ * 预读(1215 预看成片首开提速,桥 AC-3):点「预看成片」时主进程同步读一遍整份工作流存盘
+ * (真机剖析:主线程忙约 320 毫秒),「点击→可播」因此压不住 800 毫秒线。存盘读取层带全量
+ * 校验,不在本件改;这里把这次读挪到点击之前——进画布后宿主发 final-video-prewarm 预读一遍
+ * (prewarmFinalVideo),结果连同「按章读会碰到的文件」各自的编号、大小、修改时间与状态变更时间留在内存;点击时只
+ * 重取这些文件的同一组读数(顺带核一眼还读不读得了),逐字相同=存盘没动过,直接用预读结果。
  */
 import fs from "node:fs";
 import path from "node:path";
 import type { MediaBridgeServer } from "@rendering/plugins/remotion/media-bridge/media-bridge-server";
 import type { MediaBridgeSession } from "@rendering/plugins/remotion/media-bridge/media-bridge-session";
+import { parseStudioWorkflowShardManifest, STUDIO_WORKFLOW_SHARD_DIR } from "../../lib/storage/studio-workflow-shards";
+import {
+  admitStudioWorkflowRawReadProject,
+  resolveStudioWorkflowProjectPath,
+  type StudioWorkflowAdmittedProject,
+} from "../storage/studio-workflow-project-gate";
+import { probeStudioWorkflowReadPath } from "../storage/studio-workflow-read-window";
+import { assertStudioWorkflowJournalSettled } from "../storage/studio-workflow-save-journal";
 import { readStudioWorkflowStore } from "../storage/studio-workflow-store-io";
 import { resolveProjectRootPath } from "../storage/storage-paths";
-import { LAYOUT_MARKER_FILE, STORE_LAYOUT_DIR } from "../storage/project-store-layout";
+import { LAYOUT_MARKER_FILE, STORE_LAYOUT_DIR, storeLayoutBase } from "../storage/project-store-layout";
 import {
   filterChapterExportVideoFiles,
   noFinalVideoMessage,
@@ -69,12 +83,13 @@ export interface FinalVideoRuntimeDeps {
   getDataDir: () => string;
   /** 测试注入面:推暂存用的 fetch(缺省=全局 fetch) */
   fetch?: typeof fetch;
-  /** 测试注入面:源① productionPlan 条目读口(缺省=readStudioWorkflowStore 按章读) */
+  /** 测试注入面:源① productionPlan 条目读口(缺省=readStudioWorkflowStore 按章读;预读与点击走同一个) */
   readProductionPlanRows?: (projectId: string, episodeId: string, dataRoot: string) => unknown;
 }
 
 let runtime: FinalVideoRuntimeDeps | null = null;
 let session: MediaBridgeSession | null = null;
+let planCache: ProductionPlanCache | null = null;
 
 /** 章 id 直接进路径段:只放行安全字符(不带分隔符/..),防目录穿越 */
 const EPISODE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
@@ -88,6 +103,7 @@ export function bindFinalVideoRuntime(deps: FinalVideoRuntimeDeps): void {
 export function resetFinalVideoRuntimeForTests(): void {
   runtime = null;
   session = null;
+  planCache = null;
 }
 
 function requireRuntime(): FinalVideoRuntimeDeps {
@@ -123,6 +139,199 @@ function defaultReadProductionPlanRows(projectId: string, episodeId: string, dat
   } catch {
     return [];
   }
+}
+
+// ── 预读(1215 预看成片首开提速) ─────────────────────────────────────────
+
+/** 过了读口那三道门之后的身份:项目根怎么解析的、是不是受保护会话。两者有变,同一个键的预读结果就不能再用 */
+interface ProductionPlanReadGate {
+  admitted: StudioWorkflowAdmittedProject | null;
+  /** 普通解析出的项目根(defaultReadProductionPlanRows 看布局标记用的就是它) */
+  resolvedRoot: string;
+}
+
+/** 预读要盯的一组文件 */
+interface WatchedProductionPlanFiles {
+  files: string[];
+  /** 清单文件在「读它的内容之前」那一刻的指纹(旧单文件布局没有清单=null) */
+  manifestStamp: string | null;
+  manifestPath: string | null;
+  /** 列文件时读到的清单原文:读口跑完后再读一遍比对,名单出自这一份 */
+  manifestRaw: string | null;
+  /** 布局标记在「判它在不在」之前那一刻的指纹:判完旧布局、取整份指纹之前标记才出现,读口走的就是分片那条分支 */
+  markerStamp: string | null;
+}
+
+interface ProductionPlanCache {
+  key: string;
+  /** 按章读会碰到的文件(预读那一刻定的绝对路径) */
+  files: string[];
+  /** 上面这些文件(与它们所在的目录)预读那一刻各自的编号、大小、修改时间与状态变更时间 */
+  stamp: string;
+  rows: unknown;
+  /** 预读完成的时刻 */
+  at: number;
+}
+
+/** 预读结果最长可用多久(进画布到点「预看成片」通常只有几秒到几分钟;留上限是第二道保险) */
+const PRODUCTION_PLAN_CACHE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * 与共享读口开头同序的三道门(studio-workflow-store-io 的 readStudioWorkflowStore):存盘准入、
+ * 未结的保存日志、在场的删除日志——过不了就抛。非受保护会话下读口不看删除日志,这里同样不看。
+ * 预读列文件之前先过一遍:清单也是存盘的一部分,不抢在读口前头读它(1215 独立评审 B4);
+ * 点击命中预读结果之前再过一遍:项目被封锁、日志出现之后读口会拒,预读结果也就不能用(B1 / B4)。
+ */
+function admitProductionPlanRead(dataRoot: string, projectId: string): ProductionPlanReadGate {
+  const admitted = admitStudioWorkflowRawReadProject(projectId);
+  const resolvedRoot = resolveProjectRootPath(dataRoot, projectId);
+  assertStudioWorkflowJournalSettled(admitted ? admitted.root : resolvedRoot, projectId);
+  if (admitted && probeStudioWorkflowReadPath(path.join(admitted.root, ".artifact-delete-journal.json")) !== null) {
+    throw new Error("Artifact deletion journal blocks protected raw read");
+  }
+  return { admitted, resolvedRoot };
+}
+
+function productionPlanCacheKey(projectId: string, episodeId: string, dataRoot: string, gate: ProductionPlanReadGate): string {
+  return `${dataRoot}\u0000${projectId}\u0000${episodeId}\u0000${gate.resolvedRoot}\u0000${gate.admitted?.identity ?? ""}`;
+}
+
+/**
+ * 按章读会碰到的文件,三个分支与 defaultReadProductionPlanRows 同口径:布局标记缺席=项目根下的
+ * 旧单文件;标记在场=存盘清单 + 清单里登记的项目级分片与本章分片(范围那一句与
+ * studio-workflow-store-io 的 shardsInChapterScope 相同)。路径解析用的就是读口自己那几个函数;
+ * 日志文件的位置也照读口:受保护会话在准入出的根下,否则在普通解析出的根下。
+ * 另盯两样读口的结果会跟着变的东西:布局标记(决定走哪个分支)、保存日志(未结会让读抛错)。
+ * 清单读不到/解析不了=null(不预读,点击时照旧同步读,由读口自己报)。
+ * 注意日常保存不一定重写清单文件(真存盘清单的修改时间比分镜文件早),所以分片文件必须逐个盯;
+ * 这些文件所在的目录也盯(目录里增删过条目,目录自己的修改时间就变:文件被挪走又挪回来、清单登记过
+ * 别的分片又撤回,靠它发现——1215 独立评审第 2 轮)。
+ */
+function listProductionPlanReadFiles(episodeId: string, gate: ProductionPlanReadGate): WatchedProductionPlanFiles | null {
+  try {
+    const { admitted, resolvedRoot: projectRoot } = gate;
+    const marker = path.join(projectRoot, STORE_LAYOUT_DIR, LAYOUT_MARKER_FILE);
+    const guards = [marker, path.join(admitted ? admitted.root : projectRoot, ".studio-workflow-save-journal.json")];
+    if (admitted) guards.push(path.join(admitted.root, ".artifact-delete-journal.json"));
+    // 先记标记此刻的指纹再判断它在不在:标记的状态从列文件到取整份指纹必须没变,读口看到的分支才与名单是同一个
+    const markerStamp = stampFiles([marker]);
+    if (!fs.existsSync(marker)) {
+      return { files: withDirectories([...guards, path.join(projectRoot, "studio-workflow-store")]), manifestStamp: null, manifestPath: null, manifestRaw: null, markerStamp };
+    }
+    const shardDir = admitted
+      ? resolveStudioWorkflowProjectPath(admitted, "studio-workflow")
+      : path.join(storeLayoutBase(projectRoot), STUDIO_WORKFLOW_SHARD_DIR);
+    const manifestPath = path.join(shardDir, "manifest.json");
+    // 先记清单此刻的指纹再读它的内容:分片名单出自这份内容,之后取整份指纹时清单必须还是这一份
+    const manifestStamp = stampFiles([manifestPath]);
+    const manifestRaw = fs.readFileSync(manifestPath, "utf8");
+    const manifest = parseStudioWorkflowShardManifest(manifestRaw);
+    if (!manifest || manifestStamp === null) return null;
+    const files = [...guards, manifestPath, ...manifest.shards
+      .filter((name) => !name.startsWith("chapters/") || name.split("/")[1] === episodeId)
+      .map((name) => path.join(shardDir, name))];
+    return { files: withDirectories(files), manifestStamp, manifestPath, manifestRaw, markerStamp };
+  } catch {
+    return null;
+  }
+}
+
+/** 这些文件加上它们各自所在的目录(去重,目录排在后) */
+function withDirectories(files: readonly string[]): string[] {
+  return [...files, ...new Set(files.map((file) => path.dirname(file)))];
+}
+
+/** 这些文件此刻的编号、大小、修改时间与状态变更时间(文件被整体替换=编号变;原地改过内容又把修改时间
+ *  调回去=状态变更时间变,它调不回去)。顺带核一眼还读不读得了(与 statServable 同一判法)。
+ *  文件不在=记一笔「不在」;别的原因取不到(路径上有一级不是目录、权限被收走)=null */
+function stampFiles(files: readonly string[]): string | null {
+  let stamp = "";
+  for (const file of files) {
+    try {
+      const stat = fs.statSync(file);
+      fs.accessSync(file, fs.constants.R_OK);
+      stamp += `${file}\u0000${stat.ino}\0${stat.size}\0${stat.mtimeMs}\0${stat.ctimeMs}\u0001`;
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) return null;
+      stamp += `${file}\u0000-\u0001`;
+    }
+  }
+  return stamp;
+}
+
+/** 读一遍并试着缓存。不缓存的情形:门没过或列不出文件;读的前后两次指纹不一样(读的中途有人写盘);
+ *  列文件的中途清单或布局标记被换过(名单可能已经不是现在这份的);读口跑完清单已不是列文件时读到的
+ *  那一份;读口回的不是非空数组(读失败时缺省读口回空数组,那不是「没有登记行」的证据)。
+ *  这一次读不出可缓存的结果,同一条(同项目同章)的旧结果一并作废:留着它,点击时文件没动过就会拿旧读数
+ *  (1215 独立评审第 2 轮:预读过一次之后文件读不了了、再预读回空,点击仍取头一回的读数)。 */
+function readProductionPlanRowsAndCache(projectId: string, episodeId: string, dataRoot: string, deps: FinalVideoRuntimeDeps): unknown {
+  let gate: ProductionPlanReadGate | null = null;
+  let watched: WatchedProductionPlanFiles | null = null;
+  try {
+    gate = admitProductionPlanRead(dataRoot, projectId);
+    watched = listProductionPlanReadFiles(episodeId, gate);
+  } catch {
+    watched = null;
+  }
+  const key = gate ? productionPlanCacheKey(projectId, episodeId, dataRoot, gate) : null;
+  const before = watched ? stampFiles(watched.files) : null;
+  // 布局标记、清单在「记指纹 → 读内容 → 取整份指纹」之间被换过,列出的名单就可能不是现在这份的:不缓存
+  const listedCleanly = watched !== null && before !== null
+    && watched.markerStamp !== null && before.includes(watched.markerStamp)
+    && (watched.manifestStamp === null || before.includes(watched.manifestStamp));
+  const rows = (deps.readProductionPlanRows ?? defaultReadProductionPlanRows)(projectId, episodeId, dataRoot);
+  const after = watched ? stampFiles(watched.files) : null;
+  const cacheable = key !== null && watched !== null && listedCleanly
+    && (watched.manifestPath === null || readManifestRaw(watched.manifestPath) === watched.manifestRaw)
+    && before !== null && before === after && Array.isArray(rows) && rows.length > 0;
+  if (planCache && key !== null && planCache.key === key && !cacheable) planCache = null;
+  if (cacheable && key !== null && watched !== null && before !== null) {
+    planCache = { key, files: watched.files, stamp: before, rows, at: Date.now() };
+  }
+  return rows;
+}
+
+function readManifestRaw(manifestPath: string): string | null {
+  try {
+    return fs.readFileSync(manifestPath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** 命中的条件:重新过门且身份不变、文件逐个没动过。任何一步抛错都按没命中处理(交给读口自己报)。 */
+function productionPlanCacheHit(projectId: string, episodeId: string, dataRoot: string, cache: ProductionPlanCache): boolean {
+  try {
+    if (cache.key !== productionPlanCacheKey(projectId, episodeId, dataRoot, admitProductionPlanRead(dataRoot, projectId))) return false;
+    const stamp = stampFiles(cache.files);
+    return stamp !== null && stamp === cache.stamp;
+  } catch {
+    return false;
+  }
+}
+
+/** 点击时的读口:预读过、没过期、命中=用预读结果;其余=交给原读口(注入面或缺省读口)。 */
+function readProductionPlanRowsCached(projectId: string, episodeId: string, dataRoot: string): unknown {
+  const deps = requireRuntime();
+  const cache = planCache;
+  if (cache && Date.now() - cache.at <= PRODUCTION_PLAN_CACHE_TTL_MS
+    && productionPlanCacheHit(projectId, episodeId, dataRoot, cache)) {
+    return cache.rows;
+  }
+  return (deps.readProductionPlanRows ?? defaultReadProductionPlanRows)(projectId, episodeId, dataRoot);
+}
+
+/**
+ * 桥动作 final-video-prewarm 的宿主半边(宿主在画布装好后发一次):按与点击时同一个读口把本章
+ * 成片登记行预读一遍并缓存,把主进程那一下同步读从点击挪到进画布之后。读不到、清单坏了都不抛
+ * ——预读只为提速,失败即等于没预读(点击时照旧同步读)。
+ */
+export function prewarmFinalVideo(projectId: string, episodeId: string): { ok: boolean; message: string } {
+  const deps = requireRuntime();
+  if (!String(projectId ?? "").trim()) throw new Error("预看成片预读缺来源项目/章节");
+  assertEpisodeId(episodeId);
+  readProductionPlanRowsAndCache(projectId, episodeId, deps.getDataDir(), deps);
+  return { ok: true, message: "" };
 }
 
 function readJsonFile(filePath: string): unknown {
@@ -248,7 +457,7 @@ export async function handleFinalVideoOpen(
   assertEpisodeId(episodeId);
   const identity = { projectId, episodeId, requestId };
   try {
-    const candidates = collectFinalVideoCandidates(projectId, episodeId, deps.getDataDir(), deps.readProductionPlanRows);
+    const candidates = collectFinalVideoCandidates(projectId, episodeId, deps.getDataDir(), readProductionPlanRowsCached);
     const { versions, skipped } = resolveFinalVideoVersions({
       candidates,
       stat: statServable,
