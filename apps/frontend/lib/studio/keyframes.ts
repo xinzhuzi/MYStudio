@@ -26,6 +26,28 @@ export function effectiveKeyframes(storyboard: Pick<StoryboardItem, "keyframes" 
   return [];
 }
 
+/**
+ * 老形态关键帧补齐(1215 F3):单图时代落盘的镜,keyframes 里只有 mediaRef、没有
+ * frameId / inUs(存量实物:道劫第 1 章 19 镜)。多帧链路逐帧取 frameId,缺字段即崩。
+ * 只给缺的字段补规范值(frameId 按序号;首帧 inUs=0,其后缺的按前一帧加 1 微秒),
+ * 已有的字段原样保留;没有要补的就返回入参本身(空 / 缺省也原样返回)。
+ */
+export function withLegacyKeyframeFields(
+  storyboardId: string,
+  frames: StoryboardKeyframe[] | undefined,
+): StoryboardKeyframe[] | undefined {
+  if (!frames?.length) return frames;
+  if (frames.every((frame) => frame.frameId && typeof frame.inUs === "number" && Number.isFinite(frame.inUs))) return frames;
+  let previousInUs = 0;
+  return frames.map((frame, index) => {
+    const inUs = typeof frame.inUs === "number" && Number.isFinite(frame.inUs)
+      ? frame.inUs
+      : (index === 0 ? 0 : previousInUs + 1);
+    previousInUs = inUs;
+    return { ...frame, frameId: frame.frameId || buildKeyframeId(storyboardId, index + 1), inUs };
+  });
+}
+
 export interface KeyframeValidationOptions {
   /** 镜时长(ms):提供时校验末帧 inUs < durationUs */
   shotDurationUs?: number;

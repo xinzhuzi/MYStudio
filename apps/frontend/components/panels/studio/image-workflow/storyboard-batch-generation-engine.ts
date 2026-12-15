@@ -2,6 +2,7 @@
 
 import { createOperationId, logEvent } from "@/lib/diagnostics/logger";
 import { buildStoryboardImageWorkflowPatch } from "@/lib/studio/image-workflow";
+import { withLegacyKeyframeFields } from "@/lib/studio/keyframes";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
 import { storyboardSourceFingerprint, storyboardSourceFingerprintDrifted } from "@/stores/studio/studio-store-continuity-helpers";
@@ -316,6 +317,13 @@ export async function generateOneShot(
   const guard = hooks!.guard;
   guard.assertCurrent();
   shot = useStudioStore.getState().storyboards.find((item) => item.id === shot.id)!;
+  // 1215 F3:老形态关键帧(只有 mediaRef,缺 frameId / inUs)先经正规入口补齐成规范形态——
+  // 下面的多帧链路逐帧取 frameId,缺字段即崩(道劫第 1 章 19 镜重出全败)。只补缺的字段。
+  const canonicalFrames = withLegacyKeyframeFields(shot.id, shot.keyframes);
+  if (canonicalFrames !== shot.keyframes) {
+    guard.write(() => useStudioStore.getState().setStoryboardKeyframes(shot.id, canonicalFrames ?? [], "generate"));
+    shot = useStudioStore.getState().storyboards.find((item) => item.id === shot.id)!;
+  }
   const emptyFrames = hooks?.forceRegenerate
     ? (shot.keyframes ?? [])
     : (shot.keyframes ?? []).filter((frame) => frameNeedsGeneration(shot, frame));

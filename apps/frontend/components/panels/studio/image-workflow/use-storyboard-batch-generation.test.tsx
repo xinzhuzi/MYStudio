@@ -292,6 +292,28 @@ describe("useStoryboardBatchGeneration(stale 完整性与来源隔离)", () => {
     expect(useStudioStore.getState().storyboards[0]?.stale).toBe(false);
   });
 
+  // 1215 F3(留空项收尾·真跑查出):老形态关键帧——只有 mediaRef、没有 frameId / inUs
+  // (存量实物:道劫第 1 章 19 镜,单图时代落盘)。多帧链路逐帧取 frameId,缺字段即崩
+  // (「Cannot read properties of undefined (reading 'slice')」),一镜都重出不了。
+  it("rebuilds a legacy keyframe without frameId instead of crashing on frame.frameId", async () => {
+    const legacyKeyframes = [{ mediaRef: { kind: "image", path: "project-file://old.png" } }] as unknown as StoryboardItem["keyframes"];
+    resetStore([shot({ stale: true, mediaRef: { kind: "video", path: "project-file://old.mp4" }, keyframes: legacyKeyframes })]);
+    generateImageMock.mockResolvedValue({ url: "https://provider.test/new.png" });
+    const { result } = renderHook(() => useStoryboardBatchGeneration({
+      storyboards: useStudioStore.getState().storyboards, projectName: "道劫", submitIntervalMs: 0,
+    }));
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.state.running).toBe(false));
+    expect(generateImageMock).toHaveBeenCalledTimes(1);
+    const written = useStudioStore.getState().storyboards[0];
+    expect(written?.keyframes).toHaveLength(1);
+    expect(written?.keyframes?.[0]?.frameId).toBe("sb-1-kf-1");
+    expect(written?.keyframes?.[0]?.inUs).toBe(0);
+    expect(written?.keyframes?.[0]?.mediaRef.path).toContain("gen-out.png");
+    // 成片是当前视觉资产时,重出画面不得把它打回成图(H3 视频时代的镜像规则)
+    expect(written?.mediaRef?.kind).toBe("video");
+  });
+
   it("does not regenerate an already completed frame when a non-stale second frame retries", async () => {
     resetStore([shot({ duration: 12, keyframes: [
       { frameId: "sb-1-kf-1", inUs: 0, mediaRef: { kind: "image", path: "" } },
