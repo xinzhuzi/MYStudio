@@ -320,11 +320,12 @@ function writeJournal(transaction: StudioWorkflowSaveTransaction, phase: Phase, 
   book.synced.set(root, identity(rootStat));
 }
 
-/** 协议 2 的包里没有逐片证据:登记名与版本取自盘上清单,连同它读回的摘要与长度一起交回。 */
-function witnessManifest(transaction: StudioWorkflowSaveTransaction, book: Ledger): (ReadFile & { manifest: StudioWorkflowShardManifest }) | null {
+/** 协议 2 的包里没有逐片证据:登记名与版本取自盘上清单,连同它读回的摘要与长度一起交回。
+ * `directory` 缺省为本事务记录的片目录;跨进程布局改名后的恢复传当前布局解析出的目录。 */
+function witnessManifest(transaction: StudioWorkflowSaveTransaction, book: Ledger, directory = transaction.disk.shardDirectory): (ReadFile & { manifest: StudioWorkflowShardManifest }) | null {
   if (transaction.disk.protocol !== 2) return null;
   const witness = transaction.disk;
-  const read = readFile(path.join(witness.projectRoot, witness.shardDirectory, "manifest.json"), book, true);
+  const read = readFile(path.join(witness.projectRoot, directory, "manifest.json"), book, true);
   if (!read) return null;
   const manifest = parseStudioWorkflowShardManifest(read.raw);
   return manifest && Number.isSafeInteger(manifest.version) && manifest.version >= 0 && manifest.chapterIndex !== undefined ? { ...read, manifest } : null;
@@ -335,12 +336,12 @@ function witnessManifest(transaction: StudioWorkflowSaveTransaction, book: Ledge
  * 沿用片比预检记下的属性签名(1214 D),对得上就拿记下的证据,不再读;新建片、严格模式、`whole`(调用方要整读的场合:失败路径上
  * 出回执后的后镜像重读)读一遍。清单开头、结尾各整读一遍。
  */
-function* matchesWitnessImageSteps(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean, whole: boolean): Generator<void, boolean, void> {
+function* matchesWitnessImageSteps(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean, whole: boolean, directory = transaction.disk.shardDirectory): Generator<void, boolean, void> {
   if (transaction.disk.protocol !== 2) return false;
   const witness = transaction.disk;
   const image = witness[which];
   const expectedIdentities = which === "after" ? publicationIdentities.get(transaction) : undefined;
-  const current = witnessManifest(transaction, book);
+  const current = witnessManifest(transaction, book, directory);
   if (!current || current.sha256 !== image.manifest.sha256 || current.byteLength !== image.manifest.byteLength) return false;
   // 清单的物理身份:包里记了就必须对上——前像必有;后像只在清单字节没变时带着前清单的身份
   if (image.manifest.identity !== null && current.identity !== image.manifest.identity) return false;
@@ -359,7 +360,7 @@ function* matchesWitnessImageSteps(transaction: StudioWorkflowSaveTransaction, w
     names.add(folded);
     let file: ShardEvidence;
     if (created.has(name) || strict || whole) {
-      const read = readFile(path.join(witness.projectRoot, witness.shardDirectory, name), book, true);
+      const read = readFile(path.join(witness.projectRoot, directory, name), book, true);
       if (!read) return false;
       if (strict) { try { assertStudioWorkflowShardEnvelope(read.raw, current.manifest.version); } catch { return false; } }
       file = read;
@@ -378,7 +379,7 @@ function* matchesWitnessImageSteps(transaction: StudioWorkflowSaveTransaction, w
   // 后镜像:新建片恰是后清单按序的一个子序列;前镜像:新建片都还不曾登记
   if (which === "after" ? cursor !== witness.createdShards.length : cursor !== 0 || witness.createdShards.some((name) => names.has(name.normalize("NFC").toLowerCase()))) return false;
   // 首尾复核:逐片比对期间清单没有被换过,读完还是开头读到的那一份(字节与物理身份)
-  const again = readFile(path.join(witness.projectRoot, witness.shardDirectory, "manifest.json"), book, true);
+  const again = readFile(path.join(witness.projectRoot, directory, "manifest.json"), book, true);
   if (!again || again.sha256 !== current.sha256 || again.identity !== current.identity) return false;
   return studioWorkflowSaveProjection(items) === image.projectionSha256;
 }
@@ -412,6 +413,47 @@ function* matchesImageSteps(transaction: StudioWorkflowSaveTransaction, which: "
 /** 同步驱动：恢复/既有调用方用，行为不变。 */
 function matchesImage(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, strict: boolean, whole: boolean): boolean {
   return drainStudioWorkflowSteps(matchesImageSteps(transaction, which, book, strict, whole));
+}
+function matchesMovedLayout(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, directory: string): boolean {
+  return drainStudioWorkflowSteps(matchesMovedLayoutImageSteps(transaction, which, book, directory));
+}
+/**
+ * 跨进程恢复的布局改名放行(1215):外部进程在 commit-ready 后把分片目录整体改名(平铺⇄store/),
+ * 内容一片未动时,盘面既不是事务记的 before 也不是 after——只是 layoutSignature 变了。这里在
+ * **不放松任何内容判定**的前提下多看一副像:
+ * - 项目根目录存在且身份仍等于事务记录(root/identity 相同);
+ * - `directory` 是当前布局解析出的分片目录,且相对路径与事务记录的 shardDirectory 不同
+ *   (确实换了布局,不是原目录);
+ * - 清单与每个登记片的名/字节数/sha256 与 `which` 那一副完全一致(协议 1 直接比原文;协议 2
+ *   沿用既有严格投影:清单摘要+逐片摘要+保留片的物理身份);
+ * - canonical 的相对路径、原文、身份仍与事务记录一致;
+ * 任何一项不满足都返回 false,调用方照旧抛「matches neither complete image」。
+ */
+function* matchesMovedLayoutImageSteps(transaction: StudioWorkflowSaveTransaction, which: "before" | "after", book: Ledger, directory: string): Generator<void, boolean, void> {
+  const disk = transaction.disk;
+  const rootStat = probeStudioWorkflowSectionPath(disk.projectRoot, book.listings);
+  if (!rootStat?.isDirectory() || identity(rootStat) !== disk.projectIdentity) return false;
+  if (directory === disk.shardDirectory) return false;
+  if (disk.protocol === 2) {
+    if (disk.canonical) {
+      const evidence = disk.canonical.evidence;
+      const actual = evidence ? readFile(path.join(disk.projectRoot, disk.canonical.relativePath), book, true) : null;
+      if (evidence ? !actual || actual.sha256 !== evidence.sha256 || actual.byteLength !== evidence.byteLength || actual.identity !== evidence.identity
+        : probeStudioWorkflowSectionPath(path.join(disk.projectRoot, disk.canonical.relativePath), book.listings) !== null) return false;
+    }
+    return yield* matchesWitnessImageSteps(transaction, which, book, true, true, directory);
+  }
+  if (disk.canonical) {
+    const actual = readFile(path.join(disk.projectRoot, disk.canonical.relativePath), book, false);
+    if (actual?.raw !== (disk.canonical.raw ?? undefined) || actual?.identity !== (disk.canonical.identity ?? undefined)) return false;
+  }
+  for (const file of [disk[which].manifest, ...disk[which].shards]) {
+    const actual = readFile(path.join(disk.projectRoot, directory, file.name), book, true);
+    if (!actual || actual.raw !== file.raw || actual.byteLength !== file.byteLength || actual.sha256 !== file.sha256) return false;
+    if (file.identity !== null && actual.identity !== file.identity) return false;
+    yield;
+  }
+  return true;
 }
 /**
  * 同一次运行里的匹配:比对的是预检已验过的字节,不必再过严格语义。沿用片比预检记下的属性签名(1214 D);
@@ -455,17 +497,17 @@ export function studioWorkflowSavePlan(transaction: StudioWorkflowSaveTransactio
     canonical: transaction.disk.canonical,
   });
 }
-function syncImage(transaction: StudioWorkflowSaveTransaction, book: Ledger): void {
+function syncImage(transaction: StudioWorkflowSaveTransaction, book: Ledger, directory = transaction.disk.shardDirectory): void {
   const disk = transaction.disk;
   let names: readonly string[];
   if (disk.protocol === 1) names = [disk.after.manifest, ...disk.after.shards].map((file) => file.name);
   else {
-    const current = witnessManifest(transaction, book);
+    const current = witnessManifest(transaction, book, directory);
     if (!current) throw new Error("Invalid workflow journal manifest");
     names = ["manifest.json", ...current.manifest.shards];
   }
   for (const name of names) {
-    const target = path.join(disk.projectRoot, disk.shardDirectory, name);
+    const target = path.join(disk.projectRoot, directory, name);
     syncPath(target, false, book); syncParents(target, disk.projectRoot, book);
   }
 }
@@ -482,7 +524,27 @@ export function recoverStudioWorkflowSave(projectId: string, project: { root: st
     if (!matchesImage(transaction, "after", book, strict, true)) throw new Error("Workflow recovery after-image changed during sync");
     writeJournal(transaction, "committed", book);
   } else if (matchesImage(transaction, "before", book, strict, true)) writeJournal(transaction, "aborted", book);
-  else throw new Error("Workflow recovery matches neither complete image; journal retained");
+  else {
+    // 1215:外部进程在 commit-ready 后整体改名搬了布局。内容逐片可证未动才放行,且只认
+    // 当前布局解析出的那个分片目录;内容有任何差异照旧拒绝、日志保留。
+    const layout = captureStudioWorkflowReadLayout(project.root);
+    const activeDirectory = layout.active?.shardDirectory ?? null;
+    const relativeDirectory = activeDirectory ? path.relative(project.root, activeDirectory).split(path.sep).join("/") : null;
+    // 只认项目根之内的分片目录(rename 搬进/搬出 store/),越界或就是原目录都不放行。
+    const movedDirectory = relativeDirectory && !relativeDirectory.startsWith("..") && !path.isAbsolute(relativeDirectory)
+      ? relativeDirectory : null;
+    // 上面两次匹配探的是事务记的旧目录:缓存里项目根还是搬家前的列表。当前布局的目录要重新列。
+    invalidateStudioWorkflowSectionDirectory(book.listings, project.root);
+    invalidateStudioWorkflowSectionDirectory(book.listings, path.join(project.root, "store"));
+    if (movedDirectory && layout.signature !== transaction.disk.layoutSignature
+      && matchesMovedLayout(transaction, "after", book, movedDirectory)) {
+      syncImage(transaction, book, movedDirectory);
+      if (!matchesMovedLayout(transaction, "after", book, movedDirectory)) throw new Error("Workflow recovery after-image changed during sync");
+      writeJournal(transaction, "committed", book);
+    } else if (movedDirectory && layout.signature !== transaction.disk.layoutSignature
+      && matchesMovedLayout(transaction, "before", book, movedDirectory)) writeJournal(transaction, "aborted", book);
+    else throw new Error("Workflow recovery matches neither complete image; journal retained");
+  }
   closeStudioWorkflowSection(book.listings);
 }
 

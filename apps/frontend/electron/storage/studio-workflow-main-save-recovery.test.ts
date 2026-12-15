@@ -370,10 +370,8 @@ describe("layout-only migration adoption (C)", { timeout: 120_000 }, () => {
     expect(fs.existsSync(path.join(f.root, "store", "studio-workflow", "manifest.json"))).toBe(true);
   });
 
-  // Known residual: an external writer (another process) that moves the layout during publication
-  // can still strand the commit-ready journal; fixing that needs journal recovery to accept a
-  // rename, which is outside this package's allowed file and stays a separate task.
-  it.fails("leaves the project recoverable when an external writer moves the layout after commit-ready", async () => {
+  // 1215:外部进程在 commit-ready 之后把布局整体改名,恢复按「只有布局改名、内容逐片全同」放行。
+  it("leaves the project recoverable when an external writer moves the layout after commit-ready", async () => {
     const f = fixture("flat"); const a = await f.read();
     let migrated = false; const rename = fs.renameSync.bind(fs);
     vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
@@ -385,6 +383,34 @@ describe("layout-only migration adoption (C)", { timeout: 120_000 }, () => {
     });
     const receipt = await f.service.save(f.request(a, "commit-ready-migration"), f.owner);
     expect(receipt.status).toBe("not-published");
-    await expect(f.read()).resolves.toBeTruthy();
+    // commit-ready 之后、清单翻转之前搬的布局:搬走的是 before 像,恢复据此判 aborted。
+    const recovered = await f.read();
+    expect(recovered.value).toBeTruthy();
+    expect(JSON.parse(recovered.value!).state.storyboards[0].text).toBe("current");
+    const journal = JSON.parse(fs.readFileSync(path.join(f.root, ".studio-workflow-save-journal.json"), "utf8"));
+    expect(journal.phase).toBe("aborted");
+  });
+
+  it("still refuses a moved layout when a shard's content changed and keeps the journal", async () => {
+    const f = fixture("flat"); const a = await f.read();
+    let migrated = false; const rename = fs.renameSync.bind(fs);
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      rename(from, to);
+      if (!migrated && String(to).endsWith(".studio-workflow-save-journal.json")) {
+        const phase = JSON.parse(fs.readFileSync(String(to), "utf8")).phase;
+        if (phase === "commit-ready") { migrated = true; migrateIntoStore(f.root); }
+      }
+    });
+    const receipt = await f.service.save(f.request(a, "commit-ready-migration-and-edit"), f.owner);
+    expect(receipt.status).toBe("not-published");
+    // 搬布局之后、恢复之前,同一片内容被外部改过:布局放行的前提(内容逐片全同)不成立。
+    const target = path.join(f.root, "store", "studio-workflow", f.plan.files[0]!.name);
+    const envelope = JSON.parse(fs.readFileSync(target, "utf8"));
+    envelope.state.externalIntrusion = true;
+    fs.writeFileSync(target, JSON.stringify(envelope));
+    await expect(f.read()).rejects.toThrow(/matches neither complete image/);
+    const journal = JSON.parse(fs.readFileSync(path.join(f.root, ".studio-workflow-save-journal.json"), "utf8"));
+    expect(journal.phase).toBe("commit-ready");
+    expect(fs.existsSync(path.join(f.root, "store", "studio-workflow", "manifest.json"))).toBe(true);
   });
 });

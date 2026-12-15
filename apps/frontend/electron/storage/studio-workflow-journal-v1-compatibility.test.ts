@@ -45,6 +45,8 @@ interface FixtureOptions {
   mixed?: boolean;
   /** 规范文本:有文件且与包里原文相符 / 位置声明了但文件没建 / 声明文件没建、盘上却有 / 盘上原文被改过 */
   canonical?: "present" | "absent" | "absent-file" | "changed";
+  /** 1215:写完日志后把分片目录整体改名搬出 store/(模拟外部进程在 commit-ready 后搬布局)。 */
+  moveLayout?: boolean;
 }
 
 function makeFixture(options: FixtureOptions) {
@@ -127,9 +129,17 @@ function makeFixture(options: FixtureOptions) {
   }
   if (options.canonical === "changed") fs.writeFileSync(canonicalPath, "# 第一章\n\n被改过的正文。\n");
 
-  const unchangedPaths = [bundleFile, `${shardDirectory}/manifest.json`, `${shardDirectory}/${chapterPath}`,
+  let effectiveShardDirectory = shardDirectory;
+  if (options.moveLayout) {
+    fs.renameSync(path.join(root, shardDirectory), path.join(root, "studio-workflow"));
+    // 应用的搬出动作会把空 store/ 一并收掉;留着空目录会被布局解析判成「两种布局并存」。
+    fs.rmdirSync(path.join(root, "store"));
+    effectiveShardDirectory = "studio-workflow";
+  }
+
+  const unchangedPaths = [bundleFile, `${effectiveShardDirectory}/manifest.json`, `${effectiveShardDirectory}/${chapterPath}`,
     ...(fs.existsSync(canonicalPath) ? [canonicalRelative] : []),
-    ...Object.values(variants).map(({ file }) => `${shardDirectory}/${file}`)];
+    ...Object.values(variants).map(({ file }) => `${effectiveShardDirectory}/${file}`)];
   const hash = (relative: string) => sha256(fs.readFileSync(path.join(root, relative)));
   const journal = () => JSON.parse(fs.readFileSync(path.join(root, journalName), "utf8")) as Record<string, unknown>;
   const allLocations = () => ({ [projectId]: root });
@@ -155,6 +165,8 @@ const cases: (FixtureOptions & { name: string })[] = [
   { name: "aborted 日志可读后来的合法盘面且不改日志", phase: "aborted", disk: "later", finalPhase: "aborted" },
   { name: "待处理日志遇既非前像也非后像的盘面：拒绝", phase: "commit-ready", disk: "later", error: /matches neither complete image/ },
   { name: "待处理日志遇后清单配前像字节：拒绝", phase: "commit-ready", disk: "after", mixed: true, error: /matches neither complete image/ },
+  { name: "commit-ready 日志 + 外部把分片目录搬出 store(前像)：按前像收为 aborted", phase: "commit-ready", disk: "before", moveLayout: true, finalPhase: "aborted" },
+  { name: "commit-ready 日志 + 外部把分片目录搬出 store(后像)：按后像收为 committed", phase: "commit-ready", disk: "after", moveLayout: true, finalPhase: "committed" },
   { name: "committed 日志配内证据损坏的包：重算外层哈希仍拒绝", phase: "committed", disk: "after", corrupt: true, error: /Invalid workflow journal file evidence/ },
 ];
 

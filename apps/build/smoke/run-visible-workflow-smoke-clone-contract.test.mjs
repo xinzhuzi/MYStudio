@@ -62,6 +62,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { copyStudioWorkflowStoreDir } from "../shared/studio-workflow-store.mjs";
 
 const SMOKE_DIR = fileURLToPath(new URL(".", import.meta.url));
 const SMOKE_SCRIPT = join(SMOKE_DIR, "run-visible-workflow-smoke.mjs");
@@ -1602,4 +1603,97 @@ test("1213 源码契约:布局标记文件名与克隆搬的九个域名,逐字�
   const names = [...copied[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
   assert.ok(names.length >= 9, `克隆搬的域 json 应有九个,实得 ${names.length}`);
   for (const name of names) assert.ok(movable.has(name), `克隆搬进 store/ 的域 ${name} 须在产品侧布局白名单里(否则应用到根下找,找不到)`);
+});
+
+// ── 1215 AC5 C: MYSTUDIO_SMOKE_CLONE_LAYOUT=flat 造「合法的 legacy 平铺布局」克隆
+// (无 store/、无布局标记;白名单域与分片库都在项目根),供装机版验证「平铺 → store 自动迁移,
+// 保存无横幅」。默认(store 布局 v1)的行为由上面 1213 的用例继续钉住,一字不变。
+test("1215 AC5 C 行为:flat 模式不建 store/、不写布局标记,克隆根即 store 根——分片库与白名单域按平铺落根", () => {
+  const root = mkdtempSync(join(tmpdir(), "mystudio-smoke-clone-flat-"));
+  try {
+    const { prepareClonedStoreLayout } = loadSmokeFunctions(
+      ["prepareClonedStoreLayout"],
+      { CLONED_STORE_LAYOUT_MARKER_FILE: "_store-layout-v1.json", resolve, mkdirSync, writeFileSync },
+      "prepareClonedStoreLayout (flat branch, extracted from run-visible-workflow-smoke.mjs)",
+    );
+    const sourceProject = join(root, "source", "_p", "project-1");
+    const clonedProject = join(root, "clone", "_p", "project-1");
+    mkdirSync(join(sourceProject, "store", "studio-workflow", "chapters"), { recursive: true });
+    mkdirSync(clonedProject, { recursive: true });
+    writeFileSync(join(sourceProject, "store", "media.json"), JSON.stringify({ state: { media: [] }, version: 1 }));
+    writeFileSync(join(sourceProject, "store", "studio-workflow", "manifest.json"),
+      JSON.stringify({ layout: "studio-workflow-shards-v1", version: 1, shards: ["chapters/a.json"], chapterIndex: [], activeChapterId: null }));
+    writeFileSync(join(sourceProject, "store", "studio-workflow", "chapters", "a.json"), JSON.stringify({ state: {}, version: 1 }));
+
+    // flat 分支:返回项目根,项目下只有调用方后续放的东西,没有 store/、没有标记
+    const flatBase = prepareClonedStoreLayout(clonedProject, "flat");
+    assert.equal(flatBase, clonedProject, "flat 模式须返回项目根(store 根=项目根)");
+    assert.equal(prepareClonedStoreLayout(clonedProject, "flat"), clonedProject, "flat 分支幂等");
+    assert.equal(existsSync(join(clonedProject, "store")), false, "flat 克隆不得建 store/ 夹");
+    assert.equal(existsSync(join(clonedProject, "_store-layout-v1.json")), false, "flat 克隆不得写布局标记");
+
+    // 默认参数必须真的读顶层开关:沙箱里给出 cloneLayoutMode="flat",只传一个参也必须平铺。
+    // (把默认值改成 layoutMode = "store" 时这条会红——env 会静默失效。)
+    const { prepareClonedStoreLayout: withSwitch } = loadSmokeFunctions(
+      ["prepareClonedStoreLayout"],
+      { CLONED_STORE_LAYOUT_MARKER_FILE: "_store-layout-v1.json", resolve, mkdirSync, writeFileSync, cloneLayoutMode: "flat" },
+      "prepareClonedStoreLayout (default parameter reads cloneLayoutMode)",
+    );
+    const switchedProject = join(root, "clone-switched", "_p", "project-1");
+    mkdirSync(switchedProject, { recursive: true });
+    assert.equal(withSwitch(switchedProject), switchedProject, "默认参数须按 cloneLayoutMode=flat 走平铺(单参调用)");
+    assert.equal(existsSync(join(switchedProject, "store")), false, "经默认参数走 flat 时同样不得建 store/ 夹");
+    assert.equal(existsSync(join(switchedProject, "_store-layout-v1.json")), false, "经默认参数走 flat 时同样不得写标记");
+
+    // 克隆搬法:白名单域按 storeFileTarget(flatBase)、分片库按 copyStudioWorkflowStoreDir(无人为建 store)落根
+    copyFileSync(join(sourceProject, "store", "media.json"), resolve(flatBase, "media.json"));
+    assert.equal(copyStudioWorkflowStoreDir(sourceProject, clonedProject), true);
+    assert.equal(existsSync(join(clonedProject, "store")), false, "搬完仍是平铺,不得冒出 store/ 夹");
+    assert.equal(existsSync(join(clonedProject, "_store-layout-v1.json")), false, "搬完仍不得有布局标记");
+    assert.equal(existsSync(join(clonedProject, "media.json")), true, "白名单域 json 须落在项目根(平铺)");
+    assert.equal(existsSync(join(clonedProject, "studio-workflow", "manifest.json")), true, "分片库须落在项目根 studio-workflow/(平铺)");
+    assert.deepEqual(readdirSync(clonedProject).sort(), ["media.json", "studio-workflow"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("1215 AC5 C 源码契约:flat 模式由 MYSTUDIO_SMOKE_CLONE_LAYOUT 开关驱动,克隆仍从同一个 clonedStoreDir 推所有落点(默认不变)", () => {
+  assert.ok(
+    smokeSource.includes('const cloneLayoutMode = process.env.MYSTUDIO_SMOKE_CLONE_LAYOUT === "flat" ? "flat" : "store";'),
+    "克隆布局开关须只认 flat,其余一律 store(默认行为不变)",
+  );
+  const prepareSource = withoutCommentLines(extractFunctionSource("prepareClonedStoreLayout"));
+  assert.ok(
+    prepareSource.includes('if (layoutMode === "flat") return clonedProjectDir;'),
+    "flat 分支须在一切建夹/写标记之前直接返回项目根",
+  );
+  // 默认参数必须读顶层开关,否则 MYSTUDIO_SMOKE_CLONE_LAYOUT=flat 对真克隆静默无效。
+  assert.ok(
+    prepareSource.includes('layoutMode = typeof cloneLayoutMode === "undefined" ? "store" : cloneLayoutMode'),
+    "prepareClonedStoreLayout 的默认参数须读 cloneLayoutMode(而非写死 store)",
+  );
+  // 开关声明须在函数之前:默认参数在调用时求值,声明在后就有 TDZ 窗口。
+  const switchAt = smokeSource.indexOf('const cloneLayoutMode = process.env.MYSTUDIO_SMOKE_CLONE_LAYOUT === "flat" ? "flat" : "store";');
+  const prepareAt = smokeSource.indexOf("function prepareClonedStoreLayout(");
+  assert.ok(switchAt !== -1 && prepareAt !== -1 && switchAt < prepareAt, "cloneLayoutMode 须声明在 prepareClonedStoreLayout 之前(无 TDZ)");
+  const layoutAt = prepareSource.indexOf('if (layoutMode === "flat") return clonedProjectDir;');
+  const mkdirAt = prepareSource.indexOf('resolve(clonedProjectDir, "store")');
+  assert.ok(layoutAt !== -1 && mkdirAt !== -1 && layoutAt < mkdirAt, "flat 分支须先于建 store/ 夹的语句");
+  const cloneFunctionSource = withoutCommentLines(extractFunctionSource("cloneRealProjectUserData"));
+  // flat 时 clonedStoreDir=项目根,故域 json、缩略图修复、旧单文件写回、资源引用目标根全部自动平铺;
+  // 只要这些落点继续从 clonedStoreDir 推,就不存在第二套路径。
+  for (const target of [
+    "const storeFileTarget = (name) => resolve(clonedStoreDir, `${name}.json`);",
+    'characterStorePath: storeFileTarget("characters")',
+    "const storePath = storeFileTarget(storeName);",
+    'writeFileSync(storeFileTarget("studio-workflow-store"), nextRaw, "utf8")',
+    "targetStoreRoot: clonedStoreDir,",
+  ]) {
+    assert.ok(cloneFunctionSource.includes(target), `克隆落点须继续从 clonedStoreDir 推:${target}`);
+  }
+  assert.ok(
+    cloneFunctionSource.includes("const clonedStoreDir = prepareClonedStoreLayout(clonedProjectDir);"),
+    "克隆函数须调用 prepareClonedStoreLayout(模式经顶层开关进默认参数),默认 store 分支不变",
+  );
 });

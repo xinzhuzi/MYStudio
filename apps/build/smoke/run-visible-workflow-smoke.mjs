@@ -603,9 +603,19 @@ function readRealProjectRoleAssets() {
 // 冲突并关掉整条保存链,门二恒红在第五、六笔保存;真项目自 08-18 起就带着 store/ 夹,触发不到。
 // 布局标记文件名与产品侧 LAYOUT_MARKER_FILE(electron/storage/project-store-layout.ts)逐字同(契约测试钉)。
 const CLONED_STORE_LAYOUT_MARKER_FILE = "_store-layout-v1.json";
+// 1215 AC5 C 行:MYSTUDIO_SMOKE_CLONE_LAYOUT=flat 造一份「合法的 legacy 平铺布局」克隆——
+// 白名单 store 段与分片库都落在项目根、不建 store/ 夹、不写布局标记;应用首次打开时自己做
+// 平铺 → store 的迁移,用来在装机版上验证「迁移后保存无横幅」。默认(未设/其它值)=store 布局 v1,
+// 与 1213 起的克隆形状逐字不变。
+// 声明放在 prepareClonedStoreLayout 之前:该函数默认参数在调用时才解析它,不能有 TDZ 窗口。
+const cloneLayoutMode = process.env.MYSTUDIO_SMOKE_CLONE_LAYOUT === "flat" ? "flat" : "store";
 // 建 store/ 夹并落布局标记(内容形状与产品侧 ensureProjectStoreLayout 写的相同:版本 1 加 ISO 时刻、两格缩进加末尾
 // 换行)。标记在场,应用打开克隆时不再做布局迁移。返回 store 夹的路径。
-function prepareClonedStoreLayout(clonedProjectDir) {
+// 1215 AC5 C:flat 模式(见 cloneLayoutMode)直接返回项目根,不建夹、不写标记——克隆保持平铺,交给应用迁移。
+function prepareClonedStoreLayout(clonedProjectDir, layoutMode = typeof cloneLayoutMode === "undefined" ? "store" : cloneLayoutMode) {
+  // 1215 AC5 C:flat = 不建夹、不写标记,直接返回项目根——克隆保持合法的 legacy 平铺布局,
+  // 交给装机版做「平铺 → store」迁移。默认仍按 store 布局 v1 造(1213 定谳)。
+  if (layoutMode === "flat") return clonedProjectDir;
   const storeDir = resolve(clonedProjectDir, "store");
   mkdirSync(storeDir, { recursive: true });
   const marker = { migratedAt: new Date().toISOString(), version: 1 };
@@ -735,6 +745,9 @@ function cloneRealProjectUserData() {
   // (见 prepareClonedStoreLayout)。源项目是平铺的时候读法不变(从根下取),克隆照样按 v1 造:那是应用第一次
   // 打开它时会迁成的样子。
   const clonedStoreDir = prepareClonedStoreLayout(clonedProjectDir);
+  if (cloneLayoutMode === "flat") {
+    console.log("[real-project] clone layout: flat (no store/, no layout marker) — the app migrates it on first open");
+  }
   const storeLayoutSource = existsSync(resolve(projectDir, "store"));
   const storeFileSource = (name) => resolve(projectDir, storeLayoutSource ? "store" : "", `${name}.json`);
   const storeFileTarget = (name) => resolve(clonedStoreDir, `${name}.json`);
@@ -1018,6 +1031,10 @@ function inspectClonedProjectData(userDataDir, projectId = realProjectId) {
 // SIGKILL 一类没有出口钩子,克隆会永留:每跑启动时再清扫一遍陈旧克隆(见
 // sweepStaleClonedUserDataDirs)。
 const keepClone = process.env.MYSTUDIO_SMOKE_KEEP_CLONE === "1";
+// 1215 AC5 C 行:MYSTUDIO_SMOKE_CLONE_LAYOUT=flat 造一份「合法的 legacy 平铺布局」克隆——
+// 白名单 store 段与分片库都落在项目根、不建 store/ 夹、不写布局标记;应用首次打开时自己做
+// 平铺 → store 的迁移,用来在装机版上验证「迁移后保存无横幅」。默认(未设/其它值)=store 布局 v1,
+// 与 1213 起的克隆形状逐字不变。
 const KEEP_CLONE_MARKER_FILE = ".mystudio-smoke-keep-clone";
 
 // 1129 复核补:克隆 comfy 家里的 remote-image-token.txt 是远端 sidecar 的活凭据
