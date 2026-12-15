@@ -13,8 +13,9 @@ import { useProjectStore } from "@/stores/project/project-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { mapChapterAudioBindings } from "@/lib/studio/workbench-chapter/chapter-audio";
 import { YUE2_BGM_STYLE_DEFAULT, type ChapterAudioDeps, type ChapterAudioOrigin, type ShotSfxStudioState } from "@/lib/studio/workbench-chapter/chapter-audio-io";
+import { validateRemotionChapterManifestV2 } from "@/lib/studio/remotion/remotion-manifest-validation";
 import type { StoryboardItem } from "@/types/studio";
-import type { RemotionChapterAudioBindingV2, RemotionChapterManifestV2 } from "@/types/remotion-workspace";
+import type { RemotionChapterAudioBindingV2, RemotionChapterManifestV2, RemotionShotAudioBindingV2 } from "@/types/remotion-workspace";
 import {
   buildChapterAudioPanelState,
   parseChapterAudioUpdateNote,
@@ -63,22 +64,63 @@ vi.mock("abcjs", () => ({ renderAbc: vi.fn() }));
 const scope: ChapterAudioOrigin = { projectId: "project-a", chapterId: "chapter-a", isCurrent: () => true, assertCurrent: () => {} };
 
 function mediaRef(relativePath: string) {
-  return { kind: "project-file" as const, projectId: "project-a", relativePath, contentSha256: "a".repeat(64) };
+  return {
+    kind: "project-file" as const, projectId: "project-a", relativePath, contentSha256: "a".repeat(64),
+    provenance: { sourceKind: "generated" as const, sourceId: relativePath, sourceVersion: "revision-1" },
+  };
+}
+
+/** 分镜表上这一镜的图片引用(建清单从这里取图片路径与指纹;对齐走的是同一个建清单函数,分镜表镜必须带它) */
+function storyboardMedia(relativePath = "remotion/chapter-a/shot-1.png") {
+  return { kind: "image" as const, path: relativePath, contentSha256: "a".repeat(64) };
+}
+function keyframe(frameId: string, inUs: number) {
+  return { frameId, inUs, mediaRef: storyboardMedia(`remotion/chapter-a/${frameId}.png`) };
 }
 
 const SHOT = { id: "shot-1", episodeId: "chapter-a", index: 1, outputVersion: 1 } as unknown as StoryboardItem;
 
-/** 章 manifest 夹具(同 WP-1):修订号 7、项目 project-a、章 chapter-a、shots 里一镜 shot-1(第 1 版)。 */
+/**
+ * 章 manifest 夹具(同 WP-1):修订号 7、项目 project-a、章 chapter-a、shots 里一镜 shot-1(第 1 版)。
+ * 哈希、渲染设置、镜的 motion / transform、图片引用都用真值:整份过得了真清单校验器(strictWrite 靠它)。
+ */
 function manifest(sharedAudioBindings: RemotionChapterAudioBindingV2[] = []): RemotionChapterManifestV2 {
   return {
-    schemaVersion: 2, manifestFingerprint: "m".repeat(64), projectId: "project-a", chapterId: "chapter-a", revision: 7,
-    sourceSnapshotHash: "s".repeat(64), requiredShotIds: ["shot-1"], sharedAudioBindings,
+    schemaVersion: 2, manifestFingerprint: "d".repeat(64), projectId: "project-a", chapterId: "chapter-a", revision: 7,
+    sourceSnapshotHash: "c".repeat(64), requiredShotIds: ["shot-1"], sharedAudioBindings,
     shots: [{
       shotId: "shot-1", storyboardId: "shot-1", index: 1, revision: 1, sourceFingerprint: "a".repeat(64), durationUs: 1_000_000,
-      visualSource: mediaRef("remotion/chapter-a/shot-1.png"), audioBindings: [], motion: {}, transform: {},
+      visualSource: mediaRef("remotion/chapter-a/shot-1.png"), audioBindings: [], motion: { kind: "static" },
+      transform: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 },
     }],
-    renderSettings: {}, createdAt: 1, updatedAt: 1,
+    renderSettings: {
+      width: 1080, height: 1920, fps: 30, codec: "h264", subtitleMode: "burn-in", loudnessLufs: -14, truePeakDbtp: -1.5,
+      audioDucking: { reductionDb: -8, attackUs: 50_000, releaseUs: 250_000 },
+    },
+    createdAt: 1, updatedAt: 1,
   } as unknown as RemotionChapterManifestV2;
+}
+
+/** 清单里 shot-1 是按「5 秒的镜、第 0 秒与第 4 秒各一帧」建出来的那一版(建清单给的那份的形状) */
+function longTakeManifest(): RemotionChapterManifestV2 {
+  const base = manifest();
+  base.shots = [{
+    ...base.shots[0]!, durationUs: 5_000_000,
+    keyframes: [keyframe("f1", 0), keyframe("f2", 4_000_000)].map((frame) => ({ frameId: frame.frameId, inUs: frame.inUs, source: mediaRef(frame.mediaRef.path) })),
+  }] as RemotionChapterManifestV2["shots"];
+  return base;
+}
+
+/** 分镜表上这一镜已缩到 2.5 秒,第 4 秒那帧还留着(建清单会拒:关键帧末帧须小于镜时长) */
+const shortenedWithLateKeyframe = () => studioState({ outputVersion: 2, duration: 2.5, keyframes: [keyframe("f1", 0), keyframe("f2", 4_000_000)] });
+
+/** 真写口的两道检查,次序照 remotion-chapter-manifest-service:结构用同一个校验器;盘上修订号须等于
+ *  expectedRevision、新修订号恰为它加一。写口替身缺了这两道,「写下去的清单合不合规」就从来没被量过(1215 独立评审 A4)。 */
+function assertWritable(request: WriteRequest, current: RemotionChapterManifestV2): void {
+  const validated = validateRemotionChapterManifestV2(request.manifest);
+  if (!validated.success) throw new Error(validated.issues.map((issue) => `${issue.path}: ${issue.message}`).join("；"));
+  if (current.revision !== request.expectedRevision) throw new Error("revision_conflict");
+  if (request.manifest.revision !== request.expectedRevision + 1) throw new Error("revision_invalid");
 }
 
 /** 一条完整的章级绑定(与 workflow-stage-actions.test.tsx 数值修改那例同形;source 是安全的相对路径)。 */
@@ -96,7 +138,8 @@ function bgmBinding(): RemotionChapterAudioBindingV2 {
 
 function studioState(shot: Partial<StoryboardItem> = {}): ShotSfxStudioState {
   return {
-    storyboards: [{ id: "shot-1", episodeId: "chapter-a", index: 1, outputVersion: 1, state: "ready", stale: false, ...shot } as StoryboardItem],
+    // 分镜表镜带时长与图片引用:对齐走的是真建清单函数,缺一样就建不出(与清单里那一镜的 1 秒对得上)
+    storyboards: [{ id: "shot-1", episodeId: "chapter-a", index: 1, outputVersion: 1, state: "ready", stale: false, duration: 1, mediaRef: storyboardMedia(), ...shot } as StoryboardItem],
     chapterSwitchLoading: false, agentWorkData: [], novelChapters: [], scriptPlans: [], activeChapterId: "chapter-a",
   };
 }
@@ -107,16 +150,21 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+/** 分镜音效导入的结果:音频落在清单校验器认的分镜音效目录下(chapter/shots/<镜>/sfx) */
 const importedAudio: ImportedAudio = {
-  durationUs: 1_000_000, streams: ["audio"], sizeBytes: 3, source: mediaRef("remotion/audio/chapter-a/shared/bgm/a.mp3"),
+  durationUs: 1_000_000, streams: ["audio"], sizeBytes: 3, source: mediaRef("remotion/audio/chapter-a/shots/shot-1/sfx/a.mp3"),
 } as unknown as ImportedAudio;
 
-/** 全依赖注入替身:钩里原有一份 manifest(修订号由夹具定),`read` 回 readManifest(缺省=同一份)。 */
-function makeRig(options: { manifest?: RemotionChapterManifestV2; readManifest?: RemotionChapterManifestV2; studio?: ShotSfxStudioState } = {}) {
+/** 全依赖注入替身:钩里原有一份 manifest(修订号由夹具定),`read` 回 readManifest(缺省=同一份)。
+ *  strictWrite=写口替身照真写口先过结构校验与修订号比对(对齐那几例用)。 */
+function makeRig(options: { manifest?: RemotionChapterManifestV2; readManifest?: RemotionChapterManifestV2; studio?: ShotSfxStudioState; strictWrite?: boolean } = {}) {
   let current: RemotionChapterManifestV2 | null = options.manifest ?? manifest();
   let studio = options.studio ?? studioState();
   const read = vi.fn(async () => ({ status: "ready" as const, manifest: (options.readManifest ?? current)! }));
-  const write = vi.fn(async (_request: WriteRequest) => ({ status: "written" as const, revision: 8, manifestFingerprint: "f".repeat(64) }));
+  const write = vi.fn(async (request: WriteRequest) => {
+    if (options.strictWrite) assertWritable(request, (options.readManifest ?? current)!);
+    return { status: "written" as const, revision: 8, manifestFingerprint: "f".repeat(64) };
+  });
   const importAudio = vi.fn(async (_request: ImportRequest) => importedAudio);
   const retry = vi.fn(async (_jobId: string) => ({ accepted: true, jobId: "job-1" }));
   const cancel = vi.fn(async (_jobId: string) => ({ success: true, jobId: "job-1", canceled: true }));
@@ -331,12 +379,180 @@ describe("runCanvasShotSfxImport(先取范围、选框在链内开;守卫与旧�
     expect(rig.shotSfxLock.current).toBeNull();
   });
 
-  it("取不到范围(镜的 outputVersion 与 manifest 修订号对不上)→ 抛「分镜版本已更新，请刷新清单后重试」、选框替身零调用", async () => {
+  // 1215(AC-22.2 真缺陷):清单的镜修订号是建清单时抄的分镜表版本,清单只在整章出片 / 首镜预览时重建;
+  // 分镜重出后两边的版本对不上,此前画布这里照旧页的守卫直接拒(「请刷新清单」,画布没有这个入口)。
+  it("清单落后于分镜表(镜 outputVersion 2、清单里这一镜修订号 1)→ 先对齐再取范围:选框照开,写入的清单里这一镜是第 2 版、镜时长跟分镜表,过得了真清单校验", async () => {
+    const rig = makeRig({ studio: studioState({ outputVersion: 2, duration: 2.5 }), strictWrite: true });
+    await runCanvasShotSfxImport(rig.input(), "shot-1");
+    expect(rig.pickAudioFile).toHaveBeenCalledTimes(1);
+    expect(rig.importAudio.mock.calls).toEqual([[
+      { projectId: "project-a", chapterId: "chapter-a", shotId: "shot-1", role: "sfx", sourcePath: "/abs/a.mp3" },
+    ]]);
+    const request = rig.writeRequest();
+    expect(request.expectedRevision).toBe(7); // 对齐不改章清单自己的修订号:并发校验照旧比盘上那份
+    expect(request.manifest.revision).toBe(8);
+    expect(request.manifest.shots[0]).toMatchObject({ shotId: "shot-1", revision: 2, durationUs: 2_500_000, audioBindings: [{ role: "sfx", shotRevision: 2 }] });
+    expect(rig.setManifest).toHaveBeenCalledTimes(2); // 重读存入 → 写成之后(对齐本身不碰共用那份)
+    expect(rig.updateStoryboard).toHaveBeenCalledTimes(1);
+    expect(rig.shotSfxLock.current).toBeNull();
+  });
+
+  const staleVoiceBinding = () => ({
+    ...bgmBinding(), bindingId: "voice:aaaaaaaaaaaaaaaa", renderScope: "shot", role: "voice", shotId: "shot-1", shotRevision: 1, shotStartUs: 0,
+  }) as unknown as RemotionShotAudioBindingV2;
+  /** 清单里 shot-1 是第 1 版、带着一条第 1 版的配音;分镜表已到第 2 版 */
+  const rigBehindStoryboard = () => {
+    const base = manifest();
+    base.shots = [{ ...base.shots[0]!, audioBindings: [staleVoiceBinding()] }];
+    return { rig: makeRig({ manifest: base, studio: studioState({ outputVersion: 2 }) }), base };
+  };
+
+  it("对齐只活在这条链自己的视图里:取消导入(选框回空)后,共用那份清单原样——这一镜仍是第 1 版、配音绑定还在,零写入", async () => {
+    const { rig, base } = rigBehindStoryboard();
+    rig.pickAudioFile.mockResolvedValue("");
+    await expect(runCanvasShotSfxImport(rig.input(), "shot-1")).resolves.toBeUndefined();
+    expect(rig.deps.getManifest()).toBe(base);
+    expect(rig.write).not.toHaveBeenCalled();
+    expect(rig.importAudio).not.toHaveBeenCalled();
+  });
+
+  // 1215 独立评审 A3:对齐结果若留在共用处,下一笔别的写动作撞上重读失败,会把它当底稿写下去
+  it("取消导入之后来一笔「导入背景音乐」、恰好重读失败:写下去的清单里这一镜仍是原样(对齐结果没被顺带写盘)", async () => {
+    const { rig } = rigBehindStoryboard();
+    rig.pickAudioFile.mockResolvedValue("");
+    await runCanvasShotSfxImport(rig.input(), "shot-1");
+    rig.read.mockRejectedValueOnce(new Error("读失败"));
+    rig.pickAudioFile.mockResolvedValue("/abs/bgm.mp3");
+    await runCanvasChapterAudioImport(rig.input(), "bgm");
+    expect(rig.write).toHaveBeenCalledTimes(1);
+    const written = rig.writeRequest().manifest;
+    expect(written.sharedAudioBindings.map((item) => item.role)).toEqual(["bgm"]);
+    expect(written.shots[0]).toMatchObject({ shotId: "shot-1", revision: 1 });
+    expect(written.shots[0]!.audioBindings.map((item) => [item.role, item.shotRevision])).toEqual([["voice", 1]]);
+  });
+
+  it("生成音效没走到写盘(模型未就绪)→ 共用那份清单同样原样,零写入", async () => {
+    const { rig, base } = rigBehindStoryboard();
+    const gen = sfxGen();
+    gen.checkReady.mockResolvedValue("missing");
+    await runCanvasShotSfxGenerate(rig.input(), shotStash(), gen);
+    expect(rig.deps.getManifest()).toBe(base);
+    expect(rig.write).not.toHaveBeenCalled();
+    expect(rig.importAudio).not.toHaveBeenCalled();
+  });
+
+  it("对齐只动这一镜:别的镜条目与本章共享绑定原样;这一镜上旧修订号的绑定(配音 第 1 版)不带走", async () => {
+    const base = manifest();
+    const staleVoice = {
+      ...bgmBinding(), bindingId: "voice:aaaaaaaaaaaaaaaa", renderScope: "shot", role: "voice", shotId: "shot-1", shotRevision: 1, shotStartUs: 0,
+    } as unknown as RemotionShotAudioBindingV2;
+    base.shots = [
+      { ...base.shots[0]!, audioBindings: [staleVoice] },
+      { ...base.shots[0]!, shotId: "shot-2", storyboardId: "shot-2", index: 2, revision: 5 },
+    ];
+    const rig = makeRig({ manifest: base, studio: studioState({ outputVersion: 2 }) });
+    await runCanvasShotSfxImport(rig.input(), "shot-1");
+    const written = rig.writeRequest().manifest;
+    expect(written.shots[0]!.audioBindings.map((item) => [item.role, item.shotRevision])).toEqual([["sfx", 2]]);
+    expect(written.shots[1]).toBe(base.shots[1]);
+    expect(written.shots[2]).toBeUndefined();
+    expect(written.sharedAudioBindings).toBe(base.sharedAudioBindings);
+  });
+
+  it("对齐不碰分镜表:分镜表上原有的配音绑定(第 1 版)写回分镜表时原样保留,只换音效那条", async () => {
+    const staleVoice = {
+      ...bgmBinding(), bindingId: "voice:aaaaaaaaaaaaaaaa", renderScope: "shot", role: "voice", shotId: "shot-1", shotRevision: 1, shotStartUs: 0,
+    } as unknown as RemotionShotAudioBindingV2;
+    const rig = makeRig({ studio: studioState({ outputVersion: 2, shotAudioBindings: [staleVoice] }) });
+    await runCanvasShotSfxImport(rig.input(), "shot-1");
+    const patch = rig.updateStoryboard.mock.calls[0]![1] as Partial<StoryboardItem>;
+    expect(patch.shotAudioBindings!.map((item) => [item.role, item.shotRevision])).toEqual([["voice", 1], ["sfx", 2]]);
+    expect(rig.writeRequest().manifest.shots[0]!.audioBindings.map((item) => [item.role, item.shotRevision])).toEqual([["sfx", 2]]);
+  });
+
+  // 1215 独立评审第 2 轮(第一版整改自己带进来的回归):对齐视图若只认自己那份,选框开着的时候共用清单被换成
+  // 新版,绑定链里「清单还是取范围时那一份」的核验(比对象同一性)就被屏蔽——普通路径在这里零导入,对齐路径也必须零导入
+  it("选框开着的时候共用清单被换成新版(修订号 7 → 9)→ 与普通路径一样零导入:不拿旧的那份去写,新版原样", async () => {
+    const { rig } = rigBehindStoryboard();
+    const picked = deferred<string>();
+    rig.pickAudioFile.mockReturnValue(picked.promise);
+    const pending = runCanvasShotSfxImport(rig.input(), "shot-1");
+    await waitFor(() => expect(rig.pickAudioFile).toHaveBeenCalledTimes(1));
+    const newer = { ...manifest(), revision: 9 };
+    rig.deps.setManifest(newer); // 别的流程把共用清单换掉了(重读存入 / 整章出片写回)
+    await act(async () => { picked.resolve("/abs/s.wav"); });
+    await pending;
+    expect(rig.importAudio).not.toHaveBeenCalled();
+    expect(rig.write).not.toHaveBeenCalled();
+    expect(rig.updateStoryboard).not.toHaveBeenCalled();
+    expect(rig.deps.getManifest()).toBe(newer);
+    expect(rig.shotSfxLock.current).toBeNull();
+  });
+
+  // 1215 独立评审第 2 轮(必改):对齐若只改修订号与镜时长,镜缩短后会留下越界的关键帧——建清单都拒的这一镜,
+  // 对齐后的那份也不能存在。对齐 = 整镜取建清单现在会给的那一份
+  it("镜缩短后关键帧越界(5 秒的镜缩成 2.5 秒、第 4 秒那帧还在)= 建清单都拒这一镜 → 对齐也不做:选框不开、零写入、共用清单原样", async () => {
+    const base = longTakeManifest();
+    const rig = makeRig({ manifest: base, studio: shortenedWithLateKeyframe() });
+    await expect(runCanvasShotSfxImport(rig.input(), "shot-1")).rejects.toThrow("这一镜当前的状态建不了清单");
+    expect(rig.pickAudioFile).not.toHaveBeenCalled();
+    expect(rig.importAudio).not.toHaveBeenCalled();
+    expect(rig.write).not.toHaveBeenCalled();
+    expect(rig.deps.getManifest()).toBe(base);
+  });
+
+  it("镜缩短、关键帧也跟着改好(第 4 秒那帧挪到第 2 秒)→ 写下去的这一镜就是建清单现在会给的那份:镜时长 2.5 秒、关键帧在镜内,过得了真清单校验", async () => {
+    const rig = makeRig({
+      manifest: longTakeManifest(), strictWrite: true,
+      studio: studioState({ outputVersion: 2, duration: 2.5, keyframes: [keyframe("f1", 0), keyframe("f2", 2_000_000)] }),
+    });
+    await runCanvasShotSfxImport(rig.input(), "shot-1");
+    expect(rig.write).toHaveBeenCalledTimes(1);
+    const shot = rig.writeRequest().manifest.shots[0]!;
+    expect(shot).toMatchObject({ shotId: "shot-1", storyboardId: "shot-1", index: 1, revision: 2, durationUs: 2_500_000 });
+    expect(shot.keyframes!.map((frame) => [frame.frameId, frame.inUs])).toEqual([["f1", 0], ["f2", 2_000_000]]);
+    expect(shot.audioBindings.map((item) => [item.role, item.shotRevision])).toEqual([["sfx", 2]]);
+  });
+
+  it.each([
+    ["镜时长不是正数", { duration: Number.NaN }],
+    ["图片引用缺指纹", { mediaRef: { kind: "image" as const, path: "remotion/chapter-a/shot-1.png" } }],
+  ] as const)("分镜表上这一镜%s = 建不出清单 → 不对齐(不拿清单里的旧时长凑):选框不开、零写入", async (_, shot) => {
+    const rig = makeRig({ studio: studioState({ outputVersion: 2, ...shot }) });
+    await expect(runCanvasShotSfxImport(rig.input(), "shot-1")).rejects.toThrow("这一镜当前的状态建不了清单");
+    expect(rig.pickAudioFile).not.toHaveBeenCalled();
+    expect(rig.importAudio).not.toHaveBeenCalled();
+    expect(rig.write).not.toHaveBeenCalled();
+  });
+
+  it("对齐之后、选框返回前镜版本又变了(第 2 版 → 第 3 版)→ 不写回(importAudio、write、updateStoryboard 零调用),锁放掉", async () => {
     const rig = makeRig({ studio: studioState({ outputVersion: 2 }) });
+    const picked = deferred<string>();
+    rig.pickAudioFile.mockReturnValue(picked.promise);
+    const pending = runCanvasShotSfxImport(rig.input(), "shot-1");
+    await waitFor(() => expect(rig.pickAudioFile).toHaveBeenCalledTimes(1));
+    rig.setStudio(studioState({ outputVersion: 3 }));
+    await act(async () => { picked.resolve("/abs/s.wav"); });
+    await pending;
+    expect(rig.importAudio).not.toHaveBeenCalled();
+    expect(rig.write).not.toHaveBeenCalled();
+    expect(rig.updateStoryboard).not.toHaveBeenCalled();
+    expect(rig.shotSfxLock.current).toBeNull();
+  });
+
+  it("分镜表里没有这一镜(清单里有、分镜表这一章里没有)→ 照旧拒「分镜版本已更新，请刷新清单后重试」、选框替身零调用", async () => {
+    const rig = makeRig({ studio: studioState({ episodeId: "chapter-b" }) });
     await expect(runCanvasShotSfxImport(rig.input(), "shot-1")).rejects.toThrow("分镜版本已更新，请刷新清单后重试");
     expect(rig.pickAudioFile).not.toHaveBeenCalled();
     expect(rig.importAudio).not.toHaveBeenCalled();
     expect(rig.shotSfxLock.current).toBeNull();
+  });
+
+  it("版本本来就相等 → 内存里那份不动(只存两次:重读存入、写成之后)", async () => {
+    const rig = makeRig();
+    await runCanvasShotSfxImport(rig.input(), "shot-1");
+    expect(rig.setManifest).toHaveBeenCalledTimes(2);
+    expect(rig.writeRequest().manifest.shots[0]).toMatchObject({ shotId: "shot-1", revision: 1, audioBindings: [{ role: "sfx", shotRevision: 1 }] });
   });
 
   it("选框返回前把替身 store 里镜的版本改了 → importAudio、write、updateStoryboard 零调用,锁放掉", async () => {
@@ -448,8 +664,47 @@ describe("runCanvasShotSfxGenerate(生成音效:起生成之前取范围,生成�
     expect(rig.updateStoryboard).toHaveBeenCalledTimes(1);
   });
 
-  it("起生成前取不到范围(镜版本对不上)→ 不起生成,原因抛出去", async () => {
+  // 1215(AC-22.2):生成入口同样先对齐(真项目本章 19 镜的清单修订号全部落后于分镜表)
+  it("起生成前清单落后于分镜表(镜 outputVersion 2、清单修订号 1)→ 先对齐再取范围:生成照起,写回的清单里这一镜是第 2 版,过得了真清单校验", async () => {
+    const rig = makeRig({ studio: studioState({ outputVersion: 2 }), strictWrite: true });
+    const gen = sfxGen();
+    await runCanvasShotSfxGenerate(rig.input(), shotStash(), gen);
+    expect(gen.generate).toHaveBeenCalledTimes(1);
+    const request = rig.writeRequest();
+    expect(request.expectedRevision).toBe(7);
+    expect(request.manifest.shots[0]).toMatchObject({ shotId: "shot-1", revision: 2, audioBindings: [{ role: "sfx", shotRevision: 2 }] });
+    expect(rig.updateStoryboard).toHaveBeenCalledTimes(1);
+  });
+
+  it("起生成前这一镜建不出清单(镜缩短后关键帧越界)→ 不起生成,原因抛出去", async () => {
+    const rig = makeRig({ manifest: longTakeManifest(), studio: shortenedWithLateKeyframe() });
+    const gen = sfxGen();
+    await expect(runCanvasShotSfxGenerate(rig.input(), shotStash(), gen)).rejects.toThrow("这一镜当前的状态建不了清单");
+    expect(gen.checkReady).not.toHaveBeenCalled();
+    expect(gen.generate).not.toHaveBeenCalled();
+    expect(rig.write).not.toHaveBeenCalled();
+  });
+
+  it("生成期间共用清单被换成新版 → 结果不写回(importAudio、write、updateStoryboard 零调用),新版原样", async () => {
     const rig = makeRig({ studio: studioState({ outputVersion: 2 }) });
+    const gen = sfxGen();
+    const generated = deferred<{ status: "accepted"; outputPath: string }>();
+    gen.generate.mockReturnValue(generated.promise);
+    const pending = runCanvasShotSfxGenerate(rig.input(), shotStash(), gen);
+    await waitFor(() => expect(gen.generate).toHaveBeenCalledTimes(1));
+    const newer = { ...manifest(), revision: 9 };
+    rig.deps.setManifest(newer);
+    await act(async () => { generated.resolve({ status: "accepted", outputPath: "/abs/s.wav" }); });
+    await pending;
+    expect(rig.importAudio).not.toHaveBeenCalled();
+    expect(rig.write).not.toHaveBeenCalled();
+    expect(rig.updateStoryboard).not.toHaveBeenCalled();
+    expect(rig.deps.getManifest()).toBe(newer);
+    expect(rig.shotSfxLock.current).toBeNull();
+  });
+
+  it("起生成前分镜表里没有这一镜 → 不起生成,原因抛出去", async () => {
+    const rig = makeRig({ studio: studioState({ episodeId: "chapter-b" }) });
     const gen = sfxGen();
     await expect(runCanvasShotSfxGenerate(rig.input(), shotStash(), gen)).rejects.toThrow("分镜版本已更新，请刷新清单后重试");
     expect(gen.checkReady).not.toHaveBeenCalled();

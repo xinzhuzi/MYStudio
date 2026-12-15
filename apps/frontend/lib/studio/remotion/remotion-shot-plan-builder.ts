@@ -270,6 +270,19 @@ function buildShotDefinition(
   };
 }
 
+/**
+ * 单镜定义(同步、纯计算、不读盘):建清单与「把清单里落后的一镜对齐到分镜表当前版本」共用同一个函数
+ * (1215 独立评审:对齐若只改修订号与时长,镜长缩短后会留下越界的关键帧——凡建清单会给的,对齐也只能
+ * 从这里拿,禁两处各写各的)。建不出(时长非正、关键帧越界或乱序、图片引用无效)= shot 为 undefined,原因在 issues。
+ */
+export function buildRemotionShotDefinition(
+  projectId: string,
+  storyboard: StoryboardItem,
+): { shot: RemotionShotDefinitionV2 | undefined; issues: ShotPlanIssue[] } {
+  const issues: ShotPlanIssue[] = [];
+  return { shot: buildShotDefinition(projectId, storyboard, issues), issues };
+}
+
 function toProjectMediaReference(
   projectId: string,
   media: StoryboardMediaRef | undefined,

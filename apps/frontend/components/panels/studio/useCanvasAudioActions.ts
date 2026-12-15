@@ -451,7 +451,7 @@ export function useCanvasAudioActions(options: { projectId?: string; chapterId: 
         // 取件之后、起生成之前取范围(只允许发起时的版本写回);取不到=不起生成,原因经回执回画布
         const scope = captureCanvasShotSfxScope(input, stash.shotId);
         busyRef.current = true;
-        void generateCanvasShotSfx(input, stash, shotSfxGen(), scope).finally(() => {
+        void generateCanvasShotSfx(stash, shotSfxGen(), scope).finally(() => {
           if (scope.scope.isCurrent()) busyRef.current = false;
           release(shotSfxPending, token);
         });

@@ -25,6 +25,7 @@ import type {
 } from "@/types/remotion-workspace";
 import type { BridgeAudioPanelState, BridgeShotAudioFields } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import { SFX_MAX_DURATION_S } from "@/types/sfx-gen";
+import { buildRemotionShotDefinition } from "@/lib/studio/remotion/remotion-shot-plan-builder";
 import {
   YUE2_BGM_STYLE_DEFAULT,
   bindChapterShotSfx,
@@ -306,12 +307,59 @@ export async function runCanvasChapterAudioUpdate(input: CanvasAudioActionInput,
 
 // ── 分镜音效:导入 / 生成 ─────────────────────────────────────────────
 
+/** 分镜音效这条链用的范围:比共用模块的多带一份依赖视图(见 withAlignedShotManifest)。 */
+export type CanvasShotSfxScope = ShotSfxOrigin & { deps: ChapterAudioDeps };
+
+/** 清单落后、而这一镜按分镜表当前的状态建不出清单(时长非正 / 关键帧越界或乱序 / 图片引用无效):
+ *  对齐不做,原因照建清单的口径报(不回落到「请刷新清单」——刷新也建不出这一镜)。 */
+const SHOT_NOT_BUILDABLE = "这一镜当前的状态建不了清单（时长、关键帧或图片引用有问题），先修好这一镜再导入音效";
+
+/**
+ * 清单里这一镜落后于分镜表时,给分镜音效这条链单开一份「对齐到分镜表当前版本」的依赖视图(1215,AC-22.2)。
+ * 成因:清单的镜修订号是建清单那一刻抄的分镜表 outputVersion,清单只在整章出片 / 首镜预览时重建;
+ * 分镜重出后到下一次重建之间,共用守卫对每镜都拒(「分镜版本已更新,请刷新清单后重试」),而画布没有
+ * 「刷新清单」这个入口。分镜表才是镜版本的权威:旧修订号的绑定按仓内既有口径不再适用(配音算不算
+ * 有效=绑定修订号是否等于分镜表当前版本,见 chapter-auto-video.ts 出片前的那道核验),留着它写盘也会被
+ * 清单校验拒。
+ * 对齐 = 这一镜整条取建清单现在会给的那一份(buildRemotionShotDefinition,与整章出片同一个函数):修订号、
+ * 镜时长、关键帧、图片引用全出自它。1215 独立评审第 2 轮:第一版只改修订号与时长,镜缩短后会留下越界的
+ * 关键帧(建清单都拒的镜,对齐出来的那份也不能存在);建不出清单的镜=对齐不做,直接报。
+ * 对齐后的清单**只活在视图里**:各音频动作共用的那份不动——否则用户取消导入后,下一笔别的写动作撞上
+ * 重读失败,会把这份没写过盘的对齐结果当底稿写下去(1215 独立评审 A3)。真正落盘仍走 bindChapterShotSfx
+ * 同一条写口,写成了模块经视图的 setManifest 把写下去的那份放回共用处。
+ * 视图锚在它出发时的那份共用清单上:别的流程把共用清单换掉(或清空),视图即作废——绑定链里「清单还是
+ * 取范围时那一份」的核验比的是对象同一性,视图若只认自己那份,这道核验就被屏蔽(1215 独立评审第 2 轮:
+ * 选框开着的时候清单换了新版,还会拿旧的那份去写)。
+ * 分镜表里没有这一镜=原样返回(守卫照原句拒);版本相等=原样返回。
+ */
+function withAlignedShotManifest(deps: ChapterAudioDeps, shotId: string): ChapterAudioDeps {
+  const base = deps.getManifest();
+  const target = base?.shots.find((shot) => shot.shotId === shotId);
+  if (!base || !target) return deps;
+  const storyboardShot = deps.getStudioState().storyboards.find((shot) => shot.id === shotId && shot.episodeId === base.chapterId);
+  if (!storyboardShot) return deps;
+  const version = Math.max(1, storyboardShot.outputVersion ?? 1);
+  if (Math.max(1, target.revision) === version) return deps;
+  const built = buildRemotionShotDefinition(base.projectId, storyboardShot);
+  if (!built.shot) throw new Error(SHOT_NOT_BUILDABLE);
+  // 只留当前修订号的绑定:旧修订号的留着过不了清单校验(「音频 binding 必须绑定当前 shot revision」)
+  const aligned = { ...built.shot, audioBindings: built.shot.audioBindings.filter((binding) => binding.shotRevision === version) };
+  let anchor: RemotionChapterManifestV2 | null = base;
+  let view: RemotionChapterManifestV2 | null = { ...base, shots: base.shots.map((shot) => shot.shotId === shotId ? aligned : shot) };
+  return {
+    ...deps,
+    getManifest: () => (deps.getManifest() === anchor ? view : null),
+    setManifest: (next) => { anchor = next; view = next; deps.setManifest(next); },
+  };
+}
+
 /** 起生成 / 开选框之前取范围:取不到就把模块刚报的那句原样抛出去(没收到句=「分镜音效未执行」)。 */
-export function captureCanvasShotSfxScope(input: CanvasAudioActionInput, shotId: string): ShotSfxOrigin {
+export function captureCanvasShotSfxScope(input: CanvasAudioActionInput, shotId: string): CanvasShotSfxScope {
   const { deps, last } = probeErrors(input.deps);
-  const scope = captureChapterShotSfxOrigin(deps, shotId);
+  const view = withAlignedShotManifest(deps, shotId);
+  const scope = captureChapterShotSfxOrigin(view, shotId);
   if (!scope) throw new Error(last() ?? "分镜音效未执行");
-  return scope;
+  return { ...scope, deps: view };
 }
 
 /**
@@ -328,20 +376,20 @@ export async function runCanvasShotSfxImport(input: CanvasAudioActionInput, shot
   }
   await loadChapterManifest({ ...input, deps });
   requireManifest(deps, last);
-  const scope = captureChapterShotSfxOrigin(deps, shotId);
+  const view = withAlignedShotManifest(deps, shotId);
+  const scope = captureChapterShotSfxOrigin(view, shotId);
   if (!scope) throw new Error(last() ?? "分镜音效未执行");
-  await bindChapterShotSfx(deps, scope, pick);
+  await bindChapterShotSfx(view, scope, pick);
   if (last()) throw new Error(last()!);
 }
 
 /** 生成音效的执行段(范围已取到):探模型 → 生成 → 走同一条分镜音效绑定链。结局经 deps.setError 回画布的 audio.error。 */
 export async function generateCanvasShotSfx(
-  input: CanvasAudioActionInput,
   stash: ShotSfxGenerateStash,
   sfxGen: CanvasShotSfxGen,
-  scope: ShotSfxOrigin,
+  scope: CanvasShotSfxScope,
 ): Promise<void> {
-  const { deps } = input;
+  const { deps } = scope; // 取范围那一刻的依赖视图(清单可能对齐过);绑定链靠对象同一性认它
   try {
     const readiness = await sfxGen.checkReady();
     if (readiness === "missing") {
@@ -379,7 +427,7 @@ export async function runCanvasShotSfxGenerate(
   sfxGen: CanvasShotSfxGen,
 ): Promise<void> {
   const scope = captureCanvasShotSfxScope(input, stash.shotId);
-  await generateCanvasShotSfx(input, stash, sfxGen, scope);
+  await generateCanvasShotSfx(stash, sfxGen, scope);
 }
 
 // ── 重试 / 取消分镜(管的是渲染队列,不是音频;照旧页放进音频区)────────
