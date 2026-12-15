@@ -17,13 +17,13 @@ import {
   updateChapterSharedAudio,
   type ChapterAudioDeps,
   type ChapterBgmGenerateDeps,
-  type ShotSfxOrigin,
 } from "@/lib/studio/workbench-chapter/chapter-audio-io";
 import type { RemotionChapterAudioBindingV2, RemotionChapterManifestV2, RemotionCurrentSlotV1, RemotionRenderJobV1 } from "@/types/remotion-workspace";
 import { Film } from "lucide-react";
 import * as abcjs from "abcjs";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBgmOrigin, type BgmOrigin } from "./use-bgm-origin";
+import { withAlignedShotManifest, type CanvasShotSfxScope } from "./canvas-audio-hooks";
 import { NativeRemotionStudioHost } from "./NativeRemotionStudioHost";
 import { SfxGenerateDialog } from "./SfxGenerateDialog";
 import { VisualContinuityReviewPanel } from "./VisualContinuityReviewPanel";
@@ -194,7 +194,7 @@ export function WorkbenchTab(props: {
   const [chapterAudioStatus, setChapterAudioStatus] = useState("未读取");
   const [chapterAudioBusy, setChapterAudioBusy] = useState(false);
   const [chapterAudioError, setChapterAudioError] = useState<string | null>(null);
-  const [sfxGenerateTarget, setSfxGenerateTarget] = useState<{ origin: ShotSfxOrigin; label: string } | null>(null);
+  const [sfxGenerateTarget, setSfxGenerateTarget] = useState<{ scope: CanvasShotSfxScope; label: string } | null>(null);
   const shotSfxLock = useRef<symbol | null>(null);
   const manifestRequestVersion = useRef(0);
   const refreshChapterManifest = useCallback(async () => {
@@ -660,17 +660,29 @@ export function WorkbenchTab(props: {
   const handleShotQueueAction = useCallback(async (job: RemotionRenderJobV1, action: "retry" | "cancel") => {
     await runShotQueueAction(audioDeps(), job.jobId, action);
   }, [audioDeps]);
-  const captureShotSfxOrigin = useCallback((shotId: string): ShotSfxOrigin | null => {
-    return captureChapterShotSfxOrigin(audioDeps(), shotId);
+  const captureShotSfxScope = useCallback((shotId: string): CanvasShotSfxScope | null => {
+    // 清单落后于分镜表时(分镜重出后清单没重建),先按分镜表当前版本对齐再取范围——与画布入口同一个函数
+    // (canvas-audio-hooks.ts 的 withAlignedShotManifest,成因与做法写在那里)。范围里带着对齐过的那份依赖视图,
+    // 绑定链要用它:绑定链靠对象同一性认「清单还是取范围时那一份」。
+    let view: ChapterAudioDeps;
+    try {
+      view = withAlignedShotManifest(audioDeps(), shotId);
+    } catch (error) {
+      // 这一镜按分镜表当前的状态建不出清单(时长、关键帧或图片引用有问题):对齐不做,原因照建清单的口径报
+      setChapterAudioError(error instanceof Error ? error.message : String(error));
+      return null;
+    }
+    const scope = captureChapterShotSfxOrigin(view, shotId);
+    return scope ? { ...scope, deps: view } : null;
   }, [audioDeps]);
 
   // 文件选择与生成回调共用同一条绑定链，且只允许发起时的版本写回。
   const bindShotSfxFromPath = useCallback(async (
-    origin: ShotSfxOrigin,
+    scope: CanvasShotSfxScope,
     resolvePath: () => Promise<string | null>,
   ) => {
-    await bindChapterShotSfx(audioDeps(), origin, resolvePath);
-  }, [audioDeps]);
+    await bindChapterShotSfx(scope.deps, scope, resolvePath);
+  }, []);
 
   const importShotSfx = useCallback(async (shotId: string) => {
     if (shotSfxLock.current) return;
@@ -679,21 +691,21 @@ export function WorkbenchTab(props: {
       setChapterAudioError("当前分镜缺少音频导入所需的 bridge、manifest 或身份");
       return;
     }
-    const origin = captureShotSfxOrigin(shotId);
-    if (origin) await bindShotSfxFromPath(origin, picker);
-  }, [bindShotSfxFromPath, captureShotSfxOrigin]);
+    const scope = captureShotSfxScope(shotId);
+    if (scope) await bindShotSfxFromPath(scope, picker);
+  }, [bindShotSfxFromPath, captureShotSfxScope]);
   const openSfxGenerate = useCallback((shotId: string, label: string) => {
     if (shotSfxLock.current) return;
-    const origin = captureShotSfxOrigin(shotId);
-    if (origin) setSfxGenerateTarget({ origin, label });
-  }, [captureShotSfxOrigin]);
+    const scope = captureShotSfxScope(shotId);
+    if (scope) setSfxGenerateTarget({ scope, label });
+  }, [captureShotSfxScope]);
   const closeSfxGenerate = useCallback(() => {
     setSfxGenerateTarget((current) => current === sfxGenerateTarget ? null : current);
   }, [sfxGenerateTarget]);
   const handleSfxGenerated = useCallback(async (wavPath: string) => {
     const target = sfxGenerateTarget;
     if (!target) return;
-    await bindShotSfxFromPath(target.origin, async () => wavPath);
+    await bindShotSfxFromPath(target.scope, async () => wavPath);
   }, [bindShotSfxFromPath, sfxGenerateTarget]);
   const openFirstShotVideo = useCallback(async () => {
     const outputPath = firstShotAbsoluteOutputPath;

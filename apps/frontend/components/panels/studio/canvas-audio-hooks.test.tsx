@@ -41,7 +41,11 @@ type ImportRequest = Parameters<ManifestBridge["importAudio"]>[0];
 type ImportedAudio = Awaited<ReturnType<ManifestBridge["importAudio"]>>;
 
 // 旧页挂载所需的子件桩(与 workbench-bgm-origin.test.tsx 同款);指纹与提示桩化=两次路径同一实现、可逐字段比。
-const mocks = vi.hoisted(() => ({ fingerprint: vi.fn(), bindingFingerprint: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  fingerprint: vi.fn(), bindingFingerprint: vi.fn(),
+  /** 生成面板的桩每次收到的属性(旧页「生成音效」那几例据此取 onGenerated)。 */
+  sfxDialog: vi.fn<(props: Record<string, unknown>) => void>(),
+}));
 vi.mock("@/lib/studio/remotion/remotion-audio-fingerprint", () => ({
   createRemotionChapterManifestFingerprint: mocks.fingerprint,
   createRemotionAudioBindingFingerprint: mocks.bindingFingerprint,
@@ -56,7 +60,9 @@ vi.mock("./useSceneSegmentExport", () => ({ useSceneSegmentExport: () => ({ scen
 vi.mock("./VisualContinuityReviewPanel", () => ({ VisualContinuityReviewPanel: () => null }));
 vi.mock("./VideoWorkflowReviewPanel", () => ({ VideoWorkflowReviewPanel: () => null }));
 vi.mock("./ShotProductionOverview", () => ({ ShotProductionOverview: () => null }));
-vi.mock("./SfxGenerateDialog", () => ({ SfxGenerateDialog: () => null }));
+vi.mock("./SfxGenerateDialog", () => ({
+  SfxGenerateDialog: (props: Record<string, unknown>) => { mocks.sfxDialog(props); return null; },
+}));
 vi.mock("./NativeRemotionStudioHost", () => ({ NativeRemotionStudioHost: () => null }));
 vi.mock("abcjs", () => ({ renderAbc: vi.fn() }));
 
@@ -969,5 +975,72 @@ describe("给人看的句子不说内部词(源文本钉;一个东西一个名�
       });
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("旧页「导入音效 / 生成音效」:清单落后于分镜表时同样先对齐(1215;成因与对齐的做法见 canvas-audio-hooks.ts 的 withAlignedShotManifest)", () => {
+  let read: Mock<(...args: any[]) => any>;
+  let importAudio: Mock<(...args: any[]) => any>;
+  let write: Mock<(...args: any[]) => any>;
+  let picker: Mock<() => Promise<string | null>>;
+  /** 分镜表上这一镜已是第 2 版(清单里还是建清单那一刻的第 1 版);带时长与图片引用,对齐走的是真建清单函数。 */
+  const staleShot = () => ({
+    id: "shot-1", episodeId: "chapter-a", index: 1, outputVersion: 2, state: "ready", stale: false, duration: 1, mediaRef: storyboardMedia(),
+  } as unknown as StoryboardItem);
+  /** 挂载旧页:清单读口回第 7 版(shot-1 第 1 版);写口替身照真写口先过结构校验与修订号比对。 */
+  function mountLegacyPage() {
+    const base = manifest();
+    read = vi.fn(async () => ({ status: "ready", manifest: base }));
+    importAudio = vi.fn(async () => importedAudio);
+    write = vi.fn(async (request: WriteRequest) => {
+      assertWritable(request, base);
+      return { status: "written", revision: base.revision + 1 };
+    });
+    picker = vi.fn(async () => "/abs/a.mp3");
+    window.remotionChapterManifest = { read, importAudio, write } as unknown as NonNullable<Window["remotionChapterManifest"]>;
+    window.remotionStudio = { closeSession: vi.fn(async () => undefined) } as unknown as NonNullable<Window["remotionStudio"]>;
+    window.studioAssets = { list: vi.fn(async () => ({ items: [] })), selectAudioFile: picker } as unknown as NonNullable<Window["studioAssets"]>;
+    useStudioStore.setState({ storyboards: [staleShot()] });
+    return render(<WorkbenchTab projectId="project-a" episodeId="chapter-a" storyboards={[staleShot()]} />);
+  }
+  async function enabledButton(view: ReturnType<typeof render>, name: string) {
+    const button = await view.findByRole("button", { name });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    return button;
+  }
+  const staleError = "分镜版本已更新，请刷新清单后重试";
+
+  it("点「导入音效」:选框照开;写下去的清单里这一镜是第 2 版(分镜表当前版本),页面上没有「分镜版本已更新」那句", async () => {
+    const view = mountLegacyPage();
+    fireEvent.click(await enabledButton(view, "导入音效"));
+    // 改前:守卫拒——页面报「分镜版本已更新，请刷新清单后重试」,选框不开(这条例先红在第一句)
+    await waitFor(() => {
+      expect(view.queryByText(staleError)).toBeNull();
+      expect(write).toHaveBeenCalledTimes(1);
+    });
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(importAudio.mock.calls).toEqual([[
+      { projectId: "project-a", chapterId: "chapter-a", shotId: "shot-1", role: "sfx", sourcePath: "/abs/a.mp3" },
+    ]]);
+    const request = write.mock.calls[0]![0] as WriteRequest;
+    expect(request.expectedRevision).toBe(7); // 对齐不改章清单自己的修订号
+    expect(request.manifest.shots[0]).toMatchObject({ shotId: "shot-1", revision: 2, audioBindings: [{ role: "sfx", shotRevision: 2 }] });
+  });
+
+  it("点「生成音效」:生成面板开得出来(不再被守卫拒);生成完走同一条绑定链,写下去的同样是第 2 版", async () => {
+    const view = mountLegacyPage();
+    fireEvent.click(await enabledButton(view, "生成音效"));
+    // 改前:取范围那一步就被守卫拒,生成面板不开,页面报那句(这条例先红在第一句)
+    await waitFor(() => {
+      expect(view.queryByText(staleError)).toBeNull();
+      expect(mocks.sfxDialog).toHaveBeenCalledWith(expect.objectContaining({ open: true }));
+    });
+    const dialog = mocks.sfxDialog.mock.calls.at(-1)![0] as unknown as { onGenerated: (wavPath: string) => Promise<void> };
+    await act(async () => { await dialog.onGenerated("/abs/sfx.wav"); });
+    expect(importAudio.mock.calls).toEqual([[
+      { projectId: "project-a", chapterId: "chapter-a", shotId: "shot-1", role: "sfx", sourcePath: "/abs/sfx.wav" },
+    ]]);
+    const request = write.mock.calls[0]![0] as WriteRequest;
+    expect(request.manifest.shots[0]).toMatchObject({ shotId: "shot-1", revision: 2, audioBindings: [{ role: "sfx", shotRevision: 2 }] });
   });
 });

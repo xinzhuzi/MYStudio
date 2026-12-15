@@ -331,8 +331,10 @@ const SHOT_NOT_BUILDABLE = "这一镜当前的状态建不了清单（时长、�
  * 取范围时那一份」的核验比的是对象同一性,视图若只认自己那份,这道核验就被屏蔽(1215 独立评审第 2 轮:
  * 选框开着的时候清单换了新版,还会拿旧的那份去写)。
  * 分镜表里没有这一镜=原样返回(守卫照原句拒);版本相等=原样返回。
+ *
+ * 1215 下午起旧工作台页的「导入音效 / 生成音效」也走这同一个函数:两处入口过的是同一道守卫,清单落后时旧页同样被拒。
  */
-function withAlignedShotManifest(deps: ChapterAudioDeps, shotId: string): ChapterAudioDeps {
+export function withAlignedShotManifest(deps: ChapterAudioDeps, shotId: string): ChapterAudioDeps {
   const base = deps.getManifest();
   const target = base?.shots.find((shot) => shot.shotId === shotId);
   if (!base || !target) return deps;
