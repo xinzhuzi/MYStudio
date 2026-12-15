@@ -169,7 +169,9 @@ function failedOf(payload: FinalVideoStashPayload): { message: string } {
 }
 
 beforeEach(() => {
-  dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "final-video-"));
+  // 临时根按规范路径建:macOS 默认的临时目录写成 /var/…,是 /private/var/… 的别名,存盘层的读路径探测遇别名段就拒读
+  // (studio-workflow-path-probe.ts:136);预读各例靠这道探测过门才命中,别名写法下它们会红(1215 归档时查出)
+  dataRoot = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "final-video-"));
   projectRoot = path.join(dataRoot, "_p", PROJECT_ID);
   fs.mkdirSync(projectRoot, { recursive: true });
   pushes = [];
