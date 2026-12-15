@@ -12,8 +12,9 @@ set -euo pipefail
 # ── 配置区 ────────────────────────────────────────────────────────
 REPO_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 MAC_BUILD_SCRIPT="$REPO_ROOT/apps/build/packaging/build-mac.sh"
-# Windows 地址会随网络变化(1214:192.168.0.101 → 192.168.1.5),默认值可被 DEPLOY_WIN_HOST 覆盖,不必改代码
-WIN_HOST="${DEPLOY_WIN_HOST:-zbj@192.168.0.101}"
+# Windows 地址会随网络变化(1214:192.168.0.101 → 192.168.1.5),默认值可被 DEPLOY_WIN_HOST 覆盖;
+# 1215:默认已跟到 192.168.1.5——旧默认让首跑在 B1 只留一个被吞掉 stderr 的 255。
+WIN_HOST="${DEPLOY_WIN_HOST:-zbj@192.168.1.5}"
 WIN_REPO="E:\\IP\\MYStudio"
 WIN_INSTALL="D:\\MYStudio"
 WIN_ENGINE_HOME="E:\\IP\\漫影工作室\\comfyui"
@@ -53,6 +54,19 @@ dry() { if $DRY_RUN; then log "[dry-run] $*"; return 0; else return 1; fi; }
 ssh_win() {
   ssh $WIN_SSH_OPTS "$WIN_HOST" "$@" 2>/dev/null
 }
+
+# ── 预检:SSH 可达性 ───────────────────────────────────────────
+# 地址过期时 B1 的 ssh_win 会吞掉 stderr,只留一个 255;这里先直连探一次,失败把真实
+# stderr 印出来并明确提示覆盖方式。dry-run 与 --skip-win 不探(不产生任何远端读)。
+if ! $SKIP_WIN && ! $DRY_RUN; then
+  log "Preflight: SSH $WIN_HOST"
+  if ! ssh $WIN_SSH_OPTS -o BatchMode=yes "$WIN_HOST" "echo WIN_READY" 2>/tmp/deploy-dual-ssh.err | grep -q WIN_READY; then
+    log "SSH stderr(末 3 行):"
+    tail -3 /tmp/deploy-dual-ssh.err 2>/dev/null || true
+    die "无法 SSH 到 ${WIN_HOST}。地址可能已变:用 DEPLOY_WIN_HOST=zbj@<ip> 覆盖(1215 现行 192.168.1.5)"
+  fi
+  log "✅ SSH 可达"
+fi
 
 # ── Phase A: Mac 本地 ──────────────────────────────────────────
 phase_a() {
