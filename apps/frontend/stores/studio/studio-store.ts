@@ -463,8 +463,9 @@ export const useStudioStore = create<StudioWorkflowStore>()(
         }
         if (isCurrentStudioSource(source)) get().rebuildTracks();
         } finally {
-          // R1：装载结束（完成/失败/过期早退）清装载中标志——竞速下仅最新一次装载清位
-          if (switchSeq === studioChapterSwitchSeq && isCurrentStudioSource(source)) {
+          // R1：装载结束（完成/失败/过期早退）清装载中标志——竞速下仅最新一次装载清位；来源被同项目别处换掉（如保存重试采纳新读来源）时本次装载作废，位照样得清，否则视图停在「装载中」。
+          if (switchSeq === studioChapterSwitchSeq) {
+            if (!isCurrentStudioSource(source) && source.projectId === useProjectStore.getState().activeProjectId) toast.info('项目已重新装载，刚才那次章节切换已取消，请重新选择章节。');
             set({ chapterSwitchLoading: false });
           }
         }
@@ -615,6 +616,15 @@ export const useStudioStore = create<StudioWorkflowStore>()(
         // T2(11-04)：守卫拒写时布防水合后补存（见 armPostHydrationResave 注释）
         onHydrationSaveDropped: armPostHydrationResave,
         getReadOwnership: () => ({ memory: studioMemorySource, read: studioReadSource }),
+        // P3 一键重试:重读得到的新凭证铸成新来源,读与内存两侧必须同一对象;不动内存状态。
+        adoptRecoveredWindowRead: (response) => {
+          if (response.projectId !== useProjectStore.getState().activeProjectId) return;
+          const source = createStudioWorkflowWindowReadSource(response);
+          cancelPostHydrationResave();
+          studioReadSource = studioMemorySource = source;
+        },
+        requestResave: () => { useStudioStore.setState(useStudioStore.getState()); },
+        getActiveChapterId: (): string | null | undefined => useStudioStore.getState().activeChapterId,
         onReadSource: (source) => {
           if (studioReadSource && source.generation < studioReadSource.generation) return;
           if (studioReadSource?.generation !== source.generation) cancelPostHydrationResave();

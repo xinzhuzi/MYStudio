@@ -64,6 +64,7 @@ export interface StudioWorkflowWindowSaveResult {
   status: "queued" | "applying" | "published" | "not-published" | "conflict" | "unknown";
   /** Always null for published/queued/applying; non-null for every other status. */
   cause: StudioWorkflowSaveCause | null;
+  /** Published: the image that landed. Non-published: the on-disk image proven at failure time, when the service could sample it. */
   fingerprint: string | null;
   reason: string | null;
   durable: false;

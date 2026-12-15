@@ -8,8 +8,8 @@ import { useProjectStore } from "@/stores/project/project-store";
 import type { StateStorage } from "zustand/middleware";
 import type { StudioWorkflowWindowReadResponse } from "@/types/studio-workflow-window";
 import { isAcceptedStudioWorkflowWindowRead, readStudioWorkflowWindowFromMain } from "./studio-workflow-window-bridge";
-import { submitStudioWorkflowWindowSave, StudioWorkflowWindowSaveFailure } from "./studio-workflow-window-save-bridge";
-import { describeStudioWorkflowSaveFailure } from "./studio-workflow-save-recovery";
+import { submitStudioWorkflowWindowSave } from "./studio-workflow-window-save-bridge";
+import { createWindowSaveRetryRuntime } from "./studio-workflow-window-save-retry";
 import { retainStudioWorkflowWindowShardReferences } from "./studio-workflow-window-plan";
 
 /**
@@ -148,6 +148,14 @@ export function createStudioWorkflowShardedStorage(
       memory: StudioWorkflowReadSource | null;
       read: StudioWorkflowReadSource | null;
     };
+    /** 一键重试(P3):采纳重读出来的新来源(必须是同一个响应对象铸出的新读代)。 */
+    adoptRecoveredWindowRead?: (response: StudioWorkflowWindowReadResponse) => void;
+    /** 一键重试(P3):用当前内存态再走一次 persist(同 armPostHydrationResave 的补存手法)。 */
+    requestResave?: () => void;
+    /** 一键重试(P3):当前内存里的活动章;内存与盘上 manifest 的活动章不同时窗口保存必被拒,不提供无效重试。 */
+    getActiveChapterId?: () => string | null | undefined;
+    /** 测试钩子:等下一笔窗口保存结束的上限(默认 30s),超时把重试权交回横幅。 */
+    retryWaitMs?: number;
   } = {},
 ): StateStorage {
   const serializeWrite = createWriteSerializer();
@@ -160,6 +168,8 @@ export function createStudioWorkflowShardedStorage(
   let domainCachePid: string | null = null;
   let saveCounter = 0;
   let lastVersion: number | null = null;
+  // P3 一键重试:失败登记与重试状态在单点运行时里,适配器只负责在保存收尾时 settle。
+  const windowSaveRetry = createWindowSaveRetryRuntime({ retryWaitMs: options.retryWaitMs });
   // 内存护栏:previousGeneration/domainCache 是「上一代整串分片」的强引用。
   // store 越大(工作流/分镜/材料累积),这两个缓存驻留的字符串越大;
   // 周期性硬重置强制丢弃整代,让 GC 能收走上代字符串(增量写会退化为全量
@@ -439,12 +449,16 @@ export function createStudioWorkflowShardedStorage(
           await saving;
           clearPersistenceFailure(saveFailureKey);
         } catch (error) {
-          // 分型文案由主进程回执的 cause 单点映射；无 cause 的传输/关链失败保留原文案。P1 不带 retry。
-          const message = error instanceof StudioWorkflowWindowSaveFailure && error.cause !== null
-            ? describeStudioWorkflowSaveFailure(error.cause).message
-            : '工作流窗口保存未确认，请重新装载后处理冲突。';
-          reportPersistenceFailure({ key: saveFailureKey, operation: 'write', message });
+          windowSaveRetry.fail({
+            error, pid, failureKey: saveFailureKey, fingerprint: windowRead.fingerprint,
+            ownership: () => options.getReadOwnership?.(),
+            adopt: options.adoptRecoveredWindowRead,
+            resave: options.requestResave,
+            activeChapterId: options.getActiveChapterId,
+          });
           throw error;
+        } finally {
+          windowSaveRetry.settle();
         }
         return;
       }

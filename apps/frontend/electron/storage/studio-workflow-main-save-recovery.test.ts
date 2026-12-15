@@ -11,6 +11,7 @@ import { createStudioWorkflowProjectGate, type StudioWorkflowSessionOwner } from
 import { readStudioWorkflowWindow } from "./studio-workflow-read-window";
 
 const publishHooks = vi.hoisted(() => ({ before: null as null | (() => void), after: null as null | (() => void) }));
+const captureInject = vi.hoisted(() => ({ at: 0, count: 0, run: null as null | (() => void) }));
 
 // Inject an in-process layout migration at the two publish boundaries (the real journal still runs).
 vi.mock("./studio-workflow-save-journal", async (importOriginal) => {
@@ -22,10 +23,24 @@ vi.mock("./studio-workflow-save-journal", async (importOriginal) => {
       publishHooks.after?.();
     } };
 });
+// Fail one cooperative capture after an injected migration, as a real mid-sample migration would.
+vi.mock("./studio-workflow-read-window", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./studio-workflow-read-window")>();
+  return { ...actual,
+    captureStudioWorkflowWindowCooperative: async (...args: Parameters<typeof actual.captureStudioWorkflowWindowCooperative>) => {
+      captureInject.count += 1;
+      if (captureInject.count === captureInject.at) {
+        captureInject.run?.();
+        throw new Error("Read file changed during capture");
+      }
+      return actual.captureStudioWorkflowWindowCooperative(...args);
+    } };
+});
 
 const fixtures = createStorageTestFixtures();
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); publishHooks.before = null; publishHooks.after = null; });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); publishHooks.before = null; publishHooks.after = null;
+  captureInject.at = 0; captureInject.count = 0; captureInject.run = null; });
 
 function fixture(layout: "flat" | "store" = "store") {
   const pid = `project-${crypto.randomUUID()}`;
@@ -101,6 +116,51 @@ describe("workflow save receipts carry a machine-readable cause", { timeout: 120
     const receipt = await f.service.save(input, f.owner);
     expect(receipt).toMatchObject({ status: "not-published", cause: "not-published" });
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("carries the proven on-disk fingerprint on a not-published receipt", async () => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, "not-published-fingerprint");
+    const value = JSON.parse(input.value);
+    value.state.activeChapterId = "chapter-1";
+    input.value = JSON.stringify(value);
+    const receipt = await f.service.save(input, f.owner);
+    expect(receipt).toMatchObject({ status: "not-published", cause: "not-published" });
+    // 重试靠它判断「盘面自失败后有没有再动」:盘面没动,重读的指纹必须与它相等。
+    expect(receipt.fingerprint).toBe(f.disk().fingerprint);
+  });
+
+  it("carries the sampled disk fingerprint on a layout-migrated conflict", async () => {
+    const f = fixture("store"); const a = await f.read();
+    migrateOutOfStore(f.root);
+    const receipt = await f.service.save(f.request(a, "reverse-migration"), f.owner);
+    expect(receipt).toMatchObject({ status: "conflict", cause: "layout-migrated" });
+    expect(receipt.fingerprint).toBe(f.disk().fingerprint);
+  });
+
+  it("withholds the fingerprint on a source-changed receipt so a chained retry still confirms", async () => {
+    const f = fixture(); const a = await f.read();
+    f.write("novel/chapters/chapter-002.md", "# changed\n\nexternal canonical\n");
+    const first = f.service.save(f.request(a, "external-rewrite"), f.owner);
+    const second = f.service.save(f.request(a, "chained", "external-rewrite"), f.owner);
+    const firstReceipt = await first; const secondReceipt = await second;
+    expect(firstReceipt).toMatchObject({ status: "conflict", cause: "source-changed" });
+    expect(firstReceipt.fingerprint).toBeNull();
+    expect(secondReceipt).toMatchObject({ status: "conflict", cause: "predecessor-not-published" });
+    // 盘面是别人的像:递出去的基线会让重试免确认覆盖外来内容,必须留空(走确认分支)。
+    expect(secondReceipt.fingerprint).toBeNull();
+  });
+
+  it("hands a chained retry the predecessor's proven fingerprint when the disk stayed ours", async () => {
+    const f = fixture(); const a = await f.read(); const input = f.request(a, "rejected");
+    const value = JSON.parse(input.value);
+    value.state.activeChapterId = "chapter-1";
+    input.value = JSON.stringify(value);
+    const first = f.service.save(input, f.owner);
+    const second = f.service.save(f.request(a, "chained-after-rejected", "rejected"), f.owner);
+    expect(await first).toMatchObject({ status: "not-published", cause: "not-published" });
+    const secondReceipt = await second;
+    expect(secondReceipt).toMatchObject({ status: "conflict", cause: "predecessor-not-published" });
+    expect(secondReceipt.fingerprint).toBe(f.disk().fingerprint);
   });
 
   it("labels a main-window owner change as session-changed", async () => {
@@ -250,5 +310,81 @@ describe("layout-only migration adoption (C)", { timeout: 120_000 }, () => {
     expect(receipt).toMatchObject({ status: "not-published", cause: "not-published" });
     expect(fs.readFileSync(path.join(f.root, "store", "studio-workflow", "manifest.json"), "utf8")).toBe(manifestBefore);
     expect(await f.read()).toBeTruthy();
+  });
+
+  it("reports a migration inside the initial sample as a layout move, not an external rewrite", async () => {
+    const f = fixture("flat"); const a = await f.read();
+    captureInject.at = 2; captureInject.run = () => migrateIntoStore(f.root);
+    const receipt = await f.service.save(f.request(a, "sample-migration"), f.owner);
+    captureInject.at = 0;
+    expect(receipt).toMatchObject({ status: "conflict", cause: "layout-migrated" });
+  });
+
+  it("locks the project when the receipt sample cannot prove the post-image after a layout move", async () => {
+    const f = fixture("flat"); const a = await f.read();
+    captureInject.at = 3; captureInject.run = () => migrateIntoStore(f.root);
+    const receipt = await f.service.save(f.request(a, "receipt-sample-migration"), f.owner);
+    captureInject.at = 0;
+    // A moved layout signature does not prove whether this save published or not: unknown image, locked.
+    expect(receipt).toMatchObject({ status: "unknown", cause: "unknown-image" });
+    await expect(f.read()).rejects.toThrow(/blocked/);
+  });
+
+  it("locks the project when the layout moved and the content matches neither image", async () => {
+    const f = fixture("flat"); const a = await f.read();
+    publishHooks.after = () => {
+      migrateIntoStore(f.root);
+      const shard = f.plan.files[0]!;
+      const target = path.join(f.root, "store", "studio-workflow", shard.name);
+      const envelope = JSON.parse(fs.readFileSync(target, "utf8"));
+      envelope.state.externalIntrusion = true;
+      fs.writeFileSync(target, JSON.stringify(envelope));
+    };
+    const receipt = await f.service.save(f.request(a, "content-and-layout"), f.owner);
+    publishHooks.after = null;
+    expect(receipt).toMatchObject({ status: "unknown", cause: "unknown-image" });
+    await expect(f.read()).rejects.toThrow(/blocked/);
+  });
+
+  it("publishes a flat project's first save in place, without a save-time layout migration", async () => {
+    const f = fixture("flat"); const a = await f.read();
+    const receipt = await f.service.save(f.request(a, "first-flat-save"), f.owner);
+    expect(receipt).toMatchObject({ status: "published", cause: null });
+    // A save is not a layout-migration entry point: no store/ directory or marker is created by it.
+    expect(fs.existsSync(path.join(f.root, "store"))).toBe(false);
+    expect(fs.existsSync(path.join(f.root, "studio-workflow", "manifest.json"))).toBe(true);
+    expect(JSON.parse(f.disk().value!).state.storyboards[0].text).toBe("first-flat-save");
+  });
+
+  it("refuses without touching either layout when a store copy appears before the save", async () => {
+    const f = fixture("flat"); const a = await f.read();
+    // Two layouts now coexist; a save must not "migrate" the live flat one away as a *.bak-layout-conflict.
+    fs.mkdirSync(path.join(f.root, "store"));
+    fs.cpSync(path.join(f.root, "studio-workflow"), path.join(f.root, "store", "studio-workflow"), { recursive: true });
+    const write = vi.spyOn(fs, "writeFileSync");
+    const receipt = await f.service.save(f.request(a, "coexisting-layouts"), f.owner);
+    expect(receipt).toMatchObject({ status: "conflict", cause: "source-changed" });
+    expect(write).not.toHaveBeenCalled();
+    expect(fs.readdirSync(f.root).some((name) => name.includes(".bak-layout-conflict-"))).toBe(false);
+    expect(fs.existsSync(path.join(f.root, "studio-workflow", "manifest.json"))).toBe(true);
+    expect(fs.existsSync(path.join(f.root, "store", "studio-workflow", "manifest.json"))).toBe(true);
+  });
+
+  // Known residual: an external writer (another process) that moves the layout during publication
+  // can still strand the commit-ready journal; fixing that needs journal recovery to accept a
+  // rename, which is outside this package's allowed file and stays a separate task.
+  it.fails("leaves the project recoverable when an external writer moves the layout after commit-ready", async () => {
+    const f = fixture("flat"); const a = await f.read();
+    let migrated = false; const rename = fs.renameSync.bind(fs);
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      rename(from, to);
+      if (!migrated && String(to).endsWith(".studio-workflow-save-journal.json")) {
+        const phase = JSON.parse(fs.readFileSync(String(to), "utf8")).phase;
+        if (phase === "commit-ready") { migrated = true; migrateIntoStore(f.root); }
+      }
+    });
+    const receipt = await f.service.save(f.request(a, "commit-ready-migration"), f.owner);
+    expect(receipt.status).toBe("not-published");
+    await expect(f.read()).resolves.toBeTruthy();
   });
 });

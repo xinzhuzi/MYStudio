@@ -15,7 +15,7 @@ const EXPECTED: Record<StudioWorkflowSaveCause, { message: string; retry: "safe"
     message: "项目当前被锁，保存不能继续；请先记下要保留的内容，再重启应用（重启会丢编辑）。",
     retry: "none",
   },
-  "session-changed": { message: "窗口已切换或重新装载，请重新打开项目后继续。", retry: "none" },
+  "session-changed": { message: "窗口已切换或重新装载；这些编辑尚未落盘，重启或重新打开项目会丢失它们，请先记下要保留的内容。", retry: "none" },
   "not-published": { message: "本次保存被拒或没写成，盘面未改动。", retry: "safe" },
 };
 

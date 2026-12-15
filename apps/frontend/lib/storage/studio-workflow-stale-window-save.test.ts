@@ -184,6 +184,8 @@ function fixture(options: { legacyBridge?: boolean } = {}) {
       isHydrated: () => true,
       onReadSource: (next) => { source = next; },
       getReadOwnership: () => ({ memory: source, read: source }),
+      adoptRecoveredWindowRead: () => undefined,
+      requestResave: () => undefined,
     });
     return { storage, source: () => source };
   };
@@ -375,7 +377,7 @@ describe("ordinary window save source generation admission", { timeout: 15_000 }
     expect.soft(staleMutations, "Conflict must precede every shard, manifest, backup, trash and README mutation").toEqual([]);
   }, 30_000);
 
-  it("reports the receipt cause as user-facing text through the real save bridge, without retry", async () => {
+  it("reports the receipt cause as user-facing text through the real save bridge, with an explicit confirmation", async () => {
     const f = fixture();
     const a = f.adapter(); const b = f.adapter();
     const aG0 = await a.storage.getItem(STORE); const bG0 = await b.storage.getItem(STORE);
@@ -384,5 +386,7 @@ describe("ordinary window save source generation admission", { timeout: 15_000 }
     const failure = getPersistenceFailures().find((item) => item.key === `write:_p/${PID}/studio-workflow/manifest`);
     expect(failure?.message).toBe("盘上这个项目的工作流文件被别处改过。");
     expect(failure?.retry).toBeUndefined();
+    expect(failure?.confirmRetry).toBeTypeOf("function");
+    expect(failure?.confirmMessage).toBe("盘上有别的改动，继续会把盘上这一份覆盖掉。");
   }, 30_000);
 });

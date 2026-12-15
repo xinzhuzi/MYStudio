@@ -43,6 +43,7 @@ vi.mock("@/lib/storage/project-storage", async (importOriginal) => {
 });
 import { useStudioStore } from "./studio-store";
 import { STUDIO_WORKFLOW_PERSIST_VERSION } from "./studio-store-persistence";
+import { readStudioWorkflowWindowFromMain } from "@/lib/storage/studio-workflow-window-bridge";
 import { __resetModuleStorageWriteLockForTests } from "@/lib/storage/storage-project-sharded";
 import { mergeStudioWorkflowShards, parseStudioWorkflowShardManifest, planStudioWorkflowShards, STUDIO_WORKFLOW_SHARD_DIR } from "@/lib/storage/studio-workflow-shards";
 
@@ -127,6 +128,60 @@ afterEach(async () => {
 afterAll(() => { useStudioStore.persist.setOptions(original); });
 
 describe("actual Studio main window packet installation", () => {
+  it("installs a recovered read on both sources and resaves through the real window chain", async () => {
+    const windowSave = vi.fn(async (request: { projectId: string; readId: string; requestId: string; value: string }) => ({
+      projectId: request.projectId, readId: request.readId, requestId: request.requestId, status: "published",
+      cause: null, fingerprint: "a".repeat(64), reason: null, durable: false as const }));
+    io.main.mockImplementation(async (request) => ({ ...response(request), sourceToken: "retry-token" }));
+    vi.stubGlobal("window", { fileStorage: {
+      readStudioWorkflowWindow: io.main, saveStudioWorkflowWindow: windowSave, queryStudioWorkflowWindowSave: windowSave,
+    } });
+    await hydrate();
+    const before = io.options?.getReadOwnership?.();
+    const fresh = await readStudioWorkflowWindowFromMain("proj-a");
+    expect(fresh).toBeTruthy();
+    io.options!.adoptRecoveredWindowRead!(fresh!);
+    const adopted = io.options?.getReadOwnership?.();
+    expect(adopted?.memory).toBe(adopted?.read);
+    expect(adopted?.memory).not.toBe(before?.memory);
+    expect(adopted?.memory?.windowRead).toBe(fresh);
+    const writesBefore = io.write.mock.calls.length;
+    useStudioStore.setState({ sourceBible: "edited in memory before retry" });
+    await settle();
+    io.options!.requestResave!();
+    await settle();
+    // Both saves took the window capability chain, not the generic shard writer.
+    expect(windowSave).toHaveBeenCalled();
+    expect(io.write.mock.calls.length).toBe(writesBefore);
+    const last = windowSave.mock.calls.at(-1)![0] as { value: string };
+    expect(JSON.parse(last.value).state.sourceBible).toBe("edited in memory before retry");
+  });
+
+  it("clears the chapter-switch loading flag when a retry adoption invalidates the in-flight switch", async () => {
+    const windowSave = vi.fn(async (request: { projectId: string; readId: string; requestId: string }) => ({
+      projectId: request.projectId, readId: request.readId, requestId: request.requestId, status: "published",
+      cause: null, fingerprint: "a".repeat(64), reason: null, durable: false as const }));
+    await hydrate();
+    const delayed = delayedChapter("chapter-002");
+    const slow = useStudioStore.getState().switchChapter("chapter-002"); pending.push(slow);
+    await delayed.started;
+    expect(useStudioStore.getState().chapterSwitchLoading).toBe(true);
+    io.main.mockImplementation(async (request) => ({ ...response(request), sourceToken: "retry-token" }));
+    vi.stubGlobal("window", { fileStorage: {
+      readStudioWorkflowWindow: io.main, saveStudioWorkflowWindow: windowSave, queryStudioWorkflowWindowSave: windowSave,
+    } });
+    const fresh = await readStudioWorkflowWindowFromMain("proj-a");
+    expect(fresh?.activeChapterId).toBe("chapter-001");
+    io.options!.adoptRecoveredWindowRead!(fresh!);
+    // 换来源让那次切章作废:它自己的收尾必须清掉装载中标志,否则章选择器与生成入口一直禁用。
+    delayed.release(); await slow;
+    expect(useStudioStore.getState().chapterSwitchLoading).toBe(false);
+    expect(useStudioStore.getState().activeChapterId).toBe("chapter-001");
+    const ownership = io.options?.getReadOwnership?.();
+    expect(ownership?.memory).toBe(ownership?.read);
+    expect(ownership?.memory?.windowRead).toBe(fresh);
+  });
+
   it("hydrates canonical body from the same packet and skips independent reconcile", async () => {
     await hydrate();
     expect.soft(useStudioStore.getState().novelChapters[0]?.sourceText).toBe("same packet canonical body");

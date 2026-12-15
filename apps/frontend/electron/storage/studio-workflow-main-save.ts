@@ -121,6 +121,11 @@ function sameImage(left: Capture, right: Capture): boolean {
   return sameBytes(left, right);
 }
 
+/** 当前盘面布局签名;探不出来回 null(调用方按"没证明布局动了"处理)。 */
+function currentLayoutSignature(root: string): string | null {
+  try { return captureStudioWorkflowReadLayout(root).signature; } catch { return null; }
+}
+
 /** 同一份内容(逐片字节与身份全同),布局签名不计。改名迁移后用它证明"盘面没变/已发布"。 */
 function sameContentImage(left: Capture, right: Capture): boolean {
   return contentKey(left) === contentKey(right) && left.response.kind === right.response.kind && sameBytes(left, right);
@@ -131,12 +136,11 @@ function layoutOnlyChange(baseline: Capture, observed: Capture): boolean {
   return sameContentImage(baseline, observed) && observed.layout.signature !== baseline.layout.signature;
 }
 
-/** C 采纳判据(design §4.2):只认应用自己的"平铺 → store/"改名迁移,绝不把保存搬回旧布局。 */
+/** C 采纳判据(design §4.2):只采纳把保存落到 canonical `store/studio-workflow` 的布局变化;反向搬家不采纳。 */
 function adoptableLayoutMigration(baseline: Capture, observed: Capture): boolean {
   if (!layoutOnlyChange(baseline, observed) || !baseline.snapshot || !observed.snapshot) return false;
   const root = baseline.project.root;
-  return baseline.snapshot.shardDirectory === path.join(root, "studio-workflow") &&
-    observed.snapshot.shardDirectory === path.join(root, "store", "studio-workflow");
+  return observed.snapshot.shardDirectory === path.join(root, "store", "studio-workflow");
 }
 
 /**
@@ -267,22 +271,27 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
       source.baseline = null;
       source.catalog = null;
       if (submission.predecessor) submission.predecessor.image = null;
-      return result(submission, "conflict", "The captured predecessor did not publish; a fresh read is required", "predecessor-not-published");
+      // 前一笔失败时盘面停在哪一副像,前一笔的回执知道;带上它的指纹,重试才判得出「盘面自失败后有没有再动」。
+      return result(submission, "conflict", "The captured predecessor did not publish; a fresh read is required", "predecessor-not-published",
+        submission.predecessor?.receipt.fingerprint ?? null);
     }
     // 协作步骤会 await；这里落成非空常量，闭包里不再依赖收窄。
     const admittedBaseline: Capture = candidate;
     try {
       assertOwner(source.owner);
-      return await context.gate.withProject(source.request.projectId, async (_project) => {
+      return await context.gate.withProject(source.request.projectId, async () => {
         assertOwner(source.owner);
         await coop.boundary();
         // 项目根/身份、内容、注册次序都交给下面的采样与判据一起判,避免两处口径分叉。
         let drift: Receipt["cause"] = null;
         let driftReason = "Captured workflow source changed; a fresh read is required";
+        // 采样成功时盘面指纹;失败回执带上它,渲染侧重试据此判断盘面自失败后有没有再动。
+        let driftFingerprint: string | null = null;
         let currentImage: Capture = admittedBaseline;
         if (drift === null) {
           try {
             const observed = await capture(source, coop);
+            driftFingerprint = observed.response.fingerprint;
             if (!sameImage(currentImage, observed)) {
               if (layoutOnlyChange(currentImage, observed)) {
                 // 只采纳一次"平铺 → store/"改名迁移;生成保存是章级一次性凭证,不采纳;反向搬家也不采纳。
@@ -298,15 +307,19 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
             }
           } catch (error) {
             // The sample itself failed: never guess a layout-only migration, but keep the
-            // original error text for receipts and evidence.
-            drift = "source-changed";
+            // original error text for receipts and evidence. If the layout did move, say so
+            // instead of blaming an external rewrite.
+            const moved = currentLayoutSignature(currentImage.project.root);
+            drift = moved !== null && moved !== currentImage.layout.signature ? "layout-migrated" : "source-changed";
             driftReason = `${driftReason}; capture failed: ${String(error)}`;
           }
         }
         await coop.boundary();
         if (drift !== null) {
           source.closed = true;
-          return result(submission, "conflict", driftReason, drift);
+          // 指纹只在盘面仍是我们自己的像时交出(改名迁移:内容逐片同一);source-changed 的盘面是别人的,
+          // 交出它会顺着链接力保存免确认覆盖外来内容——那一路恒要显式确认。
+          return result(submission, "conflict", driftReason, drift, drift === "layout-migrated" ? driftFingerprint : null);
         }
         // 采纳改名迁移时上面会把基线换成 observed；后续协作步骤还要 await，落成非空常量再往下用。
         const image: Capture = currentImage;
@@ -337,12 +350,15 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
                 try { assertGenerationCatalogCurrent(source.catalog!); }
                 catch (catalogError) { source.closed = true; return result(submission, "conflict", String(catalogError), "generation-changed"); }
               }
-              return result(submission, "not-published", String(error), "not-published");
+              // 已证明盘面未写成:盘面此刻就是 observed,指纹随回执交出,重试据此免确认重存。
+              return result(submission, "not-published", String(error), "not-published", observed.response.fingerprint);
             }
           } catch (comparisonError) {
             // A failed comparison cannot establish either registered image.
             error = new Error(`${String(error)}; post-image comparison: ${String(comparisonError)}`);
           }
+          // 布局签名变了只证明目录被搬过,证明不了盘面是哪一副像(外部写入、部分发布都可能);
+          // 无法证明已发布或未发布时仍按 unknown-image 锁项目(design §3 274–276、§4.2)。
           source.closed = true;
           context.gate.block(source.request.projectId, "Unknown workflow publication image");
           return result(submission, "unknown", String(error), "unknown-image");
