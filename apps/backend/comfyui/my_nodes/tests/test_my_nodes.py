@@ -76,6 +76,7 @@ def test_registry_exposes_first_batch_nodes():
         "MySheetPromptHub",  # 1113 设定卡提示词枢纽:单点固化+背景类型/格式单源旋钮→14 出分发
         "MyDirectorConsole",  # 1113 导演台(阶段1 壳:四 loader 口+timeline_data 单通道)
         "MyDaoyanPass1", "MyDaoyanPass2", "MyDaoyanPass3",  # 1114 阶段3.5 导演台三采单镜调试薄壳
+        "MyH3MultisegPromptMark", "MyH3MultisegPromptRebuild",  # 1215 分段线图内扩写:标签行↔整镜原文/重建稿
         # 09-14 manying→my 改名前的旧键别名(存量工作流加载兼容)
         "ManyingPrompt", "ManyingReference", "ManyingGenerated", "ManyingShot",
         "ManyingCloudImage", "ManyingStage"}

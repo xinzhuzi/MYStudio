@@ -138,9 +138,12 @@ def test_stage2_wiring_slot1():
     assert src_of(3041, 0) == (3021, 0), "调度器必须吃 σshift 后模型(1110 σ接线定谳)"
     assert src_of(3044, 0) == (3021, 0)
     assert src_of(3042, 0) == (3044, 0) and src_of(3042, 1) == (3031, 0)
-    # 3031 条件:clip/vae/audio_vae 复用 21/7/13;prompt←3030(独立原语,复核定谳⑤)
+    # 3031 条件:clip/vae/audio_vae 复用 21/7/13;prompt 1215 起经图内扩写段的选择器 6105
+    # (6105.on_false=3030 原文/on_true=6104 重建稿;设计指定接线)
     assert src_of(3031, 0) == (21, 0) and src_of(3031, 1) == (7, 0) and src_of(3031, 2) == (13, 0)
-    assert src_of(3031, 3) == (3030, 0)
+    assert src_of(3031, 3) == (6105, 0)
+    assert src_of(6105, 1) == (3030, 0), "[6105].on_false=3030 原提示词"
+    assert src_of(6105, 2) == (6104, 0), "[6105].on_true=6104 重建稿"
     # 二采解码:3043→{3051,3052}→3053→3071;VAE 复用
     assert src_of(3051, 0) == (3043, 0) and src_of(3052, 0) == (3043, 0)
     assert src_of(3051, 1) == (7, 0) and src_of(3052, 1) == (13, 0)
@@ -232,9 +235,9 @@ def test_groups_five_bands():
     两两不交、罩全(MarkdownNote 豁免)、尺寸非正=退化红线。"""
     d, nodes, _ = _load()
     gs = d["groups"]
-    assert len(gs) == 8, "八组横排(1115 六组 + 1118 修脸组两只:四采修脸组/终档组)"
+    assert len(gs) == 9, "九组横排(1115 六组 + 1118 修脸组两只 + 1215 图内扩写段一只)"
     titles = "".join(g["title"] for g in gs)
-    for kw in ("加载模型", "一采分段", "一采直出", "二采精修", "三采超分", "四采修脸组", "终档组"):
+    for kw in ("加载模型", "一采分段", "一采直出", "二采精修", "三采超分", "四采修脸组", "终档组", "提示词扩写"):
         assert kw in titles, f"五组标题缺: {kw}"
     for g in gs:
         x, y, w, h = g["bounding"]
@@ -264,14 +267,20 @@ def test_groups_five_bands():
 
 
 def test_no_negative_no_leftward():
-    """结构判据:零负区(pos≥80)+ 恒向右(target.x > origin.x)。"""
+    """结构判据:零负区(pos≥80)+ 恒向右(target.x > origin.x)。
+    1215 例外:图内扩写段的选择器 6105 落在主链路右侧,按设计回接 100/3031,
+    产生恰好两条左向线(6105→100、6105→3031);其余连线仍恒向右。"""
     d, nodes, _ = _load()
     for nid, n in nodes.items():
         assert n["pos"][0] >= 80 and n["pos"][1] >= 80, f"[{nid}] 负区 pos={n['pos']}"
+    allowed = {(6105, 100), (6105, 3031)}
+    leftward = set()
     for l in d["links"]:
         sx = nodes[l[1]]["pos"][0]
         tx = nodes[l[3]]["pos"][0]
-        assert tx > sx, f"link {l[0]} 左向线 [{l[1]}]→[{l[3]}]"
+        if tx <= sx:
+            leftward.add((l[1], l[3]))
+    assert leftward == allowed, f"左向线应恰为 {sorted(allowed)},实得 {sorted(leftward)}"
 
 
 def test_facerefine_group_inline_bypass():
@@ -332,7 +341,7 @@ def test_facerefine_dual_mode_1119():
     5109→5110(image←5021,control=fixed 禁 randomize)/ README 9999 刻碑
     (1122 回正:两件同吃三采底——multiseg 修脸入口=4002 与单镜同构,段B mode 4→0 随同批解旁路)。"""
     d, nodes, links = _load()
-    assert len(nodes) == 67, f"画布节点数=67(61+1119 双档 6),现 {len(nodes)}"
+    assert len(nodes) == 78, f"画布节点数=78(67+1215 图内扩写段 11),现 {len(nodes)}"
     assert nodes[5111]["type"] == "PrimitiveBoolean" and nodes[5111]["widgets_values"] == [False], \
         "[5111] 高清子开关出厂必须 False(远景=默认修脸档)"
 

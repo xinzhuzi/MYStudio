@@ -608,9 +608,9 @@ describe("Windows Pika ref2va 主力线通道(1101)", () => {
 // ── multiseg 适配(PRD 10-27 §14.1;my-h3-multiseg needs-adaptation→ready)──────────────────────
 
 describe("h3-multiseg-template.api.json 契约(PRD §14.1.2;1123 起唯一真源=multiseg_inline_facerefine_build_1118.py 烙入制,1027 preset 已废)", () => {
-  it("API 节点数=67(1123 D1=A′:61+一采正典臂 1041-1046;remux 5030/5031 已剔;PRD 写 69 为笔误,以 63-2+6=67 为准)", () => {
-    expect(Object.keys(multisegApi)).toHaveLength(67);
-    expect(Object.keys(multisegApi).map(Number).sort((a, b) => a - b)).toEqual([2, 4, 6, 7, 9, 13, 21, 25, 34, 36, 41, 100, 101, 102, 103, 800, 1021, 1033, 1041, 1042, 1043, 1044, 1045, 1046, 1065, 1066, 3001, 3002, 3003, 3011, 3021, 3022, 3030, 3031, 3040, 3041, 3042, 3043, 3044, 3051, 3052, 3053, 4001, 4002, 4100, 5002, 5006, 5011, 5012, 5013, 5014, 5015, 5016, 5017, 5018, 5019, 5020, 5021, 5022, 5023, 5024, 5025, 5100, 5109, 5110, 5111, 5113]);
+  it("API 节点数=76(1123 D1=A′ 67 + 1215 图内扩写段 9:6100-6106/6108/6110,预览 6107 与说明 6109 不进 API 面)", () => {
+    expect(Object.keys(multisegApi)).toHaveLength(76);
+    expect(Object.keys(multisegApi).map(Number).sort((a, b) => a - b)).toEqual([2, 4, 6, 7, 9, 13, 21, 25, 34, 36, 41, 100, 101, 102, 103, 800, 1021, 1033, 1041, 1042, 1043, 1044, 1045, 1046, 1065, 1066, 3001, 3002, 3003, 3011, 3021, 3022, 3030, 3031, 3040, 3041, 3042, 3043, 3044, 3051, 3052, 3053, 4001, 4002, 4100, 5002, 5006, 5011, 5012, 5013, 5014, 5015, 5016, 5017, 5018, 5019, 5020, 5021, 5022, 5023, 5024, 5025, 5100, 5109, 5110, 5111, 5113, 6100, 6101, 6102, 6103, 6104, 6105, 6106, 6108, 6110]);
     expect("5030" in multisegApi).toBe(false);
     expect("5031" in multisegApi).toBe(false); // 1123 #8:4002 已改吃 3053,remux 对纯孤立→生成器剔除
   });
@@ -680,7 +680,8 @@ describe("h3-multiseg-template.api.json 契约(PRD §14.1.2;1123 起唯一真源
 
   it("锚断言全中(§14.1.2 ②:与 1025 multiseg 实弹手写 API 图逐键同形)", () => {
     expect(multisegApi["100"].class_type).toBe("H3Parameter");
-    expect(multisegApi["100"].inputs.long_prompt).toEqual(expect.any(String));
+    // 1215:100.long_prompt 在模板里经图内扩写段(6105)选择器接入;App 组装时摘段并恢复直填
+    expect(multisegApi["100"].inputs.long_prompt).toEqual(["6105", 0]);
     expect(multisegApi["100"].inputs.width).toBe(960);
     expect(multisegApi["100"].inputs.height).toBe(544);
     expect(multisegApi["100"].inputs.clip_tag).toBe("段1");
@@ -728,10 +729,11 @@ describe("h3-multiseg-template.api.json 契约(PRD §14.1.2;1123 起唯一真源
     };
     const uiEdges = new Set(links.map((link) => `${link[1]}>${link[3]}>${byId(link[3]).inputs?.[link[4]]?.name}`));
 
-    // 规模:不再是 14 节点的一采时代小图。节点集合 = API 模板节点 + 画布件自有的三件
-    // (两处中间档存盘 #3071/#4003 与说明卡 #9999,App 发车不执行)
+    // 规模:不再是 14 节点的一采时代小图。节点集合 = API 模板节点 + 画布件自有的零件
+    // (两处中间档存盘 #3071/#4003、说明卡 #9999,1215 起再加图内扩写的画布专属
+    //  #6107 预览与 #6109 说明;App 发车不执行)
     expect(nodes.map((node) => node.id).sort((a, b) => a - b)).toEqual(
-      [...new Set([...Object.keys(multisegApi).map(Number), 3071, 4003, 9999])].sort((a, b) => a - b),
+      [...new Set([...Object.keys(multisegApi).map(Number), 3071, 4003, 6107, 6109, 9999])].sort((a, b) => a - b),
     );
     for (const [id, node] of Object.entries(multisegApi)) {
       expect(byId(Number(id))?.type, `界面图缺节点 #${id}`).toBe(node.class_type);

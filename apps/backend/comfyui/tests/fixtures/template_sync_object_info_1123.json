@@ -7589,5 +7589,129 @@
   ],
   "essentials_category": null,
   "has_intermediate_output": false
+ },
+ "MyH3MultisegPromptMark": {
+  "input": {
+   "required": {
+    "text": [
+     "STRING",
+     {
+      "multiline": true,
+      "default": ""
+     }
+    ]
+   }
+  },
+  "input_order": {
+   "required": [
+    "text"
+   ]
+  },
+  "is_input_list": false,
+  "output": [
+   "STRING",
+   "STRING",
+   "FLOAT",
+   "INT",
+   "STRING",
+   "INT",
+   "INT"
+  ],
+  "output_is_list": [
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false
+  ],
+  "output_name": [
+   "raw_prompt",
+   "plan",
+   "total_seconds",
+   "total_frames",
+   "note",
+   "aspect_w",
+   "aspect_h"
+  ],
+  "name": "MyH3MultisegPromptMark",
+  "display_name": "漫影 分段扩写标记",
+  "description": "",
+  "python_module": "custom_nodes.my-nodes",
+  "category": "漫影",
+  "output_node": false,
+  "deprecated": false,
+  "experimental": false,
+  "dev_only": false,
+  "api_node": false,
+  "price_badge": null,
+  "search_aliases": [],
+  "essentials_category": null,
+  "has_intermediate_output": false
+ },
+ "MyH3MultisegPromptRebuild": {
+  "input": {
+   "required": {
+    "draft": [
+     "STRING",
+     {
+      "multiline": true,
+      "default": ""
+     }
+    ],
+    "plan": [
+     "STRING",
+     {
+      "multiline": true,
+      "default": ""
+     }
+    ],
+    "original": [
+     "STRING",
+     {
+      "multiline": true,
+      "default": ""
+     }
+    ]
+   }
+  },
+  "input_order": {
+   "required": [
+    "draft",
+    "plan",
+    "original"
+   ]
+  },
+  "is_input_list": false,
+  "output": [
+   "STRING",
+   "BOOLEAN",
+   "STRING"
+  ],
+  "output_is_list": [
+   false,
+   false,
+   false
+  ],
+  "output_name": [
+   "text",
+   "status",
+   "note"
+  ],
+  "name": "MyH3MultisegPromptRebuild",
+  "display_name": "漫影 分段扩写重建",
+  "description": "",
+  "python_module": "custom_nodes.my-nodes",
+  "category": "漫影",
+  "output_node": false,
+  "deprecated": false,
+  "experimental": false,
+  "dev_only": false,
+  "api_node": false,
+  "price_badge": null,
+  "search_aliases": [],
+  "essentials_category": null,
+  "has_intermediate_output": false
  }
 }

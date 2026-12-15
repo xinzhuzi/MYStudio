@@ -52,6 +52,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sancai_inline_facerefine_build_1118 as MB  # noqa: E402  母本单一真源(在途件,1118 同役族)
+import h3_pe_segment_build_multiseg as PE  # noqa: E402  1215 分段线图内扩写段:重放前先剥离(注入在 PE 生成器)
 
 CANVAS = REPO / "apps/backend/comfyui/workflows/2_视频/H3视频/1_漫影自研/一镜到底-分段.json"
 API = REPO / "apps/frontend/lib/comfyui/h3/templates/h3-multiseg-template.api.json"
@@ -598,6 +599,7 @@ def strip_canvas(S: dict) -> dict:
 
     own_ids 含 RETIRED(母本 V2.1/V2.2 砍除件)——multiseg 盘上天然无,误植重放即净;
     组标题含 1118 旧称(双档移植前)与 1122 改名前终档组旧全名过渡剥离(防双终档组)。"""
+    S = PE.strip_canvas_pe(S)  # 1215:先剥图内扩写段(否则本组重放会把连线号抬到它之上,幂等失稳)
     own_ids = set(OWN) | set(RETIRED)
     expect = {**OWN, **RETIRED}
     for n in list(S["nodes"]):
@@ -732,6 +734,7 @@ def fix_seed_control_layout(S: dict) -> dict:
 
 
 def build_api(A: dict) -> dict:
+    A = PE.strip_api_pe(A)  # 1215:先剥图内扩写段(注入在 PE 生成器)
     strip = {**{k: v for k, v in {**OWN, **RETIRED}.items()},
              5030: "GetVideoComponents", 5031: "CreateVideo",
              800: "CLIPVisionLoader", 4001: "ReCaVSRLoader", 4002: "ReCaVSRUpscale",
@@ -777,8 +780,9 @@ def write_json(path: Path, data: dict) -> None:
 
 
 def check() -> int:
-    S = json.loads(CANVAS.read_text(encoding="utf-8"))
-    A = json.loads(API.read_text(encoding="utf-8"))
+    # 1215:check 以「剥掉图内扩写段后的基座」对账(扩写在 PE 生成器里重放)
+    S = PE.strip_canvas_pe(json.loads(CANVAS.read_text(encoding="utf-8")))
+    A = PE.strip_api_pe(json.loads(API.read_text(encoding="utf-8")))
     fails: list[str] = []
 
     def ok(cond, msg):

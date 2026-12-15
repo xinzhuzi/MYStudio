@@ -59,6 +59,8 @@ from .nodes.my_qi21_fast_encode import MyQi21FastEncode
 from .nodes.my_qi21_latent_upscale import MyQi21LatentUpscale
 from .nodes.my_qi21_color_anchor import MyQi21ColorAnchor
 from .nodes.my_director_console import MyDirectorConsole  # 1113 导演台真复刻阶段1(11-13-director-console-remake)
+from .nodes.my_h3_multiseg_prompt_mark import MyH3MultisegPromptMark  # 1215 分段线图内扩写:标签行→整镜原文+分段计划
+from .nodes.my_h3_multiseg_prompt_rebuild import MyH3MultisegPromptRebuild  # 1215 分段线图内扩写:扩写稿切回标签行(失败回退)
 from .nodes.director_pass_nodes import (MyDaoyanPass1, MyDaoyanPass2,
                                         MyDaoyanPass3)  # 1114 阶段3.5 三采调试薄壳(单源=director_executor 模块函数)
 from . import cloud_takeover
@@ -192,6 +194,8 @@ NODE_CLASS_MAPPINGS = {
     "MyCharsheetLabels": MyCharsheetLabels,
     "MyImageSave": MyImageSave,  # 1001 TE-MAN B7①:存图可追溯(核心存图子类+底部 prompt 面板,ui.myPrompt 回传)
     "MyDirectorConsole": MyDirectorConsole,  # 1113 导演台(阶段1 壳:四 loader 口+timeline_data 单通道+空转占位帧)
+    "MyH3MultisegPromptMark": MyH3MultisegPromptMark,  # 1215 分段线图内扩写:标签行→扩写器整镜原文+分段计划
+    "MyH3MultisegPromptRebuild": MyH3MultisegPromptRebuild,  # 1215 分段线图内扩写:扩写稿切回各段并重拼标签行
     "MyDaoyanPass1": MyDaoyanPass1,  # 1114 阶段3.5 导演台·一采单镜调试壳(单源 pass1)
     "MyDaoyanPass2": MyDaoyanPass2,  # 1114 阶段3.5 导演台·二采单镜调试壳(单源 pass2;不接 av_latent=确定性重采样)
     "MyDaoyanPass3": MyDaoyanPass3,  # 1114 阶段3.5 导演台·三采单镜调试壳(单源 pass3;p2_video 画布直喂)
@@ -254,6 +258,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "MyCharsheetLabels": "漫影 设定表标注",
     "MyImageSave": "漫影 存图(可追溯)",
     "MyDirectorConsole": "导演台",
+    "MyH3MultisegPromptMark": "漫影 分段扩写标记",  # 1215 分段线图内扩写
+    "MyH3MultisegPromptRebuild": "漫影 分段扩写重建",  # 1215 分段线图内扩写
     "MyDaoyanPass1": "导演台·一采单镜",
     "MyDaoyanPass2": "导演台·二采单镜",
     "MyDaoyanPass3": "导演台·三采单镜",

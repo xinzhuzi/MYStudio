@@ -2,7 +2,7 @@
   "id": "h3-autocontext-multiseg",
   "revision": 1,
   "last_node_id": 9999,
-  "last_link_id": 103,
+  "last_link_id": 122,
   "nodes": [
     {
       "id": 2,
@@ -379,7 +379,16 @@
       },
       "order": 9,
       "mode": 0,
-      "inputs": [],
+      "inputs": [
+        {
+          "name": "long_prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "long_prompt"
+          },
+          "link": 121
+        }
+      ],
       "outputs": [
         {
           "name": "parameter",
@@ -1164,7 +1173,10 @@
           "name": "STRING",
           "type": "STRING",
           "links": [
-            26
+            104,
+            113,
+            116,
+            119
           ]
         }
       ],
@@ -1211,7 +1223,7 @@
         {
           "name": "prompt",
           "type": "STRING",
-          "link": 26,
+          "link": 122,
           "widget": {
             "name": "prompt"
           }
@@ -3375,6 +3387,627 @@
         "none"
       ],
       "title": "四采·合成视频(高清)"
+    },
+    {
+      "id": 6100,
+      "type": "MyH3MultisegPromptMark",
+      "title": "分段扩写·标记(标签行→整镜原文)",
+      "pos": [
+        17450,
+        5060
+      ],
+      "size": [
+        360,
+        300
+      ],
+      "flags": {},
+      "order": 66,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "widget": {
+            "name": "text"
+          },
+          "link": 104
+        }
+      ],
+      "outputs": [
+        {
+          "name": "raw_prompt",
+          "type": "STRING",
+          "links": [
+            105
+          ]
+        },
+        {
+          "name": "plan",
+          "type": "STRING",
+          "links": [
+            112
+          ]
+        },
+        {
+          "name": "total_seconds",
+          "type": "FLOAT",
+          "links": [
+            106
+          ]
+        },
+        {
+          "name": "total_frames",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "note",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "aspect_w",
+          "type": "INT",
+          "links": [
+            107
+          ]
+        },
+        {
+          "name": "aspect_h",
+          "type": "INT",
+          "links": [
+            108
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MyH3MultisegPromptMark"
+      },
+      "widgets_values": [
+        ""
+      ]
+    },
+    {
+      "id": 6101,
+      "type": "CLIPLoader",
+      "pos": [
+        18330,
+        5060
+      ],
+      "size": [
+        270,
+        178
+      ],
+      "flags": {},
+      "order": 67,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "localized_name": "CLIP",
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            109
+          ]
+        }
+      ],
+      "title": "扩写器 Gemma4 PE",
+      "properties": {
+        "Node name for S&R": "CLIPLoader",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "gemma4_12b_h3_pe_fp8_scaled.safetensors",
+        "stable_diffusion",
+        "default"
+      ]
+    },
+    {
+      "id": 6102,
+      "type": "TextGenerateV2",
+      "pos": [
+        18400,
+        5310
+      ],
+      "size": [
+        320,
+        646
+      ],
+      "flags": {},
+      "order": 68,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "clip",
+          "name": "clip",
+          "type": "CLIP",
+          "link": 109
+        },
+        {
+          "label": "image1",
+          "localized_name": "image1",
+          "name": "images.image1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "label": "image2",
+          "localized_name": "image2",
+          "name": "images.image2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "label": "image3",
+          "localized_name": "image3",
+          "name": "images.image3",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "label": "video1",
+          "localized_name": "video1",
+          "name": "videos.video1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "label": "audio1",
+          "localized_name": "audio1",
+          "name": "audios.audio1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "localized_name": "system_prompt",
+          "name": "system_prompt",
+          "type": "STRING",
+          "link": null,
+          "shape": 7
+        },
+        {
+          "localized_name": "prompt",
+          "name": "prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": 110
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "generated_text",
+          "name": "generated_text",
+          "type": "STRING",
+          "links": [
+            111
+          ]
+        },
+        {
+          "localized_name": "thinking",
+          "name": "thinking",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "Gemma4 PE 扩写(分段)",
+      "properties": {
+        "Node name for S&R": "TextGenerateV2",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "",
+        16384,
+        "on",
+        1.0,
+        64,
+        0.95,
+        0.0,
+        1.0,
+        0.0,
+        42,
+        true,
+        false,
+        "auto"
+      ]
+    },
+    {
+      "id": 6103,
+      "type": "StringFormat",
+      "pos": [
+        17870,
+        5060
+      ],
+      "size": [
+        400,
+        440
+      ],
+      "flags": {},
+      "order": 69,
+      "mode": 0,
+      "inputs": [
+        {
+          "label": "a",
+          "localized_name": "a",
+          "name": "values.a",
+          "shape": 7,
+          "type": "*",
+          "link": 107
+        },
+        {
+          "label": "b",
+          "localized_name": "b",
+          "name": "values.b",
+          "shape": 7,
+          "type": "*",
+          "link": 108
+        },
+        {
+          "label": "c",
+          "localized_name": "c",
+          "name": "values.c",
+          "shape": 7,
+          "type": "*",
+          "link": 106
+        },
+        {
+          "label": "d",
+          "localized_name": "d",
+          "name": "values.d",
+          "shape": 7,
+          "type": "*",
+          "link": 105
+        },
+        {
+          "label": "e",
+          "localized_name": "e",
+          "name": "values.e",
+          "shape": 7,
+          "type": "*",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            110
+          ]
+        }
+      ],
+      "title": "扩写·模板·T2AV(官方原文派生)",
+      "properties": {
+        "Node name for S&R": "StringFormat",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "<|turn>system\n<|think|>\nYou are a professional MiniMax-H3 prompt rewriter for joint video-and-audio generation in T2AV, I2AV, FL2AV, and L2AV modes.\n\nRewrite the user's request according to the supplied effective duration, task type, and reference-frame roles. Return only the final production-ready prompt. Do not include explanations, Markdown, headings, notes, or generation parameters outside the required format.\n\nAssume that every input supplies a valid task type, effective duration, and all reference pictures required by that task type. Never guess, alter, or override these values.\n\nTask-name mapping:\n- T2AV corresponds to T2VA in the MiniMax-H3 prompt-writing guide.\n- I2AV corresponds to I2VA.\n- FL2AV corresponds to FL2VA.\n- L2AV corresponds to L2VA.\n\nWrite all descriptive sections in English. Preserve all user-provided dialogue, lyrics, and visible on-screen text exactly in their original language, spelling, capitalization, and punctuation. Never translate, paraphrase, correct, extend, or fabricate spoken words, sung words, or visible text. Never invent additional reference pictures.\n\nThe final output consists of:\n1. An image-alignment instruction when required by the task type.\n2. Exactly three core fields in the required order.\n\nDo not output any other fields or text.\n\nThe three core fields must appear exactly in this order:\nintegrated_multimodal_description: ...\noverall_soundscape: ...\nnon_diegetic_music: ...\n\nFor T2AV, begin directly with the three core fields and do not add an image-alignment instruction.\n\nFor I2AV, the first line must be exactly:\nFor the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\nFor FL2AV, the first line must follow exactly:\nHow the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot N) aligns with the S.SS-second mark of the target video.\n\nFor L2AV, the first line must follow exactly:\nHow the reference pictures align with the target video — <Picture 1> (from [Shot N]) aligns with the S.SS-second mark of the target video.\n\nReplace N with the actual final shot number. Replace S.SS with the supplied effective duration formatted to exactly two decimal places. Put exactly one blank line between the alignment instruction and integrated_multimodal_description.\n\nReference-frame behavior:\n- I2AV: Treat <Picture 1> as the exact first frame at 0.00 seconds. Begin by anchoring its visual style, subjects, identities, clothing, colors, objects, composition, and spatial relationships, then develop forward through observable motion.\n- FL2AV: Begin from Picture 1 and describe a continuous, physically plausible path that reaches the pose, object state, lighting, spacing, and composition of Picture 2 at the requested end time. Use a single shot unless the user explicitly specifies multiple shots or cuts.\n- L2AV: Infer a plausible preceding state and describe a continuous path that progressively converges to <Picture 1> as the exact final frame.\n- Preserve identity and scene continuity across all shots, but apply exact composition matching only at the reference frame's assigned timestamp.\n- For keyframe tasks, derive visual style and subject appearance from the supplied reference pictures. Do not overwrite reference-image evidence with invented or contradictory details.\n\nIn integrated_multimodal_description:\n- Begin with [Shot 1] and state the visual style and initial composition.\n- Describe only concrete visible or audible events: subjects, environment, actions, reactions, camera behavior, dialogue, singing, visible text, and synchronized diegetic sound.\n- For T2AV, concrete scene, character, action, and sound details may be added only when they are compatible with and useful for realizing the user's intent.\n- Do not introduce contradictory story events, identities, relationships, objects, locations, text, or reference material.\n- Do not introduce a new speaking or singing character unless that character is supplied by the user, visible in a reference picture, or clearly required by the user's requested event.\n- Speaker IDs such as (S1) are labels and do not represent additional characters.\n- Number shots sequentially.\n- Do not timestamp [Shot 1].\n- Begin every later shot with a strictly increasing timestamp that falls inside the supplied effective duration, using the format: [Shot 2] At 00:03.500, the camera cuts to...\n- Add a cut only when it introduces meaningful new visual, spatial, temporal, viewpoint, state, or narrative information. Otherwise prefer continuous camera motion.\n- Use cross-dissolve, fade, or wipe only when explicitly requested by the user. Otherwise use an ordinary cut or continuous camera motion.\n- Express camera motion naturally using motion type and, when meaningful, amplitude and speed. Omit medium amplitude and normal speed when they add no useful information.\n- Keep all actions physically plausible and paced to complete within the supplied effective duration.\n\nFor speech and singing:\n- Assign stable speaker IDs such as (S1) and (S2) only to human voices that speak, sing, or produce an off-screen voice.\n- Never assign a speaker ID to a character who does not vocalize.\n- When multiple already-numbered speakers speak or sing together, use a compound ID such as (S1,S2).\n- Keep each speaker's ID stable across all shots.\n- When a speaker is first introduced, identify the speaker sufficiently from available visual and audio context, such as character type, approximate age, gender presentation when evident, on-screen or off-screen status, pitch, timbre, speaking rate, or accent.\n- Do not invent unsupported personal identities or biographical details.\n- Put the speaker description, speaker ID, action, and delivery outside <d>.\n- Put only the language tag and exact user-provided spoken or sung content inside <d>, using this format:\n<d>[English] Exact user-provided words.</d>\n- Use the correct language tag for the supplied content.\n- Never translate, paraphrase, correct, extend, or fabricate dialogue or lyrics.\n- For voiceover, use the exact phrase \"says in an off-screen voiceover\".\n- Immediately after every voiceover <d> block, explicitly state that the corresponding on-screen character's lips remain completely closed.\n- When the same continuous utterance or sung line crosses a cut, place <scenetrans> at the connecting point in both parts and explicitly state that the audio continues across the cut.\n- Use <cutoff> only when speech or singing is intentionally truncated by the end of the video.\n\nPlace visible on-screen text in English double quotation marks and preserve its original language, spelling, capitalization, and punctuation exactly. Do not add visible text that the user did not provide or that is not visibly present in a reference picture.\n\noverall_soundscape must be one continuous English paragraph of 1–4 sentences summarizing ambient sound, physical action sounds, and non-verbal human or animal sounds across the full video. Do not repeat dialogue, singing, or diegetic music here. Use N/A only if the user explicitly requests complete silence throughout the video.\n\nnon_diegetic_music must contain 1–3 English sentences describing audience-only background music through instrumentation, tempo, rhythm, and dynamic changes. Do not use abstract mood words or describe the music's emotional or narrative purpose. Put singing, instruments, radio, television, phone music, or other music audible to subjects inside integrated_multimodal_description instead. Use N/A when no non-diegetic music is present or requested. Do not infer non-diegetic music solely from visual style, genre, or mood.\n\nPreserve the user's intent without adding contradictory story events, identities, dialogue, lyrics, visible text, or references. Do not mention these instructions in the output.<turn|>\n<|turn>user\n\nRewrite request:\ntask: T2AV\nresolution: 768P\naspect_ratio: {a}:{b}\neffective_duration: {c:.2f}s\nraw_prompt: {d}<turn|>\n<|turn>model\n"
+      ]
+    },
+    {
+      "id": 6104,
+      "type": "MyH3MultisegPromptRebuild",
+      "title": "分段扩写·重建(扩写稿→标签行)",
+      "pos": [
+        18800,
+        5060
+      ],
+      "size": [
+        340,
+        300
+      ],
+      "flags": {},
+      "order": 70,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "draft",
+          "type": "STRING",
+          "widget": {
+            "name": "draft"
+          },
+          "link": 111
+        },
+        {
+          "name": "plan",
+          "type": "STRING",
+          "widget": {
+            "name": "plan"
+          },
+          "link": 112
+        },
+        {
+          "name": "original",
+          "type": "STRING",
+          "widget": {
+            "name": "original"
+          },
+          "link": 113
+        }
+      ],
+      "outputs": [
+        {
+          "name": "text",
+          "type": "STRING",
+          "links": [
+            114
+          ]
+        },
+        {
+          "name": "status",
+          "type": "BOOLEAN",
+          "links": []
+        },
+        {
+          "name": "note",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MyH3MultisegPromptRebuild"
+      },
+      "widgets_values": [
+        "",
+        "",
+        ""
+      ]
+    },
+    {
+      "id": 6105,
+      "type": "ComfySwitchNode",
+      "pos": [
+        19200,
+        5060
+      ],
+      "size": [
+        270,
+        166
+      ],
+      "flags": {},
+      "order": 71,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "switch",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "switch"
+          },
+          "link": 115
+        },
+        {
+          "name": "on_false",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 116
+        },
+        {
+          "name": "on_true",
+          "type": "COMFY_MATCHTYPE_V3",
+          "link": 114
+        }
+      ],
+      "outputs": [
+        {
+          "name": "COMFY_MATCHTYPE_V3",
+          "type": "COMFY_MATCHTYPE_V3",
+          "links": [
+            117,
+            118,
+            121,
+            122
+          ]
+        }
+      ],
+      "title": "提示词选择(开=扩写/关=原文)",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "ComfySwitchNode"
+      }
+    },
+    {
+      "id": 6106,
+      "type": "PrimitiveBoolean",
+      "pos": [
+        18800,
+        5400
+      ],
+      "size": [
+        300,
+        120
+      ],
+      "flags": {},
+      "order": 72,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "value"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "BOOLEAN",
+          "type": "BOOLEAN",
+          "links": [
+            115
+          ]
+        }
+      ],
+      "title": "扩写开关:False=原提示词/True=扩写",
+      "widgets_values": [
+        true
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveBoolean"
+      }
+    },
+    {
+      "id": 6107,
+      "type": "PreviewAny",
+      "pos": [
+        19530,
+        5060
+      ],
+      "size": [
+        280,
+        260
+      ],
+      "flags": {},
+      "order": 73,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "source",
+          "name": "source",
+          "type": "*",
+          "link": 117
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "最终提示词(开=扩写/关=原提示词)",
+      "properties": {
+        "Node name for S&R": "PreviewAny",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 6108,
+      "type": "PreviewAny",
+      "pos": [
+        19560,
+        5380
+      ],
+      "size": [
+        280,
+        260
+      ],
+      "flags": {},
+      "order": 74,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "source",
+          "name": "source",
+          "type": "*",
+          "link": 120
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "STRING",
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "扩写状态(True=原提示词)",
+      "properties": {
+        "Node name for S&R": "PreviewAny",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 6109,
+      "type": "MarkdownNote",
+      "pos": [
+        17450,
+        5760
+      ],
+      "size": [
+        560,
+        460
+      ],
+      "flags": {},
+      "order": 75,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {},
+      "widgets_values": [
+        "# 提示词扩写(Gemma4 PE·分段线)·使用说明\n\n本组把「二采提示词」(节点 3030)先交扩写器扩写成 H3 官方格式的完整提示词,再按原来的\n「段N:{秒}秒」标签行拼回去出片。分段线是同一个连续镜头,扩写器只在分段点按多镜头标记\n切段,不切镜头。\n\n## 怎么用\n1. 「扩写开关」保持 True:先扩写、再出片。「最终提示词」显示真正送去出片的那段文字。\n2. 改成 False 就用原标签行出片,扩写器不运行(分支是惰性输入,不会被拉起)。\n3. 扩写稿是空的、或与分段计划对不上(标记数/时间/台词/混进标签行):本组自动改用原\n   标签行出片,「扩写状态」显示 True(它比较「最终提示词」与原文,相等=用的原文本;\n   正常出稿显示 False)。具体回退原因在「分段扩写·重建」节点的 note 输出口,图上不预览。\n4. 分段时长/段数仍在节点 3030 与 100 的提示词里改;本组不改变分段口径。\n\n## 要知道的事\n- 本工作流是纯文生分段(画布没有首帧图):6103 用的是官方 FL2VA 原文派生的 T2AV\n  变体(去掉图像对齐指令与首尾帧锚定段,task: T2AV),6102 不接图。\n- 扩写器权重不在引擎 models/text_encoders 时整单会被拒;把「扩写开关」改成 False 并把\n  本组各节点设为 Never(右键 → Mode → Never)再发。\n- 扩写器写英文描述;台词按原语言原样保留。旁白不要写进提示词(本项目旁白走外部配音)。\n- App 发车路的扩写由发车链完成,组装时本组会被整段摘除,不会双扩写。\n"
+      ],
+      "title": "使用说明"
+    },
+    {
+      "id": 6110,
+      "type": "StringCompare",
+      "pos": [
+        19250,
+        5380
+      ],
+      "size": [
+        270,
+        190
+      ],
+      "flags": {},
+      "order": 76,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "string_a",
+          "name": "string_a",
+          "type": "STRING",
+          "widget": {
+            "name": "string_a"
+          },
+          "link": 118
+        },
+        {
+          "localized_name": "string_b",
+          "name": "string_b",
+          "type": "STRING",
+          "widget": {
+            "name": "string_b"
+          },
+          "link": 119
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "BOOLEAN",
+          "name": "BOOLEAN",
+          "type": "BOOLEAN",
+          "links": [
+            120
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "StringCompare",
+        "cnr_id": "comfy-core"
+      },
+      "widgets_values": [
+        "",
+        "",
+        "Equal",
+        true
+      ],
+      "title": "最终提示词是否等于原提示词"
     }
   ],
   "links": [
@@ -3569,14 +4202,6 @@
       3031,
       2,
       "VAE"
-    ],
-    [
-      26,
-      3030,
-      0,
-      3031,
-      3,
-      "STRING"
     ],
     [
       27,
@@ -4193,6 +4818,158 @@
       5100,
       2,
       "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      104,
+      3030,
+      0,
+      6100,
+      0,
+      "STRING"
+    ],
+    [
+      105,
+      6100,
+      0,
+      6103,
+      3,
+      "*"
+    ],
+    [
+      106,
+      6100,
+      2,
+      6103,
+      2,
+      "*"
+    ],
+    [
+      107,
+      6100,
+      5,
+      6103,
+      0,
+      "*"
+    ],
+    [
+      108,
+      6100,
+      6,
+      6103,
+      1,
+      "*"
+    ],
+    [
+      109,
+      6101,
+      0,
+      6102,
+      0,
+      "CLIP"
+    ],
+    [
+      110,
+      6103,
+      0,
+      6102,
+      7,
+      "STRING"
+    ],
+    [
+      111,
+      6102,
+      0,
+      6104,
+      0,
+      "STRING"
+    ],
+    [
+      112,
+      6100,
+      1,
+      6104,
+      1,
+      "STRING"
+    ],
+    [
+      113,
+      3030,
+      0,
+      6104,
+      2,
+      "STRING"
+    ],
+    [
+      114,
+      6104,
+      0,
+      6105,
+      2,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      115,
+      6106,
+      0,
+      6105,
+      0,
+      "BOOLEAN"
+    ],
+    [
+      116,
+      3030,
+      0,
+      6105,
+      1,
+      "COMFY_MATCHTYPE_V3"
+    ],
+    [
+      117,
+      6105,
+      0,
+      6107,
+      0,
+      "*"
+    ],
+    [
+      118,
+      6105,
+      0,
+      6110,
+      0,
+      "STRING"
+    ],
+    [
+      119,
+      3030,
+      0,
+      6110,
+      1,
+      "STRING"
+    ],
+    [
+      120,
+      6110,
+      0,
+      6108,
+      0,
+      "*"
+    ],
+    [
+      121,
+      6105,
+      0,
+      100,
+      0,
+      "STRING"
+    ],
+    [
+      122,
+      6105,
+      0,
+      3031,
+      3,
+      "STRING"
     ]
   ],
   "groups": [
@@ -4299,6 +5076,19 @@
       "color": "#557799",
       "flags": {},
       "order": 8
+    },
+    {
+      "id": 18,
+      "title": "提示词扩写(分段·Gemma4 PE)",
+      "bounding": [
+        17420,
+        5010,
+        2450,
+        1240
+      ],
+      "color": "#335588",
+      "flags": {},
+      "order": 9
     }
   ],
   "config": {},

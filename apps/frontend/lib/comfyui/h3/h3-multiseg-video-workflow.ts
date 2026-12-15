@@ -41,6 +41,71 @@ const MULTISEG_UI_MIRROR: ReadonlyArray<readonly [string, string, number]> = [
   ["1065", "value", 0],           // 修脸四采总开关
 ];
 
+/** 图内提示词扩写段(1215):6100–6109。App 发车路的扩写由
+ *  h3-multiseg-prompt-extender.ts 的发车链完成,组装时必须把这一段整段摘除,
+ *  否则会双扩写。摘除后 100.long_prompt 恢复控件直填、3031.prompt 恢复直连 3030。 */
+const IN_GRAPH_PE_IDS = new Set([6100, 6101, 6102, 6103, 6104, 6105, 6106, 6107, 6108, 6109, 6110]);
+
+/** 摘除图内扩写段(template = 界面图克隆,apiGraph = 执行图)。幂等:模板里没有这一段时,
+ *  只保证 3031.prompt 仍直连 3030、100.long_prompt 为直填。 */
+function stripInGraphPromptExtension(template: H3WorkflowTemplate, apiGraph: ApiGraph): void {
+  const hadExtension = template.nodes.some((node) => IN_GRAPH_PE_IDS.has(node.id));
+  for (const id of IN_GRAPH_PE_IDS) delete apiGraph[String(id)];
+  const directPrompt = apiGraph["3030"]?.inputs?.value;
+  if (typeof directPrompt !== "string") {
+    throw new Error("h3-multiseg-template drift: node 3030 value missing (图内扩写段摘除后 100 无直填原文)");
+  }
+  getApiNode(apiGraph, "100", "H3Parameter").inputs.long_prompt = directPrompt;
+  getApiNode(apiGraph, "3031", "MiniMaxH3ReferenceToVideo").inputs.prompt = ["3030", 0];
+
+  const links = (template.links ?? []) as Array<[number, number, number, number, number, string]>;
+  const removed = new Set<number>();
+  for (const row of links) {
+    if (IN_GRAPH_PE_IDS.has(row[1]) || IN_GRAPH_PE_IDS.has(row[3])) removed.add(row[0]);
+  }
+  template.nodes = template.nodes.filter((node) => !IN_GRAPH_PE_IDS.has(node.id));
+  template.links = links.filter((row) => !removed.has(row[0]));
+  // 组框一并摘掉(否则界面图里留一个空组)
+  const groups = template.groups as Array<{ title?: string }> | undefined;
+  if (Array.isArray(groups)) {
+    template.groups = groups.filter((group) => group.title !== "提示词扩写(分段·Gemma4 PE)");
+  }
+  for (const node of template.nodes) {
+    for (const slot of node.inputs ?? []) {
+      if (removed.has(slot.link as number)) slot.link = null;
+    }
+    for (const slot of node.outputs ?? []) {
+      if (Array.isArray(slot.links)) slot.links = (slot.links as number[]).filter((id) => !removed.has(id));
+    }
+  }
+  const parameter = getNode(template, 100, "H3Parameter");
+  if (hadExtension) {
+    parameter.inputs = (parameter.inputs ?? []).filter((entry) => entry.name !== "long_prompt");
+  }
+  const condition = getNode(template, 3031, "MiniMaxH3ReferenceToVideo");
+  const prompt = (condition.inputs ?? []).find((entry) => entry.name === "prompt");
+  if (!prompt) throw new Error("h3-multiseg-template drift: node 3031 prompt input missing");
+  if (prompt.link == null) {
+    const remain = template.links as Array<[number, number, number, number, number, string]>;
+    const nextLink = Math.max(template.last_link_id ?? 0, ...remain.map((row) => row[0]), 0) + 1;
+    const source = getNode(template, 3030, "PrimitiveStringMultiline");
+    const sourceOutput = (source.outputs ?? [])[0];
+    if (!sourceOutput) throw new Error("h3-multiseg-template drift: node 3030 output missing");
+    const existing = Array.isArray(sourceOutput.links) ? (sourceOutput.links as number[]) : [];
+    sourceOutput.links = [...existing, nextLink];
+    prompt.link = nextLink;
+    remain.push([nextLink, 3030, 0, 3031, condition.inputs!.indexOf(prompt), "STRING"]);
+    template.links = remain;
+    template.last_link_id = nextLink;
+  } else {
+    const row = (template.links as Array<[number, number, number, number, number, string]>)
+      .find((link) => link[0] === prompt.link);
+    if (!row || row[1] !== 3030) {
+      throw new Error("h3-multiseg-template drift: node 3031 prompt 未直连 3030(摘除图内扩写段失败)");
+    }
+  }
+}
+
 /** multiseg API 档输入:分段提示词可以换一份段正文(分段线扩写,1209)。 */
 export interface ShotH3MultisegApiWorkflowInput extends ShotH3ApiWorkflowInput {
   /** 各段「[Shot 1] …」正文,与分段计划等长;缺省 = App 自己组装的原文。传了就只换段内容——标签行、秒数、声景不变。 */
@@ -64,6 +129,9 @@ export function buildShotH3MultisegApiWorkflow(input: ShotH3MultisegApiWorkflowI
     throw new Error("my-h3-multiseg 暂只支持 960p 档(960×544 模板原厂比例;480p 属画质对齐议题候令,非档位裁剪)");
   }
   const template = JSON.parse(JSON.stringify(multisegTemplateJson)) as H3WorkflowTemplate;
+  const apiGraph = JSON.parse(JSON.stringify(multisegApiTemplateJson)) as ApiGraph;
+  // 1215:App 发车链自己扩写,先把图内扩写段摘掉(不双扩写),100/3031 恢复直填/直连
+  stripInGraphPromptExtension(template, apiGraph);
   for (const [id, type] of MULTISEG_REQUIRED_NODES) {
     const node = template.nodes.find((item) => item.id === id);
     if (!node || node.type !== type) throw new Error(`h3-multiseg-template drift: node ${id} must be ${type}`);
@@ -112,7 +180,6 @@ export function buildShotH3MultisegApiWorkflow(input: ShotH3MultisegApiWorkflowI
   anchor.mode = 0;
 
   // 读值直填 apiGraph(锚=object_info 实锚:100.long_prompt/100.width/100.height/4/9/103)
-  const apiGraph = JSON.parse(JSON.stringify(multisegApiTemplateJson)) as ApiGraph;
   const parameterApi = getApiNode(apiGraph, "100", "H3Parameter");
   parameterApi.inputs.long_prompt = prompt.longPrompt;
   parameterApi.inputs.width = width;

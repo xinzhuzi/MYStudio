@@ -33,8 +33,10 @@ UI_ONLY = {"Note", "MarkdownNote", "Reroute"}
 NAMED_SLOTS = ("on_true", "on_false", "switch", "prompt")
 # 提示词扩写段(1207):6000 段里不进 API 面的件(两个预览 + 说明)。「扩写状态」预览 6038 不在此列:
 # 它挂在 6032 下游,进 API 面给 App 读空稿回退痕迹(1209)。
-PE_PREVIEW_IDS = {6023, 6024}
+PE_PREVIEW_IDS = {6023, 6024, 6107}
 PE_NOTE_ID = 6041
+# 1215 分段线图内扩写段的说明节点 6109 也不进 API 面(与单镜 6041 同口径)
+PE_NOTE_IDS = {PE_NOTE_ID, 6109}
 # 三个开关在画布件与 API 模板里真假支互换(两边模式开关 1061 的极性相反,是既有状态)
 PE_POLAR_IDS = {6011, 6033, 6014}
 
@@ -175,7 +177,8 @@ PAIRS = [
         # multiseg=1118 生成器适配面(画布↔模板结构非同构):策略=生成器幂等重放+前后字节对账
         # (1123 P2:原 git 对账在 D15 无提交工作树下恒误红;字节对账=真「落后生成器」信号)
         "mode": "generator",
-        "regen": ["uv", "run", "python", "build/scripts/multiseg_inline_facerefine_build_1118.py"],
+        "regen": [["uv", "run", "python", "build/scripts/multiseg_inline_facerefine_build_1118.py"],
+                  ["uv", "run", "python", "build/scripts/h3_pe_segment_build_multiseg.py"]],
         "outputs": ["backend/comfyui/workflows/2_视频/H3视频/1_漫影自研/一镜到底-分段.json",
                      "frontend/lib/comfyui/h3/templates/h3-multiseg-template.api.json"],
         "edges": [("5002", "video", "ReCaVSRUpscale"), ("5100", "on_false", "ReCaVSRUpscale"),
@@ -252,7 +255,11 @@ class TestWorkflowTemplateSync(unittest.TestCase):
                 return {p: hashlib.sha256((apps / p).read_bytes()).hexdigest() for p in pair["outputs"]}
 
             before = _snap()
-            subprocess.run(pair["regen"], cwd=apps, check=True, capture_output=True, timeout=600)
+            # regen 可为一串命令(1215:分段线的修脸组生成器先剥离图内扩写段,
+            # 再由 h3_pe_segment_build_multiseg.py 幂等注入;两步合起来才是产物真身)
+            commands = pair["regen"] if pair["regen"] and isinstance(pair["regen"][0], list) else [pair["regen"]]
+            for command in commands:
+                subprocess.run(command, cwd=apps, check=True, capture_output=True, timeout=600)
             drifted = [p for p, h in _snap().items() if before[p] != h]
             self.assertEqual(drifted, [],
                 "生成器重放改写产物=画布/模板落后生成器(漂移件已按生成器回正,须回看改动): "
@@ -307,13 +314,13 @@ class TestWorkflowTemplateSync(unittest.TestCase):
         api = load_api(PAIRS[0]["api"])
         cnodes = {n["id"]: n for n in canvas_nodes(canvas)}
         link_src = {l[0]: l[1] for l in canvas["links"]}
-        pe_ids = {nid for nid in cnodes if 6000 <= nid <= 6099}
-        api_pe = {key for key in api if key.isdigit() and 6000 <= int(key) <= 6099}
-        self.assertEqual(api_pe, {str(nid) for nid in pe_ids - PE_PREVIEW_IDS - {PE_NOTE_ID}},
+        pe_ids = {nid for nid in cnodes if 6000 <= nid <= 6199}
+        api_pe = {key for key in api if key.isdigit() and 6000 <= int(key) <= 6199}
+        self.assertEqual(api_pe, {str(nid) for nid in pe_ids - PE_PREVIEW_IDS - PE_NOTE_IDS},
                          "API 面的扩写段节点集合应 = 画布扩写段 − 两个预览 − 说明")
         for key in sorted(api_pe, key=int):
             self.assertEqual(api[key]["class_type"], cnodes[int(key)]["type"], f"扩写节点 {key} 类谱漂移")
-        for nid in sorted(pe_ids - PE_PREVIEW_IDS - {PE_NOTE_ID}):
+        for nid in sorted(pe_ids - PE_PREVIEW_IDS - PE_NOTE_IDS):
             canvas_in = {e["name"]: link_src[e["link"]] for e in cnodes[nid].get("inputs", [])
                          if e.get("link") is not None}
             api_in = {name: int(v[0]) for name, v in api[str(nid)]["inputs"].items()
