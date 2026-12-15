@@ -56,11 +56,17 @@ export function buildProductionFlowModel(
   const flowData = buildStudioFlowData({
     ...input,
     storyboards: chapterStoryboards,
+    // 1215(乙-1 F2):正文四型与计数只认这一章——此前取全库最新,界面在第 2 章时
+    // 剧本节点显示别章更晚的草稿(场地上实测),分镜表计数也把别章的表算进来。
+    episodeId: input.episodeId,
   });
-  const scriptDrafts = input.agentWorkData.filter(
+  const chapterWork = input.episodeId
+    ? input.agentWorkData.filter((item) => item.episodeId === input.episodeId)
+    : input.agentWorkData;
+  const scriptDrafts = chapterWork.filter(
     (item) => item.key === "scriptDraft" && item.data.trim(),
   );
-  const storyboardTableCount = input.agentWorkData.filter(
+  const storyboardTableCount = chapterWork.filter(
     (item) => item.key === "storyboardTable" && item.data.trim(),
   ).length;
   const assetCounts = flowData.assets.reduce(

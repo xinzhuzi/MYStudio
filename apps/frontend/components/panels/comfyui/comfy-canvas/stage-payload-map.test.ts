@@ -469,7 +469,8 @@ describe("mapProductionFlowNodesToStagePayloads · 视频口径统一(1214:在�
     const registered = workbenchOf({
       ...base,
       agentWorkData: [{
-        id: "work-export", key: "productionPlan",
+        // 1215(乙-1 F2):成片登记行与本章同归属——真库里 productionPlan 条目都带 episodeId
+        id: "work-export", key: "productionPlan", episodeId: "chapter-001",
         data: "本地成片输出: /tmp/1214-final.mp4", createdAt: 1, updatedAt: 1,
       }],
     });

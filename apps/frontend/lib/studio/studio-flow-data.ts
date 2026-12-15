@@ -80,23 +80,32 @@ export interface StudioFlowDataInput {
   productionTracks: ProductionTrack[];
   videoCandidates: VideoCandidate[];
   fileExists?: (filePath: string) => boolean;
+  /** 1215(乙-1 F2):章身份。给了就把四型草稿(剧本/导演规划/分镜表/成片记录)、导演规划条目、
+   *  资产抽取与制作轨都限在这一章,不拿别章更晚的草稿冒充本章正文;该章没有=空,不跨章回落
+   *  (与 `resolveWorkflowNodeDocumentText` 的 T3 口径一致)。不给=行为照旧(取全库最新),
+   *  既有非画布调用面零漂移。 */
+  episodeId?: string;
 }
 
 export function buildStudioFlowData(
   input: StudioFlowDataInput,
 ): StudioFlowData {
   const fileExists = input.fileExists ?? (() => true);
+  const inChapter = <T extends { episodeId?: string }>(item: T) => !input.episodeId || item.episodeId === input.episodeId;
+  const entityExtractions = input.entityExtractions.filter(inChapter);
+  const scriptPlans = input.scriptPlans.filter(inChapter);
+  const productionTracks = input.productionTracks.filter(inChapter);
   const storyboardById = new Map(
     input.storyboards.map((storyboard) => [storyboard.id, storyboard]),
   );
   const candidatesByTrack = groupVideoCandidates(input.videoCandidates);
   return {
-    script: latestWork(input.agentWorkData, "scriptDraft"),
+    script: latestWork(input.agentWorkData, "scriptDraft", input.episodeId),
     scriptPlan:
-      latestWork(input.agentWorkData, "directorPlan") ||
-      input.scriptPlans.map(formatScriptPlan).join("\n\n"),
-    assets: input.entityExtractions.flatMap(formatAssets),
-    storyboardTable: latestWork(input.agentWorkData, "storyboardTable"),
+      latestWork(input.agentWorkData, "directorPlan", input.episodeId) ||
+      scriptPlans.map(formatScriptPlan).join("\n\n"),
+    assets: entityExtractions.flatMap(formatAssets),
+    storyboardTable: latestWork(input.agentWorkData, "storyboardTable", input.episodeId),
     storyboard: input.storyboards
       .slice()
       .sort((a, b) => a.index - b.index)
@@ -126,7 +135,7 @@ export function buildStudioFlowData(
         lines: item.lines,
       })),
     workbench: {
-      tracks: input.productionTracks.map((track) => {
+      tracks: productionTracks.map((track) => {
         const selected = input.videoCandidates.find(
           (candidate) => candidate.id === track.selectedVideoId,
         );
@@ -164,7 +173,7 @@ export function buildStudioFlowData(
         };
       }),
       finalExportPath: parseExistingFinalExportPath(
-        latestWork(input.agentWorkData, "productionPlan"),
+        latestWork(input.agentWorkData, "productionPlan", input.episodeId),
         fileExists,
       ),
     },
@@ -199,10 +208,12 @@ function formatWorkbenchMedias(
     }));
 }
 
-function latestWork(items: AgentWorkData[], key: AgentWorkData["key"]): string {
+/** 最近一条某型草稿;给了章身份就只认这一章(无章归属的条目也不算,防拿别章草稿冒充)。 */
+function latestWork(items: AgentWorkData[], key: AgentWorkData["key"], episodeId?: string): string {
   return (
     items
       .filter((item) => item.key === key && item.data.trim())
+      .filter((item) => !episodeId || item.episodeId === episodeId)
       .sort((a, b) => b.updatedAt - a.updatedAt)[0]
       ?.data.trim() ?? ""
   );

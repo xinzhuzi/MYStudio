@@ -351,3 +351,65 @@ describe("studio Toonflow FlowData projection", () => {
     });
   });
 });
+
+// 1215(乙-1 F2):画布节点正文(剧本 / 导演规划 / 分镜表预览)此前取「全库最新草稿」——
+// 界面在第 2 章、第 1 章的剧本草稿更新更晚,画布剧本节点就显示第 1 章的正文(场地上实测:
+// 第 2 章显示 EP01 的 v6 稿)。给章身份后三型只取该章,不跨章回落;不给章身份=行为照旧。
+describe("studio flow data 章过滤(1215:节点正文跟界面当前章)", () => {
+  const work = (id: string, key: "scriptDraft" | "directorPlan" | "storyboardTable", episodeId: string | undefined, data: string, updatedAt: number) =>
+    ({ id, key, episodeId, data, createdAt: 1, updatedAt });
+  const base = {
+    entityExtractions: [],
+    scriptPlans: [],
+    storyboards: [],
+    productionTracks: [],
+    videoCandidates: [],
+  };
+
+  it("给了章身份:三型正文只取该章,不拿别章更晚的草稿", () => {
+    const flowData = buildStudioFlowData({
+      ...base,
+      agentWorkData: [
+        work("s1", "scriptDraft", "chapter-001", "第一章剧本(v6,更晚)", 900),
+        work("s2", "scriptDraft", "chapter-002", "第二章剧本", 100),
+        work("p1", "directorPlan", "chapter-001", "<scriptPlan>第一章规划", 900),
+        work("p2", "directorPlan", "chapter-002", "<scriptPlan>第二章规划", 100),
+        work("t1", "storyboardTable", "chapter-001", "第一章分镜表", 900),
+        work("t2", "storyboardTable", "chapter-002", "第二章分镜表", 100),
+      ],
+      episodeId: "chapter-002",
+    });
+    expect(flowData.script).toBe("第二章剧本");
+    expect(flowData.scriptPlan).toBe("<scriptPlan>第二章规划");
+    expect(flowData.storyboardTable).toBe("第二章分镜表");
+  });
+
+  it("给了章身份但该章三型都没有:回空串,不跨章回落(编辑浮层不许拿别章草稿预填)", () => {
+    const flowData = buildStudioFlowData({
+      ...base,
+      agentWorkData: [
+        work("s1", "scriptDraft", "chapter-001", "第一章剧本", 900),
+        work("p1", "directorPlan", "chapter-001", "<scriptPlan>第一章规划", 900),
+        work("t1", "storyboardTable", "chapter-001", "第一章分镜表", 900),
+        work("s9", "scriptDraft", undefined, "无章归属的草稿", 999),
+      ],
+      episodeId: "chapter-002",
+    });
+    expect(flowData.script).toBe("");
+    expect(flowData.scriptPlan).toBe("");
+    expect(flowData.storyboardTable).toBe("");
+  });
+
+  it("没给章身份:行为照旧,取全库最新一条(既有调用面零漂移)", () => {
+    const flowData = buildStudioFlowData({
+      ...base,
+      agentWorkData: [
+        work("s1", "scriptDraft", "chapter-001", "第一章剧本", 900),
+        work("s2", "scriptDraft", "chapter-002", "第二章剧本", 100),
+        work("t9", "storyboardTable", undefined, "无章归属的分镜表", 500),
+      ],
+    });
+    expect(flowData.script).toBe("第一章剧本");
+    expect(flowData.storyboardTable).toBe("无章归属的分镜表");
+  });
+});

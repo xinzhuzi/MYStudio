@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { useThemeStore } from "@/stores/app/theme-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { buildStudioFlowData } from "@/lib/studio/studio-flow-data";
+import { tryResolveProductionEpisodeId } from "@/lib/studio/workflow-helpers";
 import type { ProductionFlowNodeModel, ProductionFlowNodeId } from "./workflow-node-model";
 import { buildNodeDocMarkdown } from "./node-doc-content";
 
@@ -35,6 +36,8 @@ export function NodeDocViewer({
 }) {
   const state = useStudioStore();
   const theme = useThemeStore((state) => state.theme);
+  // 1215(乙-1 F2):全文视图与画布节点正文同一章身份——界面在哪一章就看哪一章的原文
+  const docEpisodeId = tryResolveProductionEpisodeId(state);
   const flowData = buildStudioFlowData({
     agentWorkData: state.agentWorkData,
     entityExtractions: state.entityExtractions,
@@ -42,6 +45,7 @@ export function NodeDocViewer({
     storyboards: state.storyboards ?? [],
     productionTracks: state.productionTracks ?? [],
     videoCandidates: state.videoCandidates ?? [],
+    ...(docEpisodeId ? { episodeId: docEpisodeId } : {}),
   });
   const isTable = node.previewKind === "table";
   // 全文内容单源=node-doc-content 纯函数(09-13 用户裁定:七型全覆盖零截断;

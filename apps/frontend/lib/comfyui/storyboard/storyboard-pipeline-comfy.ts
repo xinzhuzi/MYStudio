@@ -444,6 +444,9 @@ export function buildStageNodePayloadFromState(
 ): StageNodePayload[] {
   // 防御缺省:测试 store mock/局部快照可能缺字段(09-12 实弹教训:缺字段在
   // 调用方 try/catch 里被静默吞→autoOpen 少注入;?? [] 让降级可见可控)
+  // 1201 第三期 T3:三型存盘原文(解析单源;章定位不了=空串,不拿别章草稿冒充)
+  const docEpisodeId = resolveDocumentEpisodeId(state);
+  const inChapter = <T extends { episodeId?: string }>(item: T) => !docEpisodeId || item.episodeId === docEpisodeId;
   const flowData = buildStudioFlowData({
     agentWorkData: state.agentWorkData ?? [],
     entityExtractions: state.entityExtractions ?? [],
@@ -451,13 +454,14 @@ export function buildStageNodePayloadFromState(
     storyboards: state.storyboards ?? [],
     productionTracks: state.productionTracks ?? [],
     videoCandidates: state.videoCandidates ?? [],
+    // 1215(乙-1 F2):画布载荷里的正文预览与资产/制作轨同章限定,与下方 docText 同一章身份
+    ...(docEpisodeId ? { episodeId: docEpisodeId } : {}),
   });
-  // 1201 第三期 T3:三型存盘原文(解析单源;章定位不了=空串,不拿别章草稿冒充)
-  const docEpisodeId = resolveDocumentEpisodeId(state);
   return buildStageNodePayload({
     novelChapters: state.novelChapters,
-    scriptPlans: state.scriptPlans,
-    entityExtractions: state.entityExtractions,
+    // 1215(乙-1 F2):「N 份规划 / 已提取 N 批」也按同一章算(此前把别章的也算进来)
+    scriptPlans: (state.scriptPlans ?? []).filter(inChapter),
+    entityExtractions: (state.entityExtractions ?? []).filter(inChapter),
     storyboards: state.storyboards,
     flowData,
     docText: {

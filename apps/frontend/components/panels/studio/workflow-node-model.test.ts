@@ -382,8 +382,10 @@ describe("production workflow node model", () => {
     const registered = buildProductionFlowModel({
       ...base,
       agentWorkData: [{
+        // 1215(乙-1 F2):成片登记行与本章同归属——真库里 productionPlan 条目都带 episodeId
         id: "work-export",
         key: "productionPlan",
+        episodeId: "chapter-001",
         data: "本地成片输出: /tmp/1214-final.mp4",
         createdAt: 1,
         updatedAt: 1,
