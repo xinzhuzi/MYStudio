@@ -5,6 +5,7 @@ import * as scriptDraftMetrics from "./script-draft-metrics";
 // 模块仍可加载、其余用例照跑),不落整文件加载失败(41ff54da RED-1 同款先例)。
 const {
   analyzeScriptDraft,
+  extractScriptVoiceLines,
   formatScriptDraftMetrics,
   VOICE_CPS_MAX,
   VOICE_CPS_MIN,
@@ -1290,5 +1291,126 @@ describe("R15 语速区间常量与超标判定(Q1 裁定:2.5~4 字/秒,单源�
       Array.from({ length: n }, (_, i) => `甲：${"十".repeat(9)}${i % 10}`).join("\n");
     const over = analyzeScriptDraft(`${head}${lines(25)}\n`, { durationMin: 1 });
     expect(over.flags).toContain("语音字数 250 超上限 240（区间上限 4 字/秒）"); // 红:当前=「（4 字/秒）」
+  });
+});
+
+// ============================================================================
+// 行首弹头语音行(1215 uc-f2;存量剧本库 22 章的写法:每行「- 名（注）：台词」,少数「* 名：台词」)。
+// 修法=两个分析函数的清洗步剥「无序列表符号+空白」,classifyLine 与各分类器看同一份去弹头的行;
+// 不改 VOICE_LINE_RE——只放宽它会把「- 镜头N：」当成说话人「镜头N」的台词。
+// 全部合成夹具,不拷小说原文。
+// ============================================================================
+
+describe("行首弹头(1215 uc-f2):清洗步剥无序列表符号,带弹头的语音行照常入账", () => {
+  // 首行即场头=在场内(F2 门控);两个分析函数吃同一份夹具
+  const mk = (body: string[]) => ["1-1 山门 晨/外 ·约60秒", "人物：守阵修士 少年", "", ...body].join("\n");
+
+  it("extractScriptVoiceLines:「- 名（注）：台词」「* 名：台词」计为语音行,弹头不进 speech——红=现整行归 text 读出 0 条", () => {
+    const lines = extractScriptVoiceLines(
+      mk([
+        "- 守阵修士（喝问）：谁让你来的？",
+        "* 少年：我自己来的。",
+        "- 旁白：雪落无声。",
+        "- OS（少年）：他没认出我。",
+      ]),
+    );
+    expect(lines).toEqual([
+      { scene: "1-1", kind: "dialogue", speech: "谁让你来的？" },
+      { scene: "1-1", kind: "dialogue", speech: "我自己来的。" },
+      { scene: "1-1", kind: "os", speech: "雪落无声。" },
+      { scene: "1-1", kind: "os", speech: "他没认出我。" },
+    ]);
+    // 冒号后换行形态:续行吃的是同一份清洗后的行,续行弹头同样不进 speech
+    expect(extractScriptVoiceLines(mk(["- 守阵修士（喝问）：", "- 谁让你来的？"]))).toEqual([
+      { scene: "1-1", kind: "dialogue", speech: "谁让你来的？" },
+    ]);
+  });
+
+  it("analyzeScriptDraft 同口径:弹头语音行的字数入对白/OS/场语音——红=现归 text 全不入账", () => {
+    const m = analyzeScriptDraft(
+      mk(["- 守阵修士（喝问）：谁让你来的？", "* 少年：我自己来的。", "- 旁白：雪落无声。"]),
+      { durationMin: 1 },
+    );
+    expect(m.dialogueChars).toBe(5 + 5); // 「谁让你来的」「我自己来的」
+    expect(m.osChars).toBe(4); // 「雪落无声」
+    expect(m.scenes[0]?.voiceChars).toBe(14);
+  });
+
+  it("带弹头的非语音行不误计:「- 镜头3：…」归镜头计拍并核镜号,「- SFX（惊）：…」「- 人物：…」不入语音账", () => {
+    const body = [
+      "- 镜头3：雪落山门。",
+      "- SFX（惊）：雷声炸响。",
+      "- 人物：守阵修士",
+      "- 守阵修士（喝问）：谁让你来的？",
+    ];
+    expect(extractScriptVoiceLines(mk(body))).toEqual([{ scene: "1-1", kind: "dialogue", speech: "谁让你来的？" }]);
+    const m = analyzeScriptDraft(mk(body), { durationMin: 1 });
+    expect(m.beats).toBe(1); // 红:现「- 镜头3：」归 text 不计拍
+    expect(m.dialogueChars).toBe(5);
+    expect(m.osChars).toBe(0);
+    expect(m.overlongLines).toHaveLength(0);
+    expect(m.flags).toContain("场 1-1 镜号跳号：缺 1、2"); // 弹头镜头行走镜头路径(镜号 3 入核对)
+  });
+
+  it("带弹头的普通叙述行仍不计语音(冒号叙述/超长名叙述/无冒号叙述)——绿-now 锁", () => {
+    const body = [
+      "- 他看向窗外，压低了声音说道：来吧。",
+      "- 月光穿过百叶窗落在旧沙发上：来吧。",
+      "- 山门在雾里只剩一道影子。",
+    ];
+    expect(extractScriptVoiceLines(mk(body))).toEqual([]);
+    const m = analyzeScriptDraft(mk(body), { durationMin: 1 });
+    expect(m.dialogueChars + m.osChars).toBe(0);
+    expect(m.beats).toBe(0);
+  });
+
+  it("弹头后必须有空白:「-旁白：…」的连字符是名字的一部分,不当列表剥——绿-now 锁(防修成 ^[-*+] 吞名字首字符)", () => {
+    expect(extractScriptVoiceLines(mk(["-旁白：夜风掠过河面。"]))).toEqual([
+      { scene: "1-1", kind: "dialogue", speech: "夜风掠过河面。" }, // 名字「-旁白」≠「旁白」:不按 OS 标签归
+    ]);
+  });
+});
+
+// ============================================================================
+// 行首「台词：」标签(1215 uc-ub;存量剧本库 5 章的写法:每行「台词：名（注）：台词」)。
+// 不剥则 VOICE_LINE_RE 把「台词」当说话人、「名（注）：台词」整段进 speech,下游拿它去分镜里勾销必然缺句。
+// 修法=两个分析函数的清洗步在去弹头之后剥标签,前提是剥后剩下的部分仍是语音行形态;剩下的不是
+// 语音行形态的(「台词：好。」)整行保持原样,仍按说话人「台词」入账。不改 VOICE_LINE_RE。
+// 全部合成夹具,不拷小说原文。
+// ============================================================================
+
+describe("行首「台词：」标签(1215 uc-ub):剥标签后按真正的说话人入账", () => {
+  const mk = (body: string[]) => ["1-1 山门 晨/外 ·约60秒", "人物：甲", "", ...body].join("\n");
+
+  it("「台词：甲（怒）：你敢！」:extractScriptVoiceLines 按说话人甲计、speech=「你敢！」——红=现说话人「台词」、speech 整段带名", () => {
+    expect(extractScriptVoiceLines(mk(["台词：甲（怒）：你敢！"]))).toEqual([
+      { scene: "1-1", kind: "dialogue", speech: "你敢！" },
+    ]);
+    // 真正的说话人决定归类:标签后的「旁白」归 OS——红=现按「台词」归对白
+    expect(extractScriptVoiceLines(mk(["台词：旁白：雪落无声。"]))).toEqual([
+      { scene: "1-1", kind: "os", speech: "雪落无声。" },
+    ]);
+  });
+
+  it("analyzeScriptDraft 同口径:字数只算标签内层的台词——红=现「甲（怒）：」「旁白：」一并计入", () => {
+    const m = analyzeScriptDraft(mk(["台词：甲（怒）：你敢！", "台词：旁白：雪落无声。"]), { durationMin: 1 });
+    expect(m.dialogueChars).toBe(2); // 「你敢」
+    expect(m.osChars).toBe(4); // 「雪落无声」
+    expect(m.scenes[0]?.voiceChars).toBe(6);
+  });
+
+  it("「台词：好。」没有说话人:标签不剥,整行原样仍计入语音账——绿-now 锁(防修成见「台词：」就剥)", () => {
+    expect(extractScriptVoiceLines(mk(["台词：好。", "台词：旁白。"]))).toEqual([
+      { scene: "1-1", kind: "dialogue", speech: "好。" },
+      { scene: "1-1", kind: "dialogue", speech: "旁白。" }, // 「旁白。」不是语音行形态:不当说话人、不归 OS
+    ]);
+    expect(analyzeScriptDraft(mk(["台词：好。"]), { durationMin: 1 }).dialogueChars).toBe(1);
+  });
+
+  it("变体(标签后带空白、半角冒号各一条):「台词： 乙（低声）：别出声。」「台词:丙：我自己来的。」——红=现标签连空白整段留在 speech 里", () => {
+    expect(extractScriptVoiceLines(mk(["台词： 乙（低声）：别出声。", "台词:丙：我自己来的。"]))).toEqual([
+      { scene: "1-1", kind: "dialogue", speech: "别出声。" },
+      { scene: "1-1", kind: "dialogue", speech: "我自己来的。" },
+    ]);
   });
 });

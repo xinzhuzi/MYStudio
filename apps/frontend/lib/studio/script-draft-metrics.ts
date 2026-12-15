@@ -16,6 +16,9 @@
  * - 行分类单源(四审B design §1):每行去 `**` 与首尾空白后经 classifyLine 分为
  *   场头/标题/镜头/语音/SFX/人物/分隔线/空段/内容九类,主循环、续行停扫、场内门控全部
  *   消费它——场头/镜头/语音叶正则只住分类器域,防多处正则各认各的再造双口径
+ *   (行首无序列表弹头「- 」也在清洗步一并剥去,见 LIST_BULLET_RE;存量剧本库有整场
+ *   「- 名（注）：台词」写法,不剥则整行归 text;行首「台词：」标签同理,见 SPEECH_LABEL_RE,
+ *   不剥则「台词」被当成说话人)
  * - 场头 `{场号} {场景名} {时间}/{光线} ·约{N}秒`(四审B M4):容「## 」前缀与全角连字符
  *   (归一半角);N-M 与裸数字同过尾部锚(词/词 | 时长 token | 「场」字),「3-5 年前」
  *   「1-9 闲笔」类无锚叙述行不生幻影场
@@ -116,6 +119,12 @@ export function countChars(content: string): number {
 // ── 行分类器(四审B design §1 单源化)────────────────────────────────
 // 场头/镜头/语音叶正则只住此域;主循环、续行停扫、场内门控全部经 classifyLine 消费。
 
+// 行首无序列表弹头(1215 uc-f2):存量剧本库有整场写成「- 名（注）：台词」「* 名：台词」的,不剥则整行
+// 归 text、语音行读出 0 条。符号后必须有空白——免得吃掉以连字符开头的名字(「-旁白：」不是列表)。
+// 在 analyzeScriptDraft / extractScriptVoiceLines 两个清洗步剥,不改 VOICE_LINE_RE:classifyLine 与
+// 镜头/SFX/人物各分类器看到同一份去弹头的行,「- 镜头N：」才仍归镜头而不是说话人「镜头N」的台词。
+const LIST_BULLET_RE = /^[*+-]\s+/;
+
 type LineKind =
   | "sceneHeader"
   | "heading"
@@ -145,6 +154,10 @@ const VOICE_LABEL_RE = /^(?:字幕|镜头[一二三四五六七八九十百]+)$/
 // 空格形态仍归 OS,与「甲 ：好。」冒号前空格同族容错)。
 const VOICE_LINE_RE =
   /^([^：:\s（(，,。!！?？、;；…—「」『』“”]{1,10})\s*([（(][^）)]*[）)])?\s*[：:](.*)$/;
+// 行首「台词：」标签(1215 uc-ub):「台词」+全/半角冒号+可选空白;存量剧本库有整场写成
+// 「台词：名（注）：台词」的,不剥则「台词」被当成说话人、后面的「名（注）：台词」整段进 speech,
+// 下游拿它去分镜里勾销必然缺句。剥法见 stripSpeechLabel(不改 VOICE_LINE_RE)。
+const SPEECH_LABEL_RE = /^台词[：:]\s*/;
 
 /** 四审B M3 时长单源(R8 扩,prd Q3 裁定):·约N秒(分隔符容 ·/./•、内部空格任意,「左右」后缀
  *  随 matchedText 一并剥除防标题残渣)/约 Ns(R8:「约」随剥)/`(40s)` 括注(R8:片段非空=可解析,
@@ -239,6 +252,15 @@ function stopsContinuation(line: string): boolean {
   return classifyLine(line) !== "text";
 }
 
+/** 剥行首「台词：」标签(1215 uc-ub):analyzeScriptDraft / extractScriptVoiceLines 两个清洗步在去弹头
+ *  之后调用,单源防两处各写一套。只在剥后剩下的部分仍能被 VOICE_LINE_RE 匹配时才剥——「台词：好。」
+ *  这种没有说话人的行保持原样,仍按说话人「台词」计入语音账,不从账里丢掉。 */
+function stripSpeechLabel(line: string): string {
+  if (!SPEECH_LABEL_RE.test(line)) return line;
+  const rest = line.replace(SPEECH_LABEL_RE, "");
+  return VOICE_LINE_RE.test(rest) ? rest : line;
+}
+
 /** 画幅真源=头部「已确定要求：」自述行(父 I7/I8);opts 兜底,再缺省 16:9。
  *  四审B M6:全角冒号归一后匹配;同线双画幅取首个出现位置(「横屏16:9（非9:16）」→16:9,
  *  旧「9:16 子串优先」即缺陷本身)。 */
@@ -264,7 +286,9 @@ export function analyzeScriptDraft(
   const beatLimit = Math.floor(targetSeconds / 10);
   const voiceCharLimit = Math.round(durationMin * 240);
   const lines = (text ?? "").split(/\r?\n/);
-  const cleaned = lines.map((line) => line.replaceAll("**", "").trim());
+  const cleaned = lines.map((line) =>
+    stripSpeechLabel(line.replaceAll("**", "").trim().replace(LIST_BULLET_RE, "")),
+  );
   const aspect = resolveAspectRatio(cleaned, opts.aspectRatio);
   const lineLimit = aspect === "9:16" ? 15 : 20;
 
@@ -534,7 +558,9 @@ export interface ScriptVoiceLine {
 
 /** 抽取剧本全部语音行(与 analyzeScriptDraft 同款行分类/在场门控/排除规则/续行累加)。 */
 export function extractScriptVoiceLines(text: string): ScriptVoiceLine[] {
-  const cleaned = (text ?? "").split(/\r?\n/).map((line) => line.replaceAll("**", "").trim());
+  const cleaned = (text ?? "")
+    .split(/\r?\n/)
+    .map((line) => stripSpeechLabel(line.replaceAll("**", "").trim().replace(LIST_BULLET_RE, "")));
   const voiceLines: ScriptVoiceLine[] = [];
   // 在场内状态(F2 同款):命中场头置真,遇任意 # 开头行置假——场外语音行不计
   let inScene = false;
