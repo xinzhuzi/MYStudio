@@ -157,11 +157,14 @@ const NON_CONTROL_BGM_ATTRS: readonly string[] = [
   "data-bgm-cover-error",
 ];
 
-/** 对照表任务档只留本机、不入库:缺件的那台机器上「与对照表逐行对上」那一例跳过 */
-const INVENTORY_DOC = path.resolve(
-  process.cwd(),
+/** 对照表任务档只留本机、不入库:缺件的那台机器上「与对照表逐行对上」那一例跳过。
+ *  任务档归档后搬进 archive/<年-月>/,在办位与归档位都找(1215 归档时点名的引用随迁) */
+const INVENTORY_DOC_CANDIDATES = [
   "../.trellis/tasks/12-04-stage-canvas-phase5b-audio-entry/research/audio-entry-inventory-1207.md",
-);
+  "../.trellis/tasks/archive/2026-12/12-04-stage-canvas-phase5b-audio-entry/research/audio-entry-inventory-1207.md",
+].map((relativePath) => path.resolve(process.cwd(), relativePath));
+const INVENTORY_DOC =
+  INVENTORY_DOC_CANDIDATES.find((file) => existsSync(file)) ?? INVENTORY_DOC_CANDIDATES[0];
 
 const FAMILY_NAMES = ["act", "field", "ui"] as const;
 type Family = (typeof FAMILY_NAMES)[number];
