@@ -59,8 +59,11 @@ def _windows_process_created_from_handle(handle) -> int | None:
                                              ctypes.POINTER(FileTime), ctypes.POINTER(FileTime),
                                              ctypes.POINTER(FileTime)]
         kernel32.GetProcessTimes.restype = wintypes.BOOL
-        created = FileTime()
-        if not kernel32.GetProcessTimes(handle, ctypes.byref(created), None, None, None):
+        # 四个出参都必须给真结构:系统对退出/内核/用户时间照样写入,传 None 即访问冲突——
+        # 异常被下面吞成 None,引擎锁在 Windows 上就恒取不到(1217 Win 实测)。
+        created, exit_time, kernel_time, user_time = FileTime(), FileTime(), FileTime(), FileTime()
+        if not kernel32.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exit_time),
+                                        ctypes.byref(kernel_time), ctypes.byref(user_time)):
             return None
         return (created.dwHighDateTime << 32) | created.dwLowDateTime
     except Exception:
@@ -294,8 +297,11 @@ def _created_from_handle(kernel32, handle):
     kernel32.GetProcessTimes.restype = wintypes.BOOL
     if not handle:
         return None
-    created = FileTime()
-    if not kernel32.GetProcessTimes(handle, ctypes.byref(created), None, None, None):
+    # 四个出参都必须给真结构(同 _windows_process_created_from_handle):传 None 即访问冲突,
+    # 这里没有兜底,异常直接抛给调用方(各调用点都按「没发出去」处理)。
+    created, exit_time, kernel_time, user_time = FileTime(), FileTime(), FileTime(), FileTime()
+    if not kernel32.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exit_time),
+                                    ctypes.byref(kernel_time), ctypes.byref(user_time)):
         return None
     return (created.dwHighDateTime << 32) | created.dwLowDateTime
 
