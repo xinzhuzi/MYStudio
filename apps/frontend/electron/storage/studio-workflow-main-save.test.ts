@@ -222,6 +222,124 @@ describe("whole main SHARDED window publication", { timeout: 120_000 }, () => {
     expect(writes).not.toHaveBeenCalled(); expect(fs.readFileSync(f.manifestPath)).toEqual(original);
   });
 
+  /** 带活动章凭证的保存请求。 */
+  function armed(request: StudioWorkflowWindowSaveRequest, chapterId: string): StudioWorkflowWindowSaveRequest {
+    return { ...request, activeTarget: { chapterId } };
+  }
+  /** chapter-1 覆盖读窗口的一笔保存:只改本章那条分镜的 text,其余照读到的窗口原样提交。 */
+  function overrideSave(f: ReturnType<typeof fixture>, response: StudioWorkflowWindowReadResponse, requestId: string, text: string,
+    predecessorRequestId: string | null = null): StudioWorkflowWindowSaveRequest {
+    const value = JSON.parse(response.value!);
+    value.state.storyboards[0].text = text;
+    return { protocol: 1, projectId: f.pid, readId: response.readId, sourceToken: response.sourceToken!, requestId, predecessorRequestId, value: JSON.stringify(value) };
+  }
+  /** 清单与全部登记片的原始字节、整棵目录树;返回的函数断言两者都没变(零写入)。 */
+  function storeImage(f: ReturnType<typeof fixture>) {
+    const dir = path.join(f.root, "store/studio-workflow");
+    const names = ["manifest.json", ...f.plan.manifest.shards];
+    const original = names.map((name) => fs.readFileSync(path.join(dir, name)));
+    const tree = fs.readdirSync(f.root, { recursive: true }).sort();
+    return () => {
+      expect(fs.readdirSync(f.root, { recursive: true }).sort()).toEqual(tree);
+      names.forEach((name, index) => expect(fs.readFileSync(path.join(dir, name))).toEqual(original[index]));
+    };
+  }
+  /** 盯住三处落盘入口;返回的函数断言它们一次都没被调用。 */
+  function watchWrites() {
+    const writes = vi.spyOn(fs, "writeFileSync"); const mkdirs = vi.spyOn(fs, "mkdirSync"); const renames = vi.spyOn(fs, "renameSync");
+    return () => { expect(writes).not.toHaveBeenCalled(); expect(mkdirs).not.toHaveBeenCalled(); expect(renames).not.toHaveBeenCalled(); };
+  }
+  const manifestActiveChapter = (f: ReturnType<typeof fixture>) => JSON.parse(fs.readFileSync(f.manifestPath, "utf8")).activeChapterId;
+
+  it("publishes an override window save whose activeTarget credential names the window's own chapter", async () => {
+    const f = fixture();
+    const response = await f.service.read({ projectId: f.pid, readId: "override-admitted", chapterId: "chapter-1" }, f.owner);
+    expect(response.activeChapterId).toBe("chapter-1");
+    const input = armed(overrideSave(f, response, "admitted-save", "admitted edit"), "chapter-1");
+    const receipt = await f.service.save(input, f.owner);
+    expect(receipt).toMatchObject({ status: "published", cause: null, reason: null });
+    // 盘上活动章跟着凭证走:不带章的读窗口(按清单活动章读)与 manifest.json 里都是 chapter-1。
+    expect(f.disk().activeChapterId).toBe("chapter-1");
+    expect(manifestActiveChapter(f)).toBe("chapter-1");
+    expect(JSON.parse(f.disk().value!).state.storyboards).toEqual([{ id: "s1", episodeId: "chapter-1", text: "admitted edit" }]);
+    // 让位的是活动章登记,不是原活动章的数据:chapter-2 的分片仍登记在清单里。
+    const manifest = JSON.parse(fs.readFileSync(f.manifestPath, "utf8")) as { shards: string[] };
+    expect(manifest.shards).toEqual(expect.arrayContaining(f.plan.manifest.shards.filter((name) => name.startsWith("chapters/chapter-2/"))));
+  });
+
+  it("publishes the next credential-less save chained on the admitted one from the same override window", async () => {
+    const f = fixture();
+    const response = await f.service.read({ projectId: f.pid, readId: "override-then-plain", chapterId: "chapter-1" }, f.owner);
+    const first = f.service.save(armed(overrideSave(f, response, "admitted-first", "admitted edit"), "chapter-1"), f.owner);
+    const second = f.service.save(overrideSave(f, response, "plain-second", "plain edit", "admitted-first"), f.owner);
+    expect((await first).status).toBe("published"); expect((await second).status).toBe("published");
+    expect(f.disk().activeChapterId).toBe("chapter-1");
+    expect(manifestActiveChapter(f)).toBe("chapter-1");
+    expect(JSON.parse(f.disk().value!).state.storyboards).toEqual([{ id: "s1", episodeId: "chapter-1", text: "plain edit" }]);
+  });
+
+  it("refuses a credential naming a chapter other than the override window's, without writing", async () => {
+    const f = fixture();
+    const unchanged = storeImage(f); const noWrites = watchWrites();
+    const response = await f.service.read({ projectId: f.pid, readId: "override-wrong-target", chapterId: "chapter-1" }, f.owner);
+    const receipt = await f.service.save(armed(overrideSave(f, response, "wrong-target", "wrong target edit"), "chapter-2"), f.owner);
+    expect(receipt.status).toBe("not-published");
+    // 拒在凭证这一关(回执原因带这句话),不是碰巧撞上原来的活动章守卫。
+    expect(receipt.reason).toMatch(/Window save active target does not match the read window/);
+    noWrites(); unchanged();
+    expect(f.disk().activeChapterId).toBe("chapter-2");
+  });
+
+  it("refuses a matching credential when the submitted state moves the active chapter elsewhere, without writing", async () => {
+    const f = fixture();
+    const unchanged = storeImage(f); const noWrites = watchWrites();
+    const response = await f.service.read({ projectId: f.pid, readId: "override-moved-active", chapterId: "chapter-1" }, f.owner);
+    const input = armed(overrideSave(f, response, "moved-active", "moved active edit"), "chapter-1");
+    const value = JSON.parse(input.value); value.state.activeChapterId = "chapter-2"; input.value = JSON.stringify(value);
+    expect((await f.service.save(input, f.owner)).status).toBe("not-published");
+    noWrites(); unchanged();
+    expect(f.disk().activeChapterId).toBe("chapter-2");
+  });
+
+  it("refuses a credential on a window that was not read for a chapter, without writing", async () => {
+    const f = fixture();
+    const unchanged = storeImage(f); const noWrites = watchWrites();
+    const a = await f.read();
+    expect(a.activeChapterId).toBe("chapter-2");
+    // 凭证与读到的活动章、提交的活动章、清单登记章全都对得上,只差「读窗口不是按章读的」。
+    const receipt = await f.service.save(armed(f.request(a, "unwindowed-target"), "chapter-2"), f.owner);
+    expect(receipt.status).toBe("not-published");
+    expect(receipt.reason).toMatch(/Window save active target does not match the read window/);
+    noWrites(); unchanged();
+    expect(f.disk().activeChapterId).toBe("chapter-2");
+  });
+
+  it("rejects generation combined with activeTarget as an invalid save request", async () => {
+    const f = fixture(); const a = await f.read();
+    const input = armed({ ...f.request(a, "generation-with-target"), generation: { protocol: 1, chapterId: "chapter-2" } }, "chapter-2");
+    expect(() => f.service.save(input, f.owner)).toThrow("Invalid studio-workflow window save request");
+  });
+
+  it.each([
+    ["an empty object", {}],
+    ["an extra key", { chapterId: "chapter-2", extra: true }],
+    ["an empty chapterId", { chapterId: "" }],
+    ["a path-like chapterId", { chapterId: "chapter/2" }],
+  ] as const)("rejects an activeTarget shaped as %s as an invalid save request", async (_name, activeTarget) => {
+    const f = fixture(); const a = await f.read();
+    const input = { ...f.request(a, "malformed-target"), activeTarget } as StudioWorkflowWindowSaveRequest;
+    expect(() => f.service.save(input, f.owner)).toThrow("Invalid studio-workflow window save request");
+  });
+
+  it("counts activeTarget in the request digest: the same request ID cannot be re-submitted with a credential", async () => {
+    const f = fixture(); const a = await f.read(); const first = f.request(a, "rebound-target");
+    const pending = f.service.save(first, f.owner);
+    // 原样重交仍是同一笔;换了凭证就算换了内容。
+    expect(f.service.save({ ...first }, f.owner)).toBe(pending);
+    expect(() => f.service.save(armed(first, "chapter-2"), f.owner)).toThrow(/rebound/);
+    await pending;
+  });
+
   it("requires the original registered inode identities even with identical bytes", async () => {
     const f = fixture(); const a = await f.read(); const original = fs.readFileSync(f.manifestPath);
     const replacement = f.write("replacement-manifest.json", original.toString()); fs.renameSync(replacement, f.manifestPath);

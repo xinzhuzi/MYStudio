@@ -5,6 +5,7 @@ import {
   createStudioWorkflowWindowReadSource,
   loadStudioChapterWorkspace,
 } from "@/lib/storage/project-storage";
+import { armStudioWorkflowActiveTarget, readChapterWindowAfterSettledSaves } from "@/lib/storage/studio-workflow-window-save-bridge";
 import {
   buildAttributionContextFromState,
   chapterKeyOfDomainItem,
@@ -260,7 +261,13 @@ export const useStudioStore = create<StudioWorkflowStore>()(
         let loaded: Awaited<ReturnType<typeof loadStudioChapterWorkspace>> = null;
         if (pid) {
           try {
-            loaded = await loadStudioChapterWorkspace(pid, chapterId);
+            // 切章时旧窗口链上只要有保存在途,新章窗口的这次读就会排进旧链中间,其后旧链一落盘,新窗口首笔带凭证保存
+            // 就被判 source-changed:读之前先等旧窗口的保存链落定,读完复核链尾、必要时重读(整次切章共用等待总上限,见该函数)。
+            const switched = await readChapterWindowAfterSettledSaves(source.windowRead, () => loadStudioChapterWorkspace(pid, chapterId),
+              () => switchSeq !== studioChapterSwitchSeq || !(source && isCurrentStudioSource(source)));
+            // 等待或读取期间来了更新的切章:让路,本次装载作废。
+            if (switched === null) return;
+            loaded = switched.loaded;
           } catch (error) {
             // R2（A批）：装载失败 fail-closed——不回退无正文索引条目（瘦身条目无
             // sourceText 会被判「原创」照常组装），也不翻转激活章（保持在原章）；
@@ -425,6 +432,9 @@ export const useStudioStore = create<StudioWorkflowStore>()(
           // before notifying subscribers, so a thrown/reentrant subscriber must
           // not relabel the installed window. Persistence sees the same new source.
           const nextWindow: StudioWorkflowStore = { ...get(), ...windowPatch };
+          // 切章装的是按章覆盖读的窗口,读到的活动章是目标章,清单里登记的活动章却可能还是原章:给它登记「下一笔保存
+          // 显式把目标章写成盘上活动章」,否则主进程的活动章守卫会把这之后的每一笔窗口保存都拒掉。登记不上不挡切章。
+          armStudioWorkflowActiveTarget(loaded.windowRead, chapterId);
           source = createStudioWorkflowWindowReadSource(loaded.windowRead);
           cancelPostHydrationResave();
           studioReadSource = source;

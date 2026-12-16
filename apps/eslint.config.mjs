@@ -121,6 +121,12 @@ export default [
       '!frontend/components/panels/overview/index.test.tsx',
       '!frontend/components/panels/comfyui/comfy-canvas/ComfyCanvasEntry.test.tsx',
       '!frontend/components/panels/comfyui/comfy-canvas/storyboard-reader.test.ts',
+      // 12-16 切章后保存被拒修复包(循例追加):门禁配方「改动文件 + --max-warnings 0」含下述 3 个 test 文件,
+      // `**/*.test.ts` 全局忽略撞同款「显式传入被忽略文件 → File ignored warning → 红」;再包含后内容过全规则
+      // (--no-ignore 实测三件零告警)。
+      '!frontend/electron/storage/studio-workflow-main-save.test.ts',
+      '!frontend/lib/storage/studio-workflow-window-save-bridge.test.ts',
+      '!frontend/stores/studio/studio-store-main-window.test.ts',
     ],
   },
   // 外来预设统一收窄到 ts/tsx(预设自身无 files 键 = 全文件适用,会波及 js/mjs/cjs)

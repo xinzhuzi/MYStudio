@@ -44,6 +44,8 @@ export interface StudioWorkflowWindowSaveRequest extends StudioWorkflowWindowSav
   value: string;
   /** Fresh-source, complete explicit chapter replacement; no media approval implied. */
   generation?: { protocol: 1; chapterId: string };
+  /** 显式把该章写成盘上活动章;只对为同一章读出的窗口放行;不与 generation 同用。 */
+  activeTarget?: { chapterId: string };
 }
 
 /** Machine-readable reason a save did not publish; the renderer maps it to user text. */

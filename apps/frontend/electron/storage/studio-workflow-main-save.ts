@@ -48,6 +48,7 @@ interface Submission {
   readonly source: Source;
   readonly digest: string;
   readonly generation: Readonly<{ protocol: 1; chapterId: string }> | null;
+  readonly activeTarget: Readonly<{ chapterId: string }> | null;
   readonly predecessor: Submission | null;
   readonly receiptId: Readonly<Pick<Receipt, "projectId" | "readId" | "requestId">>;
   value: string | null;
@@ -78,13 +79,15 @@ function validateRead(value: unknown): asserts value is StudioWorkflowWindowRead
 }
 
 function validateQuery(value: unknown, save: boolean): asserts value is StudioWorkflowWindowSaveRequest {
-  const fields = ["protocol", "projectId", "sourceToken", "readId", "requestId", ...(save ? ["predecessorRequestId", "value", ...(record(value) && Object.hasOwn(value, "generation") ? ["generation"] : [])] : [])];
+  const fields = ["protocol", "projectId", "sourceToken", "readId", "requestId", ...(save ? ["predecessorRequestId", "value", ...(record(value) && Object.hasOwn(value, "generation") ? ["generation"] : []), ...(record(value) && Object.hasOwn(value, "activeTarget") ? ["activeTarget"] : [])] : [])];
   if (!record(value) || Object.keys(value).length !== fields.length || Object.keys(value).some((key) => !fields.includes(key)) ||
       value.protocol !== 1 || !projectId(value.projectId) || !label(value.sourceToken) || !label(value.readId) || !label(value.requestId) ||
       (save && (!(value.predecessorRequestId === null || label(value.predecessorRequestId)) || typeof value.value !== "string")) ||
       (save && Object.hasOwn(value, "generation") && (!record(value.generation) || Object.keys(value.generation).length !== 2 ||
         !Object.hasOwn(value.generation, "protocol") || !Object.hasOwn(value.generation, "chapterId") ||
-        value.generation.protocol !== 1 || !projectId(value.generation.chapterId)))) {
+        value.generation.protocol !== 1 || !projectId(value.generation.chapterId))) ||
+      (save && Object.hasOwn(value, "activeTarget") && (Object.hasOwn(value, "generation") || !record(value.activeTarget) ||
+        Object.keys(value.activeTarget).length !== 1 || !Object.hasOwn(value.activeTarget, "chapterId") || !projectId(value.activeTarget.chapterId)))) {
     throw new Error("Invalid studio-workflow window save request");
   }
 }
@@ -177,7 +180,7 @@ function parseEnvelope(value: string): { state: Record<string, unknown>; version
   return { state: parsed.state, version: parsed.version as number };
 }
 
-function planWindow(value: string, baseline: Capture) {
+function planWindow(value: string, baseline: Capture, admission: { activate: string | null; window: string | null }) {
   const snapshot = baseline.snapshot;
   if (!snapshot || !baseline.response.value) throw new Error("Save requires a SHARDED source");
   const submitted = parseEnvelope(value);
@@ -198,7 +201,12 @@ function planWindow(value: string, baseline: Capture) {
   const storedActive = typeof manifest.activeChapterId === "string" && manifest.activeChapterId
     ? manifest.activeChapterId
     : (Array.isArray(oldChapters) && record(oldChapters[0]) ? oldChapters[0].id : undefined) ?? null;
-  if (submitted.version !== snapshot.version || submitted.state.activeChapterId !== active || active !== storedActive) {
+  // 改盘上活动章只有一条显式入口:请求带凭证,且凭证章 = 这次读窗口指定的章 = 基线读到的活动章 = 提交的状态里的活动章。
+  // 四者不全相等(含读窗口不是按章读的)时,带凭证的保存另报一句,不混进下面不带凭证的守卫。
+  const admitted = admission.activate !== null && admission.window !== null && admission.activate === admission.window
+    && admission.activate === active && submitted.state.activeChapterId === active;
+  if (admission.activate !== null && !admitted) throw new Error("Window save active target does not match the read window");
+  if (submitted.version !== snapshot.version || submitted.state.activeChapterId !== active || (!admitted && active !== storedActive)) {
     throw new Error("Window save cannot change source version or active target");
   }
   const chapters = submitted.state.novelChapters;
@@ -367,7 +375,7 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
           result(submission, "applying", null, null);
           const { plan, manifestRaw } = submission.generation
             ? planStudioWorkflowGeneration(submission.value!, image, submission.generation.chapterId, source.catalog!)
-            : planWindow(submission.value!, image);
+            : planWindow(submission.value!, image, { activate: submission.activeTarget?.chapterId ?? null, window: source.request.chapterId ?? null });
           const planned = new Map(plan.files.map((file) => [file.name, file.content]));
           if (submission.generation) assertGenerationShardBytes(image.snapshot!.shardDirectory, plan.files);
           expected = await prepareStudioWorkflowSaveBundleCooperative(image, manifestRaw, planned, {
@@ -477,11 +485,13 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
       // identity are captured before another read or submission can interleave.
       assertOwner(owner);
       validateQuery(request, true);
-      const fixed = Object.freeze({ ...request, ...(request.generation ? { generation: Object.freeze({ ...request.generation }) } : {}) });
+      const fixed = Object.freeze({ ...request, ...(request.generation ? { generation: Object.freeze({ ...request.generation }) } : {}),
+        ...(request.activeTarget ? { activeTarget: Object.freeze({ ...request.activeTarget }) } : {}) });
       const source = sourceFor(fixed, owner);
       const valueDigest = crypto.createHash("sha256").update(fixed.value).digest("hex");
       const digestParts: unknown[] = [fixed.protocol, fixed.projectId, fixed.sourceToken, fixed.readId, fixed.requestId, fixed.predecessorRequestId, valueDigest];
       if (fixed.generation) digestParts.push([fixed.generation.protocol, fixed.generation.chapterId]);
+      if (fixed.activeTarget) digestParts.push(["activeTarget", fixed.activeTarget.chapterId]);
       const digest = crypto.createHash("sha256").update(JSON.stringify(digestParts)).digest("hex");
       const existing = submissions.get(fixed.requestId);
       if (existing) {
@@ -493,7 +503,7 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
       const predecessor = source.tail === null ? null : submissions.get(source.tail) ?? null;
       if (source.tail !== null && !predecessor) throw new Error("Missing workflow request predecessor");
       const receiptId = Object.freeze({ projectId: fixed.projectId, readId: fixed.readId, requestId: fixed.requestId });
-      const submission: Submission = { source, digest, generation: fixed.generation ?? null, predecessor, receiptId, value: fixed.value, image: null,
+      const submission: Submission = { source, digest, generation: fixed.generation ?? null, activeTarget: fixed.activeTarget ?? null, predecessor, receiptId, value: fixed.value, image: null,
         receipt: Object.freeze({ ...receiptId, status: "queued", cause: null, fingerprint: null, reason: null, durable: false }),
         done: Promise.resolve(null as unknown as Receipt) };
       submissions.set(fixed.requestId, submission);
