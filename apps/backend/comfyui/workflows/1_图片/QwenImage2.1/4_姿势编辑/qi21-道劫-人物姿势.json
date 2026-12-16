@@ -524,11 +524,11 @@
     "Node name for S&R": "LoraLoaderModelOnly"
    },
    "widgets_values": [
-    "VNCCS_QI2_PoseStudioV1.1.safetensors",
+    "VNCCS_QI2_PoseStudioV3.safetensors",
     1.0
    ],
    "widgets_values_named": {
-    "lora_name": "VNCCS_QI2_PoseStudioV1.1.safetensors",
+    "lora_name": "VNCCS_QI2_PoseStudioV3.safetensors",
     "strength_model": 1.0
    }
   },

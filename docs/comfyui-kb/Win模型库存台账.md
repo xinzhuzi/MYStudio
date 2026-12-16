@@ -5,6 +5,8 @@
 
 > **2026-12-08 增量补记**:CSR 试跑新放入 `loras/h3_character_swap_v1.5.safetensors`(155,110,792 B, SHA256 `8f2c3c3eba161df8d0c6099598b4730f641f5ce01e04cd16d2427cff8a35218f`，与作者仓库 SHA256SUMS 相符)。本次只核该文件及其哈希，不代表重新扫描全库；下次全量核账时再更新快照日期与总量。
 
+> **2026-12-16 增量补记**:①全库核对(193 件 / 395.7 GiB;99 个权重件全部现算 SHA256 与上游比对:50 件哈希同上游、1 件同字节、48 件上游无对应文件),证据与脚本在本机 `~/.zcode/mystudio-local/win-model-audit-1216/`(不入库)。②新入 5 件 LoRA,逐件 SHA256 复核、旧件原位不动:`loras/moss_sft_4step_chk60000_rank_64_lora_comfyui.safetensors`(594,633,680 B,MOSS-SFT-Distill-4stepv3)、`loras/VNCCS_QI2_PoseStudioV3.safetensors`(159,436,400 B,v3.0)、`loras/HMNSFW_V4_minimax-h3.safetensors`(596,449,856 B,V4)、`loras/Krea2-NSFW/Verite_realism.safetensors`(457,111,960 B,Krea 2 NSFW V5)、`loras/Krea2-NSFW/MysticXXX_KREA2_v4.safetensors`(228,587,656 B,v4.0);合计 2,036,219,552 B ≈ 1.90 GiB。③在役工作流已切引用(役 `12-16-lora-update-switch-refs`):`MossImage/moss-t2i-dmd-4step.json` → 4步蒸馏 v3(同役修掉该件具名槽残留的母本配方)、`QwenImage2.1/4_姿势编辑/qi21-道劫-人物姿势.json` → PoseStudio V3;Krea2 两件与 HMNSFW V4 只入库、未接工作流。④未下:Civitai 登录墙挡住 3 件(asianMix Q2.1 v4 / MOSS imagefinish sft / asianMix Krea2 v6),候用户提供令牌。本次未重扫全库,总量待下次全量核账更新。
+
 > **范围**:Windows 生产机(zbj@192.168.0.101,i7-14700KF / RTX PRO 4000 24G)上全部已下载模型权重。
 > **两处模型家**:
 > ① 引擎家 `E:\IP\漫影工作室\comfyui\models\`(ComfyUI 引擎用,约 366 GB);

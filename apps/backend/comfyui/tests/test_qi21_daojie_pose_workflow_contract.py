@@ -54,7 +54,10 @@ class TestPoseWorkflow:
         assert self.by[20]["widgets_values"][0] == "qwen_image_2.1_bf16.safetensors"
         assert self.by[21]["widgets_values"][0] == "qwen3vl_8b_bf16_heretic.safetensors"
         assert self.by[22]["widgets_values"][0] == "texture_fix_vae_for_qwen_image_2.1_bf16.safetensors"
-        assert self.by[23]["widgets_values"] == ["VNCCS_QI2_PoseStudioV1.1.safetensors", 1.0]
+        # 1216 LoRA 换件:V1.1→v3;引擎前端具名槽优先,两槽同钉
+        assert self.by[23]["widgets_values"] == ["VNCCS_QI2_PoseStudioV3.safetensors", 1.0]
+        assert self.by[23]["widgets_values_named"] == {"lora_name": "VNCCS_QI2_PoseStudioV3.safetensors",
+                                                       "strength_model": 1.0}
         ks = self.by[31]["widgets_values"]
         assert ks[2:] == [25, 1.0, "euler", "simple", 1.0]  # 1010 母本配方
         assert self._src(31, "positive")[1:3] == [30, 0]
