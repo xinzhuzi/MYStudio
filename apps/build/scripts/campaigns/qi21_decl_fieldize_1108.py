@@ -38,7 +38,7 @@ import shutil
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 TRUTH = (ROOT / "apps/frontend/assets/studio-manuals/art_skills/"
          "daojie_ink_guofeng/json/qi21_bases.json")
 

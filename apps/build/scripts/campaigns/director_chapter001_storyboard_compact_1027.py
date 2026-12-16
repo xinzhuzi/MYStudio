@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 TASK = ROOT / '.trellis/tasks/10-25-daojie-director-rule-conflict-validation'
 BASE = TASK / 'research/chapter001-repair-1026'
 OUT = BASE / 'storyboard-v2'

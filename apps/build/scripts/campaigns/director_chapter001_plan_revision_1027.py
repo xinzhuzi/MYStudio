@@ -1,7 +1,7 @@
 """Task-only exact revisions of rejected chapter001 planning; never writes project."""
 from pathlib import Path
 import hashlib,json
-root=Path(__file__).resolve().parents[3]
+root=Path(__file__).resolve().parents[4]
 r=root/'.trellis/tasks/10-25-daojie-director-rule-conflict-validation/research/chapter001-repair-1026'
 source=r/'planning-v1/send/output.md'
 text=source.read_text()

@@ -15,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 WORKFLOWS = REPO / "apps/backend/comfyui/workflows"
 ORIGINAL_SHA256 = "da7a12d113cbb1c6ca06191c5bd3973580767b8683b371e9bfa6a9509d8aba49"
 VAE = "texture_fix_vae_for_qwen_image_2.1_bf16.safetensors"

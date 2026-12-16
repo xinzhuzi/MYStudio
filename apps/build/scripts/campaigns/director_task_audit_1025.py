@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 
-root = Path(__file__).resolve().parents[3]
+root = Path(__file__).resolve().parents[4]
 task = root / '.trellis/tasks/10-25-daojie-director-rule-conflict-validation'
 research = task / 'research'
 report = (research / 'final-model-and-install-review.md').read_text()

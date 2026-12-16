@@ -3,7 +3,7 @@ from pathlib import Path
 import json
 import shutil
 
-repo = Path(__file__).resolve().parents[3]
+repo = Path(__file__).resolve().parents[4]
 task = repo / '.trellis/tasks/10-25-daojie-director-rule-conflict-validation'
 research = task / 'research'
 backup = task / 'backups/chain-1026/document-sync'

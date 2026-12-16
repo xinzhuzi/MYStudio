@@ -19,7 +19,7 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 WF_DIR = ROOT / "apps/backend/comfyui/workflows/1_图片/QwenImage2.1/5_角色设定卡"
 INDENT = 2
 TRAILING_NL = True

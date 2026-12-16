@@ -11,7 +11,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 PROJECT_ROOT = Path(os.path.expanduser('~/Project/IP/MA'))
 PROJECT_ID = '49dce4c1-64b1-42de-85c2-9f266698aec4'
 CHAPTER_ID = 'chapter-001'

@@ -16,7 +16,7 @@ import uuid
 sys.dont_write_bytecode = True
 from director_chapter001_snapshot_1026 import verify_sources, PROJECT_ROOT
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 RESEARCH = ROOT / '.trellis/tasks/10-25-daojie-director-rule-conflict-validation/research'
 BASE = RESEARCH / 'chapter001-repair-1026'
 STAGES = ('script', 'planning', 'storyboard')

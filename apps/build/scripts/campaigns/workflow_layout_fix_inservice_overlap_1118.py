@@ -15,7 +15,7 @@ import argparse
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 WF = ROOT / "apps/backend/comfyui/workflows"
 OVERLAY = {"Reroute", "PrimitiveNode", "AddLabel", "Label (rgthree)", "GetNode",
            "SetNode", "Fast Groups Bypasser (rgthree)", "Bookmark (rgthree)",

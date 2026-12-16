@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-REPO = pathlib.Path(__file__).resolve().parents[3]
+REPO = pathlib.Path(__file__).resolve().parents[4]
 SCRIPTS = REPO / "apps/build/scripts"
 sys.path.insert(0, str(SCRIPTS))
 import qwen21_bridge_template_build as builder  # noqa: E402

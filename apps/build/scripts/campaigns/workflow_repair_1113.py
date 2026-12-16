@@ -20,7 +20,7 @@
 from __future__ import annotations
 import json, pathlib, shutil, subprocess, sys, copy
 
-REPO = pathlib.Path(__file__).resolve().parents[3]
+REPO = pathlib.Path(__file__).resolve().parents[4]
 WF = REPO / "apps/backend/comfyui/workflows"
 LINT = REPO / "apps/build/scripts/workflow_graph_lint.py"
 BACKUP = pathlib.Path("/tmp/wf_repair_backup_1113")

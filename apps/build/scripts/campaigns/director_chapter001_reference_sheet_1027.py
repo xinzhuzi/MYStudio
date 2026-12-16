@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps
-TASK = Path(__file__).resolve().parents[3] / '.trellis/tasks/10-25-daojie-director-rule-conflict-validation/research'
+TASK = Path(__file__).resolve().parents[4] / '.trellis/tasks/10-25-daojie-director-rule-conflict-validation/research'
 source = TASK / 'chapter001-path-research-result.json'
 data = json.loads(source.read_text())
 unique = {}

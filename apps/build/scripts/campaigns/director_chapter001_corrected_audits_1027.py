@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import director_chain_glm_1026 as chain
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 BASE = ROOT / '.trellis/tasks/10-25-daojie-director-rule-conflict-validation/research/chapter001-repair-1026'
 FILES = {'script': 'text-v4/script.md', 'planning': 'planning-v3/plan.md', 'storyboard': 'storyboard-v3/output.md'}
 HASHES = {'script': '86792c6f7a9608c8c875c6afdc718e4e65e1036ab808bbae3fc1e5311165190a', 'planning': '77bc5e72a8e7eb6d9a2378e6608380ab9aeea86a6efb71926161824b994f900d', 'storyboard': '40ca7928e1e607285c02f88d780d90998753667ed5be506a01e83ad87c371eac'}

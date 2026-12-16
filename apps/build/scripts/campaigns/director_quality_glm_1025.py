@@ -16,7 +16,7 @@ import urllib.request
 import uuid
 
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 RESEARCH = REPO / ".trellis/tasks/10-25-daojie-director-rule-conflict-validation/research"
 COMPARISON = RESEARCH / "model-comparison"
 DRY_RUN = RESEARCH / "model-harness-dry-run"

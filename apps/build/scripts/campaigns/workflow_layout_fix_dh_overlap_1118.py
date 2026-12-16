@@ -6,7 +6,7 @@
 无限时长: 解码音频压噪声 90px(×3)→y1930;存桥latent 压 保存/音轨接力(×3)→y2680。
 """
 import json, pathlib, sys
-ROOT = pathlib.Path(__file__).resolve().parents[3]
+ROOT = pathlib.Path(__file__).resolve().parents[4]
 D = ROOT / "apps/backend/comfyui/workflows/2_视频/H3视频/8_数字人"
 PLANS = {
  "数字人-音频驱动.json": {119:[520,2750], 131:[2490,2850], 144:[4460,2850]},

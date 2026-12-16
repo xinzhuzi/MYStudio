@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 RESEARCH = REPO / '.trellis/tasks/10-25-daojie-director-rule-conflict-validation/research'
 BASE = RESEARCH / 'chapter001-repair-1026'
 SNAPSHOT = BASE / 'snapshot-20261026T161314424840Z/snapshot.json'

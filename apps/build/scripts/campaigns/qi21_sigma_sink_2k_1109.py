@@ -21,7 +21,7 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 WF = ROOT / "apps/backend/comfyui/workflows/1_图片/Q2-1图像/1_文生图"
 TARGETS = [WF / "t2i-通用.json", WF / "qi21-道劫-t2i.json"]
 SIGMA_9PT = "1.0, 0.975, 0.95, 0.925, 0.9, 0.875, 0.75, 0.5, 0.25"

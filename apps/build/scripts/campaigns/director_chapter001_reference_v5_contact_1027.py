@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 TASK = REPO / '.trellis/tasks/10-25-daojie-director-rule-conflict-validation/research'
 BASE = TASK / 'chapter001-repair-1026'
 report = json.loads((TASK / 'chapter001-path-research-result.json').read_text())

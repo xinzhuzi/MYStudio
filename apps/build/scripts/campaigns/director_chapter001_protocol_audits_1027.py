@@ -7,7 +7,7 @@ import director_chain_glm_1026 as chain
 import director_chapter001_corrected_audits_1027 as corrected
 from director_chapter001_snapshot_1026 import verify_sources
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 BASE = corrected.BASE
 FILES = dict(corrected.FILES)
 HASHES = dict(corrected.HASHES)

@@ -19,7 +19,7 @@ import json
 import pathlib
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[3]
+ROOT = pathlib.Path(__file__).resolve().parents[4]
 WF_DIR = ROOT / "apps/backend/comfyui/workflows/1_图片/QwenImage2.1"
 
 PLANS = {

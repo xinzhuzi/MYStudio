@@ -19,7 +19,7 @@
 from __future__ import annotations
 import json, pathlib, sys, copy, subprocess
 
-REPO = pathlib.Path(__file__).resolve().parents[3]
+REPO = pathlib.Path(__file__).resolve().parents[4]
 TOOLS = REPO / ".agents/skills/node-graph/tools"
 sys.path.insert(0, str(TOOLS))
 from workflow_layout import est_size, _pos, auto_layout  # noqa: E402

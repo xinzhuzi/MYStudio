@@ -22,7 +22,7 @@ import json
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 BC = REPO / "apps/backend/comfyui"
 sys.path.insert(0, str(REPO / ".zcode/skills/node-graph/tools"))
 import layout_check as _lc  # noqa: E402

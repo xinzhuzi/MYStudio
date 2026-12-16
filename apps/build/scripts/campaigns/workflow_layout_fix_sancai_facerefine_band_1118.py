@@ -42,7 +42,7 @@ import json
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO / ".zcode/skills/node-graph/tools"))
 from layout_check import CHECK_KEYS, check_workflow  # noqa: E402
 from workflow_layout import est_size  # noqa: E402

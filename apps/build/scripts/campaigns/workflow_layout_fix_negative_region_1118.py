@@ -14,7 +14,7 @@ import argparse
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 PLANS = {
     "apps/backend/comfyui/workflows/1_图片/QwenImage2.1/5_角色设定卡/qwen21-charcard-t2i.json": {
         "dx": 1340,  # min node x = -1260 -> 80
