@@ -1625,6 +1625,20 @@
 - **正解**:顺序无关的断言要把每种顺序都显式列出来试(这次改成两种顺序各跑一遍),并且每条新断言都在旧实现上单独见过红;见到「不该绿的绿了」,先怀疑用例没量到东西,不是直接通过。已改:用例两种顺序都试,旧实现上两族各见红一次。
 - **出处**:`apps/backend/tests/test_audio_sfx_model_cache.py` 的 `test_prefers_the_downloader_written_main_snapshot_whatever_the_directory_order`;`.tmp/f1-1216/logs/audio-order-red.log`。
 
+### SRC-192 报「两机装机版都能生成音乐/音效」——冒烟用的是我自己挑的模型目录,不是应用真实注入的〔1216 晚 22:45 查实(错报于 22:30 的收尾报告);收尾第二轮→音乐/音效生成改走引擎;主会话〕
+
+- **错在哪**:上一单收尾报告写「Windows 音乐冒烟 10.4 秒、音效 9.0 秒;Mac 音乐 7.1 秒、音效 4.2 秒」,并记进记忆档「两机装机版都实测过」。那几次冒烟把模型目录指到了 `models/TTS`,而应用主进程给工作进程的是 `models/audio`(音乐)和 `models/sfx`(音效)。按应用真实环境跑装机版自己的清点命令:Mac 音乐 `downloaded: false`,Windows 音乐、音效都是 `false`——装机版里点按钮生成并不通。
+- **错因**:驱动脚本注释写着「与应用运行时控制器同一条命令行」,只对了模块名和参数,环境变量的取值是我按「模型在哪」挑的;并且把「工作进程级冒烟通过」直接说成了「装机版能用」。
+- **正解**:说「装机版能用」只认一条证据——用应用自己的入口(主进程注入的同一套环境、同一条命令)跑出来的结果;环境变量取值从源码里读(`main.ts` 的装配、控制器的 `buildEnv()`),不按「模型在哪」反推;单测与工作进程级冒烟只能证明「引擎代码对」,不能证明「应用找得到」。已改:本单把生成改走引擎(节点按引擎登记的模型族路径找模型),并补了「按真实环境跑装机版清点」这一步。
+- **出处**:`.trellis/tasks/12-16-audio-sfx-on-engine/prd.md`「已核实的事实」第 1 条;旧结论的原件 `.trellis/tasks/archive/2026-12/12-16-save-retry-and-model-load-followups/research/tools/win_sfx_model.ps1`(把 `MYSTUDIO_SFX_MODEL_DIR` 指到 TTS 目录的那几行)。
+
+### SRC-193 把 `folder_paths.models_dir` 当成引擎的模型根目录——真实引擎上模型不在那儿,重启之后才发现,又凭推理多改了两轮〔1216 晚 23:37–23:45;音乐/音效生成改走引擎·Windows 引擎;主会话〕
+
+- **错在哪**:新节点的模型查找先按 `models_dir` 写(单测全绿,因为单测里传的是我自己造的目录);装进 Windows 引擎重启后状态路由报 `modelReady: false`。改成「从已登记模型族路径反推根目录」后只取了清单第一条,再重启仍是 false。第三次才在真机上用引擎自己的 `folder_paths`、照 `main.py` 的做法加载 `extra_model_paths.yaml` 实测:族路径清单里 ComfyUI 自带的空夹排在前面、应用映射的排在后面。改成逐个根目录找,第三次重启后才是 true。
+- **错因**:把「ComfyUI 的默认约定」当成了「这台引擎的实际配置」;两次修正都是凭推理改,没有先探后改,多重启了两次生产引擎(都在队列空时,没伤到任务,但各让引擎停了约 20 秒)。
+- **正解**:引擎侧任何「东西在哪」的假设,动手前先在真机上用引擎自己的模块探出来(venv python 加载 `folder_paths`、加载 yaml、打印 `get_folder_paths`);探明再写代码,写完先跑探针脚本确认,最后才重启——重启类动作一次到位。
+- **出处**:`.trellis/tasks/12-16-audio-sfx-on-engine/prd.md` 实施记录;`apps/backend/comfyui/my_nodes/nodes/my_music_gen.py` 的 `engine_models_roots`。
+
 # 七、指针（不重复收录的相邻册）
 
 - **作图域全部错误**（规格真源/参考图/提示词/配方/修件/验收看图/落库/汇报，131 条）：同目录 [作图错题集](作图错题集.md)。

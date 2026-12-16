@@ -73,7 +73,8 @@ describe("SfxGenerateDialog", () => {
     render(<SfxGenerateDialog open shotLabel="#1" onOpenChange={vi.fn()} onGenerated={onGenerated} />);
     fireEvent.click(screen.getByRole("button", { name: /生成并绑定/ }));
 
-    await waitFor(() => expect(vi.mocked(toast.error).mock.calls.some((call) => String(call[0]).includes("音效模型未下载"))).toBe(true));
+    // 1216 音乐/音效生成改走引擎:「未就绪」涵盖本机未下载与当前引擎那台机器上没有模型
+    await waitFor(() => expect(vi.mocked(toast.error).mock.calls.some((call) => String(call[0]).includes("音效模型未就绪"))).toBe(true));
     expect(generate).not.toHaveBeenCalled();
     expect(onGenerated).not.toHaveBeenCalled();
   });

@@ -51,8 +51,10 @@ export async function checkSfxModelReady(): Promise<SfxModelReadiness> {
 
 /** surface the missing-model toast with the 去设置 deep-link(depth/upscale pattern)。 */
 export function notifySfxModelMissing(): void {
+  // 1216:引擎模式下「未就绪」=当前引擎那台机器上没有模型(去设置页看是哪台引擎、怎么切);
+  // 本机模式才是「未下载」。
   toast.error(
-    "音效模型未下载,无法本地生成。请前往 设置 → 本地配置 → 本地音效生成 下载模型(与本地音乐生成共用缓存,已下载 MusicGen 则直接就绪)",
+    "音效模型未就绪,无法生成。请前往 设置 → 本地配置 → 音效生成 查看当前引擎上的模型状态(引擎模式切到放了模型的引擎地址;本机模式下载模型)",
     {
       action: {
         label: "去设置",

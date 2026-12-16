@@ -1723,6 +1723,13 @@ class Handler(BaseHTTPRequestHandler):
                 # 设置页「ComfyUI 引擎地址」回显(10-29 D1 终裁;全局机器级)
                 self._send_json(engine_manager().remote_engine_status())
                 return
+            if method == "GET" and path == "/comfy/audio-gen/status":
+                # 音乐/音效就绪状态(1216 音乐/音效生成改走引擎):当前引擎有没有
+                # MyMusicGen 节点 + 节点自己报的模型状态;只读探测,恒 200,四态看 reason。
+                from comfyui import audio_gen_status
+
+                self._send_json(audio_gen_status.probe_engine_audio_gen())
+                return
             if method == "POST" and path == "/comfy/engine/remote":
                 # 设置页「ComfyUI 引擎地址」写入(空串=恢复本地发现)
                 self._send_json(engine_manager().set_remote_engine(payload))

@@ -63,6 +63,8 @@ from .nodes.my_h3_multiseg_prompt_mark import MyH3MultisegPromptMark  # 1215 分
 from .nodes.my_h3_multiseg_prompt_rebuild import MyH3MultisegPromptRebuild  # 1215 分段线图内扩写:扩写稿切回标签行(失败回退)
 from .nodes.director_pass_nodes import (MyDaoyanPass1, MyDaoyanPass2,
                                         MyDaoyanPass3)  # 1114 阶段3.5 三采调试薄壳(单源=director_executor 模块函数)
+from .nodes.my_music_gen import MyMusicGen  # 1216 音乐/音效生成改走引擎:MusicGen 终输出节点(WAV 落 my-audio/)
+from .nodes import my_music_gen as _my_music_gen
 from . import cloud_takeover
 from . import prompt_log_server as _prompt_log_server
 from . import my_styles_server as _my_styles_server
@@ -147,6 +149,10 @@ _line_mode_server.install()
 # (projects/chapters/logs);install 同款自守卫纪律(失败绝不挡装载出图)。
 _daoyan_server.install()
 
+# 音乐/音效就绪状态路由(1216 音乐/音效生成改走引擎):只读 /my-nodes/musicgen/status
+# 回「这台引擎上 MusicGen 模型是否就绪」;install 同款自守卫纪律。
+_my_music_gen.install_status_route()
+
 NODE_CLASS_MAPPINGS = {
     "MyQi21UpscaleGate": MyQi21UpscaleGate,
     "MyQi21InstructionSelect": MyQi21InstructionSelect,
@@ -199,6 +205,7 @@ NODE_CLASS_MAPPINGS = {
     "MyDaoyanPass1": MyDaoyanPass1,  # 1114 阶段3.5 导演台·一采单镜调试壳(单源 pass1)
     "MyDaoyanPass2": MyDaoyanPass2,  # 1114 阶段3.5 导演台·二采单镜调试壳(单源 pass2;不接 av_latent=确定性重采样)
     "MyDaoyanPass3": MyDaoyanPass3,  # 1114 阶段3.5 导演台·三采单镜调试壳(单源 pass3;p2_video 画布直喂)
+    "MyMusicGen": MyMusicGen,  # 1216 音乐/音效生成改走引擎:MusicGen 终输出节点(ui.audio 与 SaveAudio 同形状)
     # 旧名别名(09-14 改名前存量工作流的节点 type 键)
     "ManyingPrompt": MyPromptLegacy,
     "ManyingReference": MyReferenceLegacy,
@@ -263,6 +270,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "MyDaoyanPass1": "导演台·一采单镜",
     "MyDaoyanPass2": "导演台·二采单镜",
     "MyDaoyanPass3": "导演台·三采单镜",
+    "MyMusicGen": "漫影 音乐/音效生成",  # 1216 音乐/音效生成改走引擎
     # 旧键同名显示(画布上旧工作流节点标题照旧渲染「漫影 …」)
     "ManyingPrompt": "漫影 提示词",
     "ManyingReference": "漫影 参考图",

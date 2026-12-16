@@ -592,8 +592,8 @@ export function PluginSettingsTab() {
             sectionId="audio-sfx"
             headingId="plugin-audio-sfx-heading"
             icon={AudioWaveform}
-            title="本地音效生成"
-            description="短音效 one-shot 本地生成（≤5 秒，同提示词+同种子=同文件）；与 MusicGen 轻量引擎共用模型缓存，供 sfx 绑定选用。"
+            title="音效生成"
+            description="短音效 one-shot 生成（≤5 秒，同提示词+同种子+同一引擎=同文件）；在当前 ComfyUI 引擎上生成，模型由引擎所在的机器提供，引擎没有该节点时回退本机；供 sfx 绑定选用。"
             pill={sfxPill}
             collapsed={collapsedSections.has("audio-sfx")}
             onToggle={toggleSectionCollapsed}

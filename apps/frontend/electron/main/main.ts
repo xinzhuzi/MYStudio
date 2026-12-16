@@ -490,10 +490,29 @@ const chapterQcIpc = registerChapterQcIpcHandlers({
 
 // Local music generation sidecar — MusicGen BGM generation via CLI worker.
 // Same explicit-download policy; generated WAVs feed the chapter BGM track.
+// 1216:注入引擎依赖——音乐优先投给当前 ComfyUI 引擎(MyMusicGen 节点,模型在引擎
+// 所在机器),引擎没有该节点时控制器自己回退本机进程。sidecar 与令牌沿用生图那份。
+const audioGenEngineDeps = {
+  getControlToken: () => imageGenRuntimeController.getControlToken(),
+  ensureSidecar: async () => {
+    // 本地服务起不来时不让音乐/音效干等:最多等 15 秒,等不到就按「不可用」回退本机生成
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const started = await Promise.race([
+      imageGenRuntimeController.prepareLifecycle().then(() => imageGenRuntimeController.status().running),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), 15_000)
+      }),
+    ]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer)
+    })
+    return started === true
+  },
+}
 const audioGenRuntimeController = createAudioGenRuntimeController({
   storageBasePath: getStorageBasePath,
   backendRoot: videoWorkflowBackendRoot,
   modelCacheDir: () => audioModelCacheDir(getStorageBasePath()),
+  engine: audioGenEngineDeps,
 })
 const audioGenIpc = registerAudioGenIpcHandlers({
   controller: audioGenRuntimeController,
@@ -506,6 +525,7 @@ const sfxGenRuntimeController = createSfxGenRuntimeController({
   storageBasePath: getStorageBasePath,
   backendRoot: videoWorkflowBackendRoot,
   modelCacheDir: () => sfxModelCacheDir(getStorageBasePath()),
+  engine: audioGenEngineDeps,
 })
 const sfxGenIpc = registerSfxGenIpcHandlers({
   controller: sfxGenRuntimeController,

@@ -77,6 +77,7 @@ def test_registry_exposes_first_batch_nodes():
         "MyDirectorConsole",  # 1113 导演台(阶段1 壳:四 loader 口+timeline_data 单通道)
         "MyDaoyanPass1", "MyDaoyanPass2", "MyDaoyanPass3",  # 1114 阶段3.5 导演台三采单镜调试薄壳
         "MyH3MultisegPromptMark", "MyH3MultisegPromptRebuild",  # 1215 分段线图内扩写:标签行↔整镜原文/重建稿
+        "MyMusicGen",  # 1216 音乐/音效生成改走引擎:MusicGen 终输出节点(子组 漫影/声音)
         # 09-14 manying→my 改名前的旧键别名(存量工作流加载兼容)
         "ManyingPrompt", "ManyingReference", "ManyingGenerated", "ManyingShot",
         "ManyingCloudImage", "ManyingStage"}
@@ -97,6 +98,7 @@ def test_registry_exposes_first_batch_nodes():
         "MyDaoyanPass1": "漫影/导演台",     # 1114 导演台三采调试壳
         "MyDaoyanPass2": "漫影/导演台",
         "MyDaoyanPass3": "漫影/导演台",
+        "MyMusicGen": "漫影/声音",       # 1216 音乐/音效生成改走引擎
     }
     for name, node in NODE_CLASS_MAPPINGS.items():
         assert node.CATEGORY == CATEGORY_BY_NODE.get(name, "漫影"), name
