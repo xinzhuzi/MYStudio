@@ -152,7 +152,7 @@ export function createStudioWorkflowShardedStorage(
     adoptRecoveredWindowRead?: (response: StudioWorkflowWindowReadResponse) => void;
     /** 一键重试(P3):用当前内存态再走一次 persist(同 armPostHydrationResave 的补存手法)。 */
     requestResave?: () => void;
-    /** 一键重试(P3):当前内存里的活动章;内存与盘上 manifest 的活动章不同时窗口保存必被拒,不提供无效重试。 */
+    /** 一键重试(P3):当前内存里的活动章;与盘上登记的活动章不同时(切章后的首笔保存),重试按这一章重读窗口并带它的凭证重存。 */
     getActiveChapterId?: () => string | null | undefined;
     /** 测试钩子:等下一笔窗口保存结束的上限(默认 30s),超时把重试权交回横幅。 */
     retryWaitMs?: number;

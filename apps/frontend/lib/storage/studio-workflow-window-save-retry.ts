@@ -81,8 +81,8 @@ export function createWindowSaveRetryRuntime(options: { retryWaitMs?: number } =
             reportPersistenceFailure({ key: input.failureKey, operation: 'write', message });
             return;
           }
-          // 主进程 planWindow 只放行写盘上 manifest 记录的活动章。内存活动章是另一章(切章后的首笔保存
-          // 还没发布)时,上面读回来的是盘上旧章的窗口,拿它重存必回 not-published。改按内存活动章重读窗口,
+          // 主进程 planWindow 只放行写盘上登记的活动章。内存活动章是另一章(切章后的首笔保存
+          // 还没发布)时,上面读回来的是盘上旧章的窗口,拿它重存必被拒。改按内存活动章重读窗口,
           // 并像切章装窗时那样给这个窗口登记下一笔保存的凭证(凭证章 = 读窗口章 = 基线活动章 = 提交状态的活动章),
           // 重存走与切章后首笔保存同一条准入。没有内存活动章、读不到、登记不上:不写。
           const memoryActive = input.activeChapterId ? input.activeChapterId() : undefined;

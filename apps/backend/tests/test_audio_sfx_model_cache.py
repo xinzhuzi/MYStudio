@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -48,6 +50,35 @@ def make_complete_revision_snapshot(root: Path, revision: str) -> None:
     (snapshot / "pytorch_model.bin").write_bytes(b"weights")
 
 
+@contextmanager
+def isolated_caches(root: Path, **env: str):
+    """把候选缓存目录全部指到临时夹里的空目录,只留调用方显式给的那几个:
+    HF_HUB_CACHE、HF_HOME 走环境变量;用户主目录下的默认缓存目录改 Path.home。
+    断言「未下载」的负向用例必须用它——否则在真缓存里有这个模型的机器上会误红。"""
+    empty = root / "unused-caches"
+    empty.mkdir(parents=True, exist_ok=True)
+    values = {"HF_HUB_CACHE": str(empty), "HF_HOME": str(empty), **env}
+    with patch.dict("os.environ", values, clear=False), patch.object(Path, "home", return_value=empty):
+        # 调用方没给的那一族专用目录从环境里摘掉,不吃本机环境里可能设着的
+        for family_env in ("MYSTUDIO_AUDIO_MODEL_DIR", "MYSTUDIO_SFX_MODEL_DIR"):
+            if family_env not in env:
+                os.environ.pop(family_env, None)
+        yield
+
+
+def snapshot_iterdir_in_order(snapshots_dir: Path, names: list[str]):
+    """返回一个替换 Path.iterdir 的函数:只给快照目录指定遍历顺序(names 在前的先出),别的目录照原样。"""
+    original_iterdir = Path.iterdir
+
+    def ordered(self: Path):
+        entries = list(original_iterdir(self))
+        if self == snapshots_dir:
+            return iter(sorted(entries, key=lambda path: names.index(path.name)))
+        return iter(entries)
+
+    return ordered
+
+
 def make_fake_transformers_and_torch() -> tuple[ModuleType, MagicMock]:
     """transformers/torch 替身:from_pretrained 只记录入参,generate 吐一小段够写 WAV 的波形。"""
     fake_transformers = ModuleType("transformers")
@@ -73,7 +104,7 @@ class AudioSfxModelCacheTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_snapshot(root, complete=False, auxiliary_only=True)
-            with patch.dict("os.environ", {"MYSTUDIO_AUDIO_MODEL_DIR": str(root)}, clear=False):
+            with isolated_caches(root, MYSTUDIO_AUDIO_MODEL_DIR=str(root)):
                 self.assertIsNone(find_cached_audio_model(("facebook/musicgen-small",)))
                 self.assertIsNone(find_cached_sfx_model(("facebook/musicgen-small",)))
 
@@ -99,14 +130,10 @@ class AudioSfxModelCacheTests(unittest.TestCase):
             audio_root = Path(audio_tmp)
             sfx_root = Path(sfx_tmp)
             make_snapshot(audio_root, complete=True)
-            with patch.dict(
-                "os.environ",
-                {
-                    "MYSTUDIO_AUDIO_MODEL_DIR": str(audio_root),
-                    "MYSTUDIO_SFX_MODEL_DIR": str(sfx_root),
-                    "HF_HUB_CACHE": str(sfx_root / "unused-hf"),
-                },
-                clear=False,
+            with isolated_caches(
+                audio_root,
+                MYSTUDIO_AUDIO_MODEL_DIR=str(audio_root),
+                MYSTUDIO_SFX_MODEL_DIR=str(sfx_root),
             ):
                 self.assertIsNone(find_cached_sfx_model(("facebook/musicgen-small",)))
 
@@ -114,13 +141,10 @@ class AudioSfxModelCacheTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tts_tmp:
             tts_root = Path(tts_tmp)
             make_snapshot(tts_root, complete=True)
-            with patch.dict(
-                "os.environ",
-                {
-                    "MANYING_TTS_MODELS_DIR": str(tts_root),
-                    "VOICEBOX_MODELS_DIR": str(tts_root),
-                },
-                clear=True,
+            with isolated_caches(
+                tts_root,
+                MANYING_TTS_MODELS_DIR=str(tts_root),
+                VOICEBOX_MODELS_DIR=str(tts_root),
             ):
                 self.assertIsNone(find_cached_audio_model(("facebook/musicgen-small",)))
 
@@ -229,11 +253,7 @@ class AudioSfxModelCacheTests(unittest.TestCase):
             audio_root = Path(audio_tmp)
             make_sparse_revision_snapshot(audio_root)
             with (
-                patch.dict(
-                    "os.environ",
-                    {"MYSTUDIO_AUDIO_MODEL_DIR": str(audio_root), "HF_HUB_CACHE": str(audio_root / "unused-hf")},
-                    clear=False,
-                ),
+                isolated_caches(audio_root, MYSTUDIO_AUDIO_MODEL_DIR=str(audio_root)),
                 self.assertRaises(AudioGenError) as caught,
             ):
                 generate_music("calm piano", str(audio_root / "out.wav"), seconds=1.0)
@@ -247,7 +267,7 @@ class AudioSfxModelCacheTests(unittest.TestCase):
             incomplete = audio_root / "models--facebook--musicgen-small" / "blobs" / "model.safetensors.incomplete"
             incomplete.parent.mkdir(parents=True)
             incomplete.write_bytes(b"partial")
-            with patch.dict("os.environ", {"MYSTUDIO_AUDIO_MODEL_DIR": str(audio_root)}, clear=False):
+            with isolated_caches(audio_root, MYSTUDIO_AUDIO_MODEL_DIR=str(audio_root)):
                 self.assertIsNone(find_cached_audio_model(("facebook/musicgen-small",)))
 
     def test_prefers_the_downloader_written_main_snapshot_whatever_the_directory_order(self):
@@ -258,7 +278,6 @@ class AudioSfxModelCacheTests(unittest.TestCase):
             "sfx": (find_cached_sfx_model, "MYSTUDIO_SFX_MODEL_DIR"),
         }
         names = ["zzzz-complete-revision", "main"]
-        original_iterdir = Path.iterdir
         for family, (find_cached, env_name) in finders.items():
             for order in (names, list(reversed(names))):
                 with self.subTest(family=family, order=order), tempfile.TemporaryDirectory() as tmp:
@@ -266,30 +285,35 @@ class AudioSfxModelCacheTests(unittest.TestCase):
                     make_snapshot(root, complete=True)
                     make_complete_revision_snapshot(root, "zzzz-complete-revision")
                     snapshots_dir = root / "models--facebook--musicgen-small" / "snapshots"
-
-                    def ordered_iterdir(self: Path, order=order, snapshots_dir=snapshots_dir):
-                        entries = list(original_iterdir(self))
-                        # 只给快照目录指定遍历顺序,别的目录照原样
-                        return iter(sorted(entries, key=lambda path: order.index(path.name))) if self == snapshots_dir else iter(entries)
-
                     with (
-                        patch.object(Path, "iterdir", ordered_iterdir),
-                        patch.dict("os.environ", {env_name: str(root)}, clear=False),
+                        patch.object(Path, "iterdir", snapshot_iterdir_in_order(snapshots_dir, order)),
+                        isolated_caches(root, **{env_name: str(root)}),
                     ):
                         cached = find_cached(("facebook/musicgen-small",))
                     self.assertEqual(cached["snapshot_dir"], str(snapshots_dir / "main"))
+
+    def test_orders_the_other_snapshots_by_name_when_main_is_absent(self):
+        # 没有 main 时,其余过检的快照按目录名排序取第一个,同样与遍历顺序无关。
+        names = ["zzzz-complete-revision", "aaaa-complete-revision"]
+        for order in (names, list(reversed(names))):
+            with self.subTest(order=order), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                make_complete_revision_snapshot(root, "zzzz-complete-revision")
+                make_complete_revision_snapshot(root, "aaaa-complete-revision")
+                snapshots_dir = root / "models--facebook--musicgen-small" / "snapshots"
+                with (
+                    patch.object(Path, "iterdir", snapshot_iterdir_in_order(snapshots_dir, order)),
+                    isolated_caches(root, MYSTUDIO_SFX_MODEL_DIR=str(root)),
+                ):
+                    cached = find_cached_sfx_model(("facebook/musicgen-small",))
+                self.assertEqual(cached["snapshot_dir"], str(snapshots_dir / "aaaa-complete-revision"))
 
     def test_generate_sfx_reports_model_not_downloaded_when_cache_is_empty(self):
         with tempfile.TemporaryDirectory() as sfx_tmp:
             sfx_root = Path(sfx_tmp)
             output = sfx_root / "out.wav"
             with (
-                # 把另一个候选目录(HF_HUB_CACHE)也指到空目录:这条负向用例不看本机真缓存里有没有模型
-                patch.dict(
-                    "os.environ",
-                    {"MYSTUDIO_SFX_MODEL_DIR": str(sfx_root), "HF_HUB_CACHE": str(sfx_root / "unused-hf")},
-                    clear=False,
-                ),
+                isolated_caches(sfx_root, MYSTUDIO_SFX_MODEL_DIR=str(sfx_root)),
                 self.assertRaises(SfxGenError) as caught,
             ):
                 generate_sfx("whoosh", str(output))
@@ -301,11 +325,7 @@ class AudioSfxModelCacheTests(unittest.TestCase):
             sfx_root = Path(sfx_tmp)
             make_sparse_revision_snapshot(sfx_root)
             with (
-                patch.dict(
-                    "os.environ",
-                    {"MYSTUDIO_SFX_MODEL_DIR": str(sfx_root), "HF_HUB_CACHE": str(sfx_root / "unused-hf")},
-                    clear=False,
-                ),
+                isolated_caches(sfx_root, MYSTUDIO_SFX_MODEL_DIR=str(sfx_root)),
                 self.assertRaises(SfxGenError) as caught,
             ):
                 generate_sfx("whoosh", str(sfx_root / "out.wav"))

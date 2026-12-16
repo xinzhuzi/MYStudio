@@ -45,7 +45,7 @@ const armedTargets = new WeakMap<StudioWorkflowWindowReadResponse, string>();
 let requestSequence = 0;
 
 /**
- * 给这个读窗口登记「下一笔保存把该章显式写成盘上活动章」(切章装窗时调用)。
+ * 给这个读窗口登记「下一笔保存把该章显式写成盘上活动章」(切章装窗时、以及切章后首笔保存失败的重试路径调用)。
  * 只认桥认领的、带凭证的 project-shards 读窗口,活动章必须是该章,保存链没关闭;登记不上返回 false,不抛错。
  */
 export function armStudioWorkflowActiveTarget(response: StudioWorkflowWindowReadResponse, chapterId: string): boolean {

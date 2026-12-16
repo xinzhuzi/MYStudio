@@ -2,6 +2,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ pid: "retry-project" }));
+// 保存桥整体用真实现,只让「登记凭证」在个别用例里按需失败(新读到的窗口实际上总能登记上)。
+const bridgeState = vi.hoisted(() => ({ refuseArming: false }));
+vi.mock("./studio-workflow-window-save-bridge", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./studio-workflow-window-save-bridge")>();
+  return {
+    ...actual,
+    armStudioWorkflowActiveTarget: (
+      response: Parameters<typeof actual.armStudioWorkflowActiveTarget>[0],
+      chapterId: string,
+    ) => (bridgeState.refuseArming ? false : actual.armStudioWorkflowActiveTarget(response, chapterId)),
+  };
+});
 
 vi.mock("./indexed-db-storage", () => ({
   fileStorage: { getItem: vi.fn(async () => null), setItem: vi.fn(async () => undefined), removeItem: vi.fn(async () => { throw new Error("deletion forbidden"); }) },
@@ -103,7 +115,7 @@ function failure() {
 }
 
 beforeEach(() => { state.pid = "retry-project"; });
-afterEach(() => { for (const item of getPersistenceFailures()) clearPersistenceFailure(item.key); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { for (const item of getPersistenceFailures()) clearPersistenceFailure(item.key); vi.unstubAllGlobals(); vi.clearAllMocks(); bridgeState.refuseArming = false; });
 
 async function conflictOnce(f: ReturnType<typeof fixture>): Promise<void> {
   const raw = await f.storage.getItem(STORE);
@@ -185,8 +197,8 @@ describe("studio workflow window save retry", () => {
     f.setNextValue(chapterEnvelope("chapter-002", "edited in chapter two"));
     f.save.mockImplementation(async (request) => receipt(request, "published", null));
     await first.retry!();
-    // The user switched chapters before this save: the retry reads the switched chapter's window and
-    // the resave carries that chapter's credential, exactly like the first save after a chapter switch.
+    // The first save failed without a credential; by retry time the in-memory active chapter is another one.
+    // The retry reads that chapter's window and the resave carries its credential, like the first save after a switch.
     expect(f.read.mock.calls.at(-1)![0]).toMatchObject({ chapterId: "chapter-002" });
     expect(f.adopted()).toMatchObject({ activeChapterId: "chapter-002", sourceToken: "token-2" });
     expect(f.resaves()).toBe(1);
@@ -230,6 +242,40 @@ describe("studio workflow window save retry", () => {
     expect(after.retry).toBeUndefined();
     expect(after.confirmRetry).toBeUndefined();
     expect(after.message).toContain("章节");
+  });
+
+  it("refuses, without writing, when the credential cannot be armed on the switched chapter's window", async () => {
+    const f = fixture();
+    await conflictOnce(f);
+    const first = failure();
+    f.setActiveChapter("chapter-002");
+    // A freshly read window always arms in practice; the refusal branch is pinned by forcing arming to fail.
+    bridgeState.refuseArming = true;
+    await first.retry!();
+    expect(f.read.mock.calls.at(-1)![0]).toMatchObject({ chapterId: "chapter-002" });
+    expect(f.adopted()).toBeNull();
+    expect(f.resaves()).toBe(0);
+    const after = failure();
+    expect(after.retry).toBeUndefined();
+    expect(after.confirmRetry).toBeUndefined();
+    expect(after.message).toContain("章节");
+  });
+
+  it("does not adopt the switched chapter's window when the project source changed while it was being read", async () => {
+    const f = fixture();
+    await conflictOnce(f);
+    const first = failure();
+    f.setActiveChapter("chapter-002");
+    f.read.mockImplementation(async (request) => {
+      if (request.chapterId !== "chapter-002") return readResponse(request, BASELINE, "token-1");
+      await f.storage.getItem(STORE);
+      return readResponse(request, BASELINE, "token-2", request.chapterId);
+    });
+    await first.retry!();
+    const after = failure();
+    expect(f.adopted()).toBeNull();
+    expect(f.resaves()).toBe(0);
+    expect(after.message).toContain("无法再保存");
   });
 
   it("refuses, without reading a chapter window, when there is no in-memory active chapter", async () => {
