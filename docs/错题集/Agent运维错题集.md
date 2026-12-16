@@ -1639,6 +1639,13 @@
 - **正解**:引擎侧任何「东西在哪」的假设,动手前先在真机上用引擎自己的模块探出来(venv python 加载 `folder_paths`、加载 yaml、打印 `get_folder_paths`);探明再写代码,写完先跑探针脚本确认,最后才重启——重启类动作一次到位。
 - **出处**:`.trellis/tasks/12-16-audio-sfx-on-engine/prd.md` 实施记录;`apps/backend/comfyui/my_nodes/nodes/my_music_gen.py` 的 `engine_models_roots`。
 
+### SRC-194 改了设置区块标题没同步装机冒烟的预期——本会话门禁两遍全绿,另一会话的打包链却因这一笔报红〔1217 00:24 查实(错于 00:17 的提交);音乐/音效生成改走引擎;主会话〕
+
+- **错在哪**:把设置页区块标题由「本地音效生成」改成「音效生成」,只在源码、单测和文档里查了旧文案。装机冒烟 `apps/build/smoke/smoke-desktop.mjs` 的 `verifyPluginSettings` 有一份按标题逐字匹配的 `requiredText`,仍写着旧标题。本会话跑的全量门禁不含装机冒烟,所以两遍都 PASS;00:24 另一会话以这一笔为基线跑 Mac 打包链,装机冒烟三项红里有一项是这里带进去的,它只好把装机版装回原版本。
+- **错因**:把「用户可见文案」当成只属于界面层,忘了装机冒烟按字面钉着这些标题;改文案后只搜了 `*.ts(x)`、Python 与 docs,没把「读界面文字的检查脚本」(`apps/build/smoke`、`apps/build/scripts`)和随包手册(`apps/frontend/assets`)列进必搜范围。
+- **正解**:改任何界面标题、区块名、状态胶囊文字,提交前全库按旧字面搜一遍(至少含上面三处),凡逐字断言的地方同步改,并在提交说明里写明「装机冒烟预期已同步」;自己跑的门禁不覆盖的那一类检查(装机冒烟),要么补跑,要么在汇报里点明「这项没验」。已改:`requiredText` 换成新标题(提交 `adf5a1077`)。
+- **出处**:`apps/build/smoke/smoke-desktop.mjs` 的 `verifyPluginSettings`;事发日志 `/tmp/win-model-audit-1216/build-mac-1217.log`(「plugin settings missing Python section content: 本地音效生成」)。
+
 # 七、指针（不重复收录的相邻册）
 
 - **作图域全部错误**（规格真源/参考图/提示词/配方/修件/验收看图/落库/汇报，131 条）：同目录 [作图错题集](作图错题集.md)。
