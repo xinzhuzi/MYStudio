@@ -104,7 +104,12 @@ def _has_complete_model_files(cache: Path) -> Path | None:
     snapshots_dir = cache / "snapshots"
     if not snapshots_dir.exists():
         return None
-    snapshots = [path for path in snapshots_dir.iterdir() if path.is_dir()]
+    # 同仓库多个快照都过检时优先取下载器写的 main,其余按目录名排序:不随文件系统的遍历顺序变
+    # (1216 实测本机的遍历顺序不是字母序)。
+    snapshots = sorted(
+        (path for path in snapshots_dir.iterdir() if path.is_dir()),
+        key=lambda path: (path.name != "main", path.name),
+    )
     for snapshot in snapshots:
         if not all((snapshot / name).is_file() for name in MODEL_CONFIG_FILES):
             continue

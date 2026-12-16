@@ -6,9 +6,12 @@
 ModelScope 原生 REST(文件列表 API + resolve 直链 + Range 断点续传),
 实测 ~4-18MB/s。
 
-落盘布局:文件平铺写进 <cache_dir>/models--<org>--<name>/snapshots/main/<path>。
-各族 find_cached_*/_has_complete_model_files 的完整性检查只 glob snapshots/
-下的实际文件,天然兼容;与 HF 原生下载的 blobs/snapshots 布局共存无害。
+落盘布局:文件平铺写进 <cache_dir>/models--<org>--<name>/snapshots/main/<path>,
+不写 refs/main,也不走 blobs。各族 find_cached_*/_has_complete_model_files 的完整性检查只看
+snapshots/ 下的实际文件,认得出这种布局。与 HF 原生布局(提交号快照目录 + refs/main 索引)
+并存时两边的文件互不覆盖,但「拿仓库号让模型库找」的加载写法会顺着 refs/main 索引走到别的目录,
+索引指向的目录不全就加载失败(1216 Windows 实证,音效引擎踩过)——各引擎要从 find_cached_*
+给出的快照目录加载。
 
 仓库未在 ModelScope 镜像时抛异常,由调用方回退 HF snapshot_download。
 """

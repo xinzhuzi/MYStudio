@@ -7,7 +7,6 @@ download_model/model_inventory)向下调用。模型必须已在 HF 缓存,绝�
 from __future__ import annotations
 
 import hashlib
-import os
 import time
 from pathlib import Path
 from typing import Any
@@ -73,15 +72,6 @@ def generate_sfx(
     output_file.parent.mkdir(parents=True, exist_ok=True)
 
     started = time.time()
-    # probe/inventory 认 MYSTUDIO_AUDIO_MODEL_DIR,但 transformers/huggingface_hub 只认
-    # HF_HUB_CACHE/HF_HOME(且在 import 时固化)。懒加载 transformers 前把应用缓存目录
-    # 翻译过去——否则模型在 model/TTS 时 probe ready、生成却 offline 找不到
-    # (2026-08-28 实证:model-load-failed "couldn't find them in the cached files")。
-    from .model_cache import primary_hf_cache_dir
-
-    primary_cache = primary_hf_cache_dir()
-    if str(primary_cache) != os.environ.get("HF_HUB_CACHE", ""):
-        os.environ["HF_HUB_CACHE"] = str(primary_cache)
     try:
         import torch
         from transformers import AutoProcessor, MusicgenForConditionalGeneration
@@ -94,7 +84,8 @@ def generate_sfx(
     device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
     # 传本地快照目录而不是仓库号:仓库号会让 huggingface_hub 顺着 refs/main 索引去找快照,而索引
     # 可能指向一个几乎空的目录(1216 Windows 实证:索引指向的快照目录里只有 preprocessor_config.json,
-    # 分词器文件取不到;索引是哪次调用写下的没查明)。本地目录不经过索引解析,也不联网。
+    # 分词器文件取不到;索引是哪次调用写下的没查明)。本地目录不经过索引解析,也不联网;也就不再需要
+    # 把应用缓存目录翻译成 HF_HUB_CACHE(那是拿仓库号加载、要模型库自己去缓存里找时才需要的)。
     snapshot_dir = cached["snapshot_dir"]
     try:
         processor = AutoProcessor.from_pretrained(snapshot_dir, local_files_only=True)

@@ -42,6 +42,9 @@ class CachedAudioModel(TypedDict):
     repo_id: str
     cache_dir: str
     repo_cache_dir: str
+    # 通过完整性检查的那个快照目录(字符串路径)。加载时直接传给它,不传仓库号——理由同音效引擎:
+    # 仓库号会让模型库顺着 refs/main 索引找快照,而索引可能指向一个几乎空的目录(1216 Windows 实证)。
+    snapshot_dir: str
     size_mb: float
 
 
@@ -67,16 +70,22 @@ def repo_cache_dir(repo_id: str, cache_dir: Path | None = None) -> Path:
     return _core.repo_cache_dir(repo_id, cache_dir or primary_hf_cache_dir())
 
 
-def _has_complete_model_files(cache: Path) -> bool:
+def _has_complete_model_files(cache: Path) -> Path | None:
+    """通过完整性检查的那个快照目录;没有完整快照则 None(同仓库多快照并存时,稀疏的不算)。"""
     if not cache.exists():
-        return False
+        return None
     blobs_dir = cache / "blobs"
     if blobs_dir.exists() and any(blobs_dir.glob("*.incomplete")):
-        return False
+        return None
     snapshots_dir = cache / "snapshots"
     if not snapshots_dir.exists():
-        return False
-    snapshots = [path for path in snapshots_dir.iterdir() if path.is_dir()]
+        return None
+    # 同仓库多个快照都过检时优先取下载器写的 main,其余按目录名排序:不随文件系统的遍历顺序变
+    # (1216 实测本机的遍历顺序不是字母序)。
+    snapshots = sorted(
+        (path for path in snapshots_dir.iterdir() if path.is_dir()),
+        key=lambda path: (path.name != "main", path.name),
+    )
     for snapshot in snapshots:
         if not all((snapshot / name).is_file() for name in MODEL_CONFIG_FILES):
             continue
@@ -86,19 +95,21 @@ def _has_complete_model_files(cache: Path) -> bool:
             and file.name.startswith(MODEL_WEIGHT_PREFIXES)
             for file in snapshot.rglob("*")
         ):
-            return True
-    return False
+            return snapshot
+    return None
 
 
 def find_cached_audio_model(repo_ids: tuple[str, ...]) -> CachedAudioModel | None:
     for cache_dir in hf_cache_dirs():
         for repo_id in repo_ids:
             cache = repo_cache_dir(repo_id, cache_dir)
-            if _has_complete_model_files(cache):
+            snapshot_dir = _has_complete_model_files(cache)
+            if snapshot_dir is not None:
                 return {
                     "repo_id": repo_id,
                     "cache_dir": str(cache_dir),
                     "repo_cache_dir": str(cache),
+                    "snapshot_dir": str(snapshot_dir),
                     "size_mb": _core.cache_size_mb(cache),
                 }
     return None

@@ -14,6 +14,7 @@ from typing import Any
 
 from .model_cache import (
     AUDIO_MODELS,
+    CachedAudioModel,
     find_cached_audio_model,
 
 )
@@ -28,15 +29,17 @@ class AudioGenError(Exception):
         self.message = message
 
 
-def _require_downloaded(model_name: str) -> None:
+def _require_downloaded(model_name: str) -> CachedAudioModel:
     spec = AUDIO_MODELS.get(model_name)
     if not spec:
         raise AudioGenError("unknown-model", f"未知音频模型: {model_name}")
-    if not find_cached_audio_model(spec["repo_ids"]):
+    cached = find_cached_audio_model(spec["repo_ids"])
+    if not cached:
         raise AudioGenError(
             "model-not-downloaded",
             f"音频模型 {spec['label']} 未下载。请前往 设置 → 本地配置 → 本地音乐生成 下载。",
         )
+    return cached
 
 
 def _sha256(path: Path) -> str:
@@ -53,7 +56,7 @@ def generate_music(
     seconds: float = 15.0,
     model_name: str = DEFAULT_MODEL,
 ) -> dict[str, Any]:
-    _require_downloaded(model_name)
+    cached = _require_downloaded(model_name)
     spec = AUDIO_MODELS[model_name]
 
     output_file = Path(output_path)
@@ -67,9 +70,12 @@ def generate_music(
         raise AudioGenError("transformers-missing", f"transformers/torch 未安装: {exc}") from exc
 
     device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
+    # 传本地快照目录而不是仓库号:仓库号会让模型库顺着 refs/main 索引去找快照,而索引可能指向一个
+    # 几乎空的目录(1216 Windows 实证,音效引擎同型写法踩过)。本地目录不经过索引解析,也不联网。
+    snapshot_dir = cached["snapshot_dir"]
     try:
-        processor = AutoProcessor.from_pretrained(spec["repo_id"], local_files_only=True)
-        model = MusicgenForConditionalGeneration.from_pretrained(spec["repo_id"], local_files_only=True)
+        processor = AutoProcessor.from_pretrained(snapshot_dir, local_files_only=True)
+        model = MusicgenForConditionalGeneration.from_pretrained(snapshot_dir, local_files_only=True)
         model = model.to(device)
     except Exception as exc:
         raise AudioGenError("model-load-failed", f"模型 {spec['label']} 加载失败: {exc}") from exc
