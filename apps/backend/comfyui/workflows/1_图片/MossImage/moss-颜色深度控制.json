@@ -44,7 +44,7 @@
         "default"
       ],
       "widgets_values_named": {
-        "unet_name": "moss_image_sft_int8_convrot_attn.safetensors",
+        "unet_name": "moss_image_sft_bf16.safetensors",
         "weight_dtype": "default"
       }
     },
@@ -140,7 +140,7 @@
         "default"
       ],
       "widgets_values_named": {
-        "clip_name": "qwen3.5_9b_int8_convrot.safetensors",
+        "clip_name": "qwen3.5_9b_bf16.safetensors",
         "type": "moss_image",
         "device": "default"
       }
@@ -185,7 +185,7 @@
         "flux2-vae.safetensors"
       ],
       "widgets_values_named": {
-        "vae_name": "flux2-vae_small.safetensors"
+        "vae_name": "flux2-vae.safetensors"
       }
     },
     {
