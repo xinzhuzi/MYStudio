@@ -40,9 +40,20 @@ function envelope(text: string): string {
   }, version: 10 });
 }
 
-function readResponse(request: { projectId: string; readId: string }, fingerprint: string, token: string) {
-  return { projectId: request.projectId, readId: request.readId, kind: "project-shards" as const, value: envelope("baseline"),
-    activeChapterId: CHAPTER, previousAgentWorkData: [], canonical: { chapterId: CHAPTER, relativePath: "novel/chapters/chapter-001.md", raw: null },
+function chapterEnvelope(chapterId: string, text: string): string {
+  return JSON.stringify({ state: {
+    activeChapterId: chapterId,
+    novelChapters: [{ id: CHAPTER, index: 1, title: "one", sourceText: "body" }, { id: "chapter-002", index: 2, title: "two", sourceText: "body" }],
+    storyboards: [{ id: "s1", episodeId: CHAPTER, text }, { id: "s2", episodeId: "chapter-002", text }],
+  }, version: 10 });
+}
+
+type ReadRequest = { projectId: string; readId: string; chapterId?: string };
+
+function readResponse(request: ReadRequest, fingerprint: string, token: string, chapterId: string = CHAPTER) {
+  return { projectId: request.projectId, readId: request.readId, kind: "project-shards" as const,
+    value: chapterId === CHAPTER ? envelope("baseline") : chapterEnvelope(chapterId, "baseline"),
+    activeChapterId: chapterId, previousAgentWorkData: [], canonical: { chapterId, relativePath: `novel/chapters/${chapterId}.md`, raw: null },
     fingerprint, sourceToken: token };
 }
 
@@ -57,7 +68,7 @@ function receipt(
 }
 
 function fixture() {
-  const read = vi.fn(async (request: { projectId: string; readId: string }) => readResponse(request, BASELINE, "token-1"));
+  const read = vi.fn(async (request: ReadRequest) => readResponse(request, BASELINE, request.chapterId ? "token-2" : "token-1", request.chapterId));
   const save = vi.fn(async (request: { projectId: string; readId: string; requestId: string }) => receipt(request, "conflict", "not-published"));
   const query = vi.fn(async (request: { projectId: string; readId: string; requestId: string }) => receipt(request, "published", null));
   vi.stubGlobal("window", { fileStorage: { readStudioWorkflowWindow: read, saveStudioWorkflowWindow: save, queryStudioWorkflowWindowSave: query } });
@@ -166,19 +177,72 @@ describe("studio workflow window save retry", () => {
     expect(getPersistenceFailures().find((item) => item.key === FAILURE_KEY)).toBeUndefined();
   });
 
-  it("does not retry when the in-memory active chapter diverges from the persisted one", async () => {
+  it("retries through the in-memory active chapter when it diverges from the persisted one", async () => {
     const f = fixture();
     await conflictOnce(f);
     const first = failure();
     f.setActiveChapter("chapter-002");
+    f.setNextValue(chapterEnvelope("chapter-002", "edited in chapter two"));
+    f.save.mockImplementation(async (request) => receipt(request, "published", null));
     await first.retry!();
-    // The window save cannot change the persisted active target, so a retry would loop forever.
-    expect(f.read.mock.calls.at(-1)![0]).not.toHaveProperty("chapterId");
+    // The user switched chapters before this save: the retry reads the switched chapter's window and
+    // the resave carries that chapter's credential, exactly like the first save after a chapter switch.
+    expect(f.read.mock.calls.at(-1)![0]).toMatchObject({ chapterId: "chapter-002" });
+    expect(f.adopted()).toMatchObject({ activeChapterId: "chapter-002", sourceToken: "token-2" });
+    expect(f.resaves()).toBe(1);
+    expect(f.save.mock.calls[0]![0]).not.toHaveProperty("activeTarget");
+    expect(f.save.mock.calls[1]![0]).toMatchObject({ activeTarget: { chapterId: "chapter-002" } });
+    expect(getPersistenceFailures().find((item) => item.key === FAILURE_KEY)).toBeUndefined();
+  });
+
+  it("asks for confirmation first, without writing, when the disk also moved and the active chapter diverged", async () => {
+    const f = fixture();
+    await conflictOnce(f);
+    const first = failure();
+    f.setActiveChapter("chapter-002");
+    f.read.mockImplementation(async (request) => readResponse(request, request.chapterId ? MOVED : BASELINE, request.chapterId ? "token-2" : "token-1", request.chapterId));
+    await first.retry!();
+    const second = failure();
+    expect(f.resaves()).toBe(0);
+    expect(f.adopted()).toBeNull();
+    expect(second.confirmMessage).toBe("盘上有别的改动，继续会把盘上这一份覆盖掉。");
+    f.save.mockImplementation(async (request) => receipt(request, "published", null));
+    await second.confirmRetry!();
+    expect(f.adopted()).toMatchObject({ fingerprint: MOVED, sourceToken: "token-2", activeChapterId: "chapter-002" });
+    expect(f.resaves()).toBe(1);
+    expect(f.save.mock.calls.at(-1)![0]).toMatchObject({ activeTarget: { chapterId: "chapter-002" } });
+    expect(getPersistenceFailures().find((item) => item.key === FAILURE_KEY)).toBeUndefined();
+  });
+
+  it("refuses, without writing, when the switched chapter's window cannot be read", async () => {
+    const f = fixture();
+    await conflictOnce(f);
+    const first = failure();
+    f.setActiveChapter("chapter-002");
+    f.read.mockImplementation(async (request) => {
+      if (request.chapterId === "chapter-002") throw new Error("chapter window unavailable");
+      return readResponse(request, BASELINE, "token-1");
+    });
+    await first.retry!();
     expect(f.adopted()).toBeNull();
     expect(f.resaves()).toBe(0);
     const after = failure();
     expect(after.retry).toBeUndefined();
     expect(after.confirmRetry).toBeUndefined();
+    expect(after.message).toContain("章节");
+  });
+
+  it("refuses, without reading a chapter window, when there is no in-memory active chapter", async () => {
+    const f = fixture();
+    await conflictOnce(f);
+    const first = failure();
+    f.setActiveChapter(null);
+    await first.retry!();
+    expect(f.read.mock.calls.at(-1)![0]).not.toHaveProperty("chapterId");
+    expect(f.adopted()).toBeNull();
+    expect(f.resaves()).toBe(0);
+    const after = failure();
+    expect(after.retry).toBeUndefined();
     expect(after.message).toContain("章节");
   });
 

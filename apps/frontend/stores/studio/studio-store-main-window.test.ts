@@ -49,6 +49,7 @@ vi.mock("@/lib/storage/project-storage", async (importOriginal) => {
 import { useStudioStore } from "./studio-store";
 import { STUDIO_WORKFLOW_PERSIST_VERSION } from "./studio-store-persistence";
 import { readStudioWorkflowWindowFromMain } from "@/lib/storage/studio-workflow-window-bridge";
+import { getPersistenceFailures } from "@/lib/storage/persistence-status";
 import { __resetModuleStorageWriteLockForTests } from "@/lib/storage/storage-project-sharded";
 import { mergeStudioWorkflowShards, parseStudioWorkflowShardManifest, planStudioWorkflowShards, STUDIO_WORKFLOW_SHARD_DIR } from "@/lib/storage/studio-workflow-shards";
 
@@ -374,6 +375,45 @@ describe("actual Studio main window packet installation", () => {
     const sent = windowSave.mock.calls.map(([request]) => request).find((request) => request.readId === switched!.readId);
     expect(sent).toBeDefined();
     expect(sent!.activeTarget).toEqual({ chapterId: "chapter-002" });
+  });
+  it("retries a rejected first save after a chapter switch through that chapter's window and credential", async () => {
+    // 切章后的首笔保存(带凭证)被拒:重试要按切到的章重读窗口,重存请求仍带该章凭证,不能停在章节提示上。
+    let tokens = 0;
+    let rejectArmed = true;
+    const reads: StudioWorkflowWindowReadRequest[] = [];
+    const sent: StudioWorkflowWindowSaveRequest[] = [];
+    io.main.mockImplementation(async (request) => { reads.push(request); return { ...response(request), sourceToken: `window-token-${++tokens}` }; });
+    const windowSave = vi.fn(async (request: StudioWorkflowWindowSaveRequest): Promise<StudioWorkflowWindowSaveResult> => {
+      sent.push(request);
+      const receiptId = { projectId: request.projectId, readId: request.readId, requestId: request.requestId };
+      if (request.activeTarget && rejectArmed) {
+        return { ...receiptId, status: "conflict", cause: "not-published", fingerprint: "a".repeat(64), reason: "rejected once", durable: false };
+      }
+      return { ...receiptId, status: "published", cause: null, fingerprint: "a".repeat(64), reason: null, durable: false };
+    });
+    vi.stubGlobal("window", { fileStorage: {
+      readStudioWorkflowWindow: io.main, saveStudioWorkflowWindow: windowSave, queryStudioWorkflowWindowSave: windowSave,
+    } });
+    await hydrate();
+    await useStudioStore.getState().switchChapter("chapter-002");
+    await settle().catch(() => undefined);
+    pending.splice(0);
+    const failed = getPersistenceFailures().find((item) => item.key.endsWith("/studio-workflow/manifest"));
+    expect(failed?.retry).toBeTypeOf("function");
+    expect(sent.some((request) => request.activeTarget?.chapterId === "chapter-002")).toBe(true);
+    const chapterReads = () => reads.filter((request) => request.chapterId === "chapter-002");
+    const chapterReadsBefore = chapterReads().length;
+    rejectArmed = false;
+    await failed!.retry!();
+    await settle();
+    // 重试按切到的章重读了窗口;重存请求带该章凭证,读号是这次新读到的那个。
+    expect(chapterReads().length).toBeGreaterThan(chapterReadsBefore);
+    const retried = sent.at(-1)!;
+    expect(retried.activeTarget).toEqual({ chapterId: "chapter-002" });
+    expect(retried.readId).toBe(chapterReads().at(-1)!.readId);
+    expect(JSON.parse(retried.value).state.activeChapterId).toBe("chapter-002");
+    expect(getPersistenceFailures().find((item) => item.key.endsWith("/studio-workflow/manifest"))).toBeUndefined();
+    expect(io.options?.getReadOwnership?.().read?.windowRead?.activeChapterId).toBe("chapter-002");
   });
   it("waits for the previous window's in-flight save chain before reading the switched chapter window", async () => {
     // 旧窗口一笔保存在途(占着项目闸)时切章:读若排进旧链中间,新窗口首笔带凭证保存会被判 source-changed。

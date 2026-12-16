@@ -1,7 +1,7 @@
 import type { StudioWorkflowWindowReadResponse } from "@/types/studio-workflow-window";
 import { getActiveProjectId } from "./project-storage";
 import { reportPersistenceFailure, getPersistenceFailures } from "./persistence-status";
-import { StudioWorkflowWindowSaveFailure } from "./studio-workflow-window-save-bridge";
+import { StudioWorkflowWindowSaveFailure, armStudioWorkflowActiveTarget } from "./studio-workflow-window-save-bridge";
 import { readStudioWorkflowWindowFromMain } from "./studio-workflow-window-bridge";
 import { describeStudioWorkflowSaveFailure, STUDIO_WORKFLOW_SAVE_CONFIRM_MESSAGE } from "./studio-workflow-save-recovery";
 
@@ -25,7 +25,7 @@ export interface WindowSaveRetryInput {
   adopt?: (response: StudioWorkflowWindowReadResponse) => void;
   /** P3 接线:用当前内存态再走一次 persist。 */
   resave?: () => void;
-  /** 当前内存里的活动章;与盘上 manifest 的活动章不同时,窗口保存必被 planWindow 拒(不能改 active target),重试无路可走。 */
+  /** 当前内存里的活动章;与盘上登记的活动章不同时(切章后的首笔保存),重试按这一章重读窗口并带上它的凭证。 */
   activeChapterId?: () => string | null | undefined;
 }
 
@@ -75,18 +75,36 @@ export function createWindowSaveRetryRuntime(options: { retryWaitMs?: number } =
             reportPersistenceFailure({ key: input.failureKey, operation: 'write', message: SWITCHED_MESSAGE });
             return;
           }
-          const fresh = await readStudioWorkflowWindowFromMain(input.pid);
+          let fresh = await readStudioWorkflowWindowFromMain(input.pid);
           if (!fresh || fresh.kind !== 'project-shards' || !fresh.sourceToken || !input.adopt || !input.resave) {
             // 没有可用的新窗口凭证（布局变了/桥缺席）：不退回通用写路径。
             reportPersistenceFailure({ key: input.failureKey, operation: 'write', message });
             return;
           }
-          // 主进程 planWindow 只允许写盘上 manifest 记录的活动章;内存活动章不同(切章已改内存、
-          // 该笔保存还没发布)时,重读回来的基线仍是盘上旧章,重存必回 not-published——不重试,也不采纳。
+          // 主进程 planWindow 只放行写盘上 manifest 记录的活动章。内存活动章是另一章(切章后的首笔保存
+          // 还没发布)时,上面读回来的是盘上旧章的窗口,拿它重存必回 not-published。改按内存活动章重读窗口,
+          // 并像切章装窗时那样给这个窗口登记下一笔保存的凭证(凭证章 = 读窗口章 = 基线活动章 = 提交状态的活动章),
+          // 重存走与切章后首笔保存同一条准入。没有内存活动章、读不到、登记不上:不写。
           const memoryActive = input.activeChapterId ? input.activeChapterId() : undefined;
           if (memoryActive !== undefined && (fresh.activeChapterId ?? null) !== memoryActive) {
-            reportPersistenceFailure({ key: input.failureKey, operation: 'write', message: CHAPTER_TARGET_MESSAGE });
-            return;
+            const refused = (): void => {
+              reportPersistenceFailure({ key: input.failureKey, operation: 'write', message: CHAPTER_TARGET_MESSAGE });
+            };
+            if (memoryActive === null) {
+              refused();
+              return;
+            }
+            let chapterWindow: StudioWorkflowWindowReadResponse | undefined;
+            try {
+              chapterWindow = await readStudioWorkflowWindowFromMain(input.pid, memoryActive);
+            } catch {
+              chapterWindow = undefined;
+            }
+            if (!chapterWindow || !armStudioWorkflowActiveTarget(chapterWindow, memoryActive)) {
+              refused();
+              return;
+            }
+            fresh = chapterWindow;
           }
           if (!confirmed && fresh.fingerprint !== baselineFingerprint) {
             // 失败后盘面又变了:不写,先让用户显式确认覆盖。文案换成"被别处改过",
