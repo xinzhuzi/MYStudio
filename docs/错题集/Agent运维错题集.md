@@ -1512,6 +1512,21 @@
 - **正解**:①克隆里清场前先查带标记的件(`find <克隆> -flags +uchg,schg`),记下真库的标记数,只对克隆路径下那些件 `chflags nouchg`,然后才删;删完复核真库标记数不变;②清场脚本先走一遍「清标记」再 `rmtree`,或给 `rmtree` 配 `onexc`;③中断后先看删到哪一步、哪些目标没动,再决定补哪一步,不盲目重跑。
 - **出处**:`.tmp/canvas-leftovers-1215/venue/closeout_housekeeping.py`(TARGETS 与 `cleanup()`);主会话 04:18–04:20 两次清场的输出(第一次的 traceback;`find -flags` 前后计数:克隆 74 → 0、真库 94 → 94);真库那件 `IP/MA/backups/store/ch001-video-campaign-1128/fix-1201/promote-backup-20261203-084210-s07`(`ls -ldO` 为 `uchg`)。
 
+### SRC-176 核签名时手写了一条 `codesign --verify --strict <装机版>`——在这台 macOS 27.2.1 上它把装机版主程序的签名和资源封条重写了一遍(内容逐字节没变,修改时刻变了);之后的排查里又把校验条件手抄错了一处〔1216 上午;分镜留空项·Windows 装机后的上机核对(顺手核 Mac 装机版没被动过),主会话自祸;同册 SRC-173「拿读不到的读数当依据」相邻〕
+
+- **错在哪**:上机核对脚本末尾加了一段核 Mac 装机版,其中一行 `codesign --verify --strict "/Applications/漫影工作室.app"`。命令退出码 0,却印了「edited signature app bundle with Mach-O thin (arm64) [com.my.manying-studio]」;`Contents/MacOS/漫影工作室` 与 `Contents/_CodeSignature/CodeResources` 的修改时刻变成了 10:10:48(装上去时是 00:41 前后)——一条我当成「只读校验」的命令动了装机版。当时没看出来:那几行输出里退出码一栏是空的(见 SRC-177),我把「没报错」当成了「核过」;是事后逐行读修改时刻才发现的。
+- **错因**:①校验命令没照打包脚本里的原样调(`install-and-smoke.mjs` 用的是 `macDevelopmentSignatureArgs()` 生成的 `--verify --deep --strict -R '=anchor …'`),凭印象手写了一条;②这台机器 `codesign` 手册里 `--strict` 是带可选值的(`--strict options`),与旧系统的用法不完全一样,动手前没读手册;③没有「校验类命令也可能改东西」这根弦,把所有 codesign 调用都当成只读。
+- **查清了什么**:两个被重写的文件与构建产物 sha256 相同,整包 `diff -rq` 无差异;用打包脚本自己的函数跑严格校验,装机版与构建产物都过(`OFFICIAL_VERIFY_OK`),再跑也不改文件。同一条手写命令在构建产物的六个克隆上(含向「启动服务」登记过的一个、装机版事后克隆的一个)都不改文件;按「进程名 = codesign」或消息含应用名的条件查那几秒的系统日志,没有记录——**触发条件没查清**,只知道它发生在装机版上、只发生一次。实验时我的 `echo "$*"` 把校验条件整串(含签名证书指纹)印进了输出:指纹是公开信息不是密钥,但本会话一直不印它,这是一次走漏。
+- **正解**:①核签名恒调打包脚本自己的函数(`apps/build/packaging/mac-development-signing.mjs` 的 `macDevelopmentSignatureArgs` 与 `resolveMacDevelopmentSigningHash`),不手写、不手抄;手抄那次把 `H"…"` 抄成 `H:"…"`,报的是「invalid or corrupted code requirement(s)」,差点当成签名坏了;②任何对装机版跑的命令,跑前先问「它是只读的吗」,拿不准就在构建产物的克隆上先试、比对文件哈希与修改时刻;③校验命令跑完看两样:退出码(要真能读到)和输出原文,「没输出」不等于「核过」;④排查自己闯的祸时,先定损失(哪些文件变了、内容变没变),再定要不要恢复,不先动手「修」。
+- **出处**:`.tmp/canvas-leftovers-1215/win/postverify_1216.sh`(末尾的 codesign 一行);留空项档 `.trellis/tasks/archive/2026-12/12-15-canvas-leftovers-closeout/prd.md` §11 末条;改后的修改时刻(两件都是 10:10:48)、两件 sha256 前缀(`58a8803abaddb2d0`、`f5685e862ac5b6c2`,与构建产物相同)、`diff -rq` 输出 20 行全是符号链接环提示、无「differ」;克隆实验 A–F(10:13–10:19,实验夹已删);`man codesign`(27.2.1)`--strict options` 一节。
+
+### SRC-177 在 zsh 里用 `${PIPESTATUS[0]}` 读管道退出码——读出来是空的,几处「rc=」印成空白,我照样往下走〔1216 上午;分镜留空项·错题集提交、推送、上机核对的几处输出,主会话自祸;同册 SRC-174「读数别用一个布尔值」相邻〕
+
+- **错在哪**:工具里的命令是在 zsh 里跑的。这一天几处写法都是 `<命令> | tail …; echo "xx rc=${PIPESTATUS[0]}"`,印出来是「commit rc=」「push rc=」「codesign rc=」——一栏空白。每次结果都是靠别的证据确认的(提交后的 `git log`、`git rev-list` 计数、命令的输出原文),但「rc」那一行本身就是一条什么都读不到的探针;其中一次(SRC-176 的签名校验)空白被当成了「没报错」。
+- **错因**:bash 的习惯带进了 zsh;写探针时没看过它印出来的样子(验收门先问「这门自己跑过吗」)。
+- **正解**:①在工具里读管道后的退出码用 zsh 的 `$pipestatus[1]`,或者用 `$?` 取管道最后一段的状态;要 bash 语义就把命令写进 `.sh` 用 `bash` 跑(脚本里 `PIPESTATUS` 可用);②探针印出空白本身就是异常,见到「=」后面没有值要停下来查,不拿别的证据默默顶替;③部署、提交这类步骤的成败以实物为准(远端提交号、上机读数),退出码只是其中一样。
+- **出处**:本会话 04:30 的「commit rc=」「push rc=」,10:11 的「codesign rc=」「control rc=」,10:12 的「ssh rc=?」(bash 脚本里误用了 zsh 的 `pipestatus`);`.tmp/canvas-leftovers-1215/win/postverify_app_1216.sh`(bash 里 `${PIPESTATUS[0]}` 正常印出 1)。
+
 # 七、指针（不重复收录的相邻册）
 
 - **作图域全部错误**（规格真源/参考图/提示词/配方/修件/验收看图/落库/汇报，131 条）：同目录 [作图错题集](作图错题集.md)。
