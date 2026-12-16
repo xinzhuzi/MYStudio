@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json,hashlib,shutil
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';lp=r/'fr-volumes-current-20261110.json';c=json.loads(lp.read_text());rows={x['chapter']:x for x in c['volume1']['chapters']};fresh=json.loads((r/'fr-history-391-395-mainfresh-20261111.json').read_text());assert fresh['pass'] and fresh['checks_passed']==20
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';lp=r/'fr-volumes-current-20261110.json';c=json.loads(lp.read_text());rows={x['chapter']:x for x in c['volume1']['chapters']};fresh=json.loads((r/'fr-history-391-395-mainfresh-20261111.json').read_text());assert fresh['pass'] and fresh['checks_passed']==20
 for x in fresh['inputs']:assert hashlib.sha256(Path(x['path']).read_bytes()).hexdigest()==x['sha256']
 report='fr-history-evidence-391-395-20261111.md';assert (r/report).exists()
 for n,m in zip(range(391,396),[(12,64,669),(12,65,680),(12,68,686),(12,65,660),(12,68,689)]):

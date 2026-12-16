@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime, timezone
 import hashlib,json,shutil
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';c=json.loads(p.read_text());row=next(x for x in c['volume1']['chapters'] if x['chapter']==6);f=json.loads((r/'chapter006-mainfresh-20261110.json').read_text())
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';c=json.loads(p.read_text());row=next(x for x in c['volume1']['chapters'] if x['chapter']==6);f=json.loads((r/'chapter006-mainfresh-20261110.json').read_text())
 assert row['status']=='postfix_independent_review_in_progress';assert f['pass'] and f['execution']['exit_code']==0 and f['execution']['after_independent_review'] and f['last_p3_exact_replacement_only']
 for role,v in row['files'].items():assert hashlib.sha256(Path(v['path']).read_bytes()).hexdigest()==f['input_sha256'][role]
 backup=r/('fr-close006-metadata-backup-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'));backup.mkdir()

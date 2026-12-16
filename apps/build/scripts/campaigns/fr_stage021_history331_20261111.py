@@ -1,7 +1,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json,hashlib,shutil
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';d=json.loads(p.read_text());row=next(x for x in d['volume1']['chapters'] if x['chapter']==21);assert row['status']=='historical_evidence_audited_content_review_pending';assert d['evidence_audit_in_progress'] is None
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';d=json.loads(p.read_text());row=next(x for x in d['volume1']['chapters'] if x['chapter']==21);assert row['status']=='historical_evidence_audited_content_review_pending';assert d['evidence_audit_in_progress'] is None
 for meta in row['files'].values():
  raw=Path(meta['path']).read_bytes();assert hashlib.sha256(raw).hexdigest()==meta['sha256'] and len(raw)==meta['bytes']
 assert all(x['status']=='pending_evidence_audit' for x in d['volume1']['chapters'] if 331<=x['chapter']<=350)

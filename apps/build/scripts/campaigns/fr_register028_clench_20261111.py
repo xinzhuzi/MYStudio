@@ -1,7 +1,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json,shutil
-root=Path(__file__).resolve().parents[3];task=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=task/'research'
+root=Path(__file__).resolve().parents[4];task=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=task/'research'
 paths=[r/'fr-volumes-current-20261110.json',task/'task.json',task/'offline-progress.md',task/'prd.md',r/'fr-volumes-resume-20261110.md'];old={p:p.read_bytes() for p in paths};j=json.loads(old[paths[0]]);c=next(x for x in j['volume1']['chapters'] if x['chapter']==28)
 assert c['status']=='targeted_repair_done_pending_independent_review'
 b=r/('fr-register028-clench-backup-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'));b.mkdir()

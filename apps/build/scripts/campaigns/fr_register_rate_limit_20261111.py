@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json,hashlib,shutil,difflib
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research'
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research'
 paths=[r/'fr-volumes-current-20261110.json',t/'task.json',t/'offline-progress.md',t/'prd.md',r/'fr-volumes-resume-20261110.md'];old={p:p.read_bytes() for p in paths};d=json.loads(old[paths[0]])
 errors={31:'53d20319-8646-4a3f-96f0-f9a2b0851e11',32:'bb377956-aba0-426a-bcfb-a78680427a7f',33:'68a8ea4b-2772-4243-baef-510c171c35c4'}
 snapshot={}

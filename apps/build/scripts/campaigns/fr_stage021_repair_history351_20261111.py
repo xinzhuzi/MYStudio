@@ -1,7 +1,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';d=json.loads(p.read_text());row=next(x for x in d['volume1']['chapters'] if x['chapter']==21);assert row['status']=='full_independent_review_in_progress';assert d['evidence_audit_in_progress'] is None
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';d=json.loads(p.read_text());row=next(x for x in d['volume1']['chapters'] if x['chapter']==21);assert row['status']=='full_independent_review_in_progress';assert d['evidence_audit_in_progress'] is None
 row.update(status='targeted_repair_in_progress',writer='/root/fr021_targeted_repair',reviewer=None,p2_groups_open=1,p3_groups_open=2,evidence=['chapter021-independent-full-20261111.md'],next_action='Repair shared cold-weight sensation, whistle/action order and first-shake transition only; independent postfix review/main fresh required.')
 assert all(x['status']=='pending_evidence_audit' for x in d['volume1']['chapters'] if 351<=x['chapter']<=370)
 d['evidence_audit_in_progress']={'chapters':list(range(351,371)),'reviewer':'/root/fr_history_351_370','status':'evidence_audit_in_progress'};d['as_of']=datetime.now(timezone.utc).isoformat();d['next_action']='31 reusable chapters;020/021 targeted repair active;351-370 historical audit active;historical001-258/271-350 completed and skipped.';p.write_text(json.dumps(d,ensure_ascii=False,indent=2)+'\n')

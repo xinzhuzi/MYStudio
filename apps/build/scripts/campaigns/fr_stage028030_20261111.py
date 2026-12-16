@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import hashlib,json,shutil
-root=Path(__file__).resolve().parents[3];task=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=task/'research'
+root=Path(__file__).resolve().parents[4];task=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=task/'research'
 paths=[r/'fr-volumes-current-20261110.json',task/'task.json',task/'offline-progress.md',task/'prd.md',r/'fr-volumes-resume-20261110.md'];old={p:p.read_bytes() for p in paths};j=json.loads(old[paths[0]])
 b=r/('fr-stage028030-backup-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'));b.mkdir()
 for p in paths:shutil.copy2(p,b/p.name)

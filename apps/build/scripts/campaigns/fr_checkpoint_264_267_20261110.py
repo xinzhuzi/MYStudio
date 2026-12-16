@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import shutil
 
-root = Path(__file__).resolve().parents[3]
+root = Path(__file__).resolve().parents[4]
 research = root / '.trellis/tasks/10-27-script-narrative-translation-cure/research'
 target = research / 'fr-volumes-current-20261110.json'
 before = target.read_bytes()

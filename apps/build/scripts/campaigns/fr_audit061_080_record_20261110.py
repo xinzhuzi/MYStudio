@@ -5,7 +5,7 @@ import hashlib
 import json
 import shutil
 
-root=Path(__file__).resolve().parents[3]
+root=Path(__file__).resolve().parents[4]
 t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research'
 b=json.loads((r/'fr-volumes-baseline-20261110.json').read_text())
 p=r/'fr-volumes-current-20261110.json';c=json.loads(p.read_text());cur={x['chapter']:x for x in c['volume1']['chapters']}

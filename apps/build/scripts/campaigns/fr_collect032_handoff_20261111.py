@@ -1,7 +1,7 @@
 """Collect existing032 repairs, their differences and fresh handoff evidence."""
 from pathlib import Path
 import json,hashlib,importlib.util,subprocess,difflib
-root=Path(__file__).resolve().parents[3];r=root/'.trellis/tasks/10-27-script-narrative-translation-cure/research'
+root=Path(__file__).resolve().parents[4];r=root/'.trellis/tasks/10-27-script-narrative-translation-cure/research'
 vp=root/'apps/build/scripts/chapter032_review_verify_20261111.py'
 spec=importlib.util.spec_from_file_location('fr032_verify',vp);v=importlib.util.module_from_spec(spec);spec.loader.exec_module(v)
 b=json.loads((r/'chapter032-review-repair-backup-20261111.json').read_text())

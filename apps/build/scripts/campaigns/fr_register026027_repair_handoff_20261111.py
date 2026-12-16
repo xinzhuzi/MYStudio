@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime, timezone
 import hashlib, json, shutil
-root=Path(__file__).resolve().parents[3]
+root=Path(__file__).resolve().parents[4]
 task=root/'.trellis/tasks/10-27-script-narrative-translation-cure'
 r=task/'research'
 ledger_path=r/'fr-volumes-current-20261110.json'

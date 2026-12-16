@@ -3,7 +3,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 import argparse,json,hashlib,shutil
 parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('chapter',type=int,choices=[16,17]);args=parser.parse_args();n=args.chapter
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json'
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json'
 j=json.loads(p.read_text());x=next(z for z in j['volume1']['chapters'] if z['chapter']==n);assert x['status']=='postfix_independent_review_in_progress'
 raw_path=r/f'chapter{n:03d}-mainfresh-raw-20261110.json';raw=json.loads(raw_path.read_text());assert raw['pass' if n==16 else 'ok'] is True
 review=r/f'chapter{n:03d}-postfix-independent-20261110.md';review_text=review.read_text();assert 'pass=true' in review_text

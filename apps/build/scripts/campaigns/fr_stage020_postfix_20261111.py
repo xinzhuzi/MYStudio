@@ -1,7 +1,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json,hashlib
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';d=json.loads(p.read_text());row=next(x for x in d['volume1']['chapters'] if x['chapter']==20);assert row['status']=='targeted_repair_in_progress'
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';d=json.loads(p.read_text());row=next(x for x in d['volume1']['chapters'] if x['chapter']==20);assert row['status']=='targeted_repair_in_progress'
 expected={'screenplay':'005af6019c841eee755c1793e973481f6a3dafb238eb5404334b7e0d0b1678b1','director-plan':'b4a28fb0c195dbe43fe61c95845eb38789fcd5e43f12157a5b414e68e82de5d5','storyboard':'4e1d70d2da1fa86bbe945368bf807bc90f44c31bab8762d0826caf0c00fb00e5'}
 for role,meta in row['files'].items():
  raw=Path(meta['path']).read_bytes();assert hashlib.sha256(raw).hexdigest()==expected[role];meta.update(sha256=expected[role],bytes=len(raw))

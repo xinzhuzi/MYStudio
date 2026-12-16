@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json,hashlib,shutil
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';j=json.loads(p.read_text());records={}
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';j=json.loads(p.read_text());records={}
 verifiers={14:'4f565bb0677c241ae26945a1b24fa5dcf551dc2bd26d432765cf9d16b2ac4de7',15:'7d4f5e8dcd12cdd50db6529c77c5ee32a90eaaae59d532ab4d1bd1e993650e18'}
 for n in [14,15]:
  x=next(x for x in j['volume1']['chapters'] if x['chapter']==n);assert x['status']=='postfix_independent_review_in_progress';f=json.loads((r/f'chapter{n:03d}-mainfresh-raw-20261110.json').read_text());assert f['pass'];assert not (r/f'chapter{n:03d}-mainfresh-20261110.json').exists()

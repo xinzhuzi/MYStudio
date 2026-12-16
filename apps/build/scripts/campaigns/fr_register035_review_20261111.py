@@ -1,7 +1,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json,hashlib,shutil
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';paths=[r/'fr-volumes-current-20261110.json',t/'task.json',t/'offline-progress.md',t/'prd.md',r/'fr-volumes-resume-20261110.md'];old={p:p.read_bytes() for p in paths};d=json.loads(old[paths[0]]);c=next(x for x in d['volume1']['chapters'] if x['chapter']==35);assert c['status']=='current_full_review_in_progress'
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';paths=[r/'fr-volumes-current-20261110.json',t/'task.json',t/'offline-progress.md',t/'prd.md',r/'fr-volumes-resume-20261110.md'];old={p:p.read_bytes() for p in paths};d=json.loads(old[paths[0]]);c=next(x for x in d['volume1']['chapters'] if x['chapter']==35);assert c['status']=='current_full_review_in_progress'
 report=r/'chapter035-independent-full-20261111.md';assert not report.exists();report.write_text('''# 035现稿全文独审与主核源裁决
 
 `/root/fr035_full_review`只读回传；主转存。`pass=false`，P2=3、P3=4。历史对账不重做，033/034及已闭合章不在本次范围。

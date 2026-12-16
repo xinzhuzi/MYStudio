@@ -1,7 +1,7 @@
 """Collect existing031 repair differences and primary static verification."""
 from pathlib import Path
 import json,hashlib,importlib.util,subprocess,difflib,re
-root=Path(__file__).resolve().parents[3];r=root/'.trellis/tasks/10-27-script-narrative-translation-cure/research';b=r/'chapter031-repair-backup-20261111';vp=root/'apps/build/scripts/chapter031_review_verify_20261111.py'
+root=Path(__file__).resolve().parents[4];r=root/'.trellis/tasks/10-27-script-narrative-translation-cure/research';b=r/'chapter031-repair-backup-20261111';vp=root/'apps/build/scripts/chapter031_review_verify_20261111.py'
 spec=importlib.util.spec_from_file_location('fr031_verify',vp);v=importlib.util.module_from_spec(spec);spec.loader.exec_module(v)
 manifest=json.loads((b/'manifest.json').read_text());inputs=[r/n for n in v.NAMES.values()]+[Path(manifest['source']['path']),root/manifest['source_map']['path'],vp,b/'manifest.json']
 start={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}

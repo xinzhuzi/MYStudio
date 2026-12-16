@@ -1,7 +1,7 @@
 from pathlib import Path
 from datetime import datetime, timezone
 import json, hashlib, shutil
-root=Path(__file__).resolve().parents[3];task=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=task/'research';p=r/'fr-volumes-current-20261110.json';d=json.loads(p.read_text())
+root=Path(__file__).resolve().parents[4];task=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=task/'research';p=r/'fr-volumes-current-20261110.json';d=json.loads(p.read_text())
 row19=next(x for x in d['volume1']['chapters'] if x['chapter']==19);assert row19['status']=='postfix_independent_review_pending';row19['reviewer']='/root/fr019_postfix_review_available';row19['dispatch_error']='fr019_postfix_review: unavailable gpt-5.6-terra; no verification performed; replacement reviewer assigned.'
 row20=next(x for x in d['volume1']['chapters'] if x['chapter']==20);assert row20['status']=='historical_evidence_audited_content_review_pending'
 for meta in row20['files'].values():

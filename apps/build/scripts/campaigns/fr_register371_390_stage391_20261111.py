@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json,hashlib,shutil
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';lp=r/'fr-volumes-current-20261110.json';c=json.loads(lp.read_text());cd={x['chapter']:x for x in c['volume1']['chapters']};fresh=json.loads((r/'fr-history-371-390-mainfresh-20261111.json').read_text());assert fresh['pass'] and fresh['checks_passed']==80
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';lp=r/'fr-volumes-current-20261110.json';c=json.loads(lp.read_text());cd={x['chapter']:x for x in c['volume1']['chapters']};fresh=json.loads((r/'fr-history-371-390-mainfresh-20261111.json').read_text());assert fresh['pass'] and fresh['checks_passed']==80
 for x in fresh['inputs']:assert hashlib.sha256(Path(x['path']).read_bytes()).hexdigest()==x['sha256']
 report='fr-history-evidence-371-390-20261111.md';assert (r/report).exists();metrics=[(10,50,611),(11,59,681),(10,45,475),(10,39,415),(14,50,620),(12,46,595),(12,39,505),(12,55,700),(12,47,515),(12,39,402),(12,60,614),(12,61,630),(12,60,580),(12,55,553),(12,73,785),(12,81,881),(12,76,822),(12,73,812),(13,66,708),(12,69,779)]
 for n,m in zip(range(371,391),metrics):

@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / '.trellis/tasks/10-27-script-narrative-translation-cure/research/fr-history-20261110'
 SOURCES = [
     Path(os.path.expanduser('~/.codex/sessions/2026/11/02/rollout-2026-11-02T18-13-08-01a19bbf-9b83-7e22-a594-c8d10cba6818.jsonl')),

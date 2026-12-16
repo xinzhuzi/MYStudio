@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json,hashlib,shutil
-root=Path(__file__).resolve().parents[3];task=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=task/'research'
+root=Path(__file__).resolve().parents[4];task=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=task/'research'
 paths=[r/'fr-volumes-current-20261110.json',task/'task.json',task/'offline-progress.md',task/'prd.md',r/'fr-volumes-resume-20261110.md'];old={p:p.read_bytes() for p in paths};j=json.loads(old[paths[0]])
 base=json.loads((r/'fr-volumes-baseline-20261110.json').read_text());sources={c['chapter']:c for v in base['volumes'] for c in v['chapters']}
 b=r/('fr-close029030-backup-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'));b.mkdir()

@@ -1,7 +1,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';d=json.loads(p.read_text());row=next(x for x in d['volume1']['chapters'] if x['chapter']==20);assert row['status']=='full_independent_review_in_progress'
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';d=json.loads(p.read_text());row=next(x for x in d['volume1']['chapters'] if x['chapter']==20);assert row['status']=='full_independent_review_in_progress'
 row.update(status='targeted_repair_in_progress',writer='/root/fr020_targeted_repair',reviewer=None,p2_groups_open=1,p3_groups_open=1,evidence=['chapter020-independent-full-20261111.md'],next_action='Repair only name-triggered sword vibration and delayed look-up, then independent targeted review and main fresh.')
 d['as_of']=datetime.now(timezone.utc).isoformat();d['next_action']='31 reusable chapters;020 targeted repair active;021 full review and331-350 historical audit active;completed work skipped.';p.write_text(json.dumps(d,ensure_ascii=False,indent=2)+'\n')
 p=t/'task.json';m=json.loads(p.read_text());m['offlineTrack']['last_checkpoint']=d['next_action'];p.write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n')

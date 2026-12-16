@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json,hashlib,subprocess,sys
-root=Path(__file__).resolve().parents[3];r=root/'.trellis/tasks/10-27-script-narrative-translation-cure/research'
+root=Path(__file__).resolve().parents[4];r=root/'.trellis/tasks/10-27-script-narrative-translation-cure/research'
 out=r/'chapter029-mainfresh-raw-20261111.json';assert not out.exists(),'Do not replay'
 assert 'pass=true' in (r/'chapter029-entrance-final-independent-20261111.md').read_text()
 m=json.loads((r/'chapter029-repair-backup-20261111/manifest.json').read_text())

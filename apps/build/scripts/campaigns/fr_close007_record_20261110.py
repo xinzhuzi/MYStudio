@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime, timezone
 import json, hashlib, shutil
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';c=json.loads(p.read_text());rows={x['chapter']:x for x in c['volume1']['chapters']}
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research';p=r/'fr-volumes-current-20261110.json';c=json.loads(p.read_text());rows={x['chapter']:x for x in c['volume1']['chapters']}
 f=json.loads((r/'chapter007-mainfresh-20261110.json').read_text());assert f['pass'] and f['execution']['exit_code']==0 and f['execution']['after_independent_review']
 assert rows[7]['status']=='targeted_repair_in_progress'
 for role,v in rows[7]['files'].items():

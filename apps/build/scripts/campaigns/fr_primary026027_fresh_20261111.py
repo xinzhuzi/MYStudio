@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import hashlib,json,subprocess,sys
-root=Path(__file__).resolve().parents[3];r=root/'.trellis/tasks/10-27-script-narrative-translation-cure/research'
+root=Path(__file__).resolve().parents[4];r=root/'.trellis/tasks/10-27-script-narrative-translation-cure/research'
 ledger=json.loads((r/'fr-volumes-current-20261110.json').read_text());baseline=json.loads((r/ledger['baseline']).read_text())
 for n in [26,27]:
  row=next(c for c in ledger['volume1']['chapters'] if c['chapter']==n)

@@ -2,7 +2,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 import json,shutil
-root=Path(__file__).resolve().parents[3];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research'
+root=Path(__file__).resolve().parents[4];t=root/'.trellis/tasks/10-27-script-narrative-translation-cure';r=t/'research'
 paths=[r/'fr-volumes-current-20261110.json',t/'task.json',t/'offline-progress.md',t/'prd.md',r/'fr-volumes-resume-20261110.md'];old={p:p.read_bytes() for p in paths};d=json.loads(old[paths[0]])
 c=next(x for x in d['volume1']['chapters'] if x['chapter']==32);assert c['status']=='current_full_review_in_progress'
 c.update(status='targeted_repair_in_progress',reviewer='/root/fr032_full_review',writer='/root/fr032_targeted_repair',owner='/root/fr032_targeted_repair',p2_groups_open=4,p3_groups_open=4,primary_findings_verified=True,evidence=['chapter032-independent-full-20261111.md'],next_action='Full review completed; primary verified all8 groups. One writer owns4 drafts, then different independent repair-difference review and primary fresh. Do not repeat full review or history audit.')
