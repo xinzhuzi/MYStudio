@@ -40,6 +40,10 @@ export async function scanProjectFiles(dataRoot: string, projectId: string): Pro
       // .DS_Store files from polluting the artifact inventory in cross-platform
       // copies of a project data dir.
       if (entry.name === ".DS_Store" || entry.name === "._.DS_Store") continue;
+      // 应用自己写进项目数据目录的说明文档（studio-workflow-store-io 的 ensureReadme）是纯
+      // Markdown：落在 backups/ 下会被当成备份 JSON 读失败、在产物清单里留下「读取错误」卡项，
+      // 落在别处则成为无章归属的盘面产物。它们不是存盘数据，与实时投影一样不入盘点。
+      if (entry.name === "README.md") continue;
       const fullPath = path.join(dirPath, entry.name);
       const relativePath = relativePrefix
         ? `${relativePrefix}/${entry.name}`

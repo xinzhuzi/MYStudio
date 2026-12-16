@@ -264,6 +264,28 @@ describe("artifact inventory persisted project state", () => {
     expect(result.data.discrepancies).toHaveLength(0);
   });
 
+  it("ignores the README documents the app writes into the project root instead of recording read errors", async () => {
+    const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-artifact-readme-"));
+    roots.push(dataRoot);
+    const projectRoot = path.join(dataRoot, "_p", "project-readme");
+    // studio-workflow-store-io 的 ensureReadme 会在项目根写下三份纯 Markdown 说明文档；
+    // 它们不是存盘数据，盘点时不应被当 JSON 读失败、也不应成为盘面产物。
+    await fs.mkdir(path.join(projectRoot, "backups"), { recursive: true });
+    await fs.mkdir(path.join(projectRoot, "studio-workflow"), { recursive: true });
+    await fs.writeFile(path.join(projectRoot, "backups", "README.md"), "# backups\n\n说明文档，不是 JSON。");
+    await fs.writeFile(path.join(projectRoot, "studio-workflow", "README.md"), "# studio-workflow\n");
+    await fs.writeFile(path.join(projectRoot, "README.md"), "# 项目根\n");
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await scanProjectInventory(dataRoot, "project-readme");
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.artifacts.filter((artifact) => artifact.name.startsWith("Read error: README.md"))).toHaveLength(0);
+    expect(result.data.artifacts.filter((artifact) => artifact.name === "README.md")).toHaveLength(0);
+    expect(errorSpy.mock.calls.filter((call) => String(call[0]).includes("README.md"))).toHaveLength(0);
+    errorSpy.mockRestore();
+  });
+
   it("merges duplicate logical IDs across active and backup sources with complete physical coverage", async () => {
     const dataRoot = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-artifact-physical-refs-"));
     roots.push(dataRoot);
