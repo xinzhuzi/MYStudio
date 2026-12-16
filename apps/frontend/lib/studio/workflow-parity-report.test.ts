@@ -468,10 +468,12 @@ function run(id: string, key: StudioAgentRun["key"], phase: string, outputRef: s
 
 function baseAgentWorkData(options: { productionPlan?: boolean } = {}): AgentWorkData[] {
   const includeProductionPlan = options.productionPlan !== false;
+  // 报告带章身份时只认属于这一章的草稿(1215 起草稿按界面当前章取,无章归属的条目不算);夹具同 scriptPlans/资产抽取一样归 chapter-001。
   return [
     {
       id: "script",
       key: "scriptDraft",
+      episodeId: "chapter-001",
       data: "第一章剧本正文",
       createdAt: 1,
       updatedAt: 1,
@@ -479,6 +481,7 @@ function baseAgentWorkData(options: { productionPlan?: boolean } = {}): AgentWor
     {
       id: "director",
       key: "directorPlan",
+      episodeId: "chapter-001",
       data: "## 导演规划\n- 保持水墨风格。",
       createdAt: 1,
       updatedAt: 2,
@@ -486,6 +489,7 @@ function baseAgentWorkData(options: { productionPlan?: boolean } = {}): AgentWor
     {
       id: "table",
       key: "storyboardTable",
+      episodeId: "chapter-001",
       data: "| 序号 | 画面描述 |",
       createdAt: 1,
       updatedAt: 3,
@@ -495,6 +499,7 @@ function baseAgentWorkData(options: { productionPlan?: boolean } = {}): AgentWor
           {
             id: "export",
             key: "productionPlan" as const,
+            episodeId: "chapter-001",
             data: "本地成片输出: /tmp/final.mp4",
             createdAt: 1,
             updatedAt: 4,
