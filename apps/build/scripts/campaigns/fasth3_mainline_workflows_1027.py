@@ -32,7 +32,7 @@ import sys
 import uuid
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 MOTHER = REPO / "apps/frontend/lib/comfyui/h3/templates/h3-shot-template.json"
 LIB_DIR = REPO / "apps/backend/comfyui/workflows/2_视频/H3视频/1_漫影自研/0_单镜视频"
 I2V_OUT = LIB_DIR / "fasth3-单镜视频-i2v.json"

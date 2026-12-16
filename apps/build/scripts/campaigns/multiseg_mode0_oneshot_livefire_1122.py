@@ -31,7 +31,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO / "apps/build/scripts"))
 import multiseg_full3stage_extend as EXT   # noqa: E402  段A/段B 图构造单一真源
 import multiseg_inline_facerefine_build_1118 as IB  # noqa: E402  四采 25 节点 API 真源

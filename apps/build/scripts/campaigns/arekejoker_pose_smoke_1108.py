@@ -45,7 +45,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[4]
 WF_DIR = REPO_ROOT / ".agents/skills/qwen-image-prompt/qwen21-nsfw-pose-skill/workflows"
 WF_T2I = WF_DIR / "qwen21_t2i.json"
 WF_EDIT = WF_DIR / "qwen21_edit.json"

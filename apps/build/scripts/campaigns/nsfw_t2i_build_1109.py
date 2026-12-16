@@ -14,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "apps/backend/comfyui/workflows/1_图片/Q2-1图像/3_社区模板/社区-无审查直出-t2i.json"
 
 LORA = "qwen2_1-femaledVaginus-nsfw-v1_3-fine_L22-31.safetensors"

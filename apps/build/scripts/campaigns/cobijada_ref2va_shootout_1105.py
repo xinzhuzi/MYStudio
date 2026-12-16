@@ -26,7 +26,7 @@ COBIJADA = "Cobijada_H3_Hybrid_Uncensored_pruned_hybrid_int8_convrot_pruned.safe
 FL2VA = "minimax_h3_fl2va_pruned_int8_convrot.safetensors"
 REF2VA = "minimax_h3_ref2va_pruned_int8_convrot.safetensors"
 SEED = 11051105
-OUT_DIR = Path(__file__).resolve().parents[2] / "output" / "h3-cobijada-shootout-1105"
+OUT_DIR = Path(__file__).resolve().parents[3] / "output" / "h3-cobijada-shootout-1105"
 
 
 def http_json(engine, path, payload=None, timeout=30):

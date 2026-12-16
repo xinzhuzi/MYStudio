@@ -22,7 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 H3 = REPO / "apps/backend/comfyui/workflows/2_视频/H3视频"
 
 VIGGLE = [

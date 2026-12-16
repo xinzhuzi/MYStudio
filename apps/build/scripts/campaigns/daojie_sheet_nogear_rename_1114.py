@@ -14,7 +14,7 @@ import json
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 TRUTH = (REPO / "apps/frontend/assets/studio-manuals/art_skills/"
          "daojie_ink_guofeng/json/qi21_bases.json")
 

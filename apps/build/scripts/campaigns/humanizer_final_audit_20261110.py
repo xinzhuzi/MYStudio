@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 TASK = ROOT / '.trellis/tasks/11-10-humanizer-fusion'
 RESEARCH = TASK / 'research'
 SKILL = ROOT / '.agents/skills/Humanizer'

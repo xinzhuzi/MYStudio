@@ -18,7 +18,7 @@ import json
 import os
 import sys
 
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 CAMP = os.path.join(REPO, "apps", "output", "fasth3-upscale-shootout-1028")
 INPUT_VIDEO = "t2v-480p_00001_.mp4"
 SRC_W, SRC_H = 608, 352

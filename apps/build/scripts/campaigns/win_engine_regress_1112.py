@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 ENGINE = "http://192.168.0.101:17000"
 WF = REPO / "apps/backend/comfyui/workflows/1_图片/MossImage/moss-道劫-t2i-api.json"
 OUT = REPO / "apps/output/h3image-smoke-1112"

@@ -33,7 +33,7 @@ from urllib.parse import quote
 
 HANDGATE_PY = "/tmp/handgate-venv/bin/python"
 HAND_MODEL = "/tmp/hand_landmarker.task"
-REPO = Path(__file__).resolve().parents[3]  # apps/build/scripts/ → 仓库根
+REPO = Path(__file__).resolve().parents[4]  # apps/build/scripts/ → 仓库根
 TPL = REPO / "apps/output/晏燎/user_fire_template_1023.json"
 REPAIR_INSTRUCTION = (
     "将图中手部重绘为结构正确的手：五指数量准确（每只手恰好五根手指），指节清晰分明，"

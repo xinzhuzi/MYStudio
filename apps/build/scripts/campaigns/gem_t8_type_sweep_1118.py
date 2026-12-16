@@ -9,7 +9,7 @@ from __future__ import annotations
 import json, random, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 TWIN = REPO / "apps/backend/comfyui/workflows/1_图片/QwenImage2.1/1_文生图/qwen21-道劫-t2i-api.json"
 OUT = REPO / "apps/output/gem-t8-1118/types"
 ENGINE = "http://192.168.0.101:17000"

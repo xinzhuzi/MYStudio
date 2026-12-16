@@ -24,7 +24,7 @@ from pathlib import Path
 
 ENGINE_DEFAULT = "http://192.168.0.101:17000"
 SRC_VIDEO = "tessera-src-1280x704.mp4"  # TESSERA formal v4 同源
-OUT_DIR = Path(__file__).resolve().parents[2] / "output" / "h3-stage2-taomate-1105"
+OUT_DIR = Path(__file__).resolve().parents[3] / "output" / "h3-stage2-taomate-1105"
 
 PROMPT_TEXT = (
     "How the reference picture aligns with the target video — Picture 1 aligns with the 0.00-second "

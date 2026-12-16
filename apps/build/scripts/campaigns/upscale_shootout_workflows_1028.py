@@ -18,7 +18,7 @@ upscale_shootout_workflows_1028.py — 10-28 FastH3 480p 超分横评 · 工作�
 import json
 import os
 
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 CAMP = os.path.join(REPO, "apps", "output", "fasth3-upscale-shootout-1028")
 INPUT_VIDEO = "t2v-480p_00001_.mp4"
 FPS = 24.0

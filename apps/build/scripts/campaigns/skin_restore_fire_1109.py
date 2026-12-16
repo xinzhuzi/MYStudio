@@ -3,7 +3,7 @@
 from __future__ import annotations
 import importlib.util, json, sys, time, urllib.parse, urllib.request
 from pathlib import Path
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 RUNNER = REPO / "apps/build/scripts/arekejoker_posestudio_cdp_1108.py"
 OUT = REPO / ".zcode/tmp/posestudio-1108"
 PREFIX = "skinrestore1109"

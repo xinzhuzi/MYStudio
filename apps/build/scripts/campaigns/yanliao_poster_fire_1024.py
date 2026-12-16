@@ -30,7 +30,7 @@ from pathlib import Path
 from urllib import request as urlreq
 from urllib.parse import quote
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 TRUTH = REPO / "apps/frontend/assets/studio-manuals/art_skills/daojie_ink_guofeng/json/晏燎.json"
 TPL = REPO / "apps/output/晏燎/user_fire_template_1023.json"
 HANDGATE = REPO / "apps/build/scripts/hand_gate_1024.py"

@@ -37,7 +37,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]  # 脚本在 apps/build/scripts/ 下,repo 根为上三级
+REPO = Path(__file__).resolve().parents[4]  # 脚本在 apps/build/scripts/ 下,repo 根为上三级
 TWIN_PATH = REPO / "apps/frontend/lib/comfyui/h3/templates/h3-three-stage-template.json"
 SRC_PATH = REPO / "apps/backend/comfyui/workflows/2_视频/H3视频/1_漫影自研/单镜.json"
 TWIN_REL = "apps/frontend/lib/comfyui/h3/templates/h3-three-stage-template.json"

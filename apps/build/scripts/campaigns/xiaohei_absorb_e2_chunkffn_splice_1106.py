@@ -43,7 +43,7 @@ import json
 import pathlib
 import sys
 
-REPO = pathlib.Path(__file__).resolve().parents[3]  # scripts/ → build/ → apps/ → 仓库根
+REPO = pathlib.Path(__file__).resolve().parents[4]  # scripts/ → build/ → apps/ → 仓库根
 WF = REPO / "apps/backend/comfyui/workflows/2_视频/H3视频/1_漫影自研/0_单镜视频/pika-单镜视频-三段链.json"
 
 UP_ID, DOWN_ID = 202, 203

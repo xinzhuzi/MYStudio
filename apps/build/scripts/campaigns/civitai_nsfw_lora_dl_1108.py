@@ -195,7 +195,7 @@ def save_manifest(path: Path, inst: str, rec: dict) -> None:
 
 
 def main() -> None:
-    repo = Path(__file__).resolve().parents[3]
+    repo = Path(__file__).resolve().parents[4]
     outdir = Path(sys.argv[1]) if len(sys.argv) > 1 else repo / ".zcode/tmp/nsfw-lora-1108"
     flt = sys.argv[2] if len(sys.argv) > 2 else ""
     outdir.mkdir(parents=True, exist_ok=True)

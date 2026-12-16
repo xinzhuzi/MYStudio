@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 RUNNER = REPO / "apps/build/scripts/arekejoker_posestudio_cdp_1108.py"
 WF = REPO / "apps/backend/comfyui/workflows/1_图片/Q2-1图像/1_文生图/t2i-通用.json"
 OUT = REPO / ".zcode/tmp/t2i-2k-1109"

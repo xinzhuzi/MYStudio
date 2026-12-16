@@ -66,7 +66,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 WF_FILE = REPO / "apps/backend/comfyui/workflows/1_图片/Q2-1图像/4_姿势编辑/VNCCS姿势-PoseStudio.json"
 POSE_DIR = (REPO / ".agents/skills/qwen-image-prompt/qwen21-nsfw-pose-skill"
             "/pose_library/local_user_poses/Uncategorized")

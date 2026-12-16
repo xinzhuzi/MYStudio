@@ -23,7 +23,7 @@ import time
 import urllib.request as ureq
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO / 'apps/build/scripts'))
 import comfy_fire_core as fc  # noqa: E402
 

@@ -23,7 +23,7 @@ from pathlib import Path
 
 ENGINE = os.environ.get('AIMIXER_ENGINE', 'http://192.168.0.101:17000')
 CLIENT = 'aimixer-smoke-1112'
-OUT_DIR = Path(__file__).resolve().parents[2] / 'output' / 'aimixer-smoke-1112'
+OUT_DIR = Path(__file__).resolve().parents[3] / 'output' / 'aimixer-smoke-1112'
 PROMPT_ID_FILE = OUT_DIR / 'prompt_id.txt'
 TIMEOUT_S = 540          # 观察器自杀线(引擎侧作业不死,可补收)
 POLL_S = 5

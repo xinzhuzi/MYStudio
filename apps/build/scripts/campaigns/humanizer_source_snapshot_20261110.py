@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 TASK = ROOT / '.trellis/tasks/11-10-humanizer-fusion'
 OUT = TASK / 'research/source-snapshots-20261110'
 OUT.mkdir(exist_ok=True)

@@ -6,7 +6,7 @@ from __future__ import annotations
 import json, os, urllib.request
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 OUT = REPO / "apps/output/gem-t8-1118/types"
 ENGINE = "http://192.168.0.101:17000"
 for k in list(os.environ):

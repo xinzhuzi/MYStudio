@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 RUNNER = REPO / "apps/build/scripts/arekejoker_posestudio_cdp_1108.py"
 WF = REPO / "apps/backend/comfyui/workflows/1_图片/Q2-1图像/3_社区模板/社区-无审查直出-t2i.json"
 OUT = REPO / ".zcode/tmp/posestudio-1108"

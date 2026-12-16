@@ -12,7 +12,7 @@ import hashlib
 import json
 import re
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 TASK = ROOT / '.trellis/tasks/10-16-flux3-daojie-ten-types'
 if not TASK.is_dir():
     TASK = ROOT / '.trellis/tasks/archive/2026-10/10-16-flux3-daojie-ten-types'

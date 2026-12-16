@@ -4,7 +4,7 @@ from __future__ import annotations
 import json, sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[4]
 OUT = ROOT / "apps/backend/comfyui/workflows/1_图片/Q2-1图像/1_文生图/t2i-皮肤-超分.json"
 PROMPT = ("Restore this photo to professional quality. "
           "Remove all blur, noise, and compression artifacts from every visible surface "

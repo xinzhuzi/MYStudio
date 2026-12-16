@@ -27,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 WF = REPO / "apps/backend/comfyui/workflows"
 IMG = WF / "1_图片"
 LEDGER = REPO / "docs/comfyui-kb/漫影工作流清单.md"
