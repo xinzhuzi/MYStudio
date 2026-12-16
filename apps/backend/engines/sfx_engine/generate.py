@@ -16,6 +16,7 @@ from .model_cache import (
     MAX_SFX_DURATION_S,
     MIN_SFX_DURATION_S,
     SFX_MODELS,
+    CachedSfxModel,
     find_cached_sfx_model,
 
 )
@@ -30,17 +31,19 @@ class SfxGenError(Exception):
         self.message = message
 
 
-def _require_downloaded(model_name: str) -> None:
+def _require_downloaded(model_name: str) -> CachedSfxModel:
     spec = SFX_MODELS.get(model_name)
     if not spec:
         raise SfxGenError("unknown-model", f"未知音效模型: {model_name}")
     if not spec["enabled"]:
         raise SfxGenError("model-disabled", f"模型 {spec['label']} 为选型候选尚未启用")
-    if not find_cached_sfx_model(spec["repo_ids"]):
+    cached = find_cached_sfx_model(spec["repo_ids"])
+    if not cached:
         raise SfxGenError(
             "model-not-downloaded",
             f"音效模型 {spec['label']} 未下载。请前往 设置 → 本地配置 → 本地音效生成 下载。",
         )
+    return cached
 
 
 def _sha256(path: Path) -> str:
@@ -62,7 +65,7 @@ def generate_sfx(
     seed: int = 0,
     model_name: str = DEFAULT_MODEL,
 ) -> dict[str, Any]:
-    _require_downloaded(model_name)
+    cached = _require_downloaded(model_name)
     spec = SFX_MODELS[model_name]
     seconds = _clamp_duration(seconds)
 
@@ -89,9 +92,13 @@ def generate_sfx(
         raise SfxGenError("engine-unsupported", f"引擎 {spec['engine']} 尚未接线(选型候选)")
 
     device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
+    # 传本地快照目录而不是仓库号:仓库号会让 huggingface_hub 顺着 refs/main 索引去找快照,而索引
+    # 可能指向一个几乎空的目录(1216 Windows 实证:索引指向的快照目录里只有 preprocessor_config.json,
+    # 分词器文件取不到;索引是哪次调用写下的没查明)。本地目录不经过索引解析,也不联网。
+    snapshot_dir = cached["snapshot_dir"]
     try:
-        processor = AutoProcessor.from_pretrained(spec["repo_id"], local_files_only=True)
-        model = MusicgenForConditionalGeneration.from_pretrained(spec["repo_id"], local_files_only=True)
+        processor = AutoProcessor.from_pretrained(snapshot_dir, local_files_only=True)
+        model = MusicgenForConditionalGeneration.from_pretrained(snapshot_dir, local_files_only=True)
         model = model.to(device)
     except Exception as exc:
         raise SfxGenError("model-load-failed", f"模型 {spec['label']} 加载失败: {exc}") from exc
