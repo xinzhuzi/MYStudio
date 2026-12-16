@@ -29,6 +29,12 @@ const execFileAsync = promisify(execFile);
 
 /** 引擎路径:排队+执行的总时限(秒),与本机路径的 10 分钟超时同量级 */
 const ENGINE_MUSIC_TIMEOUT_S = 600;
+/**
+ * 引擎目标的保鲜期(毫秒)。过了就在下一次生成/下载前重探(只一次本地服务请求):用户在设置里
+ * 切换引擎地址后,不用重启应用就跟到新引擎。不每次都探,是因为引擎不可达时 sidecar 要等满
+ * 超时才回,回退本机的每次生成不该都先干等这一段。
+ */
+const ENGINE_TARGET_TTL_MS = 30_000;
 
 export type AudioGenSetupStage = "idle" | "checking" | "ready" | "failed";
 /** 生成在哪台引擎上跑:engine=当前 ComfyUI 引擎;local=本机进程(回退) */
@@ -65,6 +71,8 @@ interface ControllerDeps {
   execFileFn?: ExecFileLike;
   /** 1216:注入即启用引擎路径;不注入=原样走本机进程 */
   engine?: EngineAudioGenDeps;
+  /** 引擎目标保鲜期(毫秒);缺省 30 秒。测试用。 */
+  engineTargetTtlMs?: number;
 }
 
 type ExecFileLike = (
@@ -101,6 +109,8 @@ export function createAudioGenRuntimeController(deps: ControllerDeps) {
     target: undefined,
     engine: undefined,
   };
+  /** 上一次问引擎的时间戳(毫秒);0=还没问过 */
+  let engineProbedAt = 0;
 
   function buildEnv(): NodeJS.ProcessEnv {
     const modelCacheDir = deps.modelCacheDir?.();
@@ -138,10 +148,37 @@ export function createAudioGenRuntimeController(deps: ControllerDeps) {
     return rows.map((row) => ({ ...row, downloaded: engineStatus.modelReady, cacheDir: engineStatus.modelDir }));
   }
 
+  /** 只问引擎、不起本机清点进程(生成前会反复调,要快);更新 state.engine 与 state.target。 */
+  async function refreshEngineTarget(): Promise<EngineAudioStatus | null> {
+    const engineDeps = deps.engine;
+    if (!engineDeps) return null;
+    const engineStatus = await probeEngineAudioGen(engineDeps);
+    const leftEngineMode = state.target === "engine" && !engineStatus.available;
+    state.engine = engineStatus;
+    state.target = engineStatus.available ? "engine" : "local";
+    engineProbedAt = Date.now();
+    if (engineStatus.available) {
+      // 引擎模式:清单按引擎状态说(本机清点还没跑过时用最小目录顶上)
+      state.models = overlayEngineStatus(
+        state.models.length > 0 ? state.models : [{ ...ENGINE_AUDIO_FALLBACK_MODEL.music, downloaded: false, sizeMb: null }],
+        engineStatus,
+      );
+    } else if (leftEngineMode) {
+      // 退出引擎模式(引擎掉了或被切走):清单改回按本机目录说
+      state.models = await scanLocalCatalog();
+    }
+    return engineStatus;
+  }
+
+  /** 引擎目标过了保鲜期就重探;没注入引擎依赖时什么都不做。 */
+  async function ensureFreshEngineTarget(): Promise<void> {
+    if (!deps.engine) return;
+    if (state.target !== undefined && Date.now() - engineProbedAt < (deps.engineTargetTtlMs ?? ENGINE_TARGET_TTL_MS)) return;
+    await refreshEngineTarget();
+  }
+
   async function scanModelInventory(): Promise<AudioGenModelRow[]> {
-    const engineStatus = deps.engine ? await probeEngineAudioGen(deps.engine) : null;
-    state.engine = engineStatus ?? undefined;
-    state.target = engineStatus?.available ? "engine" : "local";
+    const engineStatus = await refreshEngineTarget();
     const localRows = await scanLocalCatalog();
     if (engineStatus?.available) {
       // 引擎模式不需要本机 torch:本机目录读不到(没装共享 Python 等)时用最小目录顶上
@@ -171,7 +208,7 @@ export function createAudioGenRuntimeController(deps: ControllerDeps) {
 
   async function setup(): Promise<AudioGenRuntimeStatus> {
     state.setupStage = "checking";
-    state.setupMessage = "正在检查本地音乐生成运行时…";
+    state.setupMessage = "正在检查音乐生成运行时…";
     let catalogScanned = false;
     if (deps.engine) {
       // 先问引擎:当前引擎有音乐/音效节点就在它上面生成,本机不需要 torch 与模型
@@ -207,8 +244,9 @@ export function createAudioGenRuntimeController(deps: ControllerDeps) {
   }
 
   async function downloadModel(): Promise<{ accepted: boolean; message: string }> {
-    // 还没探过引擎就先探一次:免得引擎可用时仍把模型往本机下
-    if (deps.engine && state.target === undefined) await scanModelInventory();
+    const engineDeps = deps.engine;
+    // 先按保鲜期问一遍引擎:免得引擎可用时仍把模型往本机下,也免得切过引擎地址后按旧状态行事
+    if (engineDeps) await ensureFreshEngineTarget();
     if (state.target === "engine") {
       return {
         accepted: false,
@@ -301,10 +339,11 @@ export function createAudioGenRuntimeController(deps: ControllerDeps) {
     const seconds = Math.min(60, Math.max(5, input.seconds ?? 15));
     const safeName = `bgm-${Date.now()}.wav`;
     const outputPath = path.join(input.outputDir, safeName);
-    if (deps.engine) {
-      // 还没探过引擎(应用刚启动、没进过设置页)就先探一次,再决定投引擎还是走本机
-      if (state.target === undefined) await scanModelInventory();
-      if (state.target === "engine") return generateOnEngine(deps.engine, input.prompt, seconds, outputPath);
+    const engineDeps = deps.engine;
+    if (engineDeps) {
+      // 每次生成前按保鲜期问一遍引擎(只一次本地服务请求):切换引擎地址后不用重启应用就跟到新引擎
+      await ensureFreshEngineTarget();
+      if (state.target === "engine") return generateOnEngine(engineDeps, input.prompt, seconds, outputPath);
     }
     const paths = getPaths();
     if (!fs.existsSync(paths.pythonExecutable)) {

@@ -495,6 +495,8 @@ const chapterQcIpc = registerChapterQcIpcHandlers({
 const audioGenEngineDeps = {
   getControlToken: () => imageGenRuntimeController.getControlToken(),
   ensureSidecar: async () => {
+    // 已在跑就直接用:prepareLifecycle 会再起一次生图清点 Python 进程,而一次生成至少问两次
+    if (imageGenRuntimeController.status().running) return true
     // 本地服务起不来时不让音乐/音效干等:最多等 15 秒,等不到就按「不可用」回退本机生成
     let timer: ReturnType<typeof setTimeout> | undefined
     const started = await Promise.race([

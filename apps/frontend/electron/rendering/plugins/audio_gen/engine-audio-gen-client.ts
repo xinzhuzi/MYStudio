@@ -44,6 +44,8 @@ export interface EngineAudioGenDeps {
   fetchFn?: typeof fetch;
   pollIntervalMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** 单个本地服务请求的上限(毫秒);缺省 REQUEST_TIMEOUT_MS。 */
+  requestTimeoutMs?: number;
 }
 
 export interface EngineAudioGenerateInput {
@@ -161,34 +163,72 @@ function errorText(json: unknown, fallback: string): string {
   return typeof candidate === "string" && candidate.trim() ? candidate : fallback;
 }
 
-async function getJson(deps: EngineAudioGenDeps, pathname: string): Promise<{ ok: boolean; status: number; json: unknown }> {
-  const doFetch = deps.fetchFn ?? fetch;
-  const root = (deps.sidecarBaseUrl ?? LOCAL_IMAGE_BASE_URL).replace(/\/+$/, "");
+/**
+ * 单个本地服务请求的上限。轮询时限只在两次请求之间查,不设这个的话本地服务连上却不应答时
+ * 生成会一直挂着(界面一直「生成中」)。取值要盖住 sidecar 问引擎的等待——就绪状态那一条,
+ * 引擎不应答时 sidecar 最多先等 10 秒再回。
+ */
+export const REQUEST_TIMEOUT_MS = 30_000;
+
+interface JsonReply {
+  ok: boolean;
+  status: number;
+  json: unknown;
+  /** 请求等到上限还没应答(本地服务挂住),与「连不上」区分开。 */
+  timedOut: boolean;
+}
+
+function requestInit(deps: EngineAudioGenDeps, init: RequestInit): RequestInit {
+  return { ...init, signal: AbortSignal.timeout(deps.requestTimeoutMs ?? REQUEST_TIMEOUT_MS) };
+}
+
+function failedReply(error: unknown): JsonReply {
+  const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+  return {
+    ok: false,
+    status: 0,
+    json: { error: error instanceof Error ? error.message : String(error) },
+    timedOut,
+  };
+}
+
+/** 拉起/确认本地服务;它自己抛错也按「不可用」算(这里的约定是永不抛)。 */
+async function sidecarReady(deps: EngineAudioGenDeps): Promise<boolean> {
   try {
-    const response = await doFetch(`${root}${pathname}`, {
-      method: "GET",
-      headers: authHeaders(deps.getControlToken()),
-    });
-    const json: unknown = await response.json().catch(() => ({}));
-    return { ok: response.ok, status: response.status, json };
-  } catch (error) {
-    return { ok: false, status: 0, json: { error: error instanceof Error ? error.message : String(error) } };
+    return (await deps.ensureSidecar()) === true;
+  } catch {
+    return false;
   }
 }
 
-async function postJson(deps: EngineAudioGenDeps, pathname: string, body: unknown): Promise<{ ok: boolean; status: number; json: unknown }> {
+async function getJson(deps: EngineAudioGenDeps, pathname: string): Promise<JsonReply> {
   const doFetch = deps.fetchFn ?? fetch;
   const root = (deps.sidecarBaseUrl ?? LOCAL_IMAGE_BASE_URL).replace(/\/+$/, "");
   try {
-    const response = await doFetch(`${root}${pathname}`, {
+    const response = await doFetch(`${root}${pathname}`, requestInit(deps, {
+      method: "GET",
+      headers: authHeaders(deps.getControlToken()),
+    }));
+    const json: unknown = await response.json().catch(() => ({}));
+    return { ok: response.ok, status: response.status, json, timedOut: false };
+  } catch (error) {
+    return failedReply(error);
+  }
+}
+
+async function postJson(deps: EngineAudioGenDeps, pathname: string, body: unknown): Promise<JsonReply> {
+  const doFetch = deps.fetchFn ?? fetch;
+  const root = (deps.sidecarBaseUrl ?? LOCAL_IMAGE_BASE_URL).replace(/\/+$/, "");
+  try {
+    const response = await doFetch(`${root}${pathname}`, requestInit(deps, {
       method: "POST",
       headers: authHeaders(deps.getControlToken()),
       body: JSON.stringify(body),
-    });
+    }));
     const json: unknown = await response.json().catch(() => ({}));
-    return { ok: response.ok, status: response.status, json };
+    return { ok: response.ok, status: response.status, json, timedOut: false };
   } catch (error) {
-    return { ok: false, status: 0, json: { error: error instanceof Error ? error.message : String(error) } };
+    return failedReply(error);
   }
 }
 
@@ -213,7 +253,7 @@ function normalizeStatus(json: unknown): EngineAudioStatus {
 
 /** 问 sidecar:当前引擎能不能跑音乐/音效、模型在不在。永不抛。 */
 export async function probeEngineAudioGen(deps: EngineAudioGenDeps): Promise<EngineAudioStatus> {
-  if (!(await deps.ensureSidecar())) return unreachableEngineStatus("本地服务未启动(127.0.0.1:17595)");
+  if (!(await sidecarReady(deps))) return unreachableEngineStatus("本地服务未启动(127.0.0.1:17595)");
   const reply = await getJson(deps, "/comfy/audio-gen/status");
   if (!reply.ok) return unreachableEngineStatus(`本地服务应答异常(${reply.status}):${errorText(reply.json, "")}`.trim());
   return normalizeStatus(reply.json);
@@ -221,11 +261,14 @@ export async function probeEngineAudioGen(deps: EngineAudioGenDeps): Promise<Eng
 
 /** 在当前引擎上生成一段音频,取回 WAV 字节。 */
 export async function runEngineAudioGen(deps: EngineAudioGenDeps, input: EngineAudioGenerateInput): Promise<EngineAudioGenerateOutcome> {
-  if (!(await deps.ensureSidecar())) {
+  if (!(await sidecarReady(deps))) {
     return { status: "blocked", code: "sidecar-unavailable", message: "本地服务未启动,无法把生成任务投给引擎" };
   }
   const submitted = await postJson(deps, "/comfy/execute", { graph: buildEngineAudioGraph(input), timeoutS: input.timeoutS });
   if (!submitted.ok) {
+    if (submitted.timedOut) {
+      return { status: "blocked", code: "sidecar-unavailable", message: "本地服务长时间没有应答,生成任务没有投出去,请重试" };
+    }
     return { status: "blocked", code: "engine-unavailable", message: errorText(submitted.json, `执行口应答异常(${submitted.status})`) };
   }
   const jobId = (submitted.json as { jobId?: unknown } | null)?.jobId;
@@ -242,6 +285,10 @@ export async function runEngineAudioGen(deps: EngineAudioGenDeps, input: EngineA
     if (!polled.ok) {
       if (polled.status === 404) {
         return { status: "blocked", code: "job-lost", message: "生成任务不在了(本地服务可能重启过),请重试" };
+      }
+      // 等到上限还没应答=本地服务挂住了,不必再凑满五次
+      if (polled.timedOut) {
+        return { status: "blocked", code: "sidecar-unavailable", message: "本地服务长时间没有应答,生成结果取不回来,请重试" };
       }
       transportFailures += 1;
       if (transportFailures >= 5) {

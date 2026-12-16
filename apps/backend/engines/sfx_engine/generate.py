@@ -40,7 +40,7 @@ def _require_downloaded(model_name: str) -> CachedSfxModel:
     if not cached:
         raise SfxGenError(
             "model-not-downloaded",
-            f"音效模型 {spec['label']} 未下载。请前往 设置 → 本地配置 → 本地音效生成 下载。",
+            f"音效模型 {spec['label']} 未下载。请到 设置 → 本地配置 → 音效生成 查看模型状态。",
         )
     return cached
 

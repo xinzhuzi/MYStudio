@@ -35,14 +35,14 @@ type Reply = { status?: number; body: unknown };
 
 /** 假 sidecar:route 按请求给应答;返回数组=该路径逐次消耗的应答序列(最后一条粘住)。 */
 function fakeFetch(route: (method: string, pathname: string, body: unknown) => Reply | Reply[]) {
-  const calls: Array<{ method: string; pathname: string; body: unknown; headers: Record<string, string> }> = [];
+  const calls: Array<{ method: string; pathname: string; body: unknown; headers: Record<string, string>; signal: AbortSignal | null | undefined }> = [];
   const queues = new Map<string, Reply[]>();
   const doFetch = vi.fn(async (url: string, init: RequestInit) => {
     const { pathname } = new URL(url);
     const method = init.method ?? "GET";
     const text = typeof init.body === "string" ? init.body : "";
     const body = text ? JSON.parse(text) : undefined;
-    calls.push({ method, pathname, body, headers: init.headers as Record<string, string> });
+    calls.push({ method, pathname, body, headers: init.headers as Record<string, string>, signal: init.signal });
     const reply = route(method, pathname, body);
     let next: Reply;
     if (Array.isArray(reply)) {
@@ -128,6 +128,8 @@ describe("probeEngineAudioGen", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].pathname).toBe("/comfy/audio-gen/status");
     expect(calls[0].headers["X-Manying-Image-Token"]).toBe("token-123");
+    // 每个请求都带超时信号:本地服务连上却不应答时不会一直挂着
+    expect(calls[0].signal).toBeInstanceOf(AbortSignal);
   });
 
   it("reports unreachable when the sidecar is not running", async () => {
@@ -203,6 +205,56 @@ describe("runEngineAudioGen", () => {
     const { doFetch, calls } = fakeFetch(() => ({ body: {} }));
     const outcome = await runEngineAudioGen(deps(doFetch, async () => false), input);
     expect(outcome).toMatchObject({ status: "blocked", code: "sidecar-unavailable" });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("sidecar that hangs or fails to start", () => {
+  const input = { family: "sfx" as const, prompt: "whoosh", seconds: 2, seed: 42, stem: "sfx_1_42", timeoutS: 300 };
+
+  /** 连上却不应答的本地服务:只认请求的超时信号,到点才拒绝(与真 fetch 超时时的拒绝同形)。 */
+  function hangingFetch(onHang: () => void = () => undefined) {
+    return vi.fn((_url: string, init: RequestInit) => {
+      const signal = init.signal as AbortSignal | undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        signal?.addEventListener("abort", () => {
+          onHang();
+          reject(Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }));
+        });
+      });
+    });
+  }
+
+  it("gives up when the sidecar accepts the connection but never answers", async () => {
+    const outcome = await runEngineAudioGen({ ...deps(hangingFetch()), requestTimeoutMs: 20 }, input);
+    expect(outcome).toMatchObject({ status: "blocked", code: "sidecar-unavailable" });
+    expect(outcome.status === "blocked" && outcome.message.includes("没有应答")).toBe(true);
+  });
+
+  it("stops polling at once when the sidecar stops answering mid-job", async () => {
+    let polls = 0;
+    const json = (body: unknown) => Promise.resolve({ ok: true, status: 200, json: async () => body } as unknown as Response);
+    const doFetch = vi.fn((url: string, init: RequestInit) => {
+      if (new URL(url).pathname === "/comfy/execute") return json({ jobId: "abc123" });
+      polls += 1;
+      return polls === 1 ? json({ status: "running", progress: 10 }) : hangingFetch()(url, init);
+    });
+
+    const outcome = await runEngineAudioGen({ ...deps(doFetch), requestTimeoutMs: 20 }, input);
+
+    expect(outcome).toMatchObject({ status: "blocked", code: "sidecar-unavailable" });
+    expect(polls).toBe(2);
+  });
+
+  it("treats a sidecar that fails to start as unavailable instead of throwing", async () => {
+    const { doFetch, calls } = fakeFetch(() => ({ body: READY_STATUS }));
+    const crashing = async () => {
+      throw new Error("prepareLifecycle rejected");
+    };
+
+    const status = await probeEngineAudioGen(deps(doFetch, crashing));
+    expect(status).toMatchObject({ available: false, reason: "engine-unreachable" });
+    expect(await runEngineAudioGen(deps(doFetch, crashing), input)).toMatchObject({ status: "blocked", code: "sidecar-unavailable" });
     expect(calls).toHaveLength(0);
   });
 });

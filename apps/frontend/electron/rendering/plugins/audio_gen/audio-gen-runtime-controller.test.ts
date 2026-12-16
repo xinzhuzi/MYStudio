@@ -49,10 +49,10 @@ function fakeEngine(status: Record<string, unknown>, job: Record<string, unknown
     if (pathname === "/comfy/jobs/j1") return { ok: true, status: 200, json: async () => job } as unknown as Response;
     return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
   });
-  return { submitted, deps: { getControlToken: () => "t", ensureSidecar: async () => true, fetchFn: fetchFn as typeof fetch, sleep: async () => undefined, pollIntervalMs: 0 } };
+  return { submitted, fetchFn, deps: { getControlToken: () => "t", ensureSidecar: async () => true, fetchFn: fetchFn as typeof fetch, sleep: async () => undefined, pollIntervalMs: 0 } };
 }
 
-function makeController(engine?: ReturnType<typeof fakeEngine>["deps"]) {
+function makeController(engine?: ReturnType<typeof fakeEngine>["deps"], engineTargetTtlMs?: number) {
   const storageBasePath = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-music-engine-"));
   const pythonExecutable = path.join(storageBasePath, "python", "bin", "python3");
   fs.mkdirSync(path.dirname(pythonExecutable), { recursive: true });
@@ -68,7 +68,7 @@ function makeController(engine?: ReturnType<typeof fakeEngine>["deps"]) {
     backendRoot: "/fake/backend",
     modelCacheDir: () => path.join(storageBasePath, "comfyui", "models", "audio"),
     execFileFn,
-    ...(engine ? { engine } : {}),
+    ...(engine ? { engine, engineTargetTtlMs } : {}),
   });
   return { controller, execFileFn, storageBasePath };
 }
@@ -112,5 +112,31 @@ describe("music runtime on the ComfyUI engine (1216)", () => {
     expect(result).toMatchObject({ status: "blocked", code: "model-not-downloaded", message: "local missing" });
     expect(execFileFn.mock.calls.map((call) => call[1].join(" ")).some((args) => args.includes("audio_gen.worker --generate"))).toBe(true);
     expect(engine.submitted).toHaveLength(0);
+  });
+
+  it("follows an engine address switch without restarting the app (re-probes once the cached target is stale)", async () => {
+    const status: Record<string, unknown> = { ...ENGINE_READY, available: false, modelReady: false, modelDir: null, reason: "node-missing", message: "引擎还没有节点" };
+    const engine = fakeEngine(status, { status: "complete", result: { audios: [{ b64: WAV.toString("base64") }] } });
+    const { controller, storageBasePath } = makeController(engine.deps, 10);
+    const outputDir = path.join(storageBasePath, "exports");
+    const probes = () => engine.fetchFn.mock.calls.filter((call) => String(call[0]).endsWith("/comfy/audio-gen/status")).length;
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      expect(await controller.generateMusic({ prompt: "calm piano", outputDir })).toMatchObject({ status: "blocked", message: "local missing" });
+
+      // 保鲜期内仍按上一次的结果走本机,不多问
+      Object.assign(status, ENGINE_READY);
+      expect(await controller.generateMusic({ prompt: "calm piano", outputDir })).toMatchObject({ status: "blocked", message: "local missing" });
+      expect(probes()).toBe(1);
+
+      // 过了保鲜期:同一次会话里就跟到新引擎
+      vi.setSystemTime(Date.now() + 11);
+      expect((await controller.generateMusic({ prompt: "calm piano", outputDir })).status).toBe("accepted");
+      expect(engine.submitted).toHaveLength(1);
+      expect(probes()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

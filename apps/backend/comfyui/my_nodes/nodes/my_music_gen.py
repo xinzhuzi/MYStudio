@@ -50,7 +50,8 @@ REPO_DIR_NAME = "models--facebook--musicgen-small"
 # 模型家目录(09-10 模型统一家:<comfy 家>/models/<family>/),依次找
 MODEL_FAMILIES = ("audio", "sfx", "TTS")
 CONFIG_FILES = ("config.json", "preprocessor_config.json")
-WEIGHT_EXTENSIONS = (".safetensors", ".bin", ".pt", ".pth")
+# 与应用 common/model_cache_core.DEFAULT_WEIGHT_EXTENSIONS 同清单(MusicGen 实际只用到前两种)
+WEIGHT_EXTENSIONS = (".safetensors", ".bin", ".pt", ".pth", ".npz", ".onnx")
 WEIGHT_PREFIXES = ("model", "pytorch_model")
 
 # MusicGen:51 个 token ≈ 32 kHz 下的 1 秒
@@ -238,10 +239,31 @@ def wav_bytes(waveform: Any, sampling_rate: int) -> bytes:
     ))
 
 
+# Windows 设备保留名:拿它当文件名落盘会失败,主干撞上就加下划线前缀
+_RESERVED_STEMS = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{digit}" for digit in range(1, 10)), *(f"LPT{digit}" for digit in range(1, 10))})
+STEM_MAX_LEN = 80
+
+
+def safe_stem(stem: Any, fallback: str) -> str:
+    """输出文件名主干清洗:只留字母数字与 - _(含中文),其余一律换成 _;洗净为空用 fallback。
+
+    引擎监听在局域网上,主干来自请求体;不清洗的话带 .. 或分隔符的主干能把文件写出
+    输出目录之外——内容虽是生成的音频,路径不该由请求方定。
+    """
+    cleaned = "".join(char if (char.isalnum() or char in "_-") else "_" for char in str(stem or "").strip())
+    cleaned = cleaned[:STEM_MAX_LEN].strip("_")
+    if not cleaned:
+        return fallback
+    if cleaned.upper() in _RESERVED_STEMS:
+        cleaned = f"_{cleaned}"
+    return cleaned
+
+
 def unique_output_path(output_dir: str, stem: str) -> tuple[str, str, str]:
     """在输出目录 my-audio/ 下给 stem 分配不撞名的 .wav;返回 (完整路径, 文件名, 子目录)。
 
-    子目录恒正斜杠口径(Windows 引擎 normpath 会翻成反斜杠,消费端 /view 按正斜杠传)。
+    stem 须已过 safe_stem(不含分隔符与路径跳转)。子目录恒正斜杠口径(Windows 引擎
+    normpath 会翻成反斜杠,消费端 /view 按正斜杠传)。
     """
     folder = Path(output_dir) / OUTPUT_SUBFOLDER
     folder.mkdir(parents=True, exist_ok=True)
@@ -375,7 +397,7 @@ class MyMusicGen:
             import folder_paths
         except ImportError as exc:  # pragma: no cover — 引擎外无输出目录
             raise RuntimeError("MyMusicGen 只能在 ComfyUI 引擎内运行(找不到 folder_paths)") from exc
-        stem = str(filename_stem or "").strip() or f"{mode}_{int(seed)}"
+        stem = safe_stem(filename_stem, f"{mode}_{int(seed)}")
         output_path, filename, subfolder = unique_output_path(folder_paths.get_output_directory(), stem)
 
         device = pick_device()
@@ -414,14 +436,15 @@ class MyMusicGen:
 # ── 就绪状态路由(供应用设置区显示「这台引擎上模型是否就绪」)─────────────
 
 def status_payload(models_roots: Any = None, device: str = "unknown") -> dict[str, Any]:
-    """纯函数:状态载荷。modelDir=通过检查的那个快照目录(没有则 None);modelsRoots=找过的根目录清单。"""
-    roots = _as_roots(models_roots)
-    snapshot = find_model_snapshot_in_roots(roots)
+    """纯函数:状态载荷,只回三项。modelDir=通过检查的那个快照目录(没有则 None)。
+
+    不回找过的根目录清单:那是带系统用户名的绝对路径,引擎监听在局域网上,没有使用方就不外报。
+    """
+    snapshot = find_model_snapshot_in_roots(models_roots)
     return {
         "modelReady": snapshot is not None,
         "modelDir": snapshot,
         "device": device,
-        "modelsRoots": roots,
     }
 
 

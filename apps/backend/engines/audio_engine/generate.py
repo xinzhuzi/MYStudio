@@ -37,7 +37,7 @@ def _require_downloaded(model_name: str) -> CachedAudioModel:
     if not cached:
         raise AudioGenError(
             "model-not-downloaded",
-            f"音频模型 {spec['label']} 未下载。请前往 设置 → 本地配置 → 本地音乐生成 下载。",
+            f"音频模型 {spec['label']} 未下载。请到 设置 → 本地配置 → 音效生成 下载模型(与音乐生成共用模型缓存)。",
         )
     return cached
 

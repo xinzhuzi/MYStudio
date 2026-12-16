@@ -85,7 +85,7 @@ function fakeEngine(status: Record<string, unknown>, job: Record<string, unknown
   return { fetchFn, submitted, deps: { getControlToken: () => "t", ensureSidecar: async () => true, fetchFn: fetchFn as typeof fetch, sleep: async () => undefined, pollIntervalMs: 0 } };
 }
 
-function makeController(engine?: ReturnType<typeof fakeEngine>["deps"], inventoryFails = false) {
+function makeController(engine?: ReturnType<typeof fakeEngine>["deps"], inventoryFails = false, engineTargetTtlMs?: number) {
   const storageBasePath = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-sfx-engine-"));
   if (!inventoryFails) {
     const pythonExecutable = path.join(storageBasePath, "python", "bin", "python3");
@@ -114,9 +114,14 @@ function makeController(engine?: ReturnType<typeof fakeEngine>["deps"], inventor
     modelCacheDir: () => path.join(storageBasePath, "comfyui", "models", "sfx"),
     execFileFn,
     spawnProcess,
-    ...(engine ? { engine } : {}),
+    ...(engine ? { engine, engineTargetTtlMs } : {}),
   });
   return { controller, execFileFn, spawnProcess, storageBasePath };
+}
+
+/** 问过几次就绪状态(保鲜期内不该多问)。 */
+function statusProbes(engine: ReturnType<typeof fakeEngine>): number {
+  return engine.fetchFn.mock.calls.filter((call) => String(call[0]).endsWith("/comfy/audio-gen/status")).length;
 }
 
 describe("sfx runtime on the ComfyUI engine", () => {
@@ -231,5 +236,32 @@ describe("sfx runtime on the ComfyUI engine", () => {
 
     expect(models).toHaveLength(1);
     expect(models[0]).toMatchObject({ modelName: "sfx-musicgen-small", downloaded: true, cacheDir: "E:/models/TTS/snapshots/main" });
+  });
+
+  it("follows an engine address switch without restarting the app (re-probes once the cached target is stale)", async () => {
+    const status = engineStatus({ available: false, modelReady: false, modelDir: null, reason: "node-missing", message: "引擎还没有音乐/音效生成节点" });
+    const engine = fakeEngine(status, { status: "complete", result: { audios: [{ b64: WAV.toString("base64") }] } });
+    const { controller, storageBasePath } = makeController(engine.deps, false, 10);
+    const outputDir = path.join(storageBasePath, "exports");
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      // 当前引擎没有节点:走本机进程
+      expect(await controller.generateSfx({ prompt: "whoosh", outputDir })).toMatchObject({ status: "blocked", message: "local missing" });
+
+      // 用户把引擎地址切到有节点的引擎;保鲜期内仍按上一次的结果走本机,不多问
+      Object.assign(status, engineStatus());
+      expect(await controller.generateSfx({ prompt: "whoosh", outputDir })).toMatchObject({ status: "blocked", message: "local missing" });
+      expect(statusProbes(engine)).toBe(1);
+
+      // 过了保鲜期:同一次会话里就跟到新引擎
+      vi.setSystemTime(Date.now() + 11);
+      expect((await controller.generateSfx({ prompt: "whoosh", outputDir })).status).toBe("accepted");
+      expect(engine.submitted).toHaveLength(1);
+      expect(statusProbes(engine)).toBe(2);
+      expect((await controller.status()).engine?.engineLabel).toBe("192.168.1.5:17000");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

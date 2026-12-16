@@ -17,6 +17,7 @@ from __future__ import annotations
 import ast
 import struct
 import sys
+import types
 from pathlib import Path
 
 import numpy as np
@@ -108,6 +109,13 @@ def test_find_model_snapshot_requires_weight_with_known_prefix(tmp_path: Path):
     assert music.find_model_snapshot(tmp_path) == str(snapshot)
 
 
+@pytest.mark.parametrize("weight", ["model.safetensors", "pytorch_model.bin", "model.pt", "model.pth", "model.npz", "model.onnx"])
+def test_find_model_snapshot_accepts_every_app_weight_suffix(tmp_path: Path, weight: str):
+    # 与应用 model_cache_core.DEFAULT_WEIGHT_EXTENSIONS 同清单:引擎与应用对「模型全不全」的判定不能一个过一个不过
+    snapshot = _complete_snapshot(tmp_path / "sfx" / music.REPO_DIR_NAME / "snapshots" / "main", weight=weight)
+    assert music.find_model_snapshot(tmp_path) == str(snapshot)
+
+
 def test_find_model_snapshot_searches_families_in_order(tmp_path: Path):
     root = tmp_path
     tts_snapshot = _complete_snapshot(root / "TTS" / music.REPO_DIR_NAME / "snapshots" / "main")
@@ -168,7 +176,7 @@ def test_resolve_model_snapshot_searches_every_root_not_only_the_first(tmp_path:
     assert music.resolve_model_snapshot("") == str(snapshot)
     payload = music.status_payload(music.engine_models_roots(sys.modules["folder_paths"]))
     assert payload["modelReady"] is True and payload["modelDir"] == str(snapshot)
-    assert payload["modelsRoots"] == [str(builtin), str(real_root)]
+    assert music.engine_models_roots(sys.modules["folder_paths"]) == [str(builtin), str(real_root)]
 
 
 def test_generate_reports_missing_model_before_touching_torch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -252,12 +260,68 @@ def test_output_path_is_unique_under_my_audio(tmp_path: Path):
     assert name2 == "sfx_42_1.wav" and second != first
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("sfx_1736_42", "sfx_1736_42"),
+        ("我的音乐 01", "我的音乐_01"),
+        ("../../escape", "escape"),
+        ("..\\..\\escape", "escape"),
+        ("a/b:c", "a_b_c"),
+        ("", "fallback"),
+        ("..", "fallback"),
+        ("CON", "_CON"),
+        ("x" * 100, "x" * music.STEM_MAX_LEN),
+    ],
+)
+def test_safe_stem_drops_path_characters(raw: str, expected: str):
+    # 引擎监听在局域网上,主干来自请求体:路径跳转、分隔符、盘符一律洗掉
+    assert music.safe_stem(raw, "fallback") == expected
+
+
+class _FakeTensor:
+    """够用的张量桩:节点只做 [0, 0].cpu().numpy()。"""
+
+    def __init__(self, array):
+        self._array = array
+
+    def __getitem__(self, item):
+        return _FakeTensor(self._array[item])
+
+    def cpu(self):
+        return self
+
+    def numpy(self):
+        return self._array
+
+
+def test_generate_keeps_the_output_inside_my_audio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    output_root = tmp_path / "output"
+    snapshot = _complete_snapshot(tmp_path / "TTS" / music.REPO_DIR_NAME / "snapshots" / "main")
+    fake_model = types.SimpleNamespace(config=types.SimpleNamespace(audio_encoder=types.SimpleNamespace(sampling_rate=32000)))
+    monkeypatch.setitem(
+        sys.modules, "folder_paths",
+        types.SimpleNamespace(get_output_directory=lambda: str(output_root)),
+    )
+    monkeypatch.setattr(music, "pick_device", lambda: "cpu")
+    monkeypatch.setattr(music, "_get_model", lambda _dir: (object(), fake_model))
+    monkeypatch.setattr(music, "_generate_on_device", lambda *_args: _FakeTensor(np.zeros((1, 1, 3200))))
+    monkeypatch.setattr(music, "_release_device", lambda _model, _device: None)
+
+    ui = MyMusicGen().generate("钢琴曲", seconds=5, mode="music", filename_stem="..\\..\\escape", model_dir=str(snapshot))["ui"]
+
+    written = sorted(path.relative_to(output_root).as_posix() for path in output_root.rglob("*.wav"))
+    assert written == ["my-audio/escape.wav"]
+    assert ui["audio"] == [{"filename": "escape.wav", "subfolder": "my-audio", "type": "output"}]
+    assert ui["myAudioMeta"][0]["samplingRate"] == 32000 and ui["myAudioMeta"][0]["mode"] == "music"
+
+
 def test_status_payload_reports_model_presence(tmp_path: Path):
-    assert music.status_payload(tmp_path, device="cuda") == {
-        "modelReady": False, "modelDir": None, "device": "cuda", "modelsRoots": [str(tmp_path)]}
+    # 只回三项:找过的根目录清单(带系统用户名的绝对路径)不外报
+    assert music.status_payload(tmp_path, device="cuda") == {"modelReady": False, "modelDir": None, "device": "cuda"}
     snapshot = _complete_snapshot(tmp_path / "TTS" / music.REPO_DIR_NAME / "snapshots" / "main")
     assert music.status_payload(tmp_path, device="cuda") == {
-        "modelReady": True, "modelDir": str(snapshot), "device": "cuda", "modelsRoots": [str(tmp_path)]}
+        "modelReady": True, "modelDir": str(snapshot), "device": "cuda"}
 
 
 def test_missing_model_message_tells_the_user_where_to_look():

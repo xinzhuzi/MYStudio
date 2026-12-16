@@ -92,7 +92,8 @@ export interface CanvasShotSfxGen {
 export type { BridgeAudioPanelState, BridgeShotAudioFields };
 
 const STALE_SCOPE = "项目或章节已切换，本次音频操作已停止";
-const SFX_MODEL_MISSING = "音效模型未就绪，请到设置里下载";
+/** 两种生成方式共用:引擎模式下模型在引擎那台机器上,本机模式才谈得上下载。 */
+const SFX_MODEL_MISSING = "音效模型未就绪，请到 设置 → 本地配置 → 音效生成 查看模型状态";
 /** 章音频配置没读到时给人看的那句(界面不说内部词:不带 manifest 之类的说法;钩里同一句也从这里取)。 */
 export const NO_AUDIO_CONFIG = "本章还没有音频配置，暂时不能写入或修改";
 /** 文件选择框拿不到时给人看的那句(非桌面环境才有;旧页这里写的是「bridge 不可用」,带内部词,画布路上不照抄)。 */

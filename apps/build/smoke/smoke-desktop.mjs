@@ -1636,7 +1636,7 @@ async function verifyPluginSettings(evaluate) {
           'ComfyUI 引擎',
           '视觉审核（VLM 一致性检查）',
           'TTS 运行时与模型',
-          '本地音效生成',
+          '音效生成',
           '视频工作流插件',
         ];
         const forbiddenText = [

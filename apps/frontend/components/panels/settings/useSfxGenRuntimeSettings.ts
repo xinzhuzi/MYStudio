@@ -67,12 +67,15 @@ export function useSfxGenRuntimeSettings() {
       const final = await bridge.setup();
       setStatus(final);
       if (final.setupStage === "failed") {
-        toast.error(final.setupMessage || "本地音效生成运行时检查失败");
+        toast.error(final.setupMessage || "音效生成运行时检查失败");
+      } else if (final.target === "engine") {
+        // 引擎模式:说的是哪台引擎在出声,不是「本地运行时」
+        toast.success(final.setupMessage || final.engine?.message || "音效生成已就绪");
       } else {
         toast.success("本地音效生成运行时已就绪");
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "本地音效生成运行时检查失败");
+      toast.error(error instanceof Error ? error.message : "音效生成运行时检查失败");
     } finally {
       setIsSettingUp(false);
     }
