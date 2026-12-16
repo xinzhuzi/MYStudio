@@ -14,7 +14,8 @@ import json
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+# 1123 脚本迁入 campaigns/ 后多出一层,仓库根在 parents[4](parents[3] 是 apps/)。
+REPO = Path(__file__).resolve().parents[4]
 QI21_BASES = REPO / "apps/frontend/assets/studio-manuals/art_skills/daojie_ink_guofeng/json/qi21_bases.json"
 OUT = REPO / "apps/backend/comfyui/workflows/1_图片/QwenImage2.1/4_姿势编辑/qi21-道劫-人物姿势.json"
 
