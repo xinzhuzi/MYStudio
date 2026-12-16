@@ -239,9 +239,16 @@ def wav_bytes(waveform: Any, sampling_rate: int) -> bytes:
     ))
 
 
-# Windows 设备保留名:拿它当文件名落盘会失败,主干撞上就加下划线前缀
-_RESERVED_STEMS = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{digit}" for digit in range(1, 10)), *(f"LPT{digit}" for digit in range(1, 10))})
-STEM_MAX_LEN = 80
+# Windows 设备保留名:拿它当文件名落盘会失败,主干撞上就加下划线前缀(带上标的 ¹²³ 也是保留名)
+_RESERVED_STEMS = frozenset({
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{digit}" for digit in "123456789"),
+    *(f"LPT{digit}" for digit in "123456789"),
+    *(f"{base}{mark}" for base in ("COM", "LPT") for mark in ("¹", "²", "³")),
+})
+STEM_MAX_CHARS = 80
+# 文件名按 UTF-8 字节算长度上限(80 个增补平面字符有 320 字节,Linux/Mac 引擎会报文件名过长)
+STEM_MAX_BYTES = 240
 
 
 def safe_stem(stem: Any, fallback: str) -> str:
@@ -251,7 +258,7 @@ def safe_stem(stem: Any, fallback: str) -> str:
     输出目录之外——内容虽是生成的音频,路径不该由请求方定。
     """
     cleaned = "".join(char if (char.isalnum() or char in "_-") else "_" for char in str(stem or "").strip())
-    cleaned = cleaned[:STEM_MAX_LEN].strip("_")
+    cleaned = cleaned.encode("utf-8")[:STEM_MAX_BYTES].decode("utf-8", "ignore")[:STEM_MAX_CHARS].strip("_")
     if not cleaned:
         return fallback
     if cleaned.upper() in _RESERVED_STEMS:

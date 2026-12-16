@@ -198,9 +198,9 @@ export function createSfxGenRuntimeController(deps: ControllerDeps) {
         engineStatus,
       );
     } else {
-      state.models = localRows
+      state.models = localRows;
     }
-    return state.models
+    return state.models;
   }
 
   function refreshDownloadState(): void {
@@ -255,7 +255,7 @@ export function createSfxGenRuntimeController(deps: ControllerDeps) {
   }
 
   async function downloadModel(modelName = "sfx-musicgen-small"): Promise<{ accepted: boolean; message: string }> {
-    const engineDeps = deps.engine
+    const engineDeps = deps.engine;
     // 先按保鲜期问一遍引擎:免得引擎可用时仍把模型往本机下,也免得切过引擎地址后按旧状态行事
     if (engineDeps) await ensureFreshEngineTarget();
     if (state.target === "engine") {
@@ -356,7 +356,7 @@ export function createSfxGenRuntimeController(deps: ControllerDeps) {
     const seconds = Math.min(SFX_MAX_DURATION_S, Math.max(SFX_MIN_DURATION_S, input.seconds ?? 2));
     const safeName = `sfx-${Date.now()}-${seed}.wav`;
     const outputPath = path.join(input.outputDir, safeName);
-    const engineDeps = deps.engine
+    const engineDeps = deps.engine;
     if (engineDeps) {
       // 每次生成前按保鲜期问一遍引擎(只一次本地服务请求):切换引擎地址后不用重启应用就跟到新引擎
       await ensureFreshEngineTarget();

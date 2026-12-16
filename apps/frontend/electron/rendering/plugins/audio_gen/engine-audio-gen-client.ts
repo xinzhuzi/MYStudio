@@ -267,7 +267,12 @@ export async function runEngineAudioGen(deps: EngineAudioGenDeps, input: EngineA
   const submitted = await postJson(deps, "/comfy/execute", { graph: buildEngineAudioGraph(input), timeoutS: input.timeoutS });
   if (!submitted.ok) {
     if (submitted.timedOut) {
-      return { status: "blocked", code: "sidecar-unavailable", message: "本地服务长时间没有应答,生成任务没有投出去,请重试" };
+      // 当前是本机引擎且刚好被拉起时,本地服务可能先去起引擎、超过上限之后才把任务入队——不能断言「没投出去」
+      return {
+        status: "blocked",
+        code: "sidecar-unavailable",
+        message: "本地服务长时间没有应答,请稍后重试;若当前是本机引擎且刚被拉起,这次的任务可能稍后才执行",
+      };
     }
     return { status: "blocked", code: "engine-unavailable", message: errorText(submitted.json, `执行口应答异常(${submitted.status})`) };
   }

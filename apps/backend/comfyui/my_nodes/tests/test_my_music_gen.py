@@ -271,12 +271,16 @@ def test_output_path_is_unique_under_my_audio(tmp_path: Path):
         ("", "fallback"),
         ("..", "fallback"),
         ("CON", "_CON"),
-        ("x" * 100, "x" * music.STEM_MAX_LEN),
+        ("com\u00b9", "_com\u00b9"),  # 带上标的设备名 Windows 同样保留
+        ("x" * 100, "x" * music.STEM_MAX_CHARS),
+        # 长度按 UTF-8 字节封顶:80 个增补平面字母有 320 字节,Linux/Mac 引擎会报文件名过长
+        ("\U0001d400" * 100, "\U0001d400" * (music.STEM_MAX_BYTES // 4)),
     ],
 )
 def test_safe_stem_drops_path_characters(raw: str, expected: str):
     # 引擎监听在局域网上,主干来自请求体:路径跳转、分隔符、盘符一律洗掉
     assert music.safe_stem(raw, "fallback") == expected
+    assert len(music.safe_stem(raw, "fallback").encode("utf-8")) <= music.STEM_MAX_BYTES
 
 
 class _FakeTensor:
