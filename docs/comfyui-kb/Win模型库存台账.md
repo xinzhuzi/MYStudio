@@ -15,6 +15,8 @@
 
 > **2026-12-17 增量补记(18:10,Moss 颜色深度控制件补件)**:用户令「剩下的你也继续做完」后新入 2 件(下载恒在 Windows 本机,经 ModelScope 镜像 `Comfy-Org/MOSS-Image`、`Comfy-Org/MoGe`,下载后与落位后各核一次 SHA256;旧件原位不动):`loras/moss_image_color_depth_control.safetensors`(313,063,368 B,SHA256 `e5c0c3efd05e4269207a39de6005798f14c90c6687c89c54eaffe4b76c43a763`;MOSS 图像颜色/深度控制 LoRA,工作流 `MossImage/moss-颜色深度控制.json` 引用)、`geometry_estimation/moge_3_vitg_fp16.safetensors`(2,501,605,198 B,SHA256 `a587e42936ae7080b419df4c047b0f0b075d3492418f76ce81fb0779925a1fe6`;MoGe-3 几何估计,同一工作流的 `LoadMoGeModel` 引用)。两件合计 2,814,668,566 B ≈ 2.62 GiB。同日 18:34 把 Civitai 本站独有的最后一件也取到并入库:`loras/imagefinish-sft-epoch0150-step000150.safetensors`(9,372,144 B,SHA256 `f07fe895c110e33df8002039588d47ee412f2646cce273b89b5aff5b4925b35c`;Civitai 3011866「Moss Imagefinish tweaker」版本 3428931;仓库里没有工作流引用它,只入库)——Civitai 的登录会话只在 Mac 常用 Chrome 里,这一件例外地在 Mac 侧经浏览器下载(用户本人登录的会话,未用令牌、未绕登录墙),核过大小与 SHA256 后传 Windows、落位后二次复核,引擎已列出。至此 1216 核对役列出的 Civitai 缺件 3 件全部补齐;1216–1217 累计新入 9 件 LoRA(2,861,865,648 B ≈ 2.67 GiB)另 1 件几何估计模型。`geometry_estimation` 是引擎核心登记的模型目录分类,本台账各分类表此前没有这一族(盘上只有占位文件),下次全量核账时补表。同日查出并修掉一处会让「权重在位、引擎看不见」的缺口:应用自写的 `ComfyUI/extra_model_paths.yaml` 只映射了 19 个分类,引擎 `folder_paths.py` 登记的有 27 个,`background_removal、classifiers、detection、diffusers、frame_interpolation、geometry_estimation、latent_upscale_models、model_patches、optical_flow、vae_approx` 十个受管目录此前没映射(09-08、09-20、10-02、12-17 四次「权重就位、提交被拒」同一成因);已改为跟着引擎源码走(`fd4de6a9e`),Windows 装机位已换新文件、映射文件经应用自己的写入函数重生成(19→29 行,旧件备份在 `E:\IP\tmp\wf-slots-fix-1217\backup-engine-manager\`),引擎重启后 `LoadMoGeModel` 清单由空变为列出该件,颜色深度控制模板实弹出图(832×1248,56 秒),模板标注改为已可跑(`63af8fc8e`),Windows 装机包内该件已热覆盖(旧件备份在 `E:\IP\tmp\wf-slots-fix-1217\backup-moss-1217b\`,装机工作流库 187/187 与仓库一致)。本次未重扫全库,总账数字待下次全量核账更新。
 
+> **2026-12-17 增量补记(深夜,官方 H3 模板所缺 LoRA 补齐)**:用户令「继续做完」后,把 1123 D11 标「缺模型」的官方本地 I2V/T2V-480P 模板所缺的那件补入(下载在 Windows 本机,经 hf-mirror 取 `lightx2v/Minimax-h3-Turbo`,下载后与落位后各核一次 SHA256,旧件原位不动):`loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors`(1,956,193,000 B,SHA256 `2339acdf19bfe123f46b971ea35d367a84adb85de43627e1eceafa5a5b2b111e`);落位后引擎已列出。**实弹复核**:官方本地-T2V-480P 按存盘形态(`CLIPLoaderGGUF`)两种文本编码器都加载不了(GGUF 文件 tekken 词表为空;nvfp4 权重走 GGUF 载入报矩阵形状错),故按存盘形态仍不可跑;把该节点换为核心 `CLIPLoader`(同 nvfp4)后 T2V 180 秒、I2V 190 秒出片(I2V 的官方首帧资产 `transparent_rgb_gaming_mouse.png` 不在引擎 input 目录,实弹用引擎现成图代跑)。是否把两件官方模板的加载器节点换掉待裁;两件横幅已按实况改写。同日另验:`官方本地-PikaFlex-T2V`(17 秒)、`官方本地-PikaFlex-FL2VA首尾帧`(263 秒)、`官方本地-pi-H3-DWD-首测`(60 秒;其唯一缺件 `your_h3_lora.safetensors` 只挂在旁路节点)均已实弹可跑,横幅改「已可跑」;`官方本地-PikaFlex-REF2VA参考图`、`社区-480P` 族、`fasth3` 两件、AIMixer 两件、三采两件核对后仍缺底模/节点类,横幅保留。本次未重扫全库,总账数字待下次全量核账更新。
+
 > **范围**:Windows 生产机(zbj@192.168.1.5,原 192.168.0.101,i7-14700KF / RTX PRO 4000 24G)上全部已下载模型权重。
 > **两处模型家**:
 > ① 引擎家 `E:\IP\漫影工作室\comfyui\models\`(ComfyUI 引擎用,约 398 GB,2026-12-17);
@@ -131,7 +133,7 @@
 | `qwen_image_vae.safetensors` | 242.0 | Q2(gen-1)VAE |
 | `texture_fix_vae_for_qwen_image_2.1_bf16.safetensors` | 644.2 | 修质感 VAE(_reference-chain 现役,MPS/CPU+fp32 口径见 qi21-vae-cpu-fp32.md) |
 
-### loras(57 行,43.2 GB)
+### loras(58 行,45.0 GB)
 
 | 件 | 大小(MB) | 说明 |
 |---|---|---|
@@ -164,6 +166,7 @@
 | `h3_character_swap_v1.5.safetensors` | 147.9 | H3 REF2VA 人物身份替换 LoRA；2026-12-08 增量补记，哈希见本台账顶部核账注记 |
 | `hina_QwenImage2.1_asianMix_Lora_v3.0-rank64.safetensors` | 320.1 | 社区 asianMix |
 | `hina_QwenImage2.1_asianMix_v4.0-R4.safetensors` | 256.1 | Q2.1 AsianMix v4.0-R4(1217 入库;同种子对拍已出,候用户判是否切换) |
+| `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` | 1,865.6 | H3 FL2V 8 步 turbo(lightx2v/Minimax-h3-Turbo;官方本地 I2V/T2V-480P 模板 Note 的 Model Links 指定件;1217 入库,模板按存盘形态仍被 GGUF 加载器挡住,见顶部补记) |
 | `minimax_h3_lms_v1.0_r64.safetensors` | 1,182.2 | TESSERA 细件 |
 | `moss_base_background_tweaker.safetensors` | 8.9 | MOSS Imagefinish tweaker「base」版(Civitai 3011866;画面简化滑杆,未接工作流) |
 | `moss_image_sft_banding_fix_L32-36_extra_bf16.safetensors` | 1,080.1 | MOSS banding fix |

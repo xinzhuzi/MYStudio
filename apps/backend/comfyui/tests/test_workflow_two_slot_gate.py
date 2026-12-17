@@ -28,13 +28,10 @@ def _load_gate():
 
 gate = _load_gate()
 
-# 钉现状件的分叉键(作用域, 节点号, 控件名);出处与不动的理由见 gate.PINNED 与任务档裁定表。
-PINNED_ROWS = {
-    "workflows/1_图片/Flux.3/flux3-文生图.json": {
-        ("top", 12, "clip_name"), ("top", 9, "filename_prefix"), ("top", 20, "text"), ("top", 21, "text")},
-    "workflows/1_图片/SenseNova/0_官方模板/image_sensenova_u16_t2i.json": {
-        ("top", 42, "aspect_ratio")},
-}
+# 钉现状件的分叉键(作用域, 节点号, 控件名);出处与不动的理由见 gate.PINNED。
+# 1217 深夜两件钉现状件已按用户令对齐(flux3-文生图 收据锚同笔重钉、SenseNova 官方模板一行),
+# 现为空;再出现须暂不动的件时在这里按键钉条数。
+PINNED_ROWS = {}
 
 
 def _keys(rows):

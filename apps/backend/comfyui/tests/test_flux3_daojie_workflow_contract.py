@@ -22,10 +22,15 @@ except FileNotFoundError as error:
 
 
 # Original byte anchors remain distinct from the exact 1127 note-only variants.
+# 1217 随迁重钉(12-17-workflow-slot-consistency-audit,用户令「继续做完」):flux3-文生图.json 只把四个控件的
+# 具名槽写成与列表槽同值(#12 clip_name / #9 filename_prefix / #20 #21 说明文字;列表槽=画布按位置恢复
+# 一直在跑的值,执行图不变),P2 横幅反转仍成立。原锚 before=e052bf9026d69f6fc75d394bb6f7139f7c8f81ea2a7c6fecea15e6e14e979283
+# p2=f24477cd43215a946770a53db35275926342ac128654e6c23197fb9582c81de0;归档位 artifacts/source-hashes.json
+# 的同件条目同笔随迁(1021/1030 回执随迁先例)。
 FLUX_P2_SHA256 = {
     'flux3-文生图.json': (
-        'e052bf9026d69f6fc75d394bb6f7139f7c8f81ea2a7c6fecea15e6e14e979283',
-        'f24477cd43215a946770a53db35275926342ac128654e6c23197fb9582c81de0',
+        '06a8ca3fcf02de12157823c0d4d15226caa85d75bc26c47980c208035e2e2158',
+        '2cef4f8c058b20cca103ff1d566b780ae4fa9f9495b271b14fe25d3c2f12bf48',
     ),
     'flux3-道劫-t2i.json': (
         '3f1e1350c02121d8b5c0b6a3aaaff5c75bedf8bf5cc266e1bdc4adc95a3cadab',
@@ -114,7 +119,7 @@ def test_gui_expands_to_the_same_execution_graph_as_the_recorded_case(monkeypatc
     # 演进后的当前 canon(bases comp f32a4517 / subject comp 2748852e),回执/台账/路径键同笔重钉。
     case=json.loads((w.TASK/'artifacts/cases.json').read_text())[0]
     receipt_bytes=(w.TASK/'reports/approved-live-subject-revision-1021-3dcutaway.json').read_bytes()
-    assert hashlib.sha256(receipt_bytes).hexdigest()=='6fd4f48ca48a21dac3b4624108a4b054fc3e5860a4d55a74b8c9c78ce5288656'  # 1120 随迁重钉
+    assert hashlib.sha256(receipt_bytes).hexdigest()=='9374a842204f4551f827396729f3bf0cf939d0d407aae65b0fe56fac9b5454f9'  # 1217 随迁重钉(flux3-文生图 两槽对齐→source-hashes.json 随迁→本回执 evidence 条目随迁;原 6fd4f48c…1120 版)  # 1120 随迁重钉
     receipt=json.loads(receipt_bytes)
     for evidence in receipt['evidence']+receipt['frozen']:
         assert hashlib.sha256(w.resolve(ROOT, evidence['path']).read_bytes()).hexdigest()==evidence['sha256'],evidence['path']
@@ -204,7 +209,7 @@ def test_shared_sources_are_unchanged_since_the_builder_snapshot():
         'role':'runtime_execution_input_updated_after_snapshot',
         'historical_backup':'.trellis/tasks/archive/2026-10/10-18-daojie-conflict-p3-subject-docs/backups/道劫_类型主体句示例.md.bak-1019-p3',
         'leaf_receipt':'.trellis/tasks/10-16-flux3-daojie-ten-types/reports/approved-live-subject-revision-1021-3dcutaway.json',
-        'leaf_receipt_sha256':'6fd4f48ca48a21dac3b4624108a4b054fc3e5860a4d55a74b8c9c78ce5288656',
+        'leaf_receipt_sha256':'9374a842204f4551f827396729f3bf0cf939d0d407aae65b0fe56fac9b5454f9',
     }
     subject_revision=revisions[subject]
     assert hashlib.sha256(w.resolve(ROOT, subject_revision['historical_backup']).read_bytes()).hexdigest()==subject_revision['original_sha256']

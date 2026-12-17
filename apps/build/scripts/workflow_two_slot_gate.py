@@ -31,11 +31,8 @@ CLI:
 
 相对键 = 相对 apps/backend/comfyui/ 的 POSIX 路径(两个根:workflows/、my_nodes/subgraphs/)。
 
-PINNED:已知且暂不对齐的件,钉现状条数,只降不升——
-  - flux3-文生图.json:整件字节被 10-16 收据钉着(test_flux3_daojie_workflow_contract;
-    重钉收据须用户另令);
-  - image_sensenova_u16_t2i.json:官方模板件(1126 入库,上游原名零改动;官方件不动的口径
-    同 2026-11-27 Q2 裁决)。
+PINNED:已知且暂不对齐的件,钉现状条数,只降不升(1217 深夜两件钉现状件已按用户令对齐,
+现为空;机制保留——再出现须暂不动的件时在这里登记并写明理由)。
 """
 from __future__ import annotations
 
@@ -72,12 +69,9 @@ WIDGET_ORDER = {
                          "image_6", "image_7", "image_8", "image_9"),
 }
 
-PINNED = {
-    "workflows/1_图片/Flux.3/flux3-文生图.json":
-        "整件字节被 10-16 收据钉着(test_flux3_daojie_workflow_contract;重钉收据须用户另令)",
-    "workflows/1_图片/SenseNova/0_官方模板/image_sensenova_u16_t2i.json":
-        "官方模板件(1126 入库,上游原名零改动;官方件不动的口径同 2026-11-27 Q2 裁决)",
-}
+# 1217 深夜用户令「继续做完」后两件钉现状件都已对齐:flux3-文生图(字节收据锚同笔重钉,见
+# test_flux3_daojie_workflow_contract.FLUX_P2_SHA256 注释)与 SenseNova 官方模板(一行,引擎现值)。
+PINNED = {}
 
 
 def widget_eq(a, b) -> bool:
