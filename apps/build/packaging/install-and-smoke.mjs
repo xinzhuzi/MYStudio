@@ -4,7 +4,12 @@ import { spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { inspectPackagedRemotionApp } from '../remotion/verify-packaged-remotion.mjs';
-import { probeRunningInstances, resolvePrekillMode } from '../smoke/smoke-process-lifecycle.mjs';
+import {
+  IMAGE_GEN_SIDECAR_PORT,
+  probeRunningInstances,
+  reclaimOrphanImageGenSidecarPort,
+  resolvePrekillMode,
+} from '../smoke/smoke-process-lifecycle.mjs';
 import { collectStudioManualsTree, diffStudioManualsTrees, studioManualsTreeHash } from './studio-manuals-tree.mjs';
 import { macDevelopmentSignatureArgs, resolveMacDevelopmentSigningHash } from './mac-development-signing.mjs';
 
@@ -117,7 +122,9 @@ function stopInstalledAppIfRunning() {
 // open-verify 以用户双击方式对真实 userData 启动,会被它静默弹退成「启动崩溃」。
 // 解析真实 userData SingletonLock 符号链接的持锁 pid 并终止,覆盖任何形态的锁持有者;
 // MYSTUDIO_SMOKE_SKIP_PREKILL=1 仍可整体跳过。
-function killSingletonLockHolder() {
+// 1217:锁解析抽成独立件(open-verify 收尾同用,同一条真实 userData 锁);
+// 无锁/格式不符=null。
+function readSingletonLockPid() {
   const lockPath = resolve(
     homedir(),
     'Library/Application Support/漫影工作室/SingletonLock',
@@ -126,16 +133,22 @@ function killSingletonLockHolder() {
   try {
     target = readlinkSync(lockPath);
   } catch {
-    return; // 无锁(正常空闲)
+    return null; // 无锁(正常空闲)
   }
   const match = /-(\d+)$/.exec(target);
-  if (!match) return;
+  if (!match) return null;
   const pid = Number(match[1]);
-  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return;
+  if (!Number.isInteger(pid) || pid <= 1) return null;
+  return pid;
+}
+
+function killSingletonLockHolder() {
+  const pid = readSingletonLockPid();
+  if (pid === null || pid === process.pid) return;
   runOptional('kill', [String(pid)]);
   sleepSync(1);
   runOptional('kill', ['-9', String(pid)]);
-  console.log(`Killed singleton-lock holder pid=${pid} (${target})`);
+  console.log(`Killed singleton-lock holder pid=${pid}`);
 }
 
 // 09-23 根修:detached ComfyUI 引擎进程不随 app 退出,覆盖安装后旧引擎带着旧自研
@@ -168,6 +181,72 @@ function assertNoBackupApps() {
   if (backups.length > 0) {
     throw new Error(`Found forbidden backup app copies in /Applications: ${backups.join(', ')}`);
   }
+}
+
+// 1217 收尾:image_gen.main sidecar 不随 App 父进程死(controller 只挂 exit 监听,
+// 无 parent-death;父被 -9 后由 launchd 收养 ppid=1,继续监听固定口 17595)——
+// verifyRealOpen 的 quit 超时兜底若走到 TERM/-9,sidecar 就成孤儿;下次新装 app
+// 对 /health 无鉴权直接收编→令牌不配→403 风暴(09-01 地雷,见 prekill 注释)。
+// 本函数只在「App 确已退出」后动刀,且只精收命令行含 image_gen.main 的 17595
+// 监听者(收刀语义全在 smoke-process-lifecycle.mjs 已测 helper);foreign 占口
+// 原样上报、fail closed,绝不按名字 pkill。
+function isPidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code !== 'ESRCH'; // EPERM=存在但无权限,视为活
+  }
+}
+
+async function stopOrphanImageGenSidecarAfterAppExit({ reason = 'open-verify', strict = true } = {}) {
+  const tag = `[${reason}:sidecar]`;
+  // 1) 有界等 App 真退:≤5s,每 250ms 三重判定(装机/任意形态实例 + 活着的单例锁主)。
+  const deadline = Date.now() + 5_000;
+  for (;;) {
+    const alivePids = [];
+    const appPid = findInstalledAppPid();
+    if (appPid) alivePids.push(`installed-app=${appPid}`);
+    const runningPids = probeRunningInstances();
+    if (runningPids.length > 0) alivePids.push(`running=${runningPids.join(',')}`);
+    const lockPid = readSingletonLockPid();
+    if (lockPid !== null && isPidAlive(lockPid)) alivePids.push(`singleton-lock=${lockPid}`);
+    if (alivePids.length === 0) break;
+    if (Date.now() >= deadline) {
+      const message = `${tag} installed/dev app still alive (${alivePids.join(' ')}); refusing to touch an in-use sidecar`;
+      if (strict) throw new Error(message);
+      console.warn(`${message} — skip orphan sidecar reclaim`);
+      return { skipped: true, terminated: [], survivors: [], foreignPids: [] };
+    }
+    await new Promise((resolveWait) => setTimeout(resolveWait, 250));
+  }
+  console.log(`${tag} app exited; probing :${IMAGE_GEN_SIDECAR_PORT} for orphan image_gen.main listeners`);
+  // 2) 已退:lsof 取 PID → ps 核命令行 → 只对 image_gen.main 做 CONT→TERM→宽限→KILL。
+  let result;
+  try {
+    result = await reclaimOrphanImageGenSidecarPort({ logPrefix: tag });
+  } catch (error) {
+    if (strict) throw error;
+    console.warn(`${tag} sidecar reclaim crashed (non-strict, keeping original error): ${error?.message ?? error}`);
+    return { skipped: false, terminated: [], survivors: [], foreignPids: [] };
+  }
+  const { terminated, survivors, foreignPids } = result;
+  if (terminated.length > 0) {
+    console.log(`${tag} :${IMAGE_GEN_SIDECAR_PORT} orphan sidecar stopped pids=${terminated.join(',')} (TERM→grace→KILL)`);
+  } else {
+    console.log(`${tag} :${IMAGE_GEN_SIDECAR_PORT} clean`);
+  }
+  if (survivors.length > 0) {
+    const message = `${tag} orphan sidecar survived TERM/KILL pids=${survivors.join(',')}`;
+    if (strict) throw new Error(message);
+    console.warn(message);
+  }
+  if (foreignPids.length > 0) {
+    const message = `${tag} ${IMAGE_GEN_SIDECAR_PORT} held by non-image_gen pids=${foreignPids.join(',')}; refusing to kill unknown process; inspect: lsof -nP -iTCP:${IMAGE_GEN_SIDECAR_PORT} -sTCP:LISTEN`;
+    if (strict) throw new Error(message);
+    console.warn(message);
+  }
+  return { skipped: false, terminated, survivors, foreignPids };
 }
 
 // ditto merges into an existing bundle instead of replacing it, so stale
@@ -315,6 +394,28 @@ function verifyRealOpen() {
   }
 }
 
+// 1217:verifyRealOpen 必须保持同步(契约测试锁 `function verifyRealOpen()`);
+// 收尾由本 wrapper 做——finally 先走非严格清残留(任何抛错路径都清,且清理
+// 异常不盖原始错误),正常返回后再 strict 断言 17595 已干净。
+async function verifyRealOpenWithSidecarCleanup(reason) {
+  try {
+    verifyRealOpen();
+  } finally {
+    await stopOrphanImageGenSidecarAfterAppExit({ reason, strict: false });
+  }
+  await stopOrphanImageGenSidecarAfterAppExit({ reason, strict: true });
+}
+
+// 1217:prekill(SKIP 除外)之后、覆盖安装之前再精收一次——免陈旧孤儿 sidecar
+// 被新装 app 经无鉴权 /health 收编(09-01 地雷)。SKIP=用户要求不动,尊重。
+async function reclaimOrphanSidecarBeforeInstall() {
+  if (resolvePrekillMode({ skipPrekill, prekillForce }) === 'skip') {
+    console.log('[install-smoke] MYSTUDIO_SMOKE_SKIP_PREKILL=1: skip pre-install orphan sidecar cleanup');
+    return;
+  }
+  await stopOrphanImageGenSidecarAfterAppExit({ reason: 'pre-install', strict: true });
+}
+
 if (!existsSync(packagedAsar)) {
   throw new Error(`Packaged app.asar not found: ${packagedAsar}`);
 }
@@ -328,6 +429,7 @@ inspectPackagedRemotionApp(packagedApp);
 
 assertNoBackupApps();
 stopInstalledAppIfRunning();
+await reclaimOrphanSidecarBeforeInstall();
 installPackagedApp();
 assertNoBackupApps();
 dropStudioSkillsReseedMarker();
@@ -353,16 +455,19 @@ run('npm', ['run', 'smoke:desktop'], {
 // replacing the bundle mid-chain). If it still cannot open, fail closed so
 // the caller can trigger a full re-package.
 try {
-  verifyRealOpen();
+  await verifyRealOpenWithSidecarCleanup('open-verify');
 } catch (error) {
   console.log(`[open-verify] first attempt failed: ${error.message}`);
   console.log('[open-verify] remediation: stop instances and cleanly reinstall the staged artifact');
   stopInstalledAppIfRunning();
+  // 1217:首轮可能已把 app 拉起过又崩/被 -9——重装前再精收一次 17595 孤儿
+  // (wrapper 的 finally 已按「app 已退」清过;此处是 prekill 之后的补刀闸)。
+  await reclaimOrphanSidecarBeforeInstall();
   installPackagedApp();
   assertNoBackupApps();
   dropStudioSkillsReseedMarker();
   verifyInstalledIntegrity();
-  verifyRealOpen();
+  await verifyRealOpenWithSidecarCleanup('open-verify-retry');
   console.log('[open-verify] recovered after clean reinstall');
 }
 
