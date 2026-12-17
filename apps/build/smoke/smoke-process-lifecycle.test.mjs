@@ -14,6 +14,7 @@
 
 const { test } = await import(process.env.VITEST ? "vitest" : "node:test");
 import assert from "node:assert/strict";
+import { createServer } from "node:net";
 import {
   classifyImageGenPortHolders,
   diffSelfStartedPids,
@@ -69,7 +70,25 @@ test("probeRunningInstances:注入 runner,pgrep 命中解析为 pid 数组;零�
     probeRunningInstances({ run: () => ({ status: 1, stdout: "" }) }),
     [],
   );
-  assert.deepEqual(probeRunningInstances({ run: () => null }), []);
+});
+
+test("probeRunningInstances:pgrep 故障(ENOENT/超时/非 0 非 1/无回包)=抛错,不静默当没有实例", () => {
+  for (const probe of [
+    null,
+    { status: 2, stdout: "" },
+    { status: 127, stdout: "" },
+    { status: 0, stdout: "" },
+    { status: 0, stdout: "  \n" },
+    { status: null, signal: "SIGTERM", error: Object.assign(new Error("ETIMEDOUT"), { code: "ETIMEDOUT" }) },
+    { status: null, signal: "SIGTERM" },
+    { error: Object.assign(new Error("ENOENT"), { code: "ENOENT" }) },
+  ]) {
+    assert.throws(
+      () => probeRunningInstances({ run: () => probe }),
+      /pgrep/,
+      `pgrep 回包 ${JSON.stringify(probe)} 须抛错`,
+    );
+  }
 });
 
 test("terminatePidsPrecisely:TERM 全员→宽限内存活者补 KILL;去重/滤 pid≤1", async () => {
@@ -129,7 +148,7 @@ test("parseLsofListenPids:lsof stdout→监听 pid 数组;表头/脏行/非正�
   assert.deepEqual(parseLsofListenPids("x 0 y\nx -5 y\nx abc y\n"), []);
 });
 
-test("classifyImageGenPortHolders:命令行含 image_gen.main=sidecar;其余 ps 可查=foreign;已退出=两者皆非", () => {
+test("classifyImageGenPortHolders:命令行含 image_gen.main=sidecar;其余 ps 可查=foreign;ps status 1=已退出;ps 0 空=身份不明归 foreign", () => {
   const calls = [];
   const run = (cmd, args) => {
     calls.push([cmd, args[0]]);
@@ -140,24 +159,26 @@ test("classifyImageGenPortHolders:命令行含 image_gen.main=sidecar;其余 ps 
           "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\n" +
           "python3.1 501 u 3u IPv4 0x1 0t0 TCP 127.0.0.1:17595 (LISTEN)\n" +
           "otherd 502 u 4u IPv4 0x2 0t0 TCP 127.0.0.1:17595 (LISTEN)\n" +
-          "vanish 503 u 5u IPv4 0x3 0t0 TCP 127.0.0.1:17595 (LISTEN)\n",
+          "vanish 503 u 5u IPv4 0x3 0t0 TCP 127.0.0.1:17595 (LISTEN)\n" +
+          "blank 504 u 6u IPv4 0x4 0t0 TCP 127.0.0.1:17595 (LISTEN)\n",
       };
     }
     if (cmd === "ps") {
       const pid = args[args.indexOf("-p") + 1];
       if (pid === "501") return { status: 0, stdout: "/…/python3 -m image_gen.main --host 127.0.0.1 --port 17595\n" };
       if (pid === "502") return { status: 0, stdout: "/usr/sbin/otherd --explain\n" };
-      return { status: 0, stdout: "" }; // 503:lsof 与 ps 之间自行退出
+      if (pid === "503") return { status: 1, stdout: "" }; // lsof 与 ps 之间自行退出
+      return { status: 0, stdout: "" }; // 504:ps 在、命令行读不到 → 身份不明
     }
     return { status: 0, stdout: "" };
   };
   const result = classifyImageGenPortHolders({ port: 17595, run });
   assert.deepEqual(result.sidecarPids, [501]);
-  assert.deepEqual(result.foreignPids, [502]);
+  assert.deepEqual(result.foreignPids, [502, 504]);
   // 先 lsof 一次,再对每个占口 pid 各 ps 一次
   assert.deepEqual(calls[0], ["lsof", "-nP"]);
   assert.equal(calls.filter(([cmd]) => cmd === "lsof").length, 1);
-  assert.equal(calls.filter(([cmd]) => cmd === "ps").length, 3);
+  assert.equal(calls.filter(([cmd]) => cmd === "ps").length, 4);
   // 零占口=两类皆空
   const empty = classifyImageGenPortHolders({ run: () => ({ status: 1, stdout: "" }) });
   assert.deepEqual(empty, { sidecarPids: [], foreignPids: [] });
@@ -274,6 +295,7 @@ test("reclaimOrphanImageGenSidecarPort:口上无 sidecar=零 kill;顽固幸存�
     run: idleRun,
     isAlive: () => false,
     delay: async () => {},
+    probeBind: async () => ({ ok: true }),
   });
   assert.deepEqual(idle, { terminated: [], survivors: [], foreignPids: [] });
   assert.deepEqual(killed, []);
@@ -341,6 +363,33 @@ test("reclaimOrphanImageGenSidecarPort:ps 身份不明=归 foreign 上报、零�
   });
   assert.deepEqual(result, { terminated: [], survivors: [], foreignPids: [901] });
   assert.deepEqual(killed, []);
+});
+
+test("reclaimOrphanImageGenSidecarPort:lsof 报空但 bind 失败(EADDRINUSE)=抛错,不假报 clean", async () => {
+  await assert.rejects(
+    reclaimOrphanImageGenSidecarPort({
+      run: () => ({ status: 1, stdout: "" }),
+      probeBind: async () => ({ ok: false, code: "EADDRINUSE" }),
+    }),
+    /not bindable/,
+  );
+  const clean = await reclaimOrphanImageGenSidecarPort({
+    run: () => ({ status: 1, stdout: "" }),
+    probeBind: async () => ({ ok: true }),
+  });
+  assert.deepEqual(clean, { terminated: [], survivors: [], foreignPids: [] });
+});
+
+test("probePortBindable:真实占用口 EADDRINUSE、释放后可绑", async () => {
+  const server = createServer();
+  await new Promise((resolve) => server.listen({ host: "127.0.0.1", port: 0 }, resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  const busy = await lifecycleModule.probePortBindable(port);
+  assert.deepEqual(busy, { ok: false, code: "EADDRINUSE" });
+  await new Promise((resolve) => server.close(resolve));
+  const free = await lifecycleModule.probePortBindable(port);
+  assert.deepEqual(free, { ok: true });
 });
 
 // ── 1129 根修:terminateSpawnedApp 收完须保证进程真退(依赖注入,零真实进程零真实等待) ──

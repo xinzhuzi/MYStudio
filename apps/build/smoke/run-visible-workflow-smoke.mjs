@@ -1416,16 +1416,32 @@ async function teardownSmokeAppThenExit(signal, exitCode) {
     // 可能是用户自己实例的 sidecar,不碰。
     if (spawnedSmokeApp) {
       // terminateSpawnedApp 返回时 App 已真退(SIGKILL 兜底后也等,1129 根修在共用模块)
+      let appTerminated = true;
       if (isProcessAlive(spawnedSmokeApp.pid)) {
-        await terminateSpawnedApp(spawnedSmokeApp, { logPrefix: `[${runMode}-run]` });
+        appTerminated = await terminateSpawnedApp(spawnedSmokeApp, { logPrefix: `[${runMode}-run]` });
       }
-      await reclaimOrphanImageGenSidecarPort({ logPrefix: `[${runMode}-run]` });
+      if (!appTerminated) {
+        // App 还活着:sidecar 属于它,绝不收;按收摊失败退出。
+        console.error(`[${runMode}-run] app still alive after terminateSpawnedApp; skip sidecar reclaim`);
+        exitCode = 1;
+      } else {
+        const sidecarCleanup = await reclaimOrphanImageGenSidecarPort({ logPrefix: `[${runMode}-run]` });
+        if (sidecarCleanup.survivors.length > 0 || sidecarCleanup.foreignPids.length > 0) {
+          console.error(
+            `[${runMode}-run] image-gen sidecar port still held after cleanup` +
+              ` (survivors=${sidecarCleanup.survivors.join(",") || "-"}; foreign=${sidecarCleanup.foreignPids.join(",") || "-"})`,
+          );
+          exitCode = 1;
+        }
+      }
     }
   } catch (teardownError) {
-    console.warn(
+    // 1217:收摊失败=端口状态未确认,不再沿用原退出码静默结束;改 1 退出让人看见。
+    console.error(
       `[${runMode}-run] smoke app teardown on ${signal} failed:` +
         ` ${teardownError instanceof Error ? teardownError.message : String(teardownError)}`,
     );
+    exitCode = 1;
   }
   process.exit(exitCode);
 }

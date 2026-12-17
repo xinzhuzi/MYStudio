@@ -401,7 +401,15 @@ async function verifyRealOpenWithSidecarCleanup(reason) {
   try {
     verifyRealOpen();
   } finally {
-    await stopOrphanImageGenSidecarAfterAppExit({ reason, strict: false });
+    try {
+      await stopOrphanImageGenSidecarAfterAppExit({ reason, strict: false });
+    } catch (cleanupError) {
+      // 非严格清理自己失败(如 pgrep 探测失灵)不得盖掉 verifyRealOpen 的原始错误。
+      console.warn(
+        `[${reason}:sidecar] non-strict cleanup failed (keeping original error): ` +
+          `${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`,
+      );
+    }
   }
   await stopOrphanImageGenSidecarAfterAppExit({ reason, strict: true });
 }

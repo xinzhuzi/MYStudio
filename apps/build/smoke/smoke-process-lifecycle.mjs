@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createServer } from "node:net";
 
 // ── 1217 装机复核残余风险加固:探测调用的超时与「查不到≠clean」──
 // 评审指出 lsof/ps 的 spawnSync 无超时且不看退出码:lsof 卡死会吊死整条冒烟;
@@ -109,7 +110,19 @@ export function resolvePrekillMode({ skipPrekill = false, prekillForce = false }
 export function probeRunningInstances({ pattern = "漫影工作室", run } = {}) {
   const exec = run ?? defaultProcessExec;
   const probe = exec("pgrep", ["-x", pattern]);
-  return parsePgrepPids(probe?.stdout);
+  // 1217:pgrep 自身故障(ENOENT/超时/其它退出码)同样不许当「没有实例」——
+  // 否则 prekill guard 会在探测失灵时静默放行,装/冒烟与在驾实例互踩。
+  if (!probe || probe.error || (probe.status !== 0 && probe.status !== 1)) {
+    const detail = probe?.error?.code ?? probe?.error?.message
+      ?? (probe ? `status ${String(probe.status)}` : "no result");
+    throw new Error(`pgrep probe failed (${detail}); cannot verify running instances`);
+  }
+  const pids = parsePgrepPids(probe.stdout);
+  if (probe.status === 0 && pids.length === 0) {
+    // -x 精确名命中时 pgrep 必给 pid;status 0 却解析不出=回包异常,同样 fail closed。
+    throw new Error("pgrep exited 0 without parsable pids; cannot verify running instances");
+  }
+  return pids;
 }
 
 /**
@@ -204,10 +217,11 @@ function assertLsofProbeUsable(probe, port) {
 
 /** 17595 占口者分类(注入 run;默认真跑 lsof+ps)。
  * sidecarPids=命令行含 image_gen.main 的占口者(sidecar 本尊,可精收);
- * foreignPids=ps 可查命令行但非 image_gen 的占口者(不明进程,禁杀);
+ * foreignPids=非 image_gen 或命令行读不到的占口者(不明进程,禁杀);
  * lsof 与 ps 之间自行退出者(ps status 1)归入哪边都不算(race 无害)。
  * lsof 故障(status∉{0,1} 或 error)整段抛错;ps 非 0/1 或 error=身份无法确认,
- * 归入 foreignPids(宁可上报待人工确认,绝不下刀)。 */
+ * 归入 foreignPids;ps status 0 但命令行为空同样归 foreignPids(宁可上报待人工
+ * 确认,绝不下刀)。 */
 export function classifyImageGenPortHolders({
   port = IMAGE_GEN_SIDECAR_PORT,
   run,
@@ -235,26 +249,56 @@ export function classifyImageGenPortHolders({
     }
     const command = String(ps?.stdout || "");
     if (command.includes("image_gen.main")) sidecarPids.push(pid);
-    else if (command.trim()) foreignPids.push(pid);
+    else foreignPids.push(pid); // 含 ps status 0 但命令行为空:身份无法确认,按 foreign 上报,绝不当已退出
   }
   return { sidecarPids, foreignPids };
+}
+
+/** 绑一下 127.0.0.1:<port>,看口上是否真的没人。lsof 对 root/他用户监听者可能
+ * 报空(status 1);用 bind 兜底:绑不上(EADDRINUSE 等)=口上有 lsof 看不见的
+ * 占口者,查不到≠干净,抛错交调用方 strict fail closed。 */
+export function probePortBindable(port) {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.once("error", (error) => resolve({ ok: false, code: error?.code ?? "error" }));
+    server.listen({ host: "127.0.0.1", port, exclusive: true }, () => {
+      server.close(() => resolve({ ok: true }));
+    });
+  });
+}
+
+async function assertPortNotInvisibleHeld(probeBind, port) {
+  const result = await probeBind(port);
+  if (result?.ok) return;
+  const detail = result?.code ?? "unknown";
+  throw new Error(
+    `port :${port} is not bindable (${detail}) while lsof reported no listener; cannot verify holders`,
+  );
 }
 
 /** 精收 17595 上的孤儿 image_gen sidecar(CONT 唤醒→TERM→宽限→KILL,
  * 镜像 App reclaimOrphanSidecarPort 语义;复用 terminatePidsPrecisely)。
  * 返回 {terminated, survivors, foreignPids}:survivors=收刀后仍占口的
- * sidecar(顽固孤儿);foreignPids=非 image_gen 占口者(原样上报,不动刀)。 */
+ * sidecar(顽固孤儿);foreignPids=非 image_gen 或身份不明的占口者(原样上报,
+ * 不动刀)。lsof 报无监听时再用 bind 兜底(见 probePortBindable),看不见的
+ * 占口者同样抛错 fail closed。 */
 export async function reclaimOrphanImageGenSidecarPort({
   port = IMAGE_GEN_SIDECAR_PORT,
   run,
   isAlive,
   delay,
   logPrefix = "[smoke]",
+  probeBind,
 } = {}) {
   const exec = run ?? defaultProcessExec;
+  const bindProbe = probeBind ?? probePortBindable;
   const before = classifyImageGenPortHolders({ port, run: exec });
   if (before.sidecarPids.length === 0) {
-    return { terminated: [], survivors: [], foreignPids: before.foreignPids };
+    if (before.foreignPids.length > 0) {
+      return { terminated: [], survivors: [], foreignPids: before.foreignPids };
+    }
+    await assertPortNotInvisibleHeld(bindProbe, port);
+    return { terminated: [], survivors: [], foreignPids: [] };
   }
   // SIGSTOP 冻结的孤儿收不到 SIGTERM——先 CONT 唤醒(App 同款)
   for (const pid of before.sidecarPids) {
@@ -269,6 +313,9 @@ export async function reclaimOrphanImageGenSidecarPort({
   if (delay) terminateOptions.delay = delay;
   await terminatePidsPrecisely(before.sidecarPids, terminateOptions);
   const after = classifyImageGenPortHolders({ port, run: exec });
+  if (after.sidecarPids.length === 0 && after.foreignPids.length === 0) {
+    await assertPortNotInvisibleHeld(bindProbe, port);
+  }
   return {
     terminated: before.sidecarPids,
     survivors: after.sidecarPids,
