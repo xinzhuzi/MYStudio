@@ -1058,7 +1058,33 @@ _MODEL_FOLDER_KEYS = (
     # SeedVR2LoadVAEModel 经该 folder_paths 键解析);缺该键=/prompt 校验即拒
     # (实弹实证:家级已就位的 seedvr2_7b_sharp_fp8_e4m3fn.safetensors 被 value_not_in_list 拒)。
     "seedvr2",
+    # 12-17 补:引擎 folder_paths.py 登记的核心目录键此前只映射了一部分,受管模型目录里
+    # 已有文件的这些分目录引擎看不见(实弹:MoGe 3 权重放进 models/geometry_estimation
+    # 后 LoadMoGeModel 的下拉清单仍为空,/prompt 校验即拒)。同时立根因修——
+    # _write_extra_model_paths 现读引擎源码补全(见 _engine_model_folder_keys),以后
+    # ComfyUI 新增类别不必再改这里;这十个留作读不到引擎源码时的底线。
+    "background_removal", "classifiers", "detection", "diffusers", "frame_interpolation",
+    "geometry_estimation", "latent_upscale_models", "model_patches", "optical_flow", "vae_approx",
 )
+
+# 引擎 folder_paths.py 里也用 folder_names_and_paths 登记、但不是模型权重库的键——不映射。
+_NON_MODEL_FOLDER_KEYS = frozenset({"custom_nodes", "datasets"})
+
+
+def _engine_model_folder_keys() -> tuple[str, ...]:
+    """从引擎自己的 folder_paths.py 读出它登记的全部模型目录键。
+
+    手工键表 _MODEL_FOLDER_KEYS 四次都是权重就位、/prompt 拒单之后才补(09-08、09-20、
+    10-02、12-17)。这里按引擎源码现读,以后 ComfyUI 新增权重类别自动跟进;读不到源码
+    (测试夹具、布局变体)时返回空元组,退回手工键表。
+    """
+    src = cm.engine_source_dir() / "folder_paths.py"
+    try:
+        text = src.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ()
+    found = set(re.findall(r'folder_names_and_paths\["([a-z_0-9]+)"\]', text))
+    return tuple(sorted(found - _NON_MODEL_FOLDER_KEYS))
 
 
 class EngineOpError(Exception):
@@ -1600,7 +1626,7 @@ def _write_extra_model_paths(models_dir: Path) -> None:
     models_dir.mkdir(parents=True, exist_ok=True)
     lines = ["# MYStudio 自管实例模型目录映射(自动生成,手动改动会被覆盖)"]
     lines.append(f"mystudio:")
-    for key in _MODEL_FOLDER_KEYS:
+    for key in dict.fromkeys(_MODEL_FOLDER_KEYS + _engine_model_folder_keys()):
         lines.append(f"    {key}: {models_dir / key}/")
     target = cm.engine_source_dir() / "extra_model_paths.yaml"
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")

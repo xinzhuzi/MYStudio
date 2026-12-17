@@ -11,6 +11,7 @@ import pytest
 from comfyui import manifest as cm
 from comfyui.engine_manager import (
     _MODEL_FOLDER_KEYS,
+    _engine_model_folder_keys,
     _write_extra_model_paths,
     allocate_port,
     build_launch_args,
@@ -433,6 +434,11 @@ class TestExtraModelPathsKeys:
             "diffusion_models", "text_encoders",  # 09-08 补
             "audio_encoders",  # 09-20 补
             "seedvr2",  # 10-02 补
+            # 12-17 补:引擎 folder_paths.py 登记的核心目录键此前只映射了一部分,受管模型目录里
+            # 已有文件的这些分目录引擎看不见(LoadMoGeModel、LatentUpscaleModelLoader 等即拒)
+            "background_removal", "classifiers", "detection", "diffusers",
+            "frame_interpolation", "geometry_estimation", "latent_upscale_models",
+            "model_patches", "optical_flow", "vae_approx",
         }
         assert expected <= set(_MODEL_FOLDER_KEYS)  # 键表至少含期望集(漏=红)
 
@@ -441,6 +447,45 @@ class TestExtraModelPathsKeys:
         yaml_text = (home / "ComfyUI" / "extra_model_paths.yaml").read_text(encoding="utf-8")
         for key in expected:
             assert f"    {key}: {models_dir / key}/" in yaml_text
+
+    def test_yaml_follows_folder_keys_declared_by_the_engine_source(self, home, tmp_path):
+        """12-17 根因修:键表改为跟着引擎自己的 folder_paths.py 走——ComfyUI 以后新增
+        权重类别不必再来补 _MODEL_FOLDER_KEYS(此前 09-08/09-20/10-02/12-17 四次都是拒单后才补)。
+        非模型库的键(custom_nodes/datasets)不映射;读不到引擎源码时退回手工键表。"""
+        (home / "ComfyUI" / "folder_paths.py").write_text(
+            'folder_names_and_paths: dict = {}\n'
+            'folder_names_and_paths["checkpoints"] = ([], set())\n'
+            'folder_names_and_paths["future_widget_weights"] = ([], set())\n'
+            'folder_names_and_paths["custom_nodes"] = ([], set())\n'
+            'folder_names_and_paths["datasets"] = ([], set())\n',
+            encoding="utf-8",
+        )
+        models_dir = tmp_path / "models"
+        _write_extra_model_paths(models_dir)
+        yaml_text = (home / "ComfyUI" / "extra_model_paths.yaml").read_text(encoding="utf-8")
+        assert f"    future_widget_weights: {models_dir / 'future_widget_weights'}/" in yaml_text
+        assert yaml_text.count("    checkpoints:") == 1  # 手工键表与引擎源码都有的键只写一次
+        assert "    custom_nodes:" not in yaml_text
+        assert "    datasets:" not in yaml_text
+        assert "    loras:" in yaml_text  # 手工键表里的键照写
+        written = [ln.split(":", 1)[0].strip() for ln in yaml_text.splitlines()[2:]]
+        # 手工键表原序在前、引擎独有的键排其后,且每个键只出现一次
+        assert written == list(_MODEL_FOLDER_KEYS) + ["future_widget_weights"]
+
+    def test_engine_folder_keys_empty_when_source_unreadable(self, home, monkeypatch):
+        """读不到引擎源码(文件不在 / 无权限)时返回空元组,_write_extra_model_paths
+        退回手工键表、yaml 照写不抛错。"""
+        assert _engine_model_folder_keys() == ()  # 夹具里没有 folder_paths.py
+
+        def _denied(self, *args, **kwargs):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(type(cm.engine_source_dir()), "read_text", _denied)
+        assert _engine_model_folder_keys() == ()
+        _write_extra_model_paths(home.parent / "models")  # 读不到引擎源码也不抛
+        monkeypatch.undo()
+        yaml_text = (home / "ComfyUI" / "extra_model_paths.yaml").read_text(encoding="utf-8")
+        assert "    loras:" in yaml_text
 
 
 class TestSeedInputSamples1003:
