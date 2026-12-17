@@ -292,10 +292,10 @@
       "title": "Note: MiniMax H3",
       "properties": {},
       "widgets_values": [
-        "【状态·1217 实测】模型已齐(同 T2V:底模、nvfp4 文本编码器、turbo LoRA 均在 Win 引擎);存盘的 CLIPLoaderGGUF 两种文本编码器都加载不了,按存盘形态仍不可跑;换核心 CLIPLoader(同 nvfp4)实测 190 秒出片——是否改节点待定。另:官方首帧资产 transparent_rgb_gaming_mouse.png 不在 Win 引擎 input 目录,实弹用引擎现成图代跑。证据见 .trellis/tasks/12-17-workflow-slot-consistency-audit/prd.md\n## MiniMax H3\n\n[MiniMax H3](https://www.minimax.io/blog/minimax-h3) is MiniMax's general-purpose, omni-modal generation model. It jointly understands text, image, video, and audio, and generates video with **native stereo audio**: voice, sound effects, and music are modeled jointly in a single forward pass, not layered on afterward. Output is up to 2K resolution, 24fps, and up to about 15 seconds.\n\n## About this workflow\n\nThis template runs the **Image to Video** task (`MiniMaxH3ImageToVideo` node), which covers both:\n\n- **t2va** (text-to-video), when no images are connected\n- **fl2va** (first/last-frame image-to-video), when `first_frame` and/or `last_frame` are connected\n\n**Key inputs**\n\n- **first_frame / last_frame**: optional keyframes; the model generates the motion between them\n- **prompt**: describe the shots, motion, and the accompanying audio (dialogue, SFX, music) in one block\n- **width / height**: set via Resolution Selector. H3's native canvas is a 768px short edge, capped at 768x1344 pixels, rounded to a multiple of 32\n- **duration (seconds)**: converted to a valid frame `length` by the Math Expression node, snapping up to the model's 17-frame-per-block (17k+5) grid at 24fps"
+        "【已可跑(1217 换加载器后实弹;依据 .trellis/tasks/12-17-workflow-slot-consistency-audit/prd.md】模型全在位。原存盘的文本编码器加载节点 CLIPLoaderGGUF 在 Win 引擎上两种文本编码器都加载不了,按用户 1217 裁定已把该节点换为核心 CLIPLoader(同 nvfp4),实弹 180 秒出片;另:官方首帧资产 transparent_rgb_gaming_mouse.png 不在 Win 引擎 input 目录,实弹用引擎现成图代跑。\n## MiniMax H3\n\n[MiniMax H3](https://www.minimax.io/blog/minimax-h3) is MiniMax's general-purpose, omni-modal generation model. It jointly understands text, image, video, and audio, and generates video with **native stereo audio**: voice, sound effects, and music are modeled jointly in a single forward pass, not layered on afterward. Output is up to 2K resolution, 24fps, and up to about 15 seconds.\n\n## About this workflow\n\nThis template runs the **Image to Video** task (`MiniMaxH3ImageToVideo` node), which covers both:\n\n- **t2va** (text-to-video), when no images are connected\n- **fl2va** (first/last-frame image-to-video), when `first_frame` and/or `last_frame` are connected\n\n**Key inputs**\n\n- **first_frame / last_frame**: optional keyframes; the model generates the motion between them\n- **prompt**: describe the shots, motion, and the accompanying audio (dialogue, SFX, music) in one block\n- **width / height**: set via Resolution Selector. H3's native canvas is a 768px short edge, capped at 768x1344 pixels, rounded to a multiple of 32\n- **duration (seconds)**: converted to a valid frame `length` by the Math Expression node, snapping up to the model's 17-frame-per-block (17k+5) grid at 24fps"
       ],
       "widgets_values_named": {
-        "text": "【状态·1217 实测】模型已齐(同 T2V:底模、nvfp4 文本编码器、turbo LoRA 均在 Win 引擎);存盘的 CLIPLoaderGGUF 两种文本编码器都加载不了,按存盘形态仍不可跑;换核心 CLIPLoader(同 nvfp4)实测 190 秒出片——是否改节点待定。另:官方首帧资产 transparent_rgb_gaming_mouse.png 不在 Win 引擎 input 目录,实弹用引擎现成图代跑。证据见 .trellis/tasks/12-17-workflow-slot-consistency-audit/prd.md\n## MiniMax H3\n\n[MiniMax H3](https://www.minimax.io/blog/minimax-h3) is MiniMax's general-purpose, omni-modal generation model. It jointly understands text, image, video, and audio, and generates video with **native stereo audio**: voice, sound effects, and music are modeled jointly in a single forward pass, not layered on afterward. Output is up to 2K resolution, 24fps, and up to about 15 seconds.\n\n## About this workflow\n\nThis template runs the **Image to Video** task (`MiniMaxH3ImageToVideo` node), which covers both:\n\n- **t2va** (text-to-video), when no images are connected\n- **fl2va** (first/last-frame image-to-video), when `first_frame` and/or `last_frame` are connected\n\n**Key inputs**\n\n- **first_frame / last_frame**: optional keyframes; the model generates the motion between them\n- **prompt**: describe the shots, motion, and the accompanying audio (dialogue, SFX, music) in one block\n- **width / height**: set via Resolution Selector. H3's native canvas is a 768px short edge, capped at 768x1344 pixels, rounded to a multiple of 32\n- **duration (seconds)**: converted to a valid frame `length` by the Math Expression node, snapping up to the model's 17-frame-per-block (17k+5) grid at 24fps"
+        "text": "【已可跑(1217 换加载器后实弹;依据 .trellis/tasks/12-17-workflow-slot-consistency-audit/prd.md】模型全在位。原存盘的文本编码器加载节点 CLIPLoaderGGUF 在 Win 引擎上两种文本编码器都加载不了,按用户 1217 裁定已把该节点换为核心 CLIPLoader(同 nvfp4),实弹 180 秒出片;另:官方首帧资产 transparent_rgb_gaming_mouse.png 不在 Win 引擎 input 目录,实弹用引擎现成图代跑。\n## MiniMax H3\n\n[MiniMax H3](https://www.minimax.io/blog/minimax-h3) is MiniMax's general-purpose, omni-modal generation model. It jointly understands text, image, video, and audio, and generates video with **native stereo audio**: voice, sound effects, and music are modeled jointly in a single forward pass, not layered on afterward. Output is up to 2K resolution, 24fps, and up to about 15 seconds.\n\n## About this workflow\n\nThis template runs the **Image to Video** task (`MiniMaxH3ImageToVideo` node), which covers both:\n\n- **t2va** (text-to-video), when no images are connected\n- **fl2va** (first/last-frame image-to-video), when `first_frame` and/or `last_frame` are connected\n\n**Key inputs**\n\n- **first_frame / last_frame**: optional keyframes; the model generates the motion between them\n- **prompt**: describe the shots, motion, and the accompanying audio (dialogue, SFX, music) in one block\n- **width / height**: set via Resolution Selector. H3's native canvas is a 768px short edge, capped at 768x1344 pixels, rounded to a multiple of 32\n- **duration (seconds)**: converted to a valid frame `length` by the Math Expression node, snapping up to the model's 17-frame-per-block (17k+5) grid at 24fps"
       },
       "color": "#222",
       "bgcolor": "#000"
@@ -1213,7 +1213,7 @@
           },
           {
             "id": 13,
-            "type": "CLIPLoaderGGUF",
+            "type": "CLIPLoader",
             "pos": [
               80,
               5010.0
@@ -1247,15 +1247,15 @@
               }
             ],
             "properties": {
-              "Node name for S&R": "CLIPLoaderGGUF"
+              "Node name for S&R": "CLIPLoader"
             },
             "widgets_values": [
-              "Qwen3-VL-32B-Ultra-Heretic-H3-L0-49-Q4_K_M.gguf",
+              "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
               "minimax",
               "default"
             ],
             "widgets_values_named": {
-              "clip_name": "Qwen3-VL-32B-Ultra-Heretic-H3-L0-49-Q4_K_M.gguf",
+              "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
               "type": "minimax",
               "device": "default"
             }
