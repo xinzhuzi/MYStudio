@@ -49,7 +49,8 @@ import { useProjectStore } from "@/stores/project/project-store";
  * 仍是功能层兜底:杂散 comfy.org token 永不被采用。换漫影登录的口子=
  * 宿主设 window.MY_ACCOUNT_URL(旧名 MANYING_ACCOUNT_URL 仍兼容;见该文件头注)。 */
 import type { WebviewElement } from "./comfy-canvas-open-workflow";
-import { openStageWorkflowIntoCanvas, openShotImageWorkflowIntoCanvas, openShotVideoWorkflowIntoCanvas } from "./comfy-canvas-open-workflow";
+import { openStageWorkflowIntoCanvas, openShotVideoWorkflowIntoCanvas } from "./comfy-canvas-open-workflow";
+import { injectShotImageWorkflowOnReady } from "./comfy-canvas-shot-image-open";
 import { bridgeActionResultsForPush, openRemotionStudioIntoCanvas, pushBridgeActionResult, reportBridgeActionError, startSidebarActionPolling } from "./comfy-canvas-bridge-actions";
 import { useFinalVideoPrewarm } from "./comfy-canvas-final-video-prewarm";
 import {
@@ -73,13 +74,9 @@ export interface ComfyCanvasStudioProps {
    * 仅「分镜制作」挂载点启用;大模型模块的沉浸视图保持完整域树浏览。
    */
   autoOpenOverview?: boolean;
-  /**
-   * 1217(1216 收尾档 §10 T3):单镜「进入图工作流」要在画布里打开的那一镜(shotId)。
-   * 画布就绪后按项目工作流绑定取图片工作流模板(未绑定回落道劫 qi21 两件),追加
-   * 「漫影 成图回写」节点并预填本镜,经单实例协议打开。消费一次即由宿主清掉。
-   */
+  /** 1217:单镜「进入图工作流」要开的镜(见 comfy-canvas-shot-image-open);宿主消费一次即清。 */
   openShotImage?: string;
-  /** 1217:上面的打开动作已完成(成功或失败都会回调;宿主据此清一次性目标)。 */
+  /** 1217:上面的打开动作已完成(成功或失败都回调)。 */
   onOpenShotImageOpened?: () => void;
   /**
    * 模块分野(09-11 用户裁定:按模块对待漫影插件的展示与功能)。
@@ -178,13 +175,8 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, openShotImage, onO
   // 90s 硬超时兜底(探针失灵也绝不把用户困在菊花后面)。
   const [webviewLoading, setWebviewLoading] = useState(true);
   // attach 闭包在首次挂载时固化(防重监听),prop 走 ref 保持读取新鲜值
-  const autoOpenRef = useRef(autoOpenOverview);
-  autoOpenRef.current = autoOpenOverview;
-  // 1217「进入图工作流」:一次性目标经 ref 读新鲜值(attach 闭包首挂固化)
-  const openShotImageRef = useRef(openShotImage);
-  openShotImageRef.current = openShotImage;
-  const onOpenShotImageOpenedRef = useRef(onOpenShotImageOpened);
-  onOpenShotImageOpenedRef.current = onOpenShotImageOpened;
+  const openRefs = useRef({ autoOpen: autoOpenOverview, shotTarget: openShotImage, onShotDone: onOpenShotImageOpened });
+  openRefs.current = { autoOpen: autoOpenOverview, shotTarget: openShotImage, onShotDone: onOpenShotImageOpened };
   const stageFlowNodesRef = useRef<{ current: ProductionFlowNodeModel[] | undefined; liveSignals?: StageLiveSignals }>({ current: stageFlowNodes, liveSignals }).current;
   stageFlowNodesRef.current = stageFlowNodes;
   stageFlowNodesRef.liveSignals = liveSignals;
@@ -207,24 +199,13 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, openShotImage, onO
             // 09-12:封面转换改 async(上传引擎 input 后改写),在途锁防双事件并发
             // 10-15 P2 空章开门:零分镜不再跳过(空表=零缩略仍 autoOpen,
             // 引导文案见 buildStageSummaries 空态分支)
-            if (autoOpenRef.current && !node.__autoOpenInFlight) {
+            if (openRefs.current.autoOpen && !node.__autoOpenInFlight) {
               node.__autoOpenInFlight = true;
               void openStageWorkflowIntoCanvas(node, stageFlowNodesRef).finally(() => {
                 node.__autoOpenInFlight = false;
               });
             }
-            // 1217:单镜「进入图工作流」——宿主交下要开的镜,画布就绪即开本镜图片工作流
-            // (模板+回写节点,见 openShotImageWorkflowIntoCanvas);双事件在途锁去重,开完回调宿主清目标
-            const shotTarget = openShotImageRef.current;
-            if (shotTarget && !node.__shotImageOpenInFlight) {
-              node.__shotImageOpenInFlight = true;
-              void openShotImageWorkflowIntoCanvas(node, shotTarget, () => webviewRef.current === node)
-                .catch((error) => { toast.error(error instanceof Error ? error.message : String(error)); })
-                .finally(() => {
-                  node.__shotImageOpenInFlight = false;
-                  onOpenShotImageOpenedRef.current?.();
-                });
-            }
+            if (openRefs.current.shotTarget) injectShotImageWorkflowOnReady(node, openRefs.current.shotTarget, () => webviewRef.current === node, () => openRefs.current.onShotDone?.());
         } catch {
           // 未就绪窗口的同步抛错:吞掉,等下一事件兜底
         }
@@ -510,7 +491,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, openShotImage, onO
         })
           .then((synced) => {
             // 09-14 通用化:保鲜成功=数据有变→主线模板重注入(force 过一次性守卫)
-            if (!synced || !autoOpenRef.current) return;
+            if (!synced || !openRefs.current.autoOpen) return;
             const canvas = webviewRef.current;
             if (canvas) void openStageWorkflowIntoCanvas(canvas, stageFlowNodesRef, true);
           })
