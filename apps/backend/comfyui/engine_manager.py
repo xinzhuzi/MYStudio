@@ -474,6 +474,157 @@ def _console_pids(kernel32):
     return {int(item) for item in buffer[:count]}
 
 
+def _bind_tree(kernel32, root_pid, grace_s=None, pid_created=None, process_handle=None,
+               descendant_identities=None, state=None):
+    """发信前的身份核对(看门狗与本地服务进程共用):根进程身份、后代清单、后代逐个身份。
+
+    通过=返回 (根句柄, 根句柄是否本函数开的, 后代句柄列表, {pid: 创建时间}),由调用方用完负责关;
+    任一不通过=关掉本函数开的句柄后返回 None。已经记进 descendant_identities 的后代不回滚
+    (调用方据此继续追这些进程)。"""
+    handle = process_handle
+    owns_handle = not bool(handle)
+    descendant_handles = []
+
+    def _fail():
+        for child_handle in descendant_handles:
+            kernel32.CloseHandle(child_handle)
+        if owns_handle:
+            kernel32.CloseHandle(handle)
+        return None
+
+    if owns_handle:
+        # SYNCHRONIZE + QUERY_LIMITED_INFORMATION: wait on the process and
+        # validate its creation identity without requesting terminate access.
+        handle = kernel32.OpenProcess(0x00101000, False, root_pid)
+    if not handle:
+        return None
+    if pid_created is None and not owns_handle:
+        pid_created = _created_from_handle(kernel32, handle)
+    if pid_created is None:
+        return _fail()
+    current_created = _created_from_handle(kernel32, handle)
+    if current_created is None or current_created != pid_created:
+        return _fail()
+    bound_identities = {root_pid: pid_created}
+    try:
+        if kernel32.WaitForSingleObject(handle, 0) != 258:
+            return _fail()
+        try:
+            before = _descendants(root_pid, pid_created)
+        except OSError:
+            return _fail()
+        bound_identities = {root_pid: pid_created, **before}
+        if grace_s is not None or descendant_identities is not None:
+            for child_pid, child_created in sorted(before.items()):
+                child_handle = kernel32.OpenProcess(0x00101000, False, child_pid)
+                if not child_handle:
+                    return _fail()
+                descendant_handles.append(child_handle)
+                if _created_from_handle(kernel32, child_handle) != child_created:
+                    return _fail()
+                if descendant_identities is not None:
+                    descendant_identities.append((child_pid, child_created))
+            state["tree_bound"] = True
+    except BaseException:
+        _fail()
+        raise
+    return handle, owns_handle, descendant_handles, bound_identities
+
+
+def _await_tree_exit(kernel32, handles, deadline):
+    """按句柄等一组进程退出:全退出=True;到点仍有人活着=False;等待结果异常=False。"""
+    import time
+    while True:
+        all_stopped = True
+        for wait_handle in handles:
+            wait_result = kernel32.WaitForSingleObject(wait_handle, 0)
+            if wait_result != 0:
+                if wait_result != 258:
+                    return False
+                all_stopped = False
+        if all_stopped:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
+
+
+def _broadcast_from_helper(runner, helper_source, candidates, bound_identities, event):
+    """让弃子子进程向目标控制台广播一个控制台事件;回 True=认定已发出。
+
+    子进程先打一行广播前的证明({"attached","owner","bound","event"})再广播,广播后可能
+    立刻被自己发的事件结束(实测退出码 0xC000013A),那一行就是「已发」的依据;
+    没打出证明、或带着别的退出码死掉,一律按没发出。"""
+    if runner is None or not helper_source:
+        return False
+    payload = {
+        "candidates": [int(pid) for pid in candidates],
+        "bound": {str(int(pid)): int(created) for pid, created in bound_identities.items()},
+        "event": int(event),
+    }
+    report, returncode = runner(helper_source, payload)
+    if not isinstance(report, dict):
+        return False
+    if report.get("generated") is True:
+        return True
+    if not report.get("attached") or not report.get("bound"):
+        return False
+    control_c_exit = 0xC000013A
+    return (report.get("event") == int(event)
+            and returncode in (control_c_exit, control_c_exit - (1 << 32)))
+
+
+def _signal_from_helper(root_pid, grace_s=None, pid_created=None, process_handle=None,
+                        descendant_identities=None, state=None, runner=None,
+                        helper_source=None, ctrl_c_grace_s=5.0):
+    """本地服务进程停引擎(1217):挂控制台与广播都交给弃子子进程,本进程只核对身份、
+    起子进程、按句柄等退出。先 Ctrl-C(目标理会时是优雅退出);等 ctrl_c_grace_s
+    (不超过调用方宽限的一半)仍没停,再发 Ctrl-Break——经 venv 启动器带起的引擎
+    不理会 Ctrl-C(1217 实测)。
+
+    grace_s=None 的调用方只要求「已发出」:Ctrl-C 之后仍等至多 ctrl_c_grace_s(期间目标退出
+    即回 True,不再发第二次);没停就发 Ctrl-Break,发出后不再等——单次调用最长阻塞约
+    ctrl_c_grace_s。"""
+    import ctypes
+    import time
+    from ctypes import wintypes
+    if state is None:
+        state = {}
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    started = time.monotonic()
+    bound = _bind_tree(kernel32, root_pid, grace_s, pid_created, process_handle,
+                       descendant_identities, state)
+    if bound is None:
+        return False
+    handle, owns_handle, descendant_handles, bound_identities = bound
+    try:
+        budget = None if grace_s is None else float(grace_s)
+        ctrl_c_wait = ctrl_c_grace_s if budget is None else min(ctrl_c_grace_s, budget / 2)
+        # 先试根进程自己的控制台;启动器没有控制台时退到持有控制台的后代
+        # (计划任务 EngineDurable 拉起的引擎:控制台在真解释器那一层)
+        candidates = [root_pid, *sorted(pid for pid in bound_identities if pid != root_pid)]
+        for event, wait in ((0, ctrl_c_wait), (1, budget or 0.0)):
+            if not _broadcast_from_helper(runner, helper_source, candidates, bound_identities, event):
+                state["broadcast"] = False
+                return False
+            state["broadcast"] = True
+            state["event"] = event
+            if _await_tree_exit(kernel32, [handle, *descendant_handles], started + wait):
+                return True
+        return budget is None
+    finally:
+        for child_handle in descendant_handles:
+            kernel32.CloseHandle(child_handle)
+        if owns_handle:
+            kernel32.CloseHandle(handle)
+
+
 def _send_ctrl_c(root_pid, grace_s=None, pid_created=None, process_handle=None,
                  descendant_identities=None, state=None):
     import ctypes
@@ -500,47 +651,18 @@ def _send_ctrl_c(root_pid, grace_s=None, pid_created=None, process_handle=None,
     # The helper may inherit a console; attaching without detaching fails with
     # ERROR_ACCESS_DENIED and can leave an unrelated console attached.
     kernel32.FreeConsole()
-    handle = process_handle
-    owns_handle = not bool(handle)
-    if owns_handle:
-        # SYNCHRONIZE + QUERY_LIMITED_INFORMATION: wait on the process and
-        # validate its creation identity without requesting terminate access.
-        handle = kernel32.OpenProcess(0x00101000, False, root_pid)
-    if not handle:
+    # 本函数只在看门狗进程里跑(发完即退,被自己广播的事件带走也无妨);
+    # 本地服务进程走 _signal_from_helper(广播在弃子子进程里)。
+    bound = _bind_tree(kernel32, root_pid, grace_s, pid_created, process_handle,
+                       descendant_identities, state)
+    if bound is None:
         return False
-    if pid_created is None and not owns_handle:
-        pid_created = _created_from_handle(kernel32, handle)
-    if pid_created is None:
-        if owns_handle:
-            kernel32.CloseHandle(handle)
-        return False
-    current_created = _created_from_handle(kernel32, handle)
-    if current_created is None or current_created != pid_created:
-        if owns_handle:
-            kernel32.CloseHandle(handle)
-        return False
+    handle, owns_handle, descendant_handles, bound_identities = bound
+    # 只传句柄没传创建时间时,身份是 _bind_tree 从句柄读出来的;广播前的复核要用同一值
+    pid_created = bound_identities[root_pid]
     attached = False
     ignored = False
-    descendant_handles = []
     try:
-        if kernel32.WaitForSingleObject(handle, 0) != 258:
-            return False
-        try:
-            before = _descendants(root_pid, pid_created)
-        except OSError:
-            return False
-        bound_identities = {root_pid: pid_created, **before}
-        if grace_s is not None or descendant_identities is not None:
-            for child_pid, child_created in sorted(before.items()):
-                child_handle = kernel32.OpenProcess(0x00101000, False, child_pid)
-                if not child_handle:
-                    return False
-                descendant_handles.append(child_handle)
-                if _created_from_handle(kernel32, child_handle) != child_created:
-                    return False
-                if descendant_identities is not None:
-                    descendant_identities.append((child_pid, child_created))
-            state["tree_bound"] = True
         if not kernel32.AttachConsole(root_pid):
             return False
         attached = True
@@ -574,20 +696,8 @@ def _send_ctrl_c(root_pid, grace_s=None, pid_created=None, process_handle=None,
             ignored = False
         if grace_s is None:
             return True
-        deadline = time.monotonic() + float(grace_s)
-        while True:
-            all_stopped = True
-            for wait_handle in [handle, *descendant_handles]:
-                wait_result = kernel32.WaitForSingleObject(wait_handle, 0)
-                if wait_result != 0:
-                    if wait_result != 258:
-                        return False
-                    all_stopped = False
-            if all_stopped:
-                return True
-            if time.monotonic() >= deadline:
-                return False
-            time.sleep(0.1)
+        return _await_tree_exit(kernel32, [handle, *descendant_handles],
+                                time.monotonic() + float(grace_s))
     finally:
         for child_handle in descendant_handles:
             kernel32.CloseHandle(child_handle)
@@ -600,6 +710,152 @@ def _send_ctrl_c(root_pid, grace_s=None, pid_created=None, process_handle=None,
 '''
 
 
+# 本地服务进程停引擎时的「弃子发信进程」源码(1217;`python -I -c <源码> <JSON 参数>` 单独起一个进程跑)。
+# 只做三步:挂目标控制台 → 核对挂在该控制台上的进程都属于已绑定的进程树 → 广播一个控制台控制事件。
+# 不等待、不清理,等退出由调用方(_signal_from_helper)按句柄做。
+# 为什么必须是单独进程:控制台事件是广播给挂在该控制台上的所有进程的,发广播的进程自己也会
+# 收到——实测 3 次广播 3 次发信方被结束(退出码 0xC000013A)。旧实现在本地服务进程里广播,
+# 真发出去时本地服务会被自己发的信号带走;而且引擎经 venv 启动器带起时启动器没有控制台,
+# 对着启动器挂控制台直接失败(错误 6),信号根本没发出,应用里「停止引擎」恒报 stopped:false。
+# 候选顺序=先根进程,再按进程号排的后代:计划任务拉起的引擎,控制台在真解释器那一层。
+# 输出:广播前先打一行 {"attached","owner","bound","event"}(被结束后调用方据此认定已发),
+# GenerateConsoleCtrlEvent 返回后再打一行 {"generated"};证明行之后再核不过控制台成员,
+# 最后一行改成 {"generated": false} 并以 3 退出(调用方读到即按没发出处理)。
+_WINDOWS_SIGNAL_HELPER_SOURCE = r'''
+import ctypes
+import json
+import os
+import sys
+from ctypes import wintypes
+
+
+def _created_from_handle(kernel32, handle):
+    class FileTime(ctypes.Structure):
+        _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, ctypes.POINTER(FileTime),
+                                         ctypes.POINTER(FileTime), ctypes.POINTER(FileTime),
+                                         ctypes.POINTER(FileTime)]
+    kernel32.GetProcessTimes.restype = wintypes.BOOL
+    if not handle:
+        return None
+    # 四个出参都必须给真结构(同 _windows_process_created_from_handle):传 None 即访问冲突。
+    created, exit_time, kernel_time, user_time = FileTime(), FileTime(), FileTime(), FileTime()
+    if not kernel32.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exit_time),
+                                    ctypes.byref(kernel_time), ctypes.byref(user_time)):
+        return None
+    return (created.dwHighDateTime << 32) | created.dwLowDateTime
+
+
+def _open_created(kernel32, pid):
+    handle = kernel32.OpenProcess(0x00101000, False, pid)
+    if not handle:
+        return None, None
+    return handle, _created_from_handle(kernel32, handle)
+
+
+def _console_pids(kernel32):
+    kernel32.GetConsoleProcessList.argtypes = [ctypes.POINTER(wintypes.DWORD), wintypes.DWORD]
+    kernel32.GetConsoleProcessList.restype = wintypes.DWORD
+    buffer = (wintypes.DWORD * 4096)()
+    count = kernel32.GetConsoleProcessList(buffer, len(buffer))
+    if count == 0 or count > len(buffer):
+        return []
+    return [int(item) for item in buffer[:count]]
+
+
+def _console_members_bound(kernel32, members, identities, own_pid):
+    # 控制台上除了自己,只能有已核对过身份的进程:多一个都不发(事件是广播,拦不住)
+    for pid in members:
+        if pid == own_pid:
+            continue
+        expected = identities.get(pid)
+        if expected is None:
+            return False
+        handle, created = _open_created(kernel32, pid)
+        if not handle:
+            return False
+        try:
+            if created is None or created != expected:
+                return False
+        finally:
+            kernel32.CloseHandle(handle)
+    return True
+
+
+def main(argv):
+    args = json.loads(argv[1])
+    identities = {int(pid): int(created) for pid, created in args["bound"].items()}
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.AttachConsole.argtypes = [wintypes.DWORD]
+    kernel32.AttachConsole.restype = wintypes.BOOL
+    kernel32.FreeConsole.argtypes = []
+    kernel32.FreeConsole.restype = wintypes.BOOL
+    kernel32.GenerateConsoleCtrlEvent.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel32.GenerateConsoleCtrlEvent.restype = wintypes.BOOL
+    # 可能带着自己的控制台起来,不先脱离挂不上目标的
+    kernel32.FreeConsole()
+    owner = None
+    for pid in args["candidates"]:
+        if kernel32.AttachConsole(int(pid)):
+            owner = int(pid)
+            break
+    if owner is None:
+        print(json.dumps({"attached": False}), flush=True)
+        return 2
+    members = _console_pids(kernel32)
+    if not members or not _console_members_bound(kernel32, members, identities, os.getpid()):
+        kernel32.FreeConsole()
+        print(json.dumps({"attached": True, "owner": owner, "bound": False}), flush=True)
+        return 3
+    # 这一行必须在广播之前打出:广播后本进程立刻被自己发的事件结束,没有机会再输出
+    print(json.dumps({"attached": True, "owner": owner, "bound": True, "event": int(args["event"])}),
+          flush=True)
+    # 广播前再核一遍(与看门狗的进程内发信同款):证明行打出之后若有进程挂上同一个控制台,
+    # 最后一行写明没发,调用方读到它就按没发出处理
+    members = _console_pids(kernel32)
+    if not members or not _console_members_bound(kernel32, members, identities, os.getpid()):
+        kernel32.FreeConsole()
+        print(json.dumps({"generated": False}), flush=True)
+        return 3
+    generated = bool(kernel32.GenerateConsoleCtrlEvent(int(args["event"]), 0))
+    print(json.dumps({"generated": generated}), flush=True)
+    return 0 if generated else 4
+
+
+sys.exit(main(sys.argv))
+'''
+
+# 本地服务进程停引擎时,先发 Ctrl-C 等多久再升级 Ctrl-Break(不超过调用方宽限的一半)
+WINDOWS_CTRL_C_GRACE_S = 5.0
+
+
+def _run_windows_signal_helper(helper_source: str, payload: dict) -> tuple[dict | None, int]:
+    """起弃子发信进程,回 (它 stdout 里最后一个能解析的 JSON 对象, 退出码);起不来、超时、没有可解析的输出回 (None, -1)。"""
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-I", "-c", helper_source, json.dumps(payload)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20, check=False,
+            creationflags=0x08000000)  # CREATE_NO_WINDOW:不闪控制台窗口
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None, -1
+    report = None
+    for line in (completed.stdout or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            parsed = json.loads(line)
+        except ValueError:
+            continue  # 残缺的行不作数:保留前面最后一个能解析的
+        if isinstance(parsed, dict):
+            report = parsed
+    return report, completed.returncode
+
+
 def _windows_send_ctrl_c(
     pid: int,
     wait_s: float | None = STOP_TERM_WAIT_S,
@@ -609,11 +865,15 @@ def _windows_send_ctrl_c(
     descendant_identities: list[tuple[int, int]] | None = None,
     state: dict | None = None,
 ) -> bool:
+    # 1217:本地服务进程不再自己挂控制台广播(发信方会被自己发的信号带走,且挂不上启动器),
+    # 见 _WINDOWS_SIGNAL_HELPER_SOURCE 注;本进程只核对身份、起弃子进程、按句柄等退出。
     namespace: dict = {}
-    exec(_WINDOWS_CTRL_C_SOURCE, namespace)
-    return bool(namespace["_send_ctrl_c"](
+    exec(_WINDOWS_CTRL_C_SOURCE, namespace)  # noqa: S102 — 同一份源码串另嵌进看门狗子进程,本进程只取其中的函数
+    return bool(namespace["_signal_from_helper"](
         pid, wait_s, pid_created=pid_created, process_handle=process_handle,
         descendant_identities=descendant_identities, state=state,
+        runner=_run_windows_signal_helper, helper_source=_WINDOWS_SIGNAL_HELPER_SOURCE,
+        ctrl_c_grace_s=WINDOWS_CTRL_C_GRACE_S,
     ))
 
 

@@ -633,6 +633,22 @@ def test_windows_ctrl_c_detaches_engine_console_before_waiting(monkeypatch):
     assert kernel.generated == [(0, 0)]
 
 
+def test_windows_ctrl_c_with_caller_handle_reads_identity_before_broadcast(monkeypatch):
+    # 评审补钉(1217):只传句柄不传创建时间时,身份是绑定阶段从句柄读出来的;广播前的复核
+    # 必须用同一值,否则恒判失配、一次都不广播
+    kernel = _FakeKernel32(wait_results=(258, 258, 0))
+    _install_windows_kernel(monkeypatch, kernel)
+    namespace = {}
+    exec(em._WINDOWS_CTRL_C_SOURCE, namespace)  # noqa: S102
+
+    assert namespace["_send_ctrl_c"](410, 0, process_handle=1410) is True
+    assert kernel.generated == [(0, 0)]
+    # 根句柄是调用方的:不自己开(自己开句柄时对根进程号打开 5 次,这里少一次),也不关
+    # (另 4 次是后代清单核对根身份的两次探针与控制台成员核对的两次,各开各关)
+    assert kernel.opened.count((0x00101000, 410)) == 4
+    assert kernel.closed.count(1410) == 4
+
+
 def test_windows_ctrl_c_waits_for_bound_descendants(monkeypatch):
     kernel = _FakeKernel32(
         wait_results=(258, 258, 258, 0, 0),

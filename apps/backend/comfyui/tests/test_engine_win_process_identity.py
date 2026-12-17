@@ -118,6 +118,16 @@ def test_ctrl_c_helper_reads_identity_the_same_way(install_kernel32):
     assert namespace["_created_from_handle"](kernel32, 0) is None
 
 
+def test_signal_helper_reads_identity_the_same_way(install_kernel32):
+    # 弃子发信进程那份源码串(单独起进程跑,侧车本体不碰控制台)里的同名函数:同一写法,没有兜底
+    kernel32, _ = install_kernel32()
+    namespace: dict = {}
+    helper_body = em._WINDOWS_SIGNAL_HELPER_SOURCE.rsplit("sys.exit(main(sys.argv))", 1)[0]
+    exec(helper_body, namespace)  # noqa: S102
+    assert namespace["_created_from_handle"](kernel32, 412) == CREATION_TIME
+    assert namespace["_created_from_handle"](kernel32, 0) is None
+
+
 @pytest.fixture
 def as_windows(monkeypatch: pytest.MonkeyPatch):
     """让 `_pid_alive` 走 Windows 分支(Mac 上 os.name 是 posix)。"""
