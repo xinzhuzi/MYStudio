@@ -4,5 +4,5 @@
 packages:
   - '.'
 patchedDependencies:
-  '@remotion/renderer@4.0.534': patches/@remotion__renderer@4.0.534.patch
-  remotion@4.0.534: patches/remotion@4.0.534.patch
+  '@remotion/renderer@4.0.550': patches/@remotion__renderer@4.0.550.patch
+  remotion@4.0.550: patches/remotion@4.0.550.patch

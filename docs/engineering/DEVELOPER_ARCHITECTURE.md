@@ -175,7 +175,7 @@ import renderer components、Zustand store 或 sidecar 源码。产品只使用 
 中的发布包，不复制 `<remotion-source-root>` 源码；`<skills-source-root>`
 仅作为开发规范来源，不进入产品 runtime。
 
-当前固定版本为 Remotion `4.0.534`，Mediabunny 为 `1.56.1`，macOS arm64 compositor
+当前固定版本为 Remotion `4.0.550`，Mediabunny 为 `1.66.0`，macOS arm64 compositor
 与 Remotion 同版。Player 运行在 Electron Chromium 中；MP4 导出才需要 Chrome Headless
 Shell，且只允许用户在设置页主动下载/更新。Headless Shell、Bundler、CLI 和 Skills
 均不进入安装包。固定 Composition bundle 由 `apps/build/remotion/bundle.mjs` 生成到

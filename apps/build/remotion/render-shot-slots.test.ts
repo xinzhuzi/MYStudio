@@ -190,7 +190,7 @@ describe('full chapter projection and manifest publication', () => {
     const writeFile = vi.spyOn(fs.promises, 'writeFile').mockResolvedValue(undefined);
     vi.spyOn(fs, 'readFileSync').mockReturnValue(JSON.stringify({
       schemaVersion: 2, templateId: 'mystudio-remotion-v1', templateVersion: '1.0.0',
-      remotionVersion: '4.0.534', compositionId: 'DaojieTimeline',
+      remotionVersion: '4.0.550', compositionId: 'DaojieTimeline',
       compositionIds: ['StoryboardShot', 'ChapterVideo', 'DaojieTimeline'], contentHash: 'a'.repeat(64),
     }));
     vi.spyOn(process, 'chdir').mockImplementation(() => undefined);

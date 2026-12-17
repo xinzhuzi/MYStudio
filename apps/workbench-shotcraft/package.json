@@ -11,10 +11,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@remotion/player": "4.0.534",
+    "@remotion/player": "4.0.550",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "remotion": "4.0.534",
+    "remotion": "4.0.550",
     "zustand": "5.0.15"
   },
   "devDependencies": {
