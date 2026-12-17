@@ -827,7 +827,7 @@
         "euler"
       ],
       "widgets_values_named": {
-        "sampler_name": "lcm"
+        "sampler_name": "euler"
       }
     },
     {

@@ -73,7 +73,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-placeholder.jpg",
         "upload": "image"
       },
       "title": "① 参考图1·主图(必填·选图即跑)"
@@ -327,7 +327,7 @@
         "width": 960,
         "height": 544,
         "length": 124,
-        "ref_image_size": "match"
+        "ref_image_size": "max"
       },
       "color": "#322",
       "bgcolor": "#533"
@@ -553,7 +553,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-ref-placeholder.jpg",
         "upload": "image"
       },
       "title": "② 参考图2"
@@ -625,7 +625,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-ref-placeholder.jpg",
         "upload": "image"
       },
       "title": "② 参考图3"
@@ -696,7 +696,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-ref-placeholder.jpg",
         "upload": "image"
       },
       "title": "② 参考图4"
@@ -767,7 +767,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-ref-placeholder.jpg",
         "upload": "image"
       },
       "title": "② 参考图5"
@@ -1688,10 +1688,10 @@
         124
       ],
       "widgets_values_named": {
-        "prompt": "Vaporwave title sequence look: pink and blue gradient palette, VHS tracking artifacts, Greek statue motifs, chrome palm trees, RGB chromatic aberration, lo-fi retro atmosphere, mood languid and nostalgic.\n\nTimeline:\n[0s-1s] VHS static opens the frame, the title \"COMFYUI\" appears with RGB split and a slight horizontal jitter.\n[1s-2.5s] Hard cut, a Greek plaster bust close-up, pink-purple gradient sky, a pixelated sun.\n[2.5s-4s] Clean \"STARRING\" credits appear, \"LATENT\" and \"CONTROLNET\" each shown exactly once.\n[4s-5s] Final card \"DIRECTED BY COMFYUI\" holds, one VHS tracking glitch settling into stability.\n\nHard cuts only, transitions landing with tape jumps, no push-ins, no dissolves.\n\nAudio: lo-fi vaporwave score, slow drum machine with soft bass, VHS tape-noise sample joins at 2.5s, melody fading for the last 1s.\n\nAll text must be clearly legible, do not misspell English, no Chinese characters, do not repeat names or job titles, no soft dissolves, no subtitle bars.",
+        "prompt": "",
         "width": 960,
         "height": 544,
-        "length": 73
+        "length": 124
       },
       "title": "首帧条件(i2v·吸收自 fl2v)"
     },
@@ -3433,7 +3433,7 @@
         30
       ],
       "widgets_values_named": {
-        "scale": 2,
+        "scale": 2.667,
         "color_fix": "none",
         "seed": 42,
         "control_after_generate": "fixed",
@@ -3603,7 +3603,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-ref-placeholder.jpg",
         "upload": "image"
       },
       "title": "② 参考图6"
@@ -3668,7 +3668,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-ref-placeholder.jpg",
         "upload": "image"
       },
       "title": "② 参考图7"
@@ -3733,7 +3733,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-ref-placeholder.jpg",
         "upload": "image"
       },
       "title": "② 参考图8"
@@ -3798,7 +3798,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-ref-placeholder.jpg",
         "upload": "image"
       },
       "title": "② 参考图9"
@@ -3862,7 +3862,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-ref-placeholder.jpg",
         "upload": "image"
       },
       "title": "④ 尾帧(可选·i2v首尾双锚)"

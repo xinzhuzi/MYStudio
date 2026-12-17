@@ -161,7 +161,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-placeholder.jpg",
         "upload": "image"
       }
     },
@@ -228,7 +228,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-lastframe-placeholder.jpg",
         "upload": "image"
       }
     },
@@ -282,7 +282,7 @@
         ""
       ],
       "widgets_values_named": {
-        "value": "资产角色：\n<Picture 1>\n写实古风女子,面容、五官、发型体态与参考图中的女子完全一致,身份以参考图为准,全程不得改变:乌发松挽、一缕垂落颊边,眉眼清冷温婉,肌肤莹白;身着烟青色纱质大袖衫,衣袂被溪风轻扬,腰系月白丝绦,衣下即肌肤;手持绢本绘画折扇半掩面;立于山涧溪石之上,周身薄雾缭绕,山色空蒙如水墨,柔光漫射无直射,几瓣落英顺溪水漂过。\n<Picture 2>\n与首帧参考图中完全相同的同一位女子、同一张面容、同一副松挽乌发,全身赤裸的末状态:烟青纱衫与月白丝绦已全部褪尽、如流水般堆叠足边溪石上;一手执折扇遮住下半张面容,另一手臂自然垂落,裸露的肩颈、锁骨与胸部在雾光中呈现莹白通透的身体曲线;目光越过扇缘直视镜头,神情空灵安静;发梢凝着细小雾珠,一瓣落英停驻裸肩,薄雾、溪流与远山背景与首帧完全一致。\n\nA slow close-up frames\n<Picture 1>\n中这位与参考图完全一致的女子执扇半掩面立于溪石之上,薄雾在身侧缓缓流动,另一只手缓缓抬至腰间;\nthe camera slowly dollies in as,\n同一张面容不变,指尖解开月白丝绦,丝带自结扣中抽出、轻轻落入溪水随波漂走;\nthe camera drifts in a slow lateral arc,\n纱衫领口自一侧肩头滑落,裸露出一边肩膀与锁骨,垂落的那缕乌发随动作轻晃,雾气拂过裸露的肌肤;\nthe shot settles into a low, intimate angle,\n纱衫自双肩整体滑落,上衣与身体完全裸露,肌肤在漫射雾光中莹白通透,折扇遮住下半张面容,目光越过扇缘直视镜头;\nthe camera gently cranes up and holds on\n<Picture 2>\n的末状态:与首帧同一人,全身赤裸执扇回眸立于薄雾溪石间,衣物堆叠足边,一瓣落英随溪水漂过画面前景,定格成一帧空灵的山涧长卷。\noverall_soundscape: A clear mountain stream burbles over smooth stones, soft mist drifts with a faint airy hush, water drops fall from overhanging leaves, a distant mountain bird calls once, the gauze robe slides against bare skin with a whisper and lands softly on the rock.\nnon_diegetic_music: Ethereal sparse xiao flute floating in vast reverb over sustained glass-like harmonics, a slow guzheng glissando swells softly as the robe falls, then dissolves into the stream and silence."
+        "value": ""
       },
       "color": "#232",
       "bgcolor": "#353"
@@ -429,7 +429,7 @@
       ],
       "widgets_values_named": {
         "aspect_ratio": "16:9 (Widescreen)",
-        "megapixels": 0.98,
+        "megapixels": 0.2,
         "multiple": 32
       },
       "color": "#322",
@@ -980,7 +980,7 @@
         "fixed"
       ],
       "widgets_values_named": {
-        "noise_seed": 20261220,
+        "noise_seed": 42,
         "control_after_generate": "fixed"
       }
     },
@@ -1154,10 +1154,10 @@
         124
       ],
       "widgets_values_named": {
-        "prompt": "Vaporwave title sequence look: pink and blue gradient palette, VHS tracking artifacts, Greek statue motifs, chrome palm trees, RGB chromatic aberration, lo-fi retro atmosphere, mood languid and nostalgic.\n\nTimeline:\n[0s-1s] VHS static opens the frame, the title \"COMFYUI\" appears with RGB split and a slight horizontal jitter.\n[1s-2.5s] Hard cut, a Greek plaster bust close-up, pink-purple gradient sky, a pixelated sun.\n[2.5s-4s] Clean \"STARRING\" credits appear, \"LATENT\" and \"CONTROLNET\" each shown exactly once.\n[4s-5s] Final card \"DIRECTED BY COMFYUI\" holds, one VHS tracking glitch settling into stability.\n\nHard cuts only, transitions landing with tape jumps, no push-ins, no dissolves.\n\nAudio: lo-fi vaporwave score, slow drum machine with soft bass, VHS tape-noise sample joins at 2.5s, melody fading for the last 1s.\n\nAll text must be clearly legible, do not misspell English, no Chinese characters, do not repeat names or job titles, no soft dissolves, no subtitle bars.",
-        "width": 864,
-        "height": 1536,
-        "length": 73
+        "prompt": "",
+        "width": 608,
+        "height": 352,
+        "length": 124
       }
     },
     {
@@ -1346,7 +1346,7 @@
         1
       ],
       "widgets_values_named": {
-        "lora_name": "pika_h3_flex_fl2va_v1_bf16.safetensors",
+        "lora_name": "pika_h3_flex_fl2va_comfy_bf16.safetensors",
         "strength_model": 1
       }
     },

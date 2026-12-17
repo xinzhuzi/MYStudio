@@ -355,7 +355,7 @@
         "yue2_3b_bf16.safetensors"
       ],
       "widgets_values_named": {
-        "ckpt_name": "yue2_convrot_int8.safetensors"
+        "ckpt_name": "yue2_3b_bf16.safetensors"
       }
     },
     {

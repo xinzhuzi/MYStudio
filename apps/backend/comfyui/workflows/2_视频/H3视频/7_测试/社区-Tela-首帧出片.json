@@ -305,7 +305,7 @@
         "auto"
       ],
       "widgets_values_named": {
-        "filename_prefix": "video/tela_split/fl2va",
+        "filename_prefix": "video/取证/tela-trial-1213/s05-tela",
         "format": "auto",
         "format.codec": "auto",
         "codec": "auto"
@@ -410,9 +410,9 @@
         226
       ],
       "widgets_values_named": {
-        "width": 512,
-        "height": 320,
-        "length": 124
+        "width": 1440,
+        "height": 832,
+        "length": 226
       }
     },
     {
@@ -527,7 +527,7 @@
         "branch"
       ],
       "widgets_values_named": {
-        "lora": "MiniMax-H3\\minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+        "lora": "pika_turbo_8step_fl2va.safetensors",
         "strength": 1,
         "apply_mode": "branch"
       }
@@ -663,10 +663,10 @@
         "minimax_h3_audio_vae_fp32.safetensors"
       ],
       "widgets_values_named": {
-        "checkpoint": "MiniMax-H3\\minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-        "text_encoder": "MiniMax-H3\\qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
-        "video_vae": "MiniMax-H3\\minimax_h3_video_vae_int8_convrot.safetensors",
-        "audio_vae": "MiniMax-H3\\minimax_h3_audio_vae_fp32.safetensors"
+        "checkpoint": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "text_encoder": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "video_vae": "minimax_h3_video_vae_int8_convrot.safetensors",
+        "audio_vae": "minimax_h3_audio_vae_fp32.safetensors"
       }
     },
     {
@@ -1013,7 +1013,7 @@
       ],
       "widgets_values_named": {
         "start_from": "empty latent",
-        "seed": 42,
+        "seed": 20261213,
         "control_after_generate": "randomize",
         "steps": 8,
         "sampler": "euler",
@@ -1087,7 +1087,7 @@
         "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\nintegrated_multimodal_description: [Shot 1] A 9.416666666666666-second cinematic clip. The camera uses a Push In. 全景推中景 Daytime inside a Chinese herb shop, exactly as in the first frame, seen from a low camera directly behind Tieshan: a lean young man in a plain white robe tied with a cloth sash, long black hair pulled into a topknot bound by a white ribbon, fills the centre of the frame with his back three-quarters to the camera; his head is turned to the right so that his profile shows, brows knotted, the skin around his eyes dark and bruised, mouth open. His right arm reaches out to the right and his spread hand presses a leafy green herb, roots still attached, against the edge of the dark wooden counter. His left shoulder is bare where the sleeve has torn away, a white cloth bandage wound around the upper arm is stained with dark red blood, and the empty sleeve hangs loose below it. Behind the counter rise tall dark-wood cabinets of many small drawers; a brass balance scale on a stand rises at the right edge of the frame; at the left the shop door stands open onto a daylight street of grey tiled roofs, hanging yellow paper lanterns and a yellow cloth shop banner. 2D hand-drawn animation, not live-action. Tieshan is the only person in frame. He speaks from the first moment right through to the end of the shot, his head held in profile and his mouth moving; he never turns to face the camera, never steps away from the counter and never lifts his hand off the herb. As he speaks he leans his weight into the counter and his spread fingers press the herb down harder; his shoulders heave; the hanging empty sleeve sways slightly. He is still speaking in the last moment of the shot, his hand remaining pressed on the herb. Tieshan's spread right hand is already pressing the leafy herb against the counter edge, exactly as in the first frame, and he begins to speak with his head turned in profile, his back to the camera. His hand remains pressed on the herb and his head remains turned in profile; he is speaking right through to the end of the shot. 铁山（嘶哑） (S1) says in a 愤懑 tone: <d>[Chinese] 钱掌柜！这半株凝血草，是我拿命从黑风谷刨的。上面还沾着我兄弟的血——他中了尸毒，就等这个救命。</d> At 00:04.000. At 00:04.000, the described action is visible.\n\noverall_soundscape: Quiet daytime interior of a Chinese herb shop: faint air off the street through the open door, the dull knock of a palm and leafy herb pressed against the wooden counter, a dry rustle of cloth bandage and empty sleeve, and a faint clatter of abacus beads from behind the tall counter.\n\nnon_diegetic_music: None."
       ],
       "widgets_values_named": {
-        "value": "A solid amber cube rests on a dark teal tabletop in a minimal studio. The cube slowly turns a quarter turn as the camera moves gently closer. Soft warm lighting, steady motion. The cube makes a subtle wooden tap against the tabletop; otherwise the room is quiet."
+        "value": "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\nintegrated_multimodal_description: [Shot 1] A 9.416666666666666-second cinematic clip. The camera uses a Push In. 全景推中景 Daytime inside a Chinese herb shop, exactly as in the first frame, seen from a low camera directly behind Tieshan: a lean young man in a plain white robe tied with a cloth sash, long black hair pulled into a topknot bound by a white ribbon, fills the centre of the frame with his back three-quarters to the camera; his head is turned to the right so that his profile shows, brows knotted, the skin around his eyes dark and bruised, mouth open. His right arm reaches out to the right and his spread hand presses a leafy green herb, roots still attached, against the edge of the dark wooden counter. His left shoulder is bare where the sleeve has torn away, a white cloth bandage wound around the upper arm is stained with dark red blood, and the empty sleeve hangs loose below it. Behind the counter rise tall dark-wood cabinets of many small drawers; a brass balance scale on a stand rises at the right edge of the frame; at the left the shop door stands open onto a daylight street of grey tiled roofs, hanging yellow paper lanterns and a yellow cloth shop banner. 2D hand-drawn animation, not live-action. Tieshan is the only person in frame. He speaks from the first moment right through to the end of the shot, his head held in profile and his mouth moving; he never turns to face the camera, never steps away from the counter and never lifts his hand off the herb. As he speaks he leans his weight into the counter and his spread fingers press the herb down harder; his shoulders heave; the hanging empty sleeve sways slightly. He is still speaking in the last moment of the shot, his hand remaining pressed on the herb. Tieshan's spread right hand is already pressing the leafy herb against the counter edge, exactly as in the first frame, and he begins to speak with his head turned in profile, his back to the camera. His hand remains pressed on the herb and his head remains turned in profile; he is speaking right through to the end of the shot. 铁山（嘶哑） (S1) says in a 愤懑 tone: <d>[Chinese] 钱掌柜！这半株凝血草，是我拿命从黑风谷刨的。上面还沾着我兄弟的血——他中了尸毒，就等这个救命。</d> At 00:04.000. At 00:04.000, the described action is visible.\n\noverall_soundscape: Quiet daytime interior of a Chinese herb shop: faint air off the street through the open door, the dull knock of a palm and leafy herb pressed against the wooden counter, a dry rustle of cloth bandage and empty sleeve, and a faint clatter of abacus beads from behind the tall counter.\n\nnon_diegetic_music: None."
       }
     },
     {
