@@ -17,6 +17,8 @@
 
 > **2026-12-17 增量补记(深夜,官方 H3 模板所缺 LoRA 补齐)**:用户令「继续做完」后,把 1123 D11 标「缺模型」的官方本地 I2V/T2V-480P 模板所缺的那件补入(下载在 Windows 本机,经 hf-mirror 取 `lightx2v/Minimax-h3-Turbo`,下载后与落位后各核一次 SHA256,旧件原位不动):`loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors`(1,956,193,000 B,SHA256 `2339acdf19bfe123f46b971ea35d367a84adb85de43627e1eceafa5a5b2b111e`);落位后引擎已列出。**实弹复核**:官方本地-T2V-480P 按存盘形态(`CLIPLoaderGGUF`)两种文本编码器都加载不了(GGUF 文件 tekken 词表为空;nvfp4 权重走 GGUF 载入报矩阵形状错),故按存盘形态仍不可跑;把该节点换为核心 `CLIPLoader`(同 nvfp4)后 T2V 180 秒、I2V 190 秒出片(I2V 的官方首帧资产 `transparent_rgb_gaming_mouse.png` 不在引擎 input 目录,实弹用引擎现成图代跑)。用户 1217 裁定「换 CLIPLoader」后两件已换成核心加载器,按存盘形态实弹各 180 秒,横幅改「已可跑」。同日另验:`官方本地-PikaFlex-T2V`(17 秒)、`官方本地-PikaFlex-FL2VA首尾帧`(263 秒)、`官方本地-pi-H3-DWD-首测`(60 秒;其唯一缺件 `your_h3_lora.safetensors` 只挂在旁路节点)均已实弹可跑,横幅改「已可跑」;`官方本地-PikaFlex-REF2VA参考图`、`社区-480P` 族、`fasth3` 两件、AIMixer 两件、三采两件核对后仍缺底模/节点类,横幅保留。本次未重扫全库,总账数字待下次全量核账更新。
 
+> **2026-12-18 增量补记(ref2va 一族补件)**:用户令「官方 R2V 一族要补」后新入 4 件(下载在 Windows 本机经 hf-mirror,下载后与落位后各核一次 SHA256,旧件原位不动):`diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors`(20,970,379,616 B,SHA256 `9255f52b6677845ad238f20dfaafa94727053694127ab7f255c048f0f9365779`)、`diffusion_models/minimax_h3_ref2va_pruned_bf16.safetensors`(40,225,724,176 B,SHA256 `37c0da793e20ca735272ec2be655f08a2e10f97a3ec8fdfb40f5b39a736ed6fe`)、`loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors`(1,956,193,000 B,SHA256 `5b9ab5ade15d0775676d01a907268a69a1468dc6033b3b0d3ded5502f3ebb84c`)、`loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors`(1,956,192,992 B,SHA256 `c396a9a06f58399e9df9754b18299818d84a2ddd371724ba48fe4a41221437dc`);四件合计 65,108,489,784 B ≈ 60.63 GiB。引擎已列出。**实弹与处置**:PikaFlex-REF2VA 271 秒、AIMixer-r2v 220 秒成功;官方本地-R2V 先用存盘 bf16 版——加载到约 65% 时引擎重启(无 Python traceback、Windows 应用事件日志无记录,按 24G 卡装不下 37.5 GiB 处理),改用同族 int8 后 210 秒成功,故该模板底模改为 int8 并把原委写进横幅;AIMixer-二采-加速 的 `minimax_h3_ref2va_pruned_w4a8_mixed` 上游未发布(Comfy-Org 仓只有 pruned_w6a8),仍缺。同日另修 flatten_canvas 两处展平缺陷(动态下拉 20376fc3e、自定义控件类型 9d89ec6b7),AIMixer-r2v 因此从「投递即拒」转为可跑。本次未重扫全库,总账数字待下次全量核账更新。
+
 > **范围**:Windows 生产机(zbj@192.168.1.5,原 192.168.0.101,i7-14700KF / RTX PRO 4000 24G)上全部已下载模型权重。
 > **两处模型家**:
 > ① 引擎家 `E:\IP\漫影工作室\comfyui\models\`(ComfyUI 引擎用,约 398 GB,2026-12-17);
@@ -70,7 +72,7 @@
 > 2026-12-17 全量重扫:遍历到 236 条路径。`audio`、`sfx` 下的 `models--facebook--musicgen-small` 是指向 `TTS/` 同名实体的目录联接(各 18 件、各 5.4 GB),只在 TTS 表计一次;ComfyUI 自动生成的空占位文件 `put_*_here` 25 个与下载完成标记 `*.ok` 15 个不列入下表。去重后 **160 件、398.0 GB**(其中权重类文件 115 件;其余为模型配置、分词器与代码)。
 
 
-### diffusion_models(11 行,131.3 GB)
+### diffusion_models(13 行,184.5 GB)
 
 | 件 | 大小(MB) | 说明 |
 |---|---|---|
@@ -82,6 +84,8 @@
 | `drama3-text-head.safetensors` | 985.5 | Drama3 文本头 |
 | `minimax_h3_fl2va_pruned_int8_convrot.safetensors` | 19,998.9 | H3 视频主底模 |
 | `minimax_h3_image_pruned_int8_convrot.safetensors` | 20,007.4 | H3-Image 33B |
+| `minimax_h3_ref2va_pruned_int8_convrot.safetensors` | 19,998.4 | H3 参考生视频 REF2VA 底模(int8;AIMixer-r2v、官方 PikaFlex-REF2VA 用;1218 入库) |
+| `minimax_h3_ref2va_pruned_bf16.safetensors` | 38,362.3 | H3 REF2VA 底模 bf16 37.5 GiB(1218 入库;**本机 24G 卡上加载到约 65% 时引擎重启,未投入产线**;官方本地-R2V 模板已改走 int8) |
 | `moss_image_sft_bf16.safetensors` | 9,693.8 | MOSS 图片 SFT |
 | `qwen_image_2.1_bf16.safetensors` | 13,571.1 | Q2-1 图片底模(满血) |
 | `qwen_image_2.1_int8_convrot.safetensors` | 6,920.6 | Q2-1 int8 生产版 |
@@ -133,7 +137,7 @@
 | `qwen_image_vae.safetensors` | 242.0 | Q2(gen-1)VAE |
 | `texture_fix_vae_for_qwen_image_2.1_bf16.safetensors` | 644.2 | 修质感 VAE(_reference-chain 现役,MPS/CPU+fp32 口径见 qi21-vae-cpu-fp32.md) |
 
-### loras(58 行,45.0 GB)
+### loras(60 行,48.6 GB)
 
 | 件 | 大小(MB) | 说明 |
 |---|---|---|
@@ -168,6 +172,8 @@
 | `hina_QwenImage2.1_asianMix_v4.0-R4.safetensors` | 256.1 | Q2.1 AsianMix v4.0-R4(1217 入库;同种子对拍已出,候用户判是否切换) |
 | `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` | 1,865.6 | H3 FL2V 8 步 turbo(lightx2v/Minimax-h3-Turbo;官方本地 I2V/T2V-480P 模板 Note 的 Model Links 指定件;1217 入库,模板按存盘形态仍被 GGUF 加载器挡住,见顶部补记) |
 | `minimax_h3_lms_v1.0_r64.safetensors` | 1,182.2 | TESSERA 细件 |
+| `minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors` | 1,865.6 | H3 FL2V 4 步 768p turbo(AIMixer-二采-加速 引用;1218 入库) |
+| `minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors` | 1,865.6 | H3 REF2V 4 步 turbo(官方本地-R2V 的 LoRA 开关引用,默认关;1218 入库) |
 | `moss_base_background_tweaker.safetensors` | 8.9 | MOSS Imagefinish tweaker「base」版(Civitai 3011866;画面简化滑杆,未接工作流) |
 | `moss_image_sft_banding_fix_L32-36_extra_bf16.safetensors` | 1,080.1 | MOSS banding fix |
 | `moss_image_sft_banding_fix_L37-41_bf16.safetensors` | 1,080.1 | MOSS banding fix |
