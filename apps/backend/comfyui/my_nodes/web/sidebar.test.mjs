@@ -21,14 +21,18 @@ function writebackNode(comfyClass = "MyGenerated") {
   return { comfyClass, widgets: [{ name: "meta", value: '{"seed":3}' }, { name: "shot_target", value: "" }] };
 }
 
-async function renderPane(canvas) {
+async function renderPane(canvas, graph) {
   const { document } = new JSDOM().window;
-  const app = { canvas, registerExtension() {} };
+  const app = { canvas, graph, registerExtension() {} };
   const snapshot = { originProjectId: "project-a", updatedAt: Date.now(), shots: [{ id: "shot-1", label: "S01" }] };
   const requests = [];
+  // 1217:状态行摘节点清理用 setInterval 半秒一拍;vm 里只登记回调,由用例手动 tick
+  const intervals = [];
   const context = vm.createContext({
     app, document, window: { app }, requestAnimationFrame() {},
     myConfirm: async () => true,
+    setInterval: (fn) => { intervals.push(fn); return intervals.length; },
+    clearInterval: (id) => { intervals[id - 1] = null; },
     bridgeFetch: async (_url, options) => {
       requests.push(options?.allowChapterOnly === true);
       return { ok: true, json: async () => snapshot };
@@ -41,7 +45,10 @@ async function renderPane(canvas) {
   const bind = [...pane.querySelectorAll("button")].find((button) => button.textContent === "绑定当前项目");
   const row = pane.querySelector("details button");
   assert.ok(bind && row, "绑定键和分镜行应已渲染");
-  return { bind, row, reads: () => requests.length, requests };
+  return {
+    bind, row, pane, reads: () => requests.length, requests,
+    tick: () => intervals.forEach((fn) => { if (fn) fn(); }),
+  };
 }
 
 test("章名和镜列表可用本章只读快照，绑定动作仍要求完整快照", async () => {
@@ -67,8 +74,7 @@ test("渲染后才单选旧名回写节点:点镜行现取快照,回填镜号和
   await row.onclick();
   assert.equal(reads(), before + 1);
   assert.equal(node.widgets[1].value, "shot-1");
-  assert.equal(JSON.parse(node.widgets[0].value).originProjectId, "project-a");
-});
+  assert.equal(JSON.parse(node.widgets[0].value).originProjectId, "project-a");});
 
 test("选区节点字典与旧单选接口都能回填", async () => {
   for (const canvasOf of [
@@ -128,4 +134,31 @@ test("取镜途中改选另一个节点，不把上一笔点击回填到新节�
   await pending;
   assert.deepEqual(first, writebackNode());
   assert.deepEqual(second, writebackNode());
+});
+
+// 1217(1216 收尾档 §10 T3b 收尾):回写节点摘掉后,状态行里那句「已回填回写目标」要清
+test("摘掉回写节点后,状态行里那句回填消息清掉", async () => {
+  const node = writebackNode();
+  const graph = { _nodes: [node] };
+  const { row, pane, tick } = await renderPane({ selectedItems: new Set([node]) }, graph);
+  await row.onclick();
+  const status = [...pane.querySelectorAll("p")].find((p) => p.textContent.startsWith("已回填回写目标"));
+  assert.ok(status, "回填后状态行应出现回填句");
+  graph._nodes = [];  // 节点被摘掉
+  tick();
+  assert.equal(status.textContent, "");
+});
+
+test("节点还在不动;消息被别的动作覆盖也不清", async () => {
+  const node = writebackNode();
+  const graph = { _nodes: [node] };
+  const { row, pane, tick } = await renderPane({ selectedItems: new Set([node]) }, graph);
+  await row.onclick();
+  const status = [...pane.querySelectorAll("p")].find((p) => p.textContent.startsWith("已回填回写目标"));
+  tick();
+  assert.match(status.textContent, /^已回填回写目标/);
+  status.textContent = "别的消息";
+  graph._nodes = [];
+  tick();
+  assert.equal(status.textContent, "别的消息");
 });

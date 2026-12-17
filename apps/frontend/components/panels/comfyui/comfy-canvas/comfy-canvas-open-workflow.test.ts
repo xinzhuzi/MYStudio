@@ -23,7 +23,7 @@ vi.mock("@/components/panels/studio/image-workflow/h3-desc-en-runtime", () => ({
   defaultEnsureDeps: () => ({ translate: translateEnMock, persist: persistEnMock }),
 }));
 
-import { openShotVideoWorkflowIntoCanvas } from "./comfy-canvas-open-workflow";
+import { openShotVideoWorkflowIntoCanvas, shotImageWorkflowRepoId, withShotWritebackNode } from "./comfy-canvas-open-workflow";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useStoryboardH3VideoSessionStore } from "@/stores/studio/storyboard-h3-video-session-store";
@@ -123,5 +123,51 @@ describe("直开链扩写开关的缺省(1209:默认打开扩写)", () => {
     expect(byId(6022)).toBeDefined();                      // 扩写节点
     expect(byId(6008)!.widgets_values![0]).toBe(false);   // 直开没有尾帧:只看主图
     expect(byId(1061)!.widgets_values![0]).toBe(true);    // 这张模板真=首帧臂
+  });
+});
+
+
+// 1217(1216 收尾档 §10 T3):「进入图工作流」开的画布要带成图回写节点——模板按绑定取,节点预填本镜
+describe("单镜图片工作流:模板选择与回写节点(1217)", () => {
+  const template = {
+    last_node_id: 7,
+    last_link_id: 9,
+    nodes: [
+      { id: 3, type: "CLIPTextEncode", pos: [0, 0], size: [300, 100], order: 0, widgets_values: ["x"] },
+      { id: 7, type: "SaveImage", pos: [400, 120], size: [320, 260], order: 3, widgets_values: ["out"] },
+    ],
+    links: [],
+    groups: [],
+    config: {},
+    extra: {},
+    version: 0.4,
+  };
+
+  it("有画面走图生图绑定、没绑定回落 qi21 道劫两件;绑定值原样保留 repo: 前缀", () => {
+    expect(shotImageWorkflowRepoId(true, { i2iWorkflowId: "1_图片/x/i2i-custom.json", t2iWorkflowId: null }))
+      .toBe("repo:1_图片/x/i2i-custom.json");
+    expect(shotImageWorkflowRepoId(false, { i2iWorkflowId: "a", t2iWorkflowId: "   " }))
+      .toBe("repo:1_图片/QwenImage2.1/1_文生图/qi21-道劫-t2i.json");
+    expect(shotImageWorkflowRepoId(true, null))
+      .toBe("repo:1_图片/QwenImage2.1/2_图生图/qi21-道劫-i2i.json");
+    expect(shotImageWorkflowRepoId(true, { i2iWorkflowId: "repo:1_图片/x.json" }))
+      .toBe("repo:1_图片/x.json");
+  });
+
+  it("追加一个成图回写节点:shot_target=本镜、meta=本项目,id/order/last_node_id 自增;模板原件不动", () => {
+    const before = JSON.stringify(template);
+    const graph = withShotWritebackNode(template, { shotId: "sb-1", projectId: "proj-1", prompt: "剑修立于竹林。" });
+    expect(JSON.stringify(template)).toBe(before);
+    const nodes = graph.nodes as Array<Record<string, unknown>>;
+    expect(nodes).toHaveLength(3);
+    const added = nodes[2]!;
+    expect(added.type).toBe("MyGenerated");
+    expect(added.id).toBe(8);
+    expect(added.order).toBe(4);
+    expect((added.widgets_values as unknown[])[0]).toBe("sb-1");
+    expect((added.widgets_values as unknown[])[1]).toBe("剑修立于竹林。");
+    expect(JSON.parse(String((added.widgets_values as unknown[])[2]))).toEqual({ originProjectId: "proj-1" });
+    expect(added.pos).toEqual([400 + 320 + 80, 260]);
+    expect(graph.last_node_id).toBe(8);
   });
 });

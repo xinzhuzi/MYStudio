@@ -52,6 +52,26 @@ function renderShotsPane(pane) {
   const progressLabel = sectionLabel("视频进度", ICONS.film);
   const progressHost = document.createElement("div");
   const status = paneStatus("");
+  // 1217(1216 收尾档 §10 T3b 收尾的问题):回写节点被摘掉后,状态行里「已回填回写目标」
+  // 那句要跟着清——否则面板一直指着已经不存在的节点。只看这一个绘图:节点还在=不动;
+  // 消息已被别的动作覆盖(不是回填句)也不动。半秒一拍,清完即停。
+  let appliedWritebackNode = null;
+  let appliedWatch = null;
+  const stopAppliedWatch = () => {
+    if (appliedWatch !== null) { clearInterval(appliedWatch); appliedWatch = null; }
+  };
+  const clearAppliedStatusIfNodeGone = () => {
+    if (!appliedWritebackNode) { stopAppliedWatch(); return; }
+    const nodes = app.graph?._nodes;
+    if (!Array.isArray(nodes)) return;  // 画布还没就绪/是别的实现:看不清就不动
+    if (nodes.includes(appliedWritebackNode)) return;
+    appliedWritebackNode = null;
+    stopAppliedWatch();
+    if (typeof status.textContent === "string" && status.textContent.startsWith("已回填回写目标")) {
+      status.textContent = "";
+      status.style.color = "";
+    }
+  };
   const list = document.createElement("div");
   list.style.cssText = "display:flex;flex-direction:column;gap:6px;margin-top:2px;";
   // 刷新键(1115 grill:与「大模型」页签同款,挂页签行右侧动作槽,底部全宽键退役;
@@ -159,6 +179,11 @@ function renderShotsPane(pane) {
                 const result = applyShotToSelection(shot.id, matches[0].label || shot.id, snapshotOrigin(fresh));
                 status.textContent = result.message;
                 status.style.color = result.ok ? "" : "#e06c75";
+                if (result.ok) {
+                  // 记住这次回填的目标节点,供摘节点后清句(见 clearAppliedStatusIfNodeGone)
+                  appliedWritebackNode = target;
+                  if (appliedWatch === null) appliedWatch = setInterval(clearAppliedStatusIfNodeGone, 500);
+                }
               } catch (error) {
                 if (request === revision) status.textContent = error.message || String(error);
               }

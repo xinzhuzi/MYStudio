@@ -27,6 +27,7 @@ import { mapProductionFlowNodesToStagePayloads } from "./stage-payload-map";
 import type { ProductionFlowNodeModel } from "../../studio/workflow-node-model-schema";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
+import { useWorkflowBindingsStore } from "@/stores/settings/workflow-bindings-store";
 import { storyboardImageReviewIssues, verifyStoryboardImageBytes } from "@/lib/studio/storyboard-image-review-gate";
 
 /**
@@ -107,6 +108,8 @@ export type WebviewElement = HTMLElement & {
   /** autoOpen 在途锁:封面转换是 async,dom-ready/did-finish-load 双事件
    * 防并发重复组装注入(完成后复开无害,页内单实例协议自会聚焦既有)。 */
   __autoOpenInFlight?: boolean;
+  /** 1217「进入图工作流」在途锁(同款双事件去重)。 */
+  __shotImageOpenInFlight?: boolean;
 };
 
 /** autoOpen 载荷组装+注入(09-12 v4 真跑根修:封面先经 ensureStageAsset-
@@ -232,4 +235,110 @@ export async function openShotVideoWorkflowIntoCanvas(
   // 09-14 通用化(零文件):单镜视频=组装器现装直开,不再写 分镜/3_单镜视频
   await node.executeJavaScript?.(buildOverviewOpenScript(workflow.ui, `${workflow.name}.json`, { force: true }));
   toast.success(`已打开 ${String(workflow.name.match(/S\d+$/)?.[0] || `S${String(shot.index).padStart(2, "0")}`)} 单镜视频工作流`);
+}
+
+/**
+ * 1217(1216 收尾档 §10 T3):单镜「进入图工作流」的宿主半边。
+ * 批6(c79cdc56f)把 React Flow 图片画布换壳成 ComfyUI 后,`assetImageWorkflowContext`
+ * 只设不读——该入口切到画布阶段,画布却只显示自恢复的「分镜工作流」,没有回写节点,
+ * 甲-5 后半在指定入口上到不了。现在:按项目工作流绑定(设置→图片工作流)取图生图/文生图
+ * 模板,未绑定回落道劫正典 qi21 两件(1117 裁定);模板原样打开,再追加一个「漫影 成图回写」
+ * 节点并预填本镜(shot_target)与项目(meta.originProjectId),经单实例打开协议进画布。
+ * 模板文件只读:节点是拼在内存图上的,不写库。
+ */
+export const SHOT_IMAGE_WORKFLOW_FALLBACK = {
+  i2i: "1_图片/QwenImage2.1/2_图生图/qi21-道劫-i2i.json",
+  t2i: "1_图片/QwenImage2.1/1_文生图/qi21-道劫-t2i.json",
+} as const;
+
+/** 取本镜图片工作流的库内路径(带 repo: 前缀);绑定值为空/非串时回落正典两件。 */
+export function shotImageWorkflowRepoId(
+  hasImage: boolean,
+  bindings?: { i2iWorkflowId?: string | null; t2iWorkflowId?: string | null } | null,
+): string {
+  const bound = hasImage ? bindings?.i2iWorkflowId : bindings?.t2iWorkflowId;
+  const path = typeof bound === "string" && bound.trim()
+    ? bound.trim()
+    : SHOT_IMAGE_WORKFLOW_FALLBACK[hasImage ? "i2i" : "t2i"];
+  return path.startsWith("repo:") ? path : `repo:${path}`;
+}
+
+/**
+ * 在图片工作流图上追加「漫影 成图回写」节点(shot_target=本镜、meta=本项目的 originProjectId)。
+ * 纯函数:深拷贝模板,原件不动;新节点 id/order/last_node_id 自增,放在模板最右侧节点右侧。
+ * widgets_values 顺序=INPUT_TYPES 的挂件序(shot_target / prompt / meta;images 是连线输入)。
+ */
+export function withShotWritebackNode(
+  template: string | Record<string, unknown>,
+  input: { shotId: string; projectId: string; prompt?: string },
+): Record<string, unknown> {
+  // 库内容给出的是 JSON 串(transport.content 回 string);对象形态供直调与单测
+  const parsed = typeof template === "string" ? JSON.parse(template) as Record<string, unknown> : template;
+  const graph = structuredClone(parsed) as Record<string, unknown> & {
+    nodes?: Array<Record<string, unknown>>;
+    last_node_id?: number;
+    last_link_id?: number;
+  };
+  const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+  const numericIds = nodes.map((n) => Number(n?.id)).filter((n) => Number.isFinite(n));
+  const maxId = numericIds.length > 0 ? Math.max(...numericIds) : 0;
+  const maxX = nodes.reduce((m, n) => {
+    const pos = Array.isArray(n?.pos) ? Number((n.pos as unknown[])[0]) : 0;
+    const size = Array.isArray(n?.size) ? Number((n.size as unknown[])[0]) : 0;
+    return Math.max(m, (Number.isFinite(pos) ? pos : 0) + (Number.isFinite(size) ? size : 0));
+  }, 0);
+  const lastOrder = nodes.reduce((m, n) => Math.max(m, Number(n?.order) || 0), 0);
+  nodes.push({
+    id: maxId + 1,
+    type: "MyGenerated",
+    pos: [maxX + 80, 260],
+    size: [400, 200],
+    flags: {},
+    order: lastOrder + 1,
+    mode: 0,
+    inputs: [{ name: "images", type: "IMAGE", link: null }],
+    outputs: [],
+    properties: { "Node name for S&R": "MyGenerated" },
+    widgets_values: [input.shotId, input.prompt ?? "", JSON.stringify({ originProjectId: input.projectId })],
+  });
+  graph.nodes = nodes;
+  graph.last_node_id = Math.max(Number(graph.last_node_id) || 0, maxId + 1);
+  if (!Number.isFinite(Number(graph.last_link_id))) graph.last_link_id = 0;
+  return graph;
+}
+
+/** 打开本镜图片工作流(「进入图工作流」):按绑定/正典取模板 + 追加回写节点 → 单实例打开。 */
+export async function openShotImageWorkflowIntoCanvas(
+  node: WebviewElement,
+  note: string | undefined,
+  isActive: () => boolean,
+): Promise<void> {
+  const projectId = useProjectStore.getState().activeProjectId;
+  if (!projectId) throw new Error("请先打开回写目标项目");
+  const state = useStudioStore.getState();
+  const episodeId = tryResolveProductionEpisodeId(state) ?? "episode-1"; // D6:画布注入面用安全变体
+  const chapterShots = state.storyboards.filter((item) => item.episodeId === episodeId);
+  const shotId = parseShotTarget(note, chapterShots);
+  const shot = shotId ? chapterShots.find((item) => item.id === shotId) : undefined;
+  if (!shot) {
+    toast.error("找不到这面镜头");
+    return;
+  }
+  const hasImage = shot.mediaRef?.kind === "image" && Boolean(shot.mediaRef.path);
+  const repoId = shotImageWorkflowRepoId(hasImage, useWorkflowBindingsStore.getState());
+  const template = await createHttpComfyWorkflowLibraryTransport().content(repoId).catch(() => null);
+  if (template === null) {
+    toast.error(`打不开图片工作流:${repoId.replace(/^repo:/, "")}`);
+    return;
+  }
+  if (!isActive() || useProjectStore.getState().activeProjectId !== projectId) {
+    throw new Error("项目已切换,请从当前项目重新打开单镜工作流");
+  }
+  const graph = withShotWritebackNode(template, {
+    shotId: shot.id,
+    projectId,
+    prompt: shot.prompt ?? "",
+  });
+  await node.executeJavaScript?.(buildOverviewOpenScript(graph, repoId.replace(/^repo:/, ""), { force: true }));
+  toast.success(`已打开${hasImage ? "图生图" : "文生图"}工作流 · ${shot.id}`);
 }

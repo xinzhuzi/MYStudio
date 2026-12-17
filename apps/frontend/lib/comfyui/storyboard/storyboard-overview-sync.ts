@@ -62,6 +62,14 @@ const WORKFLOW_SCHEMA_STAMP = "v4.3-flat-title";
 // 打开/重保鲜零重传(上传幂等靠同名覆写,缓存只省往返)
 const assetCoverNameCache = new Map<string, string>();
 
+// 1217(1216 收尾档 §10 T2 定因):镜缩略 名→版本戳 会话缓存。此前每次指纹变化(切章回家)
+// 都把本章有图的镜逐张重读盘+重编码+重传到引擎 input——首章 19 镜 4K 图要三十多秒,
+// 章戳就在上传完成前不翻(切回第 1 章 34.7–42.5 秒的成因;正向前切是空章才 4.3 秒)。
+// 版本戳与磁贴载荷同源(shotPreviewVersion=源路径+审定内容戳):换图/换路径/重新过审
+// 戳变→照常重传;引擎换代清空(见 resetOverviewSyncState)。只缓存主缩略(帧2 无内容
+// 戳锚,保守不缓存)。
+const shotPreviewUploadedVersion = new Map<string, string>();
+
 export interface OverviewSyncDeps {
   /** v4 内容全量:组件层喂老画布模型映射出的载荷(技能/资产卡/队列进度) */
   buildPayloads?: () => import("./storyboard-pipeline-comfy").StageNodePayload[];
@@ -103,25 +111,31 @@ async function uploadShotPreviews(storyboards: StoryboardItem[], deps: OverviewU
   for (const storyboard of storyboards) {
     // 双帧上传(09-14 用户裁定:每镜多张图都上屏):帧1=my-shot-<id>.jpg,
     // 帧2=my-shot-<id>-k2.jpg(回接后每镜常 2 帧);best-effort 同款
-    const jobs: Array<[string, string]> = [];
+    // 第三列=缓存版本戳(空串=不缓存,见 shotPreviewUploadedVersion)
+    const jobs: Array<[string, string, string]> = [];
     // 1201 修复:主缩略源=shotPreviewSource(图片镜 mediaRef/视频镜关键帧首图),
     // 与磁贴载荷同一取源;此前只取 mediaRef.path,视频镜零上传。
     const source1 = shotPreviewSource(storyboard);
     const name1 = shotPreviewName(storyboard);
-    if (name1) jobs.push([name1, source1]);
+    if (name1) jobs.push([name1, source1, shotPreviewVersion(storyboard)]);
     const name2 = shotPreview2Name(storyboard);
     const source2 = shotPreview2Source(storyboard);
-    if (name2 && source2) jobs.push([name2, source2]);
-    for (const [name, sourcePath] of jobs) {
+    if (name2 && source2) jobs.push([name2, source2, ""]);
+    for (const [name, sourcePath, version] of jobs) {
       if (deps.stopUploads?.()) return uploaded;
       if (!sourcePath) continue;
+      // 同一引擎代里同名同版本已传成功:零读盘零重编码零往返(1217)
+      if (version && shotPreviewUploadedVersion.get(name) === version) continue;
       const raw = await readImageB64(sourcePath);
       if (!raw) continue;
       try {
         const dataUrl = raw.startsWith("data:") ? raw : `data:image/jpeg;base64,${raw}`;
         const prepared = await prepareReferenceImageForTransfer(dataUrl);
         const pure = prepared.slice(prepared.indexOf(",") + 1);
-        if (await uploadPreview(name, pure)) uploaded += 1;
+        if (await uploadPreview(name, pure)) {
+          uploaded += 1;
+          if (version) shotPreviewUploadedVersion.set(name, version);
+        }
       } catch {
         // 单镜缩略失败不阻断:该镜节点暂无图,下次指纹变化重试
       }
@@ -261,6 +275,7 @@ function resetOverviewSyncState(): void {
   retryDelayMs = 0;
   retryAfter = 0;
   assetCoverNameCache.clear();
+  shotPreviewUploadedVersion.clear();
 }
 
 export function resetOverviewSyncForTests(): void {

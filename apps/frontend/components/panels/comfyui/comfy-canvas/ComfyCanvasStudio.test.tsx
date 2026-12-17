@@ -3414,3 +3414,41 @@ describe("画布侧栏章节徽章显示章名(1214)宿主接线与贯通", () =
     await vi.waitFor(() => expect(badgeTextOf(pane)).toBe("chapter-001"));
   });
 });
+
+// 1217(1216 收尾档 §10 T3):单镜「进入图工作流」——宿主把镜号交下来,画布就绪即按绑定模板
+// 打开本镜图片工作流,并在图上追加「漫影 成图回写」节点(预填本镜),不是只显示画布自恢复的分镜工作流。
+describe("openShotImage(1217:进入图工作流)", () => {
+  it("按图生图模板开画布,脚本里带成图回写节点与本镜号;开完回调宿主清目标", async () => {
+    storeState.storyboards = [{
+      id: "sb-a", index: 1, episodeId: "episode-1", prompt: "剑修立于竹林。",
+      mediaRef: { kind: "image", path: "project-file://frame.jpg" },
+    }];
+    storeState.novelChapters = [];
+    storeState.activeChapterId = undefined;
+    templateContentMock.mockResolvedValueOnce(JSON.stringify({
+      last_node_id: 2, last_link_id: 0,
+      nodes: [{ id: 2, type: "SaveImage", pos: [0, 0], size: [320, 260], order: 0, widgets_values: ["out"] }],
+      links: [], groups: [], config: {}, extra: {}, version: 0.4,
+    }));
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = stubClient({ installed: true, state: "ready", serviceRunning: true, port: 17006 });
+    const opened = vi.fn();
+    render(<ComfyCanvasStudio openShotImage="sb-a" onOpenShotImageOpened={opened} />);
+    const webview = await waitFor(() => {
+      const el = document.querySelector("[data-comfy-canvas-webview]") as HTMLElement & { executeJavaScript?: (code: string) => Promise<void> };
+      if (!el) throw new Error("webview not mounted");
+      return el;
+    }, { timeout: 10000 });
+    const scripts: string[] = [];
+    webview.executeJavaScript = async (code) => { scripts.push(code); };
+    webview.dispatchEvent(new Event("dom-ready"));
+    await waitFor(
+      () => expect(templateContentMock).toHaveBeenCalledWith("repo:1_图片/QwenImage2.1/2_图生图/qi21-道劫-i2i.json"),
+      { timeout: 10000 },
+    );
+    await waitFor(
+      () => expect(scripts.some((script) => script.includes("MyGenerated") && script.includes("sb-a"))).toBe(true),
+      { timeout: 10000 },
+    );
+    await waitFor(() => expect(opened).toHaveBeenCalled(), { timeout: 10000 });
+  });
+});

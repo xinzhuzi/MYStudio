@@ -29,6 +29,8 @@ export const CANVAS_EXIT_SHOW_DELAY_MS = 400;
 
 export function ComfyCanvasSwap({
   autoOpenOverview = false,
+  openShotImage,
+  onOpenShotImageOpened,
   myScope,
   sidebarActions,
   stageFlowNodes,
@@ -39,6 +41,10 @@ export function ComfyCanvasSwap({
 }: {
   /** 工作流阶段(分镜制作)专用:进入即自动打开本章分镜总览 */
   autoOpenOverview?: boolean;
+  /** 1217:进入图工作流时要在画布里打开的单镜(shotId;见 ComfyCanvasStudio 同名 prop) */
+  openShotImage?: string;
+  /** 1217:打开动作完成回调(宿主清一次性目标) */
+  onOpenShotImageOpened?: () => void;
   /** 模块分野(09-11 裁定):workflow=漫影侧栏默认「分镜」页签;models=默认「工作流」页签 */
   myScope?: "workflow" | "models";
   /** 老画布节点模型(09-12 v4 内容全量:技能/资产卡/队列进度经此喂入节点载荷) */
@@ -123,7 +129,7 @@ export function ComfyCanvasSwap({
           返回
         </Button>
       ) : null}
-      <ComfyCanvasStudio autoOpenOverview={autoOpenOverview} myScope={myScope} sidebarActions={sidebarActions} stageFlowNodes={stageFlowNodes} liveSignals={liveSignals} onCanvasRunningChange={onExitCanvas ? handleRunningChange : onCanvasRunningChange} h3AudioRefDrive={h3AudioRefDrive} />
+      <ComfyCanvasStudio autoOpenOverview={autoOpenOverview} openShotImage={openShotImage} onOpenShotImageOpened={onOpenShotImageOpened} myScope={myScope} sidebarActions={sidebarActions} stageFlowNodes={stageFlowNodes} liveSignals={liveSignals} onCanvasRunningChange={onExitCanvas ? handleRunningChange : onCanvasRunningChange} h3AudioRefDrive={h3AudioRefDrive} />
     </div>
   );
 }

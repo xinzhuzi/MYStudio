@@ -360,3 +360,46 @@ describe("ensureStageAssetCoversUploaded(09-12 v4:autoOpen/保鲜共享封面转
     expect(uploads).toHaveLength(0);
   });
 });
+
+// 1217(1216 收尾档 §10 T2 定因):切回已传过的章不再逐镜重读+重编码+重传——此前首章 19 镜
+// 4K 图要三十多秒,章戳在上传完成前不翻(切回 34.7–42.5 秒;正向前切是空章才 4.3 秒)。
+describe("镜缩略上传缓存(1217:切章回家不重传)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetOverviewSyncForTests();
+    storeState.storyboards = [];
+    storeState.novelChapters = [{ id: "chapter-001" }];
+  });
+
+  it("同章回来:指纹变但同镜同版本 → 零读盘零重传;换图重传;引擎换代清缓存再传", async () => {
+    const imgShot = (path: string) => shot("S01-01", 1, { kind: "image", path });
+    storeState.storyboards = [imgShot("project-file://a.png")];
+    const read: string[] = [];
+    const uploads: Array<{ name: string; b64: string }> = [];
+    const deps = {
+      readImageB64: async (url: string) => { read.push(url); return "cmF3"; },
+      uploadPreview: async (name: string, b64: string) => { uploads.push({ name, b64 }); return true; },
+    };
+    await expect(syncStoryboardOverviewToLibrary(deps)).resolves.toBe(true);
+    expect(read).toEqual(["project-file://a.png"]);
+    expect(uploads).toHaveLength(1);
+
+    // 切章回家:章计数进指纹(长度变=指纹变,同步真跑),但同一镜同一版本 → 缓存命中
+    storeState.novelChapters = [{ id: "chapter-002" }, { id: "chapter-003" }];
+    await expect(syncStoryboardOverviewToLibrary(deps)).resolves.toBe(true);
+    expect(read).toHaveLength(1);
+    expect(uploads).toHaveLength(1);
+
+    // 换图:源路径变 → 版本戳变 → 重读重传
+    storeState.storyboards = [imgShot("project-file://b.png")];
+    await expect(syncStoryboardOverviewToLibrary(deps)).resolves.toBe(true);
+    expect(read).toEqual(["project-file://a.png", "project-file://b.png"]);
+    expect(uploads).toHaveLength(2);
+
+    // 引擎换代(重启):缓存作废,同名同版本也要重传(新引擎 input 里没有)
+    invalidateOverviewSyncForEngineStart();
+    await expect(syncStoryboardOverviewToLibrary(deps)).resolves.toBe(true);
+    expect(read).toHaveLength(3);
+    expect(uploads).toHaveLength(3);
+  });
+});

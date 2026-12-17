@@ -78,6 +78,12 @@ export function StudioView() {
   const saveScriptPlan = useStudioStore((state) => state.saveScriptPlan);
   // 文档弹窗(09-13:环节节点「全文」按钮 → NodeDocViewer 老控件重新接线)
   const [docNodeId, setDocNodeId] = useState<string | null>(null);
+  // 1217(1216 收尾档 §10 T3):「进入图工作流」要开的单镜——切到画布阶段后由画布消费一次;
+  // 离开画布阶段即清,避免下次进入拿着旧镜重开。
+  const [imageWorkflowShotId, setImageWorkflowShotId] = useState<string>();
+  useEffect(() => {
+    if (viewModel.activeWorkflowTab !== "imageWorkflow") setImageWorkflowShotId(undefined);
+  }, [viewModel.activeWorkflowTab]);
   const docNode = docNodeId
     ? viewModel.productionFlowNodes.find((n) => n.id === docNodeId)
     : undefined;
@@ -403,6 +409,9 @@ export function StudioView() {
         return;
       }
       // sourceStage 归一 storyboard(原面板写 storyboardPanel):回跳落分镜画布
+      // 1217:把这一镜交给画布阶段——批6 换壳后上下文只设不读,这里显式带上镜号,
+      // 画布就绪后打开本镜图片工作流(模板 + 成图回写节点,见 comfy-canvas-open-workflow)
+      setImageWorkflowShotId(shotId);
       enterImageWorkflow({
         ...buildStoryboardItemOpenContext(shot),
         sourceStage: "storyboard",
@@ -591,7 +600,7 @@ export function StudioView() {
               className="m-0 min-h-0 flex-1"
             >
               {/* 分镜画布(资产/单镜图编辑)=分镜生产语境,漫影侧栏默认「分镜」页签 */}
-              <ComfyCanvasSwap myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} liveSignals={liveSignals} h3AudioRefDrive={h3AudioRefDrive} onExitCanvas={exitCanvasStage} />
+              <ComfyCanvasSwap myScope="workflow" sidebarActions={sidebarActions} stageFlowNodes={viewModel.productionFlowNodes} liveSignals={liveSignals} h3AudioRefDrive={h3AudioRefDrive} onExitCanvas={exitCanvasStage} openShotImage={imageWorkflowShotId} onOpenShotImageOpened={() => setImageWorkflowShotId(undefined)} />
             </TabsContent>
 
             <TabsContent value="workbench" className="m-0">
