@@ -1,6 +1,7 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { resolve, relative } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve, relative } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { writeDurableJsonReport } from "../shared/durable-json-report.mjs";
@@ -106,49 +107,74 @@ export function createQualityGateReport({ stages, platform, releaseSkipped }) {
   };
 }
 
+/** 12-17:全量门一次性私有临时根(规范路径;跑完连根删)。 */
+export function createGateTempRoot() {
+  const base = realpathSync(tmpdir());
+  return { root: mkdtempSync(join(base, "mystudio-gate-")), base };
+}
+
+export function cleanupGateTempRoot(root) {
+  if (!root) return;
+  try {
+    rmSync(root, { recursive: true, force: true });
+  } catch {
+    // 自清失败不阻断门禁;下一次 run 的 mkdtemp 仍可用。
+  }
+}
+
 export function runQualityGate(options = {}) {
   const { skipRelease = false, plan = false, platform = process.platform } = options;
   const releaseSkipped = skipRelease || platform !== "darwin";
   const planStages = buildPlan({ skipRelease, platform });
   if (plan) return { stages: planStages, releaseSkipped };
+  const gateTemp = createGateTempRoot();
+  console.log(`[quality-gate] TMPDIR=${gateTemp.root} TMPDIR_ENTRIES=${readdirSync(gateTemp.root).length}`);
   const results = [];
-  for (const stage of planStages) {
-    const command = formatStageCommand(stage);
-    if (stage.enabled === false) {
+  try {
+    for (const stage of planStages) {
+      const command = formatStageCommand(stage);
+      if (stage.enabled === false) {
+        results.push({
+          name: stage.name,
+          command,
+          status: "skipped",
+          durationMs: 0,
+          exitCode: null,
+          reason: stage.skipReason,
+        });
+        console.log(`[quality-gate] skipped ${stage.name}: ${stage.skipReason}`);
+        continue;
+      }
+      const started = Date.now();
+      console.log(`[quality-gate] running ${stage.name}: ${command}`);
+      const result = spawnSync(stage.executable, stage.args, {
+        cwd: appsRoot,
+        stdio: "inherit",
+        env: { ...process.env, TMPDIR: gateTemp.root },
+      });
+      const status = result.status === 0 ? "passed" : "failed";
       results.push({
         name: stage.name,
         command,
-        status: "skipped",
-        durationMs: 0,
-        exitCode: null,
-        reason: stage.skipReason,
+        status,
+        durationMs: Date.now() - started,
+        exitCode: result.status ?? 1,
+        ...(status === "failed"
+          ? { error: result.error?.message || `exit code ${result.status}` }
+          : {}),
       });
-      console.log(`[quality-gate] skipped ${stage.name}: ${stage.skipReason}`);
-      continue;
+      if (status === "failed") break;
     }
-    const started = Date.now();
-    console.log(`[quality-gate] running ${stage.name}: ${command}`);
-    const result = spawnSync(stage.executable, stage.args, {
-      cwd: appsRoot,
-      stdio: "inherit",
-      env: process.env,
-    });
-    const status = result.status === 0 ? "passed" : "failed";
-    results.push({
-      name: stage.name,
-      command,
-      status,
-      durationMs: Date.now() - started,
-      exitCode: result.status ?? 1,
-      ...(status === "failed"
-        ? { error: result.error?.message || `exit code ${result.status}` }
-        : {}),
-    });
-    if (status === "failed") break;
+    const report = createQualityGateReport({ stages: results, platform, releaseSkipped });
+    writeDurableJsonReport(resolve(appsRoot, "output/automation/quality-gate-report.json"), report);
+    return report;
+  } finally {
+    if (process.env.MYSTUDIO_KEEP_GATE_TMP === "1") {
+      console.log(`[quality-gate] kept TMPDIR ${gateTemp.root}`);
+    } else {
+      cleanupGateTempRoot(gateTemp.root);
+    }
   }
-  const report = createQualityGateReport({ stages: results, platform, releaseSkipped });
-  writeDurableJsonReport(resolve(appsRoot, "output/automation/quality-gate-report.json"), report);
-  return report;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {

@@ -106,6 +106,12 @@ npm run build:linux  # node ./build/packaging/build-desktop.mjs --linux
 - Windows 打包会调用 `fetch-sqlite3.mjs` 准备随包分发的 `sqlite3.exe`。优先复用现有文件或 Chocolatey 安装，走官方压缩包时校验 SHA-256。[SQLite 打包辅助脚本](../../apps/build/packaging/fetch-sqlite3.mjs)
 - Mac 覆盖安装的 `install-and-smoke.mjs` 调用 `studio-manuals-tree.mjs` 对照仓库与装机资源的手册文件树，按相对路径和内容哈希核对。[手册文件树校验](../../apps/build/packaging/studio-manuals-tree.mjs)
 
+## 打包链与全量门的私有临时根（12-17 起）
+
+`build-mac.sh` 默认在规范路径（`realpathSync(os.tmpdir())`）下自建一次性空临时根（`mystudio-pack-XXXXXX`），整链（含 `install-and-smoke` / `smoke-desktop`）在其中跑，退出时只清自己建的那一个；链首日志为 `[build-mac] START TMPDIR=… TMPDIR_ENTRIES=0 (self-created)`。用户显式设置 `TMPDIR`（非系统默认）或 `MYSTUDIO_SMOKE_USER_DATA_DIR` 时沿用用户值；`MYSTUDIO_KEEP_TMPDIR=1` 可保留自建根排查。
+
+全量门 `npm run test:all` 与 `npm run test:py` 同样自建一次性私有 TMPDIR（`mystudio-gate-*` / `mystudio-pytest-*`），pytest 的 `pytest-of-<user>` 根落在里面，跑完连根删，不再堆系统 `$TMPDIR`。打包前仍可看两项判别读数：`ls -A "$TMPDIR" | wc -l` 与 `ls -A "$TMPDIR" | grep -c '^mystudio-'`；有历史堆积按 12-06/12-09 口径先隔离、须用户点头，不手删别人的临时文件。
+
 ## macOS 打包
 
 ```bash

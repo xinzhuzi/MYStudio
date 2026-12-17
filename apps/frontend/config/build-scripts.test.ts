@@ -161,6 +161,20 @@ describe("desktop build scripts", () => {
     expect(report).toMatchObject({ mode: "quality-gate", platform: "linux", releaseSkipped: true, ok: true });
     expect(report.stages[1]).toMatchObject({ status: "skipped", exitCode: null });
   });
+  it("keeps the quality gate and pytest runs on a one-shot private TMPDIR", async () => {
+    const gate = await import("../../build/scripts/run-quality-gate.mjs");
+    const py = await import("../../build/scripts/run-python-tests.mjs");
+    const gateTemp = gate.createGateTempRoot();
+    const pytestTemp = py.createPytestTempRoot();
+    expect(gateTemp.root).toContain("mystudio-gate-");
+    expect(pytestTemp.root).toContain("mystudio-pytest-");
+    expect(existsSync(gateTemp.root)).toBe(true);
+    expect(existsSync(pytestTemp.root)).toBe(true);
+    gate.cleanupGateTempRoot(gateTemp.root);
+    py.cleanupPytestTempRoot(pytestTemp.root);
+    expect(existsSync(gateTemp.root)).toBe(false);
+    expect(existsSync(pytestTemp.root)).toBe(false);
+  });
   it("exposes an installed-app independent re-verification aligned with install-and-smoke paths", () => {
     const packageJson = readBuildFile("package.json");
     const verifyScript = readBuildFile("build/packaging/verify-installed.mjs");

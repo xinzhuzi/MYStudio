@@ -10,9 +10,10 @@
 // build_scripts 域用显式文件清单,件缺失即 RED(S6 扩 test_commit_gate.py、
 //   S6.5 扩 test_preflight_gate.py,已落;后续扩清单只改 BUILD_SCRIPT_TEST_FILES 一处)。
 
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { writeDurableJsonReport } from "../shared/durable-json-report.mjs";
@@ -201,6 +202,22 @@ function createReport(platform, results) {
   };
 }
 
+/** 12-17:本次 pytest 六域一次性私有临时根(规范路径;跑完连根删,pytest 的
+ * pytest-of-<user> 根与各域夹具都落在里面,不再堆系统 $TMPDIR)。 */
+export function createPytestTempRoot() {
+  const base = realpathSync(tmpdir());
+  return { root: mkdtempSync(join(base, "mystudio-pytest-")), base };
+}
+
+export function cleanupPytestTempRoot(root) {
+  if (!root) return;
+  try {
+    rmSync(root, { recursive: true, force: true });
+  } catch {
+    // 自清失败不阻断门禁;下一次 run 的 mkdtemp 仍可用。
+  }
+}
+
 export function runPythonTests(options = {}) {
   // parseArgs 显式给 null(未指定),解构默认值只认 undefined,故用 ?? 收敛。
   const { domain = null, jsonReport = false } = options;
@@ -225,6 +242,15 @@ export function runPythonTests(options = {}) {
         `支持的平台:${supportedPlatforms.join("|")}——拒绝以全 skip 判绿,请核对 --platform 或域平台表`,
     );
   }
+  const pytestTemp = createPytestTempRoot();
+  console.log(`[python-tests] TMPDIR=${pytestTemp.root} TMPDIR_ENTRIES=0`);
+  process.once("exit", () => {
+    if (process.env.MYSTUDIO_KEEP_PYTEST_TMP === "1") {
+      console.log(`[python-tests] kept TMPDIR ${pytestTemp.root}`);
+      return;
+    }
+    cleanupPytestTempRoot(pytestTemp.root);
+  });
   const results = [];
   let failFastReason = null;
   for (const domainConfig of selected) {
@@ -270,7 +296,7 @@ export function runPythonTests(options = {}) {
     const result = spawnSync(domainConfig.executable, domainConfig.args, {
       cwd: domainConfig.cwd,
       stdio: "inherit",
-      env: { ...process.env, ...domainConfig.env },
+      env: { ...process.env, ...domainConfig.env, TMPDIR: pytestTemp.root },
     });
     const durationMs = Date.now() - started;
     const status = result.status === 0 ? "passed" : "failed";

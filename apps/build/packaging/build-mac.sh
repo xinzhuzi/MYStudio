@@ -39,6 +39,37 @@ if [ "$HAS_ARCH" -eq 0 ]; then
   BUILD_ARGS="${BUILD_ARGS} --arm64"
 fi
 
+# 12-17:链默认自建一次性空临时根(用户显式 TMPDIR 非系统默认、或给了
+# MYSTUDIO_SMOKE_USER_DATA_DIR 时沿用用户值);跑完只清自己建的那一个。
+# 系统临时目录里别的会话/历史夹具再多,也不再把装机冒烟的隔离档案拖慢。
+CHAIN_TMP_CREATED=0
+CHAIN_TMPDIR=""
+TMP_BASE=""
+DEFAULT_TMPDIR=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)
+REAL_DEFAULT_TMPDIR=$(cd "$DEFAULT_TMPDIR" 2>/dev/null && pwd -P || true)
+REAL_CURRENT_TMPDIR=$(cd "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P || true)
+if [ -n "${MYSTUDIO_SMOKE_USER_DATA_DIR:-}" ] \
+  || { [ -n "${TMPDIR:-}" ] && [ -n "$REAL_DEFAULT_TMPDIR" ] && [ "$REAL_CURRENT_TMPDIR" != "$REAL_DEFAULT_TMPDIR" ]; }; then
+  CHAIN_TMPDIR=$(cd "${TMPDIR:-/tmp}" && pwd -P)
+  CHAIN_TMP_SOURCE="user-provided"
+else
+  TMP_BASE="${REAL_DEFAULT_TMPDIR:-$(cd /tmp && pwd -P)}"
+  CHAIN_TMPDIR=$(mktemp -d "$TMP_BASE/mystudio-pack-XXXXXX")
+  CHAIN_TMPDIR=$(cd "$CHAIN_TMPDIR" && pwd -P)
+  CHAIN_TMP_CREATED=1
+  CHAIN_TMP_SOURCE="self-created"
+fi
+export TMPDIR="${CHAIN_TMPDIR%/}/"
+cleanup_chain_tmpdir() {
+  if [ "$CHAIN_TMP_CREATED" = "1" ] && [ "${MYSTUDIO_KEEP_TMPDIR:-0}" != "1" ]; then
+    case "$CHAIN_TMPDIR" in
+      "$TMP_BASE"/mystudio-pack-*) rm -rf "$CHAIN_TMPDIR" ;;
+    esac
+  fi
+}
+trap cleanup_chain_tmpdir EXIT
+echo "[build-mac] START TMPDIR=$TMPDIR TMPDIR_ENTRIES=$(ls -A "$TMPDIR" | wc -l | tr -d ' ') ($CHAIN_TMP_SOURCE)"
+
 # Two packaging chains from this checkout running at once corrupt each other's
 # shared outputs. Wait for any concurrent chain to finish before starting.
 wait_for_chain_free() {
