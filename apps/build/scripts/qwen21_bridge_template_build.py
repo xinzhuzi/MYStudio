@@ -47,14 +47,27 @@ def object_info(snapshot: Path | None = None) -> dict:
 
 DYNAMIC_COMBO = 'COMFY_DYNAMICCOMBO_V3'
 WIDGET_TYPES = frozenset({'INT', 'FLOAT', 'STRING', 'BOOLEAN', 'COMBO', DYNAMIC_COMBO})
+# 引擎核心连线类型:即使节点 inputs 里带了 widget 标记(AUDIO 等可连线输入前端也会写)也不当控件。
+SOCKET_TYPES = frozenset({'MODEL', 'VAE', 'CLIP', 'CLIP_VISION', 'CLIP_VISION_OUTPUT', 'IMAGE', 'LATENT', 'CONDITIONING',
+                          'SIGMAS', 'AUDIO', 'VIDEO', 'MASK', 'CONTROL_NET', 'STYLE_MODEL', 'UPSCALE_MODEL',
+                          'GUIDER', 'SAMPLER', 'NOISE', 'TAESD', 'GLIGEN', 'PHOTOMAKER'})
 _MISSING = object()
 
 
-def _is_widget(spec) -> bool:
-    """该输入在画布上是一个控件(而非 socket)。动态下拉(COMFY_DYNAMICCOMBO_V3)也是控件。"""
+def _is_widget(spec, name=None, node_widgets=()) -> bool:
+    """该输入在画布上是一个控件(而非 socket)。
+
+    判据:列表或基础类型 / 动态下拉 COMFY_DYNAMICCOMBO_V3 恒为控件;核心连线类型恒为 socket;
+    其余自定义类型(BDGROUP 等)看节点自己的 inputs 里有没有 widget 标记——前端只给控件写这个。
+    forceInput 的输入恒为 socket。
+    """
     if len(spec) > 1 and isinstance(spec[1], dict) and spec[1].get('forceInput'):
         return False
-    return isinstance(spec[0], list) or spec[0] in WIDGET_TYPES
+    if isinstance(spec[0], list) or spec[0] in WIDGET_TYPES:
+        return True
+    if spec[0] in SOCKET_TYPES:
+        return False
+    return name is not None and name in node_widgets
 
 
 def _dynamic_options(spec) -> list:
@@ -73,7 +86,7 @@ def _dynamic_sub_specs(spec, selection) -> dict:
     return {}
 
 
-def _widget_inputs(specs: dict, values: list, named: dict) -> dict:
+def _widget_inputs(specs: dict, values: list, named: dict, node_widgets=()) -> dict:
     """把列表槽按控件声明顺序对到输入名。
 
     COMFY_DYNAMICCOMBO_V3 在存盘里占「选中项」一格,选中项声明的子输入各占后续格
@@ -87,7 +100,7 @@ def _widget_inputs(specs: dict, values: list, named: dict) -> dict:
     def walk(group: dict, prefix: str):
         nonlocal cursor
         for name, spec in group.items():
-            if not _is_widget(spec):
+            if not _is_widget(spec, name, node_widgets):
                 continue
             key = prefix + name
             listed = values[cursor] if cursor < len(values) else _MISSING
@@ -109,13 +122,13 @@ def _widget_inputs(specs: dict, values: list, named: dict) -> dict:
     return inputs
 
 
-def _expanded_widgets(specs: dict, inputs: dict) -> list:
+def _expanded_widgets(specs: dict, inputs: dict, node_widgets=()) -> list:
     """按实际选中项展开后的控件键序 [(键, 规格)];缺省值填充与必填校验按这个顺序走。"""
     out = []
 
     def walk(group: dict, prefix: str):
         for name, spec in group.items():
-            if not _is_widget(spec):
+            if not _is_widget(spec, name, node_widgets):
                 continue
             key = prefix + name
             out.append((key, spec))
@@ -192,15 +205,17 @@ def flatten_canvas(workflow: dict, info: dict) -> dict:
             # 官方本地 H3 模板多件如此)——键存在但值为 None 时 get 的默认值不生效,须 or []
             values = [value for value in (node.get('widgets_values') or []) if not (isinstance(value, str) and value in controls)]
             named = node.get('widgets_values_named') or {}
+            # 前端给每个控件在节点 inputs 里写 widget 标记;自定义控件类型(BDGROUP 等)只能靠它认出
+            node_widgets = {entry['name'] for entry in (node.get('inputs') or []) if 'widget' in entry}
             if cls == 'TextGenerate':
                 from qi21_i2i_workflow_fire import PICKERS
                 inputs = {name: node['widgets_values'][index] for name, index in PICKERS[cls].items()}
-                for name, _ in _expanded_widgets(specs, inputs):
+                for name, _ in _expanded_widgets(specs, inputs, node_widgets):
                     if name in named:
                         inputs[name] = named[name]
             else:
-                inputs = _widget_inputs(specs, values, named)
-            for name, spec in _expanded_widgets(specs, inputs):
+                inputs = _widget_inputs(specs, values, named, node_widgets)
+            for name, spec in _expanded_widgets(specs, inputs, node_widgets):
                 if name in inputs:
                     continue
                 options = spec[1] if len(spec) > 1 and isinstance(spec[1], dict) else {}

@@ -103,3 +103,21 @@ def test_library_bsa_and_save_video_flatten_correctly():
     save = next(n['inputs'] for n in graph.values() if n['class_type'] == 'SaveVideo')
     assert (save['format'], save['format.codec'], save['codec']) == ('auto', 'auto', 'auto')
     assert save['filename_prefix'].startswith('video/漫影/')
+
+
+def test_custom_widget_type_marked_in_node_inputs_is_mapped():
+    """自定义控件类型(BDGROUP 等)不在基础类型表里,靠节点 inputs 的 widget 标记认出,否则后续控件错位。"""
+    info = {'Probe': {'input': {'required': {
+        'model': ['MODEL'],
+        'group': ['BDGROUP', {'default': 'G'}],
+        'steps': ['INT', {'default': 25}],
+    }}, 'output': ['MODEL'], 'output_node': True}}
+    wf = {'nodes': [{'id': 1, 'type': 'Probe', 'mode': 0, 'outputs': [], 'properties': {},
+                     'inputs': [{'name': 'model', 'type': 'MODEL', 'link': None},
+                                {'name': 'group', 'type': 'BDGROUP', 'link': None, 'widget': {'name': 'group'}},
+                                {'name': 'steps', 'type': 'INT', 'link': None, 'widget': {'name': 'steps'}}],
+                     'widgets_values': ['G1', 30]}],
+          'links': [], 'definitions': {'subgraphs': []}}
+    inputs = flatten_canvas(wf, info)['1']['inputs']
+    assert inputs['group'] == 'G1'
+    assert inputs['steps'] == 30
