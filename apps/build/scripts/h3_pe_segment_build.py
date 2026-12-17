@@ -88,9 +88,11 @@ SHAPE_FL = H3_LIB / "7_测试/单镜-提示词扩写-首尾帧.json"
 SHAPE_RF = H3_LIB / "7_测试/单镜-提示词扩写-参考图.json"
 
 # 输入锚定(SHA256)。对不上 = 有人改了两件测试夹,停。
+# 1217 两槽对齐重钉(12-17-workflow-slot-consistency-audit):两件测试夹只把各控件的具名槽
+# 写成与列表槽相同的值,列表槽(本生成器取的形状与文字)未动;原锚 FL e8bf83fb… / RF 0c9bcd32…。
 ANCHORS = {
-    SHAPE_FL: "e8bf83fb310ca4b40ac05a37959eb1e7de1c0f9bdbccabf8c543c1e055c8d539",
-    SHAPE_RF: "0c9bcd32d15f729f48d949d46ddbba2deb09053c8bf39984609a36412605b3ba",
+    SHAPE_FL: "bdb1ced9d11e2d7de08af685fabc9ddbf1cb5c1144182dd4e9941ff3b08be71f",
+    SHAPE_RF: "f81ab259d44caea30b964802a50bcbbe15767424250667bba74d0a83dd8f7675",
 }
 # 五段模板文字的 SHA256(模板节点 widgets_values[0]):官方三段来自模型页原件,
 # 推导两段由官方原文按其自带规则变换得到,出处见任务档 design §5。
