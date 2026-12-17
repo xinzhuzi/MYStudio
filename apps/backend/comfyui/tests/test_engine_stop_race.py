@@ -296,6 +296,192 @@ def test_stop_reaps_adopted_windows_engine_with_bound_identity(home, monkeypatch
     assert mgr._running_port is None
 
 
+def _stub_unmanaged_home_engine(monkeypatch, mgr, *, healthy=True, found=None, created=111,
+                                home_argv=True):
+    """Windows、名下无进程:账本口 17001 上有一台没被应用接管的自家引擎(pid 410)。"""
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "os", os_stub)
+    monkeypatch.setattr(mgr, "is_healthy", lambda port=None, timeout=2.0: healthy)
+    monkeypatch.setattr(mgr, "_orphan_is_comfyui", lambda port: healthy)
+    monkeypatch.setattr(em, "_engine_home_processes", lambda: found)
+    monkeypatch.setattr(em, "_windows_process_created", lambda pid: created)
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, pid_created=None: True)
+    monkeypatch.setattr(em, "_pid_is_home_engine", lambda pid: home_argv)
+
+
+_ONE_HOME_ENGINE = [{"pid": 410, "port": 17001, "args": "home venv python home main.py --port 17001"}]
+
+
+def test_explicit_stop_claims_the_only_unmanaged_windows_home_engine(home, monkeypatch):
+    """应用没接管(名下无进程)时用户点停止:认领账本口上全机唯一的自家引擎,按身份发信。"""
+    mgr = em.EngineManager()
+    state = {"alive": True}
+    sent, released = [], []
+
+    def send_ctrl_c(pid, **kwargs):
+        sent.append((pid, kwargs.get("pid_created")))
+        state["alive"] = False
+        return True
+
+    _stub_unmanaged_home_engine(monkeypatch, mgr, found=_ONE_HOME_ENGINE)
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, pid_created=None: state["alive"])
+    monkeypatch.setattr(mgr, "is_healthy", lambda port=None, timeout=2.0: state["alive"])
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", send_ctrl_c)
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+
+    assert mgr.stop(claim_unmanaged=True) == {"running": False, "stopped": True}
+    assert sent == [(410, 111)]
+    assert released == [True]
+    assert mgr._adopted_pid is None
+    assert mgr._running_port is None
+
+
+def test_explicit_stop_with_nothing_on_the_port_does_not_enumerate(home, monkeypatch):
+    mgr = em.EngineManager()
+
+    def unexpected():
+        pytest.fail("nothing answers on the ledger port: no engine to claim")
+
+    _stub_unmanaged_home_engine(monkeypatch, mgr, healthy=False)
+    monkeypatch.setattr(em, "_engine_home_processes", unexpected)
+    assert mgr.stop(claim_unmanaged=True) == {"running": False, "stopped": True}
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"found": None},
+    {"found": []},
+    {"found": [{"pid": 410, "port": 17001, "args": ""}, {"pid": 420, "port": 17005, "args": ""}]},
+    {"found": [{"pid": 410, "port": 17005, "args": ""}]},
+    {"found": [{"pid": 0, "port": 17001, "args": ""}]},
+    {"created": None},
+    {"home_argv": False},
+], ids=["枚举不可用", "全机无自家实例", "多台自家实例", "端口对不上", "pid 非法",
+        "创建时间读不出", "命令行已不是自家引擎"])
+def test_explicit_stop_refuses_to_claim_an_unidentifiable_engine(home, monkeypatch, kwargs):
+    """看不清就动手=拒:认领门槛任一不过就不发信,如实报引擎还在。"""
+    mgr = em.EngineManager()
+    sent = []
+    _stub_unmanaged_home_engine(monkeypatch, mgr, **{"found": _ONE_HOME_ENGINE, **kwargs})
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", lambda pid, **kw: sent.append(pid))
+
+    assert mgr.stop(claim_unmanaged=True) == {"running": True, "stopped": True}
+    assert sent == []
+    assert mgr._adopted_pid is None
+
+
+def test_explicit_stop_claims_only_on_windows(home, monkeypatch):
+    mgr = em.EngineManager()
+    monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: True)
+
+    def unexpected():
+        pytest.fail("claiming is Windows-only")
+
+    monkeypatch.setattr(em, "_engine_home_processes", unexpected)
+    assert mgr.stop(claim_unmanaged=True) == {"running": True, "stopped": True}
+
+
+def test_explicit_stop_refuses_to_claim_itself(home, monkeypatch):
+    """枚举出来的就是本进程(pid 相同):不许认领自己。"""
+    mgr = em.EngineManager()
+    sent = []
+    _stub_unmanaged_home_engine(monkeypatch, mgr,
+                                found=[{"pid": os.getpid(), "port": 17001, "args": ""}])
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", lambda pid, **kw: sent.append(pid))
+    assert mgr.stop(claim_unmanaged=True) == {"running": True, "stopped": True}
+    assert sent == []
+
+
+def test_explicit_stop_does_not_claim_when_it_already_owns_an_adopted_engine(home, monkeypatch):
+    """名下有收编实例时不进认领:直接停那一台,不再枚举。"""
+    mgr = em.EngineManager()
+    mgr._adopted_pid = 411
+    mgr._adopted_created = 222
+    mgr._running_port = 17001
+    state = {"alive": True}
+    sent, released = [], []
+
+    def send_ctrl_c(pid, **kwargs):
+        sent.append((pid, kwargs.get("pid_created")))
+        state["alive"] = False
+        return True
+
+    os_stub = SimpleNamespace(**vars(em.os))
+    os_stub.name = "nt"
+    monkeypatch.setattr(em, "os", os_stub)
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, created=None: state["alive"])
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", send_ctrl_c)
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+    monkeypatch.setattr(mgr, "is_healthy", lambda *a, **k: state["alive"])
+
+    def unexpected():
+        pytest.fail("an owned adopted engine must be stopped without enumerating")
+
+    monkeypatch.setattr(em, "_engine_home_processes", unexpected)
+    assert mgr.stop(claim_unmanaged=True) == {"running": False, "stopped": True}
+    assert sent == [(411, 222)]
+    assert released == [True]
+
+
+def test_explicit_stop_treats_a_failing_claim_probe_as_unseen(home, monkeypatch):
+    """认领探测抛意外异常=看不清:不认领、不发信,如实报引擎还在(HTTP 也不炸)。"""
+    mgr = em.EngineManager()
+    _stub_unmanaged_home_engine(monkeypatch, mgr, found=_ONE_HOME_ENGINE)
+
+    def boom(port):
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    monkeypatch.setattr(mgr, "_claim_unmanaged_home_engine", boom)
+    sent = []
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", lambda pid, **kw: sent.append(pid))
+    assert mgr.stop(claim_unmanaged=True) == {"running": True, "stopped": True}
+    assert sent == []
+
+
+def test_plain_stop_does_not_claim_an_unmanaged_engine(home, monkeypatch):
+    """退出收摊、重启、复位走的 stop() 不认领:只在用户显式点停止时才动名下没有的引擎。"""
+    mgr = em.EngineManager()
+
+    def unexpected():
+        pytest.fail("plain stop() must not claim an engine it never managed")
+
+    _stub_unmanaged_home_engine(monkeypatch, mgr, found=_ONE_HOME_ENGINE)
+    monkeypatch.setattr(em, "_engine_home_processes", unexpected)
+    assert mgr.stop() == {"running": True, "stopped": True}
+
+
+def test_failed_claim_keeps_identity_so_retry_does_not_reenumerate(home, monkeypatch):
+    mgr = em.EngineManager()
+    state = {"alive": True}
+    sent, released = [], []
+
+    def send_ctrl_c(pid, *, pid_created, **kwargs):
+        sent.append((pid, pid_created))
+        if len(sent) < 2:
+            return False
+        state["alive"] = False
+        return True
+
+    _stub_unmanaged_home_engine(monkeypatch, mgr, found=_ONE_HOME_ENGINE)
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, pid_created=None: state["alive"])
+    monkeypatch.setattr(mgr, "is_healthy", lambda port=None, timeout=2.0: state["alive"])
+    monkeypatch.setattr(em, "_windows_send_ctrl_c", send_ctrl_c)
+    monkeypatch.setattr(em, "release_engine_lock", lambda: released.append(True))
+
+    assert mgr.stop(claim_unmanaged=True) == {"running": True, "stopped": False}
+    assert sent == [(410, 111)]
+    assert released == []
+    assert (mgr._adopted_pid, mgr._adopted_created) == (410, 111)
+
+    def unexpected():
+        pytest.fail("retry must reuse the claimed identity instead of enumerating again")
+
+    monkeypatch.setattr(em, "_engine_home_processes", unexpected)
+    assert mgr.stop() == {"running": False, "stopped": True}
+    assert sent == [(410, 111), (410, 111)]
+    assert released == [True]
+
+
 def test_stop_retains_adopted_engine_and_lock_after_graceful_timeout(home, monkeypatch):
     mgr = em.EngineManager()
     mgr._adopted_pid = 411

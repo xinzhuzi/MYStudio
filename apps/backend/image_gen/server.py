@@ -1670,7 +1670,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"jobId": engine_manager().start_job()})
                 return
             if method == "POST" and path == "/comfy/engine/stop":
-                self._send_json(engine_manager().stop())
+                # 用户显式点停止:应用没接管引擎时名下无进程,要先认领再停
+                self._send_json(engine_manager().stop(claim_unmanaged=True))
                 return
             if method == "POST" and path == "/comfy/engine/update-check":
                 self._send_json(engine_manager().update_check())

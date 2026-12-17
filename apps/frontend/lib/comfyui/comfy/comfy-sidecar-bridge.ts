@@ -739,10 +739,13 @@ export function createHttpComfyEngineClient(): ComfyEngineClient {
       }
     },
     async stopEngine(): Promise<ComfyEngineAckReply> {
+      // 1217:停止可能先认领一台没被接管的自家引擎(端口探活 + 进程枚举 + 身份复核 +
+      // 发信等退出),最坏半分钟量级;超时太短会让界面误报「服务停止失败」而引擎其实
+      // 已被停掉。给足 45 秒。
       const raw = await comfySidecarRequest<{
         running?: boolean;
         stopped?: boolean;
-      }>("POST", "/comfy/engine/stop");
+      }>("POST", "/comfy/engine/stop", { timeoutMs: 45_000 });
       if (raw.running) {
         return {
           accepted: false,

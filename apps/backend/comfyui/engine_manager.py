@@ -3189,12 +3189,17 @@ class EngineManager:
             self._stop_generation += 1
             return self._stop_generation
 
-    def stop(self) -> dict:
-        """停引擎并以真实进程退出判定;失败保留进程状态和引擎锁。"""
-        _, stopped = self._stop_managed_process()
+    def stop(self, *, claim_unmanaged: bool = False) -> dict:
+        """停引擎并以真实进程退出判定;失败保留进程状态和引擎锁。
+
+        claim_unmanaged=True 只给用户显式点「停止」的请求:名下没有进程时先认领
+        账本口上全机唯一的自家引擎再停(_claim_unmanaged_home_engine);退出收摊、
+        重启、复位照旧不认领(名下无进程=无物可停)。
+        """
+        _, stopped = self._stop_managed_process(claim_unmanaged=claim_unmanaged)
         return {"running": self.is_healthy(), "stopped": stopped}
 
-    def _stop_managed_process(self) -> tuple[int, bool]:
+    def _stop_managed_process(self, *, claim_unmanaged: bool = False) -> tuple[int, bool]:
         """Return this stop's generation without a handoff race to another stop."""
         with self._teardown_lock:
             with self._lock:
@@ -3202,10 +3207,37 @@ class EngineManager:
                 self._stopping = True
                 self._stop_generation += 1
                 generation = self._stop_generation
-            stopped = self._reap_current_process()
+            stopped = self._reap_current_process(claim_unmanaged=claim_unmanaged)
         return generation, stopped
 
-    def _reap_current_process(self) -> bool:
+    def _claim_unmanaged_home_engine(self, port: int | None) -> tuple[int, int] | None:
+        """停止请求到来时名下没有进程:认领运行口(在册优先,否则账本口)上全机唯一的那台自家引擎。
+
+        只在 Windows 做:那里引擎常由计划任务先于应用拉起,应用没接管时名下
+        无进程是常态;也只有 Windows 读得出创建时间,认领后的停止才有身份可绑
+        (随后的发信按 pid+创建时间核对整棵进程树,对不上就不发)。门槛全过才回
+        (pid, 创建时间):口上有自家形状的 ComfyUI 应答、全机恰一台自家出身实例、
+        它自称的端口就是这个口、创建时间读得出(读得出=进程还在)、现查命令行
+        仍是自家引擎;任一不成立回 None(枚举不可用=看不清,同样不动手)。
+        """
+        if os.name != "nt":
+            return None
+        port = port if isinstance(port, int) else cm.recorded_port()
+        if not isinstance(port, int) or not self._orphan_is_comfyui(port):
+            return None
+        found = _engine_home_processes()
+        if not isinstance(found, list) or len(found) != 1 or not isinstance(found[0], dict):
+            return None
+        info = found[0]
+        pid = info.get("pid")
+        if not isinstance(pid, int) or pid <= 0 or pid == os.getpid() or info.get("port") != port:
+            return None
+        created = _windows_process_created(pid)
+        if created is None or not _pid_is_home_engine(pid):
+            return None
+        return pid, created
+
+    def _reap_current_process(self, *, claim_unmanaged: bool = False) -> bool:
         """Caller holds _teardown_lock; cleanup does not create a new stop request."""
         with self._lock:
             proc, self._proc = self._proc, None
@@ -3224,6 +3256,21 @@ class EngineManager:
             self._running_port = None
             started_at = getattr(self, "_engine_started_at", None)
             self._engine_started_at = None  # 世代终结:进程回收即清零
+        if claim_unmanaged and proc is None and adopted_pid is None:
+            # 名下无进程≠无物可停:应用没接管时引擎照常在账本口上跑(Windows 常态)。
+            # 认领只在本线程做(枚举与身份读取都是子进程,不进 _lock);认领到就走
+            # 下面收编实例的同一条停法,停不掉同样留身份供重试。探测里的任何
+            # 意外都按「看不清」处理:不认领、不发信,返回值回到改动前的口径。
+            try:
+                claimed = self._claim_unmanaged_home_engine(running_port)
+            except Exception as exc:  # noqa: BLE001 — 认领探测失败=看不清,不动手
+                print(f"[image-sidecar] comfy-engine: 停止:认领探测异常,按不认领处理: {exc}",
+                      flush=True)
+                claimed = None
+            if claimed is not None:
+                adopted_pid, adopted_created = claimed
+                print(f"[image-sidecar] comfy-engine: 停止:名下无进程,认领全机唯一的"
+                      f"自家引擎(pid {adopted_pid})后停止", flush=True)
         stop_result = None
         try:
             if os.name == "nt" and retired_descendants:
