@@ -1,5 +1,19 @@
 import { spawnSync } from "node:child_process";
 
+// ── 1217 装机复核残余风险加固:探测调用的超时与「查不到≠clean」──
+// 评审指出 lsof/ps 的 spawnSync 无超时且不看退出码:lsof 卡死会吊死整条冒烟;
+// lsof 失效时分类返回空,strict 收尾把「查不到」当口上干净放行。默认执行器统一
+// 5s 超时;超时 spawnSync 以 error(ETIMEDOUT)/status null 交回,由下方状态闸
+// 判为「无法确认身份」并抛错,调用方 strict 收尾即 fail closed。
+export const PROCESS_PROBE_TIMEOUT_MS = 5_000;
+
+/** 造默认探测执行器(各函数的 run 注入点同款);超时可按调用覆盖,测试零真实等待。 */
+export function createProcessExec({ timeoutMs = PROCESS_PROBE_TIMEOUT_MS } = {}) {
+  return (cmd, args) => spawnSync(cmd, args, { encoding: "utf8", timeout: timeoutMs });
+}
+
+const defaultProcessExec = createProcessExec();
+
 function isProcessRunning(pid) {
   try {
     process.kill(pid, 0);
@@ -93,7 +107,7 @@ export function resolvePrekillMode({ skipPrekill = false, prekillForce = false }
  * 改按可执行名精确匹配(-x,进程名=漫影工作室,无 .app 后缀):只认真身;
  * Electron Helper 进程名不同,不受影响。pattern 参数保留给测试注入旧形态。 */
 export function probeRunningInstances({ pattern = "漫影工作室", run } = {}) {
-  const exec = run ?? ((cmd, args) => spawnSync(cmd, args, { encoding: "utf8" }));
+  const exec = run ?? defaultProcessExec;
   const probe = exec("pgrep", ["-x", pattern]);
   return parsePgrepPids(probe?.stdout);
 }
@@ -105,7 +119,8 @@ export function probeRunningInstances({ pattern = "漫影工作室", run } = {})
 export async function terminatePidsPrecisely(
   pids,
   {
-    run = (cmd, args) => spawnSync(cmd, args, { stdio: "ignore" }),
+    run = (cmd, args) =>
+      spawnSync(cmd, args, { stdio: "ignore", timeout: PROCESS_PROBE_TIMEOUT_MS }),
     isAlive = isProcessRunning,
     delay = (ms) => new Promise((resolveWait) => setTimeout(resolveWait, ms)),
     graceMs = 2_500,
@@ -171,27 +186,54 @@ export function parseLsofListenPids(stdout) {
   return [...seen];
 }
 
+/** lsof 结果可用性闸:0=有监听、1=无监听,两者都是有效答案;error(ENOENT/超时)
+ * 或其它退出码(含超时的 status null+signal)=无法确认口上状态,抛错交调用方
+ * strict 收尾 fail closed。绝不许把「查不到」当「口上干净」。 */
+function assertLsofProbeUsable(probe, port) {
+  if (probe?.error) {
+    const detail = probe.error?.code ?? probe.error?.message ?? String(probe.error);
+    throw new Error(`lsof probe for :${port} failed (${detail}); cannot verify port holders`);
+  }
+  const status = probe?.status;
+  if (status === 0 || status === 1) return;
+  const signalSuffix = probe?.signal ? `, signal ${probe.signal}` : "";
+  throw new Error(
+    `lsof probe for :${port} exited with status ${String(status)}${signalSuffix}; cannot verify port holders`,
+  );
+}
+
 /** 17595 占口者分类(注入 run;默认真跑 lsof+ps)。
  * sidecarPids=命令行含 image_gen.main 的占口者(sidecar 本尊,可精收);
  * foreignPids=ps 可查命令行但非 image_gen 的占口者(不明进程,禁杀);
- * lsof 与 ps 之间自行退出者归入哪边都不算(race 无害)。 */
+ * lsof 与 ps 之间自行退出者(ps status 1)归入哪边都不算(race 无害)。
+ * lsof 故障(status∉{0,1} 或 error)整段抛错;ps 非 0/1 或 error=身份无法确认,
+ * 归入 foreignPids(宁可上报待人工确认,绝不下刀)。 */
 export function classifyImageGenPortHolders({
   port = IMAGE_GEN_SIDECAR_PORT,
   run,
 } = {}) {
-  const exec = run ?? ((cmd, args) => spawnSync(cmd, args, { encoding: "utf8" }));
+  const exec = run ?? defaultProcessExec;
   const probe = exec("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN"]);
+  assertLsofProbeUsable(probe, port);
   const pids = parseLsofListenPids(probe?.stdout);
   const sidecarPids = [];
   const foreignPids = [];
   for (const pid of pids) {
-    let command = "";
+    let ps;
     try {
-      const ps = exec("ps", ["-p", String(pid), "-o", "command="]);
-      command = String(ps?.stdout || "");
+      ps = exec("ps", ["-p", String(pid), "-o", "command="]);
     } catch {
-      command = ""; // lsof 与 ps 之间进程自行退出——无需处理
+      // spawn 本身失败(ENOENT/EINVAL…):身份无法确认,绝不当 sidecar 下刀
+      foreignPids.push(pid);
+      continue;
     }
+    if (ps?.status === 1) continue; // lsof 与 ps 之间进程自行退出——无需处理
+    if (ps?.error || ps?.status !== 0) {
+      // 超时/信号/非 0 非 1:命令行不可信,按不明进程上报(调用方 strict 会 fail closed)
+      foreignPids.push(pid);
+      continue;
+    }
+    const command = String(ps?.stdout || "");
     if (command.includes("image_gen.main")) sidecarPids.push(pid);
     else if (command.trim()) foreignPids.push(pid);
   }
@@ -209,7 +251,7 @@ export async function reclaimOrphanImageGenSidecarPort({
   delay,
   logPrefix = "[smoke]",
 } = {}) {
-  const exec = run ?? ((cmd, args) => spawnSync(cmd, args, { encoding: "utf8" }));
+  const exec = run ?? defaultProcessExec;
   const before = classifyImageGenPortHolders({ port, run: exec });
   if (before.sidecarPids.length === 0) {
     return { terminated: [], survivors: [], foreignPids: before.foreignPids };

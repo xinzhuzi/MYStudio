@@ -25,6 +25,9 @@ import {
   terminatePidsPrecisely,
   terminateSpawnedApp,
 } from "./smoke-process-lifecycle.mjs";
+// 1217 加固的默认探测执行器用命名空间取:缺口时用例自身红(而非整文件 import 载入失败),
+// 其余用例照跑,红态能逐个看清哪条判定没兑现。
+import * as lifecycleModule from "./smoke-process-lifecycle.mjs";
 
 test("parsePgrepPids:pgrep stdout→pid 数组;空/脏行/非正整数剔除", () => {
   assert.deepEqual(parsePgrepPids(""), []);
@@ -160,6 +163,70 @@ test("classifyImageGenPortHolders:命令行含 image_gen.main=sidecar;其余 ps 
   assert.deepEqual(empty, { sidecarPids: [], foreignPids: [] });
 });
 
+// ── 1217 装机复核残余风险加固:探测故障不得把「查不到」当 clean ──
+// 评审指出三处:①spawnSync 无超时,lsof 卡死会吊死整条冒烟;②不看 lsof 退出码,
+// lsof 失效时分类返回空,strict 收尾当口上干净放行;③ps 失败的命令行被静默丢弃,
+// 身份不明的占口者被当作已退出。下面钉住新的失败判定面。
+
+function lsofListenLines(...pids) {
+  return (
+    "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\n" +
+    pids
+      .map((pid) => `python3.1 ${pid} u 3u IPv4 0x1 0t0 TCP 127.0.0.1:17595 (LISTEN)\n`)
+      .join("")
+  );
+}
+
+test("classifyImageGenPortHolders:lsof 退出码非 0/1=抛错(查不到≠口上干净,调用方 strict fail closed)", () => {
+  for (const status of [2, 127, null]) {
+    assert.throws(
+      () => classifyImageGenPortHolders({ run: () => ({ status, stdout: "" }) }),
+      /lsof/,
+      `lsof status=${String(status)} 须抛错`,
+    );
+  }
+});
+
+test("classifyImageGenPortHolders:lsof probe.error(ENOENT/超时)=抛错,不静默返回空", () => {
+  for (const error of [
+    Object.assign(new Error("spawnSync lsof ENOENT"), { code: "ENOENT" }),
+    Object.assign(new Error("spawnSync lsof ETIMEDOUT"), { code: "ETIMEDOUT" }),
+  ]) {
+    assert.throws(
+      () =>
+        classifyImageGenPortHolders({
+          run: () => ({ status: null, signal: "SIGTERM", error, stdout: "" }),
+        }),
+      /lsof/,
+      `lsof error=${error.code} 须抛错`,
+    );
+  }
+});
+
+test("classifyImageGenPortHolders:ps status 1(进程已退)=忽略;ps 非 0/1 或 error=身份不明归 foreignPids 绝不下刀", () => {
+  const psByPid = {
+    // 退出码是权威:进程已不在,哪怕残留 stdout 也不认
+    701: { status: 1, stdout: "python3 -m image_gen.main\n" },
+    702: { status: 2, stdout: "" }, // ps 自身故障
+    703: {
+      status: null,
+      signal: "SIGTERM",
+      error: Object.assign(new Error("spawnSync ps ETIMEDOUT"), { code: "ETIMEDOUT" }),
+    },
+    704: "throw", // spawn 同步抛错(如 EINVAL)
+  };
+  const result = classifyImageGenPortHolders({
+    run: (cmd, args) => {
+      if (cmd === "lsof") return { status: 0, stdout: lsofListenLines(701, 702, 703, 704) };
+      const pid = Number(args[args.indexOf("-p") + 1]);
+      const ps = psByPid[pid];
+      if (ps === "throw") throw new Error("spawnSync ps EINVAL");
+      return ps;
+    },
+  });
+  assert.deepEqual(result, { sidecarPids: [], foreignPids: [702, 703, 704] });
+});
+
 test("reclaimOrphanImageGenSidecarPort:CONT 唤醒→TERM 精收→复查;foreign 原样上报不动刀", async () => {
   const killed = [];
   let lsofRound = 0;
@@ -241,6 +308,39 @@ test("reclaimOrphanImageGenSidecarPort:口上无 sidecar=零 kill;顽固幸存�
     ["-TERM", "601"],
     ["-KILL", "601"],
   ]);
+});
+
+test("reclaimOrphanImageGenSidecarPort:lsof 失效=整段拒绝(fail closed),零 kill、不假报 clean", async () => {
+  const killed = [];
+  await assert.rejects(
+    reclaimOrphanImageGenSidecarPort({
+      run: (cmd, args) => {
+        if (cmd === "kill") killed.push([args[0], args[1]]);
+        return { status: 2, stdout: "" };
+      },
+      isAlive: () => true,
+      delay: async () => {},
+    }),
+    /lsof/,
+  );
+  assert.deepEqual(killed, []);
+});
+
+test("reclaimOrphanImageGenSidecarPort:ps 身份不明=归 foreign 上报、零下刀(调用方 strict 会中止待人工确认)", async () => {
+  const killed = [];
+  const result = await reclaimOrphanImageGenSidecarPort({
+    run: (cmd, args) => {
+      if (cmd === "lsof") return { status: 0, stdout: lsofListenLines(901) };
+      if (cmd === "ps") return { status: 2, stdout: "" };
+      if (cmd === "kill") killed.push([args[0], args[1]]);
+      return { status: 0 };
+    },
+    isAlive: () => false,
+    delay: async () => {},
+    logPrefix: "[t]",
+  });
+  assert.deepEqual(result, { terminated: [], survivors: [], foreignPids: [901] });
+  assert.deepEqual(killed, []);
 });
 
 // ── 1129 根修:terminateSpawnedApp 收完须保证进程真退(依赖注入,零真实进程零真实等待) ──
@@ -332,4 +432,18 @@ test("terminateSpawnedApp:KILL 也杀不掉=两段等待都按宽限迭代数有
   assert.equal(none.exited, true, "没有 pid=没有进程可收,视为已不在");
   assert.deepEqual(noPid.signals, []);
   assert.deepEqual(none.lines, []);
+});
+
+// ── 1217:默认探测执行器的 spawnSync 超时(评审残余风险:lsof/ps 无超时) ──
+
+test("createProcessExec:超时钉 5s;卡住的子进程被掐回 error=ETIMEDOUT,不吊死调用方", () => {
+  const { PROCESS_PROBE_TIMEOUT_MS, createProcessExec } = lifecycleModule;
+  assert.equal(PROCESS_PROBE_TIMEOUT_MS, 5_000, "默认超时须为 5000ms");
+  const exec = createProcessExec({ timeoutMs: 200 });
+  const startedAt = Date.now();
+  const probe = exec(process.execPath, ["-e", "setTimeout(() => {}, 30_000)"]);
+  const elapsedMs = Date.now() - startedAt;
+  assert.equal(probe.error?.code, "ETIMEDOUT", "超时须以 error=ETIMEDOUT 交回,分类侧才判得了「查不到」");
+  assert.equal(probe.status, null);
+  assert.ok(elapsedMs < 5_000, `注入 200ms 超时须在数秒内返回(实测 ${elapsedMs}ms)`);
 });
