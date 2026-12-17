@@ -239,10 +239,10 @@
       "title": "Note: Size Settings Reference",
       "properties": {},
       "widgets_values": [
-        "【部分可跑(1218 核对;依据 .trellis/tasks/12-17-workflow-slot-consistency-audit/prd.md】LoRA minimax_h3_fl2v_turbo_4step_v1.0_768p 已入库;底模 minimax_h3_ref2va_pruned_w4a8_mixed 上游未发布(Comfy-Org 仓只有 pruned_w6a8),仍缺,本件不可跑。\n| megapixels | Aspect | Output (multiple=32) |\n|---|---|---|\n| 0.2 | 16:9 | 608 x 352 |\n| 0.3 | 16:9 | 736 x 416 |\n| 0.4 | 16:9 | 864 x 480 |\n| 0.5 | 16:9 | 960 x 544 |\n| 0.6 | 16:9 | 1056 x 608 |\n| 0.7 | 16:9 | 1152 x 640 |\n| 0.8 | 16:9 | 1216 x 672 |\n| 0.9 | 16:9 | 1280 x 736 |\n| 0.98 | 16:9 | 1344 x 768 |\n| 1.0 | 16:9 | 1376 x 768 |\n| 1.2 | 16:9 | 1504 x 832 |\n| 1.5 | 16:9 | 1664 x 928 |\n| 1.8 | 16:9 | 1824 x 1024 |\n| 2.0 | 16:9 | 1920 x 1088 |\n"
+        "【已可跑(1218 实弹;依据 .trellis/tasks/12-17-workflow-slot-consistency-audit/prd.md】底模按 AIMixer 插件 README 推荐改用同族 int8(二采 #23;原写的 minimax_h3_ref2va_pruned_w4a8_mixed 上游未发布——插件推荐表就是 int8)。实弹整链 1780 秒:首采 fl2va int8 + 8 步 turbo,二采 ref2va int8 + 4 步 768p turbo 经 H3 3D latent 上采样精修到 1952×1088(379 帧 / 15.8 秒 / 24fps)。LoRA minimax_h3_fl2v_turbo_4step_v1.0_768p 已入库;底模 minimax_h3_ref2va_pruned_w4a8_mixed 上游未发布(Comfy-Org 仓只有 pruned_w6a8),仍缺,本件不可跑。\n| megapixels | Aspect | Output (multiple=32) |\n|---|---|---|\n| 0.2 | 16:9 | 608 x 352 |\n| 0.3 | 16:9 | 736 x 416 |\n| 0.4 | 16:9 | 864 x 480 |\n| 0.5 | 16:9 | 960 x 544 |\n| 0.6 | 16:9 | 1056 x 608 |\n| 0.7 | 16:9 | 1152 x 640 |\n| 0.8 | 16:9 | 1216 x 672 |\n| 0.9 | 16:9 | 1280 x 736 |\n| 0.98 | 16:9 | 1344 x 768 |\n| 1.0 | 16:9 | 1376 x 768 |\n| 1.2 | 16:9 | 1504 x 832 |\n| 1.5 | 16:9 | 1664 x 928 |\n| 1.8 | 16:9 | 1824 x 1024 |\n| 2.0 | 16:9 | 1920 x 1088 |\n"
       ],
       "widgets_values_named": {
-        "text": "【部分可跑(1218 核对;依据 .trellis/tasks/12-17-workflow-slot-consistency-audit/prd.md】LoRA minimax_h3_fl2v_turbo_4step_v1.0_768p 已入库;底模 minimax_h3_ref2va_pruned_w4a8_mixed 上游未发布(Comfy-Org 仓只有 pruned_w6a8),仍缺,本件不可跑。\n| megapixels | Aspect | Output (multiple=32) |\n|---|---|---|\n| 0.2 | 16:9 | 608 x 352 |\n| 0.3 | 16:9 | 736 x 416 |\n| 0.4 | 16:9 | 864 x 480 |\n| 0.5 | 16:9 | 960 x 544 |\n| 0.6 | 16:9 | 1056 x 608 |\n| 0.7 | 16:9 | 1152 x 640 |\n| 0.8 | 16:9 | 1216 x 672 |\n| 0.9 | 16:9 | 1280 x 736 |\n| 0.98 | 16:9 | 1344 x 768 |\n| 1.0 | 16:9 | 1376 x 768 |\n| 1.2 | 16:9 | 1504 x 832 |\n| 1.5 | 16:9 | 1664 x 928 |\n| 1.8 | 16:9 | 1824 x 1024 |\n| 2.0 | 16:9 | 1920 x 1088 |\n"
+        "text": "【已可跑(1218 实弹;依据 .trellis/tasks/12-17-workflow-slot-consistency-audit/prd.md】底模按 AIMixer 插件 README 推荐改用同族 int8(二采 #23;原写的 minimax_h3_ref2va_pruned_w4a8_mixed 上游未发布——插件推荐表就是 int8)。实弹整链 1780 秒:首采 fl2va int8 + 8 步 turbo,二采 ref2va int8 + 4 步 768p turbo 经 H3 3D latent 上采样精修到 1952×1088(379 帧 / 15.8 秒 / 24fps)。LoRA minimax_h3_fl2v_turbo_4step_v1.0_768p 已入库;底模 minimax_h3_ref2va_pruned_w4a8_mixed 上游未发布(Comfy-Org 仓只有 pruned_w6a8),仍缺,本件不可跑。\n| megapixels | Aspect | Output (multiple=32) |\n|---|---|---|\n| 0.2 | 16:9 | 608 x 352 |\n| 0.3 | 16:9 | 736 x 416 |\n| 0.4 | 16:9 | 864 x 480 |\n| 0.5 | 16:9 | 960 x 544 |\n| 0.6 | 16:9 | 1056 x 608 |\n| 0.7 | 16:9 | 1152 x 640 |\n| 0.8 | 16:9 | 1216 x 672 |\n| 0.9 | 16:9 | 1280 x 736 |\n| 0.98 | 16:9 | 1344 x 768 |\n| 1.0 | 16:9 | 1376 x 768 |\n| 1.2 | 16:9 | 1504 x 832 |\n| 1.5 | 16:9 | 1664 x 928 |\n| 1.8 | 16:9 | 1824 x 1024 |\n| 2.0 | 16:9 | 1920 x 1088 |\n"
       },
       "color": "#222",
       "bgcolor": "#000"
@@ -693,11 +693,11 @@
         ]
       },
       "widgets_values": [
-        "minimax_h3_ref2va_pruned_w4a8_mixed.safetensors",
+        "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
         "default"
       ],
       "widgets_values_named": {
-        "unet_name": "minimax_h3_ref2va_pruned_w4a8_mixed.safetensors",
+        "unet_name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
         "weight_dtype": "default"
       }
     },
