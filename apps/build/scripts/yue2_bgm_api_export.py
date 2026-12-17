@@ -10,7 +10,7 @@
    直接解包执行,且 _is_bridge_template 会把它挡在画布侧栏外——画布打不开
    无 nodes 的文件,不进列表=不变相误置件)
 
-转换规则(照 ComfyUI 0.36.0 前端 API 导出语义,逐条对引擎核心源码核实):
+转换规则(照 ComfyUI 前端 API 导出语义,逐条对引擎核心源码核实):
 - links 表 → 消费节点 inputs[name] = [源节点号, 源槽位];PrimitiveNode 是
   前端专属节点(引擎核心无此类,nodes.py/comfy_extras 全 grep 实证),其
   widgets_values_named.value 内联进所有消费者的对应输入(一处改两节点同源
@@ -18,8 +18,14 @@
 - 未连线的 widget 值取 widgets_values_named(键名即输入名,不用猜顺序)。
 - control_after_generate 是前端隐藏控件,API 面不存在(照库内既有桥模板
   t2i.json 的 KSampler 形状)。
-- SaveAudioAdvanced 的 format 是 DynamicCombo(Type=dict),提交值为
-  {"format": <选中项>}(nodes_audio.py execute 取 format.get("format"))。
+- SaveAudioAdvanced 的 format 是 DynamicCombo:提交值直接写选中项名(如
+  "flac")。引擎 0.46.x 起 comfy_api/latest/_io.py 的
+  DynamicCombo._expand_schema_for_dynamic 拿提交值与选项 key 比较,包一层对象
+  {"format": <选中项>} 是 0.36.0 的旧写法,现在的核心(Windows 0.46.3、Mac
+  0.47.5 实读源码)对不上选项就把这个输入整个丢掉,执行报
+  SaveAudioAdvanced.execute() missing 1 required positional argument:
+  'format'(1217 Windows 引擎实弹);选项自带的子输入按 `format.<名>` 平铺
+  (flac 无子输入)。execute() 收到的仍是 dict,由引擎按 dynamic_paths 组装。
 - Note 节点(注释)不进 API 图。
 
 铁律校验(实弹胜出构图照抄守卫,任何一条漂移即拒出):
@@ -48,8 +54,6 @@ API_WORKFLOW = UI_WORKFLOW.with_suffix("").with_name(UI_WORKFLOW.stem + "-api.js
 FRONTEND_ONLY_TYPES = {"PrimitiveNode", "Note"}
 # 前端隐藏控件键:API 提交面不存在
 HIDDEN_WIDGET_KEYS = {"control_after_generate"}
-# DynamicCombo 类输入 → 提交值形状 {选中键: 值}(引擎 0.36.0 IO.DynamicCombo.Type=dict)
-DYNAMIC_COMBO_WRAP = {("SaveAudioAdvanced", "format"): "format"}
 
 STYLE_DEFAULT = "guzheng and bamboo flute, serene traditional chinese instrumental, pentatonic, slow 65 bpm, cinematic ambience"
 LYRICS_DEFAULT = "[intro]\n[verse]\n[chorus]\n[bridge]\n[outro]"
@@ -76,12 +80,12 @@ def build_api_graph(ui: dict) -> dict[str, dict]:
                 inputs[str(slot["name"])] = src_node["widgets_values_named"]["value"]
             else:
                 inputs[str(slot["name"])] = [src_id, src_slot]
-        # 2) 未连线的 widget 值(连线口已被上面覆盖,这里只补字面量)
+        # 2) 未连线的 widget 值(连线口已被上面覆盖,这里只补字面量)。DynamicCombo 类输入
+        #    (SaveAudioAdvanced.format)提交值即选中项名,不包对象(见文件头)
         for widget_name, value in node.get("widgets_values_named", {}).items():
             if widget_name in HIDDEN_WIDGET_KEYS or widget_name in inputs:
                 continue
-            wrap_key = DYNAMIC_COMBO_WRAP.get((class_type, widget_name))
-            inputs[widget_name] = {wrap_key: value} if wrap_key else value
+            inputs[widget_name] = value
         api_graph[node_id] = {"class_type": class_type, "inputs": inputs}
     return api_graph
 
@@ -102,7 +106,7 @@ def assert_ironrules(graph: dict[str, dict]) -> None:
         assert inp(seed_node, "seed") == 42, f"节点 {seed_node} seed 必须固定 42"
     assert (inp("8", "steps"), inp("8", "cfg"), inp("8", "sampler_name"), inp("8", "scheduler")) == (32, 1.0, "dpm_2", "sgm_uniform")
     assert (inp("17", "tile_size"), inp("17", "overlap")) == (1920, 128)
-    assert inp("10", "format") == {"format": "flac"}, "产物必须 flac"
+    assert inp("10", "format") == "flac", "产物必须 flac(提交值即选中项名,不包对象)"
     assert inp("10", "audio") == ["17", 0], "SaveAudioAdvanced 必须吃 VAEDecodeAudioTiled"
     # style/lyrics 注入口:PrimitiveNode 内联后,22/23 两节点同源字面量
     assert inp("22", "style") == inp("23", "style") == STYLE_DEFAULT

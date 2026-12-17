@@ -187,11 +187,11 @@
       },
       "widgets_values": [
         "audio/YuE2",
-        "wav"
+        "flac"
       ],
       "widgets_values_named": {
         "filename_prefix": "audio/YuE2",
-        "format": "wav"
+        "format": "flac"
       }
     },
     {

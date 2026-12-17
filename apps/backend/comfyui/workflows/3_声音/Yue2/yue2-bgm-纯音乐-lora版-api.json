@@ -153,9 +153,7 @@
           0
         ],
         "filename_prefix": "audio/YuE2-BGM",
-        "format": {
-          "format": "wav"
-        }
+        "format": "flac"
       }
     }
   }
