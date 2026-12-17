@@ -68,7 +68,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "f1-src.png",
+        "image": "example.png",
         "upload": "image"
       }
     },
@@ -627,7 +627,7 @@
         "K2_SeedVR2修复"
       ],
       "widgets_values_named": {
-        "filename_prefix": "K2_SeedVR2修复4K"
+        "filename_prefix": "K2_SeedVR2修复"
       }
     },
     {

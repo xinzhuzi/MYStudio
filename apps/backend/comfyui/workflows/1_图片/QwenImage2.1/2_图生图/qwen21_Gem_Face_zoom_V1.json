@@ -65,7 +65,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "zjm.png",
+        "image": "test_face_00024.png",
         "upload": "image"
       }
     },
@@ -458,7 +458,7 @@
         0.5
       ],
       "widgets_values_named": {
-        "lora_name": "qwen21\\qwen-image-2.1-restore.safetensors",
+        "lora_name": "qwen-image-2.1-restore.safetensors",
         "strength_model": 0.5
       }
     },
@@ -521,7 +521,7 @@
         0.5
       ],
       "widgets_values_named": {
-        "lora_name": "qwen21\\qwen_image_21_ItsGem_face_lora_v1.safetensors",
+        "lora_name": "qwen_image_21_ItsGem_face_lora_v1.safetensors",
         "strength_model": 0.5
       }
     },
@@ -1052,7 +1052,7 @@
         1
       ],
       "widgets_values_named": {
-        "lora_name": "qwen21\\Qwen-Image-2.1-viggle-turbo-v0.3-6step-lora-r128.safetensors",
+        "lora_name": "Qwen-Image-2.1-viggle-turbo-v0.3-6step-lora-r256.safetensors",
         "strength_model": 1
       }
     },
@@ -1388,7 +1388,7 @@
         1
       ],
       "widgets_values_named": {
-        "lora_name": "qwen21\\qwen_image_21_ItsGem_face_lora_v1.safetensors",
+        "lora_name": "qwen_image_21_ItsGem_face_lora_v1.safetensors",
         "strength_model": 1
       }
     },
@@ -1976,7 +1976,7 @@
         0.5
       ],
       "widgets_values_named": {
-        "lora_name": "qwen21\\qwen-image-2.1-restore.safetensors",
+        "lora_name": "qwen-image-2.1-restore.safetensors",
         "strength_model": 0.5
       }
     },

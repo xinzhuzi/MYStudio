@@ -263,7 +263,7 @@
     "【标缺·不可跑(1127 P2;依据 .trellis/tasks/11-26-image-workflow-engine-reconcile/research/image-reconcile-1126.md)】\n- 目标引擎:D1 批 Mac,但 Krea2 已于 09-24 在 Mac 退役、权重已删(见 .agents/skills/comfyui/machine.md),两台现均不可跑;按 D3 搁置\n- Win(1126 快照)缺模型·活跃路径:Krea2-Engineer-V1-bf16.safetensors、krea2_turbo_bf16.safetensors、qwen_image_HDR_vae_fp32_comfy.safetensors\n- 控件值不在 Win 选项:#60(easy stylesSelector)=manying_漫影风格(风格库条目 Win 引擎侧未登记)\n- 怎么补:要用时再恢复(Mac 按 machine.md 从外置盘恢复;Win 需补上列模型并改分隔符);下载模型逐件请示(D7),装插件另行明令(D6)。\n\n# K2 多视图 · 使用说明\n\n**角色参考资产生成**:一张宽图出正/侧/背多视图(三联白色分界线,同姿势同光照同套装)。\n\n**用法**:把正向提示词里的角色描述换成你的角色,保持「三等分竖排 + 左正中侧右背 + 全身 + 素色背景 + 不越分界线」结构。分辨率用 3:1 1536x512(与分格比例一致)。\n\n**下游用法**:切割取**正面格**作参考图(与独立单人参考图下游一致性同档,09-15 对拍双 seed 实证);切割脚本同 `apps/build/scripts/p2_grid_cut.py`(p1=正面/p2=侧面/p3=背面)。\n\n**⚠️ 版式泄漏警示**:三联整图同样只作中间产物,切割后取格使用。"
    ],
    "widgets_values_named": {
-    "text": "【标缺·不可跑(1127 P2;依据 .trellis/tasks/11-26-image-workflow-engine-reconcile/research/image-reconcile-1126.md)】\n- 目标引擎:D1 批 Mac,但 Krea2 已于 09-24 在 Mac 退役、权重已删(见 .agents/skills/comfyui/machine.md),两台现均不可跑;按 D3 搁置\n- Win(1126 快照)缺模型·活跃路径:Krea2-Engineer-V1-bf16.safetensors、krea2_turbo_bf16.safetensors、qwen_image_HDR_vae_fp32_comfy.safetensors\n- 控件值不在 Win 选项:#60(easy stylesSelector)=manying_漫影风格(风格库条目 Win 引擎侧未登记)\n- 怎么补:要用时再恢复(Mac 按 machine.md 从外置盘恢复;Win 需补上列模型并改分隔符);下载模型逐件请示(D7),装插件另行明令(D6)。\n\n# K2 文生图 · 超集档\n\n**写提示词 → Queue**\n\n- 结构照「无衣物_稳定」全链:官方三件套(krea2_turbo_bf16 + Krea2-Engineer-V1-bf16 + qwen_image_HDR_vae_fp32_comfy)+ LoRA 栈(**Mystic XXX v3 ×2.0 + pussy ×0.15,默认激活**)\n- 正向只写画面内容(人物/姿态/场景/光线);尺度放开由 LoRA 栈承担,可直写人体描述\n- 负向双形态:**默认** [52] 零化占位——当前 turbo 档(cfg=1 设计点)负向不参与采样,填词也不生效;**启用负词**→[64] 填负向提示词 → 右键 [52] 选 Bypass → CFG>1(**偏离 turbo 设计点,未实测慎用**;风格库负词同走此链;换非蒸馏模型(如 Raw)时此链即正常可用)\n- 10 步 / cfg 1 / euler+simple(Turbo 官方档);1024² 起步,要更大走 `6_修复超分`\n- 收着点:pussy 降 0.1 或 Mystic 降 1.0;更冲:Mystic 2.5(噪点风险↑)\n- 与「无衣物」流区别:那是**指令改图**(参考图保脸),这是**纯文生图超集档**\n- **Krea2EditModelPatch 已入链**(超集口径;T2I 无参考图=中性接法:source 接同一空潜+ref_boost 1.0=off;需要真参考图语义时走 3_改图/4_上色 域)\n- **漫影三件套**:风格库(48 风格,`manying_漫影风格`)选择经正词注入/分辨率选择直驱空潜宽高/风格预览\n- **12带重平衡**:默认全 1.0=中性;要专业流口味按 NSFW 旧版第9带 5.0 起手"
+    "text": "【标缺·不可跑(1127 P2;依据 .trellis/tasks/11-26-image-workflow-engine-reconcile/research/image-reconcile-1126.md)】\n- 目标引擎:D1 批 Mac,但 Krea2 已于 09-24 在 Mac 退役、权重已删(见 .agents/skills/comfyui/machine.md),两台现均不可跑;按 D3 搁置\n- Win(1126 快照)缺模型·活跃路径:Krea2-Engineer-V1-bf16.safetensors、krea2_turbo_bf16.safetensors、qwen_image_HDR_vae_fp32_comfy.safetensors\n- 控件值不在 Win 选项:#60(easy stylesSelector)=manying_漫影风格(风格库条目 Win 引擎侧未登记)\n- 怎么补:要用时再恢复(Mac 按 machine.md 从外置盘恢复;Win 需补上列模型并改分隔符);下载模型逐件请示(D7),装插件另行明令(D6)。\n\n# K2 多视图 · 使用说明\n\n**角色参考资产生成**:一张宽图出正/侧/背多视图(三联白色分界线,同姿势同光照同套装)。\n\n**用法**:把正向提示词里的角色描述换成你的角色,保持「三等分竖排 + 左正中侧右背 + 全身 + 素色背景 + 不越分界线」结构。分辨率用 3:1 1536x512(与分格比例一致)。\n\n**下游用法**:切割取**正面格**作参考图(与独立单人参考图下游一致性同档,09-15 对拍双 seed 实证);切割脚本同 `apps/build/scripts/p2_grid_cut.py`(p1=正面/p2=侧面/p3=背面)。\n\n**⚠️ 版式泄漏警示**:三联整图同样只作中间产物,切割后取格使用。"
    },
    "color": "#432",
    "bgcolor": "#653"
@@ -819,7 +819,7 @@
     "K2多视图_"
    ],
    "widgets_values_named": {
-    "filename_prefix": "K2文生图超集_"
+    "filename_prefix": "K2多视图_"
    },
    "color": "#c27a3d",
    "bgcolor": "#332a1e"
@@ -1261,8 +1261,8 @@
     1
    ],
    "widgets_values_named": {
-    "width": 1024,
-    "height": 1024,
+    "width": 1536,
+    "height": 512,
     "batch_size": 1
    },
    "color": "#4a89b8",
@@ -1409,7 +1409,7 @@
     "One wide image divided into three equal vertical panels side by side, separated by clean straight white divider lines, forming a character design sheet of one person in three views. Left panel: full-body front view. Middle panel: full-body side view facing left. Right panel: full-body back view. The same standing pose, same height, same outfit and same soft lighting in all three panels, plain warm beige studio background, nothing crossing the divider lines. Character: a cheerful young woman baker with shoulder-length black hair, neat straight bangs, round silver-framed glasses, wearing a moss-green apron over a cream blouse with rolled-up sleeves and a small red neckerchief, drawn full-body from head to shoes."
    ],
    "widgets_values_named": {
-    "value": "(写画面提示词:人物/姿态/场景/光线;尺度放开由 LoRA 栈承担,可直写人体描述)正向提示词 (Prompt):\n\n(masterpiece, best quality:1.2), traditional Chinese Gongbi painting, meticulous brushwork, exquisite Chinese beauty, serene and noble expression, willow-leaf eyebrows, delicate phoenix eyes, dressed in elegant Song-style silk ruqun, soft pastel tones, pale celadon and off-white silk, gossamer ribbon, holding a translucent round silk fan with floral painting, hair adorned with a simple jade hairpin, leaning against a garden balustrade with blooming crabapple branches, antique silk scroll texture, delicate mineral pigment wash, clean precise line art, subtle color gradation, peaceful atmosphere, 8k resolution\n\n(中文意境：传统工笔画，工细笔触，绝美仕女，宁静温雅，柳叶眉丹凤眼，宋制素雅丝绸襦裙，青白淡色，手执透纱花鸟团扇，玉簪绾发，依倚庭院海棠花窗，古旧绢本肌理，矿物淡彩渲染，精准细线勾勒)"
+    "value": "One wide image divided into three equal vertical panels side by side, separated by clean straight white divider lines, forming a character design sheet of one person in three views. Left panel: full-body front view. Middle panel: full-body side view facing left. Right panel: full-body back view. The same standing pose, same height, same outfit and same soft lighting in all three panels, plain warm beige studio background, nothing crossing the divider lines. Character: a cheerful young woman baker with shoulder-length black hair, neat straight bangs, round silver-framed glasses, wearing a moss-green apron over a cream blouse with rolled-up sleeves and a small red neckerchief, drawn full-body from head to shoes."
    },
    "color": "#4d9e6a",
    "bgcolor": "#1f2f26",

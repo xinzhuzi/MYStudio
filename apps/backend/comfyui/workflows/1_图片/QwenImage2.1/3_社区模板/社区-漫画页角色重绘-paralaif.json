@@ -641,7 +641,7 @@
         "fixed"
       ],
       "widgets_values_named": {
-        "value": 8,
+        "value": 6,
         "control_after_generate": "fixed"
       }
     },
@@ -873,7 +873,7 @@
         8,
         true,
         1,
-        1
+        ""
       ],
       "widgets_values_named": {
         "prompt": "Redraw the character from <image1> as a complete standalone manga illustration. Keep exactly the same art style, line weight, ink and screentone shading, the same pose, gesture, facial expression, hairstyle and outfit. Complete every part of the body and clothing that is cut off by the panel border or hidden by other characters, speech bubbles or text, filling the empty white canvas naturally. Remove speech bubbles, sound effects and text. Clean plain white background, black and white manga.",
@@ -3679,7 +3679,7 @@
             "widgets_values_named": {
               "seed": 1055208379833669,
               "control_after_generate": "randomize",
-              "steps": 8,
+              "steps": 6,
               "cfg": 1,
               "sampler_name": "euler",
               "scheduler": "simple",

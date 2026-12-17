@@ -760,7 +760,7 @@
         "K2-图生图"
       ],
       "widgets_values_named": {
-        "filename_prefix": "krea2_identity_edit"
+        "filename_prefix": "K2-图生图"
       }
     },
     {
@@ -917,7 +917,7 @@
       ],
       "widgets_values_named": {
         "prompt": "",
-        "grounding_px": 768,
+        "grounding_px": 0,
         "system_prompt": ""
       },
       "color": "#322",
@@ -1012,8 +1012,8 @@
         ""
       ],
       "widgets_values_named": {
-        "prompt": "Change her outfit to a red raincoat.",
-        "grounding_px": 768,
+        "prompt": "将整幅画面重绘为所选风格:保持人物的身份、五官、姿态与整体构图与原图完全一致。",
+        "grounding_px": 0,
         "system_prompt": ""
       },
       "color": "#232",
@@ -1310,7 +1310,7 @@
         "将整幅画面重绘为所选风格:保持人物的身份、五官、姿态与整体构图与原图完全一致。"
       ],
       "widgets_values_named": {
-        "value": "Replace the image style with this style."
+        "value": "将整幅画面重绘为所选风格:保持人物的身份、五官、姿态与整体构图与原图完全一致。"
       },
       "color": "#232",
       "bgcolor": "#353"
