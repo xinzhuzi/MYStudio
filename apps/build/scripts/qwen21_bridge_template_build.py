@@ -45,6 +45,87 @@ def object_info(snapshot: Path | None = None) -> dict:
         return json.load(response)
 
 
+DYNAMIC_COMBO = 'COMFY_DYNAMICCOMBO_V3'
+WIDGET_TYPES = frozenset({'INT', 'FLOAT', 'STRING', 'BOOLEAN', 'COMBO', DYNAMIC_COMBO})
+_MISSING = object()
+
+
+def _is_widget(spec) -> bool:
+    """该输入在画布上是一个控件(而非 socket)。动态下拉(COMFY_DYNAMICCOMBO_V3)也是控件。"""
+    if len(spec) > 1 and isinstance(spec[1], dict) and spec[1].get('forceInput'):
+        return False
+    return isinstance(spec[0], list) or spec[0] in WIDGET_TYPES
+
+
+def _dynamic_options(spec) -> list:
+    return (spec[1].get('options') if len(spec) > 1 and isinstance(spec[1], dict) else None) or []
+
+
+def _dynamic_sub_specs(spec, selection) -> dict:
+    """动态下拉选中项声明的子输入(required 在前、optional 在后;子级可能仍是动态下拉)。"""
+    for option in _dynamic_options(spec):
+        if option.get('key') == selection:
+            declared = option.get('inputs') or {}
+            out = {}
+            for group in ('required', 'optional'):
+                out.update(declared.get(group) or {})
+            return out
+    return {}
+
+
+def _widget_inputs(specs: dict, values: list, named: dict) -> dict:
+    """把列表槽按控件声明顺序对到输入名。
+
+    COMFY_DYNAMICCOMBO_V3 在存盘里占「选中项」一格,选中项声明的子输入各占后续格
+    (如 BlockSparseAttention 的 selection + tau、SaveVideo 的 format + format.codec);
+    子输入在具名槽与 API 里是带父前缀的键("父.子"),子级动态下拉继续展开。具名槽优先,
+    与 flatten_canvas 原有口径一致。
+    """
+    inputs = {}
+    cursor = 0
+
+    def walk(group: dict, prefix: str):
+        nonlocal cursor
+        for name, spec in group.items():
+            if not _is_widget(spec):
+                continue
+            key = prefix + name
+            listed = values[cursor] if cursor < len(values) else _MISSING
+            if listed is not _MISSING:
+                cursor += 1
+            if spec[0] == DYNAMIC_COMBO:
+                selected = named[key] if key in named else listed
+                if selected is _MISSING or selected is None:
+                    options = _dynamic_options(spec)
+                    selected = options[0]['key'] if options else None
+                inputs[key] = selected
+                walk(_dynamic_sub_specs(spec, selected), key + '.')
+            elif key in named:
+                inputs[key] = named[key]
+            elif listed is not _MISSING:
+                inputs[key] = listed
+
+    walk(specs, '')
+    return inputs
+
+
+def _expanded_widgets(specs: dict, inputs: dict) -> list:
+    """按实际选中项展开后的控件键序 [(键, 规格)];缺省值填充与必填校验按这个顺序走。"""
+    out = []
+
+    def walk(group: dict, prefix: str):
+        for name, spec in group.items():
+            if not _is_widget(spec):
+                continue
+            key = prefix + name
+            out.append((key, spec))
+            if spec[0] == DYNAMIC_COMBO:
+                walk(_dynamic_sub_specs(spec, inputs.get(key)), key + '.')
+
+    walk(specs, '')
+    return out
+
+
 def flatten_canvas(workflow: dict, info: dict) -> dict:
     definitions = {subgraph['id']: subgraph for subgraph in workflow.get('definitions', {}).get('subgraphs', [])}
     root_nodes = {node['id']: node for node in workflow['nodes']}
@@ -99,7 +180,6 @@ def flatten_canvas(workflow: dict, info: dict) -> dict:
 
     graph = {}
     output_keys = []
-    scalar_types = {'INT', 'FLOAT', 'STRING', 'BOOLEAN', 'COMBO'}
     controls = {'fixed', 'randomize', 'increment', 'decrement'}
     for scope, (_, nodes, links, _) in scopes.items():
         for node in nodes.values():
@@ -111,23 +191,25 @@ def flatten_canvas(workflow: dict, info: dict) -> dict:
             # widgets_values 可为 None(GetImageSize 等零 widget 节点的仓库惯例序列化;
             # 官方本地 H3 模板多件如此)——键存在但值为 None 时 get 的默认值不生效,须 or []
             values = [value for value in (node.get('widgets_values') or []) if not (isinstance(value, str) and value in controls)]
-            widget_names = [name for name, spec in specs.items() if (isinstance(spec[0], list) or spec[0] in scalar_types) and not (len(spec) > 1 and isinstance(spec[1], dict) and spec[1].get('forceInput'))]
-            inputs = dict(zip(widget_names, values))
+            named = node.get('widgets_values_named') or {}
             if cls == 'TextGenerate':
                 from qi21_i2i_workflow_fire import PICKERS
                 inputs = {name: node['widgets_values'][index] for name, index in PICKERS[cls].items()}
-            for name in widget_names:
-                if name in node.get('widgets_values_named', {}):
-                    inputs[name] = node['widgets_values_named'][name]
-                if name not in inputs:
-                    spec = specs[name]
-                    options = spec[1] if len(spec) > 1 and isinstance(spec[1], dict) else {}
-                    if cls == 'MyQi21ApiPE' and name == 'AI扩写开关':
-                        raise ValueError('canvas must explicitly save required AI扩写开关')
-                    if 'default' in options:
-                        inputs[name] = options['default']
-                    elif isinstance(spec[0], list) and spec[0]:
-                        inputs[name] = spec[0][0]
+                for name, _ in _expanded_widgets(specs, inputs):
+                    if name in named:
+                        inputs[name] = named[name]
+            else:
+                inputs = _widget_inputs(specs, values, named)
+            for name, spec in _expanded_widgets(specs, inputs):
+                if name in inputs:
+                    continue
+                options = spec[1] if len(spec) > 1 and isinstance(spec[1], dict) else {}
+                if cls == 'MyQi21ApiPE' and name == 'AI扩写开关':
+                    raise ValueError('canvas must explicitly save required AI扩写开关')
+                if 'default' in options:
+                    inputs[name] = options['default']
+                elif isinstance(spec[0], list) and spec[0]:
+                    inputs[name] = spec[0][0]
             for entry in node.get('inputs', []):
                 if entry.get('link') is None:
                     continue
