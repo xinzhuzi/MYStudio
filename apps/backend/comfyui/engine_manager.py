@@ -2187,19 +2187,42 @@ def _pid_is_home_engine(pid: int) -> bool:
     枚举→停旧之间 pid 可能被系统复用——查不到命令行=复核不过=不杀(保守)。
     1019 M1 同步:绝对形态照旧直过;相对形态命中须过 G7 exe 二道门
     (_pid_executable_in_home_venv;全不可用=保守不认)。
+    1217 补:同一棵家目录可能有**两种拼写**——Windows 应用侧经 userData
+    联接拿到 `C:\\Users\\…\\漫影工作室\\comfyui\\…`,引擎 argv 却是实体路径
+    `E:\\IP\\漫影工作室\\comfyui\\…`(1217 实弹:应用侧认领恒判否、手工进程
+    判真,根因即纯字符串比对)。判据按「原拼写 + realpath 归一」两种各试
+    一次,Windows 下不分大小写;POSIX 原拼写路径行为不变。
     """
     venv_py, main_py = _home_engine_markers()
     command = _pid_command(pid).replace("\\", "/")
     if not command:
         return False
-    if venv_py.replace("\\", "/") in command and main_py.replace("\\", "/") in command:
-        return True
-    if _argv_matches_home_relative(
-        command,
-        venv_py.replace("\\", "/"),
-        main_py.replace("\\", "/"),
-    ):
-        return _pid_executable_in_home_venv(pid)
+
+    def _spellings():
+        # 原拼写照旧先试;realpath 归一拼写惰性追加(首拼写命中时不白算)
+        yield venv_py, main_py
+        try:
+            resolved = (os.path.realpath(venv_py), os.path.realpath(main_py))
+        except (OSError, ValueError):
+            return
+        if resolved != (venv_py, main_py):
+            yield resolved
+
+    haystack = command.lower() if os.name == "nt" else command
+    gate_ok: bool | None = None  # 相对形态的 exe 二道门与拼写无关,本次调用内至多探一次
+    for venv, main in _spellings():
+        venv_n = venv.replace("\\", "/")
+        main_n = main.replace("\\", "/")
+        if os.name == "nt":
+            venv_n, main_n = venv_n.lower(), main_n.lower()
+        if venv_n in haystack and main_n in haystack:
+            return True
+        # 相对形态命中仅是候选:须过 G7 exe 二道门;本拼写过不了就换下一拼写再试
+        if _argv_matches_home_relative(haystack, venv_n, main_n):
+            if gate_ok is None:
+                gate_ok = _pid_executable_in_home_venv(pid)
+            if gate_ok:
+                return True
     return False
 
 

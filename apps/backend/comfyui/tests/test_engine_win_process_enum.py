@@ -266,6 +266,37 @@ class TestEngineHomeProcessesWindows:
 
         assert em._pid_is_home_engine(410) is True
 
+    @pytest.mark.skipif(os.name == "nt", reason="symlink 需要开发者模式;本用例在 mac 运行器上跑")
+    def test_stop_recheck_accepts_realpath_spelling_variants(self, tmp_path, monkeypatch):
+        """应用侧经联接拼出的家路径 vs 引擎 argv 的实体路径:realpath 归一后仍判自家(1217)。
+
+        1217 实弹根因:Windows userData 是通往实体家的联接,应用侧拿 C:\\…\\漫影工作室
+        拼判据、引擎 argv 却是 E:\\IP\\漫影工作室 的实体拼写;旧实现纯字符串比,
+        拼写不同即判非自家(应用侧认领静默失效,手工进程判真)。
+        """
+        home = _plant_installed_engine(tmp_path, monkeypatch)
+        # 引擎 argv 用实体拼写(与 Windows 实弹同形:E:/IP/… 是实体,C:\…\Roaming\… 是联接)
+        real_venv = os.path.realpath(str(cm.venv_python()))
+        real_main = os.path.realpath(str(cm.engine_source_dir() / "main.py"))
+        alias = tmp_path / "alias-home"
+        alias.symlink_to(os.path.realpath(home), target_is_directory=True)
+        alias_venv = str(alias / os.path.relpath(real_venv, os.path.realpath(home)))
+        alias_main = str(alias / os.path.relpath(real_main, os.path.realpath(home)))
+        monkeypatch.setattr(em, "_home_engine_markers", lambda: (alias_venv, alias_main))
+        monkeypatch.setattr(em, "_pid_command", lambda pid: f"{real_venv} {real_main} --port 17600")
+
+        assert em._pid_is_home_engine(410) is True
+
+    def test_stop_recheck_windows_case_insensitive_spelling(self, tmp_path, monkeypatch):
+        """Windows 路径不分大小写:判据与命令行只差大小写时仍判自家(1217 验收标准 2)。"""
+        _plant_installed_engine(tmp_path, monkeypatch)
+        venv_py, main_py, _ = _freeze_windows_paths(monkeypatch)
+        monkeypatch.setattr(em, "_home_engine_markers", lambda: (venv_py.upper(), main_py.upper()))
+        monkeypatch.setattr(em, "_pid_command", lambda pid: f"{venv_py} {main_py} --port 17600")
+        monkeypatch.setattr(os, "name", "nt")
+
+        assert em._pid_is_home_engine(410) is True
+
 
 # ── POSIX 分支不变钉(同文件同桩,跨分支对照) ────────────────────────
 
