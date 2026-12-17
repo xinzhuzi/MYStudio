@@ -13,60 +13,55 @@ This guide explains how to display captions in Remotion, assuming you already ha
 
 Read [Transcribing audio](transcribe-captions.md) for how to generate captions.
 
-First, the [`@remotion/captions`](https://www.remotion.dev/docs/captions.md) package needs to be installed.
-If it is not installed, use the following command:
-
-```bash
-npx remotion add @remotion/captions # If project uses npm
-bunx remotion add @remotion/captions # If project uses bun
-yarn remotion add @remotion/captions # If project uses yarn
-pnpm exec remotion add @remotion/captions # If project uses pnpm
-```
-
 ## Adding the Basic Captions element
 
 Use the [Basic Captions](https://www.remotion.dev/elements/captions/basic-captions) element to display captions.
 
 Alternatives are available at [Remotion Captions Elements](https://www.remotion.dev/elements/captions), but use Basic Captions unless there are more precise specifications.
 
-Fetch its source code from https://www.remotion.dev/elements/captions/basic-captions.md and copy the `basic-captions.tsx` file into the project unchanged.
+Install it into the composition with [`remotion elements use`](https://www.remotion.dev/docs/cli/elements/use.md):
 
-## Displaying captions alongside video content
+```bash
+npx remotion elements use https://www.remotion.dev/elements/captions/basic-captions/ --composition <composition-id> --yes # If project uses npm
+bunx remotion elements use https://www.remotion.dev/elements/captions/basic-captions/ --composition <composition-id> --yes # If project uses bun
+yarn remotion elements use https://www.remotion.dev/elements/captions/basic-captions/ --composition <composition-id> --yes # If project uses yarn
+pnpm exec remotion elements use https://www.remotion.dev/elements/captions/basic-captions/ --composition <composition-id> --yes # If project uses pnpm
+```
 
-Put the captions next to the video so they stay in sync. The Caption editor
-writes back to the array literal on the selected `<BasicCaptions>` source node,
-so inline the captions directly in its `captions` prop. Passing a variable or
-component prop such as `captions={captions}` leaves no source array for the
-editor to update. If the captions were transcribed to a JSON file, copy its
-contents into the prop.
+This installs `@remotion/captions` if it is missing, writes `basic-captions.element.tsx` next to the composition's component, and inserts a `<BasicCaptions>` with sample captions at frame 0 at the top level of the composition.
+Do not edit `basic-captions.element.tsx`.
 
-Give the caption area a width and position it over the video. In this
-1920px-wide composition, the 900px caption area is centered by translating it
-`(1920 - 900) / 2 = 510` pixels from the left:
+Then move the inserted `<BasicCaptions>` into the `<Sequence>` of the clip it belongs to and replace its sample captions with that clip's captions, as described below.
 
-```tsx
+## One component per captioned source
+
+To link captions together with a video source, make a new component with `Interactive.create()` and `layout: 'absolute-fill'`.
+
+Reuse that exported component for every cut or repeat of the same source.
+
+Then, cuts, speed-up, slow-downs, and trims can be achieved using by putting `from`, `trimBefore`, `durationInFrames`, and `playbackRate` on its instances.
+
+Captions have only one source of truth, we don't need to duplicate if a clip is split.
+
+And Captions remain editable in the Studio.
+
+Example:
+
+```tsx title="src/MyComposition.tsx"
 import { Video } from "@remotion/media";
-import { Composition, staticFile } from "remotion";
-import { BasicCaptions } from "./basic-captions";
+import { Interactive, Track, staticFile, useVideoConfig } from "remotion";
+import { BasicCaptions } from "./basic-captions.element";
 
-export const MyComposition: React.FC = () => {
-  return (
-    <Composition
-      id="MyComposition"
-      component={MyComponent}
-      durationInFrames={150}
-      fps={30}
-      width={1920}
-      height={1080}
-    />
-  );
-};
-
-export const MyComponent: React.FC = () => {
+const InterviewInner: React.FC = () => {
   return (
     <>
-      <Video name="Camera footage" src={staticFile("video.mp4")} />
+      <Video
+        name="Interview footage"
+        src={staticFile("interview.mp4")}
+        style={{ width: "100%", height: "100%" }}
+      />
       <BasicCaptions
+        name="Interview captions"
         width={900}
         style={{
           position: "absolute",
@@ -76,16 +71,23 @@ export const MyComponent: React.FC = () => {
         captions={[
           {
             text: "Hello",
-            startMs: 0,
-            endMs: 400,
-            timestampMs: 200,
+            startMs: 2000,
+            endMs: 3000,
+            timestampMs: 2500,
             confidence: null,
           },
           {
             text: " world",
-            startMs: 400,
-            endMs: 900,
-            timestampMs: 650,
+            startMs: 3000,
+            endMs: 4000,
+            timestampMs: 3500,
+            confidence: null,
+          },
+          {
+            text: " again",
+            startMs: 4000,
+            endMs: 5000,
+            timestampMs: 4500,
             confidence: null,
           },
         ]}
@@ -93,9 +95,53 @@ export const MyComponent: React.FC = () => {
     </>
   );
 };
+
+export const Interview = Interactive.create({
+  Component: InterviewInner,
+  layout: "absolute-fill",
+});
+
+export const MyComposition: React.FC = () => {
+  const { fps } = useVideoConfig();
+
+  return (
+    <Track name="Interview clips">
+      <Interview
+        name="Opening"
+        trimBefore={2 * fps}
+        durationInFrames={3 * fps}
+      />
+      <Interview
+        name="Faster repeat"
+        from={3 * fps}
+        trimBefore={2 * fps}
+        durationInFrames={3 * fps}
+        playbackRate={1.5}
+      />
+    </Track>
+  );
+};
 ```
 
-If a caption has `pageBreakAfter: true`, the current page ends after that caption and the next caption starts a new page.
+```tsx title="src/Root.tsx"
+import { Composition } from "remotion";
+import { MyComposition } from "./MyComposition";
+
+export const RemotionRoot = () => {
+  return (
+    <Composition
+      id="MyComposition"
+      component={MyComposition}
+      durationInFrames={150}
+      fps={30}
+      width={1920}
+      height={1080}
+    />
+  );
+};
+```
+
+See also: Timing props (`timing-props.md` in the `remotion-markup` skill)
 
 ## White-space preservation
 

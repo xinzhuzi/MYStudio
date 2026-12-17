@@ -153,6 +153,41 @@ curl --fail --silent --show-error "$COMFYUI_URL/vnccs/pose_library/list" \
 > `PoseLibrary/local_user_poses/<分类>/` 即可（编辑器保存的自动写入
 > `local_user_poses/poses/<分类>/`，两种布局都会被列出）。
 
+### 4.1 可选：在线姿势参考图库（288 组 / 1,439 张）
+
+`pose_library/gallery_poses/catalog.json` 已带完整目录，装好包即可检索，不需要额外安装：
+
+```bash
+python3 scripts/gallery_poses.py stats                          # 看各体系 / 视角数量
+python3 scripts/gallery_poses.py list --query 跪 --angle 正面      # 检索姿势
+python3 scripts/gallery_poses.py fetch --group full_sexy_P001 --depth
+```
+
+下载的图片缓存在 `pose_library/gallery_poses/images|depth/`（git 忽略，不随仓库分发）；
+拿到图后可以直接给路线③用 `--gallery-pose <id>`，或当普通参考图使用。用法与授权见
+`pose_library/gallery_poses/README.md`。
+
+### 4.2 可选：12 库角色参考（5,703 条）
+
+`reference_library/catalog/` 自带 PoseWear 的 10 个库目录（服装 / 动画服装 / 人像 / 历代服饰 /
+表情 / 发型 / 场景 / 光影 / 道具 / 家具），姿势与深度复用上面的 gallery。装好即可检索：
+
+```bash
+python3 scripts/reference_library.py collections
+python3 scripts/reference_library.py list --collection costume --query 连衣裙
+python3 scripts/reference_library.py fetch --collection costume --id SPR-0001 --variant thumb
+```
+
+图片按需下载到 `reference_library/cache/`（git 忽略）；各库授权不同，见
+`reference_library/README.md`。
+
+也可以开本地选图台（零构建，只读目录）：
+
+```bash
+python3 -m http.server 8787
+# 打开 http://localhost:8787/reference_library/web/
+```
+
 ## 5. 运行脚本
 
 ```bash

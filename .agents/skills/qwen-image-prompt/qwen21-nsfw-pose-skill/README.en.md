@@ -4,7 +4,7 @@
 
 English | [中文](README.md)
 
-**A complete local Qwen-Image 2.1 NSFW / pose pipeline** — author-grade prompt structure + NSFW LoRAs + a 136-pose 3D library + precise mannequin pose control with VNCCS.
+**A complete local Qwen-Image 2.1 NSFW / pose pipeline** — author-grade prompt structure + NSFW LoRAs + a 136-pose VNCCS 3D library + 288 pose groups / 1,439 online references + 12 character-reference libraries (5,703 entries) + precise mannequin pose control with VNCCS.
 
 Built on ComfyUI + the `qwen_image_2.1_int8_convrot` base kit (the same base model the Civitai authors use). The authors' showcase images were reproduced and verified (2026-10-12).
 
@@ -45,6 +45,56 @@ The shower image can be reproduced with the command under "Quick start" (the rep
 ### Precise 3D mannequin poses (Route ④, 136-pose library)
 
 Default character image: `references/src_standing.png`. A pose is a skeleton-rotation JSON (MakeHuman mesh, rendered with three.js), so the pose changes while identity is preserved. Pose library sources: four public HuggingFace repos (`Totemistyk/General_Poses`, `Totemistyk/Ballet_PoseStudio`, `MIUProject/VNCCS_PoseLibrary_Main`, `MIUProject/MySuperPoseRepo`) plus 55 hand-picked poses — **136 in total**.
+
+### Online pose reference atlas (288 groups / 1,439 renders)
+
+[POSE & CHARACTER Atlas](https://ai-pose-gallery.anhao.app/) indexes **288 multi-angle pose groups — 1,439 white-model reference renders** (up to 5 camera angles per group: front / diagonal / side / high / low, each with a matching depth map), plus 1,407 outfits and 1,499 CC0 portraits. This package ships the pose catalog and downloads renders on demand into `pose_library/gallery_poses/`:
+
+```bash
+python3 scripts/gallery_poses.py stats                            # 288 groups / 1,439 renders; local cache
+python3 scripts/gallery_poses.py list --query 跪 --angle front      # search first
+python3 scripts/gallery_poses.py fetch --group full_sexy_P001 --depth
+python3 scripts/run_pose_transfer.py --char references/src_standing.png \
+  --gallery-pose full_sexy_P001_front --out outputs/pose_transfer.png
+```
+
+- **Two libraries, different jobs:** `gallery_poses/` holds image references (look up a pose, compare angles, feed models that accept a pose reference); `local_user_poses/` holds VNCCS bone JSON (exact 3D poses for Routes ③④).
+- The white-model references are **nude base bodies**. In Route ③ the pose lands, but the clothes tend to be stripped; `--gallery-pose` defaults to a prompt that explicitly keeps the outfit (verified: T-shirt + jeans kept), and naming the garments in `--prompt` handles stubborn cases. Pass your own `--prompt` for a nude result (tested 2026-12-02).
+- Renders are **not vendored** (~0.5 MB each, ~740 MB for all 1,439); `fetch` downloads them on demand. Image copyright stays with the original author; personal, non-commercial reference only.
+
+### 12-collection character references (PoseWear integration)
+
+Beyond poses, the package syncs the catalogs of [PoseWear](https://posewear.pages.dev/) (MIT): portraits,
+outfits, animation outfits, historical dress, expressions, hairstyles, scenes, lighting, props and
+furniture — plus pose / depth — **5,703 entries / 8,820 image references**. PoseWear's pose/depth
+set is the same one as the atlas above (identical originals, SHA-256 verified); the 10 other
+collections are what is new here. Catalogs ship with the repo; images download on demand:
+
+| Collection | Entries | Use |
+| --- | ---: | --- |
+| Portrait `portrait` | 1,499 | face / hair reference |
+| Outfits `costume` / anime `anime` / historical `dynasty` | 1,407 / 1,760 / 57 | wardrobe and character design |
+| Expressions `expression` / hair `hair` | 95 / 122 | emotion and colour variants |
+| Scenes `scene` / lighting `light` | 64 / 50 | background and lighting |
+| Props `prop` / furniture `furniture` | 32 / 41 | held objects and set dressing |
+| Pose `pose` / depth `depth` | 288 / 288 | the same pose set as the atlas above |
+
+```bash
+python3 scripts/reference_library.py collections
+python3 scripts/reference_library.py list --collection costume --query dress
+python3 scripts/reference_library.py fetch --collection costume --id SPR-0001
+python3 scripts/reference_library.py fetch --collection scene --id E001 --variant thumb
+```
+
+- Pose / depth reuse the `pose_library/gallery_poses/` cache; the other 10 collections cache under `reference_library/cache/` (git-ignored).
+- `--variant original` (default) is the full render (≈0.1–2 MB each); `--variant thumb` downloads a 3–12 KB thumbnail for browsing.
+- **Agent CLI (`qpose`):** `python3 qpose.py capabilities --json` lists the whole
+  command surface; query/generation/card commands support `--json` (`serve`,
+  `gallery sync`, `ref sync` print plain text) for direct use by any agent.
+  `qpose serve` hosts the workbench state API, 3D workbench and picker.
+- **3D workbench (optional):** open `http://localhost:8787/studio/pose3d/`; 55 VNCCS poses with orbit/zoom/search, a right-hand panel for the current character/outfit/scene/result, and one-click pose-reference capture. State is written to `studio/pose3d/state.json` and exposed at `GET /api/state`, so any agent or tool can read it.
+- **Local picker (optional):** run `python3 qpose.py serve --port 8787` at the repo root and open `http://localhost:8787/reference_library/web/` — 12-library filters, angles, “use as character/outfit/scene” actions that write workbench state, copyable commands and a recipe tray, no build step.
+- Licensing differs per collection: poses/outfits © ギア (non-commercial), portraits CC0, hair CharaDB, expressions WaveSpeed / ICT, scenes etc. CC0 — see `reference_library/README.md`.
 
 ---
 
@@ -105,7 +155,8 @@ The showcase images and measurements in this repo come from a unified-memory mac
 | An exact pose from the 3D library | ④ VNCCS PoseStudio | `scripts/run_vnccs_ui.py --pose <name> [--prompt "<scene>"]` |
 
 Route ③'s mannequin reference can be saved automatically by a Route ④ run (the `doll_*.png` files in the output directory), or any 3D pose render.
-Do not use a photo or illustration as the pose reference — the model composites the reference person into the frame, or redraws that person entirely; use a textureless 3D mannequin render instead (Routes ③/④).
+Do not use a photo or illustration **of a person** as the pose reference — the model composites the reference person into the frame, or redraws that person entirely; use a textureless 3D mannequin render instead (Routes ③/④).
+To find a pose reference (288 groups / 1,439 renders), use `scripts/gallery_poses.py` — see the atlas section above. For outfits / portraits / scenes / lighting, use `scripts/reference_library.py` (12 collections).
 
 How to pick a pose (boldness tiers L0–L3, user-request → pose-family mapping): see §4 of `SKILL.md`, or list all 136 poses with
 `scripts/run_vnccs_ui.py --list-poses`.
@@ -130,15 +181,16 @@ Full rules and evidence: `SKILL.md`.
 ├── prompts/            # the 3 author prompts + their parameters
 ├── references/         # showcase images (L0/L1/L2 seaside set) + default character image
 ├── downloads/samples/  # author originals + author metadata + original workflow JSON
-└── pose_library/       # 55 hand-picked poses (copied into ComfyUI at install time)
+├── pose_library/       # 55 hand-picked VNCCS poses + gallery_poses/ (1,439-entry atlas catalog, renders downloaded on demand)
+└── reference_library/  # 12-collection catalogs (5,703 entries) + web/ local picker + on-demand image cache
 ```
 
 ## Notes
 
 - Original code and docs in this repo (`scripts/`, `workflows/`, `prompts/`, `SKILL.md`, README, …) are licensed under the [Apache License 2.0](LICENSE)
-- Third-party assets are not covered by Apache-2.0 and remain with their respective authors: the author originals in `downloads/samples/` (Civitai authors), the community poses and previews in `pose_library/` (MIUProject / Totemistyk, of which the Ballet repo is MIT), and the models and LoRAs (HF `Comfy-Org/Qwen-Image-2.1`, Civitai 2986844 / 2958918 / 2988215, RunningHubAI, MIUProject, …)
+- Third-party assets are not covered by Apache-2.0 and remain with their respective authors: the author originals in `downloads/samples/` (Civitai authors), the community poses and previews in `pose_library/local_user_poses/` (MIUProject / Totemistyk, of which the Ballet repo is MIT), the atlas catalog and on-demand renders in `pose_library/gallery_poses/` (pose images © ギア @giaaibusi, Chinese index by Anhao; personal, non-commercial reference only), the 12-collection catalogs and renders in `reference_library/` (catalogs from PoseWear, MIT; image licenses vary per collection — see `reference_library/README.md`), and the models and LoRAs (HF `Comfy-Org/Qwen-Image-2.1`, Civitai 2986844 / 2958918 / 2988215, RunningHubAI, MIUProject, …)
 - The NSFW sample images are for demonstrating the recipe only; this is a public repository, so if that bothers you, star it first and read later
 
 ## Acknowledgements
 
-The pose-control capability (Routes ③④) and the 136-pose library build on the open-source work of [AHEKOT](https://github.com/AHEKOT/ComfyUI_VNCCS_Utils) (VNCCS_Utils), [Totemistyk](https://huggingface.co/Totemistyk) and [MIUProject](https://huggingface.co/MIUProject). The base model and LoRAs come from Qwen / Comfy-Org, RunningHubAI, and tawsLoRa, TheseAlpacas and posture-v3 on Civitai. Thanks to all of them.
+The pose-control capability (Routes ③④) and the 136-pose library build on the open-source work of [AHEKOT](https://github.com/AHEKOT/ComfyUI_VNCCS_Utils) (VNCCS_Utils), [Totemistyk](https://huggingface.co/Totemistyk) and [MIUProject](https://huggingface.co/MIUProject). The online pose index comes from [POSE & CHARACTER Atlas](https://ai-pose-gallery.anhao.app/) (original renders by ギア [@giaaibusi](https://x.com/giaaibusi), Chinese index by [Anhao](https://x.com/anhao_ai)); the 12-collection catalogs come from [PoseWear](https://github.com/atuizz/posewear) (MIT). The base model and LoRAs come from Qwen / Comfy-Org, RunningHubAI, and tawsLoRa, TheseAlpacas and posture-v3 on Civitai. Thanks to all of them.
