@@ -2,7 +2,7 @@
 // 1216 音乐/音效生成改走引擎:状态里多出 target / engine——生成在当前 ComfyUI 引擎上跑,
 // 引擎没有节点或不可达时回退本机进程(target=local)。
 
-import type { EngineAudioStatus, EngineAudioTarget } from "@/types/engine-audio";
+import type { EngineAudioStatus, EngineAudioTarget } from "./audio-gen";
 
 /** 与 backend/sfx_gen/worker.py 的钳制保持同参 */
 export const SFX_MIN_DURATION_S = 0.5;

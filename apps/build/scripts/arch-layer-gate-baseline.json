@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T14:25:24.366Z",
+  "generatedAt": "2026-12-17T16:05:52.584Z",
   "entries": [
     "electron/main/main.ts",
     "electron/rendering/plugins/remotion/browser/remotion-browser-worker.ts",
@@ -657,10 +657,6 @@
       "kind": "none"
     },
     {
-      "file": "electron/runtime/canvas-rss-renderer-receipts.ts",
-      "kind": "none"
-    },
-    {
       "file": "electron/tts/tts-runtime-errors.ts",
       "kind": "none"
     },
@@ -902,7 +898,7 @@
     },
     {
       "file": "types/audio-gen.ts",
-      "kind": "none"
+      "kind": "type-only"
     },
     {
       "file": "types/contracts/vlm-review-workflow.ts",
@@ -914,10 +910,6 @@
     },
     {
       "file": "types/editing.ts",
-      "kind": "type-only"
-    },
-    {
-      "file": "types/engine-audio.ts",
       "kind": "type-only"
     },
     {
