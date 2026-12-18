@@ -11,6 +11,7 @@ LoRA's update, on int8 weights the stochastic requantization keeps all of it but
 
 import json
 import math
+import re
 
 import torch
 import torch.nn.functional as F
@@ -88,6 +89,32 @@ def run_with_lora(lora, executor, *args, **kwargs):
             hk.remove()
 
 
+# A-weight keys: diffusers saves `transformer.<module>.lora_A.weight`; PEFT adds the adapter name
+# (`<module>.lora_A.default.weight`, e.g. the ModelScope MuseAI LoRAs). Both are accepted.
+_A_KEY = re.compile(r"^(?:transformer\.)?(?P<name>.+)\.lora_A(?:\.[^.]+)?\.weight$")
+
+
+def lora_pairs(sd, scale):
+    """权重表 → {模块名: [A, B×scale]}。一件 A 键都认不出即报错。
+
+    1218 修:以前只认 `…lora_A.weight`,PEFT 件接上后 lora 表为空、钩子一件不挂,
+    模型原样放行=静默空转;kohya(lora_down/lora_up)等格式同病。现在加载即报错。"""
+    pairs = {}
+    for key in sd:
+        m = _A_KEY.match(key)
+        if not m:
+            continue
+        b_key = key.replace(".lora_A", ".lora_B", 1)
+        if b_key not in sd:
+            raise ValueError(f"ViggleTurboLora: LoRA 缺少配对的 B 权重 {b_key!r}")
+        pairs[m["name"]] = [sd[key], sd[b_key] * scale]
+    if not pairs:
+        raise ValueError("ViggleTurboLora: 不认识这份 LoRA 的键名格式——只认 diffusers "
+                         "`transformer.<模块>.lora_A.weight` 与 PEFT `…lora_A.default.weight`;"
+                         "kohya(lora_down/lora_up)等格式请改接 LoraLoaderModelOnly")
+    return pairs
+
+
 class ViggleTurboLora:
     @classmethod
     def INPUT_TYPES(cls):
@@ -108,8 +135,7 @@ class ViggleTurboLora:
         sd, meta = comfy.utils.load_torch_file(folder_paths.get_full_path_or_raise("loras", lora_name), return_metadata=True)
         cfg = json.loads((meta or {}).get("lora_adapter_metadata", "{}"))
         scale = strength * cfg.get("transformer.lora_alpha", 1) / cfg.get("transformer.r", 1)
-        lora = {k.removeprefix("transformer.").removesuffix(".lora_A.weight"): [sd[k], sd[k.replace("lora_A", "lora_B")] * scale]
-                for k in sd if k.endswith(".lora_A.weight")}
+        lora = lora_pairs(sd, scale)
         m = model.clone()
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, "viggle_turbo_lora",
                                lambda executor, *a, **kw: run_with_lora(lora, executor, *a, **kw))
