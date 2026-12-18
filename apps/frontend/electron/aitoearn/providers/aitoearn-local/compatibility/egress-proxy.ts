@@ -8,19 +8,49 @@
  * 3. `BrowserWindow.prototype.loadURL`：登录窗口（随机 partition）首次导航前
  *    先对该窗口的 session `setProxy`，让登录页/扫码/跳转全部走代理。
  * 4. `app.on('login')`：带账号密码的代理在登录窗口里需要应答 Chromium 的代理认证。
+ * 5. `net.request`：vendor `requestNet` 由它发出；把「无 session 的裸调用」按作用域
+ *    补上代理 session（KWAI 分片上传就是这样绕过 proxy 参数的）。
+ * 6. `session.fromPartition`：vendor 用 `persist:proxy-session-${Date.now()}` 命名
+ *    一次性代理会话，同毫秒两次调用会拿到同一个 Session——命中该前缀时串行化，
+ *    保证每次拿到的都是独立、proxy 已生效的 session。
  *
  * 并发隔离：作用域由 AsyncLocalStorage 承载，各账号/各操作互不串代理；
  * 显式传入的 proxy（发布 settings.proxy 等）优先于作用域。
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, net, session } from "electron";
 import {
   egressProxyCredentials,
   egressProxyRules,
   egressProxySummary,
+  isEgressProxyFailure,
 } from "../../../../../lib/self-media/egress-proxy";
 
-const egressProxyStorage = new AsyncLocalStorage<string | undefined>();
+interface EgressScope {
+  proxy: string;
+  /** 作用域专属、已 await setProxy 完成的会话（供 vendor 裸 net.request 使用）。 */
+  session?: SessionLikeObject;
+  /** 作用域内是否出现过代理层失败（vendor 把异常折叠掉时靠它判因）。 */
+  proxyFailure?: Error;
+}
+
+const egressProxyStorage = new AsyncLocalStorage<EgressScope>();
+
+/** 记录一次代理层失败：vendor 吞掉异常的路径据此仍能还原真实原因。 */
+export function noteEgressProxyFailure(error: unknown): void {
+  const scope = egressProxyStorage.getStore();
+  if (!scope) return;
+  scope.proxyFailure = error instanceof Error ? error : new Error(String(error));
+}
+
+/** 取走并清空作用域内记录的代理失败（登录结束后判定一次）。 */
+export function takeEgressProxyFailure(): Error | undefined {
+  const scope = egressProxyStorage.getStore();
+  if (!scope?.proxyFailure) return undefined;
+  const failure = scope.proxyFailure;
+  scope.proxyFailure = undefined;
+  return failure;
+}
 
 interface ProxyAuthEntry {
   hostPort: string;
@@ -49,7 +79,7 @@ function findProxyAuth(hostPort: string): ProxyAuthEntry | undefined {
 }
 
 export function currentEgressProxy(): string | undefined {
-  return egressProxyStorage.getStore();
+  return egressProxyStorage.getStore()?.proxy;
 }
 
 /**
@@ -74,8 +104,17 @@ export async function runWithEgressProxy<T>(
       refs: 1,
     });
   }
+  let scoped: SessionLikeObject | undefined;
   try {
-    return await egressProxyStorage.run(proxy, operation);
+    scoped = await createScopedProxySession(proxy);
+  } catch {
+    // 会话准备失败不阻断作用域：其余钩子（makeRequest/requestApi/loadURL）仍按作用域代理走，
+    // 裸 net.request 退化为原始行为。
+    scoped = undefined;
+  }
+  const scope: EgressScope = scoped ? { proxy, session: scoped } : { proxy };
+  try {
+    return await egressProxyStorage.run(scope, operation);
   } finally {
     if (authKey) {
       const entry = proxyAuthRegistry.get(authKey);
@@ -112,6 +151,30 @@ interface BrowserWindowConstructorLike {
 const hookedServices = new WeakSet<object>();
 let windowHookInstalled = false;
 let appLoginHookInstalled = false;
+let netRequestHookInstalled = false;
+let fromPartitionHookInstalled = false;
+/** vendor 的代理会话分区前缀（requestNet.ts:47-49），命中即需要唯一化分配。 */
+const VENDOR_PROXY_PARTITION_PREFIX = "persist:proxy-session-";
+let proxySessionSequence = 0;
+
+function nextScopedPartition(): string {
+  proxySessionSequence += 1;
+  return `${VENDOR_PROXY_PARTITION_PREFIX}scope-${process.pid}-${proxySessionSequence}`;
+}
+
+/**
+ * 作用域进入时就建好专属会话并 await setProxy：vendor 的裸 `net.request` 是同步调用，
+ * 只有会话在进入作用域时已经设好代理，才能保证那条请求一定走代理而不是直连。
+ */
+async function createScopedProxySession(proxy: string): Promise<SessionLikeObject | undefined> {
+  const rules = egressProxyRules(proxy);
+  const sessionModule = session as unknown as SessionModuleLike;
+  if (!rules || typeof sessionModule.fromPartition !== "function") return undefined;
+  const created = sessionModule.fromPartition(nextScopedPartition());
+  if (!created || typeof created.setProxy !== "function") return undefined;
+  await created.setProxy({ proxyRules: rules });
+  return created;
+}
 
 function hookMakeRequest(service: unknown): void {
   if (!service || typeof service !== "object") return;
@@ -124,8 +187,12 @@ function hookMakeRequest(service: unknown): void {
     options: unknown,
     proxy?: string,
   ) {
-    const scoped = egressProxyStorage.getStore();
-    return original.call(this, url, options, proxy || scoped || "");
+    const scoped = currentEgressProxy();
+    const pending = original.call(this, url, options, proxy || scoped || "");
+    return Promise.resolve(pending).catch((error: unknown) => {
+      if (isEgressProxyFailure(error)) noteEgressProxyFailure(error);
+      throw error;
+    });
   };
   hookedServices.add(service);
 }
@@ -136,11 +203,14 @@ function hookRequestApi(service: unknown): void {
   if (typeof target.requestApi !== "function" || hookedServices.has(service)) return;
   const original = target.requestApi;
   target.requestApi = function patchedRequestApi(this: unknown, params: unknown) {
-    const scoped = egressProxyStorage.getStore();
-    if (!scoped) return original.call(this, params);
+    const scoped = currentEgressProxy();
     const record = (params && typeof params === "object" ? params : {}) as Record<string, unknown>;
-    if (record.proxy) return original.call(this, params);
-    return original.call(this, { ...record, proxy: scoped });
+    const next = scoped && !record.proxy ? { ...record, proxy: scoped } : params;
+    const pending = original.call(this, next);
+    return Promise.resolve(pending).catch((error: unknown) => {
+      if (isEgressProxyFailure(error)) noteEgressProxyFailure(error);
+      throw error;
+    });
   };
   hookedServices.add(service);
 }
@@ -151,7 +221,7 @@ function installWindowLoadUrlHook(): void {
   if (!ctor || typeof ctor.loadURL !== "function") return;
   const original = ctor.loadURL;
   ctor.loadURL = function patchedLoadURL(this: LoadUrlWindowLike, url: string, options?: unknown) {
-    const scoped = egressProxyStorage.getStore();
+    const scoped = currentEgressProxy();
     if (!scoped) return original.call(this, url, options);
     const rules = egressProxyRules(scoped);
     if (!rules) return Promise.reject(new Error("代理地址不合法"));
@@ -185,6 +255,62 @@ function installAppLoginHook(): void {
   appLoginHookInstalled = true;
 }
 
+interface NetRequestOptionsLike {
+  session?: unknown;
+  url?: string;
+  [key: string]: unknown;
+}
+
+interface NetLike {
+  request?: (options: NetRequestOptionsLike) => unknown;
+}
+
+interface SessionLikeObject {
+  setProxy?: (config: { proxyRules: string }) => Promise<void>;
+}
+
+interface SessionModuleLike {
+  fromPartition?: (partition: string, options?: unknown) => SessionLikeObject;
+}
+
+/**
+ * vendor `requestNet` 里「没有传 proxy」的裸 `net.request` 调用（KWAI 分片上传就是一处）
+ * 会落到默认会话直连。作用域内有代理时，给这类调用换上一个专属、已设好代理的会话。
+ */
+function installNetRequestHook(): void {
+  if (netRequestHookInstalled) return;
+  const netModule = net as unknown as NetLike;
+  if (typeof netModule.request !== "function") return;
+  const original = netModule.request;
+  netModule.request = function patchedRequest(this: unknown, options: NetRequestOptionsLike) {
+    const scope = egressProxyStorage.getStore();
+    if (!scope?.session || !options || typeof options !== "object" || options.session) {
+      return original.call(this, options);
+    }
+    return original.call(this, { ...options, session: scope.session });
+  };
+  netRequestHookInstalled = true;
+}
+
+/**
+ * vendor 每次都新建 `persist:proxy-session-<Date.now()>`；同一毫秒内的第二次调用会命中
+ * 已存在的 Session（`fromPartition` 对同名分区返回同一实例），两次 `setProxy` 互相覆盖，
+ * 造成短暂串代理。命中该前缀时改用单调递增序号分区，天然不撞名。
+ */
+function installFromPartitionHook(): void {
+  if (fromPartitionHookInstalled) return;
+  const sessionModule = session as unknown as SessionModuleLike;
+  if (typeof sessionModule.fromPartition !== "function") return;
+  const original = sessionModule.fromPartition;
+  sessionModule.fromPartition = function patchedFromPartition(this: unknown, partition: string, options?: unknown) {
+    if (!partition.startsWith(VENDOR_PROXY_PARTITION_PREFIX)) return original.call(this, partition, options);
+    proxySessionSequence += 1;
+    const unique = `${VENDOR_PROXY_PARTITION_PREFIX}${process.pid}-${proxySessionSequence}`;
+    return original.call(this, unique, options);
+  };
+  fromPartitionHookInstalled = true;
+}
+
 export interface EgressProxyHookTargets {
   xhs?: unknown;
   douyin?: unknown;
@@ -200,4 +326,6 @@ export function installEgressProxyHooks(targets: EgressProxyHookTargets = {}): v
   hookRequestApi(targets.kwai);
   installWindowLoadUrlHook();
   installAppLoginHook();
+  installNetRequestHook();
+  installFromPartitionHook();
 }

@@ -24,12 +24,54 @@ const hoisted = vi.hoisted(() => {
       appListeners.set(event, list);
     }),
   };
-  return { events, appListeners, FakeWebContents, FakeBrowserWindow, app };
+  /** 记录 fromPartition 拿到的分区名与 setProxy 调用顺序。 */
+  const partitions: string[] = [];
+  const proxyConfigs: Array<{ partition: string; proxyRules: string }> = [];
+  class FakeSession {
+    constructor(readonly partition: string) {}
+    setProxy = vi.fn(async (config: { proxyRules: string }) => {
+      proxyConfigs.push({ partition: this.partition, proxyRules: config.proxyRules });
+    });
+  }
+  const sessionRegistry = new Map<string, FakeSession>();
+  const sessionModule = {
+    fromPartition: vi.fn((partition: string) => {
+      partitions.push(partition);
+      let created = sessionRegistry.get(partition);
+      if (!created) {
+        created = new FakeSession(partition);
+        sessionRegistry.set(partition, created);
+      }
+      return created;
+    }),
+  };
+  const netRequests: Array<Record<string, unknown>> = [];
+  const netModule = {
+    request: vi.fn((options: Record<string, unknown>) => {
+      netRequests.push(options);
+      return { on: () => undefined, end: () => undefined };
+    }),
+  };
+  return {
+    events, appListeners, FakeWebContents, FakeBrowserWindow, app,
+    partitions, proxyConfigs, sessionRegistry, sessionModule, netRequests, netModule,
+  };
 });
 
-vi.mock("electron", () => ({ app: hoisted.app, BrowserWindow: hoisted.FakeBrowserWindow }));
+vi.mock("electron", () => ({
+  app: hoisted.app,
+  BrowserWindow: hoisted.FakeBrowserWindow,
+  net: hoisted.netModule,
+  session: hoisted.sessionModule,
+}));
 
-import { currentEgressProxy, installEgressProxyHooks, runWithEgressProxy } from "./egress-proxy";
+import {
+  currentEgressProxy,
+  installEgressProxyHooks,
+  noteEgressProxyFailure,
+  runWithEgressProxy,
+  takeEgressProxyFailure,
+} from "./egress-proxy";
 
 const makeRequest = vi.fn(async (_url: string, _options: unknown, proxy: string) => proxy);
 const requestApi = vi.fn(async (params: { proxy?: string }) => params.proxy);
@@ -48,6 +90,9 @@ describe("compatibility egress proxy hooks", () => {
     hoisted.events.length = 0;
     makeRequest.mockClear();
     requestApi.mockClear();
+    hoisted.partitions.length = 0;
+    hoisted.proxyConfigs.length = 0;
+    hoisted.netRequests.length = 0;
     for (const listener of hoisted.appListeners.get("login") ?? []) listener;
   });
 
@@ -137,5 +182,81 @@ describe("compatibility egress proxy hooks", () => {
     callback.mockClear();
     listener?.({ preventDefault }, null, null, authInfo, callback);
     expect(callback).not.toHaveBeenCalled();
+  });
+  it("gives vendor bare net.request calls the scoped proxy session", async () => {
+    const proxy = "http://1.2.3.4:8080";
+    await runWithEgressProxy(proxy, async () => {
+      // vendor Kwai/index.ts:111 就是这种「不带 session/proxy」的裸调用
+      hoisted.netModule.request({ method: "POST", url: "https://upload.kuaishouzt.com/api/upload/fragment" });
+    });
+    expect(hoisted.proxyConfigs).toHaveLength(1);
+    expect(hoisted.proxyConfigs[0].proxyRules).toBe(`http=${proxy};https=${proxy}`);
+    expect(hoisted.netRequests).toHaveLength(1);
+    expect(hoisted.netRequests[0].session).toBeTruthy();
+    expect(hoisted.partitions[0]).toMatch(/^persist:proxy-session:?/);
+  });
+
+  it("leaves bare net.request untouched when a caller supplies its own session", async () => {
+    const explicitSession = { setProxy: vi.fn() };
+    await runWithEgressProxy("http://1.2.3.4:8080", async () => {
+      hoisted.netModule.request({ session: explicitSession });
+    });
+    expect(hoisted.netRequests[0].session).toBe(explicitSession);
+  });
+
+  it("leaves bare net.request direct when no proxy scope is active", async () => {
+    hoisted.netModule.request({ url: "https://example.test/x" });
+    expect(hoisted.netRequests[0].session).toBeUndefined();
+  });
+
+  it("never reuses a vendor proxy partition name inside the same millisecond", async () => {
+    const sessionModule = hoisted.sessionModule;
+    // vendor requestNet.ts:47-49 用 Date.now() 命名，这里同毫秒调用两次
+    const first = sessionModule.fromPartition("persist:proxy-session-1797599999999");
+    const second = sessionModule.fromPartition("persist:proxy-session-1797599999999");
+    expect(first).not.toBe(second);
+    expect(hoisted.partitions[0]).not.toBe(hoisted.partitions[1]);
+    expect(hoisted.partitions[0]).toContain("persist:proxy-session-");
+  });
+
+  it("keeps established partition names untouched for non-vendor callers", () => {
+    const sessionModule = hoisted.sessionModule;
+    sessionModule.fromPartition("persist:mystudio-self-media-oauth-tiktok");
+    expect(hoisted.partitions[0]).toBe("persist:mystudio-self-media-oauth-tiktok");
+  });
+
+  it("records a proxy failure inside the scope so vendor-collapsed errors stay explainable", async () => {
+    await runWithEgressProxy("http://1.2.3.4:8080", async () => {
+      noteEgressProxyFailure(new Error("net::ERR_PROXY_CONNECTION_FAILED"));
+      const failure = takeEgressProxyFailure();
+      expect(failure?.message).toContain("ERR_PROXY_CONNECTION_FAILED");
+      expect(takeEgressProxyFailure()).toBeUndefined();
+    });
+  });
+
+  it("only records proxy-layer failures raised through the hooked services", async () => {
+    const failing = { makeRequest: vi.fn(async (_url: string, _options: unknown, _proxy: string): Promise<unknown> => { throw new Error("net::ERR_TUNNEL_CONNECTION_FAILED"); }) };
+    installEgressProxyHooks({ douyin: failing });
+    await runWithEgressProxy("http://1.2.3.4:8080", async () => {
+      try {
+        await failing.makeRequest("u", {}, "");
+      } catch {
+        // vendor 会自行折叠，这里只验证记录
+      }
+      expect(takeEgressProxyFailure()?.message).toContain("ERR_TUNNEL_CONNECTION_FAILED");
+    });
+  });
+
+  it("does not record a non-proxy error as a proxy failure", async () => {
+    const failing = { makeRequest: vi.fn(async (_url: string, _options: unknown, _proxy: string): Promise<unknown> => { throw new Error("login expired"); }) };
+    installEgressProxyHooks({ wxSph: failing });
+    await runWithEgressProxy("http://1.2.3.4:8080", async () => {
+      try {
+        await failing.makeRequest("u", {}, "");
+      } catch {
+        // ignore
+      }
+      expect(takeEgressProxyFailure()).toBeUndefined();
+    });
   });
 });

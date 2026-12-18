@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     decryptString: vi.fn((value: Buffer) => value.toString()),
   },
   xhsLogin: vi.fn(),
+  takenProxyFailure: undefined as Error | undefined,
 }));
 
 vi.mock("electron", () => ({ safeStorage: mocks.safeStorage }));
@@ -52,6 +53,8 @@ vi.mock("./compatibility/egress-proxy", () => ({
   installEgressProxyHooks: vi.fn(),
   runWithEgressProxy: <T>(_proxy: string | undefined, operation: () => Promise<T>) => operation(),
   currentEgressProxy: () => undefined,
+  takeEgressProxyFailure: () => mocks.takenProxyFailure,
+  noteEgressProxyFailure: vi.fn(),
 }));
 
 import { xiaohongshuService } from "@aitoearn/xhs";
@@ -159,6 +162,7 @@ describe("AiToEarn local platform bridge", () => {
       success: true,
       data: { cookie: JSON.stringify([{ name: "sid", value: "session-secret" }]) },
     });
+    mocks.takenProxyFailure = undefined;
   });
 
   it("routes official login, account, publish, poll, and cancel operations through the configured transport", async () => {
@@ -459,6 +463,26 @@ describe("AiToEarn local platform bridge", () => {
       errorCode: "egress-proxy-failed",
       egressProxy: "http://1.2.3.4:8080",
     })]);
+  });
+
+  it("reports egress-proxy-failed when wxSph login collapses a proxy error", async () => {
+    // vendor shipinhao loginOrView 内部 catch 后统一返回 {success:false,error:'获取失败'}
+    vi.mocked(shipinhaoService.loginOrView).mockResolvedValueOnce({ success: false, error: "获取失败" });
+    mocks.takenProxyFailure = new Error("net::ERR_PROXY_CONNECTION_FAILED");
+    const bridge = createAitoearnLocalPlatformBridge({ userDataPath: root });
+    await expect(bridge.startLogin("project-1", "wxSph", "http://1.2.3.4:8080")).rejects.toEqual(expect.objectContaining({
+      name: "SelfMediaProviderError",
+      code: "egress-proxy-failed",
+    } satisfies Partial<SelfMediaProviderError>));
+  });
+
+  it("still reports login-failed for wxSph when no proxy failure was recorded", async () => {
+    vi.mocked(shipinhaoService.loginOrView).mockResolvedValueOnce({ success: false, error: "获取失败" });
+    mocks.takenProxyFailure = undefined;
+    const bridge = createAitoearnLocalPlatformBridge({ userDataPath: root });
+    await expect(bridge.startLogin("project-1", "wxSph", "http://1.2.3.4:8080")).rejects.toEqual(expect.objectContaining({
+      code: "login-failed",
+    } satisfies Partial<SelfMediaProviderError>));
   });
 
   it("updates and clears a bound account proxy through the vault", async () => {

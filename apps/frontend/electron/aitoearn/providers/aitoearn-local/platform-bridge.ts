@@ -31,7 +31,7 @@ import {
   withDestroyedWindowDevToolsGuard,
   withLoginWindowCloseCancellation,
 } from "./compatibility/login-window";
-import { installEgressProxyHooks, runWithEgressProxy } from "./compatibility/egress-proxy";
+import { installEgressProxyHooks, runWithEgressProxy, takeEgressProxyFailure } from "./compatibility/egress-proxy";
 import {
   egressProxySecrets,
   egressProxySummary,
@@ -415,17 +415,24 @@ export function createAitoearnLocalPlatformBridge(bridgeOptions: {
     }
     // 登录前拿不到凭据明文,靠结构化脱敏(凭据对象/cookie 形状/敏感键)兜住 vendor 日志
     let login: unknown;
+    let proxyFailure: Error | undefined;
     try {
       login = await withCredentialRedaction(egressProxy ? egressProxySecrets(egressProxy) : [], () =>
         runWithEgressProxy(egressProxy, async () => {
-          if (platform === "xhs") return withLoginWindowCloseCancellation(() => xiaohongshuService.loginOrView("login"));
-          if (platform === "douyin") {
-            return withDestroyedWindowDevToolsGuard(
-              () => withLoginWindowCloseCancellation(() => douyinService.loginOrView("login")),
-            );
+          try {
+            if (platform === "xhs") return await withLoginWindowCloseCancellation(() => xiaohongshuService.loginOrView("login"));
+            if (platform === "douyin") {
+              return await withDestroyedWindowDevToolsGuard(
+                () => withLoginWindowCloseCancellation(() => douyinService.loginOrView("login")),
+              );
+            }
+            if (platform === "wxSph") return await withLoginWindowCloseCancellation(() => shipinhaoService.loginOrView("login"));
+            return await withLoginWindowCloseCancellation(() => kwaiPub.login());
+          } finally {
+            // wxSph 的 loginOrView 把异常折叠成 {success:false,error:'获取失败'}；
+            // 作用域里记下的代理失败是唯一还能还原真因的证据。
+            proxyFailure = takeEgressProxyFailure();
           }
-          if (platform === "wxSph") return withLoginWindowCloseCancellation(() => shipinhaoService.loginOrView("login"));
-          return withLoginWindowCloseCancellation(() => kwaiPub.login());
         }),
       );
     } catch (error) {
@@ -437,7 +444,7 @@ export function createAitoearnLocalPlatformBridge(bridgeOptions: {
     const result = login as Record<string, unknown>;
     if (result.success === false) {
       const message = typeof result.error === "string" ? result.error : "平台登录失败";
-      if (isEgressProxyFailureMessage(message)) {
+      if (isEgressProxyFailureMessage(message) || proxyFailure) {
         throw new SelfMediaProviderError("aitoearn-local", "egress-proxy-failed", "代理出口不可用，登录未完成", false);
       }
       throw new SelfMediaProviderError("aitoearn-local", "login-failed", message, false);
