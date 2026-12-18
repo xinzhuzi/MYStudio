@@ -236,8 +236,8 @@ def apply_ref_safe_canvas(graph: dict[str, Any], base_type: Any,
     在 16:9 下压不进安全档)。≤安全档零动作(型画幅/手动语义原样,如 道具
     1:1 1MP);表缺/型不在册/数据非法零动作(fail-open 回退旧行为)。手动值
     成对才作数(WhSuggest 同款纪律,半填=交给 WhSuggest 中文报错)。
-    1218 晚:豁免型(_I2I_REF_SAFE_EXEMPT_TYPES,现=人物海报)整段零动作,
-    恢复型原画幅 1536×2048。"""
+    1218 晚:豁免型(_I2I_REF_SAFE_EXEMPT_TYPES,现=人物海报与美宣,两者都是原生 40 步
+    cfg4 的型)整段零动作,恢复各自型原画幅(人物海报 1536×2048、美宣 2048×1152)。"""
     if isinstance(base_type, str) and base_type.strip() in _I2I_REF_SAFE_EXEMPT_TYPES:
         return
     try:

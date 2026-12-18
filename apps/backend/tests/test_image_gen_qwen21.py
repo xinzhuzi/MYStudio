@@ -404,6 +404,7 @@ class Qwen21I2iGenerateTests(unittest.TestCase):
                     manual_width=1824, manual_height=1024,
                 )
                 self.assertEqual(graph["4"]["inputs"]["width"], ["6:4018", 0])
+                self.assertEqual(graph["4"]["inputs"]["height"], ["6:4018", 1])
                 self.assertEqual(graph["6:4018"]["inputs"]["手动宽"], 1824)
                 self.assertEqual(graph["6:4018"]["inputs"]["手动高"], 1024)
 
