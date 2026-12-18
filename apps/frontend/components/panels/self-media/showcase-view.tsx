@@ -64,7 +64,7 @@ export function ShowcaseView() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-semibold tracking-tight text-foreground">产品展示页</h2>
-          <p className="mt-1 text-sm text-foreground/80">
+          <p className="mt-1 text-sm text-muted-foreground">
             配置并导出自包含的 HTML 展示页
           </p>
         </div>

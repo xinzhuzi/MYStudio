@@ -194,7 +194,7 @@ function AccountsView() {
             <Users2 className="h-5 w-5 text-primary" />
             平台账号
           </h2>
-          <p className="mt-1 text-sm text-foreground/80">管理各平台已连接账号，凭据由 Electron 主进程保管</p>
+          <p className="mt-1 text-sm text-muted-foreground">管理各平台已连接账号，凭据由 Electron 主进程保管</p>
         </div>
         <div className="flex items-center gap-3">
           <Badge variant="outline" className="text-sm">
@@ -496,7 +496,7 @@ function TasksView({ onCompose }: { onCompose?: () => void }) {
           <Radio className="h-5 w-5 text-primary" />
           运行中的任务
         </h2>
-        <p className="mt-1 text-sm text-foreground/80">查看当前项目的任务执行状态</p>
+        <p className="mt-1 text-sm text-muted-foreground">查看当前项目的任务执行状态</p>
       </div>
       <RecordList
         title="运行中的任务"
@@ -570,7 +570,7 @@ function HistoryView({ onCompose }: { onCompose?: () => void }) {
           <History className="h-5 w-5 text-primary" />
           发布历史
         </h2>
-        <p className="mt-1 text-sm text-foreground/80">查看当前项目的发布历史记录</p>
+        <p className="mt-1 text-sm text-muted-foreground">查看当前项目的发布历史记录</p>
       </div>
       {products.length > 0 && (
         <label className="block space-y-2 text-sm">
@@ -645,7 +645,7 @@ function GlobalHistoryView() {
             <Layers className="h-5 w-5 text-primary" />
             全部产品历史
           </h2>
-          <p className="mt-1 text-sm text-foreground/80">
+          <p className="mt-1 text-sm text-muted-foreground">
             跨项目聚合发布历史，共 {total} 条记录
           </p>
         </div>

@@ -112,7 +112,7 @@ export function TemplateView() {
             <FileText className="h-5 w-5 text-primary" />
             推广模板
           </h2>
-          <p className="mt-1 text-sm text-foreground/80">
+          <p className="mt-1 text-sm text-muted-foreground">
             创建可复用的内容模板，自动适配不同平台并执行风控检查
           </p>
         </div>
