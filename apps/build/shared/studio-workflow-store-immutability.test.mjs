@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, it, vi } from "vitest";
+import { afterAll, describe, it, vi } from "vitest";
 import {
   BACKUPS_README_TEMPLATE,
   PROJECT_README_TEMPLATE,
@@ -17,10 +17,15 @@ import {
 } from "./studio-workflow-store.mjs";
 
 const envelope = (state) => JSON.stringify({ state, version: 10 });
+// 12-17:夹具路径仍逐件打印备查;夹具登记在册,套件结束即清,不再堆在系统临时目录。
+const fixtures = [];
+afterAll(() => {
+  for (const dir of fixtures) fs.rmSync(dir, { recursive: true, force: true });
+});
 const newFixture = (label) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-mjs-immutable-"));
   console.info(`[immutability fixture] ${label}: ${dir}`);
-  // Retained intentionally: baseline receipts can inspect the actual disk outcomes.
+  fixtures.push(dir);
   return dir;
 };
 const put = (root, relative, content) => {

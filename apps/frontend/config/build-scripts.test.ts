@@ -958,6 +958,22 @@ describe("desktop build scripts", () => {
     expect(smokeScript).toContain("report written");
   });
 
+  it("writes the smoke failure list into the persisted report", () => {
+    const smokeScript = readBuildFile("build/smoke/smoke-desktop.mjs");
+
+    // 1218 01:34 装机冒烟红:报告里只留「2 failure(s)」计数,哪两项红只在控制台日志
+    const assertBody = smokeScript.slice(
+      smokeScript.indexOf("function assertHealthy("),
+      smokeScript.indexOf("stopExistingMYStudioInstances();"),
+    );
+    expect(assertBody).toContain("failureError.failures = failures;");
+    expect(assertBody).toContain("throw failureError;");
+    const failureReport = smokeScript.slice(
+      smokeScript.indexOf("} catch (error) {", smokeScript.indexOf("smokePassed = true;")),
+    );
+    expect(failureReport).toContain("failures: error.failures");
+  });
+
   it("does not fail packaged smoke on offline markdown preview CDN resources", () => {
     const smokeScript = readBuildFile("build/smoke/smoke-desktop.mjs");
 

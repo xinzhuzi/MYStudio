@@ -1,9 +1,20 @@
-import { describe, expect, it } from "vitest";
-import { chmodSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, it } from "vitest";
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runFinalOutputQc } from "./final-output-qc.mjs";
+
+// 12-17:夹具登记在册、套件结束即清(此前每个用例在系统临时目录漏一个夹具)
+const tempRoots = [];
+const makeTempRoot = (prefix) => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempRoots.push(dir);
+  return dir;
+};
+afterAll(() => {
+  for (const dir of tempRoots) rmSync(dir, { recursive: true, force: true });
+});
 
 const sha = "a".repeat(64);
 const artifact = {
@@ -39,7 +50,7 @@ function editingProject(artifactSha) {
 
 describe("final output QC", () => {
   it("fails closed when output, evidence or artifacts are missing", async () => {
-    const report = await runFinalOutputQc({ outputPath: join(mkdtempSync(join(tmpdir(), "mystudio-qc-")), "missing.mp4") });
+    const report = await runFinalOutputQc({ outputPath: join(makeTempRoot("mystudio-qc-"), "missing.mp4") });
     expect(report.ok).toBe(false);
     expect(report.readOnly).toBe(true);
     expect(report.issues.map((item) => item.code)).toContain("output.missing");
@@ -47,7 +58,7 @@ describe("final output QC", () => {
   });
 
   it("rejects reusing a subtitle-burned preview as final output", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-"));
+    const root = makeTempRoot("mystudio-qc-");
     const outputPath = join(root, "preview.mp4");
     writeFileSync(outputPath, "not-an-mp4");
     const report = await runFinalOutputQc({
@@ -62,7 +73,7 @@ describe("final output QC", () => {
   });
 
   it("rejects an ordinary video-use cue that is missing from the Remotion subtitle track", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-"));
+    const root = makeTempRoot("mystudio-qc-");
     const outputPath = join(root, "output.mp4");
     writeFileSync(outputPath, "not-an-mp4");
     const project = editingProject(sha);
@@ -79,7 +90,7 @@ describe("final output QC", () => {
   });
 
   it("rejects a HyperFrames-owned animated cue that is also projected to Remotion", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-"));
+    const root = makeTempRoot("mystudio-qc-");
     const outputPath = join(root, "output.mp4");
     writeFileSync(outputPath, "not-an-mp4");
     const report = await runFinalOutputQc({
@@ -94,7 +105,7 @@ describe("final output QC", () => {
   });
 
   it("accepts canonical ChapterVideo evidence streams and binds every core field", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-"));
+    const root = makeTempRoot("mystudio-qc-");
     const outputPath = join(root, "output.mp4");
     const ffprobePath = join(root, "ffprobe");
     writeFileSync(outputPath, "mp4-fixture");
@@ -129,7 +140,7 @@ describe("final output QC", () => {
   });
 
   it("keeps video-use input SHA separate from ChapterVideo render identity", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-"));
+    const root = makeTempRoot("mystudio-qc-");
     const outputPath = join(root, "output.mp4");
     const ffprobePath = join(root, "ffprobe");
     writeFileSync(outputPath, "mp4-dual-hash-fixture");
@@ -168,7 +179,7 @@ describe("final output QC", () => {
   });
 
   it("accepts an absolute video-use EDL path against a project-relative projection", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-"));
+    const root = makeTempRoot("mystudio-qc-");
     const outputPath = join(root, "output.mp4");
     const shotPath = join(root, "projects", "_p", "project-1", "remotion", "outputs", "shots", "chapter-1", "shot-1", "current.mp4");
     const ffprobePath = join(root, "ffprobe");
@@ -207,7 +218,7 @@ describe("final output QC", () => {
   });
 
   it("accepts a flat clean source only when its independent SHA and projection match", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-"));
+    const root = makeTempRoot("mystudio-qc-");
     const outputPath = join(root, "output.mp4");
     const cleanPath = join(root, "clean-flat.mp4");
     const ffprobePath = join(root, "ffprobe");
@@ -250,7 +261,7 @@ describe("final output QC", () => {
   });
 
   it("rejects stale flat projection and HyperFrames evidence bindings", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-"));
+    const root = makeTempRoot("mystudio-qc-");
     const outputPath = join(root, "output.mp4");
     writeFileSync(outputPath, "mp4-fixture");
     const flatArtifact = {
@@ -277,7 +288,7 @@ describe("final output QC", () => {
   });
 
   it("rejects a flat artifact whose clean MP4 path is missing", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-"));
+    const root = makeTempRoot("mystudio-qc-");
     const outputPath = join(root, "output.mp4");
     writeFileSync(outputPath, "mp4-flat-final");
     const artifactSha = "1".repeat(64);
@@ -302,7 +313,7 @@ describe("final output QC", () => {
   });
 
   it("rejects evidence with missing core fields instead of treating it as optional", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-"));
+    const root = makeTempRoot("mystudio-qc-");
     const outputPath = join(root, "output.mp4");
     writeFileSync(outputPath, "mp4-fixture");
     const report = await runFinalOutputQc({
@@ -321,7 +332,7 @@ describe("final output QC", () => {
   });
 
   it("rejects an accepted video-use artifact whose input fingerprint is missing or drifted", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-"));
+    const root = makeTempRoot("mystudio-qc-");
     const outputPath = join(root, "output.mp4");
     writeFileSync(outputPath, "mp4-fixture");
     const report = await runFinalOutputQc({
@@ -349,7 +360,7 @@ describe("final output QC", () => {
   });
 
   it("fails closed for unknown authority and missing evidence", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-authority-"));
+    const root = makeTempRoot("mystudio-qc-authority-");
     const outputPath = join(root, "output.mp4");
     writeFileSync(outputPath, "mp4-fixture");
     const unknown = { ...artifact, subtitleAuthority: { mode: "unknown" } };
@@ -358,7 +369,7 @@ describe("final output QC", () => {
   });
 
   it("rejects source-embedded text/overlay and detects source SHA drift", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-embedded-"));
+    const root = makeTempRoot("mystudio-qc-embedded-");
     const outputPath = join(root, "output.mp4");
     const sourcePath = join(root, "source.mp4");
     const evidencePath = join(root, "frame.json");
@@ -389,7 +400,7 @@ describe("final output QC", () => {
   });
 
   it("rejects missing source-embedded evidence files", async () => {
-    const root = mkdtempSync(join(tmpdir(), "mystudio-qc-evidence-"));
+    const root = makeTempRoot("mystudio-qc-evidence-");
     const outputPath = join(root, "output.mp4");
     const sourcePath = join(root, "source.mp4");
     writeFileSync(outputPath, "mp4-fixture");

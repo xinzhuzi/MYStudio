@@ -1,9 +1,12 @@
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { buildVideoUseAlignmentArgs, buildVideoUseWorkerArgs, createVideoUseAdapter } from "./video-use-adapter";
 import type { VideoUseChapterRunV1 } from "@rendering/contracts/video-workflow";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
+
+// 12-17:夹具走独占私根、套件结束回收(此前每个用例在系统临时目录漏一个夹具)
+const fixtures = createStorageTestFixtures();
 
 describe("video-use adapter", () => {
   it("passes only explicit managed paths to the Python worker", () => {
@@ -68,7 +71,7 @@ describe("video-use adapter", () => {
   });
 
   it("passes alignment to the formal worker and preserves its blocked code", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-video-use-"));
+    const root = fixtures.makeDir("mystudio-video-use-");
     const hash = "a".repeat(64);
     let call = 0;
     const environments: Array<NodeJS.ProcessEnv | undefined> = [];
@@ -126,7 +129,7 @@ describe("video-use adapter", () => {
   });
 
   it.each([true, false])("all-none skips speech runtime but retains Python alignment and media runtime ready=%s", async (runtimeReady) => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-video-none-"));
+    const root = fixtures.makeDir("mystudio-video-none-");
     const hash = "a".repeat(64);
     const run: VideoUseChapterRunV1 = {
       schemaVersion: 1, projectId: "p", chapterId: "c", revision: 1, mode: "editable-edl", stage: "preparing", timeUnit: "seconds",

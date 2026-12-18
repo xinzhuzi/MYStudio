@@ -1,15 +1,17 @@
 import fs from "node:fs/promises";
 import { createHash } from "node:crypto";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHyperFramesAdapter } from "./hyperframes-adapter";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 
 const hash = "a".repeat(64);
+// 12-17:夹具走独占私根、套件结束回收(此前每跑一遍在系统临时目录漏 11 个夹具)
+const fixtures = createStorageTestFixtures();
 
 describe("HyperFrames adapter", () => {
   it("writes an auditable no-op artifact when the chapter has no overlay windows", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-hyperframes-"));
+    const root = fixtures.makeDir("mystudio-hyperframes-");
     const adapter = createHyperFramesAdapter({
       storageBasePath: root,
       workspaceRootForProject: (projectId) => path.join(root, "projects", projectId, "video-workflow"),
@@ -42,7 +44,7 @@ describe("HyperFrames adapter", () => {
     { projectId: "project-1", chapterId: ".." },
     { projectId: "project/1", chapterId: "chapter-1" },
   ])("returns invalid-request for unsafe identity segments %#", async ({ projectId, chapterId }) => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-hyperframes-invalid-id-"));
+    const root = fixtures.makeDir("mystudio-hyperframes-invalid-id-");
     const workspaceRoot = path.join(root, "workspace");
     const adapter = createHyperFramesAdapter({
       storageBasePath: root,
@@ -68,7 +70,7 @@ describe("HyperFrames adapter", () => {
   });
 
   it("rejects a symlinked chapter before creating any directory outside the workspace", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-hyperframes-symlink-"));
+    const root = fixtures.makeDir("mystudio-hyperframes-symlink-");
     const workspaceRoot = path.join(root, "workspace");
     const externalRoot = path.join(root, "external");
     await fs.mkdir(workspaceRoot, { recursive: true });
@@ -187,7 +189,7 @@ describe("HyperFrames adapter", () => {
   });
 
   it("passes the managed Node/CLI and shared FFmpeg paths to the worker", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-hyperframes-worker-"));
+    const root = fixtures.makeDir("mystudio-hyperframes-worker-");
     const workerPath = path.join(root, "hyperframes-worker.cjs");
     const browserPath = path.join(root, "chrome-headless-shell");
     const electronExecutable = path.join(root, "electron");
@@ -255,7 +257,7 @@ describe("HyperFrames adapter", () => {
   });
 
   it("preserves first-failure evidence and never reruns the worker in the same revision", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-hyperframes-worker-failure-"));
+    const root = fixtures.makeDir("mystudio-hyperframes-worker-failure-");
     const workerPath = path.join(root, "hyperframes-worker.cjs");
     const browserPath = path.join(root, "chrome-headless-shell");
     const electronExecutable = path.join(root, "electron");
@@ -309,7 +311,7 @@ describe("HyperFrames adapter", () => {
     // 08-24 观测性补:worker 非 accepted 时 exitCode=2 并把 blocked 原因写进
     // artifact;adapter 只报"Command failed"会吞掉真实根因(EEXIST/render-failed
     // 等),死机理排障必须能看见。硬死(无 artifact)时附 exit/signal。
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-hyperframes-worker-diag-"));
+    const root = fixtures.makeDir("mystudio-hyperframes-worker-diag-");
     const workerPath = path.join(root, "hyperframes-worker.cjs");
     const browserPath = path.join(root, "chrome-headless-shell");
     const electronExecutable = path.join(root, "electron");
@@ -371,7 +373,7 @@ describe("HyperFrames adapter", () => {
   });
 
   it("does not accept output when the managed revision directory becomes a symlink after worker launch", async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-hyperframes-post-swap-"));
+    const root = fixtures.makeDir("mystudio-hyperframes-post-swap-");
     const workerPath = path.join(root, "hyperframes-worker.cjs");
     const browserPath = path.join(root, "chrome-headless-shell");
     const electronExecutable = path.join(root, "electron");
@@ -445,7 +447,7 @@ describe("HyperFrames adapter", () => {
       mutate: (artifact: Record<string, unknown>) => { artifact.outputSha256 = hash; },
     },
   ])("rejects accepted worker artifact $name", async ({ mutate, expectedCode }) => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "mystudio-hyperframes-binding-"));
+    const root = fixtures.makeDir("mystudio-hyperframes-binding-");
     const workerPath = path.join(root, "hyperframes-worker.cjs");
     const browserPath = path.join(root, "chrome-headless-shell");
     const electronExecutable = path.join(root, "electron");

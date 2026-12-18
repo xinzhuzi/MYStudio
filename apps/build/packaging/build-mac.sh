@@ -53,7 +53,12 @@ if [ -n "${MYSTUDIO_SMOKE_USER_DATA_DIR:-}" ] \
   CHAIN_TMPDIR=$(cd "${TMPDIR:-/tmp}" && pwd -P)
   CHAIN_TMP_SOURCE="user-provided"
 else
-  TMP_BASE="${REAL_DEFAULT_TMPDIR:-$(cd /tmp && pwd -P)}"
+  # 12-17:自建根必须在系统 $TMPDIR 之外——1216/1217 实测,app 的隔离档案建在
+  # 系统 TMPDIR 里时开项目慢(装机冒烟 neither dashboard / overview);用户手动的
+  # ~/.zcode/mystudio-local/tmp 与 /private/tmp 都绿。默认 ~/.zcode,不可用时 /private/tmp。
+  PRIVATE_TMP_BASE="${HOME:-/private/tmp}/.zcode/mystudio-local/tmp"
+  if ! mkdir -p "$PRIVATE_TMP_BASE" 2>/dev/null; then PRIVATE_TMP_BASE="/private/tmp"; fi
+  TMP_BASE=$(cd "$PRIVATE_TMP_BASE" && pwd -P)
   CHAIN_TMPDIR=$(mktemp -d "$TMP_BASE/mystudio-pack-XXXXXX")
   CHAIN_TMPDIR=$(cd "$CHAIN_TMPDIR" && pwd -P)
   CHAIN_TMP_CREATED=1

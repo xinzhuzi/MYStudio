@@ -3467,7 +3467,11 @@ function assertHealthy(
         2,
       ),
     );
-    throw new Error(`Desktop smoke failed with ${failures.length} failure(s)`);
+    // 12-18:失败明细挂到错误对象上带出——写盘的冒烟报告此前只留「N failure(s)」计数,
+    // 具体哪几项红只在控制台,事后读报告看不出原因(1218 01:34 装机冒烟红即如此)。
+    const failureError = new Error(`Desktop smoke failed with ${failures.length} failure(s)`);
+    failureError.failures = failures;
+    throw failureError;
   }
 
   const workflowStepwiseSummary = runStepwiseWorkflowSmoke
@@ -3655,6 +3659,9 @@ try {
     ...(smokeReport ?? {}),
     ok: false,
     error: error instanceof Error ? error.message : String(error),
+    ...(Array.isArray(error?.failures) && error.failures.length > 0
+      ? { failures: error.failures }
+      : {}),
   };
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;

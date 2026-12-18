@@ -108,9 +108,11 @@ npm run build:linux  # node ./build/packaging/build-desktop.mjs --linux
 
 ## 打包链与全量门的私有临时根（12-17 起）
 
-`build-mac.sh` 默认在规范路径（`realpathSync(os.tmpdir())`）下自建一次性空临时根（`mystudio-pack-XXXXXX`），整链（含 `install-and-smoke` / `smoke-desktop`）在其中跑，退出时只清自己建的那一个；链首日志为 `[build-mac] START TMPDIR=… TMPDIR_ENTRIES=0 (self-created)`。用户显式设置 `TMPDIR`（非系统默认）或 `MYSTUDIO_SMOKE_USER_DATA_DIR` 时沿用用户值；`MYSTUDIO_KEEP_TMPDIR=1` 可保留自建根排查。
+`build-mac.sh` 默认在 `~/.zcode/mystudio-local/tmp`（系统 `$TMPDIR` 之外；不可用时 `/private/tmp`）下自建一次性空临时根（`mystudio-pack-XXXXXX`），整链（含 `install-and-smoke` / `smoke-desktop`）在其中跑，退出时只清自己建的那一个；链首日志为 `[build-mac] START TMPDIR=… TMPDIR_ENTRIES=0 (self-created)`。用户显式设置 `TMPDIR`（非系统默认）或 `MYSTUDIO_SMOKE_USER_DATA_DIR` 时沿用用户值；`MYSTUDIO_KEEP_TMPDIR=1` 可保留自建根排查。自建根必须落在系统 `$TMPDIR` 之外：存盘读窗口从卷根逐级列祖先目录，系统临时目录顶层条目一多，建在它下面的隔离档案开项目就慢（1216、1217 各红一遍；1218 01:34 自建根还建在系统目录内时同样红，11:57 换到该目录之外一遍全过）。
 
 全量门 `npm run test:all` 与 `npm run test:py` 同样自建一次性私有 TMPDIR（`mystudio-gate-*` / `mystudio-pytest-*`），pytest 的 `pytest-of-<user>` 根落在里面，跑完连根删，不再堆系统 `$TMPDIR`。打包前仍可看两项判别读数：`ls -A "$TMPDIR" | wc -l` 与 `ls -A "$TMPDIR" | grep -c '^mystudio-'`；有历史堆积按 12-06/12-09 口径先隔离、须用户点头，不手删别人的临时文件。
+
+12-09 役之外会留夹具的八个测试族（`mystudio-immutable-ipc`、`mystudio-mjs-retention`、`mystudio-mjs-recheck`、`mystudio-mjs-immutable`、`mystudio-qc`、`mystudio-remotion-audio`、`mystudio-hyperframes-*`、`mystudio-video-*`）自 12-18 起或复用 `createStorageTestFixtures()` 独占私根、或在套件结束时自清，单跑不再往系统 `$TMPDIR` 漏目录。仍会留在系统 `$TMPDIR` 的只剩绕过入口直接单跑的 pytest（`pytest-of-<user>` 默认保留最近 3 次）——直接跑存盘、引擎这类重夹具套件时自己带一个空的 `TMPDIR`。
 
 ## macOS 打包
 

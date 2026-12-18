@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type {
@@ -12,12 +11,15 @@ import {
   createRemotionChapterManifestFingerprint,
 } from "@/lib/studio/remotion/remotion-audio-fingerprint";
 import { makeWorkspaceManifest } from "@/lib/studio/remotion/remotion-workspace-test-fixtures";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { RemotionChapterManifestService } from "./remotion-chapter-manifest-service";
 
 const SHA_A = "a".repeat(64);
+// 12-17:夹具走独占私根、套件结束回收(此前每个用例在系统临时目录漏一个夹具)
+const fixtures = createStorageTestFixtures();
 
 async function createHarness() {
-  const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "mystudio-remotion-audio-"));
+  const root = fixtures.makeDir("mystudio-remotion-audio-");
   const sourcePath = path.join(root, "voice.wav");
   await fs.promises.writeFile(sourcePath, Buffer.from("shot-voice-bytes"));
   const projectRootForProject = (projectId: string) => path.join(root, "_p", projectId);

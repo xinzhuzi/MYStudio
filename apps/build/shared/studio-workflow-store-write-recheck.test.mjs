@@ -10,6 +10,13 @@ import { afterAll, describe, it, vi } from "vitest";
 import { planStudioWorkflowShards, readStudioWorkflowStore, writeStudioWorkflowStore } from "./studio-workflow-store.mjs";
 
 const exercises = [];
+// 12-17:夹具登记在册、套件结束即清(证据走 WRITE_RECHECK_EXERCISE 行,回执只解析这一行)
+const fixtures = [];
+const newProject = () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-mjs-recheck-"));
+  fixtures.push(project);
+  return project;
+};
 const envelope = (state, version = 10) => JSON.stringify({ state, version });
 const digest = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
 const stateFor = (domain, text) => ({
@@ -46,6 +53,7 @@ function captureTree(root) {
 
 afterAll(() => {
   console.info(`WRITE_RECHECK_EXERCISE ${JSON.stringify({ count: exercises.length, exercises })}`);
+  for (const project of fixtures) fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe("MJS writer rechecks immutable shards immediately before writing", () => {
@@ -53,7 +61,7 @@ describe("MJS writer rechecks immutable shards immediately before writing", () =
     for (const domain of ["root", "chapter"]) {
       for (const change of ["appears", "changes"]) {
         it(`refuses a ${domain} shard that ${change} after full preflight in ${storeLayout} layout`, () => {
-          const project = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-mjs-recheck-"));
+          const project = newProject();
           const base = storeLayout === "store" ? path.join(project, "store") : project;
           const shardRoot = path.join(base, "studio-workflow");
           const raw = envelope(stateFor(domain, "B@"));

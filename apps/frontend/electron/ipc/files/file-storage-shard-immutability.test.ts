@@ -1,9 +1,9 @@
 // @vitest-environment node
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { planStudioWorkflowShards } from "../../../lib/storage/studio-workflow-shards";
+import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>());
 vi.mock("electron", () => ({ ipcMain: { handle: (name: string, handler: (...args: unknown[]) => unknown) => handlers.set(name, handler) } }));
@@ -18,6 +18,8 @@ vi.mock("../../storage/storage-paths", async () => {
 import { registerFileStorageIpcHandlers } from "./file-storage-ipc";
 
 let root: string;
+// 12-17:夹具走独占私根、套件结束回收(此前每个用例在系统临时目录漏一个夹具)
+const fixtures = createStorageTestFixtures();
 const prefix = "_p/project-a/studio-workflow/";
 const diskPath = (key: string) => path.resolve(root, `${key.replace(/\\/g, "/").replace(/^\/+/, "").replace(/^(_p\/[^/]+\/)(studio-workflow\/)/, "$1store/$2")}.json`);
 const plan = (state: Record<string, unknown>) => planStudioWorkflowShards(JSON.stringify({ state, version: 1 }));
@@ -29,7 +31,7 @@ function seed(key: string, raw: string) {
 }
 const set = (key: string, value: string) => handlers.get("file-storage-set")!({}, key, value);
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-immutable-ipc-"));
+  root = fixtures.makeDir("mystudio-immutable-ipc-");
   handlers.clear();
   registerFileStorageIpcHandlers({ getDataDir: () => root });
   vi.spyOn(console, "error").mockImplementation(() => undefined);

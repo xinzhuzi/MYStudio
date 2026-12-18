@@ -55,7 +55,8 @@ function assertReadable(project, state) {
 
 afterEach(() => { vi.restoreAllMocks(); });
 afterAll(() => {
-  // Retain fixtures for diagnosis; the caller saves this proof in the baseline log.
+  // 证据随下面的 RETENTION_EXERCISE 行带走(回执只解析这一行);12-17 起夹具套件结束即清,
+  // 不再逐用例堆在系统临时目录。
   const summary = {
     aliasAttempted: exercises.aliases.length,
     aliasSupported: exercises.aliases.filter((entry) => entry.nativePhysicalEqual).length,
@@ -65,6 +66,7 @@ afterAll(() => {
     positiveWriterExercises: exercises.positive.length,
   };
   console.info(`RETENTION_EXERCISE ${JSON.stringify({ summary, ...exercises })}`);
+  for (const project of exercises.fixtures) fs.rmSync(project, { recursive: true, force: true });
 });
 
 describe("MJS writer reuses normalized-equal JSON", () => {
