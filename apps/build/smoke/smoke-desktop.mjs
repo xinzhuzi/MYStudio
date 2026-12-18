@@ -1251,25 +1251,48 @@ async function inspectPage(pageTarget) {
     const clickProjectCard = () => dashboardCard?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     return firstScreenOrbProbe.then(hasFirstScreenOrb => new Promise((resolve) => {
       clickProjectCard();
-      setTimeout(() => resolve({
-      href: location.href,
-      title: document.title,
-      readyState: document.readyState,
-      bodyBg,
-      hasFirstScreenOrb,
-      bodyText: body?.innerText || '',
-      bodyTextLength: (body?.innerText || '').trim().length,
-      rootChildren: root ? root.children.length : -1,
-      hasDashboardCard: Boolean(dashboardCard),
-      hasProjectOverview: (body?.innerText || '').includes('项目概览') || (body?.innerText || '').includes('项目入口'),
-      hasWorkspaceContent:
-        (body?.innerText || '').includes('当前工作区') ||
-        (body?.innerText || '').includes('剧情产物生成') ||
-        (body?.innerText || '').includes('风格与导演选择') || (body?.innerText || '').includes('风格与导演'),
-      hasWhiteBody: bodyBg === 'rgb(255, 255, 255)' || bodyBg === 'white',
-      visibilityState: document.visibilityState,
-      documentHasFocus: document.hasFocus(),
-      }), 1500);
+      // 1218:点卡片后项目工作区要等懒加载分支挂完才出文本。固定 1.5 秒窗口在这台机器上
+      // 实测不够(报告里首屏读到的还是首页列表,而紧接着的概览检查已读到完整项目概览页),
+      // 打包链因此连红两次。改为轮询:首页列表或项目工作区任一出现即收,内容要求不放宽;
+      // 上限 8 秒仍读不到才算红(此时才说明真没渲染)。
+      const startedAt = Date.now();
+      const hasWorkspaceText = () => {
+        const text = body?.innerText || '';
+        return {
+          overview: text.includes('项目概览') || text.includes('项目入口'),
+          workspace: text.includes('当前工作区') || text.includes('剧情产物生成') ||
+            text.includes('风格与导演选择') || text.includes('风格与导演'),
+        };
+      };
+      const probe = () => {
+        const seen = hasWorkspaceText();
+        if (seen.overview || seen.workspace || Date.now() - startedAt >= 8000) {
+          const bodyText = body?.innerText || '';
+          resolve({
+            href: location.href,
+            title: document.title,
+            readyState: document.readyState,
+            bodyBg,
+            hasFirstScreenOrb,
+            bodyText,
+            bodyTextLength: bodyText.trim().length,
+            rootChildren: root ? root.children.length : -1,
+            hasDashboardCard: Boolean(dashboardCard),
+            hasProjectOverview: bodyText.includes('项目概览') || bodyText.includes('项目入口'),
+            hasWorkspaceContent:
+              bodyText.includes('当前工作区') ||
+              bodyText.includes('剧情产物生成') ||
+              bodyText.includes('风格与导演选择') || bodyText.includes('风格与导演'),
+            hasWhiteBody: bodyBg === 'rgb(255, 255, 255)' || bodyBg === 'white',
+            visibilityState: document.visibilityState,
+            documentHasFocus: document.hasFocus(),
+            projectEntryWaitMs: Date.now() - startedAt,
+          });
+          return;
+        }
+        setTimeout(probe, 200);
+      };
+      setTimeout(probe, 200);
     }));
   })()`,
       "initial project entry check",
