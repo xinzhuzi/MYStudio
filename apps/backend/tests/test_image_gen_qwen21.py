@@ -338,12 +338,12 @@ class Qwen21I2iGenerateTests(unittest.TestCase):
         self.assertNotIn("images.image_2", graph["4015"]["inputs"])
 
     def test_i2i_super_native_type_canvas_capped(self) -> None:
-        # 1118 碎格根修:美宣 2048×1152(2.36MP)超安全档 →
-        # node4 EmptyLatentImage 字面量压回 ≤1.25MP,16:9 纵横比保持,/32 对齐
-        # (1218 晚人物海报按用户令豁免压幅,压幅样本改用美宣)
+        # 1118 碎格根修:场景 2048×1152(2.36MP)超安全档 → node4 EmptyLatentImage
+        # 字面量压回 ≤1.25MP,16:9 纵横比保持,/32 对齐
+        # (1218 晚人物海报与美宣按用户令豁免压幅,压幅样本改用同属 cfg1 快档的场景)
         graph, _, _ = self._run_generate(
-            prompt="美宣指令", aspect_ratio="1:1", negative_prompt=None, steps=8, seed=7,
-            reference_b64="aWlpcmVmaW9uZQ==", base_type="美宣",
+            prompt="场景指令", aspect_ratio="1:1", negative_prompt=None, steps=8, seed=7,
+            reference_b64="aWlpcmVmaW9uZQ==", base_type="场景",
         )
         latent = graph["4"]["inputs"]
         self.assertIsInstance(latent["width"], int)
@@ -354,16 +354,20 @@ class Qwen21I2iGenerateTests(unittest.TestCase):
         self.assertEqual(latent["width"] % 32, 0)
         self.assertEqual(latent["height"] % 32, 0)
 
-    def test_i2i_poster_type_canvas_exempt_from_cap(self) -> None:
-        # 1218 晚用户令「人物海报图生图要恢复原画幅」:该型豁免 1118 安全档压幅,
-        # node4 仍连 WhSuggest 型画幅(1536×2048);负向镜像参考图修正后该路实弹无碎格
-        graph, _, _ = self._run_generate(
-            prompt="海报指令", aspect_ratio="1:1", negative_prompt=None, steps=8, seed=7,
-            reference_b64="aWlpcmVmaW9uZQ==", base_type="人物海报",
-        )
-        self.assertEqual(graph["4"]["inputs"]["width"], ["6:4018", 0])
-        self.assertEqual(graph["4"]["inputs"]["height"], ["6:4018", 1])
-        self.assertEqual(qwen21._daojie_type_canvas("人物海报"), (1536, 2048))
+    def test_i2i_native_40step_types_exempt_from_cap(self) -> None:
+        # 1218 晚用户令:人物海报(「要恢复原画幅」)与美宣(「按照你的建议做完」,3 seeds
+        # 实弹无碎格)豁免 1118 安全档压幅,node4 仍连 WhSuggest 型画幅;
+        # 其余型照旧压幅(下面 test_i2i_super_native_type_canvas_capped 用场景守)
+        for base_type, expect in (("人物海报", (1536, 2048)), ("美宣", (2048, 1152))):
+            with self.subTest(base_type=base_type):
+                graph, _, _ = self._run_generate(
+                    prompt=f"{base_type}指令", aspect_ratio="1:1", negative_prompt=None, steps=8,
+                    seed=7, reference_b64="aWlpcmVmaW9uZQ==", base_type=base_type,
+                )
+                self.assertEqual(graph["4"]["inputs"]["width"], ["6:4018", 0])
+                self.assertEqual(graph["4"]["inputs"]["height"], ["6:4018", 1])
+                self.assertEqual(qwen21._daojie_type_canvas(base_type), expect)
+        self.assertEqual(qwen21._I2I_REF_SAFE_EXEMPT_TYPES, frozenset({"人物海报", "美宣"}))
 
     def test_i2i_safe_type_canvas_untouched(self) -> None:
         # 道具(1:1 1.0MP 公式型)安全档内零注入:node4 仍连 WhSuggest 型画幅
@@ -375,11 +379,12 @@ class Qwen21I2iGenerateTests(unittest.TestCase):
         self.assertEqual(graph["4"]["inputs"]["height"], ["6:4018", 1])
 
     def test_i2i_manual_size_capped_when_super_native(self) -> None:
-        # 美宣横幅手动 1824×1024(1.87MP)超安全档:压回保 16:9;
-        # WhSuggest 手动槽照旧由 apply_manual_size 写入(原值不被改写)
+        # 场景横幅手动 1824×1024(1.87MP)超安全档:压回保 16:9;
+        # WhSuggest 手动槽照旧由 apply_manual_size 写入(原值不被改写)。
+        # 1218 晚:样本由美宣改为场景(美宣已随用户令豁免压幅)
         graph, _, _ = self._run_generate(
             prompt="横幅指令", aspect_ratio="1:1", negative_prompt=None, steps=8, seed=7,
-            reference_b64="aWlpcmVmaW9uZQ==", base_type="美宣",
+            reference_b64="aWlpcmVmaW9uZQ==", base_type="场景",
             manual_width=1824, manual_height=1024,
         )
         latent = graph["4"]["inputs"]
@@ -388,6 +393,19 @@ class Qwen21I2iGenerateTests(unittest.TestCase):
         self.assertAlmostEqual(latent["width"] / latent["height"], 1824 / 1024, delta=0.05)
         self.assertEqual(graph["6:4018"]["inputs"]["手动宽"], 1824)
         self.assertEqual(graph["6:4018"]["inputs"]["手动高"], 1024)
+
+    def test_i2i_exempt_type_manual_size_not_capped(self) -> None:
+        # 豁免型(人物海报/美宣)手动画幅也不压:node4 仍连 WhSuggest,手动值原样写入
+        for base_type in ("人物海报", "美宣"):
+            with self.subTest(base_type=base_type):
+                graph, _, _ = self._run_generate(
+                    prompt=f"{base_type}横幅", aspect_ratio="1:1", negative_prompt=None, steps=8,
+                    seed=7, reference_b64="aWlpcmVmaW9uZQ==", base_type=base_type,
+                    manual_width=1824, manual_height=1024,
+                )
+                self.assertEqual(graph["4"]["inputs"]["width"], ["6:4018", 0])
+                self.assertEqual(graph["6:4018"]["inputs"]["手动宽"], 1824)
+                self.assertEqual(graph["6:4018"]["inputs"]["手动高"], 1024)
 
     def test_i2i_unknown_type_fails_open(self) -> None:
         # 型不在册(表解析 fail-open):零注入回退旧行为,node4 连线原样
