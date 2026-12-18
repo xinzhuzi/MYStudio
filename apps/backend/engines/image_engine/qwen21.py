@@ -176,6 +176,12 @@ def apply_manual_size(graph: dict[str, Any], width: Any, height: Any) -> None:
 # _prefer_upscaled_output
 # 优先取 [504] 超分产物)。
 _I2I_REF_SAFE_MP = 1.25
+# 1218 晚用户令「人物海报图生图要恢复原画幅」:人物海报豁免压幅。
+# 依据=该型图生图恒走原生 40 步 cfg4(1120 型级路由 _TYPE_NATIVE_40STEP),负向
+# 镜像参考图的修正(efd4035f1)落地后 1536×2048 原画幅实弹不出 voronoi 碎格
+# (1218 对照臂 A3/A4/FX2,同 seed 同参考)。其余型(美宣/分镜等)仍按 1118 安全档
+# 压幅——它们没验过大画幅,维持现状。
+_I2I_REF_SAFE_EXEMPT_TYPES = frozenset({"人物海报"})
 
 
 def _daojie_type_canvas(base_type: str) -> tuple[int, int] | None:
@@ -224,7 +230,11 @@ def apply_ref_safe_canvas(graph: dict[str, Any], base_type: Any,
     注入 EmptyLatentImage(替换 [6:4018] WhSuggest 连线——其短边≥1024 地板
     在 16:9 下压不进安全档)。≤安全档零动作(型画幅/手动语义原样,如 道具
     1:1 1MP);表缺/型不在册/数据非法零动作(fail-open 回退旧行为)。手动值
-    成对才作数(WhSuggest 同款纪律,半填=交给 WhSuggest 中文报错)。"""
+    成对才作数(WhSuggest 同款纪律,半填=交给 WhSuggest 中文报错)。
+    1218 晚:豁免型(_I2I_REF_SAFE_EXEMPT_TYPES,现=人物海报)整段零动作,
+    恢复型原画幅 1536×2048。"""
+    if isinstance(base_type, str) and base_type.strip() in _I2I_REF_SAFE_EXEMPT_TYPES:
+        return
     try:
         mw = int(manual_width) if manual_width is not None else 0
         mh = int(manual_height) if manual_height is not None else 0
