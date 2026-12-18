@@ -979,16 +979,9 @@
 }
 
 .studio-nav-button::before {
-  content: "";
-  position: absolute;
-  inset: 8px auto 8px 0;
-  width: 2px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, hsl(var(--primary)), hsl(var(--warning)));
-  box-shadow: 0 0 12px hsl(var(--primary) / 0.55);
-  opacity: 0;
-  transform: scaleY(0.45);
-  transition: opacity 180ms ease, transform 180ms ease;
+  /* 2026-12-18 WP3:旧的渐变导光条(带 12px 外发光,浅色制片纸下照常发光)退役,
+     激活指示统一由 .cinematic-light-guide 承担。 */
+  display: none;
 }
 
 .studio-nav-button::after {
@@ -1009,6 +1002,16 @@
   z-index: 1;
 }
 
+/* 导光条是导航按钮的直接子 span:特异性须压过上一条(0,1,1),否则 position 退回
+   relative,变成图标上方的 3×20 行内块、把激活项撑高 20px 且不在左缘
+   (2026-12-18 WP3 真浏览器实测修正;外观见文件末尾 .cinematic-light-guide)。 */
+.studio-nav-button > .cinematic-light-guide {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  z-index: 2;
+}
+
 .studio-nav-button:hover {
   transform: translateX(1px);
 }
@@ -1021,16 +1024,10 @@
   transform: translateX(1px) scale(0.96);
 }
 
-.studio-nav-button.is-active::before {
-  opacity: 1;
-  transform: scaleY(1);
-}
-
 .studio-nav-button.is-active::after {
   opacity: 1;
-  box-shadow: 
-    inset 0 0 0 1px hsla(var(--accent) / 0.22),
-    0 0 8px hsla(var(--accent) / 0.15);
+  /* 2026-12-18 WP3:去掉 accent 外发光与内环(浅色下照常发光的来源),激活态只留底色 + 左侧导光条 */
+  box-shadow: none;
 }
 
 .cinematic-route {
@@ -1117,30 +1114,20 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* Hero copy stagger animation */
-.dashboard-hero-copy {
-  animation: heroSlideIn 0.5s ease-out 0.2s both;
-}
-
-@keyframes heroSlideIn {
-  from { opacity: 0; transform: translateX(-16px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-/* Project card stagger entrance */
+/* Project card stagger entrance:35ms 交错、封顶 210ms(位移 6px,240ms) */
 .dashboard-project-card {
-  animation: cardSlideUp 0.4s ease-out both;
+  animation: cardSlideUp 240ms ease-out both;
 }
 
-.dashboard-project-card:nth-child(1) { animation-delay: 0.25s; }
-.dashboard-project-card:nth-child(2) { animation-delay: 0.32s; }
-.dashboard-project-card:nth-child(3) { animation-delay: 0.39s; }
-.dashboard-project-card:nth-child(4) { animation-delay: 0.46s; }
-.dashboard-project-card:nth-child(5) { animation-delay: 0.53s; }
-.dashboard-project-card:nth-child(6) { animation-delay: 0.60s; }
+.dashboard-project-card:nth-child(1) { animation-delay: 0.035s; }
+.dashboard-project-card:nth-child(2) { animation-delay: 0.07s; }
+.dashboard-project-card:nth-child(3) { animation-delay: 0.105s; }
+.dashboard-project-card:nth-child(4) { animation-delay: 0.14s; }
+.dashboard-project-card:nth-child(5) { animation-delay: 0.175s; }
+.dashboard-project-card:nth-child(6) { animation-delay: 0.21s; }
 
 @keyframes cardSlideUp {
-  from { opacity: 0; transform: translateY(16px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -1638,9 +1625,10 @@
 .dashboard-hero {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(360px, 0.9fr) minmax(460px, 1fr);
+  /* 左栏题跋 1.18 : 右栏制片画布 0.82;两栏 minmax(0,·) 允许收缩,窄屏由 1080px 断点折单栏 */
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr);
   align-items: center;
-  gap: 54px;
+  gap: 32px;
   min-height: 332px;
   padding: 44px 52px 42px;
   overflow: hidden;
@@ -1649,6 +1637,13 @@
   background: hsl(var(--card) / 0.6);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  /* 首屏一次性入场(320ms):其后主标题/引句/主句/朱砂小印/阶段条依次交错 */
+  animation: dashboardHeroRise 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes dashboardHeroRise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .dashboard-hero::before {
@@ -1666,6 +1661,8 @@
 
 .dashboard-hero-copy {
   max-width: 620px;
+  /* 作为阶段流程条的容器查询容器:栏宽 <=600px 时收起阶段细节文字(见下方 @container) */
+  container-type: inline-size;
 }
 
 .dashboard-kicker {
@@ -1684,17 +1681,12 @@
   width: 40px;
   height: 1px;
   background: linear-gradient(90deg, hsl(var(--primary)), hsl(var(--accent)));
-  animation: kickerBreath 2s ease-in-out infinite alternate;
 }
 
-@keyframes kickerBreath {
-  from { width: 20px; opacity: 0.6; }
-  to { width: 50px; opacity: 1; }
-}
-
-/* 主界面题字「漫影工作室」——毛笔楷书。复用字幕字体注册表已内置的
-   Ma Shan Zheng(OFL),只接线含标题五字(漫影工作室)的三个 unicode-range
-   子集(共 ~230KB),不整包引入;标题五字之外自动回落 Kaiti SC。 */
+/* 主界面题字「漫影工作室」与题跋落款「直教天下尽知音。」——毛笔楷书。复用字幕
+   字体注册表已内置的 Ma Shan Zheng(OFL),只按 unicode-range 接线用到的五个子集
+   (115/116/117/118/119,共 ~320KB),不整包引入;范围之外自动回落 Kaiti SC。
+   2026-12-18 WP3 追加 116(含「音」U+97f3)与 119(含「。」U+3002),落款离线无缺字。 */
 @font-face {
   font-family: "Ma Shan Zheng";
   font-style: normal;
@@ -1719,37 +1711,35 @@
   src: url("@fontsource/ma-shan-zheng/files/ma-shan-zheng-118-400-normal.woff2") format("woff2");
   unicode-range: U+d,U+3e,U+5f,U+7c,U+a0,U+a9,U+4e09-4e0b,U+4e0d-4e0e,U+4e13,U+4e1a,U+4e2a,U+4e3a-4e3b,U+4e4b,U+4e86,U+4e8e,U+4ea7,U+4eba,U+4ee4-4ee5,U+4eec,U+4f1a,U+4f4d,U+4f53,U+4f5c,U+4f60,U+4fe1,U+5165,U+5168,U+516c,U+5173,U+5176,U+5185,U+51fa,U+5206,U+5230,U+5236,U+524d,U+529b,U+52a0-52a1,U+52a8,U+5316,U+533a,U+53cb,U+53d1,U+53ef,U+53f7-53f8,U+5408,U+540c-540e,U+544a,U+548c,U+54c1,U+56de,U+56fd-56fe,U+5728,U+5730,U+5907,U+5916,U+591a,U+5927,U+5929,U+597d,U+5982,U+5b50,U+5b66,U+5b89,U+5b9a,U+5b9e,U+5ba2,U+5bb6,U+5bf9,U+5c0f,U+5de5,U+5e02,U+5e73-5e74,U+5e7f,U+5ea6,U+5f00,U+5f0f,U+5f53,U+5f55,U+5fae,U+5fc3,U+6027,U+606f,U+60a8,U+60c5,U+610f,U+6210-6211,U+6237,U+6240,U+624b,U+6280,U+62a5,U+63a5,U+63a8,U+63d0,U+6536,U+6570,U+6587,U+65b9,U+65e0,U+65f6,U+660e,U+662d,U+662f,U+66f4,U+6700,U+670d,U+672c,U+673a,U+6743,U+6765,U+679c,U+682a,U+6b21,U+6b63,U+6cbb,U+6cd5,U+6ce8,U+6d3b,U+70ed,U+7247-7248,U+7269,U+7279,U+73b0,U+7406,U+751f,U+7528,U+7535,U+767b,U+76f8,U+770b,U+77e5,U+793e,U+79d1,U+7ad9,U+7b49,U+7c7b,U+7cfb,U+7ebf,U+7ecf,U+7f8e,U+8005,U+8054,U+80fd,U+81ea,U+85cf,U+884c,U+8868,U+8981,U+89c6,U+8bba,U+8bdd,U+8bf4,U+8bf7,U+8d44,U+8fc7,U+8fd8-8fd9,U+8fdb,U+901a,U+9053,U+90e8,U+91d1,U+957f,U+95e8,U+95ee,U+95f4,U+9762,U+9875,U+9898,U+9996,U+9ad8,U+ff01,U+ff08-ff09;
 }
+@font-face {
+  font-family: "Ma Shan Zheng";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("@fontsource/ma-shan-zheng/files/ma-shan-zheng-116-400-normal.woff2") format("woff2");
+  unicode-range: U+2b,U+40,U+3000,U+300a-300b,U+4e16,U+4e66,U+4e70,U+4e91-4e92,U+4e94,U+4e9b,U+4ec0,U+4eca,U+4f01,U+4f17-4f18,U+4f46,U+4f4e,U+4f9b,U+4fee,U+503c,U+5065,U+50cf,U+513f,U+5148,U+518d,U+51c6,U+51e0,U+5217,U+529e-529f,U+5341,U+534f,U+5361,U+5386,U+53c2,U+53c8,U+53cc,U+53d7-53d8,U+53ea,U+5404,U+5411,U+5417,U+5427,U+5468,U+559c,U+5668,U+56e0,U+56e2,U+56ed,U+5740,U+57fa,U+58eb,U+5904,U+592a,U+59cb,U+5a31,U+5b58,U+5b9d,U+5bc6,U+5c71,U+5dde,U+5df1,U+5e08,U+5e26,U+5e2e,U+5e93,U+5e97,U+5eb7,U+5f15,U+5f20,U+5f3a,U+5f62,U+5f69,U+5f88,U+5f8b,U+5fc5,U+600e,U+620f,U+6218,U+623f,U+627e,U+628a,U+62a4,U+62db,U+62e9,U+6307,U+6362,U+636e,U+64ad,U+6539,U+653f,U+6548,U+6574,U+6613,U+6625,U+663e,U+666f,U+672a,U+6750,U+6784,U+6a21,U+6b3e,U+6b65,U+6bcf,U+6c11,U+6c5f,U+6df1,U+706b,U+7167,U+724c,U+738b,U+73a9,U+73af,U+7403,U+7537,U+754c,U+7559,U+767d,U+7740,U+786e,U+795e,U+798f,U+79f0,U+7aef,U+7b7e,U+7bb1,U+7ea2,U+7ea6,U+7ec4,U+7ec6,U+7ecd,U+7edc,U+7ef4,U+8003,U+80b2,U+81f3-81f4,U+822a,U+827a,U+82f1,U+83b7,U+8425,U+89c2,U+89c8,U+8ba9,U+8bb8,U+8bc6,U+8bd5,U+8be2,U+8be5,U+8bed,U+8c03,U+8d23,U+8d2d,U+8d34,U+8d70,U+8db3,U+8fbe,U+8fce,U+8fd1,U+8fde,U+9001,U+901f-9020,U+90a3,U+914d,U+91c7,U+94fe,U+9500,U+952e,U+9605,U+9645,U+9662,U+9664,U+9700,U+9752,U+975e,U+97f3,U+9879,U+9886,U+98df,U+9a6c,U+9a8c,U+9ed1,U+9f99;
+}
+@font-face {
+  font-family: "Ma Shan Zheng";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("@fontsource/ma-shan-zheng/files/ma-shan-zheng-119-400-normal.woff2") format("woff2");
+  unicode-range: U+20-22,U+27-2a,U+2c-3b,U+3f,U+41-4d,U+4f-5d,U+61-7b,U+7d,U+ab,U+ae,U+b2,U+b7,U+bb,U+df-e5,U+e7-ea,U+ec-ed,U+f1-f4,U+f6,U+f9-fa,U+fc,U+101,U+103,U+113,U+12b,U+148,U+14d,U+16b,U+1ce,U+1d0,U+300-301,U+1ebf,U+1ec7,U+2013-2014,U+2022,U+2027,U+2039-203a,U+2122,U+3001-3002,U+3042,U+3044,U+3046,U+3048,U+304a-3055,U+3057,U+3059-305b,U+305d,U+305f-3061,U+3063-306b,U+306d-3073,U+3075-3076,U+3078-3079,U+307b,U+307e-307f,U+3081-308d,U+308f,U+3092-3093,U+30a1-30a4,U+30a6-30bb,U+30bd,U+30bf-30c1,U+30c3-30c4,U+30c6-30cb,U+30cd-30d7,U+30d9-30e1,U+30e3-30e7,U+30e9-30ed,U+30ef,U+30f3,U+30fb-30fc,U+3127,U+4e00,U+4e2d,U+65b0,U+65e5,U+6708-6709,U+70b9,U+7684,U+7f51,U+ff0c,U+ff0e,U+ff1a;
+}
 
 .dashboard-title {
   max-width: 620px;
   font-family: "Ma Shan Zheng", "Kaiti SC", "STKaiti", "Songti SC", serif;
   /* 毛笔楷书单字重:合成加粗会糊掉笔锋(与字幕字体注册表同裁定) */
   font-weight: 400;
-  font-size: clamp(56px, 5vw, 86px);
-  /* 0.94→1.2:毛笔字形墨迹出血到行盒外,而行内渐变背景只画在元素盒内,
-     盒外墨迹会隐形(=顶部被截);1.2 让墨迹回到盒内。 */
-  line-height: 1.2;
+  font-size: clamp(52px, 5vw, 76px);
+  /* 毛笔字形墨迹出血到行盒外;行盒留足余量,墨迹落在盒内不被裁。 */
+  line-height: 1.18;
   letter-spacing: 0.05em;
-  /* 上下出血补边:扩大渐变背景绘制区罩住全部墨迹,负 margin 抵消布局高度 */
-  padding: 0.12em 0;
-  margin: -0.12em 0;
-  color: transparent;
-  background: linear-gradient(
-    135deg,
-    hsl(var(--foreground)),
-    hsl(var(--primary) / 0.9),
-    hsl(var(--accent) / 0.8),
-    hsl(var(--foreground))
-  );
-  background-size: 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  animation: titleGradient 4s ease-in-out infinite alternate;
-}
-
-@keyframes titleGradient {
-  from { background-position: 0% 50%; }
-  to { background-position: 100% 50%; }
+  /* 2026-12-18 WP3(D-3):纯色庄重,不再走流动彩虹渐变文字 */
+  color: hsl(var(--foreground));
+  animation: dashboardRise 420ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
 }
 
 .dashboard-title-rule {
@@ -1759,43 +1749,60 @@
   background: hsl(var(--border));
 }
 
+/* 主页古风题跋(D-5,2026-12-18 用户定案):两行引句走 Noto Serif SC(font-family
+   见 @layer base),落款主句走 Ma Shan Zheng,句末 18px 朱砂小印「意」。
+   入场为一次性交错(时长 @ 延迟):引句 360ms@140ms → 主句 420ms@220ms →
+   小印 280ms@340ms 轻落印(不循环)。 */
+.dashboard-poem-lead {
+  animation: dashboardRise 360ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.dashboard-poem-main {
+  font-family: "Ma Shan Zheng", "Kaiti SC", "STKaiti", serif;
+  font-weight: 400;
+  font-size: clamp(22px, 2.2vw, 30px);
+  line-height: 1.45;
+  letter-spacing: 0.08em;
+  color: hsl(var(--foreground));
+  animation: dashboardRise 420ms cubic-bezier(0.22, 1, 0.36, 1) 220ms both;
+}
+
+.dashboard-poem-seal {
+  animation: dashboardSealStamp 280ms cubic-bezier(0.22, 1, 0.36, 1) 340ms both;
+}
+
+@keyframes dashboardRise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes dashboardSealStamp {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes dashboardFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .dashboard-stage-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  max-width: 610px;
+  align-items: center;
+  gap: 6px;
+  animation: dashboardFade 300ms cubic-bezier(0.22, 1, 0.36, 1) 260ms both;
 }
 
+/* 静态紧凑标签(非可点击):底色/描边/字号由 TSX 工具类给出,这里只管排版;
+   无 hover 上浮与阴影。 */
 .dashboard-stage-chip {
-  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  border: 1px solid hsla(0, 0%, 100%, 0.1);
+  gap: 6px;
+  padding: 6px 10px;
   border-radius: 8px;
-  padding: 0 12px;
   color: hsl(var(--foreground));
-  background: hsla(0, 0%, 100%, 0.05);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  overflow: hidden;
-  transition: all 180ms ease;
-}
-
-.dashboard-stage-chip:hover {
-  background: hsla(0, 0%, 100%, 0.08);
-  border-color: hsla(0, 0%, 100%, 0.16);
-  box-shadow: 0 0 20px hsl(var(--primary) / 0.15);
-  transform: translateY(-1px);
-}
-
-.dashboard-stage-chip::after {
-  display: none;
-}
-
-.dashboard-stage-chip svg {
-  color: hsl(var(--accent));
 }
 
 .dashboard-stage-label {
@@ -1805,6 +1812,15 @@
 .dashboard-stage-detail {
   color: hsl(var(--muted-foreground));
   font-size: 12px;
+}
+
+/* 阶段流程条恒单行(2026-12-18 WP3 评审修正):双栏时题跋栏只有 512–593px,而五枚标签带
+   箭头要 593px,常见窗口宽(如 1152)会折成 4+1 并在行尾悬空一枚箭头。栏宽不足时收起
+   细节文字,单行所需宽度降到 426px;容器 = 上方 .dashboard-hero-copy。 */
+@container (max-width: 600px) {
+  .dashboard-stage-detail {
+    display: none;
+  }
 }
 
 .dashboard-cinema-board {
@@ -1867,13 +1883,20 @@
   height: 7px;
   border-radius: 999px;
   background: hsl(var(--success));
-  animation: ledPulse 1.5s ease-in-out infinite alternate;
   box-shadow: 0 0 8px hsl(var(--success) / 0.4);
 }
 
-@keyframes ledPulse {
-  from { opacity: 1; box-shadow: 0 0 8px hsl(var(--success) / 0.5); }
-  to { opacity: 0.5; box-shadow: 0 0 3px hsl(var(--success) / 0.2); }
+/* 制片画布唯一的常驻动效:指示灯 3.2s 呼吸。仅在用户未要求降动效时运行,
+   reduce 下保持静态实心点。 */
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-board-led {
+    animation: dashboardLedBreathe 3.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes dashboardLedBreathe {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
 }
 
 .dashboard-board-meters {
@@ -1887,16 +1910,6 @@
   height: 4px;
   border-radius: 999px;
   background: hsl(0 0% 100% / 0.15);
-  animation: meterPulse 2s ease-in-out infinite alternate;
-}
-
-.dashboard-board-meters span:nth-child(1) { animation-delay: 0s; }
-.dashboard-board-meters span:nth-child(2) { animation-delay: 0.4s; }
-.dashboard-board-meters span:nth-child(3) { animation-delay: 0.8s; }
-
-@keyframes meterPulse {
-  from { transform: scaleX(1); opacity: 1; }
-  to { transform: scaleX(0.6); opacity: 0.5; }
 }
 
 .dashboard-board-meters span:nth-child(1) {
@@ -1917,19 +1930,23 @@
   -webkit-backdrop-filter: blur(8px);
 }
 
+/* CRT 扫描线:浅色制片纸下默认不画(曾在暖纸底上形成脏灰条纹团);
+   仅暗场且未关闭氛围时以低透明显示。 */
 .dashboard-monitor::before {
-  content: "" !important;
+  display: none;
+}
+
+html.dark:not(.scanlines-disabled) .dashboard-monitor::before {
+  display: block;
+  content: "";
   position: absolute;
   inset: 12px;
   pointer-events: none;
   z-index: 10;
   border-radius: 7px;
-  /* CRT scanlines effect */
-  background: 
-    linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.22) 50%),
-    linear-gradient(90deg, rgba(255, 0, 0, 0.02), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.02));
-  background-size: 100% 3px, 6px 100%;
-  opacity: 0.5;
+  background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.22) 50%);
+  background-size: 100% 3px;
+  opacity: 0.22;
 }
 
 .dashboard-monitor-screen {
@@ -1951,9 +1968,13 @@
   z-index: 11;
   pointer-events: none;
   border-radius: 7px;
-  /* CRT monitor shading vignette */
-  background: radial-gradient(circle, transparent 40%, rgba(0, 0, 0, 0.55) 100%);
+  /* CRT monitor shading vignette:浅色制片纸只留极轻暗角,避免画面发脏 */
+  background: radial-gradient(circle, transparent 40%, rgba(0, 0, 0, 0.08) 100%);
   mix-blend-mode: multiply;
+}
+
+.dark .dashboard-monitor-vignette {
+  background: radial-gradient(circle, transparent 40%, rgba(0, 0, 0, 0.55) 100%);
 }
 
 .dashboard-monitor-scene {
@@ -1966,15 +1987,6 @@
   border-radius: 6px;
   color: hsl(var(--muted-foreground));
   background: hsla(0, 0%, 100%, 0.04);
-  animation: monitorFloat 4s ease-in-out infinite;
-}
-
-.dashboard-monitor-scene:nth-child(2) { animation: monitorFloat 3.5s ease-in-out 0.6s infinite alternate; }
-.dashboard-monitor-scene:nth-child(3) { animation: monitorFloat 4s ease-in-out 1.2s infinite alternate; }
-
-@keyframes monitorFloat {
-  from { transform: translateY(0); }
-  to { transform: translateY(-4px); }
 }
 
 .dashboard-monitor-scene.is-wide {
@@ -2034,37 +2046,6 @@
   min-width: 42px;
   border-radius: 999px;
   background: hsl(var(--muted));
-  transform-origin: left;
-}
-
-.dashboard-lane-bar.is-cyan {
-  animation: laneRandom1 2.3s ease-in-out infinite alternate;
-}
-.dashboard-lane-bar.is-amber {
-  animation: laneRandom2 1.8s ease-in-out 0.5s infinite alternate;
-}
-.dashboard-lane-bar.is-green {
-  animation: laneRandom3 2.7s ease-in-out 1.1s infinite alternate;
-}
-
-@keyframes laneRandom1 {
-  0% { transform: scaleX(1); opacity: 1; }
-  30% { transform: scaleX(0.75); opacity: 0.7; }
-  60% { transform: scaleX(0.9); opacity: 0.85; }
-  100% { transform: scaleX(0.6); opacity: 0.5; }
-}
-
-@keyframes laneRandom2 {
-  0% { transform: scaleX(0.8); opacity: 0.8; }
-  40% { transform: scaleX(1); opacity: 1; }
-  70% { transform: scaleX(0.65); opacity: 0.6; }
-  100% { transform: scaleX(0.95); opacity: 0.9; }
-}
-
-@keyframes laneRandom3 {
-  0% { transform: scaleX(0.9); opacity: 0.9; }
-  50% { transform: scaleX(0.55); opacity: 0.5; }
-  100% { transform: scaleX(0.7); opacity: 0.7; }
 }
 
 .dashboard-lane-bar.is-cyan {
@@ -2092,52 +2073,20 @@
   color: hsl(var(--foreground));
 }
 
+/* 2026-12-18 WP3:卡片悬停只做描边过渡(160ms ease-out)——移除上浮、大阴影与扫光,
+   入场交错见上方 .dashboard-project-card。 */
 .dashboard-project-card {
-  transform: translateZ(0);
   background: hsl(var(--card) / 0.6);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border-color: hsla(0, 0%, 100%, 0.08);
-  transition: all 200ms ease;
+  transition:
+    border-color 160ms ease-out,
+    background-color 160ms ease-out;
 }
 
 .dashboard-project-card:hover {
-  transform: translateY(-2px);
-  border-color: hsl(var(--primary) / 0.3);
-  box-shadow: 0 8px 32px hsl(0 0% 0% / 0.2);
-}
-
-.dashboard-project-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  background: linear-gradient(
-    105deg,
-    transparent 40%,
-    hsla(0, 0%, 100%, 0.06) 45%,
-    hsla(0, 0%, 100%, 0.12) 50%,
-    hsla(0, 0%, 100%, 0.06) 55%,
-    transparent 60%
-  );
-  background-size: 200% 100%;
-  opacity: 0;
-  transition: opacity 300ms ease;
-}
-
-.dashboard-project-card:hover::before {
-  opacity: 1;
-  animation: shimmerSweep 0.8s ease-out;
-}
-
-@keyframes shimmerSweep {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
-}
-
-.dashboard-project-card:hover::before {
-  opacity: 1;
+  border-color: hsl(var(--primary) / 0.45);
 }
 
 /* Shared textured backgrounds for production workspaces */
@@ -2236,6 +2185,30 @@
   border-bottom: 1px solid hsl(var(--border) / 0.75);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+}
+
+/* 设置页横向标签栏的左右渐隐溢出提示(2026-12-18 WP3):纯 CSS 类,不在 TSX 写
+   bg-gradient-to-*(会触发 design-lint R3);显隐由 SettingsTabsBar 的滚动位置驱动。 */
+.settings-tabs-fade-left,
+.settings-tabs-fade-right {
+  position: absolute;
+  top: 0;
+  /* 止于标签栏底部 1px 分隔线之上,不盖住边线两端 */
+  bottom: 1px;
+  width: 2rem;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 150ms ease-out;
+}
+
+.settings-tabs-fade-left {
+  left: 0;
+  background: linear-gradient(to right, hsl(var(--background)), transparent);
+}
+
+.settings-tabs-fade-right {
+  right: 0;
+  background: linear-gradient(to left, hsl(var(--background)), transparent);
 }
 
 .settings-workspace .bg-muted\/50,
@@ -2664,11 +2637,6 @@
     linear-gradient(180deg, hsl(var(--panel-elevated) / 0.9), hsl(var(--panel) / 0.9));
 }
 
-:root:not(.dark) .dashboard-stage-chip {
-  background:
-    linear-gradient(180deg, hsl(var(--panel-elevated) / 0.9), hsl(var(--secondary) / 0.86));
-}
-
 :root:not(.dark) .studio-workspace::before {
   opacity: 0.42;
   background:
@@ -2712,7 +2680,13 @@
     linear-gradient(135deg, hsl(var(--background)), hsl(var(--panel)) 58%, hsl(var(--background)));
 }
 
-:root:is(.theme-preset-neutral, .theme-preset-blueprint, .theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.project-chrome, .dashboard-topbar, .dashboard-inline-editor, .studio-panel-frame, .studio-preview-frame, .studio-timeline-frame) {
+/* 顶栏融为一体(冻结裁定):.project-chrome 不在下方浮起面列表里——5 套浅色预设下
+   恒透明,坐在同一视图表面上,y=40 不再出现接缝(2026-12-18 WP3 恢复)。 */
+:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .project-chrome {
+  background: transparent;
+}
+
+:root:is(.theme-preset-neutral, .theme-preset-blueprint, .theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.dashboard-topbar, .dashboard-inline-editor, .studio-panel-frame, .studio-preview-frame, .studio-timeline-frame) {
   background: linear-gradient(180deg, hsl(var(--panel-elevated) / 0.92), hsl(var(--panel) / 0.92));
 }
 
@@ -2725,7 +2699,7 @@
   color: hsl(var(--foreground) / 0.72);
 }
 
-:root:is(.theme-preset-neutral, .theme-preset-blueprint, .theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.dashboard-stage-chip, .studio-workspace .bg-panel, .studio-workspace .bg-card, .dashboard-project-card) {
+:root:is(.theme-preset-neutral, .theme-preset-blueprint, .theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.studio-workspace .bg-panel, .studio-workspace .bg-card, .dashboard-project-card) {
   background-color: hsl(var(--card));
 }
 
@@ -2780,16 +2754,24 @@
   }
 
   .dashboard-title {
-    font-size: clamp(44px, 16vw, 58px);
+    /* 390px 窄屏:标题五字不折孤字(11vw 在 390px ≈ 43px,一行放得下) */
+    font-size: clamp(36px, 11vw, 52px);
+    white-space: nowrap;
+  }
+
+  /* 窄屏阶段流程条:箭头隐藏后用三列网格,五枚标签均衡折成 3+2,不出现独占一行的孤标签 */
+  .dashboard-stage-row {
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+  }
+
+  /* 窄屏隐藏装饰画布,首屏只留题跋 */
+  .dashboard-cinema-board {
+    display: none;
   }
 
   .dashboard-monitor-screen {
     grid-template-columns: 1fr;
-  }
-
-  .dashboard-stage-chip {
-    width: calc(50% - 5px);
-    justify-content: flex-start;
   }
 
   .appearance-panel {
@@ -2822,7 +2804,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .cinematic-route,
-  .cinematic-stage-capsule,
   .studio-nav-button,
   .studio-nav-button::before,
   .studio-nav-button::after,
@@ -2835,21 +2816,17 @@
   .settings-workspace::after,
   .settings-workspace::before,
   .appearance-hero::before,
+  .settings-tabs-fade-left,
+  .settings-tabs-fade-right,
   .dashboard-shell > *,
   .dashboard-hero,
-  .dashboard-hero-copy,
   .dashboard-title,
   .dashboard-poem-lead,
   .dashboard-poem-main,
   .dashboard-poem-seal,
   .dashboard-stage-row,
   .dashboard-project-card,
-  .dashboard-project-card::before,
   .dashboard-board-led,
-  .dashboard-board-meters span,
-  .dashboard-monitor-scene,
-  .dashboard-lane-bar,
-  .dashboard-kicker-line,
   .tts-glass-card {
     animation: none !important;
     transition-duration: 0.01ms !important;
@@ -3088,7 +3065,8 @@ html.film-vignette-disabled .dashboard-monitor-vignette {
 
 /* ===== Cinematic Creative Suite Aesthetic Enhancements ===== */
 
-/* 导航栏高精度垂直霓虹导光条 */
+/* 导航栏垂直导光条:默认纯色无外发光(浅色制片纸下不浮躁);
+   仅暗场保留一层克制辉光(2026-12-18 WP3 收敛)。 */
 .cinematic-light-guide {
   position: absolute;
   left: 0;
@@ -3098,7 +3076,10 @@ html.film-vignette-disabled .dashboard-monitor-vignette {
   height: 20px;
   border-radius: 0 3px 3px 0;
   background-color: hsl(var(--primary));
-  box-shadow: 0 0 10px hsl(var(--primary) / 0.75), 0 0 2px hsl(var(--primary));
+}
+
+.dark .cinematic-light-guide {
+  box-shadow: 0 0 6px hsl(var(--primary) / 0.35);
 }
 
 /* 透镜式立体发光底座 */
@@ -3106,16 +3087,5 @@ html.film-vignette-disabled .dashboard-monitor-vignette {
   background: radial-gradient(circle at 35% 30%, hsl(var(--primary) / 0.2), hsl(var(--primary) / 0.06));
   border: 1px solid hsl(var(--primary) / 0.28);
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.12), 0 2px 8px -2px hsl(var(--primary) / 0.2);
-}
-
-/* 制作阶段高奢胶囊卡片 */
-.cinematic-stage-capsule {
-  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow 0.22s ease;
-}
-
-.cinematic-stage-capsule:hover {
-  transform: translateY(-2px);
-  border-color: hsl(var(--primary) / 0.45);
-  box-shadow: 0 10px 28px -8px hsl(var(--primary) / 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 

@@ -15,6 +15,7 @@ import { useStudioStore } from "@/stores/studio/studio-store";
 import { useMediaPanelStore } from "@/stores/navigation/media-panel-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { IconTile } from "@/components/ui/icon-tile";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   BookOpen,
@@ -62,7 +63,8 @@ function WorkflowGuideHeader(props: { onPrimary: () => void; onSecondary: () => 
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={props.onPrimary} className="gap-2">
+        {/* 页面主操作:进入工作流是概览页唯一的 primary 锚点 */}
+        <Button variant="primary" onClick={props.onPrimary} className="gap-2">
           {OVERVIEW_WORKFLOW_GUIDE.primaryAction.label}
           <ArrowRight className="h-4 w-4" />
         </Button>
@@ -75,7 +77,9 @@ function WorkflowGuideHeader(props: { onPrimary: () => void; onSecondary: () => 
   );
 }
 
-/** 制作阶段说明卡（两分支共用）。阶段 id/label/icon 与工作流页 WORKFLOW_TABS 一致（见 stage-guide.ts）。 */
+/** 制作阶段说明卡（两分支共用）。阶段 id/label/icon 与工作流页 WORKFLOW_TABS 一致（见 stage-guide.ts）。
+ *  2026-12-18 WP3 去噪:标准 L1 实底卡(悬停仅描边变化),极简序号 + 静默小圆点 + IconTile,
+ *  不再叠赛博装饰字、脉冲、发光底座与上浮胶囊。 */
 function StageGuideGrid(props: { onEnterStage: (stageId: string) => void }) {
   return (
     <div>
@@ -91,18 +95,16 @@ function StageGuideGrid(props: { onEnterStage: (stageId: string) => void }) {
         return (
           <div
             key={stage.id}
-            className="cinematic-stage-capsule group relative flex flex-col justify-between rounded-2xl border border-border/80 bg-card/70 p-4 backdrop-blur-xl transition-all duration-300 hover:border-primary/50 hover:bg-card/90"
+            className="flex flex-col justify-between rounded-xl border border-border bg-card p-4 transition-colors duration-150 hover:border-primary/45"
           >
             <div>
-              <div className="mb-1 flex items-center justify-between text-[10px] font-mono text-muted-foreground/70">
-                <span className="tracking-wider text-primary/80">STAGE // {stepNumber}</span>
-                <span className="h-1.5 w-1.5 rounded-full bg-primary/40 group-hover:bg-primary group-hover:animate-pulse transition-colors" />
+              <div className="mb-1 flex items-center gap-1.5">
+                <span className="font-mono tabular-nums text-[11px] text-muted-foreground/70">{stepNumber}</span>
+                <span className="h-1 w-1 rounded-full bg-muted-foreground/40" aria-hidden="true" />
               </div>
               <div className="mb-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="cinematic-lens-tile p-2 rounded-xl shrink-0 flex items-center justify-center">
-                    <StageIcon className="h-4 w-4 text-primary" />
-                  </div>
+                  <IconTile icon={StageIcon} size="sm" />
                   <span className="text-sm font-semibold tracking-tight text-foreground truncate">{stage.label}</span>
                 </div>
                 <Button
@@ -112,7 +114,7 @@ function StageGuideGrid(props: { onEnterStage: (stageId: string) => void }) {
                   onClick={() => props.onEnterStage(stage.id)}
                 >
                   <span>进入阶段</span>
-                  <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
+                  <ArrowRight className="h-3 w-3" />
                 </Button>
               </div>
               <p className="text-xs leading-5 text-muted-foreground/90">

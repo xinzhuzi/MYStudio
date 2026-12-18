@@ -14,6 +14,7 @@ import { useAPIConfigStore } from "@/stores/ai/api-config-store";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { SidebarToggleButton } from "@/components/ChromeControls";
+import { cn, isAppleDevice } from "@/lib/utils";
 import { AppearanceSettingsTab } from "./settings/AppearanceSettingsTab";
 import { SupportSettingsTab } from "./settings/SupportSettingsTab";
 import { ImageSizeSettingsTab } from "./settings/ImageSizeSettingsTab";
@@ -85,7 +86,14 @@ export function SettingsPanel({
     <div className="settings-workspace flex min-w-0 flex-col h-full bg-background overflow-hidden">
       <ApiSettingsMigration />
       {showHomeChrome ? (
-        <div className="dashboard-topbar h-10 pr-8 pl-20 flex items-center justify-between shrink-0">
+        // 1112 Win 三钮让位(与 Dashboard.tsx 顶栏同款):非 Apple 平台右缘留出
+        // titleBarOverlay 系统三钮的位置;mac 右缘维持 pr-8。
+        <div
+          className={cn(
+            "dashboard-topbar h-10 pl-20 flex items-center justify-between shrink-0",
+            isAppleDevice() ? "pr-8" : "pr-[150px]"
+          )}
+        >
           <div className="flex items-center gap-2.5">
             {onToggleSidebar && (
               <SidebarToggleButton

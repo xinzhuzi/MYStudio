@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { Check, Sparkles, Sliders, Moon, Sun, Grid, Shield, Zap, CloudRain } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { COLOR_PRESETS, useThemeStore, type ColorPresetId } from "@/stores/app/theme-store";
+import { COLOR_PRESETS, useThemeStore, type ColorPreset, type ColorPresetId } from "@/stores/app/theme-store";
 import { NotificationsSettingsSection } from "./NotificationsSettingsSection";
 import { cn } from "@/lib/utils";
 
@@ -10,6 +10,37 @@ type PresetCardStyle = CSSProperties & {
   "--preset-accent": string;
   "--preset-gradient": string;
 };
+
+type SwatchColors = Partial<Pick<ColorPreset, "surfaceColor" | "cardColor" | "color">>;
+
+/**
+ * 真实三色条(2026-12-18 WP3):底色 → 卡片 → 主色,取自 COLOR_PRESETS 与 index.css
+ * 令牌同步的 surfaceColor / cardColor / color,替代过去与真实主题脱节的色点。
+ * 纯装饰(色值已由 title 文本给出),对读屏隐藏。
+ */
+function PresetSwatchBar({ preset }: { preset: SwatchColors }) {
+  const swatches: Array<{ kind: "surface" | "card" | "primary"; label: string; color?: string }> = [
+    { kind: "surface", label: "底色", color: preset.surfaceColor },
+    { kind: "card", label: "卡片色", color: preset.cardColor },
+    { kind: "primary", label: "主色", color: preset.color },
+  ];
+  return (
+    <div
+      aria-hidden="true"
+      className="flex h-6 w-24 shrink-0 overflow-hidden rounded-md border border-border"
+    >
+      {swatches.map((swatch) => (
+        <span
+          key={swatch.kind}
+          data-swatch={swatch.kind}
+          className="flex-1"
+          style={{ backgroundColor: swatch.color }}
+          title={swatch.color ? `${swatch.label} ${swatch.color}` : undefined}
+        />
+      ))}
+    </div>
+  );
+}
 
 function getPresetUsageTone(presetId: string): string {
   switch (presetId) {
@@ -85,19 +116,8 @@ export function AppearanceSettingsTab() {
             <p className="text-xs text-muted-foreground mt-1">
               {theme === "dark" ? "电影暗场 LUT" : "日间高亮制片"} · {activeColorPreset?.description}
             </p>
-            <div className="mt-4 flex items-center gap-2">
-              <div className="flex items-center gap-1">
-                <span
-                  className="w-5 h-5 rounded-full border border-foreground/15"
-                  style={{ backgroundColor: activeColorPreset?.color }}
-                  title="主调色"
-                />
-                <span
-                  className="w-5 h-5 rounded-full border border-foreground/15"
-                  style={{ backgroundColor: activeColorPreset?.accentColor }}
-                  title="强调色"
-                />
-              </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <PresetSwatchBar preset={activeColorPreset ?? {}} />
               <div className="flex flex-wrap gap-1.5">
                 {activeColorPreset?.tags.map((tag) => (
                   <span
@@ -117,7 +137,7 @@ export function AppearanceSettingsTab() {
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/40 pb-4">
             <div className="flex items-center gap-2">
               <Sliders className="w-4 h-4 text-primary" />
-              <h4 className="text-sm font-bold tracking-wide text-foreground">皮肤调色方案 ({filteredPresets.length})</h4>
+              <h4 className="text-sm font-semibold tracking-tight text-foreground">皮肤调色方案 ({filteredPresets.length})</h4>
             </div>
 
             <div className="flex items-center gap-1.5 p-1 rounded-xl bg-panel border border-border/60">
@@ -205,8 +225,8 @@ export function AppearanceSettingsTab() {
 
                   {/* Body Content */}
                   <div className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
                         <h5 className="font-extrabold text-sm text-foreground group-hover:text-primary transition-colors">
                           {preset.name}
                         </h5>
@@ -214,18 +234,7 @@ export function AppearanceSettingsTab() {
                           {getPresetUsageTone(preset.id)}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
-                        <span
-                          className="w-4 h-4 rounded-full border border-border shadow-inner"
-                          style={{ backgroundColor: preset.color }}
-                          title={`主色 ${preset.color}`}
-                        />
-                        <span
-                          className="w-4 h-4 rounded-full border border-border shadow-inner"
-                          style={{ backgroundColor: preset.accentColor }}
-                          title={`强调色 ${preset.accentColor}`}
-                        />
-                      </div>
+                      <PresetSwatchBar preset={preset} />
                     </div>
 
                     <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed min-h-[36px]">
@@ -254,7 +263,7 @@ export function AppearanceSettingsTab() {
         <div className="border border-border/60 rounded-2xl p-6 bg-card/60 backdrop-blur-md space-y-5">
           <div className="flex items-center gap-2 border-b border-border/40 pb-3">
             <Zap className="w-4 h-4 text-warning" />
-            <h4 className="text-sm font-bold tracking-wide text-foreground">皮肤视觉特效与网格氛围 (Visual Atmosphere)</h4>
+            <h4 className="text-sm font-semibold tracking-tight text-foreground">皮肤视觉特效与网格氛围 (Visual Atmosphere)</h4>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

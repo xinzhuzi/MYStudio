@@ -18,7 +18,10 @@ interface TabBarProps {
   sidebarCollapsed: boolean;
 }
 
- 
+/** 导航项激活态:统一 12% 主色底 + 左侧导光条(导光条由调用处按激活条件渲染)。 */
+const NAV_ACTIVE_CLASS = "is-active text-primary bg-primary/12";
+const NAV_IDLE_CLASS = "text-muted-foreground hover:text-foreground hover:bg-muted/50";
+
 export function TabBar({ sidebarCollapsed }: TabBarProps) {
   const { activeTab, inProject, setActiveTab, setInProject } = useMediaPanelStore();
 
@@ -36,10 +39,11 @@ export function TabBar({ sidebarCollapsed }: TabBarProps) {
   // Dashboard mode
   if (!inProject) {
     return (
-      <div className={sidebarClassName}>
-        {sidebarSpacer}
-        <nav className="flex-1 py-1">
-          <TooltipProvider delayDuration={300}>
+      // 整条侧栏共享一层 TooltipProvider:相邻悬浮即时切换,不再每项各包一层
+      <TooltipProvider delayDuration={300}>
+        <div className={sidebarClassName}>
+          {sidebarSpacer}
+          <nav className="flex-1 py-1">
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
@@ -47,9 +51,7 @@ export function TabBar({ sidebarCollapsed }: TabBarProps) {
                   aria-current={activeTab === "dashboard" ? "page" : undefined}
                   className={cn(
                     "studio-nav-button relative w-full flex flex-col items-center py-1.5 transition-colors rounded-md",
-                    activeTab === "dashboard"
-                      ? "is-active text-primary bg-primary/10"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                    activeTab === "dashboard" ? NAV_ACTIVE_CLASS : NAV_IDLE_CLASS
                   )}
                 >
                   {activeTab === "dashboard" && <span className="cinematic-light-guide" aria-hidden="true" />}
@@ -59,10 +61,8 @@ export function TabBar({ sidebarCollapsed }: TabBarProps) {
               </TooltipTrigger>
               <TooltipContent side="right">项目仪表盘</TooltipContent>
             </Tooltip>
-          </TooltipProvider>
-        </nav>
-        <div className="studio-sidebar-bottom mt-auto py-1">
-          <TooltipProvider delayDuration={300}>
+          </nav>
+          <div className="studio-sidebar-bottom mt-auto py-1">
             <Tooltip>
               <TooltipTrigger asChild>
                 <a
@@ -77,40 +77,39 @@ export function TabBar({ sidebarCollapsed }: TabBarProps) {
               </TooltipTrigger>
               <TooltipContent side="right">使用帮助</TooltipContent>
             </Tooltip>
-          </TooltipProvider>
-          <TooltipProvider delayDuration={300}>
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
                   onClick={() => { setActiveTab("settings"); }}
                   aria-current={activeTab === "settings" ? "page" : undefined}
                   className={cn(
-                    "studio-nav-button w-full flex flex-col items-center py-1.5 transition-colors rounded-md",
-                    activeTab === "settings" ? "is-active text-primary" : "text-muted-foreground hover:text-foreground"
+                    "studio-nav-button relative w-full flex flex-col items-center py-1.5 transition-colors rounded-md",
+                    activeTab === "settings" ? NAV_ACTIVE_CLASS : "text-muted-foreground hover:text-foreground"
                   )}
                 >
+                  {activeTab === "settings" && <span className="cinematic-light-guide" aria-hidden="true" />}
                   <Settings className="h-4 w-4" />
                   <span className="text-[10px] leading-tight">设置</span>
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right">系统设置</TooltipContent>
             </Tooltip>
-          </TooltipProvider>
+          </div>
         </div>
-      </div>
+      </TooltipProvider>
     );
   }
 
   // Project mode
   return (
-    <div className={sidebarClassName}>
-      {sidebarSpacer}
-      <nav className="flex-1 py-1">
-        {/* Home — exit the current project and return to the Dashboard
-            (project list). setInProject(false) also clears episode scope and
-            forces activeTab back to "dashboard". Separated from the
-            in-project panel buttons by a divider. */}
-        <TooltipProvider delayDuration={300}>
+    <TooltipProvider delayDuration={300}>
+      <div className={sidebarClassName}>
+        {sidebarSpacer}
+        <nav className="flex-1 py-1">
+          {/* Home — exit the current project and return to the Dashboard
+              (project list). setInProject(false) also clears episode scope and
+              forces activeTab back to "dashboard". Separated from the
+              in-project panel buttons by a divider. */}
           <Tooltip>
             <TooltipTrigger asChild>
               <button
@@ -123,24 +122,20 @@ export function TabBar({ sidebarCollapsed }: TabBarProps) {
             </TooltipTrigger>
             <TooltipContent side="right">返回项目列表</TooltipContent>
           </Tooltip>
-        </TooltipProvider>
-        <div className="mx-3 my-1 border-t border-border/40" role="separator" />
-        {mainNavItems.map((item) => {
-          const isActive = activeTab === item.id;
-          const Icon = item.icon;
+          <div className="mx-3 my-1 border-t border-border/40" role="separator" />
+          {mainNavItems.map((item) => {
+            const isActive = activeTab === item.id;
+            const Icon = item.icon;
 
-          return (
-            <TooltipProvider key={item.id} delayDuration={300}>
-              <Tooltip>
+            return (
+              <Tooltip key={item.id}>
                 <TooltipTrigger asChild>
                   <button
                     onClick={() => { setActiveTab(item.id); }}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
                       "studio-nav-button relative w-full flex flex-col items-center py-1.5 transition-colors rounded-md",
-                      isActive
-                        ? "is-active text-primary bg-primary/10"
-                        : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                      isActive ? NAV_ACTIVE_CLASS : NAV_IDLE_CLASS
                     )}
                   >
                     {isActive && <span className="cinematic-light-guide" aria-hidden="true" />}
@@ -150,13 +145,11 @@ export function TabBar({ sidebarCollapsed }: TabBarProps) {
                 </TooltipTrigger>
                 <TooltipContent side="right">{item.label}</TooltipContent>
               </Tooltip>
-            </TooltipProvider>
-          );
-        })}
-      </nav>
+            );
+          })}
+        </nav>
 
-      <div className="studio-sidebar-bottom mt-auto py-1">
-        <TooltipProvider delayDuration={300}>
+        <div className="studio-sidebar-bottom mt-auto py-1">
           <Tooltip>
             <TooltipTrigger asChild>
               <a
@@ -171,21 +164,19 @@ export function TabBar({ sidebarCollapsed }: TabBarProps) {
             </TooltipTrigger>
             <TooltipContent side="right">使用帮助</TooltipContent>
           </Tooltip>
-        </TooltipProvider>
-        {bottomNavItems.map((item) => {
-          const isActive = activeTab === item.id;
-          const Icon = item.icon;
+          {bottomNavItems.map((item) => {
+            const isActive = activeTab === item.id;
+            const Icon = item.icon;
 
-          return (
-            <TooltipProvider key={item.id} delayDuration={300}>
-              <Tooltip>
+            return (
+              <Tooltip key={item.id}>
                 <TooltipTrigger asChild>
                   <button
                     onClick={() => { setActiveTab(item.id); }}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
                       "studio-nav-button relative w-full flex flex-col items-center py-1.5 transition-colors rounded-md",
-                      isActive ? "is-active text-primary" : "text-muted-foreground hover:text-foreground"
+                      isActive ? NAV_ACTIVE_CLASS : "text-muted-foreground hover:text-foreground"
                     )}
                   >
                     {isActive && <span className="cinematic-light-guide" aria-hidden="true" />}
@@ -195,10 +186,10 @@ export function TabBar({ sidebarCollapsed }: TabBarProps) {
                 </TooltipTrigger>
                 <TooltipContent side="right">{item.label}</TooltipContent>
               </Tooltip>
-            </TooltipProvider>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
-    </div>
+    </TooltipProvider>
   );
 }

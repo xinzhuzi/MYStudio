@@ -8,7 +8,7 @@
  * Features: create, open, rename, duplicate, batch select & delete
  */
 
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { useDashboardProjectLifecycle } from "./dashboard-project-lifecycle";
 import { useDashboardMoveActions } from "./dashboard-move-actions";
 import { useDashboardProjectActions } from "./dashboard-project-actions";
@@ -37,7 +37,7 @@ import {
 import {
   Plus,
   Trash2,
- 
+  ChevronRight,
   Clock,
   Clapperboard,
   Film,
@@ -267,11 +267,10 @@ export function Dashboard({
         <div className="flex items-center gap-2">
           {projects.length > 0 && (
             <Button
-              variant={selectionMode ? "secondary" : "outline"}
-              size="sm"
+              variant={selectionMode ? "secondary" : "ghost"}
               onClick={toggleSelectionMode}
             >
-              <CheckSquare className="w-4 h-4 mr-1.5" />
+              <CheckSquare className="w-4 h-4" />
               {selectionMode ? "退出选择" : "管理"}
             </Button>
           )}
@@ -279,14 +278,15 @@ export function Dashboard({
             variant="outline"
             onClick={handleImportProject}
           >
-            <FolderUp className="w-4 h-4 mr-2" />
+            <FolderUp className="w-4 h-4" />
             导入项目
           </Button>
+          {/* 页面主操作:新建项目为唯一 primary 锚点(三钮等高 h-8) */}
           <Button
-            variant="outline"
+            variant="primary"
             onClick={() => setShowNewProject(true)}
           >
-            <Plus className="w-4 h-4 mr-2" />
+            <Plus className="w-4 h-4" />
             新建项目
           </Button>
         </div>
@@ -303,13 +303,41 @@ export function Dashboard({
               </div>
               <h2 className="dashboard-title text-foreground">漫影工作室</h2>
               <div className="dashboard-title-rule" />
-              <div className="dashboard-stage-row mt-5">
-                {dashboardStages.map(({ label, detail, icon: StageIcon }) => (
-                  <span key={label} className="dashboard-stage-chip">
-                    <StageIcon className="h-3.5 w-3.5" />
-                    <span className="dashboard-stage-label">{label}</span>
-                    <span className="dashboard-stage-detail">{detail}</span>
+              {/* 主页古风题跋(D-5,2026-12-18 用户定案,一字不改):两行引句 + 落款主句,
+                  句末朱砂小印「意」为纯装饰,对读屏隐藏。 */}
+              <blockquote className="dashboard-poem mt-5 mb-6 border-l-2 border-seal/55 pl-4">
+                <p className="dashboard-poem-lead text-[14px] sm:text-[15px] leading-7 tracking-[0.14em] text-muted-foreground">
+                  一纸藏山海，寸心寄微茫。
+                </p>
+                <p className="dashboard-poem-lead text-[14px] sm:text-[15px] leading-7 tracking-[0.14em] text-muted-foreground">
+                  漫卷光影入长夜，
+                </p>
+                <p className="dashboard-poem-main mt-1 text-foreground">
+                  直教天下尽知音。
+                  <span
+                    className="dashboard-poem-seal ml-2 inline-flex h-[18px] w-[18px] select-none items-center justify-center rounded-[3px] border border-seal/65 bg-seal/10 align-middle font-serif text-[10px] leading-none text-seal"
+                    aria-hidden="true"
+                  >
+                    意
                   </span>
+                </p>
+              </blockquote>
+              {/* 静态阶段流程条:纯标签不可点击,箭头仅作衔接(窄屏隐藏后自然折行) */}
+              <div className="dashboard-stage-row mt-5">
+                {dashboardStages.map(({ label, detail, icon: StageIcon }, index) => (
+                  <Fragment key={label}>
+                    {index > 0 && (
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="hidden h-3 w-3 shrink-0 text-muted-foreground/50 sm:inline-block"
+                      />
+                    )}
+                    <span className="dashboard-stage-chip bg-muted/45 border border-border/50 text-xs">
+                      <StageIcon className="h-3.5 w-3.5 text-primary" />
+                      <span className="dashboard-stage-label">{label}</span>
+                      <span className="dashboard-stage-detail">{detail}</span>
+                    </span>
+                  </Fragment>
                 ))}
               </div>
             </div>
@@ -464,14 +492,14 @@ export function Dashboard({
                   // 选择模式下点按无动作(选中只认长按),不出声。
                   data-interaction-sound={selectionMode ? "off" : "primary"}
                   className={cn(
-                    "dashboard-project-card group relative bg-card border rounded-xl overflow-hidden transition-all duration-300",
+                    "dashboard-project-card group relative bg-card border rounded-xl overflow-hidden transition-colors duration-[160ms] ease-out",
                     highlightProjectId === project.id && "ring-2 ring-primary",
                     selectionMode && "select-none",
                     selectionMode
                       ? isSelected
                         ? "border-primary ring-1 ring-primary/30 cursor-pointer"
                         : "border-border cursor-pointer hover:border-muted-foreground/30"
-                      : "border-border hover:border-primary/50 hover:shadow-[0_12px_32px_-8px_hsl(var(--primary)/0.22)] cursor-pointer",
+                      : "border-border hover:border-primary/45 cursor-pointer",
                   )}
                   onClick={() => {
                     if (selectionMode) {
@@ -598,11 +626,11 @@ export function Dashboard({
                 </p>
                 <div className="flex items-center gap-2">
                   <Button variant="outline" onClick={handleImportProject}>
-                    <FolderUp className="w-4 h-4 mr-2" />
+                    <FolderUp className="w-4 h-4" />
                     导入项目
                   </Button>
-                  <Button variant="outline" onClick={() => setShowNewProject(true)}>
-                    <Plus className="w-4 h-4 mr-2" />
+                  <Button variant="primary" onClick={() => setShowNewProject(true)}>
+                    <Plus className="w-4 h-4" />
                     新建项目
                   </Button>
                 </div>

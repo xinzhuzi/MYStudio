@@ -275,7 +275,7 @@ describe("atmosphere theme contract", () => {
   it.each(["warmPaper", "sageInk", "mist", "porcelain", "lavender"])("%s extends all light shell surfaces", (preset) => {
     const preview = document.implementation.createHTMLDocument();
     preview.documentElement.className = `light theme-preset-${preset}`;
-    for (const surface of ["studio-shell", "studio-sidebar", "project-chrome", "dashboard-hero", "dashboard-kicker", "dashboard-project-card"]) {
+    for (const surface of ["studio-shell", "studio-sidebar", "dashboard-hero", "dashboard-kicker", "dashboard-project-card"]) {
       const element = preview.createElement("div");
       element.className = surface;
       preview.body.append(element);
@@ -285,6 +285,20 @@ describe("atmosphere theme contract", () => {
       });
       expect(matching.length, `${preset}: ${surface}`).toBeGreaterThan(0);
       expect(matching.join("\n")).toContain("var(--");
+    }
+    // 顶栏融为一体(冻结裁定):.project-chrome 不在浮起面之列——浅色预设下恒透明,
+    // 不得再被不透明渐变底盖出 y=40 接缝(WP3)。
+    const chrome = preview.createElement("div");
+    chrome.className = "project-chrome";
+    preview.body.append(chrome);
+    const chromeRules: string[] = [];
+    stylesheet.walkRules((rule) => {
+      if (rule.selector.includes(`theme-preset-${preset}`) && chrome.matches(rule.selector)) chromeRules.push(rule.toString());
+    });
+    expect(chromeRules.length, `${preset}: project-chrome`).toBeGreaterThan(0);
+    for (const rule of chromeRules) {
+      expect(rule).toContain("background: transparent");
+      expect(rule).not.toContain("linear-gradient");
     }
     expect(stylesheet.toString()).toContain("@media (max-width: 1080px)");
     expect(stylesheet.toString()).toMatch(/:root:not\(\.dark\) \.dashboard-kicker\s*\{\s*color: hsl\(var\(--foreground\) \/ 0\.72\)/);

@@ -11,6 +11,7 @@ import { useProjectStore } from "@/stores/project/project-store";
 import { stages } from "@/components/nav-config";
 import { useMediaPanelStore, type Stage, type Tab } from "@/stores/navigation/media-panel-store";
 import { ChromeControls, SidebarToggleButton } from "@/components/ChromeControls";
+import { cn, isAppleDevice } from "@/lib/utils";
 
 const WORKSPACE_LABELS: Partial<Record<Tab, string>> = {
   dashboard: "项目仪表盘",
@@ -62,7 +63,15 @@ export function ProjectHeader({
   } = useMediaPanelStore();
 
   return (
-    <div className="project-chrome h-10 pr-4 pl-20 flex items-center justify-between shrink-0">
+    // 1112 Win 三钮让位(与 Dashboard.tsx 顶栏同款):win32 走 titleBarOverlay,系统自绘
+    // 关闭/最大化/最小化 ≈138px 浮在顶栏右缘,非 Apple 平台右 padding 加大避让;
+    // mac 交通灯在左(pl-20 已留),右缘维持 pr-4。
+    <div
+      className={cn(
+        "project-chrome h-10 pl-20 flex items-center justify-between shrink-0",
+        isAppleDevice() ? "pr-4" : "pr-[150px]"
+      )}
+    >
       {/* Left: Project Name + Episode pill */}
       <div className="flex min-w-0 items-center gap-2.5">
         {onToggleSidebar && (
