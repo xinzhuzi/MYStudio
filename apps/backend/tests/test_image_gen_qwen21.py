@@ -611,6 +611,86 @@ class Qwen21I2iGenerateTests(unittest.TestCase):
             qwen21._apply_native_40step(graph)
         self.assertEqual(caught.exception.code, "bridge-template-missing")
 
+    def test_native_40step_negative_mirrors_reference_inputs_i2i(self) -> None:
+        # 1218 晚回归修复:图生图走原生40步臂时,真负向件 7501 须镜像正向编码件的参考图/vae。
+        # 官方 TextEncodeQwenImage21 对正/负向同挂参考图与参考潜(只差文本);白天的接法只编码
+        # 负面文本——负向缺整份参考信号,cfg4 把「带参考」本身当成强化方向(同 seed 线密度
+        # 9.47→20.9,带参考 8.73)。
+        single, _, _ = self._run_generate(
+            prompt="人物海报表情差分", aspect_ratio="3:4", negative_prompt=None, steps=8, seed=42,
+            reference_b64="cmVmMQ==", reference_images_b64=["cmVmMQ=="], base_type="人物海报",
+        )
+        pos_ref = single["7500"]["inputs"]["positive"]
+        self.assertEqual(pos_ref, ["171", 0])    # 单参考镜像路=[171]
+        pos, neg = single["171"]["inputs"], single["7501"]["inputs"]
+        self.assertEqual(neg["images.image_1"], pos["images.image_1"])
+        self.assertEqual((neg["vae"], neg["resolution"]), (pos["vae"], pos["resolution"]))
+        self.assertEqual((neg["negative_prompt"], neg["prompt"], neg["clip"]),
+                         ("", ["6:153", 1], ["2", 0]))
+        # 多参考(≥2 恒原生40步,正源=[4015]):负向镜像其全部在场参考槽,缺席槽不残留
+        for count, slots in ((2, ("images.image_1", "images.image_2")),
+                             (3, ("images.image_1", "images.image_2", "images.image_3"))):
+            with self.subTest(refs=count):
+                refs = ["cmVmMQ==", "cmVmMg==", "cmVmMw=="][:count]
+                multi, _, _ = self._run_generate(
+                    prompt=f"{count} 参考分镜", aspect_ratio="16:9", negative_prompt=None, steps=8,
+                    seed=42, reference_b64=refs[0], reference_images_b64=refs, base_type="分镜剧情图",
+                )
+                self.assertEqual(multi["7500"]["inputs"]["positive"], ["4015", 0])
+                pos_m, neg_m = multi["4015"]["inputs"], multi["7501"]["inputs"]
+                self.assertEqual({k: v for k, v in neg_m.items() if k.startswith("images.image_")},
+                                 {k: pos_m[k] for k in slots})
+                self.assertEqual((neg_m["vae"], neg_m["resolution"]), (pos_m["vae"], pos_m["resolution"]))
+        # resolution 为节点连线(合法形态)时同样镜像,不能只认整数字面量(1218 评审必改)
+        import copy
+
+        linked = copy.deepcopy(single)
+        linked["171"]["inputs"]["resolution"] = ["7:7014", 0]
+        qwen21._apply_native_40step(linked)
+        self.assertEqual(linked["7501"]["inputs"]["resolution"], ["7:7014", 0])
+        self.assertEqual(linked["7501"]["inputs"]["images.image_1"], linked["171"]["inputs"]["images.image_1"])
+
+    def test_cfg4_negative_stays_text_only_without_reference(self) -> None:
+        # 文生图无参考图:原生40步臂 7501 与 E 臂 7:7050 保持纯文本编码(既有行为零变化)
+        t2i, _, _ = self._run_generate(
+            prompt="美宣主体句", aspect_ratio="1:1", negative_prompt=None, steps=8, seed=42,
+            base_type="美宣",
+        )
+        for node_id in ("7501",):
+            self.assertFalse([k for k in t2i[node_id]["inputs"] if k.startswith("images.image_")])
+            self.assertNotIn("vae", t2i[node_id]["inputs"])
+        template = qwen21.load_template(qwen21.TEMPLATE_NAME)
+        e_graph = qwen21.instantiate_template(template, "离线测试", None, 6, 21, "16:9", [])
+        qwen21.apply_hand_speed_mode(e_graph, "人物海报", hand_default=qwen21.SPEED_MODE_E_HYBRID)
+        self.assertFalse([k for k in e_graph["7:7050"]["inputs"] if k.startswith("images.image_")])
+        self.assertNotIn("vae", e_graph["7:7050"]["inputs"])
+
+    def test_e_hybrid_negative_mirrors_reference_inputs_i2i(self) -> None:
+        # 1218 晚回归修复:E 臂(手切档3)在图生图域的真负向件 7:7050 同样镜像参考图/vae;
+        # 三条到路径同补齐——运行时全量补注、负向直通旧形迁移、画布已带 7050(无参考)的
+        # 已物质化形再过路由。
+        import copy
+
+        hand = qwen21.SPEED_MODE_E_HYBRID
+        template = qwen21.load_template(qwen21.TEMPLATE_NAME_I2I)
+        fresh = qwen21.instantiate_template(template, "离线测试", None, 6, 21, "16:9", ["offline.png"])
+        qwen21.apply_hand_speed_mode(fresh, "人物海报", hand_default=hand)
+        pos = fresh[fresh["7:7045"]["inputs"]["positive"][0]]["inputs"]
+        enc = fresh["7:7050"]["inputs"]
+        self.assertEqual({k: v for k, v in enc.items() if k.startswith("images.image_")},
+                         {k: v for k, v in pos.items() if k.startswith("images.image_")})
+        self.assertEqual(enc["vae"], pos["vae"])
+        legacy = copy.deepcopy(fresh)
+        legacy["7:7045"]["inputs"]["negative"] = ["4015", 1]  # 旧形:负向直通、无 7050
+        del legacy["7:7050"]
+        qwen21.apply_hand_speed_mode(legacy, "人物海报", hand_default=hand)
+        self.assertEqual(legacy, fresh)
+        bare = copy.deepcopy(fresh)  # 画布自带 7050 形:真编码件在、但没带参考图
+        for key in [k for k in bare["7:7050"]["inputs"] if k.startswith("images.image_")] + ["vae"]:
+            bare["7:7050"]["inputs"].pop(key)
+        qwen21.apply_hand_speed_mode(bare, "人物海报", hand_default=hand)
+        self.assertEqual(bare, fresh)
+
     def test_e_hybrid_legacy_materialized_form_migrates_negative_only(self) -> None:
         # 1218 评审必改:旧物质化形(档3 KSampler 形已在图,但负向仍接 [4015,1] 直通、无
         # 7:7050)再过一次路由,须只迁移负向通道——补回 7:7050 并改接 [7:7045].negative,

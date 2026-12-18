@@ -108,6 +108,8 @@ def _materialize_e_hybrid(graph: dict[str, Any]) -> None:
     # [_ENCODER_NODE, 1]=MyQi21FastEncode 负面出口(正向 conditioning 直通),cfg4 正负
     # 同条=负向空转;同 seed 对拍线密度 7.5→4.29。
     graph[_E_NEG_ENCODE_NODE] = _real_negative_encoder(clip, negative_text)
+    # 1218 晚回归修复:图生图域负向须镜像正源的参考图/vae(见 _mirror_reference_inputs)
+    _mirror_reference_inputs(graph, _E_NEG_ENCODE_NODE, conditioning)
     graph["7:7045"] = {"class_type": "KSampler", "inputs": {
         "model": ["7:7040", 0], "positive": conditioning,
         "negative": [_E_NEG_ENCODE_NODE, 0], "latent_image": latent_image,
@@ -137,6 +139,40 @@ def _negative_encode_sources(graph: dict[str, Any]) -> tuple[Any, Any]:
 def _real_negative_encoder(clip: list, negative_text: list) -> dict[str, Any]:
     return {"class_type": "TextEncodeQwenImage21", "inputs": {
         "clip": clip, "prompt": negative_text, "negative_prompt": "", "resolution": 0}}
+
+
+def _mirror_reference_inputs(graph: dict[str, Any], negative_node: str,
+                             positive_ref: Any) -> None:
+    """cfg4 臂的真负向编码件镜像正向编码件的参考图输入(1218 晚回归修复)。
+
+    官方 TextEncodeQwenImage21 对正/负向给同一组参考图:文本编码器逐张看图,参考潜
+    reference_latents 两侧同挂,正负只差文本。1218 白天真负向件只编码了负面文本——图生图下
+    负向缺整份参考信号,cfg4 把「带参考」本身当成要去强化的方向,线条加倍(同 seed 线密度
+    9.47→20.9;负向带参考 8.73)。正向编码件无参考图(文生图)=零动作;有参考图却缺 vae
+    (编不出参考潜)=fail-closed。"""
+    encoder = (graph.get(str(positive_ref[0])) if isinstance(positive_ref, list) and positive_ref
+               else None)
+    negative = graph.get(negative_node)
+    if not isinstance(encoder, dict) or not isinstance(negative, dict):
+        return
+    enc_inputs = encoder.get("inputs", {})
+    images = {key: value for key, value in enc_inputs.items() if key.startswith("images.image_")}
+    if not images:
+        return
+    vae = enc_inputs.get("vae")
+    if not isinstance(vae, list):
+        raise _pipeline_error(
+            "bridge-template-missing",
+            f"正向编码件 {positive_ref[0]} 带参考图但缺 vae,负向编码件 {negative_node} 无法镜像参考潜",
+        )
+    neg_inputs = negative.setdefault("inputs", {})
+    neg_inputs.update(images)
+    neg_inputs["vae"] = list(vae)
+    if "resolution" in enc_inputs:
+        # 两类编码件对 resolution 的算法逐行相同(官方节点与本仓 FastEncode 同式);
+        # 整数字面量与 INT 连线都是合法形态,连线原样镜像
+        resolution = enc_inputs["resolution"]
+        neg_inputs["resolution"] = list(resolution) if isinstance(resolution, list) else resolution
 
 
 def _e_arm_has_real_negative(graph: dict[str, Any]) -> bool:
@@ -181,6 +217,10 @@ def apply_hand_speed_mode(graph: dict[str, Any], base_type: Any,
                 )
             graph[_E_NEG_ENCODE_NODE] = _real_negative_encoder(clip, negative_text)
             graph["7:7045"]["inputs"]["negative"] = [_E_NEG_ENCODE_NODE, 0]
+        if _e_arm_has_real_negative(graph):
+            # 1218 晚回归修复:画布自带的 7050 形不带参考图——图生图域补镜像(幂等)
+            _mirror_reference_inputs(graph, _E_NEG_ENCODE_NODE,
+                                     graph["7:7045"].get("inputs", {}).get("positive"))
         return  # 已物质化 KSampler 形(1101 Phase1 幂等)
     _materialize_e_hybrid(graph)
 
@@ -253,6 +293,8 @@ def _apply_native_40step(graph: dict[str, Any], multiref: bool = False) -> None:
             "桥模板缺原生40步臂真负向源(FastEncode.clip / 装配层负面词 MyQi21FinalOutput),无法注臂",
         )
     graph[_NATIVE_NEG_ENCODE_NODE] = _real_negative_encoder(clip, negative_text)
+    # 1218 晚回归修复:图生图域负向须镜像正源的参考图/vae(见 _mirror_reference_inputs)
+    _mirror_reference_inputs(graph, _NATIVE_NEG_ENCODE_NODE, cond)
     graph["7500"] = {"class_type": "KSampler", "inputs": {
         "model": [_MIKKOANI_LORA_NODE, 0],
         "positive": cond, "negative": [_NATIVE_NEG_ENCODE_NODE, 0],
