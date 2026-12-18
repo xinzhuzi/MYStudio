@@ -149,7 +149,7 @@ SeedVR2 2K; plus the TTS test piece's subgraph) moved to
 `minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors` (1,956,193,000 B, sha256 `70103fd0…851e1e`, upstream
 2026-10-20). v1.2 stays on disk as the rollback file. Same-seed A/B on the 480P direct graph (two prompts × two seeds,
 LoRA file name the only variable): both versions follow the prompt and run at the same speed; v1.3 reads softer and
-hazier, v1.2 crisper — that is the user's call, not settled by this note. Official templates keep their shipped v1.0 /
+hazier, v1.2 crisper; the user reviewed the sheets on 2026-12-18 and ruled to keep v1.3. Official templates keep their shipped v1.0 /
 8-step pairings, and the App's firing templates use the pika 8-step LoRA (they do not use this file).
 
 ## Refining small faces: `Carasibana/ComfyUI-H3-FaceRefine`
