@@ -122,7 +122,7 @@ export function DraggableMediaItem({
             <AspectRatio
               ratio={aspectRatio}
               className={cn(
-                "bg-panel-accent relative overflow-hidden",
+                "bg-muted/60 relative overflow-hidden",
                 rounded && "rounded-md",
                 isDraggable && "[&::-webkit-drag-ghost]:opacity-0" // Webkit-specific ghost hiding
               )}

@@ -58,7 +58,7 @@ export function InputWithBack({
       >
         <Button
           variant="outline"
-          className="size-9! rounded-full bg-panel-accent"
+          className="size-9! rounded-full bg-muted/60"
         >
           <ArrowLeft />
         </Button>
@@ -80,7 +80,7 @@ export function InputWithBack({
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder={placeholder}
-            className="pl-9 bg-panel-accent w-full"
+            className="pl-9 bg-muted/60 w-full"
             value={value}
             onChange={(e) => onChange?.(e.target.value)}
           />

@@ -21,7 +21,7 @@ const SplitButton = forwardRef<HTMLDivElement, SplitButtonProps>(
       <div
         ref={ref}
         className={cn(
-          "inline-flex rounded-full h-7 border border-input bg-panel-accent overflow-hidden",
+          "inline-flex rounded-full h-7 border border-input bg-muted/60 overflow-hidden",
           className
         )}
         {...props}
@@ -42,7 +42,7 @@ const SplitButtonSide = forwardRef<
       ref={ref}
       variant="text"
       className={cn(
-        "h-full rounded-none bg-panel-accent !opacity-100 border-0 gap-0 font-normal transition-colors disabled:text-muted-foreground",
+        "h-full rounded-none bg-muted/60 !opacity-100 border-0 gap-0 font-normal transition-colors disabled:text-muted-foreground",
         onClick
           ? "hover:bg-foreground/10 hover:opacity-100 cursor-pointer"
           : "cursor-default select-text",

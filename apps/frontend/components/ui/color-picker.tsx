@@ -234,7 +234,7 @@ const ColorPicker = React.forwardRef<HTMLDivElement, ColorPickerProps>(
         <div
           ref={ref}
           className={cn(
-            "bg-panel-accent h-9 rounded-full flex items-center gap-2 px-[0.45rem]",
+            "bg-muted/60 h-9 rounded-full flex items-center gap-2 px-[0.45rem]",
             className
           )}
           {...props}

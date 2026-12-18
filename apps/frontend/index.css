@@ -16,6 +16,8 @@
   --color-primary-foreground: hsl(var(--primary-foreground));
   /* 付费云端生成 CTA 专属金:跨主题/预设恒定(裁定 2026-08-25) */
   --color-paid: hsl(var(--paid));
+  /* 主页题跋朱砂小印色(仅品牌展示区微点缀) */
+  --color-seal: hsl(var(--seal));
   --color-secondary: hsl(var(--secondary));
   --color-secondary-foreground: hsl(var(--secondary-foreground));
   --color-destructive: hsl(var(--destructive));
@@ -71,66 +73,69 @@
 }
 
 :root {
-  /* ===== Light Mode - 护眼豆绿纸面 ===== */
+  /* ===== Light Mode - 豆绿制片纸（浮起纸面阶梯） ===== */
   /* Base surfaces */
-  --background: 112 26% 82%;
-  --foreground: 155 16% 16%;
-  --panel: 112 26% 86%;
-  --panel-elevated: 112 22% 84%;
-  
+  --background: 112 22% 88%;
+  --foreground: 155 16% 15%;
+  --panel: 112 24% 91.5%;
+  --panel-elevated: 112 22% 97.5%;
+
   /* Card */
-  --card: 112 22% 85%;
-  --card-foreground: 155 16% 16%;
-  
+  --card: 112 24% 95.5%;
+  --card-foreground: 155 16% 15%;
+
   /* Popover */
-  --popover: 112 26% 86%;
-  --popover-foreground: 155 16% 16%;
-  
-  /* Brand/Primary - 蓝色品牌色 */
-  --primary: 212 100% 46.2%;        /* #006eec - 主品牌色(1126 对比度微调, 原 #0091ff) */
+  --popover: 112 22% 98.5%;
+  --popover-foreground: 155 16% 15%;
+
+  /* Brand/Primary */
+  --primary: 142 46% 27%;
   --primary-foreground: 0 0% 100%;
 
-  /* Paid CTA - 浅色模式用深琥珀金,保证淡底描边在纸面上可读 */
+  /* Paid CTA - 浅色模式用深琥珀金,保证淡底描边在纸面上可读(冻结不变) */
   --paid: 32 90% 34%;
-  
+
+  /* 主页题跋朱砂印章色 */
+  --seal: 4 66% 42%;
+
   /* Secondary */
-  --secondary: 112 16% 76%;
-  --secondary-foreground: 155 14% 22%;
-  
+  --secondary: 112 15% 83%;
+  --secondary-foreground: 155 16% 21%;
+
   /* Muted */
-  --muted: 112 15% 78%;
-  --muted-foreground: 150 8% 34%;
-  
+  --muted: 112 14% 84%;
+  --muted-foreground: 150 10% 33%;
+
   /* Accent */
-  --accent: 132 22% 76%;
-  --accent-foreground: 150 42% 24%;
-  
+  --accent: 142 24% 83%;
+  --accent-foreground: 145 42% 22%;
+
   /* Destructive */
-  --destructive: 0 84% 32.5%;
+  --destructive: 0 72% 38%;
   --destructive-foreground: 0 0% 100%;
-  
+
   /* Borders & Inputs */
-  --border: 112 12% 64%;
-  --input: 112 14% 76%;
-  --ring: 212 100% 46.2%;
-  
+  --border: 112 14% 72%;
+  --input: 112 14% 74%;
+  --ring: 142 46% 27%;
+
   /* Functional colors */
-  --success: 142 76% 15.7%;         /* 绿色 - 成功 */
+  --success: 142 60% 24%;           /* #186233 绿色 - 成功 */
   --success-foreground: 0 0% 100%;
-  --warning: 38 92% 17.1%;          /* 橙色 - 警告 */
+  --warning: 34 82% 28%;            /* #824F0D 橙色 - 警告 */
   --warning-foreground: 0 0% 100%;
-  --info: 199 89% 19%;            /* 青色 - 信息 */
+  --info: 199 78% 29%;              /* #105F84 青色 - 信息 */
   --info-foreground: 0 0% 100%;
-  
+
   /* Brand gradient */
-  --brand-start: 212 100% 46.2%;  /* 蓝色(随 --primary) */
-  --brand-end: 262 83% 58%;       /* 紫色 */
-  
+  --brand-start: 142 46% 27%;       /* 随 --primary */
+  --brand-end: 262 83% 58%;         /* 紫色 */
+
   /* Timeline track colors */
-  --timeline-video: 212 100% 46.2%; /* 视频轨道 - 蓝色(随 --primary) */
-  --timeline-audio: 142 76% 36%;  /* 音频轨道 - 绿色 */
-  --timeline-text: 38 92% 50%;    /* 文字轨道 - 橙色 */
-  --timeline-effect: 262 83% 58%; /* 特效轨道 - 紫色 */
+  --timeline-video: 142 46% 27%;    /* 视频轨道(随 --primary) */
+  --timeline-audio: 142 76% 36%;    /* 音频轨道 - 绿色 */
+  --timeline-text: 38 92% 50%;      /* 文字轨道 - 橙色 */
+  --timeline-effect: 262 83% 58%;   /* 特效轨道 - 紫色 */
 
   /* Viz tokens(浅色档:降亮度保对比) */
   --viz-selection: 189 85% 36%;
@@ -145,91 +150,91 @@
 }
 
 :root.theme-preset-neutral:not(.dark) {
-  --background: 48 10% 95%;
-  --foreground: 160 6% 15%;
-  --panel: 48 8% 90.5%;
-  --panel-elevated: 48 6% 87.5%;
-  --card: 48 6% 88.5%;
-  --card-foreground: 160 6% 15%;
-  --popover: 48 8% 90.5%;
-  --popover-foreground: 160 6% 15%;
-  --secondary: 48 8% 78%;
-  --secondary-foreground: 160 6% 23%;
-  --muted: 48 8% 79%;
-  --muted-foreground: 160 6% 33%;
-  --accent: 206 34% 78%;
-  --accent-foreground: 207 56% 28%;
-  --border: 48 8% 78%;
-  --input: 48 8% 78%;
-  --ring: 206 75% 36%;
-  --primary: 206 75% 36%;
-  --brand-start: 206 75% 36%;
+  --background: 220 10% 92.5%;
+  --foreground: 220 14% 14%;
+  --panel: 220 10% 95%;
+  --panel-elevated: 0 0% 99.2%;
+  --card: 0 0% 98.5%;
+  --card-foreground: 220 14% 14%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 220 14% 14%;
+  --secondary: 220 10% 87.5%;
+  --secondary-foreground: 220 14% 20%;
+  --muted: 220 10% 88.5%;
+  --muted-foreground: 220 8% 35%;
+  --accent: 212 28% 86%;
+  --accent-foreground: 212 62% 24%;
+  --border: 220 10% 77%;
+  --input: 220 10% 79%;
+  --ring: 212 78% 38%;
+  --primary: 212 78% 38%;
+  --brand-start: 212 78% 38%;
   --brand-end: 182 52% 32%;
 }
 
 :root.theme-preset-blueprint:not(.dark) {
-  --background: 195 24% 94%;
-  --foreground: 195 24% 17%;
-  --panel: 195 18% 89.5%;
-  --panel-elevated: 195 14% 86.5%;
-  --card: 195 14% 87.5%;
-  --card-foreground: 195 24% 17%;
-  --popover: 195 18% 89.5%;
-  --popover-foreground: 195 24% 17%;
-  --secondary: 195 14% 79%;
-  --secondary-foreground: 195 20% 24%;
-  --muted: 195 14% 80%;
-  --muted-foreground: 195 12% 36%;
-  --accent: 199 44% 78%;
-  --accent-foreground: 198 66% 28%;
-  --border: 195 14% 77%;
-  --input: 195 14% 79%;
-  --ring: 195 72% 32%;
-  --primary: 195 72% 32%;
-  --brand-start: 195 72% 32%;
+  --background: 198 22% 90.5%;
+  --foreground: 198 24% 15%;
+  --panel: 198 22% 93.5%;
+  --panel-elevated: 198 20% 98.5%;
+  --card: 198 24% 97%;
+  --card-foreground: 198 24% 15%;
+  --popover: 198 18% 99.2%;
+  --popover-foreground: 198 24% 15%;
+  --secondary: 198 16% 85.5%;
+  --secondary-foreground: 198 24% 21%;
+  --muted: 198 16% 86.5%;
+  --muted-foreground: 198 14% 35%;
+  --accent: 195 34% 84%;
+  --accent-foreground: 196 64% 22%;
+  --border: 198 16% 75%;
+  --input: 198 16% 77%;
+  --ring: 195 74% 30%;
+  --primary: 195 74% 30%;
+  --brand-start: 195 74% 30%;
   --brand-end: 168 62% 28%;
 }
 
 :root.theme-preset-warmPaper:not(.dark) {
-  --background: 42 20% 94%;
-  --foreground: 155 8% 16%;
-  --panel: 42 16% 89.5%;
-  --panel-elevated: 42 12% 86.5%;
-  --card: 42 12% 87.5%;
-  --card-foreground: 155 8% 16%;
-  --popover: 42 16% 89.5%;
-  --popover-foreground: 155 8% 16%;
-  --secondary: 42 12% 79%;
-  --secondary-foreground: 155 8% 24%;
-  --muted: 42 12% 80%;
-  --muted-foreground: 155 6% 34%;
-  --accent: 166 18% 76%;
-  --accent-foreground: 166 40% 25%;
-  --border: 42 12% 77%;
-  --input: 42 12% 79%;
-  --ring: 28 60% 30%;
-  --primary: 28 60% 30%;
-  --brand-start: 28 60% 30%;
+  --background: 38 22% 91%;
+  --foreground: 28 16% 15%;
+  --panel: 38 24% 94%;
+  --panel-elevated: 38 24% 98.5%;
+  --card: 38 26% 97.2%;
+  --card-foreground: 28 16% 15%;
+  --popover: 38 22% 99.2%;
+  --popover-foreground: 28 16% 15%;
+  --secondary: 38 16% 86%;
+  --secondary-foreground: 28 16% 21%;
+  --muted: 38 16% 87%;
+  --muted-foreground: 30 10% 34%;
+  --accent: 34 30% 84%;
+  --accent-foreground: 26 52% 22%;
+  --border: 36 16% 76%;
+  --input: 36 16% 78%;
+  --ring: 24 62% 31%;
+  --primary: 24 62% 31%;
+  --brand-start: 24 62% 31%;
   --brand-end: 35 68% 36%;
 }
 
 :root.theme-preset-sageInk:not(.dark) {
-  --background: 120 10% 93%;
-  --foreground: 145 14% 16%;
-  --panel: 120 8% 88.5%;
-  --panel-elevated: 120 6% 85.5%;
-  --card: 120 6% 86.5%;
-  --card-foreground: 145 14% 16%;
-  --popover: 120 8% 88.5%;
-  --popover-foreground: 145 14% 16%;
-  --secondary: 120 6% 76%;
-  --secondary-foreground: 145 12% 23%;
-  --muted: 120 6% 77%;
-  --muted-foreground: 145 8% 33%;
-  --accent: 132 20% 74%;
-  --accent-foreground: 145 42% 24%;
-  --border: 120 6% 76%;
-  --input: 120 6% 76%;
+  --background: 126 12% 89.5%;
+  --foreground: 145 14% 15%;
+  --panel: 126 13% 92.8%;
+  --panel-elevated: 126 12% 98%;
+  --card: 126 14% 96.5%;
+  --card-foreground: 145 14% 15%;
+  --popover: 126 10% 99%;
+  --popover-foreground: 145 14% 15%;
+  --secondary: 126 10% 84.5%;
+  --secondary-foreground: 145 14% 21%;
+  --muted: 126 10% 85.5%;
+  --muted-foreground: 145 9% 34%;
+  --accent: 132 20% 82%;
+  --accent-foreground: 145 42% 22%;
+  --border: 126 10% 74%;
+  --input: 126 10% 76%;
   --ring: 145 45% 26%;
   --primary: 145 45% 26%;
   --brand-start: 145 45% 26%;
@@ -237,71 +242,71 @@
 }
 
 :root.theme-preset-mist:not(.dark) {
-  --background: 210 18% 86%;
-  --foreground: 210 18% 17%;
-  --panel: 210 18% 91%;
-  --panel-elevated: 210 15% 88%;
-  --card: 210 15% 89%;
-  --card-foreground: 210 18% 17%;
-  --popover: 210 18% 91%;
-  --popover-foreground: 210 18% 17%;
-  --secondary: 210 12% 79%;
-  --secondary-foreground: 210 16% 24%;
-  --muted: 210 12% 80%;
-  --muted-foreground: 210 10% 35%;
-  --accent: 218 24% 77%;
-  --accent-foreground: 218 52% 28%;
-  --border: 210 10% 66%;
-  --input: 210 12% 79%;
-  --ring: 218 74% 46%;
-  --primary: 218 74% 46%;
-  --brand-start: 218 74% 46%;
+  --background: 214 18% 90.5%;
+  --foreground: 214 18% 15%;
+  --panel: 214 18% 93.5%;
+  --panel-elevated: 214 18% 98.5%;
+  --card: 214 20% 97%;
+  --card-foreground: 214 18% 15%;
+  --popover: 214 14% 99.2%;
+  --popover-foreground: 214 18% 15%;
+  --secondary: 214 13% 85.5%;
+  --secondary-foreground: 214 18% 21%;
+  --muted: 214 13% 86.5%;
+  --muted-foreground: 214 10% 35%;
+  --accent: 218 26% 84%;
+  --accent-foreground: 218 54% 24%;
+  --border: 214 12% 75%;
+  --input: 214 12% 77%;
+  --ring: 218 68% 40%;
+  --primary: 218 68% 40%;
+  --brand-start: 218 68% 40%;
   --brand-end: 190 58% 38%;
 }
 
 :root.theme-preset-porcelain:not(.dark) {
-  --background: 36 20% 88%;
-  --foreground: 170 7% 16%;
-  --panel: 36 22% 93%;
-  --panel-elevated: 36 18% 90%;
-  --card: 36 18% 91%;
-  --card-foreground: 170 7% 16%;
-  --popover: 36 22% 93%;
-  --popover-foreground: 170 7% 16%;
-  --secondary: 36 14% 80%;
-  --secondary-foreground: 170 7% 24%;
-  --muted: 36 13% 81%;
-  --muted-foreground: 170 6% 35%;
-  --accent: 190 18% 78%;
-  --accent-foreground: 190 46% 28%;
-  --border: 36 10% 67%;
-  --input: 36 13% 80%;
-  --ring: 199 80% 37.2%;
-  --primary: 199 80% 37.2%;
-  --brand-start: 199 80% 37.2%;
+  --background: 34 16% 91.5%;
+  --foreground: 20 10% 15%;
+  --panel: 34 18% 94.5%;
+  --panel-elevated: 34 16% 98.8%;
+  --card: 34 20% 97.6%;
+  --card-foreground: 20 10% 15%;
+  --popover: 34 14% 99.5%;
+  --popover-foreground: 20 10% 15%;
+  --secondary: 34 12% 86.5%;
+  --secondary-foreground: 20 10% 21%;
+  --muted: 34 12% 87.5%;
+  --muted-foreground: 24 8% 35%;
+  --accent: 196 24% 85%;
+  --accent-foreground: 199 56% 22%;
+  --border: 34 12% 76%;
+  --input: 34 12% 78%;
+  --ring: 199 78% 33%;
+  --primary: 199 78% 33%;
+  --brand-start: 199 78% 33%;
   --brand-end: 34 56% 46%;
 }
 
 :root.theme-preset-lavender:not(.dark) {
-  --background: 255 16% 87%;
-  --foreground: 246 14% 17%;
-  --panel: 255 18% 92%;
-  --panel-elevated: 255 14% 89%;
-  --card: 255 14% 90%;
-  --card-foreground: 246 14% 17%;
-  --popover: 255 18% 92%;
-  --popover-foreground: 246 14% 17%;
-  --secondary: 255 12% 80%;
-  --secondary-foreground: 246 14% 24%;
-  --muted: 255 12% 81%;
-  --muted-foreground: 246 9% 35%;
-  --accent: 270 20% 78%;
-  --accent-foreground: 270 42% 30%;
-  --border: 255 10% 67%;
-  --input: 255 12% 80%;
-  --ring: 262 62% 50%;
-  --primary: 262 62% 50%;
-  --brand-start: 262 62% 50%;
+  --background: 256 16% 91%;
+  --foreground: 248 16% 16%;
+  --panel: 256 18% 94%;
+  --panel-elevated: 256 16% 98.6%;
+  --card: 256 20% 97.4%;
+  --card-foreground: 248 16% 16%;
+  --popover: 256 14% 99.4%;
+  --popover-foreground: 248 16% 16%;
+  --secondary: 256 12% 86%;
+  --secondary-foreground: 248 16% 22%;
+  --muted: 256 12% 87%;
+  --muted-foreground: 248 10% 35%;
+  --accent: 262 24% 85%;
+  --accent-foreground: 262 48% 25%;
+  --border: 256 12% 76%;
+  --input: 256 12% 78%;
+  --ring: 262 56% 42%;
+  --primary: 262 56% 42%;
+  --brand-start: 262 56% 42%;
   --brand-end: 204 68% 42%;
 }
 
@@ -309,59 +314,62 @@
 .dark {
   /* ===== Dark Mode - Cine Black ===== */
   /* Base surfaces - 电影暗房灰阶 */
-  --background: 220 28% 4%;
-  --foreground: 210 14% 88%;
-  --panel: 220 18% 7%;
-  --panel-elevated: 220 14% 11%;
-  
-  /* Card */
-  --card: 220 14% 9.5%;
-  --card-foreground: 210 14% 88%;
-  
-  /* Popover */
-  --popover: 220 12% 12%;
-  --popover-foreground: 210 14% 88%;
-  
-  /* Brand/Primary - 护眼监看蓝 */
-  --primary: 200 80% 48%;
-  --primary-foreground: 210 14% 3.5%;
+  --background: 220 24% 4.5%;
+  --foreground: 210 16% 90%;
+  --panel: 220 18% 7.2%;
+  --panel-elevated: 220 14% 13.5%;
 
-  /* Paid CTA - 暗色模式用亮金,延续「金色=付费」语言且不随预设漂移 */
+  /* Card */
+  --card: 220 15% 10.2%;
+  --card-foreground: 210 16% 90%;
+
+  /* Popover */
+  --popover: 220 14% 14.5%;
+  --popover-foreground: 210 16% 90%;
+
+  /* Brand/Primary - 护眼监看蓝 */
+  --primary: 200 82% 52%;
+  --primary-foreground: 210 14% 4%;
+
+  /* Paid CTA - 暗色模式用亮金,延续「金色=付费」语言且不随预设漂移(冻结不变) */
   --paid: 42 92% 60%;
-  
+
+  /* 主页题跋朱砂印章色 */
+  --seal: 4 68% 54%;
+
   /* Secondary */
-  --secondary: 220 12% 15%;
-  --secondary-foreground: 210 12% 78%;
-  
+  --secondary: 220 13% 15.5%;
+  --secondary-foreground: 210 14% 82%;
+
   /* Muted */
-  --muted: 220 12% 15%;
-  --muted-foreground: 210 8% 62%;
-  
+  --muted: 220 13% 15.5%;
+  --muted-foreground: 214 10% 64%;
+
   /* Accent - 护眼金色 */
-  --accent: 38 90% 56%;
-  --accent-foreground: 0 0% 4%;
-  
+  --accent: 38 88% 58%;
+  --accent-foreground: 210 14% 4%;
+
   /* Destructive */
-  --destructive: 0 72% 71.5%;
-  --destructive-foreground: 0 0% 3.5%;
-  
+  --destructive: 0 72% 68%;
+  --destructive-foreground: 210 14% 4%;
+
   /* Borders & Inputs */
-  --border: 220 12% 13%;
-  --input: 220 12% 13%;
-  --ring: 200 80% 48%;
-  
+  --border: 220 14% 19%;
+  --input: 220 14% 21%;
+  --ring: 200 82% 52%;
+
   /* Functional colors */
-  --success: 142 60% 47.5%;
-  --success-foreground: 0 0% 3.5%;
-  --warning: 38 90% 52%;
-  --warning-foreground: 0 0% 3.5%;
-  --info: 199 75% 60%;
-  --info-foreground: 0 0% 3.5%;
-  
+  --success: 142 58% 52%;
+  --success-foreground: 210 14% 4%;
+  --warning: 38 90% 56%;
+  --warning-foreground: 210 14% 4%;
+  --info: 199 78% 60%;
+  --info-foreground: 210 14% 4%;
+
   /* Brand gradient */
-  --brand-start: 200 80% 48%;
-  --brand-end: 38 90% 56%;
-  
+  --brand-start: 200 82% 52%;
+  --brand-end: 38 88% 58%;
+
   /* Timeline track colors */
   --timeline-video: 212 50% 45%;
   --timeline-audio: 142 50% 42%;
@@ -379,117 +387,122 @@
 
 :root.theme-preset-cinema.dark,
 .dark.theme-preset-cinema {
-  --background: 220 28% 4%;
-  --foreground: 210 14% 88%;
-  --panel: 220 18% 7%;
-  --panel-elevated: 220 14% 11%;
-  --card: 220 14% 9.5%;
-  --card-foreground: 210 14% 88%;
-  --popover: 220 12% 12%;
-  --popover-foreground: 210 14% 88%;
-  --secondary: 220 12% 15%;
-  --secondary-foreground: 210 12% 78%;
-  --muted: 220 12% 15%;
-  --muted-foreground: 210 8% 62%;
-  --accent: 38 90% 56%;
-  --accent-foreground: 0 0% 4%;
-  --border: 220 12% 13%;
-  --input: 220 12% 13%;
-  --primary: 200 80% 48%;
-  --brand-start: 200 80% 48%;
-  --brand-end: 38 90% 56%;
+  --background: 220 24% 4.5%;
+  --foreground: 210 16% 90%;
+  --panel: 220 18% 7.2%;
+  --panel-elevated: 220 14% 13.5%;
+  --card: 220 15% 10.2%;
+  --card-foreground: 210 16% 90%;
+  --popover: 220 14% 14.5%;
+  --popover-foreground: 210 16% 90%;
+  --secondary: 220 13% 15.5%;
+  --secondary-foreground: 210 14% 82%;
+  --muted: 220 13% 15.5%;
+  --muted-foreground: 214 10% 64%;
+  --accent: 38 88% 58%;
+  --accent-foreground: 210 14% 4%;
+  --border: 220 14% 19%;
+  --input: 220 14% 21%;
+  --ring: 200 82% 52%;
+  --primary: 200 82% 52%;
+  --brand-start: 200 82% 52%;
+  --brand-end: 38 88% 58%;
 }
 
 :root.theme-preset-graphite.dark,
 .dark.theme-preset-graphite {
-  --background: 220 8% 7%;
-  --foreground: 210 10% 84%;
-  --panel: 220 8% 10.5%;
-  --panel-elevated: 220 8% 14.5%;
-  --card: 220 7% 12.5%;
-  --card-foreground: 210 10% 84%;
-  --popover: 220 7% 13%;
-  --popover-foreground: 210 10% 84%;
-  --secondary: 220 7% 17%;
-  --secondary-foreground: 210 10% 76%;
-  --muted: 220 7% 17%;
-  --muted-foreground: 210 8% 62%;
-  --accent: 199 75% 48%;
-  --accent-foreground: 0 0% 90%;
-  --border: 220 7% 16%;
-  --input: 220 7% 16%;
-  --primary: 199 70% 44%;
-  --brand-start: 199 70% 44%;
+  --background: 220 7% 7.5%;
+  --foreground: 210 10% 88%;
+  --panel: 220 7% 10.5%;
+  --panel-elevated: 220 7% 16.8%;
+  --card: 220 7% 13.5%;
+  --card-foreground: 210 10% 88%;
+  --popover: 220 7% 17.8%;
+  --popover-foreground: 210 10% 88%;
+  --secondary: 220 7% 19.0%;
+  --secondary-foreground: 210 10% 80%;
+  --muted: 220 7% 19.0%;
+  --muted-foreground: 210 8% 65%;
+  --accent: 199 74% 49%;
+  --accent-foreground: 210 14% 4%;
+  --border: 220 7% 23%;
+  --input: 220 7% 25%;
+  --ring: 199 74% 49%;
+  --primary: 199 74% 49%;
+  --brand-start: 199 74% 49%;
   --brand-end: 38 75% 48%;
 }
 
 :root.theme-preset-midnight.dark,
 .dark.theme-preset-midnight {
-  --background: 218 24% 5.5%;
-  --foreground: 214 16% 85%;
-  --panel: 218 22% 8.5%;
-  --panel-elevated: 218 20% 12.5%;
-  --card: 218 18% 10.5%;
-  --card-foreground: 214 16% 85%;
-  --popover: 218 18% 11%;
-  --popover-foreground: 214 16% 85%;
-  --secondary: 218 16% 16%;
-  --secondary-foreground: 214 14% 78%;
-  --muted: 218 16% 16%;
-  --muted-foreground: 214 10% 64%;
-  --accent: 262 75% 62%;
-  --accent-foreground: 0 0% 95%;
-  --border: 218 15% 14%;
-  --input: 218 16% 14%;
-  --primary: 212 85% 50.1%;
-  --brand-start: 212 85% 50.1%;
-  --brand-end: 262 75% 62%;
+  --background: 220 26% 6.0%;
+  --foreground: 214 16% 89%;
+  --panel: 220 22% 9.0%;
+  --panel-elevated: 220 18% 15.5%;
+  --card: 220 19% 12.0%;
+  --card-foreground: 214 16% 89%;
+  --popover: 220 18% 16.5%;
+  --popover-foreground: 214 16% 89%;
+  --secondary: 220 16% 17.5%;
+  --secondary-foreground: 214 14% 81%;
+  --muted: 220 16% 17.5%;
+  --muted-foreground: 214 10% 65%;
+  --accent: 258 72% 68%;
+  --accent-foreground: 210 14% 4%;
+  --border: 220 16% 22%;
+  --input: 220 16% 24%;
+  --ring: 212 86% 60%;
+  --primary: 212 86% 60%;
+  --brand-start: 212 86% 60%;
+  --brand-end: 258 72% 68%;
 }
 
 :root.theme-preset-ink.dark,
 .dark.theme-preset-ink {
-  --background: 222 20% 4.5%;
-  --foreground: 210 18% 85%;
-  --panel: 222 15% 7.5%;
-  --panel-elevated: 222 12% 11%;
-  --card: 222 12% 9.5%;
-  --card-foreground: 210 18% 85%;
-  --popover: 222 12% 10.5%;
-  --popover-foreground: 210 18% 85%;
-  --secondary: 222 12% 15%;
-  --secondary-foreground: 210 14% 78%;
-  --muted: 222 12% 15%;
-  --muted-foreground: 210 10% 64%;
-  --accent: 172 70% 36%;
-  --accent-foreground: 0 0% 95%;
-  --border: 222 12% 14%;
-  --input: 222 12% 14%;
-  --primary: 172 70% 36%;
-  --brand-start: 172 70% 36%;
+  --background: 210 16% 5.0%;
+  --foreground: 195 16% 88%;
+  --panel: 210 14% 7.8%;
+  --panel-elevated: 210 12% 14.0%;
+  --card: 210 12% 10.8%;
+  --card-foreground: 195 16% 88%;
+  --popover: 210 12% 15.0%;
+  --popover-foreground: 195 16% 88%;
+  --secondary: 210 12% 16.0%;
+  --secondary-foreground: 195 14% 80%;
+  --muted: 210 12% 16.0%;
+  --muted-foreground: 195 10% 64%;
+  --accent: 172 66% 44%;
+  --accent-foreground: 210 14% 4%;
+  --border: 210 12% 20%;
+  --input: 210 12% 22%;
+  --ring: 172 66% 44%;
+  --primary: 172 66% 44%;
+  --brand-start: 172 66% 44%;
   --brand-end: 185 75% 40%;
 }
 
 :root.theme-preset-ember.dark,
 .dark.theme-preset-ember {
-  --background: 15 15% 4.5%;
-  --foreground: 36 18% 84%;
-  --panel: 15 12% 7.5%;
-  --panel-elevated: 15 10% 11%;
-  --card: 15 10% 9.5%;
-  --card-foreground: 36 18% 84%;
-  --popover: 15 10% 10.5%;
-  --popover-foreground: 36 18% 84%;
-  --secondary: 15 10% 15%;
-  --secondary-foreground: 36 16% 78%;
-  --muted: 15 10% 15%;
-  --muted-foreground: 36 10% 64%;
-  --accent: 38 95% 52%;
-  --accent-foreground: 0 0% 4%;
-  --border: 15 10% 14%;
-  --input: 15 10% 14%;
-  --primary: 24 90% 48%;
-  --brand-start: 24 90% 48%;
-  --brand-end: 38 95% 52%;
+  --background: 18 18% 5.0%;
+  --foreground: 36 20% 89%;
+  --panel: 18 15% 7.8%;
+  --panel-elevated: 18 12% 14.0%;
+  --card: 18 13% 10.8%;
+  --card-foreground: 36 20% 89%;
+  --popover: 18 12% 15.0%;
+  --popover-foreground: 36 20% 89%;
+  --secondary: 18 11% 16.0%;
+  --secondary-foreground: 36 16% 81%;
+  --muted: 18 11% 16.0%;
+  --muted-foreground: 34 11% 65%;
+  --accent: 38 92% 58%;
+  --accent-foreground: 210 14% 4%;
+  --border: 18 12% 21%;
+  --input: 18 12% 23%;
+  --ring: 26 88% 54%;
+  --primary: 26 88% 54%;
+  --brand-start: 26 88% 54%;
+  --brand-end: 38 92% 58%;
 }
 
 @layer base {
@@ -520,19 +533,21 @@
   ::selection {
     background: hsl(var(--primary) / 0.28);
   }
-  h1, h2, h3, h4, h5, h6,
-  .project-chrome-title,
-  .dashboard-title,
+  h1, h2, h3, h4, h5, h6 {
+    font-variant-numeric: lining-nums;
+  }
+  /* 字体由 apps/frontend/main.tsx:13-22 通过 @fontsource 本地预加载；
+     2026-12-18 D-3 裁定：常规 UI 标题归无衬线，仅展示类/题跋/Markdown 长文保留衬线。 */
+  .font-display-serif,
   .dashboard-kicker,
-  .dashboard-topbar-title span:first-child,
-  .dashboard-section-header h2,
-  .dashboard-project-card h3 {
+  .dashboard-poem-lead,
+  .md-preview h1,
+  .md-preview h2,
+  .md-preview h3,
+  .md-preview h4,
+  .md-preview h5,
+  .md-preview h6 {
     font-family: var(--font-serif);
-    letter-spacing: 0.02em;
-    /* 1010 终修:--font-serif 首名 Cormorant Garamond 经 renderer/index.html 的
-       Google Fonts link 实际在载(此前误注「未加载」),其默认数字=老式下降形
-       (「第1章」的 1 仅 x 字高,canvas 墨迹 11.6/30px=41% 实测);lining-nums
-       令数字站立(墨迹 62→102 实测),字母保留 Cormorant 优雅,中文仍落宋体系 */
     font-variant-numeric: lining-nums;
   }
   .timecode-mono,
@@ -599,29 +614,6 @@
   }
 }
 
-/* ===== Dark Mode: Hermes Premium Glassmorphism ===== */
-/* 所有面板/卡片/次要区域在 dark mode 下变成半透明毛玻璃 */
-.dark .bg-panel {
-  background: hsla(var(--panel) / 0.6) !important;
-  backdrop-filter: blur(16px) saturate(1.2);
-  -webkit-backdrop-filter: blur(16px) saturate(1.2);
-}
-.dark .bg-panel-elevated {
-  background: hsla(var(--panel-elevated) / 0.55) !important;
-  backdrop-filter: blur(20px) saturate(1.3);
-  -webkit-backdrop-filter: blur(20px) saturate(1.3);
-}
-.dark .bg-card {
-  background: hsla(var(--card) / 0.5) !important;
-  backdrop-filter: blur(12px) saturate(1.2);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-}
-.dark .bg-popover {
-  background: hsla(var(--popover) / 0.7) !important;
-  backdrop-filter: blur(24px) saturate(1.3);
-  -webkit-backdrop-filter: blur(24px) saturate(1.3);
-}
-
 .radix-menu-highlight:where(:focus, [data-highlighted], [aria-haspopup="menu"][data-state="open"]):not([data-disabled]) {
   background-color: color-mix(in srgb, hsl(var(--accent)) 24%, hsl(var(--popover)));
   color: hsl(var(--popover-foreground));
@@ -636,32 +628,8 @@
   color: hsl(var(--destructive-foreground));
 }
 
-.dark .bg-secondary {
-  background: hsla(var(--secondary) / 0.4) !important;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-.dark .bg-muted {
-  background: hsla(var(--muted) / 0.4) !important;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
 .dark .app-shell-atmosphere-surface {
   background: transparent !important;
-}
-/* 边框微光:暗色下标准边框统一为白色 6% 微光。
-   机制(2026-08-25 统一裁定):
-   1) border-border/divide-border 等走 token:--color-border 在 .dark 被覆写为微光色;
-   2) 裸 border(未指定颜色的宽度类)由下面 @layer base 规则兜底——base 层整体低于
-      utilities 层,因此任何显式彩边 utility(border-paid/30、border-destructive/65、
-      border-primary/30 等)都会正确赢出,不再被旧版 .dark .border !important 吞掉。 */
-.dark {
-  --color-border: hsla(0 0% 100% / 0.06);
-}
-@layer base {
-  .dark .border {
-    border-color: hsla(0 0% 100% / 0.06);
-  }
 }
 
 /* Custom scrollbar */
@@ -1058,8 +1026,7 @@
 }
 
 .cinematic-route {
-  animation: studio-route-enter 260ms cubic-bezier(0.16, 1, 0.3, 1);
-  transform-origin: center top;
+  animation: studio-route-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .studio-panel-frame,
@@ -1118,7 +1085,7 @@
   position: relative;
   isolation: isolate;
   color: hsl(var(--foreground));
-  background: linear-gradient(160deg, hsl(var(--background)), hsl(220 18% 6%));
+  background: hsl(var(--background));
   font-family: -apple-system, system-ui, Inter, sans-serif;
 }
 
@@ -1352,23 +1319,8 @@
 .asset-sidebar-console {
   position: relative;
   overflow: hidden;
-  background:
-    linear-gradient(180deg, hsl(var(--panel-elevated) / 0.86), hsl(var(--panel) / 0.96)),
-    linear-gradient(90deg, hsl(var(--primary) / 0.05), transparent 46%);
-  box-shadow:
-    inset -1px 0 0 hsl(var(--foreground) / 0.06),
-    12px 0 36px hsl(220 45% 3% / 0.12);
-}
-
-.asset-sidebar-console::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.42;
-  background:
-    repeating-linear-gradient(180deg, transparent 0 31px, hsl(var(--foreground) / 0.02) 31px 32px),
-    linear-gradient(90deg, hsl(var(--primary) / 0.07), transparent 36%);
+  background: hsl(var(--panel));
+  border-right: 1px solid hsl(var(--border));
 }
 
 .asset-sidebar-console > * {
@@ -2244,69 +2196,19 @@
   --workspace-accent-2: var(--timeline-effect);
 }
 
-.studio-workspace .bg-panel,
-.studio-workspace .bg-card {
-  box-shadow:
-    inset 0 1px 0 hsl(var(--foreground) / 0.045),
-    0 18px 42px hsl(220 45% 3% / 0.14);
-}
-
 .studio-workspace .border-border {
   border-color: hsl(var(--border) / 0.8);
 }
 
-/* Settings surface - textured production console */
+/* Settings surface - restrained semantic backdrop */
 .settings-workspace {
-  --settings-cyan: 197 100% 52%;
-  --settings-gold: 38 92% 54%;
-  --settings-green: 152 58% 42%;
-  --settings-atmosphere-opacity: 0.56;
   position: relative;
   isolation: isolate;
   overflow: hidden;
   background:
-    radial-gradient(ellipse 58% 68% at 8% 12%, hsl(var(--settings-cyan) / 0.12), transparent 70%),
-    radial-gradient(ellipse 48% 62% at 92% 18%, hsl(var(--settings-gold) / 0.09), transparent 72%),
-    radial-gradient(ellipse 72% 54% at 58% 108%, hsl(222 82% 58% / 0.08), transparent 76%),
-    linear-gradient(104deg, hsl(var(--settings-cyan) / 0.16), transparent 22%),
-    linear-gradient(118deg, transparent 48%, hsl(var(--settings-gold) / 0.11) 64%, transparent 82%),
-    linear-gradient(90deg, hsl(220 32% 4% / 0.82), transparent 42%, hsl(34 28% 6% / 0.62)),
-    linear-gradient(180deg, hsl(220 18% 4% / 0.54), transparent 190px),
-    linear-gradient(128deg, hsl(var(--background)), hsl(var(--panel)) 52%, hsl(36 18% 8% / 0.76));
-}
-
-.settings-workspace::before,
-.settings-workspace::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-}
-
-.settings-workspace::before {
-  opacity: 0.58;
-  background:
-    linear-gradient(90deg, hsl(var(--settings-cyan) / 0.052) 1px, transparent 1px),
-    linear-gradient(0deg, hsl(var(--foreground) / 0.034) 1px, transparent 1px),
-    repeating-linear-gradient(90deg, transparent 0 82px, hsl(var(--settings-gold) / 0.048) 82px 84px),
-    repeating-linear-gradient(180deg, transparent 0 5px, hsl(0 0% 100% / 0.014) 5px 6px);
-  background-size: 52px 52px, 52px 52px, 164px 100%, 100% 6px;
-  mask-image: linear-gradient(90deg, black, black 78%, transparent);
-}
-
-.settings-workspace::after {
-  opacity: var(--settings-atmosphere-opacity);
-  background:
-    radial-gradient(ellipse 42% 58% at 14% 22%, hsl(var(--settings-cyan) / 0.22), transparent 72%),
-    radial-gradient(ellipse 36% 52% at 84% 30%, hsl(var(--settings-gold) / 0.16), transparent 74%),
-    radial-gradient(ellipse 58% 44% at 58% 90%, hsl(var(--settings-green) / 0.09), transparent 76%),
-    repeating-linear-gradient(180deg, transparent 0 23px, hsl(var(--foreground) / 0.018) 23px 24px),
-    linear-gradient(180deg, transparent, hsl(0 0% 0% / 0.16) 30%, hsl(0 0% 0% / 0.36));
-  background-size: 128% 128%, 124% 124%, 132% 132%, 100% 24px, 100% 100%;
-  mix-blend-mode: screen;
-  transform: translate3d(0, 0, 0) scale(1.04);
-  transform-origin: center;
+    radial-gradient(ellipse 56% 64% at 10% 10%, hsl(var(--primary) / 0.06), transparent 70%),
+    radial-gradient(ellipse 46% 58% at 90% 18%, hsl(var(--brand-end) / 0.04), transparent 72%),
+    hsl(var(--background));
 }
 
 .settings-workspace > * {
@@ -2315,35 +2217,17 @@
 }
 
 .settings-topbar {
-  background:
-    linear-gradient(180deg, hsl(var(--panel-elevated) / 0.94), hsl(var(--panel) / 0.86));
-  box-shadow:
-    inset 0 -1px 0 hsl(var(--settings-cyan) / 0.18),
-    0 16px 42px hsl(220 45% 3% / 0.28);
-  backdrop-filter: blur(16px) saturate(1.16);
-  -webkit-backdrop-filter: blur(16px) saturate(1.16);
+  background: hsl(var(--panel) / 0.92);
+  border-bottom: 1px solid hsl(var(--border));
+  backdrop-filter: blur(12px) saturate(1.1);
+  -webkit-backdrop-filter: blur(12px) saturate(1.1);
 }
 
 .settings-tabs-bar {
-  background:
-    linear-gradient(90deg, hsl(var(--panel) / 0.82), hsl(var(--panel-elevated) / 0.5), hsl(var(--panel) / 0.78));
-  box-shadow:
-    inset 0 -1px 0 hsl(var(--foreground) / 0.045),
-    0 12px 28px hsl(220 45% 3% / 0.12);
+  background: hsl(var(--panel) / 0.85);
+  border-bottom: 1px solid hsl(var(--border) / 0.75);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-}
-
-.settings-workspace .rounded-xl {
-  border-radius: 8px;
-}
-
-.settings-workspace .bg-card {
-  background:
-    linear-gradient(180deg, hsl(var(--panel-elevated) / 0.62), hsl(var(--card) / 0.88));
-  box-shadow:
-    inset 0 1px 0 hsl(var(--foreground) / 0.045),
-    0 16px 36px hsl(var(--foreground) / 0.1);
 }
 
 .settings-workspace .bg-muted\/50,
@@ -2396,13 +2280,10 @@
   border-radius: 12px;
   padding: 28px;
   background:
-    linear-gradient(102deg, hsl(var(--settings-cyan) / 0.1), transparent 22%),
-    linear-gradient(116deg, transparent 52%, hsl(var(--settings-gold) / 0.11), transparent 82%),
+    linear-gradient(102deg, hsl(var(--primary) / 0.08), transparent 24%),
+    linear-gradient(116deg, transparent 52%, hsl(var(--brand-end) / 0.06), transparent 82%),
     linear-gradient(120deg, hsl(var(--panel-elevated) / 0.82), hsl(var(--panel) / 0.42) 58%, transparent),
-    linear-gradient(180deg, hsl(var(--foreground) / 0.065), transparent 44%);
-  box-shadow:
-    inset 0 1px 0 hsl(var(--foreground) / 0.08),
-    0 26px 70px hsl(220 45% 3% / 0.22);
+    linear-gradient(180deg, hsl(var(--foreground) / 0.045), transparent 44%);
 }
 
 .appearance-hero::before {
@@ -2412,10 +2293,9 @@
   pointer-events: none;
   opacity: var(--settings-hero-grid-opacity);
   background:
-    linear-gradient(90deg, hsl(var(--settings-cyan) / 0.06) 1px, transparent 1px),
-    linear-gradient(0deg, hsl(var(--foreground) / 0.04) 1px, transparent 1px),
-    repeating-linear-gradient(112deg, transparent 0 72px, hsl(var(--settings-gold) / 0.045) 72px 74px, transparent 74px 146px);
-  background-size: 42px 42px, 42px 42px, 100% 100%;
+    linear-gradient(90deg, hsl(var(--primary) / 0.05) 1px, transparent 1px),
+    linear-gradient(0deg, hsl(var(--foreground) / 0.035) 1px, transparent 1px);
+  background-size: 42px 42px;
   transform: translate3d(0, 0, 0) scale(1.03);
   transform-origin: center;
 }
@@ -2441,8 +2321,7 @@
   width: 36px;
   height: 1px;
   flex-shrink: 0;
-  background: linear-gradient(90deg, hsl(var(--settings-cyan)), hsl(var(--settings-gold)));
-  box-shadow: 0 0 14px hsl(var(--settings-cyan) / 0.45);
+  background: linear-gradient(90deg, hsl(var(--primary)), hsl(var(--brand-end)));
 }
 
 .appearance-title {
@@ -2721,37 +2600,9 @@
 }
 
 :root:not(.dark) .settings-workspace {
-  --settings-atmosphere-opacity: 0.34;
   background:
-    radial-gradient(ellipse 58% 68% at 8% 12%, hsl(var(--settings-cyan) / 0.08), transparent 70%),
-    radial-gradient(ellipse 48% 62% at 92% 18%, hsl(var(--settings-gold) / 0.07), transparent 72%),
-    radial-gradient(ellipse 72% 54% at 58% 108%, hsl(222 82% 58% / 0.045), transparent 76%),
-    linear-gradient(104deg, hsl(var(--settings-cyan) / 0.12), transparent 24%),
-    linear-gradient(118deg, transparent 50%, hsl(var(--settings-gold) / 0.1) 66%, transparent 84%),
-    linear-gradient(90deg, hsl(var(--panel) / 0.84), transparent 44%, hsl(var(--background) / 0.72)),
-    linear-gradient(180deg, hsl(var(--panel) / 0.72), transparent 180px),
-    linear-gradient(128deg, hsl(var(--background)), hsl(var(--panel)) 52%, hsl(var(--background)));
-}
-
-:root:not(.dark) .settings-workspace::before {
-  opacity: 0.38;
-  background:
-    linear-gradient(90deg, hsl(var(--settings-cyan) / 0.05) 1px, transparent 1px),
-    linear-gradient(0deg, hsl(var(--foreground) / 0.038) 1px, transparent 1px),
-    repeating-linear-gradient(90deg, transparent 0 82px, hsl(var(--settings-gold) / 0.04) 82px 84px);
-  background-size: 52px 52px, 52px 52px, 164px 100%;
-}
-
-:root:not(.dark) .settings-workspace::after {
-  opacity: 0.34;
-  background:
-    radial-gradient(ellipse 42% 58% at 14% 22%, hsl(var(--settings-cyan) / 0.1), transparent 72%),
-    radial-gradient(ellipse 36% 52% at 84% 30%, hsl(var(--settings-gold) / 0.08), transparent 74%),
-    radial-gradient(ellipse 58% 44% at 58% 90%, hsl(var(--settings-green) / 0.05), transparent 76%),
-    repeating-linear-gradient(180deg, transparent 0 23px, hsl(var(--foreground) / 0.022) 23px 24px),
-    linear-gradient(180deg, hsl(var(--foreground) / 0.06), transparent 34%, hsl(var(--foreground) / 0.08));
-  background-size: 128% 128%, 124% 124%, 132% 132%, 100% 24px, 100% 100%;
-  mix-blend-mode: multiply;
+    radial-gradient(ellipse 56% 64% at 10% 10%, hsl(var(--primary) / 0.04), transparent 70%),
+    hsl(var(--background));
 }
 
 :root:not(.dark) .appearance-hero,
@@ -2837,108 +2688,36 @@
   border-color: hsl(var(--border) / 0.82);
 }
 
-:root.theme-preset-neutral:not(.dark) .studio-shell {
-  background:
-    linear-gradient(135deg, hsl(52 12% 82%) 0%, hsl(var(--panel)) 46%, hsl(42 16% 83%) 100%);
-}
-
-:root.theme-preset-neutral:not(.dark) .studio-sidebar {
-  background:
-    linear-gradient(180deg, hsl(48 16% 87% / 0.97), hsl(48 12% 82% / 0.98));
-  box-shadow:
-    inset -1px 0 0 hsl(160 6% 15% / 0.08),
-    12px 0 28px hsl(48 12% 30% / 0.12);
-}
-
-:root.theme-preset-neutral:not(.dark) .dashboard-shell,
-:root.theme-preset-neutral:not(.dark) .studio-workspace {
-  background:
-    linear-gradient(180deg, hsl(48 16% 86% / 0.72), transparent 150px),
-    linear-gradient(135deg, hsl(52 12% 82%), hsl(48 16% 88%) 58%, hsl(42 16% 83%));
-}
-
-:root.theme-preset-neutral:not(.dark) .dashboard-topbar,
-:root.theme-preset-neutral:not(.dark) .dashboard-inline-editor,
-:root.theme-preset-neutral:not(.dark) .studio-panel-frame,
-:root.theme-preset-neutral:not(.dark) .studio-preview-frame,
-:root.theme-preset-neutral:not(.dark) .studio-timeline-frame {
-  background:
-    linear-gradient(180deg, hsl(48 16% 88% / 0.92), hsl(48 12% 83% / 0.92));
-}
-
-:root.theme-preset-neutral:not(.dark) .dashboard-stage-chip,
-:root.theme-preset-neutral:not(.dark) .studio-workspace .bg-panel,
-:root.theme-preset-neutral:not(.dark) .studio-workspace .bg-card,
-:root.theme-preset-neutral:not(.dark) .dashboard-project-card {
-  background-color: hsl(48 14% 86%);
-}
-
-:root.theme-preset-blueprint:not(.dark) .studio-shell {
-  background:
-    linear-gradient(135deg, hsl(190 22% 84%) 0%, hsl(var(--panel)) 46%, hsl(205 18% 84%) 100%);
-}
-
-:root.theme-preset-blueprint:not(.dark) .studio-sidebar {
-  background:
-    linear-gradient(180deg, hsl(190 20% 88% / 0.97), hsl(190 18% 83% / 0.98));
-  box-shadow:
-    inset -1px 0 0 hsl(195 24% 17% / 0.08),
-    12px 0 28px hsl(198 18% 32% / 0.12);
-}
-
-:root.theme-preset-blueprint:not(.dark) .dashboard-shell,
-:root.theme-preset-blueprint:not(.dark) .studio-workspace {
-  background:
-    linear-gradient(180deg, hsl(190 20% 88% / 0.72), transparent 150px),
-    linear-gradient(135deg, hsl(190 22% 84%), hsl(190 20% 90%) 58%, hsl(205 18% 84%));
-}
-
-:root.theme-preset-blueprint:not(.dark) .dashboard-topbar,
-:root.theme-preset-blueprint:not(.dark) .dashboard-inline-editor,
-:root.theme-preset-blueprint:not(.dark) .studio-panel-frame,
-:root.theme-preset-blueprint:not(.dark) .studio-preview-frame,
-:root.theme-preset-blueprint:not(.dark) .studio-timeline-frame {
-  background:
-    linear-gradient(180deg, hsl(190 20% 89% / 0.92), hsl(190 16% 84% / 0.92));
-}
-
-:root.theme-preset-blueprint:not(.dark) .dashboard-stage-chip,
-:root.theme-preset-blueprint:not(.dark) .studio-workspace .bg-panel,
-:root.theme-preset-blueprint:not(.dark) .studio-workspace .bg-card,
-:root.theme-preset-blueprint:not(.dark) .dashboard-project-card {
-  background-color: hsl(190 18% 88%);
-}
-
-/* The five paper presets inherit the neutral/blueprint material opacity ladder. */
-:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .studio-shell {
+/* Light paper presets share the semantic surface variable ladder. */
+:root:is(.theme-preset-neutral, .theme-preset-blueprint, .theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .studio-shell {
   background: linear-gradient(135deg, hsl(var(--background)) 0%, hsl(var(--panel)) 46%, hsl(var(--background)) 100%);
 }
 
-:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .studio-sidebar {
+:root:is(.theme-preset-neutral, .theme-preset-blueprint, .theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .studio-sidebar {
   background: linear-gradient(180deg, hsl(var(--panel) / 0.97), hsl(var(--background) / 0.98));
   border-right-color: hsl(var(--foreground) / 0.08);
 }
 
-:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.dashboard-shell, .studio-workspace) {
+:root:is(.theme-preset-neutral, .theme-preset-blueprint, .theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.dashboard-shell, .studio-workspace) {
   background:
     linear-gradient(180deg, hsl(var(--panel) / 0.72), transparent 150px),
     linear-gradient(135deg, hsl(var(--background)), hsl(var(--panel)) 58%, hsl(var(--background)));
 }
 
-:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.project-chrome, .dashboard-topbar, .dashboard-inline-editor, .studio-panel-frame, .studio-preview-frame, .studio-timeline-frame) {
+:root:is(.theme-preset-neutral, .theme-preset-blueprint, .theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.project-chrome, .dashboard-topbar, .dashboard-inline-editor, .studio-panel-frame, .studio-preview-frame, .studio-timeline-frame) {
   background: linear-gradient(180deg, hsl(var(--panel-elevated) / 0.92), hsl(var(--panel) / 0.92));
 }
 
-:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .dashboard-hero {
+:root:is(.theme-preset-neutral, .theme-preset-blueprint, .theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .dashboard-hero {
   background: hsl(var(--card) / 0.6);
   border-color: hsl(var(--border) / 0.82);
 }
 
-:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .dashboard-kicker {
+:root:is(.theme-preset-neutral, .theme-preset-blueprint, .theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) .dashboard-kicker {
   color: hsl(var(--foreground) / 0.72);
 }
 
-:root:is(.theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.dashboard-stage-chip, .studio-workspace .bg-panel, .studio-workspace .bg-card, .dashboard-project-card) {
+:root:is(.theme-preset-neutral, .theme-preset-blueprint, .theme-preset-warmPaper, .theme-preset-sageInk, .theme-preset-mist, .theme-preset-porcelain, .theme-preset-lavender):not(.dark) :is(.dashboard-stage-chip, .studio-workspace .bg-panel, .studio-workspace .bg-card, .dashboard-project-card) {
   background-color: hsl(var(--card));
 }
 
@@ -3022,91 +2801,20 @@
   }
 }
 
-button:not(:disabled),
-a,
-[role="button"],
-[role="tab"],
-[role="menuitem"] {
-  transform: translateZ(0);
-}
-
-button:not(:disabled):active,
-a:active,
-[role="button"]:active,
-[role="tab"]:active,
-[role="menuitem"]:active {
-  filter: brightness(1.08);
-}
-
 @keyframes studio-route-enter {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.992);
-    filter: blur(5px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-  }
-}
-
-@keyframes settings-atmosphere-drift {
-  0%,
-  100% {
-    opacity: calc(var(--settings-atmosphere-opacity) - 0.05);
-    transform: translate3d(-1.6%, -0.8%, 0) scale(1.04) rotate(-0.35deg);
-  }
-  50% {
-    opacity: calc(var(--settings-atmosphere-opacity) + 0.05);
-    transform: translate3d(1.6%, 0.8%, 0) scale(1.08) rotate(0.35deg);
-  }
-}
-
-@keyframes settings-grid-drift {
-  0%,
-  100% {
-    transform: translate3d(-0.35%, -0.2%, 0) scale(1.015);
-  }
-  50% {
-    transform: translate3d(0.35%, 0.2%, 0) scale(1.015);
-  }
-}
-
-@keyframes settings-hero-shift {
-  0%,
-  100% {
-    opacity: calc(var(--settings-hero-grid-opacity) - 0.03);
-    transform: translate3d(-0.45%, 0, 0) scale(1.03);
-  }
-  50% {
-    opacity: calc(var(--settings-hero-grid-opacity) + 0.03);
-    transform: translate3d(0.45%, 0.2%, 0) scale(1.05);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .settings-workspace::after,
-  .appearance-hero::before {
-    will-change: transform, opacity;
-  }
-
-  .settings-workspace::after {
-    animation: settings-atmosphere-drift 26s cubic-bezier(0.77, 0, 0.175, 1) infinite;
-  }
-
-  .settings-workspace::before {
-    will-change: transform;
-    animation: settings-grid-drift 44s ease-in-out infinite;
-  }
-
-  .appearance-hero::before {
-    animation: settings-hero-shift 20s cubic-bezier(0.77, 0, 0.175, 1) infinite alternate;
+    transform: translateY(0);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .cinematic-route,
+  .cinematic-stage-capsule,
   .studio-nav-button,
   .studio-nav-button::before,
   .studio-nav-button::after,
@@ -3118,18 +2826,25 @@ a:active,
   .asset-sidebar-item::before,
   .settings-workspace::after,
   .settings-workspace::before,
-  .appearance-hero::before {
+  .appearance-hero::before,
+  .dashboard-shell > *,
+  .dashboard-hero,
+  .dashboard-hero-copy,
+  .dashboard-title,
+  .dashboard-poem-lead,
+  .dashboard-poem-main,
+  .dashboard-poem-seal,
+  .dashboard-stage-row,
+  .dashboard-project-card,
+  .dashboard-project-card::before,
+  .dashboard-board-led,
+  .dashboard-board-meters span,
+  .dashboard-monitor-scene,
+  .dashboard-lane-bar,
+  .dashboard-kicker-line,
+  .tts-glass-card {
     animation: none !important;
     transition-duration: 0.01ms !important;
-  }
-
-  .settings-workspace::after {
-    opacity: var(--settings-atmosphere-opacity);
-    transform: none;
-  }
-
-  .settings-workspace::before {
-    transform: none;
   }
 
   .appearance-hero::before {
@@ -3138,10 +2853,36 @@ a:active,
   }
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  .tts-glass-card,
+  .studio-sidebar,
+  .dashboard-hero,
+  .dashboard-cinema-board,
+  .tts-topbar,
+  .settings-tabs-bar,
+  [data-radix-dialog-overlay],
+  [data-radix-alert-dialog-overlay] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .tts-glass-card,
+  .dashboard-hero,
+  .dashboard-cinema-board {
+    background-color: hsl(var(--card)) !important;
+  }
+
+  .studio-sidebar,
+  .tts-topbar,
+  .settings-tabs-bar {
+    background-color: hsl(var(--panel)) !important;
+  }
+}
+
 /* ─── TTS Glassmorphism Cards ─── */
 .tts-glass-card {
   position: relative;
-  transition: box-shadow 0.3s ease, border-color 0.3s ease, transform 0.2s ease;
+  transition: border-color 160ms ease-out, background-color 160ms ease-out;
 }
 .tts-glass-card::before {
   content: "";
@@ -3151,69 +2892,33 @@ a:active,
   pointer-events: none;
   background: linear-gradient(
     135deg,
-    rgba(255, 255, 255, 0.06) 0%,
+    hsl(var(--foreground) / 0.06) 0%,
     transparent 50%,
-    rgba(255, 255, 255, 0.02) 100%
+    hsl(var(--foreground) / 0.02) 100%
   );
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
   padding: 1px;
 }
 .tts-glass-card:hover {
-  border-color: rgba(255, 255, 255, 0.12);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.12),
-    0 0 0 1px rgba(255, 255, 255, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  transform: translateY(-1px);
+  border-color: hsl(var(--primary) / 0.35);
 }
 .tts-glass-dialog {
   background-image: radial-gradient(
     ellipse at 20% 0%,
-    rgba(255, 255, 255, 0.06) 0%,
+    hsl(var(--foreground) / 0.05) 0%,
     transparent 60%
   );
 }
 
-/* ─── TTS Workspace — textured backdrop ─── */
+/* ─── TTS Workspace — restrained semantic backdrop ─── */
 .tts-workspace {
-  --tts-accent: 262 60% 62%;
-  --tts-accent-2: 197 80% 55%;
   position: relative;
   isolation: isolate;
   overflow: hidden;
   background:
-    linear-gradient(118deg, hsl(var(--tts-accent) / 0.10), transparent 28%),
-    linear-gradient(160deg, transparent 52%, hsl(var(--tts-accent-2) / 0.07) 72%, transparent),
-    linear-gradient(180deg, hsl(220 18% 4% / 0.36), transparent 180px),
-    linear-gradient(128deg, hsl(var(--background)), hsl(var(--panel)) 52%, hsl(260 14% 8% / 0.7));
-}
-
-.tts-workspace::before,
-.tts-workspace::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-}
-
-.tts-workspace::before {
-  opacity: 0.52;
-  background:
-    linear-gradient(90deg, hsl(var(--tts-accent) / 0.06) 1px, transparent 1px),
-    linear-gradient(0deg, hsl(var(--foreground) / 0.03) 1px, transparent 1px),
-    repeating-linear-gradient(90deg, transparent 0 72px, hsl(var(--tts-accent-2) / 0.035) 72px 74px);
-  background-size: 48px 48px, 48px 48px, 144px 100%;
-  mask-image: linear-gradient(90deg, black, black 68%, transparent);
-}
-
-.tts-workspace::after {
-  opacity: 0.56;
-  background:
-    linear-gradient(115deg, hsl(var(--tts-accent) / 0.09), transparent 26%, hsl(var(--tts-accent-2) / 0.06) 72%, transparent),
-    linear-gradient(180deg, hsl(0 0% 0% / 0.12), transparent 22%, hsl(0 0% 0% / 0.28));
-  mix-blend-mode: screen;
+    radial-gradient(ellipse 56% 64% at 10% 10%, hsl(var(--primary) / 0.06), transparent 70%),
+    linear-gradient(128deg, hsl(var(--background)), hsl(var(--panel)) 52%, hsl(var(--background)));
 }
 
 .tts-workspace > * {
@@ -3222,13 +2927,10 @@ a:active,
 }
 
 .tts-topbar {
-  background:
-    linear-gradient(180deg, hsl(var(--panel-elevated) / 0.92), hsl(var(--panel) / 0.84));
-  box-shadow:
-    inset 0 -1px 0 hsl(var(--tts-accent) / 0.16),
-    0 14px 36px hsl(220 45% 3% / 0.22);
-  backdrop-filter: blur(16px) saturate(1.14);
-  -webkit-backdrop-filter: blur(16px) saturate(1.14);
+  background: hsl(var(--panel) / 0.92);
+  border-bottom: 1px solid hsl(var(--border));
+  backdrop-filter: blur(12px) saturate(1.1);
+  -webkit-backdrop-filter: blur(12px) saturate(1.1);
 }
 
 /* Production workflow background lives outside React Flow's transformed viewport. */
@@ -3374,35 +3076,6 @@ html.film-vignette-disabled .dashboard-cinema-board::before,
 html.film-vignette-disabled .dashboard-cinema-board::after,
 html.film-vignette-disabled .dashboard-monitor-vignette {
   display: none !important;
-}
-
-/* ── 大图预览(yarl)按钮热区扩大(09-03 用户裁定:X/缩放/箭头点击命中率) ──
- * 伪元素负向外扩 14px:视觉尺寸不变,点击命中区显著变大;命中伪元素
- * 仍归属按钮本身,不拦 lightbox 其他手势(背景点击关闭等)。 */
-.yarl__button {
-  position: relative;
-}
-.yarl__button::after {
-  content: "";
-  position: absolute;
-  inset: -14px;
-}
-
-/* ── 大图预览零动画(09-03 用户裁定:展开/关闭/按钮点击全无动画) ──
- * JS 层 animation={fade:0,swipe:0,zoom:0} 之外的 CSS 兜底:容器/工具栏
- * 的 opacity 过渡、加载指示动画等全部关闭,任何交互立即生效。 */
-.yarl__portal,
-.yarl__container,
-.yarl__toolbar,
-.yarl__navigation,
-.yarl__carousel,
-.yarl__slide,
-.yarl__slide_image,
-.yarl__button,
-.yarl__slide_loading,
-.yarl__slide_loading line {
-  transition: none !important;
-  animation: none !important;
 }
 
 /* ===== Cinematic Creative Suite Aesthetic Enhancements ===== */
