@@ -32,13 +32,13 @@ _TYPE_TURBO_8STEP = frozenset({"设定卡"})  # 1120 文字生死线定谳
 _HAND_PRUNA_TYPES = frozenset({"无衣物定妆", "人物海报", "人物多视图", "设定卡", "美宣", "自由"})
 # E 臂配方逐字对齐画布加速子图(my_nodes/subgraphs/qi21-道劫-加速子图*.json):
 # 1101 Phase1 案B(用户选定):E 尾 SCA 三件(7041/7042/7043)→单 KSampler [7045] cfg=4
-# ——模型链=mikkoani(7:7034)出→detailFix×1.0→7040 LazyCache(0.2/0.15/0.95)→7045
+# ——模型链=mikkoani(7:7034)→7040 LazyCache(0.2/0.15/0.95)→7045
 # KSampler(40步 cfg4 euler/simple;正负向/latent 内置,seed=7:7014 单源直连)。
-# fix 件号随形:t2i 模板=画布共享 7:7026;i2i 模板=自有 7:7044(1101晚 撤 turbo 口径)。
+# 1218 对齐画布 1106 双旁路:detail-fix/HQ 已不在画布通路,投影也不再挂 fix 件
+# (与 test_qwen21_workflow_contract.assert_default_e_graph 模板契约同形)。
 # 前置实弹(1101 21:30 已毕):KSampler+LazyCache+cfg4 全兼容,S=0.331 色重完全消退。
 # 历史账:1101晚 撤 turbo(7044 源 7028→7034;Win 实弹 45.6s→24.8s);charcard 采样段
 # 的 Turbo LoRA 是另一管线(AICG3D,裸模+缓存=黑片已证伪),不在本令范围。
-_DETAIL_FIX_LORA = "qwen2.1-detail-fix-2.0.safetensors"
 _MIKKOANI_LORA_NODE = "7:7034"
 _ENCODER_NODE = "4015"        # MyQi21FastEncode:槽0=正向/槽1=负向(负向出口=道劫负面基线)
 _SEED_SOURCE_NODE = "7:7014"  # seed 单源(1101 Phase1 起 E KSampler 直连新扇出)
@@ -48,6 +48,7 @@ _SEED_SOURCE_NODE = "7:7014"  # seed 单源(1101 Phase1 起 E KSampler 直连新
 # 1218:E 臂真负向编码件 TextEncodeQwenImage21 模板自有([8104] 超分提示词),不另列)。
 E_HYBRID_INJECTED_CLASSES = frozenset({"LazyCache", "BasicScheduler", "KSampler", "ManualSigmas"})
 _E_NEG_ENCODE_NODE = "7:7050"  # 1218:E 臂真负向编码件(画布加速子图 [7050] 同号)
+_NATIVE_NEG_ENCODE_NODE = "7501"  # 1218:原生40步臂真负向编码件(模板恒缺,防撞 7500 直注臂)
 
 
 def _materialize_e_hybrid(graph: dict[str, Any]) -> None:
@@ -58,9 +59,9 @@ def _materialize_e_hybrid(graph: dict[str, Any]) -> None:
     ②旧 SCA 形模板(latent_e=["7:7043",0])→ 重注 KSampler 形并拆除 7:7041/7:7042/
     7:7043 死件(视为模板漂移修复,禁新旧双采样双跑);
     ③未接线(旧-old Turbo-only 模板)→ 全量补注。
-    模型链=mikkoani(7:7034)→detailFix×1.0(t2i 共享 7:7026/i2i 自有 7:7044)→
-    7:7040 LazyCache→7:7045 KSampler(正=装配正向出镜像/负=7:7050 TextEncodeQwenImage21
-    真编码←装配层负面词文本/latent=随模板域镜像/seed=[7:7014] 直连,40步 cfg4 euler/simple)。
+    模型链=mikkoani(7:7034)→7:7040 LazyCache→7:7045 KSampler(正=装配正向出镜像/
+    负=7:7050 TextEncodeQwenImage21 真编码←装配层负面词文本/latent=随模板域镜像/
+    seed=[7:7014] 直连,40步 cfg4 euler/simple;detail-fix 按画布 1106 双旁路不挂)。
     镜像源缺任一=fail-closed(模板漂移须显式暴露,禁静默降级)。"""
     speed = graph.get("7:7015")
     mikko_lora = graph.get(_MIKKOANI_LORA_NODE)
@@ -97,21 +98,11 @@ def _materialize_e_hybrid(graph: dict[str, Any]) -> None:
             "bridge-template-missing",
             "桥模板缺 E 臂真负向源(FastEncode.clip / 装配层负面词 MyQi21FinalOutput),无法补注",
         )
-    # fix 件号随形:t2i=共享 7:7026(在册即复用);i2i=自有 7:7044;更旧模板按域标
-    # (i2i 画幅建议器在装配子图内=6:4018;t2i=根 4018)新立
-    if isinstance(graph.get("7:7026"), dict):
-        fix_node = "7:7026"
-    elif isinstance(graph.get("7:7044"), dict):
-        fix_node = "7:7044"
-    elif "6:4018" in graph:
-        fix_node = "7:7044"
-    else:
-        fix_node = "7:7026"
-    graph[fix_node] = {"class_type": "LoraLoaderModelOnly", "inputs": {
-        "lora_name": _DETAIL_FIX_LORA, "strength_model": 1.0,
-        "model": [_MIKKOANI_LORA_NODE, 0]}}
+    # 1106 双旁路:画布 E 臂 detail-fix/HQ 已旁路出通路,投影链=7034 mikkoani → 7040
+    # LazyCache,不再挂 detail-fix(此前补注器挂 Fix×1.0 与画布投影漂移);
+    # 模板契约 test_qwen21_workflow_contract.assert_default_e_graph 同形。
     graph["7:7040"] = {"class_type": "LazyCache", "inputs": {
-        "model": [fix_node, 0], "reuse_threshold": 0.2, "start_percent": 0.15,
+        "model": [_MIKKOANI_LORA_NODE, 0], "reuse_threshold": 0.2, "start_percent": 0.15,
         "end_percent": 0.95, "verbose": False}}
     # 1218:E 臂负向改真编码(画布加速子图 [7050] TextEncodeQwenImage21 同款)。此前接
     # [_ENCODER_NODE, 1]=MyQi21FastEncode 负面出口(正向 conditioning 直通),cfg4 正负
@@ -252,9 +243,19 @@ def _apply_native_40step(graph: dict[str, Any], multiref: bool = False) -> None:
                 break
     if not isinstance(cond, list) or not isinstance(latent, list):
         return
+    # 1218:原生40步臂也是 cfg 4——负向从 [_ENCODER_NODE, 1](FastEncode 负面出口=
+    # 正向直通,cfg4 正负同条空转)改接真编码件 7501 TextEncodeQwenImage21(同 E 臂
+    # 7:7050 配方:prompt=装配层负面词,clip=FastEncode.clip)。
+    clip, negative_text = _negative_encode_sources(graph)
+    if clip is None or negative_text is None:
+        raise _pipeline_error(
+            "bridge-template-missing",
+            "桥模板缺原生40步臂真负向源(FastEncode.clip / 装配层负面词 MyQi21FinalOutput),无法注臂",
+        )
+    graph[_NATIVE_NEG_ENCODE_NODE] = _real_negative_encoder(clip, negative_text)
     graph["7500"] = {"class_type": "KSampler", "inputs": {
         "model": [_MIKKOANI_LORA_NODE, 0],
-        "positive": cond, "negative": [_ENCODER_NODE, 1],
+        "positive": cond, "negative": [_NATIVE_NEG_ENCODE_NODE, 0],
         "latent_image": latent, "seed": [_SEED_SOURCE_NODE, 0],
         "steps": 40, "cfg": 4.0,
         "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}

@@ -445,7 +445,12 @@ class Qwen21I2iGenerateTests(unittest.TestCase):
         self.assertEqual(native["class_type"], "KSampler")
         ins = native["inputs"]
         self.assertEqual(ins["positive"], ["4015", 0])    # 多参考正源(镜像路=[171]单图,弃)
-        self.assertEqual(ins["negative"], ["4015", 1])
+        # 1218:cfg4 负向改接真编码件 7501(此前 [4015,1]=FastEncode 负面出口=正向直通,空转)
+        self.assertEqual(ins["negative"], ["7501", 0])
+        neg_enc = graph["7501"]
+        self.assertEqual(neg_enc["class_type"], "TextEncodeQwenImage21")
+        self.assertEqual(neg_enc["inputs"]["clip"], ["2", 0])
+        self.assertEqual(neg_enc["inputs"]["prompt"], ["6:153", 1])
         self.assertEqual(ins["latent_image"], ["20", 0])  # 画幅开关域(同快档镜像源)
         self.assertEqual(ins["model"], ["7:7034", 0])
         self.assertEqual(ins["seed"], ["7:7014", 0])      # seed 单源
@@ -583,10 +588,28 @@ class Qwen21I2iGenerateTests(unittest.TestCase):
                 self.assertEqual(enc["inputs"]["prompt"], ["6:153", 1] if is_i2i else ["6:4014", 1])
                 self.assertEqual((enc["inputs"]["negative_prompt"], enc["inputs"]["resolution"]), ("", 0))
                 self.assertEqual(graph["7:7045"]["inputs"]["negative"], ["7:7050", 0])
+                # 1218:对齐画布 1106 双旁路——链路 mikkoani→LazyCache 直连,不挂 detail-fix
+                self.assertEqual(graph["7:7040"]["inputs"]["model"], ["7:7034", 0])
+                self.assertNotIn("7:7026", graph)
+                self.assertNotIn("7:7044", graph)
                 snapshot = json.dumps(graph, ensure_ascii=False, sort_keys=True)
                 qwen21.apply_hand_speed_mode(graph, "人物海报",
                                              hand_default=qwen21.SPEED_MODE_E_HYBRID)
                 self.assertEqual(json.dumps(graph, ensure_ascii=False, sort_keys=True), snapshot)
+
+    def test_native_40step_fail_closed_on_missing_negative_sources(self) -> None:
+        # 1218 模板漂移防线:原生40步臂缺真负向源 → bridge-template-missing,
+        # 不静默退回空转负向口
+        from image_gen.pipeline import PipelineError
+
+        graph = {
+            "7:7111": {"class_type": "BasicGuider", "inputs": {"conditioning": ["4015", 0]}},
+            "7:7112": {"class_type": "SamplerCustomAdvanced",
+                        "inputs": {"latent_image": ["4", 0]}},
+        }
+        with self.assertRaises(PipelineError) as caught:
+            qwen21._apply_native_40step(graph)
+        self.assertEqual(caught.exception.code, "bridge-template-missing")
 
     def test_e_hybrid_legacy_materialized_form_migrates_negative_only(self) -> None:
         # 1218 评审必改:旧物质化形(档3 KSampler 形已在图,但负向仍接 [4015,1] 直通、无
@@ -914,6 +937,12 @@ class Qwen21TypeRoutingTests(unittest.TestCase):
         ks = graph["7500"]["inputs"]
         self.assertEqual((ks["steps"], ks["cfg"]), (40, 4.0))
         self.assertEqual(ks["model"], ["7:7034", 0])  # mikkoani 链
+        # 1218:cfg4 负向=真编码件 7501(prompt=装配层负面词/clip=FastEncode.clip)
+        self.assertEqual(ks["negative"], ["7501", 0])
+        neg_enc = graph["7501"]
+        self.assertEqual(neg_enc["class_type"], "TextEncodeQwenImage21")
+        self.assertEqual(neg_enc["inputs"]["clip"], ["2", 0])
+        self.assertEqual(neg_enc["inputs"]["prompt"], ["6:4014", 1])
         self.assertEqual(graph["5"]["inputs"]["samples"], ["7500", 0])  # 旁路 speed
 
     def test_charcard_routes_turbo8(self) -> None:

@@ -357,6 +357,54 @@ PSEOF
     fi
   fi
 
+  # B4.5b: 同步 custom_node_seeds → 引擎 custom_nodes(1218 补:此前本脚本只同步
+  # my-nodes;无上游仓库的本地手写节点(viggle-turbo / ClearCache-Heihe 等种子件)
+  # 只靠 App spawn 引擎时 plugin_manager.sync_seeded_custom_nodes 补投。deploy-dual
+  # 走 schtasks 拉引擎不经过 App spawn,种子件会留旧版——1218 实录:ViggleTurboLora
+  # PEFT 键名修复(0c1a7d9de)入包后引擎仍跑旧件。源=装机包
+  # resources/backend/comfyui/custom_node_seeds 下每个子目录;逐目录 robocopy /MIR 到
+  # custom_nodes/<件名>(等价 plugin_manager 的 copytree 整目录换入;禁对 custom_nodes
+  # 根做 /MIR,会删光其它第三方节点);/XD __pycache__ /XF *.pyc .DS_Store 与
+  # plugin_manager 同款排除(保引擎运行期缓存);robocopy 0-7=成功。种子家缺席=降级
+  # 告警不拦链(老包装新脚本等边缘态)。
+  if ! dry "同步 custom_node_seeds → 引擎"; then
+    log "Syncing custom_node_seeds to engine..."
+    local seeds_ps seeds_b64 seeds_out seeds_code=0
+    seeds_ps=$(cat <<PSEOF
+\$ErrorActionPreference = 'Stop'
+\$ProgressPreference = 'SilentlyContinue'
+\$srcRoot = '$WIN_INSTALL\resources\backend\comfyui\custom_node_seeds'
+\$dstRoot = '$WIN_ENGINE_HOME\ComfyUI\custom_nodes'
+if (-not (Test-Path -LiteralPath \$srcRoot)) { Write-Output 'SEEDS_DIR_MISSING'; exit 0 }
+\$n = 0; \$fail = 0
+foreach (\$d in Get-ChildItem -LiteralPath \$srcRoot -Directory) {
+  \$dst = Join-Path \$dstRoot \$d.Name
+  & robocopy \$d.FullName \$dst /MIR /R:2 /W:2 /XD __pycache__ /XF *.pyc .DS_Store /NFL /NDL /NJH /NJS | Out-Null
+  if (\$LASTEXITCODE -ge 8) { \$fail++; Write-Output ("SEED_SYNC_FAIL " + \$d.Name + " rc=" + \$LASTEXITCODE) } else { \$n++ }
+}
+Write-Output ("SEEDS_SYNCED=" + \$n + " FAILED=" + \$fail)
+if (\$fail -gt 0) { exit 3 }
+PSEOF
+)
+    seeds_b64=$(printf '%s' "$seeds_ps" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n')
+    # 1218 评审必改:ssh_win 把 stderr 丢 /dev/null,远端失败只剩退出码与空消息——
+    # 本块直连 ssh 并把 stderr 落临时件,失败时随 die 一并打印(用后即删)。
+    local seeds_err_file seeds_err=""
+    seeds_err_file=$(mktemp "${TMPDIR:-/tmp}/deploy-dual-seeds.XXXXXX")
+    seeds_out=$(ssh $WIN_SSH_OPTS "$WIN_HOST" "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $seeds_b64" 2>"$seeds_err_file") || seeds_code=$?
+    seeds_err=$(tail -c 2000 "$seeds_err_file" 2>/dev/null || true)
+    rm -f "$seeds_err_file"
+    if [ "$seeds_code" -eq 0 ]; then
+      if echo "$seeds_out" | grep -q "SEEDS_DIR_MISSING"; then
+        log "⚠️  装机包无 custom_node_seeds(老包?),跳过种子件同步"
+      else
+        log "✅ custom_node_seeds 已同步到引擎 custom_nodes(${seeds_out})"
+      fi
+    else
+      die "custom_node_seeds 同步失败(exit=$seeds_code ${seeds_err:+stderr: $seeds_err }stdout: ${seeds_out})"
+    fi
+  fi
+
   # B4.6: 同步道劫数据四件 → 引擎家 daojie-data(1123 Phase 6 补:此前部署链路无任何一处写这里——
   # B4 只把种子留在安装目录,引擎读的却是引擎家那份,于是每次部署后节点代码恒新、真源恒旧;
   # 1123 两次实录:高清人头型名引擎不认 / 武器类别新键不在册。Mac 端的补同步只在
