@@ -27,14 +27,17 @@ except FileNotFoundError as error:
 # 一直在跑的值,执行图不变),P2 横幅反转仍成立。原锚 before=e052bf9026d69f6fc75d394bb6f7139f7c8f81ea2a7c6fecea15e6e14e979283
 # p2=f24477cd43215a946770a53db35275926342ac128654e6c23197fb9582c81de0;归档位 artifacts/source-hashes.json
 # 的同件条目同笔随迁(1021/1030 回执随迁先例)。
+# 1218 随迁重钉(任务 12-18-qi21-lora-prompt-refresh,用户令「用新的…按照你的建议去做完」+「继续做完」):
+# flux3-道劫-t2i.json 节点 400 主体句同步例句文档 §1 新句(观感锚「眉目秀美…下颌线条清秀，身形纤秀」);
+# 原锚 before=3f1e1350… p2=ce594c5e…;P2 横幅反转仍成立(横幅 sha 不变)。
 FLUX_P2_SHA256 = {
     'flux3-文生图.json': (
         '06a8ca3fcf02de12157823c0d4d15226caa85d75bc26c47980c208035e2e2158',
         '2cef4f8c058b20cca103ff1d566b780ae4fa9f9495b271b14fe25d3c2f12bf48',
     ),
     'flux3-道劫-t2i.json': (
-        '3f1e1350c02121d8b5c0b6a3aaaff5c75bedf8bf5cc266e1bdc4adc95a3cadab',
-        'ce594c5e583bc2336a3dc6928fad4fc1d0714a051ccbad1eabe2a7b875b1bae6',
+        'a7432b913e647dec293f07d134a53f435f700c459d396b199f06499b5449593e',
+        'b0352cb641462013ae122ffa0d5e8c682385ad87b471be98f699a834efd2fb6a',
     ),
 }
 P2_BANNER_SHA256 = '2481601207fbd2d1a118da31cb7e9fb72ec9623afca8a895b274f86dc633b69d'
@@ -92,13 +95,13 @@ def _before_subject_path_refresh(content):
     historical_reference = '型层契约=qi21_bases.json#types[zh=人脸基准](真源,无手册节)'.encode()
     if quoted_reference in content:
         assert content.count(quoted_reference) == 1
-        line = content.splitlines()[168]
+        line = content.splitlines()[174]  # 1218 例句同步后段落位移(原 168)
         assert line.startswith('> 1102 首例(14 型补全役起草,'.encode())
         assert quoted_reference in line
         content = content.replace(quoted_reference, historical_reference, 1)
 
     normalized = content.replace('人物海报'.encode(), '人物'.encode()).replace('高清人头'.encode(), '高清人脸'.encode())
-    assert hashlib.sha256(normalized).hexdigest() == '94a743f34cefd1975ef5cb403275ad1f18d2c74bf31fb4f49db1afa8a05e1da8'
+    assert hashlib.sha256(normalized).hexdigest() == 'cda5e307d797a7535a919b3186d2ebf3c7d356717a847b18ccbf093b7be88c53'  # 1218 例句同步重钉
     return content
 
 
@@ -119,7 +122,7 @@ def test_gui_expands_to_the_same_execution_graph_as_the_recorded_case(monkeypatc
     # 演进后的当前 canon(bases comp f32a4517 / subject comp 2748852e),回执/台账/路径键同笔重钉。
     case=json.loads((w.TASK/'artifacts/cases.json').read_text())[0]
     receipt_bytes=(w.TASK/'reports/approved-live-subject-revision-1021-3dcutaway.json').read_bytes()
-    assert hashlib.sha256(receipt_bytes).hexdigest()=='9374a842204f4551f827396729f3bf0cf939d0d407aae65b0fe56fac9b5454f9'  # 1217 随迁重钉(flux3-文生图 两槽对齐→source-hashes.json 随迁→本回执 evidence 条目随迁;原 6fd4f48c…1120 版)  # 1120 随迁重钉
+    assert hashlib.sha256(receipt_bytes).hexdigest()=='aac086a60959871b771025613840d78a18374ad9596c6b92a54d17742310f8a3'  # 1218 例句同步重钉(subject_sha256/gui.sha256/source 双 sha+provenance+revision_1218 段;原 9374a842…1217 版)  # 1217 随迁重钉
     receipt=json.loads(receipt_bytes)
     for evidence in receipt['evidence']+receipt['frozen']:
         assert hashlib.sha256(w.resolve(ROOT, evidence['path']).read_bytes()).hexdigest()==evidence['sha256'],evidence['path']
@@ -205,11 +208,11 @@ def test_shared_sources_are_unchanged_since_the_builder_snapshot():
     assert set(revisions)=={base,subject}
     assert revisions[subject]=={
         'original_sha256':'40ecae03da80454b5dbec330c0bf17d2eedf6725993864e329f3b040a1ef99ea',
-        'approved_sha256':'94a743f34cefd1975ef5cb403275ad1f18d2c74bf31fb4f49db1afa8a05e1da8',
+        'approved_sha256':'cda5e307d797a7535a919b3186d2ebf3c7d356717a847b18ccbf093b7be88c53',  # 1218 例句同步(§1/§6 观感锚+§7 短刀)
         'role':'runtime_execution_input_updated_after_snapshot',
         'historical_backup':'.trellis/tasks/archive/2026-10/10-18-daojie-conflict-p3-subject-docs/backups/道劫_类型主体句示例.md.bak-1019-p3',
         'leaf_receipt':'.trellis/tasks/10-16-flux3-daojie-ten-types/reports/approved-live-subject-revision-1021-3dcutaway.json',
-        'leaf_receipt_sha256':'9374a842204f4551f827396729f3bf0cf939d0d407aae65b0fe56fac9b5454f9',
+        'leaf_receipt_sha256':'aac086a60959871b771025613840d78a18374ad9596c6b92a54d17742310f8a3',
     }
     subject_revision=revisions[subject]
     assert hashlib.sha256(w.resolve(ROOT, subject_revision['historical_backup']).read_bytes()).hexdigest()==subject_revision['original_sha256']

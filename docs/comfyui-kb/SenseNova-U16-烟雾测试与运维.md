@@ -61,6 +61,8 @@ python3 apps/build/scripts/sensenova_bf16_smoke.py --engine http://192.168.0.101
 
 ## 1127 实弹留档(实发提示词全文)
 
+> 1218 提示词刷新注:示例库 §1 女修例句已按 1218 提示词刷新改句(补女性观感锚「眉目秀美…下颌线条清秀，身形纤秀」,见 `docs/prompts/道劫_类型主体句示例.md`);本段为 1127 实发原文历史留档,原文不改。
+
 t2i 女修一发(与 int8 A/B 同文同种子 42;时间账见 `apps/output/sensenova-bf16-1127/timing-ledger.json`):
 
 **主体句(节点 2)**:
