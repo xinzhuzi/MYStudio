@@ -258,6 +258,7 @@ describe("SelfMediaPanel task controls", () => {
     const xhsCard = screen.getByRole("heading", { name: "小红书" }).parentElement?.parentElement?.parentElement;
     expect(xhsCard).toBeTruthy();
     fireEvent.click(within(xhsCard as HTMLElement).getByRole("button", { name: "登录" }));
+    fireEvent.click(await screen.findByRole("button", { name: "开始登录" }));
 
     await waitFor(() => expect(startLogin).toHaveBeenCalledWith({ projectId: "project-1", providerId: "aitoearn-local", platform: "xhs" }));
     await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
@@ -271,8 +272,9 @@ describe("SelfMediaPanel task controls", () => {
     render(<SelfMediaPanel />);
     await waitFor(() => expect(listAccounts).toHaveBeenCalled());
     const xhsCard = screen.getByRole("heading", { name: "小红书" }).parentElement?.parentElement?.parentElement as HTMLElement;
-    fireEvent.change(screen.getByLabelText("小红书 登录代理"), { target: { value: "http://alice:s3cret@1.2.3.4:8080" } });
     fireEvent.click(within(xhsCard).getByRole("button", { name: "登录" }));
+    fireEvent.change(await screen.findByLabelText("登录出口代理"), { target: { value: "http://alice:s3cret@1.2.3.4:8080" } });
+    fireEvent.click(screen.getByRole("button", { name: "开始登录" }));
 
     await waitFor(() => expect(startLogin).toHaveBeenCalledWith({
       projectId: "project-1",
@@ -286,12 +288,14 @@ describe("SelfMediaPanel task controls", () => {
     mocks.accounts = [
       { ...createAccount("xhs"), egressProxy: "http://1.2.3.4:8080" },
       { ...createAccount("douyin"), status: "error", errorCode: "egress-proxy-failed" },
+      createAccount("KWAI"),
     ];
     installBridge();
 
     render(<SelfMediaPanel />);
 
-    expect(screen.getByText("出口 http://1.2.3.4:8080")).toBeTruthy();
+    expect(screen.getByText("出口：http://1.2.3.4:8080")).toBeTruthy();
+    expect(screen.getAllByText("出口：直连").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("代理异常")).toBeTruthy();
   });
 
@@ -303,8 +307,8 @@ describe("SelfMediaPanel task controls", () => {
     render(<SelfMediaPanel />);
     await waitFor(() => expect(listAccounts).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole("button", { name: "代理" }));
-    fireEvent.change(screen.getByLabelText("账号出口代理"), { target: { value: "socks5://9.9.9.9:1080" } });
+    fireEvent.click(screen.getByRole("button", { name: "出口代理" }));
+    fireEvent.change(await screen.findByLabelText("账号出口代理"), { target: { value: "socks5://9.9.9.9:1080" } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(bridge.setAccountProxy).toHaveBeenCalledWith({
       projectId: "project-1",
@@ -314,8 +318,8 @@ describe("SelfMediaPanel task controls", () => {
     }));
     await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
 
-    fireEvent.click(screen.getByRole("button", { name: "代理" }));
-    fireEvent.click(screen.getByRole("button", { name: "清除" }));
+    fireEvent.click(screen.getByRole("button", { name: "出口代理" }));
+    fireEvent.click(await screen.findByRole("button", { name: "清除出口代理" }));
     await waitFor(() => expect(bridge.setAccountProxy).toHaveBeenLastCalledWith({
       projectId: "project-1",
       providerId: "aitoearn-local",
