@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -478,12 +479,10 @@ export function ComposeView() {
             )}
             {capability.optionKeys.includes("allowComment") && (
               <label className="flex items-center gap-2 self-end pb-2 text-sm">
-                <input 
-                  aria-label="允许评论" 
-                  type="checkbox" 
-                  checked={platformOptions.allowComment !== false} 
-                  onChange={(event) => setPlatformOptions((current) => ({ ...current, allowComment: event.target.checked }))}
-                  className="h-4 w-4 rounded border-border text-primary focus:ring-2 focus:ring-primary/20"
+                <Checkbox
+                  aria-label="允许评论"
+                  checked={platformOptions.allowComment !== false}
+                  onCheckedChange={(checked) => setPlatformOptions((current) => ({ ...current, allowComment: checked === true }))}
                 />
                 <span className="font-medium text-foreground">允许评论</span>
               </label>
@@ -575,11 +574,10 @@ export function ComposeView() {
                   key={account.id} 
                   className="flex cursor-pointer items-center gap-3 rounded-md border border-border/50 bg-background/80 px-3 py-2.5 text-sm transition-all duration-200 hover:border-primary/50 hover:bg-background/90"
                 >
-                  <input 
-                    type="checkbox" 
-                    checked={selectedAccountIds.includes(account.id)} 
-                    onChange={(event) => setSelectedAccountIds((ids) => event.target.checked ? [...ids, account.id] : ids.filter((id) => id !== account.id))}
-                    className="h-4 w-4 rounded border-border text-primary focus:ring-2 focus:ring-primary/20"
+                  <Checkbox
+                    aria-label={account.displayName}
+                    checked={selectedAccountIds.includes(account.id)}
+                    onCheckedChange={(checked) => setSelectedAccountIds((ids) => checked === true ? [...ids, account.id] : ids.filter((id) => id !== account.id))}
                   />
                   <span className="font-medium text-foreground">{account.displayName}</span>
                 </label>

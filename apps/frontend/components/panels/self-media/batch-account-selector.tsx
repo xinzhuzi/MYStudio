@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { AlertCircle, CheckSquare, Square, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import type { SelfMediaAccount } from "@/types/self-media";
 import { groupAccountsByPlatform, type BatchAccountValidation, validateBatchAccounts } from "@/lib/self-media/batch-publish";
 
@@ -114,11 +115,10 @@ export function BatchAccountSelector({
                       isSelected ? "bg-primary/10" : ""
                     }`}
                   >
-                    <input
-                      type="checkbox"
+                    <Checkbox
+                      aria-label={account.displayName}
                       checked={isSelected}
-                      onChange={() => toggleAccount(account.id)}
-                      className="h-3.5 w-3.5 accent-primary"
+                      onCheckedChange={() => toggleAccount(account.id)}
                     />
                     <span className={`truncate ${isSelected ? "font-medium text-foreground" : "text-muted-foreground"}`}>
                       {account.displayName}
