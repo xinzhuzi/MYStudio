@@ -112,7 +112,7 @@ npm run build:linux  # node ./build/packaging/build-desktop.mjs --linux
 
 全量门 `npm run test:all` 与 `npm run test:py` 同样自建一次性私有 TMPDIR（`mystudio-gate-*` / `mystudio-pytest-*`），pytest 的 `pytest-of-<user>` 根落在里面，跑完连根删，不再堆系统 `$TMPDIR`。打包前仍可看两项判别读数：`ls -A "$TMPDIR" | wc -l` 与 `ls -A "$TMPDIR" | grep -c '^mystudio-'`；有历史堆积按 12-06/12-09 口径先隔离、须用户点头，不手删别人的临时文件。
 
-12-09 役之外会留夹具的八个测试族（`mystudio-immutable-ipc`、`mystudio-mjs-retention`、`mystudio-mjs-recheck`、`mystudio-mjs-immutable`、`mystudio-qc`、`mystudio-remotion-audio`、`mystudio-hyperframes-*`、`mystudio-video-*`）自 12-18 起或复用 `createStorageTestFixtures()` 独占私根、或在套件结束时自清，单跑不再往系统 `$TMPDIR` 漏目录。仍会留在系统 `$TMPDIR` 的只剩绕过入口直接单跑的 pytest（`pytest-of-<user>` 默认保留最近 3 次）——直接跑存盘、引擎这类重夹具套件时自己带一个空的 `TMPDIR`。
+12-09 役之外会留夹具的八个测试族（`mystudio-immutable-ipc`、`mystudio-mjs-retention`、`mystudio-mjs-recheck`、`mystudio-mjs-immutable`、`mystudio-qc`、`mystudio-remotion-audio`、`mystudio-hyperframes-*`、`mystudio-video-*`）自 12-18 起或复用 `createStorageTestFixtures()` 独占私根、或在套件结束时自清，单跑不再往系统 `$TMPDIR` 漏目录。绕过入口直接单跑的 pytest 仍把 `pytest-of-<user>` 建在系统 `$TMPDIR` 下，但 `apps/pytest.ini` 同日设了 `tmp_path_retention_policy = failed`：通过用例的临时目录跑完即清，只留失败用例的。要看通过用例的临时产物用 `-o tmp_path_retention_policy=all`，或给自己指一个空的 `TMPDIR`。
 
 ## macOS 打包
 

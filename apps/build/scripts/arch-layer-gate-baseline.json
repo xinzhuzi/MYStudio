@@ -609,10 +609,6 @@
       "kind": "none"
     },
     {
-      "file": "electron/artifacts/artifact-inventory-content.ts",
-      "kind": "none"
-    },
-    {
       "file": "electron/artifacts/artifact-inventory-discrepancy.ts",
       "kind": "none"
     },
