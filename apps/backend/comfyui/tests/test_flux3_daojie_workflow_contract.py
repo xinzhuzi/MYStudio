@@ -256,6 +256,17 @@ def test_shared_sources_are_unchanged_since_the_builder_snapshot():
     assert latest['previous_approved_sha256'] == revision['approved_sha256']
     change_ledger = latest['change_ledger']
     assert hashlib.sha256((ROOT / change_ledger['path']).read_bytes()).hexdigest() == change_ledger['sha256']
+    # 1218 qi21 提示词刷新(任务 12-18-qi21-lora-prompt-refresh,用户令「用新的…其他的按照你的建议去做完」):
+    # 底座末追加平色面句+分镜剧情图型文撤两句——共用真源修订回执,链在 1128 之上;
+    # 两句只在 qi21 上做过同 seed 对拍,跨线波及与回退办法记在回执 approval_context。
+    latest_1218_bytes = (w.TASK / 'reports/bases-reapproval-1218-qi21-prompt-refresh.json').read_bytes()
+    assert hashlib.sha256(latest_1218_bytes).hexdigest() == '989eaf46306317eac0c0743e2a63c33b458dbd557d956cd4b0664a2e1eb2cea0'
+    latest_1218 = json.loads(latest_1218_bytes)
+    assert latest_1218['source'] == base
+    assert latest_1218['previous_approved_sha256'] == latest['approved_sha256']
+    change_ledger_1218 = latest_1218['change_ledger']
+    assert hashlib.sha256((ROOT / change_ledger_1218['path']).read_bytes()).hexdigest() == change_ledger_1218['sha256']
+    latest = latest_1218
     snapshot=json.loads((w.TASK/'artifacts/source-hashes.json').read_text())
     assert snapshot[base]==revision['original_sha256']
     for name,digest in snapshot.items():

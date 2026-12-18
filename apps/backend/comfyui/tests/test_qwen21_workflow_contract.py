@@ -685,10 +685,15 @@ MIKKOANI_LORA_ID = 7034
 # [7017]/[7018] 仅 viggle/Turbo 臂消费=Q4 保留)。三件形=无 sigmas/guider 键
 # (_assert_accel_subgraph 按键自适应);i2i/edit 画布 Phase 2 前仍五件 SCA 形(键全)
 QI21_E_CHAIN = {"fix": 7026, "lazy": 7040, "sampler": 7045}
+# 1218 提示词刷新(t2i/i2i 两画布同款):E 臂 [7045].negative 改吃子图内官方
+# TextEncodeQwenImage21 真编码 [7050](prompt←边界「负面文本」STRING 槽,clip←边界
+# clip 槽);边界 negative 槽只余原生档 [7010] 消费。edit 画布无负面词文本源,不改。
+QI21_NEG_ENCODE_ID = 7050
 QI21_TURBO_CHAIN = {**TURBO_CHAIN_COMMON, "noise": 7017, "select": 7018}
 I2I_TURBO_CHAIN = {**TURBO_CHAIN_COMMON, "noise": 7017, "select": 7018}
 # 1101 Phase2 i2i 同步落位:E 尾同 t2i 收口(fix=自有 7044,正源槽3 positive_single)
 I2I_E_CHAIN = {"fix": 7044, "lazy": 7040, "sampler": 7045}
+I2I_NEG_ENCODE_ID = 7050  # 1218:同 QI21_NEG_ENCODE_ID(E 臂真负向编码件)
 EDIT_TURBO_CHAIN = {**TURBO_CHAIN_COMMON, "noise": 7017, "select": 7018}  # 1016edit9:并流共享(7032/7033 退役)
 # 1101 Phase2 edit 收口(Q1=是):E 尾同 i2i 收口+原生臂补挂 fix(7044 服务两臂)
 EDIT_E_CHAIN = {"fix": 7044, "lazy": 7040, "sampler": 7045}
@@ -1154,6 +1159,7 @@ def _assert_accel_subgraph(graph: dict, name: str, *, xsg_uuid: str, host_id: in
                            vig_fix_lora: int | None = None,
                            style_lora: int | None = None,  # 1018inkling:入口风格件 [7034]
                            e_chain: dict | None = None,  # 1023 E混动臂(t2i 专属;i2i/edit 不传)
+                           e_neg_encode: int | None = None,  # 1218:E臂真负向编码件(t2i/i2i 传;edit 无负面词文本源不传)
                            banned_main_types: tuple = (), gone_main_ids: tuple = ()):
     """0929 S3 收装轮·加速子图三件同构契约(prd 问题④/design D3/D4/D5;
     research/s3-qi21-*.md 三档;生成器自查谓词=契约单源,条款以生成器 verify 口径):
@@ -1280,6 +1286,10 @@ def _assert_accel_subgraph(graph: dict, name: str, *, xsg_uuid: str, host_id: in
         if not _e_ks_form:
             want_census.update({e_chain["sigmas"]: "BasicScheduler",
                                 e_chain["guider"]: "BasicGuider"})
+    if e_neg_encode is not None:
+        # 1218:E臂负向改真编码——此前 [7045].negative 吃边界槽(宿主喂 MyQi21FastEncode
+        # 负面出口=正向直通),cfg4 正负同条=空转;现接官方编码件 [7050]
+        want_census[e_neg_encode] = "TextEncodeQwenImage21"
     if turbo_chain["noise"] not in want_census:
         want_census[turbo_chain["noise"]] = "RandomNoise"
     if turbo_chain["select"] not in want_census:
@@ -1366,8 +1376,9 @@ def _assert_accel_subgraph(graph: dict, name: str, *, xsg_uuid: str, host_id: in
         assert (_elm["origin_id"], _elm["origin_slot"]) == (e_chain["fix"], 0), \
             f"{name}: [{e_chain['lazy']}] 应挂 fix 尾(fix mode=4 旁路,画布拓扑不改)"
         if _e_ks_form:
-            # 1101 Phase1 案B:E 尾=单 KSampler cfg4(四合一)——正负向/latent 走边界
-            # 槽(Q2 负向真实生效/Q5 道劫负面基线首版),seed=[7014] 单源直连新扇出
+            # 1101 Phase1 案B:E 尾=单 KSampler cfg4(四合一)——正向/latent 走边界
+            # 槽,负向 1218 起吃 E 臂自有真编码件(e_neg_encode;未传的域仍走边界
+            # negative 槽);seed=[7014] 单源直连新扇出
             _e_ks = i_nodes[e_chain["sampler"]]
             _ek_in = {i["name"]: i for i in _e_ks["inputs"]}
             _ek_wv = _e_ks["widgets_values"]
@@ -1377,9 +1388,10 @@ def _assert_accel_subgraph(graph: dict, name: str, *, xsg_uuid: str, host_id: in
                 and _ek_wv[K_SAMPLER_WV["scheduler"]] == "simple" \
                 and _ek_wv[K_SAMPLER_WV["denoise"]] in (1, 1.0), \
                 f"{name}: [{e_chain['sampler']}] 应 40步/cfg4/euler/simple/denoise1(1101 案B),得 {_ek_wv}"
+            _e_neg_src = (-10, b_idx["negative"]) if e_neg_encode is None else (e_neg_encode, 0)
             for slot_name, want in (("model", (e_chain["lazy"], 0)),
                                     ("positive", (-10, b_idx[pos_accel])),
-                                    ("negative", (-10, b_idx["negative"])),
+                                    ("negative", _e_neg_src),
                                     ("latent_image", (-10, b_idx["latent"]))):
                 _l = i_links[_ek_in[slot_name]["link"]]
                 assert (_l["origin_id"], _l["origin_slot"]) == want, \
@@ -1387,6 +1399,41 @@ def _assert_accel_subgraph(graph: dict, name: str, *, xsg_uuid: str, host_id: in
             _ek_seed = _ek_in["seed"]
             assert "widget" in _ek_seed and i_links[_ek_seed["link"]]["origin_id"] == seed_id, \
                 f"{name}: [{e_chain['sampler']}].seed 应 widget 转输入接 [{seed_id}] 单源(1101 新增扇出)"
+            if e_neg_encode is not None:
+                # 1218:E臂真负向编码件=官方 TextEncodeQwenImage21,吃宿主引入的「负面文本」
+                # (装配层负面词,STRING)与 clip;自带 negative_prompt 空、resolution 0;
+                # 输出只喂 [7045].negative。边界 negative 槽自此只喂原生档(ks_direct,
+                # cfg1 负向不参与采样)——其余档位连线不变
+                _en = i_nodes[e_neg_encode]
+                _en_in = {i["name"]: i for i in _en["inputs"]}
+                assert _en.get("mode", 0) == 0 and _en["widgets_values"] == ["", "", 0], \
+                    f"{name}: [{e_neg_encode}] 应激活态且 wv=['', '', 0](negative_prompt 空/resolution 0)," \
+                    f"得 mode={_en.get('mode')} wv={_en.get('widgets_values')}"
+                assert "widget" not in _en_in["clip"], \
+                    f"{name}: [{e_neg_encode}].clip 应为纯插槽(非 widget 转输入)"
+                assert "widget" in _en_in["prompt"], \
+                    f"{name}: [{e_neg_encode}].prompt 应 widget 转输入(吃宿主负面词文本)"
+                for slot_name, want in (("clip", (-10, b_idx["clip"])),
+                                        ("prompt", (-10, b_idx["负面文本"]))):
+                    _l = i_links[_en_in[slot_name]["link"]]
+                    assert (_l["origin_id"], _l["origin_slot"]) == want, \
+                        f"{name}: [{e_neg_encode}].{slot_name} 应接边界 {want},得 ({_l['origin_id']},{_l['origin_slot']})"
+                for slot_name in ("negative_prompt", "resolution"):
+                    assert _en_in[slot_name].get("link") is None, \
+                        f"{name}: [{e_neg_encode}].{slot_name} 不得被连线驱动(空负向的负向/分辨率 0)"
+                _en_fans = _en["outputs"][0]["links"] or []
+                assert len(_en_fans) == 1, f"{name}: [{e_neg_encode}] 输出应扇出恰一线,得 {_en_fans}"
+                _ef = i_links[_en_fans[0]]
+                assert (_ef["target_id"], _input_name(i_nodes[_ef["target_id"]], _ef["target_slot"])) \
+                    == (e_chain["sampler"], "negative"), \
+                    f"{name}: [{e_neg_encode}] 输出应只喂 [{e_chain['sampler']}].negative,得 {_ef}"
+                _neg_consumers = {i_links[l]["target_id"] for l in sg["inputs"][b_idx["negative"]]["linkIds"]}
+                assert _neg_consumers == {ks_direct}, \
+                    f"{name}: 边界 negative 槽应只喂原生档 [{ks_direct}](1218 起 E 臂改吃真编码),得 {_neg_consumers}"
+                for slot_name in ("clip", "负面文本"):
+                    _ids = sg["inputs"][b_idx[slot_name]]["linkIds"]
+                    assert len(_ids) == 1 and i_links[_ids[0]]["target_id"] == e_neg_encode, \
+                        f"{name}: 边界「{slot_name}」槽应只喂 [{e_neg_encode}],得 {_ids}"
         else:
             # 旧 SCA 五件形(i2i/edit Phase 2 前):BasicScheduler simple 40 步=
             # 长调度;guider cfg1 单正条件(同加速正源槽);SCA 噪声/采样器吃共享件
@@ -1646,7 +1693,9 @@ def _assert_accel_subgraph(graph: dict, name: str, *, xsg_uuid: str, host_id: in
     _e_only: tuple = ()
     if e_chain is not None:  # 1023 E混动档成员;1101 Phase1 KSampler 形不吃共享噪声/采样器
         if _e_ks_form:  # t2i 三件形:fix+缓存+KSampler(seed 直连 7014,7017/7018 出 E 链)
-            _e_only = (e_chain["lazy"], e_chain["sampler"])
+            # 1218:真负向编码件(t2i/i2i)随 E 档入成员、其余档一律不执行
+            _e_only = (e_chain["lazy"], e_chain["sampler"]) + \
+                ((e_neg_encode,) if e_neg_encode is not None else ())
             _mode_members[MODE_E] = ((e_chain["fix"],) + _e_only)
         else:  # i2i/edit Phase 2 前 SCA 五件形(仍吃共享噪声/采样器)
             _e_only = tuple(e_chain[k] for k in ("lazy", "sigmas", "guider", "sampler"))
@@ -2280,7 +2329,12 @@ class TestDefaultEHybrid1101:
         _pos_want = ["171", 0] if "171" in graph else ["4015", 0]
         assert ks["positive"] == _pos_want, \
             f"E KSampler positive 应 {_pos_want}(fix={_fix_ids[0]}),得 {ks['positive']}"
-        assert ks["negative"] == ["4015", 1]  # MyQi21FastEncode 负向出口(Q2/Q5 实锚)
+        # 1218:E 臂负向=真编码件 7:7050(画布 [7050] 同号;prompt=装配层负面词),不再吃
+        # [4015,1](FastEncode 负面出口=正向直通,cfg4 空转)
+        assert ks["negative"] == ["7:7050", 0]
+        _en = graph["7:7050"]
+        assert _en["class_type"] == "TextEncodeQwenImage21"
+        assert isinstance(_en["inputs"]["prompt"], list) and _en["inputs"]["negative_prompt"] == ""
         assert isinstance(ks["latent_image"], list) and ks["latent_image"][0] in graph
         assert ks["seed"] == ["7:7014", 0]  # seed 单源直连(1101 新增扇出)
         assert ks["steps"] == 40 and ks["cfg"] == 4.0
@@ -3796,6 +3850,7 @@ class TestQi21SubgraphContract:
             ks_direct=QI21_SAMPLER_ID, ks_viggle=QI21_SAMPLER_VIG_ID,
             lora_id=QI21_LORA_ID, turbo_chain=QI21_TURBO_CHAIN, seed_id=QI21_SEED_ID,
             e_chain=QI21_E_CHAIN,  # 1023 E混动臂(t2i 专属)
+            e_neg_encode=QI21_NEG_ENCODE_ID,  # 1218:E臂负向改真编码(边界尾加 clip/负面文本两槽)
             default_mode=MODE_P,  # 1108 用户令:t2i 默认档4 PrunaAI(六车道终评)
             pruna_chain={"lora": 7110, "guider": 7111, "sigmas": 7113, "sampler": 7112},
             save_id=8, model_src_id=1, latent_src_id=QI21_LATENT_ID,
@@ -3804,10 +3859,13 @@ class TestQi21SubgraphContract:
                              ("negative", "CONDITIONING"), ("latent", "LATENT"),
                              ("速度档位", "COMBO"), ("seed", "INT"),
                              # 1109 用户令:σ表槽摘除(下沉 viggle 支路 [7020] 固化九点表)
-                             ("型名", "STRING")],   # 1017 型名穿界:尾加第七入槽(1109 σ表槽摘除)
+                             ("型名", "STRING"),   # 1017 型名穿界:尾加第七入槽(1109 σ表槽摘除)
+                             # 1218:E臂真负向编码件的两路输入(clip/装配层负面词)
+                             ("clip", "CLIP"), ("负面文本", "STRING")],
             host_inputs=[("model", True, False), ("positive", True, False),
                          ("negative", True, False), ("latent", True, False),
-                         ("型名", True, False)],    # 1017:宿主 idx4 接根线 4410
+                         ("型名", True, False),    # 1017:宿主 idx4 接根线 4410
+                         ("clip", True, False), ("负面文本", True, False)],  # 1218:←[2] CLIPLoader / [6] 装配子图 negative
             note_id=QI21_ACC_NOTE_ID,   # 1004 D6b:加速子图 [7016] 负向生效档位 Note
             ks_cfgs=(1, 1),             # 1017 随刀 cfg4→1:原生档现值 cfg1(负向不参与
                                         # 采样);1004 D6a cfg4 负向真实生效旧口径退役
@@ -5313,6 +5371,7 @@ class TestI2IContract:
             ks_direct=I2I_SAMPLER_ID, ks_viggle=I2I_SAMPLER_VIG_ID,
             lora_id=I2I_LORA_ID, turbo_chain=I2I_TURBO_CHAIN, seed_id=I2I_SEED_ID,
             e_chain=I2I_E_CHAIN,  # 1023 E混动臂(i2i 入列)
+            e_neg_encode=I2I_NEG_ENCODE_ID,  # 1218:E臂负向改真编码(边界尾加 clip/负面文本两槽)
             direct_lora=I2I_FIX_LORA_ID,  # 1101 用户令:i2i 原生臂补挂 Fix(7044→7010,对齐 t2i)
             default_mode=MODE_P,  # 1108 拉齐令:i2i 默认档4 PrunaAI(⑦臂已入列)
             pruna_chain={"lora": 7110, "guider": 7111, "sigmas": 7113, "sampler": 7112},
@@ -5326,12 +5385,15 @@ class TestI2IContract:
                              ("negative", "CONDITIONING"), ("positive_single", "CONDITIONING"),
                              ("latent", "LATENT"), ("速度档位", "COMBO"), ("seed", "INT"),
                              ("σ表", "STRING"),
-                             ("型名", "STRING")],   # 1017 型名穿界:尾加第九入槽
+                             ("型名", "STRING"),   # 1017 型名穿界:尾加第九入槽
+                             # 1218:E臂真负向编码件的两路输入(clip/装配层负面词);尾加第十、十一入槽
+                             ("clip", "CLIP"), ("负面文本", "STRING")],
             host_inputs=[("model", True, False), ("positive", True, False),
                          ("negative", True, False), ("positive_single", True, False),
                          ("latent", True, False), ("速度档位", False, True), ("seed", False, True),
                          ("σ表", False, True),
-                         ("型名", True, False)],    # 1017:宿主 idx5 接根线 4412
+                         ("型名", True, False),    # 1017:宿主 idx5 接根线 4412
+                         ("clip", True, False), ("负面文本", True, False)],  # 1218:←[2] CLIPLoader / [6] 装配子图 negative
             viggle_class="SamplerCustomAdvanced", viggle_chain=QI21_VIG_CHAIN,  # 1014 官方化
             lora_class="ViggleTurboLora",
             vig_fix_lora=None,  # 1016 用户令:共用Fix 结案拆除(2016 转入的实验臂就此退役)

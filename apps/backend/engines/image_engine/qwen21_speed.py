@@ -44,20 +44,23 @@ _ENCODER_NODE = "4015"        # MyQi21FastEncode:槽0=正向/槽1=负向(负向�
 _SEED_SOURCE_NODE = "7:7014"  # seed 单源(1101 Phase1 起 E KSampler 直连新扇出)
 # 测试侧 mock 可用类集须并入(真实引擎 object_info 已含,模板类集不含——
 # 旧模板漂移重注路运行时注入 LazyCache/KSampler;KSampler 为核心类,仅
-# mock 类集面需要补,真实引擎零安装动作。1120:Turbo 臂注 ManualSigmas 同理)。
+# mock 类集面需要补,真实引擎零安装动作。1120:Turbo 臂注 ManualSigmas 同理;
+# 1218:E 臂真负向编码件 TextEncodeQwenImage21 模板自有([8104] 超分提示词),不另列)。
 E_HYBRID_INJECTED_CLASSES = frozenset({"LazyCache", "BasicScheduler", "KSampler", "ManualSigmas"})
+_E_NEG_ENCODE_NODE = "7:7050"  # 1218:E 臂真负向编码件(画布加速子图 [7050] 同号)
 
 
 def _materialize_e_hybrid(graph: dict[str, Any]) -> None:
     """E 混动臂三件 KSampler 形运行时补注(1101 Phase1 案B:SCA 三件→单 KSampler cfg=4):
     API 桥模板按选中档物质化 E 臂,本补注器只对「未接线/旧形态」模板兜底——
-    ①已物质化 KSampler 形(latent_e=["7:7045",0])→ 调用侧零动作(幂等);
+    ①已物质化 KSampler 形(latent_e=["7:7045",0])→ 调用侧零动作(幂等;负向仍是直通的
+      旧形态只迁移负向通道,见 apply_hand_speed_mode);
     ②旧 SCA 形模板(latent_e=["7:7043",0])→ 重注 KSampler 形并拆除 7:7041/7:7042/
     7:7043 死件(视为模板漂移修复,禁新旧双采样双跑);
     ③未接线(旧-old Turbo-only 模板)→ 全量补注。
     模型链=mikkoani(7:7034)→detailFix×1.0(t2i 共享 7:7026/i2i 自有 7:7044)→
-    7:7040 LazyCache→7:7045 KSampler(正=装配正向出镜像/负=[4015,1] MyQi21FastEncode
-    负向出口/latent=随模板域镜像/seed=[7:7014] 直连,40步 cfg4 euler/simple)。
+    7:7040 LazyCache→7:7045 KSampler(正=装配正向出镜像/负=7:7050 TextEncodeQwenImage21
+    真编码←装配层负面词文本/latent=随模板域镜像/seed=[7:7014] 直连,40步 cfg4 euler/simple)。
     镜像源缺任一=fail-closed(模板漂移须显式暴露,禁静默降级)。"""
     speed = graph.get("7:7015")
     mikko_lora = graph.get(_MIKKOANI_LORA_NODE)
@@ -88,6 +91,12 @@ def _materialize_e_hybrid(graph: dict[str, Any]) -> None:
             "bridge-template-missing",
             "桥模板缺 E 臂正源/latent 镜像槽(7:7042/7:7043 或旧 Turbo 臂),无法补注",
         )
+    clip, negative_text = _negative_encode_sources(graph)
+    if clip is None or negative_text is None:
+        raise _pipeline_error(
+            "bridge-template-missing",
+            "桥模板缺 E 臂真负向源(FastEncode.clip / 装配层负面词 MyQi21FinalOutput),无法补注",
+        )
     # fix 件号随形:t2i=共享 7:7026(在册即复用);i2i=自有 7:7044;更旧模板按域标
     # (i2i 画幅建议器在装配子图内=6:4018;t2i=根 4018)新立
     if isinstance(graph.get("7:7026"), dict):
@@ -104,14 +113,47 @@ def _materialize_e_hybrid(graph: dict[str, Any]) -> None:
     graph["7:7040"] = {"class_type": "LazyCache", "inputs": {
         "model": [fix_node, 0], "reuse_threshold": 0.2, "start_percent": 0.15,
         "end_percent": 0.95, "verbose": False}}
+    # 1218:E 臂负向改真编码(画布加速子图 [7050] TextEncodeQwenImage21 同款)。此前接
+    # [_ENCODER_NODE, 1]=MyQi21FastEncode 负面出口(正向 conditioning 直通),cfg4 正负
+    # 同条=负向空转;同 seed 对拍线密度 7.5→4.29。
+    graph[_E_NEG_ENCODE_NODE] = _real_negative_encoder(clip, negative_text)
     graph["7:7045"] = {"class_type": "KSampler", "inputs": {
         "model": ["7:7040", 0], "positive": conditioning,
-        "negative": [_ENCODER_NODE, 1], "latent_image": latent_image,
+        "negative": [_E_NEG_ENCODE_NODE, 0], "latent_image": latent_image,
         "seed": [_SEED_SOURCE_NODE, 0], "steps": 40, "cfg": 4.0,
         "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}
     for dead in ("7:7041", "7:7042", "7:7043"):
         graph.pop(dead, None)  # 旧 SCA 形死件拆除(禁双采样双跑)
     speed["inputs"]["latent_e"] = ["7:7045", 0]
+
+
+def _negative_encode_sources(graph: dict[str, Any]) -> tuple[Any, Any]:
+    """E 臂真负向编码件的两路输入源 (clip, 负面词文本引用);取不到的一位为 None。
+    负面词文本源=装配层负面词(MyQi21FinalOutput 槽1「进编码负向文本」;t2i=6:4014/
+    i2i=6:153),FastEncode 的 negative_prompt 已接线则沿其接线;clip=FastEncode 的 clip 入。"""
+    encoder = graph.get(_ENCODER_NODE)
+    enc_inputs = encoder.get("inputs", {}) if isinstance(encoder, dict) else {}
+    clip = enc_inputs.get("clip")
+    negative_text = enc_inputs.get("negative_prompt")
+    if not isinstance(negative_text, list):
+        negative_text = next(([nid, 1] for nid, node in graph.items()
+                              if isinstance(node, dict)
+                              and node.get("class_type") == "MyQi21FinalOutput"), None)
+    return (clip if isinstance(clip, list) else None,
+            negative_text if isinstance(negative_text, list) else None)
+
+
+def _real_negative_encoder(clip: list, negative_text: list) -> dict[str, Any]:
+    return {"class_type": "TextEncodeQwenImage21", "inputs": {
+        "clip": clip, "prompt": negative_text, "negative_prompt": "", "resolution": 0}}
+
+
+def _e_arm_has_real_negative(graph: dict[str, Any]) -> bool:
+    """E 臂 KSampler [7:7045] 的负向是否已接真编码件 [7:7050]。"""
+    ks, enc = graph.get("7:7045"), graph.get(_E_NEG_ENCODE_NODE)
+    return (isinstance(ks, dict) and isinstance(enc, dict)
+            and enc.get("class_type") == "TextEncodeQwenImage21"
+            and ks.get("inputs", {}).get("negative") == [_E_NEG_ENCODE_NODE, 0])
 
 
 def apply_hand_speed_mode(graph: dict[str, Any], base_type: Any,
@@ -120,7 +162,8 @@ def apply_hand_speed_mode(graph: dict[str, Any], base_type: Any,
     ①有手型(10-26 名单)→ 强制 mode=hand_default——三件均=档4 PrunaAI(1108 拉齐令,
     ⑦臂已铺 t2i/i2i/edit;六车道实弹手部全绿);
     ②终态 mode==档3 且 latent_e 未物质化 KSampler 形态 → 运行时补注(幂等——
-    已物质化 ["7:7045",0] 零动作;旧 SCA 形 ["7:7043",0] 视为模板漂移重注)。
+    已物质化 ["7:7045",0] 零动作;旧 SCA 形 ["7:7043",0] 视为模板漂移重注);
+    已物质化但负向仍是 FastEncode 直通(1218 前的旧形态)→ 只迁移负向通道,不重注整臂。
     非档3 终态(调用方显式改派他档)零动作照旧。
     镜像源缺任一=fail-closed(模板漂移须显式暴露,禁静默降级)。"""
     speed = graph.get("7:7015")
@@ -137,6 +180,16 @@ def apply_hand_speed_mode(graph: dict[str, Any], base_type: Any,
             _apply_turbo_8step(graph)
         return
     if speed["inputs"].get("latent_e") == ["7:7045", 0]:
+        if isinstance(graph.get("7:7045"), dict) and not _e_arm_has_real_negative(graph):
+            # 1218:旧物质化形(负向直通=cfg4 空转)→ 补真编码件并改接 negative,其余不动
+            clip, negative_text = _negative_encode_sources(graph)
+            if clip is None or negative_text is None:
+                raise _pipeline_error(
+                    "bridge-template-missing",
+                    "桥模板缺 E 臂真负向源(FastEncode.clip / 装配层负面词 MyQi21FinalOutput),无法补注",
+                )
+            graph[_E_NEG_ENCODE_NODE] = _real_negative_encoder(clip, negative_text)
+            graph["7:7045"]["inputs"]["negative"] = [_E_NEG_ENCODE_NODE, 0]
         return  # 已物质化 KSampler 形(1101 Phase1 幂等)
     _materialize_e_hybrid(graph)
 

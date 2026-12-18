@@ -85,7 +85,8 @@ describe("Daojie ma-gongbi-v1 runtime contract", () => {
     expect(DAOJIE_RUNTIME_CONTRACT.contractSha256).toBe(
       // 1016：画法只含风格；背景、光照与来源状态归三轨类型模块；来源SHA保留历史基线。
       // 1115 补完役 F5② 死锁修：TRACK=scene/prop 否定式→正向直陈(引擎门六连拒病根)，契约文变哈希随迁。
-      "3c892ef0dfb6b5fef156255843f56806383018450d921759a630c64e84a8b41b",
+      // 1218 提示词刷新：美术风格底座末追加平色面句(同 seed 对拍定谳)，契约文变哈希随迁。
+      "918c537ed23f66f23810b25f047c0cf5d83d0dc1799f3dc533c03e9bdd24ea27",
     );
     expect(DAOJIE_RUNTIME_CONTRACT.avoidSeparator).toBe("\nAvoid: ");
     expect(DAOJIE_RUNTIME_CONTRACT.length).toEqual({ warningBelow: 300, min: 300, max: 1600 });

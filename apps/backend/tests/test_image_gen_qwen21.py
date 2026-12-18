@@ -563,6 +563,54 @@ class Qwen21I2iGenerateTests(unittest.TestCase):
                                          hand_default=qwen21.SPEED_MODE_E_HYBRID)
         self.assertEqual(caught.exception.code, "bridge-template-missing")
 
+    def test_e_hybrid_runtime_injection_uses_real_negative_encode(self) -> None:
+        # 1218:E 臂运行时补注(手切档3 的兜底路)负向改真编码:7:7050
+        # TextEncodeQwenImage21(prompt=装配层负面词 MyQi21FinalOutput 槽1/clip=FastEncode
+        # 的 clip 入),7:7045.negative 吃其出口——不再接 [4015,1](FastEncode 负面出口=
+        # 正向直通,cfg4 正负同条空转)。两域模板各验;补注幂等(再调零动作)。
+        for is_i2i in (False, True):
+            with self.subTest(i2i=is_i2i):
+                template = qwen21.load_template(
+                    qwen21.TEMPLATE_NAME_I2I if is_i2i else qwen21.TEMPLATE_NAME)
+                graph = qwen21.instantiate_template(
+                    template, "离线测试", None, 6, 21, "16:9", ["offline.png"] if is_i2i else [])
+                qwen21.apply_hand_speed_mode(graph, "人物海报",
+                                             hand_default=qwen21.SPEED_MODE_E_HYBRID)
+                self.assertEqual(graph["7:7015"]["inputs"]["latent_e"], ["7:7045", 0])
+                enc = graph["7:7050"]
+                self.assertEqual(enc["class_type"], "TextEncodeQwenImage21")
+                self.assertEqual(enc["inputs"]["clip"], ["2", 0])
+                self.assertEqual(enc["inputs"]["prompt"], ["6:153", 1] if is_i2i else ["6:4014", 1])
+                self.assertEqual((enc["inputs"]["negative_prompt"], enc["inputs"]["resolution"]), ("", 0))
+                self.assertEqual(graph["7:7045"]["inputs"]["negative"], ["7:7050", 0])
+                snapshot = json.dumps(graph, ensure_ascii=False, sort_keys=True)
+                qwen21.apply_hand_speed_mode(graph, "人物海报",
+                                             hand_default=qwen21.SPEED_MODE_E_HYBRID)
+                self.assertEqual(json.dumps(graph, ensure_ascii=False, sort_keys=True), snapshot)
+
+    def test_e_hybrid_legacy_materialized_form_migrates_negative_only(self) -> None:
+        # 1218 评审必改:旧物质化形(档3 KSampler 形已在图,但负向仍接 [4015,1] 直通、无
+        # 7:7050)再过一次路由,须只迁移负向通道——补回 7:7050 并改接 [7:7045].negative,
+        # 其余节点一字不动;结果与新物质化形逐键全等。
+        import copy
+
+        for is_i2i in (False, True):
+            with self.subTest(i2i=is_i2i):
+                template = qwen21.load_template(
+                    qwen21.TEMPLATE_NAME_I2I if is_i2i else qwen21.TEMPLATE_NAME)
+                fresh = qwen21.instantiate_template(
+                    template, "离线测试", None, 6, 21, "16:9", ["offline.png"] if is_i2i else [])
+                qwen21.apply_hand_speed_mode(fresh, "人物海报",
+                                             hand_default=qwen21.SPEED_MODE_E_HYBRID)
+                legacy = copy.deepcopy(fresh)
+                legacy["7:7045"]["inputs"]["negative"] = ["4015", 1]  # 旧形态:负向直通
+                del legacy["7:7050"]
+                before = copy.deepcopy(legacy)
+                qwen21.apply_hand_speed_mode(legacy, "人物海报",
+                                             hand_default=qwen21.SPEED_MODE_E_HYBRID)
+                self.assertEqual(legacy, fresh)
+                self.assertEqual({k for k in before if before[k] != legacy.get(k)}, {"7:7045"})
+
     def test_manual_size_overrides_whsuggest_t2i_and_i2i(self) -> None:
         # 10-26 用户裁定「人物海报横竖皆可」:manual_width/height 手动槽覆写
         # WhSuggest(t2i=[4018]/i2i=[6:4018]);缺省零动作=跟型
