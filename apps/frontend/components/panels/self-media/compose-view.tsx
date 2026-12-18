@@ -269,7 +269,7 @@ export function ComposeView() {
                 setCoverAssetId("");
               }}
               disabled={type === "video" ? !capability?.supportsVideo : !capability?.supportsImageText}
-              className="transition-all duration-200 hover:scale-105"
+              className="transition-all duration-200"
             >
               {type === "video" ? "视频" : "图文"}
             </Button>
@@ -277,7 +277,7 @@ export function ComposeView() {
           <span className="ml-auto text-xs text-muted-foreground">当前平台：{capability?.displayName ?? "未支持"}</span>
         </div>
         {products.length > 0 && (
-          <label className="block space-y-1.5 text-sm">
+          <label className="block space-y-2 text-sm">
             <span className="font-medium text-foreground">关联产品</span>
             <select
               aria-label="关联产品"
@@ -296,7 +296,7 @@ export function ComposeView() {
         )}
         {/* B5/L3: 从模板填充——渲染 titleTemplate/bodyTemplate,仅填充空字段 */}
         {selectedProductId && productTemplates.length > 0 && (
-          <label className="block space-y-1.5 text-sm">
+          <label className="block space-y-2 text-sm">
             <span className="font-medium text-foreground">从模板填充</span>
             <select
               aria-label="从模板填充"
@@ -336,7 +336,7 @@ export function ComposeView() {
                 variant="outline"
                 onClick={handleCopyUtm}
                 disabled={!utmUrl}
-                className="gap-1.5 transition-all duration-200 hover:scale-105"
+                className="gap-1.5 transition-all duration-200"
               >
                 {utmCopied ? <CheckCircle2 className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
                 {utmCopied ? "已复制" : "复制"}
@@ -352,7 +352,7 @@ export function ComposeView() {
           </div>
         )}
         <div className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">标题</span>
             <Input 
               value={title} 
@@ -362,7 +362,7 @@ export function ComposeView() {
               className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
           </label>
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">媒体资产</span>
             <select 
               aria-label="媒体资产" 
@@ -377,7 +377,7 @@ export function ComposeView() {
             </select>
           </label>
         </div>
-        <label className="block space-y-1.5 text-sm">
+        <label className="block space-y-2 text-sm">
           <span className="font-medium text-foreground">描述</span>
           <Textarea 
             value={description} 
@@ -392,7 +392,7 @@ export function ComposeView() {
           <p className="text-xs text-destructive">禁用词：{forbiddenHits.join("、")}</p>
         )}
         <div className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">话题</span>
             <Input 
               value={topics} 
@@ -401,7 +401,7 @@ export function ComposeView() {
               className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
           </label>
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">封面素材</span>
             <select 
               aria-label="封面素材" 
@@ -413,7 +413,7 @@ export function ComposeView() {
               {projectMedia.filter((media) => media.type === "image").map((media) => <option key={media.id} value={media.id}>{media.name}</option>)}
             </select>
           </label>
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">发布方式</span>
             <select 
               aria-label="发布方式" 
@@ -438,7 +438,7 @@ export function ComposeView() {
               {capability?.supportsScheduling ? "由 MYStudio 保存，到点后提交" : "当前平台不支持定时发布，已安全禁用"}
             </span>
           </label>
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">可见范围</span>
             <select 
               aria-label="可见范围" 
@@ -455,7 +455,7 @@ export function ComposeView() {
         {capability && capability.optionKeys.length > 0 && (
           <div className="grid gap-4 rounded-lg border border-border/40 bg-background/80 p-4 md:grid-cols-2">
             {capability.optionKeys.includes("location") && (
-              <label className="space-y-1.5 text-sm">
+              <label className="space-y-2 text-sm">
                 <span className="font-medium text-foreground">位置（可选）</span>
                 <Input 
                   aria-label="平台位置" 
@@ -466,7 +466,7 @@ export function ComposeView() {
               </label>
             )}
             {capability.optionKeys.includes("collection") && (
-              <label className="space-y-1.5 text-sm">
+              <label className="space-y-2 text-sm">
                 <span className="font-medium text-foreground">合集（可选）</span>
                 <Input 
                   aria-label="平台合集" 
@@ -489,7 +489,7 @@ export function ComposeView() {
               </label>
             )}
             {capability.optionKeys.includes("tid") && (
-              <label className="space-y-1.5 text-sm">
+              <label className="space-y-2 text-sm">
                 <span className="font-medium text-foreground">B站分区 ID</span>
                 <Input 
                   aria-label="B站分区 ID" 
@@ -502,7 +502,7 @@ export function ComposeView() {
               </label>
             )}
             {capability.optionKeys.includes("boardId") && (
-              <label className="space-y-1.5 text-sm">
+              <label className="space-y-2 text-sm">
                 <span className="font-medium text-foreground">Pinterest 画板 ID</span>
                 <Input 
                   aria-label="Pinterest 画板 ID" 
@@ -526,7 +526,7 @@ export function ComposeView() {
                   size="sm" 
                   variant={platform === item ? "secondary" : "outline"} 
                   disabled={!available}
-                  className="transition-all duration-200 hover:scale-105"
+                  className="transition-all duration-200"
                   onClick={() => {
                     setPlatform(item);
                     if (itemCapability.supportsVideo) setContentType("video");
@@ -545,7 +545,7 @@ export function ComposeView() {
           <div className="ml-auto flex gap-2">
             <Button 
               variant="outline"
-              className="gap-2 transition-all duration-200 hover:scale-105" 
+              className="gap-2 transition-all duration-200" 
               onClick={save} 
               disabled={!supportsCurrentContentType}
             >
@@ -553,7 +553,7 @@ export function ComposeView() {
               保存草稿
             </Button>
             <Button
-              className="gap-2 transition-all duration-200 hover:scale-105"
+              className="gap-2 transition-all duration-200"
               onClick={publish}
               disabled={publishing || !supportsCurrentContentType || !getSelfMediaBridge() || forbiddenHits.length > 0}
               aria-busy={publishing}

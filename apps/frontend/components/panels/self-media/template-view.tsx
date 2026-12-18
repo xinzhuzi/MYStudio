@@ -119,7 +119,7 @@ export function TemplateView() {
         <Button 
           onClick={handleCreateNew} 
           disabled={products.length === 0}
-          className="gap-1.5 transition-all duration-200 hover:scale-105 disabled:opacity-50"
+          className="gap-1.5 transition-all duration-200 disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
           新建模板
@@ -231,7 +231,7 @@ function TemplateCard({
               variant="ghost" 
               size="sm" 
               onClick={onEdit}
-              className="gap-1 transition-all duration-200 hover:scale-105 hover:bg-primary/10"
+              className="gap-1 transition-all duration-200 hover:bg-primary/10"
             >
               <Pencil className="h-4 w-4" />
             </Button>
@@ -241,7 +241,7 @@ function TemplateCard({
               onClick={onDelete}
               aria-label={deleteArmed ? "确认删除" : "删除"}
               title={deleteArmed ? "再次点击确认删除" : "删除"}
-              className={`gap-1 whitespace-nowrap transition-all duration-200 hover:scale-105 ${
+              className={`gap-1 whitespace-nowrap transition-all duration-200 ${
                 deleteArmed
                   ? "bg-destructive/15 text-destructive"
                   : "hover:bg-destructive/10 hover:text-destructive"

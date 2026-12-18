@@ -256,7 +256,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">产品名称</span>
             <Input 
               value={form.name} 
@@ -265,7 +265,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
               className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
           </label>
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">URL 标识 (slug)</span>
             <Input 
               value={form.slug} 
@@ -275,7 +275,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
             />
           </label>
         </div>
-        <label className="block space-y-1.5 text-sm">
+        <label className="block space-y-2 text-sm">
           <span className="font-medium text-foreground">一句话描述</span>
           <Input 
             value={form.description} 
@@ -284,7 +284,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
             className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
         </label>
-        <label className="block space-y-1.5 text-sm">
+        <label className="block space-y-2 text-sm">
           <span className="font-medium text-foreground">详细描述 (Markdown)</span>
           <Textarea 
             value={form.detail} 
@@ -294,7 +294,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
             className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
         </label>
-        <label className="block space-y-1.5 text-sm">
+        <label className="block space-y-2 text-sm">
           <span className="font-medium text-foreground">封面图路径</span>
           <Input 
             value={form.coverImage} 
@@ -303,7 +303,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
             className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
         </label>
-        <label className="block space-y-1.5 text-sm">
+        <label className="block space-y-2 text-sm">
           <span className="font-medium text-foreground">标签</span>
           <Input 
             value={form.tags.join(", ")} 
@@ -327,7 +327,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
                   variant="ghost" 
                   onClick={() => removeLink(index)}
                   aria-label={`移除链接 ${link.label}`}
-                  className="ml-auto h-8 w-8 p-0 transition-all duration-200 hover:scale-110 hover:bg-destructive/10 hover:text-destructive"
+                  className="ml-auto h-8 w-8 p-0 transition-all duration-200 hover:bg-destructive/10 hover:text-destructive"
                 >
                   <XCircle className="h-4 w-4" />
                 </Button>
@@ -354,7 +354,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
               onClick={addLink} 
               disabled={!newLink.url.trim()}
               aria-label="添加 CTA 链接"
-              className="transition-all duration-200 hover:scale-105 disabled:opacity-50"
+              className="transition-all duration-200 disabled:opacity-50"
             >
               <Plus className="h-4 w-4" />
             </Button>
@@ -363,7 +363,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
         <div className="space-y-3 rounded-lg border border-border/40 bg-background/80 p-4">
           <span className="text-sm font-semibold text-foreground">推广配置</span>
           <div className="grid gap-4 md:grid-cols-2">
-            <label className="space-y-1.5 text-sm">
+            <label className="space-y-2 text-sm">
               <span className="font-medium text-foreground">默认话题标签</span>
               <Input 
                 value={form.promotion.defaultTags.join(", ")} 
@@ -372,7 +372,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
                 className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
             </label>
-            <label className="space-y-1.5 text-sm">
+            <label className="space-y-2 text-sm">
               <span className="font-medium text-foreground">UTM Campaign</span>
               <Input 
                 value={form.promotion.utm.campaign} 
@@ -381,7 +381,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
                 className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
             </label>
-            <label className="space-y-1.5 text-sm">
+            <label className="space-y-2 text-sm">
               <span className="font-medium text-foreground">CTA 类型</span>
               <select
                 value={form.promotion.ctaType}
@@ -401,7 +401,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
         <div className="space-y-3 rounded-lg border border-border/40 bg-background/80 p-4">
           <span className="text-sm font-semibold text-foreground">品牌约束</span>
           <div className="grid gap-4 md:grid-cols-2">
-            <label className="space-y-1.5 text-sm">
+            <label className="space-y-2 text-sm">
               <span className="font-medium text-foreground">语气关键词</span>
               <Input
                 value={form.brandProfile.tone.join(", ")}
@@ -410,7 +410,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
                 className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
               />
             </label>
-            <label className="space-y-1.5 text-sm">
+            <label className="space-y-2 text-sm">
               <span className="font-medium text-foreground">禁用词</span>
               <Input
                 value={form.brandProfile.forbiddenWords.join(", ")}
@@ -427,7 +427,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
             variant="outline" 
             onClick={onCancel}
             disabled={saving}
-            className="transition-all duration-200 hover:scale-105"
+            className="transition-all duration-200"
           >
             取消
           </Button>
@@ -435,7 +435,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
             onClick={saveDraft}
             disabled={saving || !form.name.trim() || !form.slug.trim()}
             aria-busy={saving}
-            className="gap-1.5 transition-all duration-200 hover:scale-105 disabled:opacity-50"
+            className="gap-1.5 transition-all duration-200 disabled:opacity-50"
           >
             <CheckCircle2 className="h-4 w-4" />
             {saving ? "保存中…" : "保存"}

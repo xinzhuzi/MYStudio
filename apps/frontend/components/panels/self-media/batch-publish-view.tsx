@@ -453,7 +453,7 @@ export function BatchPublishView() {
                 setAssetIds([]);
                 setCoverAssetId("");
               }}
-              className="transition-all duration-200 hover:scale-105"
+              className="transition-all duration-200"
             >
               {type === "video" ? "视频" : "图文"}
             </Button>
@@ -462,7 +462,7 @@ export function BatchPublishView() {
 
         {/* B1b: Product association dropdown */}
         {products.length > 0 && (
-          <label className="block space-y-1.5 text-sm">
+          <label className="block space-y-2 text-sm">
             <span className="font-medium text-foreground">关联产品</span>
             <select
               aria-label="关联产品"
@@ -482,7 +482,7 @@ export function BatchPublishView() {
 
         {/* B5/L3: 从模板填充——渲染 titleTemplate/bodyTemplate,仅填充空字段 */}
         {selectedProductId && productTemplates.length > 0 && (
-          <label className="block space-y-1.5 text-sm">
+          <label className="block space-y-2 text-sm">
             <span className="font-medium text-foreground">从模板填充</span>
             <select
               aria-label="从模板填充"
@@ -502,7 +502,7 @@ export function BatchPublishView() {
 
         {/* Title & description */}
         <div className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">通用标题</span>
             <Input
               value={title}
@@ -512,7 +512,7 @@ export function BatchPublishView() {
               className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
           </label>
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">媒体资产</span>
             <select
               aria-label="媒体资产"
@@ -530,7 +530,7 @@ export function BatchPublishView() {
           </label>
         </div>
 
-        <label className="block space-y-1.5 text-sm">
+        <label className="block space-y-2 text-sm">
           <span className="font-medium text-foreground">通用描述</span>
           <Textarea
             value={description}
@@ -546,7 +546,7 @@ export function BatchPublishView() {
         )}
 
         <div className="grid gap-4 md:grid-cols-2">
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">话题</span>
             <Input
               value={topics}
@@ -555,7 +555,7 @@ export function BatchPublishView() {
               className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
           </label>
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">封面素材</span>
             <select
               aria-label="封面素材"
@@ -567,7 +567,7 @@ export function BatchPublishView() {
               {projectMedia.filter((m) => m.type === "image").map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </label>
-          <label className="space-y-1.5 text-sm">
+          <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">可见范围</span>
             <select
               aria-label="可见范围"
@@ -631,7 +631,7 @@ export function BatchPublishView() {
         {/* Action buttons */}
         <div className="flex items-center gap-3 border-t border-border/40 pt-4">
           <Button
-            className="gap-2 transition-all duration-200 hover:scale-105"
+            className="gap-2 transition-all duration-200"
             onClick={publish}
             disabled={publishing || batchBusy || !baseDraft || selectedAccounts.length === 0 || !getSelfMediaBridge() || forbiddenHits.length > 0}
             aria-busy={publishing || batchBusy}

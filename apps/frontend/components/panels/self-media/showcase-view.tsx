@@ -63,7 +63,7 @@ export function ShowcaseView() {
       {/* 控制面板 */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-foreground">产品展示页</h2>
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground">产品展示页</h2>
           <p className="mt-1 text-sm text-foreground/80">
             配置并导出自包含的 HTML 展示页
           </p>
@@ -86,7 +86,7 @@ export function ShowcaseView() {
 
       {/* 配置区 */}
       {!previewMode && (
-        <Card className="border-border/50 bg-card/80 shadow-sm">
+        <Card className="border-border/50 bg-card/80">
           <CardContent className="space-y-4 pt-6">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
@@ -168,7 +168,7 @@ export function ShowcaseView() {
       )}
 
       {/* 预览区 */}
-      <Card className="overflow-hidden border-border/50 shadow-lg">
+      <Card className="overflow-hidden border-border/50">
         <CardContent className="p-0">
           <ShowcasePreview products={products} config={config} />
         </CardContent>
@@ -260,7 +260,7 @@ function ProductCard({ product }: { product: Product }) {
   // A2:封面地址只放行 http/https,否则跳过整个 img
   const showCover = product.coverImage !== '' && isSafeHttpUrl(product.coverImage);
   return (
-    <Card className="group overflow-hidden border-border/50 bg-card shadow-sm transition-colors hover:border-primary/30">
+    <Card className="group overflow-hidden border-border/50 bg-card transition-colors hover:border-primary/30">
       {showCover && (
         <div className="aspect-video overflow-hidden bg-muted/80">
           <LocalImage

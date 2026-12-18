@@ -206,7 +206,7 @@ function AccountsView() {
             onClick={refreshAccounts} 
             disabled={loading || !activeProjectId || !getSelfMediaBridge()}
             aria-busy={loading}
-            className="gap-1.5 transition-all duration-200 hover:scale-105"
+            className="gap-1.5 transition-all duration-200"
           >
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
             刷新
@@ -246,7 +246,7 @@ function AccountsView() {
                     onClick={() => openLoginDialog(capability.platform)} 
                     disabled={loading || loginPlatform !== null || unavailable || !getSelfMediaBridge()}
                     aria-busy={loginPlatform === capability.platform}
-                    className="transition-all duration-200 hover:scale-105"
+                    className="transition-all duration-200"
                   >
                     {loginPlatform === capability.platform ? <Loader2 className="h-4 w-4 animate-spin" /> : "登录"}
                   </Button>
@@ -492,7 +492,7 @@ function TasksView({ onCompose }: { onCompose?: () => void }) {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
+        <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-foreground">
           <Radio className="h-5 w-5 text-primary" />
           运行中的任务
         </h2>
@@ -520,7 +520,7 @@ function TasksView({ onCompose }: { onCompose?: () => void }) {
                 onClick={() => cancelTask(item.task)} 
                 disabled={actioningTaskId !== null || !getSelfMediaBridge()}
                 aria-busy={actioningTaskId === item.id}
-                className="gap-1.5 transition-all duration-200 hover:scale-105"
+                className="gap-1.5 transition-all duration-200"
               >
                 {actioningTaskId === item.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
                 取消任务
@@ -533,7 +533,7 @@ function TasksView({ onCompose }: { onCompose?: () => void }) {
                 onClick={() => retryTask(item.task)}
                 disabled={actioningTaskId !== null}
                 aria-busy={actioningTaskId === item.id}
-                className="gap-1.5 transition-all duration-200 hover:scale-105"
+                className="gap-1.5 transition-all duration-200"
               >
                 <RotateCcw className="h-4 w-4" />
                 重试任务
@@ -566,14 +566,14 @@ function HistoryView({ onCompose }: { onCompose?: () => void }) {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
+        <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-foreground">
           <History className="h-5 w-5 text-primary" />
           发布历史
         </h2>
         <p className="mt-1 text-sm text-foreground/80">查看当前项目的发布历史记录</p>
       </div>
       {products.length > 0 && (
-        <label className="block space-y-1.5 text-sm">
+        <label className="block space-y-2 text-sm">
           <span className="font-medium text-foreground">按产品筛选</span>
           <select
             aria-label="按产品筛选历史"
@@ -641,7 +641,7 @@ function GlobalHistoryView() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
+          <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-foreground">
             <Layers className="h-5 w-5 text-primary" />
             全部产品历史
           </h2>
@@ -654,7 +654,7 @@ function GlobalHistoryView() {
           variant="outline" 
           onClick={() => loadAllHistory(true)} 
           disabled={loading}
-          className="gap-1.5 transition-all duration-200 hover:scale-105"
+          className="gap-1.5 transition-all duration-200"
         >
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
           刷新
@@ -662,7 +662,7 @@ function GlobalHistoryView() {
       </div>
 
       {products.length > 0 && (
-        <label className="block space-y-1.5 text-sm">
+        <label className="block space-y-2 text-sm">
           <span className="font-medium text-foreground">按产品筛选</span>
           <select
             aria-label="按产品筛选全局历史"
@@ -735,7 +735,7 @@ function GlobalHistoryView() {
                 variant="outline" 
                 onClick={loadMore} 
                 disabled={loading}
-                className="gap-1.5 transition-all duration-200 hover:scale-105"
+                className="gap-1.5 transition-all duration-200"
               >
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 加载更多
