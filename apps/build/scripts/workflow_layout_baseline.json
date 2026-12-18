@@ -1,22 +1,22 @@
 {
   "generatedFrom": "git show HEAD:<路径> 提取态(不取工作树态)",
-  "head": "f73752b5",
-  "rebuiltAt": "2026-11-19T23:19:07",
-  "ruling": "基线重锚与容差记档(2026-11-27;11-26-workflow-layout-normalize 布局整治两轮):qi21-edit.json main 16→26/3→12 为已提交 04492613 的存量实测(首轮收录);1127 晚返工重跑(线遮修补/组分离扫掠修正版)后 t2i 加速子图 crossings 39→43(+4),恰在 Q3=max(3,⌈整治前×10%⌉)=4 容差内,收录;其余作用域全降或持平",
+  "head": "55e0b0931",
+  "rebuiltAt": "2026-12-18T14:29:36",
+  "ruling": "基线重锚记档(2026-12-18;任务 12-18-qi21-lora-prompt-refresh 核账后重钉;前账=1127 布局整治两轮,见提交 31f969f1c):自 1127 基线起逐提交实测只有两笔上升——① 9c20e3331(11-30「comfyui融合」)两画布主图各加一根「型名」长线 8275([6] 装配子图→[504] 超分开关,贯穿全图),当时未重钉:t2i main 52/12→61/13、i2i main 93/12→99/12;② b008dc0e5(1218 混动档负向接真编码)加速子图加两个边界槽(clip/负面文本)与编码件 [7050],宿主两根新线的源在画布左端、宿主在右端:t2i main 61/13→67/14、加速子图 43/8→45/10;i2i main 99/12→115/12、加速子图 44/5→45/8。qi21-edit.json 三作用域与 1127 基线逐项相同。子图内新节点落点已全搜:文生图唯一能回到 43/8 的落点多一根自右向左连线(子图反向连线现为 0),不取;图生图最好 44/9,与现行 45/8 持平,不取。逐提交读数=任务档 research/layout-attrib-1218.md",
   "files": {
     "apps/backend/comfyui/workflows/1_图片/QwenImage2.1/1_文生图/qi21-道劫-t2i.json": {
       "scopes": {
         "main": {
-          "crossings": 52,
-          "occlusion": 12
+          "crossings": 67,
+          "occlusion": 14
         },
         "sub:[6] 文本提示词类型优化子图": {
           "crossings": 2,
           "occlusion": 0
         },
         "sub:道劫·加速子图": {
-          "crossings": 43,
-          "occlusion": 8
+          "crossings": 45,
+          "occlusion": 10
         },
         "sub:道劫·超分·SeedVR2": {
           "crossings": 0,
@@ -31,7 +31,7 @@
     "apps/backend/comfyui/workflows/1_图片/QwenImage2.1/2_图生图/qi21-道劫-i2i.json": {
       "scopes": {
         "main": {
-          "crossings": 93,
+          "crossings": 115,
           "occlusion": 12
         },
         "sub:[6] 文本提示词类型优化子图": {
@@ -39,8 +39,8 @@
           "occlusion": 0
         },
         "sub:道劫·加速子图": {
-          "crossings": 44,
-          "occlusion": 5
+          "crossings": 45,
+          "occlusion": 8
         },
         "sub:道劫·超分·SeedVR2": {
           "crossings": 0,
