@@ -268,7 +268,8 @@ def test_shared_sources_are_unchanged_since_the_builder_snapshot():
     assert latest_1218['source'] == base
     assert latest_1218['previous_approved_sha256'] == latest['approved_sha256']
     change_ledger_1218 = latest_1218['change_ledger']
-    assert hashlib.sha256((ROOT / change_ledger_1218['path']).read_bytes()).hexdigest() == change_ledger_1218['sha256']
+    # 1218 晚:任务档已归档到 archive/2026-12,证据件经 w.resolve 落归档位(回执记原路径不改)
+    assert hashlib.sha256(w.resolve(ROOT, change_ledger_1218['path']).read_bytes()).hexdigest() == change_ledger_1218['sha256']
     latest = latest_1218
     snapshot=json.loads((w.TASK/'artifacts/source-hashes.json').read_text())
     assert snapshot[base]==revision['original_sha256']
@@ -300,3 +301,27 @@ def test_shared_sources_are_unchanged_since_the_builder_snapshot():
             first=json.loads((w.TASK/'artifacts/cases.json').read_text())[0]
             assert w.expand_gui(json.loads((w.TASK/'artifacts/gui-template.json').read_text()))==w.api_graph(first)
         else:assert current==digest,name
+
+
+def test_resolve_archive_fallback_unique_hit_and_ambiguity(tmp_path):
+    # 1218 晚:任务归到 2026-10 以外的月份后,回执里记的原路径经 resolve 落归档位;
+    # 次序=活动位 → archive/2026-10 → 其余月份唯一命中;跨月同名=歧义,显式报错不静默取件
+    rel='.trellis/tasks/12-18-demo/research/ledger.md'
+    active=tmp_path/rel
+    active.parent.mkdir(parents=True);active.write_text('active',encoding='utf-8')
+    assert w.resolve(tmp_path,rel)==active
+    active.unlink()
+    october=tmp_path/'.trellis/tasks/archive/2026-10/12-18-demo/research/ledger.md'
+    november=tmp_path/'.trellis/tasks/archive/2026-11/12-18-demo/research/ledger.md'
+    december=tmp_path/'.trellis/tasks/archive/2026-12/12-18-demo/research/ledger.md'
+    for path,text in ((december,'dec'),(october,'oct')):
+        path.parent.mkdir(parents=True);path.write_text(text,encoding='utf-8')
+    assert w.resolve(tmp_path,rel)==october
+    october.unlink()
+    assert w.resolve(tmp_path,rel)==december
+    november.parent.mkdir(parents=True);november.write_text('nov',encoding='utf-8')
+    with pytest.raises(FileNotFoundError) as caught:
+        w.resolve(tmp_path,rel)
+    assert '多件同名证据' in str(caught.value)
+    missing='.trellis/tasks/none/none.md'
+    assert w.resolve(tmp_path,missing)==tmp_path/missing

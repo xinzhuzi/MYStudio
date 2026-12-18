@@ -222,9 +222,22 @@ if __name__=='__main__':
         cs=json.loads((TASK/'artifacts/cases.json').read_text());wf=json.loads(sources()[1].with_name('flux3-道劫-t2i.json').read_text());assert expand_gui(wf)==api_graph(cs[0]);validate_api(expand_gui(wf));print('GUI/API equivalence and live I/O contract passed')
 
 def resolve(root, relpath):
-    """1024:trellis 归档后,活动路径缺失时映射到 archive/2026-10/(sha 链原文件完好)。"""
+    """1024:trellis 归档后,活动路径缺失时映射到 archive/2026-10/(sha 链原文件完好)。
+    1218:归档月份不限——2026-10 落空再按 archive/<其余月份>/ 找同名件(任务归到哪个月,
+    回执里记的原路径都不必改;1218 qi21 提示词刷新任务归到 2026-12 后实测踩到)。"""
     p = root / relpath
     if p.exists():
         return p
     alt = root / relpath.replace('.trellis/tasks/', '.trellis/tasks/archive/2026-10/', 1)
-    return alt if alt.exists() else p
+    if alt.exists():
+        return alt
+    marker = '.trellis/tasks/'
+    if marker in relpath:
+        hits = [candidate for candidate in sorted(
+            (root / marker / 'archive').glob('*/' + relpath.partition(marker)[2])) if candidate.is_file()]
+        if len(hits) > 1:
+            # 跨月同名=无法判定取哪件,显式报错(异常类型沿用调用方已处理的 FileNotFoundError)
+            raise FileNotFoundError(f'trellis 归档位有多件同名证据,无法判定: {relpath} -> {[str(h) for h in hits]}')
+        if hits:
+            return hits[0]
+    return p
