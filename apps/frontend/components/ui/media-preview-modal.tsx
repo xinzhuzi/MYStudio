@@ -249,7 +249,7 @@ export function ImagePreviewModal({
           type="button"
           aria-label="缩小"
           disabled={scale <= MIN_SCALE}
-          className="rounded-md bg-black/50 p-2 text-white/85 transition-colors hover:bg-black/70 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-black/50 focus-visible:ring-2 focus-visible:ring-white/70"
+          className="rounded-md bg-black/50 p-2 text-white/85 transition-colors hover:bg-black/70 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-black/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70"
           onClick={(event) => { event.stopPropagation(); zoomBy(1 / ZOOM_STEP); }}
         >
           <Minus className="h-4 w-4" />
@@ -258,7 +258,7 @@ export function ImagePreviewModal({
           type="button"
           aria-label="放大"
           disabled={scale >= MAX_SCALE}
-          className="rounded-md bg-black/50 p-2 text-white/85 transition-colors hover:bg-black/70 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-black/50 focus-visible:ring-2 focus-visible:ring-white/70"
+          className="rounded-md bg-black/50 p-2 text-white/85 transition-colors hover:bg-black/70 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-black/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-white/70"
           onClick={(event) => { event.stopPropagation(); zoomBy(ZOOM_STEP); }}
         >
           <Plus className="h-4 w-4" />

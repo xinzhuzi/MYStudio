@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { ArtifactRecord } from "@/types/artifacts";
 import { createArtifactDeletionPlan } from "@/stores/artifacts/artifact-store";
+import { FIXED_NAV_STAGES, STAGE_LABELS } from "@/lib/artifacts/stage-labels";
 import { ArtifactCenter } from "./ArtifactCenter";
 
 afterEach(() => cleanup());
@@ -100,14 +101,15 @@ describe("ArtifactCenter", () => {
     // The FilterBar stage dropdown offers ALL 13 artifact stages (FIXED_NAV_STAGES),
     // so every workflow stage is filterable — including the previously-hidden
     // middle stages (analysis/script/assets/voice/editing/remotion) and backup.
-    const stageSelect = screen
-      .getAllByRole("combobox")
-      .find((select) => [...select.querySelectorAll("option")].some((opt) => (opt.textContent ?? "") === "所有阶段")) as HTMLSelectElement;
-    const stageValues = [...stageSelect.querySelectorAll("option")].map((opt) => (opt as HTMLOptionElement).value);
-    expect(stageValues).toEqual([
-      "all", "novel", "analysis", "script", "assets", "storyboard", "image",
-      "voice", "production", "editing", "remotion", "export", "media-library", "backup",
+    Element.prototype.scrollIntoView ??= vi.fn();
+    const stageTrigger = screen.getByRole("combobox", { name: "筛选产物阶段" });
+    fireEvent.keyDown(stageTrigger, { key: "ArrowDown" });
+    const stageLabels = screen.getAllByRole("option").map((opt) => opt.textContent ?? "");
+    expect(stageLabels).toEqual([
+      "所有阶段",
+      ...FIXED_NAV_STAGES.map((stage) => STAGE_LABELS[stage]),
     ]);
+    fireEvent.keyDown(stageTrigger, { key: "Escape" });
 
     fireEvent.click(screen.getByRole("button", { name: "媒体库" }));
     expect(screen.getByTestId("media-library-view")).toBeTruthy();
@@ -170,11 +172,11 @@ describe("ArtifactCenter", () => {
     expect(screen.getByText(pathInferred.name)).toBeTruthy();
     // The row checkbox is NOT disabled — same resolution as the filter, so a
     // path-inferred chapter match keeps the checkbox usable (the bug).
-    const checkbox = screen.getByLabelText(`选择产物 ${pathInferred.name}`) as HTMLInputElement;
+    const checkbox = screen.getByLabelText(`选择产物 ${pathInferred.name}`);
     expect(checkbox.hasAttribute("disabled")).toBe(false);
     // And toggling it actually selects the artifact.
     fireEvent.click(checkbox);
-    expect(checkbox.checked).toBe(true);
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("button", { name: /删除选中 \(1\)/ })).toBeTruthy();
   });
 
@@ -205,11 +207,11 @@ describe("ArtifactCenter", () => {
     expect(screen.getByText("备份")).toBeTruthy();
     expect(screen.getByText(backupOnly.name)).toBeTruthy();
     // The row checkbox is NOT disabled (the bug exempted only __none__).
-    const checkbox = screen.getByLabelText(`选择产物 ${backupOnly.name}`) as HTMLInputElement;
+    const checkbox = screen.getByLabelText(`选择产物 ${backupOnly.name}`);
     expect(checkbox.hasAttribute("disabled")).toBe(false);
     // Toggling it selects the artifact and arms the bulk-delete button.
     fireEvent.click(checkbox);
-    expect(checkbox.checked).toBe(true);
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("button", { name: /删除选中 \(1\)/ })).toBeTruthy();
   });
 
@@ -244,9 +246,9 @@ describe("ArtifactCenter", () => {
     // The 备份 bucket is the sole chapter node and is default-selected.
     expect(screen.getByText("备份")).toBeTruthy();
     // Select the backup-only artifact.
-    const checkbox = screen.getByLabelText(`选择产物 ${backupOnly.name}`) as HTMLInputElement;
+    const checkbox = screen.getByLabelText(`选择产物 ${backupOnly.name}`);
     fireEvent.click(checkbox);
-    expect(checkbox.checked).toBe(true);
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
 
     // Click "删除选中" — must open the dialog, i.e. createArtifactDeletionPlan
     // is called with chapterId "" (sentinel stripped), NOT "__backup__".

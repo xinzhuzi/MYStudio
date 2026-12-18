@@ -1,5 +1,6 @@
 import { FolderOpen, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { getArtifactDeleteImpact } from "@/lib/artifacts/delete-impact";
 import { cn } from "@/lib/utils";
 import type { ArtifactRecord } from "@/types/artifacts";
@@ -62,8 +63,8 @@ export function ArtifactCenterTable({
             <tr key={artifact.id} title={formatArtifactTooltip(artifact)} onClick={() => onArtifactClick(artifact)}
               className={cn("cursor-pointer border-t transition-colors hover:bg-muted/50", selectedIds.has(artifact.id) && "bg-muted/50")}>
               <td className="p-2" onClick={(event) => event.stopPropagation()}>
-                <input type="checkbox" aria-label={`选择产物 ${artifact.name}`} checked={selectedIds.has(artifact.id)}
-                  disabled={!selectable || deleteBusy} onChange={(event) => onSelect(artifact.id, event.target.checked)} />
+                <Checkbox aria-label={`选择产物 ${artifact.name}`} checked={selectedIds.has(artifact.id)}
+                  disabled={!selectable || deleteBusy} onCheckedChange={(checked) => onSelect(artifact.id, checked === true)} />
               </td>
               <td className="p-2 font-medium">
                 <button type="button" className="block max-w-full truncate rounded-md text-left" title={artifact.name}

@@ -105,7 +105,7 @@ function TreeRow({
       {hasChildren ? (
         <button
           type="button"
-          className="p-0.5 hover:bg-muted rounded-md shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
+          className="p-0.5 hover:bg-muted rounded-md shrink-0 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           aria-label={`${expanded ? "折叠" : "展开"} ${label}`}
           aria-expanded={expanded}
           tabIndex={-1}
@@ -121,7 +121,7 @@ function TreeRow({
         <span className="w-5 shrink-0" aria-hidden="true" />
       )}
       <div
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-sm py-1.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-sm py-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         role="treeitem"
         aria-level={level + 1}
         aria-expanded={hasChildren ? expanded : undefined}

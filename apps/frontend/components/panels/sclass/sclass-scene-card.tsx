@@ -201,7 +201,7 @@ export function SClassSceneCard({
               <button
                 aria-label={`删除分镜 #${scene.id + 1}`}
                 title="删除分镜"
-                className="p-1 rounded-md hover:bg-destructive/20 text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-primary/60 transition-opacity"
+                className="p-1 rounded-md hover:bg-destructive/20 text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60 transition-opacity"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -317,7 +317,7 @@ export function SClassSceneCard({
               <button
                 type="button"
                 aria-label={`预览分镜 ${scene.id + 1} 视频`}
-                className="flex-1 aspect-video max-w-[120px] bg-muted rounded-sm overflow-hidden cursor-pointer relative focus-visible:ring-2 focus-visible:ring-primary/70"
+                className="flex-1 aspect-video max-w-[120px] bg-muted rounded-sm overflow-hidden cursor-pointer relative focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70"
                 onClick={() => setPreviewItem({ type: 'video', url: scene.videoUrl!, name: `分镜 ${scene.id + 1} 视频` })}
                 draggable={!!canDragVideo}
                 onDragStart={handleVideoDragStart}

@@ -266,7 +266,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
                       }
                     }}
                     className={cn(
-                      "group relative rounded-lg overflow-hidden cursor-pointer transition-all border focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset",
+                      "group relative rounded-lg overflow-hidden cursor-pointer transition-all border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset",
                       isSelected
                         ? "border-primary ring-2 ring-primary/30"
                         : "border-border hover:border-muted-foreground/50"
@@ -354,7 +354,7 @@ export function ShotListPanel({ onGenerateImage }: ShotListPanelProps) {
                             }
                           }}
                           className={cn(
-                            "flex items-center gap-2 p-1.5 rounded-lg cursor-pointer transition-all focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset",
+                            "flex items-center gap-2 p-1.5 rounded-lg cursor-pointer transition-all focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset",
                             isSelected
                               ? "bg-primary/10 border border-primary/30"
                               : "hover:bg-muted border border-transparent"

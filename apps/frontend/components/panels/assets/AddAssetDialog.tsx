@@ -157,7 +157,7 @@ export function AddAssetDialog({
               <button
                 type="button"
                 aria-label="选择图片"
-                className="relative flex h-40 w-full items-center justify-center rounded-lg border border-dashed border-border bg-muted/30 hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring"
+                className="relative flex h-40 w-full items-center justify-center rounded-lg border border-dashed border-border bg-muted/30 hover:border-primary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={handleSelectImage}
               >
                 {imagePreview ? (

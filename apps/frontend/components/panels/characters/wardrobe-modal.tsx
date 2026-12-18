@@ -464,7 +464,7 @@ export function WardrobeModal({
                       <button
                         type="button"
                         id={`${zoomTriggerPrefix}-${variation.id}`}
-                        className="w-14 h-14 rounded-md bg-muted flex items-center justify-center overflow-hidden shrink-0 enabled:cursor-zoom-in enabled:hover:ring-2 enabled:hover:ring-primary/40 focus-visible:ring-2 focus-visible:ring-ring"
+                        className="w-14 h-14 rounded-md bg-muted flex items-center justify-center overflow-hidden shrink-0 enabled:cursor-zoom-in enabled:hover:ring-2 enabled:hover:ring-primary/40 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                         disabled={!variation.referenceImage}
                         onClick={(event) => {
                           if (!variation.referenceImage) return;
@@ -626,7 +626,7 @@ export function WardrobeModal({
                           type="button"
                           aria-label={`移除服装参考 ${idx + 1}`}
                           onClick={() => handleRemoveClothingRef(idx)}
-                          className="absolute top-1 right-1 p-0.5 rounded-full bg-panel-elevated/90 hover:bg-panel-elevated text-foreground border border-border/40 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring transition-opacity"
+                          className="absolute top-1 right-1 p-0.5 rounded-full bg-panel-elevated/90 hover:bg-panel-elevated text-foreground border border-border/40 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring transition-opacity"
                         >
                           <X className="h-3 w-3" />
                         </button>

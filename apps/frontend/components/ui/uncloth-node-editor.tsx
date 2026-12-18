@@ -4,6 +4,8 @@
 
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
   SEGFORMER_PARTS,
@@ -81,18 +83,22 @@ export function UnclothNodeEditor({
       {/* 09-08 P2:总折叠上收到框架 CanvasNodeShell(摘要行=壳职责);本编辑器
           只承载参数组(组级折叠保留) */}
       <>
-      <label className="nodrag nopan flex items-center justify-between gap-2 rounded-md border border-border bg-background/80 px-2 py-1.5 text-[11px] text-muted-foreground">
+      <div className="nodrag nopan flex items-center justify-between gap-2 rounded-md border border-border bg-background/80 px-2 py-1.5 text-[11px] text-muted-foreground">
         <span className="shrink-0">档位(稳定=指令编辑/遮罩=双分割两遍/快=单遍)</span>
-        <select
+        <Select
           value={params.mode}
-          onChange={(e) => patch({ variant: e.target.value as ImageWorkflowUnclothNode["variant"] })}
-          className="h-7 w-24 rounded-md border border-border bg-card/80 px-1 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+          onValueChange={(value) => patch({ variant: value as ImageWorkflowUnclothNode["variant"] })}
         >
-          <option value="instruct">稳定</option>
-          <option value="fine">遮罩</option>
-          <option value="fast">快</option>
-        </select>
-      </label>
+          <SelectTrigger aria-label="脱衣节点档位" size="sm" className="nodrag nopan w-24 bg-card/80">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="instruct">稳定</SelectItem>
+            <SelectItem value="fine">遮罩</SelectItem>
+            <SelectItem value="fast">快</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
       {instruct ? (
         <div className="nodrag nopan space-y-1.5 rounded-md border border-border bg-background/80 px-2 pb-2">
           <div className="pt-1.5 text-[10px] text-muted-foreground">
@@ -106,10 +112,9 @@ export function UnclothNodeEditor({
             className="w-full rounded-md border border-border bg-card/80 px-1.5 py-1 text-[11px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           />
           <label className="flex items-center gap-2 text-[10px] text-muted-foreground">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={node.seedUndress === null}
-              onChange={(event) => patch({ seedUndress: event.target.checked ? null : 1 })}
+              onCheckedChange={(checked) => patch({ seedUndress: checked === true ? null : 1 })}
             />
             随机 seed(每次生成换种子,工作流 randomize 同义)
           </label>
@@ -135,20 +140,28 @@ export function UnclothNodeEditor({
         {!fast && numberField("校色遍 seed", params.seedColor, (v) => patch({ seedColor: v }), 1, 0, 999999999)}
         {numberField("步数 steps", params.steps, (v) => patch({ steps: v }), 1, 1, 32)}
         {numberField("cfg", params.cfg, (v) => patch({ cfg: v }), 0.5, 0, 20)}
-        <label className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <span className="shrink-0">sampler</span>
-          <select value={params.sampler} onChange={(e) => patch({ sampler: e.target.value })}
-            className="h-7 w-24 rounded-md border border-border bg-card/80 px-1 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
-            {["euler", "euler_ancestral", "heun", "dpm_2", "dpm_2_ancestral", "lms", "dpm_fast", "dpm_adaptive", "dpmpp_2s_ancestral", "dpmpp_sde", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde", "ddim", "uni_pc", "lcm"].map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-        </label>
-        <label className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <Select value={params.sampler} onValueChange={(value) => patch({ sampler: value })}>
+            <SelectTrigger aria-label="sampler" size="sm" className="nodrag nopan w-28 bg-card/80">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {["euler", "euler_ancestral", "heun", "dpm_2", "dpm_2_ancestral", "lms", "dpm_fast", "dpm_adaptive", "dpmpp_2s_ancestral", "dpmpp_sde", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde", "ddim", "uni_pc", "lcm"].map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <span className="shrink-0">scheduler</span>
-          <select value={params.scheduler} onChange={(e) => patch({ scheduler: e.target.value })}
-            className="h-7 w-24 rounded-md border border-border bg-card/80 px-1 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
-            {["normal", "karras", "exponential", "sgm_uniform", "simple", "ddim_uniform", "beta"].map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-        </label>
+          <Select value={params.scheduler} onValueChange={(value) => patch({ scheduler: value })}>
+            <SelectTrigger aria-label="scheduler" size="sm" className="nodrag nopan w-28 bg-card/80">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {["normal", "karras", "exponential", "sgm_uniform", "simple", "ddim_uniform", "beta"].map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
       </UnclothParamGroup>
       )}
 
@@ -156,23 +169,27 @@ export function UnclothNodeEditor({
       <UnclothParamGroup title="蒙版(GrowMask / 输入规模)">
         {numberField(fast ? "外扩 expand" : "外扩 expand(脱衣遍)", params.growUndress, (v) => patch({ growUndress: v }), 1, -64, 64)}
         <label className="flex items-center gap-2 text-[10px] text-muted-foreground">
-          <input type="checkbox" checked={params.growUndressInvert}
-            onChange={(e) => patch({ growUndressInvert: e.target.checked })} /> 脱衣遍 invert
+          <Checkbox checked={params.growUndressInvert}
+            onCheckedChange={(checked) => patch({ growUndressInvert: checked === true })} /> 脱衣遍 invert
         </label>
         {!fast && numberField("外扩 expand(校色遍)", params.growColor, (v) => patch({ growColor: v }), 1, -64, 64)}
         {!fast && (
           <label className="flex items-center gap-2 text-[10px] text-muted-foreground">
-            <input type="checkbox" checked={params.growColorInvert}
-              onChange={(e) => patch({ growColorInvert: e.target.checked })} /> 校色遍 invert
+            <Checkbox checked={params.growColorInvert}
+              onCheckedChange={(checked) => patch({ growColorInvert: checked === true })} /> 校色遍 invert
           </label>
         )}
-        <label className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
           <span className="shrink-0">缩放插值</span>
-          <select value={params.upscaleMethod} onChange={(e) => patch({ upscaleMethod: e.target.value })}
-            className="h-7 w-24 rounded-md border border-border bg-card/80 px-1 text-[10px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
-            {["lanczos", "nearest-exact", "bilinear", "area", "bicubic"].map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-        </label>
+          <Select value={params.upscaleMethod} onValueChange={(value) => patch({ upscaleMethod: value })}>
+            <SelectTrigger aria-label="缩放插值" size="sm" className="nodrag nopan w-28 bg-card/80 text-[10px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {["lanczos", "nearest-exact", "bilinear", "area", "bicubic"].map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
         {numberField("输入上限 MP", params.megapixels, (v) => patch({ megapixels: v }), 0.1, 0.25, 8)}
         {numberField("除数 division_factor", params.divisionFactor, (v) => patch({ divisionFactor: v }), 1, 1, 64)}
       </UnclothParamGroup>
@@ -187,11 +204,10 @@ export function UnclothNodeEditor({
           <div className="grid grid-cols-3 gap-1">
             {SEGFORMER_PARTS.map((part) => (
               <label key={part} className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={params.segformerParts.includes(part)}
-                  onChange={(event) => {
-                    const next = event.target.checked
+                  onCheckedChange={(checked) => {
+                    const next = checked === true
                       ? [...params.segformerParts, part]
                       : params.segformerParts.filter((item) => item !== part);
                     patch({ segformerParts: next });
@@ -211,18 +227,28 @@ export function UnclothNodeEditor({
           />
         </label>
         <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-          <label className="flex items-center gap-1">device
-            <select value={params.fashnDevice} onChange={(e) => patch({ fashnDevice: e.target.value })}
-              className="h-6 rounded-md border border-border bg-card/80 px-1 text-[10px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
-              {["cpu", "mps"].map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </label>
-          <label className="flex items-center gap-1">dtype
-            <select value={params.fashnDtype} onChange={(e) => patch({ fashnDtype: e.target.value })}
-              className="h-6 rounded-md border border-border bg-card/80 px-1 text-[10px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
-              {["float32", "float16", "bfloat16"].map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </label>
+          <div className="flex items-center gap-1">
+            <span>device</span>
+            <Select value={params.fashnDevice} onValueChange={(value) => patch({ fashnDevice: value })}>
+              <SelectTrigger aria-label="fashn device" size="sm" className="nodrag nopan h-6 bg-card/80 px-2 text-[10px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {["cpu", "mps"].map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center gap-1">
+            <span>dtype</span>
+            <Select value={params.fashnDtype} onValueChange={(value) => patch({ fashnDtype: value })}>
+              <SelectTrigger aria-label="fashn dtype" size="sm" className="nodrag nopan h-6 bg-card/80 px-2 text-[10px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {["float32", "float16", "bfloat16"].map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </UnclothParamGroup>
       )}
@@ -231,12 +257,11 @@ export function UnclothNodeEditor({
       <UnclothParamGroup title="高级:LoRA 四槽(NSFW V4 / Mystic XXX v3 / 空 / pussy)">
         {params.loras.map((slot, index) => (
           <div key={index} className="flex items-center gap-2 text-[10px] text-muted-foreground">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={slot.enabled}
-              onChange={(event) => {
+              onCheckedChange={(checked) => {
                 const next = params.loras.map((item, i) =>
-                  i === index ? { ...item, enabled: event.target.checked } : item,
+                  i === index ? { ...item, enabled: checked === true } : item,
                 );
                 patch({ loras: next });
               }}
@@ -263,27 +288,30 @@ export function UnclothNodeEditor({
 
       {!fast && !instruct && <UnclothParamGroup title="高级:蒙版细节加工(SegformerUltraV3 真参数)">
         <label className="flex items-center gap-2 text-[10px] text-muted-foreground">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={params.maskDetail.processDetail}
-            onChange={(event) =>
-              patch({ maskDetail: { ...params.maskDetail, processDetail: event.target.checked } })
+            onCheckedChange={(checked) =>
+              patch({ maskDetail: { ...params.maskDetail, processDetail: checked === true } })
             }
           />
           启用细节加工(process_detail)
         </label>
-        <label className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
           <span className="shrink-0">detail_method</span>
-          <select
+          <Select
             value={params.maskDetail.detailMethod}
-            onChange={(e) => patch({ maskDetail: { ...params.maskDetail, detailMethod: e.target.value } })}
-            className="h-7 w-24 rounded-md border border-border bg-card/80 px-1 text-[10px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            onValueChange={(value) => patch({ maskDetail: { ...params.maskDetail, detailMethod: value } })}
           >
-            {["GuidedFilter", "PyMatting", "VITMatte", "VITMatte(local)", "PyMatting(local)"].map((m) => (
-              <option key={m} value={m}>{m}</option>
-            ))}
-          </select>
-        </label>
+            <SelectTrigger aria-label="detail_method" size="sm" className="nodrag nopan w-32 bg-card/80 text-[10px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {["GuidedFilter", "PyMatting", "VITMatte", "VITMatte(local)", "PyMatting(local)"].map((m) => (
+                <SelectItem key={m} value={m}>{m}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         {numberField("腐蚀 detail_erode", params.maskDetail.detailErode, (v) => patch({ maskDetail: { ...params.maskDetail, detailErode: v } }), 1, 0, 64)}
         {numberField("膨胀 detail_dilate", params.maskDetail.detailDilate, (v) => patch({ maskDetail: { ...params.maskDetail, detailDilate: v } }), 1, 0, 64)}
         {numberField("黑点 black_point", params.maskDetail.blackPoint, (v) => patch({ maskDetail: { ...params.maskDetail, blackPoint: v } }), 0.01, 0, 0.5)}

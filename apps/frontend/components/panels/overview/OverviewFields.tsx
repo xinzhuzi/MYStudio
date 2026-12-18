@@ -82,7 +82,7 @@ export function EditableText({
   return (
     <button
       type="button"
-      className={`group w-full min-w-0 cursor-pointer rounded-md px-1 py-0.5 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring transition-colors ${className}`}
+      className={`group w-full min-w-0 cursor-pointer rounded-md px-1 py-0.5 text-left hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring transition-colors ${className}`}
       onClick={startEdit}
     >
       <span

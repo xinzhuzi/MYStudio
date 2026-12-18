@@ -9,7 +9,14 @@ import { Button } from "./button";
 import { forwardRef, ComponentProps } from "react";
 import { useState } from "react";
 
+const INPUT_SIZE_CLASSES = {
+  sm: "h-7 rounded-md px-2.5 text-xs",
+  default: "h-8 rounded-lg px-3 text-[13px]",
+  lg: "h-10 rounded-xl px-3.5 text-sm",
+} as const;
+
 interface InputProps extends ComponentProps<"input"> {
+  inputSize?: keyof typeof INPUT_SIZE_CLASSES;
   showPassword?: boolean;
   onShowPasswordChange?: (show: boolean) => void;
   showClearIcon?: boolean;
@@ -22,6 +29,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
     {
       className,
       type,
+      inputSize = "default",
       containerClassName,
       showPassword,
       onShowPasswordChange,
@@ -56,8 +64,9 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
         <input
           type={inputType}
           className={cn(
-            "file:text-foreground placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground dark:bg-input/30 border-input/90 flex h-9 w-full min-w-0 rounded-md border bg-background/85 px-3 py-1 text-base transition-[color,box-shadow] outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium hover:border-foreground/25 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
-            "focus-visible:border-primary/50 focus-visible:ring-ring/50 focus-visible:ring-[2px]",
+            "file:text-foreground placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground dark:bg-input/30 border-input/90 flex w-full min-w-0 border bg-background/85 py-1 transition-[color,box-shadow] file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium hover:border-foreground/25 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
+            INPUT_SIZE_CLASSES[inputSize],
+            "focus-visible:outline-hidden focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-0",
             "aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
             paddingRight,
             className

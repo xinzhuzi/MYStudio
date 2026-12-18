@@ -287,7 +287,7 @@ export function ExportView() {
                               tabIndex={0}
                               aria-label={`分镜 ${idx + 1}`}
                               className={cn(
-                                "h-14 min-w-[4px] flex-1 rounded-[2px] border transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                                "h-14 min-w-[4px] flex-1 rounded-[2px] border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                                 hasVideo
                                   ? "bg-success/50 border-success/30 hover:bg-success/60"
                                   : hasImage
@@ -314,7 +314,7 @@ export function ExportView() {
                               tabIndex={0}
                               aria-label={`镜头 ${idx + 1}`}
                               className={cn(
-                                "h-14 min-w-[4px] flex-1 rounded-[2px] border transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                                "h-14 min-w-[4px] flex-1 rounded-[2px] border transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                                 isDone ? "bg-primary/50 border-primary/30 hover:bg-primary/60" : "bg-muted border-border hover:bg-muted/80"
                               )}
                             />
@@ -397,7 +397,7 @@ export function ExportView() {
                 type="button"
                 disabled={isExporting}
                 onClick={handleDownloadFiles}
-                className="p-5 w-full text-left bg-card border border-border rounded-xl transition-colors group flex flex-col justify-between h-32 enabled:hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                className="p-5 w-full text-left bg-card border border-border rounded-xl transition-colors group flex flex-col justify-between h-32 enabled:hover:border-primary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
               >
                 <Layers className="w-5 h-5 text-muted-foreground group-hover:text-primary mb-4 transition-colors" />
                 <span>

@@ -20,6 +20,7 @@ import { ABCompare } from "@/components/ui/ab-compare";
 import { ABVideoCompare, type ABVideoMeta } from "@/components/ui/ab-video-compare";
 import { ImagePreviewModal } from "@/components/ui/media-preview-modal";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { toPreviewSrc } from "@/lib/media/preview-src";
 import { effectiveKeyframes } from "@/lib/studio/keyframes";
@@ -98,7 +99,7 @@ function CompareOverlay({
             aria-label="关闭对比"
             disabled={closeDisabled}
             onClick={onClose}
-            className="rounded-full border border-border/40 bg-background/80 p-2 text-foreground transition-colors enabled:hover:bg-background focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-50"
+            className="rounded-full border border-border/40 bg-background/80 p-2 text-foreground transition-colors enabled:hover:bg-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -443,57 +444,51 @@ export function ShotCandidateReviewDialog({
         <div className="grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
           {offscreenApplicable ? (
             <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 aria-label="画外镜无人张嘴"
                 checked={checklist.offscreenNoTalkingMouth}
-                onChange={(event) => setChecklist((prev) => ({ ...prev, offscreenNoTalkingMouth: event.target.checked }))}
+                onCheckedChange={(checked) => setChecklist((prev) => ({ ...prev, offscreenNoTalkingMouth: checked === true }))}
               />
               画外镜无人张嘴
             </label>
           ) : null}
           <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
+            <Checkbox
               aria-label="人数正确"
               checked={checklist.peopleCountCorrect}
-              onChange={(event) => setChecklist((prev) => ({ ...prev, peopleCountCorrect: event.target.checked }))}
+              onCheckedChange={(checked) => setChecklist((prev) => ({ ...prev, peopleCountCorrect: checked === true }))}
             />
             人数正确
           </label>
           <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
+            <Checkbox
               aria-label="手部正常"
               checked={checklist.handsNormal}
-              onChange={(event) => setChecklist((prev) => ({ ...prev, handsNormal: event.target.checked }))}
+              onCheckedChange={(checked) => setChecklist((prev) => ({ ...prev, handsNormal: checked === true }))}
             />
             手部正常
           </label>
           <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
+            <Checkbox
               aria-label="道具数量正确"
               checked={checklist.propsCountCorrect}
-              onChange={(event) => setChecklist((prev) => ({ ...prev, propsCountCorrect: event.target.checked }))}
+              onCheckedChange={(checked) => setChecklist((prev) => ({ ...prev, propsCountCorrect: checked === true }))}
             />
             道具数量正确
           </label>
           <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
+            <Checkbox
               aria-label="无假字"
               checked={checklist.noFakeText}
-              onChange={(event) => setChecklist((prev) => ({ ...prev, noFakeText: event.target.checked }))}
+              onCheckedChange={(checked) => setChecklist((prev) => ({ ...prev, noFakeText: checked === true }))}
             />
             无假字
           </label>
           <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
+            <Checkbox
               aria-label="台词对位"
               checked={checklist.dialogueAligned}
-              onChange={(event) => setChecklist((prev) => ({ ...prev, dialogueAligned: event.target.checked }))}
+              onCheckedChange={(checked) => setChecklist((prev) => ({ ...prev, dialogueAligned: checked === true }))}
             />
             台词对位
           </label>

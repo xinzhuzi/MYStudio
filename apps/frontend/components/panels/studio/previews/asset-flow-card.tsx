@@ -76,7 +76,7 @@ export function AssetFlowCard({
             data-asset-workflow-id={card.imageWorkflowId ?? ""}
             data-asset-workflow-type={card.imageWorkflowTarget?.assetType ?? ""}
             data-asset-workflow-name={card.name}
-            className="nodrag nopan nowheel absolute inset-0 z-[1] rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-info"
+            className="nodrag nopan nowheel absolute inset-0 z-[1] rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-info"
             onClick={(event) => {
               event.stopPropagation();
               openImageWorkflow();

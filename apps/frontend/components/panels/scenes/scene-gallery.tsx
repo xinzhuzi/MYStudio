@@ -436,7 +436,7 @@ export function SceneGallery({ onSceneSelect, selectedSceneId }: SceneGalleryPro
                     aria-label={`打开文件夹 ${folder.name}`}
                     className={cn(
                       "flex min-w-0 items-center gap-2 p-2 rounded-md border cursor-pointer transition-colors",
-                      "hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring",
+                      "hover:bg-muted/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                       viewMode === "grid" && "flex-col text-center"
                     )}
                     onDoubleClick={() => setCurrentFolder(folder.id)}

@@ -3,10 +3,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useStudioConfigStore } from "@/stores/app/studio-config-store";
 import type { ModelBinding } from "@/types/studio";
 import { toast } from "sonner";
+
+const UNBOUND_STUDIO_MODEL = "__unbound__";
 
 export const STUDIO_MODEL_BINDING_LABELS: Record<ModelBinding["key"], string> = {
   scriptAgent: "剧本总控",
@@ -55,10 +58,15 @@ export function StudioModelConfigPanel() {
           </CardHeader>
           <CardContent className="space-y-3">
             <Label>启用</Label>
-            <select className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={enabled ? "1" : "0"} onChange={(event) => setEnabled(event.target.value === "1")}>
-              <option value="0">关闭</option>
-              <option value="1">启用</option>
-            </select>
+            <Select value={enabled ? "1" : "0"} onValueChange={(value) => setEnabled(value === "1")}>
+              <SelectTrigger aria-label="启用中转站" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="0">关闭</SelectItem>
+                <SelectItem value="1">启用</SelectItem>
+              </SelectContent>
+            </Select>
             <Label>Base URL</Label>
             <Input value={relayBaseUrl} onChange={(event) => setRelayBaseUrl(event.target.value)} placeholder="https://relay.example.com/v1" />
             <Label>API Key</Label>
@@ -88,10 +96,18 @@ export function StudioModelConfigPanel() {
               return (
                 <div key={key} className="grid grid-cols-[160px_1fr] items-center gap-3 rounded-md border border-border p-2">
                   <div className="text-sm">{label}</div>
-                  <select className="h-9 rounded-md border border-input bg-background px-3 text-sm" value={current?.modelId ?? ""} onChange={(event) => setBinding({ key: key as ModelBinding["key"], modelId: event.target.value })}>
-                    <option value="">未绑定</option>
-                    {modelOptions.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
-                  </select>
+                  <Select
+                    value={current?.modelId || UNBOUND_STUDIO_MODEL}
+                    onValueChange={(value) => setBinding({ key: key as ModelBinding["key"], modelId: value === UNBOUND_STUDIO_MODEL ? "" : value })}
+                  >
+                    <SelectTrigger aria-label={`${label}模型绑定`} className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={UNBOUND_STUDIO_MODEL}>未绑定</SelectItem>
+                      {modelOptions.map((model) => <SelectItem key={model.id} value={model.id}>{model.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                 </div>
               );
             })}

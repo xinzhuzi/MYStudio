@@ -17,8 +17,11 @@
 
 import { useCallback, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../select";
 import { Slider } from "../slider";
 import { Switch } from "../switch";
+
+const COMFY_EMPTY_COMBO_OPTION = "__comfy_empty__";
 
 /** 五类控件的值域联合 */
 export type ComfyWidgetValue = number | string | boolean;
@@ -345,7 +348,10 @@ function ComfyNumberControl({
   );
 }
 
-/** COMBO:下拉(原生 select=键盘可达,画布内嵌不弹 portal,照节点卡先例) */
+/**
+ * COMBO:下拉。1218 WP2 由原生 select 收敛到 house Select:触发器保留 nodrag nopan
+ * (画布内不触发节点拖拽),弹层经 Radix Portal 挂在 body、不在画布视口的缩放变换内。
+ */
 function ComfyComboControl({
   schema,
   current,
@@ -371,13 +377,18 @@ function ComfyComboControl({
     ? [value, ...options]
     : options;
 
+  // Radix SelectItem 禁 value="":空串选项经哨兵常量双向映射,提交时还原为 ""
+  const dedupedOptions = Array.from(new Set(effectiveOptions));
+  const toSelectValue = (option: string) => (option === "" ? COMFY_EMPTY_COMBO_OPTION : option);
+  const fromSelectValue = (raw: string) => (raw === COMFY_EMPTY_COMBO_OPTION ? "" : raw);
+
   return (
-    <label
+    <div
       className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground"
       title={labelTitle}
     >
-      <span className="shrink-0 truncate">{label}</span>
-      {effectiveOptions.length === 0 ? (
+      <label className="shrink-0 truncate" htmlFor={controlDomId}>{label}</label>
+      {dedupedOptions.length === 0 ? (
         <span
           className="flex h-7 items-center rounded-md border border-border bg-card/60 px-2 text-xs text-muted-foreground/70"
           title="该参数当前没有可选项"
@@ -385,20 +396,29 @@ function ComfyComboControl({
           暂无可选项
         </span>
       ) : (
-        <select
-          id={controlDomId}
-          value={value}
-          aria-label={label}
+        <Select
+          value={dedupedOptions.includes(value) ? toSelectValue(value) : undefined}
           disabled={disabled}
-          onChange={(event) => commit(event.target.value)}
-          className="h-7 max-w-[60%] shrink-0 rounded-md border border-border bg-card/80 px-1 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+          onValueChange={(next) => commit(fromSelectValue(next))}
         >
-          {effectiveOptions.map((option) => (
-            <option key={option} value={option}>{option}</option>
-          ))}
-        </select>
+          <SelectTrigger
+            id={controlDomId}
+            aria-label={label}
+            size="sm"
+            className="nodrag nopan max-w-[60%] shrink-0 bg-card/80"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {dedupedOptions.map((option) => (
+              <SelectItem key={toSelectValue(option)} value={toSelectValue(option)}>
+                {option === "" ? "(空)" : option}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       )}
-    </label>
+    </div>
   );
 }
 

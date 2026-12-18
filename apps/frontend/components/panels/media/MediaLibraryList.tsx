@@ -47,7 +47,7 @@ export function MediaLibraryList({
                 key={folder.id}
                 role="button"
                 tabIndex={0}
-                className="flex items-center gap-2 p-2 rounded hover:bg-accent cursor-pointer focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
+                className="flex items-center gap-2 p-2 rounded hover:bg-accent cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
                 onDoubleClick={() => onSetCurrentFolder(folder.id)}
                 onKeyDown={(event) => {
                   if (event.key !== "Enter" && event.key !== " ") return;
@@ -87,7 +87,7 @@ export function MediaLibraryList({
                 <div
                   role="button"
                   tabIndex={0}
-                  className="flex items-center gap-2 p-2 rounded hover:bg-accent cursor-pointer focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
+                  className="flex items-center gap-2 p-2 rounded hover:bg-accent cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
                   onDoubleClick={() => onSetCurrentFolder(folder.id)}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter" && event.key !== " ") return;
@@ -125,7 +125,7 @@ export function MediaLibraryList({
             role="button"
             tabIndex={0}
             aria-label={`预览素材 ${item.name}`}
-            className="flex items-center gap-2 p-2 rounded hover:bg-accent cursor-pointer focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
+            className="flex items-center gap-2 p-2 rounded hover:bg-accent cursor-pointer focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
             onClick={() => onPreviewMedia(item)}
             onKeyDown={(event) => {
               if (event.key === "Enter" || event.key === " ") {

@@ -326,7 +326,7 @@ function StyleItem({ style, isSelected, isCustom, onSelect, onHover, onLeave, on
       aria-pressed={isSelected}
       className={cn(
         "w-full flex items-center gap-2 px-2 py-1.5 rounded-md transition-colors",
-        "hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         isSelected && "bg-accent"
       )}
       onClick={onSelect}

@@ -149,7 +149,7 @@ export function MediaLibraryGrid({
                   key={folder.id}
                   role="button"
                   tabIndex={0}
-                  className="cursor-pointer rounded hover:opacity-80 transition-opacity focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
+                  className="cursor-pointer rounded hover:opacity-80 transition-opacity focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
                   onDoubleClick={() => onSetCurrentFolder(folder.id)}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter" && event.key !== " ") return;
@@ -197,7 +197,7 @@ export function MediaLibraryGrid({
                   <div
                     role="button"
                     tabIndex={0}
-                    className="cursor-pointer rounded hover:opacity-80 transition-opacity focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
+                    className="cursor-pointer rounded hover:opacity-80 transition-opacity focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/70"
                     onDoubleClick={() => onSetCurrentFolder(folder.id)}
                     onKeyDown={(event) => {
                       if (event.key !== "Enter" && event.key !== " ") return;
@@ -235,7 +235,7 @@ export function MediaLibraryGrid({
                   role="button"
                   tabIndex={0}
                   aria-label={`预览素材 ${item.name}`}
-                  className="cursor-pointer hover:opacity-80 transition-opacity relative focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
+                  className="cursor-pointer hover:opacity-80 transition-opacity relative focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
                   onClick={() => onPreviewMedia(item)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" || event.key === " ") {

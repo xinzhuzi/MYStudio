@@ -127,7 +127,7 @@ export function StudioAssetCharacterJsonDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[85vh] w-[860px]! max-w-[860px]! flex-col overflow-hidden p-0">
-        <DialogHeader className="border-b border-border px-5 py-4">
+        <DialogHeader className="border-b border-border px-5 py-4 pr-12">
           <DialogTitle className="text-base">
             {`${TYPE_LABEL[type ?? "role"]}提示词真源:${characterName}`}
           </DialogTitle>

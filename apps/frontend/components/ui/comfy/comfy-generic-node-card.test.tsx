@@ -114,19 +114,25 @@ describe("ComfyGenericNodeCard 控件区(照 ComfyUI:体内直显,默认可见)"
   });
 
   it("values/onWidgetChange 接线:values 驱动回显,控件改动回调 (widgetId, value)", () => {
+    Element.prototype.scrollIntoView ??= vi.fn();
     const onWidgetChange = vi.fn();
     renderCard({ values: { steps: 12, sampler: "heun" }, onWidgetChange });
     expect((screen.getByLabelText("步数") as HTMLInputElement).value).toBe("12");
-    expect((screen.getByLabelText("sampler") as HTMLSelectElement).value).toBe("heun");
-    fireEvent.change(screen.getByLabelText("sampler"), { target: { value: "euler" } });
+    const samplerTrigger = screen.getByRole("combobox", { name: "sampler" });
+    expect(samplerTrigger.textContent).toContain("heun");
+    fireEvent.keyDown(samplerTrigger, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "euler" }));
     expect(onWidgetChange).toHaveBeenCalledWith("sampler", "euler");
   });
 
   it("缺项 values 走 schema.default;不传 onWidgetChange 交互不炸", () => {
+    Element.prototype.scrollIntoView ??= vi.fn();
     renderCard({ values: {} });
     expect((screen.getByLabelText("步数") as HTMLInputElement).value).toBe("4");
-    fireEvent.change(screen.getByLabelText("sampler"), { target: { value: "heun" } });
-    expect((screen.getByLabelText("sampler") as HTMLSelectElement).value).toBe("heun");
+    const samplerTrigger = screen.getByRole("combobox", { name: "sampler" });
+    fireEvent.keyDown(samplerTrigger, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "heun" }));
+    expect(samplerTrigger.textContent).toContain("heun");
   });
 
   it("widgets 为空 → 「无参数」兜底", () => {

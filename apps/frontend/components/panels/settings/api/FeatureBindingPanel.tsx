@@ -260,7 +260,7 @@ export function FeatureBindingPanel() {
               <button
                 type="button"
                 aria-expanded={isExpanded}
-                className="flex w-full items-center gap-4 rounded-lg p-4 text-left hover:bg-accent/50 transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="flex w-full items-center gap-4 rounded-lg p-4 text-left hover:bg-accent/50 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 onClick={() => toggleExpanded(feature.key)}
               >
                 {/* Service Info */}

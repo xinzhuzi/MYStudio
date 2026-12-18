@@ -136,6 +136,7 @@ describe("ComfyWidgetField INT/FLOAT(滑杆+数值步进)", () => {
 
 describe("ComfyWidgetField COMBO(下拉)", () => {
   it("选项渲染+切换吐值;当前值不在候选时防御性补项", () => {
+    Element.prototype.scrollIntoView ??= vi.fn();
     const onChange = vi.fn();
     const { rerender } = render(
       <ComfyWidgetField
@@ -144,9 +145,10 @@ describe("ComfyWidgetField COMBO(下拉)", () => {
         onChange={onChange}
       />,
     );
-    const select = screen.getByLabelText("sampler") as HTMLSelectElement;
-    expect(select.value).toBe("euler");
-    fireEvent.change(select, { target: { value: "heun" } });
+    const select = screen.getByRole("combobox", { name: "sampler" });
+    expect(select.textContent).toContain("euler");
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "heun" }));
     expect(onChange).toHaveBeenCalledWith("heun");
     // 上游脏值(插件更新后选项变了):补项显示真实值,不静默跳变
     rerender(
@@ -156,9 +158,10 @@ describe("ComfyWidgetField COMBO(下拉)", () => {
         onChange={onChange}
       />,
     );
-    const select2 = screen.getByLabelText("sampler") as HTMLSelectElement;
-    expect(select2.value).toBe("dpmpp_2m");
-    expect(select2.options.length).toBe(3);
+    const select2 = screen.getByRole("combobox", { name: "sampler" });
+    expect(select2.textContent).toContain("dpmpp_2m");
+    fireEvent.keyDown(select2, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option")).toHaveLength(3);
   });
 
   it("空选项防御:缺 options/空数组 → 禁用态占位「暂无可选项」,不崩", () => {
@@ -170,6 +173,28 @@ describe("ComfyWidgetField COMBO(下拉)", () => {
       <ComfyWidgetField schema={{ id: "x", type: "COMBO", label: "x", options: [] }} onChange={vi.fn()} />,
     );
     expect(screen.getByText("暂无可选项")).toBeTruthy();
+  });
+
+  it("空串选项:SelectItem 不收 value=\"\"(哨兵映射),切到空串后仍提交空串;弹层 Portal 在宿主之外", () => {
+    Element.prototype.scrollIntoView ??= vi.fn();
+    const onChange = vi.fn();
+    // 起步选中 "a"(空串项已是当前值时 Radix 同原生 select 不发 change,故从 "a" 切过去)
+    const { container } = render(
+      <ComfyWidgetField
+        schema={{ id: "x", type: "COMBO", label: "x", options: ["", "a"] }}
+        value="a"
+        onChange={onChange}
+      />,
+    );
+    const trigger = screen.getByRole("combobox", { name: "x" });
+    expect(trigger.textContent).toContain("a");
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const listbox = screen.getByRole("listbox");
+    expect(container.contains(listbox)).toBe(false);
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["(空)", "a"]);
+    fireEvent.click(screen.getByRole("option", { name: "(空)" }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith("");
   });
 });
 

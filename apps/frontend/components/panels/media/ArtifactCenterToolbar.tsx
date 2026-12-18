@@ -1,5 +1,6 @@
 import { FolderInput, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import type { ComponentProps } from "react";
 import { FilterBar } from "./artifact-center-parts";
 
@@ -36,7 +37,7 @@ export function ArtifactCenterToolbar({
         <Button type="button" variant="outline" size="sm" disabled={!canMigrate || deleteBusy} onClick={onMigrate} title="把旧平铺分镜目录移入章节子目录,并更新全部引用">
           <FolderInput className="mr-1 h-4 w-4" />章节整理
         </Button>
-        <input type="checkbox" aria-label="选择全部产物" className="h-4 w-4 shrink-0" disabled={!canSelect || deleteBusy} checked={allSelected} onChange={(event) => onSelectAll(event.target.checked)} />
+        <Checkbox aria-label="选择全部产物" className="h-4 w-4 shrink-0" disabled={!canSelect || deleteBusy} checked={allSelected} onCheckedChange={(checked) => onSelectAll(checked === true)} />
         <Button type="button" variant="outline" size="sm" disabled={!canSelect || selectionCount === 0 || deleteBusy} onClick={onDeleteSelected}>
           <Trash2 className="mr-1 h-4 w-4" />删除选中 ({selectionCount})
         </Button>

@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { RefPreview } from "../RefPreview";
 import { buildProjectFileUrl } from "@/lib/artifacts/ref-preview-loader";
@@ -246,7 +247,7 @@ export function ArtifactDetailPanel({
           if (event.target instanceof Element && event.target.closest("[data-artifact-inline-edit]")) event.preventDefault();
         }}
       >
-        <DialogHeader className="shrink-0 pr-10">
+        <DialogHeader className="shrink-0 pr-12">
           <DialogTitle className="flex items-center gap-2">
             <FileText className="h-5 w-5 text-primary" />
             {artifact.name}
@@ -699,23 +700,26 @@ export function ArtifactDetailPanel({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <select
-                    aria-label="选择要预览的物理文件"
-                    className="w-full text-xs bg-background border rounded px-2 py-1.5"
-                    value={selectedRef?.path ? `${selectedRef.type}:${selectedRef.path}` : ""}
-                    onChange={(e) => {
+                  <Select
+                    value={selectedRef?.path ? `${selectedRef.type}:${selectedRef.path}` : undefined}
+                    onValueChange={(value) => {
                       const next = liveRefs.find(
-                        (r) => `${r.type}:${r.path}` === e.target.value,
+                        (r) => `${r.type}:${r.path}` === value,
                       );
                       setSelectedRef(next ?? null);
                     }}
                   >
-                    {liveRefs.map((ref) => (
-                      <option key={`${ref.type}:${ref.path}`} value={`${ref.type}:${ref.path}`}>
-                        {ref.path}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger aria-label="选择要预览的物理文件" size="sm" className="w-full">
+                      <SelectValue placeholder="请选择一个文件进行预览" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {liveRefs.map((ref) => (
+                        <SelectItem key={`${ref.type}:${ref.path}`} value={`${ref.type}:${ref.path}`}>
+                          {ref.path}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   {selectedRef?.path ? (
                     <div className="h-[56vh] min-h-0 rounded-md border border-border bg-card">
                       <RefPreview

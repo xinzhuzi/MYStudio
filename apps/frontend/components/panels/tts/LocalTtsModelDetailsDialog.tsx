@@ -71,7 +71,7 @@ export function LocalTtsModelDetailsDialog({
                 <span className="min-w-0 break-words">{selectedModel.displayName}</span>
               </DialogTitle>
             </DialogHeader>
-            <section tabIndex={0} aria-label="模型信息" className="min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-thin px-4 py-4 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6">
+            <section tabIndex={0} aria-label="模型信息" className="min-h-0 flex-1 space-y-4 overflow-y-auto scrollbar-thin px-4 py-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-6">
               <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <div className="min-w-0 rounded-lg border border-border/60 bg-muted/30 p-3">
                   <div className="text-xs text-muted-foreground">HuggingFace Repo</div>

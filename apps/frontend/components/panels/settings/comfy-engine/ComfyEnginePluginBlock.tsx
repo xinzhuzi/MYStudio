@@ -32,6 +32,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
   filterComfyCatalogEntries,
@@ -42,6 +43,8 @@ import {
 } from "./comfy-engine-contract";
 import { Qwen21TeSpeedPluginRow } from "./Qwen21SpeedupSection";
 import type { ComfyEngineSettingsController } from "./useComfyEngineSettings";
+
+const ALL_CATEGORIES_OPTION = "__all__";
 
 type ComfyEnginePluginBlockProps = {
   engine: ComfyEngineSettingsController;
@@ -276,20 +279,19 @@ export function ComfyEnginePluginBlock({ engine }: ComfyEnginePluginBlockProps) 
             data-comfy-plugin-search
           />
         </div>
-        <select
-          aria-label="插件分类"
-          value={category}
-          onChange={(event) => setCategory(event.target.value)}
-          className="h-8 rounded-md border border-border bg-card px-2 text-xs text-foreground"
-          data-comfy-plugin-category
-        >
-          <option value="">全部分类</option>
-          {engine.categories.map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
-        </select>
+        <Select value={category || ALL_CATEGORIES_OPTION} onValueChange={(value) => setCategory(value === ALL_CATEGORIES_OPTION ? "" : value)}>
+          <SelectTrigger aria-label="插件分类" className="min-w-[110px]" data-comfy-plugin-category>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_CATEGORIES_OPTION}>全部分类</SelectItem>
+            {engine.categories.map((item) => (
+              <SelectItem key={item} value={item}>
+                {item}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       {/* 插件列表行:限高滚动窗口(09-09 用户裁定:全量展开拉长页面致卡,窗口内滑) */}

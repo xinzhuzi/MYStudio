@@ -615,17 +615,25 @@
 }
 
 .radix-menu-highlight:where(:focus, [data-highlighted], [aria-haspopup="menu"][data-state="open"]):not([data-disabled]) {
-  background-color: color-mix(in srgb, hsl(var(--accent)) 24%, hsl(var(--popover)));
+  background-color: color-mix(in srgb, hsl(var(--primary)) 16%, hsl(var(--popover)));
   color: hsl(var(--popover-foreground));
   opacity: 1;
-  outline: 1px solid currentColor;
-  outline-offset: -1px;
+}
+
+.radix-menu-highlight:where(:focus-visible):not([data-disabled]) {
+  outline: 1.5px solid hsl(var(--ring));
+  outline-offset: -1.5px;
 }
 
 /* Existing destructive items can opt in via the text token or the menu variant. */
 .radix-menu-highlight:is(.radix-menu-highlight-destructive, .text-destructive):where(:focus, [data-highlighted], [aria-haspopup="menu"][data-state="open"]):not([data-disabled]) {
   background-color: hsl(var(--destructive));
   color: hsl(var(--destructive-foreground));
+}
+
+.radix-menu-highlight:is(.radix-menu-highlight-destructive, .text-destructive):where(:focus-visible):not([data-disabled]) {
+  outline: 1.5px solid hsl(var(--destructive-foreground));
+  outline-offset: -2px;
 }
 
 .dark .app-shell-atmosphere-surface {

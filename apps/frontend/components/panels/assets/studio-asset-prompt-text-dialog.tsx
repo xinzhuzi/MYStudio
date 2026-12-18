@@ -131,7 +131,7 @@ export function StudioAssetPromptTextDialog({
   return (
     <Dialog open={open && !!target} onOpenChange={onOpenChange}>
       <DialogContent className="studio-asset-prompt-text-dialog flex max-h-[80vh] w-[720px]! max-w-[720px]! flex-col overflow-hidden p-0">
-        <DialogHeader className="border-b border-border px-5 py-4">
+        <DialogHeader className="border-b border-border px-5 py-4 pr-12">
           <DialogTitle className="flex min-w-0 items-center gap-2 text-base">
             <span className="truncate">{target?.title ?? "提示词"}</span>
           </DialogTitle>

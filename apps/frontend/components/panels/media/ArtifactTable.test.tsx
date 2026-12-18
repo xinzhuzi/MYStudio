@@ -25,6 +25,7 @@ const artifact: ArtifactRecord = {
 
 describe("ArtifactTable", () => {
   it("forwards stage and state filter changes to the parent", () => {
+    Element.prototype.scrollIntoView ??= vi.fn();
     const onStageFilterChange = vi.fn();
     const onStateFilterChange = vi.fn();
 
@@ -36,9 +37,13 @@ describe("ArtifactTable", () => {
       />,
     );
 
-    const selects = screen.getAllByRole("combobox");
-    fireEvent.change(selects[0], { target: { value: "image" } });
-    fireEvent.change(selects[1], { target: { value: "blocked" } });
+    const stageTrigger = screen.getByRole("combobox", { name: "筛选产物阶段" });
+    fireEvent.keyDown(stageTrigger, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "图像节点图" }));
+
+    const stateTrigger = screen.getByRole("combobox", { name: "筛选产物状态" });
+    fireEvent.keyDown(stateTrigger, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "已阻塞" }));
 
     expect(onStageFilterChange).toHaveBeenCalledWith("image");
     expect(onStateFilterChange).toHaveBeenCalledWith("blocked");

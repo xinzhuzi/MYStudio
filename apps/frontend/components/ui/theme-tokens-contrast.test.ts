@@ -71,23 +71,62 @@ function hslToHex(value: string): string {
   );
 }
 
-function relativeLuminance(value: string): number {
-  const [r, g, b] = hslToRgb(parseHsl(value)).map((channel) => {
+function relativeLuminanceRgb([r, g, b]: [number, number, number]): number {
+  const [rl, gl, bl] = [r, g, b].map((channel) => {
     const srgb = channel / 255;
     return srgb <= 0.03928
       ? srgb / 12.92
       : Math.pow((srgb + 0.055) / 1.055, 2.4);
   });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 0.2126 * rl + 0.7152 * gl + 0.0722 * bl;
 }
 
-function contrastRatio(a: string, b: string): number {
-  const l1 = relativeLuminance(a);
-  const l2 = relativeLuminance(b);
+function contrastRatioRgb(a: [number, number, number], b: [number, number, number]): number {
+  const l1 = relativeLuminanceRgb(a);
+  const l2 = relativeLuminanceRgb(b);
   const lighter = Math.max(l1, l2);
   const darker = Math.min(l1, l2);
   return (lighter + 0.05) / (darker + 0.05);
 }
+
+function mixSrgb(
+  a: [number, number, number],
+  weightA: number,
+  b: [number, number, number]
+): [number, number, number] {
+  const weightB = 1 - weightA;
+  return [
+    a[0] * weightA + b[0] * weightB,
+    a[1] * weightA + b[1] * weightB,
+    a[2] * weightA + b[2] * weightB,
+  ];
+}
+
+function contrastRatio(a: string, b: string): number {
+  return contrastRatioRgb(hslToRgb(parseHsl(a)), hslToRgb(parseHsl(b)));
+}
+
+/** WP2:从 .radix-menu-highlight 普通高亮规则读出 color-mix 的 primary 权重(配方改了测试跟着算)。 */
+function readMenuHighlightPrimaryWeight(): number {
+  let weight: number | null = null;
+  cssRoot.walkRules(/^\.radix-menu-highlight/, (rule) => {
+    if (weight !== null || rule.selector.includes("destructive") || rule.selector.includes(":focus-visible")) return;
+    rule.walkDecls("background-color", (decl) => {
+      const match = decl.value.match(
+        /^color-mix\(in srgb, hsl\(var\(--primary\)\) (\d+(?:\.\d+)?)%, hsl\(var\(--popover\)\)\)$/,
+      );
+      if (match) weight = Number(match[1]) / 100;
+    });
+  });
+  if (weight === null) {
+    throw new Error(
+      ".radix-menu-highlight 普通高亮必须写成 color-mix(in srgb, hsl(var(--primary)) N%, hsl(var(--popover)))",
+    );
+  }
+  return weight;
+}
+
+const MENU_HIGHLIGHT_PRIMARY_WEIGHT = readMenuHighlightPrimaryWeight();
 
 function collectCustomProperties(selectorMatcher: (selector: string) => boolean): Record<string, string> {
   const props: Record<string, string> = {};
@@ -181,6 +220,24 @@ describe("theme tokens & visual foundation contract (WP1)", () => {
         const ratio = contrastRatio(fg, bg);
         expect(ratio, `${name} contrast (${fg} on ${bg})`).toBeGreaterThanOrEqual(4.5);
       }
+
+      // WP2: .radix-menu-highlight (color-mix primary N% on popover, N read from the CSS rule) vs
+      // popover-foreground >= 8.0:1, and keyboard focus-visible outline (--ring on --popover)
+      // >= 4.5:1 across all 14 themes.
+      const mixedMenuBg = mixSrgb(
+        hslToRgb(parseHsl(tokens["--primary"])),
+        MENU_HIGHLIGHT_PRIMARY_WEIGHT,
+        hslToRgb(parseHsl(tokens["--popover"]))
+      );
+      const popoverFg = hslToRgb(parseHsl(tokens["--popover-foreground"]));
+      expect(
+        contrastRatioRgb(popoverFg, mixedMenuBg),
+        `menu highlight popover-foreground / color-mix(primary ${MENU_HIGHLIGHT_PRIMARY_WEIGHT * 100}%, popover)`
+      ).toBeGreaterThanOrEqual(8.0);
+      expect(
+        contrastRatio(tokens["--ring"], tokens["--popover"]),
+        `menu focus-visible ring / popover`
+      ).toBeGreaterThanOrEqual(4.5);
     }
   );
 

@@ -41,6 +41,8 @@ import { McpSettingsDialogs } from "./McpSettingsDialogs";
 import type { SectionId } from "./McpSettingsParts";
 import { COLLAPSED_STORAGE_KEY, readCollapsedSections, McpGroup, McpRow, LOCAL_IMAGE_BASE_TYPES } from "./McpSettingsParts";
 
+const UNSPECIFIED_BASE_TYPE = "__unspecified__";
+
 export function McpSettingsTab() {
   // 跨域在跑态镜像(恒稳 ref):同步守卫读 Torch 在跑/Torch 守卫读同步在跑。
   // 钩子体每渲染回写一次;守卫事件时读 .current=上一帧值,与原「每渲染重建闭包、
@@ -206,40 +208,51 @@ export function McpSettingsTab() {
                       qi21_bases.json，非法值由引擎拒单兜底）；「不指定」沿用产线默认。仅本地引擎生效，云端不受影响。
                     </div>
                   </div>
-                  <select
-                    className="h-8 shrink-0 self-center rounded-md border border-border bg-background px-2 text-sm"
-                    value={localImageBaseType}
-                    onChange={(e) =>
+                  <Select
+                    value={localImageBaseType || UNSPECIFIED_BASE_TYPE}
+                    onValueChange={(value) =>
                       useAppSettingsStore
                         .getState()
                         .setImageGenerationSettings({
-                          localImageBaseType: e.target.value,
+                          localImageBaseType: value === UNSPECIFIED_BASE_TYPE ? "" : value,
                         })
                     }
-                    aria-label="道劫型选择（本地）"
-                    data-local-image-base-type-select
                   >
-                    <option value="">不指定</option>
-                    {LOCAL_IMAGE_BASE_TYPES.map((baseType) => (
-                      <option key={baseType} value={baseType}>
-                        {baseType}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      className="shrink-0 self-center min-w-[116px]"
+                      aria-label="道劫型选择（本地）"
+                      data-local-image-base-type-select
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={UNSPECIFIED_BASE_TYPE}>不指定</SelectItem>
+                      {LOCAL_IMAGE_BASE_TYPES.map((baseType) => (
+                        <SelectItem key={baseType} value={baseType}>
+                          {baseType}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="flex items-center justify-between gap-4 rounded-lg border border-border/60 bg-muted/30 px-3 py-2.5">
                   <div>
                     <div className="text-sm font-medium">Qwen 图像超分</div>
                     <div className="mt-0.5 text-xs text-muted-foreground">自动：道具资产或道具型不超分；其他类型沿用工作流。道具需明确开启才超分。</div>
                   </div>
-                  <select
-                    className="h-8 rounded-md border border-border bg-background px-2 text-sm"
-                    aria-label="Qwen 图像超分"
+                  <Select
                     value={localImageUpscaleMode}
-                    onChange={(event) => useAppSettingsStore.getState().setImageGenerationSettings({ localImageUpscaleMode: event.target.value as ImageUpscaleMode })}
+                    onValueChange={(value) => useAppSettingsStore.getState().setImageGenerationSettings({ localImageUpscaleMode: value as ImageUpscaleMode })}
                   >
-                    {(["自动", "开启", "关闭"] as const).map((mode) => <option key={mode} value={mode}>{mode}</option>)}
-                  </select>
+                    <SelectTrigger className="shrink-0 min-w-[96px]" aria-label="Qwen 图像超分">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(["自动", "开启", "关闭"] as const).map((mode) => (
+                        <SelectItem key={mode} value={mode}>{mode}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
             </McpRow>

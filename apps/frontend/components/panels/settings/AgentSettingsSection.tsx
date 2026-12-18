@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Workflow, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   API_AGENT_DEPLOYMENT_GROUPS,
   getAgentDeploymentModelType,
@@ -17,6 +18,8 @@ import {
   inferProviderAdapterModelType,
   type AdapterModelType,
 } from "./settings-model-utils";
+
+const UNBOUND_MODEL_OPTION = "__unbound__";
 
 function isCompatibleModelType(requiredType: AdapterModelType, modelType: AdapterModelType) {
   return requiredType === modelType || (requiredType === "text" && modelType === "vision");
@@ -122,14 +125,15 @@ export function AgentSettingsSection() {
             <Zap className="h-4 w-4 mr-1" />
             自动分配
           </Button>
-          <select
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-            value={agentUseMode}
-            onChange={(event) => setAgentUseMode(event.target.value as AgentUseMode)}
-          >
-            <option value="simple">简单模式</option>
-            <option value="advanced">高级模式</option>
-          </select>
+          <Select value={agentUseMode} onValueChange={(value) => setAgentUseMode(value as AgentUseMode)}>
+            <SelectTrigger aria-label="Agent 使用模式" className="min-w-[110px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="simple">简单模式</SelectItem>
+              <SelectItem value="advanced">高级模式</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -162,18 +166,22 @@ export function AgentSettingsSection() {
                         <div className="mt-1 text-xs text-muted-foreground">{deployment.desc}</div>
                       </div>
                       <div className="min-w-0">
-                        <select
-                          className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
-                          value={currentValue}
-                          onChange={(event) => handleModelChange(deployment.key, event.target.value)}
+                        <Select
+                          value={currentValue || UNBOUND_MODEL_OPTION}
+                          onValueChange={(value) => handleModelChange(deployment.key, value === UNBOUND_MODEL_OPTION ? "" : value)}
                           disabled={deployment.disabled}
                         >
-                          <option value="">未绑定（需要 {MODEL_TYPE_LABELS[requiredType]} 模型）</option>
-                          {!currentMatches && currentValue && <option value={currentValue}>当前绑定类型不匹配：{currentValue}</option>}
-                          {options.map((option) => (
-                            <option key={`${deployment.key}:${option.value}`} value={option.value}>{option.label}（{MODEL_TYPE_LABELS[option.type]}）</option>
-                          ))}
-                        </select>
+                          <SelectTrigger aria-label={`${deployment.name} 模型绑定`} className="w-full min-w-0">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={UNBOUND_MODEL_OPTION}>未绑定（需要 {MODEL_TYPE_LABELS[requiredType]} 模型）</SelectItem>
+                            {!currentMatches && currentValue && <SelectItem value={currentValue}>当前绑定类型不匹配：{currentValue}</SelectItem>}
+                            {options.map((option) => (
+                              <SelectItem key={`${deployment.key}:${option.value}`} value={option.value}>{option.label}（{MODEL_TYPE_LABELS[option.type]}）</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                         {options.length === 0 && <div className="mt-1 text-xs text-muted-foreground">没有可用的 {MODEL_TYPE_LABELS[requiredType]} 模型</div>}
                       </div>
                       <Button

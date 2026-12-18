@@ -168,7 +168,7 @@ export function StudioAssetGenerationResultDialog({
       {/* z-[260]!:基座 z-[250] 经 cn=twMerge 被传入 className 覆盖,子 Overlay 同
           z-[250] 靠 portal 后挂居上(嵌套弹窗层叠坑,方案钉不可省) */}
       <DialogContent className="studio-asset-generation-result-dialog flex max-h-[80vh] w-[720px]! max-w-[720px]! flex-col overflow-hidden p-0 z-[260]!">
-        <DialogHeader className="border-b border-border px-5 py-4">
+        <DialogHeader className="border-b border-border px-5 py-4 pr-12">
           <DialogTitle className="text-base">{title}</DialogTitle>
           <DialogDescription className="sr-only">
             生成结果确认:输入提示词、实发终稿与生成产物。

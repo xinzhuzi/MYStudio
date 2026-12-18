@@ -354,7 +354,7 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
                     type="button"
                     className={cn(
                       "flex w-full min-w-0 items-center gap-2 p-2 rounded-md border cursor-pointer transition-colors",
-                      "hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring",
+                      "hover:bg-muted/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
                       viewMode === "grid" && "flex-col text-center"
                     )}
                     onClick={(event) => {
@@ -413,7 +413,7 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
                       type="button"
                       aria-label={`选择角色 ${char.name}`}
                       aria-pressed={selectedCharacterId === char.id}
-                      className="absolute inset-0 z-10 cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      className="absolute inset-0 z-10 cursor-pointer rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       onClick={() => handleCharacterClick(char)}
                       onDoubleClick={() => {
                         if (viewMode === "grid" && char.thumbnailUrl) setPreviewImageUrl(char.thumbnailUrl);
@@ -436,7 +436,7 @@ export function CharacterGallery({ onCharacterSelect, selectedCharacterId }: Cha
                               <button
                                 type="button"
                                 aria-label={`预览角色大图 ${char.name}`}
-                                className="absolute bottom-1.5 right-1.5 z-20 rounded-md border border-border/40 bg-panel-elevated/90 p-1 text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                                className="absolute bottom-1.5 right-1.5 z-20 rounded-md border border-border/40 bg-panel-elevated/90 p-1 text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                                 onClick={() => setPreviewImageUrl(char.thumbnailUrl!)}
                               >
                                 <Eye className="h-3 w-3" />

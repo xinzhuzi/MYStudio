@@ -66,7 +66,7 @@ export function ShotFrameGenerationSection({
               aria-label="预览起始帧"
               aria-pressed={previewMode === "start"}
               onClick={() => onPreviewFrame("start")}
-              className="aspect-video bg-muted relative block w-full cursor-pointer rounded-lg focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
+              className="aspect-video bg-muted relative block w-full cursor-pointer rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
             >
               {startImageUrl ? (
                 <>
@@ -130,7 +130,7 @@ export function ShotFrameGenerationSection({
               aria-label="预览结束帧"
               aria-pressed={previewMode === "end"}
               onClick={() => onPreviewFrame("end")}
-              className="aspect-video bg-muted relative block w-full cursor-pointer rounded-lg focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
+              className="aspect-video bg-muted relative block w-full cursor-pointer rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
             >
               {endImageUrl ? (
                 <>
@@ -201,7 +201,7 @@ export function ShotFrameGenerationSection({
             type="button"
             aria-label="预览镜头视频"
             aria-pressed={previewMode === "video"}
-            className="aspect-video bg-muted relative block w-full cursor-pointer rounded-lg focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
+            className="aspect-video bg-muted relative block w-full cursor-pointer rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
             onClick={() => onPreviewFrame("video")}
           >
             {hasVideo ? (

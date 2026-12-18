@@ -38,6 +38,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ComfyModelsLibrary } from "@/components/panels/settings/comfy-engine/comfy-models/ComfyModelsLibrary";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { getEngineTorchInfo, pollJobUntilTerminal, startEngineTorchUpgrade, type EngineTorchInfo, type SidecarJobReply } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import {
@@ -785,18 +786,13 @@ export function ComfyEngineSettingsSection({ embedded = false, initialActiveTab 
               {/* 端口冲突策略=托管旋钮,不在串中,零重复故保留 */}
               <div className="flex items-center justify-between gap-3">
                 <span className="text-xs text-muted-foreground">端口被占时</span>
-                <select
-                  aria-label="端口冲突策略"
-                  value={status.portConflictPolicy ?? "auto-shift"}
-                  onChange={(event) =>
-                    void engine.setLaunchConfig({ portConflictPolicy: event.target.value as "auto-shift" | "fail" })
-                  }
-                  className="h-8 rounded-md border border-border bg-card px-2 text-xs text-foreground"
-                  data-comfy-port-policy-select
-                >
-                  <option value="auto-shift">自动换冷门端口</option>
-                  <option value="fail">直接报错提醒我</option>
-                </select>
+                <Select value={status.portConflictPolicy ?? "auto-shift"} onValueChange={(value) => void engine.setLaunchConfig({ portConflictPolicy: value as "auto-shift" | "fail" })}>
+                  <SelectTrigger aria-label="端口冲突策略" className="min-w-[140px]" data-comfy-port-policy-select><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="auto-shift">自动换冷门端口</SelectItem>
+                    <SelectItem value="fail">直接报错提醒我</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               {/* 环境变量表(spawn 注入;值默认遮蔽,点击临时显示;行=稳定 id 数组) */}
@@ -966,7 +962,7 @@ export function ComfyEngineSettingsSection({ embedded = false, initialActiveTab 
                     onChange={(event) => setModelsDirDraft(event.target.value)}
                     placeholder={status.defaultModelsDir ?? "默认:应用数据目录/comfyui/models"}
                     containerClassName="w-full min-w-0"
-                    className="h-7 min-w-0 rounded-none border-0 bg-transparent px-0 font-mono text-xs shadow-none focus-visible:ring-0"
+                    className="h-7 min-w-0 rounded-none border-0 bg-transparent px-0 font-mono text-xs shadow-none focus-visible:outline-hidden focus-visible:ring-0"
                     data-comfy-models-dir-input
                   />
                   <div className="flex flex-nowrap gap-2 md:justify-end">

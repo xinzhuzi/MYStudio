@@ -20,6 +20,8 @@ import { cn } from "@/lib/utils";
 import type { ArtifactRecord, ArtifactStage, ArtifactState } from "@/types/artifacts";
 import { STAGE_LABELS } from "@/lib/artifacts/stage-labels";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 /**
  * Artifact Table Component
@@ -277,31 +279,31 @@ export function ArtifactTable({
         </div>
 
         {/* Stage filter dropdown */}
-        <select
-          aria-label="筛选产物阶段"
-          value={stageFilter}
-          onChange={(e) => onStageFilterChange?.(e.target.value as ArtifactStage | 'all')}
-          className="px-2 py-1 text-xs border rounded bg-background"
-        >
-          <option value="all">所有阶段</option>
-          {Object.entries(STAGE_LABELS).map(([stage, label]) => (
-            <option key={stage} value={stage}>{label}</option>
-          ))}
-        </select>
+        <Select value={stageFilter} onValueChange={(value) => onStageFilterChange?.(value as ArtifactStage | 'all')}>
+          <SelectTrigger aria-label="筛选产物阶段" size="sm" className="min-w-[110px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">所有阶段</SelectItem>
+            {Object.entries(STAGE_LABELS).map(([stage, label]) => (
+              <SelectItem key={stage} value={stage}>{label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
         {/* State filter dropdown */}
-        <select
-          aria-label="筛选产物状态"
-          value={stateFilter}
-          onChange={(e) => onStateFilterChange?.(e.target.value as ArtifactState | 'all')}
-          className="px-2 py-1 text-xs border rounded bg-background ml-2"
-        >
-          <option value="all">所有状态</option>
-          <option value="active">活跃</option>
-          <option value="archived">已归档</option>
-          <option value="orphaned">孤儿</option>
-          <option value="blocked">已阻塞</option>
-        </select>
+        <Select value={stateFilter} onValueChange={(value) => onStateFilterChange?.(value as ArtifactState | 'all')}>
+          <SelectTrigger aria-label="筛选产物状态" size="sm" className="ml-2 min-w-[96px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">所有状态</SelectItem>
+            <SelectItem value="active">活跃</SelectItem>
+            <SelectItem value="archived">已归档</SelectItem>
+            <SelectItem value="orphaned">孤儿</SelectItem>
+            <SelectItem value="blocked">已阻塞</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {/* Data table */}
@@ -311,14 +313,13 @@ export function ArtifactTable({
           <TableHeader>
             <TableRow>
               <TableHead className="w-10">
-                <input
-                  type="checkbox"
+                <Checkbox
                   aria-label="选择全部产物"
                   checked={selectableArtifacts.length > 0 && selectableArtifacts.every(a => selectedIds.has(a.id))}
                   disabled={selectableArtifacts.length === 0}
-                  onChange={(e) => {
+                  onCheckedChange={(checked) => {
                     if (onSelectionChange) {
-                      const newSet = e.target.checked
+                      const newSet = checked === true
                         ? new Set(selectableArtifacts.map(a => a.id))
                         : new Set<string>();
                       onSelectionChange(newSet);
@@ -346,14 +347,12 @@ export function ArtifactTable({
                 )}
                 onClick={() => onArtifactClick?.(artifact)}
               >
-                <TableCell>
-                  <input
-                    type="checkbox"
+                <TableCell onClick={(e) => e.stopPropagation()}>
+                  <Checkbox
                     aria-label={`选择产物 ${artifact.name}`}
                     checked={selectedIds.has(artifact.id)}
                     disabled={selectedScope !== null && artifactSelectionScope(artifact) !== selectedScope}
-                    onChange={(e) => {
-                      e.stopPropagation();
+                    onCheckedChange={() => {
                       handleSelect(artifact.id);
                     }}
                     className="cursor-pointer"

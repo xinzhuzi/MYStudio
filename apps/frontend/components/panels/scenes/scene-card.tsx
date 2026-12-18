@@ -142,7 +142,7 @@ export function SceneCard({
             <button
               type="button"
               className={cn(
-                "absolute z-20 top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-primary text-primary-foreground text-[9px] flex items-center gap-0.5 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-primary/70"
+                "absolute z-20 top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-primary text-primary-foreground text-[9px] flex items-center gap-0.5 cursor-pointer font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70"
               )}
               aria-expanded={isExpanded}
               aria-label={`${isExpanded ? "收起" : "展开"} ${childCount} 个子场景`}
@@ -165,7 +165,7 @@ export function SceneCard({
           {resolvedImage && onImagePreview && (
             <button
               type="button"
-              className="absolute z-20 bottom-1.5 right-1.5 bg-panel-elevated/90 hover:bg-panel-elevated text-foreground border border-border/40 rounded-md p-1 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-primary/70"
+              className="absolute z-20 bottom-1.5 right-1.5 bg-panel-elevated/90 hover:bg-panel-elevated text-foreground border border-border/40 rounded-md p-1 cursor-pointer transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70"
               aria-label={hasChildren ? "预览父场景大图" : "预览场景大图"}
               title="预览大图"
               onClick={(e) => {

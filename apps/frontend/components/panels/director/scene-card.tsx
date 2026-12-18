@@ -380,7 +380,7 @@ export function SceneCard({ scene, progress, isPreview, showImage, onRetryImage,
         <p 
           className={cn(
             "text-sm text-muted-foreground line-clamp-2 mb-2",
-            canEditNarration && "cursor-text hover:bg-muted/50 rounded px-1 -mx-1 focus-visible:ring-2 focus-visible:ring-primary/70"
+            canEditNarration && "cursor-text hover:bg-muted/50 rounded px-1 -mx-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70"
           )}
           role={canEditNarration ? "button" : undefined}
           tabIndex={canEditNarration ? 0 : undefined}

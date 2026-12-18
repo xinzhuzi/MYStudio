@@ -487,10 +487,13 @@ describe("ComfyEngineSettingsSection 插件子区块", () => {
   });
 
   it("分类下拉同步过滤已装行", () => {
+    Element.prototype.scrollIntoView ??= vi.fn();
     render(<ComfyEngineSettingsSection embedded />);
     openPluginBlock();
 
-    fireEvent.change(comfyEl("plugin-category"), { target: { value: "画质" } });
+    const categoryTrigger = comfyEl("plugin-category");
+    fireEvent.keyDown(categoryTrigger, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "画质" }));
     expect(screen.getByText("图层样式")).toBeTruthy();
     expect(screen.queryByText("RG三节点集")).toBeNull();
   });

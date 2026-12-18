@@ -18,7 +18,7 @@ const tooltipVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-popover text-popover-foreground border px-3 py-1.5',
+        default: 'bg-[hsl(var(--popover))] text-popover-foreground border px-3 py-1.5',
         destructive:
           'bg-destructive/10 text-destructive dark:bg-destructive/20 border-destructive [border-width:0.5px]',
         outline: 'border-border',
@@ -32,7 +32,7 @@ const tooltipVariants = cva(
           'bg-purple-100/90 text-purple-900 dark:bg-purple-900/20 dark:text-purple-300 border-purple-900 [border-width:0.5px]',
         forums:
           'bg-blue-100/90 text-blue-900 dark:bg-blue-900/20 dark:text-blue-300 border-blue-900 [border-width:0.5px]',
-        sidebar: 'bg-popover p-2.5 flex flex-col gap-2',
+        sidebar: 'bg-[hsl(var(--popover))] text-popover-foreground p-2.5 flex flex-col gap-2',
       },
     },
     defaultVariants: {

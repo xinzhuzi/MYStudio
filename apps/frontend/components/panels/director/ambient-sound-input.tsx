@@ -82,7 +82,7 @@ export function AmbientSoundInput({
             onClick={handleSave}
             aria-label="保存环境音"
             title="保存"
-            className="p-1 hover:bg-primary/10 rounded-md text-primary focus-visible:ring-2 focus-visible:ring-primary/60"
+            className="p-1 hover:bg-primary/10 rounded-md text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60"
           >
             <Check className="h-3 w-3" />
           </button>
@@ -92,7 +92,7 @@ export function AmbientSoundInput({
             onClick={handleCancel}
             aria-label="取消编辑"
             title="取消"
-            className="p-1 hover:bg-destructive/10 rounded-md text-muted-foreground hover:text-destructive focus-visible:ring-2 focus-visible:ring-primary/60"
+            className="p-1 hover:bg-destructive/10 rounded-md text-muted-foreground hover:text-destructive focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60"
           >
             <X className="h-3 w-3" />
           </button>

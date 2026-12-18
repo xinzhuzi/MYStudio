@@ -183,6 +183,7 @@ describe("ABVideoCompare 组件", () => {
   });
 
   it("播放按钮驱动双视频;声道三态与倍速作用到双 video", () => {
+    Element.prototype.scrollIntoView ??= vi.fn();
     const { container } = render(<ABVideoCompare urlA="a.mp4" urlB="b.mp4" />);
     const playButton = screen.getByText("播放");
     fireEvent.click(playButton);
@@ -195,14 +196,19 @@ describe("ABVideoCompare 组件", () => {
     expect(videoA.muted).toBe(false);
     expect(videoB.muted).toBe(true);
 
-    fireEvent.change(screen.getByLabelText("声音来源"), { target: { value: "b" } });
+    const audioTrigger = screen.getByRole("combobox", { name: "声音来源" });
+    fireEvent.keyDown(audioTrigger, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "B" }));
     expect(videoA.muted).toBe(true);
     expect(videoB.muted).toBe(false);
-    fireEvent.change(screen.getByLabelText("声音来源"), { target: { value: "mute" } });
+    fireEvent.keyDown(audioTrigger, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "静音" }));
     expect(videoA.muted).toBe(true);
     expect(videoB.muted).toBe(true);
 
-    fireEvent.change(screen.getByLabelText("播放倍速"), { target: { value: "2" } });
+    const speedTrigger = screen.getByRole("combobox", { name: "播放倍速" });
+    fireEvent.keyDown(speedTrigger, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "2x" }));
     expect(videoA.playbackRate).toBe(2);
     expect(videoB.playbackRate).toBe(2);
   });

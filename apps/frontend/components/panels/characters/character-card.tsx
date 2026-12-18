@@ -130,7 +130,7 @@ export function CharacterCard({
         type="button"
         aria-pressed={isSelected}
         aria-label={`选择角色 ${character.name}`}
-        className="absolute inset-0 cursor-pointer rounded-lg focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
+        className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
         onClick={onSelect}
       />
       <div className="pointer-events-none relative flex items-start gap-3">
@@ -269,7 +269,7 @@ export function CharacterCard({
                   aria-label={`角色视图：${PREVIEW_LABELS[view.viewType] ?? view.viewType}`}
                   aria-pressed={isSelected}
                   onClick={handlePreviewSelect}
-                  className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center rounded-md bg-background/80 opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center rounded-md bg-background/80 opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
                   <span className="text-[10px] text-foreground font-medium capitalize">
                     {PREVIEW_LABELS[view.viewType] ?? view.viewType}
@@ -311,7 +311,7 @@ export function CharacterCard({
                   aria-label={`衣橱变体：${variation.name}`}
                   aria-pressed={isSelected}
                   onClick={handlePreviewSelect}
-                  className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center rounded-md bg-background/80 opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center rounded-md bg-background/80 opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
                   <span className="text-[10px] text-foreground font-medium text-center px-1">
                     {variation.name}
@@ -323,7 +323,7 @@ export function CharacterCard({
               <button
                 type="button"
                 aria-label={`查看全部 ${variationCount} 套造型`}
-                className="pointer-events-auto aspect-square rounded-md bg-muted overflow-hidden flex items-center justify-center cursor-pointer hover:bg-muted/80 focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
+                className="pointer-events-auto aspect-square rounded-md bg-muted overflow-hidden flex items-center justify-center cursor-pointer hover:bg-muted/80 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
                 onClick={() => setShowWardrobe(true)}
               >
                 <span className="text-xs text-muted-foreground">+{variationCount - 4}</span>

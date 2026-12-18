@@ -95,7 +95,7 @@ function FrameActionButtons({
           onAngleSwitch?.(sceneId, kind);
         }}
         disabled={isAngleSwitching}
-        className="p-0.5 rounded-md bg-background/80 hover:bg-background text-foreground border border-border/40 backdrop-blur-xs hover:border-warning/50 hover:text-warning disabled:opacity-50 transition-all focus-visible:ring-2 focus-visible:ring-primary/70"
+        className="p-0.5 rounded-md bg-background/80 hover:bg-background text-foreground border border-border/40 backdrop-blur-xs hover:border-warning/50 hover:text-warning disabled:opacity-50 transition-all focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70"
         title="切换视角"
         aria-label={`切换${label}视角`}
       >
@@ -109,7 +109,7 @@ function FrameActionButtons({
           onQuadGrid?.(sceneId, kind);
         }}
         disabled={isQuadGridGenerating}
-        className="p-0.5 rounded-md bg-foreground/20 text-foreground hover:bg-primary/60 disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary/70"
+        className="p-0.5 rounded-md bg-foreground/20 text-foreground hover:bg-primary/60 disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70"
         title="四宫格生成"
         aria-label={`${label}四宫格生成`}
       >
@@ -122,7 +122,7 @@ function FrameActionButtons({
           event.preventDefault();
           onDownload();
         }}
-        className="p-0.5 rounded-md bg-foreground/20 text-foreground hover:bg-primary/60 focus-visible:ring-2 focus-visible:ring-primary/70"
+        className="p-0.5 rounded-md bg-foreground/20 text-foreground hover:bg-primary/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70"
         title={`下载${label}`}
         aria-label={`下载${label}`}
       >
@@ -135,7 +135,7 @@ function FrameActionButtons({
           event.preventDefault();
           onRemove();
         }}
-        className="p-0.5 rounded-md bg-background/80 hover:bg-background text-foreground border border-border/40 backdrop-blur-xs hover:border-destructive/50 hover:text-destructive transition-all focus-visible:ring-2 focus-visible:ring-primary/70"
+        className="p-0.5 rounded-md bg-background/80 hover:bg-background text-foreground border border-border/40 backdrop-blur-xs hover:border-destructive/50 hover:text-destructive transition-all focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70"
         title={`删除${label}`}
         aria-label={`删除${label}`}
       >
@@ -162,7 +162,7 @@ function StopGenerationButton({
         event.stopPropagation();
         onStop?.(sceneId);
       }}
-      className={`${className} px-2 py-0.5 rounded-md bg-destructive/80 hover:bg-destructive text-destructive-foreground text-[9px] flex items-center gap-0.5 transition-colors focus-visible:ring-2 focus-visible:ring-primary/70`}
+      className={`${className} px-2 py-0.5 rounded-md bg-destructive/80 hover:bg-destructive text-destructive-foreground text-[9px] flex items-center gap-0.5 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70`}
       title="停止生成"
     >
       <Square className="h-2.5 w-2.5" />停止
@@ -400,7 +400,7 @@ export function StoryboardSceneFrameSection({
                 ? `预览分镜 ${scene.id + 1} ${isStart ? "首帧" : "尾帧"}`
                 : `上传分镜 ${scene.id + 1} ${isStart ? "首帧" : "尾帧"}`
             }
-            className="absolute inset-0 z-0 rounded-lg focus-visible:z-[1] focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
+            className="absolute inset-0 z-0 rounded-lg focus-visible:z-[1] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset"
             onClick={() => {
               setSelectedFrameTarget(kind);
               if (hasFrame && url) {

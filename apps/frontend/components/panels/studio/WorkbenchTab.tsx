@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { buildProjectFileUrl } from "@/lib/artifacts/ref-preview-loader";
 import { getCinematicPresetShortLabel, getStoryboardCinematic } from "@/lib/studio/cinematic-preset";
 import { comfyImageUrlToB64, runComfyExecute, persistComfyAudio, persistComfyVideosFromResult } from "@/lib/comfyui/comfy/comfy-execute";
@@ -1142,10 +1143,7 @@ export function WorkbenchTab(props: {
                 </label>
               ))}
             </div>
-            <label className="flex items-center gap-2 text-[10px] text-muted-foreground">
-              <input type="checkbox" checked={binding.ducking.enabled} disabled={chapterAudioBusy} onChange={(event) => { void updateSharedAudio(binding, { ducking: { ...binding.ducking, enabled: event.currentTarget.checked } }); }} />
-              对白 ducking
-            </label>
+            <label className="flex items-center gap-2 text-[10px] text-muted-foreground"><Checkbox checked={binding.ducking.enabled} disabled={chapterAudioBusy} onCheckedChange={(checked) => { void updateSharedAudio(binding, { ducking: { ...binding.ducking, enabled: checked === true } }); }} />对白 ducking</label>
             <div className="grid grid-cols-3 gap-2">
               <label className="grid gap-1 text-[10px] text-muted-foreground">
                 对白 ducking reduction(dB)

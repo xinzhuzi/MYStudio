@@ -15,6 +15,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 
 /** 双源视频元数据(探测桥产物形状) */
 export interface ABVideoMeta {
@@ -401,34 +402,32 @@ export function ABVideoCompare({
             void seekByRatio(progressRatio);
           }}
         />
-        <label className="flex items-center gap-1" title={alignment.note ?? (alignment.mode === "frame" ? "两版帧数相同,逐帧对齐" : undefined)}>
-          声音
-          <select
-            aria-label="声音来源"
-            data-ab-video-audio
-            className="rounded border border-border/60 bg-background px-1.5 py-1 text-foreground"
-            value={audioChannel}
-            onChange={(event) => setAudioChannel(event.currentTarget.value as AudioChannel)}
-          >
-            <option value="a">{labelA}</option>
-            <option value="b">{labelB}</option>
-            <option value="mute">静音</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-1">
-          倍速
-          <select
-            aria-label="播放倍速"
-            data-ab-video-speed
-            className="rounded border border-border/60 bg-background px-1.5 py-1 text-foreground"
-            value={String(speed)}
-            onChange={(event) => setSpeed(Number(event.currentTarget.value))}
-          >
-            {SPEED_OPTIONS.map((option) => (
-              <option key={option} value={option}>{option}x</option>
-            ))}
-          </select>
-        </label>
+        <div className="flex items-center gap-1" title={alignment.note ?? (alignment.mode === "frame" ? "两版帧数相同,逐帧对齐" : undefined)}>
+          <span>声音</span>
+          <Select value={audioChannel} onValueChange={(value) => setAudioChannel(value as AudioChannel)}>
+            <SelectTrigger aria-label="声音来源" data-ab-video-audio size="sm" className="min-w-[78px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="a">{labelA}</SelectItem>
+              <SelectItem value="b">{labelB}</SelectItem>
+              <SelectItem value="mute">静音</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex items-center gap-1">
+          <span>倍速</span>
+          <Select value={String(speed)} onValueChange={(value) => setSpeed(Number(value))}>
+            <SelectTrigger aria-label="播放倍速" data-ab-video-speed size="sm" className="min-w-[68px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SPEED_OPTIONS.map((option) => (
+                <SelectItem key={option} value={String(option)}>{option}x</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         {durationS > 0 ? (
           <span className="font-mono" data-ab-video-duration>
             {durationS.toFixed(1)}s

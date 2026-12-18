@@ -124,7 +124,7 @@ export function EpisodeTreeTrailerPanel({
                       selectedItemId === shot.id && selectedItemType === "shot" && "bg-primary/10 border-primary",
                     )}
                   >
-                    <button type="button" className="min-w-0 flex-1 rounded-md px-1 py-1 text-left focus-visible:ring-2 focus-visible:ring-ring"
+                    <button type="button" className="min-w-0 flex-1 rounded-md px-1 py-1 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => onSelectItem(shot.id, "shot")}>
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="text-xs font-mono text-muted-foreground w-5 shrink-0">#{index + 1}</span>

@@ -2,6 +2,7 @@
  * ArtifactCenter 子组件——过滤条与表格骨架屏。
  * 08-31 file-size-reduction P2 拆出,体逐字保留。
  */
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ArtifactStage, ArtifactState } from "@/types/artifacts";
 import { FIXED_NAV_STAGES, STAGE_LABELS } from "@/lib/artifacts/stage-labels";
@@ -28,31 +29,31 @@ export function FilterBar({
       </div>
 
       {/* Stage filter */}
-      <select
-          value={stageFilter}
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-          onChange={(e) => onStageFilterChange(e.target.value as any)}
-          className="px-2 py-1 text-xs border rounded bg-background h-8"
-        >
-          <option value="all">所有阶段</option>
+      <Select value={stageFilter} onValueChange={(value) => onStageFilterChange(value as ArtifactStage | 'all')}>
+        <SelectTrigger aria-label="筛选产物阶段" className="min-w-[116px]">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">所有阶段</SelectItem>
           {FIXED_NAV_STAGES.map((stage) => (
-            <option key={stage} value={stage}>{STAGE_LABELS[stage]}</option>
+            <SelectItem key={stage} value={stage}>{STAGE_LABELS[stage]}</SelectItem>
           ))}
-        </select>
+        </SelectContent>
+      </Select>
 
-        {/* State filter */}
-        <select
-          value={stateFilter}
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-          onChange={(e) => onStateFilterChange(e.target.value as any)}
-          className="px-2 py-1 text-xs border rounded bg-background h-8"
-        >
-          <option value="all">所有状态</option>
-          <option value="active">活跃</option>
-          <option value="archived">已归档</option>
-          <option value="orphaned">孤儿</option>
-          <option value="blocked">已阻塞</option>
-        </select>
+      {/* State filter */}
+      <Select value={stateFilter} onValueChange={(value) => onStateFilterChange(value as ArtifactState | 'all')}>
+        <SelectTrigger aria-label="筛选产物状态" className="min-w-[96px]">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">所有状态</SelectItem>
+          <SelectItem value="active">活跃</SelectItem>
+          <SelectItem value="archived">已归档</SelectItem>
+          <SelectItem value="orphaned">孤儿</SelectItem>
+          <SelectItem value="blocked">已阻塞</SelectItem>
+        </SelectContent>
+      </Select>
     </>
   );
 }
