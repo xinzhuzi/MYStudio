@@ -140,6 +140,7 @@ self-media:list-accounts
 self-media:list-providers
 self-media:list-tasks
 self-media:poll-task
+self-media:set-account-proxy
 self-media:start-login
 sfx-gen-runtime-download-model
 sfx-gen-runtime-generate
@@ -257,6 +258,7 @@ const NAMED_IPC_CHANNELS = {
   "SELF_MEDIA_IPC.listTasks": "self-media:list-tasks",
   "SELF_MEDIA_IPC.listProviders": "self-media:list-providers",
   "SELF_MEDIA_IPC.pollTask": "self-media:poll-task",
+  "SELF_MEDIA_IPC.setAccountProxy": "self-media:set-account-proxy",
   "SELF_MEDIA_IPC.startLogin": "self-media:start-login",
   "SECURE_STORAGE_IPC_CHANNELS.decrypt": "secure-storage-decrypt",
   "SECURE_STORAGE_IPC_CHANNELS.encrypt": "secure-storage-encrypt",

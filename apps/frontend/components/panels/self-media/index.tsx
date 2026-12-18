@@ -17,7 +17,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { isSelfMediaEgressProxyPlatform } from "@/lib/self-media/egress-proxy";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useSelfMediaStore } from "@/stores/self-media/self-media-store";
 import { useProductStore } from "@/stores/product/product-store";
@@ -78,6 +80,10 @@ function AccountsView() {
   const [providers, setProviders] = useState<SelfMediaProviderSummary[]>([]);
   const [loginPlatform, setLoginPlatform] = useState<SelfMediaPlatform | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [loginProxyDrafts, setLoginProxyDrafts] = useState<Record<string, string>>({});
+  const [proxyEditingAccountId, setProxyEditingAccountId] = useState<string | null>(null);
+  const [proxyDraft, setProxyDraft] = useState("");
+  const [proxySaving, setProxySaving] = useState(false);
 
   const refreshAccounts = useCallback(async () => {
     const bridge = getSelfMediaBridge();
@@ -104,10 +110,16 @@ function AccountsView() {
   async function login(platform: SelfMediaPlatform) {
     const bridge = getSelfMediaBridge();
     if (!bridge || !activeProjectId) return;
+    const proxy = (loginProxyDrafts[platform] ?? "").trim();
     setLoginPlatform(platform);
     setFeedback(null);
     try {
-      const reply = await bridge.startLogin({ projectId: activeProjectId, providerId: "aitoearn-local", platform });
+      const reply = await bridge.startLogin({
+        projectId: activeProjectId,
+        providerId: "aitoearn-local",
+        platform,
+        ...(proxy ? { proxy } : {}),
+      });
       if (!reply.success) throw new Error(reply.error.message);
       setFeedback("登录窗口已完成授权，正在刷新账号状态。");
       await refreshAccounts();
@@ -115,6 +127,25 @@ function AccountsView() {
       setFeedback(error instanceof Error ? error.message : "平台登录失败");
     } finally {
       setLoginPlatform(null);
+    }
+  }
+
+  async function saveAccountProxy(accountId: string, proxy: string | null) {
+    const bridge = getSelfMediaBridge();
+    if (!bridge || !activeProjectId) return;
+    setProxySaving(true);
+    setFeedback(null);
+    try {
+      const reply = await bridge.setAccountProxy({ projectId: activeProjectId, providerId: "aitoearn-local", accountId, proxy });
+      if (!reply.success) throw new Error(reply.error.message);
+      setProxyEditingAccountId(null);
+      setProxyDraft("");
+      await refreshAccounts();
+      setFeedback((current) => current ?? (proxy === null ? "已清除账号出口代理。" : "已更新账号出口代理。"));
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "出口代理保存失败");
+    } finally {
+      setProxySaving(false);
     }
   }
 
@@ -192,6 +223,16 @@ function AccountsView() {
                   {capability.supportsImageText && <Badge variant="secondary" className="text-xs">图文</Badge>}
                   {capability.supportsScheduling && <Badge variant="outline" className="text-xs">定时</Badge>}
                 </div>
+                {isSelfMediaEgressProxyPlatform(capability.platform) && (
+                  <Input
+                    aria-label={`${capability.displayName} 登录代理`}
+                    placeholder="出口代理（可选）http://user:pass@1.2.3.4:8080"
+                    value={loginProxyDrafts[capability.platform] ?? ""}
+                    onChange={(event) => setLoginProxyDrafts((drafts) => ({ ...drafts, [capability.platform]: event.target.value }))}
+                    disabled={loginPlatform !== null}
+                    className="mt-2 text-xs transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  />
+                )}
               </CardHeader>
               <CardContent className="space-y-2">
                 {platformAccounts.length === 0 ? (
@@ -200,12 +241,79 @@ function AccountsView() {
                   </div>
                 ) : (
                   platformAccounts.map((account) => (
-                    <div 
-                      key={account.id} 
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/80 px-3 py-2.5 transition-colors hover:bg-background/90"
+                    <div
+                      key={account.id}
+                      className="rounded-lg border border-border/50 bg-background/80 transition-colors hover:bg-background/90"
                     >
-                      <span className="truncate text-sm font-medium text-foreground">{account.displayName}</span>
-                      <Badge variant={statusVariant(account.status)}>{statusLabel(account.status)}</Badge>
+                      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="truncate text-sm font-medium text-foreground">{account.displayName}</span>
+                          {account.egressProxy && (
+                            <span className="shrink-0 text-xs text-muted-foreground">出口 {account.egressProxy}</span>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {isSelfMediaEgressProxyPlatform(account.platform) && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setProxyEditingAccountId(proxyEditingAccountId === account.id ? null : account.id);
+                                setProxyDraft("");
+                              }}
+                              disabled={proxySaving}
+                            >
+                              代理
+                            </Button>
+                          )}
+                          <Badge variant={statusVariant(account.status)}>
+                            {account.errorCode === "egress-proxy-failed" ? "代理异常" : statusLabel(account.status)}
+                          </Badge>
+                        </div>
+                      </div>
+                      {proxyEditingAccountId === account.id && (
+                        <div className="space-y-2 border-t border-border/50 px-3 py-2.5">
+                          <Input
+                            aria-label="账号出口代理"
+                            placeholder="http://user:pass@1.2.3.4:8080"
+                            value={proxyDraft}
+                            onChange={(event) => setProxyDraft(event.target.value)}
+                            disabled={proxySaving}
+                            className="text-xs transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
+                          />
+                          <div className="flex flex-wrap gap-1.5">
+                            <Button
+                              size="sm"
+                              onClick={() => saveAccountProxy(account.id, proxyDraft.trim())}
+                              disabled={proxySaving || !proxyDraft.trim()}
+                              aria-busy={proxySaving}
+                            >
+                              保存
+                            </Button>
+                            {account.egressProxy && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => saveAccountProxy(account.id, null)}
+                                disabled={proxySaving}
+                              >
+                                清除
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setProxyEditingAccountId(null);
+                                setProxyDraft("");
+                              }}
+                              disabled={proxySaving}
+                            >
+                              取消
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))
                 )}

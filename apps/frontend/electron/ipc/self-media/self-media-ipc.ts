@@ -7,6 +7,7 @@ import {
   isSelfMediaPublishable,
 } from "../../../lib/self-media/capabilities";
 import { containsSelfMediaCredentialLikeKey, validateSelfMediaDraft } from "../../../lib/self-media/contracts";
+import { normalizeEgressProxyInput } from "../../../lib/self-media/egress-proxy";
 import { DEFAULT_DAILY_LIMIT_PER_ACCOUNT, localDayKey, summarizeDailyPublishes } from "../../../lib/self-media/batch-policy";
 import {
   decodeSelfMediaTaskRecord,
@@ -25,6 +26,8 @@ import type {
   SelfMediaListTasksRequest,
   SelfMediaLoginReply,
   SelfMediaProviderListReply,
+  SelfMediaSetAccountProxyReply,
+  SelfMediaSetAccountProxyRequest,
   SelfMediaStartLoginRequest,
   SelfMediaTaskListReply,
   SelfMediaTaskProgressEvent,
@@ -299,6 +302,7 @@ export function registerSelfMediaIpcHandlers({ registry: suppliedRegistry, local
     SELF_MEDIA_IPC.dailyPublishStats,
     SELF_MEDIA_IPC.configureProvider,
     SELF_MEDIA_IPC.startLogin,
+    SELF_MEDIA_IPC.setAccountProxy,
     SELF_MEDIA_IPC.createTask,
     SELF_MEDIA_IPC.pollTask,
     SELF_MEDIA_IPC.cancelTask,
@@ -461,10 +465,46 @@ export function registerSelfMediaIpcHandlers({ registry: suppliedRegistry, local
     if (!isSelfMediaLocalTransportPlatform("aitoearn-local", request.platform)) {
       return disabled("platform-transport-unavailable", "当前平台暂未接入本地登录能力");
     }
+    let proxy: string | undefined;
+    if (request.proxy !== undefined) {
+      if (typeof request.proxy !== "string") return disabled("invalid-proxy", "代理必须是字符串");
+      if (request.proxy.trim() !== "") {
+        const normalized = normalizeEgressProxyInput(request.proxy);
+        if (!normalized.ok) return disabled("invalid-proxy", normalized.message);
+        proxy = normalized.proxy;
+      }
+    }
     const adapter = getAdapter("aitoearn-local");
     if (!adapter) return disabled("invalid-provider", "provider 无效");
     try {
-      return { success: true, value: await adapter.startLogin(request.projectId, request.platform) };
+      return { success: true, value: await adapter.startLogin(request.projectId, request.platform, proxy) };
+    } catch (error) {
+      const normalized = normalizeProviderError("aitoearn-local", error);
+      return disabled(normalized.code, normalized.message);
+    }
+  });
+
+  ipcMain.handle(SELF_MEDIA_IPC.setAccountProxy, async (event, request: SelfMediaSetAccountProxyRequest): Promise<SelfMediaSetAccountProxyReply> => {
+    const rejected = rejectUntrustedSender(event);
+    if (rejected) return rejected;
+    await tasksReady;
+    if (!validProjectId(request?.projectId) || request.providerId !== "aitoearn-local" || typeof request.accountId !== "string" || request.accountId.trim() === "") {
+      return disabled("invalid-proxy-request", "代理设置请求无效");
+    }
+    if (request.proxy !== null && typeof request.proxy !== "string") {
+      return disabled("invalid-proxy", "代理必须是字符串或 null");
+    }
+    let proxy: string | null = null;
+    if (request.proxy !== null) {
+      const normalized = normalizeEgressProxyInput(request.proxy);
+      if (!normalized.ok) return disabled("invalid-proxy", normalized.message);
+      proxy = normalized.proxy;
+    }
+    const adapter = getAdapter("aitoearn-local");
+    if (!adapter) return disabled("invalid-provider", "provider 无效");
+    try {
+      await adapter.setAccountProxy(request.accountId, proxy);
+      return { success: true, value: { accountId: request.accountId } };
     } catch (error) {
       const normalized = normalizeProviderError("aitoearn-local", error);
       return disabled(normalized.code, normalized.message);

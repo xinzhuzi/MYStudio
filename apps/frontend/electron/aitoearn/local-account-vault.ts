@@ -7,6 +7,8 @@ export interface LocalSessionAccountCredential {
   kind?: "session";
   cookies: unknown;
   localStorage?: string;
+  /** 账号绑定的出口代理（vendor 规范串，含凭据时随 credential 一起 safeStorage 加密） */
+  proxy?: string;
 }
 
 export interface LocalOAuthAccountCredential {

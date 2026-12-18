@@ -12,6 +12,21 @@ MYStudio keeps the self-media feature as a native Electron domain. The renderer 
 - Main-process tasks are normalized per selected account, persisted to the user-data self-media task journal, and rehydrated on startup. Renderer state contains only non-secret account summaries and project-scoped drafts/tasks/history.
 - Bare imports that the snapshot expects from the AiToEarn application are redirected to named shims in `providers/aitoearn-local/compatibility/` through `sharedAlias` in `apps/frontend/config/electron-vite.config.ts`. `sharp` is shimmed as well: the vendor only calls `sharp(buffer).metadata()` to read width/height (`vendor/aitoearn-core/electron/plat/utils/index.ts:38`), and bundling the real native module made the packaged app fail at startup with `Could not load the "sharp" module`. The shim reuses the pure-JS `image-size` reader, so the main bundle ships no `.node` binary.
 
+## Per-account egress proxy (cookie-session platforms)
+
+The four cookie-session platforms (`xhs`, `douyin`, `wxSph`, `KWAI`) support an optional per-account egress proxy stored inside the encrypted account credential (`LocalSessionAccountCredential.proxy`, vendor canonical form `protocol://ip:port[:user:pass]`). User input (`[protocol://][user:pass@]ipv4:port`) is validated and normalized at the IPC boundary by `lib/self-media/egress-proxy.ts`.
+
+- **Login**: `self-media:start-login` accepts an optional `proxy`; the login window session is switched to the proxy before the first `loadURL`, and vendor user-info calls inside the login flow inherit it.
+- **Publish**: the bridge passes the account proxy into the four vendor publish entry points (`xhs.settings.proxy`, `douyin.settings.proxyIp`, `wxSph.settings.proxy`, `kwai.pubVideo({ proxy })`).
+- **Online checks**: account status checks run through the same proxy.
+- **Update/clear**: `self-media:set-account-proxy` (`proxy: null` clears) rewrites the credential.
+- **Failures**: Chromium proxy errors (`ERR_PROXY_*`, `ERR_TUNNEL_*`, `ERR_SOCKS_*`) and upstream `代理地址不合法` map to the distinct `egress-proxy-failed` code/status instead of `login-expired`.
+- **Compatibility**: no vendor snapshot files are edited. `providers/aitoearn-local/compatibility/egress-proxy.ts` installs one-time thin wrappers around the vendor `makeRequest`/`requestApi` entry points, `BrowserWindow.prototype.loadURL`, and `app.on('login')` proxy authentication, scoped with `AsyncLocalStorage` so concurrent accounts never share a proxy. Explicit `settings.proxy` values always win over the ambient scope.
+- **Known limitation**: `Kwai/index.ts` uploads video fragments through a direct `requestNet(...)` call without a `proxy` argument (vendor source, untouched); that fragment upload still goes direct while the rest of the Kwai publish flow uses the proxy.
+- **Known limitation**: vendor `requestNet.ts` names its per-request proxy session `persist:proxy-session-${Date.now()}`; two proxy-bound requests starting in the same millisecond could share a partition (vendor source, untouched).
+- **Known limitation**: `shipinhaoService.loginOrView` collapses internal failures to `{ success: false, error: '获取失败' }`; if the proxy is unreachable during a wxSph login, the renderer sees `login-failed` rather than `egress-proxy-failed` (the online check still reports `egress-proxy-failed`).
+- Renderer-facing `SelfMediaAccount.egressProxy` is the masked display string (`protocol://host:port`); credentials never cross IPC.
+
 ## Platform capability matrix
 
 | 平台 | 视频发布 | 图文发布 | 定时 | 取消 |

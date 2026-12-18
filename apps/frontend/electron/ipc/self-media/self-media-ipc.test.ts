@@ -180,6 +180,82 @@ describe("registerSelfMediaIpcHandlers", () => {
     expect(startLogin).toHaveBeenCalledTimes(SELF_MEDIA_PLATFORMS.length);
   });
 
+  it("validates and forwards the optional login egress proxy at the IPC boundary", async () => {
+    const startLogin = vi.fn(async () => ({ started: true }));
+    const registry = createSelfMediaProviderRegistry({
+      local: createAitoearnLocalAdapter({
+        listAccounts: async () => [],
+        startLogin,
+        publish: async () => ({ status: "success" }),
+        poll: async () => ({ status: "success" }),
+        cancel: async () => ({ status: "canceled" }),
+      }),
+    });
+    registerSelfMediaIpcHandlers({ registry });
+
+    await expect(handlers.get(SELF_MEDIA_IPC.startLogin)?.(trustedEvent, {
+      projectId: "project-1",
+      providerId: "aitoearn-local",
+      platform: "xhs",
+      proxy: "http://alice:s3cret@1.2.3.4:8080",
+    })).resolves.toEqual({ success: true, value: { started: true } });
+    expect(startLogin).toHaveBeenLastCalledWith("project-1", "xhs", "http://1.2.3.4:8080:alice:s3cret");
+
+    await expect(handlers.get(SELF_MEDIA_IPC.startLogin)?.(trustedEvent, {
+      projectId: "project-1",
+      providerId: "aitoearn-local",
+      platform: "xhs",
+      proxy: "ftp://1.2.3.4:21",
+    })).resolves.toEqual({ success: false, error: expect.objectContaining({ code: "invalid-proxy" }) });
+    expect(startLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates and clears an account egress proxy through the validated IPC channel", async () => {
+    const setAccountProxy = vi.fn(async () => undefined);
+    const registry = createSelfMediaProviderRegistry({
+      local: createAitoearnLocalAdapter({
+        listAccounts: async () => [],
+        startLogin: async () => ({ started: true }),
+        publish: async () => ({ status: "success" }),
+        poll: async () => ({ status: "success" }),
+        cancel: async () => ({ status: "canceled" }),
+        setAccountProxy,
+      }),
+    });
+    registerSelfMediaIpcHandlers({ registry });
+
+    await expect(handlers.get(SELF_MEDIA_IPC.setAccountProxy)?.(trustedEvent, {
+      projectId: "project-1",
+      providerId: "aitoearn-local",
+      accountId: "account-xhs",
+      proxy: "http://alice:s3cret@1.2.3.4:8080",
+    })).resolves.toEqual({ success: true, value: { accountId: "account-xhs" } });
+    expect(setAccountProxy).toHaveBeenLastCalledWith("account-xhs", "http://1.2.3.4:8080:alice:s3cret");
+
+    await expect(handlers.get(SELF_MEDIA_IPC.setAccountProxy)?.(trustedEvent, {
+      projectId: "project-1",
+      providerId: "aitoearn-local",
+      accountId: "account-xhs",
+      proxy: null,
+    })).resolves.toEqual({ success: true, value: { accountId: "account-xhs" } });
+    expect(setAccountProxy).toHaveBeenLastCalledWith("account-xhs", null);
+
+    await expect(handlers.get(SELF_MEDIA_IPC.setAccountProxy)?.(trustedEvent, {
+      projectId: "project-1",
+      providerId: "aitoearn-local",
+      accountId: "account-xhs",
+      proxy: "not-a-proxy",
+    })).resolves.toEqual({ success: false, error: expect.objectContaining({ code: "invalid-proxy" }) });
+
+    await expect(handlers.get(SELF_MEDIA_IPC.setAccountProxy)?.(trustedEvent, {
+      projectId: "project-1",
+      providerId: "aitoearn-local",
+      accountId: "",
+      proxy: null,
+    })).resolves.toEqual({ success: false, error: expect.objectContaining({ code: "invalid-proxy-request" }) });
+    expect(setAccountProxy).toHaveBeenCalledTimes(2);
+  });
+
   it("blocks an explicitly unsupported platform before task creation", async () => {
     const publish = vi.fn(async () => ({ status: "success" as const }));
     const registry = createSelfMediaProviderRegistry({

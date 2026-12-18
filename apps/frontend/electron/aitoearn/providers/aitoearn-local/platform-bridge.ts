@@ -31,6 +31,14 @@ import {
   withDestroyedWindowDevToolsGuard,
   withLoginWindowCloseCancellation,
 } from "./compatibility/login-window";
+import { installEgressProxyHooks, runWithEgressProxy } from "./compatibility/egress-proxy";
+import {
+  egressProxySecrets,
+  egressProxySummary,
+  isEgressProxyFailure,
+  isEgressProxyFailureMessage,
+  normalizeEgressProxyInput,
+} from "../../../../lib/self-media/egress-proxy";
 
 type LocalPlatform = Extract<SelfMediaPlatform, "xhs" | "douyin" | "wxSph" | "KWAI">;
 type Cookie = Electron.Cookie;
@@ -88,9 +96,14 @@ function accountId(platform: LocalPlatform, identity: string) {
   return `aitoearn-local:${platform}:${digest}`;
 }
 
+function accountEgressProxy(credential: LocalAccountCredential): string | undefined {
+  return isLocalSessionAccountCredential(credential) ? egressProxySummary(credential.proxy) : undefined;
+}
+
 function toAccount(record: LocalAccountRecord, status: SelfMediaAccount["status"], errorCode?: string): SelfMediaAccount {
   const capabilities = getSelfMediaCapabilities("aitoearn-local", record.platform);
   if (!capabilities) throw new Error(`未注册的平台能力：${record.platform}`);
+  const egressProxy = accountEgressProxy(record.credential);
   return {
     id: record.id,
     providerId: "aitoearn-local",
@@ -101,6 +114,7 @@ function toAccount(record: LocalAccountRecord, status: SelfMediaAccount["status"
     capabilities,
     lastCheckedAt: new Date().toISOString(),
     errorCode,
+    ...(egressProxy ? { egressProxy } : {}),
   };
 }
 
@@ -116,10 +130,10 @@ function credentialCookies(credential: LocalAccountCredential) {
 }
 
 const REDACTED = "[redacted]";
-const SECRET_KEY_PATTERN = /cookie|token|secret|password|privatekey|webprotect|authorization|localstorage/i;
+const SECRET_KEY_PATTERN = /cookie|token|secret|password|privatekey|webprotect|authorization|localstorage|proxy/i;
 const MIN_SECRET_LENGTH = 4;
 
-function credentialSecrets(cookies: Cookie[], localStorage?: string): string[] {
+function credentialSecrets(cookies: Cookie[], localStorage?: string, proxy?: string): string[] {
   const secrets = cookies.flatMap((cookie) => [cookie.value, `${cookie.name}=${cookie.value}`]);
   if (localStorage) {
     secrets.push(localStorage);
@@ -136,6 +150,7 @@ function credentialSecrets(cookies: Cookie[], localStorage?: string): string[] {
       // localStorage 不是 JSON 时整体字符串已进 secrets
     }
   }
+  secrets.push(...egressProxySecrets(proxy));
   return secrets.filter((secret) => secret.length >= MIN_SECRET_LENGTH);
 }
 
@@ -307,6 +322,12 @@ export function createAitoearnLocalPlatformBridge(bridgeOptions: {
   allowedRemoteAssetHosts?: () => readonly string[];
   platformTransports?: Partial<Record<PlatformId, PlatformAdapterTransport>>;
 }): AitoearnLocalPlatformBridge {
+  installEgressProxyHooks({
+    xhs: xiaohongshuService,
+    douyin: douyinService,
+    wxSph: shipinhaoService,
+    kwai: kwaiPub,
+  });
   const vault = createLocalAccountVault(bridgeOptions.userDataPath);
   const platformRegistry = createPlatformAdapterRegistry(bridgeOptions.platformTransports);
   const availablePlatforms: SelfMediaPlatform[] = [
@@ -331,10 +352,11 @@ export function createAitoearnLocalPlatformBridge(bridgeOptions: {
           continue;
         }
         const cookies = credentialCookies(record.credential);
-        const online = await checkOnline(record.platform, cookies);
+        const proxy = isLocalSessionAccountCredential(record.credential) ? record.credential.proxy : undefined;
+        const online = await checkOnline(record.platform, cookies, proxy);
         accounts.push(toAccount(record, online ? "online" : "expired", online ? undefined : "login-expired"));
-      } catch {
-        accounts.push(toAccount(record, "error", "account-check-failed"));
+      } catch (error) {
+        accounts.push(toAccount(record, "error", isEgressProxyFailure(error) ? "egress-proxy-failed" : "account-check-failed"));
       }
     }
     for (const manifest of platformRegistry.list()) {
@@ -362,9 +384,23 @@ export function createAitoearnLocalPlatformBridge(bridgeOptions: {
     return accounts;
   }
 
-  async function startLogin(_projectId: string, platform: SelfMediaPlatform) {
+  async function startLogin(_projectId: string, platform: SelfMediaPlatform, proxyInput?: string) {
     if (!isKnownPlatform(platform)) throw new SelfMediaProviderError("aitoearn-local", "platform-not-supported", "本地 provider 不支持该平台");
+    let egressProxy: string | undefined;
+    if (proxyInput !== undefined) {
+      if (typeof proxyInput !== "string") {
+        throw new SelfMediaProviderError("aitoearn-local", "invalid-proxy", "代理必须是字符串", false);
+      }
+      if (proxyInput.trim() !== "") {
+        const normalized = normalizeEgressProxyInput(proxyInput);
+        if (!normalized.ok) throw new SelfMediaProviderError("aitoearn-local", "invalid-proxy", normalized.message, false);
+        egressProxy = normalized.proxy;
+      }
+    }
     if (!isLocalPlatform(platform)) {
+      if (egressProxy !== undefined) {
+        throw new SelfMediaProviderError("aitoearn-local", "proxy-not-supported", "当前平台不支持按账号出口代理", false);
+      }
       const adapter = platformRegistry.get(platform);
       if (!adapter || !availablePlatforms.includes(platform)) {
         throw new SelfMediaProviderError("aitoearn-local", "platform-transport-unavailable", "当前平台尚未完成应用凭据配置", false);
@@ -378,18 +414,34 @@ export function createAitoearnLocalPlatformBridge(bridgeOptions: {
       }
     }
     // 登录前拿不到凭据明文,靠结构化脱敏(凭据对象/cookie 形状/敏感键)兜住 vendor 日志
-    const login = await withCredentialRedaction([], async () => {
-      if (platform === "xhs") return withLoginWindowCloseCancellation(() => xiaohongshuService.loginOrView("login"));
-      if (platform === "douyin") {
-        return withDestroyedWindowDevToolsGuard(
-          () => withLoginWindowCloseCancellation(() => douyinService.loginOrView("login")),
-        );
+    let login: unknown;
+    try {
+      login = await withCredentialRedaction(egressProxy ? egressProxySecrets(egressProxy) : [], () =>
+        runWithEgressProxy(egressProxy, async () => {
+          if (platform === "xhs") return withLoginWindowCloseCancellation(() => xiaohongshuService.loginOrView("login"));
+          if (platform === "douyin") {
+            return withDestroyedWindowDevToolsGuard(
+              () => withLoginWindowCloseCancellation(() => douyinService.loginOrView("login")),
+            );
+          }
+          if (platform === "wxSph") return withLoginWindowCloseCancellation(() => shipinhaoService.loginOrView("login"));
+          return withLoginWindowCloseCancellation(() => kwaiPub.login());
+        }),
+      );
+    } catch (error) {
+      if (isEgressProxyFailure(error)) {
+        throw new SelfMediaProviderError("aitoearn-local", "egress-proxy-failed", "代理出口不可用，登录未完成", false);
       }
-      if (platform === "wxSph") return withLoginWindowCloseCancellation(() => shipinhaoService.loginOrView("login"));
-      return withLoginWindowCloseCancellation(() => kwaiPub.login());
-    });
+      throw error;
+    }
     const result = login as Record<string, unknown>;
-    if (result.success === false) throw new SelfMediaProviderError("aitoearn-local", "login-failed", typeof result.error === "string" ? result.error : "平台登录失败", false);
+    if (result.success === false) {
+      const message = typeof result.error === "string" ? result.error : "平台登录失败";
+      if (isEgressProxyFailureMessage(message)) {
+        throw new SelfMediaProviderError("aitoearn-local", "egress-proxy-failed", "代理出口不可用，登录未完成", false);
+      }
+      throw new SelfMediaProviderError("aitoearn-local", "login-failed", message, false);
+    }
     const data = result.data && typeof result.data === "object" ? result.data as Record<string, unknown> : result;
     const cookies = parseCookies(data.cookie ?? data.cookies);
     const userInfo = data.userInfo;
@@ -400,7 +452,11 @@ export function createAitoearnLocalPlatformBridge(bridgeOptions: {
       platform,
       displayName: `${PLATFORM_NAMES[platform]} · ${displayNameFromUserInfo(userInfo, identity === fallbackIdentity ? "未命名账号" : identity)}`,
       avatarUrl: avatarFromUserInfo(userInfo),
-      credential: { cookies, localStorage: typeof data.localStorage === "string" ? data.localStorage : undefined },
+      credential: {
+        cookies,
+        localStorage: typeof data.localStorage === "string" ? data.localStorage : undefined,
+        ...(egressProxy ? { proxy: egressProxy } : {}),
+      },
       updatedAt: new Date().toISOString(),
     };
     try {
@@ -453,6 +509,14 @@ export function createAitoearnLocalPlatformBridge(bridgeOptions: {
       throw new SelfMediaProviderError("aitoearn-local", "credential-invalid", "本地平台凭据类型无效，请重新登录", false);
     }
     const cookies = credentialCookies(sessionCredential);
+    let egressProxy = "";
+    if (typeof sessionCredential.proxy === "string" && sessionCredential.proxy.trim() !== "") {
+      const normalized = normalizeEgressProxyInput(sessionCredential.proxy);
+      if (!normalized.ok) {
+        throw new SelfMediaProviderError("aitoearn-local", "credential-invalid", "本地账号的出口代理配置无效，请重新设置", false);
+      }
+      egressProxy = normalized.proxy;
+    }
     const assets = await Promise.all(context.draft.assets.map((asset) => context.resolveAsset(asset.assetId)));
     const video = assets.find((asset) => asset.kind === "video");
     const images = assets.filter((asset) => asset.kind === "image");
@@ -472,28 +536,31 @@ export function createAitoearnLocalPlatformBridge(bridgeOptions: {
       const title = context.draft.title;
       const description = context.draft.description;
       const options = context.draft.platformOptions;
-      const result = await withCredentialRedaction(credentialSecrets(cookies, sessionCredential.localStorage), async () => {
-        if (platform === "xhs") {
-          const settings = { title, desc: description, topicsDetail: topics.map((topic) => ({ topicId: topic, topicName: topic })), cover: coverPath, visibility_type: visibilityForXhs(context.draft.visibility), proxy: "" };
-          if (context.draft.contentType === "image-text") return xiaohongshuService.publishImageWorkApi(JSON.stringify(cookies), imagePaths, settings);
-          return xiaohongshuService.publishVideoWorkApi(JSON.stringify(cookies), videoPath as string, settings, context.emitProgress);
-        }
-        if (platform === "douyin") {
-          const settings = { title, caption: description, topics, cover: coverPath, visibility_type: visibilityForDouyin(context.draft.visibility), proxyIp: "", ...(typeof options.allowComment === "boolean" ? { allowComment: options.allowComment } : {}) };
-          const tokens = sessionCredential.localStorage ? JSON.parse(sessionCredential.localStorage) : {};
-          if (context.draft.contentType === "image-text") return douyinService.publishImageWorkApi(JSON.stringify(cookies), tokens, imagePaths, settings);
-          return douyinService.publishVideoWorkApi(JSON.stringify(cookies), tokens, videoPath as string, settings, context.emitProgress);
-        }
-        if (platform === "wxSph") {
-          const settings = { title, topics, des: description, cover: coverPath, postFlag: 1 as const, proxy: "" };
-          return shipinhaoService.publishVideoWorkApi(cookies, videoPath as string, settings, context.emitProgress);
-        }
-        return kwaiPub.pubVideo({ cookies, topics, desc: `${title}${description ? `\n${description}` : ""}`, videoPath: videoPath as string, coverPath, callback: context.emitProgress, photoStatus: visibilityForKwai(context.draft.visibility), proxy: "" });
-      });
+      const result = await withCredentialRedaction(credentialSecrets(cookies, sessionCredential.localStorage, egressProxy), () =>
+        runWithEgressProxy(egressProxy, async () => {
+          if (platform === "xhs") {
+            const settings = { title, desc: description, topicsDetail: topics.map((topic) => ({ topicId: topic, topicName: topic })), cover: coverPath, visibility_type: visibilityForXhs(context.draft.visibility), proxy: egressProxy };
+            if (context.draft.contentType === "image-text") return xiaohongshuService.publishImageWorkApi(JSON.stringify(cookies), imagePaths, settings);
+            return xiaohongshuService.publishVideoWorkApi(JSON.stringify(cookies), videoPath as string, settings, context.emitProgress);
+          }
+          if (platform === "douyin") {
+            const settings = { title, caption: description, topics, cover: coverPath, visibility_type: visibilityForDouyin(context.draft.visibility), proxyIp: egressProxy, ...(typeof options.allowComment === "boolean" ? { allowComment: options.allowComment } : {}) };
+            const tokens = sessionCredential.localStorage ? JSON.parse(sessionCredential.localStorage) : {};
+            if (context.draft.contentType === "image-text") return douyinService.publishImageWorkApi(JSON.stringify(cookies), tokens, imagePaths, settings);
+            return douyinService.publishVideoWorkApi(JSON.stringify(cookies), tokens, videoPath as string, settings, context.emitProgress);
+          }
+          if (platform === "wxSph") {
+            const settings = { title, topics, des: description, cover: coverPath, postFlag: 1 as const, proxy: egressProxy };
+            return shipinhaoService.publishVideoWorkApi(cookies, videoPath as string, settings, context.emitProgress);
+          }
+          return kwaiPub.pubVideo({ cookies, topics, desc: `${title}${description ? `\n${description}` : ""}`, videoPath: videoPath as string, coverPath, callback: context.emitProgress, photoStatus: visibilityForKwai(context.draft.visibility), proxy: egressProxy });
+        }),
+      );
       return normalizeResult(result);
     } catch (error) {
       if (error instanceof SelfMediaProviderError) throw error;
       const message = error instanceof Error ? error.message : String(error);
+      if (isEgressProxyFailure(error)) throw new SelfMediaProviderError("aitoearn-local", "egress-proxy-failed", "代理出口不可用，发布未发出", true);
       if (/login|cookie|session|授权|掉线|过期/i.test(message)) throw new SelfMediaProviderError("aitoearn-local", "login-expired", "平台登录状态已失效，请重新登录", false);
       throw new SelfMediaProviderError("aitoearn-local", "local-publish-failed", message || "本地平台发布失败", true);
     } finally {
@@ -501,19 +568,62 @@ export function createAitoearnLocalPlatformBridge(bridgeOptions: {
     }
   }
 
-  async function checkOnline(platform: LocalPlatform, cookies: Cookie[]) {
+  async function checkOnline(platform: LocalPlatform, cookies: Cookie[], proxy?: string) {
     // 09-10 P1:携明文 cookies 的 vendor 调用必须裹进脱敏守卫——
     // 此前在 withCredentialRedaction 之外执行,vendor 内任何 console 输出即明文落日志。
-    return withCredentialRedaction(credentialSecrets(cookies), async () => {
-      if (platform === "xhs") {
-        await xiaohongshuService.getUserInfo(cookies);
-        return true;
+    return withCredentialRedaction(credentialSecrets(cookies, undefined, proxy), () =>
+      runWithEgressProxy(proxy, async () => {
+        if (platform === "xhs") {
+          await xiaohongshuService.getUserInfo(cookies);
+          return true;
+        }
+        if (platform === "douyin") return douyinService.checkLoginStatus(JSON.stringify(cookies));
+        if (platform === "wxSph") {
+          // vendor checkLoginStatus 把异常吞成 false，无法区分代理失败与登录过期；
+          // 改用同一接口 getUserInfo（失败会 reject），代理失败原样抛出，其余仍按未登录处理。
+          try {
+            await shipinhaoService.getUserInfo(cookies);
+            return true;
+          } catch (error) {
+            if (isEgressProxyFailure(error)) throw error;
+            return false;
+          }
+        }
+        const result = await kwaiPub.getAccountInfo(cookies);
+        return result.status === 200 && Boolean(result.data?.data?.userInfo);
+      }),
+    );
+  }
+
+  async function setAccountProxy(accountId: string, proxyInput: string | null): Promise<void> {
+    let nextProxy: string | undefined;
+    if (proxyInput !== null) {
+      if (typeof proxyInput !== "string") {
+        throw new SelfMediaProviderError("aitoearn-local", "invalid-proxy", "代理必须是字符串", false);
       }
-      if (platform === "douyin") return douyinService.checkLoginStatus(JSON.stringify(cookies));
-      if (platform === "wxSph") return shipinhaoService.checkLoginStatus(JSON.stringify(cookies));
-      const result = await kwaiPub.getAccountInfo(cookies);
-      return result.status === 200 && Boolean(result.data?.data?.userInfo);
-    });
+      const normalized = normalizeEgressProxyInput(proxyInput);
+      if (!normalized.ok) throw new SelfMediaProviderError("aitoearn-local", "invalid-proxy", normalized.message, false);
+      nextProxy = normalized.proxy;
+    }
+    const record = await vault.get(accountId);
+    if (!record) throw new SelfMediaProviderError("aitoearn-local", "account-not-found", "本地平台账号不存在，请先登录", false);
+    if (!isLocalPlatform(record.platform)) {
+      throw new SelfMediaProviderError("aitoearn-local", "proxy-not-supported", "当前平台不支持按账号出口代理", false);
+    }
+    if (!isLocalSessionAccountCredential(record.credential)) {
+      throw new SelfMediaProviderError("aitoearn-local", "credential-invalid", "本地平台凭据类型无效，请重新登录", false);
+    }
+    const credential = { ...record.credential };
+    if (nextProxy === undefined) delete credential.proxy;
+    else credential.proxy = nextProxy;
+    try {
+      await vault.upsert({ ...record, credential, updatedAt: new Date().toISOString() });
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("safeStorage 不可用")) {
+        throw new SelfMediaProviderError("aitoearn-local", "credential-unavailable", "系统凭据加密不可用，账号未保存", false);
+      }
+      throw error;
+    }
   }
 
   return {
@@ -521,6 +631,7 @@ export function createAitoearnLocalPlatformBridge(bridgeOptions: {
     listAccounts,
     startLogin,
     publish,
+    setAccountProxy,
     poll: async (task) => {
       const record = await vault.get(task.accountId);
       if (!record) throw new SelfMediaProviderError("aitoearn-local", "account-not-found", "本地平台账号不存在，无法查询任务", false);

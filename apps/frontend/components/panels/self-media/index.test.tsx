@@ -102,6 +102,7 @@ function installBridge(
   });
   const listAccounts = options.listAccounts ?? vi.fn().mockResolvedValue({ success: true, value: [] });
   const startLogin = options.startLogin ?? vi.fn().mockResolvedValue({ success: true, value: { started: true } });
+  const setAccountProxy = vi.fn().mockResolvedValue({ success: true, value: { accountId: "account-xhs" } });
   mocks.progressListeners = [];
   const onProgress = vi.fn((listener: (event: { projectId: string; taskId: string; status: string; progress: number }) => void) => {
     mocks.progressListeners.push(listener);
@@ -113,6 +114,7 @@ function installBridge(
       listProviders,
       listAccounts,
       startLogin,
+      setAccountProxy,
       listTasks: vi.fn().mockResolvedValue({ success: true, value: mocks.tasks }),
       dailyPublishStats: vi.fn().mockResolvedValue({ success: true, value: { date: "2026-11-25", limit: 3, counts: {} } }),
       cancelTask,
@@ -120,7 +122,7 @@ function installBridge(
       onProgress,
     },
   });
-  return { cancelTask, createTask, listProviders, listAccounts, startLogin, onProgress };
+  return { cancelTask, createTask, listProviders, listAccounts, startLogin, setAccountProxy, onProgress };
 }
 
 function openTasks() {
@@ -259,6 +261,67 @@ describe("SelfMediaPanel task controls", () => {
 
     await waitFor(() => expect(startLogin).toHaveBeenCalledWith({ projectId: "project-1", providerId: "aitoearn-local", platform: "xhs" }));
     await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
+  });
+
+  it("sends the optional login proxy input with the login request", async () => {
+    const startLogin = vi.fn().mockResolvedValue({ success: true, value: { started: true } });
+    const listAccounts = vi.fn().mockResolvedValue({ success: true, value: [] });
+    installBridge(vi.fn(), vi.fn(), { listAccounts, startLogin });
+
+    render(<SelfMediaPanel />);
+    await waitFor(() => expect(listAccounts).toHaveBeenCalled());
+    const xhsCard = screen.getByRole("heading", { name: "小红书" }).parentElement?.parentElement?.parentElement as HTMLElement;
+    fireEvent.change(screen.getByLabelText("小红书 登录代理"), { target: { value: "http://alice:s3cret@1.2.3.4:8080" } });
+    fireEvent.click(within(xhsCard).getByRole("button", { name: "登录" }));
+
+    await waitFor(() => expect(startLogin).toHaveBeenCalledWith({
+      projectId: "project-1",
+      providerId: "aitoearn-local",
+      platform: "xhs",
+      proxy: "http://alice:s3cret@1.2.3.4:8080",
+    }));
+  });
+
+  it("shows the bound egress proxy and a distinct proxy failure status on the account row", () => {
+    mocks.accounts = [
+      { ...createAccount("xhs"), egressProxy: "http://1.2.3.4:8080" },
+      { ...createAccount("douyin"), status: "error", errorCode: "egress-proxy-failed" },
+    ];
+    installBridge();
+
+    render(<SelfMediaPanel />);
+
+    expect(screen.getByText("出口 http://1.2.3.4:8080")).toBeTruthy();
+    expect(screen.getByText("代理异常")).toBeTruthy();
+  });
+
+  it("updates and clears the account egress proxy from the account row", async () => {
+    mocks.accounts = [{ ...createAccount("xhs"), egressProxy: "http://1.2.3.4:8080" }];
+    const listAccounts = vi.fn().mockResolvedValue({ success: true, value: mocks.accounts });
+    const bridge = installBridge(vi.fn(), vi.fn(), { listAccounts });
+
+    render(<SelfMediaPanel />);
+    await waitFor(() => expect(listAccounts).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: "代理" }));
+    fireEvent.change(screen.getByLabelText("账号出口代理"), { target: { value: "socks5://9.9.9.9:1080" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(bridge.setAccountProxy).toHaveBeenCalledWith({
+      projectId: "project-1",
+      providerId: "aitoearn-local",
+      accountId: "account-xhs",
+      proxy: "socks5://9.9.9.9:1080",
+    }));
+    await waitFor(() => expect(listAccounts).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole("button", { name: "代理" }));
+    fireEvent.click(screen.getByRole("button", { name: "清除" }));
+    await waitFor(() => expect(bridge.setAccountProxy).toHaveBeenLastCalledWith({
+      projectId: "project-1",
+      providerId: "aitoearn-local",
+      accountId: "account-xhs",
+      proxy: null,
+    }));
   });
 
   it("shows a connected account and its status inside the platform card", () => {

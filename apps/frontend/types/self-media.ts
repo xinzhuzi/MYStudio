@@ -59,6 +59,8 @@ export interface SelfMediaAccount {
   capabilities: SelfMediaCapabilityDescriptor;
   lastCheckedAt?: string;
   errorCode?: string;
+  /** 账号绑定的出口代理展示串（protocol://host:port，脱敏不含凭据）；未绑定时缺省 */
+  egressProxy?: string;
 }
 
 export interface SelfMediaAssetRef {

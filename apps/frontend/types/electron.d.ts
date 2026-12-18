@@ -78,6 +78,8 @@ import type {
   SelfMediaListTasksRequest,
   SelfMediaLoginReply,
   SelfMediaProviderListReply,
+  SelfMediaSetAccountProxyReply,
+  SelfMediaSetAccountProxyRequest,
   SelfMediaStartLoginRequest,
   SelfMediaTaskListReply,
   SelfMediaTaskProgressEvent,
@@ -233,6 +235,7 @@ declare global {
       dailyPublishStats: () => Promise<SelfMediaDailyPublishStatsReply>;
       configureProvider: (request: SelfMediaConfigureProviderRequest) => Promise<SelfMediaConfigureProviderReply>;
       startLogin: (request: SelfMediaStartLoginRequest) => Promise<SelfMediaLoginReply>;
+      setAccountProxy: (request: SelfMediaSetAccountProxyRequest) => Promise<SelfMediaSetAccountProxyReply>;
       createTask: (request: SelfMediaCreateTaskRequest) => Promise<SelfMediaCreateTaskReply>;
       pollTask: (request: SelfMediaTaskRequest) => Promise<SelfMediaTaskReply>;
       cancelTask: (request: SelfMediaTaskRequest) => Promise<SelfMediaTaskReply>;

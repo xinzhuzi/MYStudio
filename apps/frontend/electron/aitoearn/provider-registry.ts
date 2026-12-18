@@ -36,10 +36,11 @@ export interface SelfMediaProviderAdapter {
   readonly summary: SelfMediaProviderSummary;
   readonly publishMode: "per-account";
   listAccounts: (projectId: string) => Promise<SelfMediaAccount[]>;
-  startLogin: (projectId: string, platform: SelfMediaPlatform) => Promise<{ started: boolean }>;
+  startLogin: (projectId: string, platform: SelfMediaPlatform, proxy?: string) => Promise<{ started: boolean }>;
   publish: (context: SelfMediaProviderPublishContext) => Promise<SelfMediaProviderTaskResult>;
   poll: (task: SelfMediaTask) => Promise<SelfMediaProviderTaskResult>;
   cancel: (task: SelfMediaTask) => Promise<SelfMediaProviderTaskResult>;
+  setAccountProxy: (accountId: string, proxy: string | null) => Promise<void>;
   dispose: () => Promise<void>;
 }
 
@@ -58,10 +59,12 @@ export class SelfMediaProviderError extends Error {
 export interface AitoearnLocalPlatformBridge {
   readonly availablePlatforms?: readonly SelfMediaPlatform[];
   listAccounts: (projectId: string) => Promise<SelfMediaAccount[]>;
-  startLogin: (projectId: string, platform: SelfMediaPlatform) => Promise<{ started: boolean }>;
+  startLogin: (projectId: string, platform: SelfMediaPlatform, proxy?: string) => Promise<{ started: boolean }>;
   publish: (context: SelfMediaProviderPublishContext) => Promise<SelfMediaProviderTaskResult>;
   poll: (task: SelfMediaTask) => Promise<SelfMediaProviderTaskResult>;
   cancel: (task: SelfMediaTask) => Promise<SelfMediaProviderTaskResult>;
+  /** 修改/清除账号绑定的出口代理（proxy=null 表示清除） */
+  setAccountProxy?: (accountId: string, proxy: string | null) => Promise<void>;
   dispose?: () => Promise<void>;
 }
 
@@ -87,6 +90,9 @@ export function createAitoearnLocalAdapter(bridge?: AitoearnLocalPlatformBridge)
     publish: bridge?.publish ?? (async () => unavailable()),
     poll: bridge?.poll ?? (async () => unavailable()),
     cancel: bridge?.cancel ?? (async () => unavailable()),
+    setAccountProxy: bridge?.setAccountProxy ?? (async () => {
+      throw new SelfMediaProviderError("aitoearn-local", "proxy-update-unavailable", "当前 provider 不支持修改出口代理", false);
+    }),
     dispose: async () => bridge?.dispose?.(),
   };
 }

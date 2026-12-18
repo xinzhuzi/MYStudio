@@ -45,6 +45,7 @@ describe("preload IPC surface", () => {
     expect(preloadSource).toContain("ipcRenderer.invoke(SELF_MEDIA_IPC.dailyPublishStats)");
     expect(preloadSource).toContain("ipcRenderer.invoke(SELF_MEDIA_IPC.configureProvider, request)");
     expect(preloadSource).toContain("ipcRenderer.invoke(SELF_MEDIA_IPC.startLogin, request)");
+    expect(preloadSource).toContain("ipcRenderer.invoke(SELF_MEDIA_IPC.setAccountProxy, request)");
     expect(preloadSource).toContain("ipcRenderer.invoke(SELF_MEDIA_IPC.createTask, request)");
     expect(preloadSource).toContain("ipcRenderer.invoke(SELF_MEDIA_IPC.pollTask, request)");
     expect(preloadSource).toContain("ipcRenderer.invoke(SELF_MEDIA_IPC.cancelTask, request)");

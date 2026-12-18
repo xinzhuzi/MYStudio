@@ -3,7 +3,8 @@ import type {
   SelfMediaAccountListReply, SelfMediaConfigureProviderRequest, SelfMediaConfigureProviderReply,
   SelfMediaCreateTaskRequest, SelfMediaCreateTaskReply, SelfMediaDailyPublishStatsReply,
   SelfMediaListAccountsRequest, SelfMediaListTasksRequest, SelfMediaLoginReply,
-  SelfMediaProviderListReply, SelfMediaStartLoginRequest, SelfMediaTaskListReply,
+  SelfMediaProviderListReply, SelfMediaSetAccountProxyReply, SelfMediaSetAccountProxyRequest,
+  SelfMediaStartLoginRequest, SelfMediaTaskListReply,
   SelfMediaTaskProgressEvent, SelfMediaTaskReply, SelfMediaTaskRequest,
 } from '../../lib/self-media/ipc-contract'
 import {
@@ -661,6 +662,8 @@ contextBridge.exposeInMainWorld('selfMedia', {
     decodeSelfMediaIpcReply(await ipcRenderer.invoke(SELF_MEDIA_IPC.configureProvider, request)),
   startLogin: async (request: SelfMediaStartLoginRequest): Promise<SelfMediaLoginReply> =>
     decodeSelfMediaIpcReply(await ipcRenderer.invoke(SELF_MEDIA_IPC.startLogin, request)),
+  setAccountProxy: async (request: SelfMediaSetAccountProxyRequest): Promise<SelfMediaSetAccountProxyReply> =>
+    decodeSelfMediaIpcReply(await ipcRenderer.invoke(SELF_MEDIA_IPC.setAccountProxy, request)),
   createTask: async (request: SelfMediaCreateTaskRequest): Promise<SelfMediaCreateTaskReply> =>
     decodeSelfMediaIpcReply(await ipcRenderer.invoke(SELF_MEDIA_IPC.createTask, request)),
   pollTask: async (request: SelfMediaTaskRequest): Promise<SelfMediaTaskReply> =>

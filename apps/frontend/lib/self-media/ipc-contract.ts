@@ -17,6 +17,7 @@ export const SELF_MEDIA_IPC = {
   dailyPublishStats: "self-media:daily-publish-stats",
   configureProvider: "self-media:configure-provider",
   startLogin: "self-media:start-login",
+  setAccountProxy: "self-media:set-account-proxy",
   createTask: "self-media:create-task",
   pollTask: "self-media:poll-task",
   cancelTask: "self-media:cancel-task",
@@ -49,6 +50,16 @@ export interface SelfMediaStartLoginRequest {
   projectId: string;
   providerId: SelfMediaProviderId;
   platform: string;
+  /** 可选的按账号出口代理（用户输入串；IPC 边界校验并规范化） */
+  proxy?: string;
+}
+
+export interface SelfMediaSetAccountProxyRequest {
+  projectId: string;
+  providerId: SelfMediaProviderId;
+  accountId: string;
+  /** 代理输入串；null 表示清除绑定 */
+  proxy: string | null;
 }
 
 export interface SelfMediaCreateTaskRequest {
@@ -82,6 +93,7 @@ export type SelfMediaProviderListReply = SelfMediaIpcReply<SelfMediaProviderSumm
 export type SelfMediaAccountListReply = SelfMediaIpcReply<SelfMediaAccount[]>;
 export type SelfMediaConfigureProviderReply = SelfMediaIpcReply<{ providerId: SelfMediaProviderId; configured: boolean }>;
 export type SelfMediaLoginReply = SelfMediaIpcReply<{ started: boolean }>;
+export type SelfMediaSetAccountProxyReply = SelfMediaIpcReply<{ accountId: string }>;
 export type SelfMediaCreateTaskReply = SelfMediaIpcReply<SelfMediaTask[]>;
 export type SelfMediaTaskListReply = SelfMediaIpcReply<SelfMediaTask[]>;
 export type SelfMediaTaskReply = SelfMediaIpcReply<SelfMediaTask>;

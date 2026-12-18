@@ -33,6 +33,7 @@ vi.mock("@aitoearn/wx", () => ({
   shipinhaoService: {
     loginOrView: vi.fn(),
     checkLoginStatus: vi.fn(),
+    getUserInfo: vi.fn(async () => ({})),
     publishVideoWorkApi: vi.fn(),
   },
 }));
@@ -47,8 +48,16 @@ vi.mock("./compatibility/login-window", () => ({
   withDestroyedWindowDevToolsGuard: <T>(operation: () => Promise<T>) => operation(),
   withLoginWindowCloseCancellation: <T>(operation: () => Promise<T>) => operation(),
 }));
+vi.mock("./compatibility/egress-proxy", () => ({
+  installEgressProxyHooks: vi.fn(),
+  runWithEgressProxy: <T>(_proxy: string | undefined, operation: () => Promise<T>) => operation(),
+  currentEgressProxy: () => undefined,
+}));
 
 import { xiaohongshuService } from "@aitoearn/xhs";
+import { douyinService } from "@aitoearn/douyin";
+import { shipinhaoService } from "@aitoearn/wx";
+import { kwaiPub } from "@aitoearn/kwai";
 import type { SelfMediaProviderPublishContext } from "../../provider-registry";
 import { SelfMediaProviderError } from "../../provider-registry";
 import { createLocalAccountVault } from "../../local-account-vault";
@@ -95,6 +104,46 @@ function createPublishContext(): SelfMediaProviderPublishContext {
       updatedAt: "2026-07-27T00:00:00.000Z",
     },
     resolveAsset: vi.fn(async (assetId) => ({ assetId, kind: "image" as const, url: "https://assets.example.test/image.png" })),
+    emitProgress: vi.fn(),
+  };
+}
+
+function createLocalPublishContext(
+  platform: "xhs" | "douyin" | "wxSph" | "KWAI",
+  accountId: string,
+  assetRoot: string,
+): SelfMediaProviderPublishContext {
+  return {
+    projectId: "project-1",
+    draft: {
+      id: "draft-local-1",
+      projectId: "project-1",
+      contentType: "video",
+      title: "标题",
+      description: "描述",
+      topics: ["漫剧"],
+      cover: { assetId: "cover-1", projectId: "project-1", kind: "image" },
+      assets: [{ assetId: "video-1", projectId: "project-1", kind: "video" }],
+      accountIds: [accountId],
+      visibility: "public",
+      platformOptions: { platform },
+      updatedAt: "2026-07-27T00:00:00.000Z",
+    },
+    task: {
+      id: `task-${platform}-1`,
+      attemptId: "attempt-local-1",
+      projectId: "project-1",
+      providerId: "aitoearn-local",
+      accountId,
+      sourceAssetIds: ["video-1"],
+      status: "running",
+      progress: 0,
+      createdAt: "2026-07-27T00:00:00.000Z",
+      updatedAt: "2026-07-27T00:00:00.000Z",
+    },
+    resolveAsset: vi.fn(async (assetId: string) => assetId === "video-1"
+      ? { assetId, kind: "video" as const, url: path.join(assetRoot, "video.mp4") }
+      : { assetId, kind: "image" as const, url: path.join(assetRoot, "cover.png") }),
     emitProgress: vi.fn(),
   };
 }
@@ -278,5 +327,160 @@ describe("AiToEarn local platform bridge", () => {
     await expect(bridge.poll(task)).rejects.toEqual(expect.objectContaining({
       code: "poll-not-supported",
     } satisfies Partial<SelfMediaProviderError>));
+  });
+
+  it("binds a per-account proxy at login and only exposes a masked egress summary", async () => {
+    mocks.xhsLogin.mockImplementationOnce(async () => {
+      console.log("login-with-proxy", "http://1.2.3.4:8080:alice:s3cret-pass");
+      return {
+        success: true,
+        data: {
+          cookie: JSON.stringify([{ name: "sid", value: "session-secret" }]),
+          userInfo: { authorId: "proxy-user", nickname: "代理号" },
+        },
+      };
+    });
+    const consoleLog = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      const bridge = createAitoearnLocalPlatformBridge({ userDataPath: root });
+      await bridge.startLogin("project-1", "xhs", "http://alice:s3cret-pass@1.2.3.4:8080");
+
+      const vault = createLocalAccountVault(root);
+      const [summary] = await vault.list();
+      expect(summary).toBeTruthy();
+      const record = await vault.get(summary.id);
+      expect((record?.credential as { proxy?: string }).proxy).toBe("http://1.2.3.4:8080:alice:s3cret-pass");
+
+      const raw = await fs.readFile(path.join(root, "self-media", "accounts.json"), "utf8");
+      expect(raw).not.toContain("s3cret-pass");
+
+      const accounts = await bridge.listAccounts("project-1");
+      expect(accounts).toEqual([
+        expect.objectContaining({ id: summary.id, egressProxy: "http://1.2.3.4:8080" }),
+      ]);
+      expect(JSON.stringify(accounts)).not.toContain("s3cret-pass");
+      expect(JSON.stringify(consoleLog.mock.calls)).not.toContain("s3cret-pass");
+      expect(consoleLog).toHaveBeenCalledWith("login-with-proxy", "[redacted]");
+    } finally {
+      consoleLog.mockRestore();
+    }
+  });
+
+  it("rejects invalid proxy input before touching vendor login", async () => {
+    const bridge = createAitoearnLocalPlatformBridge({ userDataPath: root });
+    await expect(bridge.startLogin("project-1", "xhs", "ftp://1.2.3.4:21")).rejects.toEqual(expect.objectContaining({
+      name: "SelfMediaProviderError",
+      code: "invalid-proxy",
+    } satisfies Partial<SelfMediaProviderError>));
+    await expect(bridge.startLogin("project-1", "twitter", "http://1.2.3.4:8080")).rejects.toEqual(expect.objectContaining({
+      code: "proxy-not-supported",
+    } satisfies Partial<SelfMediaProviderError>));
+    expect(mocks.xhsLogin).not.toHaveBeenCalled();
+  });
+
+  it("publishes through the account-bound proxy for every cookie platform", async () => {
+    const vault = createLocalAccountVault(root);
+    const proxy = "http://1.2.3.4:8080:alice:s3cret";
+    const accounts: Array<["xhs" | "douyin" | "wxSph" | "KWAI", string]> = [
+      ["xhs", "account-xhs"],
+      ["douyin", "account-douyin"],
+      ["wxSph", "account-wxSph"],
+      ["KWAI", "account-kwai"],
+    ];
+    for (const [platform, accountId] of accounts) {
+      await vault.upsert({
+        id: accountId,
+        platform,
+        displayName: platform,
+        credential: { cookies: [{ name: "sid", value: "cookie-secret" }], proxy },
+        updatedAt: "2026-07-27T00:00:00.000Z",
+      });
+    }
+    vi.mocked(xiaohongshuService.publishVideoWorkApi).mockResolvedValue({
+      publishTime: 1, publishId: "xhs-publish", shareLink: "https://xhs.example.test/1",
+    });
+    vi.mocked(douyinService.publishVideoWorkApi).mockResolvedValue({
+      publishTime: 1, publishId: "dy-publish", shareLink: "https://douyin.example.test/1",
+    });
+    vi.mocked(shipinhaoService.publishVideoWorkApi).mockResolvedValue({
+      publishTime: 1, publishId: "sph-publish", shareLink: "https://sph.example.test/1",
+    });
+    vi.mocked(kwaiPub.pubVideo).mockResolvedValue({ publishId: "kwai-publish", shareLink: "https://kwai.example.test/1" });
+
+    const bridge = createAitoearnLocalPlatformBridge({ userDataPath: root, allowedAssetRoots: () => [root] });
+    for (const [platform, accountId] of accounts) {
+      await expect(bridge.publish(createLocalPublishContext(platform, accountId, root))).resolves.toMatchObject({
+        status: "success",
+        progress: 100,
+      });
+    }
+    const xhsSettings = vi.mocked(xiaohongshuService.publishVideoWorkApi).mock.calls.at(-1)?.[2] as { proxy?: string };
+    expect(xhsSettings.proxy).toBe(proxy);
+    const douyinSettings = vi.mocked(douyinService.publishVideoWorkApi).mock.calls.at(-1)?.[3] as { proxyIp?: string };
+    expect(douyinSettings.proxyIp).toBe(proxy);
+    const wxSphSettings = vi.mocked(shipinhaoService.publishVideoWorkApi).mock.calls.at(-1)?.[2] as { proxy?: string };
+    expect(wxSphSettings.proxy).toBe(proxy);
+    const kwaiParams = vi.mocked(kwaiPub.pubVideo).mock.calls.at(-1)?.[0] as { proxy?: string };
+    expect(kwaiParams.proxy).toBe(proxy);
+  });
+
+  it("maps proxy transport failures to a distinct egress error code", async () => {
+    const vault = createLocalAccountVault(root);
+    await vault.upsert({
+      id: "account-xhs",
+      platform: "xhs",
+      displayName: "小红书账号",
+      credential: { cookies: [{ name: "sid", value: "cookie-secret" }], proxy: "http://1.2.3.4:8080:alice:s3cret" },
+      updatedAt: "2026-07-27T00:00:00.000Z",
+    });
+    vi.mocked(xiaohongshuService.publishVideoWorkApi).mockRejectedValueOnce(new Error("net::ERR_PROXY_CONNECTION_FAILED"));
+    const bridge = createAitoearnLocalPlatformBridge({ userDataPath: root, allowedAssetRoots: () => [root] });
+    await expect(bridge.publish(createLocalPublishContext("xhs", "account-xhs", root))).rejects.toEqual(expect.objectContaining({
+      code: "egress-proxy-failed",
+      retryable: true,
+    } satisfies Partial<SelfMediaProviderError>));
+  });
+
+  it("reports proxy failures during account checks distinctly instead of login-expired", async () => {
+    const vault = createLocalAccountVault(root);
+    await vault.upsert({
+      id: "account-xhs",
+      platform: "xhs",
+      displayName: "小红书账号",
+      credential: { cookies: [{ name: "sid", value: "cookie-secret" }], proxy: "http://1.2.3.4:8080:alice:s3cret" },
+      updatedAt: "2026-07-27T00:00:00.000Z",
+    });
+    vi.mocked(xiaohongshuService.getUserInfo).mockRejectedValueOnce(new Error("net::ERR_PROXY_CONNECTION_FAILED"));
+    const bridge = createAitoearnLocalPlatformBridge({ userDataPath: root });
+    const accounts = await bridge.listAccounts("project-1");
+    expect(accounts).toEqual([expect.objectContaining({
+      id: "account-xhs",
+      status: "error",
+      errorCode: "egress-proxy-failed",
+      egressProxy: "http://1.2.3.4:8080",
+    })]);
+  });
+
+  it("updates and clears a bound account proxy through the vault", async () => {
+    const vault = createLocalAccountVault(root);
+    await vault.upsert({
+      id: "account-xhs",
+      platform: "xhs",
+      displayName: "小红书账号",
+      credential: { cookies: [{ name: "sid", value: "cookie-secret" }] },
+      updatedAt: "2026-07-27T00:00:00.000Z",
+    });
+    const bridge = createAitoearnLocalPlatformBridge({ userDataPath: root });
+    const setAccountProxy = bridge.setAccountProxy;
+    if (!setAccountProxy) throw new Error("setAccountProxy missing");
+    await setAccountProxy("account-xhs", "http://alice:s3cret@1.2.3.4:8080");
+    let record = await vault.get("account-xhs");
+    expect((record?.credential as { proxy?: string }).proxy).toBe("http://1.2.3.4:8080:alice:s3cret");
+    expect((await bridge.listAccounts("project-1"))[0].egressProxy).toBe("http://1.2.3.4:8080");
+    await setAccountProxy("account-xhs", null);
+    record = await vault.get("account-xhs");
+    expect((record?.credential as { proxy?: string }).proxy).toBeUndefined();
+    await expect(setAccountProxy("account-xhs", "ftp://1.1.1.1:21")).rejects.toEqual(expect.objectContaining({ code: "invalid-proxy" }));
+    await expect(setAccountProxy("missing-account", null)).rejects.toEqual(expect.objectContaining({ code: "account-not-found" }));
   });
 });
