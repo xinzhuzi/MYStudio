@@ -215,7 +215,7 @@ function TemplateCard({
     <Card className="group border-border/50 bg-card/80 transition-all duration-200 hover:border-border/70 hover:bg-card/90">
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="min-w-0 flex-1 space-y-2">
             <CardTitle className="truncate text-base font-semibold text-foreground">
               {template.name}
             </CardTitle>
@@ -383,7 +383,7 @@ function TemplateEditor({
         </CardHeader>
         <CardContent>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-sm font-medium text-foreground">模板名称</Label>
               <Input
                 value={form.name}
@@ -397,7 +397,7 @@ function TemplateEditor({
               />
               {nameError && <p className="text-xs text-destructive">{nameError}</p>}
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-sm font-medium text-foreground">关联产品</Label>
               <Select
                 value={form.productId}
@@ -415,7 +415,7 @@ function TemplateEditor({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-sm font-medium text-foreground">目标平台</Label>
               <Select
                 value={form.platform}
@@ -483,7 +483,7 @@ function TemplateEditor({
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label className="text-sm font-medium text-foreground">标题模板</Label>
             <Textarea
               value={form.titleTemplate}
@@ -493,7 +493,7 @@ function TemplateEditor({
               className="transition-all duration-200 hover:border-primary/50"
             />
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label className="text-sm font-medium text-foreground">正文模板</Label>
             <Textarea
               value={form.bodyTemplate}
@@ -539,7 +539,7 @@ function TemplateEditor({
               ))}
             </div>
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label className="text-sm font-medium text-foreground">默认标签（逗号分隔）</Label>
             <Input
               value={form.defaultTags.join(", ")}

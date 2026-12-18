@@ -664,7 +664,7 @@ export function BatchPublishView() {
               />
             </div>
             {/* Per-item status */}
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {progress.items.map((item, idx) => (
                 <div key={`${item.platform ?? "unknown"}-${item.accountId}-${idx}`} className="flex items-center gap-2 text-xs">
                   {item.status === "success" && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" />}
@@ -696,7 +696,7 @@ export function BatchPublishView() {
               <span className="text-muted-foreground">耗时 {summary.duration}</span>
             </div>
             {summary.failures.length > 0 && (
-              <div className="space-y-1.5 border-t border-border/40 pt-2">
+              <div className="space-y-2 border-t border-border/40 pt-2">
                 <p className="text-xs font-medium text-muted-foreground">失败详情：</p>
                 {summary.failures.map((f, idx) => (
                   <p key={idx} className="text-xs text-destructive">
