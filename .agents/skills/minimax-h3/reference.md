@@ -137,11 +137,20 @@ Same caveat as the section above applies: a distilled step-cut is a draft mode, 
 
 **2026-11-07 tree re-read**: the repo has moved on — fl2v 4step now goes up to **v1.3_768p** (bf16/fp8 +
 `_comfyui_` twins), and ref2v has **4step v1.0** plus **8step v1.0/v1.1**. Production stays on
-`..._4step_v1.2_768p_comfyui_bf16` (no upgrade order). The repo never uses a `_comfy.` suffix, never embeds
+`..._4step_v1.2_768p_comfyui_bf16` (no upgrade order at the time; superseded by the addendum of 2026-12-18 at the end of
+this section). The repo never uses a `_comfy.` suffix, never embeds
 "lightx2v" inside a filename, and has no `fi2v` file. **Final verdict 2026-11-08** (the video's published
 workflow pack, parsed from the quark share): the shipped LoRA is not lightx2v at all but
 `dmad_minimax_h3_8step_full_critic_comfyui.safetensors` @1.0 (8-step DMD) — the on-screen `fi2v...` filename
 was a stale variant at recording time (see `h3-internals/workflows/README.md`).
+
+**2026-12-18 addendum**: on the user's order the community 480P family (480P direct, 960P refine direct, latent upscale,
+SeedVR2 2K; plus the TTS test piece's subgraph) moved to
+`minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors` (1,956,193,000 B, sha256 `70103fd0…851e1e`, upstream
+2026-10-20). v1.2 stays on disk as the rollback file. Same-seed A/B on the 480P direct graph (two prompts × two seeds,
+LoRA file name the only variable): both versions follow the prompt and run at the same speed; v1.3 reads softer and
+hazier, v1.2 crisper — that is the user's call, not settled by this note. Official templates keep their shipped v1.0 /
+8-step pairings, and the App's firing templates use the pika 8-step LoRA (they do not use this file).
 
 ## Refining small faces: `Carasibana/ComfyUI-H3-FaceRefine`
 

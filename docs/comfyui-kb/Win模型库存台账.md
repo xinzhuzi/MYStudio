@@ -21,6 +21,8 @@
 
 > **2026-12-18 增量补记(社区-480P 族与 fasth3 补件)**:用户令「1 补」后新入 2 件(下载在 Windows 本机经 hf-mirror,下载后与落位后各核一次 SHA256,旧件原位不动):`diffusion_models/fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors`(22,128,378,696 B,SHA256 `0922785978dc9bfe1adf27d8b291b0ca763f9f165f882e6cb297c72fbb6deda8`;FastVideo/FastVideo-FastH3-Comfy 官方仓,同仓另有 bf16 版 44,079,246,824 B,24G 卡不取)、`loras/minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors`(1,956,193,000 B,SHA256 `c8168ebc17bbacc4296103dda2fec1ba85b24392fa08cf2bfbcef0cff0dc3cc8`;lightx2v/Minimax-h3-Turbo,社区-480P 四件原写之件;盘上两处模型家均无副本)。两件合计 24,084,571,696 B ≈ 22.42 GiB,引擎已列出。**上游现况**:lightx2v 仓 fl2v 4 步 turbo 现有 v0.1 / v1.0 / v1.1 / v1.2 / v1.3(均 768p),8 步有 v1.0 / v1.1 / v1.2;本库按工作流原写取 v1.2,**v1.3 未取、未对拍,不擅自升版**。**实弹**(Windows 引擎,中性替身提示词,七件全部出片):社区-480P 480P 直出 40 秒、960P 精修直出 152 秒、潜空间放大 129 秒、SeedVR2 超分 2K 633 秒(1934×1080)、社区-Easy 两段精修 160 秒(首采 544×800 → 二采 832×1248)、fasth3 文生 40 秒、fasth3 图生 40 秒(首帧节点激活后;不激活时与文生件同图,只吃缓存)。处置要点:①四件社区-480P 横幅里的 Model Links 本就写的是 fl2va int8 + nvfp4 文本编码器(由官方模板改出),存盘里的 bf16 底模与 GGUF 加载器是后来在 Mac 上换上的,已改回;②其中三件的 `MinimaxH3LatentUpscaler3D` 与 SeedVR2 两个加载节点设备值存的是 mps,Windows 引擎只认 cuda / cuda:0,已按在役 H3 视频件的做法改为 cuda(Mac 引擎上跑需改回);③社区-Easy 一件按插件 1.0.9 版的中文档位存盘,现装 1.4.1 版的控件取值已换键名,已写成规范键名(即现版前端加载后回写的形式;对位依据=插件前端 `OPTION_ALIASES` 别名表);该件二采底模原写 bf16、作者示例写的是上游未发布的 `…fl2va_pruned_w4a8_mixed`,已改同族 int8,采样设置未动。本次未重扫全库,总账数字待下次全量核账更新。
 
+> **2026-12-18 增量补记(社区-480P 族 LoRA 升 v1.3)**:用户令「更新 1.3」后新入 1 件(下载在 Windows 本机经 hf-mirror,27 秒下完,下载后与落位后各核一次 SHA256;v1.2 原件留库,未删未覆盖):`loras/minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors`(1,956,193,000 B,SHA256 `70103fd0d80a947ed4e7fe6f88915863d54ef22c5cab03bd5d2fd649385ffe1e`;lightx2v/Minimax-h3-Turbo,上游 2026-10-20 发布),引擎已列出。**引用切换**:仓库 `社区-480P` 四件的 LoRA 节点两槽同改,TTS 测试件子图内节点同改。**换前同种子对拍**(480P 直出件,只差 LoRA 文件名;两条提示词 × 种子 20261218 / 7):八发全部出片,规格一致(608×352 / 124 帧 / 24fps / 带音轨),两版热态同为 30–36 秒;两版都跟住提示词,肉眼差别是 v1.3 画面偏柔、雾感重,v1.2 细节更锐;判定权在用户,对照表在本机 `apps/output/automation/lora-ab-h3v13-1218/`(不入库)。**换后按存盘形态实弹四件全部出片**:480P 直出 38 秒、潜空间放大 135 秒、960P 精修直出 171 秒、SeedVR2 超分 2K 651 秒(1934×1080)。官方模板族仍用其官方配套的 v1.0 / 8 步件,未动。本次未重扫全库,总账数字待下次全量核账更新。
+
 > **范围**:Windows 生产机(zbj@192.168.1.5,原 192.168.0.101,i7-14700KF / RTX PRO 4000 24G)上全部已下载模型权重。
 > **两处模型家**:
 > ① 引擎家 `E:\IP\漫影工作室\comfyui\models\`(ComfyUI 引擎用,约 398 GB,2026-12-17);
@@ -176,7 +178,8 @@
 | `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` | 1,865.6 | H3 FL2V 8 步 turbo(lightx2v/Minimax-h3-Turbo;官方本地 I2V/T2V-480P 模板 Note 的 Model Links 指定件;1217 入库,模板按存盘形态仍被 GGUF 加载器挡住,见顶部补记) |
 | `minimax_h3_lms_v1.0_r64.safetensors` | 1,182.2 | TESSERA 细件 |
 | `minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors` | 1,865.6 | H3 FL2V 4 步 768p turbo(AIMixer-二采-加速 引用;1218 入库) |
-| `minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors` | 1,865.6 | H3 FL2V 4 步 768p turbo v1.2(社区-480P 四件引用;1218 入库;上游现有 v1.3,未取) |
+| `minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors` | 1,865.6 | H3 FL2V 4 步 768p turbo v1.2(1218 入库;同日按用户令升 v1.3 后库内工作流不再引用,原件留库作回退) |
+| `minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors` | 1,865.6 | H3 FL2V 4 步 768p turbo v1.3(lightx2v 仓 2026-10-20 发布;社区-480P 四件与 TTS 测试件引用;1218 入库) |
 | `minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors` | 1,865.6 | H3 REF2V 4 步 turbo(官方本地-R2V 的 LoRA 开关引用,默认关;1218 入库) |
 | `moss_base_background_tweaker.safetensors` | 8.9 | MOSS Imagefinish tweaker「base」版(Civitai 3011866;画面简化滑杆,未接工作流) |
 | `moss_image_sft_banding_fix_L32-36_extra_bf16.safetensors` | 1,080.1 | MOSS banding fix |
