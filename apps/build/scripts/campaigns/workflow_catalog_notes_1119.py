@@ -12,7 +12,7 @@
 CURATED_NOTES: dict[str, dict[str, str]] = {
     # ---------------------------------------------------------------- 0_分镜
     "0_分镜/分镜工作流.json": {
-        "desc": "分镜产线通用模板(唯一件)。四阶段组=剧本创作与立意→导演规划与视觉资产→分镜拆解与网格规划→视频生产与剪辑成片,内嵌 9999 说明节点(恒环节锚点)。",
+        "desc": "分镜产线通用模板(唯一件)。四阶段组=剧本创作与立意(含衍生资产分支)→导演规划→分镜拆解与网格规划→视频生产与剪辑成片,内嵌 9999 说明节点(恒环节锚点)。",
         "status": "在役·运行时真源",
         "note": "09-15 零实体裁定:运行时不生成逐章/逐镜文件;App 分镜管线按当前章数据克隆注入直开(storyboard-pipeline-comfy.ts STAGE_TEMPLATE_REPO_ID);单镜视频由组装器现装直开。",
     },
@@ -65,12 +65,14 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
         "note": "edit LoRA 未落盘期间为弱档。",
     },
     "1_图片/MossImage/moss-t2i-dmd-4step.json": {
-        "desc": "MOSS DMD 4步加速草稿线:DMD LoRA@1.0+euler+4步+CFG1+SLG end0;>1024 用 6-8 步;观澜@0.6 发车器动态注入;30s/发≈25步线的 1/8.6。",
+        "desc": "MOSS DMD 4步加速草稿线:4步蒸馏 LoRA@1.0+euler+4步+CFG1+SLG end0;>1024 用 6-8 步;观澜@0.6 发车器动态注入;30s/发≈25步线的 1/8.6。",
         "status": "可跑(Win;草稿专用)",
+        "note": "1217 切官方 4 步蒸馏 LoRA v3(moss_sft_4step_chk60000_rank_64_lora_comfyui),并修掉具名槽残留的母本配方——此前界面实跑的是 25 步/cfg3/er_sde 旧值。",
     },
     "1_图片/MossImage/moss-t2i-版式.json": {
         "desc": "官方 SFT Layout 版式引导 t2i:CreateBoundingBoxes 画框+MOSSImageLayoutPrompt JSON 布局提示词+TextGenerate 提词增强默认开;三加载器映射在位 bf16 档。",
-        "status": "官方吸收件(1108)",
+        "status": "官方吸收件·可跑(1217 补齐后 Windows 实弹 54 秒出图)",
+        "note": "版式件的三个加载器是提升到子图实例上的控件,生效值看实例的 widgets_values_named;1217 前只改了列表槽所以一直跑不了、被标「缺模型」。",
     },
     "1_图片/MossImage/moss-base-t2i.json": {
         "desc": "官方 Base t2i 原样零改动参照件。",
@@ -82,7 +84,7 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
     },
     "1_图片/MossImage/moss-颜色深度控制.json": {
         "desc": "官方 color_depth_control:MoGe3 几何保持换角色/服装/场景(内嵌 Geometry Estimation 子图);DiT/TE/VAE 已映射 bf16。",
-        "status": "官方吸收件(控制 LoRA+MoGe 权重未装候令)",
+        "status": "官方吸收件·可跑(1217 补入控制 LoRA 与 MoGe-3 权重后 Windows 实弹 56 秒出图 832×1248)",
     },
     "1_图片/MossImage/moss-漫画一键生成器.json": {
         "desc": "炮老师「MOSS 漫画一键生成器 纯本地免费版」原样零改动。三层链:DapaoComicOptions 表单(四页签:风格题材/分镜节奏 7 档分格/对白字效/参考角色六槽)→本地导演 Qwen3.8-VL 27B GGUF(参考图全经 VLM 转文字)→MOSS 出图(50步 CFG3.5 er_sde+SLG+观澜+1280×1920)。",
@@ -114,7 +116,7 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
     "1_图片/QwenImage2.1/1_文生图/qi21-道劫-t2i.json": {
         "desc": "道劫主线文生图(道劫默认件,1117 用户裁定)。双子图架构:提示词类型优化子图(MyQi21DaojieBase 九型选一+MyQi21PromptAssembly 三层装配+PE 改写+RGBA 官方公式)+加速子图(MyQi21SpeedSelect 五档:直出40/viggle/turbo8/混动40步+缓存等);⑤超分尾档=SeedVR2(mode=4 旁路保档,复活才用)+⑤b Gem 分块超分(1119 v2=照抄皮肤件磨皮后续组同构 11 节点/18 线:零独立加载器直吃主链 bf16,SamplerCustomAdvanced+ManualSigmas σ表,配方=restore@1.0+turbo r178+C 句+4K 帽 8.25MP)。",
         "status": "在役·道劫默认线",
-        "note": "默认档=3·混动 40步+缓存(1101 裁定);1118 起大图超分=件内 Gem②普通细节链 10MP;σ表固化 viggle 支路;②④b 洗底·透明除渣子图;装配文真源=qi21_bases.json。",
+        "note": "默认档=4·PrunaAI 6步(画布存值,1218 用户确认);1118 起大图超分=件内 Gem②普通细节链 10MP;σ表固化 viggle 支路;②④b 洗底·透明除渣子图;装配文真源=qi21_bases.json。",
     },
     "1_图片/QwenImage2.1/1_文生图/qwen21-t2i.json": {
         "desc": "Q2-1 通用文生图(官方 t2i 换算):bf16 三件套→ResolutionSelector 官方档位→25步 cfg1 euler/simple;PE 提示词改写组默认旁路(开启即自动扩写)+RGBA 透明开关。",
@@ -144,7 +146,8 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
     },
     "1_图片/QwenImage2.1/1_文生图/t2i-无审查-超分.json": {
         "desc": "无审查版 t2i(皮肤件组合件克隆):子图④臂挂 NSFW 双 LoRA 默认旁路(7210 f23gg NSFW-Qwen2.1@1.0+7211 femaledVaginus L22-31@1.0,手动打开)+Gem②磨皮尾档;空潜默认 1024²。",
-        "status": "在役",
+        "status": "在役(速度档存值 0·Turbo 8步)",
+        "note": "1217 两槽对齐前本件两槽分叉(列表槽=用户令的现跑值,具名槽=建件旧值):引擎画布按列表槽跑,而经 flatten_canvas 具名优先的路径(桥模板/验收脚本)会按具名槽旧值跑;对齐后两槽同值,Windows 整链实弹两路出图(主图 2048²+尾档 3163²)。",
     },
     "1_图片/QwenImage2.1/1_文生图/t2i-皮肤-超分.json": {
         "desc": "皮肤修复组合件:t2i-通用骨架(④PrunaAI 6步/2048²)+尾档=Gem 怼脸件磨皮支嫁接(GemTiledUpscale 10MP 切 2MP 块→viggle-turbo@1.0+restore@0.5+ItsGem face@0.5 六步逐块重绘→Stitch keep_colors 0.76);双路输出=直采 2048²+磨皮 10MP。",
@@ -234,10 +237,20 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
         "desc": "黑鹤001 编辑生图整合件(本地化改造:TESpeed 移除/TE Enhancer→TextGenerate/TE_MAN→showAnything):图像编辑+文生双模式+八图槽。",
         "status": "社区件(本地化)",
     },
+    "1_图片/QwenImage2.1/2_图生图/qi21-局部重绘.json": {
+        "desc": "qi21 无风格版局部重绘(1126):手术版 qi21-edit 基座(主图+参考图+指令→提示词类型优化子图→空潜快档→加速子图)+掩膜支路(GrowMaskWithBlur 扩 12 模糊 8→SetLatentNoiseMask 限噪→ImageCompositeMasked 像素回贴);风格 LoRA 已拆除。",
+        "status": "可跑(1126 入库时实弹 25.1 秒)",
+        "note": "来源=自研生成器 qi21_local_inpaint_build_1126.py;件内说明标题沿用换装编辑件的写法。",
+    },
+    "1_图片/QwenImage2.1/3_社区模板/社区-漫画页角色重绘-paralaif.json": {
+        "desc": "社区件(paralaif_xox,civitai 3012771 Manga to Illustration):漫画页→逐个检出角色→裁切→用 Qwen Image 2.1 重绘成带背景的完整插画并自然扩框。",
+        "status": "标缺·不可跑(1127 标缺:全页模式旁路支路缺 segm/manga_panel.pt)",
+        "note": "1124 入库时做过 PreviewAny 接线修复+6 步 v0.3 LoRA+本引擎件名。",
+    },
     "1_图片/QwenImage2.1/4_姿势编辑/qi21-道劫-人物姿势.json": {
-        "desc": "道劫人物姿势工作流(1108 持械挂腰根治役):MyQi21DaojieBase 选型→三层装配→FisherPoseStudio 人偶(文字摆姿)→FisherQwenFreePose(pose_json+image2 立绘)→声明句拼接→VNCCS 姿势 LoRA@1.0+25步/CFG1。",
+        "desc": "道劫人物姿势工作流(1108 持械挂腰根治役):MyQi21DaojieBase 选型→三层装配→FisherPoseStudio 人偶(文字摆姿)→FisherQwenFreePose(pose_json+image2 立绘)→声明句拼接→VNCCS PoseStudio V3 姿势 LoRA@1.0(1217 换件)+25步/CFG1。",
         "status": "在役",
-        "note": "五轮实弹配方烙进默认值(v5 终态=手持病根治+挂腰成立);无头批量路=poseReferenceFile 文件引用。",
+        "note": "五轮实弹配方烙进默认值(v5 终态=手持病根治+挂腰成立);无头批量路=poseReferenceFile 文件引用;1217 换件役切 PoseStudio V3(1216 对拍:与 V1.1 同速同质),旧件留盘。",
     },
     "1_图片/QwenImage2.1/4_姿势编辑/qwen21-pose-edit.json": {
         "desc": "姿态迁移(DWPose 骨骼作第二参考):AIO_Preprocessor 自动提骨骼→存证+`<image2>` 进 TE→指令措辞控强度(无 ControlNet strength)。",
@@ -282,6 +295,42 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
     "1_图片/SeeThrough/seethrough-layer-editor.json": {
         "desc": "图层合成器前端形态:basic 链去 SavePSD 换 SeeThrough_PartsToLayers→ImageCompositor。",
         "status": "装机在役",
+    },
+    # ---------------------------------------------------------------- 1_图片/SenseNova
+    "1_图片/SenseNova/0_官方模板/image_sensenova_u16_t2i.json": {
+        "desc": "SenseNova-U1.6 官方文生图模板(上游原名零改动):sensenova_u1.6_8b_mot_bf16+8 步 LoRA,Qwen-Image-2.1 PE t2i 模型做文本编码。",
+        "status": "官方模板(1126 入库;1218 核对件内模型引擎均已列出,未记录实弹)",
+    },
+    "1_图片/SenseNova/0_官方模板/image_sensenova_u16_image_edit.json": {
+        "desc": "SenseNova-U1.6 官方图生图模板(上游原名零改动);Qwen-Image-2.1 PE i2i 模型做文本编码。",
+        "status": "官方模板(同上)",
+    },
+    "1_图片/SenseNova/1_文生图/sn-道劫-t2i.json": {
+        "desc": "SenseNova 道劫 t2i(1126):道劫三层装配段(qi21 三节点逐字复用:MyQi21DaojieBase→MyQi21PromptAssembly→编码器)× SenseNova-U1.6 官方采样链;Turbo Mode 开关同吃模型/步数/CFG(开=8 步 LoRA+8 步+CFG1,关=无 LoRA+50 步+CFG4)。",
+        "status": "自研备选件(1126 入库;道劫默认线=QwenImage2.1 域;1218 核对模型在位)",
+        "note": "来源=自研生成器 sensenova_daojie_build_1126.py;型库=qi21_bases.json 现读。",
+    },
+    "1_图片/SenseNova/1_文生图/sn-道劫-t2i-api.json": {
+        "desc": "上件的 API 直投面。",
+        "status": "API 件(随画布件同步)",
+    },
+    "1_图片/SenseNova/2_图生图/sn-道劫-i2i.json": {
+        "desc": "SenseNova 道劫 i2i(1126):道劫装配 × SenseNova-U1.6 官方图像编辑链(参考图总量 4MP、32 倍数、画幅随参考图,条件走 SenseNovaConditioning task=image);默认用途=道劫美术风格转换,可切自由出图/道劫美术类型。",
+        "status": "自研备选件(1126 入库;道劫默认线=QwenImage2.1 域;1218 核对模型在位)",
+        "note": "来源同 t2i 件。",
+    },
+    "1_图片/SenseNova/2_图生图/sn-道劫-i2i-api.json": {
+        "desc": "上件的 API 直投面。",
+        "status": "API 件(随画布件同步)",
+    },
+    "1_图片/SenseNova/2_图生图/sn-局部重绘.json": {
+        "desc": "SenseNova 局部重绘·自由模式(1126):官方编辑链+掩膜限噪(SetLatentNoiseMask)+像素回贴(ImageCompositeMasked);调研定谳 SenseNovaConditioning 的 task 枚举无原生 mask。",
+        "status": "自研备选件(1126 入库时实弹 15.1 秒暖态)",
+        "note": "来源=自研生成器 sn_local_inpaint_build_1126.py;输出尺寸=输入尺寸。",
+    },
+    "1_图片/SenseNova/2_图生图/sn-局部重绘-api.json": {
+        "desc": "上件的 API 直投面。",
+        "status": "API 件(随画布件同步)",
     },
     # ---------------------------------------------------------------- 1_图片/krea2
     "1_图片/krea2/1_文生图/K2-NSFW专业流-旧版0901.json": {
@@ -430,6 +479,22 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
         "desc": "K2 去噪精修(道劫风格锁·重绘降噪档)。",
         "status": "停用(1101)",
     },
+    "1_图片/krea2/1_文生图/K2-双采极清生图-高级采样版.json": {
+        "desc": "社区件(黑鹤001,Krea2 收官包):Krea2 两段采样「极清」文生图,高级采样版,两路存图。",
+        "status": "存档(1206 入库;用户裁定「只装工作流+节点+Skill,模型一个不装」——件内底模、文本编码器 GGUF 与 QwenTE_ImageInfer 节点引擎未装属预期)",
+    },
+    "1_图片/krea2/3_改图/K2-图像编辑-V2.json": {
+        "desc": "社区件(黑鹤001):Krea2 图像编辑 V2——Identity Edit(人物相关)与 General Edit(功能用)两个 LoRA 按用途择一或同挂,带 SeedVR2 超分尾档。",
+        "status": "存档(同上:编辑 LoRA v2、底模、SeedVR2 7B 与其 VAE 未装)",
+    },
+    "1_图片/krea2/3_改图/K2-局部重绘修复.json": {
+        "desc": "社区件(黑鹤001):Krea2 局部重绘/局部修复/元素移除三功能——遮罩自动识别或手涂,提示词手写或反推。",
+        "status": "存档(同上:Krea2AnyPaint 四个节点、anypaint LoRA、WeViT VL 模型未装)",
+    },
+    "1_图片/krea2/3_改图/K2-自动遮罩抠图.json": {
+        "desc": "社区件(黑鹤001):WeVisOneDetect 按目标词分割→遮罩预览/反选→带 alpha 抠图存图。",
+        "status": "存档(同上:wevisone_vl_2b 模型未装)",
+    },
     # ---------------------------------------------------------------- 2_视频
     "2_视频/H3视频/1_漫影自研/单镜.json": {
         "desc": "H3 视频正典主线(1119 由旧名三采-单镜件改名而来,见漫影工作流清单 1119 笔)。七组全链:输入→加载模型→一采(H3 底模 Cobijada+pika LoRA·8步·960×544,r2v 多参考/i2v 首帧双模式三 Seam 懒选择)→二采(TaoMate LoRA 3步·1440×832,默认终档)→三采(ReCaVSR 主线·2880×1664)→四采修脸组(5000 段·远景/高清双档·默认旁路)→终档组 p-final。四输出口 p1-preview/p2-final/p3-recavsr/p-final。",
@@ -449,10 +514,12 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
     "2_视频/H3视频/2_固定线/社区-480P生成-SolAttn加速-480P直出.json": {
         "desc": "固定线·480P 直出(社区件收编):SolAttn 加速单段 480P。",
         "status": "固定线在役",
+        "note": "1218 起配置=fl2va int8 底模+核心 CLIPLoader(nvfp4)+lightx2v fl2v 4 步 turbo LoRA v1.3(用户令升级,看过同种子对拍后裁定留用;v1.2 原件留库);Windows 引擎按存盘形态实弹 38 秒出片。",
     },
     "2_视频/H3视频/2_固定线/社区-480P生成-960P精修-SolAttn加速-960P直出.json": {
         "desc": "固定线·960P 精修直出:480P 生成+H3 Latent Upscaler 二段精修到 960P。",
         "status": "固定线在役",
+        "note": "配置同 480P 直出件(v1.3 LoRA);1218 实弹 171 秒出片(1376×768)。MinimaxH3LatentUpscaler3D 设备存 cuda(Mac 引擎上跑要改回 mps)。",
     },
     "2_视频/H3视频/3_超分后处理/relayvsr-超分-2x.json": {
         "desc": "RelayVSR 2× 超分主力(1106 裁定·官方 Streaming 形态 3 节点):LoadVideo→RelayVSRModelLoader→RelayVSRUpscaleStreaming,视频文件直进直出整片不落张量,音轨 AAC 直拷;offload 恒开。",
@@ -481,15 +548,18 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
     },
     "2_视频/H3视频/4_模板/官方本地-I2V-480P.json": {
         "desc": "官方 I2V 480P(子图封装;Pika H3 Flex 官方模板族,六-NFE ManualSigmas 采样契约)。",
-        "status": "官方模板",
+        "status": "官方模板·已可跑(1217 按存盘形态实弹 190 秒出片)",
+        "note": "存盘的 CLIPLoaderGGUF 在 Windows 引擎上两种文本编码器都加载不了,1217 用户裁定换核心 CLIPLoader(nvfp4);官方首帧资产不在引擎 input,实弹用现成图代跑。",
     },
     "2_视频/H3视频/4_模板/官方本地-R2V-480P-需解冻ref2va.json": {
-        "desc": "官方 R2V 480P 参考图生视频(ref2va 权重已删不可实弹,解冻后再校锚)。",
-        "status": "官方模板(needs-unfreeze)",
+        "desc": "官方 R2V 480P 参考图生视频(子图封装)。",
+        "status": "官方模板·已可跑(1218 实弹 210 秒出片)",
+        "note": "ref2va 底模 int8 于 1218 入库;存盘的 bf16 版在 24G 卡上加载到约 65% 即致引擎重启,已改走同族 int8;文本编码器同 I2V/T2V 换核心 CLIPLoader。",
     },
     "2_视频/H3视频/4_模板/官方本地-T2V-480P.json": {
         "desc": "官方 T2V 480P(子图封装)。",
-        "status": "官方模板",
+        "status": "官方模板·已可跑(1217 按存盘形态实弹 180 秒出片)",
+        "note": "同 I2V:1217 用户裁定由 CLIPLoaderGGUF 换核心 CLIPLoader(nvfp4)。",
     },
     "2_视频/H3视频/5_云端API/官方API-T2V-480P.json": {
         "desc": "H3 云端 API T2V 480P(官方 API 面模板)。",
@@ -522,39 +592,43 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
     },
     "2_视频/H3视频/7_测试/AIMixer-r2v.json": {
         "desc": "AIMixer 示例·参考生视频(11 节点,我方产线同模式)。",
-        "status": "参照件",
+        "status": "参照件·可跑(1218 实弹 220 秒出片)",
     },
     "2_视频/H3视频/7_测试/AIMixer-external-groups-i2v.json": {
         "desc": "AIMixer 示例·程序化正门 i2v(22 节点,外置组装配)。",
         "status": "参照件",
     },
     "2_视频/H3视频/7_测试/AIMixer-二采-加速.json": {
-        "desc": "AIMixer 示例·Refine 二采+加速档(21 节点)。",
-        "status": "参照件",
+        "desc": "AIMixer 示例·Refine 二采+加速档(21 节点):首采 fl2va int8+8 步 LoRA 出片,二采 ref2va int8+4 步 LoRA 经 MiniMaxH3DirectorRefine 精修并做 3D latent 上采样。",
+        "status": "参照件·可跑(1218 整链实弹 1780 秒通过,精修片 1952×1088)",
+        "note": "二采底模原写 w4a8_mixed(上游未发布),1218 按 AIMixer 插件 README 推荐改 ref2va int8。",
     },
     "2_视频/H3视频/7_测试/TESSERA-超分-1080p.json": {
         "desc": "TESSERA 精修超分独立件(1110 入库,1112 三采纯净化役迁入 7_测试):整株移植三采-单镜 TESSERA 旁路组;参数=api_formal_v4 定谳(×1.5 lanczos/σ1,0.7,0.4,0/er_sde/taomate@0.7/sol-attn τ1.5/CRF12);LoadVideo 吃任意片,零外部依赖零出线。",
         "status": "在役(质量档精修;盘面住 7_测试,清单 3_超分后处理行滞留旧位)",
     },
-    "2_视频/H3视频/7_测试/fasth3-单镜视频-i2v.json": {
+    "2_视频/H3视频/6_视频重制/fasth3-单镜视频-i2v.json": {
         "desc": "FastH3 单镜 I2V(首帧锚定;1027 主线双件之一)。",
-        "status": "退役(1105 在位停用;fasth3 底模 1111 物理删=永不可跑)",
+        "status": "在位停用(1105 裁定;1218 底模 fastvideo_fasth3_8step_v2 int8 补入库后按存盘形态实弹 40 秒出片,停用状态不变)",
+        "note": "首帧图片节点出厂为旁路(与文生件同图,组装器按镜激活);不激活就跑只吃缓存,不算验证。",
     },
-    "2_视频/H3视频/7_测试/fasth3-单镜视频-t2v.json": {
+    "2_视频/H3视频/6_视频重制/fasth3-单镜视频-t2v.json": {
         "desc": "FastH3 单镜 T2V(纯文生基础版)。",
-        "status": "退役(同上)",
+        "status": "在位停用(同上;1218 实弹 40 秒出片)",
     },
     "2_视频/H3视频/7_测试/fasth3-二采超分-2x.json": {
         "desc": "FastH3 二采超分 2x(1028 横评质量王 W6:LBH 3D latent 上采样+8步 dn0.45 浅二采+零值音轨包裹)。",
-        "status": "退役(底模已删永不可跑)",
+        "status": "在位停用(1105;底模 1218 已补入库,本件未实弹)",
     },
-    "2_视频/H3视频/7_测试/pika-单镜视频-fl2v.json": {
+    "2_视频/H3视频/6_视频重制/pika-单镜视频-fl2v.json": {
         "desc": "Pika fl2v 单镜(1101 主线件,1105 被三段链吸收;Cobijada 化活体标本)。",
         "status": "档案(历史主线)",
+        "note": "1218 核对:件内引用的模型引擎均已列出;本件未重新实弹。",
     },
-    "2_视频/H3视频/7_测试/pika-单镜视频-ref2v.json": {
+    "2_视频/H3视频/6_视频重制/pika-单镜视频-ref2v.json": {
         "desc": "Pika ref2v 单镜(1101 入库,分镜产线 r2v 族母体;被三段链吸收)。",
         "status": "档案(历史主线)",
+        "note": "同上:模型在位,未重新实弹。",
     },
     "2_视频/H3视频/7_测试/一采探顶-RelayVSR-2K.json": {
         "desc": "一采探顶测试件(1117):三采-单镜剥 TaoMate 二采段,一采 VAEDecode 直连 RelayVSR 内置臂;ResolutionSelector 阶梯入口。阶梯实测 1440/1600/1792/1920 四档全过,一采 1440×832→RelayVSR X2→2880×1664 成片。",
@@ -578,16 +652,16 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
         "status": "测试(第二章镜16 四段实弹 PASS)",
     },
     "2_视频/H3视频/7_测试/官方本地-PikaFlex-T2V.json": {
-        "desc": "PikaFlex T2V UI 母本(官方模板子图封装;fl2va/ref2va 底模已删=纸面参照)。",
-        "status": "档案(pika 双主力线亲生母本)",
+        "desc": "PikaFlex T2V UI 母本(官方模板子图封装)。",
+        "status": "档案·已可跑(1217 实弹 17 秒出片;pika 双主力线亲生母本)",
     },
     "2_视频/H3视频/7_测试/官方本地-PikaFlex-FL2VA首尾帧.json": {
         "desc": "PikaFlex FL2VA 首尾帧 UI 母本。",
-        "status": "档案",
+        "status": "档案·已可跑(1217 实弹 263 秒出片)",
     },
     "2_视频/H3视频/7_测试/官方本地-PikaFlex-REF2VA参考图.json": {
         "desc": "PikaFlex REF2VA 参考图 UI 母本(平铺形)。",
-        "status": "档案",
+        "status": "档案·已可跑(1218 实弹 271 秒出片)",
     },
     "2_视频/H3视频/7_测试/官方本地-PikaFlex-T2V-加速双叠.json": {
         "desc": "PikaFlex T2V 加速双叠 API 变体(EasyCache τ0.2/0.15-0.95+ModelAttentionBackend kitchen INT8;-11.79% 热对热)。",
@@ -624,8 +698,9 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
         "status": "存档≠在役",
     },
     "2_视频/H3视频/7_测试/社区-Easy-两段精修-480P.json": {
-        "desc": "Easy-Use 两段精修(一段动作构图+二段 W4A8 低 denoise)。",
-        "status": "存档≠在役",
+        "desc": "Easy-Use 两段精修(一段动作构图+二段低重绘强度精修)。",
+        "status": "存档≠在役·可跑(1218 实弹 160 秒出片,544×800 → 832×1248)",
+        "note": "Easy 节点控件 1218 由插件 1.0.9 版中文档位改为现装 1.4.1 版规范键名;加载器与二采底模改同族 int8(作者示例写的 w4a8_mixed 上游未发布),采样设置未动。",
     },
     "2_视频/H3视频/7_测试/社区-H3三采6步lora完美版.json": {
         "desc": "班长三采 6步 lora 件(夸克留档;BanZhang 生态插件公开渠道无货=永不可装)。",
@@ -645,20 +720,59 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
         "status": "参照件",
     },
     "2_视频/H3视频/7_测试/社区-TTS-语音生成-480P.json": {
-        "desc": "TTS 语音驱动视频模板(fl2va 底模已删不可跑)。",
-        "status": "存档",
+        "desc": "TTS 语音生成模板:LoadImage→「MiniMax-H3 TTS」子图(H3 底模+fl2v 4 步 turbo LoRA@0.75)→SpeechLengthCalculator→SaveAudioAdvanced,出音频。",
+        "status": "存档(按存盘形态仍不可跑:子图内 CLIPLoaderGGUF 在 Windows 引擎加载不了)",
+        "note": "fl2va int8 底模与 LoRA 已在库;1218 子图内 LoRA 随社区-480P 族升 v1.3,未实弹。",
     },
     "2_视频/H3视频/7_测试/社区-480P生成-潜空间放大到960P.json": {
         "desc": "480P 潜空间放大到 960P(被 2_固定线 960P 精修取代)。",
-        "status": "存档",
+        "status": "存档·可跑(1218 实弹 135 秒出片 1376×768;LoRA v1.3)",
     },
     "2_视频/H3视频/7_测试/社区-480P生成-960P精修-SolAttn加速-SeedVR2超分2K.json": {
         "desc": "固定线同款+旧 SeedVR2 尾档(超分主力 1106 已转 RelayVSR)。",
-        "status": "存档",
+        "status": "存档·可跑(1218 实弹 651 秒出片 1934×1080;LoRA v1.3)",
     },
     "2_视频/H3视频/7_测试/社区-FreeVideo-All-in-One-N卡专用.json": {
         "desc": "FreeVideo All-in-One(N 卡备档件;模型 46.9G 住 Windows 尝鲜机)。",
         "status": "存档",
+    },
+    "2_视频/H3视频/7_测试/一镜到底-分段-pi-H3.json": {
+        "desc": "一镜到底-分段的 pi-H3 版测试件(1114 用户裁定「都过三采」):分段生成→二采 TaoMate 精修(1440×832)→三采 ReCaVSR 超分(3840×2220 终档),另挂 pi-H3 DWD 4 步适配器节点(#9102)。",
+        "status": "测试件(盘面住 7_测试;在役正典=1_漫影自研/一镜到底-分段.json)",
+        "note": "件内运行法则:整图一发含段 B=引擎崩禁,须两步法或 API 两发拆链。",
+    },
+    "2_视频/H3视频/7_测试/单镜-pi-H3.json": {
+        "desc": "单镜主线的 pi-H3 版存档件:正典七组全链+pi-H3 DWD 4 步适配器节点(#9102)。",
+        "status": "存档·勿用于出片(件内横幅自述;正典=1_漫影自研/单镜.json)",
+    },
+    "2_视频/H3视频/7_测试/单镜-tela.json": {
+        "desc": "单镜主线的 Tela 试验件(1213 Tela 接入试验):一采+二采用 Tela、三采 ReCaVSR 原样接,20 节点;存盘前缀留有取证目录名。",
+        "status": "存档·试验件(Tela 节点包装只在 Windows 引擎,未入册未打包;同工对拍段A 569.3s/段B 108.8s,存档≠转正)",
+    },
+    "2_视频/H3视频/7_测试/单镜-成人向.json": {
+        "desc": "单镜主线的成人向变体存档件(挂 HMNSFW-Extreme-Realism LoRA)。",
+        "status": "存档·勿用于出片(件内横幅自述;正典=1_漫影自研/单镜.json)",
+    },
+    "2_视频/H3视频/7_测试/单镜-提示词扩写-参考图.json": {
+        "desc": "单镜主线+图内提示词扩写段(Gemma4 PE)的变体件,参考图模式;扩写段的说明见件内「提示词扩写·使用说明」。",
+        "status": "测试件(盘面住 7_测试;未记录实弹)",
+    },
+    "2_视频/H3视频/7_测试/单镜-提示词扩写-首尾帧.json": {
+        "desc": "上件的首尾帧模式。",
+        "status": "测试件(盘面住 7_测试;未记录实弹)",
+    },
+    "2_视频/H3视频/7_测试/官方本地-pi-H3-DWD-首测.json": {
+        "desc": "官方 pi-H3 FL2VA 首尾帧生视频(带音轨)模板的本地首测件:fl2va int8 底模+nvfp4 文本编码器+pi-H3 2/4 步 DWD 适配器。",
+        "status": "已可跑(1217 实弹 60 秒出片)",
+        "note": "件内 your_h3_lora.safetensors 只挂在旁路节点,活跃路径不依赖它。",
+    },
+    "2_视频/H3视频/7_测试/导演台-pi-H3.json": {
+        "desc": "导演台 pi-H3 版测试件(21 节点):四 loader→导演台节点→CreateVideo→SaveVideo 一条链,多镜/阶段勾选与配方在节点面板内;带 pi-H3 快道(4 步 DWD,默认开)。",
+        "status": "测试件(盘面住 7_测试;在役正典=1_漫影自研/导演台.json)",
+    },
+    "2_视频/H3视频/7_测试/社区-Tela-首帧出片.json": {
+        "desc": "社区 Tela 首帧出片件(1214 接入试验:作者 MieTela 首帧示例为底、只改输入,12 节点)。",
+        "status": "存档·试验件(1214 实弹 1440×832/226 帧出片 792 秒;存档≠转正,并入产线候裁)",
     },
     "2_视频/H3视频/8_数字人/数字人-音频驱动.json": {
         "desc": "数字人·音频驱动口型(1111 萝卜嫁接画布件):三段展开(LoadAudio→TrimAudioDuration 切片→ref_audios 参考音频口+MiniMaxH3NativeAudioLock 锁音 latent 双通道)+22 帧桥(MotionContextSaveLatent→ContextLatentTaperNoise→MotionContext 合入下段)+逐段 SaveVideo;σ=官方 6-NFE 七值 euler_ancestral。",

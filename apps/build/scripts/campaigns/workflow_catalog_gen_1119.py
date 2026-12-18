@@ -5,12 +5,12 @@
 产物:docs/comfyui-kb/工作流详解.md
 口径:
 - 结构面(节点数/链数/分组/子图/模型件/采样参数/输出口)= 从工作流 JSON 自动提取,重跑即刷新;
-- 语义面(功能/在役状态/备注)= CURATED 注记表(本脚本内),人工维护;
+- 语义面(功能/在役状态/备注)= CURATED 注记表(同夹 workflow_catalog_notes_1119.py),人工维护;
 - 件数核账真源仍是 docs/comfyui-kb/漫影工作流清单.md + workflow_placement_audit.py,本文档不另立计数权威。
 
 用法:
-  python3 apps/build/scripts/workflow_catalog_gen_1119.py            # 生成 md
-  python3 apps/build/scripts/workflow_catalog_gen_1119.py --json /tmp/wf_catalog.json  # 只出结构 JSON(调试/对账)
+  python3 apps/build/scripts/campaigns/workflow_catalog_gen_1119.py            # 生成 md
+  python3 apps/build/scripts/campaigns/workflow_catalog_gen_1119.py --json /tmp/wf_catalog.json  # 只出结构 JSON(调试/对账)
 """
 from __future__ import annotations
 
@@ -613,8 +613,8 @@ def _build_families(entries: list[dict]) -> list[str]:
 
 DOMAIN_INTRO = {
     "0_分镜": "**分镜域(零实体裁定)**:运行时不生成逐章/逐镜文件,仓库只留一份通用模板,漫影 App 按当前章数据克隆注入直开;单镜视频由组装器现装直开。",
-    "1_图片": "**图片域(六引擎联邦)**:Flux.3 / MiniMax(H3-Image)/ MossImage / QwenImage2.1 / SeeThrough / krea2 六家,按引擎分夹、按功能分子夹。产线主力=QwenImage2.1(qi21 道劫三件+通用件),MiniMax=Win 专用,H3 设定卡族双引擎孪生。",
-    "2_视频": "**视频域(H3 视频产线)**:1_漫影自研=正典三件(单镜/一镜到底-分段/导演台);2_固定线/3_超分后处理=产线配套;4_模板/5_云端API=官方登记;6_视频重制=Viggle 在役;7_测试=无具体功能存档;8_数字人=萝卜嫁接双件+原件。",
+    "1_图片": "**图片域(七引擎联邦)**:Flux.3 / MiniMax(H3-Image)/ MossImage / QwenImage2.1 / SenseNova / SeeThrough / krea2 七家,按引擎分夹、按功能分子夹。产线主力=QwenImage2.1(qi21 道劫三件+通用件),MiniMax=Win 专用,H3 设定卡族双引擎孪生,SenseNova=道劫备选件+局部重绘件。",
+    "2_视频": "**视频域(H3 视频产线)**:1_漫影自研=正典三件(单镜/一镜到底-分段/导演台);2_固定线/3_超分后处理=产线配套;4_模板/5_云端API=官方登记;6_视频重制=Viggle 三件在役,另住 fasth3 与 pika 单镜四件档案;7_测试=试验与存档;8_数字人=萝卜嫁接双件+原件。",
     "3_声音": "**声音域**:Yue2(音乐三线:BGM 纯音乐/出谱/翻唱,各配 -api 桥)+Drama3(配音双件:文生语音/多角色场景)。",
 }
 
@@ -625,7 +625,7 @@ def render(entries: list[dict]) -> str:
     out: list[str] = [
         "# 漫影工作流详解(逐件目录)",
         "",
-        f"> 生成:{date.today().isoformat()} · 生成器=`apps/build/scripts/workflow_catalog_gen_1119.py`(结构面重跑即刷新,语义面改脚本内 CURATED 注记表)。",
+        f"> 生成:{date.today().isoformat()} · 生成器=`apps/build/scripts/campaigns/workflow_catalog_gen_1119.py`(结构面重跑即刷新,语义面改同夹注记表 workflow_catalog_notes_1119.py)。",
         "> 件数核账真源=[漫影工作流清单.md](漫影工作流清单.md)+`apps/build/scripts/workflow_placement_audit.py`,本文档不另立计数权威;分组罩节点数为画布 bbox 近似读数。",
         "",
     ]
