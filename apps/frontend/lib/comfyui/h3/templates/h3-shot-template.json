@@ -467,7 +467,7 @@
         "image"
       ],
       "widgets_values_named": {
-        "image": "Krea2_无衣__00003_.png",
+        "image": "manying-shot-h3-placeholder.jpg",
         "upload": "image"
       }
     },
@@ -580,7 +580,7 @@
         "integrated_multimodal_description: [Shot 1] 画面描述、动作、景别、运镜、声音与事件时间点。\n# 中文提示：生成时由漫影单镜 H3 组装器整段覆写本字段。\n\noverall_soundscape: 与画面匹配的环境声与画内声。\n# 中文提示：ambient/full/bare 三档策略可手动调整。\n\nnon_diegetic_music: None.\n# 中文提示：配乐由后期轨处理，v1 保持 None。"
       ],
       "widgets_values_named": {
-        "value": "资产角色：\n<Picture 1>\n写实古风女子,面容、五官、发型体态与参考图中的女子完全一致,身份以参考图为准,全程不得改变:乌发松挽、一缕垂落颊边,眉眼清冷温婉,肌肤莹白;身着烟青色纱质大袖衫,衣袂被溪风轻扬,腰系月白丝绦,衣下即肌肤;手持绢本绘画折扇半掩面;立于山涧溪石之上,周身薄雾缭绕,山色空蒙如水墨,柔光漫射无直射,几瓣落英顺溪水漂过。\n<Picture 2>\n与首帧参考图中完全相同的同一位女子、同一张面容、同一副松挽乌发,全身赤裸的末状态:烟青纱衫与月白丝绦已全部褪尽、如流水般堆叠足边溪石上;一手执折扇遮住下半张面容,另一手臂自然垂落,裸露的肩颈、锁骨与胸部在雾光中呈现莹白通透的身体曲线;目光越过扇缘直视镜头,神情空灵安静;发梢凝着细小雾珠,一瓣落英停驻裸肩,薄雾、溪流与远山背景与首帧完全一致。\n\nA slow close-up frames\n<Picture 1>\n中这位与参考图完全一致的女子执扇半掩面立于溪石之上,薄雾在身侧缓缓流动,另一只手缓缓抬至腰间;\nthe camera slowly dollies in as,\n同一张面容不变,指尖解开月白丝绦,丝带自结扣中抽出、轻轻落入溪水随波漂走;\nthe camera drifts in a slow lateral arc,\n纱衫领口自一侧肩头滑落,裸露出一边肩膀与锁骨,垂落的那缕乌发随动作轻晃,雾气拂过裸露的肌肤;\nthe shot settles into a low, intimate angle,\n纱衫自双肩整体滑落,上衣与身体完全裸露,肌肤在漫射雾光中莹白通透,折扇遮住下半张面容,目光越过扇缘直视镜头;\nthe camera gently cranes up and holds on\n<Picture 2>\n的末状态:与首帧同一人,全身赤裸执扇回眸立于薄雾溪石间,衣物堆叠足边,一瓣落英随溪水漂过画面前景,定格成一帧空灵的山涧长卷。\noverall_soundscape: A clear mountain stream burbles over smooth stones, soft mist drifts with a faint airy hush, water drops fall from overhanging leaves, a distant mountain bird calls once, the gauze robe slides against bare skin with a whisper and lands softly on the rock.\nnon_diegetic_music: Ethereal sparse xiao flute floating in vast reverb over sustained glass-like harmonics, a slow guzheng glissando swells softly as the robe falls, then dissolves into the stream and silence."
+        "value": "integrated_multimodal_description: [Shot 1] 画面描述、动作、景别、运镜、声音与事件时间点。\n# 中文提示：生成时由漫影单镜 H3 组装器整段覆写本字段。\n\noverall_soundscape: 与画面匹配的环境声与画内声。\n# 中文提示：ambient/full/bare 三档策略可手动调整。\n\nnon_diegetic_music: None.\n# 中文提示：配乐由后期轨处理，v1 保持 None。"
       },
       "color": "#232",
       "bgcolor": "#353"
@@ -944,7 +944,7 @@
         "minimax"
       ],
       "widgets_values_named": {
-        "clip_name": "Qwen3-VL-32B-Ultra-Heretic-H3-L0-49-Q4_K_M.gguf",
+        "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
         "type": "minimax"
       }
     },
@@ -1245,7 +1245,7 @@
         "lcm"
       ],
       "widgets_values_named": {
-        "sampler_name": "euler"
+        "sampler_name": "lcm"
       }
     },
     {
@@ -1434,7 +1434,7 @@
         "default"
       ],
       "widgets_values_named": {
-        "unet_name": "minimax_h3_fl2va_pruned_bf16.safetensors",
+        "unet_name": "Cobijada_H3_Hybrid_Uncensored_pruned_hybrid_int8_convrot_pruned.safetensors",
         "weight_dtype": "default"
       }
     },
@@ -1704,7 +1704,7 @@
         1
       ],
       "widgets_values_named": {
-        "lora_name": "minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
+        "lora_name": "pika_turbo_8step_fl2va.safetensors",
         "strength_model": 1
       }
     },
@@ -2004,7 +2004,7 @@
         "## 模板说明(09-14 晚间裁定:摘超分,单段直出 + I2V 单图)\n\n**档位**(Resolution Selector multiple):\n- 0.98 = 1344×768 原生直出(生产档,默认)\n- 0.2 = 608×352 快速测试档\n完整对照表见旁边 megapixels 表。\n\n**I2V 单图语义**:仅节点 9(首帧)接 conditioner;尾帧槽(原节点 10)已删,FL2VA 模板属非目标另立任务。节点 9 模板内默认旁路(裸开防缺图报错),组装器注入图名时会激活。\n\n**SolAttn 加速**(Patch Sol-Attn 节点):MPS 注意力稀疏化加速。\n⚠️ 需要在 Comfy Desktop 设置里给启动参数加上 `--use-pytorch-cross-attention` 并重启,否则运行会报错。\n如果暂时不想改启动参数:右键 SolAttnPatch 节点 → Bypass(旁路),并把 Model Attention Backend 切回 `comfy kitchen attention`。\n\n**已移除**(09-14 裁定,超分不进工作流):480P 草稿→浅空间放大→精修两段式、SeedVR2 2K 像素超分。\n确需 2K 时,用漫影侧栏静态库 `2_视频/H3视频/3_超分后处理`(仓库真源,repo: 只读)手动处理,产线不再自动做。"
       ],
       "widgets_values_named": {
-        "text": "## 本模板新增的两段(基于 960P 精修版)\n\n**① SolAttn 加速**(Patch Sol-Attn 节点):MPS 注意力稀疏化加速,480p 段约提速 30%。\n⚠️ 需要在 Comfy Desktop 设置里给启动参数加上 `--use-pytorch-cross-attention` 并重启,否则运行会报错。\n如果暂时不想改启动参数:右键 SolAttnPatch 节点 → Bypass(旁路),并把 Model Attention Backend 切回 `comfy kitchen attention`。\n\n**② SeedVR2 像素超分**(960P 精修结果 → 2K 输出):\n- resolution=1080:按短边放大,1280x704 → 约1966x1080\n- batch_size=21:必须满足 4n+1;128GB 内存可再调大\n- 模型已就位:models/SEEDVR2/(3B fp8 + VAE);想要更高画质可换 7B 权重\n- 只想出 960P 时:Bypass SeedVR2 Video Upscaler 即可"
+        "text": "## 模板说明(09-14 晚间裁定:摘超分,单段直出 + I2V 单图)\n\n**档位**(Resolution Selector multiple):\n- 0.98 = 1344×768 原生直出(生产档,默认)\n- 0.2 = 608×352 快速测试档\n完整对照表见旁边 megapixels 表。\n\n**I2V 单图语义**:仅节点 9(首帧)接 conditioner;尾帧槽(原节点 10)已删,FL2VA 模板属非目标另立任务。节点 9 模板内默认旁路(裸开防缺图报错),组装器注入图名时会激活。\n\n**SolAttn 加速**(Patch Sol-Attn 节点):MPS 注意力稀疏化加速。\n⚠️ 需要在 Comfy Desktop 设置里给启动参数加上 `--use-pytorch-cross-attention` 并重启,否则运行会报错。\n如果暂时不想改启动参数:右键 SolAttnPatch 节点 → Bypass(旁路),并把 Model Attention Backend 切回 `comfy kitchen attention`。\n\n**已移除**(09-14 裁定,超分不进工作流):480P 草稿→浅空间放大→精修两段式、SeedVR2 2K 像素超分。\n确需 2K 时,用漫影侧栏静态库 `2_视频/H3视频/3_超分后处理`(仓库真源,repo: 只读)手动处理,产线不再自动做。"
       },
       "color": "#432",
       "bgcolor": "#653"
