@@ -248,7 +248,7 @@ export function ComposeView() {
   return (
     <Card className="border-border/50 bg-card/80">
       <CardHeader className="pb-4">
-        <CardTitle className="flex items-center gap-2 text-lg font-semibold text-foreground">
+        <CardTitle className="flex items-center gap-2 text-xl font-semibold tracking-tight text-foreground">
           <Send className="h-5 w-5 text-primary" />
           发布
         </CardTitle>

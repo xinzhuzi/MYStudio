@@ -249,7 +249,7 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
   return (
     <Card className="border-border/50 bg-card/80">
       <CardHeader className="pb-4">
-        <CardTitle className="flex items-center gap-2 text-lg font-semibold text-foreground">
+        <CardTitle className="flex items-center gap-2 text-xl font-semibold tracking-tight text-foreground">
           <Box className="h-5 w-5 text-primary" />
           {product.name ? "编辑产品" : "新增产品"}
         </CardTitle>
