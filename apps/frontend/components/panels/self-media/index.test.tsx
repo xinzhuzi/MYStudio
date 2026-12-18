@@ -294,8 +294,8 @@ describe("SelfMediaPanel task controls", () => {
 
     render(<SelfMediaPanel />);
 
-    expect(screen.getByText("出口：http://1.2.3.4:8080")).toBeTruthy();
-    expect(screen.getAllByText("出口：直连").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("http://1.2.3.4:8080")).toBeTruthy();
+    expect(screen.getAllByText(/直连/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("代理异常")).toBeTruthy();
   });
 

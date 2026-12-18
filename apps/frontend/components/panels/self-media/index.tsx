@@ -190,7 +190,7 @@ function AccountsView() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
+          <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-foreground">
             <Users2 className="h-5 w-5 text-primary" />
             平台账号
           </h2>
@@ -271,8 +271,8 @@ function AccountsView() {
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium text-foreground">{account.displayName}</div>
                         {isSelfMediaEgressProxyPlatform(account.platform) && (
-                          <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                            {account.egressProxy ? `出口：${account.egressProxy}` : "出口：直连"}
+                          <div className="mt-0.5 truncate text-xs leading-5 text-muted-foreground" title={account.egressProxy}>
+                            出口：{account.egressProxy ? <span className="font-mono">{account.egressProxy}</span> : "直连"}
                           </div>
                         )}
                       </div>
@@ -280,7 +280,7 @@ function AccountsView() {
                         {isSelfMediaEgressProxyPlatform(account.platform) && (
                           <Button
                             size="sm"
-                            variant="outline"
+                            variant="ghost"
                             onClick={() => openProxyDialog(account)}
                             disabled={proxySaving}
                           >
@@ -312,7 +312,7 @@ function AccountsView() {
               可填写该账号的出口代理；登录窗口、发布与账号检查都走同一出口。留空则直连。
             </DialogDescription>
           </DialogHeader>
-          <label className="space-y-1.5 text-sm">
+          <label className="block space-y-2 text-sm">
             <span className="font-medium text-foreground">出口代理（可选）</span>
             <Input
               aria-label="登录出口代理"
@@ -326,11 +326,16 @@ function AccountsView() {
               }}
               disabled={loginPlatform !== null}
               autoFocus
+              className="font-mono"
             />
+            <span className="block text-xs font-normal leading-5 text-muted-foreground">
+              留空则直连；格式 [http://][user:pass@]IPv4:端口，支持 http / https / socks5。
+            </span>
           </label>
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button variant="ghost" onClick={closeLoginDialog} disabled={loginPlatform !== null}>取消</Button>
             <Button
+              variant="primary"
               onClick={() => {
                 if (loginDialogPlatform) void login(loginDialogPlatform, proxyDraft);
               }}
@@ -362,7 +367,7 @@ function AccountsView() {
               当前出口：{proxyDialogAccount?.egressProxy ?? "直连"}。保存后，该账号的登录、发布与状态检查都会走新出口。
             </DialogDescription>
           </DialogHeader>
-          <label className="space-y-1.5 text-sm">
+          <label className="block space-y-2 text-sm">
             <span className="font-medium text-foreground">新代理地址</span>
             <Input
               aria-label="账号出口代理"
@@ -376,9 +381,13 @@ function AccountsView() {
               }}
               disabled={proxySaving}
               autoFocus
+              className="font-mono"
             />
+            <span className="block text-xs font-normal leading-5 text-muted-foreground">
+              保存后覆盖当前出口；格式 [http://][user:pass@]IPv4:端口。
+            </span>
           </label>
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             {proxyDialogAccount?.egressProxy && (
               <Button
                 variant="outline"
@@ -392,6 +401,7 @@ function AccountsView() {
             )}
             <Button variant="ghost" onClick={closeProxyDialog} disabled={proxySaving}>取消</Button>
             <Button
+              variant="primary"
               onClick={() => {
                 if (proxyDialogAccount) void saveAccountProxy(proxyDialogAccount.id, proxyDraft.trim());
               }}
