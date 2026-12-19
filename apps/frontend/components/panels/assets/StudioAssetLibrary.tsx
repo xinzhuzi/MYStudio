@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { IconTile } from "@/components/ui/icon-tile";
 import { Input } from "@/components/ui/input";
+import { StatusPill } from "@/components/ui/status-pill";
 import { usePropsLibraryStore } from "@/stores/library/props-library-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -424,7 +424,7 @@ export function StudioAssetLibrary({ type, active = true }: { type: StudioAssetK
           <div className="flex min-w-0 items-center gap-3">
             <IconTile icon={Icon} size="sm" />
             <h2 className="text-base font-semibold tracking-tight text-foreground">{config.title}</h2>
-            <Badge variant="outline">{loadedTotal} / {localItems.length + total}</Badge>
+            <StatusPill state={isLoading || isLoadingMore ? "checking" : "unknown"} label={`${loadedTotal} / ${localItems.length + total}`} />
           </div>
           <div className="flex items-center gap-2">
             {selectMode ? (
