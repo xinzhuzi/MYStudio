@@ -117,7 +117,7 @@ function StageGuideGrid(props: { onEnterStage: (stageId: string) => void }) {
                   <ArrowRight className="h-3 w-3" />
                 </Button>
               </div>
-              <p className="text-xs leading-5 text-muted-foreground/90">
+              <p className="text-xs text-pretty leading-5 text-muted-foreground/90">
                 {stage.description}
               </p>
             </div>

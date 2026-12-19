@@ -504,7 +504,7 @@ export function PluginSettingsTab() {
               <Plug className="h-5 w-5 text-primary" aria-hidden="true" />
               本地配置
             </h3>
-            <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
+            <p className="mt-1.5 text-sm text-pretty leading-6 text-muted-foreground">
               按依赖顺序配置本地能力：Python 运行环境 → ComfyUI 引擎与模型 → 视觉工具 → 声音 → 视频插件。模型仅在点击下载时获取，绝不自动下载。
             </p>
           </div>

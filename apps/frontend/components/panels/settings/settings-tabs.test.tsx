@@ -18,6 +18,26 @@ describe("settings leaf tabs", () => {
     expect(screen.getAllByRole("button").length).toBeGreaterThan(1);
   });
 
+  it("外观页的说明小字走 text-pretty,窄栏折行时末行不留孤字(12-18 WP4 AC4 返工)", () => {
+    const { container } = render(<AppearanceSettingsTab />);
+
+    const descriptions = [
+      ...container.querySelectorAll(".appearance-current-card p"),
+      ...container.querySelectorAll(".appearance-preset-card p"),
+      // 氛围开关三行说明:按原文取,避免把通知区块的说明也卷进来
+      ...[
+        "暗场下的《黑客帝国》/电影监看背景网纹",
+        "模拟物理 35mm 胶片边框与监视器噪点",
+        "黑客帝国风格字符瀑布与机械波浪渐隐",
+      ].map((text) => screen.getByText(text)),
+    ];
+    // 1 张生效卡 + 13 张预设卡 + 3 行开关说明
+    expect(descriptions).toHaveLength(17);
+    for (const node of descriptions) {
+      expect(node.classList.contains("text-pretty"), node.textContent ?? "").toBe(true);
+    }
+  });
+
   it("renders support payment and contact images with accessible names", () => {
     render(<SupportSettingsTab />);
 

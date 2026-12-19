@@ -215,6 +215,16 @@ describe("PluginSettingsTab", () => {
     expect(screen.getByTestId("video-section").textContent).toBe("true");
   });
 
+  it("页说明走 text-pretty,窄窗折行时末行不留孤字(12-18 WP4 AC4 返工)", () => {
+    render(<PluginSettingsTab />);
+
+    const intro = screen.getByText(
+      "按依赖顺序配置本地能力：Python 运行环境 → ComfyUI 引擎与模型 → 视觉工具 → 声音 → 视频插件。模型仅在点击下载时获取，绝不自动下载。",
+    );
+    expect(intro.tagName).toBe("P");
+    expect(intro.classList.contains("text-pretty")).toBe(true);
+  });
+
   it("defaults all sections to collapsed and remembers manual expansion", async () => {
     window.localStorage.removeItem("mystudio.settings.plugins.collapsedSections");
     const { unmount } = render(<PluginSettingsTab />);

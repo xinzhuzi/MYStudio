@@ -113,7 +113,7 @@ export function AppearanceSettingsTab() {
               当前生效皮肤
             </span>
             <strong className="text-xl tracking-tight text-foreground">{activeColorPreset?.name}</strong>
-            <p className="text-xs text-muted-foreground mt-1">
+            <p className="text-xs text-pretty text-muted-foreground mt-1">
               {theme === "dark" ? "电影暗场 LUT" : "日间高亮制片"} · {activeColorPreset?.description}
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -237,7 +237,7 @@ export function AppearanceSettingsTab() {
                       <PresetSwatchBar preset={preset} />
                     </div>
 
-                    <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed min-h-[36px]">
+                    <p className="text-xs text-pretty text-muted-foreground line-clamp-2 leading-relaxed min-h-[36px]">
                       {preset.description}
                     </p>
 
@@ -274,7 +274,7 @@ export function AppearanceSettingsTab() {
                   <Grid className="w-3.5 h-3.5 text-primary" />
                   <span>数码脉冲网格</span>
                 </div>
-                <p className="text-[11px] text-muted-foreground">暗场下的《黑客帝国》/电影监看背景网纹</p>
+                <p className="text-[11px] text-pretty text-muted-foreground">暗场下的《黑客帝国》/电影监看背景网纹</p>
               </div>
               <button
                 type="button"
@@ -303,7 +303,7 @@ export function AppearanceSettingsTab() {
                   <Shield className="w-3.5 h-3.5 text-warning" />
                   <span>胶片暗角与齿孔</span>
                 </div>
-                <p className="text-[11px] text-muted-foreground">模拟物理 35mm 胶片边框与监视器噪点</p>
+                <p className="text-[11px] text-pretty text-muted-foreground">模拟物理 35mm 胶片边框与监视器噪点</p>
               </div>
               <button
                 type="button"
@@ -332,7 +332,7 @@ export function AppearanceSettingsTab() {
                   <CloudRain className="w-3.5 h-3.5 text-success" />
                   <span>数字雨背景</span>
                 </div>
-                <p className="text-[11px] text-muted-foreground">黑客帝国风格字符瀑布与机械波浪渐隐</p>
+                <p className="text-[11px] text-pretty text-muted-foreground">黑客帝国风格字符瀑布与机械波浪渐隐</p>
               </div>
               <button
                 type="button"

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { IProvider } from "@/stores/ai/api-config-store";
 import { ApiServiceSettingsSection } from "./ApiServiceSettingsSection";
-import { ApiSettingsTab } from "./ApiSettingsTab";
+import { API_MANAGER_SECTIONS, ApiSettingsTab } from "./ApiSettingsTab";
 
 const provider: IProvider = {
   id: "provider-1",
@@ -60,5 +60,26 @@ describe("API settings sections", () => {
     expect(screen.getByRole("heading", { name: "服务映射" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Agent 配置/ }));
     expect(screen.getByRole("heading", { name: "Agent 配置" })).toBeTruthy();
+  });
+
+  it("左栏分区说明走 text-pretty,窄栏折行时末行不留孤字(12-18 WP4 AC4 返工)", () => {
+    render(
+      <ApiSettingsTab
+        providers={[provider]}
+        configuredCount={1}
+        syncingProviderId={null}
+        testingProviderId={null}
+        modelTestMessages={{}}
+        onAdd={vi.fn()}
+        onDelete={vi.fn()}
+        onEdit={vi.fn()}
+        onSync={vi.fn()}
+        onTest={vi.fn()}
+      />,
+    );
+
+    for (const section of API_MANAGER_SECTIONS) {
+      expect(screen.getByText(section.desc).classList.contains("text-pretty"), section.desc).toBe(true);
+    }
   });
 });

@@ -231,6 +231,17 @@ describe("OverviewPanel", () => {
     expect(mocks.setActiveTab).toHaveBeenCalledWith("studio");
   });
 
+  it("阶段说明卡的小字走 text-pretty,窄栏折行时末行不留孤字(12-18 WP4 AC4 返工)", () => {
+    mocks.meta = null; // 空项目才出阶段说明卡
+    render(<OverviewPanel />);
+
+    for (const stage of OVERVIEW_STAGE_GUIDE) {
+      const descriptions = screen.getAllByText(stage.description);
+      expect(descriptions).toHaveLength(1);
+      expect(descriptions[0].classList.contains("text-pretty"), stage.description).toBe(true);
+    }
+  });
+
   it("opens the author preference editor from the overview header and saves via app-level storage", async () => {
     render(<OverviewPanel />);
 

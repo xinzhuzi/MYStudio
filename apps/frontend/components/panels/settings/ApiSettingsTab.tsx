@@ -117,7 +117,7 @@ export function ApiSettingsTab({
                   )}
                 >
                   <span className="flex items-center gap-2 text-sm font-medium"><SectionIcon value={section.value} />{section.label}</span>
-                  <span className="mt-1 block text-xs leading-5 text-muted-foreground">{section.desc}</span>
+                  <span className="mt-1 block text-xs text-pretty leading-5 text-muted-foreground">{section.desc}</span>
                 </button>
               ))}
             </div>
