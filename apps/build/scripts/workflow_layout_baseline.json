@@ -1,8 +1,8 @@
 {
   "generatedFrom": "git show HEAD:<路径> 提取态(不取工作树态)",
-  "head": "55e0b0931",
-  "rebuiltAt": "2026-12-18T14:29:36",
-  "ruling": "基线重锚记档(2026-12-18;任务 12-18-qi21-lora-prompt-refresh 核账后重钉;前账=1127 布局整治两轮,见提交 31f969f1c):自 1127 基线起逐提交实测只有两笔上升——① 9c20e3331(11-30「comfyui融合」)两画布主图各加一根「型名」长线 8275([6] 装配子图→[504] 超分开关,贯穿全图),当时未重钉:t2i main 52/12→61/13、i2i main 93/12→99/12;② b008dc0e5(1218 混动档负向接真编码)加速子图加两个边界槽(clip/负面文本)与编码件 [7050],宿主两根新线的源在画布左端、宿主在右端:t2i main 61/13→67/14、加速子图 43/8→45/10;i2i main 99/12→115/12、加速子图 44/5→45/8。qi21-edit.json 三作用域与 1127 基线逐项相同。子图内新节点落点已全搜:文生图唯一能回到 43/8 的落点多一根自右向左连线(子图反向连线现为 0),不取;图生图最好 44/9,与现行 45/8 持平,不取。逐提交读数=任务档 research/layout-attrib-1218.md",
+  "head": "0ed62bdfb",
+  "rebuiltAt": "2026-12-19T15:35:34",
+  "ruling": "基线重锚记档(2026-12-19;任务 12-18-qi21-i2i-negative-reference-mirror 收尾核账后重钉;前账=1218 基线 2f4d7eb0b,更前=1127 布局整治两轮 31f969f1c):在 1218 基线(head=55e0b0931:t2i main 67/14、sub 加速 45/10;i2i main 115/12、sub 加速 45/8;edit main 26/12、sub 加速 62/15)之后仅一笔上升——0ed62bdfb(i2i 画布自带 [7050] 补参考图镜像):加速子图边界尾加 image_1/image_2/vae 三槽、宿主 [7] 三根新线的源在画布左端([16] 画布预缩/[505] 透明锚/[3] VAELoader)、宿主在右端,i2i main crossings 115→149、occlusion 12→14;加速子图 45/8 不变(新边界内线未增交叉/遮挡);t2i 与 qi21-edit.json 三作用域与 1218 基线逐项相同。三根线是跨域镜像必需(与正向 [171] 同源),无更优落点,接受该上升。评审与核对记录见任务档 research/check-report-negrefs-1219{,-r2}.md",
   "files": {
     "apps/backend/comfyui/workflows/1_图片/QwenImage2.1/1_文生图/qi21-道劫-t2i.json": {
       "scopes": {
@@ -31,8 +31,8 @@
     "apps/backend/comfyui/workflows/1_图片/QwenImage2.1/2_图生图/qi21-道劫-i2i.json": {
       "scopes": {
         "main": {
-          "crossings": 115,
-          "occlusion": 12
+          "crossings": 149,
+          "occlusion": 14
         },
         "sub:[6] 文本提示词类型优化子图": {
           "crossings": 3,
