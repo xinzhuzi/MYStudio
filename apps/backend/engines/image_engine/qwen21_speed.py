@@ -218,7 +218,8 @@ def apply_hand_speed_mode(graph: dict[str, Any], base_type: Any,
             graph[_E_NEG_ENCODE_NODE] = _real_negative_encoder(clip, negative_text)
             graph["7:7045"]["inputs"]["negative"] = [_E_NEG_ENCODE_NODE, 0]
         if _e_arm_has_real_negative(graph):
-            # 1218 晚回归修复:画布自带的 7050 形不带参考图——图生图域补镜像(幂等)
+            # 1218 晚回归修复:API 模板/旧画布物质化的 7050 形不带参考图——图生图域补镜像(幂等;
+            # 1219 起 i2i 画布 json 自带 [7050] 已静态镜像,这里覆盖桥模板/运行时物质化路径)
             _mirror_reference_inputs(graph, _E_NEG_ENCODE_NODE,
                                      graph["7:7045"].get("inputs", {}).get("positive"))
         return  # 已物质化 KSampler 形(1101 Phase1 幂等)

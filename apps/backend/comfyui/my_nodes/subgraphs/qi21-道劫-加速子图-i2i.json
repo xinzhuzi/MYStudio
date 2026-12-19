@@ -88,6 +88,21 @@
           "name": "负面文本",
           "type": "STRING",
           "link": null
+        },
+        {
+          "name": "image_1",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "image_2",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": null
         }
       ],
       "outputs": [
@@ -124,7 +139,7 @@
         "state": {
           "lastGroupId": 16,
           "lastNodeId": 7113,
-          "lastLinkId": 7913,
+          "lastLinkId": 7916,
           "lastRerouteId": 2
         },
         "revision": 1,
@@ -291,6 +306,42 @@
             "pos": [
               40.0,
               1405.0
+            ]
+          },
+          {
+            "id": "a1b2c3d4-000b-4d0b-8d0b-b3f5a1c2a00b",
+            "name": "image_1",
+            "type": "IMAGE",
+            "linkIds": [
+              7914
+            ],
+            "pos": [
+              40.0,
+              1535.0
+            ]
+          },
+          {
+            "id": "a1b2c3d4-000c-4d0c-8d0c-b3f5a1c2a00c",
+            "name": "image_2",
+            "type": "IMAGE",
+            "linkIds": [
+              7915
+            ],
+            "pos": [
+              40.0,
+              1665.0
+            ]
+          },
+          {
+            "id": "a1b2c3d4-000d-4d0d-8d0d-b3f5a1c2a00d",
+            "name": "vae",
+            "type": "VAE",
+            "linkIds": [
+              7916
+            ],
+            "pos": [
+              40.0,
+              1795.0
             ]
           }
         ],
@@ -1326,10 +1377,10 @@
             "properties": {},
             "title": "[7016] 加速档位说明",
             "widgets_values": [
-              "\n[7011] viggle LoRA·官方未合并件\n[7012] viggle官方6σ·SamplerCustom\n[7010] 原生出图·KSampler\n[7014] seed单源·PrimitiveInt\n[7015] 出图速度选择·自研\n[7017] viggle噪声·RandomNoise\n[7018] euler·KSamplerSelect\n[7019] cfg1引导·BasicGuider\n[7020] 官方6σ·ViggleTurboSigmas(动态shift)\n[7021] σ切分·SplitSigmas(9步=7+2)\n[7022] 底模引导·BasicGuider(段2无LoRA)\n[7023] 零噪声·DisableNoise(段2续采)\n[7024] 段2采样·SamplerCustom(底模收尾2步)\n[7027] Fix v2.0·Turbo+viggle×0.5\n[7028] Turbo·官方avg_rank_178(Fix×0.5)\n[7029] cfg1引导·BasicGuider(Turbo纯正向)\n[7030] 官方8步σ·ManualSigmas\n[7031] Turbo8步·SamplerCustom\n①Turbo 支路(官方8步 cfg1)\n②viggle 9步双段\n③原生出图(40步)\n④seed 单源\n⑤档位选择\nσ表仅影响 viggle；Turbo 使用内部固定官方8步σ表，原生档不使用该控件。\nviggle 7+2步\n原生40步\n[7034] 风格LoRA·mikkoani ×0.8(1019 用户令「默认改×0.8」,原×1.0=1018 用户令「使用 mikkoani,默认打开」——model 边界→[7034]→四扇出 Turbo[7028]/viggle[7011]/段B底模[7022]/原生臂,三支路共吃;civitai 2470371 Qwen2.1 版=3400689,160.1MB;无登记触发词,词法零动;实测:饱和抬升 68→80(T)/98(原生),风格拉力强不惧蒸馏)\n[7040-7045] E混动支路·档3「混动 40步+缓存」(1101 Phase1 案B 收口:SCA 三件→KSampler 四合一):[7034 mikkoani]→[7044 Fix v2.0×1.0(1101晚 撤 turbo→mikkoani 直连;1101 原生臂补挂同件)]→[7040 LazyCache 重用阈值0.2/窗15-95%(引擎核心步跳缓存)]→[7045 KSampler cfg=4.0 40步 euler/simple——正向=边界positive_single槽(单参考域,同 Turbo)/负向=边界negative槽(Q2/Q5:负向真实生效,首版=道劫负面基线)/latent=边界槽/seed=[7014] 单源直连;实弹 LazyCache×cfg4 兼容(S=0.331 色重消退 vs B fix×1.0 cfg1 0.602);三件同形(t2i fix=共享7026/i2i·edit=自有7044);默认档=档3(1101 令),三件齐装]\n[7045] E混动·KSampler cfg4(1101 案B:SCA[7041/7042/7043]三件退役,scheduler/seed/正负向四合一入本件;cfg 1→4=fix 官方域生效前提,色重消退 S=0.331;seed=[7014] 新增扇出直连;[7017]/[7018] 仅 viggle/Turbo 臂消费(Q4 保留);σ表面板控 viggle 臂,与本件无关)\n⑦臂拉齐(1108 用户令「拉齐」):同 t2i——[7034]mikkoani@0.6→[7110]p_q 6步v0.2×1.0(ViggleTurboLora 运行时旁路)→[7111]BasicGuider 关CFG+[7113]六步原表动态shift→[7112]→本节点 latent_p;默认档位随翻「4 · PrunaAI 6步」;条件域=positive_single 单参考(同②⑤臂)。\n1218 提示词刷新(任务 12-18-qi21-lora-prompt-refresh):⑤支路负向改真编码——新增 [7050] TextEncodeQwenImage21,吃宿主引入的「负面文本」(装配层负面词)与 clip,出 CONDITIONING 接 [7045].negative;边界 negative 槽自此只喂档1 [7010](原生 cfg1,负向不参与采样)。此前 [7045] 的负向是 FastEncode 直通出口,cfg4 实为空转;同 seed 对拍线密度 7.5→4.29,耗时约 +15 秒。其余档位连线与耗时不变。"
+              "\n[7011] viggle LoRA·官方未合并件\n[7012] viggle官方6σ·SamplerCustom\n[7010] 原生出图·KSampler\n[7014] seed单源·PrimitiveInt\n[7015] 出图速度选择·自研\n[7017] viggle噪声·RandomNoise\n[7018] euler·KSamplerSelect\n[7019] cfg1引导·BasicGuider\n[7020] 官方6σ·ViggleTurboSigmas(动态shift)\n[7021] σ切分·SplitSigmas(9步=7+2)\n[7022] 底模引导·BasicGuider(段2无LoRA)\n[7023] 零噪声·DisableNoise(段2续采)\n[7024] 段2采样·SamplerCustom(底模收尾2步)\n[7027] Fix v2.0·Turbo+viggle×0.5\n[7028] Turbo·官方avg_rank_178(Fix×0.5)\n[7029] cfg1引导·BasicGuider(Turbo纯正向)\n[7030] 官方8步σ·ManualSigmas\n[7031] Turbo8步·SamplerCustom\n①Turbo 支路(官方8步 cfg1)\n②viggle 9步双段\n③原生出图(40步)\n④seed 单源\n⑤档位选择\nσ表仅影响 viggle；Turbo 使用内部固定官方8步σ表，原生档不使用该控件。\nviggle 7+2步\n原生40步\n[7034] 风格LoRA·mikkoani ×0.8(1019 用户令「默认改×0.8」,原×1.0=1018 用户令「使用 mikkoani,默认打开」——model 边界→[7034]→四扇出 Turbo[7028]/viggle[7011]/段B底模[7022]/原生臂,三支路共吃;civitai 2470371 Qwen2.1 版=3400689,160.1MB;无登记触发词,词法零动;实测:饱和抬升 68→80(T)/98(原生),风格拉力强不惧蒸馏)\n[7040-7045] E混动支路·档3「混动 40步+缓存」(1101 Phase1 案B 收口:SCA 三件→KSampler 四合一):[7034 mikkoani]→[7044 Fix v2.0×1.0(1101晚 撤 turbo→mikkoani 直连;1101 原生臂补挂同件)]→[7040 LazyCache 重用阈值0.2/窗15-95%(引擎核心步跳缓存)]→[7045 KSampler cfg=4.0 40步 euler/simple——正向=边界positive_single槽(单参考域,同 Turbo)/负向=边界negative槽(Q2/Q5:负向真实生效,首版=道劫负面基线)/latent=边界槽/seed=[7014] 单源直连;实弹 LazyCache×cfg4 兼容(S=0.331 色重消退 vs B fix×1.0 cfg1 0.602);三件同形(t2i fix=共享7026/i2i·edit=自有7044);默认档=档3(1101 令),三件齐装]\n[7045] E混动·KSampler cfg4(1101 案B:SCA[7041/7042/7043]三件退役,scheduler/seed/正负向四合一入本件;cfg 1→4=fix 官方域生效前提,色重消退 S=0.331;seed=[7014] 新增扇出直连;[7017]/[7018] 仅 viggle/Turbo 臂消费(Q4 保留);σ表面板控 viggle 臂,与本件无关)\n⑦臂拉齐(1108 用户令「拉齐」):同 t2i——[7034]mikkoani@0.6→[7110]p_q 6步v0.2×1.0(ViggleTurboLora 运行时旁路)→[7111]BasicGuider 关CFG+[7113]六步原表动态shift→[7112]→本节点 latent_p;默认档位随翻「4 · PrunaAI 6步」;条件域=positive_single 单参考(同②⑤臂)。\n1218 提示词刷新(任务 12-18-qi21-lora-prompt-refresh):⑤支路负向改真编码——新增 [7050] TextEncodeQwenImage21,吃宿主引入的「负面文本」(装配层负面词)与 clip,出 CONDITIONING 接 [7045].negative;边界 negative 槽自此只喂档1 [7010](原生 cfg1,负向不参与采样)。此前 [7045] 的负向是 FastEncode 直通出口,cfg4 实为空转;同 seed 对拍线密度 7.5→4.29,耗时约 +15 秒。其余档位连线与耗时不变。\n1219 收尾(任务 12-18-qi21-i2i-negative-reference-mirror):③i2i 画布内嵌加速子图的 [7050] 同步镜像正向单参考编码 [171] 的参考输入——边界尾加 image_1/image_2/vae 三槽,宿主 [7] 分别接 [16] 画布预缩、[505] 透明参考锚、[3] VAELoader,[7050].images.image_1/image_2/vae 随接(与运行时 qwen21_speed._mirror_reference_inputs 同口径);在 ComfyUI 里直接跑 i2i 画布并手切档 3 时 cfg4 正负接线对称(接线修复;E 臂视觉实弹未做,见任务档「未做」)。t2i 无参考图,零改动。"
             ],
             "widgets_values_named": {
-              "内容": "\n[7011] viggle LoRA·官方未合并件\n[7012] viggle官方6σ·SamplerCustom\n[7010] 原生出图·KSampler\n[7014] seed单源·PrimitiveInt\n[7015] 出图速度选择·自研\n[7017] viggle噪声·RandomNoise\n[7018] euler·KSamplerSelect\n[7019] cfg1引导·BasicGuider\n[7020] 官方6σ·ViggleTurboSigmas(动态shift)\n[7021] σ切分·SplitSigmas(9步=7+2)\n[7022] 底模引导·BasicGuider(段2无LoRA)\n[7023] 零噪声·DisableNoise(段2续采)\n[7024] 段2采样·SamplerCustom(底模收尾2步)\n[7027] Fix v2.0·Turbo+viggle×0.5\n[7028] Turbo·官方avg_rank_178(Fix×0.5)\n[7029] cfg1引导·BasicGuider(Turbo纯正向)\n[7030] 官方8步σ·ManualSigmas\n[7031] Turbo8步·SamplerCustom\n①Turbo 支路(官方8步 cfg1)\n②viggle 9步双段\n③原生出图(40步)\n④seed 单源\n⑤档位选择\nσ表仅影响 viggle；Turbo 使用内部固定官方8步σ表，原生档不使用该控件。\nviggle 7+2步\n原生40步\n[7034] 风格LoRA·mikkoani ×0.8(1019 用户令「默认改×0.8」,原×1.0=1018 用户令「使用 mikkoani,默认打开」——model 边界→[7034]→四扇出 Turbo[7028]/viggle[7011]/段B底模[7022]/原生臂,三支路共吃;civitai 2470371 Qwen2.1 版=3400689,160.1MB;无登记触发词,词法零动;实测:饱和抬升 68→80(T)/98(原生),风格拉力强不惧蒸馏)\n[7040-7045] E混动支路·档3「混动 40步+缓存」(1101 Phase1 案B 收口:SCA 三件→KSampler 四合一):[7034 mikkoani]→[7044 Fix v2.0×1.0(1101晚 撤 turbo→mikkoani 直连;1101 原生臂补挂同件)]→[7040 LazyCache 重用阈值0.2/窗15-95%(引擎核心步跳缓存)]→[7045 KSampler cfg=4.0 40步 euler/simple——正向=边界positive_single槽(单参考域,同 Turbo)/负向=边界negative槽(Q2/Q5:负向真实生效,首版=道劫负面基线)/latent=边界槽/seed=[7014] 单源直连;实弹 LazyCache×cfg4 兼容(S=0.331 色重消退 vs B fix×1.0 cfg1 0.602);三件同形(t2i fix=共享7026/i2i·edit=自有7044);默认档=档3(1101 令),三件齐装]\n[7045] E混动·KSampler cfg4(1101 案B:SCA[7041/7042/7043]三件退役,scheduler/seed/正负向四合一入本件;cfg 1→4=fix 官方域生效前提,色重消退 S=0.331;seed=[7014] 新增扇出直连;[7017]/[7018] 仅 viggle/Turbo 臂消费(Q4 保留);σ表面板控 viggle 臂,与本件无关)\n⑦臂拉齐(1108 用户令「拉齐」):同 t2i——[7034]mikkoani@0.6→[7110]p_q 6步v0.2×1.0(ViggleTurboLora 运行时旁路)→[7111]BasicGuider 关CFG+[7113]六步原表动态shift→[7112]→本节点 latent_p;默认档位随翻「4 · PrunaAI 6步」;条件域=positive_single 单参考(同②⑤臂)。\n1218 提示词刷新(任务 12-18-qi21-lora-prompt-refresh):⑤支路负向改真编码——新增 [7050] TextEncodeQwenImage21,吃宿主引入的「负面文本」(装配层负面词)与 clip,出 CONDITIONING 接 [7045].negative;边界 negative 槽自此只喂档1 [7010](原生 cfg1,负向不参与采样)。此前 [7045] 的负向是 FastEncode 直通出口,cfg4 实为空转;同 seed 对拍线密度 7.5→4.29,耗时约 +15 秒。其余档位连线与耗时不变。"
+              "内容": "\n[7011] viggle LoRA·官方未合并件\n[7012] viggle官方6σ·SamplerCustom\n[7010] 原生出图·KSampler\n[7014] seed单源·PrimitiveInt\n[7015] 出图速度选择·自研\n[7017] viggle噪声·RandomNoise\n[7018] euler·KSamplerSelect\n[7019] cfg1引导·BasicGuider\n[7020] 官方6σ·ViggleTurboSigmas(动态shift)\n[7021] σ切分·SplitSigmas(9步=7+2)\n[7022] 底模引导·BasicGuider(段2无LoRA)\n[7023] 零噪声·DisableNoise(段2续采)\n[7024] 段2采样·SamplerCustom(底模收尾2步)\n[7027] Fix v2.0·Turbo+viggle×0.5\n[7028] Turbo·官方avg_rank_178(Fix×0.5)\n[7029] cfg1引导·BasicGuider(Turbo纯正向)\n[7030] 官方8步σ·ManualSigmas\n[7031] Turbo8步·SamplerCustom\n①Turbo 支路(官方8步 cfg1)\n②viggle 9步双段\n③原生出图(40步)\n④seed 单源\n⑤档位选择\nσ表仅影响 viggle；Turbo 使用内部固定官方8步σ表，原生档不使用该控件。\nviggle 7+2步\n原生40步\n[7034] 风格LoRA·mikkoani ×0.8(1019 用户令「默认改×0.8」,原×1.0=1018 用户令「使用 mikkoani,默认打开」——model 边界→[7034]→四扇出 Turbo[7028]/viggle[7011]/段B底模[7022]/原生臂,三支路共吃;civitai 2470371 Qwen2.1 版=3400689,160.1MB;无登记触发词,词法零动;实测:饱和抬升 68→80(T)/98(原生),风格拉力强不惧蒸馏)\n[7040-7045] E混动支路·档3「混动 40步+缓存」(1101 Phase1 案B 收口:SCA 三件→KSampler 四合一):[7034 mikkoani]→[7044 Fix v2.0×1.0(1101晚 撤 turbo→mikkoani 直连;1101 原生臂补挂同件)]→[7040 LazyCache 重用阈值0.2/窗15-95%(引擎核心步跳缓存)]→[7045 KSampler cfg=4.0 40步 euler/simple——正向=边界positive_single槽(单参考域,同 Turbo)/负向=边界negative槽(Q2/Q5:负向真实生效,首版=道劫负面基线)/latent=边界槽/seed=[7014] 单源直连;实弹 LazyCache×cfg4 兼容(S=0.331 色重消退 vs B fix×1.0 cfg1 0.602);三件同形(t2i fix=共享7026/i2i·edit=自有7044);默认档=档3(1101 令),三件齐装]\n[7045] E混动·KSampler cfg4(1101 案B:SCA[7041/7042/7043]三件退役,scheduler/seed/正负向四合一入本件;cfg 1→4=fix 官方域生效前提,色重消退 S=0.331;seed=[7014] 新增扇出直连;[7017]/[7018] 仅 viggle/Turbo 臂消费(Q4 保留);σ表面板控 viggle 臂,与本件无关)\n⑦臂拉齐(1108 用户令「拉齐」):同 t2i——[7034]mikkoani@0.6→[7110]p_q 6步v0.2×1.0(ViggleTurboLora 运行时旁路)→[7111]BasicGuider 关CFG+[7113]六步原表动态shift→[7112]→本节点 latent_p;默认档位随翻「4 · PrunaAI 6步」;条件域=positive_single 单参考(同②⑤臂)。\n1218 提示词刷新(任务 12-18-qi21-lora-prompt-refresh):⑤支路负向改真编码——新增 [7050] TextEncodeQwenImage21,吃宿主引入的「负面文本」(装配层负面词)与 clip,出 CONDITIONING 接 [7045].negative;边界 negative 槽自此只喂档1 [7010](原生 cfg1,负向不参与采样)。此前 [7045] 的负向是 FastEncode 直通出口,cfg4 实为空转;同 seed 对拍线密度 7.5→4.29,耗时约 +15 秒。其余档位连线与耗时不变。\n1219 收尾(任务 12-18-qi21-i2i-negative-reference-mirror):③i2i 画布内嵌加速子图的 [7050] 同步镜像正向单参考编码 [171] 的参考输入——边界尾加 image_1/image_2/vae 三槽,宿主 [7] 分别接 [16] 画布预缩、[505] 透明参考锚、[3] VAELoader,[7050].images.image_1/image_2/vae 随接(与运行时 qwen21_speed._mirror_reference_inputs 同口径);在 ComfyUI 里直接跑 i2i 画布并手切档 3 时 cfg4 正负接线对称(接线修复;E 臂视觉实弹未做,见任务档「未做」)。t2i 无参考图,零改动。"
             }
           },
           {
@@ -1898,6 +1949,27 @@
                   "name": "resolution"
                 },
                 "link": null
+              },
+              {
+                "localized_name": "image_1",
+                "name": "images.image_1",
+                "shape": 7,
+                "type": "IMAGE",
+                "link": 7914
+              },
+              {
+                "localized_name": "image_2",
+                "name": "images.image_2",
+                "shape": 7,
+                "type": "IMAGE",
+                "link": 7915
+              },
+              {
+                "localized_name": "vae",
+                "name": "vae",
+                "shape": 7,
+                "type": "VAE",
+                "link": 7916
               }
             ],
             "outputs": [
@@ -2502,6 +2574,30 @@
             "target_id": 7045,
             "target_slot": 2,
             "type": "CONDITIONING"
+          },
+          {
+            "id": 7914,
+            "origin_id": -10,
+            "origin_slot": 11,
+            "target_id": 7050,
+            "target_slot": 4,
+            "type": "IMAGE"
+          },
+          {
+            "id": 7915,
+            "origin_id": -10,
+            "origin_slot": 12,
+            "target_id": 7050,
+            "target_slot": 5,
+            "type": "IMAGE"
+          },
+          {
+            "id": 7916,
+            "origin_id": -10,
+            "origin_slot": 13,
+            "target_id": 7050,
+            "target_slot": 6,
+            "type": "VAE"
           }
         ],
         "extra": {

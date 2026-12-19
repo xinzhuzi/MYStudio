@@ -1160,6 +1160,7 @@ def _assert_accel_subgraph(graph: dict, name: str, *, xsg_uuid: str, host_id: in
                            style_lora: int | None = None,  # 1018inkling:入口风格件 [7034]
                            e_chain: dict | None = None,  # 1023 E混动臂(t2i 专属;i2i/edit 不传)
                            e_neg_encode: int | None = None,  # 1218:E臂真负向编码件(t2i/i2i 传;edit 无负面词文本源不传)
+                           e_neg_ref_slots: tuple = (),  # 1219:i2i 画布 7050 镜像正向编码参考图/vae 的边界槽名(image_1,image_2,vae)
                            banned_main_types: tuple = (), gone_main_ids: tuple = ()):
     """0929 S3 收装轮·加速子图三件同构契约(prd 问题④/design D3/D4/D5;
     research/s3-qi21-*.md 三档;生成器自查谓词=契约单源,条款以生成器 verify 口径):
@@ -1434,6 +1435,30 @@ def _assert_accel_subgraph(graph: dict, name: str, *, xsg_uuid: str, host_id: in
                     _ids = sg["inputs"][b_idx[slot_name]]["linkIds"]
                     assert len(_ids) == 1 and i_links[_ids[0]]["target_id"] == e_neg_encode, \
                         f"{name}: 边界「{slot_name}」槽应只喂 [{e_neg_encode}],得 {_ids}"
+                if e_neg_ref_slots:
+                    # 1219:i2i 画布自带 [7050] 补参考图镜像——与运行时
+                    # qwen21_speed._mirror_reference_inputs 同口径(镜像正向编码件的
+                    # images.image_* + vae),否则 ComfyUI 里直接跑 i2i 画布手切档 3 时
+                    # cfg4 正负不对称(负向缺参考信号;E 臂视觉实弹未做)
+                    _want_names = {"image_1": "images.image_1", "image_2": "images.image_2",
+                                   "vae": "vae"}
+                    for bname in e_neg_ref_slots:
+                        assert bname in b_idx, f"{name}: 加速子图边界缺参考镜像槽「{bname}」"
+                        _ids = sg["inputs"][b_idx[bname]]["linkIds"]
+                        assert len(_ids) == 1 and i_links[_ids[0]]["target_id"] == e_neg_encode, \
+                            f"{name}: 边界「{bname}」槽应只喂 [{e_neg_encode}],得 {_ids}"
+                        _bl = i_links[_ids[0]]
+                        _in_name = _input_name(_en, _bl["target_slot"])
+                        assert _in_name == _want_names[bname] and _en_in[_in_name].get("link") == _ids[0], \
+                            f"{name}: 边界「{bname}」槽应接 [{e_neg_encode}].{_want_names[bname]}," \
+                            f"得 slot {_bl['target_slot']}→{_in_name} link={_en_in.get(_in_name, {}).get('link')}"
+                        assert (_bl["origin_id"], _bl["origin_slot"]) == (-10, b_idx[bname]), \
+                            f"{name}: 边界「{bname}」槽内线应起 -10:{b_idx[bname]},得 {_bl}"
+                else:
+                    assert not any(k.startswith("images.image_") for k in _en_in), \
+                        f"{name}: [{e_neg_encode}] 无参考镜像槽域不应挂参考图输入,得 {list(_en_in)}"
+                    assert "vae" not in _en_in, \
+                        f"{name}: [{e_neg_encode}] 无参考镜像槽域不应挂 vae 输入"
         else:
             # 旧 SCA 五件形(i2i/edit Phase 2 前):BasicScheduler simple 40 步=
             # 长调度;guider cfg1 单正条件(同加速正源槽);SCA 噪声/采样器吃共享件
@@ -5344,6 +5369,11 @@ class TestI2IContract:
             # 1017 型名穿界根线:[6] 型名出(槽4)→加速宿主「型名」入(槽5),
             # 子图内 -10:8→[7015] 槽4(自动档信号;TYPE_WIRE_OF_1017 同表)
             (4412, I2I_HOST_ID, 4, I2I_XHOST_ID, 5, "STRING"),
+            # 1219:画布自带 [7050] 补参考图镜像——边界尾加 image_1/image_2/vae:
+            # 宿主 ← [16] 画布预缩 / [505] 透明锚 / [3] VAELoader(与正向 [171] 同源)
+            (8278, I2I_SCALE_IDS[0], 0, I2I_XHOST_ID, 8, "IMAGE"),
+            (8279, 505, 0, I2I_XHOST_ID, 9, "IMAGE"),
+            (8280, 3, 0, I2I_XHOST_ID, 10, "VAE"),
         ]:
             assert want in got, f"i2i 加速边界接线缺: link{want[0]}"
         # 1027 主图避遮挡只允许此 VAE 过线；所有条件线继续直连。
@@ -5372,6 +5402,7 @@ class TestI2IContract:
             lora_id=I2I_LORA_ID, turbo_chain=I2I_TURBO_CHAIN, seed_id=I2I_SEED_ID,
             e_chain=I2I_E_CHAIN,  # 1023 E混动臂(i2i 入列)
             e_neg_encode=I2I_NEG_ENCODE_ID,  # 1218:E臂负向改真编码(边界尾加 clip/负面文本两槽)
+            e_neg_ref_slots=("image_1", "image_2", "vae"),  # 1219:i2i 画布自带 7050 镜像正向参考图/vae
             direct_lora=I2I_FIX_LORA_ID,  # 1101 用户令:i2i 原生臂补挂 Fix(7044→7010,对齐 t2i)
             default_mode=MODE_P,  # 1108 拉齐令:i2i 默认档4 PrunaAI(⑦臂已入列)
             pruna_chain={"lora": 7110, "guider": 7111, "sigmas": 7113, "sampler": 7112},
@@ -5387,13 +5418,18 @@ class TestI2IContract:
                              ("σ表", "STRING"),
                              ("型名", "STRING"),   # 1017 型名穿界:尾加第九入槽
                              # 1218:E臂真负向编码件的两路输入(clip/装配层负面词);尾加第十、十一入槽
-                             ("clip", "CLIP"), ("负面文本", "STRING")],
+                             ("clip", "CLIP"), ("负面文本", "STRING"),
+                             # 1219:E臂负向编码 [7050] 补参考镜像(镜像正向单参考编码 [171]:
+                             # images.image_1←[16]、images.image_2←[505] 透明锚、vae←[3]);尾加三槽
+                             ("image_1", "IMAGE"), ("image_2", "IMAGE"), ("vae", "VAE")],
             host_inputs=[("model", True, False), ("positive", True, False),
                          ("negative", True, False), ("positive_single", True, False),
                          ("latent", True, False), ("速度档位", False, True), ("seed", False, True),
                          ("σ表", False, True),
                          ("型名", True, False),    # 1017:宿主 idx5 接根线 4412
-                         ("clip", True, False), ("负面文本", True, False)],  # 1218:←[2] CLIPLoader / [6] 装配子图 negative
+                         ("clip", True, False), ("负面文本", True, False),  # 1218:←[2] CLIPLoader / [6] 装配子图 negative
+                         # 1219:i2i 画布自带 [7050] 参考镜像三槽(源与 [171] 相同)
+                         ("image_1", True, False), ("image_2", True, False), ("vae", True, False)],
             viggle_class="SamplerCustomAdvanced", viggle_chain=QI21_VIG_CHAIN,  # 1014 官方化
             lora_class="ViggleTurboLora",
             vig_fix_lora=None,  # 1016 用户令:共用Fix 结案拆除(2016 转入的实验臂就此退役)
@@ -5608,6 +5644,49 @@ class TestI2IContract:
         host_img2 = next(i for i in root[I2I_HOST_ID]["inputs"] if i["name"] == "image_2")
         assert host_img2.get("link") == 6, \
             f"宿主 image_2 应恒单线(link6←[17] 预缩),得 {host_img2.get('link')}"
+
+    def test_speed_negative_mirrors_ref_encoder_1219(self):
+        """1219:画布自带 [7050](E臂真负向编码)在 i2i 域镜像正向单参考编码 [171] 的参考
+        输入(images.image_1/image_2/vae)——与运行时 qwen21_speed._mirror_reference_inputs
+        同口径;否则在 ComfyUI 里直接跑 i2i 画布并手切档 3 时 cfg4 正负不对称(负向缺参考
+        信号;E 臂视觉实弹未做)。装配:加速子图边界尾加 image_1/image_2/vae 三槽,宿主 [7] 分别接
+        [16] 画布预缩、[505] 透明锚、[3] VAELoader(与 [171] 三源逐一对齐),子图内 -10→[7050]。"""
+        graph = GRAPHS["i2i"]
+        nodes, links = _nodes(graph), _links(graph)
+        sg = _xsg(graph)
+        sg_nodes, sg_links = _sg_nodes(sg), _sg_links(sg)
+        b_idx = {x["name"]: i for i, x in enumerate(sg["inputs"])}
+        assert [sg["inputs"][b_idx[n]]["type"] for n in ("image_1", "image_2", "vae")] == \
+            ["IMAGE", "IMAGE", "VAE"], "加速子图边界尾三槽应 IMAGE/IMAGE/VAE"
+        host = nodes[I2I_XHOST_ID]
+        host_slots = {i["name"]: i for i in host["inputs"]}
+        enc = nodes[I2I_SG_TE1]  # [171] 正向单参考编码(E 臂正源 positive_single)
+        enc_in = {i["name"]: i for i in enc["inputs"]}
+        neg = sg_nodes[I2I_NEG_ENCODE_ID]
+        neg_in = {i["name"]: i for i in neg["inputs"]}
+        for slot_name, host_name, bname in (
+                ("images.image_1", "image_1", "image_1"),
+                ("images.image_2", "image_2", "image_2"),
+                ("vae", "vae", "vae")):
+            # 子图内:-10 边界槽 → [7050] 同名输入,且边界槽只喂 [7050]
+            l_inner = sg_links[neg_in[slot_name]["link"]]
+            assert (l_inner["origin_id"], l_inner["origin_slot"], l_inner["target_id"]) == \
+                (-10, b_idx[bname], I2I_NEG_ENCODE_ID), \
+                f"[7050].{slot_name} 应由边界「{bname}」槽驱动,得 {l_inner}"
+            assert sg["inputs"][b_idx[bname]]["linkIds"] == [l_inner["id"]], \
+                f"边界「{bname}」槽应只喂 [7050],得 {sg['inputs'][b_idx[bname]]['linkIds']}"
+            # 宿主根线:与 [171].{slot_name} 同源同槽同型(16 / 505 / 3)
+            l_host = links[host_slots[host_name]["link"]]
+            l_enc = links[enc_in[slot_name]["link"]]
+            assert (l_host[1], l_host[2], l_host[5]) == (l_enc[1], l_enc[2], l_enc[5]), \
+                f"宿主「{host_name}」源应与 [171].{slot_name} 相同,得 {l_host} vs {l_enc}"
+            assert (l_host[3], l_host[4]) == \
+                (I2I_XHOST_ID, host["inputs"].index(host_slots[host_name])), \
+                f"宿主「{host_name}」线应落在 [7] 对应槽,得 {l_host}"
+        # 三源具体锚:画布预缩 [16] / 透明锚 [505] / VAELoader [3]
+        assert [links[host_slots[n]["link"]][1] for n in ("image_1", "image_2", "vae")] == \
+            [I2I_SCALE_IDS[0], 505, 3]
+        # 蓝图同构由 TestAccelBlueprintAnchors1016 canonical 对比兜底
 
     def test_preview_and_rgba_formula(self):
         """Preview and boundary text outputs use the three-slot final output."""
