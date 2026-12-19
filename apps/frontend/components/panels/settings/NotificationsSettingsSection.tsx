@@ -19,7 +19,7 @@ export function NotificationsSettingsSection() {
           <Volume2 className="w-3.5 h-3.5 text-success" />
           <span>出片完成提示音</span>
         </div>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-[11px] text-pretty text-muted-foreground">
           章节/单镜出片完成的后台系统通知提示音;前台时仅悬浮球徽标提醒
         </p>
       </div>
