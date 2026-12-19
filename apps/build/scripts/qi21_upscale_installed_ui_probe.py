@@ -83,20 +83,34 @@ async def probe(args):
                 await activate("Array.from(document.querySelectorAll('button.studio-nav-button')).find(n => n.textContent.includes('设置'))")
                 await until("Array.from(document.querySelectorAll('.settings-tabs-bar button')).some(n => n.textContent.trim() === '远程配置')")
                 await activate("Array.from(document.querySelectorAll('.settings-tabs-bar button')).find(n => n.textContent.trim() === '远程配置')")
-                selector = "document.querySelector('select[aria-label=\"Qwen 图像超分\"]')"
-                await until("!!" + selector)
-                report["default"] = await evaluate(selector + ".value")
-                report["options"] = await evaluate("Array.from(" + selector + ".options).map(n => n.value)")
+                # 12-18 WP2:「Qwen 图像超分」已换成 ui/Select(Radix)——触发器是 button[role=combobox],没有 .value/.options,
+                # 也不能写 .value 再派发 change;选项是展开后才出现的 [role=option](Radix 2.3 不在选项上写 data-value)。
+                # 驱动改成与 apps/build/smoke/video-workflow-smoke.mjs 同一套键盘协议:ArrowDown 展开,按选项文字找到选项,
+                # 聚焦后 Enter 选中,再读触发器文字确认生效。
+                # 找不到触发器 / 找不到选项 / 选完没生效,一律由 until 超时抛错终止,不会静默通过。
+                trigger = "document.querySelector('[role=\"combobox\"][aria-label=\"Qwen 图像超分\"]')"
+                press = "((n, k) => n.dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true})))"
+                options = "Array.from(document.querySelectorAll('[role=\"option\"]'))"
+
+                def option(mode):
+                    return options + ".find(n => n.textContent.trim() === " + json.dumps(mode) + ")"
+
+                await until("!!" + trigger)
+                report["default"] = await evaluate(trigger + ".textContent.trim()")
                 assert report["default"] == "自动", report
-                assert report["options"] == ["自动", "开启", "关闭"], report
+                report["options"] = None
                 report["selections"] = []
                 for mode in ["开启", "关闭", "自动"]:
-                    encoded = json.dumps(mode)
-                    await evaluate("(() => { const n=" + selector + "; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(n," + encoded + "); n.dispatchEvent(new Event('change',{bubbles:true})); })()")
-                    await asyncio.sleep(0.3)
-                    value = await evaluate(selector + ".value")
-                    assert value == mode, (value, mode)
-                    report["selections"].append(value)
+                    target = option(mode)
+                    await evaluate(press + "(" + trigger + ", 'ArrowDown')")
+                    await until("!!" + target)
+                    if report["options"] is None:
+                        report["options"] = await evaluate(options + ".map(n => n.textContent.trim())")
+                        assert report["options"] == ["自动", "开启", "关闭"], report
+                    await evaluate(target + ".focus()")
+                    await evaluate(press + "(" + target + ", 'Enter')")
+                    await until(trigger + ".textContent.trim() === " + json.dumps(mode))
+                    report["selections"].append(await evaluate(trigger + ".textContent.trim()"))
                 screenshot = await call("Page.captureScreenshot", {"format": "png"})
                 import base64
                 out.with_suffix(".png").write_bytes(base64.b64decode(screenshot["data"]))
