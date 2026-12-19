@@ -69,6 +69,7 @@ import { VideoWorkflowReviewPanel } from "./VideoWorkflowReviewPanel";
 import { ShotProductionOverview } from "./ShotProductionOverview";
 import type { VideoUseDerivedInputPolicy, VideoUseStoryboardSourcePolicy } from "@rendering/contracts/video-workflow";
 import { countCurrentShotSlots, formatFirstShotStatus, isCurrentChapterReady, resolveWorkbenchRemotionShotSlots, selectCurrentShotJobForStoryboard, summarizeSubtitleAuthority } from "./workbench-status";
+import { WorkbenchSelectField } from "./workbench-select-field";
 
 function readAudioInput(input: HTMLInputElement): number | undefined {
   const parsed = input.valueAsNumber;
@@ -768,42 +769,45 @@ export function WorkbenchTab(props: {
           <span className="ml-2 text-muted-foreground">{subtitleAuthoritySummary.detail}</span>
         </div>
         <div className="mt-3 flex flex-wrap items-end gap-2">
-          <label className="grid gap-1 text-muted-foreground">
-            分镜来源
-            <select
-              className="h-8 rounded border border-border bg-background px-2 text-foreground"
+          <div className="grid gap-1 text-muted-foreground">
+            <span>分镜来源</span>
+            <WorkbenchSelectField
+              ariaLabel="分镜来源"
               value={videoUseStoryboardSourcePolicy}
-              data-video-use-storyboard-source-policy-select
-              onChange={(event) => setVideoUseStoryboardSourcePolicy(event.currentTarget.value as VideoUseStoryboardSourcePolicy)}
-            >
-              <option value="current-ready">仅使用当前未过期分镜（默认）</option>
-              <option value="reuse-existing">复用已有分镜（跳过付费重生成，仍需确认）</option>
-            </select>
-          </label>
-          <label className="grid gap-1 text-muted-foreground">
-            交接模式
-            <select
-              className="h-8 rounded border border-border bg-background px-2 text-foreground"
+              onValueChange={(value) => setVideoUseStoryboardSourcePolicy(value as VideoUseStoryboardSourcePolicy)}
+              options={[
+                { value: "current-ready", label: "仅使用当前未过期分镜（默认）" },
+                { value: "reuse-existing", label: "复用已有分镜（跳过付费重生成，仍需确认）" },
+              ]}
+              dataAttributes={{ "data-video-use-storyboard-source-policy-select": true }}
+            />
+          </div>
+          <div className="grid gap-1 text-muted-foreground">
+            <span>交接模式</span>
+            <WorkbenchSelectField
+              ariaLabel="交接模式"
               value={videoUseMode}
-              data-video-use-mode-select
-              onChange={(event) => setVideoUseMode(event.currentTarget.value as "editable-edl" | "flat-shot-mp4")}
-            >
-              <option value="editable-edl">editable-edl（默认）</option>
-              <option value="flat-shot-mp4">flat-shot-mp4（高级）</option>
-            </select>
-          </label>
-          <label className="grid gap-1 text-muted-foreground">
-            时长不匹配处理
-            <select
-              className="h-8 rounded border border-border bg-background px-2 text-foreground"
+              onValueChange={(value) => setVideoUseMode(value as "editable-edl" | "flat-shot-mp4")}
+              options={[
+                { value: "editable-edl", label: "editable-edl（默认）" },
+                { value: "flat-shot-mp4", label: "flat-shot-mp4（高级）" },
+              ]}
+              dataAttributes={{ "data-video-use-mode-select": true }}
+            />
+          </div>
+          <div className="grid gap-1 text-muted-foreground">
+            <span>时长不匹配处理</span>
+            <WorkbenchSelectField
+              ariaLabel="时长不匹配处理"
               value={videoUseDerivedInputPolicy}
-              data-video-use-derived-input-policy-select
-              onChange={(event) => setVideoUseDerivedInputPolicy(event.currentTarget.value as VideoUseDerivedInputPolicy)}
-            >
-              <option value="reject">不派生，直接阻塞（默认）</option>
-              <option value="pad-video-to-audio">允许生成可追溯派生视频</option>
-            </select>
-          </label>
+              onValueChange={(value) => setVideoUseDerivedInputPolicy(value as VideoUseDerivedInputPolicy)}
+              options={[
+                { value: "reject", label: "不派生，直接阻塞（默认）" },
+                { value: "pad-video-to-audio", label: "允许生成可追溯派生视频" },
+              ]}
+              dataAttributes={{ "data-video-use-derived-input-policy-select": true }}
+            />
+          </div>
           <Button
             size="sm"
             data-video-use-run
@@ -987,25 +991,22 @@ export function WorkbenchTab(props: {
             ) : null}
             {/* 批量抽卡行:N 连抽(2/4/8);与单发共用 bgmGenerating/chapterAudioBusy,生成期互斥。 */}
             <div className="flex flex-wrap items-center gap-2">
-              <label className="grid gap-1 text-[11px] text-muted-foreground">
-                抽卡张数 N(种子=42+序号,同题同派生可复现)
-                <select
-                  className="h-8 rounded border border-border bg-background px-2 text-foreground"
-                  data-bgm-batch-count-select
+              <div className="grid gap-1 text-[11px] text-muted-foreground">
+                <span>抽卡张数 N(种子=42+序号,同题同派生可复现)</span>
+                <WorkbenchSelectField
+                  ariaLabel="抽卡张数"
                   disabled={bgmGenerating}
-                  value={bgmBatchCount}
-                  onChange={(event) => {
-                    const next = Number(event.currentTarget.value);
+                  value={String(bgmBatchCount)}
+                  onValueChange={(value) => {
+                    const next = Number(value);
                     if ((YUE2_BGM_BATCH_COUNT_OPTIONS as readonly number[]).includes(next)) {
                       setBgmBatchCount(next as BgmBatchCount);
                     }
                   }}
-                >
-                  {YUE2_BGM_BATCH_COUNT_OPTIONS.map((count) => (
-                    <option key={count} value={count}>{count} 连抽</option>
-                  ))}
-                </select>
-              </label>
+                  options={YUE2_BGM_BATCH_COUNT_OPTIONS.map((count) => ({ value: String(count), label: `${count} 连抽` }))}
+                  dataAttributes={{ "data-bgm-batch-count-select": true }}
+                />
+              </div>
               <Button
                 size="sm"
                 data-bgm-batch-run
@@ -1049,24 +1050,23 @@ export function WorkbenchTab(props: {
             <div className="grid gap-2 rounded-md border border-border/70 bg-background/40 p-3" data-bgm-cover-panel>
               <span className="text-[11px] font-medium">翻唱(参考曲记谱保旋律 → 新风格重渲)</span>
               <div className="flex flex-wrap items-end gap-2">
-                <label className="grid gap-1 text-[11px] text-muted-foreground">
-                  参考曲(项目内音频资产)
-                  <select
-                    className="h-8 w-64 rounded border border-border bg-background px-2 text-foreground"
-                    data-bgm-cover-asset-select
+                <div className="grid gap-1 text-[11px] text-muted-foreground">
+                  <span>参考曲(项目内音频资产)</span>
+                  <WorkbenchSelectField
+                    ariaLabel="参考曲(项目内音频资产)"
+                    className="w-64"
                     disabled={coverGenerating || chapterAudioBusy || bgmGenerating || bgmCover.assets.length === 0}
                     value={bgmCover.selectedAssetId ?? ""}
-                    onChange={(event) => {
-                      const assetId = event.currentTarget.value || null;
-                      setBgmCoverState((current) => bgmCoverReducer(current, { type: "select-asset", assetId }));
+                    onValueChange={(assetId) => {
+                      setBgmCoverState((current) => bgmCoverReducer(current, { type: "select-asset", assetId: assetId || null }));
                     }}
-                  >
-                    <option value="">{bgmCover.assets.length === 0 ? (bgmCover.phase === "loading-assets" ? "列举中…" : "暂无可选音频资产") : "选择参考曲…"}</option>
-                    {bgmCover.assets.map((asset) => (
-                      <option key={asset.id} value={asset.id}>{asset.name}</option>
-                    ))}
-                  </select>
-                </label>
+                    options={[
+                      { value: "", label: bgmCover.assets.length === 0 ? (bgmCover.phase === "loading-assets" ? "列举中…" : "暂无可选音频资产") : "选择参考曲…" },
+                      ...bgmCover.assets.map((asset) => ({ value: asset.id, label: asset.name })),
+                    ]}
+                    dataAttributes={{ "data-bgm-cover-asset-select": true }}
+                  />
+                </div>
                 <Button size="sm" variant="ghost" data-bgm-cover-refresh disabled={coverGenerating || chapterAudioBusy || bgmGenerating} onClick={() => { void loadBgmCoverAssets(); }}>
                   刷新资产
                 </Button>

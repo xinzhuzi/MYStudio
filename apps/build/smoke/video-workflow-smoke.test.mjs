@@ -162,6 +162,43 @@ describe("video-workflow accepted apply smoke report", () => {
     expect(expression).toContain("const remotionScope = await window.remotionQueue?.get");
     expect(expression).toContain("data-video-use-mode-select");
   });
+
+  it("12-18 WP4:drives the video-use ui/Select by anchor + contract value and never silently continues", () => {
+    const expression = buildApplyAcceptedExpression({
+      projectId: "project-a",
+      projectName: "隔离项目",
+      chapterId: "chapter-001",
+      revision: 2,
+      reviewer: "smoke",
+      timeoutMs: 1_000,
+      mode: "flat-shot-mp4",
+      storyboardSourcePolicy: "reuse-existing",
+    });
+    // 生成的整段表达式必须可编译——语法错误只会在装机运行时才暴露
+    expect(() => new Function(`return ${expression};`)).not.toThrow();
+    // 探针锚保持原名,落在 Radix 触发器上
+    expect(expression).toContain("anchor: '[data-video-use-mode-select]'");
+    expect(expression).toContain("anchor: '[data-video-use-storyboard-source-policy-select]'");
+    expect(expression).toContain('"flat-shot-mp4"');
+    expect(expression).toContain('"reuse-existing"');
+    // 选项按契约值(选项上的 data-value)定位;原生驱动的写法(写 .value 再派发 change)必须已清零
+    // (确认人输入框仍用 input/change 事件,与下拉无关,不在本断言范围)
+    expect(expression).toContain("[role=\"option\"][data-value=");
+    expect(expression).not.toMatch(/\b\w+\.value\s*=[^=]/);
+    expect(expression).not.toMatch(/modeSelect|sourcePolicySelect/);
+    // 键盘协议:ArrowDown 展开触发器、Enter 选中选项(断言代码形,不匹配注释里的同词)
+    expect(expression).toContain("press(trigger, 'ArrowDown')");
+    expect(expression).toContain("press(option, 'Enter')");
+    // 找不到触发器 / 找不到选项 / 点击后值未生效:三处都走 waitFor 超时抛错,没有静默返回的分支
+    for (const failure of ["'找不到选择触发器: ' + label", "'找不到选项: ' + label", "'点击后值未生效: ' + label"]) {
+      expect(expression).toContain(failure);
+    }
+    // 生效与否读预览区属性(探针属性名原样保留)
+    expect(expression).toContain("attribute: 'data-video-use-mode'");
+    expect(expression).toContain("attribute: 'data-video-use-storyboard-source-policy'");
+    expect(expression).toContain("?.getAttribute(attribute)");
+    expect(expression).not.toMatch(/catch\s*\(/);
+  });
 });
 
 describe("video-workflow accepted apply source preflight", () => {

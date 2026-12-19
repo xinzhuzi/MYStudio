@@ -91,10 +91,12 @@ describe("LocalTtsPanel with the TTS bridge", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "停止 TTS 后端服务" }));
     await tick(0);
-    expect(screen.getByText("已安装，未运行")).toBeTruthy();
+    // 独立态页头胶囊与卡片「状态」行同口径同文案(getByText 会命中两处),这里读卡片的「状态：」行
+    const cardStatus = () => screen.getByText("状态：").nextElementSibling?.textContent;
+    expect(cardStatus()).toBe("已安装，未运行");
 
     await act(async () => oldPoll.resolve(running));
-    expect(screen.getByText("已安装，未运行")).toBeTruthy();
+    expect(cardStatus()).toBe("已安装，未运行");
     expect(screen.queryByRole("button", { name: "停止 TTS 后端服务" })).toBeNull();
   });
 

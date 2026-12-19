@@ -63,8 +63,9 @@ vi.mock("./local-tts-model-state", () => ({
 vi.mock("./LocalTtsPanelPresentation", () => ({
   ErrorBanner: () => null,
   LocalTtsModelDetailsDialog: () => null,
+  LocalTtsPanelHeader: () => <div data-testid="panel-header" />,
   ModelRow: () => null,
-  NativeTtsSelect: () => null,
+  VoiceProfileSelect: () => null,
 }));
 
 import { LocalTtsPanel } from "./LocalTtsPanel";
@@ -90,5 +91,17 @@ describe("LocalTtsPanel", () => {
     const scrollArea = container.querySelector('[class*="scroll-area"], [data-radix-scroll-area-viewport]');
     // In embedded mode the content is returned directly without ScrollArea
     expect(scrollArea).toBeNull();
+  });
+
+  // 12-18 WP4 复审:全仓唯一挂载点是设置页 PluginSettingsTab 的 <LocalTtsPanelLazy embedded />,
+  // 那一行头自带 h4 标题 + 状态胶囊,嵌入态不得再叠一层页头(PanelHeader 硬编码 h1,会层级倒挂)
+  it("does not render the panel header when embedded", () => {
+    render(<LocalTtsPanel embedded />);
+    expect(screen.queryByTestId("panel-header")).toBeNull();
+  });
+
+  it("renders the panel header in standalone mode", () => {
+    render(<LocalTtsPanel />);
+    expect(screen.getByTestId("panel-header")).toBeTruthy();
   });
 });

@@ -3,9 +3,11 @@
 // Commercial licensing available. See COMMERCIAL_LICENSE.md.
 
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
-import { ArrowUp, ChevronRight, FolderKanban, LucideImage as MediaLibrary } from "lucide-react";
+import { ArrowUp, ChevronRight, FolderKanban, LucideImage as MediaLibrary, Package } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
+import { PanelHeader } from "@/components/ui/panel-header";
+import { StatusPill } from "@/components/ui/status-pill";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { cn } from "@/lib/utils";
 import { useArtifactStore } from "@/stores/artifacts/artifact-store";
@@ -546,7 +548,14 @@ export function ArtifactCenter({
 
       {/* Header Tabs */}
       <Tabs value={currentTab} onValueChange={handleTabChange} className="flex-1 flex flex-col min-h-0">
-        <div className="p-2 border-b">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-1.5">
+          {/* 项目数是中性计数,不套「就绪」的呼吸绿点;加载中才用 checking 转圈 */}
+          <PanelHeader
+            icon={Package}
+            title="产物管理"
+            className="min-w-0 flex-1 items-center"
+            badge={<StatusPill state={loading ? "checking" : "unknown"} label={`${treeProjects.length} 个项目`} />}
+          />
           <TabsList>
             <TabsTrigger value="workflow" className="flex items-center gap-2">
               <FolderKanban className="h-4 w-4" />
@@ -622,25 +631,33 @@ export function ArtifactCenter({
                 {loading ? (
                   <ArtifactTableSkeleton />
                 ) : visibleDirectoryFolders.length === 0 && visibleDirectoryArtifacts.length === 0 ? (
-                  <div className="h-full flex items-center justify-center text-center text-muted-foreground py-12">
+                  <div className="h-full flex items-center justify-center text-center text-sm leading-6 text-muted-foreground py-12">
                     当前目录没有符合条件的产物
                   </div>
                 ) : (
                   <>
-                    <div className="flex items-center gap-1 border-b bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-                      <button
+                    <div className="flex items-center gap-1 border-b bg-muted/20 px-3 py-1.5 text-xs leading-5 text-muted-foreground">
+                      <Button
                         type="button"
-                        className={cn("hover:text-foreground rounded-md", !currentDirectoryPath && "font-medium text-foreground")}
+                        variant="ghost"
+                        size="sm"
+                        className={cn("h-auto px-1.5 py-0 text-xs text-muted-foreground hover:text-foreground", !currentDirectoryPath && "font-medium text-foreground")}
                         onClick={() => handleDirectoryClick("")}
                       >
                         {activeProjectNode?.name ?? "项目文件"}
-                      </button>
+                      </Button>
                       {directoryBreadcrumbs.map((crumb) => (
                         <span key={crumb.path} className="inline-flex items-center gap-1">
                           <ChevronRight className="h-3 w-3" />
-                          <button type="button" className="hover:text-foreground rounded-md" onClick={() => handleDirectoryClick(crumb.path)}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-auto px-1.5 py-0 text-xs text-muted-foreground hover:text-foreground"
+                            onClick={() => handleDirectoryClick(crumb.path)}
+                          >
                             {crumb.label}
-                          </button>
+                          </Button>
                         </span>
                       ))}
                       {currentDirectoryPath && (

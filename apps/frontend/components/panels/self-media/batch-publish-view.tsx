@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useMediaStore } from "@/stores/media/media-store";
 import { useSelfMediaStore } from "@/stores/self-media/self-media-store";
@@ -41,6 +42,10 @@ import {
   type BatchSummaryReport,
 } from "@/lib/self-media/batch-publish";
 import { BatchAccountSelector } from "./batch-account-selector";
+import { MediaAssetPicker } from "./media-asset-picker";
+
+/** Radix SelectItem 禁 value="":「不关联产品 / 不套模板 / 不选封面」用哨兵项占位,对外仍回空串。 */
+const NONE_OPTION = "__none__";
 
 function getSelfMediaBridge() {
   return typeof window === "undefined" ? undefined : window.selfMedia;
@@ -464,19 +469,20 @@ export function BatchPublishView() {
         {products.length > 0 && (
           <label className="block space-y-2 text-sm">
             <span className="font-medium text-foreground">关联产品</span>
-            <select
-              aria-label="关联产品"
-              value={selectedProductId}
-              onChange={(event) => handleProductSelect(event.target.value)}
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm transition-all duration-200 hover:border-primary/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+            <Select
+              value={selectedProductId || NONE_OPTION}
+              onValueChange={(value) => handleProductSelect(value === NONE_OPTION ? "" : value)}
             >
-              <option value="">不关联产品</option>
-              {products.map((product) => (
-                <option key={product.id} value={product.id}>
-                  {product.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger aria-label="关联产品" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_OPTION}>不关联产品</SelectItem>
+                {products.map((product) => (
+                  <SelectItem key={product.id} value={product.id}>{product.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
         )}
 
@@ -484,19 +490,20 @@ export function BatchPublishView() {
         {selectedProductId && productTemplates.length > 0 && (
           <label className="block space-y-2 text-sm">
             <span className="font-medium text-foreground">从模板填充</span>
-            <select
-              aria-label="从模板填充"
-              value={selectedTemplateId}
-              onChange={(event) => handleTemplateFill(event.target.value)}
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm transition-all duration-200 hover:border-primary/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+            <Select
+              value={selectedTemplateId || NONE_OPTION}
+              onValueChange={(value) => handleTemplateFill(value === NONE_OPTION ? "" : value)}
             >
-              <option value="">选择该产品的模板（仅填充空标题/描述）</option>
-              {productTemplates.map((template) => (
-                <option key={template.id} value={template.id}>
-                  {template.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger aria-label="从模板填充" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_OPTION}>选择该产品的模板（仅填充空标题/描述）</SelectItem>
+                {productTemplates.map((template) => (
+                  <SelectItem key={template.id} value={template.id}>{template.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
         )}
 
@@ -512,22 +519,17 @@ export function BatchPublishView() {
               className="transition-all duration-200 focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
           </label>
-          <label className="space-y-2 text-sm">
+          {/* 多选态下每个素材自带 label,外层不能再包 <label>(点标题文字会误触首个复选框) */}
+          <div className="space-y-2 text-sm">
             <span className="font-medium text-foreground">媒体资产</span>
-            <select
-              aria-label="媒体资产"
-              multiple={contentType === "image-text"}
-              size={contentType === "image-text" ? 4 : 1}
-              value={contentType === "image-text" ? assetIds : assetIds[0] ?? ""}
-              onChange={(e) => setAssetIds(Array.from(e.target.selectedOptions, (o) => o.value))}
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm transition-all duration-200 hover:border-primary/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-            >
-              <option value="" disabled>{projectMedia.length > 0 ? "选择当前项目素材" : "素材库暂无可用"}</option>
-              {projectMedia
-                .filter((m) => (contentType === "video" ? m.type === "video" : m.type === "image"))
-                .map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          </label>
+            <MediaAssetPicker
+              media={projectMedia.filter((m) => (contentType === "video" ? m.type === "video" : m.type === "image"))}
+              contentType={contentType}
+              value={assetIds}
+              onChange={setAssetIds}
+              emptyLabel="素材库暂无可用"
+            />
+          </div>
         </div>
 
         <label className="block space-y-2 text-sm">
@@ -557,28 +559,28 @@ export function BatchPublishView() {
           </label>
           <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">封面素材</span>
-            <select
-              aria-label="封面素材"
-              value={coverAssetId}
-              onChange={(e) => setCoverAssetId(e.target.value)}
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm transition-all duration-200 hover:border-primary/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-            >
-              <option value="">选择封面（视频发布必选）</option>
-              {projectMedia.filter((m) => m.type === "image").map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
+            <Select value={coverAssetId || NONE_OPTION} onValueChange={(value) => setCoverAssetId(value === NONE_OPTION ? "" : value)}>
+              <SelectTrigger aria-label="封面素材" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_OPTION}>选择封面（视频发布必选）</SelectItem>
+                {projectMedia.filter((m) => m.type === "image").map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </label>
           <label className="space-y-2 text-sm">
             <span className="font-medium text-foreground">可见范围</span>
-            <select
-              aria-label="可见范围"
-              value={visibility}
-              onChange={(e) => setVisibility(e.target.value as "public" | "private" | "friends")}
-              className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm transition-all duration-200 hover:border-primary/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-            >
-              <option value="public">公开</option>
-              <option value="private">仅自己</option>
-              <option value="friends">好友可见</option>
-            </select>
+            <Select value={visibility} onValueChange={(value) => setVisibility(value as "public" | "private" | "friends")}>
+              <SelectTrigger aria-label="可见范围" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="public">公开</SelectItem>
+                <SelectItem value="private">仅自己</SelectItem>
+                <SelectItem value="friends">好友可见</SelectItem>
+              </SelectContent>
+            </Select>
           </label>
         </div>
 

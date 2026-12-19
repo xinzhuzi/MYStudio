@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { EditingCommand } from "@/lib/studio/editing/command-core";
 import {
   getEditingEffectDefinition,
@@ -26,7 +27,7 @@ export function EditingProposalPanel(props: EditingProposalPanelProps) {
     return <p className="mt-4 text-[11px] leading-5 text-muted-foreground">暂无 AI 剪辑建议</p>;
   }
   return (
-    <section aria-label="AI 剪辑建议" className="mt-5 border-t border-white/10 pt-4">
+    <section aria-label="AI 剪辑建议" className="mt-5 border-t border-border/70 pt-4">
       <div className="flex items-center justify-between gap-2">
         <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-success/80">AI 剪辑建议</div>
         <Button
@@ -111,7 +112,7 @@ function ProposalCard(props: EditingProposalPanelProps & { proposal: EditingProp
   });
 
   return (
-    <article className="rounded-lg border border-white/10 bg-white/[0.025] p-3" aria-label={`建议 ${proposal.id}`}>
+    <article className="rounded-lg border border-border/70 bg-muted/35 p-3" aria-label={`建议 ${proposal.id}`}>
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{proposal.status}</Badge>
         <Badge variant="outline">{definition?.preview ?? "final-only"}</Badge>
@@ -125,30 +126,33 @@ function ProposalCard(props: EditingProposalPanelProps & { proposal: EditingProp
         <div className="mt-3 space-y-2">
           <label className="block text-[10px] text-muted-foreground">
             效果
-            <select
-              aria-label={`建议 ${proposal.id} 效果`}
+            <Select
               value={effectId}
-              onChange={(event) => updateEffect(event.target.value as EditingProposal["effectId"])}
-              className="mt-1 h-8 w-full rounded-md border border-border bg-input px-2 text-xs text-foreground"
+              onValueChange={(next) => updateEffect(next as EditingProposal["effectId"])}
             >
-              {PROPOSAL_EFFECTS.map((item) => <option key={item.id} value={item.id}>{item.id} · {item.preview}</option>)}
-            </select>
+              <SelectTrigger aria-label={`建议 ${proposal.id} 效果`} className="mt-1 w-full text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PROPOSAL_EFFECTS.map((item) => <SelectItem key={item.id} value={item.id}>{item.id} · {item.preview}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </label>
           <label className="block text-[10px] text-muted-foreground">
             目标片段
-            <select
-              aria-label={`建议 ${proposal.id} 目标片段`}
-              value={targetClipId}
-              onChange={(event) => updateTarget(event.target.value)}
-              className="mt-1 h-8 w-full rounded-md border border-border bg-input px-2 text-xs text-foreground"
-            >
-              {props.project.clips
-                .filter((clip) => {
-                  const track = props.project.tracks.find((item) => item.id === clip.trackId);
-                  return track?.kind === "video" || track?.kind === "image";
-                })
-                .map((clip) => <option key={clip.id} value={clip.id}>{clip.name}</option>)}
-            </select>
+            <Select value={targetClipId} onValueChange={updateTarget}>
+              <SelectTrigger aria-label={`建议 ${proposal.id} 目标片段`} className="mt-1 w-full text-xs">
+                <SelectValue placeholder="未选择片段" />
+              </SelectTrigger>
+              <SelectContent>
+                {props.project.clips
+                  .filter((clip) => {
+                    const track = props.project.tracks.find((item) => item.id === clip.trackId);
+                    return track?.kind === "video" || track?.kind === "image";
+                  })
+                  .map((clip) => <SelectItem key={clip.id} value={clip.id}>{clip.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
           </label>
           <div className="grid grid-cols-2 gap-2">
             <Input aria-label={`建议 ${proposal.id} 开始秒`} value={startSeconds} onChange={(event) => setStartSeconds(event.target.value)} />

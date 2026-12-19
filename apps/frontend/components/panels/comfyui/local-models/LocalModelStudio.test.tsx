@@ -233,13 +233,16 @@ describe("LocalModelStudio(漫影专属生图)", () => {
   });
 
   it("表单渲染 + 模型下拉只列主模型(diffusion_models)且默认 K2 主力", async () => {
+    // 12-18 WP4:模型下拉已是 ui/Select(Radix),不再按原生 select 的 .options/.value 读。
+    // jsdom 缺 scrollIntoView,先补桩。
+    Element.prototype.scrollIntoView ??= vi.fn();
     render(<LocalModelStudio />);
     expect(await screen.findByText("漫影生图")).toBeTruthy();
-    const select = document.querySelector("[data-local-model-select]") as HTMLSelectElement;
-    expect(select).toBeTruthy();
-    const options = Array.from(select.options).map((option) => option.value);
-    expect(options).toEqual(["krea2_turbo_bf16.safetensors", "qwen_image_8b.safetensors"]); // loras 不入列
-    expect(select.value).toBe("krea2_turbo_bf16.safetensors"); // 默认 K2
+    const select = screen.getByRole("combobox", { name: "主模型(diffusion_models)" });
+    expect(select.hasAttribute("data-local-model-select")).toBe(true);
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["krea2_turbo_bf16.safetensors", "qwen_image_8b.safetensors"]); // loras 不入列
+    expect(select.textContent).toContain("krea2_turbo_bf16.safetensors"); // 默认 K2
   });
 
   it("生成:请求带 manying_t2i 模板与所选 checkpoint;出图入画廊+媒体库", async () => {
@@ -322,7 +325,12 @@ describe("LocalModelStudio(漫影专属生图)", () => {
     fireEvent.click(document.querySelector("[data-local-model-mode-fast]")!);
     expect(document.querySelector("[data-local-model-select]")).toBeNull(); // 不再渲染下拉
     expect(document.querySelector("[data-local-model-fixed-model]")).toBeTruthy();
-    fireEvent.change(document.querySelector("[data-local-model-fast-steps]")!, { target: { value: "6" } });
+    // 12-18 WP4:步数下拉已是 ui/Select——展开后点选项(请求体仍带数字 6,契约不变)
+    const fastSteps = screen.getByRole("combobox", { name: "步数" });
+    expect(fastSteps.hasAttribute("data-local-model-fast-steps")).toBe(true);
+    fireEvent.keyDown(fastSteps, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "6(更稳)" }));
+    expect(fastSteps.textContent).toContain("6(更稳)");
     fireEvent.change(screen.getByPlaceholderText("想画什么,写在这里"), { target: { value: "大漠驼铃" } });
     fireEvent.click(document.querySelector("[data-local-model-generate]")!);
 

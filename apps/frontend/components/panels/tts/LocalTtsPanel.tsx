@@ -48,8 +48,9 @@ import {
 import {
   ErrorBanner,
   LocalTtsModelDetailsDialog,
+  LocalTtsPanelHeader,
   ModelRow,
-  NativeTtsSelect,
+  VoiceProfileSelect,
 } from "./LocalTtsPanelPresentation";
 
 const purposeGroups = groupTtsModelsByPurpose();
@@ -635,6 +636,11 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
 
   const content = (
     <div className={embedded ? "w-full space-y-6 p-5 sm:p-8 xl:p-10" : "mx-auto max-w-6xl space-y-6 p-8"}>
+        {/* 12-18 WP4:页头只在独立态渲染——全仓唯一挂载点是设置页 PluginSettingsTab 的
+          <LocalTtsPanelLazy embedded />,那一行头自带 h4 标题 + 状态胶囊,嵌入态不再叠一层页头 */}
+        {!embedded && (
+          <LocalTtsPanelHeader status={runtimeStatus} statusError={Boolean(errors.runtime)} starting={starting} />
+        )}
         <LocalTtsRuntimeCard
           runtimeStatus={runtimeStatus}
           modelCacheInfo={modelCacheInfo}
@@ -671,7 +677,7 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h4 className="text-sm font-semibold text-foreground">{purposeGroups[group.id].title}</h4>
-                  <p className="mt-1 text-xs text-muted-foreground">{purposeGroups[group.id].description}</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{purposeGroups[group.id].description}</p>
                 </div>
                 <span className="text-xs text-muted-foreground">{group.models.length} 个模型</span>
               </div>
@@ -708,7 +714,7 @@ export function LocalTtsPanel({ embedded = false }: LocalTtsPanelProps) {
           referencePath={newProfileReferencePath} referenceText={newProfileReferenceText} instruct={newProfileInstruct}
           uploading={uploadingReference} voices={unifiedPresetVoices} presetSelection={presetSelection}
           supportsInstruction={newProfileMode === "preset" ? presetSelection?.engine === "qwen_custom_voice" : supportsVoiceInstruction(newProfileEngine)}
-          referenceInputRef={referenceInputRef} Select={NativeTtsSelect} onName={setNewProfileName} onLanguage={handleLanguageChange}
+          referenceInputRef={referenceInputRef} Select={VoiceProfileSelect} onName={setNewProfileName} onLanguage={handleLanguageChange}
           onMode={handleModeChange} onEngine={handleEngineChange} onModelSize={setNewProfileModelSize} onVoice={setNewProfileVoiceId}
           onReferencePath={setNewProfileReferencePath} onReferenceText={setNewProfileReferenceText} onInstruct={setNewProfileInstruct}
           onUpload={event => void handleReferenceAudioUpload(event)} onCreate={handleCreateProfile}

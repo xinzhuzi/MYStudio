@@ -547,9 +547,9 @@ export function OrbShell({
           }}
         >
           {/* 球体皮肤层(09-11 质感升级,apple-design §12 材质与分层):
-              玻璃面(半透明底+blur+saturate)+顶部内高光(光落在材料上)+分层投影
-              (近距环境影+远距主影);缩放反馈独立于 motion 的拖拽 transform。
-              悬停=1.06 提起(150ms ease-out),按压=0.92 即时(Apple §1 按下即反馈);
+              玻璃面(半透明底+blur+saturate);12-18 WP4 起边框走主题色、投影改明暗两套克制双层影
+              (浅色只留两层淡黑影,暗色保留顶部内高光 + 主影),不再用 4 层黑影。缩放反馈独立于 motion
+              的拖拽 transform。悬停=1.06 提起(150ms ease-out),按压=0.92 即时(Apple §1 按下即反馈);
               Electron 桌面鼠标环境,悬停免 pointer 门控;motion-reduce 全静。 */}
           <div className="pointer-events-none absolute -inset-1.5 rounded-full bg-primary/15 opacity-0 blur-md transition-opacity duration-200 group-hover:opacity-100 motion-reduce:transition-none" />
           {/* 长按蓄力环(09-12 防粘连配套):按住期间球缘进度弧 0→满,满 1s 即
@@ -590,7 +590,8 @@ export function OrbShell({
               />
             </svg>
           )}
-          <div className="relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border border-white/12 bg-card/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),inset_0_-1px_0_rgba(0,0,0,0.22),0_2px_6px_rgba(0,0,0,0.25),0_10px_28px_rgba(0,0,0,0.4)] backdrop-blur-md backdrop-saturate-150 transition-transform duration-150 ease-out group-hover:scale-[1.06] group-active:scale-[0.92] motion-reduce:transition-none motion-reduce:transform-none">
+          {/* 12-18 WP4 浅色适配:白边与 4 层黑影改主题色边 + 明暗两套克制阴影(AppOrb 行为不动) */}
+          <div className="relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border border-border/80 bg-card/85 shadow-[0_2px_8px_rgba(0,0,0,0.12),0_10px_24px_rgba(0,0,0,0.16)] backdrop-blur-md backdrop-saturate-150 transition-transform duration-150 ease-out group-hover:scale-[1.06] group-active:scale-[0.92] dark:border-foreground/15 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_2px_8px_rgba(0,0,0,0.3),0_10px_28px_rgba(0,0,0,0.45)] motion-reduce:transition-none motion-reduce:transform-none">
             {/* 真 3D 经纬球 v2(09-11 不圆润反馈):真透视(perspective 200px)给出
                 近大远小——环椭圆不对称=圆润感的核心线索;环系整体缩一档(42px),
                 透视鼓出后仍收在球缘内(1.12×47<48),皮肤裁剪兜底不越界。
@@ -606,7 +607,7 @@ export function OrbShell({
                 {MERIDIANS.map((deg) => (
                   <div
                     key={`m${deg}`}
-                    className="absolute rounded-full border border-white/18"
+                    className="absolute rounded-full border border-border/60 dark:border-foreground/20"
                     style={{
                       left: GLOBE_INSET,
                       top: GLOBE_INSET,
@@ -623,16 +624,15 @@ export function OrbShell({
                   return (
                     <div
                       key={`p${phi}`}
-                      className="absolute rounded-full border"
+                      className={cn(
+                        "absolute rounded-full border",
+                        phi === 0 ? "border-border dark:border-foreground/25" : "border-border/60 dark:border-foreground/15",
+                      )}
                       style={{
                         width: size,
                         height: size,
                         left: (ORB_SIZE - size) / 2,
                         top: (ORB_SIZE - size) / 2,
-                        borderColor:
-                          phi === 0
-                            ? "rgba(255,255,255,0.24)"
-                            : "rgba(255,255,255,0.14)",
                         transform: `rotateX(90deg) translateZ(${-height}px)`,
                       }}
                     />
@@ -656,7 +656,7 @@ export function OrbShell({
             data-orb-capsule
             aria-hidden
             className={cn(
-              "pointer-events-none absolute whitespace-nowrap rounded-full border border-white/12 bg-card/90 px-3 py-1.5 text-xs text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_20px_rgba(0,0,0,0.35)] opacity-0 backdrop-blur-md transition-[opacity,transform] duration-200 ease-out group-hover:opacity-100 motion-reduce:transition-none",
+              "pointer-events-none absolute whitespace-nowrap rounded-full border border-border/80 bg-[hsl(var(--popover))] px-3 py-1.5 text-xs text-popover-foreground shadow-[0_2px_8px_rgba(0,0,0,0.12)] opacity-0 transition-[opacity,transform] duration-200 ease-out group-hover:opacity-100 dark:shadow-[0_2px_8px_rgba(0,0,0,0.3),0_8px_20px_rgba(0,0,0,0.4)] motion-reduce:transition-none",
               capsuleOnLeft
                 ? "right-full mr-3 translate-x-1 group-hover:translate-x-0"
                 : "left-full ml-3 -translate-x-1 group-hover:translate-x-0",
@@ -681,8 +681,8 @@ export function OrbShell({
         side="top"
         collisionPadding={12}
         className={cn(
-          // 09-11 质感:面板=更厚实的玻璃面(更大 surface=更强 blur+更深影,apple-design §12)
-          "w-80 border-white/12 bg-popover/95 p-2 shadow-[0_12px_40px_rgba(0,0,0,0.45)] backdrop-blur-xl backdrop-saturate-150",
+          // 12-18 WP4 浅色适配:面板=不透明浮层色面 + 克制阴影(替换 09-11 的半透玻璃面与单层重黑影)
+          "w-80 border-border bg-[hsl(var(--popover))] p-2 shadow-[0_2px_8px_rgba(0,0,0,0.08),0_12px_32px_rgba(0,0,0,0.14)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.3),0_12px_40px_rgba(0,0,0,0.5)]",
           panelClassName,
         )}
         onPointerDownOutside={(event) => {

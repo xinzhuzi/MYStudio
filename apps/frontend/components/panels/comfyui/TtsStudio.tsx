@@ -7,6 +7,7 @@ import { getStudioAssetsBridge } from "@/lib/bridge/studio-assets";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   createBackendVoiceProfile,
@@ -355,15 +356,16 @@ export function TtsStudio() {
         {/* 选择模型 */}
         <div className="space-y-2">
           <Label className="text-sm">模型</Label>
-          <select
-            value={selectedModelName}
-            onChange={(e) => setSelectedModelName(e.target.value)}
-            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm outline-hidden focus:ring-1 focus:ring-ring"
-          >
-            {VOICE_CLONE_MODELS.map((m) => (
-              <option key={m.modelName} value={m.modelName}>{m.displayName}</option>
-            ))}
-          </select>
+          <Select value={selectedModelName} onValueChange={setSelectedModelName}>
+            <SelectTrigger aria-label="模型" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {VOICE_CLONE_MODELS.map((m) => (
+                <SelectItem key={m.modelName} value={m.modelName}>{m.displayName}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         {/* 输入文本 */}

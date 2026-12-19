@@ -514,16 +514,29 @@ export function buildApplyAcceptedExpression({ projectId, projectName, chapterId
     }
     const workbenchStage = await waitFor(() => Array.from(document.querySelectorAll('[data-orb-stage-item]')).find((node) => normalize(node).includes('视频工作台')), '视频工作台阶段');
     const workbenchOpened = activate(workbenchStage);
-    const modeSelect = await waitFor(() => document.querySelector('[data-video-use-mode-select]'), 'video-use 模式选择');
-    if (modeSelect.value !== mode) {
-      modeSelect.value = mode;
-      modeSelect.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    const sourcePolicySelect = await waitFor(() => document.querySelector('[data-video-use-storyboard-source-policy-select]'), '分镜来源策略选择');
-    if (sourcePolicySelect.value !== storyboardSourcePolicy) {
-      sourcePolicySelect.value = storyboardSourcePolicy;
-      sourcePolicySelect.dispatchEvent(new Event('change', { bubbles: true }));
-    }
+    // 12-18 WP4:video-use 两个下拉已换成 ui/Select(Radix),不再是原生 select——不能写 .value 再派发 change。
+    // 新驱动走键盘协议:按探针锚找触发器,ArrowDown 展开,按契约值(选项上的 data-value)找选项,Enter 选中,
+    // 再读预览区属性确认生效。不用 pointer 序列:合成 pointerdown 展开后 Radix 会在 document 上挂一个一次性的
+    // pointerup 捕获监听,紧接着打到选项上的 pointerup 会被它 preventDefault,选项的 onPointerUp 就被跳过。
+    // 「找不到触发器 / 找不到选项 / 点击后值未生效」任一情况都由 waitFor 超时抛错终止(整段表达式 reject),严禁静默继续。
+    const press = (node, key) => node.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    const selectRadix = async ({ anchor, attribute, value, label }) => {
+      const readBack = () => document.querySelector('[data-video-use-preview]')?.getAttribute(attribute) || '';
+      const trigger = await waitFor(() => document.querySelector(anchor), '找不到选择触发器: ' + label + ' (' + anchor + ')');
+      if (readBack() === value) return;
+      if (trigger.getAttribute('aria-expanded') !== 'true') press(trigger, 'ArrowDown');
+      const option = await waitFor(
+        () => document.querySelector('[role="option"][data-value=' + JSON.stringify(value) + ']'),
+        '找不到选项: ' + label + ' 期望值 ' + value,
+      );
+      press(option, 'Enter');
+      await waitFor(
+        () => readBack() === value,
+        '点击后值未生效: ' + label + ' 期望 ' + value + ', 实际 ' + (readBack() || '(空)'),
+      );
+    };
+    await selectRadix({ anchor: '[data-video-use-mode-select]', attribute: 'data-video-use-mode', value: mode, label: 'video-use 模式选择' });
+    await selectRadix({ anchor: '[data-video-use-storyboard-source-policy-select]', attribute: 'data-video-use-storyboard-source-policy', value: storyboardSourcePolicy, label: '分镜来源策略选择' });
     const preview = await waitFor(() => {
       const node = document.querySelector('[data-video-use-preview]');
       return node?.getAttribute('data-video-use-status') === 'pending'

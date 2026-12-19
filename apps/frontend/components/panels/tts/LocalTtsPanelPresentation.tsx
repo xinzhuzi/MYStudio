@@ -1,7 +1,10 @@
-import type { ChangeEvent, ReactNode } from "react";
-import { AlertCircle, Download, Loader2, Square } from "lucide-react";
+import type { ReactNode } from "react";
+import { AlertCircle, Download, Loader2, Mic, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PanelHeader } from "@/components/ui/panel-header";
 import { Progress } from "@/components/ui/progress";
+import { Select, SelectContent, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { StatusPill, type StatusPillState } from "@/components/ui/status-pill";
 import { cn } from "@/lib/utils";
 import type { TtsModelRow, TtsRuntimeStatus } from "@/types/tts";
 import { formatBytes, formatSizeMb } from "./local-tts-formatters";
@@ -18,7 +21,14 @@ import {
 
 export { LocalTtsModelDetailsDialog };
 
-export function NativeTtsSelect({
+/** Radix SelectItem 禁 value="":声线库「音色」未选项用哨兵项占位,对外仍回空串 voiceId。 */
+export const NO_VOICE_OPTION = "__none__";
+
+/**
+ * 声线库表单下拉(12-18 WP4 起=ui/Select)。children 为 <SelectItem>;
+ * value 的空串 ↔ 哨兵项双向映射,调用方契约(空串=未选)不变。
+ */
+export function VoiceProfileSelect({
   id,
   value,
   onValueChange,
@@ -32,17 +42,62 @@ export function NativeTtsSelect({
   className?: string;
 }) {
   return (
-    <select
-      id={id}
-      value={value}
-      onChange={(event: ChangeEvent<HTMLSelectElement>) => onValueChange(event.target.value)}
-      className={cn(
-        "h-9 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground outline-hidden focus:ring-1 focus:ring-ring",
-        className,
-      )}
+    <Select
+      value={value || NO_VOICE_OPTION}
+      onValueChange={(next) => onValueChange(next === NO_VOICE_OPTION ? "" : next)}
     >
-      {children}
-    </select>
+      <SelectTrigger id={id} className={cn("w-full", className)}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>{children}</SelectContent>
+    </Select>
+  );
+}
+
+/**
+ * 引擎状态口径:与母版卡 LocalTtsRuntimeCard「状态」行同一五支、文案逐字相同
+ * (running / 已安装未运行 / Python 就绪依赖未配置 / 未配置 / 未安装;母版卡不改,
+ * 同口径由 local-tts-engine-status-parity.test.tsx 并排渲染比对)。
+ * starting 是页头独有的进行时覆盖——卡片里同一信息由启动按钮转圈与 RuntimeSetupProgress 横幅承担。
+ */
+export function getLocalTtsEngineStatus(
+  status: TtsRuntimeStatus | null,
+  { statusError = false, starting = false }: { statusError?: boolean; starting?: boolean } = {},
+): { state: StatusPillState; label: string } {
+  if (starting) return { state: "checking", label: "引擎启动中…" };
+  if (!status) return statusError ? { state: "missing", label: "检测失败" } : { state: "checking", label: "检测中…" };
+  if (status.running) {
+    return { state: "ready", label: status.managed === false ? "运行中（残留进程）" : "运行中" };
+  }
+  if (status.pythonInstalled && status.dependenciesReady) return { state: "unknown", label: "已安装，未运行" };
+  if (status.pythonInstalled) return { state: "unknown", label: "Python 就绪，依赖未配置" };
+  if (status.sidecarAvailable) return { state: "unknown", label: "未配置" };
+  return { state: "missing", label: "未安装" };
+}
+
+/**
+ * TTS 面板页头(图标瓦 + 标题 + 引擎状态胶囊),只在独立态渲染:全仓唯一挂载点是设置页
+ * PluginSettingsTab 的 <LocalTtsPanelLazy embedded />,那一行头自带 h4 标题与状态胶囊,
+ * 嵌入态再叠一层页头会同屏三层标题 + 两枚口径不同的胶囊(PanelHeader 硬编码 h1,在 h4 折叠行里层级倒挂)。
+ */
+export function LocalTtsPanelHeader({
+  status,
+  statusError = false,
+  starting,
+}: {
+  status: TtsRuntimeStatus | null;
+  statusError?: boolean;
+  starting: boolean;
+}) {
+  const engine = getLocalTtsEngineStatus(status, { statusError, starting });
+  return (
+    <PanelHeader
+      icon={Mic}
+      overline="LOCAL TTS"
+      title="本地配音"
+      className="items-center"
+      badge={<StatusPill state={engine.state} label={engine.label} />}
+    />
   );
 }
 
@@ -93,7 +148,7 @@ export function RuntimeSetupProgress({
           <span className="truncate">{message}</span>
         </div>
         {!failed && typeof progress === "number" && (
-          <span className="shrink-0 text-xs text-muted-foreground">{Math.round(progress)}%</span>
+          <span className="shrink-0 text-xs leading-5 text-muted-foreground">{Math.round(progress)}%</span>
         )}
       </div>
       {/* A failed setup is an error state, not an active 0% progress bar. */}
@@ -101,7 +156,7 @@ export function RuntimeSetupProgress({
         <Progress value={progress ?? (active ? 35 : 0)} className={cn("mt-3 h-1.5", progress === undefined && active && "opacity-60")} />
       )}
       {status?.pythonRuntimeDir && (
-        <div className="mt-2 break-all text-xs text-muted-foreground">
+        <div className="mt-2 break-all text-xs leading-5 text-muted-foreground">
           Python 路径：{status.pythonRuntimeDir}
         </div>
       )}
@@ -124,7 +179,7 @@ export function ErrorBanner({ errors, onClear }: { errors: Record<string, string
       </div>
       <div className="space-y-2">
         {entries.map(([key, message]) => (
-          <div key={key} className="rounded-md bg-background px-3 py-2 text-xs text-muted-foreground">
+          <div key={key} className="rounded-md bg-background px-3 py-2 text-sm leading-6 text-muted-foreground">
             <span className="font-mono text-foreground">{key}</span>：{message}
           </div>
         ))}

@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getStudioVisualManualsBridge } from "@/lib/bridge/studio-visual-manuals";
 import { getCustomVisualManuals } from "@/lib/studio/visual-manual-classification";
 import type { StudioVisualManualDetail, StudioVisualManualSummary } from "@/types/studio-visual-manual";
@@ -40,6 +41,9 @@ import { toast } from "sonner";
 import { VisualManualEditorDialog } from "./VisualManualEditorDialog";
 
 let _customManualsCache: StudioVisualManualSummary[] | null = null;
+
+/** Radix SelectItem 禁 value="":「空白创建」用哨兵项占位,对外仍回空串 sourceStylePath。 */
+const BLANK_SOURCE_OPTION = "__blank__";
 
 export const CUSTOM_STYLES_PANEL_COPY = {
   title: "我的风格",
@@ -367,23 +371,27 @@ export function CustomStylesGrid() {
           <div className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="custom-visual-style-source">从默认风格复制（可选）</Label>
-              <select
-                id="custom-visual-style-source"
-                className="w-full rounded-md border border-border bg-muted/20 px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
-                value={createSourcePath}
-                onChange={(event) => {
-                  setCreateSourcePath(event.target.value);
-                  if (event.target.value) {
-                    const source = allManuals.find((m) => m.stylePath === event.target.value);
+              <Select
+                value={createSourcePath || BLANK_SOURCE_OPTION}
+                onValueChange={(value) => {
+                  const sourcePath = value === BLANK_SOURCE_OPTION ? "" : value;
+                  setCreateSourcePath(sourcePath);
+                  if (sourcePath) {
+                    const source = allManuals.find((m) => m.stylePath === sourcePath);
                     if (source && !createName) updateCreateName(source.name + "（副本）");
                   }
                 }}
               >
-                <option value="">空白创建</option>
-                {allManuals.map((m) => (
-                  <option key={m.stylePath} value={m.stylePath}>{m.name}</option>
-                ))}
-              </select>
+                <SelectTrigger id="custom-visual-style-source" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={BLANK_SOURCE_OPTION}>空白创建</SelectItem>
+                  {allManuals.map((m) => (
+                    <SelectItem key={m.stylePath} value={m.stylePath}>{m.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="custom-visual-style-name">风格名称</Label>

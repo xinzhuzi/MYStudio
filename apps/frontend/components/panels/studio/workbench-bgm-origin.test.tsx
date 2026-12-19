@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
@@ -90,12 +90,21 @@ async function mount() {
   const view = render(<WorkbenchTab projectId="project-a" episodeId="chapter-a" storyboards={[]} />);
   await waitFor(() => expect(view.container.querySelector<HTMLButtonElement>("[data-bgm-local-generate]")?.disabled).toBe(false));
   fireEvent.click(view.container.querySelector("[data-bgm-local-generate]")!);
-  await waitFor(() => expect(view.container.querySelector('option[value="reference"]')).not.toBeNull());
+  // 12-18 WP4:参考曲下拉已是 ui/Select(Radix),选项只在展开时挂载、挂在 Portal 里,DOM 里不再有 <option>。
+  // 资产清单到位的信号=触发器文案从「列举中…」变成「选择参考曲…」。
+  await waitFor(() => expect(view.container.querySelector("[data-bgm-cover-asset-select]")?.textContent).toContain("选择参考曲…"));
   return view;
+}
+/** 选参考曲:触发器在生成期禁用,先等它可用再展开点选项(Radix Select 在 jsdom 缺 scrollIntoView,先补桩)。 */
+async function chooseReference(view: Awaited<ReturnType<typeof mount>>) {
+  Element.prototype.scrollIntoView ??= vi.fn();
+  await waitFor(() => expect(view.container.querySelector<HTMLButtonElement>("[data-bgm-cover-asset-select]")?.disabled).toBe(false));
+  fireEvent.keyDown(view.container.querySelector("[data-bgm-cover-asset-select]")!, { key: "ArrowDown" });
+  fireEvent.click(screen.getByRole("option", { name: "reference.flac" }));
 }
 async function start(view: Awaited<ReturnType<typeof mount>>, lane: string) {
   if (lane === "cover") {
-    fireEvent.change(view.container.querySelector("[data-bgm-cover-asset-select]")!, { target: { value: "reference" } });
+    await chooseReference(view);
   }
   if (lane === "render") {
     mocks.execute.mockResolvedValueOnce({ texts: [{ text: "X:1\nK:C\nC" }] });
@@ -244,7 +253,7 @@ describe("Workbench BGM async origin", () => {
     const loading = deferred<string>();
     mocks.content.mockReturnValueOnce(loading.promise);
     const view = await mount();
-    if (lane === "cover") fireEvent.change(view.container.querySelector("[data-bgm-cover-asset-select]")!, { target: { value: "reference" } });
+    if (lane === "cover") await chooseReference(view);
     const selector = ({ single: "generate-run", batch: "batch-run", score: "score-run", cover: "cover-run" } as Record<string, string>)[lane];
     fireEvent.click(view.container.querySelector(`[data-bgm-${selector}]`)!);
     await waitFor(() => expect(mocks.content).toHaveBeenCalledOnce());
@@ -363,7 +372,7 @@ describe("Workbench BGM async origin", () => {
     const reference = deferred<string>();
     mocks.readAudio.mockReturnValueOnce(reference.promise);
     const view = await mount();
-    fireEvent.change(view.container.querySelector("[data-bgm-cover-asset-select]")!, { target: { value: "reference" } });
+    await chooseReference(view);
     fireEvent.click(view.container.querySelector("[data-bgm-cover-run]")!);
     await waitFor(() => expect(mocks.readAudio).toHaveBeenCalledOnce());
     view.rerender(<WorkbenchTab projectId="project-a" episodeId="chapter-b" storyboards={[]} />);
@@ -440,7 +449,12 @@ describe("Workbench BGM async origin", () => {
     fireEvent.click(view.container.querySelector("[data-bgm-cover-refresh]")!);
     view.rerender(<WorkbenchTab projectId="project-a" episodeId="chapter-b" storyboards={[]} />);
     await act(async () => { listing.resolve({ items: [{ id: "old-reference", name: "old-reference", previewUrl: "asset-file://audio/old.flac" }] }); });
-    expect(view.container.querySelector('option[value="old-reference"]')).toBeNull();
+    // 12-18 WP4:参考曲下拉已是 ui/Select,旧清单没被采纳=展开后选项里没有旧资产
+    const coverTrigger = view.container.querySelector<HTMLButtonElement>("[data-bgm-cover-asset-select]");
+    expect(coverTrigger?.textContent).not.toContain("old-reference");
+    await waitFor(() => expect(coverTrigger?.disabled).toBe(false));
+    fireEvent.keyDown(coverTrigger!, { key: "ArrowDown" });
+    expect(screen.queryByRole("option", { name: "old-reference" })).toBeNull();
   });
 
   it("keeps same-scope batch choices bindable and clears them on a chapter round trip", async () => {

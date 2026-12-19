@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { IconTile } from "@/components/ui/icon-tile";
 import { Input } from "@/components/ui/input";
 import { usePropsLibraryStore } from "@/stores/library/props-library-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
@@ -16,7 +17,6 @@ import { useAssetDetailViewStore } from "@/stores/assets/asset-detail-view-store
 import { AddAssetDialog } from "./AddAssetDialog";
 import { AssetGenerationBar } from "./AssetGenerationBar";
 import { AudioGroupedGrid } from "./audio-grouped-grid";
-import { cn } from "@/lib/utils";
 import { eventBus } from "@/lib/events/event-bus";
 import {
   assignAudioToRolesWithAi,
@@ -421,9 +421,9 @@ export function StudioAssetLibrary({ type, active = true }: { type: StudioAssetK
     <div className="studio-asset-library flex h-full flex-col">
       <div className="studio-asset-library-header shrink-0 border-b border-border px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <Icon className="h-4 w-4 text-primary" />
-            <h2 className="text-sm font-semibold text-foreground">{config.title}</h2>
+          <div className="flex min-w-0 items-center gap-3">
+            <IconTile icon={Icon} size="sm" />
+            <h2 className="text-base font-semibold tracking-tight text-foreground">{config.title}</h2>
             <Badge variant="outline">{loadedTotal} / {localItems.length + total}</Badge>
           </div>
           <div className="flex items-center gap-2">
@@ -473,7 +473,7 @@ export function StudioAssetLibrary({ type, active = true }: { type: StudioAssetK
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
               placeholder="搜索名称"
-              className="h-8 pl-8 text-xs"
+              className="pl-8"
             />
           </div>
         </div>
@@ -484,24 +484,22 @@ export function StudioAssetLibrary({ type, active = true }: { type: StudioAssetK
           />
         )}
         {error ? (
-          <div className="mt-2 truncate text-[11px] text-destructive" title={error}>
+          <div className="mt-2 truncate text-xs leading-5 text-destructive" title={error}>
             {error}
           </div>
         ) : null}
         {type === "tool" ? (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {TOOL_CATEGORIES.map((cat) => (
-              <button
+              <Button
                 key={cat}
                 type="button"
+                size="sm"
+                variant={category === cat ? "primary" : "outline"}
                 onClick={() => setCategory(cat)}
-                className={cn(
-                  "px-2.5 py-1 rounded-md text-xs border transition-colors",
-                  category === cat ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:bg-muted"
-                )}
               >
                 {cat}
-              </button>
+              </Button>
             ))}
           </div>
         ) : null}

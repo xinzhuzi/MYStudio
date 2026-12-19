@@ -3026,12 +3026,57 @@ describe("workflow stage action surfaces", () => {
     expect(preview.getAttribute("data-video-use-mode")).toBe("editable-edl");
     expect(preview.getAttribute("data-video-use-derived-input-policy")).toBe("reject");
     expect(preview.getAttribute("data-video-use-storyboard-source-policy")).toBe("current-ready");
-    expect((screen.getByRole("combobox", { name: "分镜来源" }) as HTMLSelectElement).value).toBe("current-ready");
+    // 12-18 WP4:分镜来源已是 ui/Select(Radix)——触发器不是 HTMLSelectElement,当前值回显在文案与探针锚上
+    const sourceTrigger = screen.getByRole("combobox", { name: "分镜来源" });
+    expect(sourceTrigger.hasAttribute("data-video-use-storyboard-source-policy-select")).toBe(true);
+    expect(sourceTrigger.textContent).toContain("仅使用当前未过期分镜（默认）");
     expect(screen.getByRole("button", { name: "运行 video-use 预览" }).hasAttribute("data-video-use-run")).toBe(true);
     expect(preview.querySelector("[data-video-use-input-sha]")?.getAttribute("data-video-use-input-sha")).toBe("");
     expect(preview.querySelector("[data-hyperframes-status]")?.getAttribute("data-hyperframes-status")).toBe("idle");
     expect(screen.queryByText("ffmpeg-local")).toBeNull();
     expect(screen.queryByRole("button", { name: "旧拼接导出" })).toBeNull();
+  });
+
+  it("12-18 WP4:video-use 三个下拉换成 ui/Select 后,按探针锚选中选项即回写 data-video-use-*", () => {
+    // 与装机冒烟(video-workflow-smoke.mjs)同一套定位:触发器按 data-* 锚、选项按 data-value、生效与否读预览区属性
+    Element.prototype.scrollIntoView ??= vi.fn();
+    render(
+      <WorkbenchTab
+        storyboards={[]}
+        tracks={[
+          {
+            id: "track-1",
+            episodeId: "episode-1",
+            trackKey: "opening",
+            storyboardIds: [],
+            prompt: "opening prompt",
+            duration: 4,
+            candidateVideoIds: [],
+            state: "idle",
+          },
+        ]}
+        candidates={[]}
+      />,
+    );
+    const preview = screen.getByRole("region", { name: "video-use 章节执行" });
+    const cases = [
+      ["[data-video-use-storyboard-source-policy-select]", "current-ready", "reuse-existing", "data-video-use-storyboard-source-policy", "复用已有分镜（跳过付费重生成，仍需确认）"],
+      ["[data-video-use-mode-select]", "editable-edl", "flat-shot-mp4", "data-video-use-mode", "flat-shot-mp4（高级）"],
+      ["[data-video-use-derived-input-policy-select]", "reject", "pad-video-to-audio", "data-video-use-derived-input-policy", "允许生成可追溯派生视频"],
+    ] as const;
+    for (const [anchor, before, after, attribute, optionLabel] of cases) {
+      const trigger = preview.querySelector<HTMLButtonElement>(anchor);
+      expect(trigger, anchor).toBeInstanceOf(HTMLButtonElement);
+      expect(trigger!.getAttribute("role")).toBe("combobox");
+      expect(trigger!.getAttribute("aria-label")).toBeTruthy();
+      expect(preview.getAttribute(attribute)).toBe(before);
+      fireEvent.keyDown(trigger!, { key: "ArrowDown" });
+      const option = screen.getByRole("option", { name: optionLabel });
+      expect(option.getAttribute("data-value")).toBe(after);
+      fireEvent.click(option);
+      expect(preview.getAttribute(attribute)).toBe(after);
+      expect(trigger!.textContent).toContain(optionLabel);
+    }
   });
 
   it("keeps the native Studio entry point when the chapter editing project is not prepared", () => {

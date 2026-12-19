@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { StudioManualCatalog } from "@/lib/studio/manuals";
 import type { StudioManualPreset, StudioWorkflowConfig } from "@/types/studio";
@@ -15,6 +16,9 @@ import { clampEpisodeDurationMin } from "@/stores/studio/config-slice";
 /** 显示层默认 3 分钟；非法/缺省值回落默认。 */
 const displayEpisodeDurationMin = (v: number | undefined | null): number =>
   clampEpisodeDurationMin(v) ?? 3;
+
+/** Radix SelectItem 禁 value="":「未选择」平台规格用哨兵项占位,对外仍回 undefined。 */
+const UNSPECIFIED_SPEC_OPTION = "__unspecified__";
 
 export function ManualsTab(props: {
   workflowConfig: StudioWorkflowConfig;
@@ -38,16 +42,18 @@ export function ManualsTab(props: {
         <CardContent className="flex min-h-0 flex-1 flex-col gap-3">
           <div className="shrink-0 space-y-1">
             <Label className="text-xs text-muted-foreground">项目类型</Label>
-            <select
-              className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
+            <Select
               value={props.workflowConfig.projectType ?? "novel"}
-              onChange={(e) =>
-                props.setWorkflowConfig({ projectType: e.target.value })
-              }
+              onValueChange={(value) => props.setWorkflowConfig({ projectType: value })}
             >
-              <option value="novel">基于小说原文</option>
-              <option value="script">基于剧本</option>
-            </select>
+              <SelectTrigger aria-label="项目类型" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="novel">基于小说原文</SelectItem>
+                <SelectItem value="script">基于剧本</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div className="shrink-0 space-y-1">
             <Label className="text-xs text-muted-foreground">
@@ -107,20 +113,24 @@ export function ManualsTab(props: {
           </div>
           <div className="shrink-0 space-y-1">
             <Label className="text-xs text-muted-foreground">平台规格</Label>
-            <select
-              className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
-              value={props.workflowConfig.platformSpec ?? ""}
-              onChange={(e) =>
+            <Select
+              value={props.workflowConfig.platformSpec || UNSPECIFIED_SPEC_OPTION}
+              onValueChange={(value) =>
                 props.setWorkflowConfig({
-                  platformSpec: e.target.value || undefined,
+                  platformSpec: value === UNSPECIFIED_SPEC_OPTION ? undefined : value,
                 })
               }
             >
-              <option value="">未选择</option>
-              <option value="16:9">16:9 横屏</option>
-              <option value="9:16">9:16 竖屏</option>
-              <option value="1:1">1:1 方形</option>
-            </select>
+              <SelectTrigger aria-label="平台规格" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={UNSPECIFIED_SPEC_OPTION}>未选择</SelectItem>
+                <SelectItem value="16:9">16:9 横屏</SelectItem>
+                <SelectItem value="9:16">9:16 竖屏</SelectItem>
+                <SelectItem value="1:1">1:1 方形</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-1">
             <Label className="text-xs text-muted-foreground">小说简介</Label>

@@ -17,6 +17,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { PanelHeader } from "@/components/ui/panel-header";
+import { StatusPill } from "@/components/ui/status-pill";
 import {
   Film,
   Download,
@@ -182,25 +184,19 @@ export function ExportView() {
   return (
     <div className="studio-workspace studio-workspace-export flex flex-col h-full bg-background overflow-hidden">
       {/* Header */}
-      <div className="h-16 border-b border-border/70 bg-card/70 backdrop-blur-md px-6 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-4">
-          <h2 className="text-lg font-bold text-foreground flex items-center gap-3">
-            <Film className="w-5 h-5 text-primary" />
-            成片与导出
-            <span className="text-xs text-muted-foreground font-mono font-normal uppercase tracking-wider bg-muted/60 border border-border/50 px-2 py-0.5 rounded">
-              渲染与导出
-            </span>
-          </h2>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-mono tracking-wider text-muted-foreground bg-muted/60 border border-border/70 px-2.5 py-1 rounded-full">
-            <span className={cn(
-              "h-2 w-2 rounded-full",
-              progress === 100 ? "bg-success ring-2 ring-success/30" : "bg-primary animate-pulse",
-            )} />
-            状态: {progress === 100 ? "已完成" : "进行中"}
-          </span>
-        </div>
+      <div className="h-16 border-b border-border/70 bg-card/70 backdrop-blur-md px-6 flex items-center shrink-0">
+        <PanelHeader
+          icon={Film}
+          overline="EXPORT"
+          title="成片与导出"
+          className="min-w-0 flex-1 items-center"
+          badge={
+            <StatusPill
+              state={progress === 100 ? "ready" : "checking"}
+              label={`状态: ${progress === 100 ? "已完成" : "进行中"}`}
+            />
+          }
+        />
       </div>
 
       <ScrollArea className="flex-1">
@@ -215,7 +211,7 @@ export function ExportView() {
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-10 relative z-10 gap-6">
                 <div>
                   <div className="flex items-center gap-3 mb-2">
-                    <h3 className="text-2xl md:text-3xl font-bold text-foreground tracking-tight">
+                    <h3 className="text-2xl md:text-3xl font-semibold text-foreground tracking-tight">
                       {scriptData?.title || activeProject?.name || "未命名项目"}
                     </h3>
                     <span className="px-2 py-0.5 bg-muted border border-border text-muted-foreground text-[10px] rounded uppercase font-mono tracking-wider">
@@ -224,24 +220,24 @@ export function ExportView() {
                   </div>
                   <div className="flex items-center gap-6 mt-3">
                     <div className="flex flex-col">
-                      <span className="text-[9px] text-muted-foreground uppercase tracking-widest font-bold mb-0.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground mb-0.5">
                         {hasSplitScenes ? '分镜数' : '镜头数'}
                       </span>
-                      <span className="text-sm font-mono text-foreground/80">{totalItems}</span>
+                      <span className="text-sm leading-6 font-mono text-foreground/80">{totalItems}</span>
                     </div>
                     <div className="w-px h-6 bg-border" />
                     <div className="flex flex-col">
-                      <span className="text-[9px] text-muted-foreground uppercase tracking-widest font-bold mb-0.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground mb-0.5">
                         预估时长
                       </span>
-                      <span className="text-sm font-mono text-foreground/80">~{estimatedDuration}s</span>
+                      <span className="text-sm leading-6 font-mono text-foreground/80">~{estimatedDuration}s</span>
                     </div>
                     <div className="w-px h-6 bg-border" />
                     <div className="flex flex-col">
-                      <span className="text-[9px] text-muted-foreground uppercase tracking-widest font-bold mb-0.5">
+                      <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground mb-0.5">
                         目标时长
                       </span>
-                      <span className="text-sm font-mono text-foreground/80">{targetDuration}</span>
+                      <span className="text-sm leading-6 font-mono text-foreground/80">{targetDuration}</span>
                     </div>
                   </div>
                 </div>
@@ -251,7 +247,7 @@ export function ExportView() {
                     <span className="text-3xl font-mono font-bold text-primary">{progress}</span>
                     <span className="text-sm text-muted-foreground">%</span>
                   </div>
-                  <div className="text-[10px] text-muted-foreground uppercase tracking-widest flex items-center justify-end gap-2">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground flex items-center justify-end gap-2">
                     {progress === 100 ? (
                       <CheckCircle className="w-3 h-3 text-success" />
                     ) : (
@@ -330,7 +326,7 @@ export function ExportView() {
                 </TooltipProvider>
                 {/* 图片/视频状态摘要 */}
                 {hasSplitScenes && (
-                  <div className="flex items-center gap-4 mt-2 text-[10px] text-muted-foreground">
+                  <div className="flex items-center gap-4 mt-2 text-xs leading-5 text-muted-foreground">
                     <span>图片: {imageReadyItems}/{totalItems}</span>
                     <span>视频: {completedItems}/{totalItems}</span>
                   </div>
@@ -340,7 +336,7 @@ export function ExportView() {
               {/* Export Progress */}
               {exportProgress && (
                 <div className="mb-6 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <div className="flex items-center justify-between text-sm leading-6 text-muted-foreground">
                     <span>{exportProgress.message}</span>
                     {exportProgress.total > 0 && (
                       <span>{exportProgress.current}/{exportProgress.total}</span>
@@ -356,14 +352,10 @@ export function ExportView() {
               {/* Action Buttons */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Button
+                  variant={canExport && !isExporting ? "primary" : "default"}
                   disabled={!canExport || isExporting}
                   onClick={handleExportToFolder}
-                  className={cn(
-                    "h-12 font-bold text-xs uppercase tracking-widest transition-all",
-                    canExport && !isExporting
-                      ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                      : "bg-muted text-muted-foreground cursor-not-allowed"
-                  )}
+                  className="h-12 font-semibold text-xs uppercase tracking-widest transition-all"
                 >
                   {isExporting ? (
                     <><Loader2 className="w-4 h-4 mr-2 animate-spin" />导出中...</>
@@ -376,7 +368,7 @@ export function ExportView() {
                   variant="outline"
                   disabled={isExporting}
                   onClick={handleDownloadFiles}
-                  className="h-12 font-bold text-xs uppercase tracking-widest"
+                  className="h-12 font-semibold text-xs uppercase tracking-widest"
                 >
                   <Download className="w-4 h-4 mr-2" />
                   逐个下载素材
@@ -385,7 +377,7 @@ export function ExportView() {
 
               {/* Export stats hint */}
               {hasSplitScenes && directorStats && (
-                <div className="mt-4 text-xs text-muted-foreground">
+                <div className="mt-4 text-xs leading-5 text-muted-foreground">
                   可导出: {directorStats.imagesReady} 张首帧 · {directorStats.videosReady} 个视频{directorStats.endFramesReady > 0 ? ` · ${directorStats.endFramesReady} 张尾帧` : ''}
                 </div>
               )}
@@ -401,8 +393,8 @@ export function ExportView() {
               >
                 <Layers className="w-5 h-5 text-muted-foreground group-hover:text-primary mb-4 transition-colors" />
                 <span>
-                  <span className="block text-sm font-bold text-foreground mb-1">素材下载</span>
-                  <span className="block text-[10px] text-muted-foreground">
+                  <span className="block text-sm font-semibold text-foreground mb-1">素材下载</span>
+                  <span className="block text-xs leading-5 text-muted-foreground">
                     下载所有已生成的图片和视频素材
                   </span>
                 </span>
@@ -414,11 +406,11 @@ export function ExportView() {
                 <button key={title} type="button" disabled className="p-5 w-full text-left bg-muted/20 border border-border/50 rounded-xl flex flex-col justify-between h-32 opacity-60 cursor-not-allowed">
                   <Icon className="w-5 h-5 text-muted-foreground mb-4" />
                   <span>
-                    <span className="flex flex-wrap items-center gap-2 text-sm font-bold text-foreground mb-1">
+                    <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground mb-1">
                       {title}
                       <Badge variant="secondary" className="text-[10px] font-normal">敬请期待</Badge>
                     </span>
-                    <span className="block text-[10px] text-muted-foreground">{description}</span>
+                    <span className="block text-xs leading-5 text-muted-foreground">{description}</span>
                   </span>
                 </button>
               ))}

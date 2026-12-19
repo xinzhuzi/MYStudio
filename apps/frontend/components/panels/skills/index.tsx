@@ -18,8 +18,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LocalImage } from "@/components/ui/local-image";
+import { PanelHeader } from "@/components/ui/panel-header";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { getStudioSkillsBridge } from "@/lib/bridge/studio-skills";
 import {
@@ -435,11 +437,12 @@ export function SkillsView({
               onToggleSidebar={onToggleSidebar}
             />
           )}
-          <h2 className="text-lg font-bold text-foreground flex items-center gap-3">
-            <BookOpenText className="h-5 w-5 text-primary" />
-            技能编辑
-          </h2>
-          <Badge variant="outline">{files.length} 个 Markdown</Badge>
+          <PanelHeader
+            icon={BookOpenText}
+            title="技能编辑"
+            badge={<Badge variant="outline">{files.length} 个 Markdown</Badge>}
+            className="items-center"
+          />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center rounded-md border border-border bg-background/60 p-1">
@@ -523,7 +526,7 @@ export function SkillsView({
                         <span className="min-w-0 flex-1 truncate text-sm font-medium">{file.title}</span>
                         {file.isDeleted ? <Badge variant="outline" className="shrink-0 text-[10px]">已删除</Badge> : null}
                       </div>
-                      <div className="mt-1 truncate text-[11px]">{file.relativePath}</div>
+                      <div className="mt-1 truncate text-xs leading-5 text-muted-foreground">{file.relativePath}</div>
                     </button>
                   );
                 })}
@@ -557,7 +560,7 @@ export function SkillsView({
                 {isDirty ? <Badge variant="outline">未保存</Badge> : <Badge variant="outline">已保存</Badge>}
               </div>
               <div className="mt-2 truncate text-sm font-medium">{selectedFile?.title ?? "请选择技能文件"}</div>
-              <div className="mt-1 text-xs text-muted-foreground">
+              <div className="mt-1 text-xs leading-5 text-muted-foreground">
                 <div className="break-all">相对路径：{selectedFile?.relativePath ?? ""}</div>
                 <div className="break-all">本地路径：{selectedFile?.storagePath ?? selectedFile?.filePath ?? "未同步到本地存储"}</div>
               </div>
@@ -566,7 +569,7 @@ export function SkillsView({
             <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1">
               <ResizablePanel defaultSize={52} minSize={32}>
                 <div className="flex h-full min-w-0 flex-col p-4 pr-2">
-                  <div className="mb-2 text-xs font-medium text-muted-foreground">Markdown 编辑</div>
+                  <div className="mb-2 text-sm font-medium text-muted-foreground">Markdown 编辑</div>
                   <Textarea
                     value={draft}
                     onChange={(event) => {
@@ -582,7 +585,7 @@ export function SkillsView({
               <ResizableHandle withHandle />
               <ResizablePanel defaultSize={48} minSize={32}>
                 <div className="flex h-full min-w-0 flex-col p-4 pl-2">
-                  <div className="mb-2 text-xs font-medium text-muted-foreground">Markdown 预览</div>
+                  <div className="mb-2 text-sm font-medium text-muted-foreground">Markdown 预览</div>
                   <ScrollArea className="min-h-0 flex-1 rounded-md border bg-background">
                     <article className="max-w-none space-y-3 p-5 text-sm leading-7 text-foreground">
                       <ReactMarkdown
@@ -629,16 +632,16 @@ export function SkillsView({
           <div className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="skill-category">分类</Label>
-              <select
-                id="skill-category"
-                value={createCategory}
-                onChange={(event) => setCreateCategory(event.target.value as StudioSkillFileCategory)}
-                className="h-10 w-full rounded-md border border-input bg-[hsl(var(--popover))] px-3 text-sm text-popover-foreground"
-              >
-                {createCategoryOptions.map((option) => (
-                  <option key={option.id} value={option.id}>{option.label}</option>
-                ))}
-              </select>
+              <Select value={createCategory} onValueChange={(value) => setCreateCategory(value as StudioSkillFileCategory)}>
+                <SelectTrigger id="skill-category" size="lg" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {createCategoryOptions.map((option) => (
+                    <SelectItem key={option.id} value={option.id}>{option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="skill-path">文件路径</Label>
@@ -648,7 +651,7 @@ export function SkillsView({
                 onChange={(event) => setCreatePath(event.target.value)}
                 placeholder={createCategory === "visual" || createCategory === "director" ? "风格名/README.md" : "new_skill.md"}
               />
-              <div className="break-all text-xs text-muted-foreground">将创建：{createRelativePath || "无效路径"}</div>
+              <div className="break-all text-xs leading-5 text-muted-foreground">将创建：{createRelativePath || "无效路径"}</div>
             </div>
           </div>
           <DialogFooter>

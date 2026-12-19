@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SelfMediaAccount, SelfMediaDraft, SelfMediaTask } from "@/types/self-media";
 import { BATCH_PUBLISH_INTERVAL_MS } from "@/lib/self-media/batch-policy";
@@ -9,7 +9,11 @@ const mocks = vi.hoisted(() => ({
   accounts: [] as SelfMediaAccount[],
   tasks: [] as SelfMediaTask[],
   upsertTask: vi.fn(),
+  // 12-18 WP4:素材清单可按用例改写(图文档复选清单用例要带图片素材)
+  mediaFiles: [] as Array<Record<string, unknown>>,
 }));
+
+const VIDEO_FILE = { id: "video-1", projectId: "project-1", type: "video", name: "成片.mp4", url: "project-file://project-1/video.mp4", ephemeral: false };
 
 vi.mock("@/stores/project/project-store", () => ({
   useProjectStore: Object.assign(
@@ -23,11 +27,7 @@ vi.mock("@/stores/project/project-store", () => ({
 
 vi.mock("@/stores/media/media-store", () => ({
   useMediaStore: (selector: (state: { mediaFiles: Array<Record<string, unknown>> }) => unknown) =>
-    selector({
-      mediaFiles: [
-        { id: "video-1", projectId: "project-1", type: "video", name: "成片.mp4", url: "project-file://project-1/video.mp4", ephemeral: false },
-      ],
-    }),
+    selector({ mediaFiles: mocks.mediaFiles }),
 }));
 
 vi.mock("@/stores/self-media/self-media-store", () => {
@@ -145,15 +145,24 @@ function scheduledReply(draft: SelfMediaDraft): { success: true; value: SelfMedi
   };
 }
 
+// 12-18 WP4:「媒体资产」已是 ui/Select(视频档),不再按原生 select 协议赋值;
+// Radix Select 在 jsdom 缺 scrollIntoView,先补桩。
+function selectMediaAsset(name: string) {
+  Element.prototype.scrollIntoView ??= vi.fn();
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "媒体资产" }), { key: "ArrowDown" });
+  fireEvent.click(screen.getByRole("option", { name }));
+}
+
 function selectAccountsAndPublish() {
   // 选媒体资产(草稿契约要求至少一个资产),再点发布
-  fireEvent.change(screen.getByLabelText("媒体资产"), { target: { value: "video-1" } });
+  selectMediaAsset("成片.mp4");
   fireEvent.click(screen.getByRole("button", { name: "一键全平台发布" }));
 }
 
 beforeEach(() => {
   mocks.accounts = [];
   mocks.tasks = [];
+  mocks.mediaFiles = [VIDEO_FILE];
   mocks.upsertTask.mockReset();
 });
 
@@ -302,5 +311,72 @@ describe("BatchPublishView (L6 整批建单)", () => {
     // 面板显示的是本次点击批次的失败项(计入 failed,故 1/1),上一批的任务不在面板里
     expect(screen.queryByText("task-prev")).toBeNull();
     expect(screen.getByText(/已完成 1\/1/)).toBeTruthy();
+  });
+
+  // 12-18 WP4:原生 select multiple 换成主题化复选清单,assetIds 状态与草稿/IPC 契约不变。
+  function imageTextMedia() {
+    mocks.mediaFiles = [
+      VIDEO_FILE,
+      { id: "img-b", projectId: "project-1", type: "image", name: "图B.png", url: "project-file://project-1/b.png", ephemeral: false },
+      { id: "img-a", projectId: "project-1", type: "image", name: "图A.png", url: "project-file://project-1/a.png", ephemeral: false },
+    ];
+    mocks.accounts = [createAccount("xhs")];
+  }
+
+  it("图文档的媒体资产是复选清单:只列图片,多选进草稿且顺序=清单顺序", async () => {
+    imageTextMedia();
+    const createTask = vi.fn(async ({ draft }: { draft: SelfMediaDraft }) => scheduledReply(draft));
+    installBridge(createTask);
+
+    render(<BatchPublishView />);
+    fireEvent.click(screen.getByRole("button", { name: "图文" }));
+    const group = screen.getByRole("group", { name: "媒体资产" });
+    expect(within(group).getAllByRole("checkbox").map((node) => node.getAttribute("aria-label"))).toEqual(["图B.png", "图A.png"]);
+    expect(within(group).getByText("尚未选择素材")).toBeTruthy();
+    fireEvent.click(within(group).getByRole("checkbox", { name: "图A.png" }));
+    fireEvent.click(within(group).getByRole("checkbox", { name: "图B.png" }));
+    expect(within(group).getByText("已选 2 个")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "小红书账号" }));
+    fireEvent.click(screen.getByRole("button", { name: "一键全平台发布" }));
+
+    await waitFor(() => expect(createTask).toHaveBeenCalledTimes(1));
+    const draft = createTask.mock.calls[0][0].draft as SelfMediaDraft;
+    expect(draft.contentType).toBe("image-text");
+    // 顺序=清单顺序(同原生 select multiple 的 selectedOptions 口径),不是点选顺序
+    expect(draft.assets.map((asset) => asset.assetId)).toEqual(["img-b", "img-a"]);
+    expect(draft.assets.every((asset) => asset.kind === "image")).toBe(true);
+  });
+
+  it("图文档取消勾选即从草稿移除该素材;视频↔图文互切清空已选", async () => {
+    imageTextMedia();
+    const createTask = vi.fn(async ({ draft }: { draft: SelfMediaDraft }) => scheduledReply(draft));
+    installBridge(createTask);
+
+    render(<BatchPublishView />);
+    fireEvent.click(screen.getByRole("button", { name: "图文" }));
+    const group = screen.getByRole("group", { name: "媒体资产" });
+    const imageA = within(group).getByRole("checkbox", { name: "图A.png" });
+    fireEvent.click(imageA);
+    fireEvent.click(within(group).getByRole("checkbox", { name: "图B.png" }));
+    fireEvent.click(imageA); // 取消 A
+    expect(imageA.getAttribute("aria-checked")).toBe("false");
+    expect(within(group).getByText("已选 1 个")).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "小红书账号" }));
+    fireEvent.click(screen.getByRole("button", { name: "一键全平台发布" }));
+
+    await waitFor(() => expect(createTask).toHaveBeenCalledTimes(1));
+    expect((createTask.mock.calls[0][0].draft as SelfMediaDraft).assets.map((asset) => asset.assetId)).toEqual(["img-b"]);
+  });
+
+  it("视频档选了素材后切到图文:复选清单不带旧选择", () => {
+    imageTextMedia();
+    installBridge();
+    render(<BatchPublishView />);
+    selectMediaAsset("成片.mp4");
+    expect(screen.getByRole("combobox", { name: "媒体资产" }).textContent).toContain("成片.mp4");
+    fireEvent.click(screen.getByRole("button", { name: "图文" }));
+    const group = screen.getByRole("group", { name: "媒体资产" });
+    expect(within(group).getAllByRole("checkbox").every((node) => node.getAttribute("aria-checked") === "false")).toBe(true);
+    expect(within(group).getByText("尚未选择素材")).toBeTruthy();
   });
 });

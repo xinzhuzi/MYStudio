@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProductStore } from "@/stores/product/product-store";
 import { requestConfirm } from "@/stores/app/confirm-dialog-store";
 import type { Product, ProductLink, ProductCtaType } from "@/types/product";
@@ -383,17 +384,19 @@ function ProductEditForm({ product, onSave, onCancel, saving }: { product: Produ
             </label>
             <label className="space-y-2 text-sm">
               <span className="font-medium text-foreground">CTA 类型</span>
-              <select
+              <Select
                 value={form.promotion.ctaType}
-                onChange={(e) => updateField("promotion", { ...form.promotion, ctaType: e.target.value as ProductCtaType })}
-                className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm transition-all duration-200 hover:border-primary/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                onValueChange={(value) => updateField("promotion", { ...form.promotion, ctaType: value as ProductCtaType })}
               >
-                <option value="access">接入</option>
-                <option value="read">阅读</option>
-                <option value="download">下载</option>
-                <option value="learn_more">了解更多</option>
-                <option value="community">加入社区</option>
-              </select>
+                <SelectTrigger aria-label="CTA 类型" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(CTA_LABELS) as ProductCtaType[]).map((ctaType) => (
+                    <SelectItem key={ctaType} value={ctaType}>{CTA_LABELS[ctaType]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
           </div>
         </div>

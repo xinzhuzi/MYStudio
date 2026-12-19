@@ -15,6 +15,7 @@ import { ImagePlus, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { LocalImage } from "@/components/ui/local-image";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -48,6 +49,9 @@ const DEFAULT_STEPS = 8;
 
 /** 加速档步数只有 4(最快)/6(更稳)两档(模型卡口径);标准档仍是 1-40 自由填。 */
 const FAST_STEP_OPTIONS = [4, 6] as const;
+
+/** Radix SelectItem 禁 value="":没有可选主模型时用哨兵项占位,对外仍回空串 checkpoint。 */
+const NO_MODEL_OPTION = "__none__";
 
 type GenMode = "standard" | "fast";
 
@@ -311,19 +315,23 @@ export function LocalModelStudio() {
           <label className="block space-y-1">
             <span className="text-xs font-medium text-foreground">主模型(diffusion_models)</span>
             <div className="flex items-center gap-2">
-              <select
-                value={checkpoint}
-                onChange={(event) => setCheckpoint(event.target.value)}
-                className="h-9 min-w-0 flex-1 rounded-md border border-border bg-card px-2 text-sm text-foreground"
-                data-local-model-select
+              {/* 高度跟同行原生步数/种子输入与刷新钮(h-9)对齐,免得一行控件参差 */}
+              <Select
+                value={checkpoint || NO_MODEL_OPTION}
+                onValueChange={(value) => setCheckpoint(value === NO_MODEL_OPTION ? "" : value)}
               >
-                {modelFiles.length === 0 ? <option value="">(没有可选主模型)</option> : null}
-                {modelFiles.map((file) => (
-                  <option key={file.name} value={file.name}>
-                    {file.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="主模型(diffusion_models)" data-local-model-select className="h-9 min-w-0 flex-1">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {modelFiles.length === 0 ? <SelectItem value={NO_MODEL_OPTION}>(没有可选主模型)</SelectItem> : null}
+                  {modelFiles.map((file) => (
+                    <SelectItem key={file.name} value={file.name}>
+                      {file.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <Button
                 size="sm"
                 variant="outline"
@@ -366,32 +374,35 @@ export function LocalModelStudio() {
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1">
               <span className="block text-xs font-medium text-foreground">尺寸</span>
-              <select
-                value={aspect}
-                onChange={(event) => setAspect(event.target.value as (typeof ASPECT_OPTIONS)[number])}
-                className="h-9 rounded-md border border-border bg-card px-2 text-sm text-foreground"
-                data-local-model-aspect
-              >
-                {ASPECT_OPTIONS.map((option) => (
-                  <option key={option} value={option}>{option}</option>
-                ))}
-              </select>
+              <Select value={aspect} onValueChange={(value) => setAspect(value as (typeof ASPECT_OPTIONS)[number])}>
+                <SelectTrigger aria-label="尺寸" data-local-model-aspect className="h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ASPECT_OPTIONS.map((option) => (
+                    <SelectItem key={option} value={option}>{option}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             {mode === "fast" ? (
               <label className="space-y-1">
                 <span className="block text-xs font-medium text-foreground">步数</span>
-                <select
-                  value={fastSteps}
-                  onChange={(event) => setFastSteps(Number(event.target.value) as (typeof FAST_STEP_OPTIONS)[number])}
-                  className="h-9 rounded-md border border-border bg-card px-2 text-sm text-foreground"
-                  data-local-model-fast-steps
+                <Select
+                  value={String(fastSteps)}
+                  onValueChange={(value) => setFastSteps(Number(value) as (typeof FAST_STEP_OPTIONS)[number])}
                 >
-                  {FAST_STEP_OPTIONS.map((option) => (
-                    <option key={option} value={option}>
-                      {option}{option === 4 ? "(最快)" : "(更稳)"}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="步数" data-local-model-fast-steps className="h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {FAST_STEP_OPTIONS.map((option) => (
+                      <SelectItem key={option} value={String(option)}>
+                        {option}{option === 4 ? "(最快)" : "(更稳)"}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
             ) : (
               <label className="space-y-1">
