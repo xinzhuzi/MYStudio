@@ -8,7 +8,6 @@
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -188,6 +187,14 @@ const pastQuietWindow = () => vi.spyOn(Date, "now").mockReturnValue(Date.now() +
 const filesystemType = (type: number) =>
   vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type })) as unknown as typeof fs.statfsSync);
 
+/** 把文件的时刻对齐到整秒。拨回靠 utimes 传「秒(小数)」:macOS 上逐位回写;Linux 上只回得到微秒,原值带
+ *  亚微秒位时读回会早约 1 微秒(CI 实测读数 …678.1392 读回 …678.139),「修改时刻不变、只有变更时刻动了」
+ *  这个前提不成立。整秒没有小数部分,两个平台都能逐位拨回。须在采样之前对齐:采样记下的签名里就是整秒。 */
+function alignToWholeSecond(target: string): void {
+  const stated = fs.statSync(target);
+  fs.utimesSync(target, Math.floor(stated.atimeMs / 1000), Math.floor(stated.mtimeMs / 1000));
+}
+
 /** 原地改一片的内容(同一个 inode、同一个长度、仍是合法 JSON),再把修改时刻拨回原值;变更时刻拨不回去。 */
 function rewriteInPlace(target: string) {
   const before = fs.statSync(target);
@@ -202,28 +209,6 @@ function rewriteInPlace(target: string) {
   expect([after.ino, after.size, after.mtimeMs]).toEqual([before.ino, before.size, before.mtimeMs]);
   expect(after.ctimeMs).not.toBe(before.ctimeMs);
 }
-
-/** 「修改时刻原值拨回」在本机文件系统上成不成立:改写后按同一读数调 utimes,读回应逐位相同。
- * 不成立的文件系统上(时刻精度只到毫秒并向下截断:Linux CI runner 上读回比原值早 1 毫秒)
- * rewriteInPlace 的前提——修改时刻不变、只有变更时刻动了——无从建立,依赖它的用例跳过。
- * 加载本文件时探一次;只看本机,不模拟。 */
-const mtimeRoundTrip = (() => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mtime-roundtrip-"));
-  try {
-    const file = path.join(dir, "probe.json");
-    fs.writeFileSync(file, "{}");
-    const before = fs.statSync(file);
-    fs.utimesSync(file, before.atimeMs / 1000, before.mtimeMs / 1000);
-    const after = fs.statSync(file);
-    return {
-      exact: Object.is(after.mtimeMs, before.mtimeMs) && Object.is(after.atimeMs, before.atimeMs),
-      before: [before.atimeMs, before.mtimeMs],
-      after: [after.atimeMs, after.mtimeMs],
-    };
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-})();
 
 const manifestPath = (store: string) => path.join(store, "manifest.json");
 /** 原地重写清单(同一个 inode),登记名换成 `names`。 */
@@ -852,13 +837,6 @@ describe("C2 读的次数与次序不变", { timeout: 30_000 }, () => {
 describe("D 实测的文件系统上,采样的复核读只比属性签名", { timeout: 30_000 }, () => {
   const names = regularShards().map((shard) => shard.name);
 
-  beforeAll(() => {
-    if (!mtimeRoundTrip.exact) {
-      // eslint-disable-next-line no-console -- 跳过原因须明示(默认报告器不列跳过原因),带上实测读数
-      console.warn(`[window-snapshot] 本机文件系统上修改时刻拨不回原值(atime/mtime 改前 ${mtimeRoundTrip.before} 读回 ${mtimeRoundTrip.after}):依赖这一前提的用例跳过`);
-    }
-  });
-
   it("D 读窗口一回:每片只开 1 次、清单开 3 次,次序是「清单、各片、清单」", () => {
     pastQuietWindow();
     filesystemType(26);
@@ -884,29 +862,28 @@ describe("D 实测的文件系统上,采样的复核读只比属性签名", { ti
     expect(inStore).toEqual(["manifest.json", ...names, "manifest.json", ...names, "manifest.json"]);
   });
 
-  it.skipIf(!mtimeRoundTrip.exact)(
-    "D 首读之后、复核读之前片被原地改写并拨回修改时刻(变更时刻动了)→ 报采样期间变了,不交回采样",
-    () => {
-      filesystemType(26);
-      const f = fixture(regular(), "chapter-002.md");
-      const target = path.join(f.layout.shardDirectory!, OTHER_SHARD);
-      // 这一片首读的描述符关上之后动手:这时它读过了,复核遍还没到。
-      const open = fs.openSync;
-      const close = fs.closeSync;
-      let targetDescriptor: number | null = null;
-      let rewritten = false;
-      vi.spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
-        const descriptor = open(file, flags, mode);
-        if (file === target) targetDescriptor = descriptor;
-        return descriptor;
-      });
-      vi.spyOn(fs, "closeSync").mockImplementation(((...args: Parameters<typeof fs.closeSync>) => {
-        if (args[0] === targetDescriptor && !rewritten) { rewritten = true; rewriteInPlace(target); }
-        return close(...args);
-      }) as typeof fs.closeSync);
-      expect(() => captureStudioWorkflowWindow(f.request, f.allLocations))
-        .toThrow(/Snapshot file changed during capture: chapters\/chapter-3\/storyboards-002-6565\.json/);
+  it("D 首读之后、复核读之前片被原地改写并拨回修改时刻(变更时刻动了)→ 报采样期间变了,不交回采样", () => {
+    filesystemType(26);
+    const f = fixture(regular(), "chapter-002.md");
+    const target = path.join(f.layout.shardDirectory!, OTHER_SHARD);
+    alignToWholeSecond(target);
+    // 这一片首读的描述符关上之后动手:这时它读过了,复核遍还没到。
+    const open = fs.openSync;
+    const close = fs.closeSync;
+    let targetDescriptor: number | null = null;
+    let rewritten = false;
+    vi.spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
+      const descriptor = open(file, flags, mode);
+      if (file === target) targetDescriptor = descriptor;
+      return descriptor;
     });
+    vi.spyOn(fs, "closeSync").mockImplementation(((...args: Parameters<typeof fs.closeSync>) => {
+      if (args[0] === targetDescriptor && !rewritten) { rewritten = true; rewriteInPlace(target); }
+      return close(...args);
+    }) as typeof fs.closeSync);
+    expect(() => captureStudioWorkflowWindow(f.request, f.allLocations))
+      .toThrow(/Snapshot file changed during capture: chapters\/chapter-3\/storyboards-002-6565\.json/);
+  });
 
   it("D 复核读时这一片的 inode 已经换了、时刻读数却照旧(伪造)→ 也报采样期间变了:签名里有 inode", () => {
     filesystemType(26);

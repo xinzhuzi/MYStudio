@@ -931,7 +931,7 @@ def test_mode_dwell_anti_pingpong(mode_env):
     lm._write_mode_atomic({"mode": "image", "state": "failed", "switched_at": fresh,
                            "steps_done": ["watchdog"], "degraded_steps": []})
     sw._consecutive_failures = 1
-    sw._last_probe_ts = 0.0
+    sw._last_probe_ts = None  # 从未同档自愈过(「从未」记 None,不拿 0.0 当缺省)
     sw._run_sequence("video")
     assert ("lm", "video") in calls  # failed 反向不拦,序列照跑
 

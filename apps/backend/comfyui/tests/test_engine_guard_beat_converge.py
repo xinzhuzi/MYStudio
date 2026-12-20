@@ -226,6 +226,21 @@ class TestGuardConvergeLogGate:
         assert manager._guard_converge_log_gate("extras-found") is False
         assert manager._guard_converge_log_gate("retire-failed") is False
 
+    def test_first_log_passes_on_freshly_booted_machine(self, monkeypatch):
+        """回归:单调钟从开机起算,开机未满一个窗口(这里钉在 120 秒)时首条日志照放行——
+        「从未记录」不能拿 0.0 当缺省去和单调钟比(那会在刚开机的机器上把首条吞掉)。
+        真正记过一次之后,窗内照旧限频、窗外重开。时钟钉死,不依赖跑测试的机器开了多久。"""
+
+        class _Clock:
+            now = 120.0
+
+        monkeypatch.setattr(em.time, "monotonic", lambda: _Clock.now)
+        manager = EngineManager()
+        assert manager._guard_converge_log_gate("enum-unavailable") is True   # 首条:放行
+        assert manager._guard_converge_log_gate("enum-unavailable") is False  # 窗内:限频
+        _Clock.now = 120.0 + em.GUARD_CONVERGE_LOG_INTERVAL_S + 0.1
+        assert manager._guard_converge_log_gate("enum-unavailable") is True   # 窗外:重开
+
 
 # ── 织入点:_guard_loop 主线程同步驱动恰一拍(零真线程零真延时) ──────
 
