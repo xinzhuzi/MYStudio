@@ -3,11 +3,11 @@
 
 运行方式(直投引擎 /prompt,不经 App;引擎在驾时另起发车会与 App 共享引擎,
 排队执行不互斥,但长任务建议等 App 空闲):
-    python3 apps/build/scripts/sensenova_bf16_smoke.py --engine http://192.168.0.101:17000
+    python3 apps/build/scripts/sensenova_bf16_smoke.py --engine http://192.168.1.5:17000
     python3 apps/build/scripts/sensenova_bf16_smoke.py --engine ... --dry-run   # 只组包不发车
 
 引擎端口禁抄常量(17000-17999 随端口决议漂移),现查:
-    Win:  ssh zbj@192.168.0.101 "type E:\\IP\\dhp\\comfyui\\manifest.json" | findstr port
+Win:  ssh zbj@192.168.1.5 "type E:\\IP\\dhp\\comfyui\\manifest.json" | findstr port
     Mac:  grep '"port"' ~/Library/Application\\ Support/漫影工作室/comfyui/manifest.json
 
 填参全走 --set 节点=值(值按 JSON 解析,失败退原文;@路径=读文件作字符串)。
@@ -34,7 +34,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 DEFAULT_WORKFLOW = "1_图片/SenseNova/1_文生图/sn-道劫-t2i-api.json"
-DEFAULT_ENGINE = "http://192.168.0.101:17000"
+DEFAULT_ENGINE = "http://192.168.1.5:17000"
 
 
 def parse_value(raw: str) -> object:

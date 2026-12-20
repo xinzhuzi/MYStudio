@@ -19,7 +19,7 @@
 
 ```bash
 # Win
-ssh zbj@192.168.0.101 "type E:\\IP\\dhp\\comfyui\\manifest.json" | grep -E '"port"'
+ssh zbj@192.168.1.5 "type E:\\IP\\dhp\\comfyui\\manifest.json" | grep -E '"port"'
 # Mac
 grep '"port"' ~/Library/Application\ Support/漫影工作室/comfyui/manifest.json
 ```
@@ -31,11 +31,11 @@ grep '"port"' ~/Library/Application\ Support/漫影工作室/comfyui/manifest.js
 python3 apps/build/scripts/sensenova_bf16_smoke.py --dry-run --set 21=42
 
 # t2i 实弹(Win 引擎;复现 1127 实弹一发,已做逐字节对拍验证)
-python3 apps/build/scripts/sensenova_bf16_smoke.py --engine http://192.168.0.101:17000 \
+python3 apps/build/scripts/sensenova_bf16_smoke.py --engine http://192.168.1.5:17000 \
   --set 21=42 --set 10=true --set 11=8 --set 13=1
 
 # i2i 实弹(先推参考图再填 LoadImage;黄昏→雪夜改写例见 apps/output/sensenova-bf16-1127/)
-python3 apps/build/scripts/sensenova_bf16_smoke.py --engine http://192.168.0.101:17000 \
+python3 apps/build/scripts/sensenova_bf16_smoke.py --engine http://192.168.1.5:17000 \
   --workflow "1_图片/SenseNova/2_图生图/sn-道劫-i2i-api.json" \
   --upload-image 参考图.png --set 17=参考图.png --set 24=42
 ```

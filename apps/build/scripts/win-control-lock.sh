@@ -13,14 +13,14 @@
 #   无子命令=报用法并 exit 1;子命令必须显式给出(机器契约,不做隐式默认)
 #
 # 参数(全局,子命令前后均可):
-#   --host USER@HOST   SSH 目标;默认读 WIN_SSH_HOST,再默认 zbj@192.168.0.101
+#   --host USER@HOST   SSH 目标;默认读 WIN_SSH_HOST,再默认 zbj@192.168.1.5(1221 起;Windows 机已不在原 192.168.0 网段)
 #   --path WIN_PATH    Windows 侧锁文件,默认 C:\Users\ZBJ\.win-control.json(文件不存在=FREE)
 #   --ttl-min N        lock 有效分钟数,默认 30;0=写入即刻过期(测试/占位即弃用)
 #
 # 退出码约定(协议级,机器契约——exit code 是契约,输出是人类可读):
 #   0 = 成功/锁空闲    3 = 锁被持(check=非空闲含自己持有;lock=他人持有;release=owner 不符)    4 = ssh 不可达
 #
-# 工艺(为什么这么绕——三层编码坑全避开,同 apps/build/scripts/flux3_daojie_ssh.py:19-27 实证工艺):
+# 工艺(为什么这么绕——三层编码坑全避开,同 apps/build/scripts/flux3_daojie_ssh.py 里远端执行函数的实证工艺):
 #   1) 远端读锁→判断→写/删锁整段作为一个 python 载荷单发 ssh 完成——严禁先 cat 后 echo
 #      两步拼(两步之间是竞态窗口);载荷内读→判→写全程再持 <锁>.guard 文件字节锁
 #      (Windows=msvcrt.locking/Unix=fcntl.flock)跨 ssh 会话互斥,check-then-act 竞态消除,
@@ -37,7 +37,7 @@
 # ============================================================
 set -euo pipefail
 
-DEST="${WIN_SSH_HOST:-zbj@192.168.0.101}"
+DEST="${WIN_SSH_HOST:-zbj@192.168.1.5}"
 LOCK_PATH='C:\Users\ZBJ\.win-control.json'
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=8)
 

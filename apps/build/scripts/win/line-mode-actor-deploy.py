@@ -2,7 +2,7 @@
 """line-mode-actor 部署/升级脚本(2026-11-01,1101 自动化改版;Mac 上跑;
 1102 改版:看门狗退役——不再推送/ENABLE lmstudio-watchdog.ps1)。
 
-目标:Win 产线机(zbj@192.168.0.101)部署 actor 执行件并注册计划任务
+目标:Win 产线机(zbj@192.168.1.5)部署 actor 执行件并注册计划任务
 MY-LineMode-actor(ZBJ + S4U,解无人登入触发,D3 拍板)。
 
 1102 裁定(用户令「LM Studio 不能由脚本拉起,在用的时候由本项目拉起」):
@@ -27,7 +27,7 @@ my_qi21_api_pe._ensure_lm_service 在扩写节点内按需拉起。
   5. 打印部署摘要(SHA256 与回滚指引)。
 
 用法:
-  python3 apps/build/scripts/win/line-mode-actor-deploy.py [--host zbj@192.168.0.101]
+  python3 apps/build/scripts/win/line-mode-actor-deploy.py [--host zbj@192.168.1.5]
       [--skip-selftest]   # 跳过步骤④(仅观察部署时用)
 退出码:0 成功;1 参数/前置失败;3 锁被持;4 ssh 不可达;5 自检失败。
 """
@@ -69,8 +69,8 @@ def ssh(host: str, ps_script: str, timeout: float = 60.0, stdin_b64: str | None 
     """远端 PowerShell:UTF-16-LE base64 -EncodedCommand(ps_enc 同款工艺)。
 
     F3(1101 实弹):大载荷(如 push_file 的 base64 文件体)严禁内联进命令行
-    ——EncodedCommand 会爆 cmd.exe 8191 字符上限(win-control-lock.sh:410 已
-    立碑的坑);这类载荷经 stdin 喂远端短解码器,PS 命令恒短(同 lock 脚本工艺)。
+    ——EncodedCommand 会爆 cmd.exe 8191 字符上限(win-control-lock.sh 头注释
+    「工艺」第 3 条已立碑的坑);这类载荷经 stdin 喂远端短解码器,PS 命令恒短(同 lock 脚本工艺)。
     """
     if stdin_b64 is None:
         enc = base64.b64encode(ps_script.encode("utf-16-le")).decode("ascii")
@@ -92,7 +92,7 @@ def ps_out(cli: str) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="zbj@192.168.0.101")
+    ap.add_argument("--host", default="zbj@192.168.1.5")
     ap.add_argument("--skip-selftest", action="store_true")
     args = ap.parse_args()
     host = args.host

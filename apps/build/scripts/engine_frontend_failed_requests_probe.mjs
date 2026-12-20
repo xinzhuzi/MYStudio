@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 引擎前端加载时的失败请求清单(只读;隔离无头浏览器)。
 // 目的:①核实 my-nodes 测试件改名后引擎前端不再报 preloadError;②把此前只记到状态码的 404/403/400 定位到具体地址。
-// 用法:node apps/build/scripts/engine_frontend_failed_requests_probe.mjs [--origin http://192.168.0.101:17000] [--settle-ms 20000]
+// 用法:node apps/build/scripts/engine_frontend_failed_requests_probe.mjs [--origin http://192.168.1.5:17000] [--settle-ms 20000]
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +10,7 @@ import { existsSync, readdirSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const args = process.argv.slice(2);
 const arg = (name, fallback) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] ? args[i + 1] : fallback; };
-const origin = arg('--origin', 'http://192.168.0.101:17000');
+const origin = arg('--origin', 'http://192.168.1.5:17000');
 const settleMs = Number(arg('--settle-ms', '20000'));
 
 let playwright;

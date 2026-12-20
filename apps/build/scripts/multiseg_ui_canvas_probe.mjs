@@ -18,7 +18,7 @@
  *   ui-<case>.json 界面图 + api-<case>.json 期望执行图。
  *   约定例名:shipped=出厂界面图(#9/#103 出厂旁路,不进导出);canvas=原始画布件对照例
  *   (无 #9/#103/#800;用于证明某现象是画布件自带而非界面图引入)。
- * 用法(仓库根):node apps/build/scripts/multiseg_ui_canvas_probe.mjs [--origin http://192.168.0.101:17000] [--dir <目录>]
+ * 用法(仓库根):node apps/build/scripts/multiseg_ui_canvas_probe.mjs [--origin http://192.168.1.5:17000] [--dir <目录>]
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, basename } from 'node:path';
@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const args = process.argv.slice(2);
 const arg = (name, fallback) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] ? args[i + 1] : fallback; };
-const origin = arg('--origin', 'http://192.168.0.101:17000');
+const origin = arg('--origin', 'http://192.168.1.5:17000');
 const appsRoot = resolve(fileURLToPath(import.meta.url), '../../..');
 const dir = resolve(arg('--dir', join(appsRoot, 'output/_validation-1123/d17')));
 const shotsDir = join(dir, 'shots');

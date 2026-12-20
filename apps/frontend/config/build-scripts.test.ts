@@ -2225,6 +2225,33 @@ describe("desktop build scripts", () => {
     );
   });
 
+  it("keeps the maintained Windows helpers on the current LAN address, not the retired one", () => {
+    // 1221:Windows 机换网段后现址 192.168.1.5(原 192.168.0.101 失效)。运维脚本与现行文档里的「默认地址 / 可照抄的
+    // 命令」必须跟着走——旧地址留在默认值上=照文档做必然连不上,报错文案还会把人引向「机器没开」。
+    // 历史记录不在此列(带日期的战役脚本、错题集、测试夹具里的样例地址):那是对当时事实的记录。
+    const repoRoot = resolve(appsRoot, "..");
+    const current = "192.168.1.5";
+    const retired = "192.168.0.101";
+    const maintained = [
+      "apps/build/scripts/lmstudio-win-remote.sh",
+      "apps/build/scripts/win-control-lock.sh",
+      "apps/build/scripts/win/line-mode-actor-deploy.py",
+      "apps/build/scripts/sensenova_bf16_smoke.py",
+      "apps/build/scripts/csr_canvas_probe.mjs",
+      "apps/build/scripts/engine_frontend_failed_requests_probe.mjs",
+      "apps/build/scripts/multiseg_ui_canvas_probe.mjs",
+      "docs/comfyui-kb/LMStudio-Windows远程排查.md",
+      "docs/comfyui-kb/参数速查.md",
+      "docs/comfyui-kb/SenseNova-U16-烟雾测试与运维.md",
+    ];
+    for (const rel of maintained) {
+      const text = readFileSync(resolve(repoRoot, rel), "utf8");
+      // includes + toBe:失败时只报是哪一件,不把整份文件打进输出
+      expect(text.includes(retired), `${rel} still carries the retired Windows address`).toBe(false);
+      expect(text.includes(current), `${rel} lost the current Windows address`).toBe(true);
+    }
+  });
+
   it("does not mix static and runtime dynamic imports for shared studio modules", () => {
     const novelActions = readBuildFile(
       "frontend/components/panels/studio/useNovelPipelineActions.ts",
