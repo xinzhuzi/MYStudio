@@ -96,7 +96,8 @@ export function hostnameOf(url: string): string {
 interface EnginePresetsState {
   presets: EnginePreset[];
   /** 入库(去重置顶/超限静默淘汰尾位 G4);非法格式返回 false 不入库(调用方给文案)。
-   *  label 可选(1103 devices-list 役):空/缺省=hostname——设备自定义名由此入。 */
+   *  label 可选(1103 devices-list 役):空/缺省=hostname——设备自定义名由此入;
+   *  已在列且没给名字=沿用原名(点行切换会再入列)。 */
   favorite: (rawUrl: string, label?: string) => boolean;
   /** 保存/切换成功后刷新 LRU(置顶+时间戳)。 */
   touch: (url: string) => void;
@@ -113,9 +114,12 @@ export const useEnginePresetsStore = create<EnginePresetsState>()(
         const url = normalizeEngineUrl(rawUrl);
         if (!/^https?:\/\//.test(url)) return false;
         const name = (label ?? "").trim();
+        // 没给名字、这台设备已在列:沿用原名字。点行切换/保存生效都会再入列一次,
+        // 旧写法在这里把自定义名冲成「主机:端口」(1221 真机走查:切回一台设备,名字没了)
+        const existingLabel = get().presets.find((p) => p.url === url)?.label;
         set({
           presets: [
-            { url, label: name || hostnameOf(url), lastUsedAt: Date.now() },
+            { url, label: name || existingLabel || hostnameOf(url), lastUsedAt: Date.now() },
             ...get().presets.filter((p) => p.url !== url),
           ].slice(0, ENGINE_PRESETS_MAX),
         });

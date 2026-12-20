@@ -1026,6 +1026,8 @@ describe("McpSettingsTab·引擎区归属整治(1221)", () => {
       engine?: string | null;
       probeOk?: boolean;
       probeReject?: boolean;
+      /** 探活请求一直不返回(测「进行中」的界面状态)。 */
+      probeHang?: boolean;
       ssh?: Record<string, unknown>;
     } = {},
   ) => {
@@ -1053,6 +1055,7 @@ describe("McpSettingsTab·引擎区归属整治(1221)", () => {
         }
         if (u.includes("/comfy/engine/probe")) {
           if (opts.probeReject) return Promise.reject(new Error("probe boom"));
+          if (opts.probeHang) return new Promise<Response>(() => {});
           return Promise.resolve({
             ok: true, status: 200,
             json: () => Promise.resolve(
@@ -1129,6 +1132,36 @@ describe("McpSettingsTab·引擎区归属整治(1221)", () => {
     expect(
       screen.getByTestId("engine-device-add-form").contains(screen.getByTestId("remote-engine-error")),
     ).toBe(true);
+  });
+
+  it("添加设备表单点「取消」:表单收起,表单里的错误提示一并清掉(1221 真机走查:取消后错误跳到按钮下方)", async () => {
+    stubEngineFetch();
+    render(<McpSettingsTab />);
+    fireEvent.click(screen.getByTestId("engine-device-add"));
+    fireEvent.change(screen.getByTestId("engine-device-add-url"), {
+      target: { value: "ftp://192.168.1.5" },
+    });
+    fireEvent.click(screen.getByTestId("engine-device-add-test"));
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-engine-error").textContent).toContain("引擎地址无法识别"),
+    );
+    fireEvent.click(screen.getByTestId("engine-device-add-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("engine-device-add-form")).toBeNull());
+    expect(screen.queryByTestId("remote-engine-error")).toBeNull();
+  });
+
+  it("添加设备表单测试进行中:「取消」暂不可点(表单先收起的话,迟到的测试结果会落到按钮下方)", async () => {
+    stubEngineFetch({ probeHang: true });
+    render(<McpSettingsTab />);
+    fireEvent.click(screen.getByTestId("engine-device-add"));
+    fireEvent.change(screen.getByTestId("engine-device-add-url"), {
+      target: { value: "192.168.1.5" },
+    });
+    fireEvent.click(screen.getByTestId("engine-device-add-test"));
+    await waitFor(() =>
+      expect((screen.getByTestId("engine-device-add-test") as HTMLButtonElement).disabled).toBe(true),
+    );
+    expect((screen.getByTestId("engine-device-add-cancel") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("远端引擎探活不通:标「不可达」并出提示(旧「远端引擎」胶囊只要配了地址就恒绿)", async () => {
@@ -1211,6 +1244,33 @@ describe("McpSettingsTab·引擎区归属整治(1221)", () => {
     expect(
       screen.getByTestId("engine-current-line").textContent?.match(/192\.168\.1\.5/g),
     ).toHaveLength(1);
+  });
+
+  it("点设备行切换生效后设备的自定义名不丢(1221 真机走查:再入列时被冲成主机:端口)", async () => {
+    // 起始:另一台设备生效,「Windows主机」在列但未生效——从它切回这台才走保存路径(点已生效的行是空操作)
+    stubEngineFetch({ engine: "http://192.168.1.250:17000" });
+    useEnginePresetsStore.setState({
+      presets: [
+        { url: "http://192.168.1.250:17000", label: "192.168.1.250:17000", lastUsedAt: 2 },
+        { url: "http://192.168.1.5:17000", label: "Windows主机", lastUsedAt: 1 },
+      ],
+    });
+    render(<McpSettingsTab />);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("engine-device-remote-select")).toHaveLength(2),
+    );
+    const row = screen
+      .getAllByTestId("engine-device-remote-select")
+      .find((el) => el.getAttribute("data-url") === "http://192.168.1.5:17000");
+    expect(row?.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(row!);
+    await waitFor(() => expect(row?.getAttribute("aria-checked")).toBe("true"));
+    expect(
+      useEnginePresetsStore
+        .getState()
+        .presets.find((p) => p.url === "http://192.168.1.5:17000")?.label,
+    ).toBe("Windows主机");
+    expect(screen.getByTestId("engine-status-bar").textContent).toContain("Windows主机");
   });
 
   it("维护块说明随 SSH 连接情况变化:没连→先连接;连的是另一台→点名;就是这台→可以维护", async () => {

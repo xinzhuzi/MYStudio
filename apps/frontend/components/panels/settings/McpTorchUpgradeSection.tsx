@@ -14,7 +14,7 @@ import type { useRemoteEngineAdmin } from "./use-remote-engine-admin";
 import type { useSshAdmin } from "./use-ssh-admin";
 import type { useEngineSyncAdmin } from "./use-engine-sync-admin";
 import type { useTorchUpgradeAdmin } from "./use-torch-upgrade-admin";
-import type { SectionId } from "./McpSettingsParts";
+import { maintNote, type SectionId } from "./McpSettingsParts";
 
 /**
  * 引擎 PyTorch / CUDA 升级折叠子区(升级对象说明/三件套对照/目标版本与通道/升级按钮/进度)。
@@ -62,6 +62,17 @@ export function TorchUpgradeSection({
     torchVerified,
     torchVersionDisplay,
   } = torchAdmin;
+  // 1221 真机走查:SSH 连的是另一台机器时,块首说「暂不可维护」,这里的标题不能还挂「已就绪」
+  const sshReady = remoteActive && Boolean(sshStatus?.connected);
+  const noteMismatch = maintNote(activeRemoteUrl, sshStatus).reason === "mismatch";
+  const headerPill = !sshReady
+    ? { text: "未连接", className: "border-border text-muted-foreground" }
+    : noteMismatch
+      ? { text: "主机不符", className: "border-warning/40 text-warning" }
+      : { text: "已就绪", className: "border-success/40 text-success" };
+  // 后端探针的主机判定(含会话正在切换):正文「无法升级」那条与「升级」按钮同用——
+  // 正文说不能升,按钮就不能还点得动(后端本来就会拒,这里别让用户点了才知道)
+  const hostMismatch = Boolean(sshStatus?.connected && torchInfo && !torchInfo.hostMatched);
   return (
     <>
 {remoteActive && (
@@ -91,14 +102,10 @@ export function TorchUpgradeSection({
                         <span
                           className={cn(
                             "ml-auto shrink-0 rounded-full border px-2 py-0.5 text-xs",
-                            remoteActive && sshStatus?.connected
-                              ? "border-success/40 text-success"
-                              : "border-border text-muted-foreground",
+                            headerPill.className,
                           )}
                         >
-                          {remoteActive && sshStatus?.connected
-                            ? "已就绪"
-                            : "未连接"}
+                          {headerPill.text}
                         </span>
                       </div>
                     </CollapsibleTrigger>
@@ -170,13 +177,11 @@ export function TorchUpgradeSection({
                             </span>
                           </span>
                         </p>
-                        {sshStatus?.connected &&
-                          torchInfo &&
-                          !torchInfo.hostMatched && (
-                            <p className="text-xs text-warning">
-                              SSH 主机与当前生效引擎不一致，无法升级。
-                            </p>
-                          )}
+                        {hostMismatch && (
+                          <p className="text-xs text-warning">
+                            SSH 主机与当前生效引擎不一致，无法升级。
+                          </p>
+                        )}
                         {torchChangeRows && (
                           <div
                             className="rounded-lg border border-border/60 p-2"
@@ -290,6 +295,7 @@ export function TorchUpgradeSection({
                             }}
                             disabled={
                               !sshStatus?.connected ||
+                              hostMismatch ||
                               engineSyncRunning ||
                               !torchInfo ||
                               torchInfo.busy ||

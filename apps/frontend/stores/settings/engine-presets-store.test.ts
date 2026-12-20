@@ -42,6 +42,22 @@ describe("engine presets store(11-02 A4-1)", () => {
     expect(presets[0].url).toBe("http://192.168.0.101:17000"); // 置顶(唯一条目即首位)
   });
 
+  it("已在列的设备再收藏且没给名字:沿用原名字(点行切换生效会再入列,不能把自定义名冲成主机:端口)", () => {
+    useEnginePresetsStore.getState().favorite("http://192.168.1.5:17000", "Windows主机");
+    expect(useEnginePresetsStore.getState().favorite("http://192.168.1.5:17000/")).toBe(true);
+    expect(useEnginePresetsStore.getState().presets).toHaveLength(1);
+    expect(useEnginePresetsStore.getState().presets[0].label).toBe("Windows主机");
+    // 给了名字仍以给的为准
+    useEnginePresetsStore.getState().favorite("http://192.168.1.5:17000", "渲染机");
+    expect(useEnginePresetsStore.getState().presets[0].label).toBe("渲染机");
+    // 新地址没给名字=主机:端口(缺省不变)
+    useEnginePresetsStore.getState().favorite("http://192.168.1.6:17000");
+    expect(useEnginePresetsStore.getState().presets.map((p) => p.label)).toEqual([
+      "192.168.1.6:17000",
+      "渲染机",
+    ]);
+  });
+
   it("全角 ：／ 输入:归一后半角入库", () => {
     expect(useEnginePresetsStore.getState().favorite("http：／／192.168.0.101：17000／")).toBe(true);
     const presets = useEnginePresetsStore.getState().presets;

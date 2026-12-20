@@ -391,6 +391,19 @@ describe("torch upgrade settings", () => {
     expect(screen.getByText(/SSH 主机与当前生效引擎不一致/)).toBeTruthy();
   });
 
+  it("SSH 连的是另一台机器:子区标题不显「已就绪」,「升级」禁点(正文写着无法升级,按钮不能还能点;1221 真机走查)", async () => {
+    mocks.ssh.mockResolvedValue({ connected: true, configured: true, available: true, host: "192.168.0.9", user: "zbj" });
+    mocks.info.mockResolvedValue({ current: { torch: "2.11.0+cu128" }, live: true, hostMatched: false, busy: false, allowedTargets: ["2.14.1"] });
+    render(<McpSettingsTab />);
+    const row = await screen.findByTestId("torch-section-body");
+    await waitFor(() => expect(row.textContent).toContain("2.11.0"));
+    expect(screen.getByTestId("engine-maint-note").getAttribute("data-maint")).toBe("warn");
+    const header = screen.getByTestId("torch-upgrade-header").textContent ?? "";
+    expect(header).toContain("主机不符");
+    expect(header).not.toContain("已就绪");
+    expect((screen.getByTestId("torch-upgrade-start") as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("升级清单点前写明会动什么:torchaudio 旧件标将安装,确认弹窗同款", async () => {
     // 1107 用户令:点了是真升级还是假升级一眼可辨(事故态:torch/tv 达标,ta 残留 cu128)
     mocks.info.mockResolvedValue({

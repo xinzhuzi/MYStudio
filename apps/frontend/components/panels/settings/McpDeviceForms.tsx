@@ -30,6 +30,7 @@ export function EngineDeviceAddForm({
     remoteTest,
     setAddDraft,
     setAddingDevice,
+    setRemoteTest,
     submitAddDevice,
     testRemoteConnection,
   } = remoteAdmin;
@@ -106,8 +107,14 @@ export function EngineDeviceAddForm({
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => setAddingDevice(false)}
-                        disabled={remoteSaving}
+                        onClick={() => {
+                          // 取消=这次添加作废,表单里的测试结果一并清掉(1221 真机走查:
+                          // 不清的话,表单一收错误提示就跳到按钮下方留着的)
+                          setAddingDevice(false);
+                          setRemoteTest({ status: "idle" });
+                        }}
+                        // 测试进行中不让取消:表单先收起的话,迟到的测试结果会落到按钮下方
+                        disabled={remoteSaving || remoteProbing}
                         data-testid="engine-device-add-cancel"
                       >
                         取消
