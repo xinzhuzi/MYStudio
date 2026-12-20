@@ -2,7 +2,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 import type { StudioWorkflowWindowReadResponse, StudioWorkflowWindowSaveRequest } from "../../types/studio-workflow-window";
@@ -61,14 +61,25 @@ describe("whole save yields to the main loop", { timeout: 120_000 }, () => {
     const input = f.request(response, "yield-save");
     const ticks: number[] = [];
     const timer = setInterval(() => { ticks.push(performance.now()); }, 20);
+    // 数让出次数(不依赖墙钟):协作让出回的是 setImmediate 宏任务,存盘路径上只有这一个使用点,这里的
+    // 计数就是让出次数。切片不让出、只靠段界让出(整条存盘只有 3 个段界)时,定时器照样有节拍,下面两条
+    // 间隔判据拦不住,这一条拦。
+    const realSetImmediate = globalThis.setImmediate;
+    let yields = 0;
+    const immediateSpy = vi.spyOn(globalThis, "setImmediate").mockImplementation(((callback, ...args) => {
+      yields += 1;
+      return realSetImmediate(callback, ...args);
+    }) as typeof setImmediate);
     let receipt: Awaited<ReturnType<typeof f.service.save>> | undefined;
     try {
       receipt = await f.service.save(input, f.owner);
     } finally {
+      immediateSpy.mockRestore();
       clearInterval(timer);
     }
     expect(receipt?.status).toBe("published");
     expect(ticks.length).toBeGreaterThan(0);
+    expect(yields, `存盘期间让出 ${yields} 次`).toBeGreaterThanOrEqual(f.plan.files.length);
     const gaps = ticks.slice(1).map((tick, index) => tick - ticks[index]).sort((a, b) => b - a);
     // 最长的一段不让出是写盘前的同步前像核对（assertBefore → matchesStudioWorkflowSaveImage 的 before 像）：
     // 它走同步驱动器、不协作让出，长短随分片数和机器快慢变（CPU 采样剖析：耗在逐片探路径的目录读取上）。

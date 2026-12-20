@@ -187,9 +187,9 @@ const pastQuietWindow = () => vi.spyOn(Date, "now").mockReturnValue(Date.now() +
 const filesystemType = (type: number) =>
   vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type })) as unknown as typeof fs.statfsSync);
 
-/** 把文件的时刻对齐到整秒。拨回靠 utimes 传「秒(小数)」:macOS 上逐位回写;Linux 上只回得到微秒,原值带
- *  亚微秒位时读回会早约 1 微秒(CI 实测读数 …678.1392 读回 …678.139),「修改时刻不变、只有变更时刻动了」
- *  这个前提不成立。整秒没有小数部分,两个平台都能逐位拨回。须在采样之前对齐:采样记下的签名里就是整秒。 */
+/** 把文件的时刻对齐到整秒。拨回靠 utimes 传「秒(小数)」:macOS 上逐位回写;Linux 上回不到原值,CI 两次
+ *  实测都偏早(.388 读回 .387、.1392 读回 .139;成因未在 Linux 上单独证实),「修改时刻不变、只有变更时刻
+ *  动了」这个前提不成立。整秒没有小数部分,两个平台都能逐位拨回。须在采样之前对齐:采样记下的签名里就是整秒。 */
 function alignToWholeSecond(target: string): void {
   const stated = fs.statSync(target);
   fs.utimesSync(target, Math.floor(stated.atimeMs / 1000), Math.floor(stated.mtimeMs / 1000));
