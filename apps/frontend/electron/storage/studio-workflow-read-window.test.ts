@@ -11,6 +11,7 @@ import {
   probeStudioWorkflowReadPath,
   readStudioWorkflowWindow,
 } from "./studio-workflow-read-window";
+import { STUDIO_WORKFLOW_REFERENCE_VOLUME } from "./studio-workflow-path-probe";
 
 const fixtures = createStorageTestFixtures();
 afterEach(() => vi.restoreAllMocks());
@@ -326,16 +327,20 @@ function caseInsensitiveVolume(): boolean {
 }
 
 /**
- * `fs.statfsSync(path).type`: APFS reports 26 on this Mac's system disk (measured 2026-12-06 on /, on
- * /System/Volumes/Data, on the store's directory and on the temp volume); the exFAT volume mounted on the
- * same Mac reports 24. Tests inject these rather than rely on the volume they happen to run on.
+ * `fs.statfsSync(path).type`: APFS answered 26 on this Mac's system disk on 2026-12-06 (measured on /, on
+ * /System/Volumes/Data, on the store's directory and on the temp volume) and 25 after the 12-19 reboot — the
+ * number is assigned per boot; the exFAT volume mounted on the same Mac answers 24. Tests inject these rather
+ * than rely on the volume they happen to run on. Measured or not is "the reference volume's own code" (1220),
+ * so the stand-in answers MEASURED_TYPE for the reference volume whatever it answers for the directories.
  */
 const MEASURED_TYPE = 26;
 const UNMEASURED_TYPE = 24;
 
 /** Stands in for `fs.statfsSync`, which the window capture's own sections read the filesystem type through. */
 function reportFilesystemType(type: number) {
-  vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type })) as unknown as typeof fs.statfsSync);
+  vi.spyOn(fs, "statfsSync").mockImplementation(((target: fs.PathLike) => ({
+    type: String(target) === STUDIO_WORKFLOW_REFERENCE_VOLUME ? MEASURED_TYPE : type,
+  })) as unknown as typeof fs.statfsSync);
 }
 function unreadableFilesystemType() {
   vi.spyOn(fs, "statfsSync").mockImplementation((() => {
@@ -489,8 +494,13 @@ describe("remembered directory listings last for one synchronous section of path
 
   it("on the measured filesystem itself a section given no reader remembers", (ctx) => {
     const f = section();
-    // Means something only where the temp volume is the measured filesystem; elsewhere it is skipped, not faked.
-    if (fs.statfsSync(f.dir).type !== MEASURED_TYPE) { ctx.skip(); return; }
+    // Means something only where the temp volume is on the reference volume's own filesystem, read through the
+    // real `fs.statfsSync` on both and judged as the product judges it; elsewhere (no such volume, another
+    // filesystem) it is skipped, not faked.
+    let own = 0;
+    let reference = 0;
+    try { own = fs.statfsSync(f.dir).type; reference = fs.statfsSync(STUDIO_WORKFLOW_REFERENCE_VOLUME).type; } catch { ctx.skip(); return; }
+    if (!(Number.isInteger(own) && own > 0 && own === reference)) { ctx.skip(); return; }
     pastQuietWindow();
     const listings = createStudioWorkflowDirectoryListings();
     probeStudioWorkflowReadPath(f.keep, listings);
@@ -498,9 +508,19 @@ describe("remembered directory listings last for one synchronous section of path
     expect(f.listings.of(f.dir)).toBe(1);
   });
 
-  it("lists the parent afresh on every probe when its filesystem reports another type", () => {
+  it("remembers on a filesystem answering any code, so long as it is the reference volume's own: 25 is this Mac's APFS since the 12-19 reboot", () => {
     const f = section(); pastQuietWindow();
-    const listings = createStudioWorkflowDirectoryListings(() => UNMEASURED_TYPE);
+    // 号码不写死,与参照卷相同就算(1220):写死 26 的时候这一条是红的。
+    const listings = createStudioWorkflowDirectoryListings(() => 25);
+    probeStudioWorkflowReadPath(f.keep, listings);
+    probeStudioWorkflowReadPath(f.keep, listings);
+    expect(f.listings.of(f.dir)).toBe(1);
+  });
+
+  it("lists the parent afresh on every probe when its filesystem reports another type than the reference volume", () => {
+    const f = section(); pastQuietWindow();
+    const listings = createStudioWorkflowDirectoryListings((directory) =>
+      directory === STUDIO_WORKFLOW_REFERENCE_VOLUME ? MEASURED_TYPE : UNMEASURED_TYPE);
     const first = probeStudioWorkflowReadPath(f.keep, listings);
     const second = probeStudioWorkflowReadPath(f.keep, listings);
     expect(second?.ino).toBe(first?.ino);
@@ -625,7 +645,11 @@ describe("remembered directory listings last for one synchronous section of path
   it("asks a directory for its filesystem type once within a section, however many probes pass through it", () => {
     const f = section(); pastQuietWindow();
     const asked: string[] = [];
-    const listings = createStudioWorkflowDirectoryListings((directory) => { asked.push(directory); return MEASURED_TYPE; });
+    // 参照卷每段问一次,那一次不算在目录里(1220)。
+    const listings = createStudioWorkflowDirectoryListings((directory) => {
+      if (directory !== STUDIO_WORKFLOW_REFERENCE_VOLUME) asked.push(directory);
+      return MEASURED_TYPE;
+    });
     // Every level from the root to the file's directory is asked once: the root, and one per directory below it.
     const levels = f.keep.split(path.sep).filter(Boolean).length;
     for (let probe = 0; probe < 3; probe += 1) expect(probeStudioWorkflowReadPath(f.keep, listings)?.isFile()).toBe(true);

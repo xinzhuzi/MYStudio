@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
-import { closeStudioWorkflowSection, createStudioWorkflowDirectoryListings } from "./studio-workflow-path-probe";
+import { closeStudioWorkflowSection, createStudioWorkflowDirectoryListings, STUDIO_WORKFLOW_REFERENCE_VOLUME } from "./studio-workflow-path-probe";
 import {
   assertStudioWorkflowSnapshotCurrent,
   captureStudioWorkflowSnapshot,
@@ -343,9 +343,11 @@ describe("a sampling resolves every read's path twice, unless the directory was 
 
   it("on a filesystem that was not measured every read resolves its path before and after, and no directory is listed: as before", () => {
     const before = fixture();
-    // 目录安静、只是文件系统没实测过:保持原样(Windows、外接盘上不能因为这一步变慢)。
+    // 目录安静、只是文件系统没实测过:保持原样(Windows、外接盘上不能因为这一步变慢)。参照卷照旧报 26:报 24 的才是没实测过的(1220)。
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
-    vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type: 24 })) as unknown as typeof fs.statfsSync);
+    vi.spyOn(fs, "statfsSync").mockImplementation(((target: fs.PathLike) => ({
+      type: String(target) === STUDIO_WORKFLOW_REFERENCE_VOLUME ? 26 : 24,
+    })) as unknown as typeof fs.statfsSync);
     const calls = watch();
     const snapshot = captureStudioWorkflowSnapshot(before.root, selection(before));
     expect(snapshot.shards.map((file) => file.name)).toEqual([before.files[0].name, before.files[2].name]);

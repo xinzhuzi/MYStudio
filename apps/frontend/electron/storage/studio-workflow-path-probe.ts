@@ -8,7 +8,10 @@ function record(value: unknown): value is Record<string, unknown> {
 
 const identity = (stat: fs.Stats): string => `${stat.dev}:${stat.ino}`;
 
-/** The type code `fs.statfsSync` reports for a directory. */
+/**
+ * The type code `fs.statfsSync` reports for a path. Asked of directories and of the reference volume alike:
+ * the two are compared, so a reader standing in for the real one answers for both.
+ */
 export type StudioWorkflowFilesystemType = (directory: string) => number;
 
 /** 段内全探过的一个目录:探它那一刻的身份,与那一刻它的样子(`directoryKey` 的那几样)。 */
@@ -25,7 +28,11 @@ export interface StudioWorkflowSectionDirectory { readonly identity: string; rea
  * whole: while that directory is as it was remembered and quiet, it lstats the directory and the entry only.
  */
 export interface StudioWorkflowDirectoryListings {
-  /** Reads a directory's filesystem type code. Production reads the real one; tests substitute others. */
+  /**
+   * Reads a path's filesystem type code. Production reads the real one; tests substitute others. Each directory
+   * is asked once under its identity; once the first of them has answered, the reference volume is asked once
+   * per section — a read that fails counts as asked too.
+   */
   readonly filesystemType: StudioWorkflowFilesystemType;
   /** Remembered listings, each under the identity its directory had when it was listed. */
   readonly names: Map<string, ReadonlySet<string>>;
@@ -40,18 +47,32 @@ export function createStudioWorkflowDirectoryListings(
 }
 
 /**
- * `fs.statfsSync(path).type` of APFS. Measured on 2026-12-06 on this Mac's system disk: `/`,
- * `/System/Volumes/Data` and the store's own directory `/Users/zhengbingjin/Project/IP/MA/store/studio-workflow/chapters`
- * each answered 26 to `node -e 'console.log(require("node:fs").statfsSync(process.argv[1]).type)' <path>`,
- * with `mount` showing them on /dev/disk3s1s1 and /dev/disk3s5 (apfs). The exFAT volume mounted beside
- * them answers 24. APFS is the only filesystem on which it was measured that adding or removing an entry
- * moves a directory's mtime and ctime every time, so it is the only one on which a listing is reused.
- * Anywhere else — external and network volumes, Windows — every probe lists afresh, as before.
+ * The measured filesystem is the one the reference volume is on: a directory whose type code is the reference
+ * volume's own is on it. The reference volume is the Mac's data volume. Measured on 2026-12-06 on this Mac's
+ * system disk: `/`, `/System/Volumes/Data` and the store's own directory
+ * `/Users/zhengbingjin/Project/IP/MA/store/studio-workflow/chapters` each answered 26 to
+ * `node -e 'console.log(require("node:fs").statfsSync(process.argv[1]).type)' <path>`, with `mount` showing
+ * them on /dev/disk3s1s1 and /dev/disk3s5 (apfs). The exFAT volume mounted beside them answered 24. APFS is
+ * the only filesystem on which it was measured that adding or removing an entry moves a directory's mtime and
+ * ctime every time, so it is the only one on which a listing is reused. Anywhere else — volumes on other
+ * filesystems, external or network, and Windows — every probe lists afresh, as before.
+ *
+ * 1220 更正:那个号码不是常量,所以不写死。内核按文件系统注册的次序在每次开机时分配(XNU `bsd/sys/mount.h` 的 `vfs_typenum`:
+ * "most filesystems just get a number assigned based on the order in which they are registered with the system"):
+ * 同一台机器 12-06、12-14 两次开机实测是 26,12-19 重启之后是 25。原先写死的 26 对不上之后,三项快路径(目录列表复用、段内快探、
+ * 属性签名)全部静默失效——真实库 16536 片上读窗口 80 秒、整库保存 837 秒,号码对得上时是 6.5 秒与 21–67 秒。
+ * 参照卷不在(Windows、Linux、10.15 以前的 macOS)、读不到、或号码不是正整数时,谁都不算在实测文件系统上;
+ * libuv 在 Windows 上恒报 0,也落在这一条里。
  */
-const MEASURED_FILESYSTEM_TYPE = 26;
+export const STUDIO_WORKFLOW_REFERENCE_VOLUME = "/System/Volumes/Data";
 
 function statfsFileType(directory: string): number {
   return fs.statfsSync(directory).type;
+}
+
+/** 类型码是内核分配的正整数。0、undefined、NaN 都不是。 */
+function isTypeCode(value: number): boolean {
+  return Number.isInteger(value) && value > 0;
 }
 
 /**
@@ -82,7 +103,29 @@ function directoryKey(stat: fs.Stats): string {
  */
 const measuredFilesystems = new WeakMap<StudioWorkflowDirectoryListings, Map<string, number>>();
 
-/** Whether a directory is on the measured filesystem. Another code, none at all or a read that fails is not. */
+/**
+ * 本段问到的参照卷类型码:每段问一次,段结束随段作废。参照卷读不到、或号码不是正整数时是 null——那这一段里谁都不算在实测文件系统上。
+ */
+const referenceTypes = new WeakMap<StudioWorkflowDirectoryListings, number | null>();
+
+function measuredFilesystemType(listings: StudioWorkflowDirectoryListings): number | null {
+  if (!referenceTypes.has(listings)) {
+    let reference: number | null = null;
+    try {
+      const asked = listings.filesystemType(STUDIO_WORKFLOW_REFERENCE_VOLUME);
+      reference = isTypeCode(asked) ? asked : null;
+    } catch {
+      reference = null;
+    }
+    referenceTypes.set(listings, reference);
+  }
+  return referenceTypes.get(listings) ?? null;
+}
+
+/**
+ * Whether a directory is on the measured filesystem: it answers a type code, a positive integer, and the one
+ * the reference volume answered. Another code, none at all or a read that fails is not.
+ */
 function onMeasuredFilesystem(listings: StudioWorkflowDirectoryListings, directory: string, stated: fs.Stats): boolean {
   const key = identity(stated);
   if (measuredFilesystems.get(listings)?.has(key)) return true;
@@ -92,10 +135,11 @@ function onMeasuredFilesystem(listings: StudioWorkflowDirectoryListings, directo
   } catch {
     return false;
   }
-  if (type !== MEASURED_FILESYSTEM_TYPE) return false;
-  let measured = measuredFilesystems.get(listings);
-  if (!measured) { measured = new Map(); measuredFilesystems.set(listings, measured); }
-  measured.set(key, type);
+  const measured = measuredFilesystemType(listings);
+  if (measured === null || !isTypeCode(type) || type !== measured) return false;
+  let found = measuredFilesystems.get(listings);
+  if (!found) { found = new Map(); measuredFilesystems.set(listings, found); }
+  found.set(key, type);
   return true;
 }
 

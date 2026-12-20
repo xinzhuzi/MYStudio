@@ -7,6 +7,7 @@ import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fix
 import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 import type { StudioWorkflowWindowReadResponse, StudioWorkflowWindowSaveRequest } from "../../types/studio-workflow-window";
 import { createStudioWorkflowMainSaveService } from "./studio-workflow-main-save";
+import { STUDIO_WORKFLOW_REFERENCE_VOLUME } from "./studio-workflow-path-probe";
 import { createStudioWorkflowProjectGate, type StudioWorkflowSessionOwner } from "./studio-workflow-project-gate";
 import { readStudioWorkflowWindow } from "./studio-workflow-read-window";
 import { withFileStorageMutationLock } from "./storage-mutation-locks";
@@ -490,9 +491,12 @@ describe("whole main SHARDED window publication", { timeout: 120_000 }, () => {
     const opens = watchOpens(manifestPath, shardPath);
     return { manifest: () => opens(manifestPath), shard: () => opens(shardPath) };
   }
-  /** 让文件系统报实测类型码(APFS 的 26)或不认识的类型码(24):信不信属性签名只看这个,与跑测试的机器无关(1214 D)。 */
+  /** 让文件系统报实测类型码(26)或不认识的类型码(24):信不信属性签名只看这个,与跑测试的机器无关(1214 D)。
+   *  实测与否看「与参照卷同一个类型」(1220):参照卷照旧报 26,报 24 的才是没实测过的文件系统。 */
   function filesystemType(type: number) {
-    vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type })) as unknown as typeof fs.statfsSync);
+    vi.spyOn(fs, "statfsSync").mockImplementation(((target: fs.PathLike) => ({
+      type: String(target) === STUDIO_WORKFLOW_REFERENCE_VOLUME ? 26 : type,
+    })) as unknown as typeof fs.statfsSync);
   }
   /** 原地改一片的内容(同一个 inode、同一个长度、仍是合法 JSON),再把修改时刻拨回原值;变更时刻拨不回去。 */
   function rewriteInPlace(target: string) {
@@ -591,7 +595,7 @@ describe("whole main SHARDED window publication", { timeout: 120_000 }, () => {
 
   it("resolves a retained registered shard's own path five times in one published save when its directory is quiet and on the measured filesystem (42 before)", async () => {
     const f = fixture(); const a = await f.read(); const input = f.request(a, "path-resolution-count");
-    // 目录安静满 5 秒(墙钟拨快一小时)、文件系统报实测类型码(APFS 的 26):每一段里这个目录头一探全探,之后只快探。
+    // 目录安静满 5 秒(墙钟拨快一小时)、参照卷与目录同报实测类型码 26:每一段里这个目录头一探全探,之后只快探。
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
     vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type: 26 })) as unknown as typeof fs.statfsSync);
     const retained = retainedShardPath(f, input);

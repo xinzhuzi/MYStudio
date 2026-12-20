@@ -23,6 +23,7 @@ import {
 } from "../../lib/storage/studio-workflow-shards";
 import { novelChapterMirrorRelativePath, parseNovelChapterMirror } from "../../lib/studio/novel";
 import type { StudioWorkflowWindowReadRequest } from "../../types/studio-workflow-window";
+import { STUDIO_WORKFLOW_REFERENCE_VOLUME } from "./studio-workflow-path-probe";
 import { captureStudioWorkflowWindow } from "./studio-workflow-read-window";
 import * as snapshotModule from "./studio-workflow-store-snapshot";
 import { captureStudioWorkflowSnapshot } from "./studio-workflow-store-snapshot";
@@ -183,9 +184,12 @@ function watchOpens(): string[] {
  */
 const pastQuietWindow = () => vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
 
-/** 让文件系统报实测类型码(APFS 的 26)或不认识的类型码(24):信不信属性签名只看这个,与跑测试的机器无关(1214 D)。 */
+/** 让文件系统报实测类型码(26)或不认识的类型码(24):信不信属性签名只看这个,与跑测试的机器无关(1214 D)。
+ *  实测与否看「与参照卷同一个类型」(1220):参照卷照旧报 26,报 24 的才是没实测过的文件系统。 */
 const filesystemType = (type: number) =>
-  vi.spyOn(fs, "statfsSync").mockImplementation((() => ({ type })) as unknown as typeof fs.statfsSync);
+  vi.spyOn(fs, "statfsSync").mockImplementation(((target: fs.PathLike) => ({
+    type: String(target) === STUDIO_WORKFLOW_REFERENCE_VOLUME ? 26 : type,
+  })) as unknown as typeof fs.statfsSync);
 
 /** 把文件的时刻对齐到整秒。拨回靠 utimes 传「秒(小数)」:macOS 上逐位回写;Linux 上回不到原值,CI 两次
  *  实测都偏早(.388 读回 .387、.1392 读回 .139;成因未在 Linux 上单独证实),「修改时刻不变、只有变更时刻

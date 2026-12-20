@@ -10,6 +10,7 @@ import {
   probeStudioWorkflowAttribute,
   probeStudioWorkflowReadPath,
   probeStudioWorkflowSectionPath,
+  STUDIO_WORKFLOW_REFERENCE_VOLUME,
   studioWorkflowFileAttribute,
   studioWorkflowReadEveryShard,
 } from "./studio-workflow-path-probe";
@@ -17,7 +18,10 @@ import {
 const fixtures = createStorageTestFixtures();
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
-/** `fs.statfsSync(path).type`: APFS 报 26(1213 实测),exFAT 报 24。测试自己报,不依赖跑在哪块盘上。 */
+/**
+ * `fs.statfsSync(path).type`: APFS 在这台机器上 12-06 报 26、12-19 重启之后报 25(号码每次开机重新分配),exFAT 报 24。
+ * 测试自己报,不依赖跑在哪块盘上。产品认的不是号码,是「与参照卷同一个类型」(1220):所以报 26 的段,参照卷也报 26。
+ */
 const MEASURED_TYPE = 26;
 const UNMEASURED_TYPE = 24;
 /** 目录安静满 5 秒才记、才用:夹具刚建,把墙钟拨快一小时;真钟上刚建的目录永远不算安静。 */
@@ -72,9 +76,20 @@ function outcome(attempt: () => fs.Stats | null): string {
   catch (error) { return String(error); }
 }
 
-/** 报实测类型码的段,顺手记下它问过哪些目录。 */
+/** 报实测类型码的段,顺手记下它问过哪些目录(参照卷那一次不算:它每段只问一次,与目录无关)。 */
 function measuredListings(asked: string[] = []) {
-  return createStudioWorkflowDirectoryListings((directory) => { asked.push(directory); return MEASURED_TYPE; });
+  return createStudioWorkflowDirectoryListings((directory) => {
+    if (directory !== STUDIO_WORKFLOW_REFERENCE_VOLUME) asked.push(directory);
+    return MEASURED_TYPE;
+  });
+}
+
+/** 报没实测过的类型码的段,参照卷照旧报 26。处处都报 24 的话,按「与参照卷同一个类型」就成了「24 才是实测的」。 */
+function unmeasuredListings(asked: string[] = []) {
+  return createStudioWorkflowDirectoryListings((directory) => {
+    if (directory !== STUDIO_WORKFLOW_REFERENCE_VOLUME) asked.push(directory);
+    return directory === STUDIO_WORKFLOW_REFERENCE_VOLUME ? MEASURED_TYPE : UNMEASURED_TYPE;
+  });
 }
 
 const ino = (target: string) => fs.lstatSync(target).ino;
@@ -158,7 +173,7 @@ describe("a synchronous section probes each directory whole once, then only the 
 
   it("does not remember a directory on a filesystem that was not measured, and resolves every probe through it", () => {
     const f = section(); pastQuietWindow();
-    const listings = createStudioWorkflowDirectoryListings(() => UNMEASURED_TYPE);
+    const listings = unmeasuredListings();
     const calls = watch();
     expect(probeStudioWorkflowSectionPath(f.file("a.json"), listings)?.isFile()).toBe(true);
     expect(probeStudioWorkflowSectionPath(f.file("b.json"), listings)?.isFile()).toBe(true);
@@ -569,7 +584,7 @@ describe("a file's attribute signature (1214 D): its directory's filesystem type
   it("answers null on a filesystem that was not measured, asking that one again every time", () => {
     const f = section();
     const asked: string[] = [];
-    const listings = createStudioWorkflowDirectoryListings((directory) => { asked.push(directory); return UNMEASURED_TYPE; });
+    const listings = unmeasuredListings(asked);
     expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json")))).toBeNull();
     expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("b.json")))).toBeNull();
     expect(asked).toEqual([f.dir, f.dir]);
@@ -594,6 +609,49 @@ describe("a file's attribute signature (1214 D): its directory's filesystem type
     for (const name of ["a.json", "b.json", "c.json"]) fs.rmSync(f.file(name));
     fs.rmdirSync(f.dir);
     expect(studioWorkflowFileAttribute(measuredListings(), f.dir, stat)).toBeNull();
+  });
+
+  describe("the measured filesystem is the one the reference volume is on, whatever number this boot gave it (1220)", () => {
+    /** 参照卷报 reference,别的目录回答 code;顺手记下问过哪些目录。 */
+    const answering = (code: number, reference: number, asked: string[] = []) =>
+      createStudioWorkflowDirectoryListings((directory) => {
+        asked.push(directory);
+        return directory === STUDIO_WORKFLOW_REFERENCE_VOLUME ? reference : code;
+      });
+    const signature = (listings: Parameters<typeof studioWorkflowFileAttribute>[0], f = section()) =>
+      studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json")));
+
+    it.each([25, 26, 31])("a directory answering the reference volume's own code (%i) is on it", (code) => {
+      // 26 是这台机器 12-06、12-14 两次开机的 APFS,25 是 12-19 重启之后的:号码每次开机重新分配,写死哪个都会在另一次开机后落空。
+      expect(signature(answering(code, code))).toMatch(SIGNATURE);
+    });
+
+    it.each([[26, 25], [24, 25], [25, 26]])("a directory answering %i while the reference volume answers %i is not, the once hard-coded 26 included", (code, reference) => {
+      expect(signature(answering(code, reference))).toBeNull();
+    });
+
+    it.each([["0, what libuv reports on Windows", 0], ["undefined", undefined], ["NaN", Number.NaN]] as const)(
+      "no code to go by (%s): nothing is measured, though directory and reference volume answer alike", (_label, code) => {
+        expect(signature(createStudioWorkflowDirectoryListings(() => code as number))).toBeNull();
+      });
+
+    it("a reference volume that cannot be read leaves nothing measured", () => {
+      const listings = createStudioWorkflowDirectoryListings((directory) => {
+        if (directory === STUDIO_WORKFLOW_REFERENCE_VOLUME) throw Object.assign(new Error("no such volume"), { code: "ENOENT" });
+        return MEASURED_TYPE;
+      });
+      expect(signature(listings)).toBeNull();
+    });
+
+    it("asks the reference volume once per section, not once per directory", () => {
+      const asked: string[] = [];
+      const listings = answering(25, 25, asked);
+      expect(signature(listings)).toMatch(SIGNATURE);
+      expect(signature(listings)).toMatch(SIGNATURE);
+      // 参照卷一次,两个目录各一次。
+      expect(asked.filter((directory) => directory === STUDIO_WORKFLOW_REFERENCE_VOLUME)).toHaveLength(1);
+      expect(new Set(asked).size).toBe(3);
+    });
   });
 
   it("studioWorkflowReadEveryShard reads the variable every time it is asked", () => {
