@@ -196,7 +196,13 @@ describe("Windows sidecar graceful shutdown", () => {
     await controller.stop();
 
     expect(Date.now() - started).toBeLessThan(500);
-    expect(healthChecks).toBe(1);
+    // 预算内探一到两次,不是恒等于一次:每次探完睡到截止时刻再回循环,定时器可能比控制器读的钟早醒
+    // 不到 1 毫秒,这时会多探一次、随即因预算用尽退出。要钉的是「预算用尽后不再探」。
+    expect(healthChecks).toBeGreaterThanOrEqual(1);
+    expect(healthChecks).toBeLessThanOrEqual(2);
+    const probesAtReturn = healthChecks;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(healthChecks).toBe(probesAtReturn);
     expect(controller.status()).toMatchObject({ running: true, setupStage: "failed" });
   });
 

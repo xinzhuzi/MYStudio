@@ -98,7 +98,9 @@ async function offlineFixture() {
   const options: OfflineApplyOptions = {approved:true,registryFile,files:io,processes:() => [{pid:1234,command:'/usr/bin/node'}],window:{operator:'root',id:'synthetic-window',startedAt:Date.now()-1000,expiresAt:Date.now()+60000,assertion:'all-installed-and-dev-MYStudio-Electron-writers-stopped',snapshotSha256:sha(JSON.stringify(f.snapshot)),jobSha256:sha(JSON.stringify(f.job)),registrySha256:sha(registry),baselineSha256:offlineBaselineHash1027(rehearsal.baselineHashes),receipts:[{file:approval,sha256:sha(f.files.get(approval)!)}]}};
   return {...f,io,options,changes};
 }
-describe('exclusive offline apply', () => {
+// 一个用例里循环几种模式、每种各搭一套夹具(含预检与多轮哈希),耗时随机器快慢变:慢的 CI runner 上会越过
+// 默认的 5 秒。这里量的是隔离语义,不是时限,上限放到 30 秒。
+describe('exclusive offline apply', { timeout: 30_000 }, () => {
   it('rejects a live installed App and development Electron before any mutation', async () => {
     for (const command of ['/Applications/MYStudio.app/Contents/MacOS/MYStudio','/repo/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron']) {
       const f = await offlineFixture(); f.options.processes = () => [{pid:7,command}];
