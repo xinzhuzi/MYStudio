@@ -31,6 +31,7 @@ from unittest.mock import Mock, patch
 from image_gen import server
 from remote_ssh import service as svc_mod
 from remote_ssh.service import SSHService, SSHServiceError
+from remote_ssh.service_engine_sync import EngineSyncHostMismatch
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
@@ -559,6 +560,60 @@ class SyncEngineTests(unittest.TestCase):
             win_dirs={"pluginA", "pluginC", "my-nodes"},
             win_heads={k: v for k, v in heads.items() if v is not None},
         )
+
+    # ── 1221:同步目标主机防护(与 PyTorch 升级的 hostMatched 同口径)——SSH 连的
+    # 不是当前生效引擎那台,同步前就拒绝,一条远端命令都不发 ──
+
+    def _linked_to(self, svc: SSHService, host: str) -> None:
+        svc._client = object()
+        svc._connected = True
+        svc._connected_host = host
+
+    def test_sync_refuses_when_ssh_is_linked_to_another_machine(self) -> None:
+        stub = self._stub()
+        svc = _service_with_stub(stub)
+        self._linked_to(svc, "192.168.0.9")
+        with patch("remote_ssh.service.ssh_config.load_config", return_value={"host": "192.168.0.9"}):
+            with self.assertRaisesRegex(EngineSyncHostMismatch, "不一致"):
+                svc.sync_engine(["ComfyUI"], expected_host="192.168.1.5")
+        # 一条远端命令都不发(连互斥装饰器的「远端 pip 在跑吗」进程探针也不发)
+        self.assertEqual(stub.commands, [])
+
+    def test_sync_refuses_when_session_host_drifted_from_config(self) -> None:
+        # 会话还连着旧主机,SSH 配置已改指新主机:同样不算「连着当前引擎那台」
+        stub = self._stub()
+        svc = _service_with_stub(stub)
+        self._linked_to(svc, "192.168.0.9")
+        with patch("remote_ssh.service.ssh_config.load_config", return_value={"host": "192.168.1.5"}):
+            with self.assertRaises(EngineSyncHostMismatch):
+                svc.sync_engine(["ComfyUI"], expected_host="192.168.1.5")
+        self.assertEqual(stub.commands, [])
+
+    def test_sync_refuses_when_ssh_session_is_down(self) -> None:
+        stub = self._stub()
+        svc = _service_with_stub(stub)  # _connected 缺省 False
+        with patch("remote_ssh.service.ssh_config.load_config", return_value={"host": "192.168.1.5"}):
+            with self.assertRaises(EngineSyncHostMismatch):
+                svc.sync_engine(["ComfyUI"], expected_host="192.168.1.5")
+        self.assertEqual(stub.commands, [])
+
+    def test_sync_proceeds_when_ssh_is_linked_to_the_active_engine_host(self) -> None:
+        stub = self._stub(pluginA="wina0head")
+        svc = _service_with_stub(stub)
+        self._linked_to(svc, "win-host")  # 会话主机须与配置逐字相同(与 PyTorch 守卫同口径)
+        with patch("remote_ssh.service.ssh_config.load_config", return_value={"host": "win-host"}):
+            result = svc.sync_engine(["pluginA"], expected_host="WIN-HOST")  # 传入主机不分大小写
+        self.assertEqual([item["name"] for item in result["items"]], ["pluginA"])
+        self.assertTrue(any("git pull" in c for c in stub.commands))
+
+    def test_sync_without_expected_host_keeps_legacy_behaviour(self) -> None:
+        # 内部直调/旧调用方不传 expected_host:不设防(路由层恒传当前生效引擎的主机)
+        stub = self._stub(pluginA="wina0head")
+        svc = _service_with_stub(stub)
+        self._linked_to(svc, "192.168.0.9")
+        with patch("remote_ssh.service.ssh_config.load_config", return_value={"host": "192.168.0.9"}):
+            result = svc.sync_engine(["pluginA"])
+        self.assertEqual([item["name"] for item in result["items"]], ["pluginA"])
 
     def test_sync_defers_when_remote_pip_is_running(self) -> None:
         stub = _SshStub(
@@ -1138,10 +1193,14 @@ class EngineSyncRouteTests(unittest.TestCase):
         fake = Mock()
         fake.status.return_value = {"connected": True}
         fake.sync_engine.return_value = {"items": [{"name": "ComfyUI", "action": "pulled"}]}
-        with patch("image_gen.server._ssh_service", return_value=fake):
+        manager = Mock()
+        manager.remote_engine_status.return_value = dict(self._ACTIVE_ENGINE)
+        with patch("image_gen.server._ssh_service", return_value=fake), patch(
+            "comfyui.engine_manager.engine_manager", return_value=manager
+        ):
             body, status = self._comfy("POST", "/comfy/ssh/sync-engine", {"items": ["ComfyUI"]})
         self.assertEqual(status, HTTPStatus.OK)
-        fake.sync_engine.assert_called_once_with(["ComfyUI"])
+        fake.sync_engine.assert_called_once_with(["ComfyUI"], expected_host="192.168.1.5")
         self.assertEqual(body["items"][0]["action"], "pulled")
 
     def test_sync_engine_accepts_optional_timeout_s(self) -> None:
@@ -1150,13 +1209,17 @@ class EngineSyncRouteTests(unittest.TestCase):
         fake = Mock()
         fake.status.return_value = {"connected": True}
         fake.sync_engine.return_value = {"items": []}
-        with patch("image_gen.server._ssh_service", return_value=fake):
+        manager = Mock()
+        manager.remote_engine_status.return_value = dict(self._ACTIVE_ENGINE)
+        with patch("image_gen.server._ssh_service", return_value=fake), patch(
+            "comfyui.engine_manager.engine_manager", return_value=manager
+        ):
             body, status = self._comfy(
                 "POST", "/comfy/ssh/sync-engine", {"items": ["ComfyUI"], "timeoutS": 30}
             )
             self.assertEqual(status, HTTPStatus.OK)
             self.assertEqual(body["items"], [])
-            fake.sync_engine.assert_called_once_with(["ComfyUI"], timeout_s=30.0)
+            fake.sync_engine.assert_called_once_with(["ComfyUI"], timeout_s=30.0, expected_host="192.168.1.5")
             for bad in (0, -5, "10", True):
                 with self.subTest(payload_bad=bad):
                     fake.reset_mock()
@@ -1164,6 +1227,55 @@ class EngineSyncRouteTests(unittest.TestCase):
                     _, status = self._comfy("POST", "/comfy/ssh/sync-engine", payload)
                     self.assertEqual(status, HTTPStatus.BAD_REQUEST)
                     self.assertEqual(fake.sync_engine.call_count, 0)
+
+    # ── 1221:路由把当前生效引擎的主机交给 sync_engine;主机不符=409 ──
+
+    _ACTIVE_ENGINE = {"source": "settings", "url": "http://192.168.1.5:17000"}
+
+    def test_sync_engine_hands_the_active_engine_host_to_the_service(self) -> None:
+        fake = Mock()
+        fake.status.return_value = {"connected": True}
+        fake.sync_engine.return_value = {"items": []}
+        manager = Mock()
+        manager.remote_engine_status.return_value = dict(self._ACTIVE_ENGINE)
+        with patch("image_gen.server._ssh_service", return_value=fake), patch(
+            "comfyui.engine_manager.engine_manager", return_value=manager
+        ):
+            _, status = self._comfy("POST", "/comfy/ssh/sync-engine", {"items": ["ComfyUI"]})
+        self.assertEqual(status, HTTPStatus.OK)
+        fake.sync_engine.assert_called_once_with(["ComfyUI"], expected_host="192.168.1.5")
+
+    def test_sync_engine_refuses_when_ssh_host_is_not_the_active_engine(self) -> None:
+        fake = Mock()
+        fake.status.return_value = {"connected": True}
+        fake.sync_engine.side_effect = EngineSyncHostMismatch("SSH 主机与当前生效引擎不一致，拒绝同步")
+        manager = Mock()
+        manager.remote_engine_status.return_value = dict(self._ACTIVE_ENGINE)
+        with patch("image_gen.server._ssh_service", return_value=fake), patch(
+            "comfyui.engine_manager.engine_manager", return_value=manager
+        ):
+            body, status = self._comfy("POST", "/comfy/ssh/sync-engine", {"items": ["ComfyUI"]})
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(body["error"]["code"], "sync-host-mismatch")
+        self.assertIn("不一致", body["error"]["message"])
+        self.assertIn("SSH 连接", body["error"]["message"])
+
+    def test_sync_engine_rejects_when_local_engine_is_active(self) -> None:
+        fake = Mock()
+        fake.status.return_value = {"connected": True}
+        manager = Mock()
+        manager.remote_engine_status.return_value = {
+            "source": "fallback",
+            "url": None,
+            "effective": "http://127.0.0.1:17598",
+        }
+        with patch("image_gen.server._ssh_service", return_value=fake), patch(
+            "comfyui.engine_manager.engine_manager", return_value=manager
+        ):
+            body, status = self._comfy("POST", "/comfy/ssh/sync-engine", {"items": ["ComfyUI"]})
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(body["error"]["code"], "sync-engine-remote-inactive")
+        self.assertEqual(fake.sync_engine.call_count, 0)
 
     # ── 1208 晚:重启引擎可选「允许一并放弃的单号」(abandonPromptIds) ──
 

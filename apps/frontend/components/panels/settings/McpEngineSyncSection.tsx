@@ -15,6 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ChevronDown } from "lucide-react";
 import { EngineQueueAbandonList } from "./EngineQueueAbandonList";
+import { maintNote } from "./McpSettingsParts";
 import type { useRemoteEngineAdmin } from "./use-remote-engine-admin";
 import type { useSshAdmin } from "./use-ssh-admin";
 import type { useEngineSyncAdmin } from "./use-engine-sync-admin";
@@ -40,11 +41,16 @@ export function EngineSyncSection({
   toggleSectionCollapsed: (sectionId: SectionId) => void;
 }) {
   const {
+    activeRemoteUrl,
     remoteActive,
   } = remoteAdmin;
   const {
     sshStatus,
   } = sshAdmin;
+  // 1221:SSH 连的不是当前生效引擎那台=不同步(与 PyTorch 升级同口径;后端同样拒绝)
+  const hostMismatch =
+    sshStatus?.connected &&
+    maintNote(activeRemoteUrl, sshStatus).reason === "mismatch";
   const {
     enginePluginHealth,
     engineQueue,
@@ -124,7 +130,7 @@ export function EngineSyncSection({
                               )}
                           </div>
                           {/* torch 升级入口已收敛至「引擎 PyTorch / CUDA」分节(引擎地址区;1106 用户令:同步面板不再显示,避免双入口) */}
-                          {/* SSH 断开/清单取失败:按钮禁用+提示(R3);清单空同样提示 */}
+                          {/* SSH 断开/连的是另一台/清单取失败:按钮禁用+提示(R3);清单空同样提示 */}
                           {!sshStatus?.connected ? (
                             <p
                               className="text-xs leading-5 text-warning"
@@ -132,6 +138,14 @@ export function EngineSyncSection({
                             >
                               需先连接 SSH——在下方「SSH
                               远端连接」点一条连接后再同步。
+                            </p>
+                          ) : hostMismatch ? (
+                            <p
+                              className="text-xs leading-5 text-warning"
+                              data-testid="engine-sync-host-mismatch"
+                            >
+                              SSH 主机与当前生效引擎不一致，无法同步。先在下方「SSH
+                              远端连接」切到这台机器的连接。
                             </p>
                           ) : engineSyncError ? (
                             <p
@@ -332,6 +346,7 @@ export function EngineSyncSection({
                                 torchRunning ||
                                 Boolean(torchInfo?.busy) ||
                                 !sshStatus?.connected ||
+                                hostMismatch ||
                                 engineSyncRows.length === 0 ||
                                 !engineSyncRows.some(
                                   (i) => engineSyncChecked[i.name],

@@ -379,8 +379,15 @@ describe("LocalModelStudio(漫影专属生图)", () => {
     fireEvent.click(document.querySelector("[data-local-model-generate]")!);
   }
 
-  it("bridge-unreachable+本地已配(预设条目)→弹备胎弹窗;点切换→清远端+toast", async () => {
-    presetsMock.presets = [{ url: "http://192.168.0.101:17000", label: "Windows 台式机", lastUsedAt: 1 }];
+  /** 本机引擎已安装(1221:备胎判据只看本机引擎装没装,不再看远端设备收藏数)。 */
+  function installLocalEngine() {
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = createMockComfyEngineClient({
+      initialStatus: { installed: true, port: 17001 },
+    });
+  }
+
+  it("bridge-unreachable+本地已装→弹备胎弹窗;点切换→清远端+toast", async () => {
+    installLocalEngine();
     fetchMock.mockResolvedValueOnce(bridgeUnreachableResponse());
     render(<LocalModelStudio />);
     await generateOnce();
@@ -394,7 +401,19 @@ describe("LocalModelStudio(漫影专属生图)", () => {
     await waitFor(() => expect(document.querySelector("[data-local-model-fallback-dialog]")).toBeNull());
   });
 
-  it("bridge-unreachable+引擎账本有端口(无预设)→弹窗(getEngineStatus 判据)", async () => {
+  it("bridge-unreachable+只有远端设备收藏、本机引擎没装→不弹(收藏数不是本机可用的证据,1221 修)", async () => {
+    // 旧判据把「收藏里有远端设备」当成本机有备胎:弹了窗、点切换却切到一台没装的引擎
+    presetsMock.presets = [{ url: "http://192.168.0.101:17000", label: "Windows 台式机", lastUsedAt: 1 }];
+    fetchMock.mockResolvedValueOnce(bridgeUnreachableResponse());
+    render(<LocalModelStudio />);
+    await generateOnce();
+
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining("bridge-unreachable")));
+    await act(async () => {}); // hasLocalFallback 是异步判据,冲一把微任务再验不弹
+    expect(document.querySelector("[data-local-model-fallback-dialog]")).toBeNull();
+  });
+
+  it("bridge-unreachable+引擎账本有端口→弹窗(getEngineStatus 判据)", async () => {
     (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = createMockComfyEngineClient({
       initialStatus: { port: 17001 },
     });
@@ -416,8 +435,8 @@ describe("LocalModelStudio(漫影专属生图)", () => {
     expect(document.querySelector("[data-local-model-fallback-dialog]")).toBeNull();
   });
 
-  it("非 bridge-unreachable 错误(本地已配)→不弹", async () => {
-    presetsMock.presets = [{ url: "http://192.168.0.101:17000", label: "Windows 台式机", lastUsedAt: 1 }];
+  it("非 bridge-unreachable 错误(本地已装)→不弹", async () => {
+    installLocalEngine();
     fetchMock.mockResolvedValueOnce({ ok: false, status: 500, text: async () => "别的错误" });
     render(<LocalModelStudio />);
     await generateOnce();
@@ -428,7 +447,7 @@ describe("LocalModelStudio(漫影专属生图)", () => {
   });
 
   it("弹窗点重试→关弹窗并重发生成请求", async () => {
-    presetsMock.presets = [{ url: "http://192.168.0.101:17000", label: "Windows 台式机", lastUsedAt: 1 }];
+    installLocalEngine();
     fetchMock
       .mockResolvedValueOnce(bridgeUnreachableResponse())
       .mockResolvedValueOnce({ ok: true, json: async () => ({ data: [{ b64_json: "QUJD" }] }) });
@@ -444,7 +463,7 @@ describe("LocalModelStudio(漫影专属生图)", () => {
   });
 
   it("弹窗点关闭→只关弹窗,不重发不切换", async () => {
-    presetsMock.presets = [{ url: "http://192.168.0.101:17000", label: "Windows 台式机", lastUsedAt: 1 }];
+    installLocalEngine();
     fetchMock.mockResolvedValueOnce(bridgeUnreachableResponse());
     render(<LocalModelStudio />);
     await generateOnce();

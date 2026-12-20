@@ -3984,7 +3984,7 @@ class EngineManager:
             parsed = urlparse(url)
             if parsed.scheme not in ("http", "https") or not parsed.netloc:
                 raise EngineOpError(
-                    "引擎地址须为 http(s)://主机[:端口] 形态(如 http://192.168.0.101:17000)"
+                    "引擎地址须为 http(s)://主机[:端口] 形态(如 http://<主机 IP>:17000)"
                 )
         home = cm.comfy_home()
         home.mkdir(parents=True, exist_ok=True)

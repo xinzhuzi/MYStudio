@@ -12,11 +12,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { normalizeEngineUrl } from "@/stores/settings/engine-presets-store";
 import type { useRemoteEngineAdmin } from "./use-remote-engine-admin";
 
 /**
  * 添加设备表单(名字选填+地址;可先测试再保存生效)。
+ * 1221:地址只填 IP 也行(解析时自动补协议与端口);存不成表单不收起,错误显示在表单里。
  */
 export function EngineDeviceAddForm({
   remoteAdmin,
@@ -27,6 +27,7 @@ export function EngineDeviceAddForm({
     addDraft,
     remoteProbing,
     remoteSaving,
+    remoteTest,
     setAddDraft,
     setAddingDevice,
     submitAddDevice,
@@ -65,20 +66,27 @@ export function EngineDeviceAddForm({
                               url: e.target.value,
                             }))
                           }
-                          placeholder="http://192.168.x.x:17000(全角：／自动归一)"
+                          placeholder="只填 IP 也可以(自动补 http:// 与端口 17000)"
                           data-testid="engine-device-add-url"
                           spellCheck={false}
                         />
                       </div>
                     </div>
+                    {/* 1221:错误显示在表单里;testid 与区外的错误行相同(同一时刻只渲染一处) */}
+                    {remoteTest.status === "error" && (
+                      <p
+                        className="text-xs text-destructive"
+                        data-testid="remote-engine-error"
+                      >
+                        {remoteTest.message}
+                      </p>
+                    )}
                     <div className="flex flex-wrap items-center gap-2">
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() =>
-                          void testRemoteConnection(
-                            normalizeEngineUrl(addDraft.url),
-                          )
+                          void testRemoteConnection(addDraft.url)
                         }
                         disabled={
                           remoteProbing || remoteSaving || !addDraft.url.trim()
@@ -89,7 +97,7 @@ export function EngineDeviceAddForm({
                       </Button>
                       <Button
                         size="sm"
-                        onClick={submitAddDevice}
+                        onClick={() => void submitAddDevice()}
                         disabled={remoteSaving || !addDraft.url.trim()}
                         data-testid="engine-device-add-save"
                       >
@@ -167,6 +175,7 @@ export function EngineDeviceEditDialog({
                             }))
                           }
                           data-testid="engine-device-edit-url"
+                          placeholder="只填 IP 也可以(自动补 http:// 与端口 17000)"
                           spellCheck={false}
                         />
                       </div>

@@ -1,7 +1,7 @@
 // MCP 设置页公共件(1124 超线文件拆分:自 McpSettingsTab 原样搬出;入口转出口,外部引用零变化)。
 "use client";
 
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 import { ChevronDown, Server } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
@@ -168,6 +168,7 @@ export function McpRow({
   icon: Icon,
   title,
   pill,
+  pillLabel,
   collapsed,
   onToggle,
   children,
@@ -176,6 +177,8 @@ export function McpRow({
   icon: typeof Server;
   title: string;
   pill: PillState;
+  /** 覆盖胶囊文案(缺省=状态对应的词;如区一显示「当前:远端」)。 */
+  pillLabel?: string;
   collapsed: boolean;
   onToggle: (id: SectionId) => void;
   children: ReactNode;
@@ -198,7 +201,7 @@ export function McpRow({
             )}
             data-capability-pill={pill}
           >
-            {PILL_LABELS[pill]}
+            {pillLabel ?? PILL_LABELS[pill]}
           </span>
           <ChevronDown
             className={cn(
@@ -294,4 +297,104 @@ export function comfyVersionLabel(
   gpu?: string | null,
 ): string {
   return `ComfyUI ${version ?? ""}${gpu ? ` · ${gpu}` : ""}`;
+}
+
+// ── 引擎区 / SSH 区的状态件(1221 归属整治:状态各归各的模块,不用 emoji)──
+
+export type ChipTone = "ok" | "bad" | "warn" | "muted";
+
+const CHIP_TONES: Record<ChipTone, string> = {
+  ok: "border-success/25 bg-success/10 text-success",
+  bad: "border-destructive/65 bg-destructive/[0.08] text-destructive/90",
+  warn: "border-warning/40 bg-warning/[0.06] text-warning",
+  muted: "border-border bg-muted/50 text-muted-foreground",
+};
+
+/** 状态小胶囊:圆点+文字;四色调与连接行的「SSH 已连接 ✓」状态签同配方。 */
+export function McpStateChip({
+  tone,
+  children,
+  ...props
+}: {
+  tone: ChipTone;
+  children: ReactNode;
+} & HTMLAttributes<HTMLSpanElement>) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs",
+        CHIP_TONES[tone],
+      )}
+      {...props}
+    >
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
+      {children}
+    </span>
+  );
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+/** 块首说明的判定结果:引擎同步区据此禁用「开始同步」(mismatch=连的是另一台)。 */
+export type MaintReason = "disconnected" | "mismatch" | "ok";
+
+/**
+ * 「维护这台远端引擎」块首说明:SSH 没连 / 连的是另一台 / 可维护。
+ * 主机比对与 PyTorch 升级的 hostMatched 同口径(字面主机,不分大小写);
+ * 后端引擎同步的拒绝判定(sync-host-mismatch)也是这一条。
+ */
+export function maintNote(
+  activeRemoteUrl: string,
+  status: ComfySshStatus | null | undefined,
+): { tone: ChipTone; badge: string; text: string; reason: MaintReason } {
+  const sshHost = status?.connected ? (status.host || "") : "";
+  if (!sshHost) {
+    return {
+      reason: "disconnected",
+      tone: "warn",
+      badge: "暂不可维护",
+      text: "需先在下方「SSH 远端连接」连接这台机器",
+    };
+  }
+  const engineHost = hostOf(activeRemoteUrl);
+  if (engineHost && engineHost.toLowerCase() !== sshHost.toLowerCase()) {
+    const who = status?.user ? `${status.user}@${sshHost}` : sshHost;
+    return {
+      reason: "mismatch",
+      tone: "warn",
+      badge: "暂不可维护",
+      text: `下方 SSH 当前连的是另一台机器(${who})——先在下方切到这台机器的连接`,
+    };
+  }
+  return {
+    reason: "ok",
+    tone: "ok",
+    badge: "可以维护",
+    text: "已通过下方 SSH 连接连上这台机器",
+  };
+}
+
+/**
+ * 隧道状态胶囊:量的是隧道(tunnelActive),不是 SSH 连接——开关关着=未开;
+ * SSH 连着但隧道没起来=未通(黄);SSH 本身没连=未通(灰,断开由连接行自己报);
+ * 活着=已开+本地口号。
+ */
+export function tunnelChip(
+  status: ComfySshStatus | null | undefined,
+  tunnelEnabled: boolean,
+): { tone: ChipTone; text: string } {
+  if (status?.tunnelActive) {
+    return {
+      tone: "ok",
+      text: `隧道 已开 · 本地口 ${status.tunnelLocalPort ?? "未知"}`,
+    };
+  }
+  if (!tunnelEnabled) return { tone: "muted", text: "隧道 未开" };
+  return { tone: status?.connected ? "warn" : "muted", text: "隧道 未通" };
 }

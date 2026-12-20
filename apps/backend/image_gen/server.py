@@ -1518,12 +1518,34 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_error_json(HTTPStatus.BAD_REQUEST, "timeoutS 须为正数(秒)", "sync-engine-invalid")
                     return
                 from remote_ssh.service import SSHServiceError
+                from remote_ssh.service_engine_sync import EngineSyncHostMismatch
 
+                # 1221:同步目标必须是当前生效引擎那台——路由把它的主机交给服务层核对
+                # (与 /comfy/ssh/torch-info、upgrade-torch 同一取法)
+                remote = engine_manager().remote_engine_status()
+                remote_url = remote.get("url")
+                remote_active = remote.get("source") == "settings" and isinstance(remote_url, str) and bool(remote_url)
+                if not remote_active:
+                    self._send_error_json(
+                        HTTPStatus.CONFLICT,
+                        "远端引擎未生效，拒绝经 SSH 同步",
+                        "sync-engine-remote-inactive",
+                    )
+                    return
+                remote_host = urlparse(remote_url).hostname
                 try:
                     if timeout_s is None:
-                        self._send_json(svc.sync_engine(items))
+                        self._send_json(svc.sync_engine(items, expected_host=remote_host))
                     else:
-                        self._send_json(svc.sync_engine(items, timeout_s=float(timeout_s)))
+                        self._send_json(
+                            svc.sync_engine(items, timeout_s=float(timeout_s), expected_host=remote_host)
+                        )
+                except EngineSyncHostMismatch as exc:
+                    self._send_error_json(
+                        HTTPStatus.CONFLICT,
+                        f"{exc}——先在下方 SSH 连接里切到这台机器",
+                        "sync-host-mismatch",
+                    )
                 except SSHServiceError as exc:
                     self._send_error_json(HTTPStatus.SERVICE_UNAVAILABLE, f"同步失败(SSH): {exc}", "ssh-disconnected")
                 except Exception as exc:

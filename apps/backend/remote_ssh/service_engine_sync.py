@@ -14,6 +14,8 @@ from pathlib import PureWindowsPath
 import re
 import time
 
+from remote_ssh import config as ssh_config
+
 from . import service
 from .service import (
     SSHServiceError,
@@ -37,8 +39,32 @@ from .service import (
 )
 
 
+class EngineSyncHostMismatch(SSHServiceError):
+    """SSH 当前连的主机不是当前生效引擎那台——同步前拒绝(1221,与 PyTorch 升级同口径)。"""
+
+
 class EngineSyncMixin:
     """引擎同步域(插件同步、同步清单与加载健康、逐项同步与结果)"""
+
+    def _assert_sync_target(self, expected_host: str | None) -> None:
+        """拒绝在「不是当前生效引擎的那台机器」上同步。
+
+        判据与 PyTorch 升级的 hostMatched 同口径:传入的主机 = SSH 配置里的主机
+        (不分大小写),且当前会话正是连着配置里那台。expected_host 缺省不设防
+        (内部直调/旧调用方);路由层恒传当前生效引擎的主机。
+        """
+        if expected_host is None:
+            return
+        with self._lock:
+            configured_host = ssh_config.load_config().get("host")
+            matched = bool(
+                isinstance(configured_host, str)
+                and expected_host.casefold() == configured_host.casefold()
+                and self._connected
+                and self._connected_host == configured_host
+            )
+        if not matched:
+            raise EngineSyncHostMismatch("SSH 主机与当前生效引擎不一致，拒绝同步")
 
     def sync_plugins(self, timeout_s: float = 300) -> dict:
         """1104 插件同步:Mac→Windows(版本对齐+缺装+有更+依赖+建议重启)。
@@ -420,8 +446,13 @@ class EngineSyncMixin:
             )
         return {"items": items}
 
-    @_exclusive_engine_sync
-    def sync_engine(self, items: list[str], timeout_s: float | None = None) -> dict:
+    def sync_engine(
+        self,
+        items: list[str],
+        timeout_s: float | None = None,
+        *,
+        expected_host: str | None = None,
+    ) -> dict:
         """POST /comfy/ssh/sync-engine:逐项 SSH 同步(并集策略 Q1;GitHub 拉最新)。
 
         1104 用户裁定:「Windows 从 GitHub 拉最新,不 SSH 推 Mac HEAD」——
@@ -433,9 +464,18 @@ class EngineSyncMixin:
           记 pipError);验证 → 只确认目录在+HEAD 可读(不比 Mac HEAD)。
         整体超时 30min(Q3,1104 修正 10→30min);部分失败不阻断(失败项在回执
         标明,C8)。
+        1221:expected_host(当前生效引擎的主机,路由层传入)与 SSH 连着的那台不符
+        → 一条远端命令都不发就拒绝(EngineSyncHostMismatch),与 PyTorch 升级同口径。
 
         返回 {items: [{name,type,macHead,winHead,action,verified,error,pipError}]}。
         """
+        # 核对必须在互斥装饰器之外:那个装饰器一进来就先发一条远端进程探针,
+        # 防护放在它里面就成了「先动了远端再拒绝」。
+        self._assert_sync_target(expected_host)
+        return self._sync_engine_exclusive(items, timeout_s)
+
+    @_exclusive_engine_sync
+    def _sync_engine_exclusive(self, items: list[str], timeout_s: float | None = None) -> dict:
         overall = _ENGINE_SYNC_OVERALL_TIMEOUT_S if timeout_s is None else timeout_s
         deadline = time.monotonic() + overall
         scan = service._scan_mac_git_packages()

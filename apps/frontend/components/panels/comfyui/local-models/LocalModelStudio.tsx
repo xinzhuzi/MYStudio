@@ -36,7 +36,6 @@ import {
 } from "@/lib/ai/local-image-token";
 import { ensureLocalImageSidecarRunning } from "@/lib/ai/image-generation-engine";
 import { useProjectStore } from "@/stores/project/project-store";
-import { useEnginePresetsStore } from "@/stores/settings/engine-presets-store";
 import {
   LOCAL_IMAGE_BASE_URL,
 } from "@/stores/ai/api-config-provider-helpers";
@@ -225,13 +224,13 @@ export function LocalModelStudio() {
     }
   };
 
-  // 本地引擎已配置判据(1104 A1):引擎地址预设有条目 or 引擎账本有端口。
+  // 本地引擎已配置判据(1104 A1;1221 修):只看本机引擎装没装。旧判据里的
+  // 「引擎地址预设有条目」量的是远端设备收藏数,与本机能不能用无关。
   const hasLocalFallback = async () => {
-    if (useEnginePresetsStore.getState().presets.length > 0) return true;
     if (!client) return false;
     try {
       const status = await client.getEngineStatus();
-      return status.port != null;
+      return status.installed || status.port != null;
     } catch {
       return false;
     }

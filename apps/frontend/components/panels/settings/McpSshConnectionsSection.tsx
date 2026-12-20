@@ -1,7 +1,9 @@
 /**
- * MCP 设置页·SSH 远端连接区块(1124 超线文件拆分:自 McpSettingsTab 原样搬出;props=域模型对象,块内零改动)。
+ * MCP 设置页·SSH 远端连接区块(1124 超线文件拆分:自 McpSettingsTab 原样搬出;props=域模型对象)。
+ * 1221 归属整治:说明句写清只管登录哪台机器;断开提示与隧道状态落在自己区里
+ * (原来放在上方引擎区的总览胶囊里)。
  */
-import { McpRow, emptySshFormDraft } from "./McpSettingsParts";
+import { McpRow, McpStateChip, emptySshFormDraft, tunnelChip } from "./McpSettingsParts";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -48,6 +50,7 @@ export function McpSshConnectionsSection({
     testSshConnection,
     toggleSshTunnel,
   } = sshAdmin;
+  const tunnel = tunnelChip(sshStatus, sshTunnelEnabled);
   return (
 <McpRow
               sectionId="ssh-remote"
@@ -60,6 +63,15 @@ export function McpSshConnectionsSection({
                     ? "ready"
                     : "neutral"
               }
+              pillLabel={
+                sshNeedsRuntime
+                  ? undefined
+                  : sshStatus?.connected
+                    ? "已连接"
+                    : sshStatus?.configured
+                      ? "未连接"
+                      : "未配置"
+              }
               collapsed={collapsedSections.has("ssh-remote")}
               onToggle={toggleSectionCollapsed}
             >
@@ -68,9 +80,18 @@ export function McpSshConnectionsSection({
                 data-testid="ssh-remote-section"
               >
                 <p className="text-xs text-muted-foreground">
-                  管理 SSH
-                  连接目标(隧道终点+令牌发现)——点行即连接该机;与上方引擎地址互不影响。
+                  只管登录哪台机器,不改变上面选的是哪台引擎。点行即连接该机;上面「维护这台远端引擎」和这里的刷令牌、拉起/关闭
+                  MYStudio 都经 SSH 执行。
                 </p>
+                {/* 1221:断开提示落回 SSH 区(原在上方引擎区的总览条里) */}
+                {sshStatus?.configured && !sshStatus.connected && (
+                  <p
+                    className="text-xs leading-4 text-warning"
+                    data-testid="ssh-status-hint"
+                  >
+                    SSH 断开——工作流列表/模型库存不可用,出图不受影响
+                  </p>
+                )}
                 {/* C2:依赖未装(paramiko 缺失)=环境级全局黄条(不随条目)→ 指路 Python
                 运行环境页(本地配置);fail-open 不拦操作 */}
                 {sshNeedsRuntime && (
@@ -283,10 +304,20 @@ export function McpSshConnectionsSection({
                 )}
                 {/* 编辑连接 dialog(R2:改所有字段,保 id;只改 store 档案,点行应用) */}
                 <SshConnectionEditDialog sshAdmin={sshAdmin} />
-                {/* 隧道开关(全局,保留现位):不随条目——隧道走哪条连接由选中行决定 */}
+                {/* 隧道开关(全局,保留现位):不随条目——隧道走哪条连接由选中行决定。
+                    1221:卡头带隧道自己的状态(原「SSH 隧道」胶囊量的是 SSH 连接态) */}
                 <div className="flex items-start justify-between gap-4 rounded-lg border border-border/60 bg-muted/30 px-3 py-2.5">
                   <div className="min-w-0">
-                    <div className="text-sm font-medium">SSH 隧道加密通道</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="text-sm font-medium">SSH 隧道加密通道</div>
+                      <McpStateChip
+                        tone={tunnel.tone}
+                        data-testid="ssh-tunnel-state"
+                        data-tunnel={tunnel.text}
+                      >
+                        {tunnel.text}
+                      </McpStateChip>
+                    </div>
                     <div className="mt-0.5 text-xs leading-5 text-muted-foreground">
                       开启后远端代理流量默认走本地隧道口（17600
                       起，被占自动避让，避开 17593/17595-17598
@@ -312,6 +343,8 @@ export function McpSshConnectionsSection({
                     className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2.5 text-xs leading-5"
                     data-testid="ssh-test-result"
                   >
+                    {/* 1221:这块是上次点「测试」的回执,加标题说明它是什么 */}
+                    <div className="mb-0.5 font-medium text-foreground">测试结果</div>
                     {sshTest.reply.ok ? (
                       <>
                         <div>登录用户：{sshTest.reply.user || "—"}</div>

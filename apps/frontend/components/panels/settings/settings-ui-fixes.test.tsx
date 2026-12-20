@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Tabs } from "@/components/ui/tabs";
 import type { ModelTestResult } from "@/lib/ai/model-test";
 import { useAPIConfigStore, type IProvider } from "@/stores/ai/api-config-store";
@@ -16,13 +16,25 @@ import { SettingsTabsBar } from "./SettingsTabsBar";
 import { useRemoteEngineAdmin } from "./use-remote-engine-admin";
 import { useVideoWorkflowPlugins } from "./useVideoWorkflowPlugins";
 
-const remote = vi.hoisted(() => ({
-  device: { url: "https://engine.example.test", label: "Render node", lastUsedAt: 1 },
-  remove: vi.fn(),
-  favorite: vi.fn(),
-  set: vi.fn(),
-  probe: vi.fn(),
-}));
+const remote = vi.hoisted(() => {
+  type Probe = { ok: boolean; url: string; comfyui_version?: string; device?: string | null };
+  const probeOk = async (url: string): Promise<Probe> => ({
+    ok: true, url, comfyui_version: "0.46.3", device: "RTX PRO 4000",
+  });
+  return {
+    // 地址写全端口:保存/测试时解析器会给没写端口的地址补 :17000,写全才能与生效地址逐字相等
+    device: { url: "https://engine.example.test:17000", label: "Render node", lastUsedAt: 1 },
+    // sidecar 里此刻生效的地址(竞态用例要在探活途中切到另一台;其余用例恒=device.url)
+    current: "https://engine.example.test:17000" as string | null,
+    remove: vi.fn(),
+    favorite: vi.fn(),
+    touch: vi.fn(),
+    rename: vi.fn(),
+    set: vi.fn(),
+    probe: vi.fn(probeOk),
+    probeOk,
+  };
+});
 
 vi.mock("@/stores/ai/api-config-store", async (importOriginal) => {
   const { create } = await import("zustand");
@@ -51,14 +63,18 @@ vi.mock("@/lib/diagnostics/logger", () => ({
 
 vi.mock("@/stores/settings/engine-presets-store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/stores/settings/engine-presets-store")>()),
-  useEnginePresetsStore: (selector: (state: unknown) => unknown) => selector({
-    presets: [remote.device], remove: remote.remove, favorite: remote.favorite,
-  }),
+  useEnginePresetsStore: Object.assign(
+    (selector: (state: unknown) => unknown) => selector({
+      presets: [remote.device], remove: remote.remove, favorite: remote.favorite,
+      touch: remote.touch, rename: remote.rename,
+    }),
+    { getState: () => ({ presets: [remote.device], favorite: remote.favorite }) },
+  ),
 }));
 
 vi.mock("@/lib/comfyui/comfy/comfy-sidecar-bridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/comfyui/comfy/comfy-sidecar-bridge")>()),
-  getRemoteEngine: async () => ({ url: remote.device.url, effective: remote.device.url, source: "settings" }),
+  getRemoteEngine: async () => ({ url: remote.current, effective: remote.current, source: "settings" }),
   setRemoteEngine: remote.set,
   probeEngineUrl: remote.probe,
 }));
@@ -108,12 +124,125 @@ it("keeps the original remote device when an edited address is invalid", async (
 it("reports the passed remote test address instead of the active device draft", async () => {
   const { result } = renderHook(useRemoteEngineAdmin);
   await waitFor(() => expect(result.current.activeRemoteUrl).toBe(remote.device.url));
-  await act(async () => { await result.current.testRemoteConnection("invalid-device"); });
+  // 1221:裸主机名不再是非法地址(自动补协议与端口后照常探测),非法例换成一个别的协议
+  await act(async () => { await result.current.testRemoteConnection("ftp://invalid-device"); });
   expect(result.current.remoteTest).toMatchObject({
     status: "error",
-    message: expect.stringContaining("invalid-device"),
+    message: expect.stringContaining("ftp://invalid-device"),
   });
-  expect(remote.probe).not.toHaveBeenCalled();
+  // 非法地址不探测(生效地址自己的可达性探测是另一回事,与本次测试连接无关)
+  expect(remote.probe).not.toHaveBeenCalledWith(expect.stringContaining("invalid-device"));
+  await act(async () => { await result.current.testRemoteConnection("invalid-device"); });
+  expect(remote.probe).toHaveBeenCalledWith("http://invalid-device:17000");
+});
+
+/** 探活结果扣住不放,等用例说放再回——构造「探活途中切了引擎」。 */
+function deferredProbe() {
+  type Probe = { ok: boolean; url: string; comfyui_version?: string; device?: string | null };
+  let resolve!: (value: Probe) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<Probe>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("useRemoteEngineAdmin·探活结果迟到(1221 评审指出)", () => {
+  // 写全端口:保存时解析器会给没写端口的地址补 :17000,写全才好断言生效地址
+  const OTHER_ENGINE = "https://other.example.test:17000";
+
+  beforeEach(() => {
+    // 写地址接到可变的「当前生效」上,钩子回读到的才是切过去的那台
+    remote.set.mockImplementation(async (url: string) => {
+      remote.current = url;
+    });
+  });
+
+  afterEach(() => {
+    remote.set.mockReset();
+    // 用例中途失败时可能留着一个没放行的探活,不清掉会串到下一个用例
+    remote.probe.mockReset();
+    remote.probe.mockImplementation(remote.probeOk);
+    remote.current = remote.device.url;
+  });
+
+  /** 挂上并等生效地址首次探测落地(可达)。 */
+  async function mountSettled() {
+    const { result } = renderHook(useRemoteEngineAdmin);
+    await waitFor(() => expect(result.current.engineReach).toBe("ok"));
+    return result;
+  }
+
+  it("测试连接的探活回来时已切到另一台引擎:旧引擎的结果不盖掉新引擎的可达性", async () => {
+    const result = await mountSettled();
+    const gate = deferredProbe();
+    remote.probe.mockImplementationOnce(() => gate.promise);
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.testRemoteConnection(remote.device.url);
+    });
+    await act(async () => {
+      await result.current.saveRemoteEngine(OTHER_ENGINE);
+    });
+    expect(result.current.activeRemoteUrl).toBe(OTHER_ENGINE);
+    expect(result.current.engineReach).toBe("ok");
+    // 旧引擎那次测试这时才回:不可达
+    await act(async () => {
+      gate.resolve({ ok: false, url: remote.device.url });
+      await pending;
+    });
+    expect(result.current.engineReach).toBe("ok");
+    // 手动测的那台该报还是报(测的是那台设备,不是当前生效引擎)
+    expect(result.current.remoteTest).toMatchObject({ status: "error" });
+  });
+
+  it("保存后的探活回来时已切到另一台引擎:不盖掉可达性、不占提示行", async () => {
+    const result = await mountSettled();
+    const gate = deferredProbe();
+    remote.probe.mockImplementationOnce(() => gate.promise);
+    let pending!: Promise<boolean>;
+    act(() => {
+      pending = result.current.saveRemoteEngine(remote.device.url);
+    });
+    // 等它走到探活那一步,再切到另一台
+    await waitFor(() =>
+      expect(result.current.remoteTest).toMatchObject({ status: "ok", text: expect.stringContaining("探活中") }),
+    );
+    await act(async () => {
+      await result.current.saveRemoteEngine(OTHER_ENGINE);
+    });
+    expect(result.current.engineOkDialog?.headline).toContain("0.46.3");
+    expect(result.current.remoteTest).toEqual({ status: "idle" });
+    await act(async () => {
+      gate.resolve({ ok: false, url: remote.device.url });
+      expect(await pending).toBe(true);
+    });
+    expect(result.current.engineReach).toBe("ok");
+    expect(result.current.remoteTest).toEqual({ status: "idle" });
+  });
+
+  it("保存后的探活请求本身失败、且途中已切引擎:同样不占新引擎的提示行", async () => {
+    const result = await mountSettled();
+    const gate = deferredProbe();
+    remote.probe.mockImplementationOnce(() => gate.promise);
+    let pending!: Promise<boolean>;
+    act(() => {
+      pending = result.current.saveRemoteEngine(remote.device.url);
+    });
+    await waitFor(() =>
+      expect(result.current.remoteTest).toMatchObject({ status: "ok", text: expect.stringContaining("探活中") }),
+    );
+    await act(async () => {
+      await result.current.saveRemoteEngine(OTHER_ENGINE);
+    });
+    await act(async () => {
+      gate.reject(new Error("probe boom"));
+      expect(await pending).toBe(true);
+    });
+    expect(result.current.engineReach).toBe("ok");
+    expect(result.current.remoteTest).toEqual({ status: "idle" });
+  });
 });
 
 it("restores the saved image host when an edit is canceled and reopened", () => {

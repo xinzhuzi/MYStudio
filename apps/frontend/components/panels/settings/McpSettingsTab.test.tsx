@@ -19,6 +19,8 @@ import {
   type SshPreset,
 } from "@/stores/settings/ssh-presets-store";
 import { setComfySidecarLivenessProbeForTests } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
+import { createMockComfyEngineClient } from "@/components/panels/settings/comfy-engine/mock-comfy-engine-client";
+import type { ComfyEngineClient } from "@/types/comfy-engine";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
 import {
   useWorkflowBindingsStore,
@@ -332,7 +334,8 @@ describe("McpSettingsTab·远程引擎地址行(10-29 D1)", () => {
   it("服务连接组渲染引擎地址行,sidecar 未运行时空态不炸", async () => {
     // getRemoteEngine 探活失败被组件静默吞——行仍在,无「当前生效」尾注
     render(<McpSettingsTab />);
-    expect(screen.getByText("ComfyUI 引擎地址（远程）")).toBeTruthy();
+    // 1221 归属整治:区名改成与内容相称(原名「引擎地址(远程)」却装着本机行/同步/升级)
+    expect(screen.getByText("ComfyUI 引擎")).toBeTruthy();
     expect(screen.getByTestId("engine-device-local")).toBeTruthy();
     expect(screen.getByTestId("engine-device-add")).toBeTruthy();
     // 1102 控制中心:双卡徽标「当前生效」恒恰一张卡(旧尾注已撤,此断言改口径)
@@ -546,10 +549,12 @@ describe("McpSettingsTab·远程引擎地址行(10-29 D1)", () => {
         screen.getByTestId("remote-engine-ok-dialog").textContent,
       ).toContain("连接成功(ComfyUI 0.42.0");
     });
-    // F3 占位符逐字锁(用户令原文)
+    // 占位符逐字锁(1221 改:只填 IP 也可以——旧文案「http://192.168.x.x:17000」看着像
+    // 已填好只差 IP 的模板,用户照着只填了 IP 被拦;F3 原始用户令是旧单输入框时代的
+    // 「为空是本地引擎启动,填写URL为远端引擎启动」,1103 改表单时已换过一次)
     expect(
       screen.getByTestId("engine-device-add-url").getAttribute("placeholder"),
-    ).toBe("http://192.168.x.x:17000(全角：／自动归一)");
+    ).toBe("只填 IP 也可以(自动补 http:// 与端口 17000)");
     // 探活请求带出的已是归一后的半角 URL
     expect(probedUrl).toContain("url=http%3A%2F%2F192.168.0.101%3A17000");
   });
@@ -898,15 +903,19 @@ describe("McpSettingsTab·引擎地址常用条目(11-02 R1)", () => {
     ).toBe("true");
   });
 
-  it("添加设备:非法串(ftp://)客户端拦「地址格式不对」不入列;合法串保存生效即入列(Q2 意图在设备列表语义下的延续)", async () => {
+  it("添加设备:非法串(ftp://)客户端拦下不入列;合法串保存生效即入列(Q2 意图在设备列表语义下的延续)", async () => {
     render(<McpSettingsTab />);
     fireEvent.click(screen.getByTestId("engine-device-add"));
     fireEvent.change(screen.getByTestId("engine-device-add-url"), {
       target: { value: "ftp://192.168.0.103:17000" },
     });
     fireEvent.click(screen.getByTestId("engine-device-add-save"));
+    // 1221:三处校验收敛成一个解析函数,文案统一(旧的「地址格式不对」已换)
     expect(screen.getByTestId("remote-engine-error").textContent).toContain(
-      "地址格式不对",
+      "引擎地址无法识别",
+    );
+    expect(screen.getByTestId("remote-engine-error").textContent).toContain(
+      "ftp://192.168.0.103:17000",
     );
     expect(useEnginePresetsStore.getState().presets).toHaveLength(0);
     // 合法:保存生效即自动入列(引擎探不到也照样入列=未验证地址可先存意图)
@@ -985,6 +994,271 @@ describe("McpSettingsTab·引擎地址常用条目(11-02 R1)", () => {
         .getByTestId("engine-device-local-select")
         .getAttribute("aria-checked"),
     ).toBe("true");
+  });
+});
+
+// ── 1221 归属整治:引擎区按「用哪台引擎 / 维护这台远端引擎」分块,状态各归各的模块 ──
+describe("McpSettingsTab·引擎区归属整治(1221)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    setComfySidecarLivenessProbeForTests(null);
+    delete (window as { comfyEngine?: unknown }).comfyEngine;
+    localStorage.clear();
+  });
+
+  beforeEach(() => {
+    setComfySidecarLivenessProbeForTests(async () => true);
+    useEnginePresetsStore.setState({ presets: [] });
+    useSshPresetsStore.setState({ presets: [], activeFingerprint: null });
+  });
+
+  const SSH_OFF = {
+    available: true, configured: false, connected: false, host: "", user: "",
+    serverVersion: null, lastError: null,
+    tunnelEnabled: false, tunnelActive: false, tunnelLocalPort: null, tokenRefreshedAt: null,
+  };
+
+  /** 引擎地址(可读可写)+ 探活 + ssh status;其余路由一律 200 空对象。 */
+  const stubEngineFetch = (
+    opts: {
+      engine?: string | null;
+      probeOk?: boolean;
+      probeReject?: boolean;
+      ssh?: Record<string, unknown>;
+    } = {},
+  ) => {
+    const state = { engine: opts.engine ?? null };
+    const fetchMock = vi
+      .fn()
+      .mockImplementation((url: string, init?: RequestInit) => {
+        const u = String(url);
+        if (u.includes("/comfy/engine/remote")) {
+          if (init?.method === "POST") {
+            state.engine = (JSON.parse(String(init.body)) as { url?: string }).url || null;
+            return Promise.resolve({
+              ok: true, status: 200,
+              json: () => Promise.resolve({ url: state.engine, cleared: !state.engine }),
+            } as unknown as Response);
+          }
+          return Promise.resolve({
+            ok: true, status: 200,
+            json: () => Promise.resolve(
+              state.engine
+                ? { url: state.engine, effective: state.engine, source: "settings" }
+                : { url: null, effective: "http://127.0.0.1:17598", source: "fallback" },
+            ),
+          } as unknown as Response);
+        }
+        if (u.includes("/comfy/engine/probe")) {
+          if (opts.probeReject) return Promise.reject(new Error("probe boom"));
+          return Promise.resolve({
+            ok: true, status: 200,
+            json: () => Promise.resolve(
+              opts.probeOk === false
+                ? { ok: false, url: state.engine ?? "", error: "Connection refused" }
+                : { ok: true, url: state.engine ?? "", comfyui_version: "0.46.3", device: "RTX PRO 4000" },
+            ),
+          } as unknown as Response);
+        }
+        if (u.includes("/comfy/ssh/status")) {
+          return Promise.resolve({
+            ok: true, status: 200,
+            json: () => Promise.resolve(opts.ssh ?? SSH_OFF),
+          } as unknown as Response);
+        }
+        return Promise.resolve({
+          ok: true, status: 200,
+          json: () => Promise.resolve({}),
+        } as unknown as Response);
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    return { fetchMock, state };
+  };
+
+  it("生效地址不在收藏里(文件被别处写入/收藏被清空)→ 自动入列:列表恒恰一行「当前生效」,状态行照样显示这台", async () => {
+    stubEngineFetch({ engine: "http://192.168.1.5:17000" });
+    render(<McpSettingsTab />);
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("engine-device-remote-select").getAttribute("data-url"),
+      ).toBe("http://192.168.1.5:17000");
+    });
+    expect(screen.getAllByText(/当前生效/)).toHaveLength(1);
+    expect(useEnginePresetsStore.getState().presets.map((p) => p.url)).toEqual([
+      "http://192.168.1.5:17000",
+    ]);
+    expect(screen.getByTestId("engine-current-line").textContent).toContain(
+      "http://192.168.1.5:17000",
+    );
+  });
+
+  it("添加设备只填 IP:自动补 http:// 与端口 17000 后保存生效", async () => {
+    const { fetchMock, state } = stubEngineFetch();
+    render(<McpSettingsTab />);
+    fireEvent.click(screen.getByTestId("engine-device-add"));
+    fireEvent.change(screen.getByTestId("engine-device-add-url"), {
+      target: { value: "192.168.1.5" },
+    });
+    fireEvent.click(screen.getByTestId("engine-device-add-save"));
+    await waitFor(() => expect(state.engine).toBe("http://192.168.1.5:17000"));
+    const post = fetchMock.mock.calls.find(
+      (c) => String(c[0]).includes("/comfy/engine/remote") && c[1]?.method === "POST",
+    );
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ url: "http://192.168.1.5:17000" });
+  });
+
+  it("添加设备保存失败(本地服务不在):表单不收起、输入保留、错误显示在表单里且只显示一处", async () => {
+    setComfySidecarLivenessProbeForTests(async () => false);
+    render(<McpSettingsTab />);
+    fireEvent.click(screen.getByTestId("engine-device-add"));
+    fireEvent.change(screen.getByTestId("engine-device-add-url"), {
+      target: { value: "http://192.168.1.5:17000" },
+    });
+    fireEvent.click(screen.getByTestId("engine-device-add-save"));
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-engine-error").textContent).toContain("本地生图服务未运行"),
+    );
+    // 旧行为:点保存表单立刻收起,失败后输入内容随之丢失
+    expect(screen.getByTestId("engine-device-add-form")).toBeTruthy();
+    expect(
+      (screen.getByTestId("engine-device-add-url") as HTMLInputElement).value,
+    ).toBe("http://192.168.1.5:17000");
+    expect(screen.getAllByTestId("remote-engine-error")).toHaveLength(1);
+    expect(
+      screen.getByTestId("engine-device-add-form").contains(screen.getByTestId("remote-engine-error")),
+    ).toBe(true);
+  });
+
+  it("远端引擎探活不通:标「不可达」并出提示(旧「远端引擎」胶囊只要配了地址就恒绿)", async () => {
+    stubEngineFetch({ engine: "http://192.168.1.5:17000", probeOk: false });
+    render(<McpSettingsTab />);
+    await waitFor(() =>
+      expect(screen.getByTestId("engine-reach").getAttribute("data-reach")).toBe("down"),
+    );
+    expect(screen.getByTestId("engine-reach").textContent).toContain("不可达");
+    expect(screen.getByTestId("engine-status-hint").textContent).toContain("远端引擎不可达");
+  });
+
+  it("探得通:标「可达」,不出故障提示", async () => {
+    stubEngineFetch({ engine: "http://192.168.1.5:17000" });
+    render(<McpSettingsTab />);
+    await waitFor(() =>
+      expect(screen.getByTestId("engine-reach").getAttribute("data-reach")).toBe("ok"),
+    );
+    expect(screen.queryByTestId("engine-status-hint")).toBeNull();
+  });
+
+  it("探活请求本身失败:标「未探测」,不冒充可达也不冒充不可达", async () => {
+    stubEngineFetch({ engine: "http://192.168.1.5:17000", probeReject: true });
+    render(<McpSettingsTab />);
+    await waitFor(() =>
+      expect(screen.getByTestId("engine-reach").getAttribute("data-reach")).toBe("unknown"),
+    );
+    expect(screen.getByTestId("engine-reach").textContent).toContain("未探测");
+    expect(screen.queryByTestId("engine-status-hint")).toBeNull();
+  });
+
+  it("旧四枚总览胶囊撤掉(「本地备胎」量的是远端收藏数);区分块标题到位", async () => {
+    stubEngineFetch({ engine: "http://192.168.1.5:17000" });
+    render(<McpSettingsTab />);
+    await waitFor(() => expect(screen.getByTestId("engine-reach")).toBeTruthy());
+    // 状态条的旧标识保留(别的用例/走查按它取):里面装的是新的当前引擎行
+    expect(
+      within(screen.getByTestId("engine-status-bar")).getByTestId("engine-current-line"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/本地备胎/)).toBeNull();
+    expect(screen.queryByText(/远端管理/)).toBeNull();
+    expect(screen.getByText("用哪台引擎")).toBeTruthy();
+    expect(screen.getByText("维护这台远端引擎(经 SSH 执行)")).toBeTruthy();
+    // 本机生效时没有维护块(同步/升级两子区同样不渲染,1107 用户令)
+    cleanup();
+    stubEngineFetch();
+    render(<McpSettingsTab />);
+    expect(screen.getByText("用哪台引擎")).toBeTruthy();
+    expect(screen.queryByText("维护这台远端引擎(经 SSH 执行)")).toBeNull();
+  });
+
+  it("区头胶囊直接说当前是远端还是本机", async () => {
+    stubEngineFetch({ engine: "http://192.168.1.5:17000" });
+    render(<McpSettingsTab />);
+    await waitFor(() => expect(screen.getByText("当前:远端")).toBeTruthy());
+    cleanup();
+    stubEngineFetch();
+    render(<McpSettingsTab />);
+    await waitFor(() => expect(screen.getByText("当前:本机")).toBeTruthy());
+  });
+
+  it("状态条显示当前引擎的设备名;自动起的名(主机:端口)与地址重复时不显示两遍", async () => {
+    stubEngineFetch({ engine: "http://192.168.1.5:17000" });
+    useEnginePresetsStore.setState({
+      presets: [{ url: "http://192.168.1.5:17000", label: "Windows主机", lastUsedAt: 1 }],
+    });
+    render(<McpSettingsTab />);
+    await waitFor(() =>
+      expect(screen.getByTestId("engine-status-bar").textContent).toContain("Windows主机"),
+    );
+    expect(screen.getByTestId("engine-current-line").textContent).toContain(
+      "http://192.168.1.5:17000",
+    );
+    // 没有自定义名(生效地址自动入列,名字=主机:端口):只显示地址
+    cleanup();
+    useEnginePresetsStore.setState({ presets: [] });
+    stubEngineFetch({ engine: "http://192.168.1.5:17000" });
+    render(<McpSettingsTab />);
+    await waitFor(() => expect(screen.getByTestId("engine-reach")).toBeTruthy());
+    expect(
+      screen.getByTestId("engine-current-line").textContent?.match(/192\.168\.1\.5/g),
+    ).toHaveLength(1);
+  });
+
+  it("维护块说明随 SSH 连接情况变化:没连→先连接;连的是另一台→点名;就是这台→可以维护", async () => {
+    const noteWith = async (ssh: Record<string, unknown>, tone: string) => {
+      cleanup();
+      stubEngineFetch({ engine: "http://192.168.1.5:17000", ssh });
+      render(<McpSettingsTab />);
+      await waitFor(() =>
+        expect(screen.getByTestId("engine-maint-note").getAttribute("data-maint")).toBe(tone),
+      );
+      return screen.getByTestId("engine-maint-note").textContent ?? "";
+    };
+    const linked = { ...SSH_OFF, configured: true, connected: true, user: "zbj" };
+    expect(await noteWith(SSH_OFF, "warn")).toContain("需先在下方「SSH 远端连接」连接这台机器");
+    expect(await noteWith({ ...linked, host: "192.168.0.9" }, "warn")).toContain(
+      "另一台机器(zbj@192.168.0.9)",
+    );
+    const okNote = await noteWith({ ...linked, host: "192.168.1.5" }, "ok");
+    expect(okNote).toContain("可以维护");
+    expect(okNote).toContain("已通过下方 SSH 连接连上这台机器");
+  });
+
+  it("本机行状态看本机引擎装没装,不看远端收藏数", async () => {
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine =
+      createMockComfyEngineClient({ initialStatus: { installed: true, port: 17001 } });
+    stubEngineFetch();
+    render(<McpSettingsTab />);
+    await waitFor(() =>
+      expect(screen.getByTestId("engine-device-local-state").textContent).toContain("已就绪"),
+    );
+    // 只有远端设备收藏、本机引擎没装:未安装(旧「本地备胎」胶囊在这种情形下是绿的)
+    cleanup();
+    (window as { comfyEngine?: ComfyEngineClient }).comfyEngine = createMockComfyEngineClient();
+    useEnginePresetsStore.setState({
+      presets: [{ url: "http://192.168.1.5:17000", label: "Windows主机", lastUsedAt: 1 }],
+    });
+    stubEngineFetch();
+    render(<McpSettingsTab />);
+    await waitFor(() =>
+      expect(screen.getByTestId("engine-device-local-state").textContent).toContain("未安装"),
+    );
+    // 读不到本机引擎状态(非桌面环境):不显示状态,不猜
+    cleanup();
+    delete (window as { comfyEngine?: ComfyEngineClient }).comfyEngine;
+    stubEngineFetch();
+    render(<McpSettingsTab />);
+    await act(async () => undefined);
+    expect(screen.queryByTestId("engine-device-local-state")).toBeNull();
   });
 });
 
@@ -2371,7 +2645,7 @@ describe("McpSettingsTab·SSH 连接列表(11-03 终版)", () => {
     });
     fireEvent.click(screen.getByTestId("ssh-connection-edit-save"));
     expect(toastMocks.error).toHaveBeenCalledWith(
-      "SSH 主机必填(如 192.168.0.101)",
+      "SSH 主机必填(远端机器的 IP 或主机名)",
     );
     expect(useSshPresetsStore.getState().presets[0]?.host).toBe("10.0.0.9");
   });
@@ -2845,6 +3119,93 @@ describe("McpSettingsTab·SSH 连接列表(11-03 终版)", () => {
     );
     expect(statusHits).toBeGreaterThanOrEqual(3);
   });
+
+  // ── 1221 归属整治:隧道状态、断开提示、测试结果标题都落回 SSH 区自己身上 ──
+  const SSH_LINKED = (extra: Record<string, unknown> = {}) => ({
+    ...SSH_STATUS_UNCONFIGURED,
+    configured: true,
+    connected: true,
+    host: "192.168.0.101",
+    user: "zbj",
+    ...extra,
+  });
+
+  it("1221 隧道状态胶囊:开关关着=未开;SSH 连着但隧道没起来=未通;隧道活着=已开+本地口号", async () => {
+    useSshPresetsStore.setState({
+      presets: [makeSshPreset("192.168.0.101", "ssh-a")],
+    });
+    const renderWith = async (status: Record<string, unknown>) => {
+      cleanup();
+      stubSshFetch({ sshStatus: status });
+      render(<McpSettingsTab />);
+      await waitFor(() =>
+        expect(screen.getByTestId("ssh-row-live-state").textContent).toContain("SSH 已连接"),
+      );
+      return screen.getByTestId("ssh-tunnel-state").textContent ?? "";
+    };
+    // 旧「SSH 隧道」胶囊看的是 SSH 连接态:这三格此前全是「✅ SSH 隧道」
+    expect(await renderWith(SSH_LINKED({ tunnelEnabled: false }))).toContain("隧道 未开");
+    expect(await renderWith(SSH_LINKED({ tunnelEnabled: true, tunnelActive: false }))).toContain(
+      "隧道 未通",
+    );
+    expect(
+      await renderWith(SSH_LINKED({ tunnelEnabled: true, tunnelActive: true, tunnelLocalPort: 17600 })),
+    ).toContain("隧道 已开 · 本地口 17600");
+    // 区头胶囊直接说连接状态(原断开时也只写「配置区」)
+    expect(screen.getByText("已连接")).toBeTruthy();
+  });
+
+  it("1221 断开提示落回 SSH 区:已配置但断开时提示「出图不受影响」、区头写「未连接」;连着时不提示", async () => {
+    useSshPresetsStore.setState({
+      presets: [makeSshPreset("192.168.0.101", "ssh-a")],
+    });
+    stubSshFetch({
+      sshStatus: SSH_LINKED({ connected: false, lastError: "Errno 61" }),
+    });
+    render(<McpSettingsTab />);
+    await waitFor(() => expect(screen.getByTestId("ssh-status-hint")).toBeTruthy());
+    expect(screen.getByTestId("ssh-status-hint").textContent).toContain("出图不受影响");
+    expect(screen.getByText("未连接")).toBeTruthy();
+    cleanup();
+    stubSshFetch({ sshStatus: SSH_LINKED() });
+    render(<McpSettingsTab />);
+    await waitFor(() => expect(screen.getByText("当前连接")).toBeTruthy());
+    expect(screen.queryByTestId("ssh-status-hint")).toBeNull();
+  });
+
+  it("1221 没配置 SSH 时区头写「未配置」", async () => {
+    stubSshFetch({});
+    render(<McpSettingsTab />);
+    await waitFor(() => expect(screen.getByText("未配置")).toBeTruthy());
+  });
+
+  it("1221 测试结果卡带标题;说明句写明与引擎的关系(原「与上方引擎地址互不影响」与同步区「需先连接 SSH」自相矛盾)", async () => {
+    useSshPresetsStore.setState({
+      presets: [makeSshPreset("192.168.0.101", "ssh-a")],
+    });
+    stubSshFetch({
+      sshStatus: SSH_LINKED(),
+      sshTest: {
+        ok: true,
+        user: "zbj",
+        serverVersion: "OpenSSH_for_Windows_9.5",
+        token: { ok: true, length: 36 },
+        tunnel: { active: true, localPort: 17600 },
+      },
+    });
+    render(<McpSettingsTab />);
+    expect(screen.getByText(/只管登录哪台机器/).textContent).toContain(
+      "不改变上面选的是哪台引擎",
+    );
+    expect(screen.queryByText(/与上方引擎地址互不影响/)).toBeNull();
+    const [testButton] = screen.getAllByTestId<HTMLButtonElement>("ssh-row-test");
+    await waitFor(() => expect(testButton.disabled).toBe(false));
+    fireEvent.click(testButton);
+    await waitFor(() =>
+      expect(screen.getByTestId("ssh-test-result").textContent).toContain("登录用户：zbj"),
+    );
+    expect(screen.getByTestId("ssh-test-result").textContent).toContain("测试结果");
+  });
 });
 
 // ── 引擎同步(11-04 engine-sync R3/R5):清单渲染+勾选同步流+结果弹窗+旧按钮已撤 ──
@@ -2921,6 +3282,7 @@ describe("McpSettingsTab·引擎同步(11-04 engine-sync)", () => {
    * 回 fallback 本机态会让整区隐藏)。 */
   const stubEngineSyncFetch = (handlers: {
     sshConnected?: boolean;
+    sshHost?: string; // 缺省=SSH_CONNECTED.host(与引擎同机);传别的=连的是另一台机器
     manifest?: unknown; // 缺省=MANIFEST;传 Response 形状可模拟 503
     manifestStatus?: number;
     health?: unknown; // 缺省=零挂件健康图(1107 自愈可见化)
@@ -2959,7 +3321,7 @@ describe("McpSettingsTab·引擎同步(11-04 engine-sync)", () => {
           return reply(
             handlers.sshConnected === false
               ? { ...SSH_CONNECTED, connected: false }
-              : SSH_CONNECTED,
+              : { ...SSH_CONNECTED, host: handlers.sshHost ?? SSH_CONNECTED.host },
           );
         }
         if (u.includes("/comfy/ssh/engine-sync-manifest")) {
@@ -3142,6 +3504,22 @@ describe("McpSettingsTab·引擎同步(11-04 engine-sync)", () => {
     });
     const start = screen.getByTestId("engine-sync-start") as HTMLButtonElement;
     expect(start.disabled).toBe(true);
+  });
+
+  it("SSH 连的是另一台机器(1221):清单不显示、开始同步禁用、点名原因;连的就是这台时没有这条警告", async () => {
+    stubEngineSyncFetch({ sshHost: "192.168.0.9" });
+    render(<McpSettingsTab />);
+    await waitFor(() => expect(screen.getByTestId("engine-sync-host-mismatch")).toBeTruthy());
+    expect(screen.getByTestId("engine-sync-host-mismatch").textContent).toContain(
+      "SSH 主机与当前生效引擎不一致",
+    );
+    expect(screen.queryByTestId("engine-sync-list")).toBeNull();
+    expect((screen.getByTestId("engine-sync-start") as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    stubEngineSyncFetch({});
+    render(<McpSettingsTab />);
+    await waitFor(() => expect(screen.getByTestId("engine-sync-list")).toBeTruthy());
+    expect(screen.queryByTestId("engine-sync-host-mismatch")).toBeNull();
   });
 
   it("SSH 迟连自愈(1123 实弹):首拉 503 → SSH 翻绿后自动补拉并清除错误,清单出现", async () => {

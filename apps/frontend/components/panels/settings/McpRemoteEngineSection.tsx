@@ -1,7 +1,16 @@
 /**
- * MCP 设置页·远程引擎区块(1124 超线文件拆分:自 McpSettingsTab 原样搬出;props=域模型对象,块内零改动)。
+ * MCP 设置页·ComfyUI 引擎区块(1124 超线文件拆分:自 McpSettingsTab 原样搬出;props=域模型对象)。
+ * 1221 归属整治:区名改成与内容相称,区内分「用哪台引擎」「维护这台远端引擎」两块;
+ * 状态各归各的模块(旧四枚总览胶囊撤掉,其中「本地备胎」量的其实是远端收藏数)。
  */
-import { ENGINE_HOST_LABEL, McpRow } from "./McpSettingsParts";
+import type { ReactNode } from "react";
+import {
+  ENGINE_HOST_LABEL,
+  McpRow,
+  McpStateChip,
+  maintNote,
+  type ChipTone,
+} from "./McpSettingsParts";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,20 +20,43 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useEnginePresetsStore } from "@/stores/settings/engine-presets-store";
-import { Monitor, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { EngineDeviceAddForm, EngineDeviceEditDialog } from "./McpDeviceForms";
 import { EngineSyncSection } from "./McpEngineSyncSection";
 import { TorchUpgradeSection } from "./McpTorchUpgradeSection";
-import type { useRemoteEngineAdmin } from "./use-remote-engine-admin";
+import type { useRemoteEngineAdmin, EngineReach, LocalEngineState } from "./use-remote-engine-admin";
 import type { useSshAdmin } from "./use-ssh-admin";
 import type { useEngineSyncAdmin } from "./use-engine-sync-admin";
 import type { useTorchUpgradeAdmin } from "./use-torch-upgrade-admin";
 import type { SectionId } from "./McpSettingsParts";
+import { hostnameOf } from "@/stores/settings/engine-presets-store";
+import { Monitor, Pencil, Plus, Server, Trash2 } from "lucide-react";
+
+/** 区内分块小标题:竖排,左侧一道主色竖条,与区头(图标+标题)区分层级。 */
+function BlockTitle({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 pt-1">
+      <span className="h-3.5 w-0.5 shrink-0 rounded-full bg-primary" aria-hidden />
+      <h5 className="text-sm font-semibold text-foreground">{children}</h5>
+    </div>
+  );
+}
+
+/** 远端引擎可达性胶囊(1221:旧胶囊只要配了地址就恒绿)。 */
+const REACH_CHIP: Record<EngineReach, { tone: ChipTone; label: string }> = {
+  unknown: { tone: "muted", label: "未探测" },
+  checking: { tone: "muted", label: "探测中…" },
+  ok: { tone: "ok", label: "可达" },
+  down: { tone: "bad", label: "不可达" },
+};
+
+const LOCAL_ENGINE_CHIP: Record<Exclude<LocalEngineState, "unknown">, { tone: ChipTone; label: string }> = {
+  ready: { tone: "ok", label: "已就绪" },
+  missing: { tone: "warn", label: "未安装" },
+};
 
 /**
- * 远程引擎区块(ComfyUI 引擎地址·远程):全景状态条+设备列表(本机行恒在+远端设备行)
- * +探活结果与详情弹窗,内嵌引擎同步子区与 PyTorch/CUDA 升级子区。
+ * ComfyUI 引擎区块:当前引擎状态行 + 设备列表(本机行恒在+远端设备行)
+ * + 探活结果与详情弹窗,内嵌引擎同步子区与 PyTorch/CUDA 升级子区。
  */
 export function McpRemoteEngineSection({
   remoteAdmin,
@@ -48,8 +80,9 @@ export function McpRemoteEngineSection({
     engineOkDialog,
     enginePresetRemove,
     enginePresets,
+    engineReach,
+    localEngineState,
     remoteActive,
-    remoteEngine,
     remoteProbing,
     remoteSaving,
     remoteTest,
@@ -64,12 +97,21 @@ export function McpRemoteEngineSection({
   const {
     sshStatus,
   } = sshAdmin;
+  const reach = REACH_CHIP[engineReach];
+  const local = localEngineState === "unknown" ? null : LOCAL_ENGINE_CHIP[localEngineState];
+  const maint = maintNote(activeRemoteUrl, sshStatus);
+  // 状态条上的设备名:收藏里的自定义名。自动起的名就是「主机:端口」,与紧跟其后的
+  // 地址重复,不显示两遍。
+  const activeLabel = enginePresets.find((p) => p.url === activeRemoteUrl)?.label;
+  const activeName =
+    activeLabel && activeLabel !== hostnameOf(activeRemoteUrl) ? activeLabel : null;
   return (
 <McpRow
               sectionId="remote-engine"
               icon={Server}
-              title="ComfyUI 引擎地址（远程）"
-              pill={remoteEngine?.source === "settings" ? "ready" : "neutral"}
+              title="ComfyUI 引擎"
+              pill={remoteActive ? "ready" : "neutral"}
+              pillLabel={remoteActive ? "当前:远端" : "当前:本机"}
               collapsed={collapsedSections.has("remote-engine")}
               onToggle={toggleSectionCollapsed}
             >
@@ -77,61 +119,45 @@ export function McpRemoteEngineSection({
                 className="space-y-3 px-5 py-3"
                 data-testid="remote-engine-section"
               >
-                {/* R2 全景状态条(1104 engine-failure-guidance):远端引擎/SSH 隧道/远端管理/本地备胎
-                四组件一排状态,有红/黄时给一句话建议——用户令:每种情况都要有提示 */}
+                {/* 当前引擎(1221):一行说清现在出图走哪台、通不通——不依赖收藏列表,
+                    生效地址不在收藏里时这里照样显示。可达性来自 hook 的探测。
+                    外层沿用旧标识 engine-status-bar(按它取状态的用例/走查不受影响)。 */}
+                <div className="space-y-1" data-testid="engine-status-bar">
                 <div
                   className="flex flex-wrap items-center gap-2 text-xs"
-                  data-testid="engine-status-bar"
+                  data-testid="engine-current-line"
                 >
+                  <span className="text-muted-foreground">当前引擎:</span>
                   {remoteActive ? (
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${remoteTest.status === "ok" || remoteEngine ? "border-success/25 bg-success/10 text-success" : "border-destructive/65 bg-destructive/[0.08] text-destructive/90"}`}
-                    >
-                      {remoteTest.status === "ok" || remoteEngine ? "✅" : "❌"}{" "}
-                      远端引擎
+                    <>
+                      {activeName && (
+                        <span className="font-medium text-foreground">{activeName}</span>
+                      )}
+                      <span className="font-mono text-foreground">{activeRemoteUrl}</span>
+                      <McpStateChip
+                        tone={reach.tone}
+                        data-testid="engine-reach"
+                        data-reach={engineReach}
+                      >
+                        {reach.label}
+                      </McpStateChip>
+                    </>
+                  ) : (
+                    <span className="font-medium text-foreground">
+                      本机({ENGINE_HOST_LABEL})
                     </span>
-                  ) : null}
-                  {sshStatus?.configured ? (
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${sshStatus.connected ? "border-success/25 bg-success/10 text-success" : "border-destructive/65 bg-destructive/[0.08] text-destructive/90"}`}
-                    >
-                      {sshStatus.connected ? "✅" : "❌"} SSH 隧道
-                    </span>
-                  ) : null}
-                  {remoteActive ? (
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${sshStatus?.connected ? "border-success/25 bg-success/10 text-success" : "border-warning/40 bg-warning/[0.06] text-warning"}`}
-                    >
-                      {sshStatus?.connected ? "✅" : "⚠️"} 远端管理
-                    </span>
-                  ) : null}
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${useEnginePresetsStore.getState().presets.length > 0 ? "border-success/25 bg-success/10 text-success" : "border-border bg-muted text-muted-foreground"}`}
-                  >
-                    {remoteActive ? "✅" : "⚠️"} 本地备胎
-                    {!remoteActive ? "(当前本机模式)" : ""}
-                  </span>
+                  )}
                 </div>
-                {(sshStatus?.configured && !sshStatus.connected) ||
-                (remoteActive && !remoteEngine) ? (
+                {remoteActive && engineReach === "down" && (
                   <p
-                    className="text-xs leading-4 text-warning"
+                    className="text-xs leading-4 text-destructive"
                     data-testid="engine-status-hint"
                   >
-                    {remoteActive && !remoteEngine
-                      ? "远端引擎不可达——出图会失败,请检查 Windows ComfyUI"
-                      : ""}
-                    {remoteActive &&
-                    !remoteEngine &&
-                    sshStatus?.configured &&
-                    !sshStatus.connected
-                      ? "; "
-                      : ""}
-                    {sshStatus?.configured && !sshStatus.connected
-                      ? "SSH 隧道断开——工作流列表/模型库存不可用,出图不受影响"
-                      : ""}
+                    远端引擎不可达——出图会失败,请检查那台机器上的 ComfyUI
                   </p>
-                ) : null}
+                )}
+                </div>
+                <BlockTitle>用哪台引擎</BlockTitle>
                 {/* R1 设备列表(1103 devices-list 役,模仿 ZCode RemoteConnectionSelection):
                 本机行恒在恒首 + N 远端设备行;行点击=激活;选中=圆点+高亮+「当前生效」
                 徽标(恒恰一行);行内 测试/编辑/删除;底部「+ 添加设备」(ZCode 底部
@@ -172,7 +198,7 @@ export function McpRemoteEngineSection({
                             </span>
                           </span>
                           <span className="block truncate font-mono text-xs text-muted-foreground">
-                            {ENGINE_HOST_LABEL} · 启停/模型在「设置 → 本地配置」
+                            本机 · 启停/模型在「设置 → 本地配置」
                           </span>
                         </span>
                       </button>
@@ -180,6 +206,16 @@ export function McpRemoteEngineSection({
                         <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium text-primary">
                           当前生效
                         </span>
+                      )}
+                      {local && (
+                        <McpStateChip
+                          tone={local.tone}
+                          data-testid="engine-device-local-state"
+                          data-state={localEngineState}
+                          title="本机引擎是否已安装(接替旧「本地备胎」胶囊;装没装以本机引擎状态为准)"
+                        >
+                          {local.label}
+                        </McpStateChip>
                       )}
                     </div>
                   </div>
@@ -316,7 +352,8 @@ export function McpRemoteEngineSection({
                     {remoteTest.text}
                   </p>
                 )}
-                {remoteTest.status === "error" && (
+                {/* 添加表单开着时,错误显示在表单里(同一 testid),这里不重复 */}
+                {remoteTest.status === "error" && !addingDevice && (
                   <p
                     className="text-xs text-destructive"
                     data-testid="remote-engine-error"
@@ -349,6 +386,24 @@ export function McpRemoteEngineSection({
                     </DialogFooter>
                   </DialogContent>
                 </Dialog>
+                {/* 维护块(1221):引擎同步与 PyTorch 升级动的是远端机的引擎,经下方
+                    SSH 连接执行(1104 C4:留在引擎区,SSH 只是通道)。块首先说清
+                    现在能不能维护、为什么不能。 */}
+                {remoteActive && (
+                  <>
+                    <BlockTitle>维护这台远端引擎(经 SSH 执行)</BlockTitle>
+                    <p
+                      className="flex flex-wrap items-center gap-2 text-xs leading-5"
+                      data-testid="engine-maint-note"
+                      data-maint={maint.tone}
+                    >
+                      <McpStateChip tone={maint.tone} data-testid="engine-maint-badge">
+                        {maint.badge}
+                      </McpStateChip>
+                      <span className="text-muted-foreground">{maint.text}</span>
+                    </p>
+                  </>
+                )}
                 <EngineSyncSection
                   syncAdmin={syncAdmin}
                   remoteAdmin={remoteAdmin}

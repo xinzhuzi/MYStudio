@@ -21,16 +21,71 @@ export function normalizeEngineUrl(raw: string): string {
   return raw.replace(/：/g, ":").replace(/／/g, "/").trim().replace(/\/+$/, "");
 }
 
+/** 引擎缺省端口(没写端口时按它补;本仓远端引擎恒 17000)。 */
+export const DEFAULT_ENGINE_PORT = 17000;
+
+export type EngineAddressParse =
+  | { ok: true; url: string }
+  | { ok: false; reason: "empty" | "invalid" };
+
+/**
+ * 引擎地址宽容解析(1221:用户照着占位符只填了 IP 被拦后立)——测试连接/添加设备/
+ * 编辑设备三处共用,不再各写一套宽严不一的校验。
+ * 全角归一 → 没写协议补 http:// → 没写端口补 17000 → 须可解析且为 http(s) 主机。
+ * 写了别的协议(ftp:// 等)/没有主机/端口非数字 = invalid;空串 = empty。
+ * 返回的是补全后的原写法(大小写、显式 80 口都原样),不是 URL 规范化后的串。
+ */
+export function parseEngineAddress(raw: string): EngineAddressParse {
+  const text = normalizeEngineUrl(raw);
+  if (!text) return { ok: false, reason: "empty" };
+  const scheme = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/(.*)$/.exec(text);
+  let protocol = "http";
+  let hostPart = text;
+  if (scheme) {
+    const lower = scheme[1].toLowerCase();
+    if (lower !== "http" && lower !== "https") return { ok: false, reason: "invalid" };
+    protocol = lower;
+    hostPart = scheme[2];
+  }
+  const cut = hostPart.search(/[/?#]/);
+  const authority = cut === -1 ? hostPart : hostPart.slice(0, cut);
+  const tail = cut === -1 ? "" : hostPart.slice(cut);
+  if (!authority) return { ok: false, reason: "invalid" };
+  let host = authority;
+  if (!host.startsWith("[")) {
+    // 没加方括号的 IPv6 字面量(多个冒号)先包起来,否则下方分不清主机与端口
+    if (host.indexOf(":") !== -1 && host.indexOf(":") !== host.lastIndexOf(":")) host = `[${host}]`;
+  }
+  const hasPort = host.startsWith("[")
+    ? /^\[[^\]]+\]:\d+$/.test(host)
+    : /^[^:]+:\d+$/.test(host);
+  if (!hasPort) host = `${host}:${DEFAULT_ENGINE_PORT}`;
+  const candidate = `${protocol}://${host}${tail}`;
+  try {
+    const parsed = new URL(candidate);
+    if (!parsed.hostname) return { ok: false, reason: "invalid" };
+  } catch {
+    return { ok: false, reason: "invalid" };
+  }
+  return { ok: true, url: candidate };
+}
+
+/** 地址不合法时的统一文案(测试连接/添加/编辑三处共用,不再各写一套)。 */
+export function engineAddressErrorMessage(raw: string): string {
+  return `引擎地址无法识别:「${raw}」——填 IP 或 http://主机:端口 都可以`;
+}
+
 export interface EnginePreset {
   /** 归一半角 url;同时是去重键与 SelectItem value。 */
   url: string;
-  /** 缺省=hostname(如 192.168.0.101:17000)。 */
+  /** 缺省=hostname(即地址里的「主机:端口」)。 */
   label: string;
   /** LRU 时间戳;数组序=展示序(新在前)。 */
   lastUsedAt: number;
 }
 
-function hostnameOf(url: string): string {
+/** 地址里的「主机:端口」;设备没起名时的缺省名(界面据此判断「有没有自定义名」)。 */
+export function hostnameOf(url: string): string {
   try {
     return new URL(url).host;
   } catch {

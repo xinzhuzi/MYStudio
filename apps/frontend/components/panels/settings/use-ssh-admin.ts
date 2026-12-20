@@ -207,7 +207,7 @@ export function useSshAdmin() {
     if (!saved) {
       setSshTest({
         status: "error",
-        message: "SSH 主机必填(如 192.168.0.101)",
+        message: "SSH 主机必填(远端机器的 IP 或主机名)",
       });
       return;
     }
@@ -225,7 +225,7 @@ export function useSshAdmin() {
       .getState()
       .save(sshDraftToInput(sshEditDraft, sshEditing.id));
     if (!saved) {
-      toast.error("SSH 主机必填(如 192.168.0.101)");
+      toast.error("SSH 主机必填(远端机器的 IP 或主机名)");
       return;
     }
     setSshEditing(null);

@@ -61,7 +61,7 @@ export function SshConnectionAddForm({
                               host: e.target.value,
                             }))
                           }
-                          placeholder="如 192.168.0.101"
+                          placeholder="远端机器的 IP 或主机名"
                           data-testid="ssh-connection-add-host"
                           spellCheck={false}
                         />

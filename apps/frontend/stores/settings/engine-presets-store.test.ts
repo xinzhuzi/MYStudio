@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   ENGINE_PRESETS_MAX,
   ENGINE_PRESETS_STORAGE_KEY,
+  parseEngineAddress,
   useEnginePresetsStore,
   type EnginePreset,
 } from "./engine-presets-store";
@@ -87,5 +88,53 @@ describe("engine presets store(11-02 A4-1)", () => {
       "http://192.168.0.1:17000",
       "http://192.168.0.2:17000",
     ]);
+  });
+});
+
+describe("parseEngineAddress(1221:引擎地址宽容解析,测试/添加/编辑三处共用)", () => {
+  it("只填 IP:补 http:// 与端口 17000", () => {
+    expect(parseEngineAddress("192.168.1.5")).toEqual({ ok: true, url: "http://192.168.1.5:17000" });
+  });
+
+  it("IP 带端口 / 主机名:只补协议", () => {
+    expect(parseEngineAddress("192.168.1.5:17001")).toEqual({ ok: true, url: "http://192.168.1.5:17001" });
+    expect(parseEngineAddress("windows-host")).toEqual({ ok: true, url: "http://windows-host:17000" });
+    expect(parseEngineAddress("windows-host:17001")).toEqual({ ok: true, url: "http://windows-host:17001" });
+  });
+
+  it("写全的地址原样通过(https、显式 80 口都不被改写)", () => {
+    expect(parseEngineAddress("http://192.168.1.5:17000")).toEqual({ ok: true, url: "http://192.168.1.5:17000" });
+    expect(parseEngineAddress("https://192.168.1.5:17443")).toEqual({ ok: true, url: "https://192.168.1.5:17443" });
+    expect(parseEngineAddress("http://192.168.1.5:80")).toEqual({ ok: true, url: "http://192.168.1.5:80" });
+    expect(parseEngineAddress("https://192.168.1.5")).toEqual({ ok: true, url: "https://192.168.1.5:17000" });
+  });
+
+  it("全角冒号/斜杠与尾斜杠:归一后再解析", () => {
+    expect(parseEngineAddress("http：／／192.168.1.5：17000／")).toEqual({ ok: true, url: "http://192.168.1.5:17000" });
+    expect(parseEngineAddress("192.168.1.5：17000")).toEqual({ ok: true, url: "http://192.168.1.5:17000" });
+    expect(parseEngineAddress("  192.168.1.5  ")).toEqual({ ok: true, url: "http://192.168.1.5:17000" });
+  });
+
+  it("IPv6:带方括号或缺端口都补成 [地址]:17000", () => {
+    expect(parseEngineAddress("[::1]")).toEqual({ ok: true, url: "http://[::1]:17000" });
+    expect(parseEngineAddress("::1")).toEqual({ ok: true, url: "http://[::1]:17000" });
+    expect(parseEngineAddress("http://[fe80::1]:17000")).toEqual({ ok: true, url: "http://[fe80::1]:17000" });
+  });
+
+  it("带路径的地址(反向代理前缀):路径保留,协议与端口照补", () => {
+    expect(parseEngineAddress("192.168.1.5/comfy")).toEqual({ ok: true, url: "http://192.168.1.5:17000/comfy" });
+    expect(parseEngineAddress("http://windows-host/sub/")).toEqual({ ok: true, url: "http://windows-host:17000/sub" });
+  });
+
+  it("空串/全空白:empty", () => {
+    expect(parseEngineAddress("")).toEqual({ ok: false, reason: "empty" });
+    expect(parseEngineAddress("   ")).toEqual({ ok: false, reason: "empty" });
+  });
+
+  it("别的协议、没有主机、端口非数字:invalid", () => {
+    expect(parseEngineAddress("ftp://x")).toEqual({ ok: false, reason: "invalid" });
+    expect(parseEngineAddress("http://")).toEqual({ ok: false, reason: "invalid" });
+    expect(parseEngineAddress("http://host:abc")).toEqual({ ok: false, reason: "invalid" });
+    expect(parseEngineAddress("http://192.168 .1.5")).toEqual({ ok: false, reason: "invalid" });
   });
 });
