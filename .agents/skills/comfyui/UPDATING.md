@@ -3,6 +3,12 @@
 New models and workflows appear constantly. The kit stays current by polling the **machine-readable** sources,
 not LinkedIn (auth-gated, anti-scraping, against ToS; the same announcements are on the blog RSS below).
 
+> **This repo (2026-12-21):** there is no templates clone here, so `check_updates.py`'s pull + quick-index step does not run as
+> written (it looks for `$COMFY_TEMPLATES` or `~/comfyui-agent-kit-data/workflow_templates`; both are absent). The catalog
+> ships as pip packages inside the engine venv (SKILL.md § Template library), so it changes with an engine update, not with
+> `git pull`. The helper is `tools/check_updates.py` in this flat copy. Steps 2 and 5 edit upstream-owned files: local edits
+> there follow `.agents/skills/SOURCES.md`「更新方式」(keep `machine.md`, then re-run the comfyui skill check).
+
 ## Sources we watch
 
 - **Comfy-Org/workflow_templates** (the cloned template library), the canonical "what's new" feed. Every new

@@ -4,16 +4,19 @@
 layer: a named task ("generate an image", "remove a background", "upscale", "image to video", "text to 3D",
 "generate audio") mapped to the exact LOCAL flow. Every recipe runs on this machine's GPU via the template
 library + `comfy_client` / the MCP driver (not a cloud), and every one ends with the same two non-negotiables:
-validate inputs AND an output/save node before running (SKILL.md step 5), and save the built workflow to
-`<ComfyUI>/user/default/workflows/` so the owner can reopen it.
+validate inputs AND an output/save node before running (SKILL.md step 5), and save the built workflow so the
+owner can reopen it (**in THIS repo that means the repo workflows tree or a temp project dir — never the engine
+userdata folder**; see SKILL.md「Repo overrides」).
 
 The task-shortcut shape is adapted from `Comfy-Org/comfy-skills` (MIT); their version targets Comfy Cloud, these
 are local-first.
 
 ## The shared spine (every task follows it)
 
-1. **Find a template first** - read `templates/_quick_index.json`, match by task tag + model, read that
-   `templates/<name>.json` and parameterize it. Building from scratch is the fallback, not the default.
+1. **Find a template first** - read the template index (`_quick_index.json` if a templates clone exists; on THIS
+   machine there is none — read `<comfy-home>/venv/lib/python3.12/site-packages/comfyui_workflow_templates_json/templates/index.json`
+   instead, see SKILL.md § Template library), match by task tag + model, read that
+   `<name>.json` and parameterize it. Building from scratch is the fallback, not the default.
 2. **Pick the model with the hardware-aware check** - size it against live VRAM / RAM / disk (SKILL.md
    "hardware-aware") and recommend the variant that fits BEFORE downloading.
 3. **Read the model's recipe BEFORE writing the prompt** - look the model up in `MODELS.md`, then read the
@@ -25,11 +28,15 @@ are local-first.
    small / low-res FIRST.
 5. **Run** via `comfy_client.run()` or the MCP `enqueue_workflow`; poll status; fetch outputs; **view the output
    before shipping it**.
-6. **Save** the workflow (GUI-format) to the workflows folder; hand over the name + the output paths + how to view.
+6. **Save** the workflow (GUI-format) with a clear name; hand over the name + the output paths + how to view.
+   **In THIS repo the destination is NOT the engine userdata workflows folder** — use the repo
+   `apps/backend/comfyui/workflows/<domain>/` (owner-approved, ledger updated) or `~/Downloads/<专项目录>/`.
+   See SKILL.md「Repo overrides」.
 
 ## generate-image
-- **Template:** search `_quick_index.json` for "text to image" + the model (e.g. the `text_to_image_z_image_turbo`
-  blueprint, or a model-specific template). For img2img / style transfer, swap `EmptyLatentImage` for `LoadImage`
+- **Template:** search the template index (see the shared spine above for its real path on this machine) for
+  "text to image" + the model (e.g. the `image_z_image_turbo` template, or a model-specific one). For img2img /
+  style transfer, swap `EmptyLatentImage` for `LoadImage`
   + `VAEEncode`.
 - **Model:** a turbo image model (Z-Image-Turbo, FLUX schnell, SDXL) usually fits one 24GB card. Read its MODELS.md
   entry for the prompt dialect + steps / cfg.

@@ -75,3 +75,6 @@ The official `Comfy-Org/workflow_templates` repo, sparse-cloned locally (~900MB)
 how to do any task in ComfyUI: 500+ templates + reusable subgraph blueprints. `shared/tools/gen_quick_index.py` builds
 `templates/_quick_index.json` so Claude can match a request to a template fast. Update with `git pull` + rerun
 the generator.
+
+**In this repo (2026-12-21):** no template clone and no `templates/_quick_index.json` exist; the catalog ships inside the engine
+venv (SKILL.md § Template library), and the generator is `tools/gen_quick_index.py` in this flat copy.

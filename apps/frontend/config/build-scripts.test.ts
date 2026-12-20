@@ -2143,6 +2143,88 @@ describe("desktop build scripts", () => {
     }
   });
 
+  it("keeps the comfyui skill's local-machine overrides that upstream syncs must not wipe", () => {
+    // 1221 用户令「本机修改的不应该被冲掉」:comfyui 技能是上游件(SlavaSexton/ComfyUI-Agent-Kit,不在
+    // skills-lock 里),上游同步按路径覆盖同名文件。本机规则的正本在 machine.md(同步规程恒保留,SOURCES.md
+    // 「更新方式」);SKILL.md 等上游件里只放镜像与实测事实。本用例两样都守:正本在、镜像在、已废止的说法不回来。
+    const skillDir = resolve(appsRoot, "../.agents/skills/comfyui");
+    const flat = (name: string) =>
+      readFileSync(resolve(skillDir, name), "utf8").replace(/\s+/g, " ");
+    const expectPresent = (name: string, anchors: string[]) => {
+      const text = flat(name);
+      for (const anchor of anchors) {
+        // 用 includes + toBe:失败时只报缺哪一条,不把整份技能文件打进输出
+        expect(text.includes(anchor), `${name} lost a local override anchor: ${anchor}`).toBe(true);
+      }
+    };
+    const expectAbsent = (name: string, retired: string[]) => {
+      const text = flat(name);
+      for (const anchor of retired) {
+        expect(text.includes(anchor), `${name} brought back a retired statement: ${anchor}`).toBe(false);
+      }
+    };
+
+    // 正本:上游同步恒不覆盖 machine.md,本仓硬规则整节住在那里。
+    expectPresent("machine.md", [
+      "## 本仓硬规则(Repo overrides)",
+      "**引擎生命周期归 App。**",
+      "**工作流禁写引擎家用户区。**",
+      "**生产渲染禁直投引擎端口。**",
+      "**模板库在引擎 venv 里,不在本技能目录。**",
+      "**`seedance` 兄弟技能本仓未装**",
+      "**本目录是扁平布局**",
+      "Remote-engine and SSH maintenance rule",
+      "被上游同步覆盖后要补回的本机段",
+    ]);
+    expectAbsent("machine.md", ["ssh zbj@192.168.0.101", "engine source v0.37.0 torch"]);
+
+    // 镜像:上游 SKILL.md 自己那句「先读 machine.md」是镜像被覆盖后规则仍走得到正本的唯一通路,必须一直在。
+    expectPresent("SKILL.md", [
+      "Read `machine.md` next to this file",
+      "TASK ROUTING (this repo)",
+      "**Canonical copy: `machine.md` § 本仓硬规则**",
+      "**Engine lifecycle belongs to the app.**",
+      "**Never write workflow files into `<home>/ComfyUI/user/default/workflows/`.**",
+      "**No direct POST to the engine port for production renders**",
+      "before any ComfyUI operation that contacts or configures an engine",
+      "In THIS repo the copy is",
+      "applies to every file in this kit",
+      "the sibling `seedance` skill is NOT installed in this repo",
+      "neither the clone nor `_quick_index.json` exists",
+      "In THIS repo the destination changes",
+      "Repo override:** in THIS repo that folder",
+      "in THIS repo the destination is the repo workflows tree",
+    ]);
+    expectAbsent("SKILL.md", [
+      "(invoke it by name; beside this skill on disk) - the dedicated ByteDance",
+    ]);
+
+    expectPresent("TASKS.md", [
+      "on THIS machine there is none",
+      "In THIS repo the destination is NOT the engine userdata workflows folder",
+      "in THIS repo that means the repo workflows tree or a temp project dir",
+      "`image_z_image_turbo`",
+    ]);
+    expectAbsent("TASKS.md", ["`text_to_image_z_image_turbo`"]);
+
+    expectPresent("MODELS/video-api.md", [
+      "never instruct the user to invoke a `seedance` skill",
+    ]);
+    expectAbsent("MODELS/video-api.md", ["sibling **`seedance` skill** (invoke by name"]);
+
+    // 卫星件:模板克隆 / _quick_index.json 是上游环境的东西,本机没有;各件都要带一句本机注记。
+    expectPresent("BOOTSTRAP.md", ["> **This repo (2026-12-21):**"]);
+    expectPresent("LAYERS.md", ["**In this repo (2026-12-21):**"]);
+    expectPresent("MODEL_INDEX.md", ["*In this repo (2026-12-21) there is no templates clone"]);
+    expectPresent("EXAMPLE_WORKFLOWS.md", ["> **This repo (2026-12-21, flat copy):**"]);
+    expectPresent("UPDATING.md", ["> **This repo (2026-12-21):** there is no templates clone here"]);
+
+    // 同步规程写在台账里:同步完要跑的机检这一步必须一直在。
+    expect(readFileSync(resolve(skillDir, "../SOURCES.md"), "utf8")).toContain(
+      "comfyui 同步后的固定动作",
+    );
+  });
+
   it("does not mix static and runtime dynamic imports for shared studio modules", () => {
     const novelActions = readBuildFile(
       "frontend/components/panels/studio/useNovelPipelineActions.ts",

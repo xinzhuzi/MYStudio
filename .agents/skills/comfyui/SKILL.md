@@ -14,19 +14,28 @@ building/running a ComfyUI workflow. Read it first, then act.
 
 > Routing note (this repo): work splits three ways — **(1) production workflow JSON, widget text, slot wiring, subgraphs, canvas layout in THIS repo** (the MYStudio set under `apps/backend/comfyui/`) belongs to the sibling **node-graph** skill (`.agents/skills/node-graph/SKILL.md`); read it FIRST, before the first edit to any workflow file — memory of past sessions and old test runs corroborate that read, they never replace it. **(2) Engine driving, generation/rendering runs, model choice + model downloads** stay HERE. **(3) Node python logic** (`INPUT_TYPES` / `FUNCTION` / `RETURN` / JS extensions) → `docs/BUILDING_NODES.md` here + node-graph's cognition chapter for the host-panel/widget-shape rules.
 
+> **Repo overrides (this repo, 2026-12-21) — they WIN over the generic instructions further down.** The engine here is the
+> MYStudio-managed ComfyUI, not a Desktop/CLI install the agent owns. **Canonical copy: `machine.md` § 本仓硬规则** (that file is
+> kept across upstream syncs; this block is its mirror). In short:
+> 1. **Engine lifecycle belongs to the app.** Never start, stop or kill the engine, and never call `restart_comfyui` / `start_comfyui` / `stop_comfyui` — ask the owner.
+> 2. **Never write workflow files into `<home>/ComfyUI/user/default/workflows/`.** Approved workflows go to the repo `apps/backend/comfyui/workflows/`; everything else to `~/Downloads/<专项目录>/`. The "ALWAYS save to user/default/workflows" rule further down is superseded.
+> 3. **No direct POST to the engine port for production renders** — dispatch through the app; the port comes from manifest `engine.port` (no `:8188` default). Read-only `/system_stats` probes are fine.
+
 ## Files in this kit (pull the right one on demand)
 
 Only this SKILL.md auto-loads; everything else is read when relevant, so route to it instead of leaving it unread.
 **Two layouts, same files:** in the INSTALLED skill everything sits flat next to this file, so `docs/TASKS.md`
 below means `TASKS.md` here and `docs/NODE_LIBRARY/ocio.md` means `NODE_LIBRARY/ocio.md`; likewise a script the docs
-name under `shared/tools/` in the repo sits in `tools/` next to this file once installed. In the repo those prefixes are
-literal. If a path does not resolve, drop the `docs/` and look next to this file before concluding the
-file is missing.
+name under `shared/tools/` in the repo sits in `tools/` next to this file once installed. **In THIS repo the copy is
+already flat** (`.agents/skills/comfyui/` has no `docs/` or `shared/` directory — verified 2026-12-21), so every
+`docs/…` and `shared/tools/…` path below means the bare filename beside this SKILL.md. If a path does not resolve,
+drop the `docs/` or `shared/` prefix and look next to this file before concluding the file is missing. **The same substitution
+applies to every file in this kit** (`TASKS.md`, `ADVANCED.md`, `NODE_LIBRARY/*`, `MODELS/*`, …), not only to the paths below.
 
 - **`MODELS.md`** (next to this file) - the INDEX of per-model prompt recipes. Look the model up in its table, then read that family file under `MODELS/` BEFORE writing the prompt. Two reads, not one: the index does not carry the recipes.
 - **the sibling `minimax-h3` skill** (invoke it by name; on disk it sits beside this skill, `../minimax-h3/` on Claude Code and Codex, `minimax-h3/` on Gemini and Qwen) - the dedicated MiniMax H3 (Hailuo 3) skill: prompt format (the three named fields, `<d>` dialogue, camera vocabulary), reference labelling, quants and acceleration, and a symptom-to-cause table. Read it for ANY H3 prompt or local-weights question; `MODELS.md` keeps the node-level detail.
 - **the sibling `krea` skill** (invoke it by name; beside this skill on disk) - the dedicated Krea skill: the fork between Krea's hosted API (`Krea2ImageNode` / `Krea2StyleReferenceNode`, per-image pricing, moodboards, capped at 1K) and its open weights, the FLUX.1 Krea Dev graph, Krea Realtime 14B and why its only ComfyUI pack is an unproven lead, and the Krea 2 custom-node packs for ControlNet / identity editing / conditioning control. Read it for the API path or the model choice; `MODELS.md` keeps the local Krea 2 graph.
-- **the sibling `seedance` skill** (invoke it by name; beside this skill on disk) - the dedicated ByteDance Seedance skill: the three task types and the word that switches between them, the `@Image 1` label syntax, the full-width symbol set, shot sequencing, the asset-count rule, the timing rules that reversed in 2.5, and a failure table. Read it for ANY Seedance prompt; `MODELS.md` keeps the node-level detail and the price maths.
+- **the sibling `seedance` skill is NOT installed in this repo** (`.agents/skills/SOURCES.md` records it as deliberately skipped; `ls .agents/skills/seedance` fails). Do not tell the user to invoke it. Its content — the three task types and the word that switches between them, the `@Image 1` label syntax, the full-width symbol set, shot sequencing, the asset-count rule, the timing rules that reversed in 2.5, and a failure table — is carried by `MODELS/video-api.md` § Seedance in this kit; read that file for ANY Seedance prompt, and treat the `@Image 1` label as written literally to the model, not a local placeholder.
 - **`docs/TASKS.md`** - a named common job (generate image / video / audio / 3D, upscale, remove background): the local end-to-end flow for that task, a shortcut layer over this manual.
 - **`docs/NODE_LIBRARY/smart-upscaler.md`** - our Smart Upscaler pack (11 nodes): tiled upscaling that writes a separate verified prompt per tile. Read it when a tiled upscale of a BUSY or MIXED scene keeps producing confidently wrong tiles or disagreeing seams; the cheaper sampler-tilers in `ADVANCED.md` stay the right call for uniform subjects.
 - **`docs/MODEL_INDEX.md`** - the full classified list of all 160 models (recipe / utility / template-only); check whether a named model has a recipe, is a utility, or is template-only.
@@ -48,8 +57,8 @@ file is missing.
 
 ## Your machine
 
-**Read `machine.md` next to this file before the first ComfyUI call of a session.** It carries this install's
-real paths, GPUs, template-library location and launch command. It is deliberately NOT part of this file:
+**Read `machine.md` next to this file before any ComfyUI operation that contacts or configures an engine, including generation calls, remote-engine settings, and SSH-based maintenance.** It carries this install's
+real paths, GPUs, current remote target, template-library location and launch command. It is deliberately NOT part of this file:
 the installer overwrites SKILL.md on every update, so a machine block living here was destroyed by the next
 `git pull` plus reinstall, and the bootstrap had to be redone (2026-08-06 audit). `machine.md` is written
 once and never overwritten.
@@ -114,12 +123,26 @@ record it in `machine.md` next to this file (this file no longer carries a machi
 models, tags, mediaType, vram, description), regenerate with `shared/tools/gen_quick_index.py`. Update: `git pull` in
 the clone, then rerun the generator.
 
-**Flow:** read `_quick_index.json`, find the template whose name/models/tags match the request, read THAT one
+**On THIS machine (2026-12-21 measured) neither the clone nor `_quick_index.json` exists** — there is no
+`templates/` dir here and `COMFY_TEMPLATES` is unset. The official catalog ships INSIDE the engine venv instead:
+`<comfy-home>/venv/lib/python3.12/site-packages/comfyui_workflow_templates_json/templates/` holds
+`index.json` (13 category groups, 784 entries, each `{name, title, tags, models, mediaType, description, io,
+thumbnail, …}`) plus one `<name>.json` per entry (785 workflow JSONs on disk; all 784 indexed names resolve,
+one unlisted `fuse_options.json`). Read that `index.json` directly for lookup and
+run `tools/gen_quick_index.py <that templates dir>` only if you want the compact form. **No `blueprints/`
+directory ships in this machine's packages and `index.json` carries no blueprint brick entry** (measured: the
+only `blueprint` hits are product names such as "Photo to Blueprint to Model"), so treat blueprint names below as
+upstream names to search for, not local paths.
+
+**Flow:** read the index, find the template whose name/models/tags match the request, read THAT one
 `templates/<name>.json`, parameterize it. New templates use SUBGRAPHS: the real pipeline is inside
 `definitions.subgraphs[0]`, exposed params (text, width, height, seed, steps, model names) are in
 `subgraphs[0].inputs`, traced to inner nodes via the outer node's `properties.proxyWidgets`. Mix and match the
 `blueprints/` (reusable subgraph bricks: `text_to_image_z_image_turbo`, `image_to_video_ltx_2_3`,
-`image_upscale_z_image_turbo`, `remove_background_birefnet`, ...).
+`image_upscale_z_image_turbo`, `remove_background_birefnet`, ...). **Those brick names are upstream only** — on
+this machine use the shipped template equivalents instead: `image_z_image_turbo` (t2i),
+`video_ltx2_3_i2v` / `video_ltx2_3_t2v` (i2v / t2v), `utility_z_image_turbo_2k_upscaler.app` (upscale),
+`utility_birefnet_remove_background` (matte).
 
 `widgets_values` are ORDER-based, no field names: KSampler = [seed, control_after_generate, steps, cfg, sampler,
 scheduler, denoise]; EmptySD3LatentImage = [width, height, batch]. Model filenames must match installed files
@@ -271,6 +294,11 @@ auto-hero pipeline). When you are already driving, write the prompt yourself, it
 The owner may want to SEE the graph Claude builds, in their own ComfyUI canvas, and tweak it. The bridge is the
 GUI workflows folder, which both sides read and write: **`<ComfyUI>/user/default/workflows/`**.
 
+> **Repo override:** in THIS repo that folder is the owner's manual Save-As space and stays empty of
+> session-written files (see「Repo overrides」). To show a graph here, write it to a temp project dir such as
+> `~/Downloads/<专项目录>/` and have the owner open/import it, or offer the approved repo path
+> `apps/backend/comfyui/workflows/<domain>/` when the owner has agreed to keep it.
+
 Two JSON formats, keep both in mind:
 - **GUI format** (what the canvas loads and "Save" produces): top-level `nodes` (each with `id`, `type`, `pos`,
   `size`, `widgets_values`, `inputs`, `outputs`), `links`, `groups`. Write THIS to the workflows folder so the
@@ -282,6 +310,8 @@ Two JSON formats, keep both in mind:
 **Flow:**
 - Claude builds -> write the GUI-format `.json` to `user/default/workflows/<name>.json` -> tell the owner to
   refresh the built-in Workflows sidebar (folder icon) and open it -> he sees exactly what Claude built.
+  (**In THIS repo: write to the temp/repo destination from the override above instead**, then have the owner
+  open or import that file.)
 - Owner builds/edits -> Save (API Format) into the same `<ComfyUI>/user/default/workflows/` folder (keep the GUI-format copy alongside — the canvas sidebar only loads GUI format) -> Claude reads and runs it.
 
 ## Lay the graph out cleanly (structured blocks, no overlap)
@@ -513,6 +543,11 @@ sidebar LATER, even after your headless server stops or in a future Desktop sess
 NO artifact on the canvas, so without this save your work is invisible there. (See the bidirectional-bridge section
 for the GUI-format mechanics.)
 
+> **In THIS repo the destination changes** (see「Repo overrides」at the top): save to the repo
+> `apps/backend/comfyui/workflows/<domain>/` only when the owner approved the workflow and the ledger
+> `docs/comfyui-kb/漫影工作流清单.md` is updated in the same change; otherwise save to
+> `~/Downloads/<专项目录>/`. Never into `<ComfyUI>/user/default/workflows/`.
+
 **Handover.** When you finish, tell the owner three things: the saved workflow name (under Workflows), where the
 output files are, and how to view now (browser :8188, or open the saved workflow any time). If they want the full
 Desktop app, STOP your headless server first so the app can take :8188.
@@ -528,6 +563,7 @@ Desktop app, STOP your headless server first so the app can take :8188.
 4. Parameterize (prompt, varied seed, dims), run, fetch outputs.
 5. Verify the output visually (Read the saved image / view via MCP) before using it. Never ship an unseen
    generation.
-6. ALWAYS save the workflow you built or ran to `<ComfyUI>/user/default/workflows/` as a GUI-format `.json` with a
-   clear dated name (Session protocol), so the owner can find and open it later. Then hand over: name, outputs,
+6. ALWAYS save the workflow you built or ran as a GUI-format `.json` with a clear dated name (Session protocol) so
+   the owner can find and open it later — **in THIS repo the destination is the repo workflows tree or a temp
+   project dir, never `<ComfyUI>/user/default/workflows/`** (see「Repo overrides」). Then hand over: name, outputs,
    how to view.

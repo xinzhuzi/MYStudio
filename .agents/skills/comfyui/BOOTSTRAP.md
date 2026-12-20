@@ -4,6 +4,12 @@ After `install.ps1` / `install.sh` finishes and ComfyUI is running, have Claude 
 the real machine and writes `machine.md` next to the installed `SKILL.md` so
 every later ComfyUI task starts from accurate facts instead of the kit author's example.
 
+> **This repo (2026-12-21):** this machine is already bootstrapped — read `machine.md` instead of re-running these steps, and
+> where a step disagrees with `machine.md` § 本仓硬规则, that section wins: do not capture an auto-start command (step 3b; the
+> engine lifecycle belongs to the app) and do not treat `<ComfyUI>/user/default/workflows/` as a writable bridge (step 3; session
+> writes there are forbidden). There is no template clone and no `templates/_quick_index.json` here (step 6): the catalog ships
+> inside the engine venv — see SKILL.md § Template library. Path prefixes `shared/tools/…` mean `tools/…` in this flat copy.
+
 ## What Claude should do
 
 1. **Confirm the API is up.** MCP `health_check`, or `comfy_client.alive()` + `GET /system_stats`. If down,

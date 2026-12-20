@@ -3,6 +3,10 @@
 The named template library (cloned by the installer) is the source of truth. Beyond it, these notable
 community-shared ComfyHub workflows are worth grabbing on demand. Fetch any of them by hash:
 
+> **This repo (2026-12-21, flat copy):** the helper is `tools/fetch_workflow.py` next to `SKILL.md` (the `shared/tools/` prefix
+> is the upstream repo layout). The named templates are not a local clone here — they ship inside the engine venv
+> (SKILL.md § Template library); `templates-all_in_one-image_edit_models` is in that catalog.
+
 ```
 python shared/tools/fetch_workflow.py <hash> <outdir>
 # equivalently: GET https://comfy.org/workflows/download/<hash>.json
