@@ -3,8 +3,8 @@
 """道劫门禁配套·ComfyUI 引擎常驻拉起器(09-19,一次性运维件,非产品代码)。
 
 背景:动态工作流门禁要求引擎监听 17000(逐节点 object_info 验证),但本机
-漫影 App/侧车未运行(引擎按设计闲置不监听,machine.md:15);machine.md:36-38
-禁止复用退役 Desktop 命令行,且无已验证无头配方。本脚本走**仓库自己的**
+漫影 App/侧车未运行(引擎按设计闲置不监听——.agents/skills/comfyui/machine.md「ComfyUI」条的 does NOT listen while idle);
+同文件「Launch command」条禁止复用退役 Desktop 命令行,且无已验证无头配方(按内容检索,不写行号)。本脚本走**仓库自己的**
 EngineManager.start_sync 路径(manifest 参数/extra_model_paths/看门狗/崩溃
 守卫/收编语义全保留),daemon 化驻留以满足看门狗「父进程须存活」约束。
 
