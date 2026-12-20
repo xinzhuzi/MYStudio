@@ -86,6 +86,8 @@ export function McpRemoteEngineSection({
     remoteProbing,
     remoteSaving,
     remoteTest,
+    remoteEngineLoad,
+    remoteEngineLoadError,
     setAddDraft,
     setAddingDevice,
     setEditDraft,
@@ -105,13 +107,25 @@ export function McpRemoteEngineSection({
   const activeLabel = enginePresets.find((p) => p.url === activeRemoteUrl)?.label;
   const activeName =
     activeLabel && activeLabel !== hostnameOf(activeRemoteUrl) ? activeLabel : null;
+  // 当前引擎还没读到(本地服务未就绪/读不到)时,不许把「没读到」说成「当前:本机」:
+  // 区头与状态行说读取进度,本机行不标「当前生效」(1221 真机走查)。
+  const engineLoaded = remoteEngineLoad === "ready";
+  const localActive = engineLoaded && !remoteActive;
   return (
 <McpRow
               sectionId="remote-engine"
               icon={Server}
               title="ComfyUI 引擎"
-              pill={remoteActive ? "ready" : "neutral"}
-              pillLabel={remoteActive ? "当前:远端" : "当前:本机"}
+              pill={engineLoaded && remoteActive ? "ready" : "neutral"}
+              pillLabel={
+                engineLoaded
+                  ? remoteActive
+                    ? "当前:远端"
+                    : "当前:本机"
+                  : remoteEngineLoad === "loading"
+                    ? "读取中…"
+                    : "未读取"
+              }
               collapsed={collapsedSections.has("remote-engine")}
               onToggle={toggleSectionCollapsed}
             >
@@ -128,7 +142,17 @@ export function McpRemoteEngineSection({
                   data-testid="engine-current-line"
                 >
                   <span className="text-muted-foreground">当前引擎:</span>
-                  {remoteActive ? (
+                  {!engineLoaded ? (
+                    <span
+                      className="text-muted-foreground"
+                      data-testid="engine-current-pending"
+                      data-load={remoteEngineLoad}
+                    >
+                      {remoteEngineLoad === "loading"
+                        ? "正在读取当前引擎…"
+                        : `未能读取当前引擎——${remoteEngineLoadError ?? "本地生图服务未运行"}`}
+                    </span>
+                  ) : remoteActive ? (
                     <>
                       {activeName && (
                         <span className="font-medium text-foreground">{activeName}</span>
@@ -166,14 +190,14 @@ export function McpRemoteEngineSection({
                 <div className="space-y-2" data-testid="engine-devices-list">
                   {/* 本机行(kind=local):恒在恒首不可删;点行=清地址切回本机 */}
                   <div
-                    className={`rounded-xl border p-3 ${!remoteActive ? "border-primary/60 bg-primary/5" : "border-border"}`}
+                    className={`rounded-xl border p-3 ${localActive ? "border-primary/60 bg-primary/5" : "border-border"}`}
                     data-testid="engine-device-local"
                   >
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
                         role="radio"
-                        aria-checked={!remoteActive}
+                        aria-checked={localActive}
                         onClick={() => {
                           if (remoteActive) activateDevice("");
                         }}
@@ -190,7 +214,7 @@ export function McpRemoteEngineSection({
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-2">
                             <span
-                              className={`h-3 w-3 shrink-0 rounded-full border-2 ${!remoteActive ? "border-primary bg-primary" : "border-muted-foreground/40 bg-transparent"}`}
+                              className={`h-3 w-3 shrink-0 rounded-full border-2 ${localActive ? "border-primary bg-primary" : "border-muted-foreground/40 bg-transparent"}`}
                               aria-hidden
                             />
                             <span className="truncate text-sm font-medium">
@@ -202,7 +226,7 @@ export function McpRemoteEngineSection({
                           </span>
                         </span>
                       </button>
-                      {!remoteActive && (
+                      {localActive && (
                         <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium text-primary">
                           当前生效
                         </span>

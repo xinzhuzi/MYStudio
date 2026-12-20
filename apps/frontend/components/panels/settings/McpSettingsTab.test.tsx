@@ -332,14 +332,21 @@ describe("McpSettingsTab·远程引擎地址行(10-29 D1)", () => {
   });
 
   it("服务连接组渲染引擎地址行,sidecar 未运行时空态不炸", async () => {
-    // getRemoteEngine 探活失败被组件静默吞——行仍在,无「当前生效」尾注
+    // getRemoteEngine 探活失败被组件静默吞——行仍在。
+    // 1221 真机走查改口径:没读到当前引擎时,不许把本机行说成「当前生效」
+    // (旧断言在这里要的那张徽标,是在什么都没读到时猜的),改说「正在读取」。
     render(<McpSettingsTab />);
     // 1221 归属整治:区名改成与内容相称(原名「引擎地址(远程)」却装着本机行/同步/升级)
     expect(screen.getByText("ComfyUI 引擎")).toBeTruthy();
     expect(screen.getByTestId("engine-device-local")).toBeTruthy();
     expect(screen.getByTestId("engine-device-add")).toBeTruthy();
-    // 1102 控制中心:双卡徽标「当前生效」恒恰一张卡(旧尾注已撤,此断言改口径)
-    expect(screen.getAllByText(/当前生效/)).toHaveLength(1);
+    expect(screen.getByTestId("engine-current-pending").textContent).toContain(
+      "正在读取当前引擎",
+    );
+    expect(screen.queryByText(/当前生效/)).toBeNull();
+    expect(
+      screen.getByTestId("engine-device-local-select").getAttribute("aria-checked"),
+    ).toBe("false");
   });
 
   it("保存即测:写 URL 走 POST /comfy/engine/remote,回读生效+system_stats 直探显示版本/GPU(10-29 T17/问题#2)", async () => {
@@ -971,7 +978,7 @@ describe("McpSettingsTab·引擎地址常用条目(11-02 R1)", () => {
     );
   });
 
-  it("设备行删除:条目从列表消失;删除设备不动引擎(本机恒生效,徽标恒恰一)", () => {
+  it("设备行删除:条目从列表消失;删除设备不动引擎(本机生效时徽标恒恰一)", async () => {
     useEnginePresetsStore.setState({
       presets: [
         {
@@ -981,7 +988,30 @@ describe("McpSettingsTab·引擎地址常用条目(11-02 R1)", () => {
         },
       ],
     });
+    // 先让页面读到「本机生效」再删设备(1221:没读到当前引擎时哪一行都不标「当前生效」)
+    setComfySidecarLivenessProbeForTests(async () => true);
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes("/comfy/engine/remote")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              url: null,
+              effective: "http://127.0.0.1:17598",
+              source: "fallback",
+            }),
+        } as unknown as Response);
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({}),
+      } as unknown as Response);
+    });
+    vi.stubGlobal("fetch", fetchMock);
     render(<McpSettingsTab />);
+    await waitFor(() => expect(screen.getByText("当前:本机")).toBeTruthy());
     expect(screen.getByTestId("engine-devices-list").textContent).toContain(
       "192.168.0.104:17000",
     );
@@ -1221,6 +1251,64 @@ describe("McpSettingsTab·引擎区归属整治(1221)", () => {
     stubEngineFetch();
     render(<McpSettingsTab />);
     await waitFor(() => expect(screen.getByText("当前:本机")).toBeTruthy());
+  });
+
+  /** 引擎区区头胶囊的文字(区头在 remote-engine-section 之外:往上找到第一个带胶囊的祖先,那就是这一行)。 */
+  const enginePillText = () => {
+    const section = document.querySelector('[data-testid="remote-engine-section"]');
+    let node: Element | null = section?.parentElement ?? null;
+    while (node && !node.querySelector("[data-capability-pill]")) node = node.parentElement;
+    return (node?.querySelector("[data-capability-pill]")?.textContent ?? "").trim();
+  };
+
+  it("应用刚启动、本地服务还没起来时打开本页:不把「没读到」说成「当前:本机」,服务起来后自己更正(1221 真机走查)", async () => {
+    vi.useFakeTimers();
+    try {
+      stubEngineFetch({ engine: "http://192.168.1.5:17000" });
+      // 探活:头两次本地服务还没起,第三次才起(请求层探活不过就不发请求)
+      let probes = 0;
+      setComfySidecarLivenessProbeForTests(async () => {
+        probes += 1;
+        return probes >= 3;
+      });
+      render(<McpSettingsTab />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(enginePillText()).toBe("读取中…");
+      expect(screen.getByTestId("engine-current-line").textContent).toContain("正在读取当前引擎");
+      expect(screen.getByTestId("engine-device-local-select").getAttribute("aria-checked")).toBe("false");
+      expect(screen.queryByText("当前:本机")).toBeNull();
+      expect(screen.queryByText("当前:远端")).toBeNull();
+      // 本地服务起来了:不用离开再进来,页面自己更正
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(enginePillText()).toBe("当前:远端");
+      expect(screen.getByTestId("engine-current-line").textContent).toContain("http://192.168.1.5:17000");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("重试到头仍读不到当前引擎:标「未读取」并说明原因,仍不说「当前:本机」", async () => {
+    vi.useFakeTimers();
+    try {
+      stubEngineFetch();
+      setComfySidecarLivenessProbeForTests(async () => false);
+      render(<McpSettingsTab />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(enginePillText()).toBe("未读取");
+      // 原因如实显示(请求层给的那句指路),不写死
+      expect(screen.getByTestId("engine-current-line").textContent).toContain("未能读取当前引擎");
+      expect(screen.getByTestId("engine-current-line").textContent).toContain("本地生图服务未运行");
+      expect(screen.getByTestId("engine-device-local-select").getAttribute("aria-checked")).toBe("false");
+      expect(screen.queryByText("当前:本机")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("状态条显示当前引擎的设备名;自动起的名(主机:端口)与地址重复时不显示两遍", async () => {

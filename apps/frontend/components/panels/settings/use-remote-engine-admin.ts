@@ -43,6 +43,10 @@ export type EngineReach = "unknown" | "checking" | "ok" | "down";
 /** 本机引擎装没装:读不到一律 unknown(非桌面环境没有引擎客户端)。 */
 export type LocalEngineState = "unknown" | "ready" | "missing";
 
+/** 初次读取当前引擎失败后的重试:间隔 2 秒、最多 20 次(本地服务通常在应用启动后几秒内就绪)。 */
+export const REMOTE_ENGINE_LOAD_RETRY_MS = 2000;
+export const REMOTE_ENGINE_LOAD_RETRIES = 20;
+
 /** 状态对象 → 生效中的远端地址(本机生效=空串)。 */
 function activeUrlOf(status: ComfyRemoteEngineStatus | null): string {
   return status?.source === "settings" && status.url
@@ -54,6 +58,14 @@ export function useRemoteEngineAdmin() {
   // 远程引擎地址(10-29 D1 终裁):配置态回显/草稿/保存与连通测试进行态。
   const [remoteEngine, setRemoteEngineState] =
     useState<ComfyRemoteEngineStatus | null>(null);
+  // 初次读取的三态(1221 真机走查):应用刚启动时本地服务还没起来,读取会立刻失败
+  // (请求层探活不过就不发请求)。旧写法失败后一直停在空态,界面把「没读到」显示成
+  // 「当前:本机」,要离开再进来才更正。现在失败后隔一会儿重试,重试到头才记「未读取」。
+  const [remoteEngineLoad, setRemoteEngineLoad] = useState<
+    "loading" | "ready" | "failed"
+  >("loading");
+  // 判「未读取」时最后一次失败的原因(界面如实显示,不写死「服务未运行」)
+  const [remoteEngineLoadError, setRemoteEngineLoadError] = useState<string | null>(null);
   const [remoteDraft, setRemoteDraft] = useState("");
   const [remoteSaving, setRemoteSaving] = useState(false);
   const [remoteTest, setRemoteTest] = useState<
@@ -64,21 +76,37 @@ export function useRemoteEngineAdmin() {
   // (1102 控制中心役)原桥接状态探活已撤:灯收编进引擎双卡(统一 probeEngineUrl
   // 一个口径,本地/远端不再两套探活);bridge state 一并退役。
 
-  // 远程引擎配置回显(sidecar 未运行时静默空态——首开设置页不弹错)。
+  // 远程引擎配置回显。本地服务未在驾时静默空态——首开设置页不弹错;读不到就
+  // 隔 REMOTE_ENGINE_LOAD_RETRY_MS 再试,最多试 REMOTE_ENGINE_LOAD_RETRIES 次。
   useEffect(() => {
     let cancelled = false;
-    getRemoteEngine()
-      .then((status) => {
-        if (cancelled) return;
-        setRemoteEngineState(status);
-        setRemoteDraft(status.url ?? "");
-        if (status.source === "settings") adoptEffectiveEngine(status.url);
-      })
-      .catch(() => {
-        /* sidecar 未运行/端点不可达:保持空态,保存时会给出大白话 */
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = (attempt: number): void => {
+      getRemoteEngine()
+        .then((status) => {
+          if (cancelled) return;
+          setRemoteEngineState(status);
+          setRemoteDraft(status.url ?? "");
+          if (status.source === "settings") adoptEffectiveEngine(status.url);
+          setRemoteEngineLoad("ready");
+        })
+        .catch((error: unknown) => {
+          /* 本地服务未运行/端点不可达:保持空态,保存时会给出大白话 */
+          if (cancelled) return;
+          if (attempt < REMOTE_ENGINE_LOAD_RETRIES) {
+            timer = setTimeout(() => load(attempt + 1), REMOTE_ENGINE_LOAD_RETRY_MS);
+          } else {
+            setRemoteEngineLoadError(
+              error instanceof Error ? error.message : "本地生图服务未运行",
+            );
+            setRemoteEngineLoad("failed");
+          }
+        });
+    };
+    load(0);
     return () => {
       cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
     };
   }, []);
 
@@ -191,6 +219,8 @@ export function useRemoteEngineAdmin() {
       await setRemoteEngine(url);
       const status = await getRemoteEngine();
       setRemoteEngineState(status);
+      // 保存链读回了生效状态=当前引擎已知(初次读取若已判「未读取」,这里一并翻回)
+      setRemoteEngineLoad("ready");
       // 生效地址的最新值此刻就记下(不等重渲染):下面这次探活、以及更早那次保存
       // 迟到的探活,都按它核对
       activeUrlRef.current = activeUrlOf(status);
@@ -370,7 +400,7 @@ export function useRemoteEngineAdmin() {
   };
 
   return {
-    remoteEngine, remoteDraft, setRemoteDraft, remoteSaving, remoteTest, setRemoteTest,
+    remoteEngine, remoteEngineLoad, remoteEngineLoadError, remoteDraft, setRemoteDraft, remoteSaving, remoteTest, setRemoteTest,
     remoteProbing, engineOkDialog, setEngineOkDialog,
     enginePresets, enginePresetFavorite, enginePresetTouch, enginePresetRemove, enginePresetRename,
     remoteActive, activeRemoteUrl, engineReach, localEngineState,
