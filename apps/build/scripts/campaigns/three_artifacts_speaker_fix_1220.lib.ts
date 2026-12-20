@@ -138,7 +138,8 @@ export const OUTPUT_KEYS: readonly string[] = [
   "ttsMocked", "ttsWarning", "voiceProfileId", "voiceReferenceAudioPath", "voiceMatch", "shotAudioBindings",
   "assetBindings", "continuityState", "orderedReferenceManifest",
 ];
-const SHARD_NAME_RE = /^chapters\/(chapter-\d{4})\/(entity-extractions|storyboards)-\d{3}-[0-9a-f]+\.json$/;
+// 章目录至少三位、不补到四位(chapter-006、chapter-068、chapter-1038);原先写死四位,1000 以前的章全被当成「形态不对」拒掉。
+const SHARD_NAME_RE = /^chapters\/(chapter-\d{3,})\/(entity-extractions|storyboards)-\d{3}-[0-9a-f]+\.json$/;
 const ENTITY_ID_RE = /^(char|scene|prop)[-_]/;
 
 // ---------- 类型 ----------
@@ -878,6 +879,23 @@ export interface SpeakerFixDeps {
 const registeredOf = (shards: readonly string[], chapterId: string, slug: string): string[] =>
   shards.filter((name) => name.startsWith(`chapters/${chapterId}/${slug}-`));
 
+/**
+ * 章在存盘里的编号以清单为准:章目录名至少三位、不补到四位(chapter-006、chapter-068、chapter-755、chapter-1038)。
+ * 量产的 chapterIdOf 补足四位,只对 1000 以后的章恰好等于存盘编号;1220 第二份规格含 1000 以前的章,
+ * 按四位去找会报「实体表分片 0 片」。按章号找到的章目录不是恰好一个就拒(分不清是哪一章)。
+ */
+export function chapterIdInStore(shards: readonly string[], n: number): string {
+  const ids = new Set<string>();
+  for (const name of shards) {
+    const match = /^chapters\/(chapter-(\d+))\/entity-extractions-/.exec(name);
+    if (match && Number(match[2]) === n) ids.add(match[1]);
+  }
+  if (ids.size !== 1) {
+    throw new Error(`第 ${n} 章:清单里按章号找到的章目录不是恰好 1 个(实际 ${ids.size}${ids.size > 0 ? `:${[...ids].join(",")}` : ""}),拒绝`);
+  }
+  return [...ids][0];
+}
+
 /** 读一片只含一个域的分片,取出域数组;域不止一个就拒(换掉它会丢别的东西)。 */
 function readSingleDomainShard(targetDir: string, name: string, domain: string): unknown[] {
   const parsed = readJsonFile(path.join(targetDir, name), `分片 ${name}`) as { state?: Record<string, unknown> };
@@ -930,7 +948,7 @@ function recoverySteps(input: {
 
 /** 备一章:定位分片、读源件、落角色表改动、重算口播并核对。备好的数据计划与实写共用。 */
 function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: readonly string[]): PreparedChapter {
-  const id = chapterIdOf(spec.n);
+  const id = chapterIdInStore(shardsBefore, spec.n);
   const { targetDir } = deps;
   const entityNames = registeredOf(shardsBefore, id, ENTITY);
   if (entityNames.length !== 1) throw new Error(`${id}:清单里本章的实体表分片不是恰好 1 片(实际 ${entityNames.length}),拒绝`);
@@ -940,7 +958,8 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
   const tableBefore = entityItems[0] as EntityTable;
   if (tableBefore.episodeId !== id) throw new Error(`${id}:实体表分片 ${entityShardOld} 里的条目不属于本章(episodeId=${String(tableBefore.episodeId)}),拒绝`);
 
-  const stagingDir = path.join(deps.stagingRoot, `vol${volOf(spec.n)}_batch`, "ch", id);
+  // 待导入区是量产工位的目录名(补足四位),与存盘里的章编号不是一回事:1000 以前的章没有量产件,找不到就是没有。
+  const stagingDir = path.join(deps.stagingRoot, `vol${volOf(spec.n)}_batch`, "ch", chapterIdOf(spec.n));
   const stagingEntitiesPath = path.join(stagingDir, STAGING_ENTITIES_FILE);
   let stagingTable: EntityTable | null = null;
   const sourceSha256: PreparedChapter["sourceSha256"] = {};
@@ -1016,8 +1035,9 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
       fallbackBefore: fallbackReport(stagingRows), fallbackAfter: fallbackReport(recompute.rows),
       danglingBefore: danglingEntityIds(stagingRows, tableBefore), danglingAfter: danglingEntityIds(recompute.rows, tableFix.table),
       overlay: {
-        // 覆盖件目录显式拼出来(不拿待导入区路径换前缀:换不成就会写进量产的待导入区)。
-        dir: path.join(deps.overlayRoot, `vol${volOf(spec.n)}_batch`, "ch", id),
+        // 覆盖件目录显式拼出来(不拿待导入区路径换前缀:换不成就会写进量产的待导入区);章目录名跟待导入区同一套(量产的四位),
+        // 主导入器按它去找——不用存盘里的章编号(1000 以前是三位)。
+        dir: path.join(deps.overlayRoot, `vol${volOf(spec.n)}_batch`, "ch", chapterIdOf(spec.n)),
         files: [
           { name: "drama.md", bytes: sourceBytes["drama.md"]! },
           { name: "directorPlan.md", bytes: sourceBytes["directorPlan.md"]! },

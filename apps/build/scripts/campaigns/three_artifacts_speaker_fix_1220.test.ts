@@ -142,8 +142,7 @@ const appToItems: AppToStoryboardItems = (rows, episodeId, characters, identity,
   toStoryboardItems(rows as StoryboardTableRow[], episodeId, characters as VoiceoverCharacterIdentity[], identity, options) as unknown as Row[];
 
 /** 测试自己拿应用函数直算的行,再把 voiceStyle 换成「量产精修」的样子(真库里量产行的 voiceStyle 与应用通式不同)。 */
-function productionRows(n: number, lines: string[], characters: Character[]): Row[] {
-  const id = chapterId(n);
+function productionRows(n: number, lines: string[], characters: Character[], id: string = chapterId(n)): Row[] {
   const draft = buildChapterWorkItems(n, { drama: "# 剧本", directorPlan: "# 规划", sbt: "表" })[0]!;
   const parsed = parseStoryboardTable(storyboardTableText(n, lines), id, { requireShotSemantics: true });
   const rows = toStoryboardItems(parsed.rows, id, characters, { sourceId: id, revision: 1 }, { unknownSpeaker: "narrator", sourceScript: { entryId: draft.id, updatedAt: draft.updatedAt } }) as unknown as Row[];
@@ -201,9 +200,11 @@ function harness(chapters: ChapterFixture[]): Harness {
   const storyboards: Row[] = [];
   for (const chapter of chapters) {
     if (!chapter.inStore) continue;
-    const items = buildChapterWorkItems(chapter.n, { drama: `# 第${chapter.n}章 剧本\n`, directorPlan: `# 第${chapter.n}章 规划\n`, sbt: storyboardTableText(chapter.n, chapter.lines) });
+    // 章在存盘里的编号以夹具给的为准(真库里 1000 以前是三位:chapter-068),三个域与分镜行都用它。
+    const items = buildChapterWorkItems(chapter.n, { drama: `# 第${chapter.n}章 剧本\n`, directorPlan: `# 第${chapter.n}章 规划\n`, sbt: storyboardTableText(chapter.n, chapter.lines) })
+      .map((item) => ({ ...item, episodeId: chapter.id, sourceId: chapter.id }));
     agentWorkData.push(...items);
-    storyboards.push(...productionRows(chapter.n, chapter.lines, chapter.rowsCharacters ?? chapter.storeCharacters));
+    storyboards.push(...productionRows(chapter.n, chapter.lines, chapter.rowsCharacters ?? chapter.storeCharacters, chapter.id));
   }
   const state: Record<string, unknown> = {
     novelChapters,
@@ -642,6 +643,34 @@ describe("runSpeakerFix:计划与实写", () => {
     expect(fs.existsSync(h.reportPath)).toBe(true);
     // 没开 writeOverlay 就不落覆盖件
     expect(fs.existsSync(h.overlayRoot)).toBe(false);
+  });
+
+  it("章号 1000 以前:存盘里的章目录是三位(chapter-068),按清单里的目录名定位,不按量产的四位去找", () => {
+    const young: Character = { characterId: "char_luxie", name: "少年鲁械", aliases: [] };
+    const h = harness([chapterFixture(68, { id: "chapter-068", lines: ["鲁械（咬牙）：破铜烂铁。", "旁白：夜色压下来。"], storeCharacters: [young], stagingCharacters: [young], inStore: true })]);
+    const before = contentFingerprint(h.store);
+    const report = runSpeakerFix(deps(h, [{ n: 68, tableFixes: [{ kind: "alias", characterId: "char_luxie", add: ["鲁械"] }], rows: "recomputeStore" }], { apply: false }));
+    expect(contentFingerprint(h.store)).toBe(before);
+    expect(report.plan.pairs.map((pair) => `${pair.chapter}:${pair.domain}`)).toEqual(["chapter-068:entity-extractions", "chapter-068:storyboards"]);
+    expect(report.chapters[0]!.rowChanges).toEqual([{ index: 1, parts: [{ speaker: "鲁械（咬牙）", before: "narrator", after: "character:char_luxie" }] }]);
+    expect(report.chapters[0]!.auditAfter).toEqual([]);
+  });
+
+  it("按章号找到两个章目录(chapter-068 与 chapter-68)= 分不清是哪一章,拒", () => {
+    const young: Character = { characterId: "char_luxie", name: "少年鲁械", aliases: [] };
+    const h = harness([chapterFixture(68, { id: "chapter-068", lines: ["鲁械（咬牙）：破铜烂铁。", "旁白：夜色压下来。"], storeCharacters: [young], stagingCharacters: [young], inStore: true })]);
+    const manifest = readManifest(h);
+    const entity = manifest.shards.find((name) => name.includes("/entity-extractions-"))!;
+    const twin = entity.replace("chapter-068/", "chapter-68/");
+    const twinPath = inScratch(path.join(h.store, twin));
+    fs.mkdirSync(inScratch(path.dirname(twinPath)), { recursive: true });
+    fs.copyFileSync(inScratch(path.join(h.store, entity)), twinPath);
+    manifest.shards.push(twin);
+    fs.writeFileSync(h.manifestPath, JSON.stringify(manifest, null, 2));
+    const before = contentFingerprint(h.store);
+    expect(() => runSpeakerFix(deps(h, [{ n: 68, tableFixes: [{ kind: "alias", characterId: "char_luxie", add: ["鲁械"] }], rows: "recomputeStore" }], { apply: false })))
+      .toThrow(/第 68 章:清单里按章号找到的章目录不是恰好 1 个\(实际 2:chapter-068,chapter-68\)/);
+    expect(contentFingerprint(h.store)).toBe(before);
   });
 
   it("计划模式开 writeOverlay:待导入章的覆盖件落盘,存盘仍然不动;三个源件按原始字节,rows.json 换了说话人", () => {
