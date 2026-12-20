@@ -2740,7 +2740,10 @@ class EngineManager:
         违背收敛体零锁纪律。
         """
         now = time.monotonic()
-        if now - self._guard_converge_log_at.get(category, 0.0) < GUARD_CONVERGE_LOG_INTERVAL_S:
+        # 「从未记录」用 None 判,不能拿 0.0 当缺省再与单调钟比:单调钟从开机起算,
+        # 开机未满一个窗口的机器(如 CI runner、刚重启的开发机)上首条日志会被误吞。
+        last = self._guard_converge_log_at.get(category)
+        if last is not None and now - last < GUARD_CONVERGE_LOG_INTERVAL_S:
             return False
         self._guard_converge_log_at[category] = now
         return True

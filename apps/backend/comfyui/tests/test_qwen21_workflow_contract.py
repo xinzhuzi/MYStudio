@@ -6818,6 +6818,11 @@ def test_bridge_api_template_style_lora_1019():
             f"{rel}: 桥模板强度 {inputs.get('strength_model')} ≠ {STYLE_LORA_STRENGTH}"
 
 
+# flatten 内部连带导入的 qi21_i2i_workflow_fire 在导入期读本机引擎清单(机器本机数据);缺件即跳过。
+_HAS_ENGINE_MANIFEST = (pathlib.Path.home() / "Library/Application Support/漫影工作室/comfyui/manifest.json").is_file()
+
+
+@pytest.mark.skipif(not _HAS_ENGINE_MANIFEST, reason="本机无引擎清单(qi21_i2i_workflow_fire 导入期要读)")
 def test_bridge_template_reflatten_equality_1019():
     """1019 深查定谳入锁(用户令「必须深度查看与主工作流是否有区别…必须保持一致」):
     桥契约模板恒=画布的忠实机器投影——用重展平脚本现机制把画布内存再展(零落盘),

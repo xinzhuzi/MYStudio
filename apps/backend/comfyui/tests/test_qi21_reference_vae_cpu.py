@@ -23,7 +23,12 @@ EXPECTED_LOADER = {
 sys.path.insert(0, str(ROOT / 'apps/build/scripts'))
 from qwen21_bridge_template_build import flatten_canvas
 
+# flatten 的 i2i 路径会连带导入 qi21_i2i_workflow_fire,后者导入期读本机引擎清单(机器本机数据);
+# 缺件的机器(如 CI runner)上本用例跳过。
+_HAS_ENGINE_MANIFEST = (Path.home() / "Library/Application Support/漫影工作室/comfyui/manifest.json").is_file()
 
+
+@pytest.mark.skipif(not _HAS_ENGINE_MANIFEST, reason="本机无引擎清单(qi21_i2i_workflow_fire 导入期要读)")
 @pytest.mark.parametrize('name', NAMES)
 def test_reference_vae_is_pinned_with_matching_widgets(name):
     graph = json.loads(next((COMFY / 'workflows').rglob(name)).read_text())

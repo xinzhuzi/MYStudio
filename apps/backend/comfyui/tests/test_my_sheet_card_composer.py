@@ -31,6 +31,13 @@ _sf_spec = importlib.util.spec_from_file_location("sheet_card_formats_test", _SF
 sf = importlib.util.module_from_spec(_sf_spec)
 _sf_spec.loader.exec_module(sf)
 
+# 合成要画中文角标与名字;节点字体链(FONT_CHAIN)只列 macOS/Windows 系统字体,缺字体的机器
+# (如 Linux CI runner)上凡调 compose 的用例跳过——与 test_my_charsheet_labels.py 对 FONT_STACKS 的处理同款。
+needs_cjk_font = pytest.mark.skipif(
+    not any(pathlib.Path(font).is_file() for font in frame.FONT_CHAIN),
+    reason="本机无节点字体链里的中文字体",
+)
+
 STEPS_DIR = (_TESTS.parents[3] / "apps/output/daojie-sheet-b-1112-arch1113"
                if (_TESTS.parents[3] / "apps/output/daojie-sheet-b-1112-arch1113").is_dir()
                else _TESTS.parents[3] / "apps/output/daojie-sheet-b-1112")
@@ -42,6 +49,7 @@ GOLDEN_SHA = "c9677a63de250c25068bbd547fedf14e898c0dec0a2681299415d3eae5f5a691" 
 # test_label_variants_and_blank_cells_registered_and_inherited 的数据级断言兜住)。
 
 
+@needs_cjk_font
 def test_placeholder_compose(tmp_path):
     cells = {k: Image.new("RGB", (900, 600),
                           (i * 13 % 255, i * 29 % 255, i * 47 % 255))
@@ -73,6 +81,7 @@ def test_node_registered_in_package():
     assert '"MySheetCardComposer": "道劫·设定卡合成器",' in src
 
 
+@needs_cjk_font
 def test_golden_equivalence(tmp_path):
     steps = {p.stem.split("_", 2)[2]: p for p in STEPS_DIR.glob("step_*.png")}
     need = {"master", "side", "back", "face", "head", "wrist", "waist",
@@ -176,6 +185,7 @@ def test_label_variants_and_blank_cells_registered_and_inherited():
     ("通用·能力未设定", VARIANT_KEYS + ("fx_1", "fx_2")),
     ("包裹·能力未设定", VARIANT_KEYS + ("fx_1", "fx_2")),
 ])
+@needs_cjk_font
 def test_compose_category_changes_only_registered_cells(tmp_path, category, changed):
     """类别渲染:与默认渲染的差异只落在换角标/留空的格内(几何/其余格/底带逐字节不变)。"""
     from PIL import ImageChops, ImageDraw
@@ -196,6 +206,7 @@ def test_compose_category_changes_only_registered_cells(tmp_path, category, chan
     assert outside.getbbox() is None, "登记之外的格出现像素差异"
 
 
+@needs_cjk_font
 def test_compose_blank_cells_are_plain_paper(tmp_path):
     """能力未设定:特效两格=纸面底色+框线+角标(不吃传入的 effect 图);本体类别不留空。"""
     import numpy as np
@@ -212,6 +223,7 @@ def test_compose_blank_cells_are_plain_paper(tmp_path):
         assert ifl.getpixel((x0 + 40, y0 + 120)) != paper, k              # 有能力字段=正常贴图
 
 
+@needs_cjk_font
 def test_compose_default_and_unknown_category_are_identical(tmp_path):
     """空串/未登记类别=默认角标(与不传逐字节相同)。"""
     cells, palette = _placeholder_cells(), [(200, 60, 60)] * 5

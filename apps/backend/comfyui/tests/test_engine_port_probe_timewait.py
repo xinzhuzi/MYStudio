@@ -25,6 +25,10 @@ def _spawn_timewait_on_fresh_port() -> int:
     """在随机回环口制造服务端侧 TIME_WAIT:accept 后服务端主动关闭,
     内核为该 (口, 对端) 保留 TIME_WAIT——即旧引擎刚死时的真实残留形态。"""
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # 引擎绑口(aiohttp/asyncio,POSIX 默认)带 REUSEADDR,其残留的 TIME_WAIT socket 也带;Linux 上
+    # 重绑这类端口要求新旧 socket 都带 REUSEADDR——夹具照引擎形态补上,否则在 Linux 上测的是
+    # 另一种残留(不带 REUSEADDR 的监听者留下的),与「旧引擎刚死」不是一回事。
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind(("127.0.0.1", 0))
     port = server.getsockname()[1]
     server.listen(1)
