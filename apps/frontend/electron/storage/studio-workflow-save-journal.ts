@@ -14,7 +14,9 @@ import {
   studioWorkflowFileAttribute,
   type StudioWorkflowDirectoryListings,
 } from "./studio-workflow-path-probe";
-import { drainStudioWorkflowSteps, drainStudioWorkflowStepsCooperative, type StudioWorkflowCooperative } from "./studio-workflow-cooperative";
+import {
+  drainStudioWorkflowSteps, drainStudioWorkflowStepsCooperative, type StudioWorkflowCooperative, type StudioWorkflowStepTurn,
+} from "./studio-workflow-cooperative";
 import {
   assertStudioWorkflowShardEnvelope,
   exact,
@@ -668,11 +670,30 @@ export function prepareStudioWorkflowSaveBundleCooperative(
 }
 
 /**
+ * 发布的守卫：同步返回；或回一个 Promise，交给协作驱动器等它落定（1220）。保存链的写盘前核对走后者——整库前像核对
+ * 按预算让出，主进程不卡住。
+ */
+export type StudioWorkflowPublishGuard = () => StudioWorkflowStepTurn;
+
+/**
+ * 守卫回了 Promise 就让给驱动器去等；同步返回时不多让一次，条目边界的次序不变。
+ * 等 Promise 期间事件循环转过：属主可能已经变了，让出前查过、让出后再查一次才接着写盘（1220 评审）。
+ */
+function* guardStep(guard: StudioWorkflowPublishGuard, assertOwner: () => void): Generator<StudioWorkflowStepTurn, void, void> {
+  const pending = guard();
+  if (!pending) return;
+  yield pending;
+  assertOwner();
+}
+
+/**
  * Caller holds the admitted project sentinel and all planned file locks.
  * `assertBefore` is called once before anything is written and once just before the manifest flip;
  * `assertBeforeFlip`, when given, is called instead of the second one.
+ * A guard may return a Promise (1220): the cooperative runner waits for it before the next step, so nothing is
+ * written until it settles; a rejected guard fails the publish with its error. The synchronous runner cannot wait and throws.
  */
-export function* publishStudioWorkflowSaveBundleSteps(transaction: StudioWorkflowSaveTransaction, assertBefore: () => void, assertOwner: () => void, assertBeforeFlip: () => void = assertBefore): Generator<void, void, void> {
+export function* publishStudioWorkflowSaveBundleSteps(transaction: StudioWorkflowSaveTransaction, assertBefore: StudioWorkflowPublishGuard, assertOwner: () => void, assertBeforeFlip: StudioWorkflowPublishGuard = assertBefore): Generator<StudioWorkflowStepTurn, void, void> {
   const book = ledger();
   const disk = transaction.disk;
   let afterFiles: readonly AfterFile[];
@@ -698,7 +719,7 @@ export function* publishStudioWorkflowSaveBundleSteps(transaction: StudioWorkflo
   }
   publicationIdentities.set(transaction, expectedIdentities);
   if (disk.protocol === 1) validateBundle(disk); else validateStudioWorkflowSaveWitnessBundle(disk);
-  assertOwner(); assertBefore();
+  assertOwner(); yield* guardStep(assertBefore, assertOwner);
   assertSettled(disk.projectRoot, disk.projectId, book);
   yield;
   const bundleDirectory = path.join(disk.projectRoot, BUNDLES);
@@ -741,7 +762,7 @@ export function* publishStudioWorkflowSaveBundleSteps(transaction: StudioWorkflo
     temporary = path.join(shardDirectory, `.manifest-${crypto.randomUUID()}.tmp`);
     expectedIdentities.set("manifest.json", create(temporary, afterManifestRaw, book));
   }
-  assertOwner(); assertBeforeFlip();
+  assertOwner(); yield* guardStep(assertBeforeFlip, assertOwner);
   yield;
   // 翻清单前后的两次整像核对:沿用片比预检记下的属性签名(1214 D),清单与新片整读。
   if (!(yield* matchesImageSteps(transaction, "before", book, false, false))) throw new Error("Workflow full before-image CAS conflict");
@@ -758,12 +779,12 @@ export function* publishStudioWorkflowSaveBundleSteps(transaction: StudioWorkflo
   yield* closeStudioWorkflowSectionSteps(book.listings);
 }
 
-/** 同步导出：恢复与既有调用方行为不变。 */
+/** 同步导出：恢复与既有调用方行为不变。守卫回了 Promise 时同步驱动器等不了，当场抛（1220）。 */
 export function publishStudioWorkflowSaveBundle(transaction: StudioWorkflowSaveTransaction, assertBefore: () => void, assertOwner: () => void, assertBeforeFlip: () => void = assertBefore): void {
   drainStudioWorkflowSteps(publishStudioWorkflowSaveBundleSteps(transaction, assertBefore, assertOwner, assertBeforeFlip));
 }
 
-/** 保存链用的协作版本：同一份发布体，按预算让出（1214）。 */
-export function publishStudioWorkflowSaveBundleCooperative(transaction: StudioWorkflowSaveTransaction, assertBefore: () => void, assertOwner: () => void, assertBeforeFlip: () => void, coop: StudioWorkflowCooperative): Promise<void> {
+/** 保存链用的协作版本：同一份发布体，按预算让出（1214）；守卫回了 Promise 也在这里等（1220）。 */
+export function publishStudioWorkflowSaveBundleCooperative(transaction: StudioWorkflowSaveTransaction, assertBefore: StudioWorkflowPublishGuard, assertOwner: () => void, assertBeforeFlip: StudioWorkflowPublishGuard, coop: StudioWorkflowCooperative): Promise<void> {
   return drainStudioWorkflowStepsCooperative(publishStudioWorkflowSaveBundleSteps(transaction, assertBefore, assertOwner, assertBeforeFlip), coop);
 }

@@ -24,9 +24,9 @@ import {
   type StudioWorkflowWindowCapture,
 } from "./studio-workflow-read-window";
 import type { createStudioWorkflowProjectGate, StudioWorkflowSessionOwner } from "./studio-workflow-project-gate";
-import { createStudioWorkflowCooperative, type StudioWorkflowCooperative } from "./studio-workflow-cooperative";
+import { createStudioWorkflowCooperative, type StudioWorkflowCooperative, type StudioWorkflowStepTurn } from "./studio-workflow-cooperative";
 
-import { matchesStudioWorkflowSaveImage, matchesStudioWorkflowSaveImageCooperative, prepareStudioWorkflowSaveBundleCooperative, publishStudioWorkflowSaveBundleCooperative, studioWorkflowSavePlan, type StudioWorkflowSavePlan, type StudioWorkflowSaveTransaction } from "./studio-workflow-save-journal";
+import { matchesStudioWorkflowSaveImageCooperative, prepareStudioWorkflowSaveBundleCooperative, publishStudioWorkflowSaveBundleCooperative, studioWorkflowSavePlan, type StudioWorkflowSavePlan, type StudioWorkflowSaveTransaction } from "./studio-workflow-save-journal";
 import { sameStudioWorkflowSnapshotDigest } from "./studio-workflow-store-snapshot";
 
 type Capture = StudioWorkflowWindowCapture;
@@ -410,9 +410,14 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
             // preflight (created shards and any case without a signature are read), the canonical chapter file, the
             // registration order and aliases. Everything else the sample judged is still judged here: owner, generation
             // catalog and shard bytes, admission, the registration of the project and the layout signature.
-            const assertBefore = () => {
+            // 比对走协作版本、回一个 Promise 交给发布去等（1220）：同一个比对体按预算让出。同步版把整段核对压成一个不让出的整块，
+            // 1220 真实库量测：16536 片上这一段卡主进程 82 秒。
+            const assertBefore = (): StudioWorkflowStepTurn => {
               assertAdmitted();
-              if (!expected || !matchesStudioWorkflowSaveImage(expected, "before")) throw new Error("Workflow source changed before manifest publication");
+              if (!expected) throw new Error("Workflow source changed before manifest publication");
+              return matchesStudioWorkflowSaveImageCooperative(expected, "before", false, coop).then((matched) => {
+                if (!matched) throw new Error("Workflow source changed before manifest publication");
+              });
             };
             // Just before the manifest flip the whole store is not sampled a second time either. The full before-image
             // comparison that follows at once, with nothing written in between, judges the same facts at that same moment.

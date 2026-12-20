@@ -85,4 +85,55 @@ describe("studio-workflow cooperative yield", () => {
     await expect(drainStudioWorkflowStepsCooperative(steps(), createStudioWorkflowCooperative(0))).rejects.toThrow(/boom/);
     expect(closed).toBe(true);
   });
+
+  it("waits for a promise a step yields before the next step, slice budget unspent or not", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    let after = false;
+    function* steps(): Generator<void | Promise<void>, string, void> {
+      yield pending;
+      after = true;
+      return "done";
+    }
+    let settled = false;
+    const run = drainStudioWorkflowStepsCooperative(steps(), createStudioWorkflowCooperative(1_000))
+      .then((value) => { settled = true; return value; });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(after).toBe(false);
+    expect(settled).toBe(false);
+    release();
+    await expect(run).resolves.toBe("done");
+    expect(after).toBe(true);
+  });
+
+  it("fails the run with the error of a yielded promise, and the generator's finally still runs", async () => {
+    let closed = false;
+    function* steps(): Generator<void | Promise<void>, never, void> {
+      try { yield Promise.reject(new Error("guard failed")); } finally { closed = true; }
+      throw new Error("unreachable");
+    }
+    await expect(drainStudioWorkflowStepsCooperative(steps(), createStudioWorkflowCooperative(1_000))).rejects.toThrow(/guard failed/);
+    expect(closed).toBe(true);
+  });
+
+  it("refuses, in the synchronous driver, a step that yields a promise", () => {
+    let after = false;
+    function* steps(): Generator<void | Promise<void>, never, void> {
+      yield Promise.resolve();
+      after = true;
+      throw new Error("unreachable");
+    }
+    expect(() => drainStudioWorkflowSteps(steps())).toThrow(/cannot wait for an asynchronous step/);
+    expect(after).toBe(false);
+  });
+
+  it("runs the generator's finally when the synchronous driver refuses a yielded promise", () => {
+    let closed = false;
+    function* steps(): Generator<void | Promise<void>, never, void> {
+      try { yield Promise.resolve(); } finally { closed = true; }
+      throw new Error("unreachable");
+    }
+    expect(() => drainStudioWorkflowSteps(steps())).toThrow(/cannot wait for an asynchronous step/);
+    expect(closed).toBe(true);
+  });
 });
