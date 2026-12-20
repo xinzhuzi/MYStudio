@@ -205,8 +205,8 @@ cmd_doctor() {
   echo "=== Mac 侧 ==="
   local my_ip; my_ip="$(ifconfig 2>/dev/null | awk '/inet /{print $2}' | grep "^${HOST%.*}." | head -1)"
   [ -n "$my_ip" ] && say "✅ 同网段($my_ip)" || say "⚠️ 本机无 ${HOST%.*}.x 地址(跨网段时探测不可信)"
-  # 活性只认 SSH(后面每一步都靠它)。ping 不作判据:Windows 防火墙 Public 画像默认拦 ICMP,
-  # 机器好好开着也 100% 丢包(1221 实测:ping 全丢,而 SSH、RDP 端口都连得上)
+  # 活性只认 SSH(后面每一步都靠它)。ping 不作判据:Windows 侧 ICMP 回显请求的入站放行规则都是禁用状态,
+  # 机器好好开着也 100% 丢包(1221 实查:ping 全丢,而 SSH、RDP 端口都连得上)
   ping -c 1 -t 3 "$HOST" >/dev/null 2>&1 && say "ℹ️ ping 通" || say "ℹ️ ping 不通(不作判据)"
   ssh "${SSH_OPTS[@]}" "$USER_@$HOST" "exit 0" >/dev/null 2>&1 \
     || die "SSH 连不上 $USER_@$HOST(Windows 没开/不在同网段/sshd 没起;排查见 docs/comfyui-kb/LMStudio-Windows远程排查.md 第一节)"
@@ -244,7 +244,7 @@ sys.exit(0 if any(me in n for n in nets) else 1)' "$my_ip" "$scope"; then
     say "❌ 防火墙规则 LMStudio-LAN-1234 放行范围不含本机($my_ip ∉ $scope):Mac 直连恒超时(卡点 3)"
     say "   修(可逆,需用户点头): Set-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' -RemoteAddress $scope,<本机所在网段>"
   fi
-  # 卡点4(1007):程序级 Block 压端口级 Allow=假死真凶;ping/SSH通+1234超时+本机自测通=指纹
+  # 卡点4(1007):程序级 Block 压端口级 Allow=假死真凶;SSH/RDP 通+1234 超时+本机自测通=指纹
   local fw; fw="$(ssh "${SSH_OPTS[@]}" "$USER_@$HOST" "powershell -NoProfile -Command \"Get-NetFirewallApplicationFilter | Where-Object Program -like '*LM*Studio*' | Get-NetFirewallRule | Format-Table DisplayName,Action,Enabled,Direction,Profile -AutoSize | Out-String\"" 2>/dev/null)"
   if printf '%s' "$fw" | grep -Eq "Block +True"; then
     say "❌ 有启用中的 LM Studio 程序级 Block 规则(Block>Allow 压端口放行=1007 假死真凶)"

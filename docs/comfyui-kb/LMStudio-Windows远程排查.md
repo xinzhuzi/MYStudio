@@ -11,7 +11,7 @@ Windows 机与 Mac 都已换到 `192.168.1.x` 网段(Windows `192.168.1.5`,Mac `
 1. **防火墙规则 `LMStudio-LAN-1234` 的远程地址范围仍是 `192.168.0.0/24`**,不含 Mac 所在网段 → **Mac 直连 1234 恒超时,服务活着也一样**(同一时刻引擎口 17000 直连 200)。范围没改之前 Mac 侧走不了直连;`lmstudio-win-remote.sh` 各子命令在直连不通时自动改走 SSH、在 Windows 本机访问同一接口,不受影响。要让直连恢复,把 Mac 所在网段加进规则——这是动 Windows 防火墙,**先经用户点头**;可逆:
    - 修:`Set-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' -RemoteAddress 192.168.0.0/24,192.168.1.0/24`
    - 回退:`Set-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' -RemoteAddress 192.168.0.0/24`
-2. **ping 不再是活性判据**:Windows 防火墙 Public 画像拦 ICMP,机器开着也 100% 丢包。活性看 SSH:`ssh -o BatchMode=yes zbj@192.168.1.5 exit 0`。
+2. **ping 不再是活性判据**:Windows 侧所有「ICMP 回显请求」入站放行规则都是禁用状态(1221 实查;以太网网络画像=公用),机器开着也 100% 丢包(1214 时还通)。活性看 SSH:`ssh -o BatchMode=yes zbj@192.168.1.5 exit 0`。
 3. **手动拉起不能直接 `ssh … lms server start`**:会话一断服务跟着死(加分离进程标志同样死,sshd 整棵回收);原计划任务 `LMStudio-LAN-Server` 又已于 1102 退役。手动拉起用 `lmstudio-win-remote.sh start`(经 WMI `Win32_Process.Create` 代建进程,不在 SSH 会话的进程树里,实测活过会话)。
 
 **模型现状(1221 实查)**:`lms ls` 只有 1 个 embedding 模型(84 MB),扩写要用的 9B 不在库里。扩写开关目前是关着的(引擎日志 `E:\IP\漫影工作室\comfyui\logs\engine.log` 里扩写节点最近全是「开关关闭…不发模型请求」),所以不影响出图;**要重开扩写,先把对话模型装回 LM Studio**(装模型=用户下令,禁自行下载)。
