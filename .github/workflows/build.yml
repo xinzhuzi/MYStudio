@@ -185,7 +185,9 @@ jobs:
     needs:
       - resolve-version
       - release-prep
-    runs-on: macos-14
+    # macOS 14 镜像已退役(actions/runner-images #13518:GitHub Actions 侧 2026-11-02 停服),
+    # 该标签排不上机器。macos-15 是同架构(arm64)的现行标准镜像,公开仓免费。
+    runs-on: macos-15
     env:
       MYSTUDIO_DISABLE_ELECTRON_PUBLISH: "1"
     steps:
@@ -209,6 +211,15 @@ jobs:
           brew install ffmpeg
           ffmpeg -version
           ffprobe -version
+
+      # build-mac.sh 链首的工作流模板同步门用 `python3 -m pytest`;runner 镜像自带的 Homebrew
+      # Python 没有 pytest,也不往它里面装包——与 quality job 同款用 setup-python 另给解释器。
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pytest for the template-sync gate
+        run: python -m pip install pytest
 
       - name: Sync package version in CI workspace
         working-directory: apps

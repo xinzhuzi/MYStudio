@@ -11,7 +11,7 @@ import {
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -38,6 +38,14 @@ afterEach(() => {
 function readBuildFile(relativePath: string) {
   return readFileSync(resolve(appsRoot, relativePath), "utf8");
 }
+
+// 0924 隐私出库后章一故事数据不入公开仓:build_chapter001_workflow.py 及其管线模块在
+// 导入期读 ~/.zcode/mystudio-local/chapter001-story-data.json(或 MYSTUDIO_CHAPTER001_STORY_DATA)。
+// 缺件的机器(如 CI runner)上,凡要导入这些模块的用例按「缺件即跳过」处理;本机有数据照跑。
+const hasChapter001StoryData = existsSync(
+  process.env.MYSTUDIO_CHAPTER001_STORY_DATA
+    ?? resolve(homedir(), ".zcode", "mystudio-local", "chapter001-story-data.json"),
+);
 
 function runPythonSnippet(source: string) {
   return spawnSync("python3", ["-c", source], {
@@ -3096,7 +3104,7 @@ describe("desktop build scripts", () => {
     }
   }, 10_000);
 
-  it("keeps ChapterVideo real storyboard image requests provider-compatible", () => {
+  it.skipIf(!hasChapter001StoryData)("keeps ChapterVideo real storyboard image requests provider-compatible", () => {
     const helperScript = readBuildFile("build/chapter_video/generate-storyboard-image.mjs");
     const generatorScript = readFileSync(
       resolve(appsRoot, "build", "chapter_video", "build_chapter001_workflow.py"),
@@ -3138,7 +3146,7 @@ with tempfile.TemporaryDirectory() as tmp:
     expect(result.stdout.trim()).toBe("True 1280x720 False False True");
   });
 
-  it("enforces the Python storyboard thumbnail byte gate for local and data URI images", () => {
+  it.skipIf(!hasChapter001StoryData)("enforces the Python storyboard thumbnail byte gate for local and data URI images", () => {
     const result = runPythonSnippet(`
 import base64
 import importlib.util
@@ -3199,7 +3207,7 @@ with tempfile.TemporaryDirectory() as tmp:
     expect(evidence.remote).toBe("https://cdn.example.com/ref.png");
   }, 20_000);
 
-  it("routes Agnes image models through the OpenAI-compatible size contract", () => {
+  it.skipIf(!hasChapter001StoryData)("routes Agnes image models through the OpenAI-compatible size contract", () => {
     const result = runPythonSnippet(`
 import importlib.util
 
@@ -3230,7 +3238,7 @@ print(
     expect(result.stdout.trim()).toBe("True 1280x720 node-helper-result");
   });
 
-  it("injects ChapterVideo ink-guofeng style and reference labels into real storyboard image prompts", () => {
+  it.skipIf(!hasChapter001StoryData)("injects ChapterVideo ink-guofeng style and reference labels into real storyboard image prompts", () => {
     const result = runPythonSnippet(`
 import importlib.util
 
@@ -3302,7 +3310,7 @@ print(all(checks), prompt.count("@图") >= 8)
     expect(result.stdout.trim()).toBe("True True");
   });
 
-  it("keeps Python and product continuity manifests, prompts, and fingerprints in parity", () => {
+  it.skipIf(!hasChapter001StoryData)("keeps Python and product continuity manifests, prompts, and fingerprints in parity", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -3404,7 +3412,7 @@ print(json.dumps({
     })).toBe(payload.state.inputFingerprint);
   });
 
-  it("prepares pilot continuity bibles with dry-run, backups, and a sha256 manifest", () => {
+  it.skipIf(!hasChapter001StoryData)("prepares pilot continuity bibles with dry-run, backups, and a sha256 manifest", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -3529,7 +3537,7 @@ with tempfile.TemporaryDirectory() as tmp:
     });
   });
 
-  it("keeps repaired workflow-node versions and viewpoints in product continuity parity", () => {
+  it.skipIf(!hasChapter001StoryData)("keeps repaired workflow-node versions and viewpoints in product continuity parity", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -3628,7 +3636,7 @@ with tempfile.TemporaryDirectory() as tmp:
     expect(audit.issues.map((issue) => issue.code)).toEqual(["continuity.stale", "review.missing"]);
   });
 
-  it("forbids structural repair from writing automated visual approval", () => {
+  it.skipIf(!hasChapter001StoryData)("forbids structural repair from writing automated visual approval", () => {
     const result = runPythonSnippet(`
 import importlib.util
 
@@ -3648,7 +3656,7 @@ except RuntimeError as error:
     expect(result.stdout).toContain("禁止自动批准");
   });
 
-  it("repairs shots 23-24 to one inn-room primary scene and keeps exterior scenes secondary", () => {
+  it.skipIf(!hasChapter001StoryData)("repairs shots 23-24 to one inn-room primary scene and keeps exterior scenes secondary", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -3747,7 +3755,7 @@ with tempfile.TemporaryDirectory() as temp:
     }
   });
 
-  it("syncs a pending v4 asset manifest into the store and invalidates dependent shots", () => {
+  it.skipIf(!hasChapter001StoryData)("syncs a pending v4 asset manifest into the store and invalidates dependent shots", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -3917,7 +3925,7 @@ with tempfile.TemporaryDirectory() as temp:
     expect(payload.invalidAfterChange).toBeNull();
   });
 
-  it("defines explicit continuity states for the complete dock sample", () => {
+  it.skipIf(!hasChapter001StoryData)("defines explicit continuity states for the complete dock sample", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -3985,7 +3993,7 @@ print(json.dumps(states, ensure_ascii=False))
     expect(states.at(-1)?.state.previousStoryboardId).toBe("sb-chapter-001-011");
   });
 
-  it("plans all six chapter groups and restarts only the affected group suffix", () => {
+  it.skipIf(!hasChapter001StoryData)("plans all six chapter groups and restarts only the affected group suffix", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -4086,7 +4094,7 @@ print(json.dumps({
     expect(payload.versionDrift).toContain("指纹冲突");
   });
 
-  it("keeps shots 20 through 24 in the declared inn-room continuity group", () => {
+  it.skipIf(!hasChapter001StoryData)("keeps shots 20 through 24 in the declared inn-room continuity group", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -4150,7 +4158,7 @@ print(json.dumps(states, ensure_ascii=False))
     expect(states[4]?.sceneRoles).toEqual(["scene-viewpoint", "secondary-scene"]);
   });
 
-  it("fails ChapterVideo storyboard prompt audits when visible roles lack reference images", () => {
+  it.skipIf(!hasChapter001StoryData)("fails ChapterVideo storyboard prompt audits when visible roles lack reference images", () => {
     const result = runPythonSnippet(`
 import importlib.util
 
@@ -4177,7 +4185,7 @@ except RuntimeError as error:
     expect(result.stdout.trim()).toBe("True ['独孤剑尘']");
   });
 
-  it("blocks a static ChapterVideo fixture before it can infer per-shot cast references", () => {
+  it.skipIf(!hasChapter001StoryData)("blocks a static ChapterVideo fixture before it can infer per-shot cast references", () => {
     const result = runPythonSnippet(`
 import importlib.util
 
@@ -4199,7 +4207,7 @@ print(len(blocked), all(blocked))
     expect(result.stdout.trim()).toBe("43 True");
   });
 
-  it("keeps project entity IDs canonical when episode extraction IDs are stale", () => {
+  it.skipIf(!hasChapter001StoryData)("keeps project entity IDs canonical when episode extraction IDs are stale", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -4236,7 +4244,7 @@ with tempfile.TemporaryDirectory() as temp:
     expect(result.stdout.trim()).toBe("canonical-dugu canonical-dock canonical-dugu canonical-dock");
   });
 
-  it("hard-locks the dock-overseer wardrobe color in storyboard bible rules", () => {
+  it.skipIf(!hasChapter001StoryData)("hard-locks the dock-overseer wardrobe color in storyboard bible rules", () => {
     const result = runPythonSnippet(`
 import importlib.util
 
@@ -4261,7 +4269,7 @@ print("近黑长袍、纯黑整套服装、黑色武服、把服装主色渲染�
     expect(result.stdout.trim()).toBe("True\nTrue\nTrue");
   });
 
-  it("requires the current project storyboard table to provide per-shot semantics", () => {
+  it.skipIf(!hasChapter001StoryData)("requires the current project storyboard table to provide per-shot semantics", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -4324,7 +4332,7 @@ print(
     expect(result.stdout.trim()).toBe("True");
   });
 
-  it("reuses approved v5 canonical references when the project catalog is stale", () => {
+  it.skipIf(!hasChapter001StoryData)("reuses approved v5 canonical references when the project catalog is stale", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -4473,7 +4481,7 @@ with tempfile.TemporaryDirectory() as temp:
     });
   });
 
-  it("injects ChapterVideo ink-guofeng style and reference labels into derived asset image prompts", () => {
+  it.skipIf(!hasChapter001StoryData)("injects ChapterVideo ink-guofeng style and reference labels into derived asset image prompts", () => {
     const result = runPythonSnippet(`
 import importlib.util
 
@@ -4544,7 +4552,7 @@ print(all(checks), all(scene_checks), all(prop_checks), prompt.count("@图"))
     expect(result.stdout.trim()).toBe("True True True 3");
   });
 
-  it("creates character derived asset fallback previews as reference sheets only for character assets", () => {
+  it.skipIf(!hasChapter001StoryData)("creates character derived asset fallback previews as reference sheets only for character assets", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import tempfile
@@ -4573,7 +4581,7 @@ with tempfile.TemporaryDirectory() as tmp:
     expect(result.stdout.trim()).toBe("1600x900 1280x720");
   });
 
-  it("reuses fresh ChapterVideo storyboard images during real provider resume", () => {
+  it.skipIf(!hasChapter001StoryData)("reuses fresh ChapterVideo storyboard images during real provider resume", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import os
@@ -4623,7 +4631,7 @@ with tempfile.TemporaryDirectory() as tmp:
     expect(result.stdout.trim()).toBe("True True True True");
   });
 
-  it("does not reuse stale ChapterVideo storyboard images during real provider resume", () => {
+  it.skipIf(!hasChapter001StoryData)("does not reuse stale ChapterVideo storyboard images during real provider resume", () => {
     const result = runPythonSnippet(`
 import base64
 import importlib.util
@@ -4676,7 +4684,7 @@ with tempfile.TemporaryDirectory() as tmp:
     expect(result.stdout.trim()).toBe("True True True");
   });
 
-  it("splits multiline ChapterVideo storyboard image API keys before provider calls", () => {
+  it.skipIf(!hasChapter001StoryData)("splits multiline ChapterVideo storyboard image API keys before provider calls", () => {
     const helperScript = readBuildFile("build/chapter_video/generate-storyboard-image.mjs");
 
     expect(helperScript).toContain("apiKeys");
@@ -4710,7 +4718,7 @@ print(config["apiKey"], config["apiKeys"], config["timeoutSeconds"], config["asy
     expect(result.stdout.trim()).toBe("key-one ['key-one', 'key-two'] 180.0 True");
   });
 
-  it("keeps ChapterVideo storyboard image provider fallback order for real-ai mode", () => {
+  it.skipIf(!hasChapter001StoryData)("keeps ChapterVideo storyboard image provider fallback order for real-ai mode", () => {
     const helperScript = readBuildFile("build/chapter_video/generate-storyboard-image.mjs");
 
     expect(helperScript).toContain("providers");
@@ -4759,7 +4767,7 @@ print(
     );
   });
 
-  it("keeps the explicit chapter 001 bootstrap fixture at 43 shots", () => {
+  it.skipIf(!hasChapter001StoryData)("keeps the explicit chapter 001 bootstrap fixture at 43 shots", () => {
     const result = runPythonSnippet(`
 import importlib.util
 spec = importlib.util.spec_from_file_location("dao", "apps/build/chapter_video/build_chapter001_workflow.py")
@@ -4775,7 +4783,7 @@ print(len(module.CHAPTER_001_SHOTS), len(shots), round(total_duration, 1))
     expect(result.stdout.trim()).toBe("43 43 169.8");
   });
 
-  it("selects the latest episode storyboard work and derives a dynamic two-shot source", () => {
+  it.skipIf(!hasChapter001StoryData)("selects the latest episode storyboard work and derives a dynamic two-shot source", () => {
     const result = runPythonSnippet(`
 import importlib.util
 spec = importlib.util.spec_from_file_location("dao", "apps/build/chapter_video/build_chapter001_workflow.py")
@@ -4806,7 +4814,7 @@ print(source["kind"], source["workId"], len(source["shots"]), [shot["index"] for
     expect(result.stdout.trim()).toBe("project-storyboard-table latest 2 [1, 2]");
   });
 
-  it("derives all 43 shots from a project storyboard table without bootstrap fallback", () => {
+  it.skipIf(!hasChapter001StoryData)("derives all 43 shots from a project storyboard table without bootstrap fallback", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -4862,7 +4870,7 @@ print(
     );
   });
 
-  it("parses the latest grouped seven-column storyboard and rejects non-continuous indexes", () => {
+  it.skipIf(!hasChapter001StoryData)("parses the latest grouped seven-column storyboard and rejects non-continuous indexes", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -4935,7 +4943,7 @@ print(json.dumps({
     expect(payload.badError).toContain("[1, 3]");
   });
 
-  it("requires an explicit canonical alias for storyboard speakers", () => {
+  it.skipIf(!hasChapter001StoryData)("requires an explicit canonical alias for storyboard speakers", () => {
     const result = runPythonSnippet(`
 import importlib.util
 spec = importlib.util.spec_from_file_location("dao", "apps/build/chapter_video/build_chapter001_workflow.py")
@@ -4964,7 +4972,7 @@ print(module.build_storyboard_voiceover(shot, identities)["speakerId"])
     expect(result.stdout.trim().endsWith("character:char-zhao")).toBe(true);
   });
 
-  it("preserves the director-table duration budget and only estimates missing durations", () => {
+  it.skipIf(!hasChapter001StoryData)("preserves the director-table duration budget and only estimates missing durations", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
@@ -4994,7 +5002,7 @@ print(json.dumps({
     expect(payload.fallbackDurationTarget).toBeGreaterThan(0);
   });
 
-  it("persists a missing fixed binding once and keeps the second-run fingerprint stable", () => {
+  it.skipIf(!hasChapter001StoryData)("persists a missing fixed binding once and keeps the second-run fingerprint stable", () => {
     const result = runPythonSnippet(`
 import importlib.util
 import json
