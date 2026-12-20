@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from apps.build.chapter_video.tests import _chapter001_story_data_guard  # noqa: F401  缺章一故事数据即整模块跳过
 from apps.build.chapter_video.repair_chapter001_visual_continuity import (
     apply_available_versions_to_references,
     repair_storyboards,

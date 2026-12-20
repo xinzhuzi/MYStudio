@@ -16,6 +16,8 @@ from pathlib import Path;
 
 import pytest
 
+from apps.build.chapter_video.tests import _chapter001_story_data_guard  # noqa: F401  缺章一故事数据即整模块跳过
+
 CHAPTER_VIDEO = Path(__file__).resolve().parent.parent
 REPO_ROOT = CHAPTER_VIDEO.parents[2]
 HOOK = CHAPTER_VIDEO / "duration-review-hook.mjs"

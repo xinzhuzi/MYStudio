@@ -5,3 +5,7 @@ numpy>=1.24.0
 scipy>=1.10.0
 Pillow>=10.0.0
 pytest>=9.0.3
+# Python 各测试域在轻量环境里也用到的两个常用库(my_nodes 的桥/回执服务、backend/tests)。
+# torch 仍不装(推理重包):依赖它的用例各自 importorskip / skipIf。
+aiohttp>=3.9.0
+requests>=2.31.0

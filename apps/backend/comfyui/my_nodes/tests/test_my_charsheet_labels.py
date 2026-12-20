@@ -27,7 +27,7 @@ _HAS_CJK_FONT = any(
 
 
 def _white_sheet(h: int = 1712, w: int = 2568):
-    import torch
+    torch = pytest.importorskip("torch")  # CI 轻量环境不装 torch,缺件即跳过
     return torch.ones((1, h, w, 3), dtype=torch.float32)
 
 
@@ -134,7 +134,7 @@ def test_font_fallback_never_raises(monkeypatch):
 def test_compose_four_views_fixed_order():
     """十轮=四格拼版:4 张单视角图→2568×1712 画布,标签带画在留白区
     (y≈86%),等分=拼版顺序定死;内容条(上 76% 区)零程序条带。"""
-    import torch
+    torch = pytest.importorskip("torch")  # CI 轻量环境不装 torch,缺件即跳过
     a = torch.ones((1, 768, 1024, 3)); a[0, :, :100] = 0.2     # 第1张左黑边=可辨序
     b = torch.ones((1, 768, 1024, 3)); b[0, :, -100:] = 0.2
     c = torch.ones((1, 768, 1024, 3)); c[0, :100, :] = 0.2
@@ -155,7 +155,7 @@ def test_compose_four_views_fixed_order():
 def test_fix_bust_view_replaces_first_cell():
     """十四轮:第一格半身=程序从第二格(正面)裁头→腰;修正后第一格内
     人物高度≈第二格的腰线以上,且第一格底边与腰线同高。"""
-    import torch
+    torch = pytest.importorskip("torch")  # CI 轻量环境不装 torch,缺件即跳过
     canvas = np.ones((1024, 1536, 3), dtype=np.float32)
     # 四根"人物柱":第一根=全身(待替换),第二根=正面全身(裁切源)
     for cx in (0.15, 0.42, 0.65, 0.87):

@@ -8,6 +8,8 @@ from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
+from apps.build.chapter_video.tests import _chapter001_story_data_guard  # noqa: F401  缺章一故事数据即整模块跳过
+
 
 def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()

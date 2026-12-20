@@ -11,6 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from apps.build.chapter_video.tests import _chapter001_story_data_guard  # noqa: F401  缺章一故事数据即整模块跳过
 from apps.build.chapter_video.pipeline.promote_chapter001_continuity_approvals import (
     MAX_EVIDENCE_BYTES,
     continuity_asset_approval_fingerprint,

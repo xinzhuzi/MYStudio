@@ -18,7 +18,9 @@ import types
 from pathlib import Path
 
 import pytest
-import torch
+
+# 全例都要真 torch 小模块算数值;CI 轻量环境(build/requirements-ci.txt)不装 torch,缺件即跳过。
+torch = pytest.importorskip("torch")
 
 _SEED = Path(__file__).resolve().parents[1] / "custom_node_seeds" / "viggle-turbo" / "viggle_turbo.py"
 _PEFT_KEYS = ("transformer_blocks.0.attn.to_q", "transformer_blocks.1.attn.to_k")

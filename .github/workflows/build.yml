@@ -213,13 +213,13 @@ jobs:
           ffprobe -version
 
       # build-mac.sh 链首的工作流模板同步门用 `python3 -m pytest`;runner 镜像自带的 Homebrew
-      # Python 没有 pytest,也不往它里面装包——与 quality job 同款用 setup-python 另给解释器。
+      # Python 没有 pytest,也不往它里面装包——用 setup-python 另给解释器,依赖清单与 quality job 同一份。
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install pytest for the template-sync gate
-        run: python -m pip install pytest
+      - name: Install Python build-test dependencies
+        run: python -m pip install --requirement apps/build/requirements-ci.txt
 
       - name: Sync package version in CI workspace
         working-directory: apps

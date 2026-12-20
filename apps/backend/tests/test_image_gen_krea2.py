@@ -7,6 +7,7 @@ Krea2 经 SDEdit 已支持,单独钉回归);② use_lora 从 generate_image
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 from unittest import mock
 
@@ -198,6 +199,7 @@ class ProWorkflowParityTest(unittest.TestCase):
                 self.assertEqual(w % 16, 0)
                 self.assertEqual(h % 16, 0)
 
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "CI 轻量环境不装 torch")
     def test_rebalance_embeds_4d_bitwise_matches_comfyui_flatten_reference(self) -> None:
         import torch as _torch
 
@@ -236,6 +238,7 @@ class ProWorkflowParityTest(unittest.TestCase):
         self.assertAlmostEqual(ratio9.item(), 5.0, delta=0.2)
         self.assertAlmostEqual(ratio1.item(), 1.0, delta=0.05)
 
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "CI 轻量环境不装 torch")
     def test_rebalance_embeds_3d_concat_bitwise_matches_comfyui_reference(self) -> None:
         import torch as _torch
 

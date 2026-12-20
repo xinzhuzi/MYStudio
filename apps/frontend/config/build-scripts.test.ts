@@ -42,6 +42,7 @@ function readBuildFile(relativePath: string) {
 // 0924 隐私出库后章一故事数据不入公开仓:build_chapter001_workflow.py 及其管线模块在
 // 导入期读 ~/.zcode/mystudio-local/chapter001-story-data.json(或 MYSTUDIO_CHAPTER001_STORY_DATA)。
 // 缺件的机器(如 CI runner)上,凡要导入这些模块的用例按「缺件即跳过」处理;本机有数据照跑。
+// 环境变量须给绝对路径:TS 按本进程 cwd 判存在,Python 按子进程 cwd(仓库根)读文件,相对路径两边会分叉。
 const hasChapter001StoryData = existsSync(
   process.env.MYSTUDIO_CHAPTER001_STORY_DATA
     ?? resolve(homedir(), ".zcode", "mystudio-local", "chapter001-story-data.json"),

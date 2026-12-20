@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from apps.build.chapter_video.tests import _chapter001_story_data_guard  # noqa: F401  缺章一故事数据即整模块跳过
+
 
 def load_generator():
     path = Path(__file__).resolve().parents[1] / "build_chapter001_workflow.py"

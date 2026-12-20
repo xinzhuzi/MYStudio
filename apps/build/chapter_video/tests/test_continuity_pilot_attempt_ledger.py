@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 from PIL import Image
 
+from apps.build.chapter_video.tests import _chapter001_story_data_guard  # noqa: F401  缺章一故事数据即整模块跳过
+
 
 def load_pilot_module():
     path = Path(__file__).resolve().parents[1] / "generate_chapter001_continuity_sample.py"

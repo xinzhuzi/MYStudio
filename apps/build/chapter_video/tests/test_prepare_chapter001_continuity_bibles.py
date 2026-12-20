@@ -5,6 +5,7 @@ from pathlib import Path
 
 from PIL import Image, UnidentifiedImageError
 
+from apps.build.chapter_video.tests import _chapter001_story_data_guard  # noqa: F401  缺章一故事数据即整模块跳过
 from apps.build.chapter_video.pipeline.prepare_chapter001_continuity_bibles import prepare_full_chapter_manifest
 
 

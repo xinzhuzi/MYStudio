@@ -154,6 +154,7 @@ def test_prompt_outputs_plain_strings():
 
 # ── MyReference:input 目录读图,缺图大白话────────────
 def test_reference_reads_input_dir_image(tmp_path, monkeypatch):
+    pytest.importorskip("torch")  # MyReference.run 用 torch 组张量;CI 轻量环境不装,缺件即跳过
     from PIL import Image
 
     Image.new("RGB", (4, 4), (255, 0, 0)).save(tmp_path / "ref.png")
@@ -170,6 +171,7 @@ def test_reference_reads_input_dir_image(tmp_path, monkeypatch):
 
 
 def test_reference_missing_file_raises_plain_language(tmp_path, monkeypatch):
+    pytest.importorskip("torch")  # 同上:run 内先建张量再查缺图
     folder_paths = types.ModuleType("folder_paths")
     folder_paths.get_annotated_filepath = lambda name: str(tmp_path / name)
     monkeypatch.setitem(sys.modules, "folder_paths", folder_paths)

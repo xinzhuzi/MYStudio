@@ -17,6 +17,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from apps.build.chapter_video.tests import _chapter001_story_data_guard  # noqa: F401  缺章一故事数据即整模块跳过
 from apps.build.chapter_video import dialogue_cue_numbering as cue
 
 

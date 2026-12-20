@@ -9,8 +9,16 @@ from unittest.mock import patch
 
 from engines.video_qc_engine import dover_scoring, model_cache
 from video_qc import worker
-from engines.video_qc_engine import dover_mobile_arch as arch
 from engines.video_qc_engine.dover_scoring import VideoQcError
+
+try:
+    from engines.video_qc_engine import dover_mobile_arch as arch
+except ModuleNotFoundError as error:
+    # CI 轻量环境(build/requirements-ci.txt)不装 torch:本模块整体围绕 DOVER 这个 torch 模型,
+    # 其余用例的依赖链还会继续要推理侧的包,故整模块跳过;本机有 torch 时全跑。
+    if error.name != "torch":
+        raise
+    raise unittest.SkipTest("torch 未安装(CI 轻量环境):DOVER 用例整模块跳过") from error
 
 
 class VideoQcModelCacheTest(unittest.TestCase):

@@ -248,7 +248,9 @@ class TestWorkflowTemplateSync(unittest.TestCase):
             # ≠落后生成器);字节前后对账同强度:任何手改/半改产物必被重放改回=红+可定位,
             # 重放零改写=产物即生成器真身(与提交状态无关,提交后同样成立)。
             import hashlib
+            import shutil
             import subprocess
+            import sys
             apps = TESTS.parents[2]
 
             def _snap():
@@ -258,7 +260,13 @@ class TestWorkflowTemplateSync(unittest.TestCase):
             # regen 可为一串命令(1215:分段线的修脸组生成器先剥离图内扩写段,
             # 再由 h3_pe_segment_build_multiseg.py 幂等注入;两步合起来才是产物真身)
             commands = pair["regen"] if pair["regen"] and isinstance(pair["regen"][0], list) else [pair["regen"]]
+            # 重放命令写作 `uv run python …`;没装 uv 的机器(如 CI runner)退回当前解释器——
+            # 三个生成器只依赖标准库,换解释器不改产物。
+            uv_missing = shutil.which("uv") is None
             for command in commands:
+                if uv_missing:
+                    self.assertEqual(command[:3], ["uv", "run", "python"], command)
+                    command = [sys.executable, *command[3:]]
                 subprocess.run(command, cwd=apps, check=True, capture_output=True, timeout=600)
             drifted = [p for p, h in _snap().items() if before[p] != h]
             self.assertEqual(drifted, [],
