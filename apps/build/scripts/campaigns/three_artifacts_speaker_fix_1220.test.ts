@@ -1,0 +1,1022 @@
+/**
+ * 说话人修复器(1220)的测试——只测库 three_artifacts_speaker_fix_1220.lib.ts。
+ *
+ * 纪律:
+ *   - 不读、不写真存盘(/Users/zhengbingjin/Project/IP/MA/store/studio-workflow):所有夹具建在系统临时目录,
+ *     每个写入口都过 inScratch() 一道,用完自清。
+ *   - 不导入命令行入口 three_artifacts_speaker_fix_1220.ts(它一加载就跑 main)。入口在克隆存盘上的演练里实跑验证。
+ *   - 应用侧能力用真函数:分镜表解析与行生成(frontend/lib/studio/storyboard-table)、口播校验与旁白声线判定
+ *     (frontend/lib/studio/chapter-voiceover)、规划器(frontend/lib/storage/studio-workflow-shards)。
+ *     「应该写成什么」由测试自己拿同一对应用函数直算,不借库的产出。
+ *   - 在驾、写盘故障都用注入的假函数与钩子制造。
+ */
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { isSafeShardFileName, planStudioWorkflowShards } from "@/lib/storage/studio-workflow-shards";
+import { parseStoryboardTable, toStoryboardItems, type StoryboardTableRow } from "@/lib/studio/storyboard-table";
+import type { VoiceoverCharacterIdentity } from "@/lib/studio/chapter-voiceover";
+
+import { buildChapterWorkItems, ingestLockDir, type Manifest, type PlannedFile, type Row, type WorkItem } from "./three_artifacts_ingest_1129.lib";
+import type { AppParseStoryboardTable, AppToStoryboardItems } from "./three_artifacts_vol1_restore_1220.lib";
+import {
+  countStoreJsonFiles,
+  mergeManifestReplace,
+  moveRetiredShards,
+  auditRows,
+  buildRowsFromTable,
+  charactersOf,
+  checkPlannedReplace,
+  danglingEntityIds,
+  fallbackReport,
+  outputRows,
+  parseFixSpec,
+  recomputeSpeech,
+  rowDiffKeys,
+  applyTableFixes,
+  runSpeakerFix,
+  type ChapterSpec,
+  type EntityTable,
+  type FixReport,
+  type ReplacePair,
+  type SpeakerFixDeps,
+} from "./three_artifacts_speaker_fix_1220.lib";
+
+// ---------- 夹具底座:系统临时目录、指纹 ----------
+
+const scratchDirs: string[] = [];
+
+/** 测试只许在系统临时目录里读写:夹具的每个写入口都过这一道。路径可以还不存在(按已有的最近一级祖先求真实路径)。 */
+function inScratch(target: string): string {
+  const tmp = fs.realpathSync(os.tmpdir());
+  let existing = path.resolve(target);
+  const rest: string[] = [];
+  while (!fs.existsSync(existing)) {
+    rest.unshift(path.basename(existing));
+    existing = path.dirname(existing);
+  }
+  const real = path.join(fs.realpathSync(existing), ...rest);
+  if (real !== tmp && !real.startsWith(`${tmp}${path.sep}`)) throw new Error(`测试只许碰系统临时目录,拒绝:${target}`);
+  return target;
+}
+
+function scratch(prefix: string): string {
+  inScratch(os.tmpdir());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `speaker-fix-test-${prefix}-`));
+  scratchDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const dir of scratchDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const sha = (data: Buffer | string): string => createHash("sha256").update(data).digest("hex");
+
+function writeFileRecursive(file: string, content: string | Buffer): void {
+  fs.mkdirSync(inScratch(path.dirname(file)), { recursive: true });
+  fs.writeFileSync(inScratch(file), content);
+}
+
+/** 目录树的内容指纹(只算路径与内容,不算 mtime):「存盘一个字节没动」用它证。 */
+function contentFingerprint(root: string): string {
+  const lines: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        lines.push(`d ${path.relative(root, full)}`);
+        walk(full);
+      } else {
+        lines.push(`f ${path.relative(root, full)} ${sha(fs.readFileSync(full))}`);
+      }
+    }
+  };
+  walk(root);
+  return sha(lines.join("\n"));
+}
+
+// ---------- 夹具数据 ----------
+
+interface Character { characterId: string; name: string; aliases: string[] }
+
+const pad3 = (n: number): string => String(n).padStart(3, "0");
+const chapterId = (n: number): string => `chapter-${String(n).padStart(4, "0")}`;
+
+function semanticsCell(person: boolean): string {
+  return person
+    ? JSON.stringify({ sceneViewpointId: "sv-workshop-day-v1", personFree: false, visibleCharacters: [{ name: "鲁械", position: "铁桌前", orientation: "正面", actionIn: "俯身锉铜", actionOut: "抬头" }], visibleProps: [], actionIn: "俯身锉铜", actionOut: "抬头" })
+    : JSON.stringify({ sceneViewpointId: "sv-workshop-day-v1", personFree: true, visibleCharacters: [], visibleProps: [], actionIn: "门开", actionOut: "门合" });
+}
+
+/** 一份能过应用解析门的分镜表文本(15 列 + 场头);台词格逐行给。 */
+function storyboardTableText(n: number, lines: string[]): string {
+  const header = "| 序号 | 画面描述 | 场景 | 关联资产名称 | 时长 | 景别 | 运镜 | 角色动作 | 朝向 | 空间关系 | 情绪 | 台词 | 音效 | 关联资产ID | 出镜语义JSON |";
+  const separator = `| ${Array.from({ length: 16 }, () => "---").join(" | ")} |`;
+  const row = (i: number): string =>
+    `| ${i} | 鲁械在货仓地下工坊俯身锉铜(第${n}章第${i}镜) | 货仓地下工坊 | [鲁械] | 8.4 | 中景 | 固定 | 鲁械俯身锉铜 | 正面 | 中景人形 | 沉潜 | ${lines[i - 1]} | 音效：钢锉刮铜 | [char_luxie] | ${semanticsCell(true)} |`;
+  return [
+    "## 第 3 步 · 结构化草案",
+    "",
+    "<storyboardTable>",
+    "## 场1：货仓地下工坊 ｜ 时辰:日·内 ｜ 参演角色：鲁械",
+    header,
+    separator,
+    ...Array.from({ length: lines.length }, (_, i) => row(i + 1)),
+    "</storyboardTable>",
+    "",
+  ].join("\n");
+}
+
+function extraction(id: string, characters: Character[], extra: Record<string, unknown> = {}): EntityTable {
+  return { id: `ext-${id}`, episodeId: id, characters, scenes: [{ sceneId: `scene-${id}-1`, name: "货仓地下工坊", note: "", aliases: [] }], props: [{ assetId: "prop_knife", name: "短刀", note: "", aliases: [] }], sourceId: id, revision: 1, ...extra };
+}
+
+const appParse: AppParseStoryboardTable = (output, episodeId, options) => parseStoryboardTable(output, episodeId, options);
+const appToItems: AppToStoryboardItems = (rows, episodeId, characters, identity, options) =>
+  toStoryboardItems(rows as StoryboardTableRow[], episodeId, characters as VoiceoverCharacterIdentity[], identity, options) as unknown as Row[];
+
+/** 测试自己拿应用函数直算的行,再把 voiceStyle 换成「量产精修」的样子(真库里量产行的 voiceStyle 与应用通式不同)。 */
+function productionRows(n: number, lines: string[], characters: Character[]): Row[] {
+  const id = chapterId(n);
+  const draft = buildChapterWorkItems(n, { drama: "# 剧本", directorPlan: "# 规划", sbt: "表" })[0]!;
+  const parsed = parseStoryboardTable(storyboardTableText(n, lines), id, { requireShotSemantics: true });
+  const rows = toStoryboardItems(parsed.rows, id, characters, { sourceId: id, revision: 1 }, { unknownSpeaker: "narrator", sourceScript: { entryId: draft.id, updatedAt: draft.updatedAt } }) as unknown as Row[];
+  return rows.map((row) => ({ ...row, voiceStyle: `精修演绎说明-${row.index}` }));
+}
+
+interface ChapterFixture {
+  n: number;
+  id: string;
+  lines: string[];
+  /** 库内角色表 */
+  storeCharacters: Character[];
+  /** 生成库内行时用的角色表(缺省同库内) */
+  rowsCharacters?: Character[];
+  /** 待导入区角色表(缺省同库内) */
+  stagingCharacters?: Character[];
+  /** 是否已入库(有剧本条目与分镜片) */
+  inStore: boolean;
+}
+
+/** 四个章:6=补待导入区多出来的说话人;7=登记名是变体、加别名;9=还没入库(覆盖件);12=只修角色表行不动。 */
+function chapterFixture(n: number, options: Partial<ChapterFixture> = {}): ChapterFixture {
+  const ghost: Character = { characterId: `char-${chapterId(n)}-9`, name: "鬼修", aliases: [] };
+  const luxie: Character = { characterId: "char_luxie", name: "鲁械", aliases: [] };
+  const young: Character = { characterId: "char_luxie", name: "少年鲁械", aliases: [] };
+  const presets: Record<number, Pick<ChapterFixture, "lines" | "storeCharacters" | "rowsCharacters" | "stagingCharacters" | "inStore">> = {
+    6: { lines: ["鬼修（怯）：若天庭不许呢？", "鲁械（低声）：传令。", "旁白：夜色压下来。"], storeCharacters: [luxie], rowsCharacters: [luxie, ghost], stagingCharacters: [luxie, ghost], inStore: true },
+    7: { lines: ["鲁械（咬牙）：破铜烂铁。", "晏燎（OS、沉）：归宗海归来。", "路人甲（喊）：让让。"], storeCharacters: [young], stagingCharacters: [young], inStore: true },
+    9: { lines: ["鲁械（咬牙）：破铜烂铁。", "旁白：夜色压下来。"], storeCharacters: [young], stagingCharacters: [young], inStore: false },
+    12: { lines: ["鬼修（怯）：若天庭不许呢？", "鲁械（低声）：传令。"], storeCharacters: [luxie], rowsCharacters: [luxie, ghost], stagingCharacters: [luxie, ghost], inStore: true },
+  };
+  return { n, id: chapterId(n), ...presets[n]!, ...options };
+}
+
+interface Harness {
+  root: string;
+  projectDir: string;
+  store: string;
+  stagingRoot: string;
+  overlayRoot: string;
+  manifestPath: string;
+  reportPath: string;
+  chapters: ChapterFixture[];
+}
+
+/** 一个克隆形状的项目目录(<夹>/projects/_p/speaker-fix/store/studio-workflow)+ 待导入区根,分片用应用规划器切出规范名。 */
+function harness(chapters: ChapterFixture[]): Harness {
+  const root = scratch("case");
+  const projectDir = path.join(root, "projects", "_p", "speaker-fix");
+  const store = path.join(projectDir, "store", "studio-workflow");
+  const stagingRoot = path.join(root, "staging");
+  const overlayRoot = path.join(root, "overlay");
+  const novelChapters = chapters.map((chapter) => ({ id: chapter.id, index: chapter.n, sourceId: chapter.id, revision: 1, sourceText: `第${chapter.n}章正文`, title: `第${chapter.n}章：测试` }));
+  const agentWorkData: WorkItem[] = [];
+  const storyboards: Row[] = [];
+  for (const chapter of chapters) {
+    if (!chapter.inStore) continue;
+    const items = buildChapterWorkItems(chapter.n, { drama: `# 第${chapter.n}章 剧本\n`, directorPlan: `# 第${chapter.n}章 规划\n`, sbt: storyboardTableText(chapter.n, chapter.lines) });
+    agentWorkData.push(...items);
+    storyboards.push(...productionRows(chapter.n, chapter.lines, chapter.rowsCharacters ?? chapter.storeCharacters));
+  }
+  const state: Record<string, unknown> = {
+    novelChapters,
+    agentWorkData,
+    storyboards,
+    entityExtractions: chapters.map((chapter) => extraction(chapter.id, chapter.storeCharacters)),
+  };
+  const plan = planStudioWorkflowShards(JSON.stringify({ state, version: 11 }), { emitChapterIndex: true });
+  for (const file of plan.files) writeFileRecursive(path.join(store, file.name), file.content);
+  const manifest: Record<string, unknown> = {
+    layout: "studio-workflow-shards-v1",
+    version: 11,
+    shards: ["core-aaaaaaaa.json", ...plan.files.map((file) => file.name)],
+    chapterIndex: novelChapters.map(({ sourceText: _dropped, ...rest }) => rest),
+    activeChapterId: chapters[0]!.id,
+  };
+  writeFileRecursive(path.join(store, "manifest.json"), Buffer.from(JSON.stringify(manifest, null, 2), "utf8"));
+  writeFileRecursive(path.join(store, "core-aaaaaaaa.json"), JSON.stringify({ state: { materials: [] }, version: 11 }));
+  // 待导入区:每章一个目录,放实体表;已入库的章没有四个源件也不影响(它们不走覆盖件)。
+  for (const chapter of chapters) {
+    const dir = path.join(stagingRoot, `vol4_batch`, "ch", chapter.id);
+    const table = extraction(chapter.id, chapter.stagingCharacters ?? chapter.storeCharacters);
+    writeFileRecursive(path.join(dir, "entities.json"), JSON.stringify({ state: { entityExtractions: [table] }, version: 11 }, null, 1));
+    if (!chapter.inStore) {
+      writeFileRecursive(path.join(dir, "drama.md"), `# 第${chapter.n}章 剧本\n`);
+      writeFileRecursive(path.join(dir, "directorPlan.md"), `# 第${chapter.n}章 规划\n`);
+      writeFileRecursive(path.join(dir, "sbt.md"), storyboardTableText(chapter.n, chapter.lines));
+      // 量产件的行:按库内(没修的)角色表算,所以「鲁械」解析不到、归旁白。
+      writeFileRecursive(path.join(dir, "rows.json"), JSON.stringify(productionRows(chapter.n, chapter.lines, chapter.storeCharacters), null, 1));
+    }
+  }
+  return { root, projectDir, store, stagingRoot, overlayRoot, manifestPath: path.join(store, "manifest.json"), reportPath: path.join(root, "reports", "report.json"), chapters };
+}
+
+const fullSpec = (chapters: ChapterFixture[]): ChapterSpec[] => {
+  const byNumber = new Map(chapters.map((chapter) => [chapter.n, chapter]));
+  const spec: ChapterSpec[] = [];
+  if (byNumber.has(6)) spec.push({ n: 6, tableFixes: [{ kind: "appendStaging" }], rows: "recomputeStore" });
+  if (byNumber.has(7)) spec.push({ n: 7, tableFixes: [{ kind: "alias", characterId: "char_luxie", add: ["鲁械"] }], rows: "recomputeStore" });
+  if (byNumber.has(9)) spec.push({ n: 9, tableFixes: [{ kind: "alias", characterId: "char_luxie", add: ["鲁械"] }], rows: "importOverlay" });
+  if (byNumber.has(12)) spec.push({ n: 12, tableFixes: [{ kind: "appendStaging" }], rows: "keep" });
+  return spec;
+};
+
+function planWithAppPlanner(state: Record<string, unknown[]>): PlannedFile[] {
+  return planStudioWorkflowShards(JSON.stringify({ state, version: 11 }), { emitChapterIndex: true }).files.map((file) => ({ name: file.name, content: file.content }));
+}
+
+function deps(h: Harness, spec: ChapterSpec[], overrides: Partial<SpeakerFixDeps> = {}): SpeakerFixDeps {
+  return {
+    projectDir: h.projectDir,
+    projectId: "speaker-fix-test",
+    targetDir: h.store,
+    isRealProject: false,
+    stagingRoot: h.stagingRoot,
+    overlayRoot: h.overlayRoot,
+    writeOverlay: false,
+    spec: { chapters: spec },
+    batchLabel: "测试批",
+    apply: true,
+    reportPath: h.reportPath,
+    snapshotRoot: path.join(h.root, "snapshot-root"),
+    checkAppRunning: () => [],
+    parseStoryboardTable: appParse,
+    toStoryboardItems: appToItems,
+    planShards: planWithAppPlanner,
+    isSafeShardName: isSafeShardFileName,
+    log: () => {},
+    now: () => new Date("2026-12-20T01:02:03Z"),
+    ...overrides,
+  };
+}
+
+/** 一份合格的写前快照:verified=true,清单哈希与给定清单相同,快照里确有那份清单。 */
+function makeSnapshotRoot(h: Harness, meta: Record<string, unknown> = {}): string {
+  const snapshotRoot = path.join(inScratch(h.root), "snapshot-root");
+  const dir = path.join(snapshotRoot, "20261220-010203-test-label");
+  const manifestBytes = fs.readFileSync(h.manifestPath);
+  writeFileRecursive(path.join(dir, "studio-workflow", "manifest.json"), manifestBytes);
+  writeFileRecursive(path.join(dir, "_meta.json"), JSON.stringify({ createdAt: "2026-12-20T01:02:03", label: "test-label", verified: true, files: 3, manifestSha256: sha(manifestBytes), ...meta }, null, 1));
+  return snapshotRoot;
+}
+
+/** 假的在驾探针:第 N 次调用返回什么由脚本给。 */
+function fakeChecker(script: (call: number) => string[]): { check: () => string[]; calls: () => number } {
+  let count = 0;
+  return {
+    check: () => {
+      count += 1;
+      return script(count);
+    },
+    calls: () => count,
+  };
+}
+
+function captureFailure(run: () => unknown): string {
+  try {
+    run();
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return "";
+}
+
+/**
+ * 照着失败报告的回退步骤做一遍:每一步按它点名的动作执行(名单与路径都取自报告;步骤写了「临时名」才按临时名 + 改名换清单,
+ * 没写就照字面直接拷),做完一步核一次「清单登记的分片是不是都在盘上」。返回每一步之后的缺口数。
+ */
+function followRecoverySteps(h: Harness, report: FixReport): number[] {
+  const manualTrash = path.join(h.projectDir, "backups", "store", "shard-trash", "manual-rollback");
+  const move = (from: string, to: string): void => {
+    if (!fs.existsSync(from)) return;
+    fs.mkdirSync(inScratch(path.dirname(to)), { recursive: true });
+    fs.renameSync(inScratch(from), inScratch(to));
+  };
+  const gaps: number[] = [];
+  for (const step of report.recovery!.steps) {
+    if (step.includes(report.plan.trashDir)) {
+      for (const pair of report.plan.pairs) move(path.join(report.plan.trashDir, pair.retire), path.join(h.store, pair.retire));
+    } else if (step.includes(report.manifestBackup!.path)) {
+      const temp = path.join(h.store, "manifest.json.tmp-rollback");
+      const atomic = step.includes("临时名");
+      fs.copyFileSync(inScratch(report.manifestBackup!.path), inScratch(atomic ? temp : h.manifestPath));
+      if (atomic) fs.renameSync(inScratch(temp), inScratch(h.manifestPath));
+    } else if (step.includes("plan.newShards")) {
+      for (const name of report.plan.newShards) move(path.join(h.store, name), path.join(manualTrash, name));
+    }
+    gaps.push(readManifest(h).shards.filter((name) => !fs.existsSync(path.join(h.store, name))).length);
+  }
+  return gaps;
+}
+
+const readManifest = (h: Harness): Manifest => JSON.parse(fs.readFileSync(h.manifestPath, "utf8")) as Manifest;
+const shardItems = (h: Harness, name: string, domain: string): unknown[] => (JSON.parse(fs.readFileSync(path.join(h.store, name), "utf8")) as { state: Record<string, unknown> }).state[domain] as unknown[];
+const registeredOf = (manifest: Manifest, chapter: string, slug: string): string[] => manifest.shards.filter((name) => name.startsWith(`chapters/${chapter}/${slug}-`));
+const reportOf = (h: Harness): FixReport => JSON.parse(fs.readFileSync(h.reportPath, "utf8")) as FixReport;
+const APP_HIT = ["  501 /Applications/漫影工作室.app/Contents/MacOS/漫影工作室"];
+
+// ---------- 规格 ----------
+
+describe("parseFixSpec", () => {
+  it("合法规格按章号升序返回,四种改动与三种行处理都认", () => {
+    const spec = parseFixSpec({ chapters: [
+      { n: 12, tableFixes: [{ kind: "rename", characterId: "c", from: "a", to: "b" }], rows: "keep" },
+      { n: 3, tableFixes: [{ kind: "appendStaging" }], rows: "importOverlay" },
+      { n: 7, tableFixes: [{ kind: "alias", characterId: "c", add: ["x"] }, { kind: "append", characterId: "d", name: "n", aliases: ["a"], note: "注" }], rows: "recomputeStore" },
+    ] });
+    expect(spec.chapters.map((chapter) => chapter.n)).toEqual([3, 7, 12]);
+    expect(spec.chapters[2]!.tableFixes[0]).toEqual({ kind: "rename", characterId: "c", from: "a", to: "b" });
+    expect(spec.chapters[1]!.tableFixes[1]).toEqual({ kind: "append", characterId: "d", name: "n", aliases: ["a"], note: "注" });
+  });
+
+  it("没有角色表改动也允许重算行;既没改动又不动行的章拒收", () => {
+    expect(() => parseFixSpec({ chapters: [{ n: 1, tableFixes: [], rows: "recomputeStore" }] })).not.toThrow();
+    expect(() => parseFixSpec({ chapters: [{ n: 1, tableFixes: [], rows: "keep" }] })).toThrow("无事可做");
+  });
+
+  it.each([
+    ["不是对象", "x", "修复规格必须是 JSON 对象"],
+    ["chapters 为空", { chapters: [] }, "非空数组"],
+    ["章号不合法", { chapters: [{ n: 0, tableFixes: [], rows: "keep" }] }, "章号不合法"],
+    ["章号重复", { chapters: [{ n: 1, tableFixes: [{ kind: "appendStaging" }], rows: "keep" }, { n: 1, tableFixes: [{ kind: "appendStaging" }], rows: "keep" }] }, "出现了两次"],
+    ["rows 不认识", { chapters: [{ n: 1, tableFixes: [{ kind: "appendStaging" }], rows: "replace" }] }, "rows 必须是"],
+    ["改动类型不认识", { chapters: [{ n: 1, tableFixes: [{ kind: "delete" }], rows: "keep" }] }, "kind 不认识"],
+    ["别名改动没给别名", { chapters: [{ n: 1, tableFixes: [{ kind: "alias", characterId: "c", add: [] }], rows: "keep" }] }, "add 必须是非空数组"],
+    ["改名缺字段", { chapters: [{ n: 1, tableFixes: [{ kind: "rename", characterId: "c", from: "a" }], rows: "keep" }] }, "to 必须是非空字符串"],
+  ])("拒收:%s", (_name, raw, expected) => {
+    expect(() => parseFixSpec(raw)).toThrow(expected);
+  });
+});
+
+// ---------- 角色表改动 ----------
+
+const luxie: Character = { characterId: "char_luxie", name: "鲁械", aliases: [] };
+const ghost: Character = { characterId: "char-9", name: "鬼修", aliases: [] };
+const wu: Character = { characterId: "char_wu", name: "巫千面", aliases: ["小巫"] };
+
+describe("applyTableFixes", () => {
+  it("appendStaging:库内每条都在待导入区里时,整表照待导入区原样(多出来的插在中间也认)", () => {
+    const store = extraction("c1", [luxie, wu]);
+    const staging = extraction("c1", [luxie, ghost, wu]);
+    const result = applyTableFixes({ chapter: "c1", store, staging, fixes: [{ kind: "appendStaging" }] });
+    expect(result.touched).toBe(true);
+    expect((result.table.characters as Character[]).map((person) => person.characterId)).toEqual(["char_luxie", "char-9", "char_wu"]);
+    expect(result.changes).toEqual(["补 鬼修(char-9),与待导入区一致"]);
+    // 原对象不动
+    expect((store.characters as Character[]).length).toBe(2);
+  });
+
+  it("appendStaging:两边已经相同 = 已做过;库内有待导入区没有的条目 = 拒;别的字段不同 = 拒;没有待导入区 = 拒", () => {
+    const same = applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie]), staging: extraction("c1", [luxie]), fixes: [{ kind: "appendStaging" }] });
+    expect(same.touched).toBe(false);
+    expect(same.alreadyApplied).toBe(1);
+    expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie, ghost]), staging: extraction("c1", [luxie]), fixes: [{ kind: "appendStaging" }] })).toThrow("待导入区没有的条目");
+    expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie]), staging: extraction("c1", [luxie], { revision: 2 }), fixes: [{ kind: "appendStaging" }] })).toThrow("别的字段不同");
+    expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie]), staging: null, fixes: [{ kind: "appendStaging" }] })).toThrow("无从同步");
+  });
+
+  it("alias:给点名的条目加别名;已有 = 已做过;编号不存在或出现两次 = 拒", () => {
+    const result = applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie, wu]), fixes: [{ kind: "alias", characterId: "char_luxie", add: ["少年鲁械"] }] });
+    expect(((result.table.characters as Character[])[0]!.aliases)).toEqual(["少年鲁械"]);
+    expect(result.changes).toEqual(["给 鲁械(char_luxie) 加别名:少年鲁械"]);
+    const again = applyTableFixes({ chapter: "c1", store: result.table, fixes: [{ kind: "alias", characterId: "char_luxie", add: ["少年鲁械"] }] });
+    expect(again.touched).toBe(false);
+    expect(again.alreadyApplied).toBe(1);
+    expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie]), fixes: [{ kind: "alias", characterId: "nope", add: ["x"] }] })).toThrow("不存在");
+    const twin = extraction("c1", [luxie, { ...wu, characterId: "char_luxie" }]);
+    expect(() => applyTableFixes({ chapter: "c1", store: twin, fixes: [{ kind: "alias", characterId: "char_luxie", add: ["x"] }] })).toThrow("出现 2 次");
+  });
+
+  it("append:补一条;编号或名字被占 = 拒;同一条已在 = 已做过", () => {
+    const result = applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie]), fixes: [{ kind: "append", characterId: "char-9", name: "鬼修", aliases: [], note: "第1章出场" }] });
+    expect((result.table.characters as Character[])[1]).toEqual({ characterId: "char-9", name: "鬼修", aliases: [], note: "第1章出场" });
+    expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie]), fixes: [{ kind: "append", characterId: "char_luxie", name: "鬼修", aliases: [] }] })).toThrow("编号 char_luxie 已被");
+    expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie]), fixes: [{ kind: "append", characterId: "char-9", name: "鲁械", aliases: [] }] })).toThrow("名字「鲁械」已被");
+    const again = applyTableFixes({ chapter: "c1", store: result.table, fixes: [{ kind: "append", characterId: "char-9", name: "鬼修", aliases: [] }] });
+    expect(again.touched).toBe(false);
+    expect(again.alreadyApplied).toBe(1);
+  });
+
+  it("rename:只改名字;现名与规格不符 = 拒;新名被占 = 拒;已改过 = 已做过", () => {
+    const broken = extraction("c1", [{ characterId: "char-5", name: "台词:苏霸霸", aliases: [], note: "台词:苏霸霸（急）" }, luxie]);
+    const result = applyTableFixes({ chapter: "c1", store: broken, fixes: [{ kind: "rename", characterId: "char-5", from: "台词:苏霸霸", to: "苏霸霸" }] });
+    expect((result.table.characters as Character[])[0]).toEqual({ characterId: "char-5", name: "苏霸霸", aliases: [], note: "台词:苏霸霸（急）" });
+    expect(() => applyTableFixes({ chapter: "c1", store: broken, fixes: [{ kind: "rename", characterId: "char-5", from: "错", to: "苏霸霸" }] })).toThrow("不是规格写的");
+    expect(() => applyTableFixes({ chapter: "c1", store: broken, fixes: [{ kind: "rename", characterId: "char-5", from: "台词:苏霸霸", to: "鲁械" }] })).toThrow("已被别的条目占用");
+    const again = applyTableFixes({ chapter: "c1", store: result.table, fixes: [{ kind: "rename", characterId: "char-5", from: "台词:苏霸霸", to: "苏霸霸" }] });
+    expect(again.touched).toBe(false);
+  });
+
+  it("改完的完整性:别名与别人的名字撞 = 拒(应用解析说话人会不唯一)", () => {
+    expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie, wu]), fixes: [{ kind: "alias", characterId: "char_wu", add: ["鲁械"] }] })).toThrow("应用解析说话人会不唯一");
+  });
+
+  it("charactersOf:只取编号、名字、别名", () => {
+    expect(charactersOf(extraction("c1", [luxie, wu]))).toEqual([
+      { characterId: "char_luxie", name: "鲁械", aliases: [] },
+      { characterId: "char_wu", name: "巫千面", aliases: ["小巫"] },
+    ]);
+  });
+});
+
+// ---------- 行的核对与口播重算 ----------
+
+function rowWith(overrides: Partial<Row>): Row {
+  return {
+    id: "sb-chapter-0007-001", episodeId: "chapter-0007", index: 1, lines: "鲁械（咬牙）：破铜烂铁。", speaker: "鲁械（咬牙）", speakerId: "narrator",
+    line: "破铜烂铁。", ttsSpokenText: "破铜烂铁。", voiceStyle: "精修演绎说明-1",
+    speechUtterances: [{ speaker: "鲁械（咬牙）", speakerId: "narrator", text: "破铜烂铁。" }],
+    ...overrides,
+  } as Row;
+}
+
+describe("recomputeSpeech", () => {
+  const fresh = rowWith({ speakerId: "character:char_luxie", speechUtterances: [{ speaker: "鲁械（咬牙）", speakerId: "character:char_luxie", text: "破铜烂铁。" }], voiceStyle: "中文角色对白，套话。" });
+
+  it("只换 speakerId 与逐段声音的 speakerId;voiceStyle 等其余键保持原值", () => {
+    const result = recomputeSpeech([rowWith({})], [fresh], "c");
+    expect(result.changed).toBe(true);
+    expect(result.rows[0]!.speakerId).toBe("character:char_luxie");
+    expect((result.rows[0]!.speechUtterances as Array<Record<string, unknown>>)[0]!.speakerId).toBe("character:char_luxie");
+    expect(result.rows[0]!.voiceStyle).toBe("精修演绎说明-1");
+    expect(result.rowChanges).toEqual([{ index: 1, parts: [{ speaker: "鲁械（咬牙）", before: "narrator", after: "character:char_luxie" }] }]);
+    expect(result.otherDiffKeys).toEqual([{ key: "voiceStyle", rows: 1 }]);
+  });
+
+  it("说话人没变的行原样保留(同一个对象)", () => {
+    const same = rowWith({ speakerId: "narrator", voiceStyle: "精修演绎说明-1" });
+    const result = recomputeSpeech([same], [rowWith({ voiceStyle: "套话" })], "c");
+    expect(result.changed).toBe(false);
+    expect(result.rows[0]).toBe(same);
+    expect(result.rowChanges).toEqual([]);
+  });
+
+  it("显式无词行两边一致就不动", () => {
+    const silent = rowWith({ speechMode: "none", speakerId: undefined, speaker: undefined, speechUtterances: undefined, line: undefined, ttsSpokenText: undefined, lines: "无台词" });
+    const result = recomputeSpeech([silent], [{ ...silent, voiceStyle: undefined }], "c");
+    expect(result.rows[0]).toBe(silent);
+  });
+
+  it.each([
+    ["行数不同", [rowWith({})], [], "行数不同"],
+    ["行对不上", [rowWith({})], [rowWith({ id: "sb-chapter-0007-002", index: 2 })], "行对不上"],
+    ["没有逐段声音", [rowWith({ speechUtterances: undefined })], [fresh], "没有逐段声音"],
+    ["逐段声音数不同", [rowWith({})], [rowWith({ speakerId: "character:char_luxie", speechUtterances: [{ speaker: "鲁械（咬牙）", speakerId: "character:char_luxie", text: "破铜烂铁。" }, { speaker: "鲁械（冷笑）", speakerId: "character:char_luxie", text: "哼。" }] })], "逐段声音数不同"],
+    ["正文不同", [rowWith({})], [{ ...fresh, line: "别的词。", ttsSpokenText: "别的词。", speechUtterances: [{ speaker: "鲁械（咬牙）", speakerId: "character:char_luxie", text: "别的词。" }] }], "口播文本与重算结果不同"],
+    ["行首标签不同", [rowWith({})], [{ ...fresh, speaker: "鲁械（冷笑）" }], "行首标签或口播文本与重算结果不同"],
+    ["无词标记不同", [rowWith({})], [{ ...fresh, speechMode: "none" }], "无词标记与重算结果不同"],
+  ])("拒:%s", (_name, before, after, expected) => {
+    expect(() => recomputeSpeech(before, after, "c")).toThrow(expected);
+  });
+});
+
+describe("rowDiffKeys / fallbackReport / danglingEntityIds / outputRows", () => {
+  it("rowDiffKeys:值变了的键与只有旧行有的键", () => {
+    expect(rowDiffKeys({ id: "a", x: 1, only: true }, { id: "a", x: 2 })).toEqual({ changed: ["x"], storedOnly: ["only"] });
+  });
+
+  it("fallbackReport:旁白声线的行与未注册说话人的行分开列;角色自己的行不算", () => {
+    const report = fallbackReport([
+      rowWith({ index: 1, speaker: "旁白（沉）", speakerId: "narrator", speechUtterances: [] }),
+      rowWith({ index: 2, speaker: "晏燎（OS、沉）", speakerId: "narrator", speechUtterances: [] }),
+      rowWith({ index: 3, speaker: "路人甲（喊）", speakerId: "narrator", speechUtterances: [] }),
+      rowWith({ index: 4, speaker: "鲁械（咬牙）", speakerId: "character:char_luxie", speechUtterances: [] }),
+    ]);
+    expect(report.narratorVariants).toEqual(["#1 旁白（沉）", "#2 晏燎（OS、沉）"]);
+    expect(report.unregistered).toEqual(["#3 路人甲（喊）"]);
+  });
+
+  it("danglingEntityIds:关联资产里像编号却不在角色/场景/道具里的", () => {
+    const rows = [rowWith({ assetIds: ["char_luxie", "char-chapter-0007-9", "scene-chapter-0007-1", "prop_knife", "prop_missing", "鲁械"] })];
+    expect(danglingEntityIds(rows, extraction("chapter-0007", [luxie]))).toEqual(["char-chapter-0007-9", "prop_missing"]);
+  });
+
+  it("outputRows:带图/视频/配音等产物的行", () => {
+    expect(outputRows([rowWith({ index: 1 }), rowWith({ index: 2, mediaRef: { kind: "image" } }), rowWith({ index: 3, ttsJob: {} }), rowWith({ index: 4, audioRef: undefined, shotAudioBindings: [] })])).toEqual([
+      { index: 2, keys: ["mediaRef"] },
+      { index: 3, keys: ["ttsJob"] },
+    ]);
+  });
+});
+
+describe("buildRowsFromTable 与 auditRows(应用真函数)", () => {
+  it("内心独白(OS 记法)归旁白;登记名是变体时标签解析不到、兜底成旁白;加了别名就归角色", () => {
+    const id = "chapter-0007";
+    const tableText = storyboardTableText(7, ["鲁械（咬牙）：破铜烂铁。", "晏燎（OS、沉）：归宗海归来。"]);
+    const draft = buildChapterWorkItems(7, { drama: "a", directorPlan: "b", sbt: "c" })[0]!;
+    const input = { chapterId: id, tableText, identity: { sourceId: id, revision: 1 }, sourceScript: { entryId: draft.id, updatedAt: draft.updatedAt }, parseStoryboardTable: appParse, toStoryboardItems: appToItems };
+    const young = extraction(id, [{ characterId: "char_luxie", name: "少年鲁械", aliases: [] }, { characterId: "char_yan", name: "晏燎", aliases: [] }]);
+    const before = buildRowsFromTable({ ...input, characters: charactersOf(young) }).rows;
+    expect(before.map((row) => row.speakerId)).toEqual(["narrator", "narrator"]);
+    expect(fallbackReport(before)).toEqual({ narratorVariants: ["#2 晏燎（OS、沉）"], unregistered: ["#1 鲁械（咬牙）"] });
+    const fixed = buildRowsFromTable({ ...input, characters: charactersOf({ ...young, characters: [{ characterId: "char_luxie", name: "少年鲁械", aliases: ["鲁械"] }, { characterId: "char_yan", name: "晏燎", aliases: [] }] }) }).rows;
+    expect(fixed.map((row) => row.speakerId)).toEqual(["character:char_luxie", "narrator"]);
+  });
+
+  it("auditRows:行里的 speakerId 与标签解析结果对不上就报;修好的不报", () => {
+    const young = charactersOf(extraction("chapter-0007", [{ characterId: "char_luxie", name: "少年鲁械", aliases: [] }]));
+    // 行是按「认得鲁械」的角色表生成的,拿到「不认得」的角色表下审:标签解析不到、按兜底归旁白,而行里记的是角色——应用视为不匹配。
+    const bad = rowWith({ speechSpeakerFallback: "narrator", speakerId: "character:char_luxie", speechUtterances: [{ speaker: "鲁械（咬牙）", speakerId: "character:char_luxie", text: "破铜烂铁。" }] });
+    expect(auditRows([bad], young)).toEqual([expect.stringContaining("声音 speakerId 与原始标签不匹配")]);
+    // 行上没开兜底时,应用直接报「解析不到角色」。
+    expect(auditRows([{ ...bad, speechSpeakerFallback: undefined }], young)).toEqual([expect.stringContaining("无法解析到角色资产")]);
+    // 旁白行自洽:不报。
+    expect(auditRows([rowWith({ speaker: "旁白", lines: "旁白：夜色压下来。", line: "夜色压下来。", ttsSpokenText: "夜色压下来。", speechUtterances: [{ speaker: "旁白", speakerId: "narrator", text: "夜色压下来。" }] })], young)).toEqual([]);
+  });
+
+  it("分镜表过不了应用解析就拒", () => {
+    const draft = buildChapterWorkItems(7, { drama: "a", directorPlan: "b", sbt: "c" })[0]!;
+    expect(() => buildRowsFromTable({ chapterId: "chapter-0007", tableText: "<storyboardTable>\n| 坏表 |\n</storyboardTable>", characters: [], identity: { sourceId: "x", revision: 1 }, sourceScript: { entryId: draft.id, updatedAt: draft.updatedAt }, parseStoryboardTable: appParse, toStoryboardItems: appToItems })).toThrow("过不了应用自己的解析");
+  });
+});
+
+// ---------- 清单按位换名、挪旧片、规划产物核对 ----------
+
+describe("mergeManifestReplace", () => {
+  const before: Manifest = { version: 11, shards: ["core.json", "chapters/chapter-0006/entity-extractions-001-aaaa.json", "chapters/chapter-0007/storyboards-001-bbbb.json", "chapters/chapter-0009/entity-extractions-001-cccc.json"], chapterIndex: [{ id: "chapter-0006" }], activeChapterId: "chapter-0006" };
+
+  it("旧片名在原位置换成新片名,其余逐条不动,条数不变", () => {
+    const merge = mergeManifestReplace(before, [{ chapter: "chapter-0007", domain: "storyboards", retire: "chapters/chapter-0007/storyboards-001-bbbb.json", add: "chapters/chapter-0007/storyboards-001-dddd.json" }]);
+    expect(merge.next.shards).toEqual(["core.json", "chapters/chapter-0006/entity-extractions-001-aaaa.json", "chapters/chapter-0007/storyboards-001-dddd.json", "chapters/chapter-0009/entity-extractions-001-cccc.json"]);
+    expect(merge.othersUnchanged).toBe(true);
+    expect(merge.chapterIndexUnchanged).toBe(true);
+    expect(merge.activeChapterUnchanged).toBe(true);
+    expect(merge.versionUnchanged).toBe(true);
+  });
+
+  it.each([
+    ["退役的片不在清单里", [{ chapter: "chapter-0006", domain: "entity-extractions", retire: "chapters/chapter-0006/entity-extractions-001-ffff.json", add: "chapters/chapter-0006/entity-extractions-001-abcd.json" }], "不在清单里"],
+    ["新片名已在清单里", [{ chapter: "chapter-0006", domain: "entity-extractions", retire: "chapters/chapter-0006/entity-extractions-001-aaaa.json", add: "core.json" }], "形态"],
+    ["片名不在点名的章下", [{ chapter: "chapter-0006", domain: "entity-extractions", retire: "chapters/chapter-0006/entity-extractions-001-aaaa.json", add: "chapters/chapter-0007/entity-extractions-001-abcd.json" }], "形态"],
+    ["同一片退役两次", [
+      { chapter: "chapter-0006", domain: "entity-extractions", retire: "chapters/chapter-0006/entity-extractions-001-aaaa.json", add: "chapters/chapter-0006/entity-extractions-001-abcd.json" },
+      { chapter: "chapter-0006", domain: "entity-extractions", retire: "chapters/chapter-0006/entity-extractions-001-aaaa.json", add: "chapters/chapter-0006/entity-extractions-001-abce.json" },
+    ], "退役两次"],
+  ] as Array<[string, ReplacePair[], string]>)("拒:%s", (_name, pairs, expected) => {
+    expect(() => mergeManifestReplace(before, pairs)).toThrow(expected);
+  });
+});
+
+describe("moveRetiredShards / checkPlannedReplace / countStoreJsonFiles", () => {
+  it("moveRetiredShards:旧片挪进回收夹(保留相对路径);源件已不在也算已挪;名字不合法记失败", () => {
+    const dir = scratch("move");
+    const store = path.join(dir, "store");
+    const name = "chapters/chapter-0006/entity-extractions-001-aaaa.json";
+    writeFileRecursive(path.join(store, name), "{}");
+    const result = moveRetiredShards(store, path.join(dir, "trash"), [name, "chapters/chapter-0007/storyboards-001-bbbb.json", "core.json"]);
+    expect(result.moved).toEqual([name, "chapters/chapter-0007/storyboards-001-bbbb.json"]);
+    expect(result.failed).toEqual(["core.json"]);
+    expect(fs.existsSync(path.join(store, name))).toBe(false);
+    expect(fs.existsSync(path.join(dir, "trash", name))).toBe(true);
+  });
+
+  it("checkPlannedReplace:域、唯一、不撞现有名、每章每域一片、逐字往返、片数都要过", () => {
+    const table = extraction("chapter-0006", [luxie]);
+    const content = JSON.stringify({ state: { entityExtractions: [table] }, version: 11 });
+    const planned: PlannedFile[] = [{ name: "chapters/chapter-0006/entity-extractions-001-abcd1234.json", content }];
+    const expected = [{ chapter: "chapter-0006", domain: "entity-extractions", items: [table] }];
+    expect(checkPlannedReplace({ planned, expected, existingNames: new Set(), isSafeShardName: isSafeShardFileName }).ok).toBe(true);
+    expect(checkPlannedReplace({ planned, expected, existingNames: new Set([planned[0]!.name]), isSafeShardName: isSafeShardFileName }).ok).toBe(false);
+    expect(checkPlannedReplace({ planned: [], expected, existingNames: new Set(), isSafeShardName: isSafeShardFileName }).ok).toBe(false);
+    expect(checkPlannedReplace({ planned: [{ ...planned[0]!, content: JSON.stringify({ state: { entityExtractions: [{ ...table, revision: 9 }] }, version: 11 }) }], expected, existingNames: new Set(), isSafeShardName: isSafeShardFileName }).ok).toBe(false);
+  });
+
+  it("countStoreJsonFiles:根层清单不算", () => {
+    const dir = scratch("count");
+    writeFileRecursive(path.join(dir, "manifest.json"), "{}");
+    writeFileRecursive(path.join(dir, "chapters", "chapter-0006", "entity-extractions-001-aaaa.json"), "{}");
+    writeFileRecursive(path.join(dir, "chapters", "chapter-0006", "x.tmp-ingest-1"), "{}");
+    expect(countStoreJsonFiles(dir)).toBe(1);
+  });
+});
+
+// ---------- 主流程 ----------
+
+describe("runSpeakerFix:计划与实写", () => {
+  const four = () => harness([chapterFixture(6), chapterFixture(7), chapterFixture(9), chapterFixture(12)]);
+
+  it("计划模式:存盘一个字节不动;换名 5 对(角色表 4、分镜行 1);逐章审计修后为 0", () => {
+    const h = four();
+    const before = contentFingerprint(h.store);
+    const report = runSpeakerFix(deps(h, fullSpec(h.chapters), { apply: false }));
+    expect(contentFingerprint(h.store)).toBe(before);
+    expect(report.mode).toBe("plan");
+    expect(report.plan.pairs.map((pair) => `${pair.chapter}:${pair.domain}`)).toEqual([
+      "chapter-0006:entity-extractions", "chapter-0007:entity-extractions", "chapter-0009:entity-extractions", "chapter-0012:entity-extractions", "chapter-0007:storyboards",
+    ]);
+    expect(report.plan.newShards).toHaveLength(5);
+    expect(report.store.onDiskJsonBefore).toBe(readManifest(h).shards.length);
+    for (const chapter of report.chapters) expect(chapter.auditAfter).toEqual([]);
+    expect(report.chapters.map((chapter) => chapter.auditBefore.length)).toEqual([1, 0, 0, 1]);
+    // 第 7 章只有第 1 行换说话人;第 9 章是待导入章,行换在覆盖件里。
+    expect(report.chapters[1]!.rowChanges).toEqual([{ index: 1, parts: [{ speaker: "鲁械（咬牙）", before: "narrator", after: "character:char_luxie" }] }]);
+    expect(report.chapters[2]!.rowChanges).toHaveLength(1);
+    expect(report.chapters[0]!.rowChanges).toEqual([]);
+    expect(fs.existsSync(h.reportPath)).toBe(true);
+    // 没开 writeOverlay 就不落覆盖件
+    expect(fs.existsSync(h.overlayRoot)).toBe(false);
+  });
+
+  it("计划模式开 writeOverlay:待导入章的覆盖件落盘,存盘仍然不动;三个源件按原始字节,rows.json 换了说话人", () => {
+    const h = four();
+    const before = contentFingerprint(h.store);
+    runSpeakerFix(deps(h, fullSpec(h.chapters), { apply: false, writeOverlay: true }));
+    expect(contentFingerprint(h.store)).toBe(before);
+    const dir = path.join(h.overlayRoot, "vol4_batch", "ch", "chapter-0009");
+    const stagingDir = path.join(h.stagingRoot, "vol4_batch", "ch", "chapter-0009");
+    for (const name of ["drama.md", "directorPlan.md", "sbt.md"]) {
+      expect(fs.readFileSync(path.join(dir, name)).equals(fs.readFileSync(path.join(stagingDir, name)))).toBe(true);
+    }
+    const overlayRows = JSON.parse(fs.readFileSync(path.join(dir, "rows.json"), "utf8")) as Row[];
+    expect(overlayRows.map((row) => row.speakerId)).toEqual(["character:char_luxie", "narrator"]);
+    expect(overlayRows.map((row) => row.voiceStyle)).toEqual(["精修演绎说明-1", "精修演绎说明-2"]);
+    // 量产的源件没被盖掉
+    expect((JSON.parse(fs.readFileSync(path.join(stagingDir, "rows.json"), "utf8")) as Row[])[0]!.speakerId).toBe("narrator");
+    // 覆盖件里的实体表带别名
+    const overlayTable = (JSON.parse(fs.readFileSync(path.join(dir, "entities.json"), "utf8")) as { state: { entityExtractions: EntityTable[] } }).state.entityExtractions[0]!;
+    expect((overlayTable.characters as Character[])[0]!.aliases).toEqual(["鲁械"]);
+  });
+
+  it("实写:新片落盘、清单原位换名、旧片挪进回收夹、盘上数=登记数、写后复核通过、锁已放", () => {
+    const h = four();
+    const manifestBytesBefore = fs.readFileSync(h.manifestPath);
+    const manifestBefore = readManifest(h);
+    const report = runSpeakerFix(deps(h, fullSpec(h.chapters)));
+    expect(report.writePhase).toBe("verified");
+    expect(report.applied?.verified).toBe(true);
+    expect(report.applied?.written).toHaveLength(5);
+    const manifestAfter = readManifest(h);
+    expect(manifestAfter.shards).toHaveLength(manifestBefore.shards.length);
+    // 原位换名:每个位置要么没变,要么就是计划里的那对
+    const swap = new Map(report.plan.pairs.map((pair) => [pair.retire, pair.add]));
+    expect(manifestAfter.shards).toEqual(manifestBefore.shards.map((name) => swap.get(name) ?? name));
+    expect(manifestAfter.chapterIndex).toEqual(manifestBefore.chapterIndex);
+    expect(manifestAfter.activeChapterId).toBe(manifestBefore.activeChapterId);
+    expect(countStoreJsonFiles(h.store)).toBe(manifestAfter.shards.length);
+    // 旧片不在存盘里,在回收夹里
+    for (const pair of report.plan.pairs) {
+      expect(fs.existsSync(path.join(h.store, pair.retire))).toBe(false);
+      expect(fs.existsSync(path.join(report.plan.trashDir, pair.retire))).toBe(true);
+      expect(fs.existsSync(path.join(h.store, pair.add))).toBe(true);
+    }
+    expect(report.applied?.retiredMoved).toHaveLength(5);
+    // 读回:第 7 章第 1 行归鲁械,演绎说明还是量产那份;第 6、12 章角色表多了鬼修
+    const rows7 = shardItems(h, registeredOf(manifestAfter, "chapter-0007", "storyboards")[0]!, "storyboards") as Row[];
+    expect(rows7.map((row) => row.speakerId)).toEqual(["character:char_luxie", "narrator", "narrator"]);
+    expect(rows7.map((row) => row.voiceStyle)).toEqual(["精修演绎说明-1", "精修演绎说明-2", "精修演绎说明-3"]);
+    for (const id of ["chapter-0006", "chapter-0012"]) {
+      const table = shardItems(h, registeredOf(manifestAfter, id, "entity-extractions")[0]!, "entityExtractions")[0] as EntityTable;
+      expect((table.characters as Character[]).map((person) => person.name)).toEqual(["鲁械", "鬼修"]);
+    }
+    // 待导入章在库里仍然只有角色表被换
+    expect(registeredOf(manifestAfter, "chapter-0009", "storyboards")).toEqual([]);
+    expect(fs.existsSync(ingestLockDir(h.projectDir))).toBe(false);
+    // 写前清单留底在,内容就是写前清单的原始字节
+    expect(fs.existsSync(report.manifestBackup!.path)).toBe(true);
+    expect(fs.readFileSync(report.manifestBackup!.path).equals(manifestBytesBefore)).toBe(true);
+  });
+
+  it("重跑同一份规格:全部已是修后状态,无事可做,存盘不动", () => {
+    const h = four();
+    runSpeakerFix(deps(h, fullSpec(h.chapters)));
+    const before = contentFingerprint(h.store);
+    const report = runSpeakerFix(deps(h, fullSpec(h.chapters)));
+    expect(report.plan.pairs).toEqual([]);
+    expect(contentFingerprint(h.store)).toBe(before);
+  });
+
+  it("真项目下应用在驾:开跑就拒,存盘不动", () => {
+    const h = four();
+    const before = contentFingerprint(h.store);
+    const message = captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), { isRealProject: true, checkAppRunning: () => APP_HIT })));
+    expect(message).toContain("应用正在运行");
+    expect(contentFingerprint(h.store)).toBe(before);
+  });
+
+  it("真项目下写前快照不合格:拒,存盘不动", () => {
+    const h = four();
+    makeSnapshotRoot(h, { manifestSha256: "0".repeat(64) });
+    const before = contentFingerprint(h.store);
+    const message = captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), { isRealProject: true, snapshotRoot: path.join(h.root, "snapshot-root") })));
+    expect(message).toContain("写前快照校验不过");
+    expect(contentFingerprint(h.store)).toBe(before);
+  });
+
+  it("真项目、快照合格:实写通过,两次快照核对都过", () => {
+    const h = four();
+    const snapshotRoot = makeSnapshotRoot(h);
+    const passed = runSpeakerFix(deps(h, fullSpec(h.chapters), { isRealProject: true, snapshotRoot }));
+    expect(passed.writePhase).toBe("verified");
+    expect(passed.guards?.snapshot?.ok).toBe(true);
+    expect(passed.guards?.snapshotRecheck?.ok).toBe(true);
+  });
+
+  it("写分片的这几秒里快照坏了(外接盘被拔):换清单之前再核拦下,新写的分片撤掉、存盘回到写前", () => {
+    const h = four();
+    const snapshotRoot = makeSnapshotRoot(h);
+    const manifestBefore = fs.readFileSync(h.manifestPath);
+    const before = contentFingerprint(h.store);
+    const metaPath = path.join(snapshotRoot, "20261220-010203-test-label", "_meta.json");
+    // 在驾复核①(写第一片之前)之后把快照说明改成「没过校验」,模拟写到一半外接盘出事。
+    let calls = 0;
+    const message = captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), {
+      isRealProject: true, snapshotRoot,
+      checkAppRunning: () => {
+        calls += 1;
+        if (calls === 2) writeFileRecursive(metaPath, JSON.stringify({ verified: false, manifestSha256: "0".repeat(64) }));
+        return [];
+      },
+    })));
+    expect(message).toContain("换清单之前再核写前快照不过");
+    // 在驾探针共调三次:起点、写第一片之前、换清单之前;快照在第二次之后被弄坏,换清单之前的那道核对才拦下。
+    expect(calls).toBe(3);
+    expect(reportOf(h).writePhase).toBe("aborted");
+    expect(reportOf(h).applied?.rolledBack).toHaveLength(5);
+    expect(fs.readFileSync(h.manifestPath).equals(manifestBefore)).toBe(true);
+    expect(contentFingerprint(h.store)).toBe(before);
+  });
+
+  it("清单换上之前被拦(在驾复核②):新写的分片撤掉、清单没换、留底收走、锁放掉", () => {
+    const h = four();
+    makeSnapshotRoot(h);
+    const manifestBefore = fs.readFileSync(h.manifestPath);
+    const before = contentFingerprint(h.store);
+    const checker = fakeChecker((call) => (call >= 3 ? APP_HIT : []));
+    const message = captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), { isRealProject: true, snapshotRoot: path.join(h.root, "snapshot-root"), checkAppRunning: checker.check })));
+    expect(message).toContain("应用在写入期间被拉起");
+    const report = reportOf(h);
+    expect(report.writePhase).toBe("aborted");
+    expect(report.applied?.rolledBack).toHaveLength(5);
+    expect(fs.readFileSync(h.manifestPath).equals(manifestBefore)).toBe(true);
+    expect(contentFingerprint(h.store)).toBe(before);
+    expect(report.manifestBackup?.removed).toBe(true);
+    expect(fs.existsSync(report.manifestBackup!.path)).toBe(false);
+    expect(fs.existsSync(ingestLockDir(h.projectDir))).toBe(false);
+    expect(fs.existsSync(report.plan.trashDir)).toBe(false);
+  });
+
+  it("清单换上之后出错:不撤分片、清单保持换后,报告写清现场与回退办法", () => {
+    const h = four();
+    const message = captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), {
+      afterManifestSwap: () => {
+        const manifest = readManifest(h);
+        fs.rmSync(inScratch(path.join(h.store, registeredOf(manifest, "chapter-0007", "storyboards")[0]!)));
+      },
+    })));
+    expect(message).toContain("写后复核失败");
+    expect(message).toContain("回退办法");
+    const report = reportOf(h);
+    expect(report.writePhase).toBe("failed");
+    expect(report.recovery?.steps.length).toBe(5);
+    expect(report.recovery?.manifestShardsBefore).toBe(readManifest(h).shards.length);
+    // 清单保持换后:新名都在清单里
+    for (const pair of report.plan.pairs) expect(readManifest(h).shards).toContain(pair.add);
+    expect(fs.existsSync(report.manifestBackup!.path)).toBe(true);
+    expect(fs.existsSync(ingestLockDir(h.projectDir))).toBe(false);
+  });
+
+  it("清单换上之后出错的回退步骤:先挪回旧片、再原子换回清单、最后收走新片——照着做,任何一步之后都没有「登记了、文件不在」,做完回到写前", () => {
+    const h = four();
+    const manifestBefore = fs.readFileSync(h.manifestPath);
+    const before = contentFingerprint(h.store);
+    // 换清单之后盘上多出一件未登记件 → 写后复核失败(盘上数 ≠ 登记数),进「清单已换」的出错分支。
+    const extra = path.join(h.store, "chapters", "chapter-0006", "zz-extra-001-eeee.json");
+    const message = captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), { afterManifestSwap: () => writeFileRecursive(extra, "{}") })));
+    expect(message).toContain("写后复核失败");
+    expect(message).toContain("回退办法");
+    const report = reportOf(h);
+    const steps = report.recovery!.steps;
+    // 次序与做法写在步骤里:挪回旧片(点名本次回收夹)在换回清单(点名写前清单留底)之前,换回清单在收走新片之前;换回清单是「临时名 + 改名」。
+    const oldBack = steps.findIndex((step) => step.includes(report.plan.trashDir));
+    const manifestBack = steps.findIndex((step) => step.includes(report.manifestBackup!.path));
+    const newAway = steps.findIndex((step) => step.includes("plan.newShards"));
+    expect(oldBack).toBeGreaterThanOrEqual(0);
+    expect(manifestBack).toBeGreaterThan(oldBack);
+    expect(newAway).toBeGreaterThan(manifestBack);
+    expect(steps[manifestBack]).toContain("临时名");
+    expect(steps[manifestBack]).toContain("改名");
+    expect(steps[manifestBack]).toContain(report.recovery!.manifestBackupSha256);
+    // 照着做:每一步之后,清单登记的分片都在盘上。
+    expect(followRecoverySteps(h, report)).toEqual(steps.map(() => 0));
+    // 做完 = 写前:清单是原来那份字节,旧片都在,新片都挪进了回收夹;盘上只剩那件惹祸的未登记件。
+    expect(fs.readFileSync(h.manifestPath).equals(manifestBefore)).toBe(true);
+    for (const pair of report.plan.pairs) {
+      expect(fs.existsSync(path.join(h.store, pair.retire))).toBe(true);
+      expect(fs.existsSync(path.join(h.store, pair.add))).toBe(false);
+    }
+    const manualTrash = path.join(h.projectDir, "backups", "store", "shard-trash", "manual-rollback");
+    for (const name of report.plan.newShards) expect(fs.existsSync(path.join(manualTrash, name))).toBe(true);
+    fs.rmSync(inScratch(extra));
+    expect(contentFingerprint(h.store)).toBe(before);
+  });
+
+  it("盘上已有同名未登记件且内容不同:开写之前就拒,存盘不动", () => {
+    const h = four();
+    // 先出计划拿到将要写的新片名(内容寻址,同一份存盘再跑还是这个名字),在那里放一个内容不同的未登记件。
+    const plan = runSpeakerFix(deps(h, fullSpec(h.chapters), { apply: false }));
+    writeFileRecursive(path.join(h.store, plan.plan.newShards[0]!), "不一样的内容");
+    const before = contentFingerprint(h.store);
+    const message = captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters))));
+    expect(message).toContain("盘上已有同名分片且内容不同");
+    expect(contentFingerprint(h.store)).toBe(before);
+  });
+
+  it("盘上已有同名未登记件且逐字节相同:复用,不重写,换清单之后登记上", () => {
+    const h = four();
+    // 先跑一次实写拿到新片内容,再还原存盘,把其中一片原样放回去当「上次写到一半的残件」。
+    const first = runSpeakerFix(deps(h, fullSpec(h.chapters)));
+    const name = first.plan.newShards[0]!;
+    const bytes = fs.readFileSync(path.join(h.store, name));
+    for (const pair of first.plan.pairs) {
+      fs.rmSync(inScratch(path.join(h.store, pair.add)));
+      writeFileRecursive(path.join(h.store, pair.retire), fs.readFileSync(path.join(first.plan.trashDir, pair.retire)));
+    }
+    writeFileRecursive(path.join(h.store, name), bytes);
+    const manifest = readManifest(h);
+    const swap = new Map(first.plan.pairs.map((pair) => [pair.add, pair.retire]));
+    writeFileRecursive(h.manifestPath, Buffer.from(JSON.stringify({ ...manifest, shards: manifest.shards.map((shard) => swap.get(shard) ?? shard) }, null, 2), "utf8"));
+    const report = runSpeakerFix(deps(h, fullSpec(h.chapters), { now: () => new Date("2026-12-20T02:00:00Z") }));
+    expect(report.writePhase).toBe("verified");
+    expect(report.applied?.reused).toEqual([name]);
+    expect(report.applied?.written).toHaveLength(4);
+  });
+
+  it("库内的行上有产出就不许重算", () => {
+    const h = harness([chapterFixture(7)]);
+    const manifest = readManifest(h);
+    const name = registeredOf(manifest, "chapter-0007", "storyboards")[0]!;
+    const parsed = JSON.parse(fs.readFileSync(path.join(h.store, name), "utf8")) as { state: { storyboards: Row[] }; version: number };
+    parsed.state.storyboards[0]!.mediaRef = { kind: "image", url: "project-file://x" };
+    writeFileRecursive(path.join(h.store, name), JSON.stringify(parsed));
+    const message = captureFailure(() => runSpeakerFix(deps(h, [{ n: 7, tableFixes: [{ kind: "alias", characterId: "char_luxie", add: ["鲁械"] }], rows: "recomputeStore" }])));
+    expect(message).toContain("已有产出");
+  });
+
+  it("rows=keep 但角色表修完行仍过不了校验:拒", () => {
+    const h = harness([chapterFixture(6)]);
+    const message = captureFailure(() => runSpeakerFix(deps(h, [{ n: 6, tableFixes: [{ kind: "alias", characterId: "char_luxie", add: ["小鲁"] }], rows: "keep" }])));
+    expect(message).toContain("应把这一章的 rows 设为 recomputeStore");
+  });
+
+  it("待导入章已在库里:跳过并说明原因;待导入区缺源件:拒", () => {
+    const h = harness([chapterFixture(6)]);
+    const report = runSpeakerFix(deps(h, [{ n: 6, tableFixes: [{ kind: "appendStaging" }], rows: "importOverlay" }], { apply: false }));
+    expect(report.chapters[0]!.skipped).toContain("已在库");
+    expect(report.plan.pairs).toEqual([]);
+    const h2 = harness([chapterFixture(9)]);
+    fs.rmSync(inScratch(path.join(h2.stagingRoot, "vol4_batch", "ch", "chapter-0009", "sbt.md")));
+    expect(captureFailure(() => runSpeakerFix(deps(h2, [{ n: 9, tableFixes: [{ kind: "appendStaging" }], rows: "importOverlay" }], { apply: false })))).toContain("待导入区没有");
+  });
+
+  it("报告路径落进存盘目录、覆盖件根落进待导入区:都拒", () => {
+    const h = four();
+    expect(captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), { apply: false, reportPath: path.join(h.store, "report.json") })))).toContain("报告路径落在存盘目录内");
+    expect(captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), { apply: false, writeOverlay: true, overlayRoot: h.stagingRoot })))).toContain("覆盖件根落在待导入区之内");
+  });
+});
+
+// ---------- 文件头「被信号打断 / 被强杀」一节,与它描述的现场对得上 ----------
+
+const campaignDir = path.dirname(fileURLToPath(import.meta.url));
+
+/** 库文件头(文件开头那一段块注释)。 */
+function libHeader(): string {
+  const source = fs.readFileSync(path.join(campaignDir, "three_artifacts_speaker_fix_1220.lib.ts"), "utf8");
+  return source.slice(0, source.indexOf("*/"));
+}
+
+describe("文件头「被信号打断 / 被强杀」与强杀现场", () => {
+  const four = () => harness([chapterFixture(6), chapterFixture(7), chapterFixture(9), chapterFixture(12)]);
+  const registeredMissing = (h: Harness): string[] => readManifest(h).shards.filter((name) => !fs.existsSync(path.join(h.store, name)));
+
+  it("库文件头有这一节,写的是本工具自己的现场与办法(入口的文件头说它在这里)", () => {
+    const entryHead = fs.readFileSync(path.join(campaignDir, "three_artifacts_speaker_fix_1220.ts"), "utf8").split("\n").slice(0, 8).join("\n");
+    expect(entryHead).toContain("被信号打断的现场与恢复办法,都在 three_artifacts_speaker_fix_1220.lib.ts 的文件头");
+    const header = libHeader();
+    const start = header.indexOf("被信号打断 / 被强杀");
+    expect(start).toBeGreaterThan(0);
+    const section = header.slice(start);
+    // 留下的东西与每一步办法都要点名到报告字段与路径,照着做才找得到东西。
+    for (const text of [
+      "Command failed: ps", "writePhase=aborted",
+      "three-artifacts-ingest.lock", "writePhase=planned", "plan.newShards", ".tmp-ingest-", "plan.pairs[].retire", "plan.trashDir",
+      "不能照搬主导入器", "无事可做", "排它锁被占", "store_snapshot_guard.py audit", "speakerfix_verify_1220.py", "speakerfix_real_1220.sh",
+    ]) {
+      expect(section, `文件头缺:${text}`).toContain(text);
+    }
+    // 办法的次序:先看清单换上没有;没换上 → 重跑;已换上 → 不能照搬主导入器,按 plan.pairs[].retire 收旧片。
+    expect(section.indexOf("plan.newShards 里的名字是否都已登记")).toBeLessThan(section.indexOf("重跑同一份规格即可"));
+    expect(section.indexOf("重跑同一份规格即可")).toBeLessThan(section.indexOf("不能照搬主导入器"));
+    expect(section.indexOf("不能照搬主导入器")).toBeLessThan(section.indexOf("plan.pairs[].retire"));
+  });
+
+  it("被强杀时报告停在哪:开写之前落盘的那份(writePhase=planned)里已经有这一批的分片名与回收夹位置", () => {
+    const h = four();
+    let atFirstShard: FixReport | null = null;
+    runSpeakerFix(deps(h, fullSpec(h.chapters), {
+      checkAppRunning: () => {
+        // 第二次查在驾 = 写第一片之前:此刻盘上的报告就是被强杀时会留下的那一份。
+        if (atFirstShard === null) atFirstShard = fs.existsSync(h.reportPath) ? reportOf(h) : null;
+        return [];
+      },
+    }));
+    expect(atFirstShard).not.toBeNull();
+    expect(atFirstShard!.writePhase).toBe("planned");
+    expect(atFirstShard!.applied).toBeUndefined();
+    expect(atFirstShard!.plan.pairs).toHaveLength(5);
+    expect(atFirstShard!.plan.newShards).toHaveLength(5);
+    for (const pair of atFirstShard!.plan.pairs) expect(pair.retire).toMatch(/^chapters\/chapter-\d{4}\/(entity-extractions|storyboards)-\d{3}-[0-9a-f]+\.json$/);
+    expect(atFirstShard!.plan.trashDir).toContain(path.join("backups", "store", "shard-trash"));
+    expect(atFirstShard!.plan).toEqual(reportOf(h).plan);
+  });
+
+  it("强杀在换清单之后、挪旧片之前:登记的件都在;重跑只报无事可做、不会去收;按文件头的办法把 plan.pairs[].retire 挪进 plan.trashDir 之后登记数 = 盘上数,且与一次正常跑完逐字节相同", () => {
+    const h = four();
+    // 钩子正好在「清单换上之后、挪旧片之前」这一刻把流程掐断:盘上留下与强杀相同的现场(锁与报告的收尾不同,那两样另见上面的测试)。
+    expect(captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), { afterManifestSwap: () => { throw new Error("在这一刻被杀"); } })))).toContain("在这一刻被杀");
+    const killed = reportOf(h);
+    // 现场 B:清单登记的是新片名,新片都在;退役的旧片还在存盘里,成了未登记件;回收夹还没建。
+    expect(registeredMissing(h)).toEqual([]);
+    expect(killed.plan.pairs.every((pair) => readManifest(h).shards.includes(pair.add))).toBe(true);
+    expect(countStoreJsonFiles(h.store)).toBe(readManifest(h).shards.length + killed.plan.pairs.length);
+    for (const pair of killed.plan.pairs) {
+      expect(fs.existsSync(path.join(h.store, pair.retire))).toBe(true);
+      expect(readManifest(h).shards).not.toContain(pair.retire);
+    }
+    expect(fs.existsSync(killed.plan.trashDir)).toBe(false);
+    // 重跑同一份规格:无事可做、换名 0 对,存盘一个字节不动——旧片不会被收走。
+    const stranded = contentFingerprint(h.store);
+    const again = runSpeakerFix(deps(h, fullSpec(h.chapters)));
+    expect(again.plan.pairs).toEqual([]);
+    expect(again.applied).toBeUndefined();
+    expect(contentFingerprint(h.store)).toBe(stranded);
+    // 对照:同一份存盘正常跑完一遍,看它的旧片落在哪(回收夹在存盘之外、<项目目录>/backups/store/shard-trash/ 下)。
+    const control = four();
+    const controlReport = runSpeakerFix(deps(control, fullSpec(control.chapters)));
+    expect(controlReport.writePhase).toBe("verified");
+    expect(path.relative(h.projectDir, killed.plan.trashDir)).toBe(path.relative(control.projectDir, controlReport.plan.trashDir));
+    expect(path.relative(h.projectDir, killed.plan.trashDir).startsWith(path.join("backups", "store", "shard-trash"))).toBe(true);
+    expect(killed.plan.trashDir.startsWith(`${h.store}${path.sep}`)).toBe(false);
+    // 按文件头的办法:旧片名取被掐断那一次报告的 plan.pairs[].retire,还在存盘里的挪进它的 plan.trashDir(保留 chapters/… 相对路径)。
+    for (const pair of killed.plan.pairs) {
+      const from = path.join(h.store, pair.retire);
+      if (!fs.existsSync(from)) continue;
+      const to = path.join(killed.plan.trashDir, pair.retire);
+      fs.mkdirSync(inScratch(path.dirname(to)), { recursive: true });
+      fs.renameSync(inScratch(from), inScratch(to));
+    }
+    expect(countStoreJsonFiles(h.store)).toBe(readManifest(h).shards.length);
+    expect(registeredMissing(h)).toEqual([]);
+    for (const pair of killed.plan.pairs) expect(fs.existsSync(path.join(killed.plan.trashDir, pair.retire))).toBe(true);
+    // 收完的存盘与正常跑完的存盘逐字节相同。
+    expect(contentFingerprint(h.store)).toBe(contentFingerprint(control.store));
+  });
+
+  it("查在驾的探针自己抛错(信号打在子进程 ps 上就是这一种):开写之前 = 存盘不动、不落报告;清单换上之前 = 新写的片撤掉、存盘回到写前、报告 aborted、锁放掉", () => {
+    const h = four();
+    const before = contentFingerprint(h.store);
+    const boom = (): string[] => { throw new Error("Command failed: ps -axo pid=,command="); };
+    expect(captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), { checkAppRunning: boom })))).toContain("Command failed: ps");
+    expect(contentFingerprint(h.store)).toBe(before);
+    expect(fs.existsSync(h.reportPath)).toBe(false);
+    expect(fs.existsSync(ingestLockDir(h.projectDir))).toBe(false);
+    // 第二次查在驾 = 写第一片之前(还没写);第三次 = 换清单之前(5 片都写了)。
+    for (const [call, written] of [[2, 0], [3, 5]] as const) {
+      const probe = fakeChecker((n) => (n === call ? boom() : []));
+      expect(captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), { checkAppRunning: probe.check })))).toContain("Command failed: ps");
+      const report = reportOf(h);
+      expect(report.writePhase).toBe("aborted");
+      expect(report.applied?.written).toHaveLength(written);
+      expect(report.applied?.rolledBack).toHaveLength(written);
+      expect(contentFingerprint(h.store)).toBe(before);
+      expect(fs.existsSync(ingestLockDir(h.projectDir))).toBe(false);
+    }
+  });
+});
