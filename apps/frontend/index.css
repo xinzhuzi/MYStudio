@@ -1999,6 +1999,49 @@ html.dark:not(.scanlines-disabled) .dashboard-monitor::before {
   border-color: hsl(var(--accent) / 0.38);
 }
 
+/* 浅色制片纸下的装饰卡内层(2026-12-20,任务 12-20-ui-polish-followups R3):上面的边框、孔点、
+   刻度与高亮格都是按暗场调的白色系定值,在浅色预设的纸面上几乎看不见;八套浅色预设的
+   --accent 亮度都在 82% 以上,拿它当图标色等于没画。这里换成前景色系的低透明度,暗场规则不动。
+   整块是 aria-hidden 的纯装饰,不涉及文字对比度门槛。 */
+:root:not(.dark) .dashboard-cinema-board,
+:root:not(.dark) .dashboard-monitor {
+  border-color: hsl(var(--foreground) / 0.12);
+}
+
+:root:not(.dark) .dashboard-cinema-board::before,
+:root:not(.dark) .dashboard-cinema-board::after {
+  background-image:
+    radial-gradient(circle, hsl(var(--foreground) / 0.26) 38%, transparent 44%),
+    linear-gradient(to right, hsl(var(--foreground) / 0.1) 1px, transparent 1px);
+}
+
+:root:not(.dark) .dashboard-cinema-board::before {
+  border-bottom-color: hsl(var(--foreground) / 0.2);
+}
+
+:root:not(.dark) .dashboard-cinema-board::after {
+  border-top-color: hsl(var(--foreground) / 0.2);
+}
+
+:root:not(.dark) .dashboard-board-meters span:nth-child(3) {
+  background: hsl(var(--foreground) / 0.2);
+}
+
+:root:not(.dark) .dashboard-monitor-scene {
+  border-color: hsl(var(--foreground) / 0.14);
+  background: hsl(var(--foreground) / 0.03);
+}
+
+:root:not(.dark) .dashboard-monitor-scene.is-wide {
+  border-color: hsl(var(--primary) / 0.5);
+}
+
+:root:not(.dark) .dashboard-monitor-scene.is-warm {
+  color: hsl(var(--primary));
+  border-color: hsl(var(--primary) / 0.55);
+  background: hsl(var(--accent) / 0.45);
+}
+
 .dashboard-console {
   display: grid;
   grid-template-columns: 90px 1fr;
@@ -2201,14 +2244,28 @@ html.dark:not(.scanlines-disabled) .dashboard-monitor::before {
   transition: opacity 150ms ease-out;
 }
 
+/* 渐隐起点取页签条自己的面板色(2026-12-20,任务 12-20-ui-polish-followups R4):标签栏底色是
+   面板色 85% 叠在页面上;原先从页面底色起头,亮场下条的两端留一道明度差。 */
 .settings-tabs-fade-left {
   left: 0;
-  background: linear-gradient(to right, hsl(var(--background)), transparent);
+  background: linear-gradient(to right, hsl(var(--panel) / 0.85), transparent);
 }
 
 .settings-tabs-fade-right {
   right: 0;
-  background: linear-gradient(to left, hsl(var(--background)), transparent);
+  background: linear-gradient(to left, hsl(var(--panel) / 0.85), transparent);
+}
+
+/* 悬浮球安全区(2026-12-20,任务 12-20-ui-polish-followups R2):右下角悬浮球默认停靠在距下边、
+   右边各 24px、直径 48px 的位置(components/orbs/use-orb-position.ts 的 defaultPosition,
+   球顶离视口底 72px)。挂在本类上的滚动内容,末尾多出「球顶离视口底的距离 + 8px 间隙」的占位,
+   内容滚到最底时最后一行能停在球的上方而不被盖住,不依赖容器自己的内边距。
+   用伪元素而不改 padding,免得和元素自己的 p-* 工具类打架;默认停靠位改了,
+   components/ui/ui-followups-1220.test.ts 会按现算值报红。 */
+.orb-safe-bottom::after {
+  content: "";
+  display: block;
+  height: 80px;
 }
 
 .settings-workspace .bg-muted\/50,

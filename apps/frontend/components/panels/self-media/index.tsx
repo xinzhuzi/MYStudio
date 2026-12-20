@@ -641,7 +641,7 @@ export function SelfMediaPanel() {
             ))}
           </nav>
           <ScrollArea className="min-h-0 flex-1">
-            <main className="mx-auto w-full max-w-7xl p-5 md:p-8">
+            <main className="mx-auto w-full max-w-7xl p-5 md:p-8 orb-safe-bottom">
               {journalWarning && <p role="alert" className="mb-3 text-xs text-destructive">{journalWarning}</p>}
               {sectionContent}
               <div key={activeProjectId}>

@@ -618,15 +618,15 @@ describe("设置页:SettingsTabsBar 溢出渐隐与外观页真实色条", () =>
     expect(left?.className).toContain("opacity-100");
     expect(right?.className).toContain("opacity-0");
 
-    // 遮罩是纯 CSS 类:不拦点击,渐隐取 --background
+    // 遮罩是纯 CSS 类:不拦点击;渐隐从标签栏自己的面板色起头(1220 改:原先取页面底色,亮场下两端留明度差)
     const fadeCommon = decls(rulesMatching((rule) => rule.selectors.length === 2
       && rule.selectors.includes(".settings-tabs-fade-left")
       && rule.selectors.includes(".settings-tabs-fade-right"))[0]);
     expect(fadeCommon["pointer-events"]).toBe("none");
     const fadeLeft = decls(rulesMatching((rule) => rule.selector === ".settings-tabs-fade-left")[0]);
     const fadeRight = decls(rulesMatching((rule) => rule.selector === ".settings-tabs-fade-right")[0]);
-    expect(fadeLeft.background).toBe("linear-gradient(to right, hsl(var(--background)), transparent)");
-    expect(fadeRight.background).toBe("linear-gradient(to left, hsl(var(--background)), transparent)");
+    expect(fadeLeft.background).toBe("linear-gradient(to right, hsl(var(--panel) / 0.85), transparent)");
+    expect(fadeRight.background).toBe("linear-gradient(to left, hsl(var(--panel) / 0.85), transparent)");
     expect(fadeLeft.left).toBe("0");
     expect(fadeRight.right).toBe("0");
     // 遮罩不盖住标签栏底部 1px 分隔线

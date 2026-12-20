@@ -587,7 +587,7 @@ export function SkillsView({
                 <div className="flex h-full min-w-0 flex-col p-4 pl-2">
                   <div className="mb-2 text-sm font-medium text-muted-foreground">Markdown 预览</div>
                   <ScrollArea className="min-h-0 flex-1 rounded-md border bg-background">
-                    <article className="max-w-none space-y-3 p-5 text-sm leading-7 text-foreground">
+                    <article className="max-w-none space-y-3 p-5 orb-safe-bottom text-sm leading-7 text-foreground">
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
                         components={{
@@ -647,6 +647,7 @@ export function SkillsView({
               <Label htmlFor="skill-path">文件路径</Label>
               <Input
                 id="skill-path"
+                spellCheck={false}
                 value={createPath}
                 onChange={(event) => setCreatePath(event.target.value)}
                 placeholder={createCategory === "visual" || createCategory === "director" ? "风格名/README.md" : "new_skill.md"}
