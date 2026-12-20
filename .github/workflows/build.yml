@@ -111,6 +111,14 @@ jobs:
         working-directory: apps
         run: pnpm install --frozen-lockfile
 
+      - name: Install workbench page package dependencies
+        working-directory: apps/workbench-shotcraft
+        # 后期制作工作台页面是自带锁文件的独立源码包(不在 pnpm 工作区内)。契约测试
+        # frontend/lib/studio/workbench-chapter/page-bridge.contract.test.ts 渲染页面 App
+        # 必须用这个包自己的 React 实例,所以要按它自己的锁文件装依赖。页面构建产物已入库,
+        # 两个平台的构建任务不需要这一步,只在质量门里装。
+        run: npm ci --no-audit --no-fund
+
       - name: Quality gate (typecheck + lint + test + smoke)
         working-directory: apps
         # `npm run test:all` -> build/scripts/run-quality-gate.mjs runs the

@@ -54,6 +54,10 @@ const XIAOZAYI_FULL_DB =
 const MIXED_SINGLE_CLAUSE = "圆脸稚气的男童,着土黄粗布短褐,凌乱的及肩墨黑短发。";
 const ALL_CLOTHING = "土黄粗布短褐缀补丁,配旧布裤。宣纸白纯色背景,无场景元素。";
 const BARE_DECLARED = "男童全身素体,赤足站立。";
+// 截断用例的行名(落盘件以它为原名):要够长才会被 sanitize 截断(上限 80 字/240 字节),又要整件
+// 落得下——Linux 文件名上限是 255 字节(APFS、NTFS 按字符计),取 83 个汉字:249 字节,
+// 加 .json 后 254 字节,三个平台都落得下。
+const TRUNCATION_ROW_NAME = `超长${"名".repeat(81)}`;
 
 const DERIVE_BATCH = [XIAOZAYI_CLOTHED, XIAOZAYI_FULL_DB, MIXED_SINGLE_CLAUSE, ALL_CLOTHING, BARE_DECLARED, "", "   "];
 
@@ -125,6 +129,11 @@ describe("TS 侧剥除/家夹键单源行为(python 缺席时的 fixture 兜底)
     const truncated = sanitizeAssetFolderName(`超长${"名".repeat(100)}`);
     expect(truncated.length).toBe(80);
     expect([...truncated].length * 3).toBe(240); // 全 3 字节汉字恰触 240B 上限
+  });
+
+  it("截断用例行名:够长会被截断,且以它为原名的落盘件不超过 255 字节(Linux 文件名上限)", () => {
+    expect(sanitizeAssetFolderName(TRUNCATION_ROW_NAME)).toBe(TRUNCATION_ROW_NAME.slice(0, 80));
+    expect(Buffer.byteLength(`${TRUNCATION_ROW_NAME}.json`)).toBeLessThanOrEqual(255);
   });
 });
 
@@ -213,7 +222,7 @@ describe.skipIf(!PYTHON)("asset_prompt_json_backfill.py 实弹(fixture store 回
       ["tool", "斩魂剑", "断剑三尺半,断面参差如犬牙。"],
       ["role", "CON", "保留名用例角色。", "", "role/CON/CON_定妆.png"],
       ["role", "末点.", "尾点用例角色。", "", "role/末点./末点.png"],
-      ["role", `超长${"名".repeat(100)}`, "截断用例角色。", "", `role/超长${"名".repeat(100)}/主图.png`],
+      ["role", TRUNCATION_ROW_NAME, "截断用例角色。", "", `role/${TRUNCATION_ROW_NAME}/主图.png`],
       ["role", "0002_R-3239_回元丹", "序号编码段剥除用例角色。", "", "role/0002_R-3239_回元丹/回元丹_主图.png"],
       ["role", "全衣者", ALL_CLOTHING],
       // description 回落用例(scopeRule:主体词源=DB prompt,空回落 description)
@@ -277,8 +286,8 @@ describe.skipIf(!PYTHON)("asset_prompt_json_backfill.py 实弹(fixture store 回
     expect(readPromptJson("小杂役.json").identity_source).toBe("role/小杂役/小杂役_人物图.png");
     expect(readPromptJson("CON.json").identity_source).toBe("role/CON_/CON_定妆.png");
     expect(readPromptJson("末点..json").identity_source).toBe("role/末点/末点.png");
-    expect(readPromptJson(`超长${"名".repeat(100)}.json`).identity_source).toBe(
-      `role/${sanitizeAssetFolderName(`超长${"名".repeat(100)}`)}/主图.png`,
+    expect(readPromptJson(`${TRUNCATION_ROW_NAME}.json`).identity_source).toBe(
+      `role/${sanitizeAssetFolderName(TRUNCATION_ROW_NAME)}/主图.png`,
     );
     expect(readPromptJson("0002_R-3239_回元丹.json").identity_source).toBe("role/回元丹/回元丹_主图.png");
     // 无主图→identity_source 整键省略(不落目录形占位)

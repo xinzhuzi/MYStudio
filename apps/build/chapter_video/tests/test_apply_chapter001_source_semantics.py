@@ -20,6 +20,7 @@ RENDERER_PATH = (
 # 渲染脚本只留本机 .trellis/tasks(任务档不入库,1203 用户裁定);干净克隆里整件跳过。
 if not RENDERER_PATH.is_file():
     pytest.skip(f"chapter001 语义渲染脚本不在本机: {RENDERER_PATH}", allow_module_level=True)
+from apps.build.chapter_video.tests import _chapter001_story_data_guard  # noqa: F401  缺章一故事数据即整模块跳过
 SPEC = importlib.util.spec_from_file_location("chapter001_semantic_renderer", RENDERER_PATH)
 assert SPEC and SPEC.loader
 renderer = importlib.util.module_from_spec(SPEC)

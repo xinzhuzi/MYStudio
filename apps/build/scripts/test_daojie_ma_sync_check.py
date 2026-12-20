@@ -25,6 +25,11 @@ PALETTE_SOURCES = [
     "scripts/data/三轨选色配料.toml",
     "scripts/data/阵营配色与黄金公式.toml",
 ]
+# 以真实 MA 技能文件为底本的用例依赖本机 MA 工作区(创作源头树,不入库);缺件的机器
+# (如 CI runner)上跳过——不依赖它的用例(--help、仓内自洽检查、人读报告)照跑。
+needs_ma_workspace = unittest.skipUnless(
+    (DEFAULT_MA_ROOT / ".claude/skills/ma-imagegen").is_dir(), "本机无 MA 工作区"
+)
 
 
 def run_check(*args: str) -> subprocess.CompletedProcess[str]:
@@ -81,6 +86,7 @@ class DaojieMaSyncCheckTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertEqual(report["ma_drift"], [])
 
+    @needs_ma_workspace
     def test_non_anchor_text_drift_is_detected_with_module_attribution(self):
         temp_root = make_temp_ma_root(mutations={
             "scripts/prompting/finish_locks.py": ("def ", "def  # drifted"),
@@ -100,6 +106,7 @@ class DaojieMaSyncCheckTests(unittest.TestCase):
         finally:
             shutil.rmtree(temp_root)
 
+    @needs_ma_workspace
     def test_non_anchor_contract_and_length_policy_drift_are_both_detected(self):
         temp_root = make_temp_ma_root(mutations={
             "scripts/prompting/gongbi_contract.py": ("CONTRACT_VERSION", "CONTRACT__VERSION"),
@@ -120,6 +127,7 @@ class DaojieMaSyncCheckTests(unittest.TestCase):
         finally:
             shutil.rmtree(temp_root)
 
+    @needs_ma_workspace
     def test_missing_anchor_reports_stale_snapshot(self):
         anchors = json.loads((MA_SYNC_DIR / "lock-anchors.json").read_text(encoding="utf-8"))
         anchor_to_break = anchors["locks"][0]["maAnchors"][0]
@@ -136,6 +144,7 @@ class DaojieMaSyncCheckTests(unittest.TestCase):
         finally:
             shutil.rmtree(temp_root)
 
+    @needs_ma_workspace
     def test_missing_ma_source_is_reported(self):
         temp_root = make_temp_ma_root(drop="scripts/prompting/finish_locks.py")
         try:
@@ -147,6 +156,7 @@ class DaojieMaSyncCheckTests(unittest.TestCase):
         finally:
             shutil.rmtree(temp_root)
 
+    @needs_ma_workspace
     def test_palette_canon_semantic_drift_is_detected(self):
         temp_root = make_temp_ma_root(include_palette=True, mutations={
             "scripts/data/三轨选色配料.toml": ("name = \"宣纸白\"", "name = \"漂白纸\""),
@@ -162,6 +172,7 @@ class DaojieMaSyncCheckTests(unittest.TestCase):
         finally:
             shutil.rmtree(temp_root)
 
+    @needs_ma_workspace
     def test_knowledge_guidance_source_drift_is_detected(self):
         temp_root = make_temp_ma_root(include_palette=True, mutations={
             "knowledge/prompt-templates/人物提示词.md": ("侧逆光勾铁线描边（点睛色提线）", "被篡改的锚点文本"),
@@ -175,6 +186,7 @@ class DaojieMaSyncCheckTests(unittest.TestCase):
         finally:
             shutil.rmtree(temp_root)
 
+    @needs_ma_workspace
     def test_palette_canon_clean_when_sources_unchanged(self):
         temp_root = make_temp_ma_root(include_palette=True)
         try:
@@ -183,6 +195,7 @@ class DaojieMaSyncCheckTests(unittest.TestCase):
         finally:
             shutil.rmtree(temp_root)
 
+    @needs_ma_workspace
     def test_check_is_read_only(self):
         temp_root = make_temp_ma_root(mutations={
             "scripts/prompting/finish_locks.py": ("def ", "def  # drifted"),

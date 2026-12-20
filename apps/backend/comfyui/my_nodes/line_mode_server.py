@@ -539,7 +539,9 @@ class _Switcher(threading.Thread):
         self._consecutive_failures = 0
         # 上次同档自愈尝试(探测/补跑/失败重试共用)的 monotonic 时戳:
         # 限频判定在 _run_sequence 前置,探测函数保持纯探测零副作用(评审#1)。
-        self._last_probe_ts: float = 0.0
+        # 「从未尝试」用 None 判,不拿 0.0 当缺省:单调钟从开机起算,开机未满一个限频窗
+        # (PROBE_THROTTLE)的机器上首次同档自愈会被限频门误吞。
+        self._last_probe_ts: float | None = None
 
     # -- 对外:钩子侧调用,永不阻塞入队线程 --
     def request(self, target: str) -> None:
@@ -594,7 +596,8 @@ class _Switcher(threading.Thread):
         if mode == target and state in ("degraded", "legacy", "failed"):
             # 同档未到位:5min 限频(评审#1 修正:限频判定前置,防 finally 写
             # 时间戳把补跑 fall-through 堵死)——窗内不打扰,窗外探测/补跑。
-            if time.monotonic() - self._last_probe_ts < PROBE_THROTTLE:
+            last = self._last_probe_ts
+            if last is not None and time.monotonic() - last < PROBE_THROTTLE:
                 return  # 限频窗口内不重复扰动
             self._last_probe_ts = time.monotonic()
             if state in ("degraded", "legacy"):

@@ -261,11 +261,10 @@ class TestWorkflowTemplateSync(unittest.TestCase):
             # 再由 h3_pe_segment_build_multiseg.py 幂等注入;两步合起来才是产物真身)
             commands = pair["regen"] if pair["regen"] and isinstance(pair["regen"][0], list) else [pair["regen"]]
             # 重放命令写作 `uv run python …`;没装 uv 的机器(如 CI runner)退回当前解释器——
-            # 三个生成器只依赖标准库,换解释器不改产物。
+            # 三个生成器只依赖标准库,换解释器不改产物。不带这个前缀的命令原样执行。
             uv_missing = shutil.which("uv") is None
             for command in commands:
-                if uv_missing:
-                    self.assertEqual(command[:3], ["uv", "run", "python"], command)
+                if uv_missing and command[:3] == ["uv", "run", "python"]:
                     command = [sys.executable, *command[3:]]
                 subprocess.run(command, cwd=apps, check=True, capture_output=True, timeout=600)
             drifted = [p for p, h in _snap().items() if before[p] != h]

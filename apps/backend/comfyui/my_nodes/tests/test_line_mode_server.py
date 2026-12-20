@@ -492,6 +492,34 @@ def test_legacy_schema_trusts_mode(mode_env):
     assert calls == []  # 探测吻合:零动作覆写
 
 
+def test_first_same_mode_self_heal_not_throttled_on_fresh_boot(mode_env, monkeypatch):
+    """回归:限频只约束「上次尝试之后」,从未尝试过的切换器不受限。
+    单调钟从开机起算——开机未满 PROBE_THROTTLE 的机器(刚重启的产线机、CI runner)上,
+    旧实现拿 0.0 当「从未记录」,首次同档自愈会被限频门吞掉(至多 5 分钟)。
+    时钟钉死在开机 120 秒,不依赖跑测试的机器实际开了多久。"""
+    monkeypatch.setattr(lm.time, "monotonic", lambda: 120.0)
+    probed: list[int] = []
+
+    def probe_not_matching():
+        probed.append(1)
+        return {"some-27b": "loaded"}  # 未卸空→不吻合
+
+    monkeypatch.setattr(lm, "_probe_models", probe_not_matching)
+    sw = _make_switcher()
+    calls = _stub_steps(sw)
+    lm._write_mode_atomic({"mode": "video", "state": "degraded", "switched_at": "t", "by": "x",
+                           "steps_done": ["watchdog"], "degraded_steps": ["lm"]})
+    sw._run_sequence("video")
+    assert probed == [1] and ("lm", "video") in calls  # 首次同档自愈:探测+补跑治理序列,未被限频吞
+    assert _read(mode_env.mode)["state"] == "active"
+    # 真正尝试过一次之后限频照常生效:窗内再报 degraded 不重复扰动
+    lm._write_mode_atomic({"mode": "video", "state": "degraded", "switched_at": "t", "by": "x",
+                           "steps_done": ["watchdog"], "degraded_steps": ["lm"]})
+    calls.clear()
+    sw._run_sequence("video")
+    assert probed == [1] and calls == []
+
+
 def test_mode_atomic_write(mode_env, monkeypatch):
     """tmp+os.replace:正常路径完整 JSON 无 .tmp 残留;写中断不产生半 JSON。"""
     lm._write_mode_atomic({"mode": "video", "state": "active"})
