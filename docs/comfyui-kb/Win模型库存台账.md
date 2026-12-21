@@ -23,10 +23,12 @@
 
 > **2026-12-18 增量补记(社区-480P 族 LoRA 升 v1.3)**:用户令「更新 1.3」后新入 1 件(下载在 Windows 本机经 hf-mirror,27 秒下完,下载后与落位后各核一次 SHA256;v1.2 原件留库,未删未覆盖):`loras/minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors`(1,956,193,000 B,SHA256 `70103fd0d80a947ed4e7fe6f88915863d54ef22c5cab03bd5d2fd649385ffe1e`;lightx2v/Minimax-h3-Turbo,上游 2026-10-20 发布),引擎已列出。**引用切换**:仓库 `社区-480P` 四件的 LoRA 节点两槽同改,TTS 测试件子图内节点同改。**换前同种子对拍**(480P 直出件,只差 LoRA 文件名;两条提示词 × 种子 20261218 / 7):八发全部出片,规格一致(608×352 / 124 帧 / 24fps / 带音轨),两版热态同为 30–36 秒;两版都跟住提示词,肉眼差别是 v1.3 画面偏柔、雾感重,v1.2 细节更锐;用户同日看过对照表后裁定留用 v1.3,对照表在本机 `apps/output/automation/lora-ab-h3v13-1218/`(不入库)。**换后按存盘形态实弹四件全部出片**:480P 直出 38 秒、潜空间放大 135 秒、960P 精修直出 171 秒、SeedVR2 超分 2K 651 秒(1934×1080)。官方模板族仍用其官方配套的 v1.0 / 8 步件,未动。本次未重扫全库,总账数字待下次全量核账更新。
 
+> **2026-12-22 增量补记(扩写 9B 模型重装,05:42–06:02)**:用户令「扩写用的 9B 模型装到 Windows」。动手前实查:D 节两件已不在盘(`D:\AIModes\HauhauCS\` 文件夹不存在;C、D、E 三盘全深度与 F 盘八层内按名搜索、各盘回收站均无;LM Studio 库里只剩自带的向量模型——**何时、为何没的没查到记录**),按原来源重下并在 Windows 本机经 `lms import` 入库(下载在 Windows 本机直连 huggingface.co,aria2c 16 连接约 70 秒;公开仓库,不需要令牌;下载后与落位后各核一次字节数与 SHA256,均与仓库 LFS 公布值一致):来源 `HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive`(修订 `0a41c68809d3`)的 `Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf`(5,627,044,224 B,SHA256 `2ca636d9e81d3d23ca9b60c234fe185d30ec082eeba69ce770fdb0c76559a4f5`)与 `mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf`(921,704,448 B,SHA256 `05f662501f8bd45607b079723a3e238a4e888fd085a10a53f4057a0e250f6934`)。**落位变了**:现在在 `D:\AIModes\HauhauCS\Qwen3.5-9B-Uncensored-HauhauCS-Aggressive\`(本版 `lms import` 按「作者/仓库」建子文件夹;原先是直放在 `HauhauCS\` 下)。入库后 `lms ls` 标识仍是 `qwen3.5-9b-uncensored-hauhaucs-aggressive`(9B / Q4_K_M / 6.55 GB / 含视觉投影,与扩写节点 `_NINE_B_ID` 一致)。**实弹**:产线装载命令(`--gpu max --parallel 1 -c 32768`)6.9 秒装载、`loaded_ctx=32768`;Mac 经 `192.168.1.5:1234` 用产线标识发扩写请求三发全 HTTP 200(显卡装载 2.3 s、1.5 s,纯内存装载 12.6 s),正文切题、格式正确;验完已卸载、停服务并收掉服务主体,Windows 恢复到动手前(进程 0、1234 无监听)。**库里另外三个对话模型(`qwen/qwen3-vl-4b`、`qwen3.8-27b-uncensored-hauhaucs-aggressive-mtp`、`qwen3-vl-30b-a3b-instruct`)同样不在库,本次未装(未令)**。工艺与坑记在 [LMStudio-Windows远程排查.md](LMStudio-Windows远程排查.md) 第〇节。本次只动这一套,未重扫全库。
+
 > **范围**:Windows 生产机(zbj@192.168.1.5,原 192.168.0.101,i7-14700KF / RTX PRO 4000 24G)上全部已下载模型权重。
 > **两处模型家**:
 > ① 引擎家 `E:\IP\漫影工作室\comfyui\models\`(ComfyUI 引擎用,约 398 GB,2026-12-17);
-> ② LM Studio `D:\AIModes\`(GGUF 文本模型,约 49 GB)——**注意 `C:\Users\ZBJ\.lmstudio\models` 为空壳,LM Studio 实际模型目录指到 D:\AIModes,找模型别找错层**。
+> ② LM Studio `D:\AIModes\`(GGUF 文本模型,1222 起 LM Studio 名下约 6.5 GB——只剩当日重装的 9B,其余对话模型此前已不在盘;同夹 `models\` 下的 `.basalt` 件属另一本地引擎,不归 LM Studio)——**注意 `C:\Users\ZBJ\.lmstudio\models` 为空壳,LM Studio 实际模型目录指到 D:\AIModes,找模型别找错层**。
 > **关联文档**:[LoRA库存台账.md](LoRA库存台账.md)(Mac 侧 LoRA 引用计数台账)、[分镜H3视频产线.md](分镜H3视频产线.md) §三(Win 24G 结构性事实)、[LMStudio-Windows远程排查.md](LMStudio-Windows远程排查.md)。
 > **口径**:本台账只盘点不裁决;删除/清理一律候用户逐项勾选后另轮执行(同 LoRA 台账两步制)。
 
@@ -64,12 +66,12 @@
 | `qwen2_1-femaledVaginus-nsfw-v1_3-fine_L22-31.safetensors` | 608.1 | 同上分层版(L22-31) |
 | `thesealpacas-nsfw-v2.safetensors` | 76.1 | 与 elusarcas 件显示同大小,1216 SHA256 不同,非同源 |
 
-### D. LM Studio 无审查 LLM(1 套 ≈ 6.2 GB,在 `D:\AIModes\HauhauCS\`)
+### D. LM Studio 无审查 LLM(1 套 ≈ 6.2 GB,在 `D:\AIModes\HauhauCS\Qwen3.5-9B-Uncensored-HauhauCS-Aggressive\`;1222 重装)
 
 | 件 | 大小 | 说明 |
 |---|---|---|
-| `Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf` | 5,366 MB | 9B 无审查文本模型,Aggressive 破限档 |
-| `mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf` | 879 MB | 配套视觉投影 |
+| `Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf` | 5,366 MB(5,627,044,224 B) | 9B 无审查文本模型,Aggressive 破限档;LM Studio 标识 `qwen3.5-9b-uncensored-hauhaucs-aggressive` |
+| `mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf` | 879 MB(921,704,448 B) | 配套视觉投影 |
 
 ## 二、产线模型全量(引擎家 models/,按类别)
 

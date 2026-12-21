@@ -14,7 +14,15 @@ Windows 机与 Mac 都已换到 `192.168.1.x` 网段(Windows `192.168.1.5`,Mac `
 2. **ping 不再是活性判据**:Windows 侧所有「ICMP 回显请求」入站放行规则都是禁用状态(1221 实查;以太网网络画像=公用),机器开着也 100% 丢包(1214 时还通)。活性看 SSH:`ssh -o BatchMode=yes zbj@192.168.1.5 exit 0`。
 3. **手动拉起不能直接 `ssh … lms server start`**:会话一断服务跟着死(加分离进程标志同样死,sshd 整棵回收);原计划任务 `LMStudio-LAN-Server` 又已于 1102 退役。手动拉起用 `lmstudio-win-remote.sh start`(经 WMI `Win32_Process.Create` 代建进程,不在 SSH 会话的进程树里,实测活过会话)。
 
-**模型现状(1221 实查)**:`lms ls` 只有 1 个 embedding 模型(84 MB),扩写要用的 9B 不在库里。扩写开关目前是关着的(引擎日志 `E:\IP\漫影工作室\comfyui\logs\engine.log` 里扩写节点最近全是「开关关闭…不发模型请求」),所以不影响出图;**要重开扩写,先把对话模型装回 LM Studio**(装模型=用户下令,禁自行下载)。
+**模型现状(1222 实查)**:扩写要用的 9B 已于 1222 按用户令重装入库——`lms ls` 列 `qwen3.5-9b-uncensored-hauhaucs-aggressive`(9B / Q4_K_M / 6.55 GB / 含视觉投影),文件在 `D:\AIModes\HauhauCS\Qwen3.5-9B-Uncensored-HauhauCS-Aggressive\`(两件;来源、字节数与 SHA256 见 [Win模型库存台账.md](Win模型库存台账.md) 1222 补记)。1221 实查时它连同库里其余对话模型一并不在盘(何时、为何没的没查到记录),LM Studio 只剩自带的向量模型。实弹:产线装载命令装载成功(`loaded_ctx=32768`),Mac 经 `192.168.1.5:1234` 用产线标识发扩写请求三发全 HTTP 200。扩写开关本身 1221 实查是关着的(引擎日志 `E:\IP\漫影工作室\comfyui\logs\engine.log` 里扩写节点最近全是「开关关闭…不发模型请求」),1222 未动它——要重开扩写,把 [4013] 节点的开关打开即可(节点按需拉起服务并装载)。库里 `qwen/qwen3-vl-4b`、27B、VL-30B 三件对话模型仍不在库(未令装,要用哪件须用户下令)。
+
+**重装工艺(1222 实走;LM Studio v0.4.29+2 / lms 1.3.3,下次装模型照这个来)**:
+
+- **下载**:在 Windows 本机下(aria2c 16 连接,`E:\IP\tmp` 留退出码文件,经 WMI 代建进程启动,活过 SSH 会话);Windows 直连 huggingface.co 可通,公开仓库不需要令牌。下载后与落位后各核一次字节数与 SHA256(`certutil -hashfile`),对仓库 LFS 公布值。
+- **入库用 `lms import`,三个坑**:①默认的「移动」方式带一个确认提问,`--yes` 压不掉它(源码 `warnAboutMove` 只认「以前答过一次」)——远程会话没人应答就一直单核空转,**非交互场景一律加 `--hard-link` 或 `--copy`**(这两种方式不触发该提问);②不给 `--user-repo` 时 `-y` 会拿文件名去 Hugging Face 做大范围模糊搜索——已知来源就写明 `--user-repo 作者/仓库`;③导入目标=设置里的下载夹(`D:\AIModes`)下按「作者/仓库」建的子文件夹。动手前先 `--dry-run` 预演。硬链接建好后,核对两个入口的文件编号相同(`fsutil file queryfileid`),再去掉下载时的原名,结果与「移动」一致。
+- **起服务**:`lmstudio-win-remote.sh start`。**收尾两步**:`lms server stop` 只关端口,服务模式的 LM Studio 主体(`--run-as-service`,连子进程共 5 个)会留下,`lms daemon down` 也不收它(回「请退出 LM Studio」)——须核对身份(进程名、命令行、启动时间)后按主体进程号 `Stop-Process -Id` 收掉,子进程随之退出。`lms ls` 也会拉起同一个主体,但约 50 秒后自行退出,不用管。
+- **显存**:产线装载(全进显卡、上下文 32768)估算需 8.39 GiB 显存(`lms load --estimate-only`)。同机另一个本地大模型引擎 `basalt.exe` 跑着模型时占到约 21 GB(1222 实测),这时 9B 装不进显卡——扩写前先看 `nvidia-smi`。纯内存装载(`--gpu off`,估 8.39 GiB 内存)可作功能验证:同一请求纯内存 12.6 s、显卡装载 2.3 s。
+- **远程调 lms 的写法**:输出落文件 + 限时等待,超时按进程号收掉,别让它挂在后台(本机示例:`~/.zcode/mystudio-local/lan-permission-1221/wps.py` 与 `ps/` 下的脚本)。
 
 ## 一、30 秒快速分流(症状指纹)
 
