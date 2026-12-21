@@ -694,6 +694,9 @@ describe("落地衍生资产·衍生链闭环 UI(批3)", () => {
     let finishRun!: (value: null) => void;
     vi.mocked(runDerivedAssetChain).mockImplementationOnce(() => new Promise((resolve) => { finishRun = resolve; }));
     const run = screen.getByRole<HTMLButtonElement>("button", { name: /落地衍生资产/ });
+    // 1221 加固:上一轮「统一重试」的收尾(finally 清 pendingRuns)在其后的微任务里,重渲染
+    // 排在 setImmediate;慢 runner 上测试先于它继续时按钮还禁着,click 落空=runDerivedAssetChain 不被调
+    await waitFor(() => { expect(run.disabled).toBe(false); });
     act(() => {
       run.click();
       single.click();

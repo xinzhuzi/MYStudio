@@ -620,8 +620,12 @@ describe("StudioAssetDetailView · 批3(10-24):一键补缺顺序队列交互", 
     await waitFor(() => expect(mocks.typeShot).toHaveBeenCalledTimes(1));
 
     // 主锚(b):busyTarget 已被 finally 清——全 document 零 spinner、零「生成中…」钮
-    expect(screen.queryByRole("button", { name: "生成中…" })).toBeNull();
-    expect(document.querySelectorAll(".animate-spin").length).toBe(0);
+    // 1221 加固:等「桩被调用」不够——finally 清忙态在其后的微任务里,这次重渲染排在
+    // setImmediate;慢 runner 上测试先于它继续,读到的还是「生成中…」的旧界面。等结果本身。
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "生成中…" })).toBeNull();
+      expect(document.querySelectorAll(".animate-spin").length).toBe(0);
+    });
 
     // 补面(a):1121 失败红态(节头钮+占位 CTA 两颗)不禁点
     const region = screen.getByRole("region", { name: "无衣物定妆" });

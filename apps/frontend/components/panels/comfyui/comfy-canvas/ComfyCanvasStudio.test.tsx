@@ -3099,6 +3099,11 @@ describe("第三期 R8 预看成片(渲染层分发)", () => {
         if (!el) throw new Error("webview 未挂");
         return el;
       }, { timeout: 10000 }))!;
+      // 1221 加固:挂载后引擎地址解析会让 src 重建几次,每次重建 [src] 效应都把装载覆盖层重新
+      // 武装;地址落定之前就派发「加载完成」,稍后的重建会把覆盖层盖回来(慢 runner 上如此)。
+      // 先等地址落到 src 上、再把随之的重建在 act 里排空,然后才派发。
+      await waitFor(() => { expect(wv.getAttribute("src")).toContain("127.0.0.1:17007"); }, { timeout: 10000 });
+      await drainFakeTimers();
       await settleCanvasReady(wv);
       await act(async () => { vi.advanceTimersByTime(60_000); });
       expect(bridgeAction.mock.calls.filter(([payload]) => payload.kind === "final-video-prewarm")).toEqual([]);
