@@ -2067,6 +2067,14 @@ def _shutdown_sequence(server, log=print) -> list[str]:
         except Exception as exc:  # noqa: BLE001
             log(f"[image-sidecar] 退出时释放引擎锁失败: {exc}")
     _publish_runtime_shutdown(engine_stopped, events)
+    # 画布 RSS 测量会话:把事件表连同引擎停机结果写进回执文件,并让会话线程收工(会话外空操作)。
+    # 回执只是留证:写不出不拖垮收摊。
+    try:
+        from comfyui import canvas_rss_session
+
+        canvas_rss_session.shutdown_receipt(engine_stopped, events)
+    except Exception as exc:  # noqa: BLE001 — 回执写失败不阻断收摊
+        log(f"[image-sidecar] 测量会话收摊回执写入失败(不阻断): {exc}")
     return events
 
 
@@ -2106,6 +2114,14 @@ def run(host: str = "127.0.0.1", port: int = 17595) -> None:
         target=lambda: server.serve_forever(poll_interval=0.1),
         name="image-sidecar-http", daemon=True)
     server_thread.start()
+    # 画布 RSS 测量会话:会话变量存在才起一个守护线程读信箱、写回执(会话外不起线程)。
+    # 与下方 SSH 启动钩子同样 fail-open:起不来只打日志,绝不阻断 sidecar 启动。
+    try:
+        from comfyui import canvas_rss_session
+
+        canvas_rss_session.start_session_thread()
+    except Exception as exc:  # noqa: BLE001 — fail-open 到现状
+        print(f"[image-sidecar] 测量会话线程未启动(继续常规运行): {exc}", flush=True)
     # 11-03 R5 启动钩子:daemon 线程惰性起 SSH 服务(有 ssh 配置或远端引擎
     # 在才连;paramiko 未装=打印一行不连,fail-open 不拦 sidecar)。
     threading.Thread(target=_ssh_bootstrap, name="remote-ssh-bootstrap", daemon=True).start()

@@ -3260,6 +3260,12 @@ class EngineManager:
             time.sleep(1.5)
         raise EngineOpError("引擎健康检查超时(120 秒),请查看日志:" + str(cm.engine_log_path()))
 
+    def measurement_term_once(self, cmd_seq: int) -> None:
+        """画布 RSS 测量会话的单次 TERM(实现在 canvas_rss_session,由会话线程经握手核对后调):
+        只对自持引擎句柄发一次 SIGTERM、等真实退出码并写回执,不打进程组、不升级 KILL、
+        不改进程状态(随后的拉起只归崩溃守卫)。会话外空操作:不发信号、不写回执。"""
+        canvas_rss_session.measurement_term_once(self, cmd_seq)
+
     def request_shutdown(self) -> int:
         """封禁守卫与所有新启动,暂不回收进程;供退出信号先于收摊调用。"""
         with self._lock:
