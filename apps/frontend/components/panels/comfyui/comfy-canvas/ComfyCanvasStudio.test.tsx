@@ -186,6 +186,17 @@ async function drainFakeTimers(rounds = 4): Promise<void> {
   for (let round = 0; round < rounds; round += 1) await advanceFakeTimers(0);
 }
 
+// 1221/1222 加固:webview 一挂出来就带着最终地址出现在 DOM 里,但「src 变更 → 重新武装装载覆盖层」那个
+// 效果是这次挂载提交之后的被动效应,要等后面的事件循环才跑;waitFor 把用例的继续执行排在 0ms 定时器里,
+// 慢 runner 上两轮循环之间隔过 1ms 以上时定时器先到——用例先派发 did-stop-loading、先撤层,随后才跑的
+// 被动效应把覆盖层重新武装,再等 10 秒也等不到撤层(1222 版本号提交的 main 质量门红过「评审必改 1」例;
+// 本机把「定时器先于被动效应」的顺序钉死后同一处必红)。所以拿到 webview 先确认地址已是最终地址,再用
+// 几轮 async act 把挂载的被动效应排空,然后才派发加载事件。
+async function settleCanvasMount(wv: HTMLElement): Promise<void> {
+  await waitFor(() => expect(wv.getAttribute("src")).toMatch(/^https?:\/\//), { timeout: 10000 });
+  for (let round = 0; round < 3; round += 1) await act(async () => {});
+}
+
 describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
   it("pushes origin for explicit project binding even with no storyboards", async () => {
     const push = vi.fn(async () => true);
@@ -633,6 +644,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
       executeJavaScript?: (code: string) => Promise<unknown>;
     };
     wv.executeJavaScript = vi.fn(async () => true);
+    await settleCanvasMount(wv);
     act(() => {
       wv.dispatchEvent(new Event("did-stop-loading"));
     });
@@ -658,6 +670,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
     );
     const wv = document.querySelector("[data-comfy-canvas-webview]") as WebviewElement;
     wv.executeJavaScript = vi.fn(async () => true);
+    await settleCanvasMount(wv);
     // 先撤层(同上一例:did-stop-loading + 根节点探针回 true)
     act(() => {
       wv.dispatchEvent(new Event("did-stop-loading"));
@@ -696,6 +709,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
       return el;
     }, { timeout: 10000 });
     first.executeJavaScript = vi.fn(async () => true);
+    await settleCanvasMount(first);
     // 界面已就绪 → 撤层(同冷载例:did-stop-loading + 根节点探针回 true)
     act(() => {
       first.dispatchEvent(new Event("did-stop-loading"));
@@ -781,6 +795,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
       if (!node) throw new Error("Canvas webview has not mounted");
       return node;
     });
+    await settleCanvasMount(webview);
     // 主线 1210 P5:遮罩只跟主文档的加载走,这里把主框架标成「在加载」
     webview.isLoadingMainFrame = () => true;
     let resolvePrevious!: (ready: boolean) => void;
@@ -804,6 +819,7 @@ describe("ComfyCanvasStudio(辅助面板第六 tab)", () => {
       if (!node) throw new Error("Canvas webview has not mounted");
       return node;
     });
+    await settleCanvasMount(webview);
     let resolveCurrent!: (ready: boolean) => void;
     webview.executeJavaScript = () => new Promise<boolean>((resolve) => { resolveCurrent = resolve; });
     fireEvent(webview, new Event("did-stop-loading"));
