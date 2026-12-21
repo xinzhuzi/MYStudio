@@ -29,6 +29,7 @@ import uuid
 from typing import Any
 from urllib import error, parse, request
 
+from comfyui import canvas_rss_session
 from comfyui.engine_manager import EngineOpError, jobs
 
 # 执行总超时(排队+执行+收图;本地大图工作流可达分钟级,照桥 600s 收紧到 300s)
@@ -69,6 +70,10 @@ def _unreachable_error(url: str) -> EngineOpError:
 
 
 def _http_json(method: str, url: str, payload: dict[str, Any] | None = None, timeout: float = 10) -> dict[str, Any]:
+    if canvas_rss_session.dispatch_sealed(method, url):
+        # 画布 RSS 测量会话:派发口封住(判别式同下方 /prompt 400 透传那一句),
+        # 不发网络请求;GET /prompt 与其他路由照常
+        raise EngineOpError(canvas_rss_session.DISPATCH_SEALED_MESSAGE)
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data else {}
     req = request.Request(url, data=data, headers=headers, method=method)

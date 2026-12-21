@@ -206,6 +206,12 @@ def _url_origin(url: str) -> str:
 
 
 def _http_json(method: str, url: str, payload: dict[str, Any] | None = None, timeout: float = 2) -> dict[str, Any]:
+    from comfyui import canvas_rss_session
+
+    if canvas_rss_session.dispatch_sealed(method, url):
+        # 画布 RSS 测量会话:派发口封住(判别式同下方 /prompt 400 透传那一句),
+        # 不发网络请求;GET /prompt 与其他路由照常
+        raise _pipeline_error("canvas-rss-sealed", canvas_rss_session.DISPATCH_SEALED_MESSAGE)
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data else {}
     req = request.Request(url, data=data, headers=headers, method=method)
