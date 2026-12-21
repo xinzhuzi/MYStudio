@@ -19,14 +19,17 @@
  *                    照待导入区原样);
  *     alias           给指定编号的条目加别名(标签与登记名对不上、括注超长这两类都走它);
  *     append          补一条新条目(编号、名字都不得与现有条目撞);
- *     rename          把写坏的名字改对(只改 name,编号不动——分镜行的关联资产引用的是编号)。
- *     只增、只补别名、只改名;不删条目、不改编号。
+ *     rename          把写坏的名字改对(只改 name,编号不动——分镜行的关联资产引用的是编号);
+ *     note            只改一条条目的备注(1222 第六份规格:第四份补的条目,备注写成了修复流程,而应用选声时拿它当角色设定);
+ *                    现值必须与规格写的旧备注逐字相同,不等即拒;现值已是新备注记「已做过」(幂等)。
+ *     只增、只补别名、只改名、只改备注;不删条目、不改编号。
  *   行(口播重算):以在役(或待导入区)分镜表文本为准,经应用自己的 parseStoryboardTable + toStoryboardItems 重算一遍
  *     (入参照应用生成分镜表的那一段:角色表 = 修后的本章角色表;章身份与 sourceScript 与原有行对齐;unknownSpeaker 传
  *     "narrator"),然后**只把说话人编号(speakerId 与每段声音的 speakerId)换到原有行上**,其余字段一律保持原值——
  *     画面、动作、关联资产不动,量产精修过的配音演绎说明(voiceStyle)也不动(应用通式重算出来的是一句套话)。
  *     库内的行上有任何产出(图/视频/配音)就不许重算。
- *     rows=keep 的章只修角色表、行不动(修完必须过校验,否则规格写错了)。
+ *     rows=keep 的章只修角色表、行不动(修完必须过校验;角色身份清单没变的章——只改了备注——过不了,是现有的行本来就不合格,
+ *     不怪规格,也不让过)。
  *     rows=styleLead 的章(1221 第五份规格)不重算,只把点名行的演绎说明开头由「中文画外配音/中文角色对白」换成
  *     「中文旁白配音」(应用认定走旁白声线的行:内心独白、旁白标签、V.S.;后面的精修演绎文字与其余键不动);点名行必须无产出、
  *     都是旁白声线、首段是旁白声线行,点名的行集合必须等于按同一规则对**本章现库**算出的集合,否则整章拒(见 restyleStyleLead;
@@ -167,11 +170,13 @@ export type TableFix =
   /** 补一条新条目 */
   | { kind: "append"; characterId: string; name: string; aliases: string[]; note?: string }
   /** 把写坏的名字改对(只改 name) */
-  | { kind: "rename"; characterId: string; from: string; to: string };
+  | { kind: "rename"; characterId: string; from: string; to: string }
+  /** 只改一条条目的备注(1222 第六份规格):现值必须等于 from,已是 to 记「已做过」 */
+  | { kind: "note"; characterId: string; from: string; to: string };
 
 /**
  * 行怎么处理:
- *   keep            只修角色表,库内的行不动(修完必须过校验);
+ *   keep            只修角色表,库内的行不动(修完必须过校验;角色身份清单没变的章过不了 = 现有的行本来就不合格);
  *   recomputeStore  重算口播字段,换掉库里这一章的分镜分片(行上不得有任何产出);
  *   importOverlay   库里还没有这一章:重算后的源文件落到覆盖件目录,之后由主导入器入库;
  *   styleLead       (1221 第五份规格)只换点名行的演绎说明开头(见 STYLE_LEADS_SWAP),行上别的键一律不动。
@@ -270,6 +275,13 @@ function parseTableFix(raw: unknown, n: number, position: number): TableFix {
       from: nonEmptyString(record.from, `${what} 的 from`),
       to: nonEmptyString(record.to, `${what} 的 to`),
     };
+  }
+  if (kind === "note") {
+    const characterId = nonEmptyString(record.characterId, `${what} 的 characterId`);
+    const from = nonEmptyString(record.from, `${what} 的 from`);
+    const to = nonEmptyString(record.to, `${what} 的 to`);
+    if (from === to) throw new Error(`${what}(note) 的 from 与 to 相同,无事可做`);
+    return { kind, characterId, from, to };
   }
   throw new Error(`${what} 的 kind 不认识:${String(kind)}`);
 }
@@ -414,6 +426,27 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
       if (byName.length > 0) throw new Error(`${label}:名字「${fix.name}」已被 ${byName.map((person) => person.characterId).join("、")} 占用,拒绝`);
       characters.push({ characterId: fix.characterId, name: fix.name, aliases: [...fix.aliases], ...(fix.note !== undefined ? { note: fix.note } : {}) });
       changes.push(`补 ${fix.name}(${fix.characterId})`);
+      continue;
+    }
+    if (fix.kind === "note") {
+      const hits = find(fix.characterId);
+      if (hits.length !== 1) throw new Error(`${label}:编号 ${fix.characterId} 在角色表里${hits.length === 0 ? "不存在" : `出现 ${hits.length} 次`},拒绝`);
+      const person = hits[0]!;
+      if (person.note === fix.to) {
+        alreadyApplied += 1;
+        continue;
+      }
+      if (person.note !== fix.from) {
+        // 现值不是字符串(手工改过片、或写入器出错)也报这一句,不抛看不懂的 TypeError
+        const now = person.note === undefined || person.note === null
+          ? "没有备注"
+          : typeof person.note === "string"
+            ? `「${person.note.slice(0, 24)}${person.note.length > 24 ? "…" : ""}」`
+            : `不是字符串(${Array.isArray(person.note) ? "数组" : typeof person.note})`;
+        throw new Error(`${label}:${person.name}(${fix.characterId}) 的备注现在不是规格写的那一句(${now}),拒绝(规格过期)`);
+      }
+      person.note = fix.to;
+      changes.push(`改 ${person.name}(${fix.characterId}) 的备注:「${fix.from.slice(0, 16)}${fix.from.length > 16 ? "…" : ""}」→「${fix.to}」`);
       continue;
     }
     const hits = find(fix.characterId);
@@ -1180,7 +1213,14 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
   const auditBefore = auditRows(storedRows, charactersBefore);
   if (spec.rows === "keep") {
     const auditAfter = auditRows(storedRows, charactersAfter);
-    if (auditAfter.length > 0) throw new Error(`${id}:角色表修好之后,库内现有的行仍过不了应用的口播校验(${auditAfter.length} 条):${auditAfter.slice(0, 3).join(";")}。规格应把这一章的 rows 设为 recomputeStore,拒绝`);
+    if (auditAfter.length > 0) {
+      // 角色身份清单(编号、名字、别名)没变的章——本次没有改到身份,只改了备注,或身份上的改动早已做过——修前修后的校验结果必然相同:
+      // 过不了是现有的行本来就不合格,不怪规格。这样的章照样不让过;要不要靠重算口播去修是另一件事(行上有产出的章不能重算)。
+      const cause = stable(charactersBefore) === stable(charactersAfter)
+        ? "这一章的角色身份清单没变(本次没有改到编号、名字、别名:只改了备注,或改动早已做过),这些行修前就过不了,是现有的行本来就不合格,与本次改动无关;先修这一章的行(想靠重算口播来修的,行上有产出的章不能重算)"
+        : "规格应把这一章的 rows 设为 recomputeStore";
+      throw new Error(`${id}:角色表修好之后,库内现有的行仍过不了应用的口播校验(${auditAfter.length} 条):${auditAfter.slice(0, 3).join(";")}。${cause},拒绝`);
+    }
     return {
       ...base, rowsShardOld, rowsBefore: storedRows, rowsAfter: storedRows, rowChanges: [], styleChanges: [], auditBefore, auditAfter,
       fallbackBefore: fallbackReport(storedRows), fallbackAfter: fallbackReport(storedRows),
