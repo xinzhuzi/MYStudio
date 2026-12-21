@@ -45,7 +45,7 @@ def test_shape_matches_upstream_five_ports():
         assert opt[k][0] == "STRING" and opt[k][1].get("forceInput") is True, \
             f"{k} 应 forceInput 纯槽(1006 六轮:带名连线点)"
     assert opt["透明模式"][0] == "BOOLEAN" and opt["透明模式"][1].get("forceInput") is True
-    assert req["api_url"][1]["default"] == "http://192.168.0.101:1234"
+    assert req["api_url"][1]["default"] == "http://192.168.1.5:1234"
     assert req["model"][1]["default"] == "qwen3.5-9b-uncensored-hauhaucs-aggressive"
 
 
@@ -150,8 +150,8 @@ def test_full_context_assembly_1006r2():
 
 def test_chat_url_suffix_rules_1007():
     """1007 云端支持:端点拼接三态——LM Studio 补 /v1/、v4 系只补 /chat/、全 URL 原样。"""
-    assert api_pe._chat_url("http://192.168.0.101:1234") == \
-        "http://192.168.0.101:1234/v1/chat/completions"
+    assert api_pe._chat_url("http://192.168.1.5:1234") == \
+        "http://192.168.1.5:1234/v1/chat/completions"
     assert api_pe._chat_url("http://127.0.0.1:1234") == \
         "http://127.0.0.1:1234/v1/chat/completions"
     assert api_pe._chat_url("https://open.bigmodel.cn/api/paas/v4") == \
@@ -209,23 +209,23 @@ def test_cloud_targets_builtin_local_guaranteed_1007night():
         "https://open.bigmodel.cn/api/anthropic", "GLM-5.3")
     assert urls[0] == api_pe._CLOUD_URL.rstrip("/") and models[0] == api_pe._CLOUD_MODEL, \
         "云端永远打头"
-    assert "http://192.168.0.101:1234" in urls, \
+    assert "http://192.168.1.5:1234" in urls, \
         f"内置 Windows 9B 必须兜底在场(00011 实弹:云端429+本地不在链=透传=脏图),得 {urls}"
     assert "http://127.0.0.1:1234" not in urls, \
         f"Mac 本机 27B 出局(1007夜用户令「不用本地接」),得 {urls}"
-    i = urls.index("http://192.168.0.101:1234")
+    i = urls.index("http://192.168.1.5:1234")
     assert models[i] == "qwen3.5-9b-uncensored-hauhaucs-aggressive", "内置对 URL/model 配对"
-    assert urls[-1] == "http://192.168.0.101:1234", "内置兜底=Windows 9B 钉链尾"
+    assert urls[-1] == "http://192.168.1.5:1234", "内置兜底=Windows 9B 钉链尾"
 
     # api_url 留空:恰云端+Windows 9B 两条
     urls2, models2 = api_pe._cloud_targets(None, None)
-    assert urls2 == [api_pe._CLOUD_URL.rstrip("/"), "http://192.168.0.101:1234"], \
+    assert urls2 == [api_pe._CLOUD_URL.rstrip("/"), "http://192.168.1.5:1234"], \
         f"空 api_url 应恰云端+Windows 9B,得 {urls2}"
     assert models2 == [api_pe._CLOUD_MODEL, "qwen3.5-9b-uncensored-hauhaucs-aggressive"]
 
     # api_url 本来就含 Windows 9B:去重不双插
-    urls3, _ = api_pe._cloud_targets("http://192.168.0.101:1234", "m1")
-    assert urls3.count("http://192.168.0.101:1234") == 1, "内置对去重"
+    urls3, _ = api_pe._cloud_targets("http://192.168.1.5:1234", "m1")
+    assert urls3.count("http://192.168.1.5:1234") == 1, "内置对去重"
     assert len(urls3) == 2, f"应恰云端+Windows 9B,得 {urls3}"
 
 

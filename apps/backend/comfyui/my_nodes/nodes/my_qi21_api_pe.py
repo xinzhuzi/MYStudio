@@ -4,7 +4,7 @@
 
 [4013] 换装件:上游 QwenImage21_T2IPromptRewrite(蒸馏 pe_t2i,英文锁死+
 漂移不可训)的管线级替代——扩写大脑=LM Studio OpenAI 兼容服务(默认
-Windows 远程 9B http://192.168.0.101:1234/qwen3.5-9b-uncensored-
+Windows 远程 9B http://192.168.1.5:1234/qwen3.5-9b-uncensored-
 hauhaucs-aggressive:qwen3.5 族与 Qwen-Image 同源、中文母语、指令真
 听话;1006 实测:身份段/四部件/动作/全部色锚零丢失+一段式中文长文+JSON
 格式全对+负面清单自动收「剑出鞘」;Mac 本机 27B 于 1007夜出局)。
@@ -178,8 +178,9 @@ _CLOUD_MODEL = os.environ.get("MYSTUDIO_QI21_CLOUD_MODEL", "glm-5.3-flash")
 # 云端地址挤掉本地(1007夜 00011 实弹:云端429+本地不在链=透传=脏图)。
 # 1007夜用户令「不用本地接,用 Windows 的那个 LM Studio 接」——兜底恒
 # Windows 9B,Mac 本机 27B(127.0.0.1:1234)出局
+# 1222 用户令:Windows 自 1214 换以太网,现址 192.168.1.5(原 192.168.0.101)
 _BUILTIN_LOCAL: tuple[tuple[str, str], ...] = (
-    ("http://192.168.0.101:1234", "qwen3.5-9b-uncensored-hauhaucs-aggressive"),
+    ("http://192.168.1.5:1234", "qwen3.5-9b-uncensored-hauhaucs-aggressive"),
 )
 
 
@@ -1082,7 +1083,7 @@ class MyQi21ApiPE:
         }
         return {
             "required": {
-                "api_url": ("STRING", {"default": "http://192.168.0.101:1234",
+                "api_url": ("STRING", {"default": "http://192.168.1.5:1234",
                                        "tooltip": "LM Studio 服务地址,多个逗号分隔依次尝试(Windows 远程 9B;1007夜用户令:不用 Mac 本机接)"}),
                 "model": ("STRING", {"default": "qwen3.5-9b-uncensored-hauhaucs-aggressive",
                                      "tooltip": "模型 id,逗号分隔与 api_url 逐一配对(Windows LM Studio 9B)"}),
@@ -1121,7 +1122,7 @@ class MyQi21ApiPE:
                 画幅宽: int | None = None, 画幅高: int | None = None,
                 透明模式: bool = False,
                 系统提示词: str | None = None, 色卡: str | None = None,
-                api_url: str = "http://192.168.0.101:1234",
+                api_url: str = "http://192.168.1.5:1234",
                 model: str = "qwen3.5-9b-uncensored-hauhaucs-aggressive", temperature: float = 0.7,
                 max_tokens: int = 12000, timeout_sec: int = 600,
                 thinking_effort: str = "关闭",
@@ -1223,7 +1224,7 @@ class MyQi21ApiPE:
         cloud_mode = bool(_RUNTIME_KEY)
         # 1007夜用户令「不用本地接,用 Windows 的 LM Studio 接」——api_url 空时
         # 默认恒 Windows 9B,Mac 本机 27B(127.0.0.1:1234)出局
-        local_urls = [u.strip().rstrip("/") for u in (api_url or "http://192.168.0.101:1234").split(",") if u.strip()]
+        local_urls = [u.strip().rstrip("/") for u in (api_url or "http://192.168.1.5:1234").split(",") if u.strip()]
         local_models = [m.strip() for m in (model or "qwen3.5-9b-uncensored-hauhaucs-aggressive").split(",") if m.strip()]
         if cloud_mode:
             # 1007晚(用户令「按建议做完」):云端在前,挂了回落本地列表逐个
