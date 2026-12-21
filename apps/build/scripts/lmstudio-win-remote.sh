@@ -30,9 +30,10 @@
 # 2) LM Studio 服务随 SSH 会话死:直接 `ssh … lms server start` 会话一断服务就没(1221 实测;加分离进程
 #    标志也挡不住,sshd 整棵回收)。原计划任务 LMStudio-LAN-Server 已于 1102 退役(用户裁定按需拉起,看门狗退役)。
 #    → 现行拉起法=`start` 子命令:经 WMI(Win32_Process.Create)代建进程,不在 SSH 会话的进程树里,会话断了仍在
-# 3) Windows 防火墙拦 1234 入站:规则 LMStudio-LAN-1234(TCP 1234,Profile=Any)的远程地址范围至今仍是
-#    192.168.0.0/24;Windows 机与 Mac 都已换到 192.168.1.x → Mac 直连恒超时,服务活着也一样(1221 实测)。
-#    doctor 会比对规则范围与本机地址并点名;改规则范围=动 Windows 防火墙,先问用户。
+# 3) Windows 防火墙拦 1234 入站:规则 LMStudio-LAN-1234(TCP 1234,Profile=Any)的远程地址范围 1221 下午起
+#    = {192.168.0.0/24, 192.168.1.0/24}(经用户点头放宽;放宽前只有旧网段,Mac 直连恒超时、服务活着也一样)。
+#    回退: Set-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' -RemoteAddress 192.168.0.0/24
+#    doctor 会比对规则范围与本机地址并点名;再改规则范围=动 Windows 防火墙,先问用户。
 # 4) LM Studio 程序级 Block 防火墙规则(授权弹窗被取消时 Windows 自动生成)
 #    压过端口级放行(Block>Allow)→ 外部 1234 超时"假死"(服务其实活着,1007 定谳)
 #    → doctor 已点名;看门狗计划任务 LMStudio-Watchdog 已随 1102 裁定退役,不再自动禁
@@ -201,6 +202,11 @@ u = d.get('usage', {})
 print(f\"--- tokens: {u.get('completion_tokens', '?')} (思考 {u.get('completion_tokens_details', {}).get('reasoning_tokens', 0)}) ---\")"
 }
 
+# 防火墙规则远程地址范围的原文:吃 PowerShell `Format-List RemoteAddress` 的输出,吐逗号分隔的网段列表。
+# 多个网段时 PowerShell 带花括号输出「{a, b}」,括号不去掉,两头各带半个括号的网段解析必失败——
+# 1221 规则放宽成两个网段后 doctor 因此把「含本机」误报成「不含本机」(回归测试在 build-scripts.test.ts)。
+rule_scope_text() { tr -d '\r{}' | sed -n 's/.*RemoteAddress *: *//p'; }
+
 cmd_doctor() {
   echo "=== Mac 侧 ==="
   local my_ip; my_ip="$(ifconfig 2>/dev/null | awk '/inet /{print $2}' | grep "^${HOST%.*}." | head -1)"
@@ -222,7 +228,7 @@ cmd_doctor() {
     say "   绑定查: ssh $USER_@$HOST 'netstat -ano | findstr :$PORT'  (须 0.0.0.0:$PORT)"
   fi
   # 卡点3(1221 增):规则 LMStudio-LAN-1234 的远程地址范围须含 Mac 地址,否则服务在也直连超时
-  local scope; scope="$(ssh "${SSH_OPTS[@]}" "$USER_@$HOST" "powershell -NoProfile -Command \"Get-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' | Get-NetFirewallAddressFilter | Format-List RemoteAddress | Out-String\"" 2>/dev/null | tr -d '\r' | sed -n 's/.*RemoteAddress *: *//p')"
+  local scope; scope="$(ssh "${SSH_OPTS[@]}" "$USER_@$HOST" "powershell -NoProfile -Command \"Get-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' | Get-NetFirewallAddressFilter | Format-List RemoteAddress | Out-String\"" 2>/dev/null | rule_scope_text)"
   if [ -z "$scope" ]; then
     say "⚠️ 读不到防火墙规则 LMStudio-LAN-1234(规则被删?重建见排查档 卡点 3)"
   elif [ -z "$my_ip" ]; then
@@ -257,6 +263,8 @@ sys.exit(0 if any(me in n for n in nets) else 1)' "$my_ip" "$scope"; then
   return 0
 }
 
+# 只在直接执行时分发子命令;被 source 时(回归测试)只加载函数
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 case "${1:-doctor}" in
   status)  cmd_status ;;
   load)    shift; cmd_load "$@" ;;
@@ -266,3 +274,4 @@ case "${1:-doctor}" in
   doctor)  cmd_doctor ;;
   *)       grep '^#' "$0" | sed -n '3,30p'; exit 1 ;;
 esac
+fi

@@ -6,11 +6,11 @@
 
 ## 〇、2026-12-21 换网更正(与下文旧写法冲突时以本节为准)
 
-Windows 机与 Mac 都已换到 `192.168.1.x` 网段(Windows `192.168.1.5`,Mac `192.168.1.4`)。三处随之失效,以下为 1221 当日实测:
+Windows 机与 Mac 都已换到 `192.168.1.x` 网段(Windows `192.168.1.5`,Mac `192.168.1.4`)。三处随之变化(第 1 条当日下午已处置),以下为 1221 当日实测:
 
-1. **防火墙规则 `LMStudio-LAN-1234` 的远程地址范围仍是 `192.168.0.0/24`**,不含 Mac 所在网段 → **Mac 直连 1234 恒超时,服务活着也一样**(同一时刻引擎口 17000 直连 200)。范围没改之前 Mac 侧走不了直连;`lmstudio-win-remote.sh` 各子命令在直连不通时自动改走 SSH、在 Windows 本机访问同一接口,不受影响。要让直连恢复,把 Mac 所在网段加进规则——这是动 Windows 防火墙,**先经用户点头**;可逆:
-   - 修:`Set-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' -RemoteAddress 192.168.0.0/24,192.168.1.0/24`
-   - 回退:`Set-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' -RemoteAddress 192.168.0.0/24`
+1. **防火墙规则 `LMStudio-LAN-1234` 的远程地址范围,1221 下午已放宽为 `192.168.0.0/24` 与 `192.168.1.0/24` 两个网段**(经用户点头;改前只有旧网段,Mac 直连 1234 恒超时、服务活着也一样)。放宽后实测:临时拉起服务,同一请求 `GET /v1/models` 由超时变为 HTTP 200(2.6 ms),`lmstudio-win-remote.sh start` 报「Mac 直连也通」;验完服务已停。**没监听时仍是超时而不是秒拒**:Windows 防火墙隐身模式对无人监听的端口不回包(1221 实测,已放行的 17000 无监听时同样超时),所以从 Mac 探到超时说明不了规则有没有放行。再改范围属动 Windows 防火墙,先经用户点头;可逆:
+   - 现行:`Set-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' -RemoteAddress 192.168.0.0/24,192.168.1.0/24`
+   - 回退:`Set-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' -RemoteAddress 192.168.0.0/24`(改前规则已导出备份在 Windows `E:\IP\tmp\LMStudio-LAN-1234.before-1221.xml`)
 2. **ping 不再是活性判据**:Windows 侧所有「ICMP 回显请求」入站放行规则都是禁用状态(1221 实查;以太网网络画像=公用),机器开着也 100% 丢包(1214 时还通)。活性看 SSH:`ssh -o BatchMode=yes zbj@192.168.1.5 exit 0`。
 3. **手动拉起不能直接 `ssh … lms server start`**:会话一断服务跟着死(加分离进程标志同样死,sshd 整棵回收);原计划任务 `LMStudio-LAN-Server` 又已于 1102 退役。手动拉起用 `lmstudio-win-remote.sh start`(经 WMI `Win32_Process.Create` 代建进程,不在 SSH 会话的进程树里,实测活过会话)。
 
@@ -21,11 +21,11 @@ Windows 机与 Mac 都已换到 `192.168.1.x` 网段(Windows `192.168.1.5`,Mac `
 从 Mac 执行(探活恒带 `--noproxy '*'`,防 Clash 截流局域网):
 
 ```bash
-curl --noproxy '*' -sS -m 3 http://192.168.1.5:1234/lmstudio-greeting   # 服务应答?(1221 起恒超时,见第〇节第 1 条;直连恢复后才有意义)
+curl --noproxy '*' -sS -m 3 http://192.168.1.5:1234/lmstudio-greeting   # 服务应答?(1221 下午规则放宽后直连可用;服务没起时是超时,见第〇节第 1 条)
 ssh -o BatchMode=yes zbj@192.168.1.5 exit 0                            # 活性:SSH 连得上=机器在(ping 被防火墙拦,不作判据)
 ```
 
-**从 Mac 探分不出「服务没起」和「服务在但被拦」**——规则范围不含本机网段时,两种情况防火墙都先丢包,表现都是超时(不是秒拒)。所以下面这张表只是粗分,定位靠紧随其后的 Windows 侧三验。
+**从 Mac 探分不出「服务没起」和「服务在但被拦」**——规则范围不含本机网段时防火墙丢包;端口无人监听时 Windows 隐身模式也不回包(1221 实测)。两种情况表现都是超时(不是秒拒)。所以下面这张表只是粗分,定位靠紧随其后的 Windows 侧三验。
 
 | 指纹 | 定位 | 去向 |
 |---|---|---|
@@ -35,7 +35,7 @@ ssh -o BatchMode=yes zbj@192.168.1.5 exit 0                            # 活性:
 | SSH 通 + 本机自测通 + Mac 直连超时 | 防火墙层:规则范围不含本机网段,或程序级 Block | 卡点 3(第〇节第 1 条)/ 卡点 4 |
 | REST 通 + 9B loaded 但出稿正文 0 字/透传 | 8k 窗饿死(loaded_ctx≠32768) | 第五节 |
 
-关键判据:**超时 ≠ 拒绝**。超时=包被丢(防火墙 drop);秒拒=包到了但没人听。从 Mac 探,只有探测方在规则放行范围内才会看到秒拒;1221 起从 Mac 探恒超时,所以**下「服务挂了」的结论前必做下面的 Windows 侧三验**。
+关键判据:**超时 ≠ 拒绝**。超时=包被丢(防火墙 drop;或端口无人监听时 Windows 隐身模式不回包——1221 实测已放行的端口无监听同样超时);秒拒=包到了但没人听(Windows 本机自测才会见到)。所以**从 Mac 探到超时说明不了服务在不在,下「服务挂了」的结论前必做下面的 Windows 侧三验**。
 
 Windows 侧三验(下"服务挂了"结论前必过):
 
@@ -51,7 +51,7 @@ ssh -o BatchMode=yes zbj@192.168.1.5 "tasklist | findstr /i \"studio\""        #
 
 1. **绑定**:LM Studio 默认只绑 127.0.0.1 → 官方路 `lms server start --bind 0.0.0.0`(手改 http-server-config.json 会被守护进程**覆写回**,勿走此路)
 2. **服务随 SSH 会话死**:`ssh … lms server start` 会话一断服务就没(1221 实测;加分离进程标志同样死)。原计划任务 `LMStudio-LAN-Server` 已于 1102 退役(见第六节)。手动拉起=`lmstudio-win-remote.sh start`(经 WMI `Win32_Process.Create` 代建进程,不在 SSH 会话的进程树里,1221 实测活过会话);项目内按需拉起=qi21 节点 `_ensure_lm_service`,从引擎进程内拉,同样不在 SSH 会话里
-3. **防火墙端口规则范围**:规则 `LMStudio-LAN-1234`(TCP 1234 入站,Profile=Any,画像 Public/Private 都生效)。远程地址范围 1221 实查仍是 `192.168.0.0/24`,不含现在的 `192.168.1.x` 网段 → Mac 直连恒超时。确认:`Get-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' | Get-NetFirewallAddressFilter`,或直接 `lmstudio-win-remote.sh doctor`(会把范围与 Mac 地址比对并点名);修法与回退见第〇节第 1 条(动防火墙先经用户点头)
+3. **防火墙端口规则范围**:规则 `LMStudio-LAN-1234`(TCP 1234 入站,Profile=Any,画像 Public/Private 都生效)。远程地址范围 1221 下午起 = `{192.168.0.0/24, 192.168.1.0/24}`(当日经用户点头放宽;此前只有旧网段,Mac 直连恒超时)。确认:`Get-NetFirewallRule -DisplayName 'LMStudio-LAN-1234' | Get-NetFirewallAddressFilter`,或直接 `lmstudio-win-remote.sh doctor`(会把范围与 Mac 地址比对并点名);现行值与回退见第〇节第 1 条(动防火墙先经用户点头)
 4. **程序级 Block 假死(1007 定谳)**:
    - 现象:外部 1234 全超时,但 ping/SSH/RDP 通、Windows 本机 curl 通、`0.0.0.0:1234 LISTENING`、模型满血 loaded——**服务从没死**
    - 根因:LM Studio **应用级 Block 规则**(Windows 授权弹窗被「取消/超时」时自动生成,Private 画像入站);防火墙 **Block>Allow 铁律**压过任何端口级放行规则,卡点 3 的规则形同虚设

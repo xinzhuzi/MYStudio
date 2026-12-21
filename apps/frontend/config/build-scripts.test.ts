@@ -2252,6 +2252,21 @@ describe("desktop build scripts", () => {
     }
   });
 
+  it("lmstudio doctor reads a multi-network firewall scope without the braces PowerShell prints", () => {
+    // 1221 实录:防火墙规则放宽成两个网段后,PowerShell 的 Format-List 输出带花括号「{a, b}」;
+    // 截取时不去括号,两头各带半个括号的网段解析必失败,doctor 把「含本机」误报成「不含本机」。
+    const script = resolve(appsRoot, "build/scripts/lmstudio-win-remote.sh");
+    const scopeText = (formatListOutput: string) =>
+      spawnSync("bash", ["-c", 'source "$1"; printf "%s" "$2" | rule_scope_text', "bash", script, formatListOutput], {
+        encoding: "utf8",
+      });
+    const single = scopeText("RemoteAddress : 192.168.0.0/255.255.255.0\r\n");
+    expect(single.status, single.stderr).toBe(0);
+    expect(single.stdout).toBe("192.168.0.0/255.255.255.0\n");
+    const several = scopeText("RemoteAddress : {192.168.0.0/255.255.255.0, 192.168.1.0/255.255.255.0}\r\n");
+    expect(several.stdout).toBe("192.168.0.0/255.255.255.0, 192.168.1.0/255.255.255.0\n");
+  });
+
   it("does not mix static and runtime dynamic imports for shared studio modules", () => {
     const novelActions = readBuildFile(
       "frontend/components/panels/studio/useNovelPipelineActions.ts",
