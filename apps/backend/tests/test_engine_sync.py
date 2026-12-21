@@ -1277,6 +1277,38 @@ class EngineSyncRouteTests(unittest.TestCase):
         self.assertEqual(body["error"]["code"], "sync-engine-remote-inactive")
         self.assertEqual(fake.sync_engine.call_count, 0)
 
+    # ── 1221:PyTorch 升级路由的远端闸——SSH 主机不是当前生效引擎的主机=409,不交给服务;
+    # 相符才把主机交给服务(此前只有服务层的同类用例,路由层这道闸没有用例) ──
+
+    _UPGRADE_TORCH = {"target": "2.14.1", "channel": "cu132", "mode": "remote"}
+
+    def test_upgrade_torch_refuses_when_ssh_host_is_not_the_active_engine(self) -> None:
+        fake = Mock()
+        fake.status.return_value = {"connected": True, "host": "192.168.0.9"}
+        manager = Mock()
+        manager.remote_engine_status.return_value = dict(self._ACTIVE_ENGINE)
+        with patch("image_gen.server._ssh_service", return_value=fake), patch(
+            "comfyui.engine_manager.engine_manager", return_value=manager
+        ):
+            body, status = self._comfy("POST", "/comfy/ssh/upgrade-torch", dict(self._UPGRADE_TORCH))
+        self.assertEqual(status, HTTPStatus.CONFLICT)
+        self.assertEqual(body["error"]["code"], "torch-upgrade-host-mismatch")
+        self.assertEqual(fake.upgrade_engine_torch.call_count, 0)
+
+    def test_upgrade_torch_hands_the_active_engine_host_to_the_service(self) -> None:
+        fake = Mock()
+        fake.status.return_value = {"connected": True, "host": "192.168.1.5"}
+        fake.upgrade_engine_torch.return_value = "job-1"
+        manager = Mock()
+        manager.remote_engine_status.return_value = dict(self._ACTIVE_ENGINE)
+        with patch("image_gen.server._ssh_service", return_value=fake), patch(
+            "comfyui.engine_manager.engine_manager", return_value=manager
+        ):
+            body, status = self._comfy("POST", "/comfy/ssh/upgrade-torch", dict(self._UPGRADE_TORCH))
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(body, {"jobId": "job-1", "mode": "remote"})
+        fake.upgrade_engine_torch.assert_called_once_with("2.14.1", "cu132", expected_host="192.168.1.5")
+
     # ── 1208 晚:重启引擎可选「允许一并放弃的单号」(abandonPromptIds) ──
 
     def test_restart_engine_forwards_optional_abandon_prompt_ids(self) -> None:
