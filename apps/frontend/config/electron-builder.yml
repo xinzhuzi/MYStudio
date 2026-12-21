@@ -66,6 +66,12 @@ extraResources:
       # 缓存零入包(09-15 用户裁定):.pytest_cache 实测漏进过装机包;.cache 兜底
       - "!**/.pytest_cache/**"
       - "!**/.cache/**"
+      # 本机运行产物零入包(1222):backend 下被 git 忽略的 ruff 缓存、各处 logs/、.zcode 工作流草稿、
+      # comfyui/runs 下的战役产物,从共用工作树出包时会被原样打进 Resources/backend(实测多 70 件、约 65MiB)
+      - "!**/.ruff_cache/**"
+      - "!**/.zcode/**"
+      - "!**/logs/**"
+      - "!**/runs/**"
   # Windows 捆绑 sqlite3 CLI:资产库依赖 SQLite 命令行工具,Windows 无系统
   # sqlite3(仅 macOS/GitHub runner 自带)。二进制由 build/packaging/fetch-sqlite3.mjs
   # 在构建前提供(仓库仅含说明文档,不入库)。

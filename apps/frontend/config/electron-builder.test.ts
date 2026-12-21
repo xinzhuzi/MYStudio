@@ -46,6 +46,20 @@ describe("electron-builder TTS packaging", () => {
     expect(source).toContain('"!**/__pycache__/**"');
   });
 
+  it("keeps local run artifacts out of the backend resource", () => {
+    const source = readFileSync(new URL("./electron-builder.yml", import.meta.url), "utf8");
+    // 1222:从共用工作树出的包实测多带 70 件、约 65MiB——backend 下被 git 忽略的本机运行产物
+    // (ruff 缓存、各处 logs/、.zcode 工作流草稿、comfyui/runs 下的战役产物)被原样打进了 Resources/backend。
+    // 只切 backend 这一块断言,免得别的资源块的排除行让断言假绿。
+    const backendStart = source.indexOf("  - from: backend");
+    expect(backendStart).toBeGreaterThan(-1);
+    const backendBlock = source.slice(backendStart, source.indexOf("\n  - from: ", backendStart + 1));
+    expect(backendBlock).toContain('to: backend');
+    for (const exclusion of ['"!**/.ruff_cache/**"', '"!**/.zcode/**"', '"!**/logs/**"', '"!**/runs/**"']) {
+      expect(backendBlock).toContain(exclusion);
+    }
+  });
+
   it("keeps studio manual seeds free of desktop junk and transient files", () => {
     const source = readFileSync(new URL("./electron-builder.yml", import.meta.url), "utf8");
     const studioManualsStart = source.indexOf("  - from: frontend/assets/studio-manuals");
