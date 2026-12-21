@@ -36,7 +36,9 @@ import {
   outputRows,
   parseFixSpec,
   recomputeSpeech,
+  restyleStyleLead,
   rowDiffKeys,
+  styleLeadTarget,
   applyTableFixes,
   runSpeakerFix,
   type ChapterSpec,
@@ -362,6 +364,27 @@ describe("parseFixSpec", () => {
     expect(() => parseFixSpec({ chapters: [{ n: 1, tableFixes: [], rows: "keep" }] })).toThrow("无事可做");
   });
 
+  it("rows=styleLead:必须给出非空的 styleRows(行号是正整数且不重复,from 只认「中文画外配音/中文角色对白」);别的行处理不许带 styleRows", () => {
+    const parsed = parseFixSpec({ chapters: [{ n: 7, tableFixes: [], rows: "styleLead", styleRows: [{ index: 2, from: "中文画外配音" }] }] });
+    expect(parsed.chapters[0]!.rows).toBe("styleLead");
+    expect(parsed.chapters[0]!.styleRows).toEqual([{ index: 2, from: "中文画外配音" }]);
+    expect(() => parseFixSpec({ chapters: [{ n: 7, tableFixes: [], rows: "styleLead" }] })).toThrow("styleRows");
+    expect(() => parseFixSpec({ chapters: [{ n: 7, tableFixes: [], rows: "styleLead", styleRows: [] }] })).toThrow("styleRows");
+    expect(() => parseFixSpec({ chapters: [{ n: 7, tableFixes: [], rows: "styleLead", styleRows: [{ index: 2, from: "中文画外配音" }, { index: 2, from: "中文角色对白" }] }] })).toThrow("点了两遍");
+    expect(() => parseFixSpec({ chapters: [{ n: 7, tableFixes: [], rows: "styleLead", styleRows: [{ index: 0, from: "中文画外配音" }] }] })).toThrow("index");
+    expect(() => parseFixSpec({ chapters: [{ n: 7, tableFixes: [], rows: "styleLead", styleRows: [{ index: 2, from: "中文旁白配音" }] }] })).toThrow("from");
+    expect(() => parseFixSpec({ chapters: [{ n: 7, tableFixes: [{ kind: "appendStaging" }], rows: "keep", styleRows: [{ index: 2, from: "中文画外配音" }] }] })).toThrow("styleRows 只跟 rows=styleLead");
+  });
+
+  it("顶层 manifestSha256(可选):写了必须是 64 位小写 sha256、原样保留;不写就没有这个键", () => {
+    const sha = "a".repeat(64);
+    const parsed = parseFixSpec({ manifestSha256: sha, chapters: [{ n: 7, tableFixes: [], rows: "styleLead", styleRows: [{ index: 2, from: "中文画外配音" }] }] });
+    expect(parsed.manifestSha256).toBe(sha);
+    expect("manifestSha256" in parseFixSpec({ chapters: [{ n: 1, tableFixes: [], rows: "recomputeStore" }] })).toBe(false);
+    expect(() => parseFixSpec({ manifestSha256: "abc", chapters: [{ n: 1, tableFixes: [], rows: "recomputeStore" }] })).toThrow("manifestSha256");
+    expect(() => parseFixSpec({ manifestSha256: "A".repeat(64), chapters: [{ n: 1, tableFixes: [], rows: "recomputeStore" }] })).toThrow("manifestSha256");
+  });
+
   it.each([
     ["不是对象", "x", "修复规格必须是 JSON 对象"],
     ["chapters 为空", { chapters: [] }, "非空数组"],
@@ -495,6 +518,98 @@ describe("recomputeSpeech", () => {
     ["无词标记不同", [rowWith({})], [{ ...fresh, speechMode: "none" }], "无词标记与重算结果不同"],
   ])("拒:%s", (_name, before, after, expected) => {
     expect(() => recomputeSpeech(before, after, "c")).toThrow(expected);
+  });
+});
+
+// ---------- 演绎说明开头(1221 第五份规格:旁白声线的内心独白行) ----------
+
+/** 旁白声线的内心独白行(真库里这一类行的样子:逐段声音、归旁白、行上有兜底标记、演绎说明是量产精修的)。 */
+function innerRow(overrides: Partial<Row>): Row {
+  return rowWith({
+    id: "sb-chapter-0007-002", index: 2, lines: "晏燎（OS、沉）：归宗海归来。", speaker: "晏燎（OS、沉）", speakerId: "narrator",
+    line: "归宗海归来。", ttsSpokenText: "归宗海归来。", voiceStyle: "中文画外配音，音量压低，语速放缓。",
+    speechUtterances: [{ speaker: "晏燎（OS、沉）", speakerId: "narrator", text: "归宗海归来。" }],
+    speechSpeakerFallback: "narrator",
+    ...overrides,
+  } as Row);
+}
+
+describe("restyleStyleLead", () => {
+  it("命中规则:有词行 + 每段都是旁白声线 + 首段标签是应用认定的旁白声线行(内心独白 / 旁白标签 / V.S.)+ 行上没有产出 + 开头是那两种;画外人声行、未注册兜底行、角色行、有产出的行、已是旁白开头的行、无词行都不算", () => {
+    const voiced = (label: string): Row => innerRow({ speaker: label, speechUtterances: [{ speaker: label, speakerId: "narrator", text: "夜色压下来。" }] });
+    expect(styleLeadTarget(innerRow({}))).toBe(true);
+    expect(styleLeadTarget(innerRow({ voiceStyle: "中文角色对白，压着嗓子。" }))).toBe(true);
+    expect(styleLeadTarget(innerRow({ voiceStyle: "中文画外配音转厉喝，渐强。" }))).toBe(true);
+    // 真旁白标签行(带括注的按剥掉括注后的底名算)与 V.S. 开头的行:同是应用按设计交给旁白声线的
+    expect(styleLeadTarget(voiced("旁白"))).toBe(true);
+    expect(styleLeadTarget(voiced("旁白（缓）"))).toBe(true);
+    expect(styleLeadTarget(voiced("画外音"))).toBe(true);
+    expect(styleLeadTarget(voiced("V.S.（低）"))).toBe(true);
+    // 多段都是旁白声线、首段是旁白声线行的,也命中
+    expect(styleLeadTarget(innerRow({ speechUtterances: [{ speaker: "晏燎（OS、沉）", speakerId: "narrator", text: "归宗海归来。" }, { speaker: "旁白", speakerId: "narrator", text: "夜色压下来。" }] }))).toBe(true);
+    expect(styleLeadTarget(innerRow({ voiceStyle: "中文旁白配音，音量压低。" }))).toBe(false);
+    expect(styleLeadTarget(innerRow({ voiceStyle: "精修演绎说明-2" }))).toBe(false);
+    expect(styleLeadTarget(innerRow({ mediaRef: { kind: "image" } }))).toBe(false);
+    expect(styleLeadTarget(voiced("路人甲（喊）"))).toBe(false);
+    expect(styleLeadTarget(innerRow({ speaker: "晏燎（画外、沉）", speechUtterances: [{ speaker: "晏燎（画外、沉）", speakerId: "narrator", text: "归宗海归来。" }] }))).toBe(false);
+    expect(styleLeadTarget(innerRow({ speakerId: "character:char_yanliao", speechUtterances: [{ speaker: "晏燎（OS、沉）", speakerId: "character:char_yanliao", text: "归宗海归来。" }] }))).toBe(false);
+    expect(styleLeadTarget(innerRow({ speechUtterances: [{ speaker: "晏燎（OS、沉）", speakerId: "narrator", text: "归宗海归来。" }, { speaker: "路人甲（喊）", speakerId: "character:char_jia", text: "让让。" }] }))).toBe(false);
+    expect(styleLeadTarget(innerRow({ speechMode: "none" }))).toBe(false);
+    expect(styleLeadTarget(innerRow({ speechUtterances: undefined }))).toBe(false);
+  });
+
+  it("只换点名行 voiceStyle 的开头,后面的演绎文字与其余键不动;没点名的行原样(同一个对象)", () => {
+    const other = rowWith({ index: 1 });
+    const result = restyleStyleLead([other, innerRow({})], [{ index: 2, from: "中文画外配音" }], "c");
+    expect(result.changed).toBe(true);
+    expect(result.rows[0]).toBe(other);
+    expect(result.rows[1]!.voiceStyle).toBe("中文旁白配音，音量压低，语速放缓。");
+    const { voiceStyle: _before, ...beforeRest } = innerRow({});
+    const { voiceStyle: _after, ...afterRest } = result.rows[1]! as Row;
+    expect(afterRest).toEqual(beforeRest);
+    expect(result.styleChanges).toEqual([{ index: 2, before: "中文画外配音，音量压低，语速放缓。", after: "中文旁白配音，音量压低，语速放缓。" }]);
+  });
+
+  it("「中文角色对白」「中文画外配音转厉喝」各按规格写的那个开头换", () => {
+    const result = restyleStyleLead(
+      [innerRow({ index: 2, voiceStyle: "中文角色对白，低而涩。" }), innerRow({ index: 3, voiceStyle: "中文画外配音转厉喝，渐强。" })],
+      [{ index: 2, from: "中文角色对白" }, { index: 3, from: "中文画外配音" }], "c",
+    );
+    expect(result.rows.map((row) => row.voiceStyle)).toEqual(["中文旁白配音，低而涩。", "中文旁白配音转厉喝，渐强。"]);
+  });
+
+  it("已是「中文旁白配音」开头的点名行记已做过;全部做过 = 不变(幂等)", () => {
+    const rows = [innerRow({ voiceStyle: "中文旁白配音，音量压低，语速放缓。" })];
+    const result = restyleStyleLead(rows, [{ index: 2, from: "中文画外配音" }], "c");
+    expect(result.changed).toBe(false);
+    expect(result.rows[0]).toBe(rows[0]);
+    expect(result.styleChanges).toEqual([]);
+  });
+
+  it("同一章里一部分行已做过:已做过的跳过,其余照换", () => {
+    const done = innerRow({ voiceStyle: "中文旁白配音，音量压低，语速放缓。" });
+    const todo = innerRow({ index: 3, voiceStyle: "中文角色对白，低而涩。" });
+    const result = restyleStyleLead([done, todo], [{ index: 2, from: "中文画外配音" }, { index: 3, from: "中文角色对白" }], "c");
+    expect(result.changed).toBe(true);
+    expect(result.rows[0]).toBe(done);
+    expect(result.rows[1]!.voiceStyle).toBe("中文旁白配音，低而涩。");
+    expect(result.styleChanges).toEqual([{ index: 3, before: "中文角色对白，低而涩。", after: "中文旁白配音，低而涩。" }]);
+  });
+
+  it.each([
+    ["规格没点名的行也命中规则", [innerRow({ index: 2 }), innerRow({ index: 3 })], [{ index: 2, from: "中文画外配音" }], "规格却没点名"],
+    ["点名的行开头与规格写的不一样", [innerRow({ voiceStyle: "中文角色对白，低。" })], [{ index: 2, from: "中文画外配音" }], "不是规格写的"],
+    ["点名的行开头既不是那两种、也不是修后的", [innerRow({ voiceStyle: "精修演绎说明-2" })], [{ index: 2, from: "中文画外配音" }], "不是规格写的"],
+    ["点名的行演绎说明不是字符串", [innerRow({ voiceStyle: undefined })], [{ index: 2, from: "中文画外配音" }], "不是规格写的"],
+    ["点名的行号不存在", [innerRow({})], [{ index: 9, from: "中文画外配音" }], "不在这一章里"],
+    ["点名的行有了产出", [innerRow({ mediaRef: { kind: "image" } })], [{ index: 2, from: "中文画外配音" }], "不满足命中规则"],
+    ["点名的行不是旁白声线", [innerRow({ speakerId: "character:char_yanliao", speechUtterances: [{ speaker: "晏燎（OS、沉）", speakerId: "character:char_yanliao", text: "归宗海归来。" }] })], [{ index: 2, from: "中文画外配音" }], "不满足命中规则"],
+    ["点名的行首段不是旁白声线行(未注册说话人兜底成旁白)", [innerRow({ speaker: "路人甲（喊）", speechUtterances: [{ speaker: "路人甲（喊）", speakerId: "narrator", text: "让让。" }] })], [{ index: 2, from: "中文画外配音" }], "不满足命中规则"],
+    ["点名的行没有逐段声音", [innerRow({ speechUtterances: undefined })], [{ index: 2, from: "中文画外配音" }], "不满足命中规则"],
+    ["规格把同一行点了两遍", [innerRow({})], [{ index: 2, from: "中文画外配音" }, { index: 2, from: "中文角色对白" }], "点了两遍"],
+    ["库里的行号出现了两次", [innerRow({}), innerRow({ id: "sb-chapter-0007-002-again" })], [], "出现了两次"],
+  ] as const)("拒:%s", (_name, rows, styleRows, expected) => {
+    expect(() => restyleStyleLead([...rows], styleRows, "c")).toThrow(expected);
   });
 });
 
@@ -928,6 +1043,176 @@ describe("runSpeakerFix:计划与实写", () => {
     const h = four();
     expect(captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), { apply: false, reportPath: path.join(h.store, "report.json") })))).toContain("报告路径落在存盘目录内");
     expect(captureFailure(() => runSpeakerFix(deps(h, fullSpec(h.chapters), { apply: false, writeOverlay: true, overlayRoot: h.stagingRoot })))).toContain("覆盖件根落在待导入区之内");
+  });
+
+  // ---- rows=styleLead(1221 第五份规格) ----
+
+  /** 把第 7 章库内分镜分片里的行按给定的改法改掉,整片写回夹具(真库里这一类行的样子由测试自己摆)。 */
+  function restyleFixture(h: Harness, edit: (rows: Row[]) => void): void {
+    const name = registeredOf(readManifest(h), "chapter-0007", "storyboards")[0]!;
+    const parsed = JSON.parse(fs.readFileSync(path.join(h.store, name), "utf8")) as { state: { storyboards: Row[] }; version: number };
+    edit(parsed.state.storyboards);
+    writeFileRecursive(path.join(h.store, name), JSON.stringify(parsed));
+  }
+  const innerOnly: ChapterSpec = { n: 7, tableFixes: [], rows: "styleLead", styleRows: [{ index: 2, from: "中文画外配音" }] };
+
+  it("rows=styleLead:只换点名行演绎说明的开头,只换分镜分片(角色表不换);读回只有那一行的 voiceStyle 变;重跑无事可做", () => {
+    const h = harness([chapterFixture(7)]);
+    // 第 2 行是内心独白(旁白声线),第 3 行是未注册说话人兜底的旁白(不是内心独白)
+    restyleFixture(h, (rows) => {
+      rows[1]!.voiceStyle = "中文画外配音，音量压低，语速放缓。";
+      rows[2]!.voiceStyle = "中文角色对白，远远喊。";
+    });
+    const manifestBefore = readManifest(h);
+    const beforeRows = shardItems(h, registeredOf(manifestBefore, "chapter-0007", "storyboards")[0]!, "storyboards") as Row[];
+    const before = contentFingerprint(h.store);
+    const planned = runSpeakerFix(deps(h, [innerOnly], { apply: false }));
+    expect(planned.plan.pairs.map((pair) => pair.domain)).toEqual(["storyboards"]);
+    expect(planned.chapters[0]!.styleChanges).toEqual([{ index: 2, before: "中文画外配音，音量压低，语速放缓。", after: "中文旁白配音，音量压低，语速放缓。" }]);
+    expect(contentFingerprint(h.store)).toBe(before);
+
+    const report = runSpeakerFix(deps(h, [innerOnly]));
+    expect(report.writePhase).toBe("verified");
+    expect(report.applied?.written).toHaveLength(1);
+    const manifestAfter = readManifest(h);
+    expect(registeredOf(manifestAfter, "chapter-0007", "entity-extractions")).toEqual(registeredOf(manifestBefore, "chapter-0007", "entity-extractions"));
+    // 读回的行 = 修前的行只改第 2 行的 voiceStyle(逐键相等:别的行、别的键、行序都没动)
+    const rows = shardItems(h, registeredOf(manifestAfter, "chapter-0007", "storyboards")[0]!, "storyboards") as Row[];
+    expect(rows).toEqual(beforeRows.map((row) => (row.index === 2 ? { ...row, voiceStyle: "中文旁白配音，音量压低，语速放缓。" } : row)));
+    expect(report.chapters[0]!.tableTouched).toBe(false);
+    const again = runSpeakerFix(deps(h, [innerOnly]));
+    expect(again.plan.pairs).toEqual([]);
+    expect(countStoreJsonFiles(h.store)).toBe(manifestAfter.shards.length);
+  });
+
+  it("rows=styleLead:规格过期(点名的行写前有了产出 / 命中规则的行规格没点名)或行本来就过不了校验:拒,存盘不动", () => {
+    const drift = harness([chapterFixture(7)]);
+    restyleFixture(drift, (rows) => {
+      rows[1]!.voiceStyle = "中文画外配音，低。";
+      rows[1]!.mediaRef = { kind: "image", url: "project-file://x" };
+    });
+    const driftBefore = contentFingerprint(drift.store);
+    expect(captureFailure(() => runSpeakerFix(deps(drift, [innerOnly])))).toContain("不满足命中规则");
+    expect(contentFingerprint(drift.store)).toBe(driftBefore);
+
+    const stale = harness([chapterFixture(7, { lines: ["鲁械（咬牙）：破铜烂铁。", "晏燎（OS、沉）：归宗海归来。", "晏燎（内心）：又是此声。", "路人甲（喊）：让让。"] })]);
+    restyleFixture(stale, (rows) => {
+      rows[1]!.voiceStyle = "中文画外配音，音量压低。";
+      rows[2]!.voiceStyle = "中文角色对白，气声。";
+    });
+    const staleBefore = contentFingerprint(stale.store);
+    expect(captureFailure(() => runSpeakerFix(deps(stale, [innerOnly])))).toContain("规格却没点名");
+    expect(contentFingerprint(stale.store)).toBe(staleBefore);
+
+    const broken = harness([chapterFixture(7)]);
+    restyleFixture(broken, (rows) => {
+      rows[1]!.voiceStyle = "中文画外配音，低。";
+      // 第 3 行:未注册说话人归旁白却没有兜底标记,应用校验本来就不过
+      rows[2]!.speechSpeakerFallback = undefined;
+    });
+    const brokenBefore = contentFingerprint(broken.store);
+    // 口播校验不读 voiceStyle:这条报错说的是这一章现有的行本来就不合格,与换演绎说明无关
+    expect(captureFailure(() => runSpeakerFix(deps(broken, [innerOnly])))).toContain("本来就不合格,与换演绎说明无关");
+    expect(contentFingerprint(broken.store)).toBe(brokenBefore);
+  });
+
+  it("rows=styleLead 且没有角色表改动:角色表不写也不核完整性(库里原有的别名与别人的名字相撞,不该挡住只换演绎说明的章);别的行带产出也不挡", () => {
+    const h = harness([chapterFixture(7, { storeCharacters: [{ characterId: "char_luxie", name: "鲁械", aliases: ["鬼修"] }, ghost], rowsCharacters: [luxie] })]);
+    restyleFixture(h, (rows) => {
+      rows[1]!.voiceStyle = "中文画外配音，低。";
+      rows[2]!.mediaRef = { kind: "image" };
+    });
+    const entityBefore = registeredOf(readManifest(h), "chapter-0007", "entity-extractions");
+    const report = runSpeakerFix(deps(h, [innerOnly]));
+    expect(report.writePhase).toBe("verified");
+    expect(report.chapters[0]!.tableTouched).toBe(false);
+    expect(registeredOf(readManifest(h), "chapter-0007", "entity-extractions")).toEqual(entityBefore);
+    const rows = shardItems(h, registeredOf(readManifest(h), "chapter-0007", "storyboards")[0]!, "storyboards") as Row[];
+    expect(rows[2]!.mediaRef).toEqual({ kind: "image" });
+    expect(rows[1]!.voiceStyle).toBe("中文旁白配音，低。");
+  });
+
+  it("rows=styleLead 配角色表改动:同批换角色表与分镜两片;行只换演绎说明开头,说话人编号不重算", () => {
+    const h = harness([chapterFixture(7)]);
+    restyleFixture(h, (rows) => {
+      rows[1]!.voiceStyle = "中文画外配音，音量压低，语速放缓。";
+    });
+    // 补的是本章行里没有的说话人:不让任何现有行的解析结果变化
+    const spec: ChapterSpec = { n: 7, tableFixes: [{ kind: "append", characterId: "char-chapter-0007-5", name: "掌柜", aliases: [] }], rows: "styleLead", styleRows: [{ index: 2, from: "中文画外配音" }] };
+    const report = runSpeakerFix(deps(h, [spec]));
+    expect(report.writePhase).toBe("verified");
+    expect(report.plan.pairs.map((pair) => pair.domain).sort()).toEqual(["entity-extractions", "storyboards"]);
+    expect(report.chapters[0]!.tableTouched).toBe(true);
+    expect(report.chapters[0]!.styleChanges).toHaveLength(1);
+    const manifestAfter = readManifest(h);
+    const table = shardItems(h, registeredOf(manifestAfter, "chapter-0007", "entity-extractions")[0]!, "entityExtractions")[0] as { characters: Character[] };
+    expect(table.characters.map((character) => character.name)).toContain("掌柜");
+    const rows = shardItems(h, registeredOf(manifestAfter, "chapter-0007", "storyboards")[0]!, "storyboards") as Row[];
+    expect(rows[1]!.voiceStyle).toBe("中文旁白配音，音量压低，语速放缓。");
+    expect(rows.map((row) => row.speakerId)).toEqual(["narrator", "narrator", "narrator"]);
+  });
+
+  it("rows=styleLead 配会改变现有行解析结果的角色表改动:加了别名之后原来兜底成旁白的行对不上了,拒(这种章该用 recomputeStore)", () => {
+    const h = harness([chapterFixture(7)]);
+    restyleFixture(h, (rows) => {
+      rows[1]!.voiceStyle = "中文画外配音，低。";
+    });
+    const before = contentFingerprint(h.store);
+    const spec: ChapterSpec = { n: 7, tableFixes: [{ kind: "alias", characterId: "char_luxie", add: ["鲁械"] }], rows: "styleLead", styleRows: [{ index: 2, from: "中文画外配音" }] };
+    expect(captureFailure(() => runSpeakerFix(deps(h, [spec])))).toContain("是本批的角色表改动让行对不上了");
+    expect(contentFingerprint(h.store)).toBe(before);
+  });
+
+  it("规格记了清单指纹(manifestSha256):写之前核,对不上就拒、存盘不动;对得上通过;写完重跑(清单已换)仍按无事可做处理", () => {
+    const h = harness([chapterFixture(7)]);
+    restyleFixture(h, (rows) => {
+      rows[1]!.voiceStyle = "中文画外配音，音量压低，语速放缓。";
+    });
+    const manifestSha = (): string => createHash("sha256").update(fs.readFileSync(h.manifestPath)).digest("hex");
+    const chapters: ChapterSpec[] = [{ n: 7, tableFixes: [], rows: "styleLead", styleRows: [{ index: 2, from: "中文画外配音" }] }];
+    const good = parseFixSpec({ manifestSha256: manifestSha(), chapters });
+    const wrong = parseFixSpec({ manifestSha256: "0".repeat(64), chapters });
+    const before = contentFingerprint(h.store);
+    expect(captureFailure(() => runSpeakerFix(deps(h, [innerOnly], { spec: wrong })))).toContain("规格记的清单指纹");
+    expect(contentFingerprint(h.store)).toBe(before);
+
+    const report = runSpeakerFix(deps(h, [innerOnly], { spec: good }));
+    expect(report.writePhase).toBe("verified");
+    // 写完清单已换(sha 不是 good 记的那个):同一份规格再跑是幂等重跑,只报无事可做,不拒
+    const again = runSpeakerFix(deps(h, [innerOnly], { spec: good }));
+    expect(again.plan.pairs).toEqual([]);
+    expect(again.applied).toBeUndefined();
+  });
+
+  it("rows=styleLead 配角色表改动:按行比集合归因——修前就不合格的行还在、另修好一行时,报「现有行本来就不合格」而不是「角色表改动所致」", () => {
+    const h = harness([chapterFixture(7, { lines: ["鲁械（咬牙）：破铜烂铁。", "晏燎（OS、沉）：归宗海归来。", "路人甲（喊）：让让。", "新人（喊）：来了。"] })]);
+    restyleFixture(h, (rows) => {
+      rows[1]!.voiceStyle = "中文画外配音，低。";
+      rows[2]!.speechSpeakerFallback = undefined; // 路人甲:兜底成旁白却没有兜底标记,修前就过不了
+      rows[3]!.speakerId = "character:char-new"; // 新人:编号不在角色表,修前也过不了
+      rows[3]!.speechUtterances = [{ speaker: "新人（喊）", speakerId: "character:char-new", text: "来了。" }];
+    });
+    const spec: ChapterSpec = { n: 7, tableFixes: [{ kind: "append", characterId: "char-new", name: "新人", aliases: [] }], rows: "styleLead", styleRows: [{ index: 2, from: "中文画外配音" }] };
+    const message = captureFailure(() => runSpeakerFix(deps(h, [spec])));
+    expect(message).toContain("修前 2 条");
+    expect(message).toContain("没有新增");
+    expect(message).toContain("本来就不合格,与换演绎说明无关");
+    expect(message).not.toContain("是本批的角色表改动让行对不上了");
+  });
+
+  it("rows=styleLead 配角色表改动:修好一行又弄坏一行(条数不变)也按行比集合——报角色表改动所致,并点名新增的那一行", () => {
+    const h = harness([chapterFixture(7, { lines: ["鲁械（咬牙）：破铜烂铁。", "晏燎（OS、沉）：归宗海归来。", "路人甲（喊）：让让。", "新人（喊）：来了。"] })]);
+    restyleFixture(h, (rows) => {
+      rows[1]!.voiceStyle = "中文画外配音，低。";
+      rows[3]!.speakerId = "character:char-new"; // 修前不过;补上条目后变过
+      rows[3]!.speechUtterances = [{ speaker: "新人（喊）", speakerId: "character:char-new", text: "来了。" }];
+    });
+    // 补上新人(修好第 4 行);再给鲁械加别名,让第 1 行(原本兜底成旁白)对不上
+    const spec: ChapterSpec = { n: 7, tableFixes: [{ kind: "append", characterId: "char-new", name: "新人", aliases: [] }, { kind: "alias", characterId: "char_luxie", add: ["鲁械"] }], rows: "styleLead", styleRows: [{ index: 2, from: "中文画外配音" }] };
+    const message = captureFailure(() => runSpeakerFix(deps(h, [spec])));
+    expect(message).toContain("修前 1 条");
+    expect(message).toContain("是修前没报错、修后新增的(第 sb-chapter-0007-001 行)");
+    expect(message).toContain("是本批的角色表改动让行对不上了");
   });
 });
 

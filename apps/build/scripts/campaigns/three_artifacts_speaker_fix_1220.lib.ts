@@ -27,6 +27,11 @@
  *     画面、动作、关联资产不动,量产精修过的配音演绎说明(voiceStyle)也不动(应用通式重算出来的是一句套话)。
  *     库内的行上有任何产出(图/视频/配音)就不许重算。
  *     rows=keep 的章只修角色表、行不动(修完必须过校验,否则规格写错了)。
+ *     rows=styleLead 的章(1221 第五份规格)不重算,只把点名行的演绎说明开头由「中文画外配音/中文角色对白」换成
+ *     「中文旁白配音」(应用认定走旁白声线的行:内心独白、旁白标签、V.S.;后面的精修演绎文字与其余键不动);点名行必须无产出、
+ *     都是旁白声线、首段是旁白声线行,点名的行集合必须等于按同一规则对**本章现库**算出的集合,否则整章拒(见 restyleStyleLead;
+ *     只核规格里有的章——规格与整个存盘对不对得上,由执行脚本把关:脚本现跑一遍生成器,与规格逐字节对拍)。
+ *     角色表没有改动的 styleLead 章,角色表不写也不核完整性(库里原有的别名撞名不挡这一类章)。
  *   待导入的章(rows=importOverlay):库里还没有这一章的剧本条目与分镜分片;本库把重算后的四个源文件落到覆盖件目录,
  *     之后仍由主导入器 three_artifacts_ingest_1129.ts 以覆盖件目录为 staging 入库(本库不碰那一步)。
  *
@@ -53,7 +58,7 @@
  *     (临时文件 + fsync + 改名;断电之后盘上到底怎样,以下面第 5 步的 audit 为准)。会留下:锁目录
  *     <项目目录>/backups/store/three-artifacts-ingest.lock(持有人进程已结束)、写前清单留底、报告停在 writePhase=planned——
  *     它的 plan 里已经有这一批的分片名(pairs、newShards)与回收夹位置(trashDir)(实测);盘上按被杀时刻是下面三种之一
- *     (N = 报告 plan.pairs 的条数;真库这一批 22):
+ *     (N = 报告 plan.pairs 的条数;1220 实测那一批是 22):
  *       A 换清单之前(写新片途中,或新片写完还没换):清单仍是写前那份;存盘里有 0–N 片写完、未登记的新片,可能有一个
  *         .tmp-ingest-<进程号> 临时件(不以 .json 结尾,守卫 audit 看不见它)(实测:0–22 片)。
  *       B 换清单之后、旧片没挪完:清单已是换后那份(登记新片名,新片都在);退役的旧片还有最多 N 片留在存盘里当未登记件,
@@ -138,6 +143,13 @@ export const OUTPUT_KEYS: readonly string[] = [
   "ttsMocked", "ttsWarning", "voiceProfileId", "voiceReferenceAudioPath", "voiceMatch", "shotAudioBindings",
   "assetBindings", "continuityState", "orderedReferenceManifest",
 ];
+
+/**
+ * 演绎说明开头的风格族(1221 第五份规格):旁白声线的内心独白行,开头该是「中文旁白配音」(与声线一致,
+ * 也与量产里这一类行的多数写法一致)。rows=styleLead 只把下面这两种开头换掉,后面的精修演绎文字逐字不动。
+ */
+export const STYLE_LEAD_NARRATION = "中文旁白配音";
+export const STYLE_LEADS_SWAP: readonly string[] = ["中文画外配音", "中文角色对白"];
 // 章目录至少三位、不补到四位(chapter-006、chapter-068、chapter-1038);原先写死四位,1000 以前的章全被当成「形态不对」拒掉。
 const SHARD_NAME_RE = /^chapters\/(chapter-\d{3,})\/(entity-extractions|storyboards)-\d{3}-[0-9a-f]+\.json$/;
 const ENTITY_ID_RE = /^(char|scene|prop)[-_]/;
@@ -161,11 +173,18 @@ export type TableFix =
  * 行怎么处理:
  *   keep            只修角色表,库内的行不动(修完必须过校验);
  *   recomputeStore  重算口播字段,换掉库里这一章的分镜分片(行上不得有任何产出);
- *   importOverlay   库里还没有这一章:重算后的源文件落到覆盖件目录,之后由主导入器入库。
+ *   importOverlay   库里还没有这一章:重算后的源文件落到覆盖件目录,之后由主导入器入库;
+ *   styleLead       (1221 第五份规格)只换点名行的演绎说明开头(见 STYLE_LEADS_SWAP),行上别的键一律不动。
  */
-export type RowsAction = "keep" | "recomputeStore" | "importOverlay";
-export interface ChapterSpec { n: number; tableFixes: TableFix[]; rows: RowsAction }
-export interface FixSpec { chapters: ChapterSpec[] }
+export type RowsAction = "keep" | "recomputeStore" | "importOverlay" | "styleLead";
+/** styleLead 点名的一行:行号,与写规格时这一行 voiceStyle 的开头(写的时候不是它就拒,防规格过期)。 */
+export interface StyleRowSpec { index: number; from: string }
+export interface ChapterSpec { n: number; tableFixes: TableFix[]; rows: RowsAction; styleRows?: StyleRowSpec[] }
+export interface FixSpec {
+  chapters: ChapterSpec[];
+  /** 可选:生成规格时所读清单的 sha256(第五份规格 B 起写)。实写前核一次,防「规格不是对这份存盘生成的」。 */
+  manifestSha256?: string;
+}
 
 // ---------- 小工具 ----------
 
@@ -255,7 +274,23 @@ function parseTableFix(raw: unknown, n: number, position: number): TableFix {
   throw new Error(`${what} 的 kind 不认识:${String(kind)}`);
 }
 
-const ROWS_ACTIONS: readonly RowsAction[] = ["keep", "recomputeStore", "importOverlay"];
+const ROWS_ACTIONS: readonly RowsAction[] = ["keep", "recomputeStore", "importOverlay", "styleLead"];
+
+/** styleLead 点名的行:行号是正整数且不重复,from 只认 STYLE_LEADS_SWAP 里的两种开头。 */
+function parseStyleRows(raw: unknown, n: number): StyleRowSpec[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new Error(`第 ${n} 章 rows=styleLead 必须给出非空的 styleRows`);
+  const seen = new Set<number>();
+  return raw.map((item, position) => {
+    const what = `修复规格第 ${n} 章 styleRows 第 ${position + 1} 项`;
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`${what} 不是对象`);
+    const record = item as Record<string, unknown>;
+    if (typeof record.index !== "number" || !Number.isInteger(record.index) || record.index <= 0) throw new Error(`${what} 的 index 必须是正整数`);
+    if (seen.has(record.index)) throw new Error(`第 ${n} 章的 styleRows 把第 ${record.index} 行点了两遍`);
+    seen.add(record.index);
+    if (typeof record.from !== "string" || !STYLE_LEADS_SWAP.includes(record.from)) throw new Error(`${what} 的 from 必须是 ${STYLE_LEADS_SWAP.join("/")} 之一,实际:${String(record.from)}`);
+    return { index: record.index, from: record.from };
+  });
+}
 
 /** 规格核对:章号合法且不重复、每条改动字段齐全、章里至少有事可做。返回按章号升序的规格。 */
 export function parseFixSpec(raw: unknown): FixSpec {
@@ -274,11 +309,17 @@ export function parseFixSpec(raw: unknown): FixSpec {
     if (!Array.isArray(record.tableFixes)) throw new Error(`第 ${n} 章的 tableFixes 必须是数组(没有就写空数组)`);
     const tableFixes = record.tableFixes.map((fix, index) => parseTableFix(fix, n, index));
     if (!ROWS_ACTIONS.includes(record.rows as RowsAction)) throw new Error(`第 ${n} 章的 rows 必须是 ${ROWS_ACTIONS.join("/")} 之一,实际:${String(record.rows)}`);
+    if (record.styleRows !== undefined && record.rows !== "styleLead") throw new Error(`第 ${n} 章:styleRows 只跟 rows=styleLead 一起用`);
+    const styleRows = record.rows === "styleLead" ? parseStyleRows(record.styleRows, n) : undefined;
     if (tableFixes.length === 0 && record.rows === "keep") throw new Error(`第 ${n} 章既没有角色表改动、行也不动,无事可做`);
-    chapters.push({ n, tableFixes, rows: record.rows as RowsAction });
+    chapters.push({ n, tableFixes, rows: record.rows as RowsAction, ...(styleRows ? { styleRows } : {}) });
   }
   chapters.sort((left, right) => left.n - right.n);
-  return { chapters };
+  const manifestSha256 = (raw as Record<string, unknown>).manifestSha256;
+  if (manifestSha256 !== undefined && (typeof manifestSha256 !== "string" || !/^[0-9a-f]{64}$/.test(manifestSha256))) {
+    throw new Error("修复规格的 manifestSha256 若写了,须是 64 位小写 sha256");
+  }
+  return { chapters, ...(manifestSha256 ? { manifestSha256 } : {}) };
 }
 
 // ---------- 角色表改动(纯函数) ----------
@@ -589,18 +630,91 @@ export function recomputeSpeech(before: Row[], fresh: Row[], where: string): Spe
   };
 }
 
+/** 一行上有产出的键(图/视频/配音等;空串、false、空数组不算)。 */
+function outputKeysOf(row: Row): string[] {
+  return OUTPUT_KEYS.filter((key) => {
+    const value = row[key];
+    if (value === undefined || value === null || value === "" || value === false) return false;
+    return !(Array.isArray(value) && value.length === 0);
+  });
+}
+
 /** 库内的行上有任何产出就不是「干净的量产行」,不许重算。返回带产出的行号与键。 */
 export function outputRows(rows: Row[]): Array<{ index: number; keys: string[] }> {
   const hits: Array<{ index: number; keys: string[] }> = [];
   for (const row of rows) {
-    const keys = OUTPUT_KEYS.filter((key) => {
-      const value = row[key];
-      if (value === undefined || value === null || value === "" || value === false) return false;
-      return !(Array.isArray(value) && value.length === 0);
-    });
+    const keys = outputKeysOf(row);
     if (keys.length > 0) hits.push({ index: row.index, keys });
   }
   return hits;
+}
+
+// ---------- 演绎说明开头(1221 第五份规格) ----------
+
+/**
+ * styleLead 的命中规则(规格生成器与独立核对器同一口径;两份 Python 是手抄副本,以这里为准):有词行、有逐段声音、
+ * 每一段都是旁白声线、首段标签是应用认定的旁白声线行(直接用应用自己的 isNarratorVoicedLabel:内心独白 OS 记法、
+ * 旁白/vo/画外音/解说标签、V.S. 开头——这三类是应用**按设计**交给旁白声线的;未注册说话人兜底成旁白的行不算,
+ * 那些行该去登记说话人,不是改说明)、行上没有任何产出、演绎说明的开头是 STYLE_LEADS_SWAP 里的一种。
+ */
+export function styleLeadTarget(row: Row): boolean {
+  if (row.speechMode === "none") return false;
+  const parts = row.speechUtterances;
+  if (!Array.isArray(parts) || parts.length === 0) return false;
+  if (!parts.every((part) => recordString(part, "speakerId") === "narrator")) return false;
+  if (!isNarratorVoicedLabel(recordString(parts[0], "speaker") ?? "")) return false;
+  if (outputKeysOf(row).length > 0) return false;
+  const style = recordString(row, "voiceStyle") ?? "";
+  return STYLE_LEADS_SWAP.some((lead) => style.startsWith(lead));
+}
+
+export interface StyleRowChange {
+  index: number;
+  before: string;
+  after: string;
+}
+
+export interface StyleLeadRecompute {
+  rows: Row[];
+  styleChanges: StyleRowChange[];
+  changed: boolean;
+}
+
+/**
+ * 只换点名行 voiceStyle 的开头:STYLE_LEADS_SWAP 里的那种 → STYLE_LEAD_NARRATION,后面的演绎文字与其余键一律保持原值。
+ * 规格点名的行集合必须与按 styleLeadTarget 对现库算出的集合对得上,对不上就是规格过期,整章拒:点名的行开头既不是
+ * 规格写的那个、也不是修后的;点名的行不满足命中规则(如写前有了产出);命中规则的行规格没点名。
+ * 已是修后开头的点名行记「已做过」,重跑时自然跳过(幂等)。
+ */
+export function restyleStyleLead(before: readonly Row[], styleRows: readonly StyleRowSpec[], where: string): StyleLeadRecompute {
+  const offsetOf = new Map<number, number>();
+  before.forEach((row, offset) => {
+    if (offsetOf.has(row.index)) throw new Error(`${where}:第 ${row.index} 行出现了两次,拒绝`);
+    offsetOf.set(row.index, offset);
+  });
+  const pending = new Set<number>();
+  for (const row of before) if (styleLeadTarget(row)) pending.add(row.index);
+  const rows = [...before] as Row[];
+  const styleChanges: StyleRowChange[] = [];
+  const listed = new Set<number>();
+  for (const item of styleRows) {
+    if (listed.has(item.index)) throw new Error(`${where}:规格把第 ${item.index} 行点了两遍,拒绝`);
+    listed.add(item.index);
+    const offset = offsetOf.get(item.index);
+    if (offset === undefined) throw new Error(`${where}:规格点名的第 ${item.index} 行不在这一章里,拒绝`);
+    const row = before[offset]!;
+    const style = recordString(row, "voiceStyle") ?? "";
+    if (style.startsWith(STYLE_LEAD_NARRATION)) continue;
+    if (!style.startsWith(item.from)) throw new Error(`${where}:第 ${item.index} 行的演绎说明开头是「${style.slice(0, 12)}」,不是规格写的「${item.from}」,也不是修后的「${STYLE_LEAD_NARRATION}」,拒绝(规格过期)`);
+    if (!pending.has(item.index)) throw new Error(`${where}:规格点名的第 ${item.index} 行不满足命中规则(要有逐段声音、都是旁白声线、首段是旁白声线行、行上没有产出),拒绝(规格过期)`);
+    const after = STYLE_LEAD_NARRATION + style.slice(item.from.length);
+    rows[offset] = { ...row, voiceStyle: after } as Row;
+    styleChanges.push({ index: item.index, before: style, after });
+  }
+  for (const index of pending) {
+    if (!listed.has(index)) throw new Error(`${where}:第 ${index} 行也命中规则,规格却没点名(规格过期),拒绝`);
+  }
+  return { rows, styleChanges, changed: styleChanges.length > 0 };
 }
 
 // ---------- 清单按位换名(纯函数) ----------
@@ -738,6 +852,8 @@ export interface PreparedChapter {
   /** 修后的行(没变的行保持原对象) */
   rowsAfter: Row[];
   rowChanges: RowChange[];
+  /** styleLead 换过演绎说明开头的行(别的行处理恒为空) */
+  styleChanges: StyleRowChange[];
   otherDiffKeys: Array<{ key: string; rows: number }>;
   auditBefore: string[];
   auditAfter: string[];
@@ -764,6 +880,8 @@ export interface ReportChapter {
   /** 原有行的条数 */
   rowsBefore: number;
   rowChanges: RowChange[];
+  /** styleLead 换过演绎说明开头的行:行号、换前、换后 */
+  styleChanges: StyleRowChange[];
   /** 重算行与原有行在说话人键之外的差异(键 → 行数):只报告,原有行的这些字段保持原值 */
   otherDiffKeys: Array<{ key: string; rows: number }>;
   auditBefore: string[];
@@ -912,7 +1030,7 @@ function chapterReport(chapter: PreparedChapter): ReportChapter {
   return {
     n: chapter.n, id: chapter.id, rowsAction: chapter.rowsAction, skipped: chapter.skipped,
     entityShardOld: chapter.entityShardOld, tableAfter: chapter.tableAfter, tableChanges: chapter.tableChanges, tableTouched: chapter.tableTouched,
-    rowsShardOld: chapter.rowsShardOld, rowChanges: chapter.rowChanges, otherDiffKeys: chapter.otherDiffKeys,
+    rowsShardOld: chapter.rowsShardOld, rowChanges: chapter.rowChanges, styleChanges: chapter.styleChanges, otherDiffKeys: chapter.otherDiffKeys,
     auditBefore: chapter.auditBefore, auditAfter: chapter.auditAfter,
     fallbackBefore: chapter.fallbackBefore, fallbackAfter: chapter.fallbackAfter,
     danglingBefore: chapter.danglingBefore, danglingAfter: chapter.danglingAfter,
@@ -972,7 +1090,10 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
     stagingTable = hit as EntityTable;
   }
 
-  const tableFix = applyTableFixes({ chapter: id, store: tableBefore, staging: stagingTable, fixes: spec.tableFixes });
+  // styleLead 且没有角色表改动:角色表不写也不核完整性——库里原有的重名、别名相撞不该挡住只换演绎说明的章。
+  const tableFix = spec.rows === "styleLead" && spec.tableFixes.length === 0
+    ? { table: tableBefore, changes: [] as string[], alreadyApplied: 0, touched: false }
+    : applyTableFixes({ chapter: id, store: tableBefore, staging: stagingTable, fixes: spec.tableFixes });
   const charactersBefore = charactersOf(tableBefore);
   const charactersAfter = charactersOf(tableFix.table);
 
@@ -998,7 +1119,7 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
     if (awdNames.length > 0 || sbNames.length > 0) {
       return {
         ...base, skipped: `已在库(清单里有本章的 ${[awdNames.length > 0 ? AWD : "", sbNames.length > 0 ? SB : ""].filter(Boolean).join("、")} 分片),不按待导入处理`,
-        rowsBefore: [], rowsAfter: [], rowChanges: [], auditBefore: [], auditAfter: [],
+        rowsBefore: [], rowsAfter: [], rowChanges: [], styleChanges: [], auditBefore: [], auditAfter: [],
         fallbackBefore: { narratorVariants: [], unregistered: [] }, fallbackAfter: { narratorVariants: [], unregistered: [] }, danglingBefore: [], danglingAfter: [],
       };
     }
@@ -1030,7 +1151,7 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
     if (auditAfter.length > 0) throw new Error(`${id}:角色表修好、口播重算之后,行仍过不了应用的口播校验(${auditAfter.length} 条):${auditAfter.slice(0, 3).join(";")}。规格没把病因找全,拒绝`);
     return {
       ...base,
-      rowsBefore: stagingRows, rowsAfter: recompute.rows, rowChanges: recompute.rowChanges, otherDiffKeys: recompute.otherDiffKeys,
+      rowsBefore: stagingRows, rowsAfter: recompute.rows, rowChanges: recompute.rowChanges, styleChanges: [], otherDiffKeys: recompute.otherDiffKeys,
       auditBefore: auditRows(stagingRows, charactersBefore), auditAfter,
       fallbackBefore: fallbackReport(stagingRows), fallbackAfter: fallbackReport(recompute.rows),
       danglingBefore: danglingEntityIds(stagingRows, tableBefore), danglingAfter: danglingEntityIds(recompute.rows, tableFix.table),
@@ -1050,7 +1171,7 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
     };
   }
 
-  // keep / recomputeStore:行在库里。
+  // keep / recomputeStore / styleLead:行在库里。
   if (sbNames.length !== 1) throw new Error(`${id}:清单里本章的分镜分片不是恰好 1 片(实际 ${sbNames.length}),拒绝`);
   if (awdNames.length === 0) throw new Error(`${id}:清单里本章没有剧本条目分片,在役分镜表文本无从取,拒绝`);
   const rowsShardOld = sbNames[0]!;
@@ -1061,9 +1182,32 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
     const auditAfter = auditRows(storedRows, charactersAfter);
     if (auditAfter.length > 0) throw new Error(`${id}:角色表修好之后,库内现有的行仍过不了应用的口播校验(${auditAfter.length} 条):${auditAfter.slice(0, 3).join(";")}。规格应把这一章的 rows 设为 recomputeStore,拒绝`);
     return {
-      ...base, rowsShardOld, rowsBefore: storedRows, rowsAfter: storedRows, rowChanges: [], auditBefore, auditAfter,
+      ...base, rowsShardOld, rowsBefore: storedRows, rowsAfter: storedRows, rowChanges: [], styleChanges: [], auditBefore, auditAfter,
       fallbackBefore: fallbackReport(storedRows), fallbackAfter: fallbackReport(storedRows),
       danglingBefore: danglingEntityIds(storedRows, tableBefore), danglingAfter: danglingEntityIds(storedRows, tableFix.table),
+    };
+  }
+  if (spec.rows === "styleLead") {
+    // 只换点名行演绎说明的开头;这一章别的行可以带产出(不动它们)。对有词行,应用的口播校验不读 voiceStyle,只换开头不会让
+    // 校验结果变不过——这里照核一遍,为的是同批带角色表改动(styleRows 配 tableFixes)的情形,也不让现有行本来就不合格的章混过去。
+    const restyle = restyleStyleLead(storedRows, spec.styleRows ?? [], id);
+    const auditAfterErrors = auditRows(restyle.rows, charactersAfter);
+    if (auditAfterErrors.length > 0) {
+      // 按行比集合,不比条数:修前就不过、修后仍不过的行不算新增;修后新增的才是本批角色表改动带来的
+      const auditedRowId = (entry: string): string => /^分镜 (\S+) /.exec(entry)?.[1] ?? entry;
+      const beforeIds = new Set(auditBefore.map(auditedRowId));
+      const newlyBroken = auditAfterErrors.filter((entry) => !beforeIds.has(auditedRowId(entry)));
+      const cause = newlyBroken.length > 0
+        ? `其中 ${newlyBroken.length} 行是修前没报错、修后新增的(第 ${newlyBroken.slice(0, 3).map(auditedRowId).join("、")} 行),是本批的角色表改动让行对不上了,规格写错了`
+        : "修前就不过的行这次都还在(没有新增),是这一章现有的行本来就不合格,与换演绎说明无关,先修这一章";
+      throw new Error(`${id}:本章的行过不了应用的口播校验(${auditAfterErrors.length} 条;修前 ${auditBefore.length} 条)。${cause}:${auditAfterErrors.slice(0, 3).join(";")},拒绝`);
+    }
+    const auditAfter = auditAfterErrors;
+    return {
+      ...base, rowsShardOld, rowsBefore: storedRows, rowsAfter: restyle.rows, rowChanges: [], styleChanges: restyle.styleChanges, otherDiffKeys: [],
+      auditBefore, auditAfter,
+      fallbackBefore: fallbackReport(storedRows), fallbackAfter: fallbackReport(restyle.rows),
+      danglingBefore: danglingEntityIds(storedRows, tableBefore), danglingAfter: danglingEntityIds(restyle.rows, tableFix.table),
     };
   }
   const outputs = outputRows(storedRows);
@@ -1086,7 +1230,7 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
   const auditAfter = auditRows(recompute.rows, charactersAfter);
   if (auditAfter.length > 0) throw new Error(`${id}:角色表修好、口播重算之后,行仍过不了应用的口播校验(${auditAfter.length} 条):${auditAfter.slice(0, 3).join(";")}。规格没把病因找全,拒绝`);
   return {
-    ...base, rowsShardOld, rowsBefore: storedRows, rowsAfter: recompute.rows, rowChanges: recompute.rowChanges, otherDiffKeys: recompute.otherDiffKeys,
+    ...base, rowsShardOld, rowsBefore: storedRows, rowsAfter: recompute.rows, rowChanges: recompute.rowChanges, styleChanges: [], otherDiffKeys: recompute.otherDiffKeys,
     auditBefore, auditAfter,
     fallbackBefore: fallbackReport(storedRows), fallbackAfter: fallbackReport(recompute.rows),
     danglingBefore: danglingEntityIds(storedRows, tableBefore), danglingAfter: danglingEntityIds(recompute.rows, tableFix.table),
@@ -1143,7 +1287,8 @@ export function runSpeakerFix(deps: SpeakerFixDeps): FixReport {
 
   const live = prepared.filter((chapter) => chapter.skipped === null);
   const entityExpected = live.filter((chapter) => chapter.tableTouched).map((chapter) => ({ chapter: chapter.id, domain: ENTITY, items: [chapter.tableAfter], table: chapter.tableAfter }));
-  const rowsExpected = live.filter((chapter) => chapter.rowsAction === "recomputeStore" && chapter.rowChanges.length > 0)
+  const rowsExpected = live.filter((chapter) => (chapter.rowsAction === "recomputeStore" && chapter.rowChanges.length > 0)
+    || (chapter.rowsAction === "styleLead" && chapter.styleChanges.length > 0))
     .map((chapter) => ({ chapter: chapter.id, domain: "storyboards" as const, items: chapter.rowsAfter, rows: chapter.rowsAfter }));
 
   // 规划器切分命名,核对产物;规划出来的名字若与现登记的相同(内容没变到换名的程度),这一片就不换。
@@ -1220,6 +1365,11 @@ export function runSpeakerFix(deps: SpeakerFixDeps): FixReport {
   }
 
   // ================= 实写阶段 =================
+  // 规格记了所读清单的指纹(第五份规格 B 起):写之前核一次。只在本批真有事可写时核——写完重跑同一份规格是无事可做,
+  // 那时清单已换,不该拒(幂等重跑仍要报无事可做)。它补的是「绕过执行脚本直接调库/入口、拿旧规格写新存盘」这条口子。
+  if (spec.manifestSha256 && spec.manifestSha256 !== storeInfo.manifestSha256Before) {
+    throw new Error(`中止不写:规格记的清单指纹(${spec.manifestSha256.slice(0, 16)}…)不是现在这份清单(${storeInfo.manifestSha256Before.slice(0, 16)}…):规格不是对这份存盘生成的,或存盘被别的写入器动过。用生成器对现库重新生成规格再跑`);
+  }
   if (!deps.reportPath) throw new Error("实写必须指定报告落盘路径:开写之前要先把将要换的分片名清单落到报告文件");
   const onDisk = inspectPlannedTargets(deps.targetDir, planned);
   if (onDisk.conflicts.length > 0) {
