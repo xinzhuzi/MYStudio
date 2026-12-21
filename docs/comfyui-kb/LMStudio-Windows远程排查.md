@@ -14,7 +14,7 @@ Windows 机与 Mac 都已换到 `192.168.1.x` 网段(Windows `192.168.1.5`,Mac `
 2. **ping 不再是活性判据**:Windows 侧所有「ICMP 回显请求」入站放行规则都是禁用状态(1221 实查;以太网网络画像=公用),机器开着也 100% 丢包(1214 时还通)。活性看 SSH:`ssh -o BatchMode=yes zbj@192.168.1.5 exit 0`。
 3. **手动拉起不能直接 `ssh … lms server start`**:会话一断服务跟着死(加分离进程标志同样死,sshd 整棵回收);原计划任务 `LMStudio-LAN-Server` 又已于 1102 退役。手动拉起用 `lmstudio-win-remote.sh start`(经 WMI `Win32_Process.Create` 代建进程,不在 SSH 会话的进程树里,实测活过会话)。
 
-**模型现状(1222 实查)**:扩写要用的 9B 已于 1222 按用户令重装入库——`lms ls` 列 `qwen3.5-9b-uncensored-hauhaucs-aggressive`(9B / Q4_K_M / 6.55 GB / 含视觉投影),文件在 `D:\AIModes\HauhauCS\Qwen3.5-9B-Uncensored-HauhauCS-Aggressive\`(两件;来源、字节数与 SHA256 见 [Win模型库存台账.md](Win模型库存台账.md) 1222 补记)。1221 实查时它连同库里其余对话模型一并不在盘(何时、为何没的没查到记录),LM Studio 只剩自带的向量模型。实弹:产线装载命令装载成功(`loaded_ctx=32768`),Mac 经 `192.168.1.5:1234` 用产线标识发扩写请求三发全 HTTP 200。扩写开关本身 1221 实查是关着的(引擎日志 `E:\IP\漫影工作室\comfyui\logs\engine.log` 里扩写节点最近全是「开关关闭…不发模型请求」),1222 未动它——要重开扩写,把 [4013] 节点的开关打开即可(节点按需拉起服务并装载)。库里 `qwen/qwen3-vl-4b`、27B、VL-30B 三件对话模型仍不在库(未令装,要用哪件须用户下令)。
+**模型现状(1222 实查)**:扩写要用的 9B 已于 1222 按用户令重装入库——`lms ls` 列 `qwen3.5-9b-uncensored-hauhaucs-aggressive`(9B / Q4_K_M / 6.55 GB / 含视觉投影),文件在 `D:\AIModes\HauhauCS\Qwen3.5-9B-Uncensored-HauhauCS-Aggressive\`(两件;来源、字节数与 SHA256 见 [Win模型库存台账.md](Win模型库存台账.md) 1222 补记)。1221 实查时它连同库里其余对话模型一并不在盘(何时、为何没的没查到记录),LM Studio 只剩自带的向量模型。实弹:产线装载命令装载成功(`loaded_ctx=32768`),Mac 经 `192.168.1.5:1234` 用产线标识发扩写请求三发全 HTTP 200。扩写开关本身 1221 实查是关着的(引擎日志 `E:\IP\漫影工作室\comfyui\logs\engine.log` 里扩写节点最近全是「开关关闭…不发模型请求」),1222 未动它——要重开扩写,把 [4013] 节点的开关打开即可(节点按需拉起服务并装载)。库里 `qwen/qwen3-vl-4b`、27B、VL-30B 三件对话模型仍不在库——**用户 1222 裁定不装回**(产线只靠 9B;全仓库搜索,没有任何在役工作流、节点或 App 功能点名这三件,唯一引用是手工调试脚本 `lmstudio-win-remote.sh`),日后要用须用户重新下令。
 
 **重装工艺(1222 实走;LM Studio v0.4.29+2 / lms 1.3.3,下次装模型照这个来)**:
 

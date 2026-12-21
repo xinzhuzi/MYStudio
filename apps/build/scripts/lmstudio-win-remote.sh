@@ -41,6 +41,9 @@
 # 备份: http-server-config.json 原件 = 同名+.bak-lan-1006
 #
 # 模型档案(Windows 侧, lms ls 实查 1006/1007):
+#   1222 现况:库里对话模型只剩 9b 一件(1222 按用户令重装,落 D:\AIModes\HauhauCS\Qwen3.5-9B-Uncensored-HauhauCS-Aggressive\,
+#   工艺见 docs/comfyui-kb/LMStudio-Windows远程排查.md 第〇节)。下面记的 vl4b/27b/vl30b 三件此前已不在盘,
+#   用户 1222 裁定不装回——三条留作档案;所以本脚本 load 不带参数(默认 vl4b)会失败,装载请显式写 `load 9b`。
 #   vl4b(默认常驻,1007 用户令) = qwen/qwen3-vl-4b  3.33GB 全显存,带眼看图,OCR 最快最准(5s/张),批量转录首选
 #   9b  = qwen3.5-9b-uncensored-hauhaucs-aggressive       6.55GB Q4_K_M(4060Ti 全进显存,~32 tok/s;qi21 AI扩写文本主力,需文本算力时 load 9b)
 #   27b = qwen3.8-27b-uncensored-hauhaucs-aggressive-mtp  18.74GB(部分offload)
