@@ -34,6 +34,7 @@ from urllib import error, request
 
 from comfyui import manifest as cm
 from . import bridge_contract
+from . import canvas_rss_session
 
 # ── 引擎实例锁(09-09 风暴根修:双 sidecar 各持 EngineManager 共享同一引擎家,
 # 互相 start/stop/重启=进程风暴。锁=家目录 engine.lock,活进程持有=拒绝管理。)──
@@ -2706,7 +2707,13 @@ class EngineManager:
         =既有输出逐字节不变);log_gate=日志限频门(类别→是否放行;None=每
         触达一发,快路径现状语义)——节拍 3 秒一拍,不限频会把「唯一性未证」/
         停旧失败刷成每分钟 20 条。
+
+        画布 RSS 测量会话:不按单实例纪律停别人的实例——会话中记一条回执后直接
+        返回,不枚举、不停旧(守卫节拍与快路径都经本方法,一处生效);会话外不变。
         """
+        if canvas_rss_session.converge_skipped(source):
+            return
+
         def _log(category: str, message: str) -> None:
             if log_gate is not None and not log_gate(category):
                 return
@@ -2823,6 +2830,12 @@ class EngineManager:
                 f"引擎正被另一个漫影进程管理(pid {holder.get('pid')},{holder.get('note') or '未知来源'}),"
                 "已拒绝启动以防互踩;确认没有其他会话后,删除 engine.lock 可解除"
             )
+        # 画布 RSS 测量会话:「只许守卫」期间(单次 TERM 已发出、新一代尚未验封)非守卫
+        # 调用在取 _start_lock 之前拒绝,不碰任何进程状态;本次 from_guard 同时记下供
+        # 验封回执取用。会话外恒 None,行为不变。
+        refusal = canvas_rss_session.start_refusal(from_guard)
+        if refusal:
+            raise EngineOpError(refusal)
         with self._start_lock, self._start_attempt(start_gen):
             with self._teardown_lock, self._lock:
                 self._check_start_generation(start_gen, from_guard)
@@ -2887,6 +2900,12 @@ class EngineManager:
             # ≠「没有」,唯一性不可证时 spawn=盲启第二台(实弹红条:漂移实例
             # 占 17005、账本口 17600 空闲,降级路径曾照样 spawn 第二台)。None
             # 只放行不 spawn 的账本口纯收编;一切停旧/重启动作一并拒绝。
+            # 画布 RSS 测量会话:拒绝接管外来引擎——枚举到自家实例,或账本口有引擎应答,
+            # 直接报错,不收编、不停旧(名下有存活子进程的已走上方快路径)。会话外恒 None。
+            refusal = canvas_rss_session.foreign_engine_refusal(
+                home_procs, port, lambda: bool(port) and self._orphan_is_comfyui(port))
+            if refusal:
+                raise EngineOpError(refusal)
             enumeration_failed = home_procs is None
             if home_procs:
                 # restart 背后是深二级 job 流(插件装/卸/更新/开关、引擎更新、
@@ -3224,6 +3243,15 @@ class EngineManager:
             if proc is not None and proc.poll() is not None:
                 raise EngineOpError("引擎进程启动后立刻退出了,请查看日志:" + str(cm.engine_log_path()))
             if self.is_healthy(port, timeout=2.0):
+                # 画布 RSS 测量会话:逐代验封(端口监听进程集合恰为自持 pid、封口状态路由
+                # intact 且 remaining=0);不过按上方取消路径同款回收刚拉的引擎再报错。
+                # 会话外恒 None,不枚举、不发请求。
+                refusal = canvas_rss_session.seal_failure(
+                    port, proc, base_url=self.engine_url(port))
+                if refusal:
+                    with self._teardown_lock:
+                        self._reap_current_process()
+                    raise EngineOpError(refusal)
                 with self._lock:
                     if stop_generation is not None:
                         self._check_start_generation(stop_generation)
