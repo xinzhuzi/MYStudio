@@ -109,8 +109,8 @@ ACTOR_TASK = "MY-LineMode-actor"
 WATCHDOG_TASK = "LMStudio-Watchdog"
 
 # D7:机器动作段与 win-control-lock.sh 会话互斥(同锁文件+同 .guard 字节锁
-# 临界区,格式镜像 win-control-lock.sh:168-177:JSON{owner,purpose,level,
-# acquired,ttl_min,host};judge 语义=过期/TTL≤0/acquired 解析失败均视未持)。
+# 临界区,格式镜像 win-control-lock.sh 的 write_lock():JSON{owner,purpose,level,
+# acquired,ttl_min,host}(按函数名检索,不写行号);judge 语义=过期/TTL≤0/acquired 解析失败均视未持)。
 WIN_CONTROL_LOCK = r"C:\Users\ZBJ\.win-control.json"
 MACHINE_GUARD_TTL_MIN = 8          # 短临界区 TTL(覆盖单发治理动作最坏 ~6min)
 MACHINE_GUARD_ACQUIRE_TIMEOUT = 60  # 持锁会话占用→切换器等待上限(超时降级)
