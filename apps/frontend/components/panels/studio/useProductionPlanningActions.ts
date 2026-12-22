@@ -266,8 +266,8 @@ export function useProductionPlanningActions({
                 firstAudit: summarizeDirectorPlanAudit(audit),
                 repairError: repairResult.error || "empty repair output",
               });
-            throw new Error(repairResult.error || "导演规划结构修复失败");
-          }
+              throw new Error(repairResult.error || "导演规划结构修复失败");
+            }
             assertNarrativeGate();
             finalText = repairResult.text;
             rejectedText = finalText;
