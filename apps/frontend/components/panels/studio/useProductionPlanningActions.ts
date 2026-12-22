@@ -48,6 +48,7 @@ import {
   stableRunFingerprint,
 } from "./workflow-helpers";
 import { storyboardSourceStale } from "./chapter-pipeline-stale";
+import { createNarrativeGateWatch, narrativeGate } from "./downstream-narrative-gate";
  
 export { collectDerivedAssetGenerationTasks } from "./collectDerivedAssetGenerationTasks";
 
@@ -110,6 +111,12 @@ export function useProductionPlanningActions({
 
       const sourceText = chapterIdentity?.sourceText ?? "";
       const strict = isDaojieAdaptation(store.workflowConfig.directorManualId, sourceText);
+      // 保真门(任务 10-27 L2):本章最新稿带着保真元信息而没就绪,就不发模型请求,也不回落到更旧的稿或原文
+      const narrativeStart = narrativeGate(targetEpisodeId);
+      if (narrativeStart.state === "blocked") {
+        toast.error(`导演规划未开始：${narrativeStart.reason}`);
+        return;
+      }
       if (strictGenerationLock.current) {
         toast.error(strict ? "道劫生成/审核正在进行，请等待完成" : "上一笔付费生成还没跑完，请等它完成后再点");
         return;
@@ -119,6 +126,8 @@ export function useProductionPlanningActions({
       const projectAtStart = useProjectStore.getState().activeProjectId;
       let rejectedText = "";
       let reportSaved = false;
+      // 每个异步边界之后重判保真门,与发起时那一份比
+      const assertNarrativeGate = createNarrativeGateWatch(targetEpisodeId);
       try {
         if (strict && activeProjectId && activeProjectId !== projectAtStart) { toast.error("当前项目已变化，请刷新后重新生成"); return; }
         // riderB(H5/G36 全链 16:9):规划装配链此前零画幅信息(手册旧竖屏表述无从
@@ -152,6 +161,7 @@ export function useProductionPlanningActions({
           toast.error(memory.error);
           return;
         }
+        assertNarrativeGate();
         const messages = buildDirectorPlanMessages({
           episodeId: targetEpisodeId,
           scriptText, sourceText, strictDaojieAdaptation: strict,
@@ -223,6 +233,7 @@ export function useProductionPlanningActions({
           if (!result.success || !result.text) {
             throw new Error(result.error || "导演规划失败");
           }
+          assertNarrativeGate();
 
           let finalText = result.text;
           rejectedText = finalText;
@@ -255,8 +266,9 @@ export function useProductionPlanningActions({
                 firstAudit: summarizeDirectorPlanAudit(audit),
                 repairError: repairResult.error || "empty repair output",
               });
-              throw new Error(repairResult.error || "导演规划结构修复失败");
-            }
+            throw new Error(repairResult.error || "导演规划结构修复失败");
+          }
+            assertNarrativeGate();
             finalText = repairResult.text;
             rejectedText = finalText;
             audit = auditDirectorPlanStructure(finalText);
@@ -281,6 +293,7 @@ export function useProductionPlanningActions({
             reportSaved = true;
             if (!review.passed) throw new Error("道劫规划未通过原文审核，已保留上一有效版本；详见审核报告");
           }
+          assertNarrativeGate();
           const tools = createProductionAgentToolRegistry();
           // 08-27 二期 R1 预划剧本锚:落库前闭包盖「该章剧本正文」指纹(不含
           // manual/user 指令)。初跑与重跑同走本调用点,重跑后新指纹落库,
@@ -387,6 +400,21 @@ export function useProductionPlanningActions({
         toast.error("本章无资产提取结果：请先执行资产提取，再生成分镜表");
         return;
       }
+      // 保真门(任务 10-27 L2):本章最新稿带着保真元信息而没就绪,就不发模型请求,也不回落到更旧的稿或原文;
+      // 就绪时,分镜用的导演规划还必须基于这一条稿——旧规划不能借用新稿的裁定
+      const narrativeStart = narrativeGate(targetEpisodeId);
+      if (narrativeStart.state === "blocked") {
+        toast.error(`分镜表未开始：${narrativeStart.reason}`);
+        return;
+      }
+      if (narrativeStart.state === "ready") {
+        const ready = latestScriptDraftEntry(store, targetEpisodeId);
+        const basedOn = plan.sourceScript;
+        if (!ready?.id || !basedOn || basedOn.entryId !== ready.id || basedOn.updatedAt !== ready.updatedAt) {
+          toast.error("导演规划不是基于当前这条已裁定的剧本稿：请重新生成导演规划，再出分镜表");
+          return;
+        }
+      }
       // D2(裁定④⑤+R12 收口,10-14-audit4-residuals):既有「尚无导演规划」硬门
       // 之后叠过期软提示。判定优先读落库 sourceScript(条目 id+updatedAt,裁定⑤
       // 同款StoryboardItem.sourceScript 形态)与现势最新草稿条目比对——复用 D5
@@ -429,6 +457,8 @@ export function useProductionPlanningActions({
       const projectAtStart = useProjectStore.getState().activeProjectId;
       let rejectedText = "";
       let reportSaved = false;
+      // 每个异步边界之后重判保真门,与发起时那一份比
+      const assertNarrativeGate = createNarrativeGateWatch(targetEpisodeId);
       // W0 机读门局部状态(design §1.4):machineGateRejection 非空=本次失败源自分镜机读
       // 检查门(通用模式机读 RED 落档判据);machineGateDetail=checks JSON 明细。
       // machineGateVersion:通用模式 version="" 无法与七元组 JSON 比对,另取生成起点的
@@ -448,6 +478,7 @@ export function useProductionPlanningActions({
           toast.error(memory.error);
           return;
         }
+        assertNarrativeGate();
         const messages = buildStoryboardTableMessages({
           episodeId: targetEpisodeId,
           scriptText, sourceText, strictDaojieAdaptation: strict,
@@ -496,6 +527,7 @@ export function useProductionPlanningActions({
           if (!result.success || !result.text) {
             throw new Error(result.error || "分镜表生成失败");
           }
+          assertNarrativeGate();
 
           rejectedText = result.text;
           const parsed = parseStoryboardTable(result.text, targetEpisodeId, {
@@ -537,6 +569,7 @@ export function useProductionPlanningActions({
             reportSaved = true;
             if (!review.passed) throw new Error("道劫分镜未通过原文审核，已保留上一有效版本；详见审核报告");
           }
+          assertNarrativeGate();
           const chapter = store.novelChapters.find((item) => item.id === targetEpisodeId);
           const sourceIdentity = {
             sourceId: chapter?.sourceId ?? targetEpisodeId,
