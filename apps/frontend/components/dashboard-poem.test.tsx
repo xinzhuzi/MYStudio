@@ -23,6 +23,7 @@ import { TabBar } from "./TabBar";
 import { mainNavItems, bottomNavItems } from "./nav-config";
 import { SettingsTabsBar } from "./panels/settings/SettingsTabsBar";
 import { AppearanceSettingsTab } from "./panels/settings/AppearanceSettingsTab";
+import { StatusPill } from "./ui/status-pill";
 
 const read = (relative: string) => readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
 
@@ -186,6 +187,29 @@ function hexToRgb(hex: string): string {
   const value = hex.replace("#", "");
   const channels = [0, 2, 4].map((offset) => Number.parseInt(value.slice(offset, offset + 2), 16));
   return `rgb(${channels.join(", ")})`;
+}
+
+/** 状态点光圈(status-ping-stepped)的契约读数:主题变量里对 --animate-ping 的全部赋值、关键帧各停点、每个停点写了哪些属性。 */
+function statusPingContract() {
+  const override: string[] = [];
+  stylesheet.walkAtRules("theme", (rule) => {
+    rule.walkDecls("--animate-ping", (decl) => {
+      override.push(decl.value);
+    });
+  });
+  const stops: { at: number; scale: number; opacity: number }[] = [];
+  const keysByStop: string[][] = [];
+  stylesheet.walkAtRules("keyframes", (rule) => {
+    if (rule.params !== "status-ping-stepped") return;
+    rule.walkRules((frame) => {
+      const values = decls(frame);
+      keysByStop.push(Object.keys(values).sort());
+      for (const at of frame.selector.split(",").map((text) => Number(text.trim().replace("%", "")))) {
+        stops.push({ at, scale: Number(values.transform.match(/^scale\(([\d.]+)\)$/)?.[1]), opacity: Number(values.opacity) });
+      }
+    });
+  });
+  return { override, stops, keysByStop };
 }
 
 const originalPlatform = Object.getOwnPropertyDescriptor(navigator, "platform");
@@ -467,6 +491,68 @@ describe("index.css Dashboard 氛围:扫描线、装饰动画与窄屏断点", (
       const animated = rulesMatching((rule) => rule.selector.startsWith(selector))
         .filter((rule) => Boolean(decls(rule).animation));
       expect(animated, selector).toHaveLength(0);
+    }
+  });
+
+  it("状态点扩散光圈(animate-ping)由主题变量改成阶跃:可见段里每秒 24 阶", () => {
+    const { override, stops } = statusPingContract();
+    expect(override).toEqual(["status-ping-stepped 1s steps(3, end) infinite"]);
+    const [, name, durationSec, stepsPerSegment] = override[0].match(/^([\w-]+) ([\d.]+)s steps\((\d+), end\) infinite$/) ?? [];
+    // 可见段 = 光圈淡到 0 之前的那些停点之间;每秒阶数按停点数与变量里的每段阶数现算,不写死
+    const visibleEnd = stops.find((stop) => stop.opacity === 0)?.at ?? 0;
+    const segments = stops.filter((stop) => stop.at < visibleEnd).length;
+    expect(name).toBe("status-ping-stepped");
+    expect((segments * Number(stepsPerSegment)) / ((Number(durationSec) * visibleEnd) / 100)).toBe(24);
+  });
+
+  it("光圈的 8 个停点照原缓出曲线取值(放大一倍、淡出到 0),每个停点只写变换与透明度", () => {
+    const { override, stops, keysByStop } = statusPingContract();
+    // 这里另写 animation-timing-function 会盖掉单段的阶跃
+    for (const keys of keysByStop) expect(keys).toEqual(["opacity", "transform"]);
+    expect(stops.map((stop) => stop.at)).toEqual([0, 12.5, 25, 37.5, 50, 62.5, 75, 100]);
+    const easeOut = (time: number) => {
+      // cubic-bezier(0, 0, 0.2, 1):先由横坐标反解参数,再取纵坐标
+      const x = (t: number) => 3 * (1 - t) * t * t * 0.2 + t ** 3;
+      const y = (t: number) => 3 * (1 - t) * t * t + t ** 3;
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 40; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (x(mid) < time) lo = mid;
+        else hi = mid;
+      }
+      return y((lo + hi) / 2);
+    };
+    // 可见段 6 等分,加上段尾:进度 p 落在放大 1 + p、透明度 1 − p 上(样式里取三位小数)
+    stops.forEach((stop, index) => {
+      const progress = easeOut(Math.min(index, 6) / 6);
+      expect(stop.scale).toBeCloseTo(1 + progress, 2);
+      expect(stop.opacity).toBeCloseTo(1 - progress, 2);
+    });
+    // 8 像素的点,每阶直径最多长 1.2 像素
+    const stepsPerSegment = Number(override[0].match(/steps\((\d+), end\)/)?.[1]);
+    for (let index = 1; index < stops.length; index += 1) {
+      expect(8 * ((stops[index].scale - stops[index - 1].scale) / stepsPerSegment)).toBeLessThanOrEqual(1.2);
+    }
+  });
+
+  it("外观页「当前生效皮肤」的光圈挂 motion-safe:animate-ping,没有另写连续动画", () => {
+    render(<AppearanceSettingsTab />);
+    // 类名是整串 motion-safe:animate-ping(带变体前缀),按整词匹配
+    const halo = document.querySelector('.appearance-current-label [class~="motion-safe:animate-ping"]') as HTMLElement;
+    expect(halo.className.split(/\s+/)).toEqual(["absolute", "inset-0", "rounded-full", "bg-success/40", "motion-safe:animate-ping"]);
+    expect(halo.getAttribute("style")).toBeNull();
+  });
+
+  it("状态胶囊只有就绪态画光圈:挂 motion-safe:animate-ping,一半透明写在底色里(关键帧从透明度 1 起淡)", () => {
+    const ready = render(<StatusPill state="ready" label="已就绪" />);
+    const halo = screen.getByText("已就绪").querySelector('[class~="motion-safe:animate-ping"]') as HTMLElement;
+    expect(halo.className.split(/\s+/)).toEqual(["absolute", "inline-flex", "h-full", "w-full", "rounded-full", "bg-success/50", "motion-safe:animate-ping"]);
+    ready.unmount();
+    for (const state of ["checking", "missing", "unknown"] as const) {
+      const other = render(<StatusPill state={state} />);
+      expect(other.container.querySelector('[class~="motion-safe:animate-ping"]'), state).toBeNull();
+      other.unmount();
     }
   });
 
