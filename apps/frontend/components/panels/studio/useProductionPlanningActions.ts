@@ -411,7 +411,9 @@ export function useProductionPlanningActions({
       if (narrativeStart.state === "ready") {
         const ready = latestScriptDraftEntry(store, targetEpisodeId);
         const basedOn = plan.sourceScript;
-        if (!ready?.id || !basedOn || basedOn.entryId !== ready.id || basedOn.updatedAt !== ready.updatedAt) {
+        // 设计稿第 5 节:来源戳的身份与所基于剧本正文的指纹都要与这条就绪稿对上
+        if (!ready?.id || !basedOn || basedOn.entryId !== ready.id || basedOn.updatedAt !== ready.updatedAt
+          || plan.scriptFingerprint !== scriptPlanSourceFingerprint(targetEpisodeId, scriptText)) {
           toast.error("导演规划不是基于当前这条已裁定的剧本稿：请重新生成导演规划，再出分镜表");
           return;
         }

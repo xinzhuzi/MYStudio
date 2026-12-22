@@ -1153,9 +1153,9 @@ describe("保真门:导演规划与分镜表入口(任务 10-27 L2)", () => {
     };
   };
   const chapter = (text = RESCUE_SOURCE) => ({ id: EPISODE, index: 2, title: "章", sourceText: text, importedAt: 1 });
-  const plan = (sourceScript?: { entryId: string; updatedAt: number }) => ({
+  const plan = (sourceScript?: { entryId: string; updatedAt: number }, scriptText = RESCUE_SOURCE) => ({
     ...planForChapter(), theme: "救人片段", visualStyle: "克制", narrativeRhythm: "克制", soundDirection: "未指定", transitions: "无跨场转场",
-    ...(sourceScript ? { sourceScript } : {}),
+    ...(sourceScript ? { sourceScript, scriptFingerprint: scriptPlanSourceFingerprint(EPISODE, scriptText) } : {}),
   });
   const setup = (options: { drafts?: AgentWorkData[]; plan?: ReturnType<typeof plan>; generic?: boolean } = {}) => {
     vi.mocked(aiManager.textStream).mockReset();
@@ -1209,6 +1209,16 @@ describe("保真门:导演规划与分镜表入口(任务 10-27 L2)", () => {
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining(reason));
     // 挡在「规划过期」「剧本未审」那两条软提示之前,不出现「本次继续生成」
     expect(toast.warning).not.toHaveBeenCalled();
+    expectNoFormalWrite();
+  });
+
+  it("分镜表:规划的来源戳对了但正文指纹不是这条稿的(被换过内容):同样挡下,模型零调用", async () => {
+    const readyPlan = { ...plan({ entryId: "work-fid", updatedAt: 1 }), scriptFingerprint: scriptPlanSourceFingerprint(EPISODE, "被换过的另一段正文") };
+    setup({ plan: readyPlan });
+    const { result } = renderPlanningActions({ saveAgentWorkData: save, saveScriptPlan: planSave });
+    await act(async () => { await result.current.handleStoryboardTable(EPISODE); });
+    expect(aiManager.textStream).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("重新生成导演规划"));
     expectNoFormalWrite();
   });
 
