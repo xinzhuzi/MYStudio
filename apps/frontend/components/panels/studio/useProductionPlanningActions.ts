@@ -294,7 +294,8 @@ export function useProductionPlanningActions({
             if (!review.passed) throw new Error("道劫规划未通过原文审核，已保留上一有效版本；详见审核报告");
           }
           assertNarrativeGate();
-          const tools = createProductionAgentToolRegistry();
+          // 工具注册表自己现取保真门,不信这里的任何结论
+          const tools = createProductionAgentToolRegistry({ narrativeGate });
           // 08-27 二期 R1 预划剧本锚:落库前闭包盖「该章剧本正文」指纹(不含
           // manual/user 指令)。初跑与重跑同走本调用点,重跑后新指纹落库,
           // 面板「预划已过期」提示自然消失。不改 writeDirectorPlan 签名。

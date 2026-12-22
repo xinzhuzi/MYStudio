@@ -1,8 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
+import type { NarrativeReadiness } from "./daojie-narrative-fidelity";
 import {
   createProductionAgentToolRegistry,
   PRODUCTION_AGENT_DEPLOYMENT_MAPPINGS,
 } from "./production-agent-tools";
+
+/** 不带保真元信息的历史稿:工具照旧。 */
+const LEGACY: NarrativeReadiness = { state: "legacy", gateFingerprint: "legacy" };
+const registryOf = (narrativeGate: (episodeId: string) => NarrativeReadiness = () => LEGACY) =>
+  createProductionAgentToolRegistry({ narrativeGate });
+/** 带元信息且已就绪的稿。 */
+const READY: NarrativeReadiness = {
+  state: "ready", gateFingerprint: "ready", items: [],
+  metadata: {
+    contractVersion: "narrative-fidelity-v1", projectId: "default-project", episodeId: "chapter-001",
+    sourceFingerprint: "source", draftFingerprint: "draft",
+    reviewTarget: { entryId: "work", updatedAt: 1 }, auditProtocol: "bidirectional-v1",
+    audit: {
+      protocolVersion: "bidirectional-v1", technicallyValid: true,
+      sourceDispositions: [{ sourceQuoteIndex: 0, claims: [{ sourceStart: 0, sourceEnd: 4, category: "fact", importance: "ordinary", disposition: "preserved", medium: "image", knowledgeAttributionChanged: false, outputQuoteIndexes: [0], reason: "保留" }] }],
+      decisionItems: [],
+    },
+    decisions: [], decisionRevision: 0,
+  },
+};
 
 const validDirectorPlanFixture = [
   "<scriptPlan>",
@@ -68,7 +89,7 @@ describe("production agent typed tools", () => {
   });
 
   it("writes approved director plans through bounded tools", () => {
-    const registry = createProductionAgentToolRegistry();
+    const registry = registryOf();
     const saveAgentWorkData = vi.fn(() => "work-director");
     const saveScriptPlan = vi.fn();
 
@@ -91,7 +112,7 @@ describe("production agent typed tools", () => {
   });
 
   it("blocks invalid director plan writeback during supervision", () => {
-    const registry = createProductionAgentToolRegistry();
+    const registry = registryOf();
     const saveAgentWorkData = vi.fn();
     const saveScriptPlan = vi.fn();
 
@@ -106,5 +127,54 @@ describe("production agent typed tools", () => {
     expect(result.error).toContain("导演规划结构不合格");
     expect(saveAgentWorkData).not.toHaveBeenCalled();
     expect(saveScriptPlan).not.toHaveBeenCalled();
+  });
+
+  it("剧本稿不就绪时,调用方自带批准文本与身份也写不进去:就绪状态由注册表在写入时从注入的读取器现取", () => {
+    const PENDING: NarrativeReadiness = {
+      state: "blocked", code: "pending", gateFingerprint: "pending",
+      reason: "有 1 项重要删改待裁定：请逐项接受或拒绝", items: [], metadata: null,
+    };
+    let current: NarrativeReadiness = READY;
+    const narrativeGate = vi.fn(() => current);
+    const registry = registryOf(narrativeGate);
+    // 创建注册表时是就绪的;写入之前稿变成了候审
+    current = PENDING;
+    const saveAgentWorkData = vi.fn(() => "work-director");
+    const saveScriptPlan = vi.fn();
+    const result = registry.writeDirectorPlan({
+      text: validDirectorPlanFixture,
+      episodeId: "chapter-001",
+      identity: { sourceId: "chapter-001", revision: 1 },
+      saveAgentWorkData,
+      saveScriptPlan,
+    });
+    expect(narrativeGate).toHaveBeenCalledWith("chapter-001");
+    expect(result.approved).toBe(false);
+    expect(result.error).toBe(PENDING.reason);
+    expect(saveAgentWorkData).not.toHaveBeenCalled();
+    expect(saveScriptPlan).not.toHaveBeenCalled();
+  });
+
+  it("读取器按章取数;就绪时才写,并且每次写入都重新取", () => {
+    const narrativeGate = vi.fn<(...args: unknown[]) => NarrativeReadiness>()
+      .mockReturnValueOnce(READY)
+      .mockReturnValueOnce(READY)
+      .mockReturnValueOnce({
+        state: "blocked", code: "unreviewed", gateFingerprint: "u",
+        reason: "剧本稿还没有经过保真审核：请先重审", items: [], metadata: null,
+      });
+    const registry = registryOf(narrativeGate);
+    const saveAgentWorkData = vi.fn(() => "work-director");
+    const input = {
+      text: validDirectorPlanFixture,
+      episodeId: "chapter-002",
+      saveAgentWorkData,
+      saveScriptPlan: vi.fn(),
+    } as const;
+    expect(registry.writeDirectorPlan(input).approved).toBe(true);
+    expect(registry.writeDirectorPlan(input).approved).toBe(true);
+    expect(registry.writeDirectorPlan(input)).toMatchObject({ approved: false, error: "剧本稿还没有经过保真审核：请先重审" });
+    expect(narrativeGate.mock.calls).toEqual([["chapter-002"], ["chapter-002"], ["chapter-002"]]);
+    expect(saveAgentWorkData).toHaveBeenCalledTimes(2);
   });
 });

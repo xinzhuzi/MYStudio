@@ -3,6 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { auditDirectorPlanStructure, formatDirectorPlanAuditError } from "@/lib/studio/director-plan";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { useProjectStore } from "@/stores/project/project-store";
+import {
+  narrativeDraftFingerprint,
+  narrativeSourceFingerprint,
+  type NarrativeFidelityMetadata,
+} from "@/lib/studio/daojie-narrative-fidelity";
+import { scriptPlanSourceFingerprint } from "./workflow-helpers";
 // 1201 第三期 T3:toast 面桩(断言 App 编辑浮层路径的文案零变化;既有例不断言 toast,桩化无扰)
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }));
 vi.mock("sonner", () => ({ toast: toasts }));
@@ -10,7 +17,7 @@ import { parseStoryboardTable, serializeStoryboardTable, toStoryboardItems } fro
 import { formatStoryboardJson, validateStoryboardJson } from "@/lib/studio/storyboard-json";
 // F-6(1202 晚整改):读回校验基准 D-5=节点现载荷 docText(与本函数同源解析)== 已存文本
 import { resolveWorkflowNodeDocumentText } from "@/lib/studio/workflow-node-document-text";
-import type { StoryboardItem } from "@/types/studio";
+import type { AgentWorkData, ScriptPlan, StoryboardItem } from "@/types/studio";
 import { saveWorkflowNodeDocument, useWorkflowNodeEditor } from "./useWorkflowNodeEditor";
 import {
   PRODUCTION_FLOW_EDGES,
@@ -686,5 +693,125 @@ describe("saveWorkflowNodeDocument(第三期 T3:App 编辑浮层与画布内编�
     // → 画布 readBackState(精确相等)恒 "match":状态行不再误报「尚未回注」
     const current = resolveWorkflowNodeDocumentText(useStudioStore.getState(), "storyboardTable", "chapter-1");
     expect(current).toBe(text);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 保真门(任务 10-27-daojie-narrative-fidelity L2,设计稿第 5 节):手工节点保存是第四个正式下游边界。
+// 本章最新剧本稿带着新契约元信息而没就绪时,保存导演规划或分镜表一律被拒、零写,App 编辑浮层与画布
+// 两个来源同门;就绪才落库,且手工保存的规划补上与生成路径相同的来源戳;不带元信息的历史稿照旧。
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("saveWorkflowNodeDocument 的保真门(任务 10-27 L2)", () => {
+  const EPISODE = "chapter-1";
+  const SOURCE = "独孤剑尘救下杂役。";
+  const OMITTED = `source:0:0:${SOURCE.length}:omitted`;
+  /** 盖了戳的剧本稿(正文与原文相同);pending 时原文那一句是一条还没裁的重要遗漏。 */
+  const stamped = (pending: boolean): AgentWorkData => {
+    const projectId = useProjectStore.getState().activeProjectId ?? "";
+    const audit: NonNullable<NarrativeFidelityMetadata["audit"]> = {
+      protocolVersion: "bidirectional-v1", technicallyValid: true,
+      sourceDispositions: [{ sourceQuoteIndex: 0, claims: [{ sourceStart: 0, sourceEnd: SOURCE.length, category: "fact",
+        importance: pending ? "important" : "ordinary", disposition: pending ? "omitted" : "preserved",
+        medium: pending ? "none" : "image", knowledgeAttributionChanged: false,
+        outputQuoteIndexes: pending ? [] : [0], reason: pending ? "救人一事被略去" : "保留救人事件" }] }],
+      decisionItems: pending ? [{ itemId: OMITTED, sourceQuoteIndex: 0, sourceStart: 0, sourceEnd: SOURCE.length, disposition: "omitted" }] : [],
+    };
+    return {
+      id: "work-fid", key: "scriptDraft", episodeId: EPISODE, data: SOURCE, createdAt: 1, updatedAt: 1,
+      narrativeFidelity: {
+        contractVersion: "narrative-fidelity-v1", projectId, episodeId: EPISODE,
+        sourceFingerprint: narrativeSourceFingerprint(projectId, EPISODE, SOURCE),
+        draftFingerprint: narrativeDraftFingerprint(SOURCE),
+        reviewTarget: { entryId: "work-fid", updatedAt: 1 }, auditProtocol: "bidirectional-v1",
+        audit, decisions: [], decisionRevision: 0,
+      },
+    };
+  };
+  const setup = (draft?: AgentWorkData) => useStudioStore.setState({
+    workflowConfig: { ...useStudioStore.getState().workflowConfig, directorManualId: "Daojie_xianxia" },
+    novelChapters: [{ id: EPISODE, index: 1, title: "第一章", sourceText: SOURCE, importedAt: 1 }],
+    agentWorkData: draft ? [draft] : [],
+    storyboards: [],
+  });
+
+  it.each([
+    ["scriptPlan", "node_editor"], ["scriptPlan", "canvas"], ["storyboardTable", "node_editor"], ["storyboardTable", "canvas"],
+  ] as const)("最新稿是候审时:%s 保存被拒、零写(%s)", async (kind, source) => {
+    setup(stamped(true));
+    const saveAgentWorkData = vi.fn();
+    const saveScriptPlan = vi.fn();
+    await expect(saveWorkflowNodeDocument({
+      kind, text: kind === "scriptPlan" ? VALID_DIRECTOR_PLAN : VALID_STORYBOARD_TABLE, episodeId: EPISODE, projectId: "project-1",
+      saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan, source,
+    })).rejects.toThrow("待裁定");
+    expect(saveAgentWorkData).not.toHaveBeenCalled();
+    expect(saveScriptPlan).not.toHaveBeenCalled();
+    expect(useStudioStore.getState().storyboards).toEqual([]);
+  });
+
+  it("App 的分镜 JSON(Remotion 分镜源数据)模式同样过门", async () => {
+    setup(stamped(true));
+    const parsed = parseStoryboardTable(VALID_STORYBOARD_TABLE, EPISODE, { requireShotSemantics: true });
+    const jsonText = formatStoryboardJson(toStoryboardItems(
+      parsed.rows, EPISODE, [], { sourceId: EPISODE, revision: 1 }, { unknownSpeaker: "narrator" },
+    ));
+    const saveAgentWorkData = vi.fn();
+    await expect(saveWorkflowNodeDocument({
+      kind: "storyboardTable", text: jsonText, episodeId: EPISODE, projectId: "project-1",
+      saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan: vi.fn(), jsonMode: "canonical",
+    })).rejects.toThrow("待裁定");
+    expect(saveAgentWorkData).not.toHaveBeenCalled();
+    expect(useStudioStore.getState().storyboards).toEqual([]);
+  });
+
+  it("App 编辑浮层:被拒时 toast 阻断理由、编辑器留着、零写", async () => {
+    setup(stamped(true));
+    const saveAgentWorkData = vi.fn();
+    const saveScriptPlan = vi.fn();
+    const { result } = renderHook(() => useWorkflowNodeEditor({
+      productionFlowModel: { ...flowModel, nodes: [...flowModel.nodes, storyboardFlowModel.nodes[1]!] },
+      projectId: "project-1",
+      productionEpisodeId: EPISODE,
+      saveAgentWorkData: saveAgentWorkData as never,
+      saveScriptPlan,
+    }));
+    act(() => result.current.openNodeEditor("scriptPlan"));
+    act(() => result.current.setWorkflowNodeDraft(VALID_DIRECTOR_PLAN));
+    await act(async () => { await result.current.saveWorkflowNodeEdit(); });
+    expect(toasts.error).toHaveBeenLastCalledWith(expect.stringContaining("待裁定"));
+    expect(result.current.editingWorkflowNodeId).toBe("scriptPlan");
+    expect(saveAgentWorkData).not.toHaveBeenCalled();
+    expect(saveScriptPlan).not.toHaveBeenCalled();
+  });
+
+  it("最新稿已就绪:规划与分镜表照常落库;手工保存的规划带上与生成路径相同的来源戳", async () => {
+    setup(stamped(false));
+    const saveAgentWorkData = vi.fn();
+    const saveScriptPlan = vi.fn();
+    await saveWorkflowNodeDocument({
+      kind: "scriptPlan", text: VALID_DIRECTOR_PLAN, episodeId: EPISODE, projectId: "project-1",
+      saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan,
+    });
+    const plan = saveScriptPlan.mock.calls[0]![0] as ScriptPlan;
+    expect(plan.sourceScript).toEqual({ entryId: "work-fid", updatedAt: 1 });
+    expect(plan.scriptFingerprint).toBe(scriptPlanSourceFingerprint(EPISODE, SOURCE));
+    await saveWorkflowNodeDocument({
+      kind: "storyboardTable", text: VALID_STORYBOARD_TABLE, episodeId: EPISODE, projectId: "project-1",
+      saveAgentWorkData: saveAgentWorkData as never, saveScriptPlan: vi.fn(), source: "canvas",
+    });
+    expect(useStudioStore.getState().storyboards).toHaveLength(1);
+  });
+
+  it("历史稿:手工保存照旧,不盖来源戳", async () => {
+    setup({ id: "work-legacy", key: "scriptDraft", episodeId: EPISODE, data: SOURCE, createdAt: 1, updatedAt: 1 });
+    const saveScriptPlan = vi.fn();
+    await saveWorkflowNodeDocument({
+      kind: "scriptPlan", text: VALID_DIRECTOR_PLAN, episodeId: EPISODE, projectId: "project-1",
+      saveAgentWorkData: vi.fn() as never, saveScriptPlan,
+    });
+    const plan = saveScriptPlan.mock.calls[0]![0] as ScriptPlan;
+    expect(plan).not.toHaveProperty("sourceScript");
+    expect(plan).not.toHaveProperty("scriptFingerprint");
   });
 });

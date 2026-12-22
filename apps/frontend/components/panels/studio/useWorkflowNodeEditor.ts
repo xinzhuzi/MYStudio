@@ -21,7 +21,14 @@ import {
   formatStoryboardJson,
   validateStoryboardJson,
 } from "@/lib/studio/storyboard-json";
-import { latestAgentWork, resolveProductionEpisodeId } from "./workflow-helpers";
+import {
+  latestAgentWork,
+  latestScriptDraftEntry,
+  resolveProductionEpisodeId,
+  resolveScriptTextForEpisode,
+  scriptPlanSourceFingerprint,
+} from "./workflow-helpers";
+import { narrativeGate } from "./downstream-narrative-gate";
 // 1201 第三期 T3:三型「存盘原文」解析单源(lib 层;画布载荷 docText 两路构建器同用)
 import { resolveWorkflowNodeDocumentText } from "@/lib/studio/workflow-node-document-text";
 import type {
@@ -107,8 +114,23 @@ export async function saveWorkflowNodeDocument(input: {
         throw new Error(formatDirectorPlanAuditError(audit));
       }
       const { plan, warnings } = parseDirectorPlan(text, episodeId, sourceIdentity);
+      // 保真门(任务 10-27 L2):本章最新剧本稿带着保真元信息而没就绪,手工保存的规划不落库
+      const narrative = narrativeGate(episodeId);
+      if (narrative.state === "blocked") throw new Error(narrative.reason);
       saveAgentWorkData("directorPlan", text, episodeId, sourceIdentity);
-      saveScriptPlan(plan);
+      if (narrative.state === "ready") {
+        // 带元信息的稿:补上与生成路径相同的来源戳(所基于的剧本正文指纹与条目身份),
+        // 分镜入口才判断得出这条规划基于哪条稿;历史稿照旧不盖
+        const current = useStudioStore.getState();
+        const script = latestScriptDraftEntry(current, episodeId);
+        saveScriptPlan({
+          ...plan,
+          scriptFingerprint: scriptPlanSourceFingerprint(episodeId, resolveScriptTextForEpisode(current, episodeId)),
+          ...(script?.id ? { sourceScript: { entryId: script.id, updatedAt: script.updatedAt } } : {}),
+        });
+      } else {
+        saveScriptPlan(plan);
+      }
       await logEvent({
         level: "info",
         category: "workflow",
@@ -137,6 +159,9 @@ export async function saveWorkflowNodeDocument(input: {
     }
   }
   if (kind === "storyboardTable") {
+    // 保真门(任务 10-27 L2):本章最新剧本稿带着保真元信息而没就绪,手工保存的分镜表不落库(JSON 与文本两种输入同门)
+    const narrative = narrativeGate(episodeId);
+    if (narrative.state === "blocked") throw new Error(narrative.reason);
     const jsonResult = validateStoryboardJson(text, episodeId, projectId);
     if (jsonResult.items) {
       // F-6(1202 晚整改;主会话代裁 D-8 备选 α):画布来源的 JSON 输入=可读拒绝、零写。此分支
