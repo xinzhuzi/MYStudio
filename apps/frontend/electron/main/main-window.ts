@@ -17,6 +17,7 @@ import {
 import type { AvailableUpdateInfo } from '../../types/update'
 import { fetchUpdateManifest as fetchUpdateManifestFromConfig } from './main-update'
 import { compareVersions } from '../runtime/update-policy'
+import { bindCanvasRssSession, closeCanvasRssSession } from '../runtime/canvas-rss-session'
 import packageMetadata from '../../../package.json'
 import { isPathInsideRoot } from '../storage/storage-paths'
 import { writeDiagnosticsLog } from './main-diagnostics'
@@ -117,6 +118,9 @@ export function stopLocalSidecars() {
 }
 
 export async function stopAllLocalServices() {
+  // 12-09 画布重挂 RSS 测量会话:先关回执观察器(此后新附着不再被观察),再按既有顺序停服务;
+  // 常规模式没有会话,空操作
+  closeCanvasRssSession('before-quit')
   const { selfMediaIpc } = requireWindowRuntime()
   await selfMediaIpc.dispose()
   await disposeRemotionRuntime?.()
@@ -227,6 +231,9 @@ export function createWindow() {
   installWebviewKeyboardPassthrough(window.webContents, undefined, quitGuard ? (guest) => {
     attachQuitHoldGuard(guest, quitGuard, true)
   } : undefined)
+  // 12-09 画布重挂 RSS 测量会话:只在 MYSTUDIO_CANVAS_RSS_SESSION_DIR 在场时观察宿主与客体,
+  // 必须早于下面加载页面(回执件要求在客体附着前构造);常规模式返回空、不挂任何监听
+  bindCanvasRssSession(window)
 
   win.once('ready-to-show', showWindow)
 
