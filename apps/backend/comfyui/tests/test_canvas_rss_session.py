@@ -787,6 +787,9 @@ _TERM_SEQ = 7                       # 本轮 term-once 命令的 seq
 _ARM_WINDOW_MS = 240_000            # 武装窗口(计划 5.1 第 3 步)
 _FAR_WALL_MS = 4_102_444_800_000    # 2100-01-01 的墙钟毫秒:远未截止
 _BIRTH = "170:5001"                 # 自持引擎替身的出生身份(量测工具同款「秒:微秒」)
+# 主进程回执件的时间戳(Stamp,canvas-rss-renderer-receipts.ts):会话标识、同一个计数器递增的序号、主进程单调钟的
+# 读数(亚毫秒浮点)。remount-armed 真件带 started;第一轮重挂前已有第一代的 guest-attached 与 sample-ok,序号从 3 起
+_STARTED = {"sessionId": "main-61001-1", "sequence": 3, "monotonicMs": 4321.5}
 _VOIDING_RECORDS = ("sample-ok", "remount-refused", "sample-failed", "session-invalid")
 
 
@@ -820,10 +823,13 @@ def _renderer_event(session, event, **fields):
 
 
 def _armed(session, **overrides):
-    """主进程已对第 _BEGIN_SEQ 号命令回武装回执(截止在 240 秒后;overrides 可改写任一字段)。"""
+    """主进程已对第 _BEGIN_SEQ 号命令回武装回执(截止在 240 秒后;overrides 可改写任一字段)。
+
+    照主进程真实写出来的形状(canvas-rss-session.ts 的 beginRemount 写出):cmdSeq、deadlineWallMs、started。
+    """
     _renderer_event(session, "remount-armed",
                     **{"cmdSeq": _BEGIN_SEQ, "deadlineWallMs": int(time.time() * 1000) + _ARM_WINDOW_MS,
-                       **overrides})
+                       "started": dict(_STARTED), **overrides})
 
 
 def _term_once(session, **overrides):
@@ -958,7 +964,8 @@ class TestTermOnceHandshake:
     @pytest.mark.parametrize("lines", [
         pytest.param([], id="no-armed-record"),
         pytest.param([("navigation", {"role": "guest", "isSameDocument": False})], id="unrelated-records"),
-        pytest.param([("remount-armed", {"cmdSeq": _BEGIN_SEQ - 1, "deadlineWallMs": _FAR_WALL_MS})],
+        pytest.param([("remount-armed", {"cmdSeq": _BEGIN_SEQ - 1, "deadlineWallMs": _FAR_WALL_MS,
+                                         "started": dict(_STARTED)})],
                      id="other-cmd-seq"),
         pytest.param([("remount-armed", {"cmdSeq": str(_BEGIN_SEQ), "deadlineWallMs": _FAR_WALL_MS})],
                      id="cmd-seq-not-an-integer"),
@@ -998,8 +1005,12 @@ class TestTermOnceHandshake:
     def test_records_before_the_arming_receipt_do_not_void_it(self, session, armed_engine):
         """上一轮的 sample-ok 在同号 remount-armed 之前(主进程回执跨轮累积):不算作废。"""
         mgr, proc = armed_engine
-        _renderer_event(session, "remount-armed", cmdSeq=3, deadlineWallMs=_FAR_WALL_MS)
-        _renderer_event(session, "sample-ok", cmdSeq=4, receipt={})
+        _renderer_event(session, "remount-armed", cmdSeq=3, deadlineWallMs=_FAR_WALL_MS,
+                        started={**_STARTED, "sequence": 1})
+        _renderer_event(session, "sample-ok", cmdSeq=4, receipt={
+            **_STARTED, "sequence": 2,
+            "host": {"role": "host", "targetId": "HOST", "contentsId": 1, "pid": 61011, "birthIdentity": "170:5011"},
+            "guest": {"role": "guest", "targetId": "GUEST-5", "contentsId": 5, "pid": 61041, "birthIdentity": "170:5041"}})
         _armed(session)
         _term_once(session)
 

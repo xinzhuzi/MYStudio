@@ -463,6 +463,27 @@ describe("canvas RSS session remount handshake", () => {
     expect(records("sample-ok")).toHaveLength(1);
   });
 
+  it("writes deadlineWallMs as a whole number of milliseconds even when the clock readings carry fractions", () => {
+    sampledGuest();
+    command({ seq: 2, op: "begin-remount", round: "r1", windowMs: 240000 });
+    // 真机上 performance.now() 是亚毫秒浮点,武装这段同步代码的两次读数之间必经过时间(中间还有出生身份探测)。
+    // 假时钟只按整数毫秒走,照不出这个形状;这里让每次读数都比上一次多十分之一毫秒来复现它
+    // (两次读数之间回执件还会读三四次,步长取十分之一毫秒才不会凑成整数)。
+    const fakeNow = performance.now.bind(performance);
+    let readings = 0;
+    const fractional = vi.spyOn(performance, "now").mockImplementation(() => fakeNow() + readings++ * 0.1);
+    advance(250);
+    fractional.mockRestore();
+
+    const [armed] = records("remount-armed");
+    expect(armed).toMatchObject({ cmdSeq: 2, round: "r1" });
+    // 监督器(rss-live-engine.mjs)与 sidecar(canvas_rss_session.py)只认整数毫秒:带小数时真机每一轮重挂
+    // 都会在 begin-remount 之后作废,term-once 发不出去(1222 三进程回执协议对拍查出)
+    expect(Number.isSafeInteger(Number(armed.deadlineWallMs))).toBe(true);
+    expect(Number(armed.deadlineWallMs)).toBeGreaterThanOrEqual(Date.now() + 239000);
+    expect(Number(armed.deadlineWallMs)).toBeLessThanOrEqual(Date.now() + 240000);
+  });
+
   it("writes remount-armed with the wall-clock deadline, then old-guest-destroyed before the new guest-attached", () => {
     const first = sampledGuest();
     command({ seq: 2, op: "begin-remount", round: "r1", windowMs: 240000 });

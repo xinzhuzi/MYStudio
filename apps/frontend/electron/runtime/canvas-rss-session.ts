@@ -351,7 +351,9 @@ class CanvasRssSession implements CanvasRssSessionBinding {
     this.write({
       event: "remount-armed",
       cmdSeq: seq,
-      deadlineWallMs: Date.now() + Math.max(0, deadlineMs - performance.now()),
+      // 墙钟截止向下取整到毫秒:监督器与 sidecar 只认整数毫秒,而 performance.now() 是亚毫秒浮点,不取整写出去的就是
+      // 带小数的实数,两个读方都会判核对不过;向下取整也让墙钟截止不晚于单调钟截止
+      deadlineWallMs: Math.floor(Date.now() + Math.max(0, deadlineMs - performance.now())),
       started: result.started,
     });
   }
