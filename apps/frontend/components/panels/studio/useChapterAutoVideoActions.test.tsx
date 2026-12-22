@@ -15,6 +15,8 @@ import type { RemotionShotAudioBindingV2 } from "@/types/remotion-workspace";
 import type { VoiceProfile } from "@/types/tts";
 import { selectShotFxMotions } from "@/lib/studio/remotion/shot-fx-ai";
 import { useChapterAutoVideoActions } from "./useChapterAutoVideoActions";
+import { narrativeDraftFingerprint, narrativeSourceFingerprint, type NarrativeFidelityMetadata } from "@/lib/studio/daojie-narrative-fidelity";
+import type { AgentWorkData } from "@/types/studio";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -826,4 +828,81 @@ it("selects fixed voices for every ordered identity, including a later character
   await act(async () => { await result.current.handleRunChapterAutoVideo(); });
   expect(plan).toHaveBeenCalledWith(expect.objectContaining({ targets: [expect.objectContaining({ speakerId: "narrator" }), expect.objectContaining({ speakerId: "character:dugu" })] }));
   plan.mockRestore();
+});
+
+describe("自动成片的保真门(任务 10-27 L2 评审必改 1)", () => {
+  const SOURCE = "码头雨落。";
+  const board = serializeStoryboardTable([{
+    id: "sb-chapter-001-001",
+    episodeId: "chapter-001",
+    index: 1,
+    trackKey: "001",
+    trackId: "",
+    duration: 12,
+    prompt: "码头雨落",
+    videoDesc: "镜头推进",
+    assetIds: [],
+    state: "ready",
+    shotSemantics: { sceneViewpointId: "dock", personFree: true, visibleCharacters: [], visibleProps: [], actionIn: "雨落", actionOut: "雨落" },
+  } as StoryboardItem]);
+  const stamped = (pending: boolean): AgentWorkData => {
+    const projectId = useProjectStore.getState().activeProjectId ?? "";
+    const audit: NonNullable<NarrativeFidelityMetadata["audit"]> = {
+      protocolVersion: "bidirectional-v1", technicallyValid: true,
+      sourceDispositions: [{ sourceQuoteIndex: 0, claims: [{ sourceStart: 0, sourceEnd: SOURCE.length, category: "fact",
+        importance: pending ? "important" : "ordinary", disposition: pending ? "omitted" : "preserved",
+        medium: pending ? "none" : "image", knowledgeAttributionChanged: false,
+        outputQuoteIndexes: pending ? [] : [0], reason: pending ? "码头雨落被略去" : "保留" }] }],
+      decisionItems: pending ? [{ itemId: `source:0:0:${SOURCE.length}:omitted`, sourceQuoteIndex: 0, sourceStart: 0, sourceEnd: SOURCE.length, disposition: "omitted" }] : [],
+    };
+    return {
+      id: "work-fid", key: "scriptDraft", episodeId: "chapter-001", data: SOURCE, createdAt: 1, updatedAt: 1,
+      narrativeFidelity: {
+        contractVersion: "narrative-fidelity-v1", projectId, episodeId: "chapter-001",
+        sourceFingerprint: narrativeSourceFingerprint(projectId, "chapter-001", SOURCE),
+        draftFingerprint: narrativeDraftFingerprint(SOURCE),
+        reviewTarget: { entryId: "work-fid", updatedAt: 1 }, auditProtocol: "bidirectional-v1",
+        audit, decisions: [], decisionRevision: 0,
+      },
+    };
+  };
+
+  it("最新稿是候审时:ensurePlanning 复用旧 storyboardTable 的写回被挡、零替换、错误可读", async () => {
+    useStudioStore.setState({
+      workflowConfig: { ...initialStudioState.workflowConfig, directorManualId: "Daojie_xianxia" },
+      novelChapters: [{ id: "chapter-001", index: 1, title: "第一章", sourceText: SOURCE, importedAt: 1 }],
+      agentWorkData: [stamped(true), { id: "work-old-table", key: "storyboardTable", episodeId: "chapter-001", data: board, createdAt: 1, updatedAt: 1 }],
+      storyboards: [],
+    });
+    const autoVideo = vi.mocked(runChapterAutoVideo);
+    autoVideo.mockImplementationOnce(async ({ dependencies }) => {
+      await dependencies.ensurePlanning();
+      return { storyboards: 0 };
+    });
+    const { result } = renderHook(() =>
+      useChapterAutoVideoActions({ activeProjectId: "project-1", productionEpisodeId: "chapter-001", handleProductionNodeAction: vi.fn() }),
+    );
+    await act(async () => { await result.current.handleRunChapterAutoVideo(); });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("待裁定"));
+    expect(useStudioStore.getState().storyboards).toEqual([]);
+  });
+
+  it("最新稿已就绪时照旧复用旧 storyboardTable 写回", async () => {
+    useStudioStore.setState({
+      workflowConfig: { ...initialStudioState.workflowConfig, directorManualId: "Daojie_xianxia" },
+      novelChapters: [{ id: "chapter-001", index: 1, title: "第一章", sourceText: SOURCE, importedAt: 1 }],
+      agentWorkData: [stamped(false), { id: "work-old-table", key: "storyboardTable", episodeId: "chapter-001", data: board, createdAt: 1, updatedAt: 1 }],
+      storyboards: [],
+    });
+    const autoVideo = vi.mocked(runChapterAutoVideo);
+    autoVideo.mockImplementationOnce(async ({ dependencies }) => {
+      await dependencies.ensurePlanning();
+      return { storyboards: useStudioStore.getState().storyboards.length };
+    });
+    const { result } = renderHook(() =>
+      useChapterAutoVideoActions({ activeProjectId: "project-1", productionEpisodeId: "chapter-001", handleProductionNodeAction: vi.fn() }),
+    );
+    await act(async () => { await result.current.handleRunChapterAutoVideo(); });
+    expect(useStudioStore.getState().storyboards.length).toBe(1);
+  });
 });
