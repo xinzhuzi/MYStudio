@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildScriptManualContext, buildStudioManualContext, buildStoryboardTableManualContext, buildStudioManualsFromSkillFiles } from "./manuals";
 import { buildDirectorPlanMessages } from "./director-plan";
 import { buildStoryboardTableMessages } from "./storyboard-table";
+import { buildDaojieAuditMessages, daojieFidelityBoundary } from "./daojie-generation-audit";
 import {
   buildStageMessages,
   buildStageReviewMessages,
@@ -15,6 +16,23 @@ import {
   METHOD_DOCS,
   parseStageOutput,
 } from "./script-planning";
+
+// 规则契约用例共用：真实道劫种子（README、剧本规则、规划与分镜叙事）建存储目录，产出严格模式三阶段请求
+function buildStrictDaojieStageRequests() {
+  const root = "story_skills/Daojie_xianxia/";
+  const files = ["README.md", "script_narrative.md", "driector_skills/director_planning_narrative.md", "driector_skills/director_storyboard_table_narrative.md"].map((name) => ({
+    relativePath: `${root}${name}`,
+    content: readFileSync(join(process.cwd(), "frontend/assets/studio-manuals", root, name), "utf8"),
+  }));
+  const catalog = { director: buildStudioManualsFromSkillFiles("director", files) };
+  const config = { directorManualId: "Daojie_xianxia" };
+  const common = { episodeId: "c1", scriptText: "候审剧本", sourceText: "他知道断剑是母亲留下的，因此不肯交出。", strictDaojieAdaptation: true };
+  return [
+    buildStageMessages("scriptDraft", { chapterTitle: "测试章", chapterText: common.sourceText, strictDaojieAdaptation: true, directorContext: buildScriptManualContext(config, catalog) }),
+    buildDirectorPlanMessages({ ...common, manualContext: buildStudioManualContext(config, catalog, { moduleCharCap: 0 }) }),
+    buildStoryboardTableMessages({ ...common, manualContext: buildStoryboardTableManualContext(config, catalog) }),
+  ];
+}
 
 describe("studio script-planning 逐章编剧链（Markdown，B+ 单次生成）", () => {
   it("真实道劫手册经存储目录注入严格剧本请求时，叙述层旁白通道不被全面禁令抵消", () => {
@@ -85,6 +103,61 @@ describe("studio script-planning 逐章编剧链（Markdown，B+ 单次生成）
       strictDaojieAdaptation: true,
     });
     expect(review.system).not.toContain("## 人物目标、对白目的与可见反应");
+  });
+
+  it("真实题材目录：内心独白整句进剧本 system，规划与分镜 system 含「有当时知情依据的 OS」", () => {
+    const narrative = readFileSync(join(process.cwd(), "frontend/assets/studio-manuals/story_skills/Daojie_xianxia/script_narrative.md"), "utf8");
+    const innerMonologue = "- OS（内心独白）：沿用当章已有的内心独白内容；原文明示叙述仅在角色当时确实知情、符合视角和揭示时点时依四·附转译。有秘密或难言之隐不等于授权编造心声，不把角色未知的世界观或叙述性比喻变成其新台词";
+    // 锚存在性先行：这句就是种子里 OS 那一整行；种子改写该行时在此报红，不靠落空假绿
+    expect(narrative.split(/\r?\n/).filter((line) => line.startsWith("- OS（内心独白）："))).toEqual([innerMonologue]);
+    const [script, planning, storyboard] = buildStrictDaojieStageRequests();
+
+    expect(script.system).toContain(innerMonologue);
+    for (const request of [planning, storyboard]) {
+      expect(request.system).toContain("有当时知情依据的 OS");
+    }
+  });
+
+  it("严格规划与分镜的 system 末段是保真边界原文，边界以覆盖声明压住留在前面的通用技能文本", () => {
+    // 这两个阶段的八句边界只靠代码自有边界，通用技能文本仍留在 system 里，守的是「边界在后、声明覆盖」
+    const [, planning, storyboard] = buildStrictDaojieStageRequests();
+    const separator = "\n\n---\n\n";
+    const cases = [
+      ["规划", planning.system, daojieFidelityBoundary("planning"), "production_execution_director_plan.md"],
+      ["分镜", storyboard.system, daojieFidelityBoundary("storyboard"), "production_execution_storyboard_table.md"],
+    ] as const;
+    for (const [label, system, boundary, skillFile] of cases) {
+      const genericSkill = readFileSync(join(process.cwd(), "frontend/assets/studio-manuals", skillFile), "utf8");
+      // 锚存在性先行：通用技能文本确实在 system 里且排在边界之前，末段钉死才有可压的对象
+      expect(system, label).toContain(genericSkill);
+      expect(system.indexOf(genericSkill), label).toBeLessThan(system.lastIndexOf(separator));
+      const lastSegment = system.slice(system.lastIndexOf(separator) + separator.length);
+      expect(lastSegment, label).toBe(boundary);
+      expect(lastSegment.split("\n")[0], label).toBe("## 道劫原文保真边界（覆盖前文通用自由改编许可）");
+    }
+  });
+
+  it("四句旧禁令在严格三阶段与审核方 system 及两份通用技能文本里一处都不在", () => {
+    // 清扫范围：三阶段 system、审核方 system 两种协议，以及留在严格规划与分镜消息里的两份通用技能原文
+    const oldProhibitions = ["不得把原文叙述转成OS/旁白", "原文没有发声的地方就保持无台词", "不得借道 OS", "且只走旁白"];
+    const [script, planning, storyboard] = buildStrictDaojieStageRequests();
+    const audit = { stage: "script" as const, sourceText: "他知道断剑是母亲留下的，因此不肯交出。", outputText: "镜头1：他不肯交出断剑。" };
+    const texts: [string, string][] = [
+      ["剧本 system", script.system],
+      ["规划 system", planning.system],
+      ["分镜 system", storyboard.system],
+      ["审核 system", buildDaojieAuditMessages(audit).system],
+      ["双向协议审核 system", buildDaojieAuditMessages({ ...audit, requiredProtocol: "bidirectional-v1" }).system],
+      ...["production_execution_director_plan.md", "production_execution_storyboard_table.md"].map((name): [string, string] => [
+        name,
+        readFileSync(join(process.cwd(), "frontend/assets/studio-manuals", name), "utf8"),
+      ]),
+    ];
+    for (const [label, text] of texts) {
+      for (const old of oldProhibitions) {
+        expect(text, `${label} 残留旧禁令`).not.toContain(old);
+      }
+    }
   });
 
   it("人物表达方法只进入有真实原文的严格道劫请求", () => {

@@ -3,7 +3,7 @@ import { buildStageMessages } from "./script-planning";
 import { buildDirectorPlanMessages } from "./director-plan";
 import { buildStoryboardTableMessages } from "./storyboard-table";
 import { buildStudioManualContext } from "./manuals";
-import { buildDaojieAuditMessages, isDaojieAdaptation, reviewDaojieGeneration } from "./daojie-generation-audit";
+import { buildDaojieAuditMessages, daojieFidelityBoundary, isDaojieAdaptation, reviewDaojieGeneration } from "./daojie-generation-audit";
 const script = "# 道劫 EP1：问铃\n# 范围与目标：问铃 | 时长：0.5分钟\n# 已确定要求：未设\n\n## 剧情梗概\n问铃。\n\n**1 山门 未定/外 ·约30秒**\n人物：玄清子\n镜头1：铃声停了。玄清子问。\n\n## 改编追踪\n| 原文位置 | 是否采用 | 视听表达 | 待确认 |";
 const input = { stage: "script" as const, sourceText: "玄清子问后，铃声才停。", outputText: script };
 const checks = { facts: true, chronology: true, dialogue: true, stageBoundary: true, visibleCharacters: true };
@@ -82,6 +82,24 @@ describe("道劫生成写回审核", () => {
     const { system } = buildDaojieAuditMessages(validInput);
     expect(system).toContain("dialogue原话及声音层去向（无据新增 OS/V.S.=错；有据近逐字转译须指回本章原文）");
     expect(system).toContain("原文明示叙述可转画面、V.S.或有当时知情依据的 OS");
+  });
+  it("审核方消息不带协议与带双向协议都含保真边界全文：授权两句与禁止六句一句不少", () => {
+    for (const material of [validInput, { ...validInput, requiredProtocol: "bidirectional-v1" as const }]) {
+      const { system } = buildDaojieAuditMessages(material);
+      expect(system).toContain(daojieFidelityBoundary(material.stage));
+      for (const sentence of [
+        "载体转换不等于新增事实",
+        "原文明示叙述可转画面、V.S.或有当时知情依据的 OS",
+        "全知叙述不自动变角色心声",
+        "不得提前揭示",
+        "过去事件不得伪装成当前动作",
+        "比喻不能落实为新物理事实",
+        "不新增对白轮次或现场声源",
+        "画面已充分表达时不强加声音",
+      ]) {
+        expect(system, sentence).toContain(sentence);
+      }
+    }
   });
   it.each([
     [input, legacyPass],
