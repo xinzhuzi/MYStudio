@@ -67,6 +67,11 @@ let appWindow: BrowserWindow;
 let births: Map<number, [number, number]>;
 const tempDirs: string[] = [];
 
+// 测量会话只认 macOS(源码里 bindCanvasRssSession 的平台闸)。质量门跑在 Linux 上,这个文件
+// 整体按 macOS 跑:每个用例开始前把平台改写成 darwin、结束后还原,否则所有要绑定的用例在
+// CI 上必红(1222 实录 31 条)。「非 macOS 拒绝」那条用例自己再改写成 win32,照样成立。
+const realPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+
 const commandsPath = () => path.join(sessionDir, "commands.jsonl");
 const eventsPath = () => path.join(sessionDir, "renderer-events.jsonl");
 
@@ -150,6 +155,7 @@ const probeCount = () => mocks.execFileSync.mock.calls.length;
 const probedPids = () => mocks.execFileSync.mock.calls.map((call) => Number(call[1].at(-1)));
 
 beforeEach(async () => {
+  Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date", "performance"] });
   vi.resetModules();
   mocks.targets.clear();
@@ -176,6 +182,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   while (tempDirs.length) fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  Object.defineProperty(process, "platform", realPlatform);
 });
 
 describe("canvas RSS session binding outside a measurement session", () => {

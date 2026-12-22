@@ -100,7 +100,11 @@ export async function applyChapter001InMemory(snapshot: Chapter001Snapshot, job:
   const set = (update: Partial<WindowState> | ((value: WindowState) => Partial<WindowState>)) => Object.assign(state, typeof update === 'function' ? update(state) : update);
   const get = () => ({ ...state, ...actions });
   const tasks = createRunTaskSliceActions(set as never, get as never);
-  const work = createAgentWorkSliceActions(set as never, get as never);
+  // Narrative fidelity (b6c5df4f8 onward) requires an injected context reader. This rehearsal
+  // harness has no active project and no loaded chapter source, so the reader reports exactly
+  // that: saved script drafts carry no fidelity metadata and persisted bytes keep the
+  // pre-b6c5df4f8 baseline these tests were written against.
+  const work = createAgentWorkSliceActions(set as never, get as never, () => ({ projectId: '', chapterSource: () => undefined }));
   const entities = createEntitySliceActions(set as never);
   // Same pure production grouping/fingerprint logic as studio-store.rebuildTracks,
   // constrained to this chapter; other-chapter track records stay byte-equivalent.
