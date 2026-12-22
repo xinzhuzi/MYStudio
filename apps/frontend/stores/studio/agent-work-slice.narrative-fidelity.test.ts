@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { evaluateNarrativeReadiness } from "@/lib/studio/daojie-narrative-fidelity";
+import { evaluateNarrativeReadiness, narrativeDraftFingerprint, narrativeSourceFingerprint } from "@/lib/studio/daojie-narrative-fidelity";
 import type { DaojieAuditFidelity } from "@/lib/studio/daojie-generation-audit";
 import { mergeStudioWorkflowShards, planStudioWorkflowShards } from "@/lib/storage/studio-workflow-shards";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -246,6 +246,58 @@ describe("剧本稿保真元信息的存盘往返与裁定动作", () => {
     const reviewed = entryOf(id);
     expect(decide(id, readinessOf(id).gateFingerprint, itemId, "approved" as never)).toMatchObject({ ok: false });
     expect(entryOf(id)).toBe(reviewed);
+  });
+
+  const changedSource = `${sourceText}\n风起了。`;
+  const changedContext = { projectId: "proj-nf", episodeId: "ch1", sourceText: changedSource };
+  /** 覆盖改后原文三行的审核记录:第三行「风起了。」为普通保留,画面承载在稿件第 2 行。 */
+  const changedAudit: DaojieAuditFidelity = {
+    ...audit,
+    sourceDispositions: [
+      ...audit.sourceDispositions,
+      { sourceQuoteIndex: 2, claims: [{ sourceStart: 0, sourceEnd: 4, category: "scenery", importance: "ordinary", disposition: "preserved", medium: "image", knowledgeAttributionChanged: false, outputQuoteIndexes: [2], reason: "风起" }] },
+    ],
+  };
+
+  it("原文改过(绑定过期)后,带着当前门指纹重审附着可恢复:重绑到当前上下文,旧裁定清空", () => {
+    const id = saveDraft();
+    expect(attach(id, readinessOf(id).gateFingerprint, audit)).toMatchObject({ ok: true });
+    expect(decide(id, readinessOf(id).gateFingerprint, itemId)).toMatchObject({ ok: true });
+    // 前提:就绪了,再改原文 → 绑定过期
+    expect(evaluateNarrativeReadiness(context, entryOf(id)).state).toBe("ready");
+    const updatedAt = entryOf(id)?.updatedAt;
+    useStudioStore.setState({ novelChapters: [{ ...ch1, sourceText: changedSource }] });
+    const stale = evaluateNarrativeReadiness(changedContext, entryOf(id));
+    expect(stale).toMatchObject({ state: "blocked", code: "stale" });
+    expect(attach(id, stale.gateFingerprint, changedAudit)).toMatchObject({ ok: true });
+    const after = entryOf(id);
+    expect(after?.updatedAt).toBe(updatedAt);
+    expect(after?.narrativeFidelity).toMatchObject({
+      projectId: "proj-nf", episodeId: "ch1",
+      sourceFingerprint: narrativeSourceFingerprint("proj-nf", "ch1", changedSource),
+      draftFingerprint: narrativeDraftFingerprint(draftText),
+      decisions: [], decisionRevision: 0,
+    });
+    expect(evaluateNarrativeReadiness(changedContext, after)).toMatchObject({ state: "blocked", code: "pending" });
+  });
+
+  it("绑定过期后用点击前的旧门指纹附着照旧被拒,不写", () => {
+    const id = saveDraft();
+    expect(attach(id, readinessOf(id).gateFingerprint, audit)).toMatchObject({ ok: true });
+    const before = evaluateNarrativeReadiness(context, entryOf(id)).gateFingerprint;
+    useStudioStore.setState({ novelChapters: [{ ...ch1, sourceText: changedSource }] });
+    const stamped = entryOf(id);
+    expect(attach(id, before, changedAudit)).toMatchObject({ ok: false });
+    expect(entryOf(id)).toBe(stamped);
+  });
+
+  it("项目变过(稿还绑着旧项目)时也可重审恢复:重绑到当前项目", () => {
+    const id = saveDraft();
+    useProjectStore.setState({ activeProjectId: "proj-other" });
+    const stale = evaluateNarrativeReadiness({ projectId: "proj-other", episodeId: "ch1", sourceText }, entryOf(id));
+    expect(stale).toMatchObject({ state: "blocked", code: "stale" });
+    expect(attach(id, stale.gateFingerprint, audit)).toMatchObject({ ok: true });
+    expect(entryOf(id)?.narrativeFidelity).toMatchObject({ projectId: "proj-other" });
   });
 
   it("附着审核后存的是解码出来的副本:调用方事后改手里那份,已存内容不变", () => {

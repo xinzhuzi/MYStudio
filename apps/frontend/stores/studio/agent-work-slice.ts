@@ -245,10 +245,23 @@ export function createAgentWorkSliceActions(
       const found = judge(entryId, expectedGateFingerprint);
       if (found.refused) return { ok: false, reason: found.reason };
       const { entry, context, readiness, metadata } = found;
-      if (readiness.state !== "blocked" || readiness.code !== "unreviewed") {
+      // 未审过的稿直接附着;绑定过期(stale——项目、章、原文或稿件内容变过)的稿可以带着当前门指纹重审恢复:
+      // 按当前上下文重新绑定,审核与旧裁定都作废,免得评估器的「请重审」成为走不通的死路。
+      const rebind = readiness.state === "blocked" && readiness.code === "stale";
+      if (readiness.state !== "blocked" || (readiness.code !== "unreviewed" && !rebind)) {
         return { ok: false, reason: readiness.state === "blocked" ? readiness.reason : "这条稿已经审过了" };
       }
-      const candidate: AgentWorkData = { ...entry, narrativeFidelity: { ...metadata, audit, decisions: [] } };
+      const rebound = rebind
+        ? {
+          ...metadata,
+          projectId: context.projectId,
+          episodeId: context.episodeId,
+          sourceFingerprint: narrativeSourceFingerprint(context.projectId, context.episodeId, context.sourceText ?? ""),
+          draftFingerprint: narrativeDraftFingerprint(entry.data),
+          reviewTarget: { entryId: entry.id ?? metadata.reviewTarget.entryId, updatedAt: entry.updatedAt },
+        }
+        : metadata;
+      const candidate: AgentWorkData = { ...entry, narrativeFidelity: { ...rebound, audit, decisions: [], decisionRevision: 0 } };
       // 附着后的稿交给同一评估器过一遍:审核记录读不出、失真,或与当前原文和稿件对不上,就不写。
       const attached = evaluateNarrativeReadiness(context, candidate);
       if (attached.state === "legacy" || !attached.metadata || (attached.state === "blocked" && (attached.code === "corrupt" || attached.code === "audit-invalid"))) {
