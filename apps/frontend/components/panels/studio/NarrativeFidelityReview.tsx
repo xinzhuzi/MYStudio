@@ -42,9 +42,11 @@ export function NarrativeFidelityReview(props: { episodeId: string }) {
     (state) => state.decideNarrativeChange,
   );
   const activeProjectId = useProjectStore((state) => state.activeProjectId);
-  // 拒绝理由只对被拒绝时的那一份状态有效:稿、原文或裁定再变,门指纹就不同,旧理由不再显示
+  // 拒绝理由按 (稿, 条目) 记账:点击与重渲之间 store 变了时,新门指纹与点击那一刻不同,
+  // 但那次点击确实被拒,理由仍要看得见;裁成了(成功动作)或又点了一次,旧理由才消。
   const [refusal, setRefusal] = useState<{
-    gateFingerprint: string;
+    draftId: string;
+    itemId: string;
     reason: string;
   } | null>(null);
 
@@ -88,11 +90,14 @@ export function NarrativeFidelityReview(props: { episodeId: string }) {
     setRefusal(
       outcome.ok
         ? null
-        : { gateFingerprint: readiness.gateFingerprint, reason: outcome.reason },
+        : { draftId, itemId: item.itemId, reason: outcome.reason },
     );
   };
+  // 稿换了(条目不同)或那条裁定了,旧理由不再是这次的——只认这一刻还待裁的那条
   const refused =
-    refusal?.gateFingerprint === readiness.gateFingerprint
+    refusal !== null && refusal.draftId === draftId && readiness.items.some(
+      (item) => item.itemId === refusal.itemId && item.status === "pending",
+    )
       ? refusal.reason
       : null;
 

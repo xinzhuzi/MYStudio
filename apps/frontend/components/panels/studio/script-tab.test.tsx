@@ -1410,14 +1410,11 @@ describe("剧本稿保真裁定区(任务 10-27 L2)", () => {
     expect(useStudioStore.getState().agentWorkData[0]!.narrativeFidelity?.decisions).toEqual([]);
   });
 
-  it("显示拒绝理由之后稿又变过:旧理由不再显示", () => {
-    const decide = vi.fn(() => ({ ok: false as const, reason: "旧理由" }));
-    useStudioStore.setState({ decideNarrativeChange: decide });
+  it("拒绝理由按条目记:别处动了稿之后理由还在(这次点击没成);那条裁成了或稿换了才消", () => {
     openReview();
-    fireEvent.click(within(itemRows()[0]!).getByRole("button", { name: /^接受/ }));
-    expect(within(screen.getByTestId("narrative-fidelity-review")).getByRole("alert").textContent).toContain("旧理由");
-    // 另一处动了这条稿的元信息:门指纹变了,界面重算,旧理由失效
-    act(() => {
+    const originalDecide = useStudioStore.getState().decideNarrativeChange;
+    // 第一次点击:动作之前稿已经变过(门指纹不符)→ 真实动作拒绝
+    const first = vi.fn((entryId: string, gate: string, itemId: string, decision: "accepted" | "rejected") => {
       useStudioStore.setState({
         agentWorkData: useStudioStore.getState().agentWorkData.map((item) =>
           item.id === "w-fid"
@@ -1425,8 +1422,53 @@ describe("剧本稿保真裁定区(任务 10-27 L2)", () => {
             : item,
         ),
       });
+      return originalDecide(entryId, gate, itemId, decision);
     });
-    expect(screen.queryByRole("alert")).toBeNull();
+    // 替换动作要装在 act 里让组件先重渲:否则按钮的点击闭包还握着旧动作,绕过了这次模拟
+    act(() => {
+      useStudioStore.setState({ decideNarrativeChange: first as unknown as typeof originalDecide });
+    });
+    fireEvent.click(within(itemRows()[0]!).getByRole("button", { name: /^接受/ }));
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(useStudioStore.getState().agentWorkData[0]!.narrativeFidelity?.decisions).toEqual([]);
+    expect(within(screen.getByTestId("narrative-fidelity-review")).getByRole("alert").textContent).toContain("保真状态已经变了");
+    // 状态再变(又一处动过稿):理由仍显示——这次点击确实被拒了,要让人看得见
+    useStudioStore.setState({
+      agentWorkData: useStudioStore.getState().agentWorkData.map((item) =>
+        item.id === "w-fid"
+          ? { ...item, narrativeFidelity: { ...item.narrativeFidelity!, decisionRevision: 2 } }
+          : item,
+      ),
+    });
+    expect(within(screen.getByTestId("narrative-fidelity-review")).getByRole("alert").textContent).toContain("保真状态已经变了");
+  });
+
+  it("点击与重渲之间的竞态(store 已变、组件还没重渲):真实动作拒绝后,新门指纹下仍把拒绝理由显示出来", () => {
+    // 真实动作:点击那一刻界面上是旧门指纹;动作执行前 store 里的稿变了一下
+    openReview();
+    const [liveId] = ["w-fid"];
+    // 界面上按钮点击时调用 store 的真实 decider;这里在它之前改 store,重现评审指出的竞态
+    const originalDecide = useStudioStore.getState().decideNarrativeChange;
+    const raceDecide = vi.fn((entryId: string, gate: string, itemId: string, decision: "accepted" | "rejected") => {
+      // 点击与动作执行之间 store 变了(组件在这一拍还没重渲,带着点击时的旧门指纹)
+      useStudioStore.setState({
+        agentWorkData: useStudioStore.getState().agentWorkData.map((item) =>
+          item.id === liveId
+            ? { ...item, narrativeFidelity: { ...item.narrativeFidelity!, decisionRevision: 1 } }
+            : item,
+        ),
+      });
+      return originalDecide(entryId, gate, itemId, decision);
+    });
+    act(() => {
+      useStudioStore.setState({ decideNarrativeChange: raceDecide as unknown as typeof originalDecide });
+    });
+    expect(useStudioStore.getState().decideNarrativeChange).toBe(raceDecide);
+    fireEvent.click(within(itemRows()[0]!).getByRole("button", { name: /^接受/ }));
+    expect(raceDecide).toHaveBeenCalledTimes(1);
+    // 此刻组件已按新 store 重渲:新门指纹与点击时不同,但拒绝理由仍须可见
+    expect(useStudioStore.getState().agentWorkData[0]!.narrativeFidelity?.decisions).toEqual([]);
+    expect(within(screen.getByTestId("narrative-fidelity-review")).getByRole("alert").textContent).toContain("保真状态已经变了");
   });
 
   it("切章装载期间接受与拒绝都禁用,点了也不调裁定动作", () => {
