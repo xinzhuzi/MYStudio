@@ -406,6 +406,12 @@ describe("parseFixSpec", () => {
     ["别名整修的 list 不是场景或道具", { chapters: [{ n: 1, tableFixes: [{ kind: "aliasEdit", list: "characters", entityId: "s", remove: ["a"], add: ["b"] }], rows: "keep" }] }, "list 只能是 scenes 或 props"],
     ["别名整修的要删要加不是数组", { chapters: [{ n: 1, tableFixes: [{ kind: "aliasEdit", list: "scenes", entityId: "s", remove: "a", add: ["b"] }], rows: "keep" }] }, "remove 与 add 必须是数组"],
     ["别名整修缺编号", { chapters: [{ n: 1, tableFixes: [{ kind: "aliasEdit", list: "props", remove: ["a"], add: [] }], rows: "keep" }] }, "entityId 必须是非空字符串"],
+    ["清空备注缺 from", { chapters: [{ n: 1, tableFixes: [{ kind: "clearNote", characterId: "c" }], rows: "keep" }] }, "from 必须是非空字符串"],
+    ["清空备注缺 characterId", { chapters: [{ n: 1, tableFixes: [{ kind: "clearNote", from: "旧" }], rows: "keep" }] }, "characterId 必须是非空字符串"],
+    ["noteOnly 的章没有改动", { chapters: [{ n: 1, tableFixes: [], rows: "noteOnly" }] }, "rows=noteOnly 只许做 note/clearNote"],
+    ["noteOnly 的章带删条目", { chapters: [{ n: 1, tableFixes: [{ kind: "note", characterId: "c", from: "旧", to: "新" }, { kind: "drop", characterId: "d", from: "残片" }], rows: "noteOnly" }] }, "rows=noteOnly 只许做"],
+    ["noteOnly 的章带改名", { chapters: [{ n: 1, tableFixes: [{ kind: "rename", characterId: "c", from: "旧名", to: "新名" }], rows: "noteOnly" }] }, "rows=noteOnly 只许做"],
+    ["noteOnly 的章带场景别名整修", { chapters: [{ n: 1, tableFixes: [{ kind: "aliasEdit", list: "scenes", entityId: "s", remove: ["a"], add: ["b"] }], rows: "noteOnly" }] }, "rows=noteOnly 只许做"],
   ])("拒收:%s", (_name, raw, expected) => {
     expect(() => parseFixSpec(raw)).toThrow(expected);
   });
@@ -418,6 +424,18 @@ describe("parseFixSpec", () => {
     expect(spec.chapters[0]!.tableFixes).toEqual([
       { kind: "note", characterId: "c", from: "", to: "新" },
       { kind: "aliasEdit", list: "scenes", entityId: "scene-1", remove: ["论道崖（第一", "二日）"], add: ["论道崖（第一日、第二日）"] },
+    ]);
+  });
+
+  it("rows=noteOnly:note 与 clearNote 都收、原样保留;清空备注解析成固定形状", () => {
+    const spec = parseFixSpec({ chapters: [{ n: 1, tableFixes: [
+      { kind: "note", characterId: "c", from: "旧", to: "新" },
+      { kind: "clearNote", characterId: "d", from: "第681章人物行/台词出场" },
+    ], rows: "noteOnly" }] });
+    expect(spec.chapters[0]!.rows).toBe("noteOnly");
+    expect(spec.chapters[0]!.tableFixes).toEqual([
+      { kind: "note", characterId: "c", from: "旧", to: "新" },
+      { kind: "clearNote", characterId: "d", from: "第681章人物行/台词出场" },
     ]);
   });
 });
@@ -569,6 +587,32 @@ describe("applyTableFixes", () => {
     const nullFixed = applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, characterId: "c-null" }] });
     expect((nullFixed.table.characters as Character[]).find((person) => person.characterId === "c-null")!.note).toBe("新的一句");
     expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, characterId: "c-has" }] })).toThrow("备注现在不是规格写的那一句(「旧的一句」)");
+  });
+
+  it("clearNote:去掉点名条目的备注(note 这个键没了,其余键、条目序、原对象不动);本来没有备注 / 空串 / null = 已做过;现备注与规格写的不符 / 编号不存在或出现两次 / 现值不是字符串 = 拒", () => {
+    const stub = "第681章人物行/台词出场";
+    const store = extraction("c1", [{ ...ghost, note: stub, importance: "npc" }, luxie]);
+    const fix: TableFix = { kind: "clearNote", characterId: "char-9", from: stub };
+    const result = applyTableFixes({ chapter: "c1", store, staging: null, fixes: [fix] });
+    expect(result.touched).toBe(true);
+    expect((result.table.characters as Character[])[0]).toEqual({ characterId: "char-9", name: "鬼修", aliases: [], importance: "npc" });
+    expect("note" in (result.table.characters as Character[])[0]!).toBe(false);
+    expect((result.table.characters as Character[])[1]).toEqual(luxie);
+    expect((store.characters as Character[])[0]!.note).toBe(stub);
+    expect(result.changes).toEqual(["清空 鬼修(char-9) 的备注:「第681章人物行/台词出场」"]);
+    const again = applyTableFixes({ chapter: "c1", store: result.table, staging: null, fixes: [fix] });
+    expect(again.touched).toBe(false);
+    expect(again.alreadyApplied).toBe(1);
+    for (const bare of [{ ...ghost }, { ...ghost, note: "" }, { ...ghost, note: null } as unknown as Character]) {
+      const done = applyTableFixes({ chapter: "c1", store: extraction("c1", [bare, luxie]), staging: null, fixes: [fix] });
+      expect(done.touched).toBe(false);
+      expect(done.alreadyApplied).toBe(1);
+      expect(done.changes).toEqual([]);
+    }
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, from: "别的备注" }] })).toThrow("备注现在不是规格写的那一句(「第681章人物行/台词出场」)");
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, characterId: "nope" }] })).toThrow("不存在");
+    expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [ghost, { ...ghost }]), staging: null, fixes: [fix] })).toThrow("出现 2 次");
+    expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [{ ...ghost, note: 7 } as unknown as Character]), staging: null, fixes: [fix] })).toThrow("不是字符串(number)");
   });
 
   it("aliasEdit(场景/道具别名整修):要删的都在才改,删掉的位置上补上要加的;角色表与别的 list 原对象不动;重跑 = 已做过;对不上、撞名都拒", () => {
@@ -1465,6 +1509,59 @@ describe("runSpeakerFix:计划与实写", () => {
     expect(message).toContain("现有的行本来就不合格,与本次改动无关");
     expect(message).not.toContain("rows 设为 recomputeStore");
     expect(contentFingerprint(h.store)).toBe(before);
+  });
+
+  /** 第 7 章弄成试制章的样子:角色表两条(一条流程话备注、一条存根备注);分镜行一片之外再登记两片,第 1 镜的说话人换成角色表里没有的编号(修前就过不了校验)。 */
+  const NOTE_ONLY_PROCESS = "第 7 章补的说话人条目:标签「鲁械」等 1 段台词,原按未注册说话人兜底成旁白";
+  const NOTE_ONLY_SPEC: ChapterSpec = { n: 7, tableFixes: [
+    { kind: "note", characterId: "char_luxie", from: NOTE_ONLY_PROCESS, to: "鲁械（咬牙）" },
+    { kind: "clearNote", characterId: "char-chapter-0007-9", from: "第681章人物行/台词出场" },
+  ], rows: "noteOnly" };
+  function trialLikeChapter(): { h: Harness; allRows: string[]; rowsBytes: Map<string, Buffer> } {
+    const stub: Character = { characterId: "char-chapter-0007-9", name: "两追尸犬", aliases: [], note: "第681章人物行/台词出场" };
+    const noted: Character = { characterId: "char_luxie", name: "鲁械", aliases: [], note: NOTE_ONLY_PROCESS };
+    const h = harness([chapterFixture(7, { lines: ["鲁械（咬牙）：破铜烂铁。", "旁白：夜色压下来。", "鲁械（低声）：走。"], storeCharacters: [noted, stub], stagingCharacters: [noted, stub] })]);
+    const manifest = readManifest(h);
+    const rowsNames = registeredOf(manifest, "chapter-0007", "storyboards");
+    const rowsShard = JSON.parse(fs.readFileSync(path.join(h.store, rowsNames[0]!), "utf8")) as { state: { storyboards: Row[] } };
+    rowsShard.state.storyboards[0]!.speakerId = "character:char-new";
+    rowsShard.state.storyboards[0]!.speechUtterances = [{ speaker: "新人（喊）", speakerId: "character:char-new", text: "来了。" }];
+    fs.writeFileSync(inScratch(path.join(h.store, rowsNames[0]!)), JSON.stringify(rowsShard));
+    const extra = ["chapters/chapter-0007/storyboards-002-aaaaaaaa.json", "chapters/chapter-0007/storyboards-003-bbbbbbbb.json"];
+    for (const name of extra) writeFileRecursive(path.join(h.store, name), JSON.stringify({ state: { storyboards: [] }, version: 11 }));
+    manifest.shards = [...manifest.shards.filter((name) => !extra.includes(name)), ...extra];
+    fs.writeFileSync(inScratch(h.manifestPath), JSON.stringify(manifest, null, 2));
+    const allRows = [...rowsNames, ...extra];
+    return { h, allRows, rowsBytes: new Map(allRows.map((name) => [name, fs.readFileSync(path.join(h.store, name))])) };
+  }
+
+  it("rows=noteOnly(只改备注):分镜分片不止一片、行本来就不合格的章照样只换角色表这一片——不读行、不跑校验;分镜分片名与字节不变;重跑无事可做", () => {
+    const { h, allRows, rowsBytes } = trialLikeChapter();
+    const spec = NOTE_ONLY_SPEC;
+    const process = NOTE_ONLY_PROCESS;
+    // 同一份改动按 rows=keep 走:分镜分片不是恰好 1 片,拒,存盘不动
+    const before = contentFingerprint(h.store);
+    expect(captureFailure(() => runSpeakerFix(deps(h, [{ ...spec, rows: "keep" }])))).toContain("分镜分片不是恰好 1 片(实际 3)");
+    expect(contentFingerprint(h.store)).toBe(before);
+    const report = runSpeakerFix(deps(h, [spec]));
+    expect(report.writePhase).toBe("verified");
+    expect(report.plan.pairs.map((pair) => `${pair.chapter}:${pair.domain}`)).toEqual(["chapter-0007:entity-extractions"]);
+    expect(report.chapters[0]!.rowsAction).toBe("noteOnly");
+    expect(report.chapters[0]!.untouchedRowsShards).toEqual(allRows);
+    expect(report.chapters[0]!.rowsShardOld).toBeNull();
+    expect(report.chapters[0]!.auditBefore).toEqual([]);
+    expect(report.chapters[0]!.auditAfter).toEqual([]);
+    expect(report.chapters[0]!.tableChanges).toEqual([`改 鲁械(char_luxie) 的备注:「${process.slice(0, 16)}…」→「鲁械（咬牙）」`, "清空 两追尸犬(char-chapter-0007-9) 的备注:「第681章人物行/台词出场」"]);
+    // 分镜分片三片名字没换、不在换名对里、字节一个没动;角色表那一片换了,读回没有 note 键
+    const after = readManifest(h);
+    expect(registeredOf(after, "chapter-0007", "storyboards")).toEqual(allRows);
+    for (const name of allRows) expect(fs.readFileSync(path.join(h.store, name)).equals(rowsBytes.get(name)!)).toBe(true);
+    const entAfter = shardItems(h, registeredOf(after, "chapter-0007", "entity-extractions")[0]!, "entityExtractions")[0] as EntityTable;
+    expect(entAfter.characters).toEqual([
+      { characterId: "char_luxie", name: "鲁械", aliases: [], note: "鲁械（咬牙）" },
+      { characterId: "char-chapter-0007-9", name: "两追尸犬", aliases: [] },
+    ]);
+    expect(runSpeakerFix(deps(h, [spec])).plan.pairs).toEqual([]);
   });
 
   it("rows=styleLead 配角色表改动:按行比集合归因——修前就不合格的行还在、另修好一行时,报「现有行本来就不合格」而不是「角色表改动所致」", () => {

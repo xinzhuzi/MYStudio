@@ -28,7 +28,10 @@
  *                    出现修前没有的悬空编号 → 整章拒。不与 appendStaging 同章混用(整表照待导入区会把删掉的条目带回来)。
  *     aliasEdit       场景/道具条目(不是角色)的别名整修(1223 备注统一:第 617 章场景别名的括号残片):要删的别名必须都在、
  *                    要加的不能已在;删掉的位置上补上要加的;都做过记「已做过」。只动别名数组,不碰角色表与行。
- *     只增、只补别名、只改名、只改备注、只删残片;不改编号。完整性检查里「别名与别人的名字撞」不把「别名与自己的名字相同」
+ *     clearNote       清空一条条目的备注(1223 第九份规格:备注整句不是人物设定——量产的存根占位话、分镜取舍台账、新人物清单——
+ *                    本章又没有台词标签可换):现值必须与规格写的旧备注逐字相同,不等即拒;没有备注 = 已做过(幂等)。
+ *                    去掉的是 note 这个键本身,不写成空串:应用自己写空备注时就不带这个键(entity-extraction.ts)。
+ *     只增、只补别名、只改名、只改备注、只清备注、只删残片;不改编号。完整性检查里「别名与别人的名字撞」不把「别名与自己的名字相同」
  *     算撞(应用解析说话人先按名字命中,自己的名字作自己的别名不碍唯一——第八份规格改名后的第 1398 章陈英就是这样)。
  *   行(口播重算):以在役(或待导入区)分镜表文本为准,经应用自己的 parseStoryboardTable + toStoryboardItems 重算一遍
  *     (入参照应用生成分镜表的那一段:角色表 = 修后的本章角色表;章身份与 sourceScript 与原有行对齐;unknownSpeaker 传
@@ -37,6 +40,9 @@
  *     库内的行上有任何产出(图/视频/配音)就不许重算。
  *     rows=keep 的章只修角色表、行不动(修完必须过校验;角色身份清单没变的章——只改了备注——过不了,是现有的行本来就不合格,
  *     不怪规格,也不让过)。
+ *     rows=noteOnly 的章(1223 第九份规格)只许做 note / clearNote:不读分镜分片、不跑口播校验——角色身份清单(编号、名字、别名)没变,
+ *     行与本次改动无关;试制章的分镜分片不止一片、行本来就不合格,keep 走不通的就用它。分镜分片一个字节不碰(只规划角色表这一片),
+ *     写后复核记下它们的片名,换清单之后必须原样还在、不在换名对里。
  *     rows=styleLead 的章(1221 第五份规格)不重算,只把点名行的演绎说明开头由「中文画外配音/中文角色对白」换成
  *     「中文旁白配音」(应用认定走旁白声线的行:内心独白、旁白标签、V.S.;后面的精修演绎文字与其余键不动);点名行必须无产出、
  *     都是旁白声线、首段是旁白声线行,点名的行集合必须等于按同一规则对**本章现库**算出的集合,否则整章拒(见 restyleStyleLead;
@@ -183,7 +189,9 @@ export type TableFix =
   /** 删掉一条抽取残片(1223 第八份规格):现名须等于 from;编号已不在表里 = 已做过(幂等) */
   | { kind: "drop"; characterId: string; from: string }
   /** 场景/道具条目的别名整修(1223 备注统一):要删的别名必须都在、要加的不能已在;删掉的位置上补上要加的;都做过 = 已做过 */
-  | { kind: "aliasEdit"; list: "scenes" | "props"; entityId: string; remove: string[]; add: string[] };
+  | { kind: "aliasEdit"; list: "scenes" | "props"; entityId: string; remove: string[]; add: string[] }
+  /** 清空一条条目的备注(1223 第九份规格):现值须等于 from;没有备注 = 已做过(幂等) */
+  | { kind: "clearNote"; characterId: string; from: string };
 
 /**
  * 行怎么处理:
@@ -191,8 +199,9 @@ export type TableFix =
  *   recomputeStore  重算口播字段,换掉库里这一章的分镜分片(行上不得有任何产出);
  *   importOverlay   库里还没有这一章:重算后的源文件落到覆盖件目录,之后由主导入器入库;
  *   styleLead       (1221 第五份规格)只换点名行的演绎说明开头(见 STYLE_LEADS_SWAP),行上别的键一律不动。
+ *   noteOnly        (1223 第九份规格)只做 note / clearNote:不读行、不跑校验,分镜分片一个字节不碰。
  */
-export type RowsAction = "keep" | "recomputeStore" | "importOverlay" | "styleLead";
+export type RowsAction = "keep" | "recomputeStore" | "importOverlay" | "styleLead" | "noteOnly";
 /** styleLead 点名的一行:行号,与写规格时这一行 voiceStyle 的开头(写的时候不是它就拒,防规格过期)。 */
 export interface StyleRowSpec { index: number; from: string }
 export interface ChapterSpec { n: number; tableFixes: TableFix[]; rows: RowsAction; styleRows?: StyleRowSpec[] }
@@ -314,10 +323,19 @@ function parseTableFix(raw: unknown, n: number, position: number): TableFix {
       from: nonEmptyString(record.from, `${what} 的 from`),
     };
   }
+  if (kind === "clearNote") {
+    return {
+      kind,
+      characterId: nonEmptyString(record.characterId, `${what} 的 characterId`),
+      from: nonEmptyString(record.from, `${what} 的 from`),
+    };
+  }
   throw new Error(`${what} 的 kind 不认识:${String(kind)}`);
 }
 
-const ROWS_ACTIONS: readonly RowsAction[] = ["keep", "recomputeStore", "importOverlay", "styleLead"];
+const ROWS_ACTIONS: readonly RowsAction[] = ["keep", "recomputeStore", "importOverlay", "styleLead", "noteOnly"];
+/** rows=noteOnly 的章只许做的两种改动(都只动备注)。 */
+const NOTE_ONLY_FIXES: readonly TableFix["kind"][] = ["note", "clearNote"];
 
 /** styleLead 点名的行:行号是正整数且不重复,from 只认 STYLE_LEADS_SWAP 里的两种开头。 */
 function parseStyleRows(raw: unknown, n: number): StyleRowSpec[] {
@@ -352,6 +370,9 @@ export function parseFixSpec(raw: unknown): FixSpec {
     if (!Array.isArray(record.tableFixes)) throw new Error(`第 ${n} 章的 tableFixes 必须是数组(没有就写空数组)`);
     const tableFixes = record.tableFixes.map((fix, index) => parseTableFix(fix, n, index));
     if (!ROWS_ACTIONS.includes(record.rows as RowsAction)) throw new Error(`第 ${n} 章的 rows 必须是 ${ROWS_ACTIONS.join("/")} 之一,实际:${String(record.rows)}`);
+    if (record.rows === "noteOnly" && (tableFixes.length === 0 || tableFixes.some((fix) => !NOTE_ONLY_FIXES.includes(fix.kind)))) {
+      throw new Error(`第 ${n} 章:rows=noteOnly 只许做 ${NOTE_ONLY_FIXES.join("/")}(只改备注,不动编号、名字、别名,也不读行),实际:${tableFixes.map((fix) => fix.kind).join("/") || "(没有改动)"}`);
+    }
     if (record.styleRows !== undefined && record.rows !== "styleLead") throw new Error(`第 ${n} 章:styleRows 只跟 rows=styleLead 一起用`);
     const styleRows = record.rows === "styleLead" ? parseStyleRows(record.styleRows, n) : undefined;
     if (tableFixes.length === 0 && record.rows === "keep") throw new Error(`第 ${n} 章既没有角色表改动、行也不动,无事可做`);
@@ -483,6 +504,26 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
       }
       person.note = fix.to;
       changes.push(`改 ${person.name}(${fix.characterId}) 的备注:「${fix.from.slice(0, 16)}${fix.from.length > 16 ? "…" : ""}」→「${fix.to}」`);
+      continue;
+    }
+    if (fix.kind === "clearNote") {
+      const hits = find(fix.characterId);
+      if (hits.length !== 1) throw new Error(`${label}:编号 ${fix.characterId} 在角色表里${hits.length === 0 ? "不存在" : `出现 ${hits.length} 次`},拒绝`);
+      const person = hits[0]!;
+      // 没有备注(应用自己写空备注时不带这个键)、空串、null 都算已清过
+      if (person.note === undefined || person.note === null || person.note === "") {
+        alreadyApplied += 1;
+        continue;
+      }
+      if (person.note !== fix.from) {
+        // 现值不是字符串(手工改过片、或写入器出错)也报这一句,不抛看不懂的 TypeError
+        const now = typeof person.note === "string"
+          ? `「${person.note.slice(0, 24)}${person.note.length > 24 ? "…" : ""}」`
+          : `不是字符串(${Array.isArray(person.note) ? "数组" : typeof person.note})`;
+        throw new Error(`${label}:${person.name}(${fix.characterId}) 的备注现在不是规格写的那一句(${now}),拒绝(规格过期)`);
+      }
+      delete person.note;
+      changes.push(`清空 ${person.name}(${fix.characterId}) 的备注:「${fix.from.slice(0, 16)}${fix.from.length > 16 ? "…" : ""}」`);
       continue;
     }
     if (fix.kind === "drop") {
@@ -988,6 +1029,8 @@ export interface PreparedChapter {
   tableAfter: EntityTable;
   tableChanges: string[];
   tableTouched: boolean;
+  /** 本章登记着的分镜分片(只有 rows=noteOnly 的章记;其余处理恒为空数组):写后复核要它们原样还在、不在换名对里 */
+  untouchedRowsShards: string[];
   rowsShardOld: string | null;
   rowsBefore: Row[];
   /** 修后的行(没变的行保持原对象) */
@@ -1017,6 +1060,8 @@ export interface ReportChapter {
   tableAfter: EntityTable;
   tableChanges: string[];
   tableTouched: boolean;
+  /** rows=noteOnly 的章没读的分镜分片(写后复核要它们原样还在);其余处理恒为空数组 */
+  untouchedRowsShards: string[];
   rowsShardOld: string | null;
   /** 原有行的条数 */
   rowsBefore: number;
@@ -1171,7 +1216,7 @@ function chapterReport(chapter: PreparedChapter): ReportChapter {
   return {
     n: chapter.n, id: chapter.id, rowsAction: chapter.rowsAction, skipped: chapter.skipped,
     entityShardOld: chapter.entityShardOld, tableAfter: chapter.tableAfter, tableChanges: chapter.tableChanges, tableTouched: chapter.tableTouched,
-    rowsShardOld: chapter.rowsShardOld, rowChanges: chapter.rowChanges, styleChanges: chapter.styleChanges, otherDiffKeys: chapter.otherDiffKeys,
+    rowsShardOld: chapter.rowsShardOld, untouchedRowsShards: chapter.untouchedRowsShards, rowChanges: chapter.rowChanges, styleChanges: chapter.styleChanges, otherDiffKeys: chapter.otherDiffKeys,
     auditBefore: chapter.auditBefore, auditAfter: chapter.auditAfter,
     fallbackBefore: chapter.fallbackBefore, fallbackAfter: chapter.fallbackAfter,
     danglingBefore: chapter.danglingBefore, danglingAfter: chapter.danglingAfter,
@@ -1251,10 +1296,21 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
     tableChanges: tableFix.changes,
     tableTouched: tableFix.touched,
     rowsShardOld: null as string | null,
+    untouchedRowsShards: spec.rows === "noteOnly" ? sbNames : [],
     otherDiffKeys: [] as Array<{ key: string; rows: number }>,
     overlay: null as PreparedChapter["overlay"],
     sourceSha256,
   };
+
+  if (spec.rows === "noteOnly") {
+    // 只改备注:不读分镜分片、不跑口播校验(角色身份清单没变,行与本次改动无关;试制章的分镜分片可能不止一片、行本来就可能不合格)。
+    // 分镜分片一个字节不碰——写盘时只规划角色表这一片,写后复核要 sbNames 原样还在、不在换名对里。
+    if (stable(charactersBefore) !== stable(charactersAfter)) throw new Error(`${id}:rows=noteOnly 的章角色身份清单(编号、名字、别名)变了,拒绝`);
+    return {
+      ...base, rowsBefore: [], rowsAfter: [], rowChanges: [], styleChanges: [], auditBefore: [], auditAfter: [],
+      fallbackBefore: { narratorVariants: [], unregistered: [] }, fallbackAfter: { narratorVariants: [], unregistered: [] }, danglingBefore: [], danglingAfter: [],
+    };
+  }
 
   if (spec.rows === "importOverlay") {
     if (awdNames.length > 0 || sbNames.length > 0) {
@@ -1657,7 +1713,11 @@ export function runSpeakerFix(deps: SpeakerFixDeps): FixReport {
       const entityOk = entityBack !== null && stable(entityBack) === stable([chapter.tableAfter]);
       // 待导入章的行不在库里(落在覆盖件目录,由主导入器入库),这里只核它的角色表。
       const rowsBack = chapter.rowsShardOld ? readBack(chapter.id, "storyboards", "storyboards") : null;
-      const rowsOk = chapter.rowsAction === "importOverlay" || (rowsBack !== null && stable(rowsBack) === stable(chapter.rowsAfter));
+      // 只改备注的章(noteOnly)没读行:核它登记着的分镜分片换清单之后原样还在、不在换名对里(本工具没写它们;字节由执行脚本的独立核对器对写前哈希清单核)。
+      const untouchedRowsStillThere = chapter.rowsAction === "noteOnly"
+        && chapter.untouchedRowsShards.every((name) => shardsAfterList !== null && shardsAfterList.includes(name) && !retiredNames.includes(name) && !newNames.includes(name));
+      const rowsOk = chapter.rowsAction === "importOverlay" || untouchedRowsStillThere
+        || (chapter.rowsAction !== "noteOnly" && rowsBack !== null && stable(rowsBack) === stable(chapter.rowsAfter));
       if (entityOk && rowsOk) chaptersVerified += 1;
     }
     const verified = missing.length === 0 && manifestAsPlanned && chapterIndexSame && activeChapterSame && versionSame
