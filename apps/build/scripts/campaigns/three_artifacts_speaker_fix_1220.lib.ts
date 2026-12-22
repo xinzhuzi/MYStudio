@@ -24,6 +24,8 @@
  *                    现值必须与规格写的旧备注逐字相同,不等即拒;现值已是新备注记「已做过」(幂等)。
  *     drop            删掉一条抽取残片(1223 第八份规格:名字是从分镜「人物行」的括注里切出来的括号残片或重名残片,
  *                    无台词、无引用):现名必须等于规格写的 from,不等即拒;编号已不在表里记「已做过」(幂等)。
+ *                    修复器自己拦两种悬空(1223 第八份评审补):被删条目在本章分镜里有台词指向它 → 拒;角色表改完之后分镜行 assetIds 里
+ *                    出现修前没有的悬空编号 → 整章拒。不与 appendStaging 同章混用(整表照待导入区会把删掉的条目带回来)。
  *     只增、只补别名、只改名、只改备注、只删残片;不改编号。完整性检查里「别名与别人的名字撞」不把「别名与自己的名字相同」
  *     算撞(应用解析说话人先按名字命中,自己的名字作自己的别名不碍唯一——第八份规格改名后的第 1398 章陈英就是这样)。
  *   行(口播重算):以在役(或待导入区)分镜表文本为准,经应用自己的 parseStoryboardTable + toStoryboardItems 重算一遍
@@ -387,6 +389,9 @@ export interface TableFixResult {
  */
 export function applyTableFixes(input: { chapter: string; store: EntityTable; staging: EntityTable | null; fixes: TableFix[] }): TableFixResult {
   const where = `${input.chapter} 的角色表`;
+  if (input.fixes.some((fix) => fix.kind === "drop") && input.fixes.some((fix) => fix.kind === "appendStaging")) {
+    throw new Error(`${where}:规格里既有要删的条目、又有 appendStaging(整表照待导入区补条目,会把删掉的条目带回来),两样不能同一章混用,拒绝`);
+  }
   const before = listCharacters(input.store, where);
   let characters: EntityCharacter[] = JSON.parse(JSON.stringify(before)) as EntityCharacter[];
   const changes: string[] = [];
@@ -573,6 +578,21 @@ export function danglingEntityIds(rows: Row[], table: EntityTable): string[] {
     }
   }
   return [...dangling].sort();
+}
+
+/**
+ * 修前、修后各算一遍悬空编号;修后多出来的(修前找得到、修后找不到)= 有条目被删而本章分镜行还在引用它 → 整章拒。
+ * 1223 第八份评审补的闸:此前只算进报告、不在通过条件里,drop 全靠生成器的前置检查——绕开执行脚本直接调修复器会照写。
+ * 修前就悬空的编号不怪本次改动,照旧只进报告。
+ */
+function danglingPair(id: string, rowsBefore: Row[], rowsAfter: Row[], tableBefore: EntityTable, tableAfter: EntityTable): { danglingBefore: string[]; danglingAfter: string[] } {
+  const danglingBefore = danglingEntityIds(rowsBefore, tableBefore);
+  const danglingAfter = danglingEntityIds(rowsAfter, tableAfter);
+  const created = danglingAfter.filter((one) => !danglingBefore.includes(one));
+  if (created.length > 0) {
+    throw new Error(`${id}:角色表改完之后,分镜行的关联资产里有 ${created.length} 个实体编号在表里找不到了(修前找得到):${created.slice(0, 3).join(",")}——多半是有条目被删,而本章分镜行还在引用它;这样的章不写,拒绝`);
+  }
+  return { danglingBefore, danglingAfter };
 }
 
 /**
@@ -1212,7 +1232,7 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
       rowsBefore: stagingRows, rowsAfter: recompute.rows, rowChanges: recompute.rowChanges, styleChanges: [], otherDiffKeys: recompute.otherDiffKeys,
       auditBefore: auditRows(stagingRows, charactersBefore), auditAfter,
       fallbackBefore: fallbackReport(stagingRows), fallbackAfter: fallbackReport(recompute.rows),
-      danglingBefore: danglingEntityIds(stagingRows, tableBefore), danglingAfter: danglingEntityIds(recompute.rows, tableFix.table),
+      ...danglingPair(id, stagingRows, recompute.rows, tableBefore, tableFix.table),
       overlay: {
         // 覆盖件目录显式拼出来(不拿待导入区路径换前缀:换不成就会写进量产的待导入区);章目录名跟待导入区同一套(量产的四位),
         // 主导入器按它去找——不用存盘里的章编号(1000 以前是三位)。
@@ -1239,6 +1259,17 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
   if (spec.rows === "keep") {
     const auditAfter = auditRows(storedRows, charactersAfter);
     if (auditAfter.length > 0) {
+      // 规格要删、且现在还在表里的条目,有在本章分镜里有台词的:删不得(删了这些台词就没有说话人了),与下面的归因无关。
+      // (早就不在表里的不算——那是重跑,行不合格另有原因。)
+      const droppedSpeaking: string[] = [];
+      for (const fix of spec.tableFixes) {
+        if (fix.kind !== "drop" || !charactersBefore.some((person) => person.characterId === fix.characterId)) continue;
+        const speaks = storedRows.some((row) => (Array.isArray(row.speechUtterances) ? row.speechUtterances : []).some((part) => recordString(part, "speakerId") === `character:${fix.characterId}`));
+        if (speaks) droppedSpeaking.push(fix.characterId);
+      }
+      if (droppedSpeaking.length > 0) {
+        throw new Error(`${id}:规格要删的条目 ${droppedSpeaking.slice(0, 3).join("、")} 在本章分镜里有台词指向它,删了这些台词就没有说话人了;有台词的条目不删(要删就得连行一起另议),拒绝`);
+      }
       // 角色身份清单(编号、名字、别名)没变的章——本次没有改到身份,只改了备注,或身份上的改动早已做过——修前修后的校验结果必然相同:
       // 过不了是现有的行本来就不合格,不怪规格。这样的章照样不让过;要不要靠重算口播去修是另一件事(行上有产出的章不能重算)。
       const cause = stable(charactersBefore) === stable(charactersAfter)
@@ -1249,7 +1280,7 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
     return {
       ...base, rowsShardOld, rowsBefore: storedRows, rowsAfter: storedRows, rowChanges: [], styleChanges: [], auditBefore, auditAfter,
       fallbackBefore: fallbackReport(storedRows), fallbackAfter: fallbackReport(storedRows),
-      danglingBefore: danglingEntityIds(storedRows, tableBefore), danglingAfter: danglingEntityIds(storedRows, tableFix.table),
+      ...danglingPair(id, storedRows, storedRows, tableBefore, tableFix.table),
     };
   }
   if (spec.rows === "styleLead") {
@@ -1272,7 +1303,7 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
       ...base, rowsShardOld, rowsBefore: storedRows, rowsAfter: restyle.rows, rowChanges: [], styleChanges: restyle.styleChanges, otherDiffKeys: [],
       auditBefore, auditAfter,
       fallbackBefore: fallbackReport(storedRows), fallbackAfter: fallbackReport(restyle.rows),
-      danglingBefore: danglingEntityIds(storedRows, tableBefore), danglingAfter: danglingEntityIds(restyle.rows, tableFix.table),
+      ...danglingPair(id, storedRows, restyle.rows, tableBefore, tableFix.table),
     };
   }
   const outputs = outputRows(storedRows);
@@ -1298,7 +1329,7 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
     ...base, rowsShardOld, rowsBefore: storedRows, rowsAfter: recompute.rows, rowChanges: recompute.rowChanges, styleChanges: [], otherDiffKeys: recompute.otherDiffKeys,
     auditBefore, auditAfter,
     fallbackBefore: fallbackReport(storedRows), fallbackAfter: fallbackReport(recompute.rows),
-    danglingBefore: danglingEntityIds(storedRows, tableBefore), danglingAfter: danglingEntityIds(recompute.rows, tableFix.table),
+    ...danglingPair(id, storedRows, recompute.rows, tableBefore, tableFix.table),
   };
 }
 

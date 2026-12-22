@@ -535,6 +535,7 @@ describe("applyTableFixes", () => {
     expect(again.touched).toBe(false);
     expect(again.alreadyApplied).toBe(1);
     expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, from: "别的名字" }] })).toThrow("现在叫「画外）」,不是规格写的「别的名字」");
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [fix, { kind: "appendStaging" }] })).toThrow("两样不能同一章混用");
     expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie, { ...junk, characterId: "char-9" }, { ...junk, characterId: "char-9" }]), staging: null, fixes: [fix] })).toThrow("出现 2 次");
   });
 
@@ -1335,6 +1336,36 @@ describe("runSpeakerFix:计划与实写", () => {
     expect((tableAfter[0]!.characters as Character[]).map((person) => person.name)).toEqual(["鲁械"]);
     const again = runSpeakerFix(deps(h, [spec]));
     expect(again.plan.pairs).toEqual([]);
+  });
+
+  it("drop 的条目还被本章分镜行的 assetIds 引着:拒(修前找得到、修后找不到的实体编号),存盘不动;修前就悬空的编号不算新添的", () => {
+    const junk: Character = { characterId: "char-chapter-0007-9", name: "画外）", aliases: [], note: "第7章人物行/台词出场" };
+    const h = harness([chapterFixture(7, { lines: ["旁白：夜色压下来。"], storeCharacters: [junk], stagingCharacters: [junk] })]);
+    const rowsName = registeredOf(readManifest(h), "chapter-0007", "storyboards")[0]!;
+    const rowsShard = JSON.parse(fs.readFileSync(path.join(h.store, rowsName), "utf8")) as { state: { storyboards: Row[] } };
+    rowsShard.state.storyboards[0]!.assetIds = ["char-chapter-0007-9", "char-old"]; // char-old 修前就悬空
+    fs.writeFileSync(inScratch(path.join(h.store, rowsName)), JSON.stringify(rowsShard));
+    const spec: ChapterSpec = { n: 7, tableFixes: [{ kind: "drop", characterId: "char-chapter-0007-9", from: "画外）" }], rows: "keep" };
+    const before = contentFingerprint(h.store);
+    const message = captureFailure(() => runSpeakerFix(deps(h, [spec])));
+    expect(message).toContain("1 个实体编号在表里找不到了(修前找得到):char-chapter-0007-9——");
+    expect(contentFingerprint(h.store)).toBe(before);
+  });
+
+  it("drop 的条目在本章分镜里有台词指向它:拒,报的是「有台词的条目不删」,不再叫人改用 recomputeStore;存盘不动", () => {
+    const junk: Character = { characterId: "char-chapter-0007-9", name: "画外）", aliases: [], note: "第7章人物行/台词出场" };
+    const h = harness([chapterFixture(7, { lines: ["旁白：夜色压下来。"], storeCharacters: [junk], stagingCharacters: [junk] })]);
+    const rowsName = registeredOf(readManifest(h), "chapter-0007", "storyboards")[0]!;
+    const rowsShard = JSON.parse(fs.readFileSync(path.join(h.store, rowsName), "utf8")) as { state: { storyboards: Row[] } };
+    rowsShard.state.storyboards[0]!.speakerId = "character:char-chapter-0007-9";
+    rowsShard.state.storyboards[0]!.speechUtterances = [{ speaker: "画外）", speakerId: "character:char-chapter-0007-9", text: "来了。" }];
+    fs.writeFileSync(inScratch(path.join(h.store, rowsName)), JSON.stringify(rowsShard));
+    const spec: ChapterSpec = { n: 7, tableFixes: [{ kind: "drop", characterId: "char-chapter-0007-9", from: "画外）" }], rows: "keep" };
+    const before = contentFingerprint(h.store);
+    const message = captureFailure(() => runSpeakerFix(deps(h, [spec])));
+    expect(message).toContain("char-chapter-0007-9 在本章分镜里有台词指向它");
+    expect(message).not.toContain("rows 设为 recomputeStore");
+    expect(contentFingerprint(h.store)).toBe(before);
   });
 
   it("rows=keep 配 note 改动,这一章现有的行本来就不合格:拒;报的是「现有的行本来就不合格、与本次改动无关」,不再叫人改用 recomputeStore;存盘不动", () => {
