@@ -403,8 +403,22 @@ describe("parseFixSpec", () => {
     ["改备注的新备注不是字符串", { chapters: [{ n: 1, tableFixes: [{ kind: "note", characterId: "c", from: "旧", to: 3 }], rows: "keep" }] }, "to 必须是非空字符串"],
     ["删条目的改动缺 from", { chapters: [{ n: 1, tableFixes: [{ kind: "drop", characterId: "c" }], rows: "keep" }] }, "from 必须是非空字符串"],
     ["删条目的改动缺 characterId", { chapters: [{ n: 1, tableFixes: [{ kind: "drop", from: "残片）" }], rows: "keep" }] }, "characterId 必须是非空字符串"],
+    ["别名整修的 list 不是场景或道具", { chapters: [{ n: 1, tableFixes: [{ kind: "aliasEdit", list: "characters", entityId: "s", remove: ["a"], add: ["b"] }], rows: "keep" }] }, "list 只能是 scenes 或 props"],
+    ["别名整修的要删要加不是数组", { chapters: [{ n: 1, tableFixes: [{ kind: "aliasEdit", list: "scenes", entityId: "s", remove: "a", add: ["b"] }], rows: "keep" }] }, "remove 与 add 必须是数组"],
+    ["别名整修缺编号", { chapters: [{ n: 1, tableFixes: [{ kind: "aliasEdit", list: "props", remove: ["a"], add: [] }], rows: "keep" }] }, "entityId 必须是非空字符串"],
   ])("拒收:%s", (_name, raw, expected) => {
     expect(() => parseFixSpec(raw)).toThrow(expected);
+  });
+
+  it("改备注的 from 写空串 = 现在没有备注:收;别名整修解析成固定形状", () => {
+    const spec = parseFixSpec({ chapters: [{ n: 1, tableFixes: [
+      { kind: "note", characterId: "c", from: "", to: "新" },
+      { kind: "aliasEdit", list: "scenes", entityId: "scene-1", remove: ["论道崖（第一", "二日）"], add: ["论道崖（第一日、第二日）"] },
+    ], rows: "keep" }] });
+    expect(spec.chapters[0]!.tableFixes).toEqual([
+      { kind: "note", characterId: "c", from: "", to: "新" },
+      { kind: "aliasEdit", list: "scenes", entityId: "scene-1", remove: ["论道崖（第一", "二日）"], add: ["论道崖（第一日、第二日）"] },
+    ]);
   });
 });
 
@@ -537,6 +551,51 @@ describe("applyTableFixes", () => {
     expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, from: "别的名字" }] })).toThrow("现在叫「画外）」,不是规格写的「别的名字」");
     expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [fix, { kind: "appendStaging" }] })).toThrow("两样不能同一章混用");
     expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie, { ...junk, characterId: "char-9" }, { ...junk, characterId: "char-9" }]), staging: null, fixes: [fix] })).toThrow("出现 2 次");
+  });
+
+  it("note 的 from 写空串:现在没有备注(undefined / null / 空串)才改;现有一句的拒(规格过期);已是新备注 = 已做过", () => {
+    const bare: Character = { characterId: "c-bare", name: "甲", aliases: [] };
+    const empty: Character = { characterId: "c-empty", name: "乙", aliases: [], note: "" };
+    const nothing: Character = { characterId: "c-null", name: "丙", aliases: [], note: null as unknown as string };
+    const has: Character = { characterId: "c-has", name: "丁", aliases: [], note: "旧的一句" };
+    const store = extraction("c1", [bare, empty, nothing, has]);
+    const fix: TableFix = { kind: "note", characterId: "c-bare", from: "", to: "新的一句" };
+    const result = applyTableFixes({ chapter: "c1", store, staging: null, fixes: [fix] });
+    const after = result.table.characters as Character[];
+    expect(after.find((person) => person.characterId === "c-bare")!.note).toBe("新的一句");
+    expect(after.find((person) => person.characterId === "c-empty")!.note).toBe("");
+    expect(result.changes).toEqual(["改 甲(c-bare) 的备注:「」→「新的一句」"]);
+    expect(applyTableFixes({ chapter: "c1", store: result.table, staging: null, fixes: [fix] }).alreadyApplied).toBe(1);
+    const nullFixed = applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, characterId: "c-null" }] });
+    expect((nullFixed.table.characters as Character[]).find((person) => person.characterId === "c-null")!.note).toBe("新的一句");
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, characterId: "c-has" }] })).toThrow("备注现在不是规格写的那一句(「旧的一句」)");
+  });
+
+  it("aliasEdit(场景/道具别名整修):要删的都在才改,删掉的位置上补上要加的;角色表与别的 list 原对象不动;重跑 = 已做过;对不上、撞名都拒", () => {
+    type Scene = { sceneId: string; name: string; aliases: string[]; note: string };
+    const store = extraction("c1", [luxie, wu]);
+    (store.scenes as Scene[])[0] = { sceneId: "scene-c1-1", name: "论道崖", aliases: ["论道崖（第一", "二日）", "论道崖（第三日）", "崖上石台"], note: "" };
+    const charactersBefore = store.characters;
+    const propsBefore = store.props;
+    const fix: TableFix = { kind: "aliasEdit", list: "scenes", entityId: "scene-c1-1", remove: ["论道崖（第一", "二日）"], add: ["论道崖（第一日、第二日）"] };
+    const result = applyTableFixes({ chapter: "c1", store, staging: null, fixes: [fix] });
+    expect(result.touched).toBe(true);
+    expect((result.table.scenes as Scene[])[0]!.aliases).toEqual(["论道崖（第一日、第二日）", "论道崖（第三日）", "崖上石台"]);
+    expect(result.table.characters).toBe(charactersBefore);
+    expect(result.table.props).toBe(propsBefore);
+    expect((store.scenes as Scene[])[0]!.aliases).toEqual(["论道崖（第一", "二日）", "论道崖（第三日）", "崖上石台"]);
+    const again = applyTableFixes({ chapter: "c1", store: result.table, staging: null, fixes: [fix] });
+    expect(again.touched).toBe(false);
+    expect(again.alreadyApplied).toBe(1);
+    expect(again.table).toBe(result.table);
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, entityId: "scene-x" }] })).toThrow("在 scenes 里不存在");
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, remove: ["论道崖（第一", "不在的"] }] })).toThrow("要删的别名里有现在不在的:不在的");
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, add: ["崖上石台"] }] })).toThrow("要加的别名已经有了:崖上石台");
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, remove: ["别的"], add: ["也不在"] }] })).toThrow("拒绝(规格过期)");
+    const two = extraction("c1", [luxie, wu]);
+    (two.scenes as Scene[])[0] = { sceneId: "scene-c1-1", name: "论道崖", aliases: ["论道崖（第一", "二日）"], note: "" };
+    (two.scenes as Scene[]).push({ sceneId: "scene-c1-2", name: "崖顶", aliases: [], note: "" });
+    expect(() => applyTableFixes({ chapter: "c1", store: two, staging: null, fixes: [{ ...fix, add: ["崖顶"] }] })).toThrow("又是 scenes 里别人的名字");
   });
 
   it("charactersOf:只取编号、名字、别名", () => {
@@ -1336,6 +1395,27 @@ describe("runSpeakerFix:计划与实写", () => {
     expect((tableAfter[0]!.characters as Character[]).map((person) => person.name)).toEqual(["鲁械"]);
     const again = runSpeakerFix(deps(h, [spec]));
     expect(again.plan.pairs).toEqual([]);
+  });
+
+  it("rows=keep 配 aliasEdit(场景别名整修):只换角色表分片,场景别名按规格改,行一字不动;重跑无事可做", () => {
+    const h = harness([chapterFixture(7, { lines: ["鲁械（咬牙）：破铜烂铁。"] })]);
+    const entName = registeredOf(readManifest(h), "chapter-0007", "entity-extractions")[0]!;
+    const entShard = JSON.parse(fs.readFileSync(path.join(h.store, entName), "utf8")) as { state: { entityExtractions: Array<{ scenes: Array<{ sceneId: string }> }> } };
+    const sceneId = entShard.state.entityExtractions[0]!.scenes[0]!.sceneId;
+    entShard.state.entityExtractions[0]!.scenes[0]!.aliases = ["货仓（第一", "二日）"];
+    fs.writeFileSync(inScratch(path.join(h.store, entName)), JSON.stringify(entShard));
+    const rowsName = registeredOf(readManifest(h), "chapter-0007", "storyboards")[0]!;
+    const rowsBytes = fs.readFileSync(path.join(h.store, rowsName));
+    // 改成残片再修回去时加一个正当别名:修后的内容要与原片不同(内容寻址,改回原样会撞现有片名)
+    const spec: ChapterSpec = { n: 7, tableFixes: [{ kind: "aliasEdit", list: "scenes", entityId: sceneId, remove: ["货仓（第一", "二日）"], add: ["货仓（第一日、第二日）"] }], rows: "keep" };
+    const report = runSpeakerFix(deps(h, [spec]));
+    expect(report.writePhase).toBe("verified");
+    expect(report.chapters[0]!.tableChanges).toEqual([`别名整整 ${sceneId}(scenes):去「货仓（第一、二日）」,加「货仓（第一日、第二日）」`]);
+    const entAfter = registeredOf(readManifest(h), "chapter-0007", "entity-extractions")[0]!;
+    expect(entAfter).not.toBe(entName);
+    expect((shardItems(h, entAfter, "entityExtractions") as EntityTable[])[0]!.scenes).toEqual([{ sceneId, name: "货仓地下工坊", note: "", aliases: ["货仓（第一日、第二日）"] }]);
+    expect(fs.readFileSync(path.join(h.store, rowsName)).equals(rowsBytes)).toBe(true);
+    expect(runSpeakerFix(deps(h, [spec])).plan.pairs).toEqual([]);
   });
 
   it("drop 的条目还被本章分镜行的 assetIds 引着:拒(修前找得到、修后找不到的实体编号),存盘不动;修前就悬空的编号不算新添的", () => {

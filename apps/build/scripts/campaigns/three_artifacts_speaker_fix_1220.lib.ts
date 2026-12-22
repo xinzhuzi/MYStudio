@@ -21,11 +21,13 @@
  *     append          补一条新条目(编号、名字都不得与现有条目撞);
  *     rename          把写坏的名字改对(只改 name,编号不动——分镜行的关联资产引用的是编号);
  *     note            只改一条条目的备注(1222 第六份规格:第四份补的条目,备注写成了修复流程,而应用选声时拿它当角色设定);
- *                    现值必须与规格写的旧备注逐字相同,不等即拒;现值已是新备注记「已做过」(幂等)。
+ *                    现值必须与规格写的旧备注逐字相同,不等即拒;现值已是新备注记「已做过」(幂等)。from 写空串 = 这一条现在没有备注(1223)。
  *     drop            删掉一条抽取残片(1223 第八份规格:名字是从分镜「人物行」的括注里切出来的括号残片或重名残片,
  *                    无台词、无引用):现名必须等于规格写的 from,不等即拒;编号已不在表里记「已做过」(幂等)。
  *                    修复器自己拦两种悬空(1223 第八份评审补):被删条目在本章分镜里有台词指向它 → 拒;角色表改完之后分镜行 assetIds 里
  *                    出现修前没有的悬空编号 → 整章拒。不与 appendStaging 同章混用(整表照待导入区会把删掉的条目带回来)。
+ *     aliasEdit       场景/道具条目(不是角色)的别名整修(1223 备注统一:第 617 章场景别名的括号残片):要删的别名必须都在、
+ *                    要加的不能已在;删掉的位置上补上要加的;都做过记「已做过」。只动别名数组,不碰角色表与行。
  *     只增、只补别名、只改名、只改备注、只删残片;不改编号。完整性检查里「别名与别人的名字撞」不把「别名与自己的名字相同」
  *     算撞(应用解析说话人先按名字命中,自己的名字作自己的别名不碍唯一——第八份规格改名后的第 1398 章陈英就是这样)。
  *   行(口播重算):以在役(或待导入区)分镜表文本为准,经应用自己的 parseStoryboardTable + toStoryboardItems 重算一遍
@@ -176,10 +178,12 @@ export type TableFix =
   | { kind: "append"; characterId: string; name: string; aliases: string[]; note?: string }
   /** 把写坏的名字改对(只改 name) */
   | { kind: "rename"; characterId: string; from: string; to: string }
-  /** 只改一条条目的备注(1222 第六份规格):现值必须等于 from,已是 to 记「已做过」 */
+  /** 只改一条条目的备注(1222 第六份规格):现值必须等于 from,已是 to 记「已做过」;from 为空串 = 这一条现在没有备注(1223) */
   | { kind: "note"; characterId: string; from: string; to: string }
   /** 删掉一条抽取残片(1223 第八份规格):现名须等于 from;编号已不在表里 = 已做过(幂等) */
-  | { kind: "drop"; characterId: string; from: string };
+  | { kind: "drop"; characterId: string; from: string }
+  /** 场景/道具条目的别名整修(1223 备注统一):要删的别名必须都在、要加的不能已在;删掉的位置上补上要加的;都做过 = 已做过 */
+  | { kind: "aliasEdit"; list: "scenes" | "props"; entityId: string; remove: string[]; add: string[] };
 
 /**
  * 行怎么处理:
@@ -285,10 +289,23 @@ function parseTableFix(raw: unknown, n: number, position: number): TableFix {
   }
   if (kind === "note") {
     const characterId = nonEmptyString(record.characterId, `${what} 的 characterId`);
-    const from = nonEmptyString(record.from, `${what} 的 from`);
+    // from 允许是空串(1223 备注统一):表示这一条现在没有备注(undefined、null 或空串);缺字段仍然拒
+    const from = record.from === "" ? "" : nonEmptyString(record.from, `${what} 的 from`);
     const to = nonEmptyString(record.to, `${what} 的 to`);
     if (from === to) throw new Error(`${what}(note) 的 from 与 to 相同,无事可做`);
     return { kind, characterId, from, to };
+  }
+  if (kind === "aliasEdit") {
+    // 场景/道具条目的别名整修(1223 备注统一:第 617 章场景别名的括号残片)。角色条目不走这个——角色有加别名的 alias 类、
+    // 改名与删条目,而且角色的别名进说话人解析,动它要连行一起核
+    if (record.list !== "scenes" && record.list !== "props") throw new Error(`${what}(aliasEdit) 的 list 只能是 scenes 或 props`);
+    if (!Array.isArray(record.remove) || !Array.isArray(record.add)) throw new Error(`${what}(aliasEdit) 的 remove 与 add 必须是数组`);
+    return {
+      kind, list: record.list,
+      entityId: nonEmptyString(record.entityId, `${what} 的 entityId`),
+      remove: record.remove.map((alias) => nonEmptyString(alias, `${what} 要删的别名`)),
+      add: record.add.map((alias) => nonEmptyString(alias, `${what} 要加的别名`)),
+    };
   }
   if (kind === "drop") {
     return {
@@ -449,11 +466,13 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
       const hits = find(fix.characterId);
       if (hits.length !== 1) throw new Error(`${label}:编号 ${fix.characterId} 在角色表里${hits.length === 0 ? "不存在" : `出现 ${hits.length} 次`},拒绝`);
       const person = hits[0]!;
-      if (person.note === fix.to) {
+      // 现值:没有备注(undefined / null)按空串比,规格写 from:"" 就能对上;别的非字符串原样留着,让下面报「不是字符串」
+      const current = person.note === undefined || person.note === null ? "" : person.note;
+      if (current === fix.to) {
         alreadyApplied += 1;
         continue;
       }
-      if (person.note !== fix.from) {
+      if (current !== fix.from) {
         // 现值不是字符串(手工改过片、或写入器出错)也报这一句,不抛看不懂的 TypeError
         const now = person.note === undefined || person.note === null
           ? "没有备注"
@@ -479,6 +498,7 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
       changes.push(`删 ${person.name}(${fix.characterId})`);
       continue;
     }
+    if (fix.kind === "aliasEdit") continue; // 场景/道具的别名在后面单独一轮里改,不进角色表这一轮
     const hits = find(fix.characterId);
     if (hits.length !== 1) throw new Error(`${label}:编号 ${fix.characterId} 在角色表里${hits.length === 0 ? "不存在" : `出现 ${hits.length} 次`},拒绝`);
     const person = hits[0]!;
@@ -490,6 +510,48 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
     if (characters.some((other) => other !== person && other.name === fix.to)) throw new Error(`${label}:名字「${fix.to}」已被别的条目占用,拒绝`);
     changes.push(`改名 ${fix.characterId}:「${person.name}」→「${fix.to}」`);
     person.name = fix.to;
+  }
+  // aliasEdit:场景/道具条目的别名整修。只动别名数组;动过的 list 各拷一份再改,没碰的 list 与角色表原对象不动。
+  const listsAfter: Record<string, unknown[]> = {};
+  let listsChanged = false;
+  for (const [position, fix] of input.fixes.entries()) {
+    if (fix.kind !== "aliasEdit") continue;
+    const label = `${input.chapter} 第 ${position + 1} 条角色表改动(aliasEdit·${fix.list})`;
+    const idKey = fix.list === "scenes" ? "sceneId" : "assetId";
+    const source = input.store[fix.list];
+    if (!Array.isArray(source)) throw new Error(`${label}:这一章的 ${fix.list} 不是数组,拒绝`);
+    if (!(fix.list in listsAfter)) listsAfter[fix.list] = JSON.parse(JSON.stringify(source)) as unknown[];
+    const list = listsAfter[fix.list]!;
+    const hits = list.filter((item) => recordString(item, idKey) === fix.entityId);
+    if (hits.length !== 1) throw new Error(`${label}:编号 ${fix.entityId} 在 ${fix.list} 里${hits.length === 0 ? "不存在" : `出现 ${hits.length} 次`},拒绝`);
+    const item = hits[0] as EntityCharacter;
+    const aliases: unknown[] = Array.isArray(item.aliases) ? item.aliases : [];
+    const present = fix.remove.filter((alias) => aliases.includes(alias));
+    if (present.length === 0) {
+      if (fix.add.every((alias) => aliases.includes(alias))) {
+        alreadyApplied += 1;
+        continue;
+      }
+      throw new Error(`${label}:${fix.entityId} 要删的别名一个都不在、要加的也不全在,现值与规格对不上,拒绝(规格过期)`);
+    }
+    if (present.length !== fix.remove.length) throw new Error(`${label}:${fix.entityId} 要删的别名里有现在不在的:${fix.remove.filter((alias) => !aliases.includes(alias)).join("、")},拒绝(规格过期)`);
+    const clash = fix.add.filter((alias) => aliases.includes(alias));
+    if (clash.length > 0) throw new Error(`${label}:${fix.entityId} 要加的别名已经有了:${clash.join("、")},拒绝`);
+    const at = Math.min(...fix.remove.map((alias) => aliases.indexOf(alias)));
+    const next = aliases.filter((alias) => !fix.remove.includes(alias));
+    next.splice(at, 0, ...fix.add);
+    item.aliases = next;
+    listsChanged = true;
+    changes.push(`别名整整 ${fix.entityId}(${fix.list}):去「${fix.remove.join("、")}」,加「${fix.add.join("、")}」`);
+  }
+  for (const [listName, list] of Object.entries(listsAfter)) {
+    // 动过的 list 核一遍:别名不能是同一 list 里别人的名字(资产匹配按名字与别名双向找,重了会串)
+    const namesInList = new Set(list.map((item) => recordString(item, "name")));
+    for (const item of list) {
+      for (const alias of Array.isArray((item as EntityCharacter).aliases) ? (item as EntityCharacter).aliases : []) {
+        if (alias !== recordString(item, "name") && namesInList.has(alias)) throw new Error(`${where}:改动后「${alias}」既是 ${recordString(item, "name")} 的别名、又是 ${listName} 里别人的名字,拒绝`);
+      }
+    }
   }
   const ids = new Set<string>();
   const names = new Set<string>();
@@ -504,8 +566,9 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
       if (alias !== person.name && names.has(alias)) throw new Error(`${where}:改动后「${alias}」既是 ${person.name} 的别名、又是别人的名字,应用解析说话人会不唯一`);
     }
   }
-  const touched = stable(characters) !== stable(before);
-  return { table: touched ? { ...input.store, characters } : input.store, changes, alreadyApplied, touched };
+  const charactersChanged = stable(characters) !== stable(before);
+  const touched = charactersChanged || listsChanged;
+  return { table: touched ? { ...input.store, ...(charactersChanged ? { characters } : {}), ...listsAfter } : input.store, changes, alreadyApplied, touched };
 }
 
 // ---------- 行的核对与口播重算(纯函数) ----------
