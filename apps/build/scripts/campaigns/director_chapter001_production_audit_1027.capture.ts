@@ -27,7 +27,7 @@ function walk(node: ts.Node, visit: (node: ts.Node) => void) {
   visit(node);
   ts.forEachChild(node, (child) => walk(child, visit));
 }
-/** Read exact production constants and callback; ambiguity rejects instead of reconstructing policy. */
+/** Read exact production constants, callback and required protocol; ambiguity rejects instead of reconstructing policy. */
 export function readHookPolicy(stage: DaojieGenerationStage) {
   const constants: Record<string, number> = {};
   const scriptSource = source(scriptHook);
@@ -42,20 +42,27 @@ export function readHookPolicy(stage: DaojieGenerationStage) {
   const file = stage === "script" ? scriptHook : planningHook;
   const tree = stage === "script" ? scriptSource : source(file);
   const callbacks: ts.ArrowFunction[] = [];
+  let requiredProtocol: DaojieAuditInput["requiredProtocol"];
   walk(tree, (node) => {
     if (!ts.isCallExpression(node) || node.expression.getText(tree) !== "reviewDaojieGeneration") return;
     const [input, callback] = node.arguments;
     if (!input || !ts.isObjectLiteralExpression(input) || !callback || !ts.isArrowFunction(callback)) return;
     const declared = input.properties.find((entry) => ts.isPropertyAssignment(entry) && entry.name.getText(tree) === "stage");
-    if (declared && ts.isPropertyAssignment(declared) && ts.isStringLiteral(declared.initializer) && declared.initializer.text === stage) callbacks.push(callback);
+    if (!declared || !ts.isPropertyAssignment(declared) || !ts.isStringLiteral(declared.initializer) || declared.initializer.text !== stage) return;
+    // 必带协议照源码里那一处调用点读:缺省=旧协议;写了别的字面量或不是字面量=读不懂,拒绝
+    const protocols = input.properties.filter((entry) => ts.isPropertyAssignment(entry) && entry.name.getText(tree) === "requiredProtocol");
+    if (protocols.length > 1 || (protocols[0] && (!ts.isStringLiteral(protocols[0].initializer) ||
+        !["bidirectional-v1"].includes(protocols[0].initializer.text)))) throw new Error("audit_hook_policy_ambiguous");
+    requiredProtocol = protocols[0] ? protocols[0]!.initializer.text as NonNullable<DaojieAuditInput["requiredProtocol"]> : undefined;
+    callbacks.push(callback);
   });
   if (callbacks.length !== 1) throw new Error("audit_hook_policy_ambiguous");
   const callback = callbacks[0]!;
   if (!ts.isCallExpression(callback.body) || callback.body.expression.getText(tree) !== "aiManager.textStream") throw new Error("audit_hook_not_manager_stream");
-  return { sourceFile: file, line: tree.getLineAndCharacterOfPosition(callback.getStart(tree)).line + 1, callback: callback.getText(tree), constants, scriptAgent: agentKeys[0]! };
+  return { sourceFile: file, line: tree.getLineAndCharacterOfPosition(callback.getStart(tree)).line + 1, callback: callback.getText(tree), constants, scriptAgent: agentKeys[0]!, requiredProtocol };
 }
-function auditInput(job: AuditJob): { input: DaojieAuditInput; parsed?: unknown } {
-  const input: DaojieAuditInput = { stage: job.stage, sourceText: job.input.chapterText, bibleContext: job.input.bibleContext, outputText: job.outputText };
+function auditInput(job: AuditJob, requiredProtocol: DaojieAuditInput["requiredProtocol"]): { input: DaojieAuditInput; parsed?: unknown } {
+  const input: DaojieAuditInput = { stage: job.stage, sourceText: job.input.chapterText, bibleContext: job.input.bibleContext, outputText: job.outputText, requiredProtocol };
   if (job.stage !== "script") input.scriptText = job.scriptText;
   if (job.stage === "planning") {
     const parsed = auditDirectorPlanStructure(job.outputText);
@@ -74,13 +81,13 @@ function auditInput(job: AuditJob): { input: DaojieAuditInput; parsed?: unknown 
   return { input };
 }
 export async function parseProductionAudit(job: AuditJob, response: { success: boolean; text: string; error?: string }) {
-  const { input } = auditInput(job);
+  const { input } = auditInput(job, readHookPolicy(job.stage).requiredProtocol);
   return reviewDaojieGeneration(input, async () => response);
 }
 export async function captureProductionAudit(job: AuditJob): Promise<Record<string, unknown>> {
   if (!["script", "planning", "storyboard"].includes(job.stage)) throw new Error("invalid_audit_stage");
-  const { input, parsed } = auditInput(job);
   const policy = readHookPolicy(job.stage);
+  const { input, parsed } = auditInput(job, policy.requiredProtocol);
   let ipc: TextCompletionRequest | undefined;
   let hookRequest: AITextRequest | undefined;
   // No Electron bridge or real configuration is consulted. The test supplies only a public-default binding fixture.

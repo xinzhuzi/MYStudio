@@ -584,6 +584,24 @@ describe("R13(Q4) · 无资产=硬拦锁(裁定 Q4「按裁定不改」,防回�
   });
 });
 
+/** 双向信封(生产必带协议)里的一条有据证据:指向被审稿第 outputQuoteIndex 行与本章原文第 0 行。 */
+const cited = (outputQuoteIndex: number, reason: string) => ({ outputQuoteIndex, sourceQuoteIndex: 0, sourceKind: "chapter", supported: true, reason });
+/** 码头雨落分镜的审核通过信封:表格行是被审稿第 3 行,含现场动作,整行按 physical_fact 归类。 */
+const STORYBOARD_AUDIT_PASS = JSON.stringify({
+  protocolVersion: "bidirectional-v1", stage: "storyboard", passed: true,
+  checks: { facts: true, chronology: true, dialogue: true, stageBoundary: true, visibleCharacters: true },
+  classifications: [{ outputQuoteIndex: 3, kind: "physical_fact" }],
+  evidence: {
+    facts: [cited(3, "只呈现码头雨落，不补夜间或风声")],
+    chronology: [cited(3, "起止均为原文雨落，无新事件或时序变动")],
+    dialogue: [cited(3, "原文无台词，画面未新增台词或OS")],
+    stageBoundary: [cited(3, "分镜阶段选择景别和运镜，非原文现场新增事实")],
+    visibleCharacters: [cited(3, "画面只拍码头雨落，无可见人物，出镜语义一致")],
+  },
+  findings: [],
+  sourceDispositions: [{ sourceQuoteIndex: 0, claims: [{ sourceStart: 0, sourceEnd: 5, category: "scenery", importance: "ordinary", disposition: "preserved", medium: "image", knowledgeAttributionChanged: false, outputQuoteIndexes: [3], reason: "只呈现码头雨落" }] }],
+});
+
 describe("道劫规划写回前语义审核", () => {
   // 此组原文只有救人一句，不能沿用上面包含客栈、断剑、颜色和声源的结构夹具。
   const sourceText = "独孤剑尘救下杂役。";
@@ -612,18 +630,20 @@ describe("道劫规划写回前语义审核", () => {
     "</scriptPlan>",
   ].join("\n");
   const rejectedOutput = planOutput.replace("本章事实：独孤剑尘救下杂役。", "本章事实：独孤剑尘救下杂役。救人距离精确为半寸。");
-  const anchor = { outputQuote: "独孤剑尘救下杂役。", sourceQuote: sourceText, sourceKind: "chapter", kind: "physical_fact", supported: true };
+  // 双向信封(生产必带协议):证据按引文目录索引写,另带分类表与原文去向表;索引见 planOutput 各行。
   const response = (passed = true) => JSON.stringify({
-    stage: "planning", passed,
+    protocolVersion: "bidirectional-v1", stage: "planning", passed,
     checks: { facts: passed, chronology: true, dialogue: true, stageBoundary: true, visibleCharacters: true },
+    classifications: [{ outputQuoteIndex: 3, kind: "physical_fact" }, { outputQuoteIndex: 5, kind: "creative_intent" }, { outputQuoteIndex: 7, kind: "physical_fact" }, { outputQuoteIndex: 14, kind: "identity" }, { outputQuoteIndex: 16, kind: "physical_fact" }],
     evidence: {
-      facts: [{ ...anchor, reason: "保留原文救人事件" }, ...(passed ? [] : [{ ...anchor, outputQuote: "救人距离精确为半寸。", sourceQuote: "", supported: false, reason: "原文无精确距离" }])],
-      chronology: [{ ...anchor, outputQuote: "叙事仅承接救人事实，不另设前因、问答、追逐和离开动作。", reason: "本章只有救人事实，规划未补前后事件" }],
-      dialogue: [{ ...anchor, outputQuote: "无台词设计，未添加OS。", reason: "原文无台词，规划没有新增原话或OS" }],
-      stageBoundary: [{ ...anchor, outputQuote: "视觉建议：构图保持克制，空间细节待原文补充。", kind: "creative_intent", reason: "场景级设计建议，无镜号和新增事实" }],
-      visibleCharacters: [{ ...anchor, outputQuote: "独孤剑尘为施救者，杂役为被救者", kind: "identity", reason: "本章两个人物身份关系相符，无新增人物" }],
+      facts: [cited(3, "保留原文救人事件"), ...(passed ? [] : [{ outputQuoteIndex: 3, sourceQuoteIndex: null, sourceKind: "chapter", supported: false, reason: "原文无精确距离" }])],
+      chronology: [cited(7, "本章只有救人事实，规划未补前后事件")],
+      dialogue: [cited(16, "原文无台词，规划没有新增原话或OS")],
+      stageBoundary: [cited(5, "场景级设计建议，无镜号和新增事实")],
+      visibleCharacters: [cited(14, "本章两个人物身份关系相符，无新增人物")],
     },
-    findings: passed ? [] : [{ dimension: "facts", outputQuote: "救人距离精确为半寸。", sourceQuote: "", reason: "原文无精确距离" }],
+    findings: passed ? [] : [{ dimension: "facts", outputQuoteIndex: 3, sourceQuoteIndex: null, reason: "原文无精确距离" }],
+    sourceDispositions: [{ sourceQuoteIndex: 0, claims: [{ sourceStart: 0, sourceEnd: 9, category: "fact", importance: "ordinary", disposition: "preserved", medium: "image", knowledgeAttributionChanged: false, outputQuoteIndexes: [3], reason: "保留原文救人事件" }] }],
   });
   beforeEach(() => {
     vi.mocked(aiManager.textStream).mockReset();
@@ -676,19 +696,7 @@ describe("道劫分镜写回审核", () => {
     "</storyboardTable>",
   ].join("\n");
   const sourceText = "码头雨落。";
-  const anchor = { outputQuote: "码头雨落", sourceQuote: sourceText, sourceKind: "chapter", kind: "physical_fact", supported: true };
-  const pass = JSON.stringify({
-    stage: "storyboard", passed: true,
-    checks: { facts: true, chronology: true, dialogue: true, stageBoundary: true, visibleCharacters: true },
-    evidence: {
-      facts: [{ ...anchor, reason: "只呈现码头雨落，不补夜间或风声" }],
-      chronology: [{ ...anchor, outputQuote: '"actionIn":"雨落","actionOut":"雨落"', reason: "起止均为原文雨落，无新事件或时序变动" }],
-      dialogue: [{ ...anchor, outputQuote: "无台词", reason: "原文无台词，画面未新增台词或OS" }],
-      stageBoundary: [{ ...anchor, outputQuote: "近景 | 静止", kind: "creative_intent", reason: "分镜阶段选择景别和运镜，非原文现场新增事实" }],
-      visibleCharacters: [{ ...anchor, outputQuote: '"personFree":true,"visibleCharacters":[]', reason: "画面只拍码头雨落，无可见人物，出镜语义一致" }],
-    },
-    findings: [],
-  });
+  const pass = STORYBOARD_AUDIT_PASS;
   beforeEach(() => {
     vi.mocked(aiManager.textStream).mockReset(); stubAgentRunLifecycle();
     useProjectStore.setState({ activeProjectId: "project-1" });
@@ -754,19 +762,7 @@ describe("W0 分镜机读检查门(主门写回位)", () => {
     "丙：别回头。",
     "## 改编追踪",
   ].join("\n");
-  const anchor = { sourceQuote: sourceText, sourceKind: "chapter", kind: "physical_fact", supported: true };
-  const pass = JSON.stringify({
-    stage: "storyboard", passed: true,
-    checks: { facts: true, chronology: true, dialogue: true, stageBoundary: true, visibleCharacters: true },
-    evidence: {
-      facts: [{ ...anchor, outputQuote: "码头雨落", reason: "只呈现码头雨落，不补夜间或风声" }],
-      chronology: [{ ...anchor, outputQuote: '"actionIn":"雨落","actionOut":"雨落"', reason: "起止均为原文雨落，无新事件或时序变动" }],
-      dialogue: [{ ...anchor, outputQuote: "甲：走吧。", reason: "台词照剧本逐字照录，无新增对白或OS" }],
-      stageBoundary: [{ ...anchor, outputQuote: "近景 | 静止", kind: "creative_intent", reason: "分镜阶段选择景别和运镜，非原文现场新增事实" }],
-      visibleCharacters: [{ ...anchor, outputQuote: '"personFree":true,"visibleCharacters":[]', reason: "画面只拍码头雨落，无可见人物，出镜语义一致" }],
-    },
-    findings: [],
-  });
+  const pass = STORYBOARD_AUDIT_PASS;
 
   /** strict 落位:Daojie 手册+原文非空;草稿/提取/规划按 beforeEach 同式补本章夹具。 */
   function setupStrictMode(scriptDraftData: string) {
@@ -1036,19 +1032,7 @@ describe("桥动作入口防连点(1206 R-A)", () => {
   it.each(["generate-director-plan", "generate-storyboard-table"] as const)("钩级·道劫档 %s:第一笔挂在审核上,经桥入口再点 → 抛、模型调用数不增,第一笔照常写回", async (secondId) => {
     // 道劫档布置照「道劫分镜写回审核」组的既例(审核期间再次点击不增加调用)
     const sourceText = "码头雨落。";
-    const anchor = { outputQuote: "码头雨落", sourceQuote: sourceText, sourceKind: "chapter", kind: "physical_fact", supported: true };
-    const reviewPass = JSON.stringify({
-      stage: "storyboard", passed: true,
-      checks: { facts: true, chronology: true, dialogue: true, stageBoundary: true, visibleCharacters: true },
-      evidence: {
-        facts: [{ ...anchor, reason: "只呈现码头雨落，不补夜间或风声" }],
-        chronology: [{ ...anchor, outputQuote: '"actionIn":"雨落","actionOut":"雨落"', reason: "起止均为原文雨落，无新事件或时序变动" }],
-        dialogue: [{ ...anchor, outputQuote: "无台词", reason: "原文无台词，画面未新增台词或OS" }],
-        stageBoundary: [{ ...anchor, outputQuote: "近景 | 静止", kind: "creative_intent", reason: "分镜阶段选择景别和运镜，非原文现场新增事实" }],
-        visibleCharacters: [{ ...anchor, outputQuote: '"personFree":true,"visibleCharacters":[]', reason: "画面只拍码头雨落，无可见人物，出镜语义一致" }],
-      },
-      findings: [],
-    });
+    const reviewPass = STORYBOARD_AUDIT_PASS;
     stubAgentRunLifecycle();
     useProjectStore.setState({ activeProjectId: "project-1" });
     const replace = vi.fn();

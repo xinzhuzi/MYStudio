@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { isDaojieAdaptation, reviewDaojieGeneration } from "@/lib/studio/daojie-generation-audit";
+import { isDaojieAdaptation, reviewDaojieGeneration, type DaojieAuditFidelity } from "@/lib/studio/daojie-generation-audit";
+import { evaluateNarrativeReadiness, type NarrativeReadiness } from "@/lib/studio/daojie-narrative-fidelity";
 import { DAOJIE_STRICT_DURATION_SECONDS } from "@/lib/studio/daojie-duration-policy";
 import { aiManager } from "@/lib/ai/ai-manager";
 import {
@@ -31,6 +32,7 @@ import {
   retrieveProjectMemory,
 } from "@/lib/studio/project-memory";
 import { useStudioStore } from "@/stores/studio/studio-store";
+import { narrativeContextOf, readNarrativeSource } from "@/stores/studio/agent-work-slice";
 import { useProjectStore } from "@/stores/project/project-store";
 import type {
   AgentWorkData,
@@ -69,6 +71,35 @@ function scriptWritebackVersion(episodeId: string): string {
     bible: store.seriesBible,
     drafts: store.agentWorkData.filter((item) => item.key === "scriptDraft"),
   });
+}
+
+/**
+ * 严格原文审核,生成收尾与重审共用这一处(产线审计工具按源码读「唯一一处剧本审核回调」,不要另起第二处)。
+ * 必带双向协议;低温、不流式显示;一次审核、无重试。
+ */
+async function auditScriptGeneration(input: { sourceText: string; bibleContext?: string; outputText: string }) {
+  return reviewDaojieGeneration({ stage: "script", ...input, requiredProtocol: "bidirectional-v1" }, (messages) => aiManager.textStream({
+    binding: { agent: "scriptDraft" }, timeoutMs: SCRIPT_STAGE_STREAM_TIMEOUT_MS,
+    temperature: 0.2,
+    messages: [{ role: "system", content: messages.system }, { role: "user", content: messages.user }],
+  }, () => undefined));
+}
+
+/**
+ * L2 保真:把审核得出的保真记录附着到这条剧本稿上,并回报附着后的就绪判定。附着本身走 store 里
+ * 那个校验过的动作;稿与记录之间没有异步间隔,门指纹现算现用。
+ */
+function attachFidelityAudit(episodeId: string, entryId: string, audit: DaojieAuditFidelity):
+  | Exclude<NarrativeReadiness, { state: "legacy" }>
+  | { state: "refused"; reason: string } {
+  const store = useStudioStore.getState();
+  const entry = store.agentWorkData.find((item) => item.id === entryId);
+  if (!entry) return { state: "refused", reason: "找不到这份剧本稿" };
+  const context = narrativeContextOf(readNarrativeSource(store, useProjectStore.getState().activeProjectId ?? ""), episodeId);
+  const attached = store.attachNarrativeAudit(entryId, evaluateNarrativeReadiness(context, entry).gateFingerprint, audit);
+  if (!attached.ok) return { state: "refused", reason: attached.reason };
+  const readiness = evaluateNarrativeReadiness(context, useStudioStore.getState().agentWorkData.find((item) => item.id === entryId));
+  return readiness.state === "legacy" ? { state: "refused", reason: "这条稿没有保真元信息" } : readiness;
 }
 
 export function useScriptStageActions({
@@ -241,15 +272,13 @@ export function useScriptStageActions({
         toast.error(`${opts.label}输出被截断/为空，已保留上一版`);
         return;
       }
+      // 带保真记录的结果(通过或候审)都存稿,存下后把记录附着上去;没有记录的(防新增失败、协议无效、
+      // 失真、传输失败)照旧只存报告、不存稿。
+      let fidelity: DaojieAuditFidelity | undefined;
       if (opts.audit) {
-        const review = await reviewDaojieGeneration({
-          stage: "script", sourceText: opts.audit.sourceText,
-          bibleContext: opts.audit.bibleContext, outputText: parsed,
-        }, (messages) => aiManager.textStream({
-          binding: { agent: opts.agentKey }, timeoutMs: SCRIPT_STAGE_STREAM_TIMEOUT_MS,
-          temperature: 0.2,
-          messages: [{ role: "system", content: messages.system }, { role: "user", content: messages.user }],
-        }, () => undefined));
+        const review = await auditScriptGeneration({
+          sourceText: opts.audit.sourceText, bibleContext: opts.audit.bibleContext, outputText: parsed,
+        });
         if (scriptWritebackVersion(opts.scopeId) !== opts.audit.version) {
           toast.error("审核期间项目、原文或剧本已更新，本次产出未写回");
           return;
@@ -257,12 +286,13 @@ export function useScriptStageActions({
         saveAgentWorkData("supervisionReport", review.report, opts.scopeId, {
           sourceId: opts.sourceId ?? opts.scopeId, revision: opts.revision ?? 1,
         });
-        if (!review.passed) {
+        if (!review.fidelity) {
           toast.error("道劫剧本未通过原文审核，已保留上一有效版本；详见审核报告");
           return;
         }
+        fidelity = review.fidelity;
       }
-      saveAgentWorkData(
+      const draftId = saveAgentWorkData(
         opts.stageKey,
         parsed,
         opts.scopeId,
@@ -272,6 +302,13 @@ export function useScriptStageActions({
           reviewTarget: opts.reviewTarget,
         },
       );
+      const readiness = fidelity ? attachFidelityAudit(opts.scopeId, draftId, fidelity) : undefined;
+      if (readiness && readiness.state !== "ready") {
+        toast.error(readiness.state === "refused"
+          ? `${opts.label}已保存，但保真审核记录没有附着上：${readiness.reason}`
+          : `${opts.label}已存为候审稿：${readiness.reason}`);
+        return;
+      }
       toast.success(
         opts.revised
           ? `已按审核修订「${opts.label}」，请重新审核确认`
@@ -497,6 +534,32 @@ export function useScriptStageActions({
           toast.error(memory.error);
           return;
         }
+        // L2 保真重审:带新契约元信息的稿(候审稿、手工编辑过的稿)先过一次严格原文审核,记录附着到发起时
+        // 捕获的这条稿上。之后的自由文本审核照旧只落普通审核条目,文本里的「通过」不是裁定。
+        const marked = targetEntry?.id
+          ? useStudioStore.getState().agentWorkData.find((item) => item.id === targetEntry.id)
+          : undefined;
+        if (stage === "scriptDraft" && marked?.narrativeFidelity) {
+          const version = scriptWritebackVersion(chapter.id);
+          const review = await auditScriptGeneration({ sourceText: chapter.sourceText ?? "", bibleContext: memory.context, outputText: target });
+          if (scriptWritebackVersion(chapter.id) !== version) {
+            toast.error("审核期间项目、原文或剧本已更新，本次审核未写回");
+            return;
+          }
+          saveAgentWorkData("supervisionReport", review.report, chapter.id, {
+            sourceId: chapter.sourceId ?? chapter.id, revision: chapter.revision ?? 1,
+          });
+          if (!review.fidelity) {
+            toast.error("道劫剧本未通过原文审核；详见审核报告");
+            return;
+          }
+          const readiness = attachFidelityAudit(chapter.id, marked.id, review.fidelity);
+          if (readiness.state === "refused") {
+            toast.error(`保真审核记录没有附着上：${readiness.reason}`);
+            return;
+          }
+          if (readiness.state === "blocked") toast.error(`剧本仍是候审稿：${readiness.reason}`);
+        }
         const strictDaojieAdaptation = isDaojieAdaptation(workflowConfig.directorManualId, chapter.sourceText);
         const built = buildStageReviewMessages(stage, {
           strictDaojieAdaptation,
@@ -542,7 +605,7 @@ export function useScriptStageActions({
         releaseStreamSlot(reviewStageKey, chapter.id);
       }
     },
-    [runScriptStage, latestScriptStageEntry, scriptStyleSummary, scriptDirectorContext, workflowConfig, acquireStreamSlot, releaseStreamSlot],
+    [runScriptStage, saveAgentWorkData, latestScriptStageEntry, scriptStyleSummary, scriptDirectorContext, workflowConfig, acquireStreamSlot, releaseStreamSlot],
   );
 
   return {

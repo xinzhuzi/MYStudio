@@ -272,7 +272,7 @@ export function useProductionPlanningActions({
           }
 
           if (strict) {
-            const review = await reviewDaojieGeneration({ stage: "planning", sourceText, bibleContext: memory.context, scriptText, outputText: finalText }, (reviewMessages) => aiManager.textStream({
+            const review = await reviewDaojieGeneration({ stage: "planning", sourceText, bibleContext: memory.context, scriptText, outputText: finalText, requiredProtocol: "bidirectional-v1" }, (reviewMessages) => aiManager.textStream({
               binding: { agent: "productionAgent:directorPlanAgent" }, timeoutMs: SCRIPT_STAGE_STREAM_TIMEOUT_MS, temperature: 0.2,
               messages: [{ role: "system", content: reviewMessages.system }, { role: "user", content: reviewMessages.user }],
             }, () => undefined));
@@ -528,7 +528,7 @@ export function useProductionPlanningActions({
             // 再写一条 supervisionReport,agentWorkData 按时间序多条共存,最新优先读取
           }
           if (strict) {
-            const review = await reviewDaojieGeneration({ stage: "storyboard", sourceText, bibleContext: memory.context, scriptText, planText: formatScriptPlanContext(plan), outputText: result.text, totalDurationSeconds: parsed.rows.reduce((total, row) => total + row.duration, 0) }, (reviewMessages) => aiManager.textStream({
+            const review = await reviewDaojieGeneration({ stage: "storyboard", sourceText, bibleContext: memory.context, scriptText, planText: formatScriptPlanContext(plan), outputText: result.text, totalDurationSeconds: parsed.rows.reduce((total, row) => total + row.duration, 0), requiredProtocol: "bidirectional-v1" }, (reviewMessages) => aiManager.textStream({
               binding: { agent: "productionAgent:storyboardTableAgent" }, timeoutMs: STORYBOARD_TABLE_STREAM_TIMEOUT_MS, temperature: 0.2,
               messages: [{ role: "system", content: reviewMessages.system }, { role: "user", content: reviewMessages.user }],
             }, () => undefined));
