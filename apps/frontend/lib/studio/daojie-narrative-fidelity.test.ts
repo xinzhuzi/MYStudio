@@ -112,6 +112,15 @@ describe("道劫剧本稿保真就绪判定", () => {
     expect(result.items.map((item) => [item.disposition, item.status])).toEqual([["omitted", "accepted"], ["knowledge-attribution-changed", "accepted"]]);
   });
 
+  it("重要主张都在稿里、没人改知情归属的干净稿:没有裁定项、不用裁定,直接 ready", () => {
+    const audit = readyAudit({
+      0: [preserved()],
+      1: [omitted({ disposition: "compressed", medium: "dialogue", outputQuoteIndexes: [2], reason: "十年逃亡压成一句对白,因果与年限不变" })],
+    }, []);
+    const result = judged("ready", rowOf({ ...readyMetadata(), audit, decisions: [], decisionRevision: 0 }));
+    expect(result.items).toEqual([]);
+  });
+
   const corruptCases: [string, () => unknown][] = [
     ["元信息是 null", () => null],
     ["契约版本不对", () => ({ ...readyMetadata(), contractVersion: "narrative-fidelity-v0" })],
@@ -136,16 +145,18 @@ describe("道劫剧本稿保真就绪判定", () => {
     expect(judged("blocked", rowOf(readyMetadata(), { data: 42 })).code).toBe("corrupt");
   });
 
-  const staleCases: [string, NarrativeReadinessContext][] = [
-    ["项目", { ...context, projectId: "proj-2" }],
-    ["章节", { ...context, episodeId: "ch2" }],
-    ["原文", { ...context, sourceText: `${sourceText}\n后来他又走了。` }],
+  const staleCases: [string, NarrativeReadinessContext, string][] = [
+    ["项目", { ...context, projectId: "proj-2" }, "切回"],
+    ["章节", { ...context, episodeId: "ch2" }, "切回"],
+    ["原文", { ...context, sourceText: `${sourceText}\n后来他又走了。` }, "重审"],
   ];
-  it.each(staleCases)("%s变了,带元信息的稿仍阻断(过期),不回落 legacy", (_name, changed) => {
-    expect(judged("blocked", rowOf(), changed).code).toBe("stale");
+  it.each(staleCases)("%s变了,带元信息的稿仍阻断(过期),不回落 legacy,理由指向该做什么", (_name, changed, hint) => {
+    const result = judged("blocked", rowOf(), changed);
+    expect(result.code).toBe("stale");
+    expect(result.reason).toContain(hint);
   });
-  it("稿件内容或条目身份变了判过期;原文不可用判缺上下文", () => {
-    expect(judged("blocked", rowOf(readyMetadata(), { data: `${draftText}\n多出来的一行。` })).code).toBe("stale");
+  it("稿件内容或条目身份变了判过期并指向重审;原文不可用判缺上下文", () => {
+    expect(judged("blocked", rowOf(readyMetadata(), { data: `${draftText}\n多出来的一行。` })).reason).toContain("重审");
     expect(judged("blocked", rowOf({ ...readyMetadata(), reviewTarget: { entryId: "work-other", updatedAt: 10 } })).code).toBe("stale");
     expect(judged("blocked", rowOf(), { projectId: "proj-1", episodeId: "ch1" }).code).toBe("context-missing");
     expect(judged("blocked", rowOf(), { ...context, sourceText: " \n" }).code).toBe("context-missing");
@@ -176,10 +187,16 @@ describe("道劫剧本稿保真就绪判定", () => {
       evaluateNarrativeReadiness(context, rowOf(readyMetadata(), { data: `${draftText}\n多出来的一行。` })),
       evaluateNarrativeReadiness(context, rowOf({ ...readyMetadata(), audit: null })),
       evaluateNarrativeReadiness(context, rowOf({ ...readyMetadata(), decisions: [], decisionRevision: 0 })),
+      evaluateNarrativeReadiness(context, rowOf({ ...readyMetadata(), decisionRevision: 2 })),
+      evaluateNarrativeReadiness(context, rowOf({ ...readyMetadata(), audit: readyAudit({ 0: [preserved()], 1: [omitted({ reason: "换了一句说明" })] }) })),
     ].map((result) => result.gateFingerprint);
     expect(new Set([base, ...variants]).size).toBe(1 + variants.length);
     expect(evaluateNarrativeReadiness(context, rowOf()).gateFingerprint).toBe(base);
     expect(evaluateNarrativeReadiness(context, { ...rowOf(), narrativeFidelity: undefined }).gateFingerprint).not.toBe(base);
+    // 没有元信息(legacy)与元信息是 null(损坏)是两种判定,指纹也要不同
+    expect(evaluateNarrativeReadiness(context, { ...rowOf(), narrativeFidelity: null }).gateFingerprint).not.toBe(
+      evaluateNarrativeReadiness(context, { ...rowOf(), narrativeFidelity: undefined }).gateFingerprint,
+    );
   });
 
   it("裁定项与审核模块本地派生的逐条一致;审核产出的保真记录原样持久化后能解码", async () => {
@@ -192,6 +209,8 @@ describe("道劫剧本稿保真就绪判定", () => {
         omitted({ sourceEnd: 6, disposition: "deferred", knowledgeAttributionChanged: true, reason: "逃亡年限被后置,且改成由旁人说出" }),
         preserved({ sourceStart: 2, sourceEnd: 7, category: "causality", importance: "important", knowledgeAttributionChanged: true, outputQuoteIndexes: [1], reason: "不交断剑的缘由改由对白说出" }),
         omitted({ sourceStart: 7, sourceEnd: 15, importance: "ordinary", reason: "交出断剑一节省略" }),
+        preserved({ sourceStart: 0, sourceEnd: 4, category: "fact", importance: "important", disposition: "compressed", outputQuoteIndexes: [1], reason: "十年逃亡压成画面,年限不变" }),
+        omitted({ sourceStart: 8, sourceEnd: 12, importance: "ordinary", knowledgeAttributionChanged: true, reason: "普通主张改了知情归属,不成裁定项" }),
       ] },
     ];
     const evidence = () => [entry()];

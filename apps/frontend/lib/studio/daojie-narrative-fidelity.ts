@@ -142,7 +142,8 @@ function gateFingerprintOf(context: NarrativeReadinessContext, row: Record<strin
     draftId: typeof row?.id === "string" ? row.id : null,
     draftUpdatedAt: typeof row?.updatedAt === "number" ? row.updatedAt : null,
     draftFingerprint: draftText === null ? null : narrativeDraftFingerprint(draftText),
-    narrativeFidelity: row?.narrativeFidelity ?? null,
+    // 没有元信息(legacy)与元信息是 null(损坏)是两种判定,指纹里要分得开。
+    narrativeFidelity: row?.narrativeFidelity === undefined ? "none" : row.narrativeFidelity,
   });
 }
 
@@ -235,11 +236,15 @@ export function evaluateNarrativeReadiness(context: NarrativeReadinessContext, d
   }
   const bound = metadata.data;
   const { data } = entry;
-  if (bound.projectId !== context.projectId || bound.episodeId !== context.episodeId
-    || bound.sourceFingerprint !== narrativeSourceFingerprint(context.projectId, context.episodeId, sourceText)
+  // 只比条目身份与正文指纹,不比 reviewTarget.updatedAt:裁定与附着审核都不动稿件的更新时间,
+  // 比了的话每裁一次稿就过期一次。
+  if (bound.projectId !== context.projectId || bound.episodeId !== context.episodeId) {
+    return block("stale", "当前的项目或章节不是这条稿绑定的那一章：请切回原章再继续");
+  }
+  if (bound.sourceFingerprint !== narrativeSourceFingerprint(context.projectId, context.episodeId, sourceText)
     || bound.reviewTarget.entryId !== data.id
     || bound.draftFingerprint !== narrativeDraftFingerprint(data.data)) {
-    return block("stale", "剧本稿的保真绑定已过期（项目、章节、原文或稿件内容变过）：请重审后再继续");
+    return block("stale", "这条稿的原文或稿件内容变过，保真绑定已过期：请重审后再继续");
   }
   if (bound.audit === null) {
     return bound.decisions.length > 0 || bound.decisionRevision > 0
