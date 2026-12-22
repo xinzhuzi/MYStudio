@@ -8,7 +8,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   animate,
   motion,
-  useAnimationFrame,
   useDragControls,
   useMotionTemplate,
   useMotionValue,
@@ -44,9 +43,8 @@ const ARM_ENGAGE_JUMP_PX = 32;
 const VIEWPORT_FALLBACK = { width: 1440, height: 900 };
 /** 滚动星球(09-11 真 3D 轮):每像素位移折算的球体旋转角(deg)。 */
 const ROLL_DEG_PER_DRAG_PX = 0.55;
-/** 自旋(09-11 用户裁定:地球仪要自旋转;参考 GitHub 球体 gist 的 animateSphere
- * 30s 线性关键帧,折算 ~24deg/s,取 16deg/s 更克制)。拖拽/吸附动画期间让路。 */
-const AUTO_SPIN_DEG_PER_SEC = 16;
+/** 自旋让路时长(毫秒):松手后的吸附飞行、视口钳制飞行开始后停转这么久再续转。
+ * 自旋本体(09-11 用户裁定:地球仪要自旋转,16deg/s)是 index.css 的 .orb-globe-auto-spin。 */
 const AUTO_SPIN_PAUSE_MS = 900;
 /** 隐藏态持久化键(09-12 orb-manage:隐藏后重启保持,唤回即清)。 */
 const ORB_HIDDEN_KEY = "mystudio.orb.hidden";
@@ -140,15 +138,41 @@ export function OrbShell({
   const rollX = useMotionValue(0);
   const rollY = useMotionValue(0);
   const globeTransform = useMotionTemplate`rotateY(${rollY}deg) rotateX(${rollX}deg)`;
-  // 自旋(09-11):闲置时绕纵轴缓转;拖拽中/吸附弹簧飞行中让路,reduced-motion 关闭
+  // 自旋(09-11):闲置时绕纵轴缓转。1222 起交给合成器侧的 CSS 动画——经纬球外单独
+  // 一层绕纵轴转(index.css 的 .orb-globe-auto-spin,22.5s 一圈=16deg/s),
+  // 拖拽/吸附产生的旋转仍由上面的 motion 值驱动(两层 rotateY 相乘,等于原先把自旋角
+  // 累加进同一个 rotateY)。此前用 useAnimationFrame 每帧改角度:帧回调在主线程,高刷新率
+  // 屏幕上每拍都逼出一整帧,应用空转时渲染进程约 20%、GPU 进程约 45%(1222 实测)。
+  // 让路规则不变:拖拽中停转,吸附弹簧飞行中停转,AUTO_SPIN_PAUSE_MS 后续转;
+  // reduced-motion 不转(不挂动画类)。暂停/续转只拨 data-spin-paused,零重渲染。
   const reduceMotion = useReducedMotion();
   const draggingRef = useRef(false);
-  const autoSpinPausedUntilRef = useRef(0);
-  useAnimationFrame((_, delta) => {
-    if (reduceMotion || draggingRef.current) return;
-    if (Date.now() < autoSpinPausedUntilRef.current) return;
-    rollY.set(rollY.get() + (AUTO_SPIN_DEG_PER_SEC * delta) / 1000);
-  });
+  const globeSpinLayerRef = useRef<HTMLDivElement | null>(null);
+  const spinResumeTimerRef = useRef<number | null>(null);
+  const setAutoSpinPaused = useCallback((paused: boolean) => {
+    const layer = globeSpinLayerRef.current;
+    if (!layer) return;
+    // 样式表按 [data-spin-paused="true"] 暂停;续转即撤掉属性(toggleAttribute 只会挂空值)
+    if (paused) layer.dataset.spinPaused = "true";
+    else delete layer.dataset.spinPaused;
+  }, []);
+  const pauseAutoSpin = useCallback(() => {
+    // 层不在(悬浮球隐藏态,或卸载后才迟到的拖拽收尾)就没什么可暂停,也不排计时器
+    if (!globeSpinLayerRef.current) return;
+    setAutoSpinPaused(true);
+    if (spinResumeTimerRef.current !== null) window.clearTimeout(spinResumeTimerRef.current);
+    spinResumeTimerRef.current = window.setTimeout(() => {
+      spinResumeTimerRef.current = null;
+      // 到点时人还按着(飞行中又起了一次拖拽)就不续转,松手时 onDragEnd 会重新计时
+      if (!draggingRef.current) setAutoSpinPaused(false);
+    }, AUTO_SPIN_PAUSE_MS);
+  }, [setAutoSpinPaused]);
+  useEffect(
+    () => () => {
+      if (spinResumeTimerRef.current !== null) window.clearTimeout(spinResumeTimerRef.current);
+    },
+    [],
+  );
   const [panelOpen, setPanelOpen] = useState(false);
   // 视图切换即收面板(09-11):面板不跨视图滞留
   useEffect(() => {
@@ -201,13 +225,13 @@ export function OrbShell({
   // 滚动到目标位(位移+旋转同弹簧):吸附/钳制时球一路滚过去;期间自旋让路
   const rollWith = useCallback(
     (tx: number, ty: number, spring: { type: "spring"; stiffness: number; damping: number }) => {
-      autoSpinPausedUntilRef.current = Date.now() + AUTO_SPIN_PAUSE_MS;
+      pauseAutoSpin();
       animate(rollX, rollX.get() - (ty - y.get()) * ROLL_DEG_PER_DRAG_PX, spring);
       animate(rollY, rollY.get() + (tx - x.get()) * ROLL_DEG_PER_DRAG_PX, spring);
       animate(x, tx, spring);
       animate(y, ty, spring);
     },
-    [x, y, rollX, rollY],
+    [x, y, rollX, rollY, pauseAutoSpin],
   );
 
   // 窗口变化时把球钳回视口内(数值一律实时读——挂载快照可能是过渡期视口)
@@ -523,8 +547,9 @@ export function OrbShell({
             }
           }}
           onDragStart={() => {
-            // 自旋让路:拖拽期间停转
+            // 自旋让路:拖拽期间停转(松手后 onDragEnd → rollWith 重新计时续转)
             draggingRef.current = true;
+            setAutoSpinPaused(true);
           }}
           onDrag={(_, info) => {
             // 滚动星球:拖拽位移 1:1 折算球体旋转(不重渲染,motion 直驱 transform)
@@ -600,45 +625,56 @@ export function OrbShell({
               aria-hidden
               className="pointer-events-none absolute inset-0 [perspective:200px] [transform-style:preserve-3d]"
             >
-              <motion.div
-                className="absolute inset-0 [transform-style:preserve-3d]"
-                style={{ transform: globeTransform }}
+              {/* 自旋层(1222):只绕纵轴转,动画在合成器线程跑;暂停态经 data-spin-paused
+                  交给样式表(animation-play-state),主线程不参与。 */}
+              <div
+                ref={globeSpinLayerRef}
+                data-orb-globe-spin=""
+                className={cn(
+                  "absolute inset-0 [transform-style:preserve-3d]",
+                  !reduceMotion && "orb-globe-auto-spin",
+                )}
               >
-                {MERIDIANS.map((deg) => (
-                  <div
-                    key={`m${deg}`}
-                    className="absolute rounded-full border border-border/60 dark:border-foreground/20"
-                    style={{
-                      left: GLOBE_INSET,
-                      top: GLOBE_INSET,
-                      width: GLOBE_SIZE,
-                      height: GLOBE_SIZE,
-                      transform: `rotateY(${deg}deg)`,
-                    }}
-                  />
-                ))}
-                {PARALLEL_DEGS.map((phi) => {
-                  const rad = (phi * Math.PI) / 180;
-                  const size = GLOBE_SIZE * Math.cos(rad);
-                  const height = (GLOBE_SIZE / 2) * Math.sin(rad);
-                  return (
+                <motion.div
+                  className="absolute inset-0 [transform-style:preserve-3d]"
+                  style={{ transform: globeTransform }}
+                >
+                  {MERIDIANS.map((deg) => (
                     <div
-                      key={`p${phi}`}
-                      className={cn(
-                        "absolute rounded-full border",
-                        phi === 0 ? "border-border dark:border-foreground/25" : "border-border/60 dark:border-foreground/15",
-                      )}
+                      key={`m${deg}`}
+                      className="absolute rounded-full border border-border/60 dark:border-foreground/20"
                       style={{
-                        width: size,
-                        height: size,
-                        left: (ORB_SIZE - size) / 2,
-                        top: (ORB_SIZE - size) / 2,
-                        transform: `rotateX(90deg) translateZ(${-height}px)`,
+                        left: GLOBE_INSET,
+                        top: GLOBE_INSET,
+                        width: GLOBE_SIZE,
+                        height: GLOBE_SIZE,
+                        transform: `rotateY(${deg}deg)`,
                       }}
                     />
-                  );
-                })}
-              </motion.div>
+                  ))}
+                  {PARALLEL_DEGS.map((phi) => {
+                    const rad = (phi * Math.PI) / 180;
+                    const size = GLOBE_SIZE * Math.cos(rad);
+                    const height = (GLOBE_SIZE / 2) * Math.sin(rad);
+                    return (
+                      <div
+                        key={`p${phi}`}
+                        className={cn(
+                          "absolute rounded-full border",
+                          phi === 0 ? "border-border dark:border-foreground/25" : "border-border/60 dark:border-foreground/15",
+                        )}
+                        style={{
+                          width: size,
+                          height: size,
+                          left: (ORB_SIZE - size) / 2,
+                          top: (ORB_SIZE - size) / 2,
+                          transform: `rotateX(90deg) translateZ(${-height}px)`,
+                        }}
+                      />
+                    );
+                  })}
+                </motion.div>
+              </div>
             </div>
             {/* 球体明暗 v2(圆润感主承担):左上主高光+右上小镜面光点+右下暗部
                 +边缘暗角(rim vignette,让平面圆读出球体转折)。 */}

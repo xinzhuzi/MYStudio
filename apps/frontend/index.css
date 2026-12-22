@@ -2268,6 +2268,24 @@ html.dark:not(.scanlines-disabled) .dashboard-monitor::before {
   height: 80px;
 }
 
+/* 悬浮球经纬球自旋(09-11 用户裁定:地球仪要自旋转;参考 GitHub 球体 gist 的 animateSphere 30s
+   线性关键帧折算约 24deg/s,取 16deg/s 更克制;1222 改合成器侧):只动经纬球外那一层的绕纵轴角,
+   22.5s 一圈 = 16deg/s(components/orbs/OrbShell.auto-spin.test.tsx 按这里对账)。拖拽/吸附产生的
+   旋转在里层由 motion 值驱动,两层相乘等于原先「每帧把角度累加进同一个 rotateY」。只动 transform,
+   合成器线程跑,主线程不再逐帧出帧。拖拽中与吸附飞行中由 OrbShell 拨 data-spin-paused 暂停。 */
+.orb-globe-auto-spin {
+  animation: orb-globe-auto-spin 22.5s linear infinite;
+}
+
+.orb-globe-auto-spin[data-spin-paused="true"] {
+  animation-play-state: paused;
+}
+
+@keyframes orb-globe-auto-spin {
+  from { transform: rotateY(0deg); }
+  to { transform: rotateY(360deg); }
+}
+
 .settings-workspace .bg-muted\/50,
 .settings-workspace .bg-muted\/40,
 .settings-workspace .bg-muted\/30,
