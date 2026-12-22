@@ -207,7 +207,12 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       const entitySlice = createEntitySliceActions(set as never);
       const productionSlice = createProductionSliceActions(set, get);
       const sceneSegmentSlice = createSceneSegmentSliceActions(set as never);
-      const agentWorkSlice = createAgentWorkSliceActions(set as never, get as never);
+      const agentWorkSlice = createAgentWorkSliceActions(set as never, get as never, () => ({
+        // 剧本稿保真盖戳与核对用的当前上下文:活动项目、选中的导演手册、这一章的原文。
+        projectId: useProjectStore.getState().activeProjectId ?? "",
+        directorManualId: get().workflowConfig.directorManualId,
+        chapterSource: (episodeId) => get().novelChapters.find((chapter) => chapter.id === episodeId)?.sourceText,
+      }));
       const storyboardSlice = createStoryboardSliceActions(set as never, get as never);
       const continuityAssetSlice = createContinuityAssetSliceActions(set, get);
       const runTaskSlice = createRunTaskSliceActions(set as never, get as never);
@@ -539,6 +544,8 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       purgeProjectMemory: memorySlice.purgeProjectMemory,
 
       saveAgentWorkData: agentWorkSlice.saveAgentWorkData,
+      decideNarrativeChange: agentWorkSlice.decideNarrativeChange,
+      attachNarrativeAudit: agentWorkSlice.attachNarrativeAudit,
 
       saveEntityExtraction: entitySlice.saveEntityExtraction,
       saveScriptPlan: entitySlice.saveScriptPlan,

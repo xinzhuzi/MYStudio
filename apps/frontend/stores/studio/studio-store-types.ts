@@ -34,6 +34,8 @@ import type {
 import type { VlmReviewArtifactV1 } from "@/types/contracts/vlm-review-workflow";
 import type { H3VideoMachineCheck } from "@/lib/comfyui/h3/h3-video-machine-check";
 import type { VideoHumanChecklist } from "@/types/studio-storyboard-types";
+import type { DaojieAuditFidelity } from "@/lib/studio/daojie-generation-audit";
+import type { NarrativeActionOutcome, NarrativeChangeDecision } from "./agent-work-slice";
 
 export interface StudioWorkflowState {
   materials: StudioMaterial[];
@@ -109,6 +111,10 @@ export interface StudioWorkflowActions {
   retrieveProjectMemory: (query: ProjectMemoryQuery) => ProjectMemoryContext;
   purgeProjectMemory: (projectId: string) => void;
   saveAgentWorkData: (key: AgentWorkKey, data: string, episodeId?: string, identity?: StudioSourceIdentity) => string;
+  /** 剧本稿保真裁定(任务 10-27-daojie-narrative-fidelity L2):用户对重要删改逐项表态,只由界面点击调用。 */
+  decideNarrativeChange: (entryId: string, expectedGateFingerprint: string, itemId: string, decision: NarrativeChangeDecision) => NarrativeActionOutcome;
+  /** 剧本稿保真裁定:给尚未审核的稿附着一次保真审核记录(稿必须是点击时那一条)。 */
+  attachNarrativeAudit: (entryId: string, expectedGateFingerprint: string, audit: DaojieAuditFidelity) => NarrativeActionOutcome;
   saveEntityExtraction: (result: EntityExtractionResult) => void;
   saveScriptPlan: (plan: ScriptPlan) => void;
   saveSeriesBible: (bible: SeriesBible) => void;

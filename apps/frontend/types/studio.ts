@@ -1,5 +1,6 @@
 import type { CharacterIdentityAnchors, CharacterNegativePrompt } from "./script";
 import { ImageWorkflowAssetTargetType } from "./studio-production-types";
+import type { NarrativeFidelityMetadata } from "@/lib/studio/daojie-narrative-fidelity";
 
 
 export type CharacterReferenceViewType = "front" | "side" | "back" | "three-quarter";
@@ -128,6 +129,12 @@ export interface AgentWorkData extends StudioSourceIdentity {
   data: string;
   createdAt: number;
   updatedAt: number;
+  /**
+   * 剧本稿保真元信息(任务 10-27-daojie-narrative-fidelity L2):严格道劫目标的新剧本稿由 agent-work
+   * slice 在保存时盖上,记着它绑定的项目、章、原文与稿件,以及审核记录和逐项裁定。没有这个字段的
+   * 历史稿与非目标稿按 legacy 处理,不补盖、不追溯封锁;结构以 daojie-narrative-fidelity 的解码器为准。
+   */
+  narrativeFidelity?: NarrativeFidelityMetadata;
 }
 
 export type StoryboardState = "idle" | "queued" | "rendering" | "ready" | "failed";

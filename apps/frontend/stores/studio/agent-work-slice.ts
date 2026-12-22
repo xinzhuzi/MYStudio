@@ -3,9 +3,33 @@
  *
  * saveAgentWorkData:追加 agentWorkData,并在 productionPlan 含本地成片输出时
  * 联动创建 finalExport media task。跨域部分通过注入的 startMediaTask/finishMediaTask。
+ *
+ * 剧本稿保真(任务 10-27-daojie-narrative-fidelity L2):严格道劫目标的新剧本稿保存时由本 slice
+ * 盖上新契约元信息(未审核态),不让它靠省略元信息混成历史稿;逐项裁定与附着审核是两个显式动作,
+ * 都对着点击时捕获的门指纹做,稿或原文变过就拒绝。判定规则全在 daojie-narrative-fidelity,这里不复制。
  */
+import { isDaojieAdaptation, type DaojieAuditFidelity } from "@/lib/studio/daojie-generation-audit";
+import {
+  evaluateNarrativeReadiness,
+  narrativeDraftFingerprint,
+  narrativeSourceFingerprint,
+  type NarrativeFidelityMetadata,
+  type NarrativeReadiness,
+  type NarrativeReadinessContext,
+} from "@/lib/studio/daojie-narrative-fidelity";
 import type { AgentWorkData, AgentWorkKey, StudioSourceIdentity } from "@/types/studio";
 import { createStudioWorkflowId } from "./studio-store-runtime";
+
+/** 盖戳与核对要用的当前上下文,由 studio-store 注入;本模块不读全局 store。 */
+export interface AgentWorkNarrativeSource {
+  projectId: string;
+  directorManualId?: string;
+  /** 章原文;没装载正文的轻索引章返回 undefined。 */
+  chapterSource: (episodeId: string) => string | undefined;
+}
+
+export type NarrativeChangeDecision = "accepted" | "rejected";
+export type NarrativeActionOutcome = { ok: true; gateFingerprint: string } | { ok: false; reason: string };
 
 /** Agent-work slice 契约。 */
 export interface AgentWorkSlice {
@@ -16,6 +40,19 @@ export interface AgentWorkSlice {
     episodeId?: string,
     identity?: StudioSourceIdentity,
   ) => string;
+  /** 用户逐项裁定重要删改。只由界面点击调用;AI 补全与文本审核路径不得调用。 */
+  decideNarrativeChange: (
+    entryId: string,
+    expectedGateFingerprint: string,
+    itemId: string,
+    decision: NarrativeChangeDecision,
+  ) => NarrativeActionOutcome;
+  /** 给尚未审核的稿附着一次保真审核记录。稿必须是点击时那一条(门指纹相符)。 */
+  attachNarrativeAudit: (
+    entryId: string,
+    expectedGateFingerprint: string,
+    audit: DaojieAuditFidelity,
+  ) => NarrativeActionOutcome;
 }
 
 /** slice 能看到的 store 局部视图 + 跨域依赖。 */
@@ -40,7 +77,70 @@ type SetFn = (
 type GetFn = () => AgentWorkSliceStore;
 
 /** agent-work slice 的 action 实现。 */
-export function createAgentWorkSliceActions(set: SetFn, get: GetFn) {
+export function createAgentWorkSliceActions(
+  set: SetFn,
+  get: GetFn,
+  narrative: () => AgentWorkNarrativeSource,
+) {
+  /** 只有严格道劫目标的新剧本稿(选中的是道劫手册、这一章有原文)才盖戳;其余保存不带元信息。 */
+  const stampNarrativeFidelity = (
+    key: AgentWorkKey,
+    episodeId: string | undefined,
+    id: string,
+    data: string,
+    now: number,
+  ): NarrativeFidelityMetadata | undefined => {
+    if (key !== "scriptDraft" || !episodeId) return undefined;
+    const source = narrative();
+    const sourceText = source.chapterSource(episodeId);
+    if (!source.projectId || !sourceText?.trim() || !isDaojieAdaptation(source.directorManualId, sourceText)) return undefined;
+    return {
+      contractVersion: "narrative-fidelity-v1",
+      projectId: source.projectId,
+      episodeId,
+      sourceFingerprint: narrativeSourceFingerprint(source.projectId, episodeId, sourceText),
+      draftFingerprint: narrativeDraftFingerprint(data),
+      reviewTarget: { entryId: id, updatedAt: now },
+      auditProtocol: "bidirectional-v1",
+      audit: null,
+      decisions: [],
+      decisionRevision: 0,
+    };
+  };
+
+  /** 现取上下文判定那条稿;门指纹与点击时捕获的不符就拒绝,不复用旧判定。 */
+  const judge = (entryId: string, expectedGateFingerprint: string):
+    | { refused: true; reason: string }
+    | {
+      refused: false;
+      entry: AgentWorkData;
+      context: NarrativeReadinessContext;
+      readiness: Exclude<NarrativeReadiness, { state: "legacy" }>;
+      metadata: NarrativeFidelityMetadata;
+    } => {
+    const entry = get().agentWorkData.find((item) => item.id === entryId);
+    if (!entry?.episodeId) return { refused: true, reason: "找不到这条剧本稿,或它不属于任何一章" };
+    const source = narrative();
+    const context: NarrativeReadinessContext = {
+      projectId: source.projectId,
+      episodeId: entry.episodeId,
+      sourceText: source.chapterSource(entry.episodeId),
+    };
+    const readiness = evaluateNarrativeReadiness(context, entry);
+    if (readiness.state === "legacy" || !readiness.metadata) {
+      return { refused: true, reason: readiness.state === "blocked" ? readiness.reason : "这条稿没有保真元信息,不需要裁定" };
+    }
+    if (readiness.gateFingerprint !== expectedGateFingerprint) {
+      return { refused: true, reason: "这条稿的保真状态已经变了(原文、稿件或裁定更新过),请刷新后再操作" };
+    }
+    return { refused: false, entry, context, readiness, metadata: readiness.metadata };
+  };
+
+  /** 按 id 原位换成新对象:条目在 store 里是不可变更新的,不碰别的条目。 */
+  const replaceEntry = (updated: AgentWorkData) => {
+    set((state) => ({ agentWorkData: state.agentWorkData.map((item) => (item.id === updated.id ? updated : item)) }));
+  };
+
   return {
     saveAgentWorkData: (
       key: AgentWorkKey,
@@ -50,6 +150,7 @@ export function createAgentWorkSliceActions(set: SetFn, get: GetFn) {
     ): string => {
       const now = Date.now();
       const id = createStudioWorkflowId("work");
+      const narrativeFidelity = stampNarrativeFidelity(key, episodeId, id, data, now);
       const item: AgentWorkData = {
         id,
         key,
@@ -60,6 +161,7 @@ export function createAgentWorkSliceActions(set: SetFn, get: GetFn) {
         // G3(裁定⑤):审核条目随 identity 附着被审剧本条目指纹(id+updatedAt),
         // isReviewFresh 版本比对的真源;生成/手工条目不带该字段,零影响
         reviewTarget: identity?.reviewTarget,
+        ...(narrativeFidelity ? { narrativeFidelity } : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -75,6 +177,58 @@ export function createAgentWorkSliceActions(set: SetFn, get: GetFn) {
         get().finishMediaTask(taskId, { outputRef: id });
       }
       return id;
+    },
+
+    decideNarrativeChange: (
+      entryId: string,
+      expectedGateFingerprint: string,
+      itemId: string,
+      decision: NarrativeChangeDecision,
+    ): NarrativeActionOutcome => {
+      const found = judge(entryId, expectedGateFingerprint);
+      if (found.refused) return { ok: false, reason: found.reason };
+      const { entry, context, readiness, metadata } = found;
+      // 待裁、已拒绝、已就绪三种状态可以表态(就绪态再表态=撤销旧裁定);其余阻断态先解决它自己的问题。
+      if (readiness.state === "blocked" && readiness.code !== "pending" && readiness.code !== "rejected") {
+        return { ok: false, reason: readiness.reason };
+      }
+      if (!readiness.items.some((item) => item.itemId === itemId)) {
+        return { ok: false, reason: "这条稿里没有这一项裁定" };
+      }
+      const next: NarrativeFidelityMetadata = {
+        ...metadata,
+        decisions: [
+          ...metadata.decisions.filter((item) => item.itemId !== itemId),
+          { itemId, decision, decidedAt: Date.now() },
+        ],
+        decisionRevision: metadata.decisionRevision + 1,
+      };
+      // 只动元信息,不动正文与 updatedAt:裁一次不该让这条稿变成「最新稿」,也不该让绑定过期。
+      const updated: AgentWorkData = { ...entry, narrativeFidelity: next };
+      replaceEntry(updated);
+      return { ok: true, gateFingerprint: evaluateNarrativeReadiness(context, updated).gateFingerprint };
+    },
+
+    attachNarrativeAudit: (
+      entryId: string,
+      expectedGateFingerprint: string,
+      audit: DaojieAuditFidelity,
+    ): NarrativeActionOutcome => {
+      const found = judge(entryId, expectedGateFingerprint);
+      if (found.refused) return { ok: false, reason: found.reason };
+      const { entry, context, readiness, metadata } = found;
+      if (readiness.state !== "blocked" || readiness.code !== "unreviewed") {
+        return { ok: false, reason: readiness.state === "blocked" ? readiness.reason : "这条稿已经审过了" };
+      }
+      const next: NarrativeFidelityMetadata = { ...metadata, audit, decisions: [] };
+      const updated: AgentWorkData = { ...entry, narrativeFidelity: next };
+      // 附着后的稿交给同一评估器过一遍:审核记录读不出、失真,或与当前原文和稿件对不上,就不写。
+      const attached = evaluateNarrativeReadiness(context, updated);
+      if (attached.state === "legacy" || (attached.state === "blocked" && (attached.code === "corrupt" || attached.code === "audit-invalid"))) {
+        return { ok: false, reason: attached.state === "blocked" ? attached.reason : "审核记录无效" };
+      }
+      replaceEntry(updated);
+      return { ok: true, gateFingerprint: attached.gateFingerprint };
     },
   };
 }
