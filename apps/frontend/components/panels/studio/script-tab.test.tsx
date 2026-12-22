@@ -1471,6 +1471,34 @@ describe("剧本稿保真裁定区(任务 10-27 L2)", () => {
     expect(within(screen.getByTestId("narrative-fidelity-review")).getByRole("alert").textContent).toContain("保真状态已经变了");
   });
 
+  it("拒绝理由只在那一项还待裁、还是那条稿时显示:那条在别处裁成了,或稿换了,就不显示", () => {
+    const reason = "这条稿的保真状态已经变了(原文、稿件或裁定更新过),请刷新后再操作";
+    useStudioStore.setState({ decideNarrativeChange: vi.fn(() => ({ ok: false as const, reason })) });
+    openReview();
+    fireEvent.click(within(itemRows()[0]!).getByRole("button", { name: /^接受/ }));
+    expect(screen.getByRole("alert").textContent).toContain(reason);
+    // 那一条在别处裁成了(不再待裁):旧理由不再是这次的
+    act(() => {
+      useStudioStore.setState({
+        agentWorkData: useStudioStore.getState().agentWorkData.map((item) =>
+          item.id === "w-fid"
+            ? { ...item, narrativeFidelity: { ...item.narrativeFidelity!, decisions: [{ itemId: OMITTED, decision: "accepted" as const, decidedAt: 1 }], decisionRevision: 1 } }
+            : item,
+        ),
+      });
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    // 另一条被拒,理由回来;随后稿换成更新的另一条:理由不显示
+    fireEvent.click(within(itemRows()[1]!).getByRole("button", { name: /^拒绝/ }));
+    expect(screen.getByRole("alert").textContent).toContain(reason);
+    const nextDraft = { ...draft, id: "w-fid-2", updatedAt: 101, narrativeFidelity: { ...draft.narrativeFidelity!, reviewTarget: { entryId: "w-fid-2", updatedAt: 101 } } };
+    act(() => {
+      useStudioStore.setState({ agentWorkData: [nextDraft, useStudioStore.getState().agentWorkData[1]!] });
+    });
+    expect(screen.getByTestId("narrative-fidelity-review")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("切章装载期间接受与拒绝都禁用,点了也不调裁定动作", () => {
     const decide = vi.fn(() => ({ ok: true as const, gateFingerprint: "next" }));
     useStudioStore.setState({ decideNarrativeChange: decide, chapterSwitchLoading: true });
