@@ -1,3 +1,4 @@
+import { sha256HexSync } from "@/lib/comfyui/h3/h3-desc-en";
 import { stableRunFingerprint } from "./workflow-helpers";
 import { z } from "zod";
 
@@ -7,7 +8,8 @@ import { z } from "zod";
  * 一条剧本稿条目只有三种判定:legacy(没有新契约元信息的历史稿或非目标稿,不拦)、ready(原文、
  * 稿件与审核身份都对得上,且每条本地派生的重要删改都有明确的接受裁定)、blocked(其余一律阻断
  * 并给出可行动的理由)。元信息一律当 unknown 交给严格解码器,不拿 TypeScript 类型当盘上数据的
- * 校验。稳定指纹是序列化身份比对而不是哈希,可能含私人正文:不写日志,不当 SHA-256 用。
+ * 校验。落盘的两个指纹是稳定序列化之后的 SHA-256(定长、不含正文);门指纹是序列化身份比对,
+ * 带着整份元信息,不写日志。
  */
 
 /** 判定所需的项目、章与原文,由调用方从当前状态现取;本模块不读全局 store。 */
@@ -90,7 +92,8 @@ type DispositionClaim = PersistedAudit["sourceDispositions"][number]["claims"][n
 
 export const narrativeFidelityMetadataSchema = z.object({
   contractVersion: z.literal("narrative-fidelity-v1"),
-  projectId: z.string().min(1),
+  // 项目号允许为空(没有活动项目时也照样盖戳):这样的稿随后按「缺上下文」阻断,不会漏成 legacy。
+  projectId: z.string(),
   episodeId: z.string().min(1),
   sourceFingerprint: z.string().min(1),
   draftFingerprint: z.string().min(1),
@@ -116,14 +119,17 @@ const draftRowSchema = z.looseObject({
   updatedAt: z.number(),
 });
 
-/** 原文指纹:项目 + 章 + 逐字原文。盖戳与核对共用,两边才算得出同一个值。 */
+/**
+ * 原文指纹:项目 + 章 + 逐字原文的稳定序列化,再取 SHA-256。盖戳与核对共用,两边才算得出同一个值。
+ * 取哈希是为了落盘定长:直接存序列化结果等于每条稿把章原文再存一份。
+ */
 export function narrativeSourceFingerprint(projectId: string, episodeId: string, sourceText: string): string {
-  return stableRunFingerprint({ projectId, episodeId, sourceText });
+  return sha256HexSync(stableRunFingerprint({ projectId, episodeId, sourceText }));
 }
 
-/** 稿件指纹:只看剧本稿正文。 */
+/** 稿件指纹:只看剧本稿正文,稳定序列化后取 SHA-256。 */
 export function narrativeDraftFingerprint(draftText: string): string {
-  return stableRunFingerprint(draftText);
+  return sha256HexSync(stableRunFingerprint(draftText));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

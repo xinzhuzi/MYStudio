@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { sha256HexSync } from "@/lib/comfyui/h3/h3-desc-en";
 import { reviewDaojieGeneration, type DaojieAuditDecisionItem, type DaojieAuditFidelity } from "./daojie-generation-audit";
 import {
   evaluateNarrativeReadiness,
@@ -15,8 +16,8 @@ const sourceText = "玄清子问。\n他逃亡十年，只因不愿交出断剑�
 const draftText = "# 道劫 EP1：问铃\n玄清子问。\n断剑仍在背上。";
 const context: NarrativeReadinessContext = { projectId: "proj-1", episodeId: "ch1", sourceText };
 const checks = { facts: true, chronology: true, dialogue: true, stageBoundary: true, visibleCharacters: true };
-const sourceFingerprint = stableRunFingerprint({ projectId: "proj-1", episodeId: "ch1", sourceText });
-const draftFingerprint = stableRunFingerprint(draftText);
+const sourceFingerprint = sha256HexSync(stableRunFingerprint({ projectId: "proj-1", episodeId: "ch1", sourceText }));
+const draftFingerprint = sha256HexSync(stableRunFingerprint(draftText));
 
 /** 第 0 行(5 字)的普通主张,画面承载在稿件第 1 行。 */
 const preserved = (overrides: Partial<Claim> = {}): Claim => ({ sourceStart: 0, sourceEnd: 5, category: "fact", importance: "ordinary", disposition: "preserved", medium: "image", knowledgeAttributionChanged: false, outputQuoteIndexes: [1], reason: "画面保留问询", ...overrides });
@@ -52,10 +53,13 @@ function judged(state: "blocked" | "ready", draft: unknown, ctx: NarrativeReadin
 }
 
 describe("道劫剧本稿保真就绪判定", () => {
-  it("原文指纹是项目+章+原文的稳定序列化,稿件指纹是正文的稳定序列化", () => {
+  it("原文指纹=项目+章+原文的稳定序列化再取 SHA-256,稿件指纹=正文的稳定序列化再取 SHA-256:定长、不含正文", () => {
     expect(narrativeSourceFingerprint("proj-1", "ch1", sourceText)).toBe(sourceFingerprint);
     expect(narrativeDraftFingerprint(draftText)).toBe(draftFingerprint);
+    expect(sourceFingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(draftFingerprint).toMatch(/^[0-9a-f]{64}$/);
     expect(narrativeSourceFingerprint("proj-2", "ch1", sourceText)).not.toBe(sourceFingerprint);
+    expect(narrativeDraftFingerprint(`${draftText}。`)).not.toBe(draftFingerprint);
   });
 
   it("没有元信息的稿、非剧本稿条目与缺字段的旧行按 legacy,不拦", () => {
@@ -165,6 +169,8 @@ describe("道劫剧本稿保真就绪判定", () => {
     expect(judged("blocked", rowOf({ ...readyMetadata(), reviewTarget: { entryId: "work-other", updatedAt: 10 } })).code).toBe("stale");
     expect(judged("blocked", rowOf(), { projectId: "proj-1", episodeId: "ch1" }).code).toBe("context-missing");
     expect(judged("blocked", rowOf(), { ...context, sourceText: " \n" }).code).toBe("context-missing");
+    // 没有活动项目时盖出的戳(项目号为空)同样按缺上下文阻断,不当 legacy
+    expect(judged("blocked", rowOf({ ...readyMetadata(), projectId: "" }), { ...context, projectId: "" }).code).toBe("context-missing");
   });
 
   it("审核记录含语义失真的主张判阻断,不可由裁定放行", () => {
@@ -236,7 +242,7 @@ describe("道劫剧本稿保真就绪判定", () => {
     const persisted: NonNullable<NarrativeFidelityMetadata["audit"]> = fidelity;
     const decisions = fidelity.decisionItems.map((item, index) => ({ itemId: item.itemId, decision: "accepted" as const, decidedAt: 20 + index }));
     const result = judged("ready", rowOf({
-      ...readyMetadata(), draftFingerprint: stableRunFingerprint(outputText), audit: persisted, decisions, decisionRevision: decisions.length,
+      ...readyMetadata(), draftFingerprint: sha256HexSync(stableRunFingerprint(outputText)), audit: persisted, decisions, decisionRevision: decisions.length,
     }, { data: outputText }));
     const restored: DaojieAuditFidelity | null = result.metadata.audit;
     expect(restored).toEqual(fidelity);
