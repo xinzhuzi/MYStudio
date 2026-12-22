@@ -46,7 +46,15 @@ export interface NarrativeChangeItem {
 export type NarrativeReadiness =
   | { state: "legacy"; gateFingerprint: string }
   | { state: "ready"; gateFingerprint: string; metadata: NarrativeFidelityMetadata; items: NarrativeChangeItem[] }
-  | { state: "blocked"; gateFingerprint: string; code: NarrativeBlockCode; reason: string; items: NarrativeChangeItem[] };
+  | {
+    state: "blocked";
+    gateFingerprint: string;
+    code: NarrativeBlockCode;
+    reason: string;
+    items: NarrativeChangeItem[];
+    /** 读得出来且自洽的元信息原样带回;损坏(读不出,或自相矛盾)时为 null。后续动作只信这份解码结果,不碰原始行。 */
+    metadata: NarrativeFidelityMetadata | null;
+  };
 
 const quoteIndexSchema = z.number().int().nonnegative();
 // 去向表与 daojie-generation-audit.ts 逐字段同形。两处是否仍然一致由本模块测试里的契约用例守着:
@@ -221,41 +229,44 @@ export function evaluateNarrativeReadiness(context: NarrativeReadinessContext, d
   const raw = row?.narrativeFidelity;
   const gateFingerprint = gateFingerprintOf(context, row);
   if (raw === undefined) return { state: "legacy", gateFingerprint };
-  const block = (code: NarrativeBlockCode, reason: string, items: NarrativeChangeItem[] = []): NarrativeReadiness => (
-    { state: "blocked", gateFingerprint, code, reason, items }
-  );
+  const block = (
+    code: NarrativeBlockCode,
+    reason: string,
+    items: NarrativeChangeItem[] = [],
+    decoded: NarrativeFidelityMetadata | null = null,
+  ): NarrativeReadiness => ({ state: "blocked", gateFingerprint, code, reason, items, metadata: code === "corrupt" ? null : decoded });
 
-  const metadata = narrativeFidelityMetadataSchema.safeParse(raw);
+  const parsed = narrativeFidelityMetadataSchema.safeParse(raw);
   const entry = draftRowSchema.safeParse(draft);
-  if (!metadata.success || !entry.success || (entry.data.key !== undefined && entry.data.key !== "scriptDraft")) {
+  if (!parsed.success || !entry.success || (entry.data.key !== undefined && entry.data.key !== "scriptDraft")) {
     return block("corrupt", "剧本稿的保真元信息损坏，无法判定是否就绪：请重新生成或重审这条稿");
   }
+  const bound = parsed.data;
   const sourceText = context.sourceText?.trim() ? context.sourceText : undefined;
   if (!context.projectId || !context.episodeId || !sourceText) {
-    return block("context-missing", "缺少项目、章节或原文，无法核对剧本稿的保真状态：请先选回对应的章节与原文");
+    return block("context-missing", "缺少项目、章节或原文，无法核对剧本稿的保真状态：请先选回对应的章节与原文", [], bound);
   }
-  const bound = metadata.data;
   const { data } = entry;
   // 只比条目身份与正文指纹,不比 reviewTarget.updatedAt:裁定与附着审核都不动稿件的更新时间,
   // 比了的话每裁一次稿就过期一次。
   if (bound.projectId !== context.projectId || bound.episodeId !== context.episodeId) {
-    return block("stale", "当前的项目或章节不是这条稿绑定的那一章：请切回原章再继续");
+    return block("stale", "当前的项目或章节不是这条稿绑定的那一章：请切回原章再继续", [], bound);
   }
   if (bound.sourceFingerprint !== narrativeSourceFingerprint(context.projectId, context.episodeId, sourceText)
     || bound.reviewTarget.entryId !== data.id
     || bound.draftFingerprint !== narrativeDraftFingerprint(data.data)) {
-    return block("stale", "这条稿的原文或稿件内容变过，保真绑定已过期：请重审后再继续");
+    return block("stale", "这条稿的原文或稿件内容变过，保真绑定已过期：请重审后再继续", [], bound);
   }
   if (bound.audit === null) {
     return bound.decisions.length > 0 || bound.decisionRevision > 0
-      ? block("corrupt", "剧本稿的保真元信息损坏：没有审核过的稿不该带着裁定，请重审")
-      : block("unreviewed", "剧本稿还没有经过保真审核：请先重审");
+      ? block("corrupt", "剧本稿的保真元信息损坏：没有审核过的稿不该带着裁定，请重审", [], bound)
+      : block("unreviewed", "剧本稿还没有经过保真审核：请先重审", [], bound);
   }
   if (bound.audit.sourceDispositions.some((row) => row.claims.some((claim) => claim.disposition === "distorted"))) {
-    return block("audit-invalid", "审核记录里有语义失真的主张，不能靠裁定放行：请修稿后重审");
+    return block("audit-invalid", "审核记录里有语义失真的主张，不能靠裁定放行：请修稿后重审", [], bound);
   }
   if (!dispositionsLocatable(bound.audit, quoteCatalogue(sourceText), quoteCatalogue(data.data))) {
-    return block("audit-invalid", "审核记录与当前的原文或稿件定位对不上：请重审");
+    return block("audit-invalid", "审核记录与当前的原文或稿件定位对不上：请重审", [], bound);
   }
   const items = deriveItems(bound.audit);
   const itemIds = items.map((item) => item.itemId);
@@ -263,14 +274,14 @@ export function evaluateNarrativeReadiness(context: NarrativeReadinessContext, d
   if (!sameSet(bound.audit.decisionItems.map((item) => item.itemId), itemIds)
     || new Set(decisionIds).size !== decisionIds.length
     || decisionIds.some((itemId) => !itemIds.includes(itemId))) {
-    return block("corrupt", "剧本稿的保真元信息损坏：审核记录、裁定项与裁定对不上，请重审");
+    return block("corrupt", "剧本稿的保真元信息损坏：审核记录、裁定项与裁定对不上，请重审", [], bound);
   }
 
   const views = viewItems(items, bound.decisions, sourceText, data.data);
   const count = (status: NarrativeChangeItem["status"]) => views.filter((item) => item.status === status).length;
   const rejected = count("rejected");
-  if (rejected > 0) return block("rejected", `有 ${rejected} 项重要删改已被拒绝：请修稿后重审`, views);
+  if (rejected > 0) return block("rejected", `有 ${rejected} 项重要删改已被拒绝：请修稿后重审`, views, bound);
   const pending = count("pending");
-  if (pending > 0) return block("pending", `有 ${pending} 项重要删改待裁定：请逐项接受或拒绝`, views);
+  if (pending > 0) return block("pending", `有 ${pending} 项重要删改待裁定：请逐项接受或拒绝`, views, bound);
   return { state: "ready", gateFingerprint, metadata: bound, items: views };
 }

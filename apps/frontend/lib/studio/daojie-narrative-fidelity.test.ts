@@ -89,12 +89,15 @@ describe("道劫剧本稿保真就绪判定", () => {
     const result = judged("blocked", rowOf({ ...readyMetadata(), audit: null, decisions: [], decisionRevision: 0 }));
     expect(result).toMatchObject({ code: "unreviewed", items: [] });
     expect(result.reason).toContain("重审");
+    // 阻断但元信息读得出来时,把解码后的元信息一并带回(裁定动作只信这份,不碰原始行)
+    expect(result.metadata).toEqual({ ...readyMetadata(), audit: null, decisions: [], decisionRevision: 0 });
   });
 
   it("缺一条裁定判待裁,不因候选身份放行", () => {
     const result = judged("blocked", rowOf({ ...readyMetadata(), decisions: [], decisionRevision: 0 }));
     expect(result).toMatchObject({ code: "pending", items: [{ itemId: omittedItem.itemId, status: "pending" }] });
     expect(result.reason).toContain("待");
+    expect(result.metadata).toEqual({ ...readyMetadata(), decisions: [], decisionRevision: 0 });
   });
 
   it("有一项被拒绝判阻断,不当作已修好", () => {
@@ -139,6 +142,8 @@ describe("道劫剧本稿保真就绪判定", () => {
     const result = judged("blocked", rowOf(metadata()));
     expect(result.code).toBe("corrupt");
     expect(result.reason).not.toBe("");
+    // 读不出来的元信息不带回,调用方拿不到半解的裁定记录
+    expect(result.metadata).toBeNull();
   });
   it("带元信息却不是剧本稿条目,或条目读不出正文,同样判损坏", () => {
     expect(judged("blocked", rowOf(readyMetadata(), { key: "scriptDraftReview" })).code).toBe("corrupt");
