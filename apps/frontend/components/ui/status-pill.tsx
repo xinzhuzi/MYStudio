@@ -40,7 +40,8 @@ export const StatusPill = forwardRef<HTMLSpanElement, StatusPillProps>(
           {...props}
         >
           <span className="relative flex h-2 w-2">
-            <span className="absolute inline-flex h-full w-full rounded-full bg-success opacity-50 motion-safe:animate-ping" />
+            {/* 光圈的 animate-ping 关键帧从透明度 1 起淡:一半透明要写在底色里,不能用元素透明度 */}
+            <span className="absolute inline-flex h-full w-full rounded-full bg-success/50 motion-safe:animate-ping" />
             <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
           </span>
           {text}

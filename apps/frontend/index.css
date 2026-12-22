@@ -70,6 +70,24 @@
      排最前(仅次于未加载的 Cormorant),CJK 依序落到 Noto Serif SC/宋体 */
   --font-serif: "Cormorant Garamond", "Times New Roman", "Nimbus Roman No9 L", "Noto Serif SC", "Songti SC", "Source Han Serif SC", "Source Han Serif CN", STSong, "AR PL New Sung", "AR PL PR New Sung", serif;
   --font-mono: "JetBrains Mono", Courier, monospace;
+
+  /* 状态点的扩散光圈(Tailwind 的 animate-ping:设置页「当前生效皮肤」、状态胶囊就绪态):
+     改阶跃。原版每秒逐帧连续放大淡出,会逼合成器跟着屏幕每一拍把整幅画面重新合成
+     (1223 实测 Mac 设置页稳定后约 31,停掉全部动画 3.0;读数=各进程 CPU 时间增量占单核的百分比)。
+     照原缓出曲线 cubic-bezier(0, 0, 0.2, 1) 在 6 个等分时刻取值作停点、每段再分 3 阶:可见的
+     0.75 秒里共 18 阶 = 每秒 24 次,与悬浮球自旋同频;8 像素的点每阶最多长约 1.2 像素,
+     看不出与连续的差别。时长、关键帧时刻与先快后慢的节奏都不变,后 0.25 秒照旧不可见。 */
+  --animate-ping: status-ping-stepped 1s steps(3, end) infinite;
+
+  @keyframes status-ping-stepped {
+    0% { transform: scale(1); opacity: 1; }
+    12.5% { transform: scale(1.442); opacity: 0.558; }
+    25% { transform: scale(1.685); opacity: 0.315; }
+    37.5% { transform: scale(1.839); opacity: 0.161; }
+    50% { transform: scale(1.934); opacity: 0.066; }
+    62.5% { transform: scale(1.985); opacity: 0.015; }
+    75%, 100% { transform: scale(2); opacity: 0; }
+  }
 }
 
 :root {
