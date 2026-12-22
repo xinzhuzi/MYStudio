@@ -22,7 +22,10 @@
  *     rename          把写坏的名字改对(只改 name,编号不动——分镜行的关联资产引用的是编号);
  *     note            只改一条条目的备注(1222 第六份规格:第四份补的条目,备注写成了修复流程,而应用选声时拿它当角色设定);
  *                    现值必须与规格写的旧备注逐字相同,不等即拒;现值已是新备注记「已做过」(幂等)。
- *     只增、只补别名、只改名、只改备注;不删条目、不改编号。
+ *     drop            删掉一条抽取残片(1223 第八份规格:名字是从分镜「人物行」的括注里切出来的括号残片或重名残片,
+ *                    无台词、无引用):现名必须等于规格写的 from,不等即拒;编号已不在表里记「已做过」(幂等)。
+ *     只增、只补别名、只改名、只改备注、只删残片;不改编号。完整性检查里「别名与别人的名字撞」不把「别名与自己的名字相同」
+ *     算撞(应用解析说话人先按名字命中,自己的名字作自己的别名不碍唯一——第八份规格改名后的第 1398 章陈英就是这样)。
  *   行(口播重算):以在役(或待导入区)分镜表文本为准,经应用自己的 parseStoryboardTable + toStoryboardItems 重算一遍
  *     (入参照应用生成分镜表的那一段:角色表 = 修后的本章角色表;章身份与 sourceScript 与原有行对齐;unknownSpeaker 传
  *     "narrator"),然后**只把说话人编号(speakerId 与每段声音的 speakerId)换到原有行上**,其余字段一律保持原值——
@@ -172,7 +175,9 @@ export type TableFix =
   /** 把写坏的名字改对(只改 name) */
   | { kind: "rename"; characterId: string; from: string; to: string }
   /** 只改一条条目的备注(1222 第六份规格):现值必须等于 from,已是 to 记「已做过」 */
-  | { kind: "note"; characterId: string; from: string; to: string };
+  | { kind: "note"; characterId: string; from: string; to: string }
+  /** 删掉一条抽取残片(1223 第八份规格):现名须等于 from;编号已不在表里 = 已做过(幂等) */
+  | { kind: "drop"; characterId: string; from: string };
 
 /**
  * 行怎么处理:
@@ -282,6 +287,13 @@ function parseTableFix(raw: unknown, n: number, position: number): TableFix {
     const to = nonEmptyString(record.to, `${what} 的 to`);
     if (from === to) throw new Error(`${what}(note) 的 from 与 to 相同,无事可做`);
     return { kind, characterId, from, to };
+  }
+  if (kind === "drop") {
+    return {
+      kind,
+      characterId: nonEmptyString(record.characterId, `${what} 的 characterId`),
+      from: nonEmptyString(record.from, `${what} 的 from`),
+    };
   }
   throw new Error(`${what} 的 kind 不认识:${String(kind)}`);
 }
@@ -449,6 +461,19 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
       changes.push(`改 ${person.name}(${fix.characterId}) 的备注:「${fix.from.slice(0, 16)}${fix.from.length > 16 ? "…" : ""}」→「${fix.to}」`);
       continue;
     }
+    if (fix.kind === "drop") {
+      const hits = find(fix.characterId);
+      if (hits.length === 0) {
+        alreadyApplied += 1;
+        continue;
+      }
+      if (hits.length !== 1) throw new Error(`${label}:编号 ${fix.characterId} 在角色表里出现 ${hits.length} 次,拒绝`);
+      const person = hits[0]!;
+      if (person.name !== fix.from) throw new Error(`${label}:编号 ${fix.characterId} 现在叫「${person.name}」,不是规格写的「${fix.from}」,拒绝`);
+      characters = characters.filter((one) => one !== person);
+      changes.push(`删 ${person.name}(${fix.characterId})`);
+      continue;
+    }
     const hits = find(fix.characterId);
     if (hits.length !== 1) throw new Error(`${label}:编号 ${fix.characterId} 在角色表里${hits.length === 0 ? "不存在" : `出现 ${hits.length} 次`},拒绝`);
     const person = hits[0]!;
@@ -471,7 +496,7 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
   }
   for (const person of characters) {
     for (const alias of person.aliases ?? []) {
-      if (names.has(alias)) throw new Error(`${where}:改动后「${alias}」既是 ${person.name} 的别名、又是别人的名字,应用解析说话人会不唯一`);
+      if (alias !== person.name && names.has(alias)) throw new Error(`${where}:改动后「${alias}」既是 ${person.name} 的别名、又是别人的名字,应用解析说话人会不唯一`);
     }
   }
   const touched = stable(characters) !== stable(before);
