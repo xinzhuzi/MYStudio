@@ -31,6 +31,9 @@
  *     clearNote       清空一条条目的备注(1223 第九份规格:备注整句不是人物设定——量产的存根占位话、分镜取舍台账、新人物清单——
  *                    本章又没有台词标签可换):现值必须与规格写的旧备注逐字相同,不等即拒;没有备注 = 已做过(幂等)。
  *                    去掉的是 note 这个键本身,不写成空串:应用自己写空备注时就不带这个键(entity-extraction.ts)。
+ *     listNote       改一条场景/道具条目的备注(1223 备注·三张表统一:场景写环境特征、道具写外观用途,各一句话):
+ *                    现值必须与规格写的旧备注逐字相同,不等即拒;已是新备注记「已做过」。from 写空串 = 这一条现在没有备注;
+ *                    to 写空串 = 不写备注(去掉 note 键)。只动备注,不碰编号、名字、别名与行。
  *     只增、只补别名、只改名、只改备注、只清备注、只删残片;不改编号。完整性检查里「别名与别人的名字撞」不把「别名与自己的名字相同」
  *     算撞(应用解析说话人先按名字命中,自己的名字作自己的别名不碍唯一——第八份规格改名后的第 1398 章陈英就是这样)。
  *   行(口播重算):以在役(或待导入区)分镜表文本为准,经应用自己的 parseStoryboardTable + toStoryboardItems 重算一遍
@@ -40,7 +43,7 @@
  *     库内的行上有任何产出(图/视频/配音)就不许重算。
  *     rows=keep 的章只修角色表、行不动(修完必须过校验;角色身份清单没变的章——只改了备注——过不了,是现有的行本来就不合格,
  *     不怪规格,也不让过)。
- *     rows=noteOnly 的章(1223 第九份规格)只许做 note / clearNote:不读分镜分片、不跑口播校验——角色身份清单(编号、名字、别名)没变,
+ *     rows=noteOnly 的章(1223 第九份规格)只许做 note / clearNote / listNote:不读分镜分片、不跑口播校验——角色身份清单(编号、名字、别名)没变,
  *     行与本次改动无关;试制章的分镜分片不止一片、行本来就不合格,keep 走不通的就用它。分镜分片一个字节不碰(只规划角色表这一片),
  *     写后复核记下它们的片名,换清单之后必须原样还在、不在换名对里。
  *     rows=styleLead 的章(1221 第五份规格)不重算,只把点名行的演绎说明开头由「中文画外配音/中文角色对白」换成
@@ -190,6 +193,8 @@ export type TableFix =
   | { kind: "drop"; characterId: string; from: string }
   /** 场景/道具条目的别名整修(1223 备注统一):要删的别名必须都在、要加的不能已在;删掉的位置上补上要加的;都做过 = 已做过 */
   | { kind: "aliasEdit"; list: "scenes" | "props"; entityId: string; remove: string[]; add: string[] }
+  /** 改一条场景/道具条目的备注(1223 备注·三张表统一):现值必须等于 from,已是 to 记「已做过」;from 为空串 = 这一条现在没有备注;to 为空串 = 不写备注(去掉 note 键) */
+  | { kind: "listNote"; list: "scenes" | "props"; entityId: string; from: string; to: string }
   /** 清空一条条目的备注(1223 第九份规格):现值须等于 from;没有备注 = 已做过(幂等) */
   | { kind: "clearNote"; characterId: string; from: string };
 
@@ -199,7 +204,7 @@ export type TableFix =
  *   recomputeStore  重算口播字段,换掉库里这一章的分镜分片(行上不得有任何产出);
  *   importOverlay   库里还没有这一章:重算后的源文件落到覆盖件目录,之后由主导入器入库;
  *   styleLead       (1221 第五份规格)只换点名行的演绎说明开头(见 STYLE_LEADS_SWAP),行上别的键一律不动。
- *   noteOnly        (1223 第九份规格)只做 note / clearNote:不读行、不跑校验,分镜分片一个字节不碰。
+ *   noteOnly        (1223 第九份规格)只做 note / clearNote / listNote:不读行、不跑校验,分镜分片一个字节不碰。
  */
 export type RowsAction = "keep" | "recomputeStore" | "importOverlay" | "styleLead" | "noteOnly";
 /** styleLead 点名的一行:行号,与写规格时这一行 voiceStyle 的开头(写的时候不是它就拒,防规格过期)。 */
@@ -316,6 +321,14 @@ function parseTableFix(raw: unknown, n: number, position: number): TableFix {
       add: record.add.map((alias) => nonEmptyString(alias, `${what} 要加的别名`)),
     };
   }
+  if (kind === "listNote") {
+    // 场景/道具条目改备注(1223 备注·三张表统一):不动编号、名字、别名,所以 rows=noteOnly 的章也许做
+    if (record.list !== "scenes" && record.list !== "props") throw new Error(`${what}(listNote) 的 list 只能是 scenes 或 props`);
+    const from = record.from === "" ? "" : nonEmptyString(record.from, `${what} 的 from`);
+    const to = record.to === "" ? "" : nonEmptyString(record.to, `${what} 的 to`);
+    if (from === to) throw new Error(`${what}(listNote) 的 from 与 to 相同,无事可做`);
+    return { kind, list: record.list, entityId: nonEmptyString(record.entityId, `${what} 的 entityId`), from, to };
+  }
   if (kind === "drop") {
     return {
       kind,
@@ -334,8 +347,8 @@ function parseTableFix(raw: unknown, n: number, position: number): TableFix {
 }
 
 const ROWS_ACTIONS: readonly RowsAction[] = ["keep", "recomputeStore", "importOverlay", "styleLead", "noteOnly"];
-/** rows=noteOnly 的章只许做的两种改动(都只动备注)。 */
-const NOTE_ONLY_FIXES: readonly TableFix["kind"][] = ["note", "clearNote"];
+/** rows=noteOnly 的章只许做的改动(都只动备注:角色的 note / clearNote,场景与道具的 listNote)。 */
+const NOTE_ONLY_FIXES: readonly TableFix["kind"][] = ["note", "clearNote", "listNote"];
 
 /** styleLead 点名的行:行号是正整数且不重复,from 只认 STYLE_LEADS_SWAP 里的两种开头。 */
 function parseStyleRows(raw: unknown, n: number): StyleRowSpec[] {
@@ -560,7 +573,7 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
       changes.push(`删 ${person.name}(${fix.characterId})`);
       continue;
     }
-    if (fix.kind === "aliasEdit") continue; // 场景/道具的别名在后面单独一轮里改,不进角色表这一轮
+    if (fix.kind === "aliasEdit" || fix.kind === "listNote") continue; // 场景/道具的别名与备注在后面单独一轮里改,不进角色表这一轮
     const hits = find(fix.characterId);
     if (hits.length !== 1) throw new Error(`${label}:编号 ${fix.characterId} 在角色表里${hits.length === 0 ? "不存在" : `出现 ${hits.length} 次`},拒绝`);
     const person = hits[0]!;
@@ -605,6 +618,39 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
     item.aliases = next;
     listsChanged = true;
     changes.push(`别名整整 ${fix.entityId}(${fix.list}):去「${fix.remove.join("、")}」,加「${fix.add.join("、")}」`);
+  }
+  // listNote:场景/道具条目改备注。同样只动动过的 list 的那一份拷贝;现值不是规格写的那一句就拒(规格过期),已是修后状态记「已做过」。
+  for (const [position, fix] of input.fixes.entries()) {
+    if (fix.kind !== "listNote") continue;
+    const label = `${input.chapter} 第 ${position + 1} 条角色表改动(listNote·${fix.list})`;
+    const idKey = fix.list === "scenes" ? "sceneId" : "assetId";
+    const source = input.store[fix.list];
+    if (!Array.isArray(source)) throw new Error(`${label}:这一章的 ${fix.list} 不是数组,拒绝`);
+    if (!(fix.list in listsAfter)) listsAfter[fix.list] = JSON.parse(JSON.stringify(source)) as unknown[];
+    const list = listsAfter[fix.list]!;
+    const hits = list.filter((item) => recordString(item, idKey) === fix.entityId);
+    if (hits.length !== 1) throw new Error(`${label}:编号 ${fix.entityId} 在 ${fix.list} 里${hits.length === 0 ? "不存在" : `出现 ${hits.length} 次`},拒绝`);
+    const item = hits[0] as EntityCharacter;
+    // 现值:没有备注(undefined / null)按空串比,规格写 from:"" 就能对上
+    const current = item.note === undefined || item.note === null ? "" : item.note;
+    if (current === fix.to) {
+      alreadyApplied += 1;
+      continue;
+    }
+    if (current !== fix.from) {
+      const now = item.note === undefined || item.note === null
+        ? "没有备注"
+        : typeof item.note === "string"
+          ? `「${item.note.slice(0, 24)}${item.note.length > 24 ? "…" : ""}」`
+          : `不是字符串(${Array.isArray(item.note) ? "数组" : typeof item.note})`;
+      throw new Error(`${label}:${fix.entityId} 的备注现在不是规格写的那一句(${now}),拒绝(规格过期)`);
+    }
+    if (fix.to === "") delete item.note;
+    else item.note = fix.to;
+    listsChanged = true;
+    changes.push(fix.to === ""
+      ? `清空 ${fix.entityId}(${fix.list}) 的备注:「${fix.from.slice(0, 16)}${fix.from.length > 16 ? "…" : ""}」`
+      : `改 ${fix.entityId}(${fix.list}) 的备注:${fix.from === "" ? "原无备注" : `「${fix.from.slice(0, 16)}${fix.from.length > 16 ? "…" : ""}」`}→「${fix.to}」`);
   }
   for (const [listName, list] of Object.entries(listsAfter)) {
     // 动过的 list 核一遍:别名不能是同一 list 里别人的名字(资产匹配按名字与别名双向找,重了会串)

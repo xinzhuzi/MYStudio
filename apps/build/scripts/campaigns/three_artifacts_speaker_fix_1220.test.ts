@@ -408,6 +408,10 @@ describe("parseFixSpec", () => {
     ["别名整修缺编号", { chapters: [{ n: 1, tableFixes: [{ kind: "aliasEdit", list: "props", remove: ["a"], add: [] }], rows: "keep" }] }, "entityId 必须是非空字符串"],
     ["清空备注缺 from", { chapters: [{ n: 1, tableFixes: [{ kind: "clearNote", characterId: "c" }], rows: "keep" }] }, "from 必须是非空字符串"],
     ["清空备注缺 characterId", { chapters: [{ n: 1, tableFixes: [{ kind: "clearNote", from: "旧" }], rows: "keep" }] }, "characterId 必须是非空字符串"],
+    ["场景道具改备注的 list 不是场景或道具", { chapters: [{ n: 1, tableFixes: [{ kind: "listNote", list: "characters", entityId: "s", from: "旧", to: "新" }], rows: "keep" }] }, "list 只能是 scenes 或 props"],
+    ["场景道具改备注缺编号", { chapters: [{ n: 1, tableFixes: [{ kind: "listNote", list: "scenes", from: "旧", to: "新" }], rows: "keep" }] }, "entityId 必须是非空字符串"],
+    ["场景道具改备注缺 from", { chapters: [{ n: 1, tableFixes: [{ kind: "listNote", list: "props", entityId: "p", to: "新" }], rows: "keep" }] }, "from 必须是非空字符串"],
+    ["场景道具改备注的新旧都是空串", { chapters: [{ n: 1, tableFixes: [{ kind: "listNote", list: "props", entityId: "p", from: "", to: "" }], rows: "keep" }] }, "无事可做"],
     ["noteOnly 的章没有改动", { chapters: [{ n: 1, tableFixes: [], rows: "noteOnly" }] }, "rows=noteOnly 只许做 note/clearNote"],
     ["noteOnly 的章带删条目", { chapters: [{ n: 1, tableFixes: [{ kind: "note", characterId: "c", from: "旧", to: "新" }, { kind: "drop", characterId: "d", from: "残片" }], rows: "noteOnly" }] }, "rows=noteOnly 只许做"],
     ["noteOnly 的章带改名", { chapters: [{ n: 1, tableFixes: [{ kind: "rename", characterId: "c", from: "旧名", to: "新名" }], rows: "noteOnly" }] }, "rows=noteOnly 只许做"],
@@ -427,15 +431,19 @@ describe("parseFixSpec", () => {
     ]);
   });
 
-  it("rows=noteOnly:note 与 clearNote 都收、原样保留;清空备注解析成固定形状", () => {
+  it("rows=noteOnly:note、clearNote 与 listNote(场景/道具改备注)都收、原样保留;两端空串各解析成空串", () => {
     const spec = parseFixSpec({ chapters: [{ n: 1, tableFixes: [
       { kind: "note", characterId: "c", from: "旧", to: "新" },
       { kind: "clearNote", characterId: "d", from: "第681章人物行/台词出场" },
+      { kind: "listNote", list: "scenes", entityId: "scene-1", from: "", to: "旧河床下的黑市，缠舌铜铃、尸油灵灯" },
+      { kind: "listNote", list: "props", entityId: "prop_knife", from: "鲁械（摸出铜管）：能碾么？", to: "" },
     ], rows: "noteOnly" }] });
     expect(spec.chapters[0]!.rows).toBe("noteOnly");
     expect(spec.chapters[0]!.tableFixes).toEqual([
       { kind: "note", characterId: "c", from: "旧", to: "新" },
       { kind: "clearNote", characterId: "d", from: "第681章人物行/台词出场" },
+      { kind: "listNote", list: "scenes", entityId: "scene-1", from: "", to: "旧河床下的黑市，缠舌铜铃、尸油灵灯" },
+      { kind: "listNote", list: "props", entityId: "prop_knife", from: "鲁械（摸出铜管）：能碾么？", to: "" },
     ]);
   });
 });
@@ -658,6 +666,38 @@ describe("applyTableFixes", () => {
     (two.scenes as Scene[])[0] = { sceneId: "scene-c1-1", name: "论道崖", aliases: ["论道崖（第一", "二日）"], note: "" };
     (two.scenes as Scene[]).push({ sceneId: "scene-c1-2", name: "崖顶", aliases: [], note: "" });
     expect(() => applyTableFixes({ chapter: "c1", store: two, staging: null, fixes: [{ ...fix, add: ["崖顶"] }] })).toThrow("又是 scenes 里别人的名字");
+  });
+
+  it("listNote(场景/道具改备注):现值对得上才改,from 空串=现在没有备注,to 空串=去掉 note 键;角色表与别的 list 原对象不动;重跑 = 已做过;对不上、编号不对都拒", () => {
+    type Scene = { sceneId: string; name: string; aliases: string[]; note?: string };
+    type Prop = { assetId: string; name: string; aliases: string[]; note?: string };
+    const store = extraction("c1", [luxie, wu]);
+    (store.scenes as Scene[])[0] = { sceneId: "scene-c1-1", name: "旧河床黑市", aliases: [], note: "晏燎（闷）：干粮。" };
+    const { note: _dropped, ...bareProp } = (store.props as Prop[])[0]!;
+    (store.props as Prop[])[0] = bareProp;
+    const charactersBefore = store.characters;
+    const sceneFix: TableFix = { kind: "listNote", list: "scenes", entityId: "scene-c1-1", from: "晏燎（闷）：干粮。", to: "" };
+    const propFix: TableFix = { kind: "listNote", list: "props", entityId: "prop_knife", from: "", to: "鲁械的短刀，刀柄缠麻绳" };
+    const result = applyTableFixes({ chapter: "c1", store, staging: null, fixes: [sceneFix, propFix] });
+    expect(result.touched).toBe(true);
+    expect("note" in (result.table.scenes as Scene[])[0]!).toBe(false);
+    expect((result.table.props as Prop[])[0]!.note).toBe("鲁械的短刀，刀柄缠麻绳");
+    expect(result.table.characters).toBe(charactersBefore);
+    expect(result.table.scenes).not.toBe(store.scenes);
+    expect(result.table.props).not.toBe(store.props);
+    expect((store.scenes as Scene[])[0]!.note).toBe("晏燎（闷）：干粮。");
+    expect("note" in (store.props as Prop[])[0]!).toBe(false);
+    const again = applyTableFixes({ chapter: "c1", store: result.table, staging: null, fixes: [sceneFix, propFix] });
+    expect(again.touched).toBe(false);
+    expect(again.alreadyApplied).toBe(2);
+    expect(again.table).toBe(result.table);
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...sceneFix, from: "别的旧备注" }] })).toThrow("备注现在不是规格写的那一句(「晏燎（闷）：干粮。」),拒绝(规格过期)");
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...propFix, from: "其实有备注" }] })).toThrow("备注现在不是规格写的那一句(没有备注),拒绝(规格过期)");
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...sceneFix, entityId: "scene-x" }] })).toThrow("编号 scene-x 在 scenes 里不存在");
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...propFix, entityId: "prop-x" }] })).toThrow("编号 prop-x 在 props 里不存在");
+    // 只动了场景那一条时,道具那份拷贝不该被建出来(没碰的 list 原对象不动)
+    const onlyScene = applyTableFixes({ chapter: "c1", store, staging: null, fixes: [sceneFix] });
+    expect(onlyScene.table.props).toBe(store.props);
   });
 
   it("charactersOf:只取编号、名字、别名", () => {
@@ -1579,6 +1619,32 @@ describe("runSpeakerFix:计划与实写", () => {
       { characterId: "char_luxie", name: "鲁械", aliases: [], note: "鲁械（咬牙）" },
       { characterId: "char-chapter-0007-9", name: "两追尸犬", aliases: [] },
     ]);
+    expect(runSpeakerFix(deps(h, [spec])).plan.pairs).toEqual([]);
+  });
+
+  it("rows=noteOnly 配 listNote(场景/道具改备注):试制章照样只换实体表这一片——场景与道具的备注按规格写,角色表不动;分镜分片名与字节不变;重跑无事可做", () => {
+    const { h, allRows, rowsBytes } = trialLikeChapter();
+    const spec: ChapterSpec = { n: 7, tableFixes: [
+      { kind: "listNote", list: "scenes", entityId: "scene-chapter-0007-1", from: "", to: "货仓深处的地下工坊，油灯昏黄、四壁挂满铁器" },
+      { kind: "listNote", list: "props", entityId: "prop_knife", from: "", to: "鲁械的短刀，刀柄缠麻绳" },
+    ], rows: "noteOnly" };
+    const charactersBefore = shardItems(h, registeredOf(readManifest(h), "chapter-0007", "entity-extractions")[0]!, "entityExtractions")[0] as EntityTable;
+    const report = runSpeakerFix(deps(h, [spec]));
+    expect(report.writePhase).toBe("verified");
+    expect(report.plan.pairs.map((pair) => `${pair.chapter}:${pair.domain}`)).toEqual(["chapter-0007:entity-extractions"]);
+    expect(report.chapters[0]!.rowsAction).toBe("noteOnly");
+    expect(report.chapters[0]!.untouchedRowsShards).toEqual(allRows);
+    expect(report.chapters[0]!.tableChanges).toEqual([
+      "改 scene-chapter-0007-1(scenes) 的备注:原无备注→「货仓深处的地下工坊，油灯昏黄、四壁挂满铁器」",
+      "改 prop_knife(props) 的备注:原无备注→「鲁械的短刀，刀柄缠麻绳」",
+    ]);
+    const after = readManifest(h);
+    expect(registeredOf(after, "chapter-0007", "storyboards")).toEqual(allRows);
+    for (const name of allRows) expect(fs.readFileSync(path.join(h.store, name)).equals(rowsBytes.get(name)!)).toBe(true);
+    const entAfter = shardItems(h, registeredOf(after, "chapter-0007", "entity-extractions")[0]!, "entityExtractions")[0] as EntityTable;
+    expect(entAfter.characters).toEqual(charactersBefore.characters);
+    expect((entAfter.scenes as { note: string }[])[0]!.note).toBe("货仓深处的地下工坊，油灯昏黄、四壁挂满铁器");
+    expect((entAfter.props as { note: string }[])[0]!.note).toBe("鲁械的短刀，刀柄缠麻绳");
     expect(runSpeakerFix(deps(h, [spec])).plan.pairs).toEqual([]);
   });
 
