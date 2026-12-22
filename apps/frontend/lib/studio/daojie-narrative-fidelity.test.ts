@@ -186,6 +186,17 @@ describe("道劫剧本稿保真就绪判定", () => {
     ];
     for (const audit of broken) expect(judged("blocked", rowOf({ ...readyMetadata(), audit })).code).toBe("audit-invalid");
   });
+  it("读回时把审核当时的整套去向表规则再走一遍:同行范围重复、承载重复、无媒介却配承载、保留或压缩却没有承载,都判阻断", () => {
+    // 这几条在审核时过不了(审核模块的同一套规则);盘上的记录读回时不因为它是自己写出去的就信
+    const broken = [
+      readyAudit({ 0: [preserved()], 1: [omitted(), omitted({ category: "fact", reason: "同一范围又列了一条" })] }, [omittedItem, omittedItem]), // 同一行里同一范围列了两条
+      readyAudit({ 0: [preserved({ outputQuoteIndexes: [1, 1] })], 1: [omitted()] }, [omittedItem]),                                          // 承载索引重复
+      readyAudit({ 0: [preserved()], 1: [omitted({ outputQuoteIndexes: [2] })] }, [omittedItem]),                                            // 没有媒介却配了承载
+      readyAudit({ 0: [preserved({ outputQuoteIndexes: [] })], 1: [omitted()] }, [omittedItem]),                                             // 保留却没有承载
+      readyAudit({ 0: [preserved({ medium: "none" })], 1: [omitted()] }, [omittedItem]),                                                      // 保留却没有媒介
+    ];
+    for (const audit of broken) expect(judged("blocked", rowOf({ ...readyMetadata(), audit })).code).toBe("audit-invalid");
+  });
 
   it("项目、章、原文、稿件、审核、裁定任一变化,门指纹都不同;同一份输入指纹不变", () => {
     const base = evaluateNarrativeReadiness(context, rowOf()).gateFingerprint;

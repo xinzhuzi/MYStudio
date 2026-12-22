@@ -134,12 +134,19 @@ export interface DaojieAuditFidelity {
   technicallyValid: true;
 }
 
-function dispositionsValid(rows: DaojieAuditFidelity["sourceDispositions"], input: DaojieAuditInput): boolean {
-  const source = quoteCatalogue(input.sourceText);
-  const output = quoteCatalogue(input.outputText);
+/**
+ * 去向表自身的完好规则:每个原文行恰有一行记录;主张范围落在该行内、同行不重复;承载索引落在稿件内且不重复;
+ * 没有媒介的主张不配承载;保留与压缩必须有承载。审核时与读回时(保真就绪判定)共用这一份规则,两处不各判各的。
+ * source 与 output 是按行切开、去掉空行的原文与稿件。
+ */
+export function dispositionRowsSound(
+  rows: DaojieAuditFidelity["sourceDispositions"],
+  source: string[],
+  output: string[],
+): boolean {
   if (rows.length !== source.length || new Set(rows.map((row) => row.sourceQuoteIndex)).size !== source.length) return false;
   return rows.every((row) => {
-    const quote = source[row.sourceQuoteIndex]?.quote;
+    const quote = source[row.sourceQuoteIndex];
     if (!quote) return false;
     const ranges = row.claims.map((claim) => `${claim.sourceStart}:${claim.sourceEnd}`);
     if (new Set(ranges).size !== ranges.length) return false;
@@ -152,6 +159,14 @@ function dispositionsValid(rows: DaojieAuditFidelity["sourceDispositions"], inpu
         && (!(claim.disposition === "preserved" || claim.disposition === "compressed") || (carriers.length > 0 && claim.medium !== "none"));
     });
   });
+}
+
+function dispositionsValid(rows: DaojieAuditFidelity["sourceDispositions"], input: DaojieAuditInput): boolean {
+  return dispositionRowsSound(
+    rows,
+    quoteCatalogue(input.sourceText).map((entry) => entry.quote),
+    quoteCatalogue(input.outputText).map((entry) => entry.quote),
+  );
 }
 
 type ParsedDaojieAudit = ({ success: true; data: z.infer<typeof auditSchema> } | { success: false; error: z.ZodError }) & {
