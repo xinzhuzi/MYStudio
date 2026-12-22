@@ -15,6 +15,8 @@ import { useThemeStore } from "@/stores/app/theme-store";
  * - 仅深色模式渲染；浅色模式返回 null。
  * - 受 enableScanlines 开关控制（复用现有视觉特效开关）。
  * - 不可见时暂停 rAF 省电；prefers-reduced-motion 时静态渲染。
+ * - 被页面壳完全盖住时不画（首页、设置页稳定后整屏是不透明底板，雨一点都露不出来）；
+ *   切页签时页面从透明淡入的那一小会儿雨是露出来的，照常画。
  */
 export function DigitalRainBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -52,9 +54,45 @@ const TRAIL_FADE = 0.085; // 拖尾衰减覆盖 alpha
 const DPR_CAP = 2;
 /** 氛围背景不需要 60fps;30fps 足够,主线程让给交互 */
 const FRAME_INTERVAL_MS = 33;
+/** 首页与设置页的页面壳：背景不透明、铺满视口，数字雨在它们后面一点都露不出来 */
+const COVERING_PAGE_ROOTS = ".dashboard-shell, .settings-workspace";
+/** 「盖没盖住」隔多久复看一眼：切页签时页面从不透明度 0 淡入，那一小会儿雨露在外面，要按时跟上 */
+const COVERED_RECHECK_MS = 50;
+/** 页面壳矩形与视口差多少像素以内仍算铺满 */
+const COVERED_EDGE_TOLERANCE_PX = 1;
 
 function randomChar() {
   return CHARSET[Math.floor(Math.random() * CHARSET.length)];
+}
+
+function isOpaqueColor(cssColor: string): boolean {
+  const match = cssColor.match(/^rgba?\(([^)]+)\)$/);
+  if (!match) return false;
+  const parts = match[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+  return parts.length === 3 || parts[3] === 1;
+}
+
+/**
+ * 页面壳此刻是否把数字雨完全盖住了——盖住就不必画（画面停在最后一帧，反正看不见）。
+ * 页面壳没挂上（切页签的一瞬、加载占位期间）、没铺满视口、
+ * 或它到根的任一级祖先不透明度不到 1（页面正在淡入）时都算露出。
+ * 只看背景色与不透明度；这条祖先链上目前没有 visibility / mask / clip-path，有的话要一并算进来。
+ */
+function isCoveredByPageRoot(): boolean {
+  const root = document.querySelector<HTMLElement>(COVERING_PAGE_ROOTS);
+  if (!root) return false;
+  const rect = root.getBoundingClientRect();
+  // 留 1 像素容差:非整数缩放比例下,壳的矩形与取整后的视口宽高会差零点几像素
+  const fillsViewport =
+    rect.left <= COVERED_EDGE_TOLERANCE_PX &&
+    rect.top <= COVERED_EDGE_TOLERANCE_PX &&
+    rect.right >= window.innerWidth - COVERED_EDGE_TOLERANCE_PX &&
+    rect.bottom >= window.innerHeight - COVERED_EDGE_TOLERANCE_PX;
+  if (!fillsViewport) return false;
+  for (let el: HTMLElement | null = root; el; el = el.parentElement) {
+    if (Number(getComputedStyle(el).opacity) < 1) return false;
+  }
+  return isOpaqueColor(getComputedStyle(root).backgroundColor);
 }
 
 function DigitalRainCanvas({
@@ -84,6 +122,12 @@ function DigitalRainCanvas({
     /** 滚轮/触控板捏合缩放期间也暂停(滚轮没有 pointerdown,得单独拦) */
     let wheelScrolling = false;
     let wheelTimer: ReturnType<typeof setTimeout> | undefined;
+    /** 页面壳把雨完全盖住了:这一帧不画(判断见 isCoveredByPageRoot) */
+    let coveredByPage = false;
+    let lastCoveredCheckAt = -Infinity;
+    const syncCovered = () => {
+      coveredByPage = isCoveredByPageRoot();
+    };
 
     // 读取主题色（CSS 变量 --primary 是 "H S%" 三元组字符串）
     function readPrimaryHsl(): [number, number, number] {
@@ -160,6 +204,7 @@ function DigitalRainCanvas({
       canvas!.height = Math.round(cssHeight * dpr);
       ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
       initColumns();
+      syncCovered();
     }
 
     function drawFrame() {
@@ -167,9 +212,20 @@ function DigitalRainCanvas({
       rafId = requestAnimationFrame(drawFrame);
 
       const now = performance.now();
+      // 每 50ms 复看一眼盖没盖住:按时间查,不依赖动画事件——降动效时路由壳的动画被关掉,根本没有事件可听
+      if (now - lastCoveredCheckAt >= COVERED_RECHECK_MS) {
+        lastCoveredCheckAt = now;
+        syncCovered();
+      }
+      if (coveredByPage) return; // 被页面壳完全盖住:不画,画面停在最后一帧
       if (pointerHeld || wheelScrolling) return; // 交互(拖/缩放)期间让出主线程
       if (now - lastFrameAt < FRAME_INTERVAL_MS) return;
       lastFrameAt = now;
+      paintFrame(now);
+    }
+
+    /** 画一帧：拖尾覆盖、各列字符、下落。不登记下一帧。 */
+    function paintFrame(now: number) {
       const elapsed = now - startTime;
 
       // 拖尾覆盖（用背景色半透明覆盖整个 canvas）
@@ -242,8 +298,8 @@ function DigitalRainCanvas({
     resize();
 
     if (prefersReducedMotion) {
-      // 静态单帧
-      drawFrame();
+      // 静态单帧:直接画,不走「盖住不画」——就这一帧省不出什么,盖住时跳过的话之后露出来就是空白
+      paintFrame(performance.now());
       running = false;
     } else {
       running = true;
@@ -257,7 +313,7 @@ function DigitalRainCanvas({
       resizeTimer = setTimeout(() => {
         if (!running) {
           resize();
-          drawFrame();
+          paintFrame(performance.now()); // 静态模式:画布重设尺寸后已清空,补画那一帧
         } else {
           resize();
         }
@@ -272,6 +328,7 @@ function DigitalRainCanvas({
       } else if (!prefersReducedMotion) {
         running = true;
         refreshThemeCache(); // 回来顺手刷新主题色(可能刚切了主题)
+        syncCovered();
         rafId = requestAnimationFrame(drawFrame);
       }
     };

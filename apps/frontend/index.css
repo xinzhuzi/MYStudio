@@ -1887,16 +1887,27 @@
 }
 
 /* 制片画布唯一的常驻动效:指示灯 3.2s 呼吸。仅在用户未要求降动效时运行,
-   reduce 下保持静态实心点。 */
+   reduce 下保持静态实心点。
+   呼吸不做成逐帧连续变化,而是按 ease-in-out 曲线采 8 段、每段再分 5 阶(每半程 40 阶):
+   动画值只在跳变的那一刻才出新帧,合成器不必跟着屏幕每一拍重合成整个画面
+   (1223 实测 Windows「只有灯」12.1 → 3.7,关掉动画 1.9);每阶最多变约 2.3% 透明度,看不出与连续的差别。 */
 @media (prefers-reduced-motion: no-preference) {
   .dashboard-board-led {
-    animation: dashboardLedBreathe 3.2s ease-in-out infinite alternate;
+    animation: dashboardLedBreathe 3.2s steps(5, end) infinite alternate;
   }
 }
 
+/* 9 个停点 = ease-in-out 在 8 等分时刻上的取值(透明度 0.45 + 0.55 × 进度) */
 @keyframes dashboardLedBreathe {
-  from { opacity: 0.45; }
-  to { opacity: 1; }
+  0% { opacity: 0.45; }
+  12.5% { opacity: 0.4671; }
+  25% { opacity: 0.521; }
+  37.5% { opacity: 0.611; }
+  50% { opacity: 0.725; }
+  62.5% { opacity: 0.839; }
+  75% { opacity: 0.929; }
+  87.5% { opacity: 0.9829; }
+  100% { opacity: 1; }
 }
 
 .dashboard-board-meters {
@@ -2272,9 +2283,12 @@ html.dark:not(.scanlines-disabled) .dashboard-monitor::before {
    线性关键帧折算约 24deg/s,取 16deg/s 更克制;1222 改合成器侧):只动经纬球外那一层的绕纵轴角,
    22.5s 一圈 = 16deg/s(components/orbs/OrbShell.auto-spin.test.tsx 按这里对账)。拖拽/吸附产生的
    旋转在里层由 motion 值驱动,两层相乘等于原先「每帧把角度累加进同一个 rotateY」。只动 transform,
-   合成器线程跑,主线程不再逐帧出帧。拖拽中与吸附飞行中由 OrbShell 拨 data-spin-paused 暂停。 */
+   合成器线程跑,主线程不再逐帧出帧。拖拽中与吸附飞行中由 OrbShell 拨 data-spin-paused 暂停。
+   1223 改阶跃:逐帧连续变化的角度会逼合成器跟着屏幕每一拍重合成整个画面(三个装饰动画只要还有一个在
+   逐帧变,这笔开销就在;Mac 上约占单个核心的 23%)。一圈分 540 阶 = 每秒 24 次、每阶 0.67°,球面上的线每阶移动不到
+   0.3px,看不出与连续的差别;转速不变。 */
 .orb-globe-auto-spin {
-  animation: orb-globe-auto-spin 22.5s linear infinite;
+  animation: orb-globe-auto-spin 22.5s steps(540) infinite;
 }
 
 .orb-globe-auto-spin[data-spin-paused="true"] {

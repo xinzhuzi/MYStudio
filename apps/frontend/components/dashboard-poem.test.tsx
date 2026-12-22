@@ -430,10 +430,39 @@ describe("index.css Dashboard 氛围:扫描线、装饰动画与窄屏断点", (
     expect(darkVignette.background).toContain("rgba(0, 0, 0, 0.55)");
   });
 
-  it("制片画布装饰只留指示灯 3.2s 呼吸,且仅在未要求降动效时运行", () => {
+  it("制片画布装饰只留指示灯 3.2s 呼吸(按缓入缓出采样的 40 阶阶跃),且仅在未要求降动效时运行", () => {
     const ledAnimated = rulesMatching((rule) => rule.selector === ".dashboard-board-led" && Boolean(decls(rule).animation));
     expect(ledAnimated.map(mediaOf)).toEqual(["(prefers-reduced-motion: no-preference)"]);
-    expect(decls(ledAnimated[0]).animation).toMatch(/^dashboardLedBreathe 3\.2s ease-in-out infinite alternate$/);
+    // 阶跃而不是逐帧缓动:动画值只在跳变时才出新帧,合成器不必跟着屏幕每一拍重合成整个画面
+    expect(decls(ledAnimated[0]).animation).toBe("dashboardLedBreathe 3.2s steps(5, end) infinite alternate");
+    // 9 个停点 = ease-in-out 在 8 等分时刻上的取值(透明度 0.45 + 0.55 × 进度),节奏与原来的连续缓动一致;每阶最多变 2.5% 透明度
+    const stops: { at: number; opacity: number }[] = [];
+    stylesheet.walkAtRules("keyframes", (rule) => {
+      if (rule.params !== "dashboardLedBreathe") return;
+      rule.walkRules((frame) => {
+        // 每个停点只许写透明度:这里另写 animation-timing-function 会盖掉单段的阶跃
+        expect(Object.keys(decls(frame))).toEqual(["opacity"]);
+        stops.push({ at: Number(frame.selector.replace("%", "")), opacity: Number(decls(frame).opacity) });
+      });
+    });
+    expect(stops.map((stop) => stop.at)).toEqual([0, 12.5, 25, 37.5, 50, 62.5, 75, 87.5, 100]);
+    const easeInOut = (time: number) => {
+      // cubic-bezier(0.42, 0, 0.58, 1):先由横坐标反解参数,再取纵坐标
+      const x = (t: number) => 3 * 0.42 * (1 - t) ** 2 * t + 3 * 0.58 * (1 - t) * t * t + t ** 3;
+      const y = (t: number) => 3 * (1 - t) * t * t + t ** 3;
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 40; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (x(mid) < time) lo = mid;
+        else hi = mid;
+      }
+      return y((lo + hi) / 2);
+    };
+    stops.forEach((stop, index) => {
+      expect(stop.opacity).toBeCloseTo(0.45 + 0.55 * easeInOut(index / 8), 3);
+      if (index > 0) expect((stop.opacity - stops[index - 1].opacity) / 5).toBeLessThanOrEqual(0.025);
+    });
     for (const selector of [".dashboard-monitor-scene", ".dashboard-lane-bar", ".dashboard-board-meters span", ".dashboard-kicker-line"]) {
       const animated = rulesMatching((rule) => rule.selector.startsWith(selector))
         .filter((rule) => Boolean(decls(rule).animation));

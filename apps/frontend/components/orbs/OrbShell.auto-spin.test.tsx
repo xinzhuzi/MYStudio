@@ -123,13 +123,14 @@ describe("Orb globe auto-spin", () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
     expect(inner?.style.transform).toBe(transformBefore);
 
-    // 周期 = 360° / 16deg/s = 22.5s(09-11 用户裁定的转速);线性、无限。
+    // 周期 = 360° / 16deg/s = 22.5s(09-11 用户裁定的转速);无限。
+    // 1223 起按阶跃转:一圈 540 阶(每秒 24 次),角度只在跳变时变,合成器不必跟着屏幕每一拍重合成整个画面。
     // 目录基准用 import.meta.url 现算:字面量 new URL("…", import.meta.url) 会被 Vite 当静态资源改写。
     const css = readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), "..", "..", "index.css"),
       "utf8",
     );
-    expect(css).toMatch(/\.orb-globe-auto-spin\s*\{[^}]*animation:\s*orb-globe-auto-spin 22\.5s linear infinite;/);
+    expect(css).toMatch(/\.orb-globe-auto-spin\s*\{[^}]*animation:\s*orb-globe-auto-spin 22\.5s steps\(540\) infinite;/);
     expect(css).toMatch(/\.orb-globe-auto-spin\[data-spin-paused="true"\]\s*\{[^}]*animation-play-state:\s*paused;/);
     expect(css).toMatch(/@keyframes orb-globe-auto-spin\s*\{\s*from\s*\{[^}]*rotateY\(0deg\)[^}]*\}\s*to\s*\{[^}]*rotateY\(360deg\)[^}]*\}/);
   });
