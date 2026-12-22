@@ -30,7 +30,7 @@ import { createMemorySliceActions } from "./memory-slice";
 import { createEntitySliceActions } from "./entity-slice";
 import { createProductionSliceActions } from "./production-slice";
 import { createSceneSegmentSliceActions } from "./scene-segment-slice";
-import { createAgentWorkSliceActions } from "./agent-work-slice";
+import { createAgentWorkSliceActions, readNarrativeSource } from "./agent-work-slice";
 // 08-27 二期 R2:锚写入的父媒体路径改走共享候选解析(纯函数,零运行时依赖,
 // 与面板 buildWorkbenchAssetMediaMap 同一取图事实源)
 import { createStoryboardSliceActions } from "./storyboard-slice";
@@ -134,12 +134,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       const entitySlice = createEntitySliceActions(set as never);
       const productionSlice = createProductionSliceActions(set, get);
       const sceneSegmentSlice = createSceneSegmentSliceActions(set as never);
-      const agentWorkSlice = createAgentWorkSliceActions(set as never, get as never, () => ({
-        // 剧本稿保真盖戳与核对用的当前上下文:活动项目、选中的导演手册、这一章的原文。
-        projectId: useProjectStore.getState().activeProjectId ?? "",
-        directorManualId: get().workflowConfig.directorManualId,
-        chapterSource: (episodeId) => get().novelChapters.find((chapter) => chapter.id === episodeId)?.sourceText,
-      }));
+      const agentWorkSlice = createAgentWorkSliceActions(set as never, get as never, () => readNarrativeSource(get(), useProjectStore.getState().activeProjectId ?? ""));
       const storyboardSlice = createStoryboardSliceActions(set as never, get as never);
       const continuityAssetSlice = createContinuityAssetSliceActions(set, get);
       const runTaskSlice = createRunTaskSliceActions(set as never, get as never);
@@ -470,9 +465,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       retrieveProjectMemory: memorySlice.retrieveProjectMemory,
       purgeProjectMemory: memorySlice.purgeProjectMemory,
 
-      saveAgentWorkData: agentWorkSlice.saveAgentWorkData,
-      decideNarrativeChange: agentWorkSlice.decideNarrativeChange,
-      attachNarrativeAudit: agentWorkSlice.attachNarrativeAudit,
+      saveAgentWorkData: agentWorkSlice.saveAgentWorkData, decideNarrativeChange: agentWorkSlice.decideNarrativeChange, attachNarrativeAudit: agentWorkSlice.attachNarrativeAudit,
 
       saveEntityExtraction: entitySlice.saveEntityExtraction,
       saveScriptPlan: entitySlice.saveScriptPlan,

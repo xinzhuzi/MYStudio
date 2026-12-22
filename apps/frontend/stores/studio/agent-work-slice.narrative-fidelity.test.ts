@@ -214,4 +214,47 @@ describe("剧本稿保真元信息的存盘往返与裁定动作", () => {
     expect(decide(id, fresh, "source:0:0:5:omitted")).toMatchObject({ ok: false });
     expect(entryOf(id)?.narrativeFidelity).toMatchObject({ decisions: [], decisionRevision: 0 });
   });
+
+  it("没有活动项目时严格目标的稿照样盖戳(项目号留空),按缺上下文阻断,不漏成 legacy", () => {
+    useProjectStore.setState({ activeProjectId: null });
+    const id = saveDraft();
+    const entry = entryOf(id);
+    expect(entry?.narrativeFidelity).toMatchObject({ projectId: "", episodeId: "ch1", audit: null });
+    expect(evaluateNarrativeReadiness({ ...context, projectId: "" }, entry)).toMatchObject({ state: "blocked", code: "context-missing" });
+  });
+
+  it("不是当前章的稿(切章装载期间旧章的稿还在内存里)或没有当前章:附着审核与裁定都拒绝、不写", () => {
+    const id = saveDraft();
+    const stamped = entryOf(id);
+    const fingerprint = readinessOf(id).gateFingerprint;
+    for (const activeChapterId of ["ch2", null]) {
+      useStudioStore.setState({ activeChapterId });
+      expect(attach(id, fingerprint, audit)).toMatchObject({ ok: false });
+      expect(entryOf(id)).toBe(stamped);
+    }
+    useStudioStore.setState({ activeChapterId: "ch1" });
+    expect(attach(id, fingerprint, audit)).toMatchObject({ ok: true });
+    const reviewed = entryOf(id);
+    useStudioStore.setState({ activeChapterId: "ch2" });
+    expect(decide(id, fingerprint, itemId)).toMatchObject({ ok: false });
+    expect(entryOf(id)).toBe(reviewed);
+  });
+
+  it("裁定值只能是接受或拒绝:别的值拒绝、不写", () => {
+    const id = saveDraft();
+    expect(attach(id, readinessOf(id).gateFingerprint, audit)).toMatchObject({ ok: true });
+    const reviewed = entryOf(id);
+    expect(decide(id, readinessOf(id).gateFingerprint, itemId, "approved" as never)).toMatchObject({ ok: false });
+    expect(entryOf(id)).toBe(reviewed);
+  });
+
+  it("附着审核后存的是解码出来的副本:调用方事后改手里那份,已存内容不变", () => {
+    const id = saveDraft();
+    const record: DaojieAuditFidelity = JSON.parse(JSON.stringify(audit));
+    expect(attach(id, readinessOf(id).gateFingerprint, record)).toMatchObject({ ok: true });
+    const stored = entryOf(id)?.narrativeFidelity?.audit;
+    record.sourceDispositions[0].claims[0].reason = "事后改写";
+    expect(stored).toEqual(audit);
+    expect(stored).not.toBe(record);
+  });
 });

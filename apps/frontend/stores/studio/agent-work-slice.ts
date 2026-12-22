@@ -17,15 +17,39 @@ import {
   type NarrativeReadiness,
   type NarrativeReadinessContext,
 } from "@/lib/studio/daojie-narrative-fidelity";
-import type { AgentWorkData, AgentWorkKey, StudioSourceIdentity } from "@/types/studio";
+import type { AgentWorkData, AgentWorkKey, NovelChapter, StudioSourceIdentity } from "@/types/studio";
 import { createStudioWorkflowId } from "./studio-store-runtime";
 
 /** 盖戳与核对要用的当前上下文,由 studio-store 注入;本模块不读全局 store。 */
 export interface AgentWorkNarrativeSource {
   projectId: string;
   directorManualId?: string;
+  /** 当前章。内存里还留着前一章并入的条目,它们随下一次切章被逐出:裁定与附着审核只对当前章的稿做。 */
+  activeChapterId?: string | null;
   /** 章原文;没装载正文的轻索引章返回 undefined。 */
   chapterSource: (episodeId: string) => string | undefined;
+}
+
+/** 读上下文要看到的那几项 store 字段。 */
+export interface AgentWorkNarrativeStore {
+  workflowConfig: { directorManualId?: string };
+  novelChapters: Pick<NovelChapter, "id" | "sourceText">[];
+  activeChapterId?: string | null;
+}
+
+/** 从 store 现取上下文;项目号由调用方从项目库取。界面取门指纹与 slice 核对都走这里。 */
+export function readNarrativeSource(store: AgentWorkNarrativeStore, projectId: string): AgentWorkNarrativeSource {
+  return {
+    projectId,
+    directorManualId: store.workflowConfig.directorManualId,
+    activeChapterId: store.activeChapterId,
+    chapterSource: (episodeId) => store.novelChapters.find((chapter) => chapter.id === episodeId)?.sourceText,
+  };
+}
+
+/** 判定上下文只有这一处构造:界面算点击时的门指纹与 slice 核对都经它,两边才对得上同一个指纹。 */
+export function narrativeContextOf(source: AgentWorkNarrativeSource, episodeId: string): NarrativeReadinessContext {
+  return { projectId: source.projectId, episodeId, sourceText: source.chapterSource(episodeId) };
 }
 
 export type NarrativeChangeDecision = "accepted" | "rejected";
@@ -76,13 +100,16 @@ type SetFn = (
 ) => void;
 type GetFn = () => AgentWorkSliceStore;
 
-/** agent-work slice 的 action 实现。 */
+/** agent-work slice 的 action 实现。第三个参数是注入的上下文读取器,每次盖戳与核对都现取。 */
 export function createAgentWorkSliceActions(
   set: SetFn,
   get: GetFn,
   narrative: () => AgentWorkNarrativeSource,
 ) {
-  /** 只有严格道劫目标的新剧本稿(选中的是道劫手册、这一章有原文)才盖戳;其余保存不带元信息。 */
+  /**
+   * 只有严格道劫目标的新剧本稿(选中的是道劫手册、这一章有原文)才盖戳;其余保存不带元信息。
+   * 没有活动项目时照样盖戳(项目号留空):这样的稿随后按缺上下文阻断,不会靠省略元信息混成历史稿。
+   */
   const stampNarrativeFidelity = (
     key: AgentWorkKey,
     episodeId: string | undefined,
@@ -93,7 +120,7 @@ export function createAgentWorkSliceActions(
     if (key !== "scriptDraft" || !episodeId) return undefined;
     const source = narrative();
     const sourceText = source.chapterSource(episodeId);
-    if (!source.projectId || !sourceText?.trim() || !isDaojieAdaptation(source.directorManualId, sourceText)) return undefined;
+    if (!sourceText?.trim() || !isDaojieAdaptation(source.directorManualId, sourceText)) return undefined;
     return {
       contractVersion: "narrative-fidelity-v1",
       projectId: source.projectId,
@@ -121,11 +148,10 @@ export function createAgentWorkSliceActions(
     const entry = get().agentWorkData.find((item) => item.id === entryId);
     if (!entry?.episodeId) return { refused: true, reason: "找不到这条剧本稿,或它不属于任何一章" };
     const source = narrative();
-    const context: NarrativeReadinessContext = {
-      projectId: source.projectId,
-      episodeId: entry.episodeId,
-      sourceText: source.chapterSource(entry.episodeId),
-    };
+    if (source.activeChapterId !== entry.episodeId) {
+      return { refused: true, reason: "这条稿不是当前章的稿:请切到它所在的章再裁定" };
+    }
+    const context = narrativeContextOf(source, entry.episodeId);
     const readiness = evaluateNarrativeReadiness(context, entry);
     if (readiness.state === "legacy" || !readiness.metadata) {
       return { refused: true, reason: readiness.state === "blocked" ? readiness.reason : "这条稿没有保真元信息,不需要裁定" };
@@ -185,6 +211,8 @@ export function createAgentWorkSliceActions(
       itemId: string,
       decision: NarrativeChangeDecision,
     ): NarrativeActionOutcome => {
+      // 值在运行时再验一次:这个参数可能来自界面以外的调用方,类型挡不住。
+      if (decision !== "accepted" && decision !== "rejected") return { ok: false, reason: "裁定只能是接受或拒绝" };
       const found = judge(entryId, expectedGateFingerprint);
       if (found.refused) return { ok: false, reason: found.reason };
       const { entry, context, readiness, metadata } = found;
@@ -220,14 +248,14 @@ export function createAgentWorkSliceActions(
       if (readiness.state !== "blocked" || readiness.code !== "unreviewed") {
         return { ok: false, reason: readiness.state === "blocked" ? readiness.reason : "这条稿已经审过了" };
       }
-      const next: NarrativeFidelityMetadata = { ...metadata, audit, decisions: [] };
-      const updated: AgentWorkData = { ...entry, narrativeFidelity: next };
+      const candidate: AgentWorkData = { ...entry, narrativeFidelity: { ...metadata, audit, decisions: [] } };
       // 附着后的稿交给同一评估器过一遍:审核记录读不出、失真,或与当前原文和稿件对不上,就不写。
-      const attached = evaluateNarrativeReadiness(context, updated);
-      if (attached.state === "legacy" || (attached.state === "blocked" && (attached.code === "corrupt" || attached.code === "audit-invalid"))) {
+      const attached = evaluateNarrativeReadiness(context, candidate);
+      if (attached.state === "legacy" || !attached.metadata || (attached.state === "blocked" && (attached.code === "corrupt" || attached.code === "audit-invalid"))) {
         return { ok: false, reason: attached.state === "blocked" ? attached.reason : "审核记录无效" };
       }
-      replaceEntry(updated);
+      // 存解码器给出的那一份,不与调用方手里的对象共用引用:调用方事后改它,影响不到已存内容。
+      replaceEntry({ ...entry, narrativeFidelity: attached.metadata });
       return { ok: true, gateFingerprint: attached.gateFingerprint };
     },
   };
