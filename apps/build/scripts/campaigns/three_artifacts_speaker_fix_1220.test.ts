@@ -615,6 +615,24 @@ describe("applyTableFixes", () => {
     expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [{ ...ghost, note: 7 } as unknown as Character]), staging: null, fixes: [fix] })).toThrow("不是字符串(number)");
   });
 
+  it("只改备注的章(onlyNewIdentityClashes):修前就有的撞名不挡;本次改动新添的撞名照拒;不带这个开关时修前就有的撞名照拒", () => {
+    const process = "第 1 章补的说话人条目:标签「铁山」等 1 段台词,原按未注册说话人兜底成旁白";
+    // 试制章第 1 章的样子:「断臂散修」的别名里登记着「铁山」,同章另有一条就叫「铁山」
+    const oneArmed: Character = { characterId: "char-armed", name: "断臂散修", aliases: ["铁山"] };
+    const tieShan: Character = { characterId: "char-tieshan", name: "铁山", aliases: [], note: process };
+    const store = extraction("c1", [oneArmed, tieShan]);
+    const fix: TableFix = { kind: "note", characterId: "char-tieshan", from: process, to: "铁山（沙哑）" };
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [fix] })).toThrow("「铁山」既是 断臂散修 的别名、又是别人的名字");
+    const result = applyTableFixes({ chapter: "c1", store, staging: null, fixes: [fix], onlyNewIdentityClashes: true });
+    expect(result.touched).toBe(true);
+    expect((result.table.characters as Character[])[1]!.note).toBe("铁山（沙哑）");
+    expect((result.table.characters as Character[])[0]!.aliases).toEqual(["铁山"]);
+    // 新添的撞名照拒:改名撞上别人的名字(rename 自己那道先拦)、加别名撞上别人的名字(完整性检查拦)
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ kind: "rename", characterId: "char-armed", from: "断臂散修", to: "铁山" }], onlyNewIdentityClashes: true })).toThrow("名字「铁山」已被别的条目占用");
+    // 新添的「别名撞别人的名字」也照拒
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ kind: "alias", characterId: "char-tieshan", add: ["断臂散修"] }], onlyNewIdentityClashes: true })).toThrow("「断臂散修」既是 铁山 的别名、又是别人的名字");
+  });
+
   it("aliasEdit(场景/道具别名整修):要删的都在才改,删掉的位置上补上要加的;角色表与别的 list 原对象不动;重跑 = 已做过;对不上、撞名都拒", () => {
     type Scene = { sceneId: string; name: string; aliases: string[]; note: string };
     const store = extraction("c1", [luxie, wu]);
@@ -1562,6 +1580,20 @@ describe("runSpeakerFix:计划与实写", () => {
       { characterId: "char-chapter-0007-9", name: "两追尸犬", aliases: [] },
     ]);
     expect(runSpeakerFix(deps(h, [spec])).plan.pairs).toEqual([]);
+  });
+
+  it("rows=noteOnly 的章,角色表里修前就有别名撞名:照样只改备注;同一份改动按 rows=keep 走,被那处撞名拦下", () => {
+    const process = "第 1 章补的说话人条目:标签「铁山」等 1 段台词,原按未注册说话人兜底成旁白";
+    const armed: Character = { characterId: "char-armed", name: "断臂散修", aliases: ["铁山"] };
+    const tieShan: Character = { characterId: "char-tieshan", name: "铁山", aliases: [], note: process };
+    const h = harness([chapterFixture(7, { lines: ["铁山（沙哑）：凝血草要不要。"], storeCharacters: [armed, tieShan], stagingCharacters: [armed, tieShan] })]);
+    const spec: ChapterSpec = { n: 7, tableFixes: [{ kind: "note", characterId: "char-tieshan", from: process, to: "铁山（沙哑）" }], rows: "noteOnly" };
+    const before = contentFingerprint(h.store);
+    expect(captureFailure(() => runSpeakerFix(deps(h, [{ ...spec, rows: "keep" }])))).toContain("「铁山」既是 断臂散修 的别名、又是别人的名字");
+    expect(contentFingerprint(h.store)).toBe(before);
+    const report = runSpeakerFix(deps(h, [spec]));
+    expect(report.writePhase).toBe("verified");
+    expect(report.chapters[0]!.tableChanges).toEqual([`改 铁山(char-tieshan) 的备注:「${process.slice(0, 16)}…」→「铁山（沙哑）」`]);
   });
 
   it("rows=styleLead 配角色表改动:按行比集合归因——修前就不合格的行还在、另修好一行时,报「现有行本来就不合格」而不是「角色表改动所致」", () => {

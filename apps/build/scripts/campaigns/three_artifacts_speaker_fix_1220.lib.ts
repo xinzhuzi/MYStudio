@@ -420,12 +420,33 @@ export interface TableFixResult {
   touched: boolean;
 }
 
+/** 角色表的身份撞名,按核对的次序列出来:编号重复、名字重复、别名与别人的名字撞(应用解析说话人要求唯一)。 */
+function identityClashes(characters: EntityCharacter[], where: string): string[] {
+  const ids = new Set<string>();
+  const names = new Set<string>();
+  const clashes: string[] = [];
+  for (const person of characters) {
+    if (ids.has(person.characterId)) clashes.push(`${where}:改动后编号 ${person.characterId} 重复`);
+    if (names.has(person.name)) clashes.push(`${where}:改动后名字「${person.name}」重复`);
+    ids.add(person.characterId);
+    names.add(person.name);
+  }
+  for (const person of characters) {
+    for (const alias of person.aliases ?? []) {
+      if (alias !== person.name && names.has(alias)) clashes.push(`${where}:改动后「${alias}」既是 ${person.name} 的别名、又是别人的名字,应用解析说话人会不唯一`);
+    }
+  }
+  return clashes;
+}
+
 /**
  * 把规格里的改动逐条落到角色表上。每一条都先核前提:编号在不在、名字有没有被占、库内是不是待导入区的前缀……
  * 任何一条不满足就抛错(整章不动,不绕)。已经是修后状态的条目记「已做过」,重跑时自然跳过(幂等)。
  * 改完再核完整性:编号不重复、名字不重复、别名不与别人的名字撞(应用解析说话人要求唯一)。
+ * onlyNewIdentityClashes(只改备注的 rows=noteOnly 章用,1223 第九份规格):修前就有的撞名不挡——身份清单没变,应用读到的还是原来那一份
+ * (试制章第 1 章「断臂散修」的别名里登记着「铁山」,同章另有一条就叫「铁山」,修前就撞);本次改动新添的撞名照拒。
  */
-export function applyTableFixes(input: { chapter: string; store: EntityTable; staging: EntityTable | null; fixes: TableFix[] }): TableFixResult {
+export function applyTableFixes(input: { chapter: string; store: EntityTable; staging: EntityTable | null; fixes: TableFix[]; onlyNewIdentityClashes?: boolean }): TableFixResult {
   const where = `${input.chapter} 的角色表`;
   if (input.fixes.some((fix) => fix.kind === "drop") && input.fixes.some((fix) => fix.kind === "appendStaging")) {
     throw new Error(`${where}:规格里既有要删的条目、又有 appendStaging(整表照待导入区补条目,会把删掉的条目带回来),两样不能同一章混用,拒绝`);
@@ -594,18 +615,12 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
       }
     }
   }
-  const ids = new Set<string>();
-  const names = new Set<string>();
-  for (const person of characters) {
-    if (ids.has(person.characterId)) throw new Error(`${where}:改动后编号 ${person.characterId} 重复`);
-    if (names.has(person.name)) throw new Error(`${where}:改动后名字「${person.name}」重复`);
-    ids.add(person.characterId);
-    names.add(person.name);
-  }
-  for (const person of characters) {
-    for (const alias of person.aliases ?? []) {
-      if (alias !== person.name && names.has(alias)) throw new Error(`${where}:改动后「${alias}」既是 ${person.name} 的别名、又是别人的名字,应用解析说话人会不唯一`);
-    }
+  const clashesAfter = identityClashes(characters, where);
+  if (clashesAfter.length > 0) {
+    if (!input.onlyNewIdentityClashes) throw new Error(clashesAfter[0]!);
+    const clashesBefore = new Set(identityClashes(before, where));
+    const added = clashesAfter.filter((clash) => !clashesBefore.has(clash));
+    if (added.length > 0) throw new Error(added[0]!);
   }
   const charactersChanged = stable(characters) !== stable(before);
   const touched = charactersChanged || listsChanged;
@@ -1279,7 +1294,7 @@ function prepareChapter(deps: SpeakerFixDeps, spec: ChapterSpec, shardsBefore: r
   // styleLead 且没有角色表改动:角色表不写也不核完整性——库里原有的重名、别名相撞不该挡住只换演绎说明的章。
   const tableFix = spec.rows === "styleLead" && spec.tableFixes.length === 0
     ? { table: tableBefore, changes: [] as string[], alreadyApplied: 0, touched: false }
-    : applyTableFixes({ chapter: id, store: tableBefore, staging: stagingTable, fixes: spec.tableFixes });
+    : applyTableFixes({ chapter: id, store: tableBefore, staging: stagingTable, fixes: spec.tableFixes, ...(spec.rows === "noteOnly" ? { onlyNewIdentityClashes: true } : {}) });
   const charactersBefore = charactersOf(tableBefore);
   const charactersAfter = charactersOf(tableFix.table);
 
