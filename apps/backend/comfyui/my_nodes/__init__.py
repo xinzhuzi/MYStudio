@@ -290,3 +290,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {
 from .prompt_meta_guard import install_saveimage_metadata_guard
 
 install_saveimage_metadata_guard()
+
+# 画布重挂 RSS 测量会话封口(1221 计划·切片 A):会话变量缺席=常规模式,空操作
+# (不导入 server/execution);在场才把 PromptQueue.put 整体换成拒绝函数并挂只读
+# /my-nodes/canvas-rss/seal。必须排在包内全部 install 之后——它替换类属性而不是
+# 包在外面,先装的正文日志包装就此失效,被拒的提交不进正文日志;安装失败即
+# SystemExit(装载器吞 Exception,拦不住监听)。
+from . import canvas_rss_seal_session as _canvas_rss_seal_session
+
+_canvas_rss_seal_session.install_if_requested()

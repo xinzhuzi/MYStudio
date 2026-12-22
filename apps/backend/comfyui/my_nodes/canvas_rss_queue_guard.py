@@ -67,7 +67,9 @@ def install(
 
     Do not continue startup if installation raises. Existing hooks are never
     removed on failure. The returned function proves only the registered
-    queue's sealed-and-empty state; it does not return queue items or IDs.
+    queue's sealed-and-empty state; it does not return queue items or IDs. Its
+    status attribute reports that same check as intact with the remaining
+    count, and no count once the check has failed.
     """
     with _INSTALL_LOCK:
         if app in _ATTEMPTED_APPS or queue_class in _ATTEMPTED_CLASSES:
@@ -127,23 +129,29 @@ def install(
 
     intact = True
 
-    def prove_empty(current_queue: _PromptQueue) -> bool:
+    def status(current_queue: _PromptQueue) -> dict[str, object]:
         nonlocal intact
         if current_queue is not queue:
-            return False
+            return {"intact": False, "remaining": None}
 
         with mutex:
             if not intact:
-                return False
+                return {"intact": False, "remaining": None}
             try:
                 intact = hooks_intact()
                 if not intact:
-                    return False
+                    return {"intact": False, "remaining": None}
                 remaining = count_remaining(queue)
-                intact = hooks_intact() and type(remaining) is int and remaining >= 0
-                return intact and remaining == 0
+                counted = type(remaining) is int and remaining >= 0
+                intact = hooks_intact() and counted
+                return {"intact": intact, "remaining": remaining if counted else None}
             except Exception:  # noqa: BLE001 - An unreadable count is never proof.
                 intact = False
-                return False
+                return {"intact": False, "remaining": None}
 
+    def prove_empty(current_queue: _PromptQueue) -> bool:
+        state = status(current_queue)
+        return state["intact"] is True and state["remaining"] == 0
+
+    prove_empty.status = status  # type: ignore[attr-defined]
     return prove_empty

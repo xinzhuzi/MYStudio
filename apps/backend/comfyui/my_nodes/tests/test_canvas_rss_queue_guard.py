@@ -295,3 +295,58 @@ def test_observed_installation_drift_permanently_invalidates_proof(engine, guard
     if drift == "middleware":
         engine.app.middlewares.reverse()
     assert not prove_empty(engine.queue)
+
+
+def test_status_reports_intact_with_an_exact_remaining_count(engine, guard_module):
+    prove_empty = guard_module.install(engine.app, engine.queue_class, engine.queue)
+
+    assert prove_empty.status(engine.queue) == {"intact": True, "remaining": 0}
+    unregistered = prove_empty.status(engine.queue_class(engine.server))
+    assert unregistered == {"intact": False, "remaining": None}
+    assert prove_empty.status(engine.queue) == {"intact": True, "remaining": 0}
+    with engine.queue.mutex:
+        engine.queue.queue.append(_ITEM)
+        engine.queue.currently_running[0] = _ITEM
+
+    state = prove_empty.status(engine.queue)
+    assert state == {"intact": True, "remaining": 2}
+    assert type(state["remaining"]) is int
+    assert not prove_empty(engine.queue)
+    with engine.queue.mutex:
+        engine.queue.queue.clear()
+        engine.queue.currently_running.clear()
+    assert prove_empty.status(engine.queue) == {"intact": True, "remaining": 0}
+    assert prove_empty(engine.queue)
+
+
+@pytest.mark.parametrize("count", [False, 0.0, -1, "0"])
+def test_status_latches_an_unreadable_count_like_the_empty_proof(engine, guard_module, count):
+    prove_empty = guard_module.install(engine.app, engine.queue_class, engine.queue)
+    engine.queue_class.get_tasks_remaining = lambda _: count
+
+    assert prove_empty.status(engine.queue) == {"intact": False, "remaining": None}
+    engine.queue_class.get_tasks_remaining = FakePromptQueue.get_tasks_remaining
+    assert prove_empty.status(engine.queue) == {"intact": False, "remaining": None}
+    assert not prove_empty(engine.queue)
+
+
+def test_status_reports_removed_middleware_without_consulting_the_count(engine, guard_module):
+    counted = []
+
+    def counting(self):
+        counted.append(True)
+        return FakePromptQueue.get_tasks_remaining(self)
+
+    engine.queue_class.get_tasks_remaining = counting
+    prove_empty = guard_module.install(engine.app, engine.queue_class, engine.queue)
+    assert prove_empty.status(engine.queue) == {"intact": True, "remaining": 0}
+    assert counted == [True]
+    engine.app.middlewares.remove(engine.app.middlewares[0])
+    counted.clear()
+
+    assert prove_empty.status(engine.queue) == {"intact": False, "remaining": None}
+    assert not counted
+    engine.app.middlewares.insert(0, guard_module._reject_prompt_requests)
+    assert prove_empty.status(engine.queue) == {"intact": False, "remaining": None}
+    assert not counted
+    assert not prove_empty(engine.queue)
