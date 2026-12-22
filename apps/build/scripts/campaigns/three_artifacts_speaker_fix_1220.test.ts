@@ -401,6 +401,8 @@ describe("parseFixSpec", () => {
     ["改备注新旧都缺(先报缺字段,不报相同)", { chapters: [{ n: 1, tableFixes: [{ kind: "note", characterId: "c" }], rows: "keep" }] }, "from 必须是非空字符串"],
     ["改备注的新旧相同", { chapters: [{ n: 1, tableFixes: [{ kind: "note", characterId: "c", from: "同", to: "同" }], rows: "keep" }] }, "无事可做"],
     ["改备注的新备注不是字符串", { chapters: [{ n: 1, tableFixes: [{ kind: "note", characterId: "c", from: "旧", to: 3 }], rows: "keep" }] }, "to 必须是非空字符串"],
+    ["删条目的改动缺 from", { chapters: [{ n: 1, tableFixes: [{ kind: "drop", characterId: "c" }], rows: "keep" }] }, "from 必须是非空字符串"],
+    ["删条目的改动缺 characterId", { chapters: [{ n: 1, tableFixes: [{ kind: "drop", from: "残片）" }], rows: "keep" }] }, "characterId 必须是非空字符串"],
   ])("拒收:%s", (_name, raw, expected) => {
     expect(() => parseFixSpec(raw)).toThrow(expected);
   });
@@ -510,6 +512,30 @@ describe("applyTableFixes", () => {
 
   it("改完的完整性:别名与别人的名字撞 = 拒(应用解析说话人会不唯一)", () => {
     expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie, wu]), fixes: [{ kind: "alias", characterId: "char_wu", add: ["鲁械"] }] })).toThrow("应用解析说话人会不唯一");
+  });
+
+  it("别名与自己的名字相同不算撞(应用解析先按名字命中);rename 之后就是这么一种情形", () => {
+    const broken: Character = { characterId: "char-5", name: "（陈英", aliases: ["陈英"], note: "V.S.（陈英、哽咽）" };
+    const result = applyTableFixes({ chapter: "c1", store: extraction("c1", [broken, luxie]), fixes: [{ kind: "rename", characterId: "char-5", from: "（陈英", to: "陈英" }] });
+    expect((result.table.characters as Character[])[0]!.name).toBe("陈英");
+    expect((result.table.characters as Character[])[0]!.aliases).toEqual(["陈英"]);
+    expect(result.changes).toEqual(["改名 char-5:「（陈英」→「陈英」"]);
+  });
+
+  it("drop:删掉点名的残留条目(只少这一条,其余原样、原对象不动);已不在 = 已做过;现名与规格写的不符 / 出现两次 = 拒", () => {
+    const junk: Character = { characterId: "char-9", name: "画外）", aliases: [], note: "第1398章人物行/台词出场" };
+    const store = extraction("c1", [luxie, junk, wu]);
+    const fix: TableFix = { kind: "drop", characterId: "char-9", from: "画外）" };
+    const result = applyTableFixes({ chapter: "c1", store, staging: null, fixes: [fix] });
+    expect(result.touched).toBe(true);
+    expect((result.table.characters as Character[]).map((person) => person.characterId)).toEqual(["char_luxie", "char_wu"]);
+    expect(result.changes).toEqual(["删 画外）(char-9)"]);
+    expect((store.characters as Character[]).length).toBe(3);
+    const again = applyTableFixes({ chapter: "c1", store: result.table, staging: null, fixes: [fix] });
+    expect(again.touched).toBe(false);
+    expect(again.alreadyApplied).toBe(1);
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ ...fix, from: "别的名字" }] })).toThrow("现在叫「画外）」,不是规格写的「别的名字」");
+    expect(() => applyTableFixes({ chapter: "c1", store: extraction("c1", [luxie, { ...junk, characterId: "char-9" }, { ...junk, characterId: "char-9" }]), staging: null, fixes: [fix] })).toThrow("出现 2 次");
   });
 
   it("charactersOf:只取编号、名字、别名", () => {
@@ -1285,6 +1311,30 @@ describe("runSpeakerFix:计划与实写", () => {
     ], rows: "keep" };
     expect(captureFailure(() => runSpeakerFix(deps(h, [spec])))).toContain("巫千面(char_wu) 的备注现在不是规格写的那一句(「别的备注」)");
     expect(contentFingerprint(h.store)).toBe(before);
+  });
+
+  it("rows=keep 配 drop + rename(第八份规格的形状):整表读回少了那条残片、另一条改了名;只换角色表分片;重跑无事可做", () => {
+    const broken: Character = { characterId: "char_luxie", name: "鲁械）", aliases: [], note: "第7章人物行/台词出场" };
+    const junk: Character = { characterId: "char-chapter-0007-9", name: "画外）", aliases: [], note: "第7章人物行/台词出场" };
+    const h = harness([chapterFixture(7, { lines: ["旁白：夜色压下来。"], storeCharacters: [broken, junk], stagingCharacters: [broken, junk] })]);
+    const manifestBefore = readManifest(h);
+    const rowsName = registeredOf(manifestBefore, "chapter-0007", "storyboards")[0]!;
+    const rowsBytes = fs.readFileSync(path.join(h.store, rowsName));
+    const spec: ChapterSpec = { n: 7, tableFixes: [
+      { kind: "rename", characterId: "char_luxie", from: "鲁械）", to: "鲁械" },
+      { kind: "drop", characterId: "char-chapter-0007-9", from: "画外）" },
+    ], rows: "keep" };
+    const report = runSpeakerFix(deps(h, [spec]));
+    expect(report.writePhase).toBe("verified");
+    expect(report.chapters[0]!.tableChanges).toEqual(["改名 char_luxie:「鲁械）」→「鲁械」", "删 画外）(char-chapter-0007-9)"]);
+    expect(report.chapters[0]!.auditAfter).toEqual([]);
+    const manifestAfter = readManifest(h);
+    expect(manifestAfter.shards).toHaveLength(manifestBefore.shards.length);
+    expect(fs.readFileSync(path.join(h.store, rowsName)).equals(rowsBytes)).toBe(true);
+    const tableAfter = shardItems(h, registeredOf(manifestAfter, "chapter-0007", "entity-extractions")[0]!, "entityExtractions") as EntityTable[];
+    expect((tableAfter[0]!.characters as Character[]).map((person) => person.name)).toEqual(["鲁械"]);
+    const again = runSpeakerFix(deps(h, [spec]));
+    expect(again.plan.pairs).toEqual([]);
   });
 
   it("rows=keep 配 note 改动,这一章现有的行本来就不合格:拒;报的是「现有的行本来就不合格、与本次改动无关」,不再叫人改用 recomputeStore;存盘不动", () => {
