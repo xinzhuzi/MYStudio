@@ -635,10 +635,18 @@ describe("applyTableFixes", () => {
     expect(result.touched).toBe(true);
     expect((result.table.characters as Character[])[1]!.note).toBe("铁山（沙哑）");
     expect((result.table.characters as Character[])[0]!.aliases).toEqual(["铁山"]);
-    // 新添的撞名照拒:改名撞上别人的名字(rename 自己那道先拦)、加别名撞上别人的名字(完整性检查拦)
+    // 新添的撞名照拒——做法是「身份清单一变就拒」:改名撞上别人的名字(rename 自己那道先拦)、加别名(身份清单变了,开关那道拦;不拿报错句子逐条比——
+    // 「编号重复」「名字重复」那两句不带次数,条数变多也认不出来)
     expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ kind: "rename", characterId: "char-armed", from: "断臂散修", to: "铁山" }], onlyNewIdentityClashes: true })).toThrow("名字「铁山」已被别的条目占用");
-    // 新添的「别名撞别人的名字」也照拒
-    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [{ kind: "alias", characterId: "char-tieshan", add: ["断臂散修"] }], onlyNewIdentityClashes: true })).toThrow("「断臂散修」既是 铁山 的别名、又是别人的名字");
+    const addAlias: TableFix = { kind: "alias", characterId: "char-tieshan", add: ["断臂散修"] };
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [addAlias], onlyNewIdentityClashes: true })).toThrow("这次改动却动了角色身份清单(编号、名字、别名),拒绝");
+    // 同一条改动不带开关:报的是头一处撞名——这张表修前就撞(「铁山」),所以先报它
+    expect(() => applyTableFixes({ chapter: "c1", store, staging: null, fixes: [addAlias] })).toThrow("改动后「铁山」既是 断臂散修 的别名、又是别人的名字");
+    // 修前就有「名字重复」的表:只改备注照过(存量不挡);不带开关照拒
+    const twins = extraction("c1", [{ characterId: "t1", name: "甲", aliases: [] }, { characterId: "t2", name: "甲", aliases: [], note: "旧的一句" }]);
+    const twinNote: TableFix = { kind: "note", characterId: "t2", from: "旧的一句", to: "新的一句" };
+    expect(applyTableFixes({ chapter: "c1", store: twins, staging: null, fixes: [twinNote], onlyNewIdentityClashes: true }).touched).toBe(true);
+    expect(() => applyTableFixes({ chapter: "c1", store: twins, staging: null, fixes: [twinNote] })).toThrow("改动后名字「甲」重复");
   });
 
   it("aliasEdit(场景/道具别名整修):要删的都在才改,删掉的位置上补上要加的;角色表与别的 list 原对象不动;重跑 = 已做过;对不上、撞名都拒", () => {
@@ -1620,6 +1628,16 @@ describe("runSpeakerFix:计划与实写", () => {
       { characterId: "char-chapter-0007-9", name: "两追尸犬", aliases: [] },
     ]);
     expect(runSpeakerFix(deps(h, [spec])).plan.pairs).toEqual([]);
+  });
+
+  it("rows=noteOnly 的章被直接喂进动身份的改动(绕过规格解析那一道):拒,报「动了角色身份清单」,存盘一个字节不动", () => {
+    const { h, allRows, rowsBytes } = trialLikeChapter();
+    const spec: ChapterSpec = { ...NOTE_ONLY_SPEC, tableFixes: [...NOTE_ONLY_SPEC.tableFixes, { kind: "alias", characterId: "char_luxie", add: ["新人"] }] };
+    const before = contentFingerprint(h.store);
+    const message = captureFailure(() => runSpeakerFix(deps(h, [spec])));
+    expect(message).toContain("动了角色身份清单(编号、名字、别名),拒绝");
+    expect(contentFingerprint(h.store)).toBe(before);
+    for (const name of allRows) expect(fs.readFileSync(path.join(h.store, name)).equals(rowsBytes.get(name)!)).toBe(true);
   });
 
   it("rows=noteOnly 配 listNote(场景/道具改备注):试制章照样只换实体表这一片——场景与道具的备注按规格写,角色表不动;分镜分片名与字节不变;重跑无事可做", () => {

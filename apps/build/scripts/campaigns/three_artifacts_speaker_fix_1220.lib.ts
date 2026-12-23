@@ -457,7 +457,7 @@ function identityClashes(characters: EntityCharacter[], where: string): string[]
  * 任何一条不满足就抛错(整章不动,不绕)。已经是修后状态的条目记「已做过」,重跑时自然跳过(幂等)。
  * 改完再核完整性:编号不重复、名字不重复、别名不与别人的名字撞(应用解析说话人要求唯一)。
  * onlyNewIdentityClashes(只改备注的 rows=noteOnly 章用,1223 第九份规格):修前就有的撞名不挡——身份清单没变,应用读到的还是原来那一份
- * (试制章第 1 章「断臂散修」的别名里登记着「铁山」,同章另有一条就叫「铁山」,修前就撞);本次改动新添的撞名照拒。
+ * (试制章第 1 章「断臂散修」的别名里登记着「铁山」,同章另有一条就叫「铁山」,修前就撞);身份清单一变就拒,所以本次改动不可能新添撞名。
  */
 export function applyTableFixes(input: { chapter: string; store: EntityTable; staging: EntityTable | null; fixes: TableFix[]; onlyNewIdentityClashes?: boolean }): TableFixResult {
   const where = `${input.chapter} 的角色表`;
@@ -661,13 +661,13 @@ export function applyTableFixes(input: { chapter: string; store: EntityTable; st
       }
     }
   }
-  const clashesAfter = identityClashes(characters, where);
-  if (clashesAfter.length > 0) {
-    if (!input.onlyNewIdentityClashes) throw new Error(clashesAfter[0]!);
-    const clashesBefore = new Set(identityClashes(before, where));
-    const added = clashesAfter.filter((clash) => !clashesBefore.has(clash));
-    if (added.length > 0) throw new Error(added[0]!);
+  // 只拦新添撞名(开关只给只改备注的章用):身份清单(编号、名字、别名,按条目序;与应用判断身份变没变用的是同一份投影 charactersOf)没变,
+  // 撞名就不可能多出来,修前就有的不挡;身份清单变了就拒。不拿报错句子逐条比——「编号重复」「名字重复」那两句不带次数,条数变多也认不出来(1223 评审指出)。
+  if (input.onlyNewIdentityClashes && stable(charactersOf({ ...input.store, characters })) !== stable(charactersOf(input.store))) {
+    throw new Error(`${where}:只拦新添撞名的开关开着(只给只改备注的章用),这次改动却动了角色身份清单(编号、名字、别名),拒绝`);
   }
+  const clashesAfter = identityClashes(characters, where);
+  if (clashesAfter.length > 0 && !input.onlyNewIdentityClashes) throw new Error(clashesAfter[0]!);
   const charactersChanged = stable(characters) !== stable(before);
   const touched = charactersChanged || listsChanged;
   return { table: touched ? { ...input.store, ...(charactersChanged ? { characters } : {}), ...listsAfter } : input.store, changes, alreadyApplied, touched };
