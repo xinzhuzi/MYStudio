@@ -19,6 +19,7 @@ import {
   parseStoryboardTable,
   toStoryboardItems,
 } from "@/lib/studio/storyboard-table";
+import { insertPositionVocabularyReport, storyboardPositionVocabularyIssues, storyboardPositionVocabularyReport, storyboardPositionVocabularyToast } from "@/lib/studio/storyboard-position-vocabulary";
 import { aiManager } from "@/lib/ai/ai-manager";
 import { hasReviewIssues, isReviewFresh } from "@/lib/studio/script-planning";
 import { SCRIPT_STAGE_STREAM_TIMEOUT_MS, STORYBOARD_TABLE_STREAM_TIMEOUT_MS } from "./useScriptStageActions";
@@ -469,6 +470,7 @@ export function useProductionPlanningActions({
       // 与 strict 档 :498/:545 的版本锁一致;strict 档直接复用 version 快照)。
       let machineGateRejection: string | null = null;
       let machineGateDetail: string | null = null;
+      let positionReport = ""; // 九宫格站位提示(只报不拦):机读门之前就算好,被机读门拒掉的表在拒绝记录里也要报
       const machineGateVersion = strict ? version : productionWritebackVersion(targetEpisodeId);
       try {
         if (strict && activeProjectId && activeProjectId !== projectAtStart) { toast.error("当前项目已变化，请刷新后重新生成"); return; }
@@ -539,6 +541,9 @@ export function useProductionPlanningActions({
           if (parsed.errors.length) {
             throw new Error(`分镜表结构无效：${parsed.errors.join("；")}`);
           }
+          // 九宫格站位词表机检(12-24,只报不拦):成片编译的轴线机检只认 9 个词,词表外站位等到图和视频
+          // 做完、点制作才被挡就晚了。排在机读门之前算,被机读门拒掉的表也能在拒绝记录里看到站位。
+          positionReport = storyboardPositionVocabularyReport(storyboardPositionVocabularyIssues(parsed.rows));
           // W0 主门·分镜机读检查(design §1.4,全 additive):四项纯算术判定(时长帽/语速
           // 双口径/台词勾销账/OS 预算)先于 LLM 审核门——RED 短路省一次审核调用(对齐
           // daojie-generation-audit「196秒在模型调用前拒绝」精神);strict/通用分别按
@@ -553,7 +558,8 @@ export function useProductionPlanningActions({
           if (!precheck.passed) {
             machineGateRejection = precheck.summary;
             machineGateDetail = JSON.stringify(precheck.checks, null, 2);
-            throw new Error(`分镜机读检查未通过，已保留上一有效版本：${precheck.summary}`);
+            // 被拒的那次也把站位尾句带上(评审二轮):记录没有界面读口,只落记录等于用户还得再花一次生成才看得到
+            throw new Error(`分镜机读检查未通过，已保留上一有效版本：${precheck.summary}${storyboardPositionVocabularyToast(storyboardPositionVocabularyIssues(parsed.rows))}`);
           }
           if (precheck.yellow.length || precheck.pending.length) {
             saveAgentWorkData("supervisionReport",
@@ -562,13 +568,17 @@ export function useProductionPlanningActions({
             // YELLOW/pending 一律不阻断、不置 reportSaved——strict 的 LLM 审核报告仍会
             // 再写一条 supervisionReport,agentWorkData 按时间序多条共存,最新优先读取
           }
+          if (positionReport && !strict) {
+            saveAgentWorkData("supervisionReport", `# 分镜机读检查提示（不拦写回）\n\n${positionReport}`,
+              targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
+          }
           if (strict) {
             const review = await reviewDaojieGeneration({ stage: "storyboard", sourceText, bibleContext: memory.context, scriptText, planText: formatScriptPlanContext(plan), outputText: result.text, totalDurationSeconds: parsed.rows.reduce((total, row) => total + row.duration, 0), requiredProtocol: "bidirectional-v1" }, (reviewMessages) => aiManager.textStream({
               binding: { agent: "productionAgent:storyboardTableAgent" }, timeoutMs: STORYBOARD_TABLE_STREAM_TIMEOUT_MS, temperature: 0.2,
               messages: [{ role: "system", content: reviewMessages.system }, { role: "user", content: reviewMessages.user }],
             }, () => undefined));
             if (productionWritebackVersion(targetEpisodeId) !== version) throw new Error("审核期间项目、原文或上游已更新，本次分镜未写回");
-            saveAgentWorkData("supervisionReport", review.report, targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
+            saveAgentWorkData("supervisionReport", insertPositionVocabularyReport(review.report, positionReport), targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
             reportSaved = true;
             if (!review.passed) throw new Error("道劫分镜未通过原文审核，已保留上一有效版本；详见审核报告");
           }
@@ -613,16 +623,16 @@ export function useProductionPlanningActions({
           const fallbackText = speakerFallbacks.length
             ? `，${speakerFallbacks.length} 条群演台词归旁白(${speakerFallbacks.slice(0, 2).map((entry) => entry.split(" ")[1]).join("、")}${speakerFallbacks.length > 2 ? "等" : ""})`
             : "";
-          toast.success(`分镜表完成：${items.length} 条分镜${warningText}${fallbackText}`);
+          toast.success(`分镜表完成：${items.length} 条分镜${warningText}${fallbackText}${storyboardPositionVocabularyToast(storyboardPositionVocabularyIssues(parsed.rows))}`);
         } catch (error) {
           if (strict && rejectedText && !reportSaved && productionWritebackVersion(targetEpisodeId) === version) {
-            saveAgentWorkData("supervisionReport", `# 道劫storyboard拒绝写回\n${captureError(error).message}\n\n## 被审产出\n${rejectedText}`, targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
+            saveAgentWorkData("supervisionReport", insertPositionVocabularyReport(`# 道劫storyboard拒绝写回\n${captureError(error).message}\n\n## 被审产出\n${rejectedText}`, positionReport), targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
           } else if (machineGateRejection && rejectedText && !reportSaved
             && productionWritebackVersion(targetEpisodeId) === machineGateVersion) {
             // W0 新增分支(design §1.4,additive):通用模式机读 RED 首次获得落档——既有
             // strict 分支(上方)一字不动;其余通用路径失败(machineGateRejection=null)行为不变
             saveAgentWorkData("supervisionReport",
-              `# 分镜机读检查拒绝写回\n${captureError(error).message}\n\n## 明细\n${machineGateDetail ?? ""}\n\n## 被审产出\n${rejectedText}`,
+              insertPositionVocabularyReport(`# 分镜机读检查拒绝写回\n${captureError(error).message}\n\n## 明细\n${machineGateDetail ?? ""}\n\n## 被审产出\n${rejectedText}`, positionReport),
               targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
           }
           if (!strict || useProjectStore.getState().activeProjectId === projectAtStart) useStudioStore.getState().failAgentRun(runId, error instanceof Error ? error.message : String(error));

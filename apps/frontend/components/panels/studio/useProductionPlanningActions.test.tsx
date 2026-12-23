@@ -905,6 +905,162 @@ describe("W0 分镜机读检查门(主门写回位)", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 九宫格站位词表机检(任务 12-24-storyboard-position-vocabulary-report,只报不拦)。
+// 成片编译的轴线机检只认九宫格 9 个词,而词表要到那一步才查——第一章带角色的 10 镜站位全是
+// 描述句,图和视频做完、点制作才被挡 6 项。这里把核对前移到分镜表生成:新表解析后当场报,
+// 表照常保存;存量表与读路径零变化。
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe("九宫格站位词表机检(生成分镜表时,只报不拦)", () => {
+  const semantic = (position: string) => JSON.stringify({
+    sceneViewpointId: "dock", personFree: false,
+    visibleCharacters: [{ name: "甲", position, orientation: "正面", actionIn: "入画", actionOut: "出画" }],
+    visibleProps: [], actionIn: "雨落", actionOut: "雨落",
+  });
+  const board = (position: string, lines = "甲：走吧。", seconds = 10) => [
+    "<storyboardTable>",
+    "| 序号 | 画面描述 | 场景 | 关联资产名称 | 时长 | 景别 | 运镜 | 角色动作 | 朝向 | 空间关系 | 情绪 | 台词 | 音效 | 关联资产ID | 出镜语义JSON |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    `| 1 | 码头雨落 | 码头 | [码头, 甲] | ${seconds} | 近景 | 静止 | 雨落 | 未设 | 未设 | 未设 | ${lines} | 未指定 | [scene-dock, c-jia] | ${semantic(position)} |`,
+    "</storyboardTable>",
+  ].join("\n");
+  /** 两档同一套本章夹具:道劫档草稿带「甲:走吧。」一行语音,通用档草稿无语音行(表写无台词)。 */
+  function setupMode(manualId: "Daojie_xianxia" | "Other_manual") {
+    stubAgentRunLifecycle();
+    useProjectStore.setState({ activeProjectId: "project-1" });
+    const strict = manualId === "Daojie_xianxia";
+    useStudioStore.setState({
+      workflowConfig: { ...initialStudioState.workflowConfig, directorManualId: manualId },
+      novelChapters: [{ id: "chapter-002", index: 2, title: "章", sourceText: "码头雨落。甲：走吧。", importedAt: 1 }],
+      agentWorkData: [{
+        id: "work-draft-002", key: "scriptDraft", episodeId: "chapter-002",
+        data: strict ? "## 剧情梗概\n1 码头 夜/外 ·约30秒\n甲：走吧。\n## 改编追踪" : "通用模式无对白格式正文。",
+        createdAt: 1, updatedAt: 1,
+      }],
+      entityExtractions: [{ id: "ext-002", episodeId: "chapter-002", characters: [{ characterId: "c-jia", name: "甲", aliases: [] }], scenes: [], props: [] }],
+    });
+  }
+  const notes = (save: ReturnType<typeof vi.fn>) => save.mock.calls
+    .filter(([key, data]) => key === "supervisionReport" && String(data).includes("九宫格站位"))
+    .map(([, data]) => String(data));
+  const successToasts = () => vi.mocked(toast.success).mock.calls.map(([text]) => String(text));
+
+  it("通用模式:站位在词表外 → 表照常保存,完成提示报镜号,单独落一条审核记录", async () => {
+    setupMode("Other_manual");
+    const replace = vi.fn(); const save = vi.fn<(...args: unknown[]) => string>(() => "board-1");
+    useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
+    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: board("左上格", "无台词") });
+    const { result } = renderPlanningActions({ saveAgentWorkData: save });
+    await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith("storyboardTable", board("左上格", "无台词"), "chapter-002", expect.anything());
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(successToasts().some((text) => text.includes("1 镜站位不在九宫格") && text.includes("#1"))).toBe(true);
+    expect(notes(save)).toHaveLength(1);
+    expect(notes(save)[0]).toContain("镜 1 甲「左上格」");
+    // 记录标题与「分镜机读检查黄线落档」(四项机读检查)分开,人读不会当成同一件事
+    expect(notes(save)[0]!.startsWith("# 分镜机读检查提示（不拦写回）")).toBe(true);
+  });
+
+  it("道劫档:提示并进审核报告正文,不另起一条,也不被整份被审产出压到最底", async () => {
+    setupMode("Daojie_xianxia");
+    const replace = vi.fn(); const save = vi.fn<(...args: unknown[]) => string>(() => "board-1");
+    useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
+    vi.mocked(aiManager.textStream)
+      .mockResolvedValueOnce({ success: true, text: board("左上格") })
+      .mockResolvedValueOnce({ success: true, text: STORYBOARD_AUDIT_PASS });
+    const { result } = renderPlanningActions({ saveAgentWorkData: save });
+    await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(2);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(successToasts().some((text) => text.includes("1 镜站位不在九宫格") && text.includes("#1"))).toBe(true);
+    expect(notes(save)).toHaveLength(1);
+    expect(notes(save)[0]!.startsWith("# 道劫storyboard写回审核")).toBe(true);
+    expect(notes(save)[0]).toContain("镜 1 甲「左上格」");
+    expect(notes(save)[0]!.indexOf("九宫格站位提示")).toBeLessThan(notes(save)[0]!.indexOf("## 审核原始响应"));
+    expect(notes(save)[0]!.indexOf("## 审核原始响应")).toBeLessThan(notes(save)[0]!.indexOf("## 被审产出"));
+  });
+
+  it("道劫档审核没过:提示仍随拒绝写回的审核报告落档", async () => {
+    setupMode("Daojie_xianxia");
+    const replace = vi.fn(); const save = vi.fn();
+    useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
+    vi.mocked(aiManager.textStream)
+      .mockResolvedValueOnce({ success: true, text: board("左上格") })
+      .mockResolvedValueOnce({ success: true, text: "{}" });
+    const { result } = renderPlanningActions({ saveAgentWorkData: save });
+    await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
+    expect(replace).not.toHaveBeenCalled();
+    expect(notes(save)).toHaveLength(1);
+    expect(notes(save)[0]).toContain("镜 1 甲「左上格」");
+  });
+
+  it("道劫档被机读门拒掉(超帽,没走到审核):拒绝写回的记录里也带着站位提示(排在被审产出之前)", async () => {
+    setupMode("Daojie_xianxia");
+    const replace = vi.fn(); const save = vi.fn();
+    useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
+    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: board("左上格", "甲：走吧。", 196) });
+    const { result } = renderPlanningActions({ saveAgentWorkData: save });
+    await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+    expect(notes(save)).toHaveLength(1);
+    expect(notes(save)[0]!.startsWith("# 道劫storyboard拒绝写回")).toBe(true);
+    expect(notes(save)[0]).toContain("镜 1 甲「左上格」");
+    expect(notes(save)[0]!.indexOf("九宫格站位提示")).toBeLessThan(notes(save)[0]!.indexOf("## 被审产出"));
+    expect(vi.mocked(toast.error).mock.calls.some(([text]) => String(text).includes("已保留上一有效版本") && String(text).includes("1 镜站位不在九宫格"))).toBe(true);
+  });
+
+  it("站位全部合规:完成提示与审核记录和改前逐字相同", async () => {
+    setupMode("Other_manual");
+    const replace = vi.fn(); const save = vi.fn<(...args: unknown[]) => string>(() => "board-1");
+    useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
+    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: board("左前", "无台词") });
+    const { result } = renderPlanningActions({ saveAgentWorkData: save });
+    await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(successToasts()).toEqual(["分镜表完成：1 条分镜"]);
+    expect(notes(save)).toHaveLength(0);
+  });
+
+  it("通用模式被机读门拒掉(超帽):拒绝记录里也带着站位提示,不让人白花一次生成才知道", async () => {
+    setupMode("Other_manual");
+    const replace = vi.fn(); const save = vi.fn();
+    useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
+    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: board("左上格", "无台词", 181) });
+    const { result } = renderPlanningActions({ saveAgentWorkData: save });
+    await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+    expect(save.mock.calls.some(([key]) => key === "storyboardTable")).toBe(false);
+    expect(notes(save)).toHaveLength(1);
+    expect(notes(save)[0]!.startsWith("# 分镜机读检查拒绝写回")).toBe(true);
+    expect(notes(save)[0]).toContain("镜 1 甲「左上格」");
+    expect(notes(save)[0]!.indexOf("九宫格站位提示")).toBeLessThan(notes(save)[0]!.indexOf("## 明细"));
+    // 报错提示条上也带:记录没有界面读口,只落记录等于还得再花一次生成才看得到
+    expect(vi.mocked(toast.error).mock.calls.some(([text]) => String(text).includes("已保留上一有效版本") && String(text).includes("1 镜站位不在九宫格") && String(text).includes("#1"))).toBe(true);
+  });
+
+  it("走真 store(不桩落库动作):表照常入库且站位原样,存档与模型原文逐字相等,提示记录恰好一条且章与来源对得上", async () => {
+    setupMode("Other_manual");
+    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: board("左上格", "无台词") });
+    const { result } = renderPlanningActions({ saveAgentWorkData: useStudioStore.getState().saveAgentWorkData });
+    await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
+    const state = useStudioStore.getState();
+    const shots = state.storyboards.filter((item) => item.episodeId === "chapter-002");
+    expect(shots).toHaveLength(1);
+    expect(shots[0]?.shotSemantics?.visibleCharacters[0]?.position).toBe("左上格");
+    const work = state.agentWorkData.filter((item) => item.episodeId === "chapter-002");
+    expect(work.filter((item) => item.key === "storyboardTable").map((item) => item.data)).toEqual([board("左上格", "无台词")]);
+    const reports = work.filter((item) => item.key === "supervisionReport" && item.data.includes("九宫格站位"));
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ episodeId: "chapter-002", sourceId: "chapter-002", revision: 1 });
+    expect(reports[0]?.data).toContain("镜 1 甲「左上格」");
+    expect(successToasts()).toEqual([expect.stringContaining("1 镜站位不在九宫格")]);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 桥动作入口防连点(1206 R-A,design §3.1)。时刻乙:画布动作已被宿主取走、付费生成
 // 还没跑完,此时再点一下——此前非道劫档没有锁,必再起一次付费生成。修法:锁扩到
 // 两档(判与放都不分档)+ 桥入口 startPaidGenerationFromBridge 同步判锁,拦下即抛
