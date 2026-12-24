@@ -16,6 +16,8 @@
  * 逐镜 store 台词 vs r2 ttsSpokenText 归一字面一致——不一致 RED。
  *
  * RED 清单封闭（design §5.6）：语速>5.2 / 超帽 / 勾销·实词账<100% 三项；
+ * 其中超帽在调用方传 durationCapSeverity: "yellow" 时降为 YELLOW 落档不阻断
+ * （道劫成片时长是弱限制，1225 用户裁定；通用帽照旧 RED）；
  * OS 占比与语速黄带一律 YELLOW 落档不阻断；口径B 缺失=pending 不判不阻。
  */
 
@@ -59,6 +61,8 @@ export interface ScriptPrecheckGateInput {
   storeStoryboards: ScriptPrecheckGateStoreStoryboard[];
   /** strict=195 / 通用=180（调用方 isDaojieAdaptation 同式判定后传值）。 */
   durationCapSeconds: number;
+  /** 时长帽分带：缺省 "red"（超帽即 FAIL）；"yellow"=超帽只落黄线不拦（道劫成片时长是弱限制，1225）。 */
+  durationCapSeverity?: "red" | "yellow";
   /** OS 转译豁免溯源域（strict 时传章 sourceText）。 */
   sourceText?: string;
   /** 剧本台词真源（extractScriptVoiceLines, 跨域 import 前端真源）。 */
@@ -197,6 +201,7 @@ export async function runScriptPrecheckGate(input: ScriptPrecheckGateInput): Pro
     projectId: input.projectId,
     chapterId: input.chapterId,
     durationCapSeconds: input.durationCapSeconds,
+    ...(input.durationCapSeverity !== undefined ? { durationCapSeverity: input.durationCapSeverity } : {}),
     shots: input.shots.map((shot) => shot.speechMode === "none" ? {
       shotId: shot.shotId,
       speechMode: "none",
@@ -287,6 +292,7 @@ export async function runScriptPrecheckGate(input: ScriptPrecheckGateInput): Pro
     rows,
     scriptVoiceLines: input.scriptVoiceLines,
     durationCapSeconds: input.durationCapSeconds,
+    ...(input.durationCapSeverity !== undefined ? { durationCapSeverity: input.durationCapSeverity } : {}),
     ...(input.sourceText !== undefined ? { sourceTextForExemption: input.sourceText } : {}),
   });
   const red = [...precheck.red, ...verbatimRed];
@@ -309,6 +315,7 @@ export async function runScriptPrecheckGate(input: ScriptPrecheckGateInput): Pro
     projectId: input.projectId,
     chapterId: input.chapterId,
     durationCapSeconds: input.durationCapSeconds,
+    ...(input.durationCapSeverity !== undefined ? { durationCapSeverity: input.durationCapSeverity } : {}),
     inputsSha256,
     inputsPath,
     measurementPath,

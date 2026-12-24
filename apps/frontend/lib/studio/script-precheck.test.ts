@@ -40,6 +40,28 @@ describe("W0 script-precheck ①时长帽", () => {
     expect(receipt.passed).toBe(false);
     expect(receipt.red.some((item) => item.includes("180"))).toBe(true);
   });
+
+  it("调用方声明时长帽是弱限制时(durationCapSeverity: yellow):超帽进 YELLOW、passed 为真;其余 RED 照旧;缺省照旧 RED(1225)", () => {
+    const over = [{ duration: 201, index: 1, lines: "无台词" }];
+    const soft = runScriptPrecheck({ rows: over, scriptVoiceLines: [], durationCapSeconds: 195, durationCapSeverity: "yellow" });
+    expect(soft.passed).toBe(true);
+    expect(soft.red).toEqual([]);
+    expect(soft.yellow).toHaveLength(1);
+    expect(soft.yellow[0]).toContain("201秒");
+    expect(soft.yellow[0]).toContain("195秒");
+    expect(soft.checks.durationCap.passed).toBe(false);
+    expect(soft.summary).toContain("RED 0 项");
+    expect(runScriptPrecheck({ rows: over, scriptVoiceLines: [], durationCapSeconds: 195 }).passed).toBe(false);
+    // 同一行语速也超标:超帽降级不影响语速那条 RED
+    const mixed = runScriptPrecheck({
+      rows: [{ duration: 201, index: 1, lines: `甲：${speech(1200)}` }],
+      scriptVoiceLines: [], durationCapSeconds: 195, durationCapSeverity: "yellow",
+    });
+    expect(mixed.passed).toBe(false);
+    expect(mixed.red).toHaveLength(1);
+    expect(mixed.red[0]).toContain("语速");
+    expect(mixed.yellow.some((item) => item.includes("201秒"))).toBe(true);
+  });
 });
 
 describe("W0 script-precheck ②语速双口径", () => {

@@ -56,7 +56,7 @@ import { assertStoryboardSpeech, type VoiceoverCharacterIdentity } from "@/lib/s
 import { assembleBoundaryIntents } from "@/lib/studio/video-workflow/boundary-intent-assembly";
 import type { EditingProjectV1, TimelineRenderPlan } from "@/types/editing";
 import { mergeShotFxEditingEffects } from "@/lib/studio/remotion/shot-fx-decisions";
-import { assertCliDuration, requireSourceHash, validatePipelineReview } from "./run-full-pipeline-inputs";
+import { assertCliDuration, cliPrecheckDurationCap, requireSourceHash, validatePipelineReview } from "./run-full-pipeline-inputs";
 import { buildRemotionShotPlans } from "@/lib/studio/remotion/remotion-shot-plan-builder";
 import { createCliTtsFingerprint } from "./cli-tts-fingerprint";
 import { validateRemotionAudioBindingFingerprint } from "@/lib/studio/remotion/remotion-audio-fingerprint";
@@ -96,7 +96,6 @@ import { execFile } from "node:child_process";
 // W0 剧本检查门·副门(10-29 script-rootcure-clearance design §2.3):阶段 7 后接线。
 import { runScriptPrecheckGate, scriptPrecheckInputsProjection } from "./script-precheck";
 import { isDaojieAdaptation } from "@/lib/studio/daojie-generation-audit";
-import { DAOJIE_STRICT_DURATION_SECONDS, GENERIC_DURATION_SECONDS } from "@/lib/studio/daojie-duration-policy";
 import { extractScriptVoiceLines } from "@/lib/studio/script-draft-metrics";
 
 const remotionVersion = "4.0.534";
@@ -626,7 +625,8 @@ export async function runFullPipeline(): Promise<Record<string, unknown>> {
     chapterId,
     shots: shotInputs,
     storeStoryboards: liveShots,
-    durationCapSeconds: precheckStrict ? DAOJIE_STRICT_DURATION_SECONDS : GENERIC_DURATION_SECONDS,
+    // 时长帽与分带成对给出:道劫改编=195 秒、成片超帽只记黄线(弱限制,1225);通用=180 秒照旧 RED
+    ...cliPrecheckDurationCap(precheckStrict),
     scriptVoiceLines: extractScriptVoiceLines(precheckScriptText),
     ...(precheckStrict ? { sourceText: precheckSourceText } : {}),
   });

@@ -1,31 +1,66 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { assertCliDuration, validatePipelineReview } from './run-full-pipeline-inputs';
+import { assertCliDuration, cliPrecheckDurationCap, validatePipelineReview } from './run-full-pipeline-inputs';
 import type { StoryboardItem } from '@/types/studio';
 const shot = (duration: number) => ({ duration } as StoryboardItem);
 const context = { workflowConfig: { directorManualId: 'Daojie_xianxia' }, novelChapters: [{ id: 'c', sourceText: 'real source' }] };
 describe('CLI strict chapter gate', () => {
- it('permits195 and rejects one microsecond overflow and nonfinite', () => {
-  expect(() => assertCliDuration(context, 'c', [shot(195)])).not.toThrow();
-  for (const n of [195.000001, NaN, Infinity]) expect(() => assertCliDuration(context, 'c', [shot(n)])).toThrow();
+ // 单集时长是弱限制(1225 用户裁定:195 秒=最佳时长):超过只 console.warn,读数无效才抛
+ it('permits195, warns on overflow and rejects nonfinite', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+   expect(() => assertCliDuration(context, 'c', [shot(195)])).not.toThrow();
+   expect(warn).not.toHaveBeenCalled();
+   for (const n of [195.000001, 210]) expect(() => assertCliDuration(context, 'c', [shot(n)])).not.toThrow();
+   expect(warn).toHaveBeenCalledTimes(2);
+   expect(warn).toHaveBeenNthCalledWith(1, expect.stringContaining('film duration 195.000001s'));
+   expect(warn).toHaveBeenNthCalledWith(2, expect.stringContaining('film duration 210s'));
+   expect(warn).toHaveBeenLastCalledWith(expect.stringContaining('195s best duration'));
+   for (const n of [NaN, Infinity]) expect(() => assertCliDuration(context, 'c', [shot(n)])).toThrow();
+  } finally { warn.mockRestore(); }
  });
  it('counts real voice endpoint plus400ms', () => {
   const s = { duration: 192, shotAudioBindings: [{ role: 'voice', shotStartUs: 0, durationUs: 194600001 }] } as StoryboardItem;
-  expect(() => assertCliDuration(context, 'c', [s])).toThrow();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+   expect(() => assertCliDuration(context, 'c', [s])).not.toThrow();
+   expect(warn).toHaveBeenCalledOnce();
+   expect(warn).toHaveBeenCalledWith(expect.stringContaining('film duration 195.000001s'));
+  } finally { warn.mockRestore(); }
  });
  it('keeps partial repair and generic selection independent', () => {
-  expect(() => assertCliDuration(context, 'c', [shot(210)], true)).not.toThrow();
-  expect(() => assertCliDuration({ ...context, novelChapters: [] }, 'c', [shot(210)])).not.toThrow();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+   expect(() => assertCliDuration(context, 'c', [shot(210)], true)).not.toThrow();
+   expect(() => assertCliDuration({ ...context, novelChapters: [] }, 'c', [shot(210)])).not.toThrow();
+   expect(warn).not.toHaveBeenCalled();
+  } finally { warn.mockRestore(); }
  });
  it('counts video shots by real film length instead of planned seconds (1224)', () => {
   const video = (duration: number, h3DurationUs: number) =>
    ({ duration, mediaRef: { kind: 'video', path: 'videos/a.mp4' }, h3DurationUs } as StoryboardItem);
-  // 计划合计 163 秒在 195 内,三条视频镜真实片长各 12 秒 → 成片 196 秒:拦
-  expect(() => assertCliDuration(context, 'c',
-   [video(1, 12000000), video(1, 12000000), video(1, 12000000), ...Array.from({ length: 16 }, () => shot(10))])).toThrow('film/projection duration 196000000us');
-  // 计划合计 199.5 秒超 195,首镜真实片长 2 秒 → 成片 191 秒:放
-  expect(() => assertCliDuration(context, 'c',
-   [video(10.5, 2000000), ...Array.from({ length: 18 }, () => shot(10.5))])).not.toThrow();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+   // 计划合计 163 秒在 195 内,三条视频镜真实片长各 12 秒 → 成片 196 秒:按成片口径提醒
+   expect(() => assertCliDuration(context, 'c',
+    [video(1, 12000000), video(1, 12000000), video(1, 12000000), ...Array.from({ length: 16 }, () => shot(10))])).not.toThrow();
+   expect(warn).toHaveBeenCalledOnce();
+   expect(warn).toHaveBeenCalledWith(expect.stringContaining('film duration 196s'));
+   warn.mockClear();
+   // 计划合计 199.5 秒超 195,首镜真实片长 2 秒 → 成片 191 秒:在最佳时长内,不提醒
+   expect(() => assertCliDuration(context, 'c',
+    [video(10.5, 2000000), ...Array.from({ length: 18 }, () => shot(10.5))])).not.toThrow();
+   expect(warn).not.toHaveBeenCalled();
+  } finally { warn.mockRestore(); }
+ });
+ it('still rejects an invalid projection reading', () => {
+  for (const projectionUs of [0, -1, 1.5, NaN, Infinity]) {
+   expect(() => assertCliDuration(context, 'c', [shot(10)], false, projectionUs)).toThrow();
+  }
+ });
+ it('pairs the precheck duration cap with its severity: strict Daojie 195s soft, generic 180s red', () => {
+  expect(cliPrecheckDurationCap(true)).toEqual({ durationCapSeconds: 195, durationCapSeverity: 'yellow' });
+  expect(cliPrecheckDurationCap(false)).toEqual({ durationCapSeconds: 180, durationCapSeverity: 'red' });
  });
 });
 describe('external source bound review', () => {
@@ -97,8 +132,13 @@ describe('real external review evidence', () => {
   fs.writeFileSync(file, 'changed');
   await expect(validatePipelineReview(r, a)).rejects.toThrow('hash');
  });
- it('rejects final projection overflow even if requested chapter fits', () => {
-  expect(() => assertCliDuration(context, 'c', [shot(192)], false, 195000001)).toThrow();
+ it('warns on final projection overflow even if requested chapter fits (soft limit, 1225)', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+   expect(() => assertCliDuration(context, 'c', [shot(192)], false, 195000001)).not.toThrow();
+   expect(warn).toHaveBeenCalledOnce();
+   expect(warn).toHaveBeenCalledWith(expect.stringContaining('projection 195.000001s'));
+  } finally { warn.mockRestore(); }
  });
 });
 

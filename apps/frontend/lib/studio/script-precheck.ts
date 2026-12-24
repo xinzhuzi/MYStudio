@@ -7,7 +7,9 @@
  * 不做任何 IO、不调模型。
  *
  * 判定线(本文件 export,禁两处定义):
- * - 时长帽:Σduration > cap → RED(strict 帽 195 / 通用帽 180,调用方传值)。
+ * - 时长帽:Σduration > cap → RED(strict 帽 195 / 通用帽 180,调用方传值);调用方传
+ *   durationCapSeverity: "yellow" 时超帽只记 YELLOW 不阻断(命令行副门对道劫成片用——
+ *   195 秒是最佳时长、弱限制,1225 用户裁定),写作时点的主门不传、照旧 RED。
  * - 语速:对白判线 4.0(=script-draft-metrics VOICE_CPS_MAX 语义,R15/Q1 超标判定端,
  *   门内单列常量并注释回指)/转译旁白判线 4.6;>5.2 恒 RED;判线~5.2 YELLOW。
  * - 台词勾销账:剧本语音行逐句字面子串覆盖 100%,缺一句即 RED;禁语义匹配。
@@ -44,6 +46,8 @@ export interface ScriptPrecheckInput {
   rows: ScriptPrecheckRowInput[];
   scriptVoiceLines: ScriptVoiceLine[];  // 剧本台词真源（extractScriptVoiceLines, script-draft-metrics E1）
   durationCapSeconds: number;           // strict=195 / 通用=180（调用方从 daojie-duration-policy + 180 常量传值）
+  /** 缺省 "red"（超帽即 RED）；"yellow"=超帽只记黄线不阻断（成片时点：道劫单集时长是弱限制，1225）。 */
+  durationCapSeverity?: "red" | "yellow";
   sourceTextForExemption?: string;      // 转译豁免的字面溯源域（原文；strict 时传 sourceText）
 }
 
@@ -210,14 +214,18 @@ export function runScriptPrecheck(input: ScriptPrecheckInput): ScriptPrecheckRec
   const speechRate = checkSpeechRate(input.rows);
   const dialogueCoverage = checkDialogueCoverage(input.scriptVoiceLines, input.rows);
   const osBudget = checkOsBudget(input.rows, input.sourceTextForExemption);
+  const capSoft = input.durationCapSeverity === "yellow";
+  const capIssue = durationCap.passed ? [] : [capSoft
+    ? `分镜总时长 ${durationCap.totalSeconds}秒 超最佳时长 ${durationCap.cap}秒（弱限制，不拦）`
+    : `分镜总时长 ${durationCap.totalSeconds}秒 超上限 ${durationCap.cap}秒`];
   const red = [
-    ...(durationCap.passed ? [] : [`分镜总时长 ${durationCap.totalSeconds}秒 超上限 ${durationCap.cap}秒`]),
+    ...(capSoft ? [] : capIssue),
     ...speechRate.red,
     ...(dialogueCoverage.passed
       ? []
       : dialogueCoverage.missing.map((item) => `台词勾销缺句（场${item.scene}）：${item.speech}`)),
   ];
-  const yellow = [...speechRate.yellow, ...osBudget.yellow];
+  const yellow = [...(capSoft ? capIssue : []), ...speechRate.yellow, ...osBudget.yellow];
   const pending = speechRate.pending;
   const summary = red.length > 0
     ? `分镜机读检查：RED ${red.length} 项（${red.slice(0, 3).join("；")}）；YELLOW ${yellow.length} 项；pending ${pending.length} 镜`

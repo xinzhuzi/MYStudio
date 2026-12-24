@@ -19,7 +19,7 @@ import { narrativeDraftFingerprint, narrativeSourceFingerprint, type NarrativeFi
 import type { AgentWorkData } from "@/types/studio";
 
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
 
 vi.mock("@/lib/studio/editing/source-snapshot", () => ({
@@ -651,15 +651,15 @@ describe("useChapterAutoVideoActions", () => {
   });
 
   it.each([
-    { label: "192s table expands to 209.162708s", voiceUs: 26_762_708, director: "Daojie_xianxia", source: "第一章原文", partial: false, blocked: true },
-    { label: "exactly 195s including voice tail", voiceUs: 12_600_000, director: "Daojie_xianxia", source: "第一章原文", partial: false, blocked: false },
-    { label: "one microsecond over 195s", voiceUs: 12_600_001, director: "Daojie_xianxia", source: "第一章原文", partial: false, blocked: true },
-    { label: "nonfinite effective duration", voiceUs: Infinity, director: "Daojie_xianxia", source: "第一章原文", partial: false, blocked: true },
-    { label: "NaN effective duration", voiceUs: NaN, director: "Daojie_xianxia", source: "第一章原文", partial: false, blocked: true },
-    { label: "generic workflow", voiceUs: 26_762_708, director: "director-1", source: "第一章原文", partial: false, blocked: false },
-    { label: "blank source", voiceUs: 26_762_708, director: "Daojie_xianxia", source: " ", partial: false, blocked: false },
-    { label: "single shot repair", voiceUs: 26_762_708, director: "Daojie_xianxia", source: "第一章原文", partial: true, blocked: false },
-  ])("checks effective chapter duration before enqueue: $label", async ({ voiceUs, director, source, partial, blocked }) => {
+    { label: "192s table expands to 209.162708s", voiceUs: 26_762_708, director: "Daojie_xianxia", source: "第一章原文", partial: false, verdict: "warned", reading: "209.2秒" },
+    { label: "exactly 195s including voice tail", voiceUs: 12_600_000, director: "Daojie_xianxia", source: "第一章原文", partial: false, verdict: "passed", reading: "" },
+    { label: "one microsecond over 195s", voiceUs: 12_600_001, director: "Daojie_xianxia", source: "第一章原文", partial: false, verdict: "warned", reading: "195.1秒" },
+    { label: "nonfinite effective duration", voiceUs: Infinity, director: "Daojie_xianxia", source: "第一章原文", partial: false, verdict: "blocked", reading: "" },
+    { label: "NaN effective duration", voiceUs: NaN, director: "Daojie_xianxia", source: "第一章原文", partial: false, verdict: "blocked", reading: "" },
+    { label: "generic workflow", voiceUs: 26_762_708, director: "director-1", source: "第一章原文", partial: false, verdict: "passed", reading: "" },
+    { label: "blank source", voiceUs: 26_762_708, director: "Daojie_xianxia", source: " ", partial: false, verdict: "passed", reading: "" },
+    { label: "single shot repair", voiceUs: 26_762_708, director: "Daojie_xianxia", source: "第一章原文", partial: true, verdict: "passed", reading: "" },
+  ])("checks effective chapter duration before enqueue: $label", async ({ voiceUs, director, source, partial, verdict, reading }) => {
     const storyboards = Array.from({ length: 19 }, (_, index) => ({
       id: `sb-chapter-001-${index + 1}`,
       episodeId: "chapter-001",
@@ -694,22 +694,38 @@ describe("useChapterAutoVideoActions", () => {
     const { result } = renderHook(() => useChapterAutoVideoActions({
       activeProjectId: "project-1", productionEpisodeId: "chapter-001", handleProductionNodeAction: vi.fn(),
     }));
-    await act(async () => { await result.current.handleRunChapterAutoVideo(); });
-    if (blocked) {
-      expect(enqueueError).toBeInstanceOf(Error);
-      expect((enqueueError as Error).message).toContain("195秒");
-      expect(selectShotFxMotions).not.toHaveBeenCalled();
-    } else {
-      expect(selectShotFxMotions).toHaveBeenCalledOnce();
-      // Missing runtime is intentional: passing the duration gate must reach it.
-      expect((enqueueError as Error).message).toContain("runtime");
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await act(async () => { await result.current.handleRunChapterAutoVideo(); });
+      if (verdict === "blocked") {
+        // 读数无效照旧拦
+        expect(enqueueError).toBeInstanceOf(Error);
+        expect((enqueueError as Error).message).toContain("成片时长读数无效");
+        expect(selectShotFxMotions).not.toHaveBeenCalled();
+      } else {
+        expect(selectShotFxMotions).toHaveBeenCalledOnce();
+        // Missing runtime is intentional: passing the duration gate must reach it.
+        expect((enqueueError as Error).message).toContain("runtime");
+      }
+      if (verdict === "warned") {
+        // 超过最佳时长是弱限制(1225 用户裁定):照常往下走,只留一条提醒;读数向上取到 0.1 秒(超 1 微秒显示 195.1)
+        expect(toast.warning).toHaveBeenCalledOnce();
+        expect(vi.mocked(toast.warning).mock.calls[0]?.[0]).toContain(`成片时长${reading}，超过最佳时长 195 秒`);
+        expect(consoleWarn).toHaveBeenCalledOnce();
+        expect(String(consoleWarn.mock.calls[0]?.[0])).toContain("最佳时长");
+      } else {
+        expect(toast.warning).not.toHaveBeenCalled();
+        expect(consoleWarn).not.toHaveBeenCalled();
+      }
+    } finally {
+      consoleWarn.mockRestore();
     }
   });
 
   it.each([
-    { label: "real video lengths push the film over 195 while the planned sum fits", videoCount: 3, videoPlanned: 1, h3Us: 12_000_000, othersPlanned: 10, blocked: true },
-    { label: "real video lengths pull the film back under 195 while the planned sum exceeds", videoCount: 1, videoPlanned: 10.5, h3Us: 2_000_000, othersPlanned: 10.5, blocked: false },
-  ])("checks film duration with real video lengths before enqueue: $label", async ({ videoCount, videoPlanned, h3Us, othersPlanned, blocked }) => {
+    { label: "real video lengths push the film over 195 while the planned sum fits", videoCount: 3, videoPlanned: 1, h3Us: 12_000_000, othersPlanned: 10, verdict: "warned" },
+    { label: "real video lengths pull the film back under 195 while the planned sum exceeds", videoCount: 1, videoPlanned: 10.5, h3Us: 2_000_000, othersPlanned: 10.5, verdict: "passed" },
+  ])("checks film duration with real video lengths before enqueue: $label", async ({ videoCount, videoPlanned, h3Us, othersPlanned, verdict }) => {
     const storyboards = Array.from({ length: 19 }, (_, index) => ({
       id: `sb-chapter-001-${index + 1}`,
       episodeId: "chapter-001",
@@ -746,17 +762,24 @@ describe("useChapterAutoVideoActions", () => {
     const { result } = renderHook(() => useChapterAutoVideoActions({
       activeProjectId: "project-1", productionEpisodeId: "chapter-001", handleProductionNodeAction: vi.fn(),
     }));
-    await act(async () => { await result.current.handleRunChapterAutoVideo(); });
-    if (blocked) {
-      // 计划秒数合计 163 秒本可过门;三条视频镜真实片长各 12 秒 → 成片 196 秒,如实拦下
-      expect(enqueueError).toBeInstanceOf(Error);
-      expect((enqueueError as Error).message).toContain("成片时长196秒（视频镜按真实片长");
-      expect((enqueueError as Error).message).toContain("重出更短的视频或删减分镜");
-      expect(selectShotFxMotions).not.toHaveBeenCalled();
-    } else {
-      // 计划秒数合计 199.5 秒本会拦;首镜真实片长 2 秒 → 成片 191 秒,放行到后面的运行时检查
+    const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await act(async () => { await result.current.handleRunChapterAutoVideo(); });
+      // 两条都过时长门、走到后面的运行时检查;超过最佳时长只提醒,在最佳时长内不提醒(1225)
       expect(selectShotFxMotions).toHaveBeenCalledOnce();
       expect((enqueueError as Error).message).toContain("runtime");
+      if (verdict === "warned") {
+        // 计划秒数合计 163 秒本在 195 内;三条视频镜真实片长各 12 秒 → 成片 196 秒
+        expect(toast.warning).toHaveBeenCalledOnce();
+        expect(vi.mocked(toast.warning).mock.calls[0]?.[0]).toContain("成片时长196.0秒，超过最佳时长 195 秒");
+        expect(consoleWarn).toHaveBeenCalledOnce();
+      } else {
+        // 计划秒数合计 199.5 秒本在 195 外;首镜真实片长 2 秒 → 成片 191 秒
+        expect(toast.warning).not.toHaveBeenCalled();
+        expect(consoleWarn).not.toHaveBeenCalled();
+      }
+    } finally {
+      consoleWarn.mockRestore();
     }
   });
 
@@ -800,6 +823,8 @@ describe("useChapterAutoVideoActions", () => {
     expect((enqueueError as Error).message).toContain(`成片时长读数无效（${reading}）`);
     expect((enqueueError as Error).message).not.toContain("删减分镜");
     expect(selectShotFxMotions).not.toHaveBeenCalled();
+    // 读数无效不是「太长」:不弹超时长的提醒
+    expect(toast.warning).not.toHaveBeenCalled();
   });
 
   it("feeds selectShotFxMotions the decision-side effective duration (D-1 单源)", async () => {

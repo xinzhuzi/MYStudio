@@ -68,6 +68,31 @@ describe("W0 gate explicit none", () => {
     await expect(runScriptPrecheckGate(data)).rejects.toThrow("script-precheck-gate-failed");
     expect(read(data.automationDir, "script-precheck-acceptance.json").passed).toBe(false);
   });
+  it("a soft cap only lands yellow and never fails the gate (1225: strict Daojie film duration is a weak limit)", async () => {
+    const data = input({ durationCapSeconds: 11, durationCapSeverity: "yellow" });
+    const receipt = await runScriptPrecheckGate(data);
+    expect(receipt).toMatchObject({ passed: true, red: [] });
+    expect(receipt.yellow.some((item) => item.includes("12秒") && item.includes("11秒"))).toBe(true);
+    // 证据里记下当时用的是弱限制(评审 1225 建议),不靠黄线文案反推
+    const persisted = read(data.automationDir, "script-precheck-acceptance.json");
+    expect(persisted).toMatchObject({ passed: true, durationCapSeconds: 11, durationCapSeverity: "yellow", totalSeconds: 12, red: [] });
+    expect(persisted.yellow).toEqual(receipt.yellow);
+    expect(read(data.automationDir, "script-precheck-inputs.json")).toMatchObject({ durationCapSeconds: 11, durationCapSeverity: "yellow" });
+  });
+  it("leaves both evidence files in their legacy shape when the caller passes no severity", async () => {
+    const data = input();
+    await runScriptPrecheckGate(data);
+    expect(read(data.automationDir, "script-precheck-acceptance.json")).not.toHaveProperty("durationCapSeverity");
+    expect(read(data.automationDir, "script-precheck-inputs.json")).not.toHaveProperty("durationCapSeverity");
+  });
+  it("a soft cap does not soften the other RED items", async () => {
+    const data = input({ durationCapSeconds: 11, durationCapSeverity: "yellow",
+      scriptVoiceLines: [{ scene: "1", kind: "dialogue", speech: "走吧" }] });
+    await expect(runScriptPrecheckGate(data)).rejects.toThrow("script-precheck-gate-failed");
+    const red = read(data.automationDir, "script-precheck-acceptance.json").red as string[];
+    expect(red.some((item) => item.includes("台词勾销缺句"))).toBe(true);
+    expect(red.some((item) => item.includes("分镜总时长"))).toBe(false);
+  });
   it.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])("rejects none duration %s", async (durationUs) => {
     await expect(runScriptPrecheckGate(input({ shots: [{ ...none, durationUs }] }))).rejects.toThrow();
   });

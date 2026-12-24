@@ -3,7 +3,7 @@ import type { StoryboardItem } from '@/types/studio';
 import type { SubtitleAuthority } from '@/types/editing';
 import type { VideoUseReviewSidecarV1 } from '@rendering/contracts/video-workflow';
 import { isDaojieAdaptation } from '@/lib/studio/daojie-generation-audit';
-import { DAOJIE_STRICT_DURATION_SECONDS } from '@/lib/studio/daojie-duration-policy';
+import { DAOJIE_STRICT_DURATION_SECONDS, GENERIC_DURATION_SECONDS } from '@/lib/studio/daojie-duration-policy';
 import { storyboardFilmDurationUs } from '@/lib/studio/remotion/remotion-shot-plan-builder';
 import { validateSubtitleAuthority } from '@/lib/studio/video-workflow/subtitle-authority';
 import { hashFileSha256 } from '../remotion/render-smoke-evidence';
@@ -20,10 +20,24 @@ export function assertCliDuration(state: Record<string, unknown>, chapterId: str
   const durations = shots.map(storyboardFilmDurationUs);
   const total = durations.reduce((sum, duration) => sum + duration, 0);
   for (const value of [...durations, total, ...(projectionUs === undefined ? [] : [projectionUs])]) {
-    if (!Number.isSafeInteger(value) || value <= 0 || value > DAOJIE_STRICT_DURATION_SECONDS * 1_000_000) {
-      throw new Error(`strict Daojie film/projection duration ${value}us exceeds valid ${DAOJIE_STRICT_DURATION_SECONDS}s budget (total=${total}us)`);
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      throw new Error(`strict Daojie film/projection duration ${value}us is not a valid positive integer (total=${total}us)`);
     }
   }
+  // 单集时长是弱限制(1225 用户裁定:195 秒=最佳时长):合计或投影超过只提醒,不拦
+  const bestUs = DAOJIE_STRICT_DURATION_SECONDS * 1_000_000;
+  if (total > bestUs || (projectionUs !== undefined && projectionUs > bestUs)) {
+    const projection = projectionUs === undefined ? '' : ` (projection ${projectionUs / 1_000_000}s)`;
+    console.warn(`[cli-duration] strict Daojie film duration ${total / 1_000_000}s${projection} exceeds the ${DAOJIE_STRICT_DURATION_SECONDS}s best duration (soft limit, continuing)`);
+  }
+}
+
+/** 机读预检的时长帽:道劫改编(strict)=195 秒,且成片时长是弱限制(1225)→ 超帽只记黄线;通用=180 秒照旧 RED。
+ *  数值与分带成对给出、在调用点整体展开:调用点漏掉这一行时 durationCapSeconds 缺失,类型检查直接报错。 */
+export function cliPrecheckDurationCap(strict: boolean): { durationCapSeconds: number; durationCapSeverity: 'red' | 'yellow' } {
+  return strict
+    ? { durationCapSeconds: DAOJIE_STRICT_DURATION_SECONDS, durationCapSeverity: 'yellow' }
+    : { durationCapSeconds: GENERIC_DURATION_SECONDS, durationCapSeverity: 'red' };
 }
 interface ReviewArtifactIdentity {
   projectId: string; chapterId: string; revision: number;

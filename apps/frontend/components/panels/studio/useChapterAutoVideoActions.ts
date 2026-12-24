@@ -275,10 +275,14 @@ export function useChapterAutoVideoActions({
                 .reduce((total, storyboard) => total + storyboardFilmDurationUs(storyboard), 0);
               if (!Number.isSafeInteger(durationUs) || durationUs <= 0) {
                 // 读数无效不是「太长」:不给「删减分镜」这类劝人往短改的建议
-                throw new Error(`道劫整章成片时长读数无效（${durationUs / 1_000_000}秒），须为有效正数且不超过${DAOJIE_STRICT_DURATION_SECONDS}秒；请检查本章分镜表各镜时长与声音后重试`);
+                throw new Error(`道劫整章成片时长读数无效（${durationUs / 1_000_000}秒），须为有效正数；请检查本章分镜表各镜时长与声音后重试`);
               }
               if (durationUs > DAOJIE_STRICT_DURATION_SECONDS * 1_000_000) {
-                throw new Error(`道劫整章成片时长${durationUs / 1_000_000}秒（视频镜按真实片长，其余镜按计划时长含音频尾部），须为有效正数且不超过${DAOJIE_STRICT_DURATION_SECONDS}秒；视频镜改分镜表秒数不会变短，请重出更短的视频或删减分镜后重试`);
+                // 单集时长是弱限制(1225 用户裁定:195 秒=最佳时长):超过只提醒,照常制作
+                // 超帽读数向上取到 0.1 秒:超出不足 0.05 秒时不会显示成「195.0 秒,超过 195 秒」
+                const seconds = (Math.ceil(durationUs / 100_000) / 10).toFixed(1);
+                toast.warning(`道劫整章成片时长${seconds}秒，超过最佳时长 ${DAOJIE_STRICT_DURATION_SECONDS} 秒（视频镜按真实片长计）；单集时长是弱限制，照常制作`);
+                console.warn(`[one-click] 道劫整章成片时长${seconds}秒超过最佳时长${DAOJIE_STRICT_DURATION_SECONDS}秒,弱限制不拦`);
               }
             }
             // AI 2D 镜头语言（正式路线）：逐镜设计镜头表现（运镜+特效插件组合）并写入

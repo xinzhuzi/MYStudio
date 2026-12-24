@@ -81,12 +81,26 @@ vi.mock("../timeline/storage-paths", async importOriginal => ({
   } }),
 }));
 
-it('rejects strict195 overflow at the real entrypoint before any mkdir or rendering', async () => {
-  const mkdir = vi.spyOn(fs.promises, 'mkdir');
+it('warns on strict195 overflow at the real entrypoint and still stops at independent validation', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   try {
-    await expect(runRemotionShotSlots()).rejects.toThrow('strict Daojie');
+    // 超过最佳时长是弱限制(1225):过时长门,停在不相关的缺媒体校验
+    await expect(runRemotionShotSlots()).rejects.toThrow('分镜媒体引用为空');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[cli-duration]'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('film duration 195.000001s'));
+  } finally { warn.mockRestore(); }
+});
+
+it('still stops on an invalid duration reading before any mkdir or rendering', async () => {
+  gateFixture.durations = [Number.NaN];
+  const mkdir = vi.spyOn(fs.promises, 'mkdir');
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    // 弱限制只放宽「超帽」,不放宽坏读数(评审 1225 建议:入口级补一条)
+    await expect(runRemotionShotSlots()).rejects.toThrow('strict Daojie film/projection duration NaNus');
     expect(mkdir).not.toHaveBeenCalled();
-  } finally { mkdir.mockRestore(); }
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('[cli-duration]'));
+  } finally { warn.mockRestore(); mkdir.mockRestore(); }
 });
 
 it.each(['', '   '])('rejects empty shot selection %j before media access or writes', async raw => {
@@ -94,13 +108,13 @@ it.each(['', '   '])('rejects empty shot selection %j before media access or wri
   await expect(runRemotionShotSlots()).rejects.toThrow('非空 shot ID');
 });
 
-it.each(['s', ' s '])('applies strict195 to explicit whole-chapter selection %j', async raw => {
+it.each(['s', ' s '])('warns on strict195 for explicit whole-chapter selection %j', async raw => {
   vi.stubEnv('MYSTUDIO_SHOT_IDS', raw);
-  const mkdir = vi.spyOn(fs.promises, 'mkdir');
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   try {
-    await expect(runRemotionShotSlots()).rejects.toThrow('strict Daojie');
-    expect(mkdir).not.toHaveBeenCalled();
-  } finally { mkdir.mockRestore(); }
+    await expect(runRemotionShotSlots()).rejects.toThrow('分镜媒体引用为空');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('film duration 195.000001s'));
+  } finally { warn.mockRestore(); }
 });
 
 it('keeps proper-subset repair available for an over-budget chapter', async () => {
@@ -197,13 +211,18 @@ describe('full chapter projection and manifest publication', () => {
     return { mkdir, writeFile };
   }
   it.each([undefined, Array.from({ length: 19 }, (_, i) => `s${i}`).join(',')])(
-    'rejects raw exact195 with rounded frame overflow before writes/render (%s)', async selection => {
+    'warns on raw exact195 with rounded frame overflow and still publishes (%s)', async selection => {
       gateFixture.durations = [...Array<number>(18).fill(10.02), 14.64];
       if (selection !== undefined) vi.stubEnv('MYSTUDIO_SHOT_IDS', selection);
       const io = offlineIo();
-      await expect(runRemotionShotSlots()).rejects.toThrow('strict Daojie');
-      expect(io.mkdir).not.toHaveBeenCalled(); expect(io.writeFile).not.toHaveBeenCalled();
-      expect(gateFixture.writeCas).not.toHaveBeenCalled(); expect(gateFixture.listen).not.toHaveBeenCalled();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        // 合计恰 195 秒不提醒;逐镜折帧后的投影超了才提醒(弱限制,1225):照常写清单、走到渲染边界
+        await expect(runRemotionShotSlots()).rejects.toThrow('offline render boundary');
+        expect(warn).toHaveBeenCalledOnce();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('projection 195.2'));
+        expect(io.writeFile).toHaveBeenCalled(); expect(gateFixture.writeCas).toHaveBeenCalledOnce();
+      } finally { warn.mockRestore(); }
     },
   );
   it.each([undefined, 's1,s0'])('publishes full manifest at exact cap (%s)', async selection => {
@@ -220,11 +239,17 @@ describe('full chapter projection and manifest publication', () => {
     await expect(runRemotionShotSlots()).rejects.toThrow('offline render boundary');
     expect(gateFixture.writeCas).not.toHaveBeenCalled();
   });
-  it('rejects H3 override overflow before writes', async () => {
+  it('warns on H3 override overflow and still publishes', async () => {
     gateFixture.durations = [195]; gateFixture.h3DurationUs = 195_000_001;
     const io = offlineIo();
-    await expect(runRemotionShotSlots()).rejects.toThrow('strict Daojie');
-    expect(io.mkdir).not.toHaveBeenCalled(); expect(gateFixture.writeCas).not.toHaveBeenCalled();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      // 库里这镜计划 195 秒,第一道门不提醒;按 H3 真实片长折帧后的投影超了才提醒
+      await expect(runRemotionShotSlots()).rejects.toThrow('offline render boundary');
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('projection 195.03'));
+      expect(io.mkdir).toHaveBeenCalled(); expect(gateFixture.writeCas).toHaveBeenCalledOnce();
+    } finally { warn.mockRestore(); }
   });
   it.each(['generic', 'blank source'])('preserves %s duration selection', async control => {
     gateFixture.durations = [...Array<number>(18).fill(10.02), 14.64];
