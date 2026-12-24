@@ -43,6 +43,7 @@ import {createOfficialPlatformTransports} from '../aitoearn/providers/aitoearn-l
 import {registerStorageMediaIpcHandlers} from '../ipc/media/storage-media-ipc'
 import {registerStudioWorkflowWindowIpcHandlers} from '../ipc/files/studio-workflow-window-ipc'
 import {createStudioWorkflowMainSaveService} from '../storage/studio-workflow-main-save'
+import {recycleSupersededStudioWorkflowShards} from '../storage/studio-workflow-shard-recycle'
 import {resolveProjectScopedFilePath} from '../storage/storage-paths'
 import {registerAssetLibraryIpcHandlers} from '../ipc/assets/asset-library-ipc'
 import {probeStudioMediaEvidence, registerStudioRenderIpcHandlers} from '../ipc/studio/studio-render-ipc'
@@ -412,6 +413,7 @@ registerStorageMediaIpcHandlers({
 const studioWorkflowMainSaveService = createStudioWorkflowMainSaveService({
   gate: studioWorkflowProjectGate,
   allLocations: projectLocationStore.all,
+  recycleSupersededShards: recycleSupersededStudioWorkflowShards,
 })
 registerStudioWorkflowWindowIpcHandlers({
   allLocations: projectLocationStore.all,

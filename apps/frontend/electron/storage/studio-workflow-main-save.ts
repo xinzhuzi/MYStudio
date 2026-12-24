@@ -28,6 +28,7 @@ import { createStudioWorkflowCooperative, type StudioWorkflowCooperative, type S
 
 import { matchesStudioWorkflowSaveImageCooperative, prepareStudioWorkflowSaveBundleCooperative, publishStudioWorkflowSaveBundleCooperative, studioWorkflowSavePlan, type StudioWorkflowSavePlan, type StudioWorkflowSaveTransaction } from "./studio-workflow-save-journal";
 import { sameStudioWorkflowSnapshotDigest } from "./studio-workflow-store-snapshot";
+import { createSupersededShardRecycleRunner, type SupersededShardRecycle, type SupersededShardRecycleInput } from "./studio-workflow-shard-recycle";
 
 type Capture = StudioWorkflowWindowCapture;
 type Gate = ReturnType<typeof createStudioWorkflowProjectGate>;
@@ -233,10 +234,26 @@ function planWindow(value: string, baseline: Capture, admission: { activate: str
   return { plan, manifestRaw };
 }
 
-/** Session-only SHARDED saves. No exported raw writer and no maintenance side effects. */
-export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLocations: () => Record<string, string>; yieldSliceMs?: number }) {
+export interface StudioWorkflowMainSaveContext {
+  readonly gate: Gate;
+  readonly allLocations: () => Record<string, string>;
+  readonly yieldSliceMs?: number;
+  /**
+   * 发布成功（回执 published）后，把上一代清单登记、这一代不再登记的旧代次分片挪进回收目录（只挪不删）。
+   * 不传就不做；服务自己不扫目录、不删文件。
+   */
+  readonly recycleSupersededShards?: SupersededShardRecycle;
+}
+
+/**
+ * Session-only SHARDED saves. No exported raw writer. The only maintenance side effect is the
+ * opt-in superseded-shard recycling after a published receipt (moves to the recycle folder, never deletes).
+ */
+export function createStudioWorkflowMainSaveService(context: StudioWorkflowMainSaveContext) {
   const sources = new Map<string, Source>();
   const submissions = new Map<string, Submission>();
+  // 发布成功后回收被替掉的旧代次分片（只挪不删）；不接回收器就不做。
+  const recycler = context.recycleSupersededShards ? createSupersededShardRecycleRunner(context.recycleSupersededShards) : null;
   // Weak interning shares raw snapshots for equal concurrent read windows. The
   // bounded key cache does not itself retain their expensive raw strings.
   const images = new Map<string, WeakRef<Capture>>();
@@ -371,11 +388,18 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
           context.gate.block(source.request.projectId, "Unknown workflow publication image");
           return result(submission, "unknown", String(error), "unknown-image");
         };
+        // 上一代清单登记、这一笔不再登记的旧代次分片：发布成功后挪进回收目录（只挪不删），回执不变。
+        let recycleNames: string[] = [];
+        let recycleInput: Omit<SupersededShardRecycleInput, "names"> | null = null;
         try {
           result(submission, "applying", null, null);
           const { plan, manifestRaw } = submission.generation
             ? planStudioWorkflowGeneration(submission.value!, image, submission.generation.chapterId, source.catalog!)
             : planWindow(submission.value!, image, { activate: submission.activeTarget?.chapterId ?? null, window: source.request.chapterId ?? null });
+          if (recycler) {
+            recycleNames = recycler.names(source.request.projectId, image.snapshot!.shards.map((file) => file.name), plan.manifest.shards);
+            recycleInput = { projectRoot: image.project.root, shardDirectory: image.snapshot!.shardDirectory };
+          }
           const planned = new Map(plan.files.map((file) => [file.name, file.content]));
           if (submission.generation) assertGenerationShardBytes(image.snapshot!.shardDirectory, plan.files);
           expected = await prepareStudioWorkflowSaveBundleCooperative(image, manifestRaw, planned, {
@@ -383,6 +407,7 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
           }, coop);
           await coop.boundary();
           const targets = [...plan.manifest.shards, "manifest.json"].map((name) => path.join(image.snapshot!.shardDirectory, name));
+          if (recycler) targets.push(...recycleNames.map((name) => path.join(image.snapshot!.shardDirectory, name)));
           if (submission.generation) {
             targets.push(...source.catalog!.files.map((file) => file.path),
               ...image.snapshot!.shards.map((file) => path.join(image.snapshot!.shardDirectory, file.name)));
@@ -432,10 +457,19 @@ export function createStudioWorkflowMainSaveService(context: { gate: Gate; allLo
             await publishStudioWorkflowSaveBundleCooperative(expected!, assertBefore, () => assertOwner(source.owner), assertBeforeFlip, coop);
             // Owner/navigation and terminal-log failures never roll back an
             // observed publication; pending records still fence future access.
-            return await classify(new Error("Expected post-image was not verified"), true);
+            const receipt = await classify(new Error("Expected post-image was not verified"), true);
+            return recycler && recycleInput ? recycler.run(source.request.projectId, recycleInput, recycleNames, receipt) : receipt;
           });
         } catch (error) {
-          return await classify(error);
+          const receipt = await classify(error);
+          // 发布其实成了、只是后面的步骤抛了：回执照样是已发布，旧片照收。锁已随上一步放出，这里按旧片重新拿一次。
+          const input = recycleInput;
+          if (recycler && input && receipt.status === "published" && recycleNames.length > 0) {
+            await withFileStorageMutationLocks(recycleNames.map((name) => path.join(input.shardDirectory, name)), async () => {
+              recycler.run(source.request.projectId, input, recycleNames, receipt);
+            });
+          }
+          return receipt;
         }
       }, () => assertOwner(source.owner));
     } catch (error) {

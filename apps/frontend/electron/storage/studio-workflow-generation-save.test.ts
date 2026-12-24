@@ -9,8 +9,9 @@ import { buildChapterGenerationStoryboards } from "../../lib/studio/chapter-gene
 import { groupStoryboardsIntoTracks } from "../../lib/studio/production";
 import { mergeStudioWorkflowShards, planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shards";
 import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowReadResponse, StudioWorkflowWindowSaveRequest } from "../../types/studio-workflow-window";
-import { createStudioWorkflowMainSaveService } from "./studio-workflow-main-save";
+import { createStudioWorkflowMainSaveService, type StudioWorkflowMainSaveContext } from "./studio-workflow-main-save";
 import { createStudioWorkflowProjectGate } from "./studio-workflow-project-gate";
+import { recycleSupersededStudioWorkflowShards } from "./studio-workflow-shard-recycle";
 
 type State = Record<string, unknown>;
 type GenerationRequest = StudioWorkflowWindowSaveRequest & { generation: { protocol: 1; chapterId: string } };
@@ -77,7 +78,8 @@ function diskImage(root: string): Record<string, string> {
   return image;
 }
 
-function fixture(changeBefore: (state: State) => void = () => undefined, options: { catalogs?: boolean; raw?: boolean; shotCount?: number } = {}) {
+function fixture(changeBefore: (state: State) => void = () => undefined,
+  options: { catalogs?: boolean; raw?: boolean; shotCount?: number; recycle?: StudioWorkflowMainSaveContext["recycleSupersededShards"] } = {}) {
   const projectId = `generation-${crypto.randomUUID()}`;
   const container = fs.realpathSync(fixtures.makeDir("workflow-generation-"));
   const root = path.join(container, "project"), evidence = path.join(container, "evidence");
@@ -170,7 +172,8 @@ function fixture(changeBefore: (state: State) => void = () => undefined, options
   write("unregistered.bin", "unregistered bytes must survive");
   fs.writeFileSync(path.join(evidence, "fixture.json"), JSON.stringify({ projectId, root, canonical: "novel/chapters/chapter-002.md" }, null, 2));
   const allLocations = () => ({ [projectId]: root });
-  const service = createStudioWorkflowMainSaveService({ gate: createStudioWorkflowProjectGate(allLocations), allLocations });
+  const service = createStudioWorkflowMainSaveService({ gate: createStudioWorkflowProjectGate(allLocations), allLocations,
+    ...(options.recycle ? { recycleSupersededShards: options.recycle } : {}) });
   const owner = { sender: {}, frame: {}, url: "file:///index.html", isCurrent: () => true };
   const ordinaryRead = () => service.read({ projectId, readId: crypto.randomUUID() }, owner);
   const read = () => {
@@ -283,6 +286,26 @@ describe("main public chapter generation save", { timeout: 120_000 }, () => {
     expect(Object.hasOwn(after, "__proto__")).toBe(true); expect(after.__proto__).toBe("own-data-value");
     expect(JSON.parse(fs.readFileSync(f.manifestPath, "utf8")).keepManifest).toEqual({ exact: "preserve" });
     for (const name of oldNames) expect(fs.readFileSync(path.join(f.shardRoot, name)).toString("base64")).toBe(original[`store/studio-workflow/${name}`]);
+    expect(fs.readFileSync(path.join(f.root, "unregistered.bin"), "utf8")).toBe("unregistered bytes must survive");
+  });
+
+  it("moves the shards a published generation superseded into backups/store/shard-trash/ when recycling is wired in", async () => {
+    const recycle = vi.fn(recycleSupersededStudioWorkflowShards);
+    const f = fixture(undefined, { recycle }); const response = await f.read(); const input = f.request(response);
+    const original = diskImage(f.root); const oldNames = JSON.parse(fs.readFileSync(f.manifestPath, "utf8")).shards as string[];
+    expect((await f.service.save(input, f.owner)).status).toBe("published");
+    expect(recycle).toHaveBeenCalledTimes(1);
+    const registered = JSON.parse(fs.readFileSync(f.manifestPath, "utf8")).shards as string[];
+    const superseded = oldNames.filter((name) => !registered.includes(name));
+    expect(superseded.length, "this generation replaces the target chapter's old products").toBeGreaterThan(0);
+    expect([...recycle.mock.calls[0]![0].names].sort()).toEqual([...superseded].sort());
+    const trash = path.join(f.root, "backups", "store", "shard-trash");
+    expect(fs.readdirSync(trash)).toHaveLength(1);
+    for (const name of superseded) {
+      expect(fs.existsSync(path.join(f.shardRoot, name)), name).toBe(false);
+      expect(fs.readFileSync(path.join(trash, fs.readdirSync(trash)[0]!, name)).toString("base64"), name).toBe(original[`store/studio-workflow/${name}`]);
+    }
+    for (const name of registered) expect(fs.existsSync(path.join(f.shardRoot, name)), name).toBe(true);
     expect(fs.readFileSync(path.join(f.root, "unregistered.bin"), "utf8")).toBe("unregistered bytes must survive");
   });
 
