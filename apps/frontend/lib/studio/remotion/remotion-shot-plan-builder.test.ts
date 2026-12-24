@@ -3,6 +3,8 @@ import type { StoryboardItem } from "@/types/studio";
 import type { SubtitleAuthority } from "@/types/editing";
 import type { CinematicStoryboardItem } from "../cinematic-preset";
 import { buildRemotionShotPlans } from "./remotion-shot-plan-builder";
+import { projectStoryboardShotCompositionProps } from "./shot-plan";
+import { clipDurationInFrames } from "@/electron/rendering/plugins/remotion/composition/timing";
 import { makeShotAudioBindingV2 } from "./remotion-workspace-test-fixtures";
 
 const HASH_A = "a".repeat(64);
@@ -654,5 +656,84 @@ describe("storyboardEffectiveDurationUs(D-1 单源:决策/选择两侧同一条�
     const fn = await load();
     const voice = await makeShotAudioBindingV2({ role: "voice", shotId: "shot-tail-1", durationUs: 1_500_000 });
     expect(fn({ duration: 1, shotAudioBindings: [voice] })).toBe(1_900_000);
+  });
+});
+
+describe("storyboardFilmDurationUs(1224:整章时长门按成片真实片长判)", () => {
+  const load = async () =>
+    (await import("./remotion-shot-plan-builder")).storyboardFilmDurationUs;
+  const videoShot = (): StoryboardItem => {
+    const item = storyboard(0);
+    item.duration = 2;
+    item.mediaRef = { kind: "video", path: "project-file://project-a/shots/0.mp4", contentSha256: HASH_A };
+    item.h3DurationUs = 5_166_666;
+    return item;
+  };
+
+  it("导出存在", async () => {
+    expect(await load()).toBeTypeOf("function");
+  });
+
+  it("视频镜带有效片长按片长——片长短于计划秒数也按片长", async () => {
+    const fn = await load();
+    expect(fn(videoShot())).toBe(5_166_666);
+    expect(fn({ ...videoShot(), h3DurationUs: 900_000 })).toBe(900_000);
+  });
+
+  it("片长缺失或非法时回落有效时长(含音频尾部)", async () => {
+    const fn = await load();
+    for (const bad of [undefined, 0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const item = videoShot();
+      item.h3DurationUs = bad;
+      expect(fn(item)).toBe(2_000_000);
+    }
+    const item = videoShot();
+    item.h3DurationUs = 0;
+    // 旁白 2.5 秒 + 0.4 秒尾 = 2.9 秒,压过计划 2 秒
+    item.shotAudioBindings = [await makeShotAudioBindingV2({ role: "voice", shotId: "shot-film-voice", durationUs: 2_500_000 })];
+    expect(fn(item)).toBe(2_900_000);
+  });
+
+  it("图片镜与无素材镜即使带着片长字段也按有效时长", async () => {
+    const fn = await load();
+    const image = videoShot();
+    image.mediaRef = { kind: "image", path: "project-file://project-a/shots/0.png", contentSha256: HASH_A };
+    expect(fn(image)).toBe(2_000_000);
+    const bare = videoShot();
+    bare.mediaRef = undefined;
+    expect(fn(bare)).toBe(2_000_000);
+  });
+
+  it("与成片排轨同源:建出的计划过投影,帧数=按本函数的时长折算的帧数", async () => {
+    const fn = await load();
+    const video = videoShot();
+    // 5_010_000µs × 30 = 150.3 帧:向上取整 151、四舍五入 150——排轨若改成四舍五入,这条会红(5_166_666 那条分不出)
+    const oddVideo = storyboard(1);
+    oddVideo.mediaRef = { kind: "video", path: "project-file://project-a/shots/1.mp4", contentSha256: HASH_A };
+    oddVideo.h3DurationUs = 5_010_000;
+    const image = storyboard(2);
+    image.duration = 3;
+    const items = [video, oddVideo, image];
+    const built = await buildRemotionShotPlans(buildInput(items));
+    expect(built.success).toBe(true);
+    if (!built.success) return;
+    // 排轨只认 127.0.0.1 的能力地址(与 shot-plan.test 同款)
+    const capabilityUrl = () => "http://127.0.0.1:43123/" + "a".repeat(64) + "/media";
+    const expectByProjection = items.map((item) => {
+      const durationUs = fn(item);
+      return item.mediaRef?.kind === "video"
+        ? Math.max(1, Math.ceil((durationUs / 1_000_000) * 30))
+        : clipDurationInFrames(durationUs, 30);
+    });
+    const projected = items.map((_, index) => {
+      const plan = built.plans[index];
+      if (!plan) throw new Error("计划缺失");
+      const props = projectStoryboardShotCompositionProps(plan, capabilityUrl);
+      if (!props.success) throw new Error(props.issues.map((issue) => issue.message).join("；"));
+      return props.value.durationInFrames;
+    });
+    // 视频镜 5_166_666µs → 155 帧、5_010_000µs → 151 帧(片长,向上取整),图片镜 3 秒 → 90 帧:排轨与本函数逐镜一致
+    expect(projected).toEqual([155, 151, 90]);
+    expect(projected).toEqual(expectByProjection);
   });
 });

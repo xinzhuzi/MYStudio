@@ -17,6 +17,16 @@ describe('CLI strict chapter gate', () => {
   expect(() => assertCliDuration(context, 'c', [shot(210)], true)).not.toThrow();
   expect(() => assertCliDuration({ ...context, novelChapters: [] }, 'c', [shot(210)])).not.toThrow();
  });
+ it('counts video shots by real film length instead of planned seconds (1224)', () => {
+  const video = (duration: number, h3DurationUs: number) =>
+   ({ duration, mediaRef: { kind: 'video', path: 'videos/a.mp4' }, h3DurationUs } as StoryboardItem);
+  // 计划合计 163 秒在 195 内,三条视频镜真实片长各 12 秒 → 成片 196 秒:拦
+  expect(() => assertCliDuration(context, 'c',
+   [video(1, 12000000), video(1, 12000000), video(1, 12000000), ...Array.from({ length: 16 }, () => shot(10))])).toThrow('film/projection duration 196000000us');
+  // 计划合计 199.5 秒超 195,首镜真实片长 2 秒 → 成片 191 秒:放
+  expect(() => assertCliDuration(context, 'c',
+   [video(10.5, 2000000), ...Array.from({ length: 18 }, () => shot(10.5))])).not.toThrow();
+ });
 });
 describe('external source bound review', () => {
  const hash = 'a'.repeat(64);

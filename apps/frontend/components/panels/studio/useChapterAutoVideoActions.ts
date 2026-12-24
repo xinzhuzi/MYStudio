@@ -4,7 +4,7 @@ import { ChapterAutoVideoStatus, ChapterTtsCancellationController, runChapterAut
 import { isDaojieAdaptation } from "@/lib/studio/daojie-generation-audit";
 import { DAOJIE_STRICT_DURATION_SECONDS } from "@/lib/studio/daojie-duration-policy";
 import { buildVideoWorkflowChapterRunRequest } from "@/lib/studio/video-workflow/chapter-run-request";
-import { buildRemotionShotPlans, storyboardEffectiveDurationUs } from "@/lib/studio/remotion/remotion-shot-plan-builder";
+import { buildRemotionShotPlans, storyboardEffectiveDurationUs, storyboardFilmDurationUs } from "@/lib/studio/remotion/remotion-shot-plan-builder";
 import { DEFAULT_REMOTION_RENDER_SETTINGS } from "@/lib/studio/remotion/remotion-workspace-storage";
 import { DEFAULT_SUBTITLE_FONT_ID } from "@/lib/studio/remotion/subtitle-fonts";
 import { createReadyShotJob } from "@/lib/studio/remotion/remotion-job-factory";
@@ -269,11 +269,16 @@ export function useChapterAutoVideoActions({
             const chapterStore = useStudioStore.getState();
             const sourceText = chapterStore.novelChapters.find((chapter) => chapter.id === chapterId)?.sourceText;
             if (completeShotSet && isDaojieAdaptation(chapterStore.workflowConfig.directorManualId, sourceText)) {
+              // 按成片时长判(1224):视频镜只认 H3 真实片长(与排轨同源),改分镜表秒数不会让成片变短
               const durationUs = storyboards
                 .filter((storyboard) => storyboard.episodeId === chapterId)
-                .reduce((total, storyboard) => total + storyboardEffectiveDurationUs(storyboard), 0);
-              if (!Number.isSafeInteger(durationUs) || durationUs <= 0 || durationUs > DAOJIE_STRICT_DURATION_SECONDS * 1_000_000) {
-                throw new Error(`道劫整章实际计划时长${durationUs / 1_000_000}秒（含音频尾部），须为有效正数且不超过${DAOJIE_STRICT_DURATION_SECONDS}秒；请调整声音与分镜后重试`);
+                .reduce((total, storyboard) => total + storyboardFilmDurationUs(storyboard), 0);
+              if (!Number.isSafeInteger(durationUs) || durationUs <= 0) {
+                // 读数无效不是「太长」:不给「删减分镜」这类劝人往短改的建议
+                throw new Error(`道劫整章成片时长读数无效（${durationUs / 1_000_000}秒），须为有效正数且不超过${DAOJIE_STRICT_DURATION_SECONDS}秒；请检查本章分镜表各镜时长与声音后重试`);
+              }
+              if (durationUs > DAOJIE_STRICT_DURATION_SECONDS * 1_000_000) {
+                throw new Error(`道劫整章成片时长${durationUs / 1_000_000}秒（视频镜按真实片长，其余镜按计划时长含音频尾部），须为有效正数且不超过${DAOJIE_STRICT_DURATION_SECONDS}秒；视频镜改分镜表秒数不会变短，请重出更短的视频或删减分镜后重试`);
               }
             }
             // AI 2D 镜头语言（正式路线）：逐镜设计镜头表现（运镜+特效插件组合）并写入

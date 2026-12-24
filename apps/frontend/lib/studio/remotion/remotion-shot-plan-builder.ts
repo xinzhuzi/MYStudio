@@ -189,6 +189,25 @@ export function storyboardEffectiveDurationUs(
   );
 }
 
+/**
+ * 镜成片时长(微秒):视频镜带有效 h3DurationUs 时=H3 实测片长——成片排轨
+ * (shot-plan.ts projectStoryboardShotCompositionProps)对视频镜的帧数只由片长折算,
+ * 不看分镜表秒数(用户 09-14 裁定「排轨按帧数真实时长」);其余镜同
+ * storyboardEffectiveDurationUs。整章单集时长门(应用内 enqueueRemotionShots、
+ * 命令行 assertCliDuration)按它求和,量到的才是成片真实长度——只按有效时长求和时,
+ * 把分镜表秒数改小就能过门而成片不会变短(1224)。片长缺失或非法时回落有效时长,
+ * 与排轨同一判据。
+ */
+export function storyboardFilmDurationUs(
+  storyboard: Pick<StoryboardItem, "durationTarget" | "duration" | "shotAudioBindings" | "mediaRef" | "h3DurationUs">,
+): number {
+  const h3DurationUs = storyboard.h3DurationUs;
+  if (storyboard.mediaRef?.kind === "video" && typeof h3DurationUs === "number" && Number.isInteger(h3DurationUs) && h3DurationUs > 0) {
+    return h3DurationUs;
+  }
+  return storyboardEffectiveDurationUs(storyboard);
+}
+
 function buildShotDefinition(
   projectId: string,
   storyboard: StoryboardItem,

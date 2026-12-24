@@ -76,7 +76,7 @@ function firstStoryboardEvidencePath(storyboard?: StoryboardItem) {
   const reviewPath = storyboard && review && hasCurrentVisualReview(storyboard)
     ? review.evidencePaths[0]?.trim()
     : undefined;
-  return reviewPath || storyboard?.mediaRef?.path?.trim();
+  return reviewPath || (storyboard?.mediaRef && storyboardImageSource(storyboard)) || storyboard?.mediaRef?.path?.trim();
 }
 
 export function VisualContinuityReviewPanel({
