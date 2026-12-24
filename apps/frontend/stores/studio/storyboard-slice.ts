@@ -21,6 +21,7 @@ import type {
 import type { VlmReviewArtifactV1 } from "@/types/contracts/vlm-review-workflow";
 import { sha256FromBase64Image } from "@/lib/studio/image-content-hash";
 import { storyboardImageSource } from "@/lib/studio/storyboard-image-review-gate";
+import { reuseStoryboardPicture, stashSupersededContinuity } from "@/lib/studio/storyboard-continuity-rebake";
 import { buildH3VideoPromotionUpdates } from "@/lib/comfyui/h3/h3-shot-landing";
 import { videoChecklistRequiredKeys } from "@/lib/studio/storyboard-video-review-gate";
 import { createStudioWorkflowId } from "./studio-store-runtime";
@@ -82,6 +83,8 @@ export interface StoryboardSlice {
     >,
   ) => void;
   reviewStoryboardHuman: (id: string, review: HumanVisualReviewInput) => void;
+  /** 沿用现有画面(1224)唯一写入口:人确认画面仍适用后重烘连续性指纹、清过期、审核回待审。 */
+  rebakeStoryboardContinuity: (id: string) => void;
   /**
    * 图片级人审唯一写入口(1125 硬门):批准/驳回当前分镜图。imageBase64=审核时
    * 实际看到的图片字节(调用点经 readStoryboardImageB64 读盘),action 内计算
@@ -245,6 +248,8 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
                   storyboardTextLayerFingerprint(tablePrevious)
                   !== storyboardTextLayerFingerprint(next)
                 ) {
+                  // 1224:被清的那一份先留底(有产出的镜),供人点「沿用现有画面」时重烘指纹
+                  next.supersededContinuity = stashSupersededContinuity(tablePrevious, next, STORYBOARD_TABLE_SAVE_STALE_REASON);
                   next.continuityState = undefined;                         // 规定 3
                   next.orderedReferenceManifest = undefined;
                 }
@@ -408,6 +413,16 @@ export function createStoryboardSliceActions(set: SetFn, get: GetFn) {
           item.id === id ? { ...item, visualReview } : item,
         ),
       }));
+    },
+
+    rebakeStoryboardContinuity: (id: string): void => {
+      const storyboard = get().storyboards.find((item) => item.id === id);
+      if (!storyboard) throw new Error(`分镜 ${id} 不存在`);
+      const reused = reuseStoryboardPicture(storyboard); // 拒绝时抛错,set 不执行=零写
+      set((state) => ({
+        storyboards: state.storyboards.map((item) => (item.id === id ? reused : item)),
+      }));
+      get().rebuildTracks();
     },
 
     reviewStoryboardImage: async (

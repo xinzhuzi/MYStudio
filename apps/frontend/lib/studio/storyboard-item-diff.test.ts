@@ -32,7 +32,7 @@ describe("storyboard-item-diff(分镜表保存的差异键、补丁取键、有�
     expect(storyboardItemDiffKeys(asItem({ sceneName: "甲" }), asItem({}))).toEqual(["sceneName"]);
   });
 
-  it("D3 补丁取键:只取点名的键;三个受保护键恒不取;新镜上没有的键记 undefined", () => {
+  it("D3 补丁取键:只取点名的键;四个受保护键恒不取;新镜上没有的键记 undefined", () => {
     const full = asItem({
       videoDesc: "甲",
       orientation: "正面",
@@ -40,6 +40,7 @@ describe("storyboard-item-diff(分镜表保存的差异键、补丁取键、有�
       continuityState: { groupId: "g" },
       orderedReferenceManifest: [{ order: 1 }],
       assetBindings: [{ assetId: "a" }],
+      supersededContinuity: { reason: "留底" },
     });
     expect(pickStoryboardItemPatch(full, ["videoDesc", "orientation"])).toEqual({
       videoDesc: "甲",
@@ -50,6 +51,7 @@ describe("storyboard-item-diff(分镜表保存的差异键、补丁取键、有�
         "continuityState",
         "orderedReferenceManifest",
         "assetBindings",
+        "supersededContinuity",
         "prompt",
       ]),
     ).toEqual({ prompt: "乙" });

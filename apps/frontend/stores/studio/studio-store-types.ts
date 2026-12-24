@@ -143,6 +143,8 @@ export interface StudioWorkflowActions {
     >,
   ) => void;
   reviewStoryboardHuman: (id: string, review: HumanVisualReviewInput) => void;
+  /** 沿用现有画面(1224;签名同 StoryboardSlice.rebakeStoryboardContinuity)。 */
+  rebakeStoryboardContinuity: (id: string) => void;
   /** 1125 人审硬门:图片级人审唯一写入口(签名同 StoryboardSlice.reviewStoryboardImage)。 */
   reviewStoryboardImage: (
     id: string,

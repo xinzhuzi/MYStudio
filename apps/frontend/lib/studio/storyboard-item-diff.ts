@@ -12,14 +12,16 @@ import { stableRunFingerprint } from "./workflow-helpers";
 export const STORYBOARD_TABLE_SAVE_STALE_REASON = "分镜表已修改，需重新生成并审核";
 
 /**
- * 补丁恒不取的三个受保护键(design §3.5 规定 2):continuityState 与
+ * 补丁恒不取的四个受保护键(design §3.5 规定 2):continuityState 与
  * orderedReferenceManifest 由规定 3 按文本层指纹决定是否清空,assetBindings 由
- * 规定 4 按阵容是否变化决定是否清空——都不许跟着差异键原样写回。
+ * 规定 4 按阵容是否变化决定是否清空,supersededContinuity(沿用现有画面的底档,
+ * 1224)只由规定 3 那一步留——都不许跟着差异键原样写回。
  */
 const STORYBOARD_ITEM_PROTECTED_KEYS: ReadonlySet<string> = new Set([
   "continuityState",
   "orderedReferenceManifest",
   "assetBindings",
+  "supersededContinuity",
 ]);
 
 function ownValue(item: Partial<StoryboardItem>, key: string): unknown {
