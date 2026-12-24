@@ -17,7 +17,7 @@ export interface GenerationCatalog {
   readonly files: readonly CatalogFile[];
   readonly assets: readonly GenerationAsset[];
 }
-const identity = (stat: fs.Stats) => `${stat.dev}:${stat.ino}`;
+const identity = (stat: fs.BigIntStats) => `${stat.dev}:${stat.ino}`;
 function object(value: unknown, at: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${at}: expected object`);
   return value as Record<string, unknown>;
@@ -28,15 +28,15 @@ function text(value: unknown, at: string): string {
 }
 function read(file: string): CatalogFile {
   const before = probeStudioWorkflowReadPath(file);
-  if (!before?.isFile() || before.nlink !== 1) throw new Error(`${file}: generation catalog requires an unaliased regular file`);
+  if (!before?.isFile() || before.nlink !== 1n) throw new Error(`${file}: generation catalog requires an unaliased regular file`);
   const descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
-  const unchanged = (stat: fs.Stats | null) => stat?.isFile() && stat.nlink === 1 && identity(stat) === identity(before) &&
-    stat.size === before.size && stat.mtimeMs === before.mtimeMs && stat.ctimeMs === before.ctimeMs;
+  const unchanged = (stat: fs.BigIntStats | null) => stat?.isFile() && stat.nlink === 1n && identity(stat) === identity(before) &&
+    stat.size === before.size && stat.mtimeNs === before.mtimeNs && stat.ctimeNs === before.ctimeNs;
   try {
-    if (!unchanged(fs.fstatSync(descriptor))) throw new Error(`${file}: catalog changed before read`);
+    if (!unchanged(fs.fstatSync(descriptor, { bigint: true }))) throw new Error(`${file}: catalog changed before read`);
     const bytes = fs.readFileSync(descriptor);
     const raw = bytes.toString("utf8");
-    if (!Buffer.from(raw, "utf8").equals(bytes) || !unchanged(fs.fstatSync(descriptor)) || !unchanged(probeStudioWorkflowReadPath(file))) {
+    if (!Buffer.from(raw, "utf8").equals(bytes) || !unchanged(fs.fstatSync(descriptor, { bigint: true })) || !unchanged(probeStudioWorkflowReadPath(file))) {
       throw new Error(`${file}: catalog changed or invalid UTF-8`);
     }
     return Object.freeze({ path: file, raw, identity: identity(before) });

@@ -30,8 +30,9 @@ const journalName = ".studio-workflow-save-journal.json";
 const bundlesName = ".studio-workflow-save-bundles";
 const shardDirectory = "store/studio-workflow";
 const sha256 = (bytes: string | Buffer) => crypto.createHash("sha256").update(bytes).digest("hex");
+/** 文件身份。产品按 64 位精确读写(1225),夹具照同一个读法拼:NTFS 上普通数字读法会把相邻的文件号读成同一个。 */
 const physicalId = (target: string) => {
-  const { dev, ino } = fs.statSync(target);
+  const { dev, ino } = fs.statSync(target, { bigint: true });
   return `${dev}:${ino}`;
 };
 

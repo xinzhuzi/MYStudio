@@ -473,8 +473,9 @@ describe("remembered directory listings last for one synchronous section of path
     fs.writeFileSync(path.join(dir, "keep.json"), "{}");
     return { dir, keep: path.join(dir, "keep.json"), listings: watchListings() };
   }
-  const restated = (stat: fs.Stats, field: string) =>
-    Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { [field]: (stat as unknown as Record<string, number>)[field] + 1 });
+  /** 同一份读数,只把 directoryKey 信的那几样之一改成不是原来那个(读数是 64 位精确读的,字段都是 bigint)。 */
+  const restated = (stat: fs.BigIntStats, field: "dev" | "ino" | "size" | "mtimeNs" | "ctimeNs") =>
+    Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { [field]: stat[field] + 1n });
   // A section whose filesystem type reader answers with the measured type, whatever volume the test runs on.
   const onMeasuredFilesystem = () => createStudioWorkflowDirectoryListings(() => MEASURED_TYPE);
 
@@ -558,7 +559,7 @@ describe("remembered directory listings last for one synchronous section of path
     expect(f.listings.of(f.dir)).toBe(2);
   });
 
-  it.each(["dev", "ino", "size", "mtimeMs", "ctimeMs"])("lists the parent again when its %s is not what it was", (field) => {
+  it.each(["dev", "ino", "size", "mtimeNs", "ctimeNs"] as const)("lists the parent again when its %s is not what it was", (field) => {
     const f = section(); pastQuietWindow();
     const listings = onMeasuredFilesystem();
     probeStudioWorkflowReadPath(f.keep, listings);
@@ -566,8 +567,8 @@ describe("remembered directory listings last for one synchronous section of path
     const lstat = fs.lstatSync;
     // Nothing else changes on disk: the parent merely no longer answers with the remembered identity,
     // as a replaced or modified directory would not.
-    vi.spyOn(fs, "lstatSync").mockImplementation((...args: Parameters<typeof fs.lstatSync>) =>
-      args[0] === f.dir ? restated(lstat(args[0]), field) : lstat(args[0]));
+    vi.spyOn(fs, "lstatSync").mockImplementation(((target: fs.PathLike) =>
+      target === f.dir ? restated(lstat(target as string, { bigint: true }), field) : lstat(target as string, { bigint: true })) as typeof fs.lstatSync);
     probeStudioWorkflowReadPath(f.keep, listings);
     expect(f.listings.of(f.dir)).toBe(2);
   });
@@ -579,11 +580,12 @@ describe("remembered directory listings last for one synchronous section of path
     expect(f.listings.of(f.dir)).toBe(1);
     const lstat = fs.lstatSync;
     let stats = 0;
-    vi.spyOn(fs, "lstatSync").mockImplementation((...args: Parameters<typeof fs.lstatSync>) => {
-      const stat = lstat(args[0]);
+    vi.spyOn(fs, "lstatSync").mockImplementation(((target: fs.PathLike) => {
+      // 产品此刻一律按 64 位精确读;替换的那几次也照这个读法读。
+      const stat = lstat(target as string, { bigint: true });
       // Within one probe the parent is stated twice: as the segment's parent, then for the listing check.
-      return args[0] === f.dir && ++stats === 2 ? restated(stat, "ctimeMs") : stat;
-    });
+      return target === f.dir && ++stats === 2 ? restated(stat, "ctimeNs") : stat;
+    }) as typeof fs.lstatSync);
     probeStudioWorkflowReadPath(f.keep, listings);
     expect(stats).toBe(2);
     expect(f.listings.of(f.dir)).toBe(2);

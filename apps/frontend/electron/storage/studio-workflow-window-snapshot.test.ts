@@ -909,8 +909,8 @@ describe("D 实测的文件系统上,采样的复核读只比属性签名", { ti
       return close(...args);
     }) as typeof fs.closeSync);
     vi.spyOn(fs, "lstatSync").mockImplementation(((...args: Parameters<typeof fs.lstatSync>) => {
-      const stat = lstat(...args) as fs.Stats;
-      return read && args[0] === target ? Object.defineProperty(Object.create(stat), "ino", { value: stat.ino + 1 }) : stat;
+      const stat = lstat(...args) as fs.BigIntStats;
+      return read && args[0] === target ? Object.defineProperty(Object.create(stat), "ino", { value: stat.ino + 1n }) : stat;
     }) as typeof fs.lstatSync);
     expect(() => snapshotModule.captureStudioWorkflowWindowSnapshot(f.layout.shardDirectory!)).toThrow(/Snapshot file changed during capture: /);
   });

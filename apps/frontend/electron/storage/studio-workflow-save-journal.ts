@@ -72,7 +72,7 @@ interface AfterFile { readonly name: string; readonly raw: string | null; readon
 // Bind this publication's new files without changing the frozen persisted bundle.
 // Fresh recovery loads have no runtime identities: new-file identities remain null on disk.
 const publicationIdentities = new WeakMap<StudioWorkflowSaveTransaction, Map<string, string>>();
-const identity = (stat: fs.Stats) => `${stat.dev}:${stat.ino}`;
+const identity = (stat: fs.BigIntStats) => `${stat.dev}:${stat.ino}`;
 const projectionItems = (shards: readonly ShardWitness[]) => shards.map((file) =>
   ({ relativePath: file.name, byteLength: file.byteLength, sha256: file.sha256, identity: file.identity }));
 /**
@@ -114,15 +114,15 @@ interface ReadFile { raw: string; identity: string; sha256: string; byteLength: 
 function readFile(target: string, book: Ledger, digest: boolean): ReadFile | null {
   const before = probeStudioWorkflowSectionPath(target, book.listings);
   if (!before) return null;
-  if (!before.isFile() || before.nlink !== 1) throw new Error("Workflow journal requires unaliased regular files");
+  if (!before.isFile() || before.nlink !== 1n) throw new Error("Workflow journal requires unaliased regular files");
   const descriptor = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
-    const unchanged = (stat: fs.Stats | null) => stat?.isFile() && stat.nlink === 1 && identity(stat) === identity(before) &&
-      stat.size === before.size && stat.mtimeMs === before.mtimeMs && stat.ctimeMs === before.ctimeMs;
-    if (!unchanged(fs.fstatSync(descriptor))) throw new Error("Workflow journal file changed before read");
+    const unchanged = (stat: fs.BigIntStats | null) => stat?.isFile() && stat.nlink === 1n && identity(stat) === identity(before) &&
+      stat.size === before.size && stat.mtimeNs === before.mtimeNs && stat.ctimeNs === before.ctimeNs;
+    if (!unchanged(fs.fstatSync(descriptor, { bigint: true }))) throw new Error("Workflow journal file changed before read");
     const bytes = fs.readFileSync(descriptor);
     const raw = bytes.toString("utf8");
-    if (!Buffer.from(raw, "utf8").equals(bytes) || !unchanged(fs.fstatSync(descriptor)) || !unchanged(probeStudioWorkflowSectionPath(target, book.listings))) {
+    if (!Buffer.from(raw, "utf8").equals(bytes) || !unchanged(fs.fstatSync(descriptor, { bigint: true })) || !unchanged(probeStudioWorkflowSectionPath(target, book.listings))) {
       throw new Error("Workflow journal file changed or invalid UTF-8");
     }
     // 摘要对读到的字节算;回编校验已保证这些字节就是原文的
@@ -242,11 +242,11 @@ export function isStudioWorkflowSaveReservedPath(relativePath: string): boolean 
 }
 function syncPath(target: string, directory: boolean, book: Ledger): void {
   const before = probeStudioWorkflowSectionPath(target, book.listings);
-  if (!before || (directory ? !before.isDirectory() : !before.isFile() || before.nlink !== 1)) throw new Error("Invalid workflow sync target");
+  if (!before || (directory ? !before.isDirectory() : !before.isFile() || before.nlink !== 1n)) throw new Error("Invalid workflow sync target");
   const descriptor = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   try {
-    const opened = fs.fstatSync(descriptor);
-    if (identity(opened) !== identity(before) || (directory ? !opened.isDirectory() : !opened.isFile() || opened.nlink !== 1)) throw new Error("Workflow sync target changed");
+    const opened = fs.fstatSync(descriptor, { bigint: true });
+    if (identity(opened) !== identity(before) || (directory ? !opened.isDirectory() : !opened.isFile() || opened.nlink !== 1n)) throw new Error("Workflow sync target changed");
     fs.fsyncSync(descriptor);
     const after = probeStudioWorkflowSectionPath(target, book.listings);
     if (!after || identity(after) !== identity(before)) throw new Error("Workflow sync target changed after sync");
@@ -284,13 +284,13 @@ function create(target: string, raw: string, book: Ledger): string {
   const descriptor = fs.openSync(target, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0));
   let createdIdentity: string;
   try {
-    const before = fs.fstatSync(descriptor);
-    if (!before.isFile() || before.nlink !== 1) throw new Error("Invalid workflow journal output");
+    const before = fs.fstatSync(descriptor, { bigint: true });
+    if (!before.isFile() || before.nlink !== 1n) throw new Error("Invalid workflow journal output");
     createdIdentity = identity(before);
     fs.writeFileSync(descriptor, raw, "utf8");
     fs.fsyncSync(descriptor);
-    const after = fs.fstatSync(descriptor);
-    if (identity(before) !== identity(after) || after.nlink !== 1 || after.size !== Buffer.byteLength(raw, "utf8")) throw new Error("Workflow journal output changed");
+    const after = fs.fstatSync(descriptor, { bigint: true });
+    if (identity(before) !== identity(after) || after.nlink !== 1n || after.size !== BigInt(Buffer.byteLength(raw, "utf8"))) throw new Error("Workflow journal output changed");
   } finally { fs.closeSync(descriptor); }
   const verified = readFile(target, book, false);
   if (verified?.raw !== raw || verified.identity !== createdIdentity) throw new Error("Workflow journal output verification failed");

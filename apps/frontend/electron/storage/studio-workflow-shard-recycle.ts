@@ -85,7 +85,7 @@ function registeredShards(shardDirectory: string): Set<string> | null {
  * 这一件其实是在用片的别名：经符号链接目录指到登记片（祖先目录是链接时，按名字找同目录的在用片找不到它），
  * 或者同一个物理文件（硬链接、大小写不敏感的盘上只差大小写的名字）。
  */
-function aliasesRegisteredShard(stat: fs.Stats, source: string, name: string, shardDirectory: string, registered: ReadonlySet<string>): boolean {
+function aliasesRegisteredShard(stat: fs.BigIntStats, source: string, name: string, shardDirectory: string, registered: ReadonlySet<string>): boolean {
   let physical: string;
   try {
     physical = path.relative(fs.realpathSync.native(shardDirectory), fs.realpathSync.native(source)).split(path.sep).join("/");
@@ -101,7 +101,8 @@ function aliasesRegisteredShard(stat: fs.Stats, source: string, name: string, sh
   for (const other of registered) {
     if (other === name || (prefix ? !other.startsWith(prefix) : other.includes("/"))) continue;
     try {
-      const sibling = fs.statSync(path.join(shardDirectory, ...other.split("/")));
+      // 读数按 64 位精确读:普通数字读法在 NTFS 上分不清相邻文件号,会把落在相邻记录上的旧片当成在用片的硬链接(见 studio-workflow-path-probe 开头)。
+      const sibling = fs.statSync(path.join(shardDirectory, ...other.split("/")), { bigint: true });
       if (sibling.dev === stat.dev && sibling.ino === stat.ino) return true;
     } catch {
       // 探不到的在用片不构成别名。
@@ -153,9 +154,9 @@ export function recycleSupersededStudioWorkflowShards(input: SupersededShardRecy
     }
     const parts = name.split("/");
     const source = path.join(input.shardDirectory, ...parts);
-    let stat: fs.Stats;
+    let stat: fs.BigIntStats;
     try {
-      stat = fs.lstatSync(source);
+      stat = fs.lstatSync(source, { bigint: true });
     } catch (error) {
       // 已经不在盘上的不用挪（清单不会再登记它）。
       if (hasErrorCode(error, "ENOENT")) continue;

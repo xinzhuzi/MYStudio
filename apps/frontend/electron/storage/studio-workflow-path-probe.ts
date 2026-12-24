@@ -6,7 +6,13 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-const identity = (stat: fs.Stats): string => `${stat.dev}:${stat.ino}`;
+/**
+ * 这一层读 stat 一律按 64 位精确读(`{ bigint: true }`)。设备号与文件号是文件的身份:普通数字读法在 2^53 以上分不清相邻的文件号,
+ * 而 NTFS 的文件号带着文件记录的序号,一条记录用到第 32 次整个数值就过了线——1225 Windows 真库上两个登记片因此被当成同一件的别名,
+ * 项目读不了也存不了。精确读法的毫秒时刻是截断出来的整数,所以比时刻一律比纳秒(`mtimeNs` / `ctimeNs`),比原先按毫秒小数比只严不松。
+ */
+const identity = (stat: fs.BigIntStats): string => `${stat.dev}:${stat.ino}`;
+const NS_PER_MS = 1_000_000n;
 
 /**
  * The type code `fs.statfsSync` reports for a path. Asked of directories and of the reference volume alike:
@@ -83,16 +89,24 @@ function isTypeCode(value: number): boolean {
  * against the wall clock: a clock that disagrees only falls back to listing afresh.
  */
 const DIRECTORY_QUIET_MS = 5_000;
+const QUIET_NS = BigInt(DIRECTORY_QUIET_MS) * NS_PER_MS;
 
-/** 安静:最近 `DIRECTORY_QUIET_MS` 之内目录项没有动过。同一条规矩的另一个用处:段内记目录、用记录都要它成立。 */
-function quiet(stat: fs.Stats): boolean {
-  const now = Date.now();
-  return now - stat.mtimeMs >= DIRECTORY_QUIET_MS && now - stat.ctimeMs >= DIRECTORY_QUIET_MS;
+/** 这个时刻离 now 不足 `DIRECTORY_QUIET_MS`。 */
+function changedRecently(timeNs: bigint, now: bigint): boolean {
+  return now - timeNs < QUIET_NS;
+}
+
+/**
+ * 安静:最近 `DIRECTORY_QUIET_MS` 之内目录项没有动过。同一条规矩的另一个用处:段内记目录、用记录都要它成立。
+ * 对着墙钟量:墙钟落后于文件时刻,差值是负的,落在「刚动过」;墙钟前拨会让刚动过的目录显得安静,这一头由目录键里的纳秒时刻把关,与改前一样。
+ */
+function quiet(stat: fs.BigIntStats, now: bigint = BigInt(Date.now()) * NS_PER_MS): boolean {
+  return !changedRecently(stat.mtimeNs, now) && !changedRecently(stat.ctimeNs, now);
 }
 
 /** The fields `unchanged` trusts for a file, for a directory. */
-function directoryKey(stat: fs.Stats): string {
-  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+function directoryKey(stat: fs.BigIntStats): string {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
 }
 
 /**
@@ -126,7 +140,7 @@ function measuredFilesystemType(listings: StudioWorkflowDirectoryListings): numb
  * Whether a directory is on the measured filesystem: it answers a type code, a positive integer, and the one
  * the reference volume answered. Another code, none at all or a read that fails is not.
  */
-function onMeasuredFilesystem(listings: StudioWorkflowDirectoryListings, directory: string, stated: fs.Stats): boolean {
+function onMeasuredFilesystem(listings: StudioWorkflowDirectoryListings, directory: string, stated: fs.BigIntStats): boolean {
   const key = identity(stated);
   if (measuredFilesystems.get(listings)?.has(key)) return true;
   let type: number;
@@ -144,16 +158,15 @@ function onMeasuredFilesystem(listings: StudioWorkflowDirectoryListings, directo
 }
 
 /** `segment` must be an entry of `current` under exactly that spelling. `stated` is `current`'s own stat, taken at the moment of this check, when the caller has it already. */
-function listed(current: string, segment: string, listings?: StudioWorkflowDirectoryListings, stated?: fs.Stats): boolean {
+function listed(current: string, segment: string, listings?: StudioWorkflowDirectoryListings, stated?: fs.BigIntStats): boolean {
   if (!listings) return fs.readdirSync(current).includes(segment);
   // Stated now, at the moment the listing would have been read, and before reading it: a listing taken
   // before its identity would outlive a change made in between.
-  const parent = stated ?? fs.lstatSync(current);
-  const now = Date.now();
+  const parent = stated ?? fs.lstatSync(current, { bigint: true });
+  const now = BigInt(Date.now()) * NS_PER_MS;
   // Every way of not being certain lands on the unchanged check: another filesystem, a type code that
   // cannot be had or read, a directory changed too recently, an identity that moved.
-  if (!onMeasuredFilesystem(listings, current, parent) || now - parent.mtimeMs < DIRECTORY_QUIET_MS ||
-      now - parent.ctimeMs < DIRECTORY_QUIET_MS) {
+  if (!onMeasuredFilesystem(listings, current, parent) || changedRecently(parent.mtimeNs, now) || changedRecently(parent.ctimeNs, now)) {
     return fs.readdirSync(current).includes(segment);
   }
   const key = directoryKey(parent);
@@ -166,7 +179,7 @@ function listed(current: string, segment: string, listings?: StudioWorkflowDirec
 }
 
 /** Exact segments, regular parents and ENOENT only. Never resolves an alias for use. */
-function probe(filePath: string, listings?: StudioWorkflowDirectoryListings): fs.Stats | null {
+function probe(filePath: string, listings?: StudioWorkflowDirectoryListings): fs.BigIntStats | null {
   if (!path.isAbsolute(filePath) || path.resolve(filePath) !== filePath) {
     throw new Error("Read requires a canonical absolute path");
   }
@@ -180,12 +193,12 @@ function probe(filePath: string, listings?: StudioWorkflowDirectoryListings): fs
     if (fs.realpathSync(resolved) !== resolved) throw new Error("Read requires canonical path segments, without alias");
   };
   let current = root;
-  let last = fs.lstatSync(root);
+  let last = fs.lstatSync(root, { bigint: true });
   for (const [index, segment] of segments.entries()) {
     if (!last.isDirectory() || last.isSymbolicLink()) throw new Error("Read path requires regular directory parents");
     const next = path.join(current, segment);
     try {
-      last = fs.lstatSync(next);
+      last = fs.lstatSync(next, { bigint: true });
     } catch (error) {
       if (record(error) && error.code === "ENOENT") { withoutAlias(current); return null; }
       throw error;
@@ -202,8 +215,8 @@ function probe(filePath: string, listings?: StudioWorkflowDirectoryListings): fs
 }
 
 /** lstat 一次;探不到(不在、无权等)交回 null,由随后的全探照原话回答。 */
-function statedOrNull(target: string): fs.Stats | null {
-  try { return fs.lstatSync(target); } catch { return null; }
+function statedOrNull(target: string): fs.BigIntStats | null {
+  try { return fs.lstatSync(target, { bigint: true }); } catch { return null; }
 }
 
 /**
@@ -211,7 +224,7 @@ function statedOrNull(target: string): fs.Stats | null {
  * 下一次照旧全探、由它报错);已经安静满 5 秒;在实测文件系统上——别的文件系统每次探都现列目录,记下来不省,反而慢。
  */
 function rememberStudioWorkflowSectionDirectory(
-  listings: StudioWorkflowDirectoryListings, directory: string, before: fs.Stats | null,
+  listings: StudioWorkflowDirectoryListings, directory: string, before: fs.BigIntStats | null,
 ): void {
   if (!before || !quiet(before) || !onMeasuredFilesystem(listings, directory, before)) return;
   const after = statedOrNull(directory);
@@ -231,8 +244,8 @@ function rememberStudioWorkflowSectionDirectory(
 export function probeStudioWorkflowSectionPath(
   filePath: string,
   listings: StudioWorkflowDirectoryListings,
-  resolve: (target: string) => fs.Stats | null = (target) => probe(target, listings),
-): fs.Stats | null {
+  resolve: (target: string) => fs.BigIntStats | null = (target) => probe(target, listings),
+): fs.BigIntStats | null {
   // 与 `probe` 开头是同一句:动盘之前先看拼写。
   if (!path.isAbsolute(filePath) || path.resolve(filePath) !== filePath) {
     throw new Error("Read requires a canonical absolute path");
@@ -242,9 +255,9 @@ export function probeStudioWorkflowSectionPath(
   if (remembered) {
     const stated = statedOrNull(directory);
     if (stated && directoryKey(stated) === remembered.key && quiet(stated)) {
-      let stat: fs.Stats;
+      let stat: fs.BigIntStats;
       try {
-        stat = fs.lstatSync(filePath);
+        stat = fs.lstatSync(filePath, { bigint: true });
       } catch (error) {
         if (record(error) && error.code === "ENOENT") return null;
         throw error;
@@ -326,8 +339,8 @@ export function invalidateStudioWorkflowSectionDirectory(listings: StudioWorkflo
  * 1213 实测(APFS,`research/investigation-1213/ctime-forgery-test.out`):文件被原地改写成同样长度、再把修改时刻拨回去之后,
  * 身份、长度、修改时刻与原来完全一样,只有变更时刻变了,而且拨不回去。所以变更时刻一定要在里面。
  */
-export function studioWorkflowAttributeKey(stat: fs.Stats): string {
-  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.nlink}`;
+export function studioWorkflowAttributeKey(stat: fs.BigIntStats): string {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.nlink}`;
 }
 
 /** 退路(1214 D):环境量 `MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD=1` 时,每次核对都整读登记片,不拿属性签名代替读。 */
@@ -341,7 +354,7 @@ export function studioWorkflowReadEveryShard(): boolean {
  * 目录在不在实测的文件系统上,按目录自己的身份记(一个同步段里每个目录只问一次),所以这里多的一次是 lstat 目录自己:
  * 文件的读数不能拿来当目录的键,那样每个文件都要问一次类型(1214 试验台上一笔保存从约 2.5 万次问到约 8.7 万次,已改)。
  */
-export function studioWorkflowFileAttribute(listings: StudioWorkflowDirectoryListings, directory: string, stat: fs.Stats): string | null {
+export function studioWorkflowFileAttribute(listings: StudioWorkflowDirectoryListings, directory: string, stat: fs.BigIntStats): string | null {
   if (studioWorkflowReadEveryShard()) return null;
   const parent = statedOrNull(directory);
   return parent && onMeasuredFilesystem(listings, directory, parent) ? studioWorkflowAttributeKey(stat) : null;

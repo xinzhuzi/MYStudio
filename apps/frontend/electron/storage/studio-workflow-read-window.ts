@@ -43,13 +43,14 @@ function validateRequest(value: unknown): asserts value is StudioWorkflowWindowR
   }
 }
 
-function identity(stat: fs.Stats): string {
+// 读数一律是 64 位精确读的(`fs.BigIntStats`,见 studio-workflow-path-probe 开头):身份不丢精度,时刻比纳秒。
+function identity(stat: fs.BigIntStats): string {
   return `${stat.dev}:${stat.ino}`;
 }
 
-function unchanged(left: fs.Stats, right: fs.Stats): boolean {
+function unchanged(left: fs.BigIntStats, right: fs.BigIntStats): boolean {
   return identity(left) === identity(right) && left.size === right.size &&
-    left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs;
+    left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;
 }
 
 function readFile(filePath: string): StrictFile | null {
@@ -60,11 +61,11 @@ function readFile(filePath: string): StrictFile | null {
     (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   let bytes: Buffer;
   try {
-    const opened = fs.fstatSync(descriptor);
+    const opened = fs.fstatSync(descriptor, { bigint: true });
     if (!opened.isFile() || !unchanged(before, opened)) throw new Error("Read file changed before capture");
     bytes = fs.readFileSync(descriptor);
     const after = probe(filePath);
-    if (!after || !unchanged(opened, fs.fstatSync(descriptor)) || !unchanged(opened, after)) {
+    if (!after || !unchanged(opened, fs.fstatSync(descriptor, { bigint: true })) || !unchanged(opened, after)) {
       throw new Error("Read file changed during capture");
     }
   } finally {
@@ -101,7 +102,7 @@ function admitProject(projectId: string, allLocations: Locations) {
     if (otherId === projectId) continue;
     if (typeof otherRoot !== "string" || !path.isAbsolute(otherRoot)) throw new Error("Invalid project registration");
     try {
-      if (identity(fs.statSync(otherRoot)) === identity(stat)) throw new Error("Duplicate physical project registration alias");
+      if (identity(fs.statSync(otherRoot, { bigint: true })) === identity(stat)) throw new Error("Duplicate physical project registration alias");
     } catch (error) {
       if (record(error) && error.code === "ENOENT") continue;
       throw error;

@@ -58,20 +58,20 @@ function watch() {
   return { ...calls, clear: () => { for (const list of Object.values(calls)) list.length = 0; } };
 }
 
-/** 让 target 这个目录再应答时,某个字段不是原来那个:盘上什么都不变,如同被换掉或改动过的目录那样。要在 `watch()` 之后调。 */
-function restate(target: string, field: string) {
+/** 让 target 这个目录再应答时,某个字段不是原来那个:盘上什么都不变,如同被换掉或改动过的目录那样。要在 `watch()` 之后调。字段是 `directoryKey` 信的那几样。 */
+function restate(target: string, field: "dev" | "ino" | "size" | "mtimeNs" | "ctimeNs") {
   const spy = vi.mocked(fs.lstatSync);
-  const previous = spy.getMockImplementation() as unknown as (...args: Parameters<typeof fs.lstatSync>) => fs.Stats;
+  const previous = spy.getMockImplementation() as unknown as (...args: Parameters<typeof fs.lstatSync>) => fs.BigIntStats;
   spy.mockImplementation((...args: Parameters<typeof fs.lstatSync>) => {
     const stat = previous(...args);
     return args[0] === target
-      ? Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { [field]: (stat as unknown as Record<string, number>)[field] + 1 })
+      ? Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { [field]: stat[field] + 1n })
       : stat;
   });
 }
 
 /** 试一次,交回它的结果作一句话:报了什么错,答了缺席,还是答了一个目录项。 */
-function outcome(attempt: () => fs.Stats | null): string {
+function outcome(attempt: () => fs.BigIntStats | null): string {
   try { const stat = attempt(); return stat === null ? "absent" : `stat ${stat.ino} ${stat.isDirectory()}`; }
   catch (error) { return String(error); }
 }
@@ -92,7 +92,7 @@ function unmeasuredListings(asked: string[] = []) {
   });
 }
 
-const ino = (target: string) => fs.lstatSync(target).ino;
+const ino = (target: string) => fs.lstatSync(target, { bigint: true }).ino;
 
 describe("a synchronous section probes each directory whole once, then only the entry itself", { timeout: 15_000 }, () => {
   it("resolves the path and asks the filesystem type of every level once, however many entries are probed through the directory", () => {
@@ -151,7 +151,7 @@ describe("a synchronous section probes each directory whole once, then only the 
     expect(calls.realpath).toEqual([f.file("new.json")]);
   });
 
-  it.each(["dev", "ino", "size", "mtimeMs", "ctimeMs"])("resolves the whole path again when the directory's %s is not what it was remembered", (field) => {
+  it.each(["dev", "ino", "size", "mtimeNs", "ctimeNs"] as const)("resolves the whole path again when the directory's %s is not what it was remembered", (field) => {
     const f = section(); pastQuietWindow();
     const listings = measuredListings();
     probeStudioWorkflowSectionPath(f.file("a.json"), listings);
@@ -194,7 +194,7 @@ describe("a synchronous section probes each directory whole once, then only the 
     const f = section(); pastQuietWindow();
     const listings = measuredListings();
     const lstat = fs.lstatSync;
-    const resolve = vi.fn((target: string) => lstat(target));
+    const resolve = vi.fn((target: string) => lstat(target, { bigint: true }));
     expect(probeStudioWorkflowSectionPath(f.file("a.json"), listings, resolve)?.isFile()).toBe(true);
     expect(probeStudioWorkflowSectionPath(f.file("b.json"), listings, resolve)?.isFile()).toBe(true);
     expect(resolve.mock.calls).toEqual([[f.file("a.json")]]);
@@ -222,7 +222,7 @@ describe("a synchronous section probes each directory whole once, then only the 
         fs.renameSync(f.parent, path.join(f.root, "moved-p"));
         fs.symlinkSync(elsewhere, f.parent, "dir");
       }
-      return lstat(target);
+      return lstat(target, { bigint: true });
     });
     expect(probeStudioWorkflowSectionPath(f.file("a.json"), listings, resolve)?.isFile()).toBe(true);
     // 记下来的不能是链接那头的目录:下一探照旧交给调用方的验法,由它(整条路径的全探)去发现别名。
@@ -557,13 +557,14 @@ describe("closing a section", { timeout: 15_000 }, () => {
 });
 
 describe("a file's attribute signature (1214 D): its directory's filesystem type is asked once per section, however many files are asked", { timeout: 15_000 }, () => {
-  const SIGNATURE = /^\d+:\d+:\d+:[\d.]+:[\d.]+:1$/;
+  /** 设备号、文件号、长度、两个纳秒时刻(16 位以上:截断出来的毫秒整数只有 13 位)、连接数。 */
+  const SIGNATURE = /^\d+:\d+:\d+:\d{16,}:\d{16,}:1$/;
 
   it("asks the type of the directory once for three files in it", () => {
     const f = section();
     const asked: string[] = [];
     const listings = measuredListings(asked);
-    const signatures = ["a.json", "b.json", "c.json"].map((name) => studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file(name))));
+    const signatures = ["a.json", "b.json", "c.json"].map((name) => studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file(name), { bigint: true })));
     for (const signature of signatures) expect(signature).toMatch(SIGNATURE);
     // 问的是目录自己,按目录的身份记:一个同步段里每个目录只问一次。拿文件的读数当键的话,每个文件都要问一次。
     expect(asked).toEqual([f.dir]);
@@ -573,11 +574,11 @@ describe("a file's attribute signature (1214 D): its directory's filesystem type
     const f = section();
     const asked: string[] = [];
     const listings = measuredListings(asked);
-    studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json")));
+    studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json"), { bigint: true }));
     fs.renameSync(f.dir, `${f.dir}-old`);
     fs.mkdirSync(f.dir);
     fs.writeFileSync(f.file("b.json"), "{}");
-    studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("b.json")));
+    studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("b.json"), { bigint: true }));
     expect(asked).toEqual([f.dir, f.dir]);
   });
 
@@ -585,8 +586,8 @@ describe("a file's attribute signature (1214 D): its directory's filesystem type
     const f = section();
     const asked: string[] = [];
     const listings = unmeasuredListings(asked);
-    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json")))).toBeNull();
-    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("b.json")))).toBeNull();
+    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json"), { bigint: true }))).toBeNull();
+    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("b.json"), { bigint: true }))).toBeNull();
     expect(asked).toEqual([f.dir, f.dir]);
   });
 
@@ -595,17 +596,17 @@ describe("a file's attribute signature (1214 D): its directory's filesystem type
     const f = section();
     const asked: string[] = [];
     const listings = measuredListings(asked);
-    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json")))).toBeNull();
+    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json"), { bigint: true }))).toBeNull();
     // 这一步不问文件系统类型(探路径自己问的那几次不算在这里)。
     expect(asked).toEqual([]);
     expect(probeStudioWorkflowAttribute(f.file("a.json"), listings)).toBeNull();
     vi.stubEnv("MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD", "");
-    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json")))).toMatch(SIGNATURE);
+    expect(studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json"), { bigint: true }))).toMatch(SIGNATURE);
   });
 
   it("answers null when the directory is not there", () => {
     const f = section();
-    const stat = fs.lstatSync(f.file("a.json"));
+    const stat = fs.lstatSync(f.file("a.json"), { bigint: true });
     for (const name of ["a.json", "b.json", "c.json"]) fs.rmSync(f.file(name));
     fs.rmdirSync(f.dir);
     expect(studioWorkflowFileAttribute(measuredListings(), f.dir, stat)).toBeNull();
@@ -619,7 +620,7 @@ describe("a file's attribute signature (1214 D): its directory's filesystem type
         return directory === STUDIO_WORKFLOW_REFERENCE_VOLUME ? reference : code;
       });
     const signature = (listings: Parameters<typeof studioWorkflowFileAttribute>[0], f = section()) =>
-      studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json")));
+      studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json"), { bigint: true }));
 
     it.each([25, 26, 31])("a directory answering the reference volume's own code (%i) is on it", (code) => {
       // 26 是这台机器 12-06、12-14 两次开机的 APFS,25 是 12-19 重启之后的:号码每次开机重新分配,写死哪个都会在另一次开机后落空。

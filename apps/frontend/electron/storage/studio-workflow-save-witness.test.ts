@@ -176,7 +176,8 @@ it("计划片名撞上合规的未登记孤儿片：照旧沿用，不重写、�
 const journalName = ".studio-workflow-save-journal.json";
 const bundlesName = ".studio-workflow-save-bundles";
 const shardDirectory = "store/studio-workflow";
-const physicalId = (target: string) => { const { dev, ino } = fs.statSync(target); return `${dev}:${ino}`; };
+/** 文件身份按 64 位精确读(与产品同一个读法,1225)。 */
+const physicalId = (target: string) => { const { dev, ino } = fs.statSync(target, { bigint: true }); return `${dev}:${ino}`; };
 type ProjectionItem = [string, number, string, string | null];
 /** 与协议规定相同、但在这里独立写一遍的编码:域标记之后逐项 [路径, 字节数, sha256, 身份] 加换行。 */
 const projection = (items: ProjectionItem[]) => {

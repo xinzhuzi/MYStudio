@@ -191,15 +191,16 @@ function bundleAt(f: Fixture): Bundle {
 /** 按包自己的编码独立重算一个镜像的证据:清单文件的身份,加上登记片逐项 [路径, 字节数, sha256, 身份] 的顺序投影。 */
 function imageWitness(f: Fixture, created: readonly string[] = []): { manifest: Witness; projectionSha256: string } {
   const manifestRaw = fs.readFileSync(f.manifestPath);
-  const manifestStat = fs.statSync(f.manifestPath);
+  // 身份按 64 位精确读(与产品同一个读法,1225);字节数照旧记数字。
+  const manifestStat = fs.statSync(f.manifestPath, { bigint: true });
   const digest = crypto.createHash("sha256").update("mystudio.workflow.save-image.v2\n");
   for (const name of JSON.parse(manifestRaw.toString("utf8")).shards as string[]) {
     const target = path.join(f.shardRoot, name);
-    const stat = fs.statSync(target);
-    digest.update(`${JSON.stringify([name, stat.size, crypto.createHash("sha256").update(fs.readFileSync(target)).digest("hex"),
+    const stat = fs.statSync(target, { bigint: true });
+    digest.update(`${JSON.stringify([name, Number(stat.size), crypto.createHash("sha256").update(fs.readFileSync(target)).digest("hex"),
       created.includes(name) ? null : `${stat.dev}:${stat.ino}`])}\n`);
   }
-  return { manifest: { sha256: crypto.createHash("sha256").update(manifestRaw).digest("hex"), byteLength: manifestStat.size, identity: `${manifestStat.dev}:${manifestStat.ino}` },
+  return { manifest: { sha256: crypto.createHash("sha256").update(manifestRaw).digest("hex"), byteLength: Number(manifestStat.size), identity: `${manifestStat.dev}:${manifestStat.ino}` },
     projectionSha256: digest.digest("hex") };
 }
 function diskImage(root: string): Record<string, string> {
@@ -475,7 +476,7 @@ it.each(["commit-ready", "committed"])("rejects a %s journal bundle with a lone-
   const journal = journalAt(f);
   expect(journal.phase, "Prerequisite: actual ordinary save must create its committed journal").toBe("committed");
   const bundle = bundleAt(f) as Bundle & { canonical: { relativePath: string; evidence: Witness } };
-  const canonicalStat = fs.statSync(canonicalPath);
+  const canonicalStat = fs.statSync(canonicalPath, { bigint: true });
   expect(bundle.canonical).toEqual({ relativePath: sampled.canonical!.relativePath,
     evidence: { sha256: crypto.createHash("sha256").update(canonicalRaw).digest("hex"), byteLength: Buffer.byteLength(canonicalRaw), identity: `${canonicalStat.dev}:${canonicalStat.ino}` } });
   // 协议 2 的包里规范文本位置只留证据、不带正文:这里把证据的摘要换成一个孤立代理

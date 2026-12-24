@@ -65,17 +65,18 @@ export interface StudioWorkflowSnapshotObserver {
   shard?(file: StudioWorkflowSnapshotFile, state: Record<string, unknown>): void;
 }
 
-function sameFile(left: fs.Stats, right: fs.Stats): boolean {
+// 读数一律是 64 位精确读的(`fs.BigIntStats`,见 studio-workflow-path-probe 开头):身份不丢精度,时刻比纳秒。
+function sameFile(left: fs.BigIntStats, right: fs.BigIntStats): boolean {
   return left.dev === right.dev && left.ino === right.ino && left.size === right.size &&
-    left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs;
+    left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;
 }
 
 /** 采样器自己的验法(段内头一探的验法):整条路径解析一次(任何一级是别名都解析不回自己),再 lstat。 */
-function resolveSnapshotFile(filePath: string, name: string): fs.Stats {
+function resolveSnapshotFile(filePath: string, name: string): fs.BigIntStats {
   if (fs.realpathSync(filePath) !== filePath) {
     throw new Error(`Snapshot requires a canonical file path: ${name}`);
   }
-  return fs.lstatSync(filePath);
+  return fs.lstatSync(filePath, { bigint: true });
 }
 
 /**
@@ -86,7 +87,7 @@ function resolveSnapshotFile(filePath: string, name: string): fs.Stats {
 function readSnapshotBytes(root: string, name: string, listings?: StudioWorkflowDirectoryListings): { identity: string; bytes: Buffer; signature: string | null } {
   const filePath = path.join(root, name);
   const resolve = () => resolveSnapshotFile(filePath, name);
-  let before: fs.Stats;
+  let before: fs.BigIntStats;
   try {
     // 探到缺席:原路再走一遍,由 lstat 报出与原先同一个错。
     before = (listings ? probeStudioWorkflowSectionPath(filePath, listings, resolve) : null) ?? resolve();
@@ -102,24 +103,24 @@ function readSnapshotBytes(root: string, name: string, listings?: StudioWorkflow
     (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
   let bytes: Buffer;
   try {
-    const opened = fs.fstatSync(descriptor);
+    const opened = fs.fstatSync(descriptor, { bigint: true });
     if (!opened.isFile() || !sameFile(before, opened)) {
       throw new Error(`Snapshot file changed before read: ${name}`);
     }
     bytes = fs.readFileSync(descriptor);
     if (listings) {
-      let after: fs.Stats | null = null;
+      let after: fs.BigIntStats | null = null;
       try {
         after = probeStudioWorkflowSectionPath(filePath, listings, resolve) ?? resolve();
       } catch (error) {
         // 系统错误(读的期间被拿走、无权)照旧往外抛;探路径自己的判定(读的期间成了链接)落在下面那句「读的期间变了」。
         if (systemError(error)) throw error;
       }
-      if (!after || !sameFile(opened, fs.fstatSync(descriptor)) || !sameFile(opened, after)) {
+      if (!after || !sameFile(opened, fs.fstatSync(descriptor, { bigint: true })) || !sameFile(opened, after)) {
         throw new Error(`Snapshot file changed during read: ${name}`);
       }
-    } else if (!sameFile(opened, fs.fstatSync(descriptor)) ||
-        !sameFile(opened, fs.lstatSync(filePath)) || fs.realpathSync(filePath) !== filePath) {
+    } else if (!sameFile(opened, fs.fstatSync(descriptor, { bigint: true })) ||
+        !sameFile(opened, fs.lstatSync(filePath, { bigint: true })) || fs.realpathSync(filePath) !== filePath) {
       throw new Error(`Snapshot file changed during read: ${name}`);
     }
   } finally {
@@ -215,7 +216,7 @@ export function* sampleStudioWorkflowStoreSteps(
     throw new Error("Snapshot requires a canonical absolute directory");
   }
   const root = fs.realpathSync(shardDirectory);
-  if (root !== shardDirectory || !fs.lstatSync(root).isDirectory()) {
+  if (root !== shardDirectory || !fs.lstatSync(root, { bigint: true }).isDirectory()) {
     throw new Error("Snapshot requires a canonical directory");
   }
   // 同一目录里的片,头一片读之前把整条路径验一遍并记下这个目录,后面的片读前读后只 lstat 目录与片自己。

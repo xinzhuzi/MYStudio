@@ -97,7 +97,7 @@ export function assertStudioWorkflowUnscopedMutationAllowed(dataRoot: string, re
   if (protections.size === 0) return;
   const target = path.resolve(dataRoot, strictStudioWorkflowRelativePath(relativePath));
   const stat = probeStudioWorkflowReadPath(target);
-  if (stat?.isFile() && stat.nlink !== 1) throw new Error("Project file hard-link aliases are forbidden");
+  if (stat?.isFile() && stat.nlink !== 1n) throw new Error("Project file hard-link aliases are forbidden");
   for (const protection of protections.values()) {
     if (pathsOverlap(protection.project.root, target)) throw new Error("Unscoped mutation overlaps a protected physical root");
   }
@@ -302,6 +302,6 @@ export function resolveStudioWorkflowProjectPath(project: StudioWorkflowAdmitted
   if (store && movable) parts.unshift("store");
   const target = path.join(project.root, ...parts);
   const stat = probeStudioWorkflowReadPath(target);
-  if (stat?.isFile() && stat.nlink !== 1) throw new Error("Project file hard-link aliases are forbidden");
+  if (stat?.isFile() && stat.nlink !== 1n) throw new Error("Project file hard-link aliases are forbidden");
   return target;
 }
