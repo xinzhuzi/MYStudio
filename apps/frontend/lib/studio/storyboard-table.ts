@@ -115,7 +115,7 @@ export function buildStoryboardTableMessages(input: BuildStoryboardTableInput): 
     // 1117 C2(B6):出镜语义名单口径=场头在场∩镜内可见(镜外者不列),
     // 与 App 侧参考图 off-frame 滤网同向;drama 镜头段不点名(「那一片黑影」)
     // 时仍须按在场事实列出镜语义。
-    "出镜语义铁律（1117 C2）：出镜语义 JSON 的 visibleCharacters = 场头在场人物 ∩ 本镜画面内可见者——镜外者不列（off-frame 防线），但画面内可见而镜头段落未点名者必须列出（名字/站位/朝向/入镜出镜动作逐人写实，禁漏在场者）。",
+    "出镜语义铁律（1117 C2）：出镜语义 JSON 的 visibleCharacters = 场头在场人物 ∩ 本镜画面内可见者——镜外者不列（off-frame 防线），但画面内可见而镜头段落未点名者必须列出（名字/朝向/入镜出镜动作逐人写实，站位只填九宫格 9 个词之一（左前/中前/右前/左中/中中/右中/左后/中后/右后），禁漏在场者）。",
   ].join("\n");
   return {
     system: [skill, input.bibleContext, input.manualContext, voiceoverGuard, strict ? daojieCharacterExpressionGuidance("storyboard") : "", strict ? daojieFidelityBoundary("storyboard") : ""].filter(Boolean).join("\n\n---\n\n"),

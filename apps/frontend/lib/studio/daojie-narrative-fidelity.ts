@@ -1,4 +1,5 @@
 import { sha256HexSync } from "@/lib/comfyui/h3/h3-desc-en";
+import { dispositionRowsSound } from "./daojie-generation-audit";
 import { stableRunFingerprint } from "./workflow-helpers";
 import { z } from "zod";
 
@@ -192,19 +193,11 @@ function deriveItems(audit: PersistedAudit): DerivedItem[] {
 }
 
 /**
- * 读回时的完整性核对:去向表要覆盖当前原文的每一行,主张范围与承载索引都要落在当前原文与稿件
- * 之内。审核当时的全套校验在审核模块;这里只查后面切摘录要用到的定位。
+ * 读回时的完整性核对:把审核当时的整套去向表规则原样再走一遍(与审核模块共用同一份实现)——盘上的元信息
+ * 不因为是应用自己写出去的就当它可信,定位、范围、承载与去向不相称,一律按审核记录无效阻断。
  */
-function dispositionsLocatable(audit: PersistedAudit, source: string[], output: string[]): boolean {
-  const indexes = audit.sourceDispositions.map((row) => row.sourceQuoteIndex);
-  if (indexes.length !== source.length || new Set(indexes).size !== source.length) return false;
-  return audit.sourceDispositions.every((row) => {
-    const quote = source[row.sourceQuoteIndex];
-    if (quote === undefined) return false;
-    return row.claims.every((claim) => claim.sourceStart < claim.sourceEnd && claim.sourceEnd <= quote.length
-      && Boolean(quote.slice(claim.sourceStart, claim.sourceEnd).trim())
-      && claim.outputQuoteIndexes.every((index) => output[index] !== undefined));
-  });
+function dispositionsSound(audit: PersistedAudit, sourceText: string, draftText: string): boolean {
+  return dispositionRowsSound(audit.sourceDispositions, quoteCatalogue(sourceText), quoteCatalogue(draftText));
 }
 
 function sameSet(left: string[], right: string[]): boolean {
@@ -271,7 +264,7 @@ export function evaluateNarrativeReadiness(context: NarrativeReadinessContext, d
   if (bound.audit.sourceDispositions.some((row) => row.claims.some((claim) => claim.disposition === "distorted"))) {
     return block("audit-invalid", "审核记录里有语义失真的主张，不能靠裁定放行：请修稿后重审", [], bound);
   }
-  if (!dispositionsLocatable(bound.audit, quoteCatalogue(sourceText), quoteCatalogue(data.data))) {
+  if (!dispositionsSound(bound.audit, sourceText, data.data)) {
     return block("audit-invalid", "审核记录与当前的原文或稿件定位对不上：请重审", [], bound);
   }
   const items = deriveItems(bound.audit);

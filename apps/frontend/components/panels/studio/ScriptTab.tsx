@@ -22,6 +22,7 @@ import { MdPreview } from "md-editor-rt";
 import "md-editor-rt/lib/style.css";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ChapterSwitchSelect } from "./ChapterSwitchSelect";
+import { NarrativeFidelityReview } from "./NarrativeFidelityReview";
 import { ScriptEditorDialog } from "./ScriptEditorDialog";
 import { useLibraryDramaScript } from "./use-library-drama-script";
 import { latestAgentWorkEntry } from "./workflow-helpers";
@@ -555,6 +556,8 @@ export function ScriptTab(props: {
                     {reviewStreaming !== null ? "审核中..." : "审核"}
                   </Button>
                 </div>
+                {/* 保真裁定(任务 10-27 L2):本章最新稿带着保真元信息才占位,状态与动作自己从 store 取 */}
+                {chapter ? <NarrativeFidelityReview episodeId={chapter.id} /> : null}
                 {reviewThinking
                   ? renderThinkingPreview(reviewThinking, Boolean(reviewStreaming))
                   : null}

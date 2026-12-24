@@ -25,6 +25,7 @@ import { getStudioAssetsBridge } from "@/lib/bridge/studio-assets";
 import { getTtsRuntimeBridge } from "@/lib/bridge/tts-runtime";
 import { chapterManifestContentHash, createChapterManifestForPlans, sameShotSet, waitForCurrentChapterShotSlots } from "./chapter-auto-video-utils";
 import { ensureFixedSpeakerProfiles } from "./fixed-voice-profiles";
+import { narrativeGate } from "./downstream-narrative-gate";
 
 const INITIAL_STATUS: ChapterAutoVideoStatus = {
   stage: "idle",
@@ -127,6 +128,12 @@ export function useChapterAutoVideoActions({
               // 之外的 JSON/运行时字段再次当成分镜表解析。
               return;
             }
+            // 保真门(任务 10-27 L2,评审必改 1):这条旁路会拿旧 storyboardTable 重新派生分镜并替换,
+            // 是正式下游边界。最新稿带保真元信息而没就绪就不放行,不静默回落到旧文本。
+            const narrative = narrativeGate(episodeId);
+            if (narrative.state === "blocked") {
+              throw new Error(`自动成片未开始：${narrative.reason}`);
+            }
             let storyboardTable = latestAgentWork(
               store.agentWorkData,
               "storyboardTable",
@@ -171,6 +178,14 @@ export function useChapterAutoVideoActions({
               },
               { unknownSpeaker: "narrator" },
             );
+            // 生成刚跑过模型(可能很久),落之前再判一次:发起时最新稿没就绪就不该写,就绪稿变了也不该写
+            const afterNarrative = narrativeGate(episodeId);
+            if (afterNarrative.state === "blocked") {
+              throw new Error(`自动成片未开始：${afterNarrative.reason}`);
+            }
+            if (narrative.state === "ready" && afterNarrative.gateFingerprint !== narrative.gateFingerprint) {
+              throw new Error("自动成片期间章节、原文或剧本稿已变化，本次分镜未写回");
+            }
             useStudioStore
               .getState()
               .replaceStoryboardsForEpisode(episodeId, storyboards);

@@ -19,6 +19,7 @@ import {
   parseStoryboardTable,
   toStoryboardItems,
 } from "@/lib/studio/storyboard-table";
+import { insertPositionVocabularyReport, storyboardPositionVocabularyIssues, storyboardPositionVocabularyReport, storyboardPositionVocabularyToast } from "@/lib/studio/storyboard-position-vocabulary";
 import { aiManager } from "@/lib/ai/ai-manager";
 import { hasReviewIssues, isReviewFresh } from "@/lib/studio/script-planning";
 import { SCRIPT_STAGE_STREAM_TIMEOUT_MS, STORYBOARD_TABLE_STREAM_TIMEOUT_MS } from "./useScriptStageActions";
@@ -48,6 +49,7 @@ import {
   stableRunFingerprint,
 } from "./workflow-helpers";
 import { storyboardSourceStale } from "./chapter-pipeline-stale";
+import { createNarrativeGateWatch, narrativeGate } from "./downstream-narrative-gate";
  
 export { collectDerivedAssetGenerationTasks } from "./collectDerivedAssetGenerationTasks";
 
@@ -110,6 +112,12 @@ export function useProductionPlanningActions({
 
       const sourceText = chapterIdentity?.sourceText ?? "";
       const strict = isDaojieAdaptation(store.workflowConfig.directorManualId, sourceText);
+      // 保真门(任务 10-27 L2):本章最新稿带着保真元信息而没就绪,就不发模型请求,也不回落到更旧的稿或原文
+      const narrativeStart = narrativeGate(targetEpisodeId);
+      if (narrativeStart.state === "blocked") {
+        toast.error(`导演规划未开始：${narrativeStart.reason}`);
+        return;
+      }
       if (strictGenerationLock.current) {
         toast.error(strict ? "道劫生成/审核正在进行，请等待完成" : "上一笔付费生成还没跑完，请等它完成后再点");
         return;
@@ -119,6 +127,8 @@ export function useProductionPlanningActions({
       const projectAtStart = useProjectStore.getState().activeProjectId;
       let rejectedText = "";
       let reportSaved = false;
+      // 每个异步边界之后重判保真门,与发起时那一份比
+      const assertNarrativeGate = createNarrativeGateWatch(targetEpisodeId);
       try {
         if (strict && activeProjectId && activeProjectId !== projectAtStart) { toast.error("当前项目已变化，请刷新后重新生成"); return; }
         // riderB(H5/G36 全链 16:9):规划装配链此前零画幅信息(手册旧竖屏表述无从
@@ -152,6 +162,7 @@ export function useProductionPlanningActions({
           toast.error(memory.error);
           return;
         }
+        assertNarrativeGate();
         const messages = buildDirectorPlanMessages({
           episodeId: targetEpisodeId,
           scriptText, sourceText, strictDaojieAdaptation: strict,
@@ -223,6 +234,7 @@ export function useProductionPlanningActions({
           if (!result.success || !result.text) {
             throw new Error(result.error || "导演规划失败");
           }
+          assertNarrativeGate();
 
           let finalText = result.text;
           rejectedText = finalText;
@@ -257,6 +269,7 @@ export function useProductionPlanningActions({
               });
               throw new Error(repairResult.error || "导演规划结构修复失败");
             }
+            assertNarrativeGate();
             finalText = repairResult.text;
             rejectedText = finalText;
             audit = auditDirectorPlanStructure(finalText);
@@ -272,7 +285,7 @@ export function useProductionPlanningActions({
           }
 
           if (strict) {
-            const review = await reviewDaojieGeneration({ stage: "planning", sourceText, bibleContext: memory.context, scriptText, outputText: finalText }, (reviewMessages) => aiManager.textStream({
+            const review = await reviewDaojieGeneration({ stage: "planning", sourceText, bibleContext: memory.context, scriptText, outputText: finalText, requiredProtocol: "bidirectional-v1" }, (reviewMessages) => aiManager.textStream({
               binding: { agent: "productionAgent:directorPlanAgent" }, timeoutMs: SCRIPT_STAGE_STREAM_TIMEOUT_MS, temperature: 0.2,
               messages: [{ role: "system", content: reviewMessages.system }, { role: "user", content: reviewMessages.user }],
             }, () => undefined));
@@ -281,7 +294,9 @@ export function useProductionPlanningActions({
             reportSaved = true;
             if (!review.passed) throw new Error("道劫规划未通过原文审核，已保留上一有效版本；详见审核报告");
           }
-          const tools = createProductionAgentToolRegistry();
+          assertNarrativeGate();
+          // 工具注册表自己现取保真门,不信这里的任何结论
+          const tools = createProductionAgentToolRegistry({ narrativeGate });
           // 08-27 二期 R1 预划剧本锚:落库前闭包盖「该章剧本正文」指纹(不含
           // manual/user 指令)。初跑与重跑同走本调用点,重跑后新指纹落库,
           // 面板「预划已过期」提示自然消失。不改 writeDirectorPlan 签名。
@@ -387,6 +402,23 @@ export function useProductionPlanningActions({
         toast.error("本章无资产提取结果：请先执行资产提取，再生成分镜表");
         return;
       }
+      // 保真门(任务 10-27 L2):本章最新稿带着保真元信息而没就绪,就不发模型请求,也不回落到更旧的稿或原文;
+      // 就绪时,分镜用的导演规划还必须基于这一条稿——旧规划不能借用新稿的裁定
+      const narrativeStart = narrativeGate(targetEpisodeId);
+      if (narrativeStart.state === "blocked") {
+        toast.error(`分镜表未开始：${narrativeStart.reason}`);
+        return;
+      }
+      if (narrativeStart.state === "ready") {
+        const ready = latestScriptDraftEntry(store, targetEpisodeId);
+        const basedOn = plan.sourceScript;
+        // 设计稿第 5 节:来源戳的身份与所基于剧本正文的指纹都要与这条就绪稿对上
+        if (!ready?.id || !basedOn || basedOn.entryId !== ready.id || basedOn.updatedAt !== ready.updatedAt
+          || plan.scriptFingerprint !== scriptPlanSourceFingerprint(targetEpisodeId, scriptText)) {
+          toast.error("导演规划不是基于当前这条已裁定的剧本稿：请重新生成导演规划，再出分镜表");
+          return;
+        }
+      }
       // D2(裁定④⑤+R12 收口,10-14-audit4-residuals):既有「尚无导演规划」硬门
       // 之后叠过期软提示。判定优先读落库 sourceScript(条目 id+updatedAt,裁定⑤
       // 同款StoryboardItem.sourceScript 形态)与现势最新草稿条目比对——复用 D5
@@ -429,6 +461,8 @@ export function useProductionPlanningActions({
       const projectAtStart = useProjectStore.getState().activeProjectId;
       let rejectedText = "";
       let reportSaved = false;
+      // 每个异步边界之后重判保真门,与发起时那一份比
+      const assertNarrativeGate = createNarrativeGateWatch(targetEpisodeId);
       // W0 机读门局部状态(design §1.4):machineGateRejection 非空=本次失败源自分镜机读
       // 检查门(通用模式机读 RED 落档判据);machineGateDetail=checks JSON 明细。
       // machineGateVersion:通用模式 version="" 无法与七元组 JSON 比对,另取生成起点的
@@ -436,6 +470,7 @@ export function useProductionPlanningActions({
       // 与 strict 档 :498/:545 的版本锁一致;strict 档直接复用 version 快照)。
       let machineGateRejection: string | null = null;
       let machineGateDetail: string | null = null;
+      let positionReport = ""; // 九宫格站位提示(只报不拦):机读门之前就算好,被机读门拒掉的表在拒绝记录里也要报
       const machineGateVersion = strict ? version : productionWritebackVersion(targetEpisodeId);
       try {
         if (strict && activeProjectId && activeProjectId !== projectAtStart) { toast.error("当前项目已变化，请刷新后重新生成"); return; }
@@ -448,6 +483,7 @@ export function useProductionPlanningActions({
           toast.error(memory.error);
           return;
         }
+        assertNarrativeGate();
         const messages = buildStoryboardTableMessages({
           episodeId: targetEpisodeId,
           scriptText, sourceText, strictDaojieAdaptation: strict,
@@ -496,6 +532,7 @@ export function useProductionPlanningActions({
           if (!result.success || !result.text) {
             throw new Error(result.error || "分镜表生成失败");
           }
+          assertNarrativeGate();
 
           rejectedText = result.text;
           const parsed = parseStoryboardTable(result.text, targetEpisodeId, {
@@ -504,6 +541,9 @@ export function useProductionPlanningActions({
           if (parsed.errors.length) {
             throw new Error(`分镜表结构无效：${parsed.errors.join("；")}`);
           }
+          // 九宫格站位词表机检(12-24,只报不拦):成片编译的轴线机检只认 9 个词,词表外站位等到图和视频
+          // 做完、点制作才被挡就晚了。排在机读门之前算,被机读门拒掉的表也能在拒绝记录里看到站位。
+          positionReport = storyboardPositionVocabularyReport(storyboardPositionVocabularyIssues(parsed.rows));
           // W0 主门·分镜机读检查(design §1.4,全 additive):四项纯算术判定(时长帽/语速
           // 双口径/台词勾销账/OS 预算)先于 LLM 审核门——RED 短路省一次审核调用(对齐
           // daojie-generation-audit「196秒在模型调用前拒绝」精神);strict/通用分别按
@@ -518,7 +558,8 @@ export function useProductionPlanningActions({
           if (!precheck.passed) {
             machineGateRejection = precheck.summary;
             machineGateDetail = JSON.stringify(precheck.checks, null, 2);
-            throw new Error(`分镜机读检查未通过，已保留上一有效版本：${precheck.summary}`);
+            // 被拒的那次也把站位尾句带上(评审二轮):记录没有界面读口,只落记录等于用户还得再花一次生成才看得到
+            throw new Error(`分镜机读检查未通过，已保留上一有效版本：${precheck.summary}${storyboardPositionVocabularyToast(storyboardPositionVocabularyIssues(parsed.rows))}`);
           }
           if (precheck.yellow.length || precheck.pending.length) {
             saveAgentWorkData("supervisionReport",
@@ -527,16 +568,21 @@ export function useProductionPlanningActions({
             // YELLOW/pending 一律不阻断、不置 reportSaved——strict 的 LLM 审核报告仍会
             // 再写一条 supervisionReport,agentWorkData 按时间序多条共存,最新优先读取
           }
+          if (positionReport && !strict) {
+            saveAgentWorkData("supervisionReport", `# 分镜机读检查提示（不拦写回）\n\n${positionReport}`,
+              targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
+          }
           if (strict) {
-            const review = await reviewDaojieGeneration({ stage: "storyboard", sourceText, bibleContext: memory.context, scriptText, planText: formatScriptPlanContext(plan), outputText: result.text, totalDurationSeconds: parsed.rows.reduce((total, row) => total + row.duration, 0) }, (reviewMessages) => aiManager.textStream({
+            const review = await reviewDaojieGeneration({ stage: "storyboard", sourceText, bibleContext: memory.context, scriptText, planText: formatScriptPlanContext(plan), outputText: result.text, totalDurationSeconds: parsed.rows.reduce((total, row) => total + row.duration, 0), requiredProtocol: "bidirectional-v1" }, (reviewMessages) => aiManager.textStream({
               binding: { agent: "productionAgent:storyboardTableAgent" }, timeoutMs: STORYBOARD_TABLE_STREAM_TIMEOUT_MS, temperature: 0.2,
               messages: [{ role: "system", content: reviewMessages.system }, { role: "user", content: reviewMessages.user }],
             }, () => undefined));
             if (productionWritebackVersion(targetEpisodeId) !== version) throw new Error("审核期间项目、原文或上游已更新，本次分镜未写回");
-            saveAgentWorkData("supervisionReport", review.report, targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
+            saveAgentWorkData("supervisionReport", insertPositionVocabularyReport(review.report, positionReport), targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
             reportSaved = true;
             if (!review.passed) throw new Error("道劫分镜未通过原文审核，已保留上一有效版本；详见审核报告");
           }
+          assertNarrativeGate();
           const chapter = store.novelChapters.find((item) => item.id === targetEpisodeId);
           const sourceIdentity = {
             sourceId: chapter?.sourceId ?? targetEpisodeId,
@@ -577,16 +623,16 @@ export function useProductionPlanningActions({
           const fallbackText = speakerFallbacks.length
             ? `，${speakerFallbacks.length} 条群演台词归旁白(${speakerFallbacks.slice(0, 2).map((entry) => entry.split(" ")[1]).join("、")}${speakerFallbacks.length > 2 ? "等" : ""})`
             : "";
-          toast.success(`分镜表完成：${items.length} 条分镜${warningText}${fallbackText}`);
+          toast.success(`分镜表完成：${items.length} 条分镜${warningText}${fallbackText}${storyboardPositionVocabularyToast(storyboardPositionVocabularyIssues(parsed.rows))}`);
         } catch (error) {
           if (strict && rejectedText && !reportSaved && productionWritebackVersion(targetEpisodeId) === version) {
-            saveAgentWorkData("supervisionReport", `# 道劫storyboard拒绝写回\n${captureError(error).message}\n\n## 被审产出\n${rejectedText}`, targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
+            saveAgentWorkData("supervisionReport", insertPositionVocabularyReport(`# 道劫storyboard拒绝写回\n${captureError(error).message}\n\n## 被审产出\n${rejectedText}`, positionReport), targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
           } else if (machineGateRejection && rejectedText && !reportSaved
             && productionWritebackVersion(targetEpisodeId) === machineGateVersion) {
             // W0 新增分支(design §1.4,additive):通用模式机读 RED 首次获得落档——既有
             // strict 分支(上方)一字不动;其余通用路径失败(machineGateRejection=null)行为不变
             saveAgentWorkData("supervisionReport",
-              `# 分镜机读检查拒绝写回\n${captureError(error).message}\n\n## 明细\n${machineGateDetail ?? ""}\n\n## 被审产出\n${rejectedText}`,
+              insertPositionVocabularyReport(`# 分镜机读检查拒绝写回\n${captureError(error).message}\n\n## 明细\n${machineGateDetail ?? ""}\n\n## 被审产出\n${rejectedText}`, positionReport),
               targetEpisodeId, { sourceId: sourceChapter?.sourceId ?? targetEpisodeId, revision: sourceChapter?.revision ?? 1 });
           }
           if (!strict || useProjectStore.getState().activeProjectId === projectAtStart) useStudioStore.getState().failAgentRun(runId, error instanceof Error ? error.message : String(error));

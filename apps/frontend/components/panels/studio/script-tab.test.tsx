@@ -6,14 +6,28 @@ import type { ComponentProps } from "react";
 import { ScriptTab } from "./ScriptTab";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
+import {
+  evaluateNarrativeReadiness,
+  narrativeDraftFingerprint,
+  narrativeSourceFingerprint,
+} from "@/lib/studio/daojie-narrative-fidelity";
+import type { AgentWorkData } from "@/types/studio";
 
-// MdPreview/MdEditor 在 jsdom 里不可靠,用最小替身(值展示)
+// MdPreview/MdEditor 在 jsdom 里不可靠,用最小替身(值展示);编辑替身另带一个文本域,
+// 让用例能改写编辑器里的值(经同一个 onChange)
 vi.mock("md-editor-rt", () => ({
   MdPreview: ({ modelValue }: { modelValue: string }) => (
     <div data-testid="md-preview">{modelValue}</div>
   ),
-  MdEditor: ({ modelValue }: { modelValue: string }) => (
-    <div data-testid="md-editor">{modelValue}</div>
+  MdEditor: ({ modelValue, onChange }: { modelValue: string; onChange?: (value: string) => void }) => (
+    <div data-testid="md-editor">
+      {modelValue}
+      <textarea
+        data-testid="md-editor-input"
+        value={modelValue}
+        onChange={(event) => onChange?.(event.target.value)}
+      />
+    </div>
   ),
 }));
 
@@ -1263,5 +1277,302 @@ describe("剧本库回落展示(R10)", () => {
     await waitFor(() => expect(readTextMock).toHaveBeenCalled());
     expect(screen.getByTestId("md-preview").textContent).toContain("暂无生成内容。");
     expect(screen.queryByText(/剧本库 ·/)).toBeNull();
+  });
+});
+
+// 任务 10-27-daojie-narrative-fidelity L2 片七:剧本稿保真裁定区。本章最新稿带着保真元信息、且有待裁的
+// 重要删改时,审核页逐项列出原文摘录、理由、有无承载;每项的接受与拒绝各调一次裁定动作,带当时的门指纹与
+// 条目编号;动作拒绝时(稿在点击前变过)把拒绝理由显示出来、什么都不写;审核文本框里写「通过」再保存,只落
+// 普通的剧本审核条目,不产生裁定。裁定区自己经 useStudioStore 取状态与动作,不经 ScriptTab 的属性传。
+describe("剧本稿保真裁定区(任务 10-27 L2)", () => {
+  // 盖戳时项目号由项目库现取,没有活动项目记空串(与 studio-store 注入读取器的口径一致)
+  const projectId = useProjectStore.getState().activeProjectId ?? "";
+  const sourceText = "甲在谷口站着。\n乙把剑递给他。";
+  const draftText = "# 当前剧本\n甲站在谷口。\n乙递剑。";
+  const OMITTED = "source:1:0:3:omitted";
+  const DEFERRED = "source:1:3:7:deferred";
+  const chapter = { id: "ch-fid", index: 1, title: "第一章", sourceText, sourceId: "src-fid", revision: 1, importedAt: 1 };
+  // 盖了戳、审过、带着两条待裁重要删改的稿:第二行原文里一条重要主张被整段遗漏(无承载),
+  // 另一条重要主张被后置(有承载)
+  const draft: AgentWorkData = {
+    id: "w-fid",
+    key: "scriptDraft",
+    episodeId: "ch-fid",
+    data: draftText,
+    createdAt: 10,
+    updatedAt: 100,
+    narrativeFidelity: {
+      contractVersion: "narrative-fidelity-v1",
+      projectId,
+      episodeId: "ch-fid",
+      sourceFingerprint: narrativeSourceFingerprint(projectId, "ch-fid", sourceText),
+      draftFingerprint: narrativeDraftFingerprint(draftText),
+      reviewTarget: { entryId: "w-fid", updatedAt: 100 },
+      auditProtocol: "bidirectional-v1",
+      audit: {
+        protocolVersion: "bidirectional-v1",
+        technicallyValid: true,
+        sourceDispositions: [
+          { sourceQuoteIndex: 0, claims: [{ sourceStart: 0, sourceEnd: 7, category: "fact", importance: "ordinary", disposition: "preserved", medium: "image", knowledgeAttributionChanged: false, outputQuoteIndexes: [1], reason: "开场保留" }] },
+          { sourceQuoteIndex: 1, claims: [
+            { sourceStart: 0, sourceEnd: 3, category: "fact", importance: "important", disposition: "omitted", medium: "none", knowledgeAttributionChanged: false, outputQuoteIndexes: [], reason: "递剑的人被略去" },
+            { sourceStart: 3, sourceEnd: 7, category: "motivation", importance: "important", disposition: "deferred", medium: "dialogue", knowledgeAttributionChanged: false, outputQuoteIndexes: [2], reason: "递剑的缘由后置到台词" },
+          ] },
+        ],
+        decisionItems: [
+          { itemId: OMITTED, sourceQuoteIndex: 1, sourceStart: 0, sourceEnd: 3, disposition: "omitted" },
+          { itemId: DEFERRED, sourceQuoteIndex: 1, sourceStart: 3, sourceEnd: 7, disposition: "deferred" },
+        ],
+      },
+      decisions: [],
+      decisionRevision: 0,
+    },
+  };
+  const review = { id: "w-fid-review", key: "scriptDraftReview" as const, episodeId: "ch-fid", data: "# 旧审核", createdAt: 20, updatedAt: 200 };
+  const context = { projectId, episodeId: "ch-fid", sourceText };
+  const gateFingerprint = () => evaluateNarrativeReadiness(context, draft).gateFingerprint;
+
+  const initial = {
+    activeChapterId: useStudioStore.getState().activeChapterId,
+    novelChapters: useStudioStore.getState().novelChapters,
+    agentWorkData: useStudioStore.getState().agentWorkData,
+    decideNarrativeChange: useStudioStore.getState().decideNarrativeChange,
+    chapterSwitchLoading: useStudioStore.getState().chapterSwitchLoading,
+  };
+  afterEach(() => {
+    useStudioStore.setState(initial);
+  });
+
+  const openReview = (
+    scriptDraft: AgentWorkData = draft,
+    saveAgentWorkData: ComponentProps<typeof ScriptTab>["saveAgentWorkData"] = vi.fn(() => "review-id"),
+  ) => {
+    useStudioStore.setState({ activeChapterId: "ch-fid", novelChapters: [chapter], agentWorkData: [scriptDraft, review] });
+    render(
+      <ScriptTab
+        novelChapters={[chapter]}
+        agentWorkData={[scriptDraft, review]}
+        saveAgentWorkData={saveAgentWorkData}
+        runStage={vi.fn()}
+        runReview={vi.fn()}
+        manualContext=""
+        directorContext=""
+        styleSummary=""
+        scriptStreaming={null}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "审核" }));
+  };
+  const detailPanel = () => document.querySelector("section.script-stage-detail-panel") as HTMLElement;
+  const itemRows = () => within(screen.getByTestId("narrative-fidelity-review")).getAllByTestId("narrative-fidelity-item");
+
+  it("逐项显示原文摘录、理由与有无承载;不自动选中,也没有批量接受", () => {
+    openReview();
+    const panel = screen.getByTestId("narrative-fidelity-review");
+    const rows = within(panel).getAllByTestId("narrative-fidelity-item");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain("乙把剑");
+    expect(rows[0]!.textContent).toContain("递剑的人被略去");
+    expect(rows[0]!.textContent).toContain("无承载");
+    expect(rows[1]!.textContent).toContain("递给他。");
+    expect(rows[1]!.textContent).toContain("递剑的缘由后置到台词");
+    expect(rows[1]!.textContent).toContain("乙递剑。");
+    expect(rows[1]!.textContent).not.toContain("无承载");
+    expect(panel.textContent).not.toContain("已接受");
+    expect(panel.textContent).not.toContain("已拒绝");
+    expect(within(panel).queryByRole("button", { name: /全部/ })).toBeNull();
+  });
+
+  it("每个重要项的接受与拒绝各调用一次裁定动作,带当时的门指纹与条目编号", () => {
+    const decide = vi.fn(() => ({ ok: true as const, gateFingerprint: "next" }));
+    useStudioStore.setState({ decideNarrativeChange: decide });
+    openReview();
+    const rows = itemRows();
+    fireEvent.click(within(rows[0]!).getByRole("button", { name: /^接受/ }));
+    fireEvent.click(within(rows[1]!).getByRole("button", { name: /^拒绝/ }));
+    expect(decide.mock.calls).toEqual([
+      ["w-fid", gateFingerprint(), OMITTED, "accepted"],
+      ["w-fid", gateFingerprint(), DEFERRED, "rejected"],
+    ]);
+  });
+
+  it("稿在点击前变过(指纹不符)时不生效:显示拒绝理由,什么都不写", () => {
+    const reason = "这条稿的保真状态已经变了(原文、稿件或裁定更新过),请刷新后再操作";
+    const decide = vi.fn(() => ({ ok: false as const, reason }));
+    useStudioStore.setState({ decideNarrativeChange: decide });
+    openReview();
+    const row = itemRows()[0]!;
+    fireEvent.click(within(row).getByRole("button", { name: /^接受/ }));
+    expect(decide).toHaveBeenCalledTimes(1);
+    const panel = screen.getByTestId("narrative-fidelity-review");
+    expect(within(panel).getByRole("alert").textContent).toContain(reason);
+    expect(row.textContent).not.toContain("已接受");
+    expect(useStudioStore.getState().agentWorkData[0]!.narrativeFidelity?.decisions).toEqual([]);
+  });
+
+  it("拒绝理由按条目记:别处动了稿之后理由还在(这次点击没成);那条裁成了或稿换了才消", () => {
+    openReview();
+    const originalDecide = useStudioStore.getState().decideNarrativeChange;
+    // 第一次点击:动作之前稿已经变过(门指纹不符)→ 真实动作拒绝
+    const first = vi.fn((entryId: string, gate: string, itemId: string, decision: "accepted" | "rejected") => {
+      useStudioStore.setState({
+        agentWorkData: useStudioStore.getState().agentWorkData.map((item) =>
+          item.id === "w-fid"
+            ? { ...item, narrativeFidelity: { ...item.narrativeFidelity!, decisionRevision: 1 } }
+            : item,
+        ),
+      });
+      return originalDecide(entryId, gate, itemId, decision);
+    });
+    // 替换动作要装在 act 里让组件先重渲:否则按钮的点击闭包还握着旧动作,绕过了这次模拟
+    act(() => {
+      useStudioStore.setState({ decideNarrativeChange: first as unknown as typeof originalDecide });
+    });
+    fireEvent.click(within(itemRows()[0]!).getByRole("button", { name: /^接受/ }));
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(useStudioStore.getState().agentWorkData[0]!.narrativeFidelity?.decisions).toEqual([]);
+    expect(within(screen.getByTestId("narrative-fidelity-review")).getByRole("alert").textContent).toContain("保真状态已经变了");
+    // 状态再变(又一处动过稿):理由仍显示——这次点击确实被拒了,要让人看得见
+    useStudioStore.setState({
+      agentWorkData: useStudioStore.getState().agentWorkData.map((item) =>
+        item.id === "w-fid"
+          ? { ...item, narrativeFidelity: { ...item.narrativeFidelity!, decisionRevision: 2 } }
+          : item,
+      ),
+    });
+    expect(within(screen.getByTestId("narrative-fidelity-review")).getByRole("alert").textContent).toContain("保真状态已经变了");
+  });
+
+  it("点击与重渲之间的竞态(store 已变、组件还没重渲):真实动作拒绝后,新门指纹下仍把拒绝理由显示出来", () => {
+    // 真实动作:点击那一刻界面上是旧门指纹;动作执行前 store 里的稿变了一下
+    openReview();
+    const [liveId] = ["w-fid"];
+    // 界面上按钮点击时调用 store 的真实 decider;这里在它之前改 store,重现评审指出的竞态
+    const originalDecide = useStudioStore.getState().decideNarrativeChange;
+    const raceDecide = vi.fn((entryId: string, gate: string, itemId: string, decision: "accepted" | "rejected") => {
+      // 点击与动作执行之间 store 变了(组件在这一拍还没重渲,带着点击时的旧门指纹)
+      useStudioStore.setState({
+        agentWorkData: useStudioStore.getState().agentWorkData.map((item) =>
+          item.id === liveId
+            ? { ...item, narrativeFidelity: { ...item.narrativeFidelity!, decisionRevision: 1 } }
+            : item,
+        ),
+      });
+      return originalDecide(entryId, gate, itemId, decision);
+    });
+    act(() => {
+      useStudioStore.setState({ decideNarrativeChange: raceDecide as unknown as typeof originalDecide });
+    });
+    expect(useStudioStore.getState().decideNarrativeChange).toBe(raceDecide);
+    fireEvent.click(within(itemRows()[0]!).getByRole("button", { name: /^接受/ }));
+    expect(raceDecide).toHaveBeenCalledTimes(1);
+    // 此刻组件已按新 store 重渲:新门指纹与点击时不同,但拒绝理由仍须可见
+    expect(useStudioStore.getState().agentWorkData[0]!.narrativeFidelity?.decisions).toEqual([]);
+    expect(within(screen.getByTestId("narrative-fidelity-review")).getByRole("alert").textContent).toContain("保真状态已经变了");
+  });
+
+  it("拒绝理由只在那一项还待裁、还是那条稿时显示:那条在别处裁成了,或稿换了,就不显示", () => {
+    const reason = "这条稿的保真状态已经变了(原文、稿件或裁定更新过),请刷新后再操作";
+    useStudioStore.setState({ decideNarrativeChange: vi.fn(() => ({ ok: false as const, reason })) });
+    openReview();
+    fireEvent.click(within(itemRows()[0]!).getByRole("button", { name: /^接受/ }));
+    expect(screen.getByRole("alert").textContent).toContain(reason);
+    // 那一条在别处裁成了(不再待裁):旧理由不再是这次的
+    act(() => {
+      useStudioStore.setState({
+        agentWorkData: useStudioStore.getState().agentWorkData.map((item) =>
+          item.id === "w-fid"
+            ? { ...item, narrativeFidelity: { ...item.narrativeFidelity!, decisions: [{ itemId: OMITTED, decision: "accepted" as const, decidedAt: 1 }], decisionRevision: 1 } }
+            : item,
+        ),
+      });
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    // 另一条被拒,理由回来;随后稿换成更新的另一条:理由不显示
+    fireEvent.click(within(itemRows()[1]!).getByRole("button", { name: /^拒绝/ }));
+    expect(screen.getByRole("alert").textContent).toContain(reason);
+    const nextDraft = { ...draft, id: "w-fid-2", updatedAt: 101, narrativeFidelity: { ...draft.narrativeFidelity!, reviewTarget: { entryId: "w-fid-2", updatedAt: 101 } } };
+    act(() => {
+      useStudioStore.setState({ agentWorkData: [nextDraft, useStudioStore.getState().agentWorkData[1]!] });
+    });
+    expect(screen.getByTestId("narrative-fidelity-review")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("切章装载期间接受与拒绝都禁用,点了也不调裁定动作", () => {
+    const decide = vi.fn(() => ({ ok: true as const, gateFingerprint: "next" }));
+    useStudioStore.setState({ decideNarrativeChange: decide, chapterSwitchLoading: true });
+    openReview();
+    const row = itemRows()[0]!;
+    const accept = within(row).getByRole("button", { name: /^接受/ });
+    const reject = within(row).getByRole("button", { name: /^拒绝/ });
+    expect((accept as HTMLButtonElement).disabled).toBe(true);
+    expect((reject as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(accept);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("用真实裁定动作:两项都接受后裁定落在那条稿上,稿件更新时间不动,裁定区转为就绪", () => {
+    openReview();
+    fireEvent.click(within(itemRows()[0]!).getByRole("button", { name: /^接受/ }));
+    fireEvent.click(within(itemRows()[1]!).getByRole("button", { name: /^接受/ }));
+    const stored = useStudioStore.getState().agentWorkData.find((item) => item.id === "w-fid");
+    expect(stored?.narrativeFidelity?.decisions.map((item) => [item.itemId, item.decision])).toEqual([
+      [OMITTED, "accepted"],
+      [DEFERRED, "accepted"],
+    ]);
+    expect(stored?.updatedAt).toBe(100);
+    expect(evaluateNarrativeReadiness(context, stored).state).toBe("ready");
+    expect(screen.getByTestId("narrative-fidelity-review").textContent).toContain("保真就绪");
+  });
+
+  it("审核文本框里输入「通过」再保存:只落普通的剧本审核条目,不产生裁定", () => {
+    const saveMock = vi.fn();
+    const decide = vi.fn();
+    useStudioStore.setState({ decideNarrativeChange: decide });
+    openReview(draft, saveMock);
+
+    fireEvent.click(within(detailPanel()).getByRole("button", { name: "可编辑" }));
+    fireEvent.change(screen.getByTestId("md-editor-input"), { target: { value: "通过" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(saveMock).toHaveBeenCalledWith(
+      "scriptDraftReview",
+      "通过",
+      "ch-fid",
+      expect.objectContaining({ reviewTarget: { entryId: "w-fid", updatedAt: 100 } }),
+    );
+    expect(decide).not.toHaveBeenCalled();
+    expect(useStudioStore.getState().agentWorkData[0]!.narrativeFidelity?.decisions).toEqual([]);
+  });
+
+  it("没有保真元信息的历史稿:不出现裁定区", () => {
+    const legacy: AgentWorkData = { ...draft, narrativeFidelity: undefined };
+    openReview(legacy);
+    expect(screen.queryByTestId("narrative-fidelity-review")).toBeNull();
+  });
+
+  it("重要删改一条都没有的稿(已就绪、无可裁):不占位", () => {
+    const audited = draft.narrativeFidelity!.audit!;
+    const clean: AgentWorkData = {
+      ...draft,
+      narrativeFidelity: {
+        ...draft.narrativeFidelity!,
+        audit: {
+          protocolVersion: "bidirectional-v1",
+          technicallyValid: true,
+          // 去向表要覆盖原文每一行:两行都留,只是第二行里没有重要删改
+          sourceDispositions: [
+            audited.sourceDispositions[0],
+            { sourceQuoteIndex: 1, claims: [{ sourceStart: 0, sourceEnd: 7, category: "fact", importance: "ordinary", disposition: "preserved", medium: "image", knowledgeAttributionChanged: false, outputQuoteIndexes: [2], reason: "递剑保留" }] },
+          ],
+          decisionItems: [],
+        },
+      },
+    };
+    expect(evaluateNarrativeReadiness(context, clean)).toMatchObject({ state: "ready", items: [] });
+    openReview(clean);
+    expect(screen.queryByTestId("narrative-fidelity-review")).toBeNull();
   });
 });

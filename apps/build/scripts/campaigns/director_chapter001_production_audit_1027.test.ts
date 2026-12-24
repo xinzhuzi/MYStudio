@@ -64,18 +64,28 @@ it.each(["script", "planning", "storyboard"] as const)("reads the unique %s audi
   expect(policy.callback).toContain("aiManager.textStream");
   expect(policy.callback).not.toContain("maxTokens");
   expect(policy.callback).not.toContain("disableThinking");
+  // 生产三处调用点自保真 L2 片六起必带双向协议;采集件跟着源码走,不自己另定协议
+  expect(policy.requiredProtocol).toBe("bidirectional-v1");
   expect(Object.values(policy.constants).every((value) => value > 0)).toBe(true);
 });
 it("parses original model JSON without repair and keeps failed or truncated wire rejected", async () => {
   const dimensions = ["facts", "chronology", "dialogue", "stageBoundary", "visibleCharacters"];
-  const wire = JSON.stringify({ protocolVersion: "indexed-kind-table-v1", stage: "script", passed: true,
+  const evidence = Object.fromEntries(dimensions.map((key) => [key, [{ outputQuoteIndex: 4, sourceQuoteIndex: 0, sourceKind: "chapter", supported: true, reason: "原文对应" }]]));
+  const wire = JSON.stringify({ protocolVersion: "bidirectional-v1", stage: "script", passed: true,
     checks: Object.fromEntries(dimensions.map((key) => [key, true])),
-    classifications: [{ outputQuoteIndex: 4, kind: "physical_fact" }],
-    evidence: Object.fromEntries(dimensions.map((key) => [key, [{ outputQuoteIndex: 4, sourceQuoteIndex: 0, sourceKind: "chapter", supported: true, reason: "原文对应" }]])), findings: [] });
+    classifications: [{ outputQuoteIndex: 4, kind: "physical_fact" }], evidence, findings: [],
+    sourceDispositions: [{ sourceQuoteIndex: 0, claims: [{ sourceStart: 0, sourceEnd: 4, category: "fact", importance: "ordinary",
+      disposition: "preserved", medium: "image", knowledgeAttributionChanged: false, outputQuoteIndexes: [4], reason: "原文对应" }] }] });
   const parsed = await parseProductionAudit(job, { success: true, text: wire });
   expect(parsed.passed).toBe(true);
+  expect(parsed.fidelity?.protocolVersion).toBe("bidirectional-v1");
   expect(parsed.report).toContain(wire);
   expect((await parseProductionAudit(job, { success: false, text: wire, error: "truncated" })).passed).toBe(false);
   expect((await parseProductionAudit(job, { success: true, text: wire.slice(0, -1) })).passed).toBe(false);
-  expect((await parseProductionAudit(job, { success: true, text: wire.replace("indexed-kind-table-v1", "unknown") })).passed).toBe(false);
+  expect((await parseProductionAudit(job, { success: true, text: wire.replace("bidirectional-v1", "unknown") })).passed).toBe(false);
+  // 旧的索引表信封:生产已要求双向协议,按协议无效拒绝,不因解析器认得它就算通过
+  const indexed = JSON.stringify({ protocolVersion: "indexed-kind-table-v1", stage: "script", passed: true,
+    checks: Object.fromEntries(dimensions.map((key) => [key, true])),
+    classifications: [{ outputQuoteIndex: 4, kind: "physical_fact" }], evidence, findings: [] });
+  expect((await parseProductionAudit(job, { success: true, text: indexed })).passed).toBe(false);
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { evaluateNarrativeReadiness } from "@/lib/studio/daojie-narrative-fidelity";
+import { evaluateNarrativeReadiness, narrativeDraftFingerprint, narrativeSourceFingerprint } from "@/lib/studio/daojie-narrative-fidelity";
 import type { DaojieAuditFidelity } from "@/lib/studio/daojie-generation-audit";
 import { mergeStudioWorkflowShards, planStudioWorkflowShards } from "@/lib/storage/studio-workflow-shards";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -213,5 +213,100 @@ describe("剧本稿保真元信息的存盘往返与裁定动作", () => {
     const fresh = readinessOf(id).gateFingerprint;
     expect(decide(id, fresh, "source:0:0:5:omitted")).toMatchObject({ ok: false });
     expect(entryOf(id)?.narrativeFidelity).toMatchObject({ decisions: [], decisionRevision: 0 });
+  });
+
+  it("没有活动项目时严格目标的稿照样盖戳(项目号留空),按缺上下文阻断,不漏成 legacy", () => {
+    useProjectStore.setState({ activeProjectId: null });
+    const id = saveDraft();
+    const entry = entryOf(id);
+    expect(entry?.narrativeFidelity).toMatchObject({ projectId: "", episodeId: "ch1", audit: null });
+    expect(evaluateNarrativeReadiness({ ...context, projectId: "" }, entry)).toMatchObject({ state: "blocked", code: "context-missing" });
+  });
+
+  it("不是当前章的稿(切章装载期间旧章的稿还在内存里)或没有当前章:附着审核与裁定都拒绝、不写", () => {
+    const id = saveDraft();
+    const stamped = entryOf(id);
+    const fingerprint = readinessOf(id).gateFingerprint;
+    for (const activeChapterId of ["ch2", null]) {
+      useStudioStore.setState({ activeChapterId });
+      expect(attach(id, fingerprint, audit)).toMatchObject({ ok: false });
+      expect(entryOf(id)).toBe(stamped);
+    }
+    useStudioStore.setState({ activeChapterId: "ch1" });
+    expect(attach(id, fingerprint, audit)).toMatchObject({ ok: true });
+    const reviewed = entryOf(id);
+    useStudioStore.setState({ activeChapterId: "ch2" });
+    expect(decide(id, fingerprint, itemId)).toMatchObject({ ok: false });
+    expect(entryOf(id)).toBe(reviewed);
+  });
+
+  it("裁定值只能是接受或拒绝:别的值拒绝、不写", () => {
+    const id = saveDraft();
+    expect(attach(id, readinessOf(id).gateFingerprint, audit)).toMatchObject({ ok: true });
+    const reviewed = entryOf(id);
+    expect(decide(id, readinessOf(id).gateFingerprint, itemId, "approved" as never)).toMatchObject({ ok: false });
+    expect(entryOf(id)).toBe(reviewed);
+  });
+
+  const changedSource = `${sourceText}\n风起了。`;
+  const changedContext = { projectId: "proj-nf", episodeId: "ch1", sourceText: changedSource };
+  /** 覆盖改后原文三行的审核记录:第三行「风起了。」为普通保留,画面承载在稿件第 2 行。 */
+  const changedAudit: DaojieAuditFidelity = {
+    ...audit,
+    sourceDispositions: [
+      ...audit.sourceDispositions,
+      { sourceQuoteIndex: 2, claims: [{ sourceStart: 0, sourceEnd: 4, category: "scenery", importance: "ordinary", disposition: "preserved", medium: "image", knowledgeAttributionChanged: false, outputQuoteIndexes: [2], reason: "风起" }] },
+    ],
+  };
+
+  it("原文改过(绑定过期)后,带着当前门指纹重审附着可恢复:重绑到当前上下文,旧裁定清空", () => {
+    const id = saveDraft();
+    expect(attach(id, readinessOf(id).gateFingerprint, audit)).toMatchObject({ ok: true });
+    expect(decide(id, readinessOf(id).gateFingerprint, itemId)).toMatchObject({ ok: true });
+    // 前提:就绪了,再改原文 → 绑定过期
+    expect(evaluateNarrativeReadiness(context, entryOf(id)).state).toBe("ready");
+    const updatedAt = entryOf(id)?.updatedAt;
+    useStudioStore.setState({ novelChapters: [{ ...ch1, sourceText: changedSource }] });
+    const stale = evaluateNarrativeReadiness(changedContext, entryOf(id));
+    expect(stale).toMatchObject({ state: "blocked", code: "stale" });
+    expect(attach(id, stale.gateFingerprint, changedAudit)).toMatchObject({ ok: true });
+    const after = entryOf(id);
+    expect(after?.updatedAt).toBe(updatedAt);
+    expect(after?.narrativeFidelity).toMatchObject({
+      projectId: "proj-nf", episodeId: "ch1",
+      sourceFingerprint: narrativeSourceFingerprint("proj-nf", "ch1", changedSource),
+      draftFingerprint: narrativeDraftFingerprint(draftText),
+      decisions: [], decisionRevision: 0,
+    });
+    expect(evaluateNarrativeReadiness(changedContext, after)).toMatchObject({ state: "blocked", code: "pending" });
+  });
+
+  it("绑定过期后用点击前的旧门指纹附着照旧被拒,不写", () => {
+    const id = saveDraft();
+    expect(attach(id, readinessOf(id).gateFingerprint, audit)).toMatchObject({ ok: true });
+    const before = evaluateNarrativeReadiness(context, entryOf(id)).gateFingerprint;
+    useStudioStore.setState({ novelChapters: [{ ...ch1, sourceText: changedSource }] });
+    const stamped = entryOf(id);
+    expect(attach(id, before, changedAudit)).toMatchObject({ ok: false });
+    expect(entryOf(id)).toBe(stamped);
+  });
+
+  it("项目变过(稿还绑着旧项目)时也可重审恢复:重绑到当前项目", () => {
+    const id = saveDraft();
+    useProjectStore.setState({ activeProjectId: "proj-other" });
+    const stale = evaluateNarrativeReadiness({ projectId: "proj-other", episodeId: "ch1", sourceText }, entryOf(id));
+    expect(stale).toMatchObject({ state: "blocked", code: "stale" });
+    expect(attach(id, stale.gateFingerprint, audit)).toMatchObject({ ok: true });
+    expect(entryOf(id)?.narrativeFidelity).toMatchObject({ projectId: "proj-other" });
+  });
+
+  it("附着审核后存的是解码出来的副本:调用方事后改手里那份,已存内容不变", () => {
+    const id = saveDraft();
+    const record: DaojieAuditFidelity = JSON.parse(JSON.stringify(audit));
+    expect(attach(id, readinessOf(id).gateFingerprint, record)).toMatchObject({ ok: true });
+    const stored = entryOf(id)?.narrativeFidelity?.audit;
+    record.sourceDispositions[0].claims[0].reason = "事后改写";
+    expect(stored).toEqual(audit);
+    expect(stored).not.toBe(record);
   });
 });

@@ -15,6 +15,8 @@ import type { RemotionShotAudioBindingV2 } from "@/types/remotion-workspace";
 import type { VoiceProfile } from "@/types/tts";
 import { selectShotFxMotions } from "@/lib/studio/remotion/shot-fx-ai";
 import { useChapterAutoVideoActions } from "./useChapterAutoVideoActions";
+import { narrativeDraftFingerprint, narrativeSourceFingerprint, type NarrativeFidelityMetadata } from "@/lib/studio/daojie-narrative-fidelity";
+import type { AgentWorkData } from "@/types/studio";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -826,4 +828,129 @@ it("selects fixed voices for every ordered identity, including a later character
   await act(async () => { await result.current.handleRunChapterAutoVideo(); });
   expect(plan).toHaveBeenCalledWith(expect.objectContaining({ targets: [expect.objectContaining({ speakerId: "narrator" }), expect.objectContaining({ speakerId: "character:dugu" })] }));
   plan.mockRestore();
+});
+
+describe("自动成片的保真门(任务 10-27 L2 评审必改 1)", () => {
+  const SOURCE = "码头雨落。";
+  const board = serializeStoryboardTable([{
+    id: "sb-chapter-001-001",
+    episodeId: "chapter-001",
+    index: 1,
+    trackKey: "001",
+    trackId: "",
+    duration: 12,
+    prompt: "码头雨落",
+    videoDesc: "镜头推进",
+    assetIds: [],
+    state: "ready",
+    shotSemantics: { sceneViewpointId: "dock", personFree: true, visibleCharacters: [], visibleProps: [], actionIn: "雨落", actionOut: "雨落" },
+  } as StoryboardItem]);
+  const table = { id: "work-table", key: "storyboardTable" as const, episodeId: "chapter-001", data: board, createdAt: 1, updatedAt: 1 };
+  const stamped = (pending: boolean, id = "work-fid", updatedAt = 1): AgentWorkData => {
+    const projectId = useProjectStore.getState().activeProjectId ?? "";
+    const audit: NonNullable<NarrativeFidelityMetadata["audit"]> = {
+      protocolVersion: "bidirectional-v1", technicallyValid: true,
+      sourceDispositions: [{ sourceQuoteIndex: 0, claims: [{ sourceStart: 0, sourceEnd: SOURCE.length, category: "fact",
+        importance: pending ? "important" : "ordinary", disposition: pending ? "omitted" : "preserved",
+        medium: pending ? "none" : "image", knowledgeAttributionChanged: false,
+        outputQuoteIndexes: pending ? [] : [0], reason: pending ? "码头雨落被略去" : "保留" }] }],
+      decisionItems: pending ? [{ itemId: `source:0:0:${SOURCE.length}:omitted`, sourceQuoteIndex: 0, sourceStart: 0, sourceEnd: SOURCE.length, disposition: "omitted" }] : [],
+    };
+    return {
+      id, key: "scriptDraft", episodeId: "chapter-001", data: SOURCE, createdAt: 1, updatedAt,
+      narrativeFidelity: {
+        contractVersion: "narrative-fidelity-v1", projectId, episodeId: "chapter-001",
+        sourceFingerprint: narrativeSourceFingerprint(projectId, "chapter-001", SOURCE),
+        draftFingerprint: narrativeDraftFingerprint(SOURCE),
+        reviewTarget: { entryId: id, updatedAt }, auditProtocol: "bidirectional-v1",
+        audit, decisions: [], decisionRevision: 0,
+      },
+    };
+  };
+
+  it("最新稿是候审时:ensurePlanning 复用旧 storyboardTable 的写回被挡、零替换、错误可读", async () => {
+    useStudioStore.setState({
+      workflowConfig: { ...initialStudioState.workflowConfig, directorManualId: "Daojie_xianxia" },
+      novelChapters: [{ id: "chapter-001", index: 1, title: "第一章", sourceText: SOURCE, importedAt: 1 }],
+      agentWorkData: [stamped(true), { id: "work-old-table", key: "storyboardTable", episodeId: "chapter-001", data: board, createdAt: 1, updatedAt: 1 }],
+      storyboards: [],
+    });
+    const autoVideo = vi.mocked(runChapterAutoVideo);
+    autoVideo.mockImplementationOnce(async ({ dependencies }) => {
+      await dependencies.ensurePlanning();
+      return { storyboards: 0 };
+    });
+    const { result } = renderHook(() =>
+      useChapterAutoVideoActions({ activeProjectId: "project-1", productionEpisodeId: "chapter-001", handleProductionNodeAction: vi.fn() }),
+    );
+    await act(async () => { await result.current.handleRunChapterAutoVideo(); });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("待裁定"));
+    expect(useStudioStore.getState().storyboards).toEqual([]);
+  });
+
+  it("最新稿已就绪时照旧复用旧 storyboardTable 写回", async () => {
+    useStudioStore.setState({
+      workflowConfig: { ...initialStudioState.workflowConfig, directorManualId: "Daojie_xianxia" },
+      novelChapters: [{ id: "chapter-001", index: 1, title: "第一章", sourceText: SOURCE, importedAt: 1 }],
+      agentWorkData: [stamped(false), { id: "work-old-table", key: "storyboardTable", episodeId: "chapter-001", data: board, createdAt: 1, updatedAt: 1 }],
+      storyboards: [],
+    });
+    const autoVideo = vi.mocked(runChapterAutoVideo);
+    autoVideo.mockImplementationOnce(async ({ dependencies }) => {
+      await dependencies.ensurePlanning();
+      return { storyboards: useStudioStore.getState().storyboards.length };
+    });
+    const { result } = renderHook(() =>
+      useChapterAutoVideoActions({ activeProjectId: "project-1", productionEpisodeId: "chapter-001", handleProductionNodeAction: vi.fn() }),
+    );
+    await act(async () => { await result.current.handleRunChapterAutoVideo(); });
+    expect(useStudioStore.getState().storyboards.length).toBe(1);
+  });
+
+  // 下面两条走的是「库里还没有分镜表 → 现生成一张」那条路:生成是异步边界,写回前要再判一次门
+  const ensurePlanningThen = async (duringGeneration: () => void) => {
+    const autoVideo = vi.mocked(runChapterAutoVideo);
+    autoVideo.mockImplementationOnce(async ({ dependencies }) => {
+      await dependencies.ensurePlanning();
+      return { storyboards: useStudioStore.getState().storyboards.length };
+    });
+    // 替身补上分镜表,同时按用例的意思动一动库里的稿
+    const handleProductionNodeAction = vi.fn(async () => {
+      useStudioStore.setState({ agentWorkData: [...useStudioStore.getState().agentWorkData, table] });
+      duringGeneration();
+    });
+    const { result } = renderHook(() =>
+      useChapterAutoVideoActions({ activeProjectId: "project-1", productionEpisodeId: "chapter-001", handleProductionNodeAction }),
+    );
+    await act(async () => { await result.current.handleRunChapterAutoVideo(); });
+    expect(handleProductionNodeAction).toHaveBeenCalledWith({ id: "generate-storyboard-table", targetStage: "storyboard" });
+  };
+
+  it("生成分镜表期间库里多出一条更新的就绪稿:发起时那条的门指纹已变,分镜不写回", async () => {
+    useStudioStore.setState({
+      workflowConfig: { ...initialStudioState.workflowConfig, directorManualId: "Daojie_xianxia" },
+      novelChapters: [{ id: "chapter-001", index: 1, title: "第一章", sourceText: SOURCE, importedAt: 1 }],
+      agentWorkData: [stamped(false)],
+      storyboards: [],
+    });
+    await ensurePlanningThen(() => {
+      useStudioStore.setState({ agentWorkData: [...useStudioStore.getState().agentWorkData, stamped(false, "work-fid-2", 2)] });
+    });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("已变化，本次分镜未写回"));
+    expect(useStudioStore.getState().storyboards).toEqual([]);
+  });
+
+  it("生成分镜表期间最新稿换成了候审稿:写回前再判,挡下、零替换、错误可读", async () => {
+    useStudioStore.setState({
+      workflowConfig: { ...initialStudioState.workflowConfig, directorManualId: "Daojie_xianxia" },
+      novelChapters: [{ id: "chapter-001", index: 1, title: "第一章", sourceText: SOURCE, importedAt: 1 }],
+      agentWorkData: [stamped(false)],
+      storyboards: [],
+    });
+    await ensurePlanningThen(() => {
+      useStudioStore.setState({ agentWorkData: [...useStudioStore.getState().agentWorkData, stamped(true, "work-fid-2", 2)] });
+    });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("待裁定"));
+    expect(useStudioStore.getState().storyboards).toEqual([]);
+  });
 });

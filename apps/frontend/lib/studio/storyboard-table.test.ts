@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   buildStoryboardTableMessages,
   parseStoryboardTable,
@@ -7,6 +9,8 @@ import {
   serializeStoryboardTable,
   toStoryboardItems,
 } from "./storyboard-table";
+import { AXIS_POSITION_VOCABULARY } from "./visual-continuity";
+import { storyboardPositionVocabularyIssues } from "./storyboard-position-vocabulary";
 import { VOICE_CPS_MIN } from "./script-draft-metrics";
 import { createStoryboardSliceActions } from "@/stores/studio/storyboard-slice";
 import { storyboardSourceFingerprint } from "@/stores/studio/studio-store-continuity-helpers";
@@ -882,5 +886,32 @@ describe("1117 C2 场头时辰与场景列落库", () => {
     expect(messages.system).toContain("时辰:");
     expect(messages.system).toContain("出镜语义铁律");
     expect(messages.system).toContain("镜外者不列");
+  });
+
+  it("出镜语义站位的取值写明成九宫格 9 个词,铁律句不再要求站位「写实」(12-24 任务 storyboard-position-vocabulary-report)", () => {
+    const messages = buildStoryboardTableMessages({ episodeId: "e1", scriptText: "剧本" });
+    // 9 个词取自轴线机检那一份词表:手册两处与铁律句里手写的和它对不上,这条就红(防漂移)
+    const nine = [...AXIS_POSITION_VOCABULARY].join("/");
+    expect(nine).toBe("左前/中前/右前/左中/中中/右中/左后/中后/右后");
+    // 手册:出镜语义 JSON 模板与第 13 条都把 9 个词列出来(成片编译的轴线机检只认这 9 个词)
+    expect(messages.system).toContain(`"position": "九宫格站位：只能填 ${nine} 之一"`);
+    expect(messages.system).toContain(`九宫格站位（只能填 ${nine} 之一，不得写成描述句）`);
+    // 代码铁律句:原先「名字/站位/朝向/入镜出镜动作逐人写实」把站位也划进了写实,与手册的九宫格口径打架
+    expect(messages.system).not.toContain("名字/站位/朝向/入镜出镜动作逐人写实");
+    expect(messages.system).toContain(`名字/朝向/入镜出镜动作逐人写实，站位只填九宫格 9 个词之一（${nine}）`);
+  });
+
+  it("手册里唯一的成稿示例行自己不写词表外的站位(评审 1224 必改:示例原写「右中格」,模型照抄就每次触报)", () => {
+    const manual = readFileSync(join(process.cwd(), "frontend/assets/studio-manuals/production_execution_storyboard_table.md"), "utf-8");
+    const lines = manual.split("\n");
+    const rowAt = lines.findIndex((line) => line.startsWith("| 1 | 西瓜筐被一脚踢飞"));
+    expect(rowAt).toBeGreaterThan(1);
+    const { rows, errors } = parseStoryboardTable(
+      ["<storyboardTable>", lines[rowAt - 2]!, lines[rowAt - 1]!, lines[rowAt]!, "</storyboardTable>"].join("\n"),
+      "manual-example",
+      { requireShotSemantics: true },
+    );
+    expect(errors).toEqual([]);
+    expect(storyboardPositionVocabularyIssues(rows)).toEqual([]);
   });
 });

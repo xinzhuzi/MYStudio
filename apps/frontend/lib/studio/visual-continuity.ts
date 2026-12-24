@@ -333,8 +333,8 @@ export function storyboardPrimarySceneIssues(storyboard: StoryboardItem): Visual
 
 /** §四轴线:画面位置 9 站位词表。真源=studio-manuals/production_skills/
  * storyboard_table_techniques.md「空间关系参考表」(左/中/右 × 前/中/后,
- * 2026-09-29 实测逐字一致)。 */
-const AXIS_POSITION_VOCABULARY = new Set([
+ * 2026-09-29 实测逐字一致)。生成分镜表时的站位机检(storyboard-position-vocabulary)共用这一份,不另抄。 */
+export const AXIS_POSITION_VOCABULARY = new Set([
   "左前", "中前", "右前",
   "左中", "中中", "右中",
   "左后", "中后", "右后",
