@@ -59,8 +59,13 @@ describe("whole save yields to the main loop", { timeout: 120_000 }, () => {
     const f = bigFixture(400);
     const response = await f.read();
     const input = f.request(response, "yield-save");
-    const ticks: number[] = [];
-    const timer = setInterval(() => { ticks.push(performance.now()); }, 20);
+    // 每一拍同时记墙钟和到这一刻本进程用掉的处理机时间(用户态+内核态;测试各跑在独立的子进程里,没有别的测试的账混进来)。
+    const ticks: { wall: number; cpu: number }[] = [];
+    const sample = () => {
+      const usage = process.cpuUsage();
+      ticks.push({ wall: performance.now(), cpu: (usage.user + usage.system) / 1000 });
+    };
+    const timer = setInterval(sample, 20);
     // 数让出次数(不依赖墙钟):协作让出回的是 setImmediate 宏任务,存盘路径上只有这一个使用点,这里的
     // 计数就是让出次数。切片不让出、只靠段界让出(整条存盘只有 3 个段界)时,定时器照样有节拍,下面两条
     // 间隔判据拦不住,这一条拦。
@@ -80,11 +85,16 @@ describe("whole save yields to the main loop", { timeout: 120_000 }, () => {
     expect(receipt?.status).toBe("published");
     expect(ticks.length).toBeGreaterThan(0);
     expect(yields, `存盘期间让出 ${yields} 次`).toBeGreaterThanOrEqual(f.plan.files.length);
-    const gaps = ticks.slice(1).map((tick, index) => tick - ticks[index]).sort((a, b) => b - a);
-    // 保存全程没有不让出的整段(1220:写盘前的整库前像核对 assertBefore 也走协作比对了):所有间隔都是协作让出的节拍
-    // (20 毫秒定时器,本机 25–45 毫秒、满负载不到 0.1 秒),一个上限管全部。改之前那一段走同步驱动器:本夹具 400 章 1.1 秒
-    // (1220 实测,目录列表复用没生效时;生效时也约 0.75 秒)。
-    expect(gaps[0], `最长不让出 ${gaps[0]?.toFixed(0)} 毫秒`).toBeLessThanOrEqual(400);
+    const gaps = ticks.slice(1).map((tick, index) => ({ wall: tick.wall - ticks[index].wall, cpu: tick.cpu - ticks[index].cpu }))
+      .sort((a, b) => b.cpu - a.cpu);
+    // 保存全程没有自己占着主线程不让出的整段(1220:写盘前的整库前像核对 assertBefore 也走协作比对了):每一段都按协作让出的
+    // 节拍走,相邻两拍之间本进程用掉的处理机时间贴着定时器间隔,一个上限管全部。按处理机时间量、不按墙钟(1224):墙钟间隔里
+    // 混着「被同机别的作业抢走处理机」的等待,那不是存盘代码造成的——满载的 CI runner 上红过一次,量到 423 毫秒(1224 08:10
+    // main 运行 51470493703;同一份代码前后两次运行都是绿的)。被抢走处理机的那段时间处理机时间不走,按它量就量不进去。
+    // 不计在内的是等盘的时间(写日志的 fsync、读写盘):那段主线程同样让不出去,但长短由机器的盘决定。
+    // 上限 120 毫秒 = 间隔的 6 倍:本机 20 轮 4,247 段里最长 37 毫秒;写盘前的核对换回同步版(72903d504 之前,整段不让出)
+    // 时一段 240 毫秒(1224 本机实测;1220 量的是 0.75–1.1 秒——所以原先 400 的上限在这台机器上已经拦不住它)。
+    expect(gaps[0].cpu, `最长不让出 ${gaps[0]?.cpu.toFixed(0)} 毫秒(处理机时间;同一段墙钟 ${gaps[0]?.wall.toFixed(0)} 毫秒)`).toBeLessThanOrEqual(120);
     expect(JSON.parse(f.disk().value!).state.storyboards).toEqual([{ id: "storyboard-chapter-1", episodeId: "chapter-1", text: "edited" }]);
   });
 });
