@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ContinuityAssetVersion, StoryboardItem } from "@/types/studio";
+import type { ContinuityAssetVersion, HumanVisualReviewInput, StoryboardItem } from "@/types/studio";
 import {
+  approvedVisualReviewIssues,
   auditVisualContinuity,
   createHumanContinuityAssetApproval,
+  createHumanVisualReview,
   normalizeContinuityAssetVersion,
   storyboardShotSemanticsFingerprint,
   visualContinuityFingerprint,
@@ -104,6 +106,16 @@ function storyboard(index: number): StoryboardItem {
   };
   item.continuityState!.sourceSemanticsFingerprint = storyboardShotSemanticsFingerprint(item.shotSemantics);
   item.continuityState!.inputFingerprint = visualContinuityFingerprint(item);
+  return item;
+}
+
+/** 出了视频的镜:mediaRef 是成片 mp4,分镜图住在关键帧首图;不给关键帧=没有分镜图的形状。 */
+function videoStoryboard(index: number, keyframePath?: string): StoryboardItem {
+  const item = storyboard(index);
+  item.mediaRef = { kind: "video", path: `/videos/sb-${index}.mp4` };
+  if (keyframePath) {
+    item.keyframes = [{ frameId: `sb-${index}-kf-1`, mediaRef: { kind: "image", path: keyframePath }, inUs: 0 }];
+  }
   return item;
 }
 
@@ -592,6 +604,102 @@ describe("VisualContinuityReviewPanel", () => {
     expect(screen.getAllByText("无画面证据")).toHaveLength(3);
     expect(screen.getByText(/缺少当前镜画面证据/)).toBeTruthy();
     expect(screen.getByText("画面证据：0 个")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "批准第 1 镜" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // 1224 真项目实录:镜出了视频后 mediaRef 是成片 mp4,「沿用现有画面」把审核打回待审、指纹是旧的;
+  // 面板借不到当前审核记录时原先退到 mediaRef,提交的 mp4 被库里的「证据须逐帧绑定关键帧」校验拒掉,人工批准不了。
+  // 过期审核记录里的证据故意写成另一张图:不许借它,要取当前的分镜图
+  it("binds a pending video shot's re-approval to its keyframe image, not the video file", () => {
+    const item = videoStoryboard(1, "/frames/sb-1.png");
+    item.visualReview = {
+      status: "pending",
+      reasons: ["沿用现有画面后须重新人工批准"],
+      characterChecks: [{ characterId: "dugu", passed: true }],
+      sceneChecks: [{ sceneVersionId: "dock:morning", passed: true }],
+      propChecks: [{ assetId: "prop:sword-wrap", versionId: "sword-wrap:intact", passed: true }],
+      transitionChecks: [],
+      textWatermarkCheck: { passed: true },
+      reviewer: "human",
+      reviewedAt: 1,
+      evidencePaths: ["/reviews/sb-1-old.png"],
+      inputFingerprint: "review-made-before-the-table-save",
+    };
+    const onReview = vi.fn();
+    render(<VisualContinuityReviewPanel
+      storyboards={[item]}
+      continuityAssetVersions={continuityVersions()}
+      onReview={onReview}
+      onReviewAsset={vi.fn()}
+    />);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /角色 dugu/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /场景 dock:morning/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /道具 prop:sword-wrap/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /文字与水印/ }));
+
+    const approve = screen.getByRole("button", { name: "批准第 1 镜" }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(false);
+    fireEvent.click(approve);
+
+    // 交到库里那一步(reviewStoryboardHuman 建审核记录)必须收下,且审计零问题
+    const input = onReview.mock.calls[0]?.[1] as HumanVisualReviewInput;
+    const versions = continuityVersions();
+    expect(approvedVisualReviewIssues(item, createHumanVisualReview(item, input, versions), versions)).toEqual([]);
+    expect(onReview).toHaveBeenCalledWith("sb-1", expect.objectContaining({
+      status: "approved",
+      evidencePaths: ["/frames/sb-1.png"],
+    }));
+    expect(screen.getByRole("img", { name: "当前镜第 1 镜画面" }).getAttribute("src")).toBe("file:///frames/sb-1.png");
+  });
+
+  // 没有关键帧的视频镜没有分镜图可取;库里的校验对这种形状认「恰好一条且等于 mediaRef.path」,照旧
+  it("keeps the video file as evidence for a video shot that has no keyframes", () => {
+    const item = videoStoryboard(1);
+    item.visualReview = {
+      status: "pending",
+      reasons: [],
+      characterChecks: [],
+      sceneChecks: [],
+      propChecks: [],
+      transitionChecks: [],
+      textWatermarkCheck: { passed: false },
+      reviewer: "automated",
+      evidencePaths: ["/reviews/old.png"],
+      inputFingerprint: "stale-review-input",
+    };
+    const onReview = vi.fn();
+    render(<VisualContinuityReviewPanel
+      storyboards={[item]}
+      continuityAssetVersions={continuityVersions()}
+      onReview={onReview}
+      onReviewAsset={vi.fn()}
+    />);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /角色 dugu/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /场景 dock:morning/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /道具 prop:sword-wrap/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /文字与水印/ }));
+    fireEvent.click(screen.getByRole("button", { name: "批准第 1 镜" }));
+
+    expect(onReview).toHaveBeenCalledWith("sb-1", expect.objectContaining({ evidencePaths: ["/videos/sb-1.mp4"] }));
+    const versions = continuityVersions();
+    const input = onReview.mock.calls[0]?.[1] as HumanVisualReviewInput;
+    expect(approvedVisualReviewIssues(item, createHumanVisualReview(item, input, versions), versions)).toEqual([]);
+  });
+
+  // 没有画面引用的镜(素材删掉后)照旧算「无画面证据」,哪怕关键帧里还留着旧图:这次只给出过视频的镜补分镜图
+  it("still treats a shot without a media reference as having no evidence even when it keeps a keyframe", () => {
+    const item = videoStoryboard(1, "/frames/sb-1.png");
+    item.mediaRef = undefined;
+    render(<VisualContinuityReviewPanel
+      storyboards={[item]}
+      continuityAssetVersions={continuityVersions()}
+      onReview={vi.fn()}
+      onReviewAsset={vi.fn()}
+    />);
+
+    expect(screen.getAllByText("无画面证据")).toHaveLength(3);
     expect((screen.getByRole("button", { name: "批准第 1 镜" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
