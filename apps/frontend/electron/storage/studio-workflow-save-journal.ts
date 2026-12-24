@@ -240,10 +240,16 @@ export function isStudioWorkflowSaveReservedPath(relativePath: string): boolean 
   return [JOURNAL, JOURNAL.slice(0, -5), BUNDLES].some((reserved) =>
     relativePath === reserved || relativePath.startsWith(`${reserved}/`));
 }
+/** 同步用的打开方式,按平台给:Windows 的 fsync(FlushFileBuffers)要求句柄带写权限,只读打开的文件、目录一律 EPERM,一笔保存都发布不了
+ *  (1225 Windows 实测)。带写权限打开,文件与目录都能同步;别的系统上目录不允许带写权限打开(EISDIR),照旧只读、不跟随链接、不阻塞。 */
+export function studioWorkflowSyncOpenFlags(platform: NodeJS.Platform = process.platform): number {
+  return platform === "win32" ? fs.constants.O_RDWR
+    : fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+}
 function syncPath(target: string, directory: boolean, book: Ledger): void {
   const before = probeStudioWorkflowSectionPath(target, book.listings);
   if (!before || (directory ? !before.isDirectory() : !before.isFile() || before.nlink !== 1n)) throw new Error("Invalid workflow sync target");
-  const descriptor = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+  const descriptor = fs.openSync(target, studioWorkflowSyncOpenFlags());
   try {
     const opened = fs.fstatSync(descriptor, { bigint: true });
     if (identity(opened) !== identity(before) || (directory ? !opened.isDirectory() : !opened.isFile() || opened.nlink !== 1n)) throw new Error("Workflow sync target changed");
