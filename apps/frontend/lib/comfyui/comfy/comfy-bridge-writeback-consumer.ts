@@ -23,7 +23,7 @@ import { storyboardSourceFingerprint } from "@/stores/studio/studio-store-contin
 import type { StoryboardItem } from "@/types/studio";
 
 export interface ComfyBridgeWritebackConsumerClient {
-  getBridgeWritebacks(cursor: number): Promise<{ cursor: number; items: ComfyBridgeWritebackItem[] } | null>;
+  getBridgeWritebacks(cursor: number, projectId?: string | null): Promise<{ cursor: number; items: ComfyBridgeWritebackItem[] } | null>;
   ackBridgeWritebacks(upTo: number, ids?: number[]): Promise<number | null>;
 }
 
@@ -230,6 +230,33 @@ async function retryBridgeAck(resolved: ConsumeComfyBridgeWritebacksDeps): Promi
   }
 }
 
+/**
+ * 收件箱里的待取项,一页接一页(1225):sidecar 一页只回一截,回包说「后面还有」就照游标取下一页、取空为止。
+ * tally.offered 记这一轮收件箱一共交来多少件(含保留不导入的、失败之后没处理的)。消费器中途 break 会关掉
+ * 这个迭代器,后面的页不再取。
+ */
+async function* inboxItems(
+  client: ComfyBridgeWritebackConsumerClient,
+  projectId: string | null,
+  first: { cursor: number; items: ComfyBridgeWritebackItem[]; more?: boolean },
+  tally: { offered: number },
+  isProjectCurrent: () => boolean,
+): AsyncGenerator<ComfyBridgeWritebackItem> {
+  let cursor = 0;
+  let page = first;
+  for (;;) {
+    tally.offered += page.items.length;
+    yield* page.items;
+    // 回包没说「后面还有」、游标不动,或下一页取不到:到此为止。
+    if (page.more !== true || page.cursor <= cursor) return;
+    if (!isProjectCurrent()) return; // 活动项目切走了:旧项目的下一页不取
+    cursor = page.cursor;
+    const next = await client.getBridgeWritebacks(cursor, projectId).catch(() => null);
+    if (!next || next.items.length === 0) return;
+    page = next;
+  }
+}
+
 async function consumeComfyBridgeWritebacksOnce(
   deps: Partial<ConsumeComfyBridgeWritebacksDeps>,
 ): Promise<{ processed: number; landed: number }> {
@@ -279,25 +306,28 @@ async function consumeComfyBridgeWritebacksOnce(
     }
     // Retained foreign/legacy items may have lower IDs than this project's last
     // success. Re-read pending items, and acknowledge only completed exact IDs.
-    const reply = await resolved.client.getBridgeWritebacks(0).catch(() => null);
-    if (!reply) return { processed: 0, landed: 0 };
-    if (reply.items.length === 0) {
+    // 带上活动项目:不属于它的回写只回元数据(1225,积压的整箱载荷曾把渲染进程撑爆)。
+    const first = await resolved.client.getBridgeWritebacks(0, projectId).catch(() => null);
+    if (!first) return { processed: 0, landed: 0 };
+    if (first.items.length === 0) {
       resetRetryBackoff();
       return { processed: 0, landed: 0 };
     }
     let landed = 0;
+    const offered = { offered: 0 };
     let failed = false;
+    // 这一轮头一回见到的「保留不导入」件,按原因计数,一轮各弹一条汇总(积压的上百件逐件弹会淹掉提示区)
+    const retained = { noOrigin: 0, foreign: 0 };
     const completedIds: number[] = [];
-    for (const item of reply.items) {
+    for await (const item of inboxItems(resolved.client, projectId, first, offered, isProjectCurrent)) {
       try {
         assertProjectCurrent();
         const originProjectId = item.meta?.originProjectId;
         if (typeof originProjectId !== "string" || !originProjectId.trim() || originProjectId !== projectId) {
           if (!warnedRetainedItems.has(item.id)) {
             warnedRetainedItems.add(item.id);
-            resolved.notify("error", typeof originProjectId !== "string" || !originProjectId.trim()
-              ? "回写缺少来源项目,已保留且未自动导入"
-              : "回写属于其他项目,已保留待原项目处理");
+            if (typeof originProjectId !== "string" || !originProjectId.trim()) retained.noOrigin += 1;
+            else retained.foreign += 1;
           }
           continue;
         }
@@ -417,16 +447,18 @@ async function consumeComfyBridgeWritebacksOnce(
           resolved.notify("error", detail);
         }
         failed = true;
-        break; // 落账失败即停:不 ack,下次轮询从该项重试(收件箱持久)
+        break; // 落账失败即停:不 ack,下次轮询从该项重试(收件箱持久);后面的页也不再取
       }
     }
+    if (retained.noOrigin > 0) resolved.notify("error", `${retained.noOrigin} 件回写缺少来源项目,已保留且未自动导入`);
+    if (retained.foreign > 0) resolved.notify("error", `${retained.foreign} 件回写属于其他项目,已保留待原项目处理`);
     // 一轮无失败即清退避——但只清本项目记下的那份:别的项目的成功一轮说明不了本项目的失败项
     if (!failed && (retryProjectId === null || retryProjectId === projectId)) resetRetryBackoff();
     if (completedIds.length > 0) {
       pendingAck = completedIds;
       await retryBridgeAck(resolved);
     }
-    return { processed: reply.items.length, landed };
+    return { processed: offered.offered, landed };
   } finally {
     unsubscribe();
   }

@@ -1124,7 +1124,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if method == "GET" and path == "/comfy/bridge/writebacks":
                 cursor = int(q("cursor") or 0)
-                self._send_json(bridge_inbox.list_since(cursor, include_image=q("include_image") != "0"))
+                self._send_json(bridge_inbox.list_since(
+                    cursor, include_image=q("include_image") != "0", project=q("project") or None))
                 return
             if method == "POST" and path == "/comfy/bridge/reference":
                 # 参考图上传闭环(swap 阶段2 批2):占位名同名覆写进引擎 input 目录

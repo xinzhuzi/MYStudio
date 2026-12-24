@@ -75,29 +75,75 @@ def append(meta: dict, blob_b64: str, field: str = "imageB64") -> int:
         return item_id
 
 
-def list_since(cursor: int, *, include_image: bool = True) -> dict:
+# 1225:一页的字节上限。渲染层一口吞不下积压的整箱(Windows 实测 148 件 1.68 GB,渲染进程内存耗尽崩溃),
+# 超出的留到下一页(游标接着取);单独一件就超限的照发,不然大视频永远送不出去。
+PAGE_BUDGET_BYTES = 16 * 1024 * 1024
+# 件 → (大小, 改动时间, 去掉载荷的那份, 原先带没带载荷)。件写好后不再改(确认=删除);渲染层每 5 秒来问一次,
+# 记着就不用每次把整箱的载荷重新读一遍、解析一遍——轮询要的是每一件的来源项目,载荷只在排进这一页时才读。
+_HEADS: dict[Path, tuple[int, int, dict, bool]] = {}
+
+
+def _without_payload(data: dict, item_id: int) -> tuple[dict, bool]:
+    carried = "imageB64" in data or "videoB64" in data
+    head = {key: value for key, value in data.items() if key not in ("imageB64", "videoB64")}
+    head["id"] = item_id  # Filename is the allocation/ack authority.
+    return head, carried
+
+
+def list_since(cursor: int, *, include_image: bool = True, project: str | None = None) -> dict:
+    """游标之后的待取项。带了 project:不属于它的只回元数据(渲染层只会保留不导入,载荷不必送去),
+    带图/视频的一页按字节封顶,游标停在页末,并带 more=True——下一页从游标接着取。
+    不带 project 的调用面(没有跟着续取的老渲染层)不分页,照旧整箱一次回。"""
     with _LOCK:
         items = []
+        carried = 0
+        more = False
         paths = sorted(
             (path for path in _inbox_dir().glob("*.json") if path.stem.isdigit()),
             key=lambda path: int(path.stem),
         )
+        for gone in set(_HEADS) - set(paths):
+            del _HEADS[gone]  # 确认掉的件:记的那份一并丢
         for path in paths:
             item_id = int(path.stem)
             if item_id <= cursor:
                 continue
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                stat = path.stat()
+                cached = _HEADS.get(path)
+                if cached and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+                    head, has_payload, full = cached[2], cached[3], None
+                else:
+                    data = json.loads(path.read_text(encoding="utf-8"))
+                    if not isinstance(data, dict):
+                        break  # Never let cumulative ack skip an unreadable legacy item.
+                    head, has_payload = _without_payload(data, item_id)
+                    _HEADS[path] = (stat.st_size, stat.st_mtime_ns, head, has_payload)
+                    full = data
             except (ValueError, OSError):
-                break  # Never let cumulative ack skip an unreadable legacy item.
-            if not isinstance(data, dict):
                 break
-            data["id"] = item_id  # Filename is the allocation/ack authority.
-            if not include_image:
-                data.pop("imageB64", None)
-                data.pop("videoB64", None)
-            items.append(data)
-        return {"cursor": items[-1]["id"] if items else cursor, "items": items}
+            meta = head.get("meta")
+            origin = meta.get("originProjectId") if isinstance(meta, dict) else None
+            if include_image and project in (None, origin) and has_payload:
+                if project is not None and carried and carried + stat.st_size > PAGE_BUDGET_BYTES:
+                    more = True  # 这一件留到下一页(页里还没有带载荷的件时,单独一件再大也照发)
+                    break
+                if full is None:
+                    try:
+                        full = json.loads(path.read_text(encoding="utf-8"))
+                    except (ValueError, OSError):
+                        break
+                    if not isinstance(full, dict):
+                        break
+                full["id"] = item_id
+                carried += stat.st_size
+                items.append(full)
+            else:
+                items.append(dict(head))
+        listing = {"cursor": items[-1]["id"] if items else cursor, "items": items}
+        if more:
+            listing["more"] = True
+        return listing
 
 
 def ack(up_to: int = 0, *, ids: list[int] | None = None) -> int:

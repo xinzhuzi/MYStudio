@@ -23,8 +23,10 @@ from comfyui import bridge_inbox, manifest as cm
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("MYSTUDIO_COMFYUI_HOME", str(tmp_path / "comfyui"))
     cm._read_cache.clear()
+    bridge_inbox._HEADS.clear()
     yield tmp_path / "comfyui"
     cm._read_cache.clear()
+    bridge_inbox._HEADS.clear()
 
 
 def test_append_list_ack_roundtrip(home):
@@ -348,3 +350,162 @@ def test_failed_fsync_does_not_publish_item(home, monkeypatch):
 
     assert bridge_inbox.list_since(0) == {"cursor": 0, "items": []}
     assert bridge_inbox.append({}, "eg==") == 1
+
+
+# ── 1225:渲染层一口吞不下积压的整箱(Windows 实测 148 件 1.68 GB,渲染进程内存耗尽崩溃)——
+# 一页按字节封顶、游标停在页末;不属于所问项目的只回元数据。
+def _weight(home: Path, item_id: int = 1) -> int:
+    return (home / "bridge-inbox" / f"{item_id:08d}.json").stat().st_size
+
+
+def test_listing_is_capped_per_page_and_the_cursor_stops_at_the_page_end(home, monkeypatch):
+    mine = {"originProjectId": "project-a"}
+    for index in range(5):
+        bridge_inbox.append({"shotTarget": f"S0{index + 1}", "meta": mine}, "YQ==" * 300)
+    monkeypatch.setattr(bridge_inbox, "PAGE_BUDGET_BYTES", _weight(home) * 2 + _weight(home) // 2)  # 一页两件
+
+    page = bridge_inbox.list_since(0, project="project-a")
+    assert [item["id"] for item in page["items"]] == [1, 2]
+    assert (page["cursor"], page["more"]) == (2, True)
+    page = bridge_inbox.list_since(2, project="project-a")
+    assert [item["id"] for item in page["items"]] == [3, 4]
+    assert (page["cursor"], page["more"]) == (4, True)
+    # 最后一页:取完了就不带 more
+    last = bridge_inbox.list_since(4, project="project-a")
+    assert last == {"cursor": 5, "items": last["items"]}
+    assert [item["id"] for item in last["items"]] == [5]
+
+
+def test_an_item_larger_than_the_page_budget_goes_alone(home, monkeypatch):
+    mine = {"meta": {"originProjectId": "project-a"}}
+    first = bridge_inbox.append({"shotTarget": "S01", **mine}, "YQ==" * 400)
+    second = bridge_inbox.append({"shotTarget": "S02", **mine}, "YQ==" * 100)
+    monkeypatch.setattr(bridge_inbox, "PAGE_BUDGET_BYTES", _weight(home) // 2)
+
+    page = bridge_inbox.list_since(0, project="project-a")
+    assert ([item["id"] for item in page["items"]], page["cursor"], page["more"]) == ([first], first, True)
+    page = bridge_inbox.list_since(first, project="project-a")
+    assert ([item["id"] for item in page["items"]], page["cursor"], "more" in page) == ([second], second, False)
+
+
+def test_items_of_other_projects_are_listed_without_their_payload(home, monkeypatch):
+    other = bridge_inbox.append({"meta": {"originProjectId": "project-b"}}, "b3RoZXI=", "videoB64")
+    legacy = bridge_inbox.append({}, "bGVnYWN5")
+    mine = bridge_inbox.append({"meta": {"originProjectId": "project-a"}}, "bWluZQ==")
+
+    by_id = {item["id"]: item for item in bridge_inbox.list_since(0, project="project-a")["items"]}
+    assert by_id[mine]["imageB64"] == "bWluZQ=="
+    assert "videoB64" not in by_id[other]
+    assert "imageB64" not in by_id[legacy]
+    # 不带项目(老调用面)照旧全带
+    everything = {item["id"]: item for item in bridge_inbox.list_since(0)["items"]}
+    assert everything[other]["videoB64"] == "b3RoZXI="
+    assert everything[legacy]["imageB64"] == "bGVnYWN5"
+    # 排在前面的元数据件不算页重:本项目的大件不会因为它们顺延一页
+    monkeypatch.setattr(bridge_inbox, "PAGE_BUDGET_BYTES", 1)
+    page = bridge_inbox.list_since(0, project="project-a")
+    assert ([item["id"] for item in page["items"]], "more" in page) == ([other, legacy, mine], False)
+
+
+# 轮询每 5 秒一来:看过一眼的件记下来源项目,不再为它把载荷重新读一遍;载荷只在排进这一页时才读。
+def _count_reads(monkeypatch) -> list[Path]:
+    reads: list[Path] = []
+    read_text = Path.read_text
+
+    def counting(self, *args, **kwargs):
+        reads.append(self)
+        return read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counting)
+    return reads
+
+
+def test_polling_does_not_reread_items_it_has_already_seen(home, monkeypatch):
+    other = bridge_inbox.append({"meta": {"originProjectId": "project-b"}}, "b3RoZXI=")
+    mine = bridge_inbox.append({"meta": {"originProjectId": "project-a"}}, "bWluZQ==")
+    reads = _count_reads(monkeypatch)
+
+    bridge_inbox.list_since(0, project="project-a")
+    assert sorted(path.name for path in reads) == [f"{other:08d}.json", f"{mine:08d}.json"]  # 头一回每件读一遍
+    reads.clear()
+    page = bridge_inbox.list_since(0, project="project-a")
+    assert [item["id"] for item in page["items"]] == [other, mine]
+    assert [path.name for path in reads] == [f"{mine:08d}.json"]  # 别人的不再读;排进这一页的照读
+    reads.clear()
+    bridge_inbox.list_since(0, project="project-b")
+    bridge_inbox.list_since(0, include_image=False)
+    assert [path.name for path in reads] == [f"{other:08d}.json"]  # 不带载荷的问法一件都不读
+
+
+def test_an_item_rewritten_on_disk_is_read_again(home):
+    item_id = bridge_inbox.append({"meta": {"originProjectId": "project-a"}}, "bWluZQ==")
+    path = home / "bridge-inbox" / f"{item_id:08d}.json"
+    head = {"meta": {"originProjectId": "project-a"}, "id": item_id}
+    assert bridge_inbox.list_since(0, project="project-b")["items"] == [head]  # 别人的:只回元数据
+    # 同样长度的内容:只改了改动时间,也要重读
+    path.write_text(json.dumps({"meta": {"originProjectId": "project-b"}, "imageB64": "b3RoZXI=", "id": item_id}))
+    assert path.stat().st_size == bridge_inbox._HEADS[path][0]
+    os.utime(path, ns=(0, bridge_inbox._HEADS[path][1] + 1_000_000_000))
+    page = bridge_inbox.list_since(0, project="project-b")
+    assert [(item["id"], item["imageB64"]) for item in page["items"]] == [(item_id, "b3RoZXI=")]
+
+
+def test_acknowledged_and_unreadable_items_are_not_remembered(home):
+    first = bridge_inbox.append({}, "eg==")
+    bridge_inbox.append({}, "eg==")
+    damaged = home / "bridge-inbox" / f"{first:08d}.json"
+    damaged.write_text("[]")
+
+    assert bridge_inbox.list_since(0)["items"] == []  # 头一件读不出:列表停在这里
+    assert damaged not in bridge_inbox._HEADS
+    damaged.write_text(json.dumps({"imageB64": "eg=="}))
+    assert [item["id"] for item in bridge_inbox.list_since(0)["items"]] == [1, 2]
+    assert damaged in bridge_inbox._HEADS
+    bridge_inbox.ack(ids=[first])
+    bridge_inbox.list_since(0)
+    assert damaged not in bridge_inbox._HEADS  # 确认掉的:记的那份一并丢
+
+
+def test_without_a_project_the_listing_is_not_paged(home, monkeypatch):
+    ids = [bridge_inbox.append({"shotTarget": "S01"}, "YQ==" * 400), bridge_inbox.append({"shotTarget": "S02"}, "YQ==" * 400)]
+    monkeypatch.setattr(bridge_inbox, "PAGE_BUDGET_BYTES", _weight(home) // 2)
+
+    page = bridge_inbox.list_since(0)  # 不带项目的老调用面:照旧整箱一次回
+    assert [item["id"] for item in page["items"]] == ids
+    assert all(item["imageB64"] for item in page["items"])
+    assert "more" not in page
+
+
+def test_a_cut_right_after_a_metadata_only_item_resumes_after_it(home, monkeypatch):
+    first = bridge_inbox.append({"meta": {"originProjectId": "project-a"}}, "YQ==" * 100)
+    bridge_inbox.append({"meta": {"originProjectId": "project-b"}}, "YQ==" * 100)
+    last = bridge_inbox.append({"meta": {"originProjectId": "project-a"}}, "YQ==" * 100)
+    monkeypatch.setattr(bridge_inbox, "PAGE_BUDGET_BYTES", _weight(home))  # 一页一件带载荷的
+
+    page = bridge_inbox.list_since(0, project="project-a")
+    assert ([item["id"] for item in page["items"]], page["cursor"], page["more"]) == ([first, first + 1], first + 1, True)
+    page = bridge_inbox.list_since(first + 1)
+    assert ([item["id"] for item in page["items"]], "more" in page) == ([last], False)
+    assert page["items"][0]["imageB64"]  # 从元数据件后面接着取,载荷照带
+
+
+def test_an_in_page_payload_that_cannot_be_read_again_stops_the_listing(home, monkeypatch):
+    first = bridge_inbox.append({"meta": {"originProjectId": "project-a"}}, "bWluZQ==")
+    bridge_inbox.append({"meta": {"originProjectId": "project-a"}}, "bWluZQ==")
+    monkeypatch.setattr(bridge_inbox, "PAGE_BUDGET_BYTES", _weight(home))  # 一页一件:第二件要等下一页
+    assert [item["id"] for item in bridge_inbox.list_since(0, project="project-a")["items"]] == [first]
+
+    read_text = Path.read_text
+    blocked = home / "bridge-inbox" / f"{first + 1:08d}.json"
+
+    def failing(self, *args, **kwargs):
+        if self == blocked:
+            raise OSError("读不出来")
+        return read_text(self, *args, **kwargs)
+
+    # 排得进这一页、轮到读载荷时读不出:列表停在这一件前面,不带 more;读得出来了下一问接着给
+    monkeypatch.setattr(Path, "read_text", failing)
+    page = bridge_inbox.list_since(first, project="project-a")
+    assert page == {"cursor": first, "items": []}
+    monkeypatch.setattr(Path, "read_text", read_text)
+    assert [item["id"] for item in bridge_inbox.list_since(first, project="project-a")["items"]] == [first + 1]

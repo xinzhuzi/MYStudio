@@ -926,13 +926,19 @@ export function createHttpComfyEngineClient(): ComfyEngineClient {
     },
     async getBridgeWritebacks(
       cursor: number,
+      projectId?: string | null,
     ): Promise<ComfyBridgeWritebacksReply | null> {
       try {
         return await comfySidecarRequest<ComfyBridgeWritebacksReply>(
           "GET",
           "/comfy/bridge/writebacks",
           {
-            query: { cursor: String(cursor), include_image: "1" },
+            query: {
+              cursor: String(cursor),
+              include_image: "1",
+              // 1225:不属于本项目的回写只取元数据——渲染层只会保留不导入,整箱载荷一并取回会把渲染进程撑爆
+              ...(projectId ? { project: projectId } : {}),
+            },
           },
         );
       } catch {

@@ -251,6 +251,18 @@ class ImageGenerateRouteTests(unittest.TestCase):
         ack.assert_called_once_with(queue_id="epoch", ids=[3])
         self.assertEqual(handler.response, ({"deleted": 1, "ackMode": "exact"}, HTTPStatus.OK))
 
+    def test_bridge_writeback_listing_passes_cursor_scope_and_project_through(self) -> None:
+        # 1225:渲染层带上活动项目取回写(不属于它的只回元数据);一页的字节上限与续取游标由收件箱定、原样回
+        handler = _ComfyHandler.__new__(_ComfyHandler)
+        with patch("comfyui.bridge_inbox.list_since", return_value={"cursor": 4, "items": [], "more": True}) as listing:
+            handler._comfy("GET", "/comfy/bridge/writebacks", {},
+                           {"cursor": ["3"], "include_image": ["1"], "project": ["project-a"]})
+        listing.assert_called_once_with(3, include_image=True, project="project-a")
+        self.assertEqual(handler.response, ({"cursor": 4, "items": [], "more": True}, HTTPStatus.OK))
+        with patch("comfyui.bridge_inbox.list_since", return_value={"cursor": 0, "items": []}) as listing:
+            handler._comfy("GET", "/comfy/bridge/writebacks", {}, {"cursor": ["0"], "include_image": ["0"], "project": [""]})
+        listing.assert_called_once_with(0, include_image=False, project=None)
+
     def test_bridge_ack_routes_reject_missing_or_invalid_ids_without_deletion(self) -> None:
         handler = _ComfyHandler.__new__(_ComfyHandler)
         for queue in ("writebacks", "actions"):

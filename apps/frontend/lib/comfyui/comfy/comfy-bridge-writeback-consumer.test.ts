@@ -56,13 +56,20 @@ describe("parseShotTarget", () => {
   });
 });
 
-function makeClient(items: Array<{ id: number; imageB64?: string; videoB64?: string; shotTarget?: string; meta?: Record<string, unknown>; ts?: number }>) {
+type InboxItem = { id: number; imageB64?: string; videoB64?: string; shotTarget?: string; meta?: Record<string, unknown>; ts?: number };
+
+function makeClient(items: InboxItem[]) {
   const ownedItems = items.map((item) => ({ ...item, meta: { originProjectId: "project-1", ...item.meta } }));
-  const calls: { cursor: number; acks: number[]; exactAcks: number[][] } = { cursor: -1, acks: [], exactAcks: [] };
+  // cursor=最近一轮头一页的游标(每一轮都从头读);一轮里后面几页的游标与每次带的项目,记在 cursors/projects 里。
+  const calls = {
+    cursor: -1, cursors: [] as number[], projects: [] as Array<string | null | undefined>, acks: [] as number[], exactAcks: [] as number[][],
+  };
   const acknowledged = new Set<number>();
   const client: ComfyBridgeWritebackConsumerClient = {
-    async getBridgeWritebacks(cursor) {
-      calls.cursor = cursor;
+    async getBridgeWritebacks(cursor, projectId) {
+      calls.cursors.push(cursor);
+      calls.projects.push(projectId);
+      if (cursor === 0) calls.cursor = 0;
       const visible = ownedItems.filter((item) => item.id > cursor && !acknowledged.has(item.id));
       return { cursor: items.length ? Math.max(...items.map((item) => item.id)) : cursor, items: visible };
     },
@@ -1122,5 +1129,134 @@ describe("waitForComfyBridgeWritebacksIdle(1207 AC-2)", () => {
     expect(String(failure)).toContain("通知出口炸了");
     expect(notify).toHaveBeenCalled();
     expect(idleReturned).toBe(true);
+  });
+});
+
+// ── 1225:收件箱积压很长时 sidecar 一页只回一截(不属于本项目的只回元数据、整页按字节封顶),
+// 消费器带上活动项目、照游标接着取。起因:Windows 装机版进阶段页时 1.68 GB 的整箱回写一口气回给渲染层,
+// 渲染进程内存耗尽崩溃(存盘修复让项目读得通之后才露出来)。
+describe("consumeComfyBridgeWritebacks 分页(1225)", () => {
+  const shot = (id: number): InboxItem => ({ id, imageB64: "aGk=", shotTarget: "S01", meta: { originProjectId: "project-1" } });
+  type Page = { cursor: number; items: InboxItem[]; more?: boolean };
+
+  /** 按「请求游标」作答的收件箱桩:没登记的游标回空页;确认掉的不再回。
+   *  请求超过 20 次桩就抛(消费器按「取不到」收尾):消费器真要原地打转,用例靠次数断言变红,而不是把进程转死。 */
+  function pagedClient(pages: Record<number, Page>) {
+    const acknowledged = new Set<number>();
+    const calls = { cursors: [] as number[], projects: [] as Array<string | null | undefined>, exactAcks: [] as number[][] };
+    const client: ComfyBridgeWritebackConsumerClient = {
+      async getBridgeWritebacks(cursor, projectId) {
+        calls.cursors.push(cursor);
+        if (calls.cursors.length > 20) throw new Error("请求次数超过上限:原地打转");
+        calls.projects.push(projectId);
+        const page = pages[cursor];
+        if (!page) return { cursor, items: [] };
+        return { cursor: page.cursor, more: page.more, items: page.items.filter((item) => item.id > cursor && !acknowledged.has(item.id)) };
+      },
+      async ackBridgeWritebacks(_upTo, ids) {
+        calls.exactAcks.push(ids ?? []);
+        for (const id of ids ?? []) acknowledged.add(id);
+        return ids?.length ?? 0;
+      },
+    };
+    return { client, calls };
+  }
+
+  it("带上活动项目取回写;回包说「后面还有」就照游标接着取,一轮落完再精确确认", async () => {
+    const { client, calls } = pagedClient({
+      0: { cursor: 1, items: [shot(1)], more: true },
+      1: { cursor: 3, items: [shot(2), shot(3)], more: true },
+    });
+    const { deps, applied } = makeDeps({ client });
+    expect(await consumeComfyBridgeWritebacks(deps)).toEqual({ processed: 3, landed: 3 });
+    expect(applied.map((entry) => entry.itemId)).toEqual([1, 2, 3]);
+    expect(calls.cursors).toEqual([0, 1, 3]);
+    expect(calls.projects).toEqual(["project-1", "project-1", "project-1"]);
+    expect(calls.exactAcks).toEqual([[1, 2, 3]]);
+  });
+
+  it("回包没说「后面还有」:只取这一页,不为下一页多发一次请求", async () => {
+    const { client, calls } = pagedClient({ 0: { cursor: 2, items: [shot(1), shot(2)] } });
+    const { deps, applied } = makeDeps({ client });
+    expect(await consumeComfyBridgeWritebacks(deps)).toEqual({ processed: 2, landed: 2 });
+    expect(applied.map((entry) => entry.itemId)).toEqual([1, 2]);
+    expect(calls.cursors).toEqual([0]);
+  });
+
+  it("后面的页取不到(sidecar 中途不应):已落账的照常确认,不抛", async () => {
+    const acks: number[][] = [];
+    const client: ComfyBridgeWritebackConsumerClient = {
+      getBridgeWritebacks: async (cursor) => (cursor === 0 ? { cursor: 1, items: [shot(1)], more: true } : null),
+      ackBridgeWritebacks: async (_upTo, ids) => { acks.push(ids ?? []); return ids?.length ?? 0; },
+    };
+    const { deps, applied } = makeDeps({ client });
+    expect(await consumeComfyBridgeWritebacks(deps)).toEqual({ processed: 1, landed: 1 });
+    expect(applied.map((entry) => entry.itemId)).toEqual([1]);
+    expect(acks).toEqual([[1]]);
+  });
+
+  it("落账失败即停:同一页里失败之后的不处理,后面的页也不再取", async () => {
+    const { client, calls } = pagedClient({
+      0: { cursor: 2, items: [{ ...shot(1), shotTarget: "没有这个镜头" }, shot(2)], more: true },
+      2: { cursor: 3, items: [shot(3)] },
+    });
+    const { deps, applied, notified } = makeDeps({ client });
+    // processed=这一页交来的件数(失败之后没处理的那件也算在内),与分页之前同一个口径
+    expect(await consumeComfyBridgeWritebacks(deps)).toEqual({ processed: 2, landed: 0 });
+    expect(applied).toEqual([]);
+    expect(calls.cursors).toEqual([0]);
+    expect(calls.exactAcks).toEqual([]);
+    expect(notified.filter((entry) => entry.kind === "error").map((entry) => entry.detail)).toEqual(["找不到图片回写目标:没有这个镜头"]);
+  });
+
+  it("说了「后面还有」但游标不动就不再取(不原地打转)", async () => {
+    const { client, calls } = pagedClient({ 0: { cursor: 0, items: [shot(1)], more: true } });
+    const { deps } = makeDeps({ client });
+    expect(await consumeComfyBridgeWritebacks(deps)).toEqual({ processed: 1, landed: 1 });
+    expect(calls.cursors).toEqual([0]);
+  });
+
+  it("下一页是空的(游标变了却没有东西):不再取,已落账的照常确认", async () => {
+    const { client, calls } = pagedClient({
+      0: { cursor: 1, items: [shot(1)], more: true },
+      1: { cursor: 5, items: [], more: true },
+    });
+    const { deps } = makeDeps({ client });
+    expect(await consumeComfyBridgeWritebacks(deps)).toEqual({ processed: 1, landed: 1 });
+    expect(calls.cursors).toEqual([0, 1]);
+    expect(calls.exactAcks).toEqual([[1]]);
+  });
+
+  it("取下一页之前活动项目切走了:旧项目的下一页不取,已落账的照常确认", async () => {
+    const { client, calls } = pagedClient({
+      0: { cursor: 1, items: [shot(1)], more: true },
+      1: { cursor: 2, items: [shot(2)] },
+    });
+    let active = "project-1";
+    const { deps, applied } = makeDeps({
+      client,
+      projectId: () => active,
+      notify: (kind) => { if (kind === "storyboard") active = "project-2"; }, // 第一件落账完的那一刻项目切走
+    });
+    expect(await consumeComfyBridgeWritebacks(deps)).toEqual({ processed: 1, landed: 1 });
+    expect(applied.map((entry) => entry.itemId)).toEqual([1]);
+    expect(calls.cursors).toEqual([0]);
+    expect(calls.exactAcks).toEqual([[1]]);
+  });
+
+  it("保留不导入的件:一轮按原因各弹一条带件数的汇总,同一件此后不再提示", async () => {
+    const { client } = pagedClient({
+      0: { cursor: 3, items: [
+        { ...shot(1), meta: {} },
+        { ...shot(2), meta: {} },
+        { ...shot(3), meta: { originProjectId: "project-2" } },
+      ] },
+    });
+    const { deps, notified } = makeDeps({ client });
+    expect(await consumeComfyBridgeWritebacks(deps)).toEqual({ processed: 3, landed: 0 });
+    const errors = () => notified.filter((entry) => entry.kind === "error").map((entry) => entry.detail);
+    expect(errors()).toEqual(["2 件回写缺少来源项目,已保留且未自动导入", "1 件回写属于其他项目,已保留待原项目处理"]);
+    await consumeComfyBridgeWritebacks(deps);
+    expect(errors()).toHaveLength(2);
   });
 });

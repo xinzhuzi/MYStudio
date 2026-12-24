@@ -193,6 +193,19 @@ describe("bridge origin snapshot", () => {
   });
 });
 
+describe("bridge writebacks listing", () => {
+  it("asks with the cursor, images on and the active project; without a project it sends none (1225)", async () => {
+    router.on("GET", /\/comfy\/bridge\/writebacks\?/, { cursor: 7, items: [] });
+    const client = createHttpComfyEngineClient();
+    expect(await client.getBridgeWritebacks(7, "project-a")).toEqual({ cursor: 7, items: [] });
+    expect(await client.getBridgeWritebacks(0, null)).toEqual({ cursor: 7, items: [] });
+    expect(router.calls.map((call) => call.url.replace(/^.*\?/, ""))).toEqual([
+      "cursor=7&include_image=1&project=project-a",
+      "cursor=0&include_image=1",
+    ]);
+  });
+});
+
 describe("exact bridge acknowledgement", () => {
   it("forwards only exact IDs and queue epoch, never a cumulative upTo", async () => {
     router.on("POST", "/comfy/bridge/actions/ack", { deleted: 1, ackMode: "exact" });

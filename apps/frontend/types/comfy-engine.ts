@@ -315,8 +315,9 @@ export interface ComfyEngineClient {
     portConflictPolicy?: "auto-shift" | "fail";
     allowLanListen?: boolean;
   }): Promise<ComfyEngineAckReply>;
-  /** bridge 回写收件箱(09-09 swap 阶段1):my_generated 落 sidecar 的成图项。 */
-  getBridgeWritebacks(cursor: number): Promise<ComfyBridgeWritebacksReply | null>;
+  /** bridge 回写收件箱(09-09 swap 阶段1):my_generated 落 sidecar 的成图项。
+   *  带上活动项目:不属于它的只回元数据、不带图/视频;一页有字节上限,照回包游标接着取下一页(1225)。 */
+  getBridgeWritebacks(cursor: number, projectId?: string | null): Promise<ComfyBridgeWritebacksReply | null>;
   /** 仅确认已落账的精确 ids；缺 ids 或旧 sidecar 不执行累积删除。 */
   ackBridgeWritebacks(upTo: number, ids?: number[]): Promise<number | null>;
   /** 自研节点包手动同步(装/更新链自动;引擎运行中返回 restartRequired)。 */
@@ -367,6 +368,8 @@ export interface ComfyBridgeWritebackItem {
 export interface ComfyBridgeWritebacksReply {
   cursor: number;
   items: ComfyBridgeWritebackItem[];
+  /** 这一页按字节封顶、后面还有:从 cursor 接着取下一页(1225;取完就没有这个字段)。 */
+  more?: boolean;
 }
 
 export interface ComfyMySyncReply {
