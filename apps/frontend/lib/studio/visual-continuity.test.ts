@@ -840,6 +840,19 @@ describe("prompt.anaphora 审计接线(§三/§七P3:只检产物层 storyboard.
     expect(audit).toMatchObject({ ok: false, approved: 1 });
   });
 
+  it("修复三步写的是 App 里走得通的路(1224):分镜表「画面描述」改完保存 → 人工审核面板点「沿用现有画面」重烘指纹 → 重新视觉审核", () => {
+    const item = storyboard(1);
+    item.prompt = "镜头1：门内晏燎继续吐纳，远岸铁链压沉。";
+    const issue = auditVisualContinuity([item], storyboardAssetVersions()).issues
+      .find((candidate) => candidate.code === "prompt.anaphora");
+    // 第②步原先只写「在 App 内重烘该镜连续性指纹」而没有对应入口;「沿用现有画面」只在
+    // 这一镜过期且有留底(= 分镜表改完保存)时才出现在人工审核面板上,所以三步连触发
+    // 动作一起写,并给没得沿用时的出路。三个界面名与屏上文字的对拍在面板用例里。
+    expect(issue!.message).toMatch(
+      /^分镜 sb-1 编译产物含禁指代词「继续」（摘录：….+…）。修复三步：①在分镜表「画面描述」里把该指代表述展开为完整正向描述并保存；②画面不变时，在「分镜视觉连续性人工审核」面板点「沿用现有画面」重烘该镜连续性指纹（没有可沿用记录或画面要换时重新出图）；③重新进行视觉审核$/,
+    );
+  });
+
   it("多禁词逐词发码(每词一条,各自可修)", () => {
     const item = storyboard(1);
     item.prompt = "镜头1：人物继续前行，姿态照旧。";

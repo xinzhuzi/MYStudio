@@ -3,12 +3,14 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContinuityAssetVersion, StoryboardItem } from "@/types/studio";
 import {
+  auditVisualContinuity,
   createHumanContinuityAssetApproval,
   normalizeContinuityAssetVersion,
   storyboardShotSemanticsFingerprint,
   visualContinuityFingerprint,
   visualReviewInputFingerprint,
 } from "@/lib/studio/visual-continuity";
+import { serializeStoryboardTable } from "@/lib/studio/storyboard-table";
 import { VisualContinuityReviewPanel } from "./VisualContinuityReviewPanel";
 import { NodeDocViewer } from "./NodeDocViewer";
 import { VideoWorkflowReviewPanel } from "./VideoWorkflowReviewPanel";
@@ -872,5 +874,20 @@ describe("VisualContinuityReviewPanel「沿用现有画面」(1224;面板自带�
     fireEvent.click(button);
     expect(storedShot().continuityState?.characters[0]?.position).toBe("中景");
     expect(storedShot().supersededContinuity).toBeUndefined();
+  });
+
+  it("审计报错「修复三步」点名的三个界面名屏上都有:分镜表列名、本面板标题、「沿用现有画面」按钮(哪边改名,这边要跟着红)", () => {
+    const issue = auditVisualContinuity([{ ...layered, prompt: "门内晏燎继续吐纳。" }])
+      .issues.find((candidate) => candidate.code === "prompt.anaphora");
+    const guidance = issue!.message.slice(issue!.message.indexOf("修复三步："));
+    const named = Array.from(guidance.matchAll(/「([^」]+)」/g), (match) => match[1]!);
+    expect(named).toEqual(["画面描述", "分镜视觉连续性人工审核", "沿用现有画面"]);
+    // ① 分镜表里改的是这一列
+    const headerRow = serializeStoryboardTable([layered]).split("\n").find((line) => line.startsWith("| 序号 |"));
+    expect(headerRow).toContain(`| ${named[0]} |`);
+    // ② 面板标题常在;按钮只在这一镜过期且有留底(= 分镜表改完保存)时出现
+    mount(staleShot(true));
+    expect(screen.getByText(named[1]!)).toBeTruthy();
+    expect(reuseButton().textContent).toBe(named[2]);
   });
 });
