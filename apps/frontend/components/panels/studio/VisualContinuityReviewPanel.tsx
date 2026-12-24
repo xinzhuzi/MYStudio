@@ -14,8 +14,8 @@ import {
   storyboardContinuityStateIssues,
   storyboardPrimarySceneIssues,
   storyboardReferenceApprovalIssues,
-  visualReviewInputFingerprint,
 } from "@/lib/studio/visual-continuity";
+import { firstStoryboardEvidencePath, hasCurrentVisualReview, storyboardReviewEvidencePaths } from "@/lib/studio/storyboard-review-evidence";
 import { cn } from "@/lib/utils";
 import type {
   ContinuityAssetVersion,
@@ -37,7 +37,8 @@ import { toPreviewSrc } from "@/lib/media/preview-src";
 type VisualContinuityReviewPanelProps = {
   storyboards: StoryboardItem[];
   continuityAssetVersions: ContinuityAssetVersion[];
-  onReview: (storyboardId: string, review: HumanVisualReviewInput) => void;
+  /** 拒收=同步抛错或返回被拒的 Promise,面板都会把原因提示出来。 */
+  onReview: (storyboardId: string, review: HumanVisualReviewInput) => void | Promise<void>;
   onReviewAsset: (
     assetId: string,
     versionId: string,
@@ -65,19 +66,6 @@ type VisualContinuityReviewPanelProps = {
   onRestoreVideo?: (storyboardId: string, candidateId: string) => Promise<void>;
   projectId?: string;
 };
-
-function hasCurrentVisualReview(storyboard: StoryboardItem) {
-  const review = storyboard.visualReview;
-  return Boolean(review && review.inputFingerprint === visualReviewInputFingerprint(storyboard));
-}
-
-function firstStoryboardEvidencePath(storyboard?: StoryboardItem) {
-  const review = storyboard?.visualReview;
-  const reviewPath = storyboard && review && hasCurrentVisualReview(storyboard)
-    ? review.evidencePaths[0]?.trim()
-    : undefined;
-  return reviewPath || (storyboard?.mediaRef && storyboardImageSource(storyboard)) || storyboard?.mediaRef?.path?.trim();
-}
 
 export function VisualContinuityReviewPanel({
   storyboards,
@@ -148,8 +136,7 @@ export function VisualContinuityReviewPanel({
   const primarySceneIssues = storyboardPrimarySceneIssues(selected);
   const requiresTransition = Boolean(selected.continuityState?.previousStoryboardId);
   const currentEvidencePath = firstStoryboardEvidencePath(selected);
-  const currentEvidencePaths = currentEvidencePath ? [currentEvidencePath] : [];
-  const hasCurrentImage = currentEvidencePaths.length > 0;
+  const hasCurrentImage = Boolean(currentEvidencePath);
   // 1125 人审实弹补缺:镜图在面板里只有五百来像素宽(原图 3829×2154),看不清
   // 手/包裹/重复人物——点图开全屏预览,复用 ImagePreviewModal(滚轮缩放/拖拽/
   // 方向键逐镜翻页)。预览序列=本章有画面的镜,按面板顺序。
@@ -215,28 +202,33 @@ export function VisualContinuityReviewPanel({
     }
   };
 
-  const submit = (status: "approved" | "rejected") => {
-    onReview(selected.id, {
-      status,
-      reasons: status === "rejected" ? [rejectionReason] : [],
-      characterChecks: characterIds.map((characterId) => ({
-        characterId,
-        passed: checkedCharacters.includes(characterId),
-      })),
-      sceneChecks: selected.continuityState?.sceneVersionId
-        ? [{ sceneVersionId: selected.continuityState.sceneVersionId, passed: scenePassed }]
-        : [],
-      propChecks: propReferences.map((reference) => ({
-        assetId: reference.assetId,
-        versionId: reference.versionId,
-        passed: checkedProps.includes(`${reference.assetId}:${reference.versionId ?? ""}`),
-      })),
-      transitionChecks: requiresTransition
-        ? [{ previousStoryboardId: selected.continuityState?.previousStoryboardId, passed: transitionPassed }]
-        : [],
-      textWatermarkCheck: { passed: textWatermarkPassed },
-      evidencePaths: currentEvidencePaths,
-    });
+  const submit = async (status: "approved" | "rejected") => {
+    try {
+      // 库拒收(逐帧绑定不过等)以抛错或被拒的 Promise 出现:两种都要让人看见,不做哑巴错
+      await onReview(selected.id, {
+        status,
+        reasons: status === "rejected" ? [rejectionReason] : [],
+        characterChecks: characterIds.map((characterId) => ({
+          characterId,
+          passed: checkedCharacters.includes(characterId),
+        })),
+        sceneChecks: selected.continuityState?.sceneVersionId
+          ? [{ sceneVersionId: selected.continuityState.sceneVersionId, passed: scenePassed }]
+          : [],
+        propChecks: propReferences.map((reference) => ({
+          assetId: reference.assetId,
+          versionId: reference.versionId,
+          passed: checkedProps.includes(`${reference.assetId}:${reference.versionId ?? ""}`),
+        })),
+        transitionChecks: requiresTransition
+          ? [{ previousStoryboardId: selected.continuityState?.previousStoryboardId, passed: transitionPassed }]
+          : [],
+        textWatermarkCheck: { passed: textWatermarkPassed },
+        evidencePaths: storyboardReviewEvidencePaths(selected),
+      });
+    } catch (error) {
+      toast.error((error as Error).message || "视觉审核提交失败");
+    }
   };
 
   return (
@@ -499,7 +491,7 @@ export function VisualContinuityReviewPanel({
               type="button"
               variant="destructive"
               disabled={!rejectionReason.trim()}
-              onClick={() => submit("rejected")}
+              onClick={() => void submit("rejected")}
               aria-label={`驳回第 ${selected.index} 镜`}
             >
               <XCircle className="h-4 w-4" />驳回
@@ -507,7 +499,7 @@ export function VisualContinuityReviewPanel({
             <Button
               type="button"
               disabled={!canApprove}
-              onClick={() => submit("approved")}
+              onClick={() => void submit("approved")}
               aria-label={`批准第 ${selected.index} 镜`}
               className="bg-success text-success-foreground hover:brightness-110"
             >

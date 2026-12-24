@@ -11,6 +11,7 @@ import {
   createHumanContinuityAssetApproval,
   createHumanVisualReview,
   createVlmVisualReview,
+  expectedVisualReviewEvidencePaths,
   isContinuityAssetVersionApproved,
   markContinuityDependentsStale,
   normalizeContinuityAssetVersion,
@@ -542,6 +543,54 @@ describe("storyboard visual continuity", () => {
       evidencePaths: ["/reviews/sb-1-reviewed.png"],
       inputFingerprint: visualReviewInputFingerprint(item),
     });
+  });
+});
+
+// 1224 review-panel-multiframe-evidence:面板提交与库校验共用这一份「该镜应交的证据路径」。
+describe("expectedVisualReviewEvidencePaths:该镜人工审核应交的证据路径", () => {
+  /** storyboard(1) 换上关键帧序列与指定画面引用(连续性账目不含画面,其余照旧有效)。 */
+  const frameShot = (framePaths: string[], mediaRef: StoryboardItem["mediaRef"]) => {
+    const item = storyboard(1);
+    item.mediaRef = mediaRef;
+    item.keyframes = framePaths.map((path, index) => ({
+      frameId: `sb-1-kf-${index + 1}`,
+      mediaRef: { kind: "image", path },
+      inUs: index * 2000,
+    }));
+    return item;
+  };
+  const videoRef = { kind: "video" as const, path: "/videos/sb-1.mp4" };
+
+  it("有关键帧路径:各帧路径按序给出,空槽跳过,不看 mediaRef(成片)", () => {
+    expect(expectedVisualReviewEvidencePaths(frameShot(["/frames/kf-1.png", "", "/frames/kf-3.png"], videoRef)))
+      .toEqual(["/frames/kf-1.png", "/frames/kf-3.png"]);
+  });
+
+  it("没有关键帧路径(单帧时代数据)= [mediaRef.path];关键帧路径全空同样退回 mediaRef", () => {
+    expect(expectedVisualReviewEvidencePaths(storyboard(1))).toEqual(["/frames/sb-1.png"]);
+    expect(expectedVisualReviewEvidencePaths(frameShot([], videoRef))).toEqual(["/videos/sb-1.mp4"]);
+    expect(expectedVisualReviewEvidencePaths(frameShot([""], videoRef))).toEqual(["/videos/sb-1.mp4"]);
+  });
+
+  it("既没有关键帧路径也没有画面引用 = []", () => {
+    const item = storyboard(1);
+    item.mediaRef = undefined;
+    expect(expectedVisualReviewEvidencePaths(item)).toEqual([]);
+  });
+
+  it("库校验按这份清单判:两帧镜交齐清单收下,只交首帧被拒(逐帧绑定)", () => {
+    const item = frameShot(["/frames/kf-1.png", "/frames/kf-2.png"], videoRef);
+    const versions = storyboardAssetVersions();
+    const input = approvedVisualReview({
+      characterChecks: [{ characterId: "dugu", passed: true }],
+      sceneChecks: [{ sceneVersionId: "dock:morning", passed: true }],
+      textWatermarkCheck: { passed: true },
+      evidencePaths: expectedVisualReviewEvidencePaths(item),
+    });
+    expect(input.evidencePaths).toEqual(["/frames/kf-1.png", "/frames/kf-2.png"]);
+    expect(approvedVisualReviewIssues(item, createHumanVisualReview(item, input, versions), versions)).toEqual([]);
+    expect(() => createHumanVisualReview(item, { ...input, evidencePaths: ["/frames/kf-1.png"] }, versions))
+      .toThrow("分镜 sb-1 的审核证据必须逐帧绑定当前关键帧序列(2 帧)");
   });
 });
 

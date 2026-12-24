@@ -684,6 +684,19 @@ export function visualReviewInputFingerprint(storyboard: Pick<
   });
 }
 
+/** 该镜人工审核应交的证据路径(面板提交与本库校验共用这一份):有关键帧路径=各帧
+ *  mediaRef.path 按序(空槽跳过);否则=[mediaRef.path](有)或 []。路径原样给出,不去空白。 */
+export function expectedVisualReviewEvidencePaths(
+  storyboard: Pick<StoryboardItem, "mediaRef" | "keyframes">,
+): string[] {
+  const framePaths = (storyboard.keyframes ?? [])
+    .map((frame) => frame.mediaRef?.path)
+    .filter((path): path is string => Boolean(path));
+  return framePaths.length > 0
+    ? framePaths
+    : storyboard.mediaRef?.path ? [storyboard.mediaRef.path] : [];
+}
+
 export function approvedVisualReviewIssues(
   storyboard: StoryboardItem,
   review = storyboard.visualReview,
@@ -702,20 +715,21 @@ export function approvedVisualReviewIssues(
   }
   const evidencePaths = review.evidencePaths.map((path) => path.trim()).filter(Boolean);
   // C1 门禁收口:有关键帧序列时,证据必须逐帧精确绑定(顺序一致,空槽跳过);
-  // 单帧时代数据维持"恰好一条且等于 mediaRef.path"的原判。
-  const expectedFramePaths = (storyboard.keyframes ?? [])
-    .map((frame) => frame.mediaRef?.path)
-    .filter((path): path is string => Boolean(path));
+  // 单帧时代数据维持"恰好一条且等于 mediaRef.path"的原判。应交清单与面板提交
+  // 共用 expectedVisualReviewEvidencePaths;清单本身分不出「帧路径」与「mediaRef」,
+  // 走哪一支仍看关键帧里有没有路径。
+  const expectedPaths = expectedVisualReviewEvidencePaths(storyboard);
+  const bindsKeyframes = Boolean(storyboard.keyframes?.some((frame) => frame.mediaRef?.path));
   if (evidencePaths.length === 0) {
     add("review.evidence", `分镜 ${storyboard.id} 缺少审核证据路径`);
-  } else if (expectedFramePaths.length > 0) {
+  } else if (bindsKeyframes) {
     const mismatch =
-      evidencePaths.length !== expectedFramePaths.length
-      || evidencePaths.some((path, index) => path !== expectedFramePaths[index]);
+      evidencePaths.length !== expectedPaths.length
+      || evidencePaths.some((path, index) => path !== expectedPaths[index]);
     if (mismatch) {
       add(
         "review.evidence",
-        `分镜 ${storyboard.id} 的审核证据必须逐帧绑定当前关键帧序列(${expectedFramePaths.length} 帧)`,
+        `分镜 ${storyboard.id} 的审核证据必须逐帧绑定当前关键帧序列(${expectedPaths.length} 帧)`,
       );
     }
   } else if (

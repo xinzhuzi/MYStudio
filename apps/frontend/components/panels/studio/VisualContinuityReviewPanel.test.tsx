@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import type { ContinuityAssetVersion, HumanVisualReviewInput, StoryboardItem } from "@/types/studio";
 import {
   approvedVisualReviewIssues,
@@ -997,5 +998,149 @@ describe("VisualContinuityReviewPanel「沿用现有画面」(1224;面板自带�
     mount(staleShot(true));
     expect(screen.getByText(named[1]!)).toBeTruthy();
     expect(reuseButton().textContent).toBe(named[2]);
+  });
+});
+
+// 1224 review-panel-multiframe-evidence:一镜多帧的镜头,人工审核只交一条证据过不了库里的
+// 「逐帧绑定关键帧」校验,而 submit 不捕获=按钮没反应。面板改为按帧提交(应交清单与库校验
+// 共用 expectedVisualReviewEvidencePaths),库拒收的原因用 toast 显示出来。
+describe("VisualContinuityReviewPanel 按帧提交审核证据并显示拒收原因(1224)", () => {
+  /** 出了视频且带多帧关键帧的镜:mediaRef 是成片,各帧是图(与 videoStoryboard 同形)。 */
+  const multiFrameStoryboard = (framePaths: string[]): StoryboardItem => {
+    const item = storyboard(1);
+    item.mediaRef = { kind: "video", path: "/videos/sb-1.mp4" };
+    item.keyframes = framePaths.map((path, index) => ({
+      frameId: `sb-1-kf-${index + 1}`,
+      mediaRef: { kind: "image", path },
+      inUs: index * 2000,
+    }));
+    return item;
+  };
+  /** 当前审核记录(指纹是当前的)且带两条证据的镜;记录里的图不是 mediaRef 那张。 */
+  const shotWithCurrentTwoEvidenceReview = (): StoryboardItem => {
+    const item = storyboard(1);
+    item.visualReview = {
+      status: "approved",
+      reasons: [],
+      characterChecks: [{ characterId: "dugu", passed: true }],
+      sceneChecks: [{ sceneVersionId: "dock:morning", passed: true }],
+      propChecks: [{ assetId: "prop:sword-wrap", versionId: "sword-wrap:intact", passed: true }],
+      transitionChecks: [],
+      textWatermarkCheck: { passed: true },
+      reviewer: "human",
+      reviewedAt: 1,
+      evidencePaths: ["/reviews/sb-1-reviewed.png", "/reviews/sb-1-reviewed-detail.png"],
+      inputFingerprint: visualReviewInputFingerprint(item),
+    };
+    return item;
+  };
+  const mount = (item: StoryboardItem, onReview: (id: string, input: HumanVisualReviewInput) => void | Promise<void>) => {
+    render(<VisualContinuityReviewPanel
+      storyboards={[item]}
+      continuityAssetVersions={continuityVersions()}
+      onReview={onReview}
+      onReviewAsset={vi.fn()}
+    />);
+  };
+  const passEveryCheck = () => {
+    fireEvent.click(screen.getByRole("checkbox", { name: /角色 dugu/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /场景 dock:morning/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /道具 prop:sword-wrap/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /文字与水印/ }));
+  };
+  const approveButton = () => screen.getByRole("button", { name: "批准第 1 镜" }) as HTMLButtonElement;
+
+  it("单帧镜与图片镜:提交的内容与改前逐字相同(证据恰一条=画面路径)", () => {
+    const onReview = vi.fn();
+    mount(storyboard(1), onReview);
+    passEveryCheck();
+    fireEvent.click(approveButton());
+
+    expect(onReview).toHaveBeenCalledWith("sb-1", {
+      status: "approved",
+      reasons: [],
+      characterChecks: [{ characterId: "dugu", passed: true }],
+      sceneChecks: [{ sceneVersionId: "dock:morning", passed: true }],
+      propChecks: [{ assetId: "prop:sword-wrap", versionId: "sword-wrap:intact", passed: true }],
+      transitionChecks: [],
+      textWatermarkCheck: { passed: true },
+      evidencePaths: ["/frames/sb-1.png"],
+    });
+  });
+
+  it("两帧关键帧的镜头点批准:逐帧提交两条证据(与各帧路径按序相同),库函数收下", () => {
+    const item = multiFrameStoryboard(["/frames/sb-1-kf-1.png", "/frames/sb-1-kf-2.png"]);
+    const onReview = vi.fn();
+    mount(item, onReview);
+    passEveryCheck();
+    expect(approveButton().disabled).toBe(false);
+    fireEvent.click(approveButton());
+
+    expect(onReview).toHaveBeenCalledTimes(1);
+    const input = onReview.mock.calls[0]?.[1] as HumanVisualReviewInput;
+    expect(input.evidencePaths).toEqual(["/frames/sb-1-kf-1.png", "/frames/sb-1-kf-2.png"]);
+    const versions = continuityVersions();
+    expect(approvedVisualReviewIssues(item, createHumanVisualReview(item, input, versions), versions)).toEqual([]);
+  });
+
+  it("当前审核记录(指纹是当前的)带两条证据:提交记录里的两条,不只取第一条", () => {
+    const onReview = vi.fn();
+    mount(shotWithCurrentTwoEvidenceReview(), onReview);
+    passEveryCheck();
+    fireEvent.click(approveButton());
+
+    expect(onReview).toHaveBeenCalledWith("sb-1", expect.objectContaining({
+      status: "approved",
+      evidencePaths: ["/reviews/sb-1-reviewed.png", "/reviews/sb-1-reviewed-detail.png"],
+    }));
+  });
+
+  it("onReview 同步抛错(库拒收):原因用 toast.error 显示出来,按钮不再没反应", () => {
+    const toastError = vi.spyOn(toast, "error").mockReturnValue("toast-id");
+    try {
+      // 真 store action 的收件方式:createHumanVisualReview 拒收=抛错。这里的记录证据
+      // 不是当前画面,库必拒——正好看面板报不报。
+      const item = shotWithCurrentTwoEvidenceReview();
+      const versions = continuityVersions();
+      const onReview = vi.fn((_id: string, input: HumanVisualReviewInput) => {
+        createHumanVisualReview(item, input, versions);
+      });
+      mount(item, onReview);
+      passEveryCheck();
+      expect(() => fireEvent.click(approveButton())).not.toThrow();
+
+      expect(onReview).toHaveBeenCalledTimes(1);
+      expect(toastError).toHaveBeenCalledTimes(1);
+      expect(toastError).toHaveBeenCalledWith("分镜 sb-1 的审核证据必须精确绑定当前画面");
+    } finally {
+      toastError.mockRestore();
+    }
+  });
+
+  it("onReview 返回被拒的 Promise:原因用 toast.error 显示出来,不留未处理的拒绝", async () => {
+    const toastError = vi.spyOn(toast, "error").mockReturnValue("toast-id");
+    // 用普通函数而不是 vi.fn:mock 会给返回的 Promise 挂 then 记 settledResults,
+    // 那一下等于把拒绝「接住」了,未处理的拒绝就漏不出来。
+    const inputs: HumanVisualReviewInput[] = [];
+    const onReview = (_id: string, input: HumanVisualReviewInput) => {
+      inputs.push(input);
+      return Promise.reject(new Error("分镜 sb-1 不存在"));
+    };
+    // 挂了监听 vitest 就不再报未处理的拒绝(视为有人处理),所以这里自己断言。
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      mount(storyboard(1), onReview);
+      passEveryCheck();
+      fireEvent.click(approveButton());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(inputs).toHaveLength(1);
+      expect(toastError).toHaveBeenCalledWith("分镜 sb-1 不存在");
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+      toastError.mockRestore();
+    }
   });
 });
