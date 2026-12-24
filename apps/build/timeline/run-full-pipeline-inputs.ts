@@ -4,7 +4,7 @@ import type { SubtitleAuthority } from '@/types/editing';
 import type { VideoUseReviewSidecarV1 } from '@rendering/contracts/video-workflow';
 import { isDaojieAdaptation } from '@/lib/studio/daojie-generation-audit';
 import { DAOJIE_STRICT_DURATION_SECONDS } from '@/lib/studio/daojie-duration-policy';
-import { storyboardEffectiveDurationUs } from '@/lib/studio/remotion/remotion-shot-plan-builder';
+import { storyboardFilmDurationUs } from '@/lib/studio/remotion/remotion-shot-plan-builder';
 import { validateSubtitleAuthority } from '@/lib/studio/video-workflow/subtitle-authority';
 import { hashFileSha256 } from '../remotion/render-smoke-evidence';
 
@@ -16,11 +16,12 @@ export function assertCliDuration(state: Record<string, unknown>, chapterId: str
   const chapters = state.novelChapters as { id: string; sourceText?: string }[] | undefined;
   const source = chapters?.find(chapter => chapter.id === chapterId)?.sourceText;
   if (partial || !isDaojieAdaptation(config?.directorManualId, source)) return;
-  const durations = shots.map(storyboardEffectiveDurationUs);
+  // 成片时长(1224):视频镜按 H3 真实片长(与成片排轨同一判据;排轨的投影时长由调用方算好传进 projectionUs),其余镜按有效时长
+  const durations = shots.map(storyboardFilmDurationUs);
   const total = durations.reduce((sum, duration) => sum + duration, 0);
   for (const value of [...durations, total, ...(projectionUs === undefined ? [] : [projectionUs])]) {
     if (!Number.isSafeInteger(value) || value <= 0 || value > DAOJIE_STRICT_DURATION_SECONDS * 1_000_000) {
-      throw new Error(`strict Daojie effective/projection duration ${value}us exceeds valid ${DAOJIE_STRICT_DURATION_SECONDS}s budget (total=${total}us)`);
+      throw new Error(`strict Daojie film/projection duration ${value}us exceeds valid ${DAOJIE_STRICT_DURATION_SECONDS}s budget (total=${total}us)`);
     }
   }
 }

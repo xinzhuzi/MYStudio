@@ -706,6 +706,102 @@ describe("useChapterAutoVideoActions", () => {
     }
   });
 
+  it.each([
+    { label: "real video lengths push the film over 195 while the planned sum fits", videoCount: 3, videoPlanned: 1, h3Us: 12_000_000, othersPlanned: 10, blocked: true },
+    { label: "real video lengths pull the film back under 195 while the planned sum exceeds", videoCount: 1, videoPlanned: 10.5, h3Us: 2_000_000, othersPlanned: 10.5, blocked: false },
+  ])("checks film duration with real video lengths before enqueue: $label", async ({ videoCount, videoPlanned, h3Us, othersPlanned, blocked }) => {
+    const storyboards = Array.from({ length: 19 }, (_, index) => ({
+      id: `sb-chapter-001-${index + 1}`,
+      episodeId: "chapter-001",
+      index: index + 1,
+      trackKey: "001",
+      trackId: "",
+      duration: index < videoCount ? videoPlanned : othersPlanned,
+      durationTarget: index < videoCount ? videoPlanned : othersPlanned,
+      prompt: "雨夜码头",
+      videoDesc: "镜头推进",
+      assetIds: [],
+      state: "ready" as const,
+      ...(index < videoCount
+        ? { mediaRef: { kind: "video" as const, path: `project-file://project-1/videos/${index + 1}.mp4`, contentSha256: "a".repeat(64) }, h3DurationUs: h3Us }
+        : {}),
+    }));
+    useStudioStore.setState({
+      workflowConfig: { ...initialStudioState.workflowConfig, directorManualId: "Daojie_xianxia" },
+      novelChapters: [{ id: "chapter-001", index: 1, title: "第一章", sourceText: "第一章原文", importedAt: 1 }],
+    });
+    vi.mocked(selectShotFxMotions).mockResolvedValue({
+      motions: {}, addons: {}, grades: {}, atmospheres: {}, transitions: {}, sfxCategories: {}, registries: {}, source: "empty",
+    });
+    let enqueueError: unknown;
+    vi.mocked(runChapterAutoVideo).mockImplementationOnce(async ({ dependencies }) => {
+      await dependencies.enqueueRemotionShots({
+        projectId: "project-1",
+        chapterId: "chapter-001",
+        storyboards,
+        allStoryboards: storyboards,
+      }).catch((error: unknown) => { enqueueError = error; });
+      return { storyboards: storyboards.length };
+    });
+    const { result } = renderHook(() => useChapterAutoVideoActions({
+      activeProjectId: "project-1", productionEpisodeId: "chapter-001", handleProductionNodeAction: vi.fn(),
+    }));
+    await act(async () => { await result.current.handleRunChapterAutoVideo(); });
+    if (blocked) {
+      // 计划秒数合计 163 秒本可过门;三条视频镜真实片长各 12 秒 → 成片 196 秒,如实拦下
+      expect(enqueueError).toBeInstanceOf(Error);
+      expect((enqueueError as Error).message).toContain("成片时长196秒（视频镜按真实片长");
+      expect((enqueueError as Error).message).toContain("重出更短的视频或删减分镜");
+      expect(selectShotFxMotions).not.toHaveBeenCalled();
+    } else {
+      // 计划秒数合计 199.5 秒本会拦;首镜真实片长 2 秒 → 成片 191 秒,放行到后面的运行时检查
+      expect(selectShotFxMotions).toHaveBeenCalledOnce();
+      expect((enqueueError as Error).message).toContain("runtime");
+    }
+  });
+
+  it.each([
+    { label: "a shot duration is NaN", shots: 19, reading: "NaN秒" },
+    { label: "the chapter has no shots", shots: 0, reading: "0秒" },
+  ])("reports an invalid film-duration reading without the shorten advice when $label (1224)", async ({ shots, reading }) => {
+    // 读数无效不是「太长」:提示不能劝人「删减分镜」
+    const storyboards = Array.from({ length: shots }, (_, index) => ({
+      id: `sb-chapter-001-${index + 1}`,
+      episodeId: "chapter-001",
+      index: index + 1,
+      trackKey: "001",
+      trackId: "",
+      duration: index === 4 ? Number.NaN : 10,
+      durationTarget: index === 4 ? Number.NaN : 10,
+      prompt: "雨夜码头",
+      videoDesc: "镜头推进",
+      assetIds: [],
+      state: "ready" as const,
+    }));
+    useStudioStore.setState({
+      workflowConfig: { ...initialStudioState.workflowConfig, directorManualId: "Daojie_xianxia" },
+      novelChapters: [{ id: "chapter-001", index: 1, title: "第一章", sourceText: "第一章原文", importedAt: 1 }],
+    });
+    let enqueueError: unknown;
+    vi.mocked(runChapterAutoVideo).mockImplementationOnce(async ({ dependencies }) => {
+      await dependencies.enqueueRemotionShots({
+        projectId: "project-1",
+        chapterId: "chapter-001",
+        storyboards,
+        allStoryboards: storyboards,
+      }).catch((error: unknown) => { enqueueError = error; });
+      return { storyboards: storyboards.length };
+    });
+    const { result } = renderHook(() => useChapterAutoVideoActions({
+      activeProjectId: "project-1", productionEpisodeId: "chapter-001", handleProductionNodeAction: vi.fn(),
+    }));
+    await act(async () => { await result.current.handleRunChapterAutoVideo(); });
+    expect(enqueueError).toBeInstanceOf(Error);
+    expect((enqueueError as Error).message).toContain(`成片时长读数无效（${reading}）`);
+    expect((enqueueError as Error).message).not.toContain("删减分镜");
+    expect(selectShotFxMotions).not.toHaveBeenCalled();
+  });
+
   it("feeds selectShotFxMotions the decision-side effective duration (D-1 单源)", async () => {
     const item = {
       id: "sb-chapter-001-001",
