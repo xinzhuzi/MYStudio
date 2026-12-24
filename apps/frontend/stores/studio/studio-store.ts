@@ -481,6 +481,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
       updateStoryboard: storyboardSlice.updateStoryboard,
       writeStoryboardAudio: storyboardSlice.writeStoryboardAudio,
       reviewStoryboardHuman: storyboardSlice.reviewStoryboardHuman,
+      rebakeStoryboardContinuity: storyboardSlice.rebakeStoryboardContinuity,
       reviewStoryboardImage: storyboardSlice.reviewStoryboardImage,
       reviewStoryboardVideo: storyboardSlice.reviewStoryboardVideo,
       restoreStoryboardVideo: storyboardSlice.restoreStoryboardVideo,

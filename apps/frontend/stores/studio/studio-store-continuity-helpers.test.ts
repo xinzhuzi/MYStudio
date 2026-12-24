@@ -471,4 +471,64 @@ describe("storyboard stale chain repair (1112 验尸 W1/W2)", () => {
       expect(mergeStoryboardReplacement(previous, next, "storyboard source changed").imageReview).toEqual(imageReview);
     });
   });
+
+  describe("「沿用现有画面」的留底(1224 任务 storyboard-reuse-picture-rebake)", () => {
+    const STALE_REASON = "分镜表已修改，需重新生成并审核";
+    const stash: NonNullable<StoryboardItem["supersededContinuity"]> = {
+      continuityState: {
+        groupId: "episode-1:scene:scene-1",
+        sceneVersionId: "scene-1:v1",
+        sceneViewpointId: "front",
+        lighting: "冷",
+        palette: "青",
+        actionIn: "入画",
+        actionOut: "出画",
+        characters: [],
+        inputFingerprint: "fp",
+      },
+      roster: { visibleCharacterNames: [], personFree: true, sceneViewpointId: "front", visiblePropNames: [] },
+      imagePath: "/old.png",
+      outputVersion: 3,
+      reason: STALE_REASON,
+      at: 1,
+    };
+    const staled = { stale: true, staleReason: STALE_REASON, staleSince: 1 };
+
+    it("图片镜的图被重写(freshWrite):留底随之清掉——换了路径算,同路径覆盖也算", () => {
+      const previous = storyboard({
+        mediaRef: { kind: "image", path: "/old.png" },
+        supersededContinuity: stash,
+      });
+      // updateStoryboard 的入参形状是 {...item, ...updates}:镜上原有的留底会随 next 带进来
+      const next = storyboard({ mediaRef: { kind: "image", path: "/new.png" }, supersededContinuity: stash });
+      const merged = mergeStoryboardReplacement(previous, next, "stale");
+      expect(merged.stale).toBe(false);
+      expect(merged.supersededContinuity).toBeUndefined();
+      const overwritten = storyboard({ mediaRef: { kind: "image", path: "/old.png", contentSha256: "c".repeat(64) }, supersededContinuity: stash });
+      expect(mergeStoryboardReplacement(previous, overwritten, "stale").supersededContinuity).toBeUndefined();
+    });
+
+    it("不动分镜图的回写(freshWrite:换音频、提升或回退视频):过期照清,留底留着", () => {
+      const frame = { frameId: "f1", mediaRef: { kind: "image" as const, path: "/old.png" }, inUs: 0 };
+      const videoShot = (path: string) => storyboard({ mediaRef: { kind: "video", path }, keyframes: [frame], supersededContinuity: stash, ...staled });
+      const promoted = mergeStoryboardReplacement(videoShot("/video-a.mp4"), videoShot("/video-b.mp4"), "stale");
+      expect(promoted.stale).toBe(false);
+      expect(promoted.supersededContinuity).toEqual(stash);
+      const imageShot = (extra: Partial<StoryboardItem>) => storyboard({ mediaRef: { kind: "image", path: "/old.png" }, supersededContinuity: stash, ...staled, ...extra });
+      const voiced = mergeStoryboardReplacement(imageShot({}), imageShot({ audioRef: { kind: "audio", path: "/voice.wav" } }), "stale");
+      expect(voiced.stale).toBe(false);
+      expect(voiced.supersededContinuity).toEqual(stash);
+    });
+
+    it("只改源文本(画面没动):留底原样携带,镜仍标过期", () => {
+      const previous = storyboard({
+        mediaRef: { kind: "image", path: "/old.png" },
+        supersededContinuity: stash,
+      });
+      const next = storyboard({ mediaRef: { kind: "image", path: "/old.png" }, prompt: "changed", supersededContinuity: stash });
+      const merged = mergeStoryboardReplacement(previous, next, "需要重新生成");
+      expect(merged.stale).toBe(true);
+      expect(merged.supersededContinuity).toEqual(stash);
+    });
+  });
 });

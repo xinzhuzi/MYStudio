@@ -1,5 +1,6 @@
 import { markContinuityDependentsStale } from "@/lib/studio/visual-continuity";
 import { assertStoryboardSpeech } from "@/lib/studio/chapter-voiceover";
+import { storyboardImageSource } from "@/lib/studio/storyboard-image-review-gate";
 import type {
   ContinuityAssetVersion,
   ProductionTrack,
@@ -93,11 +94,17 @@ export function mergeStoryboardReplacement(previous: StoryboardItem, next: Story
   // 自然经 freshWrite 作废)。
   const carriedImageReview = visualInputChanged ? undefined : (next.imageReview ?? previous.imageReview);
   if (freshWrite) {
+    // 「沿用现有画面」的底档指向的是这张分镜图(1224):图换了才作废——分镜图源路径
+    // 变了,或图片镜的图被重写(同路径覆盖也算)。只换音频、提升或回退视频、改工作流
+    // 编号这类不动分镜图的回写不清——镜多半因表保存缺了连续性层,还要靠底档沿用。
+    const pictureChanged = storyboardImageSource(next) !== storyboardImageSource(previous)
+      || (mediaRefChanged && next.mediaRef?.kind === "image");
     return {
       ...next,
       stale: false,
       staleReason: undefined,
       staleSince: undefined,
+      supersededContinuity: pictureChanged ? undefined : (next.supersededContinuity ?? previous.supersededContinuity),
       sourceFingerprint: nextFingerprint,
       outputVersion: (previous.outputVersion ?? 0) + 1,
       imageReview: carriedImageReview,

@@ -107,6 +107,35 @@ export interface ShotContinuityState {
   };
 }
 
+/**
+ * 留底那一刻分镜文字说的「谁在场、在哪、带什么道具」:沿用时与当前逐镜语义逐项比对,
+ * 变了就拒(画面里多不出一个人、换不成另一个场景)。名单照出镜语义原文记,含没有
+ * 资产版本的角色。
+ */
+export interface StoryboardSupersededRoster {
+  visibleCharacterNames: string[];
+  personFree: boolean;
+  /** 出镜语义里的场景视角编号(如 `jinshui-pier-morning-mist-v1`):场景与视角合在一起。 */
+  sceneViewpointId: string;
+  visiblePropNames: string[];
+}
+
+/**
+ * 「沿用现有画面」的底档(1224):分镜表增量保存因文本层变化把连续性状态与
+ * 引用清单两层失效时,把失效前的那一份留在本镜上。人点「沿用现有画面」时拿它
+ * 按当前分镜语义重烘指纹(不重出图);分镜图被换掉时随 freshWrite 清掉。
+ */
+export interface StoryboardSupersededContinuity {
+  continuityState: ShotContinuityState;
+  orderedReferenceManifest?: StoryboardOrderedReference[];
+  roster: StoryboardSupersededRoster;
+  /** 失效时的产出代数与分镜图路径:图换过就不许沿用。 */
+  outputVersion?: number;
+  imagePath?: string;
+  reason: string;
+  at: number;
+}
+
 export interface VisualReviewResult {
   status: "pending" | "approved" | "rejected";
   reasons: string[];
@@ -310,6 +339,8 @@ export interface StoryboardItem extends StudioStaleEvidence, StudioSourceIdentit
   sourceEvidence?: StoryboardSourceEvidence;
   orderedReferenceManifest?: StoryboardOrderedReference[];
   continuityState?: ShotContinuityState;
+  /** 分镜表保存清两层时留下的底档;只经表保存写入、「沿用现有画面」与换图时的 freshWrite 清掉,不进任何指纹。 */
+  supersededContinuity?: StoryboardSupersededContinuity;
   visualReview?: VisualReviewResult;
   /** 图片级人审记录(1125 硬门真源);缺省=待审。仅经 reviewStoryboardImage 写入。 */
   imageReview?: StoryboardImageReview;

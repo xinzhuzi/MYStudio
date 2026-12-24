@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { parseStoryboardTable, toStoryboardItems, type StoryboardTableRow } from "@/lib/studio/storyboard-table";
-import { approvedVisualReview, visualReviewInputFingerprint } from "@/lib/studio/visual-continuity";
+import { approvedVisualReview, storyboardContinuityStateIssues, storyboardShotSemanticsFingerprint, visualContinuityFingerprint, visualReviewInputFingerprint } from "@/lib/studio/visual-continuity";
+import { STORYBOARD_REUSE_PICTURE_REVIEW_REASON } from "@/lib/studio/storyboard-continuity-rebake";
 import type { StoryboardItem } from "@/types/studio";
 import { useStudioStore } from "./studio-store";
-import { storyboardSourceFingerprint } from "./studio-store-continuity-helpers";
+import { storyboardSourceFingerprint, storyboardSourceFingerprintDrifted } from "./studio-store-continuity-helpers";
 import { STORYBOARD_TABLE_SAVE_STALE_REASON } from "@/lib/studio/storyboard-item-diff";
 
 afterEach(() => {
@@ -263,5 +264,173 @@ describe("replaceStoryboardsForEpisode 增量落镜(分镜表保存;规定 1–4
     expect(savedSecond).not.toBe(seeded[1]);
     expect(savedFirst).toBe(seeded[0]);
     expect(savedThird).toBe(seeded[2]);
+  });
+});
+
+// 1224「沿用现有画面」(任务 storyboard-reuse-picture-rebake):表保存清两层时留底,之后可由人点按钮沿用。
+const SEMANTICS = (position: string): string =>
+  JSON.stringify({
+    sceneViewpointId: "room",
+    personFree: false,
+    visibleCharacters: [{ name: "乙", position, orientation: "正面", actionIn: "入画", actionOut: "出画" }],
+    visibleProps: [],
+    actionIn: "静止",
+    actionOut: "静止",
+  });
+
+/** 盘上镜:出了图(图片镜,分镜图源=mediaRef),连续性三层齐全。 */
+const layered = (table: string = tableText): StoryboardItem[] => {
+  const semantics = JSON.parse(SEMANTICS("左上格")) as StoryboardItem["shotSemantics"];
+  return produced(table).map((item) => {
+    const staged: StoryboardItem = {
+      ...item,
+      mediaRef: { kind: "image", path: `project-file://img/${item.index}.png` },
+      shotSemantics: semantics,
+      continuityState: {
+        groupId: "group-ep-1",
+        sceneVersionId: "scene-room:v1",
+        sceneViewpointId: "room",
+        lighting: "清晨冷色漫射雾光",
+        palette: "墨青、灰蓝",
+        actionIn: "静止",
+        actionOut: "静止",
+        characters: [{ characterId: "char-yi", versionId: "char-yi:v1", position: "左上格", orientation: "正面", actionIn: "入画", actionOut: "出画" }],
+        sourceSemanticsFingerprint: storyboardShotSemanticsFingerprint(semantics),
+        inputFingerprint: "",
+      },
+      orderedReferenceManifest: [{ order: 1, assetId: "char-yi", assetName: "乙", assetKind: "character" }],
+    };
+    staged.continuityState!.inputFingerprint = visualContinuityFingerprint(staged);
+    return { ...staged, sourceFingerprint: storyboardSourceFingerprint(staged) };
+  });
+};
+
+const saveTable = (table: string, baseline: string = tableText): void => {
+  useStudioStore.getState().replaceStoryboardsForEpisode("ep-1", derive(rowsOf(table)), { baselineItems: derive(rowsOf(baseline)) });
+};
+
+describe("分镜表保存后的「沿用现有画面」(1224;留底 + 重烘连续性指纹)", () => {
+  it("R1 表保存清两层时,有产出的镜留底:被清的状态与清单、分镜图路径、产出代数、原因", () => {
+    const [stored] = seed(layered()).slice(1, 2);
+    saveTable(editCell(tableText, 2, 15, SEMANTICS("左后")));
+    const saved = currentStoryboards()[1];
+    expect(saved?.continuityState).toBeUndefined();
+    expect(saved?.orderedReferenceManifest).toBeUndefined();
+    expect(saved?.stale).toBe(true);
+    expect(saved?.shotSemantics?.visibleCharacters[0]?.position).toBe("左后");
+    expect(saved?.supersededContinuity).toMatchObject({
+      continuityState: stored?.continuityState,
+      orderedReferenceManifest: stored?.orderedReferenceManifest,
+      roster: { visibleCharacterNames: ["乙"], personFree: false, sceneViewpointId: "room", visiblePropNames: [] },
+      imagePath: "project-file://img/2.png",
+      outputVersion: stored?.outputVersion,
+      reason: STORYBOARD_TABLE_SAVE_STALE_REASON,
+    });
+  });
+
+  it("R2 没产出的镜不留底", () => {
+    const bare = derive(rowsOf(tableText));
+    useStudioStore.setState({
+      storyboards: bare.map((item, position) => (position === 0 ? { ...item, continuityState: layered()[0]!.continuityState } : item)),
+      activeChapterId: "ep-1",
+    });
+    saveTable(editCell(tableText, 1, 2, "空房里多了一个人"));
+    expect(currentStoryboards()[0]?.continuityState).toBeUndefined();
+    expect(currentStoryboards()[0]?.supersededContinuity).toBeUndefined();
+    expect(currentStoryboards()[0]?.stale).not.toBe(true);
+  });
+
+  it("R3 连改两次:保留最早那份留底", () => {
+    seed(layered());
+    const once = editCell(tableText, 2, 2, "灯下对坐,乙入画");
+    saveTable(once);
+    const firstStash = currentStoryboards()[1]?.supersededContinuity;
+    saveTable(editCell(once, 2, 2, "灯下对坐,乙入画落座"), once);
+    expect(currentStoryboards()[1]?.supersededContinuity).toBe(firstStash);
+  });
+
+  it("R4 沿用:清过期、两层按当前语义重建、来源指纹不漂移、审核回待审、图片人审不动", () => {
+    const seeded = seed(layered());
+    saveTable(editCell(tableText, 2, 15, SEMANTICS("左后")));
+    const saved = currentStoryboards()[1]!;
+    const imageReviewBefore = saved.imageReview;
+    expect(storyboardContinuityStateIssues(saved)).toMatchObject([{ code: "continuity.missing" }]);
+    useStudioStore.getState().rebakeStoryboardContinuity(saved.id);
+    const reused = currentStoryboards()[1]!;
+    expect(reused).not.toBe(saved);
+    expect(reused.stale).toBe(false);
+    expect(reused.staleReason).toBeUndefined();
+    expect(reused.staleSince).toBeUndefined();
+    expect(reused.supersededContinuity).toBeUndefined();
+    expect(reused.continuityState?.characters[0]?.position).toBe("左后");
+    expect(reused.continuityState?.groupId).toBe("group-ep-1");
+    expect(reused.orderedReferenceManifest).toEqual(saved.supersededContinuity?.orderedReferenceManifest);
+    expect(storyboardContinuityStateIssues(reused)).toEqual([]);
+    expect(storyboardSourceFingerprintDrifted(reused)).toBe(false);
+    expect(reused.visualReview).toMatchObject({ status: "pending", reasons: [STORYBOARD_REUSE_PICTURE_REVIEW_REASON] });
+    expect(reused.imageReview).toBe(imageReviewBefore);
+    expect(reused.mediaRef).toEqual(saved.mediaRef);
+    expect(reused.outputVersion).toBe(saved.outputVersion);
+    // 没动的镜仍是原对象
+    expect(currentStoryboards()[0]).toBe(seeded[0]);
+    expect(currentStoryboards()[2]).toBe(seeded[2]);
+  });
+
+  it("R5 沿用过的镜不能再用:抛「未过期」,镜逐字不变", () => {
+    seed(layered());
+    saveTable(editCell(tableText, 2, 15, SEMANTICS("左后")));
+    const saved = currentStoryboards()[1]!;
+    useStudioStore.getState().rebakeStoryboardContinuity(saved.id);
+    const reused = currentStoryboards()[1]!;
+    const snapshot = structuredClone(reused);
+    expect(() => useStudioStore.getState().rebakeStoryboardContinuity(reused.id)).toThrow("未过期");
+    expect(currentStoryboards()[1]).toBe(reused);
+    expect(currentStoryboards()[1]).toEqual(snapshot);
+  });
+
+  it("R6 不是表保存标过期的镜(没有留底):抛「只能重新出图」,镜逐字不变", () => {
+    const seeded = seed(produced().map((item, position) => (position === 1 ? { ...item, stale: true, staleReason: "引用的角色、场景或道具基准资产已变化" } : item)));
+    const snapshot = structuredClone(seeded[1]);
+    expect(() => useStudioStore.getState().rebakeStoryboardContinuity(seeded[1]!.id)).toThrow("只能重新出图");
+    expect(currentStoryboards()[1]).toBe(seeded[1]);
+    expect(currentStoryboards()[1]).toEqual(snapshot);
+  });
+
+  it("R7 表里多出一个出镜角色(画面里多不出这个人):抛「出镜阵容变了」,镜逐字不变", () => {
+    seed(layered());
+    const twoPeople = JSON.stringify({
+      sceneViewpointId: "room",
+      personFree: false,
+      visibleCharacters: [
+        { name: "乙", position: "左后", orientation: "正面", actionIn: "入画", actionOut: "出画" },
+        { name: "丙", position: "右下", orientation: "正面", actionIn: "入画", actionOut: "出画" },
+      ],
+      visibleProps: [],
+      actionIn: "静止",
+      actionOut: "静止",
+    });
+    saveTable(editCell(tableText, 2, 15, twoPeople));
+    const saved = currentStoryboards()[1]!;
+    expect(saved.supersededContinuity).toBeDefined();
+    const snapshot = structuredClone(saved);
+    expect(() => useStudioStore.getState().rebakeStoryboardContinuity(saved.id)).toThrow("出镜阵容变了");
+    expect(currentStoryboards()[1]).toBe(saved);
+    expect(currentStoryboards()[1]).toEqual(snapshot);
+  });
+
+  it("R8 表保存后又经单镜编辑改了文字(updateStoryboard):留底还在,照样能沿用", () => {
+    seed(layered());
+    saveTable(editCell(tableText, 2, 15, SEMANTICS("左后")));
+    useStudioStore.getState().updateStoryboard(currentStoryboards()[1]!.id, { prompt: "灯下对坐，乙持灯而立" });
+    const edited = currentStoryboards()[1]!;
+    expect(edited.stale).toBe(true);
+    expect(edited.continuityState).toBeUndefined();
+    expect(edited.supersededContinuity).toBeDefined();
+    useStudioStore.getState().rebakeStoryboardContinuity(edited.id);
+    const reused = currentStoryboards()[1]!;
+    expect(reused.stale).toBe(false);
+    expect(reused.continuityState?.characters[0]?.position).toBe("左后");
+    expect(reused.prompt).toBe("灯下对坐，乙持灯而立");
+    expect(storyboardContinuityStateIssues(reused)).toEqual([]);
   });
 });

@@ -3,18 +3,21 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContinuityAssetVersion, StoryboardItem } from "@/types/studio";
 import {
+  auditVisualContinuity,
   createHumanContinuityAssetApproval,
   normalizeContinuityAssetVersion,
   storyboardShotSemanticsFingerprint,
   visualContinuityFingerprint,
   visualReviewInputFingerprint,
 } from "@/lib/studio/visual-continuity";
+import { serializeStoryboardTable } from "@/lib/studio/storyboard-table";
 import { VisualContinuityReviewPanel } from "./VisualContinuityReviewPanel";
 import { NodeDocViewer } from "./NodeDocViewer";
 import { VideoWorkflowReviewPanel } from "./VideoWorkflowReviewPanel";
 import { SfxGenerateDialog } from "./SfxGenerateDialog";
 import { useAssetsBookExtractionStore } from "./AssetsBookExtractionCard";
 import { useThemeStore } from "@/stores/app/theme-store";
+import { useStudioStore } from "@/stores/studio/studio-store";
 import type { VideoWorkflowReviewReplyV1 } from "@rendering/contracts/video-workflow-ipc";
 
 vi.mock("md-editor-rt", () => ({
@@ -772,5 +775,119 @@ describe("1129 ReviewEvidenceSummary 容忍旧审核记录缺数组字段", () =
       />,
     );
     expect(container.querySelector('[aria-label="当前镜审核证据"]')).not.toBeNull();
+  });
+});
+
+// 1224 任务 storyboard-reuse-picture-rebake:表保存标过期的镜可由人「沿用现有画面」。
+describe("VisualContinuityReviewPanel「沿用现有画面」(1224;面板自带接线,经 store 唯一写入口)", () => {
+  const SAVE_REASON = "分镜表已修改，需重新生成并审核";
+  const layered = storyboard(1);
+  // 留底照生图落库的真实形状:角色 id = 引用清单里该角色的资产 id,清单资产名 = 角色名(名字经它对回当前出镜语义)
+  const stash: NonNullable<StoryboardItem["supersededContinuity"]> = {
+    continuityState: {
+      ...layered.continuityState!,
+      characters: [{ ...layered.continuityState!.characters[0]!, characterId: "character:dugu" }],
+    },
+    orderedReferenceManifest: layered.orderedReferenceManifest?.map((reference) =>
+      reference.assetId === "character:dugu" ? { ...reference, assetName: "独孤剑尘" } : reference),
+    roster: {
+      visibleCharacterNames: layered.shotSemantics!.visibleCharacters.map((character) => character.name),
+      personFree: false,
+      sceneViewpointId: "dock-main-axis",
+      visiblePropNames: layered.shotSemantics!.visibleProps.map((prop) => prop.name),
+    },
+    imagePath: "/frames/sb-1.png",
+    outputVersion: 3,
+    reason: SAVE_REASON,
+    at: 1,
+  };
+  const staleShot = (withStash: boolean): StoryboardItem => {
+    const { continuityState: _state, orderedReferenceManifest: _manifest, ...rest } = layered;
+    return { ...rest, stale: true, staleReason: SAVE_REASON, ...(withStash ? { supersededContinuity: stash } : {}) };
+  };
+  /** 镜同时放进面板入参与真 store:面板读入参,「沿用」写的是 store。 */
+  const mount = (shot: StoryboardItem) => {
+    useStudioStore.setState({ storyboards: [shot] });
+    return render(
+      <VisualContinuityReviewPanel
+        storyboards={[shot]}
+        continuityAssetVersions={continuityVersions()}
+        onReview={vi.fn()}
+        onReviewAsset={vi.fn()}
+      />,
+    );
+  };
+  const storedShot = () => useStudioStore.getState().storyboards[0]!;
+  const reuseButton = () => screen.getByRole("button", { name: "沿用第 1 镜现有画面" }) as HTMLButtonElement;
+
+  afterEach(() => {
+    useStudioStore.setState({ storyboards: [] });
+  });
+
+  it("镜未过期:不渲染沿用区", () => {
+    mount(layered);
+    expect(screen.queryByLabelText("沿用现有画面")).toBeNull();
+    expect(screen.queryByRole("button", { name: "沿用第 1 镜现有画面" })).toBeNull();
+  });
+
+  it("已过期且有留底:按钮可用;点一下 store 里该镜清过期、留底清掉、连续性层按当前语义回来", () => {
+    mount(staleShot(true));
+    const button = reuseButton();
+    expect(button.disabled).toBe(false);
+    expect(screen.getByText("分镜文字已改")).toBeTruthy();
+    expect(screen.queryByText("此镜没有可沿用的记录，只能重新出图")).toBeNull();
+    fireEvent.click(button);
+    const reused = storedShot();
+    expect(reused.stale).toBe(false);
+    expect(reused.supersededContinuity).toBeUndefined();
+    expect(reused.continuityState?.characters[0]?.position).toBe("中景");
+    expect(reused.continuityState?.inputFingerprint).toBe(visualContinuityFingerprint(reused));
+  });
+
+  it("已过期但没有留底:按钮禁用并说明只能重新出图;点了 store 里该镜逐字不变", () => {
+    mount(staleShot(false));
+    const before = storedShot();
+    const button = reuseButton();
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText("此镜已过期")).toBeTruthy();
+    expect(screen.getByText("此镜没有可沿用的记录，只能重新出图")).toBeTruthy();
+    fireEvent.click(button);
+    expect(storedShot()).toBe(before);
+  });
+
+  it("有留底但分镜图换过了(不是留底记的那张):按钮禁用并说明;点了 store 里该镜逐字不变", () => {
+    const changed = { ...staleShot(true), mediaRef: { kind: "image" as const, path: "/frames/sb-1-v2.png" } };
+    mount(changed);
+    const before = storedShot();
+    const button = reuseButton();
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText("分镜图换过了或找不到了，只能重新出图")).toBeTruthy();
+    fireEvent.click(button);
+    expect(storedShot()).toBe(before);
+  });
+
+  it("不过期但连续性层没了(换音频、提升视频这类回写清了过期)、留底还在:照样给沿用区,点了层回来", () => {
+    const { stale: _stale, staleReason: _reason, ...rest } = staleShot(true);
+    mount({ ...rest, stale: false });
+    const button = reuseButton();
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(storedShot().continuityState?.characters[0]?.position).toBe("中景");
+    expect(storedShot().supersededContinuity).toBeUndefined();
+  });
+
+  it("审计报错「修复三步」点名的三个界面名屏上都有:分镜表列名、本面板标题、「沿用现有画面」按钮(哪边改名,这边要跟着红)", () => {
+    const issue = auditVisualContinuity([{ ...layered, prompt: "门内晏燎继续吐纳。" }])
+      .issues.find((candidate) => candidate.code === "prompt.anaphora");
+    const guidance = issue!.message.slice(issue!.message.indexOf("修复三步："));
+    const named = Array.from(guidance.matchAll(/「([^」]+)」/g), (match) => match[1]!);
+    expect(named).toEqual(["画面描述", "分镜视觉连续性人工审核", "沿用现有画面"]);
+    // ① 分镜表里改的是这一列
+    const headerRow = serializeStoryboardTable([layered]).split("\n").find((line) => line.startsWith("| 序号 |"));
+    expect(headerRow).toContain(`| ${named[0]} |`);
+    // ② 面板标题常在;按钮只在这一镜过期且有留底(= 分镜表改完保存)时出现
+    mount(staleShot(true));
+    expect(screen.getByText(named[1]!)).toBeTruthy();
+    expect(reuseButton().textContent).toBe(named[2]);
   });
 });

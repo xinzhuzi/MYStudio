@@ -842,12 +842,15 @@ export function auditVisualContinuity(
     // §三/§七P3 禁指代词机检:只检编译产物层 storyboard.prompt(分层豁免——计划层
     // 文本如 actionIn/actionOut/分镜表内部缩写合法,§三双层规则);命中逐词发码,
     // message 按裁定带修复三步指引(展开正向描述→App 内重烘指纹→重新视觉审核)。
+    // 1224:三步按 App 里走得通的路写——第②步的入口是人工审核面板的「沿用现有画面」,
+    // 它只在这一镜过期且有留底(= 分镜表改完保存)时出现;三个界面名与屏上文字的
+    // 对拍在 VisualContinuityReviewPanel.test.tsx。
     const promptText = typeof storyboard.prompt === "string" ? storyboard.prompt : "";
     for (const violation of findPromptAnaphora(promptText)) {
       issues.push({
         storyboardId: storyboard.id,
         code: "prompt.anaphora",
-        message: `分镜 ${storyboard.id} 编译产物含禁指代词「${violation.term}」（摘录：…${violation.excerpt}…）。修复三步：①将该镜 prompt 中该指代表述展开为完整正向描述；②在 App 内重烘该镜连续性指纹；③重新进行视觉审核`,
+        message: `分镜 ${storyboard.id} 编译产物含禁指代词「${violation.term}」（摘录：…${violation.excerpt}…）。修复三步：①在分镜表「画面描述」里把该指代表述展开为完整正向描述并保存；②画面不变时，在「分镜视觉连续性人工审核」面板点「沿用现有画面」重烘该镜连续性指纹（没有可沿用记录或画面要换时重新出图）；③重新进行视觉审核`,
       });
     }
     const continuity = storyboard.continuityState;
