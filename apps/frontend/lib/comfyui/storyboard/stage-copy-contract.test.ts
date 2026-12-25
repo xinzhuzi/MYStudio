@@ -25,6 +25,9 @@ const hostFiles = [
   `${main}/main-workbench-chapter.ts`,
   // 1210 P5(甲-10):装机版 Remotion Studio 那句的宿主落在这件(主进程 ensureSession 包装入口拒)
   `${main}/main-hosted-studio.ts`,
+  // 1226 分镜视频渲染失败提示(任务 render-failure-notice):归并提示与整章路径首报的宿主
+  `${studio}/remotion-batch-failure.ts`,
+  `${studio}/chapter-auto-video-utils.ts`,
 ];
 
 // The parser distinguishes comments from URLs and comment-like text in strings.
@@ -62,6 +65,14 @@ const positiveHostCopy: Array<[string, string[]]> = [
   [`${main}/main-workbench-chapter.ts`, ["处置:在产品里重新出本章的分镜视频,或改用素材齐全的章节。"]],
   // 1210 P5(甲-10):装机版 Remotion Studio 说人话的那句(与节点悬停句同一个说法)
   [`${main}/main-hosted-studio.ts`, ["Remotion Studio 安装版暂不可用"]],
+  // 1226 分镜视频渲染失败提示(任务 render-failure-notice):提示只说人话(渲染浏览器那一种原因与
+  // 设置页同一个说法),指路指向真在的键——单镜详情的「重试分镜」、设置分区里的「下载」。「其它原因」
+  // 指向诊断日志并写明怎么打开:装机版的开发者工具入口是关的,「详见控制台」是走不通的指路。
+  [`${studio}/remotion-batch-failure.ts`, ["Headless Shell 缓存与当前 Remotion 版本不匹配，需要手动更新", "没有与当前 Remotion 版本匹配的 Headless Shell，需要先下载", "其它原因，报错原文见诊断日志"]],
+  [`${studio}/remotion-batch-failure.ts`, ["分镜视频渲染失败：", "分镜视频没有重新渲染，仍是失败状态：", "最近一次失败的原因：", "原因：", " 镜", "没能读到失败原因。"]],
+  [`${studio}/remotion-batch-failure.ts`, ["诊断日志在 设置 › 开发 里，点「打开文件夹」就能看到。", "已失败的分镜要在各镜的「单镜详情」点「重试分镜」才会重新渲染", "到 设置 › 本地配置 › 视频生产 里点「下载」后，", "去更新", "去下载"]],
+  // 整章路径的首报不再带任务号哈希(用户取消的分镜单独说)
+  [`${studio}/chapter-auto-video-utils.ts`, ["Remotion 分镜没有渲染成功（", "分镜已取消"]],
 ];
 
 describe("WP-9 命名与空态契约", () => {

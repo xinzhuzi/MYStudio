@@ -17,6 +17,12 @@ import { selectShotFxMotions } from "@/lib/studio/remotion/shot-fx-ai";
 import { useChapterAutoVideoActions } from "./useChapterAutoVideoActions";
 import { narrativeDraftFingerprint, narrativeSourceFingerprint, type NarrativeFidelityMetadata } from "@/lib/studio/daojie-narrative-fidelity";
 import type { AgentWorkData } from "@/types/studio";
+import { buildRemotionShotPlans } from "@/lib/studio/remotion/remotion-shot-plan-builder";
+import { createReadyShotJob } from "@/lib/studio/remotion/remotion-job-factory";
+import type { RemotionShotPlanV1 } from "@/lib/studio/remotion/shot-plan";
+import type { RemotionRenderJobV1 } from "@/types/remotion-workspace";
+import type { DiagnosticsLogEntryInput } from "@/types/diagnostics";
+import { sanitizeDiagnosticsData } from "@/lib/diagnostics/sanitize";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
@@ -42,6 +48,26 @@ vi.mock("@/lib/studio/remotion/shot-fx-ai", async (importOriginal) => ({
 
 vi.mock("@/lib/studio/storyboard-tts-runner", () => ({
   runStoryboardTtsGeneration: vi.fn(),
+}));
+
+// 1226 分镜视频渲染失败提示(任务 render-failure-notice):批次观察者只替登记入口
+// (断言「入队走到末尾即登记」),其余导出保真。
+const batchMocks = vi.hoisted(() => ({ watchRemotionShotBatch: vi.fn() }));
+
+vi.mock("./remotion-batch-failure", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./remotion-batch-failure")>()),
+  watchRemotionShotBatch: batchMocks.watchRemotionShotBatch,
+}));
+
+// 走到入队循环要过的两道纯函数:保真其余导出,只替这两个,免得在测试里真算计划与任务号。
+vi.mock("@/lib/studio/remotion/remotion-shot-plan-builder", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/studio/remotion/remotion-shot-plan-builder")>()),
+  buildRemotionShotPlans: vi.fn(),
+}));
+
+vi.mock("@/lib/studio/remotion/remotion-job-factory", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/studio/remotion/remotion-job-factory")>()),
+  createReadyShotJob: vi.fn(),
 }));
 
 const initialProjectState = useProjectStore.getState();
@@ -83,6 +109,11 @@ afterEach(() => {
   delete (window as { studioRenderer?: unknown }).studioRenderer;
   delete (window as { studioAssets?: unknown }).studioAssets;
   delete (window as { ttsRuntime?: unknown }).ttsRuntime;
+  // 1226:入队要走的三座桥(运行时、章节清单、队列)各用例自装,收尾清掉,免得留给后面的用例
+  delete (window as { remotionRuntime?: unknown }).remotionRuntime;
+  delete (window as { remotionChapterManifest?: unknown }).remotionChapterManifest;
+  delete (window as { diagnosticsLog?: unknown }).diagnosticsLog;
+  delete (window as { remotionQueue?: unknown }).remotionQueue;
   delete (window as typeof window & { electronAPI?: unknown }).electronAPI;
   useProjectStore.setState(initialProjectState, true);
   useStudioStore.setState(initialStudioState, true);
@@ -875,6 +906,262 @@ describe("useChapterAutoVideoActions", () => {
     const shotsArg = vi.mocked(selectShotFxMotions).mock.calls[0][0];
     // voice 3.5s 超画面 2s → 决策侧成片镜长=3.5s+400ms 尾=3.9s;喂裸 requested=2s 即缺口本体
     expect(shotsArg.find((s) => s.shotId === item.id)?.durationUs).toBe(3_900_000);
+  });
+});
+
+// ── 1226 分镜视频渲染失败提示(任务 render-failure-notice):入队走到末尾即登记批次 ──────────
+// 现有用例都在运行时检查(:359-360)就抛错,「入队之后」原是盲区;这里补齐三座桥走到循环末尾。
+describe("分镜视频渲染失败的批次登记(1226)", () => {
+  const boards = [
+    { id: "sb-chapter-001-001", episodeId: "chapter-001", index: 1, trackKey: "001", trackId: "", duration: 2, durationTarget: 2, prompt: "雨夜码头", videoDesc: "镜头推进", assetIds: [], state: "ready" as const },
+    { id: "sb-chapter-001-002", episodeId: "chapter-001", index: 2, trackKey: "001", trackId: "", duration: 2, durationTarget: 2, prompt: "雨夜码头", videoDesc: "镜头推进", assetIds: [], state: "ready" as const },
+  ] as StoryboardItem[];
+  const input = { projectId: "project-1", chapterId: "chapter-001", storyboards: boards };
+  const planOf = (shotId: string) =>
+    ({ projectId: "project-1", chapterId: "chapter-001", chapterRevision: 1, shot: { shotId, revision: 1 } }) as unknown as RemotionShotPlanV1;
+  /** 真实任务号的形态:「shot:」+ 64 位十六进制(remotion-job-identity.ts 的 createRemotionRenderJobId);夹具按分镜 id 凑一个确定的。 */
+  const shotJobIdOf = (shotId: string) => {
+    const seed = [...shotId].reduce((hash, char) => (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0, 7);
+    return `shot:${seed.toString(16).padStart(8, "0").repeat(8)}`;
+  };
+  const jobOf = (shotId: string): RemotionRenderJobV1 => ({
+    schemaVersion: 1,
+    jobId: shotJobIdOf(shotId),
+    projectId: "project-1",
+    target: { kind: "shot", chapterId: "chapter-001", shotId, shotRevision: 1 },
+    inputHash: "a".repeat(64),
+    bundleContentHash: "b".repeat(64),
+    renderSettingsHash: "c".repeat(64),
+    templateVersion: "1.0.0",
+    remotionVersion: "4.0.550",
+    status: "ready",
+    attempt: 0,
+    progress: 0,
+    createdAt: 1,
+  });
+  const jobsOf = () => boards.map((board) => jobOf(board.id));
+  const plans = () => ({ success: true as const, sourceSnapshotHash: "d".repeat(64), plans: boards.map((board) => planOf(board.id)) });
+  const accept = async ({ job }: { job: RemotionRenderJobV1 }) => ({ accepted: true as const, job, reused: false as const });
+
+  function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => { resolve = done; });
+    return { promise, resolve };
+  }
+
+  function installBridges(enqueueShot: (request: { job: RemotionRenderJobV1 }) => Promise<unknown>) {
+    window.remotionRuntime = {
+      workspaceRuntime: vi.fn(async () => ({ templateVersion: "1.0.0", remotionVersion: "4.0.550", bundleContentHash: "b".repeat(64) })),
+    } as unknown as NonNullable<Window["remotionRuntime"]>;
+    window.remotionChapterManifest = {
+      read: vi.fn(async () => ({ status: "missing" as const, projectId: "project-1", chapterId: "chapter-001" })),
+      write: vi.fn(async () => ({ success: true as const })),
+    } as unknown as NonNullable<Window["remotionChapterManifest"]>;
+    window.remotionQueue = { enqueueShot } as unknown as NonNullable<Window["remotionQueue"]>;
+  }
+
+  function prepareQueueSide() {
+    vi.mocked(selectShotFxMotions).mockResolvedValue({
+      motions: {}, addons: {}, grades: {}, atmospheres: {}, transitions: {}, sfxCategories: {}, registries: {}, source: "empty",
+    });
+    vi.mocked(createReadyShotJob).mockImplementation(async ({ plan }) => jobOf(plan.shot.shotId));
+  }
+
+  type Submission = { jobs: RemotionRenderJobV1[]; blockedShotIds: string[] };
+
+  async function runEnqueue(body: (enqueue: (value: typeof input) => Promise<Submission>) => Promise<void>) {
+    prepareQueueSide();
+    const { result } = renderHook(() => useChapterAutoVideoActions({
+      activeProjectId: "project-1", productionEpisodeId: "chapter-001", handleProductionNodeAction: vi.fn(),
+    }));
+    vi.mocked(runChapterAutoVideo).mockImplementationOnce(async ({ dependencies }) => {
+      await body((value) => dependencies.enqueueRemotionShots(value));
+      return { storyboards: boards.length };
+    });
+    await act(async () => { await result.current.handleRunChapterAutoVideo(); });
+  }
+
+  it("入队走到末尾就登记本批(两镜都入队),返回值不变", async () => {
+    const enqueueShot = vi.fn(accept);
+    installBridges(enqueueShot);
+    vi.mocked(buildRemotionShotPlans).mockResolvedValue(plans());
+    let submission: Submission | undefined;
+    await runEnqueue(async (enqueue) => { submission = await enqueue(input); });
+
+    // 钩子的 catch 会把钩体内抛出的错吞成一条 toast:这里不该有
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(submission).toEqual({ jobs: jobsOf(), blockedShotIds: [] });
+    expect(enqueueShot).toHaveBeenCalledTimes(2);
+    expect(batchMocks.watchRemotionShotBatch).toHaveBeenCalledTimes(1);
+    expect(batchMocks.watchRemotionShotBatch).toHaveBeenCalledWith({ ...input, jobs: jobsOf() });
+  });
+
+  it("循环里被新一轮中止:已入队的任务照常登记后才返回", async () => {
+    const firstEnqueueStarted = deferred();
+    const firstEnqueueGate = deferred();
+    const secondAtPlans = deferred();
+    const secondPlansGate = deferred();
+    let enqueueCalls = 0;
+    const enqueueShot = vi.fn(async (request: { job: RemotionRenderJobV1 }) => {
+      enqueueCalls += 1;
+      if (enqueueCalls === 1) {
+        // 第一轮的第一镜:回执先扣住,让第二轮趁机起跑
+        firstEnqueueStarted.resolve();
+        await firstEnqueueGate.promise;
+      }
+      return accept(request);
+    });
+    installBridges(enqueueShot);
+    let planCalls = 0;
+    vi.mocked(buildRemotionShotPlans).mockImplementation(async () => {
+      planCalls += 1;
+      if (planCalls === 2) {
+        // 第二轮:此刻已中止第一轮(manifestWriteAbortRef.abort),停在出计划之前
+        secondAtPlans.resolve();
+        await secondPlansGate.promise;
+      }
+      return plans();
+    });
+    const submissions: Submission[] = [];
+    const keep = (value: Submission) => { submissions.push(value); return value; };
+    // 钩子的 catch 会把钩体内抛出的错吞成一条 toast,断言放在钩体外做;钩体里只记读数
+    const afterFirst: unknown[] = [];
+
+    await runEnqueue(async (enqueue) => {
+      const first = enqueue(input).then(keep);
+      await firstEnqueueStarted.promise;
+      const second = enqueue(input).then(keep);
+      await secondAtPlans.promise;
+      firstEnqueueGate.resolve();
+      await first;
+      afterFirst.push(
+        batchMocks.watchRemotionShotBatch.mock.calls.length,
+        batchMocks.watchRemotionShotBatch.mock.calls.at(-1)?.[0],
+      );
+      secondPlansGate.resolve();
+      await second;
+    });
+
+    expect(toast.error).not.toHaveBeenCalled();
+    // 第一轮带着已入队的那一镜返回:登记的正是这一镜
+    expect(afterFirst).toEqual([1, expect.objectContaining({ jobs: [jobOf(boards[0]!.id)] })]);
+    expect(batchMocks.watchRemotionShotBatch).toHaveBeenCalledTimes(2);
+    expect(batchMocks.watchRemotionShotBatch).toHaveBeenLastCalledWith(expect.objectContaining({ jobs: jobsOf() }));
+    expect(submissions).toEqual([
+      { jobs: [jobOf(boards[0]!.id)], blockedShotIds: [] },
+      { jobs: jobsOf(), blockedShotIds: [] },
+    ]);
+  });
+
+  it("写清单前被中止、一个任务都没入队:不登记,也不顶掉新一轮的批次", async () => {
+    const enqueueShot = vi.fn(accept);
+    installBridges(enqueueShot);
+    const firstAtPlans = deferred();
+    const firstPlansGate = deferred();
+    let planCalls = 0;
+    vi.mocked(buildRemotionShotPlans).mockImplementation(async () => {
+      planCalls += 1;
+      if (planCalls === 1) {
+        // 第一轮停在出计划上,还没走到入队循环
+        firstAtPlans.resolve();
+        await firstPlansGate.promise;
+      }
+      return plans();
+    });
+    const submissions: Submission[] = [];
+    const keep = (value: Submission) => { submissions.push(value); return value; };
+    const afterSecond: unknown[] = [];
+
+    await runEnqueue(async (enqueue) => {
+      const first = enqueue(input).then(keep);
+      await firstAtPlans.promise;
+      await enqueue(input).then(keep);
+      afterSecond.push(
+        batchMocks.watchRemotionShotBatch.mock.calls.length,
+        batchMocks.watchRemotionShotBatch.mock.calls.at(-1)?.[0],
+      );
+      firstPlansGate.resolve();
+      await first;
+    });
+
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(afterSecond).toEqual([1, expect.objectContaining({ jobs: jobsOf() })]);
+    // 第一轮返回时一个任务都没入队:不多登记一次(登记空批次会顶掉刚登记的那一批)
+    expect(batchMocks.watchRemotionShotBatch).toHaveBeenCalledTimes(1);
+    expect(batchMocks.watchRemotionShotBatch).toHaveBeenLastCalledWith(expect.objectContaining({ jobs: jobsOf() }));
+    expect(submissions).toEqual([
+      { jobs: jobsOf(), blockedShotIds: [] },
+      { jobs: [], blockedShotIds: [] },
+    ]);
+  });
+
+  it("被队列拒掉的镜不进批次", async () => {
+    const enqueueShot = vi.fn(async (request: { job: RemotionRenderJobV1 }) => request.job.jobId === jobOf(boards[1]!.id).jobId
+      ? { accepted: false as const, reason: "blocked" as const, message: "镜 2 缺素材" }
+      : accept(request));
+    installBridges(enqueueShot);
+    vi.mocked(buildRemotionShotPlans).mockResolvedValue(plans());
+    let submission: Submission | undefined;
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await runEnqueue(async (enqueue) => { submission = await enqueue(input); });
+    } finally {
+      consoleError.mockRestore();
+    }
+
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(submission).toEqual({ jobs: [jobOf(boards[0]!.id)], blockedShotIds: [boards[1]!.id] });
+    expect(batchMocks.watchRemotionShotBatch).toHaveBeenCalledTimes(1);
+    expect(batchMocks.watchRemotionShotBatch).toHaveBeenLastCalledWith(expect.objectContaining({ jobs: [jobOf(boards[0]!.id)] }));
+  });
+
+  it.each([
+    { label: "渲染浏览器要更新", status: "failed" as const, message: "Remotion Headless Shell 未就绪: update-required", reason: "Headless Shell 缓存与当前 Remotion 版本不匹配，需要手动更新", longRaw: false },
+    { label: "用户取消的分镜", status: "canceled" as const, message: "用户取消了 Remotion job", reason: "分镜已取消", longRaw: false },
+    // 认不出来的原因不说「详见控制台」:装机版的开发者工具入口是关的,指向诊断日志。报错写成超过 120 字的
+    // 合成长句:放错键(被当成提示词压缩)就只剩前 120 字的预览,下面的断言才拦得住
+    {
+      label: "认不出来的原因", status: "failed" as const, reason: "其它原因，报错原文见诊断日志", longRaw: true,
+      message: "audioClips[0].durationInFrames: 片段结束帧超出 composition 时长。渲染进程退出前的输出:Error: audio clip 0 (voice) ends at frame 150 but the composition only has 120 frames. at calculateTimeline (remotion/dist/calculate-timeline.js:88:19)",
+    },
+  ])("整章路径首个失败的首报说人话($label):不带任务号、不带内部状态词", async ({ status, message: raw, reason, longRaw }) => {
+    const storyboard = boards[0]!;
+    const failedJob: RemotionRenderJobV1 = {
+      ...jobOf(storyboard.id),
+      status,
+      error: { code: status === "canceled" ? "user-canceled" : "render-failed", message: raw, stage: "S4" },
+    };
+    // 夹具任务号必须是真实形态,下面「不带任务号」的断言才不是空话
+    expect(failedJob.jobId).toMatch(/^shot:[0-9a-f]{64}$/);
+    const queueGet = vi.fn(async () => ({ projectId: "project-1", chapterId: "chapter-001", jobs: [failedJob], currentShotSlots: [] }));
+    window.remotionQueue = { get: queueGet } as unknown as NonNullable<Window["remotionQueue"]>;
+    const write = vi.fn(async (_entry: DiagnosticsLogEntryInput) => undefined as never);
+    window.diagnosticsLog = { write } as unknown as NonNullable<Window["diagnosticsLog"]>;
+    const { result } = renderHook(() => useChapterAutoVideoActions({
+      activeProjectId: "project-1", productionEpisodeId: "chapter-001", handleProductionNodeAction: vi.fn(),
+    }));
+    vi.mocked(runChapterAutoVideo).mockImplementationOnce(async ({ dependencies }) => {
+      await dependencies.runVideoUseChapter?.({ ...input, storyboards: [storyboard], submission: { jobs: [failedJob], blockedShotIds: [] } });
+      throw new Error("测试里不该走到这里:等槽位应当先抛");
+    });
+    await act(async () => { await result.current.handleRunChapterAutoVideo(); });
+
+    expect(queueGet).toHaveBeenCalledOnce();
+    const message = String(vi.mocked(toast.error).mock.calls.at(-1)?.[0]);
+    expect(message).toContain(reason);
+    expect(message).not.toContain(failedJob.jobId);
+    expect(message).not.toMatch(/shot:[0-9a-f]{64}/);
+    expect(message).not.toMatch(/update-required|render-failed|user-canceled|\bfailed\b|\bcanceled\b|audioClips|composition/);
+    expect(message).not.toContain("控制台");
+    // 原始报错经诊断日志桥整句写出去,落在不会被压成 120 字预览的字段里(过主进程真实的脱敏原样放行)
+    expect(write).toHaveBeenCalledOnce();
+    const entry = write.mock.calls[0]![0];
+    const persisted = JSON.stringify({ message: entry.message, context: sanitizeDiagnosticsData(entry.context) });
+    expect(persisted).toContain(raw);
+    if (longRaw) {
+      expect(raw.length).toBeGreaterThan(120);
+      expect(persisted).not.toContain("promptPreview");
+    }
   });
 });
 

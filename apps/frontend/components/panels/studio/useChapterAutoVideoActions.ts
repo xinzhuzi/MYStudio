@@ -26,6 +26,7 @@ import { getTtsRuntimeBridge } from "@/lib/bridge/tts-runtime";
 import { chapterManifestContentHash, createChapterManifestForPlans, sameShotSet, waitForCurrentChapterShotSlots } from "./chapter-auto-video-utils";
 import { ensureFixedSpeakerProfiles } from "./fixed-voice-profiles";
 import { narrativeGate } from "./downstream-narrative-gate";
+import { watchRemotionShotBatch } from "./remotion-batch-failure";
 
 const INITIAL_STATUS: ChapterAutoVideoStatus = {
   stage: "idle",
@@ -453,6 +454,8 @@ export function useChapterAutoVideoActions({
 
               // Check for abort before enqueueing shots
               if (abortController.signal.aborted) {
+                // 1226:有任务入队的返回路径都登记本批,渲染失败时才有可读的提示(返回值不变)
+                if (jobs.length > 0) watchRemotionShotBatch({ projectId, chapterId, jobs, storyboards });
                 return { jobs, blockedShotIds };
               }
 
@@ -464,6 +467,7 @@ export function useChapterAutoVideoActions({
                 blockedShotIds.push(plan.shot.shotId);
               }
             }
+            if (jobs.length > 0) watchRemotionShotBatch({ projectId, chapterId, jobs, storyboards });
             return { jobs, blockedShotIds };
           },
           runVideoUseChapter: async (input) => {

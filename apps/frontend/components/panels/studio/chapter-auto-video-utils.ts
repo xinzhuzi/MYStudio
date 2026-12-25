@@ -2,7 +2,9 @@ import { RunVideoUseChapterInput } from "@/lib/studio/chapter-auto-video";
 import { sha256CanonicalJson } from "@/lib/studio/remotion/canonical-json";
 import { createRemotionChapterManifestFingerprint } from "@/lib/studio/remotion/remotion-audio-fingerprint";
 import { DEFAULT_REMOTION_RENDER_SETTINGS } from "@/lib/studio/remotion/remotion-workspace-storage";
+import { logEvent } from "@/lib/diagnostics/logger";
 import type { RemotionChapterManifestV2, RemotionCurrentSlotV1 } from "@/types/remotion-workspace";
+import { describeRemotionShotFailure } from "./remotion-batch-failure";
 
 /**
  * 章节自动视频工具族——manifest 创建/内容哈希/镜头槽等待/集合等价。file-size-reduction P3 拆出,体逐字保留。
@@ -86,7 +88,25 @@ export async function waitForCurrentChapterShotSlots(
       && terminalFailureStatuses.has(job.status),
     );
     if (failedJob) {
-      throw new Error(`Remotion 分镜 ${failedJob.jobId} ${failedJob.status}，已阻止 video-use preview`);
+      // 首报只说人话,与批末那条提示同一个说法(remotion-batch-failure):任务号哈希与英文状态
+      // 上屏没人看得懂(1226)。原始报错经诊断日志桥整句写盘(logEvent,不拼进上屏的那句;不走
+      // console.error 的缘由见 remotion-batch-failure 件头);被用户取消的不算「没渲染成功」,单独说。
+      const reason = failedJob.status === "canceled"
+        ? "分镜已取消"
+        : describeRemotionShotFailure(failedJob.error?.message).title;
+      void logEvent({
+        level: "error",
+        category: "workflow",
+        message: `remotionShotBlocked.videoUsePreview Remotion 分镜没有渲染成功（${reason}），已阻止 video-use preview`,
+        context: {
+          projectId: input.projectId,
+          chapterId: input.chapterId,
+          jobId: failedJob.jobId,
+          status: failedJob.status,
+          rawError: failedJob.error?.message ?? "没有记下原因",
+        },
+      });
+      throw new Error(`Remotion 分镜没有渲染成功（${reason}），已阻止 video-use preview`);
     }
     const currentSlots = scope.currentShotSlots.filter((slot) =>
       slot.target.kind === "shot"
