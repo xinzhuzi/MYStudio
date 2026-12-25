@@ -704,6 +704,49 @@ describe("storyboardFilmDurationUs(1224:整章时长门按成片真实片长判)
     expect(fn(bare)).toBe(2_000_000);
   });
 
+  // ── 1226:视频镜的外挂音频端点顶过片长——与排轨同取较长者(镜 4:配音 14.96 秒对片长 14.407 秒) ──
+  it("外挂音频端点顶过片长时取端点", async () => {
+    const fn = await load();
+    const item = videoShot();
+    item.h3DurationUs = 14_407_000;
+    item.audioMix = "mixed";
+    item.shotAudioBindings = [await makeShotAudioBindingV2({ role: "voice", shotId: "shot-film-overhang", durationUs: 14_960_000 })];
+    expect(fn(item)).toBe(14_960_000);
+  });
+
+  it("端点按「起点+时长」算,不只看时长", async () => {
+    const fn = await load();
+    const item = videoShot();
+    item.audioMix = "mixed";
+    item.shotAudioBindings = [await makeShotAudioBindingV2({ role: "sfx", shotId: "shot-film-offset", shotStartUs: 10_000_000, durationUs: 5_000_000 })];
+    expect(fn(item)).toBe(15_000_000);
+  });
+
+  it("回归锁:片长不短于外挂音频端点时仍按片长(不加 400ms 尾)", async () => {
+    const fn = await load();
+    const item = videoShot();
+    item.audioMix = "mixed";
+    item.shotAudioBindings = [await makeShotAudioBindingV2({ role: "voice", shotId: "shot-film-short", durationUs: 4_000_000 })];
+    expect(fn(item)).toBe(5_166_666);
+  });
+
+  it("进入合成的 binding 与排轨同式:h3-baked 镜的外挂 voice 不计,显式无有词声镜的非 voice 音效计", async () => {
+    const fn = await load();
+    const baked = videoShot();
+    baked.audioMix = "h3-baked";
+    baked.shotAudioBindings = [await makeShotAudioBindingV2({ role: "voice", shotId: "shot-film-baked-voice", durationUs: 14_960_000 })];
+    // 台词烧在片内:legacy(无 speechMode)与 spoken 两档外挂全滤,残留 voice 不计
+    expect(fn(baked)).toBe(5_166_666);
+    expect(fn({ ...baked, speechMode: "spoken" })).toBe(5_166_666);
+    // 显式无有词声:非 voice 音效进合成,长过片长时取端点;残留 voice 照旧不计
+    const silentBaked = { ...baked, speechMode: "none" as const };
+    silentBaked.shotAudioBindings = [
+      ...baked.shotAudioBindings!,
+      await makeShotAudioBindingV2({ role: "sfx", shotId: "shot-film-baked-sfx", durationUs: 6_000_000 }),
+    ];
+    expect(fn(silentBaked)).toBe(6_000_000);
+  });
+
   it("与成片排轨同源:建出的计划过投影,帧数=按本函数的时长折算的帧数", async () => {
     const fn = await load();
     const video = videoShot();
@@ -713,7 +756,53 @@ describe("storyboardFilmDurationUs(1224:整章时长门按成片真实片长判)
     oddVideo.h3DurationUs = 5_010_000;
     const image = storyboard(2);
     image.duration = 3;
-    const items = [video, oddVideo, image];
+    // 1226 镜 4 真实数字:旁白 14.96 秒顶过片长 14.407 秒——两处同折 449 帧(14.96×30=448.8,向上取整与四舍五入同值)
+    const overhang = storyboard(3);
+    overhang.mediaRef = { kind: "video", path: "project-file://project-a/shots/3.mp4", contentSha256: HASH_A };
+    overhang.audioMix = "mixed";
+    overhang.h3DurationUs = 14_407_000;
+    const overhangVoice = await makeShotAudioBindingV2({
+      shotId: overhang.id,
+      durationUs: 14_960_000,
+      sourceStartUs: 0,
+      sourceDurationUs: 14_960_000,
+      fadeInUs: 0,
+      fadeOutUs: 0,
+      envelope: [{ timeUs: 0, gain: 1 }],
+    });
+    overhang.shotAudioBindings = [overhangVoice];
+    overhang.audioRef = {
+      kind: "audio",
+      path: `project-file://project-a/${overhangVoice.source.relativePath}`,
+      contentSha256: overhangVoice.source.contentSha256,
+    };
+    overhang.ttsJob = {
+      schemaVersion: 1,
+      projectId: "project-a",
+      chapterId: "chapter-001",
+      shotId: overhang.id,
+      shotRevision: 1,
+      inputFingerprint: overhangVoice.ttsInputFingerprint!,
+      status: "completed",
+      attempt: 1,
+      createdAt: 100,
+      updatedAt: 200,
+    };
+    // h3-baked + 显式无有词声:只有非 voice 音效进合成,音效 6 秒长过片长 5.166666 秒 → 两处同折 180 帧
+    const silentBaked = storyboard(4);
+    silentBaked.mediaRef = { kind: "video", path: "project-file://project-a/shots/4.mp4", contentSha256: HASH_A };
+    silentBaked.speechMode = "none";
+    silentBaked.lines = "无有词声";
+    silentBaked.audioMix = "h3-baked";
+    silentBaked.h3DurationUs = 5_166_666;
+    silentBaked.shotAudioBindings = [await makeShotAudioBindingV2({
+      role: "sfx",
+      shotId: silentBaked.id,
+      durationUs: 6_000_000,
+      sourceStartUs: 0,
+      sourceDurationUs: 6_000_000,
+    })];
+    const items = [video, oddVideo, image, overhang, silentBaked];
     const built = await buildRemotionShotPlans(buildInput(items));
     expect(built.success).toBe(true);
     if (!built.success) return;
@@ -733,7 +822,8 @@ describe("storyboardFilmDurationUs(1224:整章时长门按成片真实片长判)
       return props.value.durationInFrames;
     });
     // 视频镜 5_166_666µs → 155 帧、5_010_000µs → 151 帧(片长,向上取整),图片镜 3 秒 → 90 帧:排轨与本函数逐镜一致
-    expect(projected).toEqual([155, 151, 90]);
+    // 外挂音频顶过片长的两镜:片长 155 → 180、433 → 449,排轨与本函数同样一致
+    expect(projected).toEqual([155, 151, 90, 449, 180]);
     expect(projected).toEqual(expectByProjection);
   });
 });

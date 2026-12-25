@@ -4,6 +4,7 @@ import type {
 import type {
   ProjectMediaReference,
   RemotionChapterManifestV2,
+  RemotionShotAudioBindingV2,
   RemotionShotHumanApprovalV1,
   RemotionShotDefinitionV2,
 } from "@/types/remotion-workspace";
@@ -329,6 +330,24 @@ export async function compileRemotionShotPlan(
   };
 }
 
+/**
+ * 进入合成的外挂音频 binding(1226):排轨投影(projectStoryboardShotCompositionProps)与
+ * 整章时长门(remotion-shot-plan-builder storyboardFilmDurationUs)共用,禁两处各写各的——
+ * 「哪些 binding 进合成」两处必须同式,时长门量到的才是成片真实长度。
+ * H3 烧录档(video + h3-baked)台词在片内音轨,外挂只留「显式无有词声」镜的非 voice 音效;
+ * 其余形态(静图 / tts-stack / mixed)全留。
+ */
+export function audioBindingsEnteringComposition(input: {
+  bakedAudio: boolean;
+  speechMode: StoryboardItem["speechMode"];
+  audioBindings: readonly RemotionShotAudioBindingV2[];
+}): readonly RemotionShotAudioBindingV2[] {
+  if (!input.bakedAudio) return input.audioBindings;
+  return input.speechMode === "none"
+    ? input.audioBindings.filter((binding) => binding.role !== "voice")
+    : [];
+}
+
 /** Project a validated shot plan into capability-only Remotion props. */
 export function projectStoryboardShotCompositionProps(
   plan: RemotionShotPlanV1,
@@ -339,17 +358,21 @@ export function projectStoryboardShotCompositionProps(
   validateShotSpeech(plan.speechMode, plan.shot, issues);
   if (issues.length > 0) return { success: false, issues };
   const fps = plan.renderSettings.fps;
-  const durationInFrames = plan.visualKind === "video" && plan.h3DurationUs !== undefined
+  // 视频镜带有效片长:片长帧(向上取整)。外挂音频结束帧更长时合成还要延长,见下方 durationInFrames。
+  const videoDurationInFrames = plan.visualKind === "video" && plan.h3DurationUs !== undefined
     ? Math.max(1, Math.ceil((plan.h3DurationUs / 1_000_000) * fps))
-    : clipDurationInFrames(plan.shot.durationUs, fps);
+    : undefined;
+  const fallbackDurationInFrames = clipDurationInFrames(plan.shot.durationUs, fps);
   const audioMix = plan.visualKind === "video" ? plan.audioMix ?? "tts-stack" : "tts-stack";
   const visualUrl = resolveUrl(plan.shot.visualSource, resolveCapabilityUrl, "$.shot.visualSource", issues);
   const cinematic = plan.cinematic && depthMapSrc
     ? buildCinematicCompositionConfig(plan.cinematic, depthMapSrc, issues)
     : undefined;
-  const audioClips: Array<CompositionAudioClipProps & { renderScope: "shot" }> = plan.shot.audioBindings
-    .filter((binding) => !(plan.visualKind === "video" && audioMix === "h3-baked")
-      || (plan.speechMode === "none" && binding.role !== "voice"))
+  const audioClips: Array<CompositionAudioClipProps & { renderScope: "shot" }> = audioBindingsEnteringComposition({
+    bakedAudio: plan.visualKind === "video" && audioMix === "h3-baked",
+    speechMode: plan.speechMode,
+    audioBindings: plan.shot.audioBindings,
+  })
     .map((binding, index) => ({
       clipId: binding.bindingId,
       kind: binding.role,
@@ -368,6 +391,17 @@ export function projectStoryboardShotCompositionProps(
         gain: point.gain,
       })),
     }));
+  // 1226:视频镜的外挂配音比片长长时(镜 4:配音 14.96 秒对片长 14.407 秒)合成时长取两者较长者——
+  // 台词一帧不裁,画面超出的部分停在末帧(OffthreadVideo 默认行为);尾帧到音频端点即止,
+  // 不加 400ms 尾。兜底只开在「带有效片长的视频镜」这一支:图片镜、片长缺失的视频镜
+  // 照旧按镜长,逐值不变。
+  const audioEndInFrames = audioClips.reduce(
+    (maximum, clip) => Math.max(maximum, clip.from + clip.durationInFrames),
+    0,
+  );
+  const durationInFrames = videoDurationInFrames === undefined
+    ? fallbackDurationInFrames
+    : Math.max(videoDurationInFrames, audioEndInFrames);
   let keyframeTransitions: CompositionTransitionProps[] = [];
   const props: StoryboardShotCompositionProps = {
     target: "shot",

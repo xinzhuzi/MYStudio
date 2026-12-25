@@ -269,7 +269,7 @@ export function useChapterAutoVideoActions({
             const chapterStore = useStudioStore.getState();
             const sourceText = chapterStore.novelChapters.find((chapter) => chapter.id === chapterId)?.sourceText;
             if (completeShotSet && isDaojieAdaptation(chapterStore.workflowConfig.directorManualId, sourceText)) {
-              // 按成片时长判(1224):视频镜只认 H3 真实片长(与排轨同源),改分镜表秒数不会让成片变短
+              // 按成片时长判(1224):视频镜按 H3 真实片长计,外挂音频端点更长时取端点(1226,与排轨同源),改分镜表秒数不会让成片变短
               const durationUs = storyboards
                 .filter((storyboard) => storyboard.episodeId === chapterId)
                 .reduce((total, storyboard) => total + storyboardFilmDurationUs(storyboard), 0);

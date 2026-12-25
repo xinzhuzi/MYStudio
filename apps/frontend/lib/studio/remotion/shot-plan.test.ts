@@ -561,6 +561,140 @@ describe("Remotion shot plan compiler", () => {
     });
   });
 
+  // ── 1226:视频镜的外挂音频顶过片长——合成时长取两者较长者,台词一帧不裁 ──
+  describe("视频镜外挂音频顶过片长(1226)", () => {
+    /** 按 TTS 运行器 createStoryboardVoiceBinding 的形态造旁白:shotStartUs 0、durationUs=实测全长。 */
+    async function overhangInput(options: { h3DurationUs?: number; voiceDurationUs?: number; shotDurationUs?: number }) {
+      const planInput = await input();
+      const voiceDurationUs = options.voiceDurationUs ?? 14_960_000;
+      const voice = await makeShotAudioBindingV2({
+        shotId: planInput.shot.shotId,
+        shotRevision: planInput.shot.revision,
+        durationUs: voiceDurationUs,
+        sourceStartUs: 0,
+        sourceDurationUs: voiceDurationUs,
+        shotStartUs: 0,
+        volume: 1,
+        fadeInUs: 0,
+        fadeOutUs: 0,
+        envelope: [{ timeUs: 0, gain: 1 }],
+      });
+      planInput.storyboard.mediaRef = { kind: "video", path: "videos/shot-001.mp4", contentSha256: TEST_SHA_A };
+      planInput.storyboard.audioMix = "mixed";
+      if (options.h3DurationUs !== undefined) planInput.storyboard.h3DurationUs = options.h3DurationUs;
+      planInput.storyboard.shotAudioBindings = [structuredClone(voice)];
+      planInput.shot.audioBindings = [voice];
+      // 建清单器给的镜长(旁白端点 + 400ms 尾):入队前的校验以它为上限,所以这类镜能入队
+      planInput.shot.durationUs = options.shotDurationUs ?? voiceDurationUs + 400_000;
+      return planInput;
+    }
+
+    it("旁白顶过片长(镜 4 真实数字):合成 449 帧,视觉片段铺满,旁白一帧不裁", async () => {
+      const compiled = await compileRemotionShotPlan(await overhangInput({ h3DurationUs: 14_407_000, shotDurationUs: 15_360_000 }));
+      expect(compiled.success).toBe(true);
+      if (!compiled.success) return;
+      expect(compiled.value.shot.durationUs).toBe(15_360_000);
+      expect(await validateRemotionShotPlan(structuredClone(compiled.value))).toMatchObject({ success: true });
+      const projected = projectStoryboardShotCompositionProps(compiled.value, () => MEDIA_URL);
+      // 片长 14.407 秒 → 433 帧(向上取整);旁白 14.96 秒 → 449 帧(四舍五入):合成取较大者
+      expect(projected).toMatchObject({ success: true, value: {
+        durationInFrames: 449,
+        visualClips: [{ kind: "video", from: 0, durationInFrames: 449, muted: false, volume: H3_MIX_VOLUME }],
+        audioClips: [{ kind: "voice", from: 0, durationInFrames: 449 }],
+        subtitles: [{ from: 0, durationInFrames: 449 }],
+      } });
+    });
+
+    it("回归锁:旁白短于片长的视频镜仍按片长(镜 19:15.107 秒 → 454 帧)", async () => {
+      const compiled = await compileRemotionShotPlan(await overhangInput({
+        h3DurationUs: 15_107_000, voiceDurationUs: 13_152_000, shotDurationUs: 15_000_000,
+      }));
+      expect(compiled.success).toBe(true);
+      if (!compiled.success) return;
+      const projected = projectStoryboardShotCompositionProps(compiled.value, () => MEDIA_URL);
+      expect(projected).toMatchObject({ success: true, value: {
+        durationInFrames: 454,
+        visualClips: [{ kind: "video", from: 0, durationInFrames: 454 }],
+        audioClips: [{ kind: "voice", from: 0, durationInFrames: 395 }],
+      } });
+    });
+
+    it("回归锁:同一组数字的图片镜与没有片长的视频镜都按镜长 461 帧", async () => {
+      const noLength = await compileRemotionShotPlan(await overhangInput({ shotDurationUs: 15_360_000 }));
+      expect(noLength.success).toBe(true);
+      if (!noLength.success) return;
+      expect(projectStoryboardShotCompositionProps(noLength.value, () => MEDIA_URL)).toMatchObject({ success: true, value: {
+        durationInFrames: 461,
+        visualClips: [{ kind: "video", from: 0, durationInFrames: 461, muted: false, volume: H3_MIX_VOLUME }],
+        audioClips: [{ kind: "voice", from: 0, durationInFrames: 449 }],
+      } });
+
+      const imageInput = await overhangInput({ h3DurationUs: 14_407_000, shotDurationUs: 15_360_000 });
+      imageInput.storyboard.mediaRef = { kind: "image", path: "images/shot-001.png", contentSha256: TEST_SHA_A };
+      const image = await compileRemotionShotPlan(imageInput);
+      expect(image.success).toBe(true);
+      if (!image.success) return;
+      expect(projectStoryboardShotCompositionProps(image.value, () => MEDIA_URL)).toMatchObject({ success: true, value: {
+        durationInFrames: 461,
+        visualClips: [{ kind: "image", from: 0, durationInFrames: 461, muted: true }],
+        audioClips: [{ kind: "voice", from: 0, durationInFrames: 449 }],
+      } });
+    });
+
+    it("兜底按「起点+时长」的结束帧算,不只看时长", async () => {
+      const planInput = await input();
+      planInput.storyboard.mediaRef = { kind: "video", path: "videos/shot-001.mp4", contentSha256: TEST_SHA_A };
+      planInput.storyboard.audioMix = "mixed";
+      planInput.storyboard.h3DurationUs = 14_407_000;
+      delete planInput.storyboard.audioRef;
+      delete planInput.storyboard.ttsJob;
+      planInput.storyboard.shotAudioBindings = [await makeShotAudioBindingV2({
+        role: "sfx",
+        shotId: planInput.shot.shotId,
+        shotRevision: planInput.shot.revision,
+        shotStartUs: 13_000_000,
+        durationUs: 2_000_000,
+        sourceStartUs: 0,
+        sourceDurationUs: 2_000_000,
+      })];
+      planInput.shot.audioBindings = structuredClone(planInput.storyboard.shotAudioBindings);
+      planInput.shot.durationUs = 15_000_000;
+      const compiled = await compileRemotionShotPlan(planInput);
+      expect(compiled.success).toBe(true);
+      if (!compiled.success) return;
+      // 音效本身只有 2 秒(短于片长 433 帧),但 13 秒起响、15 秒才结束 → 450 帧
+      expect(projectStoryboardShotCompositionProps(compiled.value, () => MEDIA_URL)).toMatchObject({ success: true, value: {
+        durationInFrames: 450,
+        audioClips: [{ kind: "sfx", from: 390, durationInFrames: 60 }],
+      } });
+    });
+
+    it("h3-baked + 显式无有词声:进合成的音效长过片长时同样取较长者", async () => {
+      const planInput = await silentInput();
+      planInput.storyboard.mediaRef = { kind: "video", path: "videos/shot-001.mp4", contentSha256: TEST_SHA_A };
+      planInput.storyboard.audioMix = "h3-baked";
+      planInput.storyboard.h3DurationUs = 5_166_666;
+      planInput.shot.audioBindings = [await makeShotAudioBindingV2({
+        role: "sfx",
+        shotId: planInput.shot.shotId,
+        shotRevision: planInput.shot.revision,
+        durationUs: 6_000_000,
+        sourceStartUs: 0,
+        sourceDurationUs: 6_000_000,
+      })];
+      planInput.shot.durationUs = 6_000_000;
+      const compiled = await compileRemotionShotPlan(planInput);
+      expect(compiled.success).toBe(true);
+      if (!compiled.success) return;
+      // 片长 5.166666 秒 → 155 帧;进合成的音效 6 秒 → 180 帧
+      expect(projectStoryboardShotCompositionProps(compiled.value, () => MEDIA_URL)).toMatchObject({ success: true, value: {
+        durationInFrames: 180,
+        visualClips: [{ kind: "video", from: 0, durationInFrames: 180, muted: false, volume: 1 }],
+        audioClips: [{ kind: "sfx", from: 0, durationInFrames: 180 }],
+      } });
+    });
+  });
+
   it("binds the first-chapter approval receipt to project, chapter, shot and revision", () => {
     const expected = {
       projectId: "project-a",

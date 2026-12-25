@@ -14,6 +14,7 @@ import type {
 } from "@/types/remotion-workspace";
 import { sha256CanonicalJson } from "./canonical-json";
 import {
+  audioBindingsEnteringComposition,
   compileRemotionShotPlan,
   storyboardUsesH3BakedAudio,
   type RemotionShotPlanV1,
@@ -190,20 +191,32 @@ export function storyboardEffectiveDurationUs(
 }
 
 /**
- * 镜成片时长(微秒):视频镜带有效 h3DurationUs 时=H3 实测片长——成片排轨
- * (shot-plan.ts projectStoryboardShotCompositionProps)对视频镜的帧数只由片长折算,
- * 不看分镜表秒数(用户 09-14 裁定「排轨按帧数真实时长」);其余镜同
+ * 镜成片时长(微秒):视频镜带有效 h3DurationUs 时=H3 实测片长与「进入合成的外挂音频端点」
+ * 取最大——成片排轨(shot-plan.ts projectStoryboardShotCompositionProps)对视频镜的帧数
+ * 由片长折算,不看分镜表秒数(用户 09-14 裁定「排轨按帧数真实时长」);外挂配音比片长长时
+ * 排轨取两者较长者、台词不裁(1226),尾帧到音频端点即止、不加 400ms 尾,这里同式
+ * (进入合成的 binding 两处共用 audioBindingsEnteringComposition)。其余镜同
  * storyboardEffectiveDurationUs。整章单集时长门(应用内 enqueueRemotionShots、
  * 命令行 assertCliDuration)按它求和,量到的才是成片真实长度——只按有效时长求和时,
  * 把分镜表秒数改小就能过门而成片不会变短(1224)。片长缺失或非法时回落有效时长,
  * 与排轨同一判据。
  */
 export function storyboardFilmDurationUs(
-  storyboard: Pick<StoryboardItem, "durationTarget" | "duration" | "shotAudioBindings" | "mediaRef" | "h3DurationUs">,
+  storyboard: Pick<StoryboardItem, "durationTarget" | "duration" | "shotAudioBindings" | "mediaRef" | "h3DurationUs" | "audioMix" | "speechMode">,
 ): number {
   const h3DurationUs = storyboard.h3DurationUs;
   if (storyboard.mediaRef?.kind === "video" && typeof h3DurationUs === "number" && Number.isInteger(h3DurationUs) && h3DurationUs > 0) {
-    return h3DurationUs;
+    // storyboardUsesH3BakedAudio 只读 mediaRef.kind 与 audioMix(都在上面的 Pick 里);
+    // 窄入参调用给不出完整 StoryboardItem,故断言。
+    const audioEndUs = audioBindingsEnteringComposition({
+      bakedAudio: storyboardUsesH3BakedAudio(storyboard as StoryboardItem),
+      speechMode: storyboard.speechMode,
+      audioBindings: storyboard.shotAudioBindings ?? [],
+    }).reduce(
+      (maximum, binding) => Math.max(maximum, binding.shotStartUs + binding.durationUs),
+      0,
+    );
+    return Math.max(h3DurationUs, audioEndUs);
   }
   return storyboardEffectiveDurationUs(storyboard);
 }
