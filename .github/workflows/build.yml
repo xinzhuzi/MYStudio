@@ -333,6 +333,15 @@ jobs:
           name: mystudio-remotion-bundle-${{ needs.resolve-version.outputs.version }}
           path: apps/.cache/remotion-bundle
 
+      - name: Storage tests that only run on Windows
+        # 存盘层的「实测文件系统」判据在 Windows 上按 NTFS 文件号认,studio-workflow-ntfs.test.ts 有几条用例
+        # 只在真 Windows 上跑;质量门在 ubuntu 上跑不到它们(CI 的 vitest 在 ubuntu 上)。打包前在这里单跑
+        # 这一个文件,红了就拦下发布(publish-release 依赖本作业)。改动存盘层探路径、读窗口、保存日志的,
+        # 见 docs/engineering/TESTING_ENTRYPOINTS.md「存盘层探路径」那一行。
+        shell: pwsh
+        working-directory: apps
+        run: node node_modules/vitest/vitest.mjs run --config frontend/config/vite.config.ts frontend/electron/storage/studio-workflow-ntfs.test.ts
+
       - name: Build Windows package
         working-directory: apps
         run: npm run build:win

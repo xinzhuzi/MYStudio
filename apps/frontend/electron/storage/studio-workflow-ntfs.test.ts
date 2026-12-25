@@ -8,6 +8,7 @@ import { planStudioWorkflowShards } from "../../lib/storage/studio-workflow-shar
 import type { StudioWorkflowWindowReadResponse, StudioWorkflowWindowSaveRequest } from "../../types/studio-workflow-window";
 import { createStudioWorkflowMainSaveService } from "./studio-workflow-main-save";
 import {
+  closeStudioWorkflowSection,
   createStudioWorkflowDirectoryListings,
   probeStudioWorkflowSectionPath,
   studioWorkflowFileAttribute,
@@ -24,6 +25,7 @@ import { captureStudioWorkflowWindowSnapshot } from "./studio-workflow-store-sna
  * 前面几组在各平台都跑:平台用建段时的参数给,文件号按需要改成 NTFS 的样子或 FAT / exFAT 的样子,`statfs` 如实报 0
  * (libuv 在 Windows 上恒报 0)。最后一组只在真 Windows 上跑——平台、文件号、目录时刻都是真的,保存服务里 Windows 专属的
  * 打开方式(`studioWorkflowSyncOpenFlags`)也要真的能用;在别的系统上把平台说成 win32 会让目录的落盘同步报 EISDIR,所以不模拟。
+ * 这一组在 CI 上由打包作业里的一步跑(build.yml 的 build-win:Storage tests that only run on Windows),质量门在 ubuntu 上跑不到它。
  */
 
 const fixtures = createStorageTestFixtures();
@@ -395,5 +397,30 @@ describe("the real save service on Windows NTFS", { timeout: 120_000 }, () => {
     afterJournal(f, "prepared", () => rewriteInPlace(target));
     expect((await f.service.save(input, f.owner)).status).toBe("unknown");
     expect(JSON.parse(fs.readFileSync(f.manifestPath, "utf8")).shards).toEqual(f.plan.manifest.shards);
+  });
+
+  it.skipIf(!onWindows)("says so when the section closes if the parent of a remembered directory was swapped for a junction back to its own place", () => {
+    // 目录联接(junction)在 Windows 上不要特权就能建(目录符号链接要),映射盘、还原工具都会留下它。lstat 把它报成链接、
+    // realpath 解到它指的地方,与符号链接走同一条判据。这一条在 Mac 上由符号链接那一条用例盖着(studio-workflow-path-probe.test.ts)。
+    const root = fs.realpathSync(fixtures.makeDir("studio-ntfs-junction-"));
+    requireNtfs(root);
+    const parent = path.join(root, "p");
+    const dir = path.join(parent, "d");
+    fs.mkdirSync(dir, { recursive: true });
+    for (const name of ["a.json", "b.json", "c.json"]) fs.writeFileSync(path.join(dir, name), "{}");
+    pastQuietWindow();
+    const listings = createStudioWorkflowDirectoryListings();
+    expect(probeStudioWorkflowSectionPath(path.join(dir, "a.json"), listings)?.isFile()).toBe(true);
+    // 纯别名:`p` 现在是指回原来那个目录的联接。片所在的目录还是原来那个,记下的那一笔还对得上。
+    const moved = path.join(root, "moved-p");
+    fs.renameSync(parent, moved);
+    fs.symlinkSync(moved, parent, "junction");
+    // 前提先验:这台机器把联接报成链接。不是的话,量到的就不是这一条要试的。
+    expect(fs.lstatSync(parent).isSymbolicLink()).toBe(true);
+    // 段进行中照旧快探:读到的仍是同一份物理文件,整条路径没有解析过;「这一串不是别名」由段尾把关。
+    const realpath = vi.spyOn(fs, "realpathSync");
+    expect(probeStudioWorkflowSectionPath(path.join(dir, "b.json"), listings)?.ino).toBe(fs.lstatSync(path.join(moved, "d", "b.json"), { bigint: true }).ino);
+    expect(realpath).not.toHaveBeenCalled();
+    expect(() => closeStudioWorkflowSection(listings)).toThrow("Read requires canonical path segments, without alias");
   });
 });
