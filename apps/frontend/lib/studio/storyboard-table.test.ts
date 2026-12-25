@@ -51,7 +51,10 @@ describe("buildStoryboardTableMessages · 资产清单注入", () => {
     const common = { episodeId: "c1", scriptText: "剧本", strictDaojieAdaptation: true };
     const strict = buildStoryboardTableMessages({ ...common, sourceText: "原文" });
     expect(strict.system).toContain("单集总时长 ≤195 秒（3.25 分钟）");
-    expect(strict.system).toContain("单集实际时长总和不得超过195秒");
+    // 1225:195 秒是最佳时长、弱限制——审核指引不再写「不得超过」,免得审核模型据此把超时长的表判不合格
+    expect(strict.system).toContain("单集时长以195秒为最佳时长（弱限制：超过不算不合格，但须逐行如实求和）");
+    expect(strict.system).toContain("不得用自检声明代替逐行求和");
+    expect(strict.system).not.toContain("不得超过195秒");
     expect(strict.system).not.toContain("单集总时长 ≤3 分钟");
     expect(buildStoryboardTableMessages({ ...common, sourceText: " " }).system).toContain("单集总时长 ≤3 分钟");
   });

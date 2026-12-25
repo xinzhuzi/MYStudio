@@ -713,16 +713,21 @@ describe("道劫分镜写回审核", () => {
     expect(aiManager.textStream).toHaveBeenCalledTimes(2); expect(replace).not.toHaveBeenCalled();
     expect(save).toHaveBeenCalledWith("supervisionReport", expect.stringContaining(board(12)), "chapter-002", expect.anything());
   });
-  it("实际201秒无需额外联网审核，拒绝写回", async () => {
-    const replace = vi.fn(); useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
-    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: board(201) });
-    const { result } = renderPlanningActions();
+  it("实际201秒只提醒不拦:机读门记黄线、照常联网审核,审核通过就写回(1225:195 秒是最佳时长、弱限制)", async () => {
+    const replace = vi.fn(); const save = vi.fn<(...args: unknown[]) => string>(() => "board-1"); useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
+    vi.mocked(aiManager.textStream)
+      .mockResolvedValueOnce({ success: true, text: board(201) })
+      .mockResolvedValueOnce({ success: true, text: pass });
+    const { result } = renderPlanningActions({ saveAgentWorkData: save });
     await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
-    // W0 机读门(design §3.2 例5 回归):超帽 RED 现在在 LLM 审核门之前拦截——
-    // 模型第二次调用(审核)不再发生(daojie-generation-audit「196秒在模型调用前
-    // 拒绝」精神前移),throw 话式来自机读门。inline 审核门本体零变化。
-    expect(aiManager.textStream).toHaveBeenCalledTimes(1); expect(replace).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("分镜机读检查未通过"));
+    expect(aiManager.textStream).toHaveBeenCalledTimes(2); expect(replace).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("201秒"));
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("超过最佳时长 195 秒"));
+    // 时长提醒只弹这一条:后面的语义审核回执也带 durationWarning,不重复弹(评审建议 5)。
+    // 另一条是「本章剧本尚未通过审核」的提醒,与时长无关、改前就有,所以只数带「超过最佳时长」的
+    expect(vi.mocked(toast.warning).mock.calls.filter(([text]) => String(text).includes("超过最佳时长"))).toHaveLength(1);
+    expect(save).toHaveBeenCalledWith("supervisionReport", expect.stringContaining("分镜机读检查黄线落档"), "chapter-002", expect.anything());
   });
   it("审核通过才落库和转换，审核期间再次点击不增加调用", async () => {
     const replace = vi.fn(); const save = vi.fn(() => "board-1"); useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
@@ -785,22 +790,26 @@ describe("W0 分镜机读检查门(主门写回位)", () => {
     });
   }
 
-  it("例1 超帽表被拒+落档:strict Σ>195 → 不写回、supervisionReport 落档含帽值、toast 保留上一有效版本", async () => {
+  it("例1 超帽表只提醒:strict Σ>195 → 机读门记黄线落档含帽值、照常联网审核,审核通过就写回(1225:弱限制)", async () => {
     setupStrictMode("码头夜雨，二人同行，无对白格式正文。");
-    const replace = vi.fn(); const save = vi.fn();
+    const replace = vi.fn(); const save = vi.fn<(...args: unknown[]) => string>(() => "board-w0");
     useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
-    // 20 镜 ×10s=200s>195;无台词+草稿无语音行 → RED 只来自时长帽
-    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: boardRows(Array.from({ length: 20 }, () => ({ seconds: 10 }))) });
+    // 20 镜 ×10s=200s>195;无台词+草稿无语音行 → 机读门里只有时长帽这一项
+    vi.mocked(aiManager.textStream)
+      .mockResolvedValueOnce({ success: true, text: boardRows(Array.from({ length: 20 }, () => ({ seconds: 10 }))) })
+      .mockResolvedValueOnce({ success: true, text: pass });
     const { result } = renderPlanningActions({ saveAgentWorkData: save });
     await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
-    expect(save.mock.calls.some(([key]) => key === "storyboardTable")).toBe(false);
+    expect(aiManager.textStream).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls.some(([key]) => key === "storyboardTable")).toBe(true);
     const reportCalls = save.mock.calls.filter(([key]) => key === "supervisionReport");
     expect(reportCalls.length).toBeGreaterThan(0);
     const reportText = reportCalls.map(([, data]) => String(data)).join("\n");
-    expect(reportText).toContain("机读检查");
-    expect(reportText).toContain("195");
-    expect(replace).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("已保留上一有效版本"));
+    expect(reportText).toContain("分镜机读检查黄线落档");
+    expect(reportText).toContain("200秒 超最佳时长 195秒");
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("200秒"));
   });
 
   it("例2 勾销缺句被拒:表缺一句剧本台词 → supervisionReport 含缺句原文", async () => {
@@ -888,19 +897,29 @@ describe("W0 分镜机读检查门(主门写回位)", () => {
     }
   });
 
-  it.each(["cap", "missing"])("explicit none retains the %s rejection before LLM review", async (reason) => {
-    setupStrictMode(reason === "cap" ? "码头雨落，无对白格式正文。" : scriptText);
-    const replace = vi.fn(); const save = vi.fn();
+  it("explicit none retains the missing rejection before LLM review; a strict over-cap none row only lands yellow", async () => {
+    setupStrictMode(scriptText);
+    const replace = vi.fn(); const save = vi.fn<(...args: unknown[]) => string>(() => "board-none");
     useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
-    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: boardRows([
-      { seconds: reason === "cap" ? 196 : 12, lines: "无有词声", speechMode: "none" },
-    ]) });
-    const { result } = renderPlanningActions({ saveAgentWorkData: save });
-    await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
+    // 表缺「丙：别回头。」一句 → 勾销账 RED,联网审核前拦下
+    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: boardRows([{ seconds: 12, lines: "无有词声", speechMode: "none" }]) });
+    const missing = renderPlanningActions({ saveAgentWorkData: save });
+    await act(async () => { await missing.result.current.handleStoryboardTable("chapter-002"); });
     expect(replace).not.toHaveBeenCalled();
     expect(aiManager.textStream).toHaveBeenCalledTimes(1);
-    const reports = save.mock.calls.filter(([key]) => key === "supervisionReport").map(([, data]) => String(data)).join("\n");
-    expect(reports).toContain(reason === "cap" ? "195" : "别回头");
+    expect(save.mock.calls.filter(([key]) => key === "supervisionReport").map(([, data]) => String(data)).join("\n")).toContain("别回头");
+    // 196 秒的无台词镜:自 1225 起 strict 的时长帽只记黄线(弱限制),审核通过照常写回
+    setupStrictMode("码头雨落，无对白格式正文。");
+    vi.mocked(aiManager.textStream)
+      .mockResolvedValueOnce({ success: true, text: boardRows([{ seconds: 196, lines: "无有词声", speechMode: "none" }]) })
+      .mockResolvedValueOnce({ success: true, text: pass });
+    const errorsBefore = vi.mocked(toast.error).mock.calls.length;
+    const over = renderPlanningActions({ saveAgentWorkData: save });
+    await act(async () => { await over.result.current.handleStoryboardTable("chapter-002"); });
+    expect(aiManager.textStream).toHaveBeenCalledTimes(3);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast.error).mock.calls.length).toBe(errorsBefore);
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("196秒"));
   });
 });
 
@@ -995,11 +1014,12 @@ describe("九宫格站位词表机检(生成分镜表时,只报不拦)", () => {
     expect(notes(save)[0]).toContain("镜 1 甲「左上格」");
   });
 
-  it("道劫档被机读门拒掉(超帽,没走到审核):拒绝写回的记录里也带着站位提示(排在被审产出之前)", async () => {
+  it("道劫档被机读门拒掉(勾销缺句,没走到审核):拒绝写回的记录里也带着站位提示(排在被审产出之前)", async () => {
+    // 1225 起 strict 的时长帽只记黄线、不再拒写;这里改用仍然会拒的勾销缺句(表没承接草稿里的「甲：走吧。」)
     setupMode("Daojie_xianxia");
     const replace = vi.fn(); const save = vi.fn();
     useStudioStore.setState({ replaceStoryboardsForEpisode: replace });
-    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: board("左上格", "甲：走吧。", 196) });
+    vi.mocked(aiManager.textStream).mockResolvedValueOnce({ success: true, text: board("左上格", "无台词", 12) });
     const { result } = renderPlanningActions({ saveAgentWorkData: save });
     await act(async () => { await result.current.handleStoryboardTable("chapter-002"); });
     expect(aiManager.textStream).toHaveBeenCalledTimes(1);

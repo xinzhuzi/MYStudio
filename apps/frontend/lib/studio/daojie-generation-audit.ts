@@ -28,7 +28,7 @@ export function daojieFidelityBoundary(stage: DaojieGenerationStage): string {
     stage === "planning"
       ? "规划只写六段场景级叙事与视听意图。不得分配第几镜、独占一镜、一句一镜、逐句落镜或新增收束动作；此任务不是分镜表。"
       : stage === "storyboard"
-        ? `逐镜全部内容列对照原文；可见群像/魂影/旁观者也须登记出镜语义，personFree与画面一致。单集实际时长总和不得超过${DAOJIE_STRICT_DURATION_SECONDS}秒；不得用自检声明代替逐行求和。`
+        ? `逐镜全部内容列对照原文；可见群像/魂影/旁观者也须登记出镜语义，personFree与画面一致。单集时长以${DAOJIE_STRICT_DURATION_SECONDS}秒为最佳时长（弱限制：超过不算不合格，但须逐行如实求和）；不得用自检声明代替逐行求和。`
         : "只把原文转为可拍剧本；保留事实和原话的先后，不得用追踪表报备来许可增写。",
   ].join("\n");
 }
@@ -255,25 +255,36 @@ export interface DaojieAuditResult {
   report: string;
   candidate?: boolean;
   fidelity?: DaojieAuditFidelity;
+  /** 单集时长超过最佳时长时的一句提醒（弱限制，不影响 passed）；没超过就没有这个字段。 */
+  durationWarning?: string;
 }
 type AuditCompletion = (messages: { system: string; user: string }) => Promise<{ success: boolean; text?: string; error?: string }>;
 
-/** 按严格改编已声明的头部/场头协议核算，不用模型的通过声明代替求和。 */
-function scriptDurationIssue(output: string): string {
+/** 单集时长是弱限制（2026-12-25 用户裁定：195 秒=最佳时长）：超过时给一句提醒，没超过给空串。 */
+export function daojieDurationOverageNote(subject: string, seconds: number): string {
+  return seconds > DAOJIE_STRICT_DURATION_SECONDS
+    ? `${subject}${seconds}秒，超过最佳时长 ${DAOJIE_STRICT_DURATION_SECONDS} 秒（弱限制，不拦）`
+    : "";
+}
+
+/** 按严格改编已声明的头部/场头协议核算，不用模型的通过声明代替求和。
+ *  超过最佳时长不是拒写理由（2026-12-25 用户裁定：195 秒=最佳时长、弱限制），读数放在 overSeconds 里；
+ *  头部与场次合计对不上时真实时长未知，只给拒写理由、不给读数。 */
+function scriptDurationReading(output: string): { issue: string; overSeconds?: number } {
   const lines = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const duration = lines[1]?.match(/^# 范围与目标：.+\|\s*时长：(\d+(?:\.\d+)?)分钟$/);
-  if (!lines[0]?.startsWith("# ") || !duration || !lines[2]?.startsWith("# 已确定要求：")) return "剧本头部三行或分钟时长格式不合格";
+  if (!lines[0]?.startsWith("# ") || !duration || !lines[2]?.startsWith("# 已确定要求：")) return { issue: "剧本头部三行或分钟时长格式不合格" };
   const synopsis = lines.indexOf("## 剧情梗概");
   const tracking = lines.indexOf("## 改编追踪");
-  if (synopsis < 3 || tracking <= synopsis) return "剧本章节缺少剧情梗概或改编追踪";
+  if (synopsis < 3 || tracking <= synopsis) return { issue: "剧本章节缺少剧情梗概或改编追踪" };
   const sceneHeaders = lines.slice(synopsis + 1, tracking).map((line) => line.replace(/^\*\*|\*\*$/g, "")).filter((line) => /^\d+\s+/.test(line));
   const seconds = sceneHeaders.map((line) => line.match(/^\d+\s+.+\/.+\s*·约(\d+(?:\.\d+)?)秒$/)?.[1]).map(Number);
-  if (!seconds.length || seconds.some((value) => !Number.isFinite(value) || value <= 0)) return "剧本场次时长缺失或无效";
+  if (!seconds.length || seconds.some((value) => !Number.isFinite(value) || value <= 0)) return { issue: "剧本场次时长缺失或无效" };
   const actual = seconds.reduce((sum, value) => sum + value, 0);
   const declared = Number(duration[1]) * 60;
-  if (declared <= 0 || declared > DAOJIE_STRICT_DURATION_SECONDS || actual > DAOJIE_STRICT_DURATION_SECONDS) return `剧本头部或场次合计超过${DAOJIE_STRICT_DURATION_SECONDS}秒，或时长非正数`;
-  if (Math.round(actual) !== Math.round(declared)) return `剧本时长不一致：头部${declared}秒，场次合计${actual}秒`;
-  return "";
+  if (declared <= 0) return { issue: "剧本头部或场次时长非正数" };
+  if (Math.round(actual) !== Math.round(declared)) return { issue: `剧本时长不一致：头部${declared}秒，场次合计${actual}秒` };
+  return { issue: "", ...(declared > DAOJIE_STRICT_DURATION_SECONDS ? { overSeconds: declared } : {}) };
 }
 
 /** 一次审核、无重试；协议或传输异常均拒写。语义审核仍可能误判，不等同形式证明。 */
@@ -283,12 +294,19 @@ export async function reviewDaojieGeneration(input: DaojieAuditInput, complete: 
   let passed = false;
   let fidelity: DaojieAuditFidelity | undefined;
   let candidate: boolean | undefined;
-  const scriptIssue = input.stage === "script" ? scriptDurationIssue(input.outputText) : "";
+  let durationWarning = "";
+  const scriptReading = input.stage === "script" ? scriptDurationReading(input.outputText) : undefined;
+  const storyboardSeconds = input.stage === "storyboard" ? input.totalDurationSeconds : undefined;
+  const storyboardReadingInvalid = storyboardSeconds === undefined || !Number.isFinite(storyboardSeconds) || storyboardSeconds <= 0;
   if (!input.sourceText.trim() || !input.outputText.trim()) reason = "审核原文或产出为空";
-  else if (scriptIssue) reason = scriptIssue;
-  else if (input.stage === "storyboard" && (input.totalDurationSeconds === undefined || !Number.isFinite(input.totalDurationSeconds) || input.totalDurationSeconds <= 0 || input.totalDurationSeconds > DAOJIE_STRICT_DURATION_SECONDS)) {
-    reason = `分镜实际总时长不合格：${input.totalDurationSeconds ?? "缺失"}秒（上限${DAOJIE_STRICT_DURATION_SECONDS}秒）`;
+  else if (scriptReading?.issue) reason = scriptReading.issue;
+  // 分镜合计读数无效照旧拒；超过最佳时长只提醒（2026-12-25 用户裁定：195 秒=最佳时长、弱限制）
+  else if (input.stage === "storyboard" && storyboardReadingInvalid) {
+    reason = `分镜实际总时长读数无效：${storyboardSeconds ?? "缺失"}秒`;
   } else {
+    durationWarning = scriptReading?.overSeconds !== undefined
+      ? daojieDurationOverageNote("剧本时长", scriptReading.overSeconds)
+      : storyboardSeconds === undefined ? "" : daojieDurationOverageNote("分镜计划总时长", storyboardSeconds);
     try {
       const response = await complete(buildDaojieAuditMessages(input));
       raw = response.text ?? "";
@@ -381,6 +399,11 @@ export async function reviewDaojieGeneration(input: DaojieAuditInput, complete: 
   return {
     passed,
     ...(fidelity ? { fidelity, candidate } : {}),
-    report: [`# 道劫${input.stage}写回审核`, passed ? "结果：通过" : `结果：拒绝写回，已保留上一有效版本。${reason}`, "## 审核原始响应", raw || "（无）", "## 被审产出", input.outputText].join("\n\n"),
+    ...(durationWarning ? { durationWarning } : {}),
+    report: [
+      `# 道劫${input.stage}写回审核`, passed ? "结果：通过" : `结果：拒绝写回，已保留上一有效版本。${reason}`,
+      ...(durationWarning ? ["## 时长提醒", durationWarning] : []),
+      "## 审核原始响应", raw || "（无）", "## 被审产出", input.outputText,
+    ].join("\n\n"),
   };
 }

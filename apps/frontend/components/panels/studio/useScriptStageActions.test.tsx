@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { textStreamMock, saveAgentWorkDataMock, loadWorkspaceMock, studioState } = vi.hoisted(() => ({
   textStreamMock: vi.fn(),
@@ -93,8 +93,16 @@ vi.mock("@/stores/project/project-store", () => {
   };
 });
 
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 
+// 剧本写回审核默认照原样走;只在「超最佳时长的提醒要弹出来」那条用例里换掉回执(1225)
+vi.mock("@/lib/studio/daojie-generation-audit", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/studio/daojie-generation-audit")>();
+  return { ...actual, reviewDaojieGeneration: vi.fn(actual.reviewDaojieGeneration) };
+});
+
+import { toast } from "sonner";
+import { reviewDaojieGeneration } from "@/lib/studio/daojie-generation-audit";
 import { SCRIPT_STAGE_STREAM_TIMEOUT_MS, STORYBOARD_TABLE_STREAM_TIMEOUT_MS, useScriptStageActions } from "./useScriptStageActions";
 import { ScriptTab } from "./ScriptTab";
 import { buildStudioManualContext } from "@/lib/studio/manuals";
@@ -702,6 +710,32 @@ describe("useScriptStageActions 占位串守卫(G5)", () => {
       await generic.result.current.handleScriptStage("scriptDraft", chapter, "只返回自定义内容");
     });
     expect(lastUserMessage()).toBe("只返回自定义内容");
+  });
+
+  // 这两条把全局替身状态切成道劫档;还原成通用,免得串到后面不设 directorManualId 的用例
+  afterEach(() => { studioState.workflowConfig = {}; vi.mocked(toast.warning).mockClear(); });
+
+  it("剧本审核回执带超最佳时长的提醒时弹一条提醒(1225:195 秒是最佳时长、弱限制)", async () => {
+    const warning = "剧本时长210秒，超过最佳时长 195 秒（弱限制，不拦）";
+    vi.mocked(reviewDaojieGeneration).mockResolvedValueOnce({ passed: true, report: "# 道劫script写回审核", durationWarning: warning });
+    const strict = renderActions({ directorManualId: "Daojie_xianxia" });
+    await act(async () => {
+      await strict.result.current.handleScriptStage("scriptDraft", chapter);
+    });
+    expect(reviewDaojieGeneration).toHaveBeenCalled();
+    const { toast } = await import("sonner");
+    expect(vi.mocked(toast.warning)).toHaveBeenCalledWith(warning);
+  });
+
+  it("剧本审核回执没有时长提醒时不弹(195 秒内照旧)", async () => {
+    vi.mocked(reviewDaojieGeneration).mockResolvedValueOnce({ passed: true, report: "# 道劫script写回审核", durationWarning: undefined });
+    const strict = renderActions({ directorManualId: "Daojie_xianxia" });
+    await act(async () => {
+      await strict.result.current.handleScriptStage("scriptDraft", chapter);
+    });
+    expect(reviewDaojieGeneration).toHaveBeenCalled();
+    const { toast } = await import("sonner");
+    expect(vi.mocked(toast.warning)).not.toHaveBeenCalled();
   });
 });
 

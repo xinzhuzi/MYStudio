@@ -14,26 +14,45 @@ const pass = JSON.stringify({ stage: "script", passed: true, checks, evidence, f
 const legacyPass = JSON.stringify({ stage: "script", passed: true, checks, findings: [] });
 const decision = () => ({ stage: "script", passed: true, checks: { ...checks }, evidence: { facts: [{ ...anchor }], chronology: [{ ...anchor }], dialogue: [{ ...anchor }], stageBoundary: [{ ...anchor }], visibleCharacters: [{ ...anchor }] }, findings: [] as { dimension: string; outputQuote: string; sourceQuote: string; reason: string }[] });
 describe("道劫生成写回审核", () => {
-  it.each([180, 195])("严格剧本与分镜在%s秒通过时长门并进入语义审核", async (seconds) => {
+  it.each([180, 195])("严格剧本与分镜在%s秒通过时长门并进入语义审核,不带时长提醒", async (seconds) => {
     const outputText = validInput.outputText.replace("0.5分钟", `${seconds / 60}分钟`).replace("·约30秒", `·约${seconds}秒`);
     const complete = vi.fn().mockResolvedValue({ success: true, text: pass });
-    expect((await reviewDaojieGeneration({ ...validInput, outputText }, complete)).passed).toBe(true);
+    const scriptResult = await reviewDaojieGeneration({ ...validInput, outputText }, complete);
+    expect(scriptResult.passed).toBe(true);
+    expect(scriptResult.durationWarning).toBeUndefined();
+    expect(scriptResult.report).not.toContain("时长提醒");
     const storyboardComplete = vi.fn().mockResolvedValue({ success: true, text: JSON.stringify({ ...decision(), stage: "storyboard" }) });
-    expect((await reviewDaojieGeneration({ ...validInput, stage: "storyboard", totalDurationSeconds: seconds }, storyboardComplete)).passed).toBe(true);
+    const storyboardResult = await reviewDaojieGeneration({ ...validInput, stage: "storyboard", totalDurationSeconds: seconds }, storyboardComplete);
+    expect(storyboardResult.passed).toBe(true);
+    expect(storyboardResult.durationWarning).toBeUndefined();
     expect(complete).toHaveBeenCalledTimes(1);
     expect(storyboardComplete).toHaveBeenCalledTimes(1);
   });
 
-  it("196秒剧本与分镜在模型调用前拒绝", async () => {
-    const complete = vi.fn();
+  it("196秒剧本与分镜照常进入语义审核,只在回执与报告里记一条超最佳时长的提醒(1225:195 秒是最佳时长、弱限制)", async () => {
     const outputText = validInput.outputText.replace("0.5分钟", `${196 / 60}分钟`).replace("·约30秒", "·约196秒");
+    const complete = vi.fn().mockResolvedValue({ success: true, text: pass });
     const result = await reviewDaojieGeneration({ ...validInput, outputText }, complete);
+    expect(result.passed).toBe(true);
+    expect(result.durationWarning).toContain("196秒");
+    expect(result.durationWarning).toContain("超过最佳时长 195 秒");
+    expect(result.report).toContain("## 时长提醒");
+    expect(result.report).toContain("超过最佳时长 195 秒");
+    expect(complete).toHaveBeenCalledTimes(1);
+    const storyboardComplete = vi.fn().mockResolvedValue({ success: true, text: JSON.stringify({ ...decision(), stage: "storyboard" }) });
+    const storyboard = await reviewDaojieGeneration({ ...validInput, stage: "storyboard", totalDurationSeconds: 196 }, storyboardComplete);
+    expect(storyboard.passed).toBe(true);
+    expect(storyboard.durationWarning).toContain("196秒");
+    expect(storyboard.durationWarning).toContain("超过最佳时长 195 秒");
+    expect(storyboardComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("审核没通过时,超最佳时长的读数照样记在报告里", async () => {
+    const complete = vi.fn().mockResolvedValue({ success: false, error: "断网" });
+    const result = await reviewDaojieGeneration({ ...validInput, stage: "storyboard", totalDurationSeconds: 201 }, complete);
     expect(result.passed).toBe(false);
-    expect(result.report).toContain("195秒");
-    const storyboard = await reviewDaojieGeneration({ ...validInput, stage: "storyboard", totalDurationSeconds: 196 }, complete);
-    expect(storyboard.passed).toBe(false);
-    expect(storyboard.report).toContain("195秒");
-    expect(complete).not.toHaveBeenCalled();
+    expect(result.durationWarning).toContain("201秒");
+    expect(result.report).toContain("## 时长提醒");
   });
 
   it("提供从零编号的连续引文目录，不补标点或拼接编号", () => {
@@ -225,11 +244,20 @@ describe("道劫生成写回审核", () => {
       expect(complete).toHaveBeenCalledTimes(1);
     }
   });
-  it("实际时长201秒在联网前拒绝，不能相信自检178秒", async () => {
+  it("实际时长201秒照常送审:读数按调用方的逐行求和,不信自检178秒(1225:只提醒不拦)", async () => {
+    const complete = vi.fn().mockResolvedValue({ success: true, text: JSON.stringify({ ...decision(), stage: "storyboard" }) });
+    const result = await reviewDaojieGeneration({ ...validInput, stage: "storyboard", totalDurationSeconds: 201 }, complete);
+    expect(result.passed).toBe(true);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(result.durationWarning).toContain("201秒");
+    expect(result.durationWarning).not.toContain("178");
+  });
+  it.each([undefined, Number.NaN, 0, -1])("分镜实际总时长读数无效(%s)仍在联网前拒绝", async (totalDurationSeconds) => {
     const complete = vi.fn();
-    const result = await reviewDaojieGeneration({ ...input, stage: "storyboard", totalDurationSeconds: 201 }, complete);
+    const result = await reviewDaojieGeneration({ ...validInput, stage: "storyboard", totalDurationSeconds }, complete);
     expect(result.passed).toBe(false);
-    expect(result.report).toContain("201");
+    expect(result.report).toContain("分镜实际总时长读数无效");
+    expect(result.durationWarning).toBeUndefined();
     expect(complete).not.toHaveBeenCalled();
   });
   it.each([
@@ -237,7 +265,7 @@ describe("道劫生成写回审核", () => {
     [script.replace("0.5分钟", "30秒"), "头部"],
     [script.replace("·约30秒", "·约0秒"), "场次"],
     [script.replace("·约30秒", "·约未知秒"), "场次"],
-    [script.replace("0.5分钟", "3.5分钟").replace("·约30秒", "·约210秒"), "195秒"],
+    [script.replace("0.5分钟", "0分钟"), "非正数"],
     [script.replace("## 改编追踪", "改编追踪"), "章节"],
   ])("剧本格式或时长异常在联网前拒绝: %s", async (outputText, reason) => {
     const complete = vi.fn().mockResolvedValue({ success: true, text: pass });
@@ -245,6 +273,21 @@ describe("道劫生成写回审核", () => {
     expect(result.passed).toBe(false);
     expect(result.report).toContain(reason);
     expect(complete).not.toHaveBeenCalled();
+  });
+  it("剧本头部与场次合计都是210秒(超过最佳时长):照常送审并提醒;头部与合计对不上时仍拒、不给提醒(1225)", async () => {
+    const complete = vi.fn().mockResolvedValue({ success: true, text: pass });
+    const outputText = validInput.outputText.replace("0.5分钟", "3.5分钟").replace("·约30秒", "·约210秒");
+    const result = await reviewDaojieGeneration({ ...validInput, outputText }, complete);
+    expect(result.passed).toBe(true);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(result.durationWarning).toContain("剧本时长210秒");
+    expect(result.durationWarning).toContain("超过最佳时长 195 秒");
+    // 头部 210 秒、场次合计 30 秒:读数本身对不上,按「不一致」拒;这时真实时长未知,不给超时长的提醒
+    const skewed = await reviewDaojieGeneration({ ...validInput, outputText: validInput.outputText.replace("0.5分钟", "3.5分钟") }, complete);
+    expect(skewed.passed).toBe(false);
+    expect(skewed.report).toContain("剧本时长不一致");
+    expect(skewed.durationWarning).toBeUndefined();
+    expect(complete).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -276,6 +319,13 @@ const tableDecision = () => {
     },
   };
 };
+
+it("导演计划阶段没有时长门:通过审核的回执不带时长提醒、报告没有时长提醒一节(1225)", async () => {
+  const result = await reviewIndexed(tableDecision());
+  expect(result.passed).toBe(true);
+  expect(result.durationWarning).toBeUndefined();
+  expect(result.report).not.toContain("时长提醒");
+});
 
 const bidirectionalInput = { ...indexedInput, requiredProtocol: "bidirectional-v1" as const };
 const bidirectionalDecision = () => ({
@@ -691,14 +741,15 @@ describe("道劫单一分类表协议", () => {
     audit.findings[1].sourceQuoteIndex = 0;
     expect((await reviewIndexed(audit, material)).report.split("\n\n")[1]).toContain("判定不一致");
   });
-  it("null失败证据不替代本章锚点，合法新协议也不能绕过时长门", async () => {
+  it("null失败证据不替代本章锚点，合法新协议也不能绕过时长读数校验", async () => {
     const audit = tableDecision();
     audit.passed = false;
     audit.checks.facts = false;
     Object.assign(audit.evidence.facts[0], { sourceQuoteIndex: null, supported: false });
     audit.findings.push({ dimension: "facts", outputQuoteIndex: 0, sourceQuoteIndex: null, reason: "无来源" });
     expect((await reviewIndexed(audit)).report.split("\n\n")[1]).toContain("判定不一致");
-    for (const material of [{ ...validInput, outputText: script.replace("0.5分钟", "0.6分钟") }, { ...indexedInput, stage: "storyboard" as const, totalDurationSeconds: 196 }]) {
+    // 分镜合计 196 秒自 1225 起只提醒(见上「196秒」用例);读数不是数才拒
+    for (const material of [{ ...validInput, outputText: script.replace("0.5分钟", "0.6分钟") }, { ...indexedInput, stage: "storyboard" as const, totalDurationSeconds: 0 }]) {
       const complete = vi.fn().mockResolvedValue({ success: true, text: JSON.stringify(tableDecision()) });
       expect((await reviewDaojieGeneration(material, complete)).passed).toBe(false);
       expect(complete).not.toHaveBeenCalled();

@@ -1,5 +1,5 @@
-import { isDaojieAdaptation, reviewDaojieGeneration } from "@/lib/studio/daojie-generation-audit";
-// W0 剧本检查门(10-29 script-rootcure-clearance design §1.4):strict/通用分别按 195/180 帽
+import { daojieDurationOverageNote, isDaojieAdaptation, reviewDaojieGeneration } from "@/lib/studio/daojie-generation-audit";
+// W0 剧本检查门(10-29 script-rootcure-clearance design §1.4):strict/通用分别按 195/180 帽;strict 的帽自 1225 起只记黄线
 import { DAOJIE_STRICT_DURATION_SECONDS, GENERIC_DURATION_SECONDS } from "@/lib/studio/daojie-duration-policy";
 import { extractScriptVoiceLines } from "@/lib/studio/script-draft-metrics";
 import { runScriptPrecheck } from "@/lib/studio/script-precheck";
@@ -545,21 +545,25 @@ export function useProductionPlanningActions({
           // 做完、点制作才被挡就晚了。排在机读门之前算,被机读门拒掉的表也能在拒绝记录里看到站位。
           positionReport = storyboardPositionVocabularyReport(storyboardPositionVocabularyIssues(parsed.rows));
           // W0 主门·分镜机读检查(design §1.4,全 additive):四项纯算术判定(时长帽/语速
-          // 双口径/台词勾销账/OS 预算)先于 LLM 审核门——RED 短路省一次审核调用(对齐
-          // daojie-generation-audit「196秒在模型调用前拒绝」精神);strict/通用分别按
-          // 195/180 帽。下方 inline 审核门(strict 分支)零变化,机读门只在其前插入。
+          // 双口径/台词勾销账/OS 预算)先于 LLM 审核门——RED 短路省一次审核调用;
+          // strict/通用分别按 195/180 帽。strict 的时长帽自 1225 起只记黄线(用户裁定
+          // 「195 秒是最佳时长、弱限制」),其余 RED 项照旧短路。下方 inline 审核门(strict 分支)零变化。
           const precheck = runScriptPrecheck({
             rows: parsed.rows.map((row) => ({ index: row.index, duration: row.duration, lines: row.lines,
               ...(row.speechMode !== undefined ? { speechMode: row.speechMode } : {}) })),
             scriptVoiceLines: extractScriptVoiceLines(scriptText),
             durationCapSeconds: strict ? DAOJIE_STRICT_DURATION_SECONDS : GENERIC_DURATION_SECONDS,
-            ...(strict ? { sourceTextForExemption: sourceText } : {}),
+            ...(strict ? { durationCapSeverity: "yellow" as const, sourceTextForExemption: sourceText } : {}),
           });
           if (!precheck.passed) {
             machineGateRejection = precheck.summary;
             machineGateDetail = JSON.stringify(precheck.checks, null, 2);
             // 被拒的那次也把站位尾句带上(评审二轮):记录没有界面读口,只落记录等于用户还得再花一次生成才看得到
             throw new Error(`分镜机读检查未通过，已保留上一有效版本：${precheck.summary}${storyboardPositionVocabularyToast(storyboardPositionVocabularyIssues(parsed.rows))}`);
+          }
+          if (strict && !precheck.checks.durationCap.passed) {
+            // 超过最佳时长只提醒(1225):黄线落档,分镜表照常往下走
+            toast.warning(daojieDurationOverageNote("分镜计划总时长", precheck.checks.durationCap.totalSeconds));
           }
           if (precheck.yellow.length || precheck.pending.length) {
             saveAgentWorkData("supervisionReport",

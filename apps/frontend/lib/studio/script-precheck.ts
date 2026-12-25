@@ -8,8 +8,8 @@
  *
  * 判定线(本文件 export,禁两处定义):
  * - 时长帽:Σduration > cap → RED(strict 帽 195 / 通用帽 180,调用方传值);调用方传
- *   durationCapSeverity: "yellow" 时超帽只记 YELLOW 不阻断(命令行副门对道劫成片用——
- *   195 秒是最佳时长、弱限制,1225 用户裁定),写作时点的主门不传、照旧 RED。
+ *   durationCapSeverity: "yellow" 时超帽只记 YELLOW 不阻断(道劫改编传——195 秒是最佳时长、
+ *   弱限制,1225 用户裁定:命令行副门与写作时点的主门都传),通用不传、照旧 RED。
  * - 语速:对白判线 4.0(=script-draft-metrics VOICE_CPS_MAX 语义,R15/Q1 超标判定端,
  *   门内单列常量并注释回指)/转译旁白判线 4.6;>5.2 恒 RED;判线~5.2 YELLOW。
  * - 台词勾销账:剧本语音行逐句字面子串覆盖 100%,缺一句即 RED;禁语义匹配。

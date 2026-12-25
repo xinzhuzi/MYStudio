@@ -78,11 +78,14 @@ function scriptWritebackVersion(episodeId: string): string {
  * 必带双向协议;低温、不流式显示;一次审核、无重试。
  */
 async function auditScriptGeneration(input: { sourceText: string; bibleContext?: string; outputText: string }) {
-  return reviewDaojieGeneration({ stage: "script", ...input, requiredProtocol: "bidirectional-v1" }, (messages) => aiManager.textStream({
+  const review = await reviewDaojieGeneration({ stage: "script", ...input, requiredProtocol: "bidirectional-v1" }, (messages) => aiManager.textStream({
     binding: { agent: "scriptDraft" }, timeoutMs: SCRIPT_STAGE_STREAM_TIMEOUT_MS,
     temperature: 0.2,
     messages: [{ role: "system", content: messages.system }, { role: "user", content: messages.user }],
   }, () => undefined));
+  // 单集时长是弱限制(1225 用户裁定:195 秒=最佳时长):审核回执带超时长的提醒就弹出来(报告里也记了一节)
+  if (review.durationWarning) toast.warning(review.durationWarning);
+  return review;
 }
 
 /**
