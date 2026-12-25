@@ -200,6 +200,118 @@ describe("video workflow runtime", () => {
     }
   });
 
+  // 下面两份样本逐字抄自本机两份真实二进制的 `-hide_banner -filters` 输出:
+  // Homebrew 的 9.0.2 旗标列是 2 个字符,Remotion 自带的 n7.1 裁剪版是 3 个字符。
+  // Homebrew 那份在 apad 与 tpad 两行之间还有其它数据行,这里只留这两行。
+  const homebrewFfmpeg9Legend = [
+    "Filters:",
+    "  T.. = Timeline support",
+    "  .S. = Slice threading",
+    "  A = Audio input/output",
+    "  V = Video input/output",
+    "  N = Dynamic number and/or type of input/output",
+    "  | = Source or sink filter",
+    "  ------",
+  ];
+  const homebrewFfmpeg9Filters = [
+    ...homebrewFfmpeg9Legend,
+    " T. apad              A->A       Pad audio with silence.",
+    " .. tpad              V->V       Temporarily pad video frames.",
+  ].join("\n") + "\n";
+  const bundledRemotion71Legend = [
+    "Filters:",
+    "  T.. = Timeline support",
+    "  .S. = Slice threading",
+    "  ..C = Command support",
+    "  A = Audio input/output",
+    "  V = Video input/output",
+    "  N = Dynamic number and/or type of input/output",
+    "  | = Source or sink filter",
+  ];
+  // 自带裁剪版只有 apad 这一行,没有 tpad 行。
+  const bundledRemotion71Filters = [
+    ...bundledRemotion71Legend,
+    " T.. apad              A->A       (null)",
+  ].join("\n") + "\n";
+
+  // 只替换 -filters 的输出,其余依赖一律按已就绪给。
+  async function probeVideoUseWithFilters(
+    filtersStdout: string,
+    ffmpegVersion = "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers",
+  ) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-video-use-filters-"));
+    try {
+      const paths = resolveVideoWorkflowRuntimePaths(root, "darwin");
+      fs.mkdirSync(path.dirname(paths.videoUseLockPath), { recursive: true });
+      fs.writeFileSync(paths.videoUseLockPath, "lock\n", "utf8");
+      fs.writeFileSync(paths.videoUseMarkerPath, JSON.stringify(buildVideoUseProfileMarker(
+        paths,
+        crypto.createHash("sha256").update("lock\n").digest("hex"),
+      )), "utf8");
+      return await probeVideoUseRuntime(paths, {
+        fileExists: (filePath) => filePath === paths.pythonExecutable
+          || filePath === paths.videoUseMarkerPath
+          || filePath === paths.videoUseLockPath,
+        execFile: async (file, args) => ({
+          stdout: args[0] === "--version"
+            ? (file === paths.pythonExecutable ? "Python 3.12.7" : ffmpegVersion)
+            : args.includes("-filters")
+              ? filtersStdout
+              : "",
+          stderr: "",
+        }),
+      });
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it("accepts the two-character flag column printed by Homebrew FFmpeg 9.0.2", async () => {
+    const result = await probeVideoUseWithFilters(homebrewFfmpeg9Filters);
+    expect(result.state).toBe("ready");
+    expect(result.missing).toEqual([]);
+  });
+
+  it("still reports only the genuinely missing tpad on the bundled Remotion FFmpeg n7.1", async () => {
+    const result = await probeVideoUseWithFilters(
+      bundledRemotion71Filters,
+      "ffmpeg version n7.1 Copyright (c) 2000-2024 the FFmpeg developers",
+    );
+    expect(result.state).toBe("blocked");
+    expect(result.missing).toEqual(["ffmpeg-filter-tpad"]);
+  });
+
+  it("accepts the two-character flag column with CRLF line endings", async () => {
+    const result = await probeVideoUseWithFilters(homebrewFfmpeg9Filters.replace(/\n/g, "\r\n"));
+    expect(result.state).toBe("ready");
+    expect(result.missing).toEqual([]);
+  });
+
+  // 量词放宽到 2–3 个字符后,能挡住误匹配的只剩行首与名字两侧的空白。
+  // 2 字符行按 Homebrew 9.0.2 的列宽写(pad 那行是真实输出第 325 行),3 字符行同列宽换旗标列。
+  const notPaddingFilterLines: Array<[string, string[]]> = [
+    ["xtpad under two-character flags", [" .. xtpad             V->V       x"]],
+    ["tpadx under two-character flags", [" .. tpadx             V->V       x"]],
+    ["apadsrc under two-character flags", [" .. apadsrc           A->A       x"]],
+    ["pad under two-character flags", [" .. pad               V->V       Pad the input video."]],
+    ["xapad under two-character flags", [" .. xapad             A->A       x"]],
+    ["a description mentioning both names under two-character flags", [" .. adelay            A->A       Like tpad and apad."]],
+    ["xtpad under three-character flags", [" ... xtpad             V->V       x"]],
+    ["tpadx under three-character flags", [" ... tpadx             V->V       x"]],
+    ["apadsrc under three-character flags", [" T.. apadsrc           A->A       x"]],
+    ["pad under three-character flags", [" ... pad               V->V       Pad the input video."]],
+    ["xapad under three-character flags", [" T.. xapad             A->A       x"]],
+    ["a description mentioning both names under three-character flags", [" ... adelay            A->A       Like tpad and apad."]],
+    ["legend text mentioning both names", ["  T.. = Timeline support for tpad and apad"]],
+    ["legend text mentioning apad", ["  ..C = Command support for apad"]],
+    ["the legend alone of Homebrew 9.0.2", homebrewFfmpeg9Legend],
+    ["the legend alone of the bundled n7.1", bundledRemotion71Legend],
+  ];
+  it.each(notPaddingFilterLines)("does not count %s as a required padding filter", async (_label, lines) => {
+    const result = await probeVideoUseWithFilters(`${lines.join("\n")}\n`);
+    expect(result.missing).toEqual(["ffmpeg-filter-tpad", "ffmpeg-filter-apad"]);
+  });
+
   it("allows HyperFrames to probe independently from managed Python", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-hyperframes-runtime-"));
     try {

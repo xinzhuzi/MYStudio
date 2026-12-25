@@ -262,8 +262,9 @@ async function probeSharedVideoToolchain(
         env: buildSharedToolchainEnv(paths),
       });
       const filters = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+      // 旗标列的位数按实测:Remotion 自带的 n7.1 是 3 个字符(如 T.. apad),Homebrew 的 9.0.2 是 2 个(如 T. apad)。
       for (const requiredFilter of ["tpad", "apad"]) {
-        if (!new RegExp(`^\\s*[TSC.]{3}\\s+${requiredFilter}\\s`, "m").test(filters)) {
+        if (!new RegExp(`^\\s*[TSC.]{2,3}\\s+${requiredFilter}\\s`, "m").test(filters)) {
           missing.push(`ffmpeg-filter-${requiredFilter}`);
         }
       }
