@@ -1427,6 +1427,9 @@ export async function runFullPipeline(): Promise<Record<string, unknown>> {
         finalAudioAcceptance,
         // 范式⑥:副门回执并入 report(design §2.3)。
         scriptPrecheck: { passed: true, inputsSha256: scriptPrecheck.inputsSha256, receiptPath: scriptPrecheck.receiptPath, yellowCount: scriptPrecheck.yellow.length, pendingCount: scriptPrecheck.pendingCount },
+        // 单集时长口径(1225):道劫改编=195 秒最佳时长、弱限制(超过只提醒);通用=180 秒硬上限。
+        // 外层自动化(automate-chapter001-video)判最终成片的时长按这一项走,不另立口径。
+        durationPolicy: { strictDaojie: precheckStrict, ...cliPrecheckDurationCap(precheckStrict) },
         evidence: {
           inputManifestPath,
           timelineRenderPlanPath,

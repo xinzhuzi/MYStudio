@@ -2613,7 +2613,15 @@ describe("desktop build scripts", () => {
     expect(videoScript).toContain("requireStoryboardCountFollowsDirectorPlan(generated)");
     expect(videoScript).toContain("分镜数量必须按导演计划源片段生成");
     expect(videoScript).toContain("MAX_CHAPTER_VIDEO_VIDEO_DURATION_SECONDS = 180");
-    expect(videoScript).toContain("最终视频时长超过3分钟规格");
+    // 1225:最终成片的时长判法跟 run-full-pipeline 报告里的 durationPolicy 走
+    // (道劫改编=195 秒最佳时长、超过只提醒;通用=180 秒照旧硬拦),不再不分题材一刀切 180 秒
+    expect(videoScript).toContain("checkFinalVideoDuration({");
+    expect(videoScript).toContain("policy: timelineResult.durationPolicy");
+    expect(videoScript).not.toContain("if (finalVideoDuration > MAX_CHAPTER_VIDEO_VIDEO_DURATION_SECONDS) {");
+    expect(readBuildFile("build/chapter_video/final-video-duration-policy.mjs")).toContain("最终视频时长超过${capSeconds / 60}分钟规格");
+    // 口径的来路:管线报告里给出 durationPolicy,自动化脚本原样带到最终成片的判法里(哪一环断了都会在这里红)
+    expect(readBuildFile("build/timeline/run-full-pipeline.ts")).toContain("durationPolicy: { strictDaojie: precheckStrict, ...cliPrecheckDurationCap(precheckStrict) }");
+    expect(videoScript).toContain("durationPolicy: fullPipelineResult.durationPolicy");
     expect(videoScript).not.toContain("MIN_CHAPTER_VIDEO_STORYBOARDS");
     expect(videoScript).not.toContain("EXPECTED_CHAPTER_VIDEO_STORYBOARDS");
     expect(videoScript).not.toContain("第一章分镜数量必须精确为");

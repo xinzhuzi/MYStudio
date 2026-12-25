@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { writeDurableJsonReport } from '../shared/durable-json-report.mjs';
 import { latestLedgerEvents } from '../shared/paid-image-request-ledger.mjs';
 import { runDurationChainReview } from './duration-review-hook.mjs';
+import { checkFinalVideoDuration } from './final-video-duration-policy.mjs';
 import { probeRunningInstances, resolvePrekillMode } from '../smoke/smoke-process-lifecycle.mjs';
 
 const appsRoot = process.cwd();
@@ -1755,6 +1756,8 @@ try {
     finalVideo: output.path,
     finalVideoEvidence,
     timelineRunnerScript: fullPipelineRunnerScript,
+    // 单集时长口径(道劫改编=195 秒最佳时长/弱限制,通用=180 秒硬上限):最终成片的时长判法按它走
+    durationPolicy: fullPipelineResult.durationPolicy,
     output,
   };
   // The full-pipeline runner writes to a timestamped output dir; derive artifact
@@ -1798,9 +1801,14 @@ const audioDuration = Number(audioStream?.duration ?? 0);
 if (!videoStream) throw new Error('最终视频缺少 video stream');
 if (!audioStream) throw new Error('最终视频缺少 audio stream');
 if (!(finalVideoDuration > 0)) throw new Error(`最终视频 duration 异常: ${probe.format?.duration ?? 'missing'}`);
-if (finalVideoDuration > MAX_CHAPTER_VIDEO_VIDEO_DURATION_SECONDS) {
-  throw new Error(`最终视频时长超过3分钟规格: ${finalVideoDuration.toFixed(2)}s/${MAX_CHAPTER_VIDEO_VIDEO_DURATION_SECONDS}s`);
-}
+// 时长口径跟 run-full-pipeline 报告里的 durationPolicy 走(1225):道劫改编=195 秒、最佳时长,超过只提醒;
+// 通用=180 秒照旧硬拦;报告里没有这一项时也按 180 秒硬拦(与 1225 之前相同)。
+const finalVideoDurationCheck = checkFinalVideoDuration({
+  durationSeconds: finalVideoDuration,
+  policy: timelineResult.durationPolicy,
+  genericCapSeconds: MAX_CHAPTER_VIDEO_VIDEO_DURATION_SECONDS,
+});
+if (finalVideoDurationCheck.warning) console.warn(`[video] ${finalVideoDurationCheck.warning}`);
 if (!(audioDuration > 0)) throw new Error(`最终视频 audio duration 异常: ${audioStream?.duration ?? 'missing'}`);
 if (!finalVideoEvidence || finalVideoEvidence.path !== finalVideo || !existsSync(finalVideoEvidence.path)) {
   throw new Error(`最终视频证据缺失: ${JSON.stringify(finalVideoEvidence ?? null)}`);
