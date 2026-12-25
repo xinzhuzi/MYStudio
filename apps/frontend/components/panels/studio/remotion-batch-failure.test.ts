@@ -600,6 +600,9 @@ describe("批次观察者", () => {
 
     // 两组原因各记一条,读回来整句都在(长报错也是整句,不是预览)
     expect(write).toHaveBeenCalledTimes(2);
+    // 写盘是异步的(先清旧文件、再定路径、才追加),渲染侧调用不等它:这里等两笔都落完再读回来。
+    // 不等就读,读到的是还没写完的目录——慢机器上会红(CI 的质量门 1226 红过一次:写入调用发生了两次,读回 0 条)。
+    await Promise.all(write.mock.results.map((result) => result.value));
     const { entries } = await service.query({ categories: ["workflow"], minLevel: "error" });
     expect(entries).toHaveLength(2);
     const persisted = entries.map((entry) => JSON.stringify(entry));
