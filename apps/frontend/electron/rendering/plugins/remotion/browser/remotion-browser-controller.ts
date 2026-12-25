@@ -9,9 +9,10 @@ export const BROWSER_DOWNLOAD_ABORT: unique symbol = Symbol(
   "remotion-browser-download-abort",
 );
 
-// Probe adapter mirrors Remotion 官方 ensureBrowser({ onBrowserDownload }).
-// The controller passes an onDownload that throws BROWSER_DOWNLOAD_ABORT, so a
-// missing browser aborts before any bytes are fetched.
+// Probe adapter mirrors Remotion's underlying ensureBrowser with
+// preferRequestedVersion:false, so onBrowserDownload runs only when the browser
+// is really missing. The controller passes an onDownload that throws
+// BROWSER_DOWNLOAD_ABORT, so a missing browser aborts before any bytes are fetched.
 export interface RemotionBrowserProbeAdapter {
   ensureBrowser(options: { onDownload: () => never }): Promise<{
     executablePath?: string;
@@ -97,7 +98,7 @@ export class RemotionBrowserController {
     }
 
     // A Remotion version change is an explicit manual-update state even when
-    // the public no-download probe reports that no matching browser exists.
+    // the no-download probe reports that no matching browser exists.
     if (
       preparedForRemotionVersion !== undefined
       && preparedForRemotionVersion !== this.remotionVersion

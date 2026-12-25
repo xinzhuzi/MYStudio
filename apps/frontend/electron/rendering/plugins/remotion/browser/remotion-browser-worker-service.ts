@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { RenderInternals } from "@remotion/renderer";
 import type {
   RemotionBrowserDownloadProgress,
   RemotionBrowserStatus,
@@ -30,18 +31,10 @@ export interface RemotionBrowserDownloadDetails {
   totalSizeInBytes: number;
 }
 
-export interface RemotionEnsureBrowserOptions {
-  chromeMode: "headless-shell";
-  logLevel: "warn";
-  onBrowserDownload(options: { chromeMode: "headless-shell" }): {
-    onProgress(progress: RemotionBrowserDownloadDetails): void;
-    version: null;
-  };
-}
-
-export type RemotionEnsureBrowser = (
-  options: RemotionEnsureBrowserOptions,
-) => Promise<RemotionEnsureBrowserResult>;
+// Remotion 底层的 ensureBrowser(公开那个是它外面薄薄一层)。两个适配器都传 preferRequestedVersion:false:
+// 本机已有默认浏览器就直接返回,只有真要下载才调 onBrowserDownload。公开那个恒按 true 走——4.0.550 起
+// 它不管装没装都先调回调(让调用方指定版本),状态探测靠「调不调回调」判断装没装,走它就恒判未装。
+export type RemotionEnsureBrowser = typeof RenderInternals.internalEnsureBrowser;
 
 export interface RemotionBrowserWorkerServiceDependencies {
   ensureBrowser: RemotionEnsureBrowser;
@@ -103,9 +96,12 @@ export function createRemotionEnsureBrowserAdapters(
   const probe: RemotionBrowserProbeAdapter = {
     async ensureBrowser({ onDownload }) {
       const result = await ensureBrowser({
+        browserExecutable: null,
         chromeMode: "headless-shell",
+        indent: false,
         logLevel: "warn",
         onBrowserDownload: () => onDownload(),
+        preferRequestedVersion: false,
       });
       return { executablePath: requireExecutablePath(result) };
     },
@@ -114,7 +110,9 @@ export function createRemotionEnsureBrowserAdapters(
   const downloader: RemotionBrowserDownloadAdapter = {
     async download({ onProgress }) {
       const result = await ensureBrowser({
+        browserExecutable: null,
         chromeMode: "headless-shell",
+        indent: false,
         logLevel: "warn",
         onBrowserDownload: ({ chromeMode }) => {
           if (chromeMode !== "headless-shell") {
@@ -130,6 +128,7 @@ export function createRemotionEnsureBrowserAdapters(
             },
           };
         },
+        preferRequestedVersion: false,
       });
       return { executablePath: requireExecutablePath(result) };
     },

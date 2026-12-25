@@ -1,9 +1,5 @@
-import { ensureBrowser } from "@remotion/renderer";
-import {
-  createPreparedVersionFileStore,
-  createRemotionBrowserWorkerService,
-  type RemotionEnsureBrowser,
-} from "./remotion-browser-worker-service";
+import { createRemotionBrowserWorkerDependencies } from "./remotion-browser-worker-dependencies";
+import { createRemotionBrowserWorkerService } from "./remotion-browser-worker-service";
 import { installUncaughtExceptionGuard } from "../../../../runtime/uncaught-exception-guard";
 
 // utility 子进程有独立运行时,主进程的 uncaughtException 守卫罩不到这里;
@@ -23,8 +19,7 @@ if (!parentPort) {
 }
 
 const service = createRemotionBrowserWorkerService({
-  ensureBrowser: ensureBrowser as RemotionEnsureBrowser,
-  store: createPreparedVersionFileStore(process.cwd()),
+  ...createRemotionBrowserWorkerDependencies({ runtimeDir: process.cwd() }),
   downloadTimeoutMs: readDownloadTimeoutMs(),
 });
 

@@ -16,6 +16,36 @@ function command(action: "status" | "download") {
   return { schemaVersion: 1, requestId: `request-${action}`, action, remotionVersion: VERSION };
 }
 
+// Remotion 4.0.550 的 ensureBrowser 语义模型(dist/ensure-browser.js):
+// 本机已有默认浏览器、且调用方没要求「由回调定版本」(preferRequestedVersion=false)→ 直接返回,不调回调;
+// 否则一律先调 onBrowserDownload 让调用方定版本——回报 null 且本机已有 → 不下载直接返回;本机没有 → 下载(报进度)后才返回。
+// 同一组断言对着真库再走一遍的在 remotion-browser-worker-dependencies.test.ts。
+function fakeRemotion(options: { installed?: boolean; percents?: number[] } = {}) {
+  let installed = options.installed ?? false;
+  const state = {
+    downloads: 0,
+    hookCalls: 0,
+    hookModes: [] as string[],
+    hookVersions: [] as Array<string | null>,
+  };
+  const ensureBrowser: RemotionEnsureBrowser = async (request) => {
+    const local = () => ({ type: "local-puppeteer-browser" as const, path: EXECUTABLE });
+    if (installed && !request.preferRequestedVersion) return local();
+    state.hookCalls += 1;
+    state.hookModes.push(request.chromeMode);
+    const download = request.onBrowserDownload({ chromeMode: request.chromeMode });
+    state.hookVersions.push(download.version);
+    if (installed) return local();
+    state.downloads += 1;
+    for (const percent of options.percents ?? [0.5, 1]) {
+      download.onProgress({ alreadyAvailable: false, percent, downloadedBytes: percent * 10, totalSizeInBytes: 10 });
+    }
+    installed = true;
+    return local();
+  };
+  return { ensureBrowser, state };
+}
+
 describe("createPreparedVersionFileStore", () => {
   it("persists only the prepared Remotion version inside the runtime directory", () => {
     const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-remotion-state-"));
@@ -31,14 +61,30 @@ describe("createPreparedVersionFileStore", () => {
 });
 
 describe("Remotion browser worker service", () => {
-  it("uses the public download callback as a no-download status sentinel", async () => {
-    const ensureBrowser: RemotionEnsureBrowser = vi.fn(async (options) => {
-      options.onBrowserDownload({ chromeMode: "headless-shell" });
-      return { type: "no-browser" as const };
-    });
+  it("reads an installed browser as ready without asking the download hook", async () => {
+    const remotion = fakeRemotion({ installed: true });
     const events: RemotionBrowserWorkerEvent[] = [];
     const service = createRemotionBrowserWorkerService({
-      ensureBrowser,
+      ensureBrowser: remotion.ensureBrowser,
+      store: { read: () => VERSION, write: vi.fn() },
+    });
+
+    const terminal = await service.handle(command("status"), (event) => events.push(event));
+
+    expect(terminal).toMatchObject({
+      kind: "result",
+      executablePath: EXECUTABLE,
+      status: { state: "ready", remotionVersion: VERSION, preparedForRemotionVersion: VERSION },
+    });
+    expect(events).toHaveLength(1);
+    expect(remotion.state.hookCalls).toBe(0);
+  });
+
+  it("reads a missing browser as not-installed, stops at the download hook and never downloads", async () => {
+    const remotion = fakeRemotion();
+    const events: RemotionBrowserWorkerEvent[] = [];
+    const service = createRemotionBrowserWorkerService({
+      ensureBrowser: remotion.ensureBrowser,
       store: { read: () => undefined, write: vi.fn() },
     });
 
@@ -46,27 +92,24 @@ describe("Remotion browser worker service", () => {
 
     expect(terminal).toMatchObject({ kind: "result", status: { state: "not-installed" } });
     expect(events).toHaveLength(1);
+    expect(remotion.state.hookModes).toEqual(["headless-shell"]);
+    expect(remotion.state.downloads).toBe(0);
   });
 
   it("downloads only Headless Shell with version null and validated progress", async () => {
-    const versions: Array<string | null> = [];
-    const ensureBrowser: RemotionEnsureBrowser = vi.fn(async (options) => {
-      const callback = options.onBrowserDownload({ chromeMode: "headless-shell" });
-      versions.push(callback.version);
-      callback.onProgress({ alreadyAvailable: false, percent: 0.5, downloadedBytes: 5, totalSizeInBytes: 10 });
-      callback.onProgress({ alreadyAvailable: false, percent: 1, downloadedBytes: 10, totalSizeInBytes: 10 });
-      return { type: "local-puppeteer-browser" as const, path: EXECUTABLE };
-    });
+    const remotion = fakeRemotion();
     const write = vi.fn();
     const events: RemotionBrowserWorkerEvent[] = [];
     const service = createRemotionBrowserWorkerService({
-      ensureBrowser,
+      ensureBrowser: remotion.ensureBrowser,
       store: { read: () => undefined, write },
     });
 
     const terminal = await service.handle(command("download"), (event) => events.push(event));
 
-    expect(versions).toEqual([null]);
+    expect(remotion.state.hookModes).toEqual(["headless-shell"]);
+    expect(remotion.state.hookVersions).toEqual([null]);
+    expect(remotion.state.downloads).toBe(1);
     expect(write).toHaveBeenCalledWith(VERSION);
     expect(events.filter((event) => event.kind === "progress").map((event) => event.kind === "progress" && event.progress.phase)).toEqual([
       "starting", "downloading", "downloading", "completed",
@@ -74,16 +117,36 @@ describe("Remotion browser worker service", () => {
     expect(terminal).toMatchObject({ kind: "result", executablePath: EXECUTABLE, status: { state: "ready" } });
   });
 
-  it("fails closed on malformed progress without recording a prepared version", async () => {
-    const ensureBrowser: RemotionEnsureBrowser = vi.fn(async (options) => {
-      const callback = options.onBrowserDownload({ chromeMode: "headless-shell" });
-      callback.onProgress({ alreadyAvailable: false, percent: Number.NaN, downloadedBytes: 0, totalSizeInBytes: 1 });
-      return { type: "local-puppeteer-browser" as const, path: EXECUTABLE };
-    });
+  it("download on an installed browser records the version without touching the download hook", async () => {
+    const remotion = fakeRemotion({ installed: true });
     const write = vi.fn();
     const events: RemotionBrowserWorkerEvent[] = [];
     const service = createRemotionBrowserWorkerService({
-      ensureBrowser,
+      ensureBrowser: remotion.ensureBrowser,
+      store: { read: () => undefined, write },
+    });
+
+    const terminal = await service.handle(command("download"), (event) => events.push(event));
+
+    expect(remotion.state.hookCalls).toBe(0);
+    expect(remotion.state.downloads).toBe(0);
+    expect(write).toHaveBeenCalledWith(VERSION);
+    expect(events.filter((event) => event.kind === "progress").map((event) => event.kind === "progress" && event.progress.phase)).toEqual([
+      "starting", "completed",
+    ]);
+    expect(terminal).toMatchObject({
+      kind: "result",
+      executablePath: EXECUTABLE,
+      status: { state: "ready", preparedForRemotionVersion: VERSION },
+    });
+  });
+
+  it("fails closed on malformed progress without recording a prepared version", async () => {
+    const remotion = fakeRemotion({ percents: [Number.NaN] });
+    const write = vi.fn();
+    const events: RemotionBrowserWorkerEvent[] = [];
+    const service = createRemotionBrowserWorkerService({
+      ensureBrowser: remotion.ensureBrowser,
       store: { read: () => undefined, write },
     });
 
