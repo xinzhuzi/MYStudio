@@ -492,8 +492,10 @@ describe("whole main SHARDED window publication", { timeout: 120_000 }, () => {
     return { manifest: () => opens(manifestPath), shard: () => opens(shardPath) };
   }
   /** 让文件系统报实测类型码(26)或不认识的类型码(24):信不信属性签名只看这个,与跑测试的机器无关(1214 D)。
-   *  实测与否看「与参照卷同一个类型」(1220):参照卷照旧报 26,报 24 的才是没实测过的文件系统。 */
+   *  实测与否看「与参照卷同一个类型」(1220):参照卷照旧报 26,报 24 的才是没实测过的文件系统。
+   *  真 Windows 上 NTFS 按文件号认、不看类型码(1226):报 24 时把那一支也关掉,否则在 Windows 上它照样算实测。 */
   function filesystemType(type: number) {
+    vi.stubEnv("MYSTUDIO_WORKFLOW_NTFS_SLOW_PATH", type === 26 ? "" : "1");
     vi.spyOn(fs, "statfsSync").mockImplementation(((target: fs.PathLike) => ({
       type: String(target) === STUDIO_WORKFLOW_REFERENCE_VOLUME ? 26 : type,
     })) as unknown as typeof fs.statfsSync);

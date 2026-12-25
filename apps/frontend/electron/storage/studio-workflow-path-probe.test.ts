@@ -76,12 +76,14 @@ function outcome(attempt: () => fs.BigIntStats | null): string {
   catch (error) { return String(error); }
 }
 
-/** 报实测类型码的段,顺手记下它问过哪些目录(参照卷那一次不算:它每段只问一次,与目录无关)。 */
+/** 报实测类型码的段,顺手记下它问过哪些目录(参照卷那一次不算:它每段只问一次,与目录无关)。
+ *  平台一律给成 macOS:本文件测的是类型码那条判据和它上面的快路径;真 Windows 上 NTFS 按文件号认、不看类型码(1226),
+ *  让它先答,「问过类型码几次」这类的断言就不成立了。那一支的用例在 studio-workflow-ntfs.test.ts。 */
 function measuredListings(asked: string[] = []) {
   return createStudioWorkflowDirectoryListings((directory) => {
     if (directory !== STUDIO_WORKFLOW_REFERENCE_VOLUME) asked.push(directory);
     return MEASURED_TYPE;
-  });
+  }, "darwin");
 }
 
 /** 报没实测过的类型码的段,参照卷照旧报 26。处处都报 24 的话,按「与参照卷同一个类型」就成了「24 才是实测的」。 */
@@ -89,7 +91,7 @@ function unmeasuredListings(asked: string[] = []) {
   return createStudioWorkflowDirectoryListings((directory) => {
     if (directory !== STUDIO_WORKFLOW_REFERENCE_VOLUME) asked.push(directory);
     return directory === STUDIO_WORKFLOW_REFERENCE_VOLUME ? MEASURED_TYPE : UNMEASURED_TYPE;
-  });
+  }, "darwin");
 }
 
 const ino = (target: string) => fs.lstatSync(target, { bigint: true }).ino;
@@ -613,12 +615,13 @@ describe("a file's attribute signature (1214 D): its directory's filesystem type
   });
 
   describe("the measured filesystem is the one the reference volume is on, whatever number this boot gave it (1220)", () => {
-    /** 参照卷报 reference,别的目录回答 code;顺手记下问过哪些目录。 */
+    /** 参照卷报 reference,别的目录回答 code;顺手记下问过哪些目录。平台给成 macOS:这一组说的是类型码那条判据,
+     *  Windows 上按文件号认 NTFS 的那一支不参与(它的用例在 studio-workflow-ntfs.test.ts)。 */
     const answering = (code: number, reference: number, asked: string[] = []) =>
       createStudioWorkflowDirectoryListings((directory) => {
         asked.push(directory);
         return directory === STUDIO_WORKFLOW_REFERENCE_VOLUME ? reference : code;
-      });
+      }, "darwin");
     const signature = (listings: Parameters<typeof studioWorkflowFileAttribute>[0], f = section()) =>
       studioWorkflowFileAttribute(listings, f.dir, fs.lstatSync(f.file("a.json"), { bigint: true }));
 
@@ -633,14 +636,14 @@ describe("a file's attribute signature (1214 D): its directory's filesystem type
 
     it.each([["0, what libuv reports on Windows", 0], ["undefined", undefined], ["NaN", Number.NaN]] as const)(
       "no code to go by (%s): nothing is measured, though directory and reference volume answer alike", (_label, code) => {
-        expect(signature(createStudioWorkflowDirectoryListings(() => code as number))).toBeNull();
+        expect(signature(createStudioWorkflowDirectoryListings(() => code as number, "darwin"))).toBeNull();
       });
 
     it("a reference volume that cannot be read leaves nothing measured", () => {
       const listings = createStudioWorkflowDirectoryListings((directory) => {
         if (directory === STUDIO_WORKFLOW_REFERENCE_VOLUME) throw Object.assign(new Error("no such volume"), { code: "ENOENT" });
         return MEASURED_TYPE;
-      });
+      }, "darwin");
       expect(signature(listings)).toBeNull();
     });
 

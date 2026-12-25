@@ -14,7 +14,7 @@ import {
 import { STUDIO_WORKFLOW_REFERENCE_VOLUME } from "./studio-workflow-path-probe";
 
 const fixtures = createStorageTestFixtures();
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 function fixture() {
   const root = fixtures.makeDir("studio-window-main-");
@@ -336,13 +336,17 @@ function caseInsensitiveVolume(): boolean {
 const MEASURED_TYPE = 26;
 const UNMEASURED_TYPE = 24;
 
-/** Stands in for `fs.statfsSync`, which the window capture's own sections read the filesystem type through. */
+/** Stands in for `fs.statfsSync`, which the window capture's own sections read the filesystem type through.
+ *  报没实测过的类型码 = 「不在实测文件系统上」。真 Windows 上 NTFS 按文件号认、不看类型码(1226):说「没实测过」时把那一支也关掉,
+ *  否则在 Windows 上它照样算实测。 */
 function reportFilesystemType(type: number) {
+  vi.stubEnv("MYSTUDIO_WORKFLOW_NTFS_SLOW_PATH", type === UNMEASURED_TYPE ? "1" : "");
   vi.spyOn(fs, "statfsSync").mockImplementation(((target: fs.PathLike) => ({
     type: String(target) === STUDIO_WORKFLOW_REFERENCE_VOLUME ? MEASURED_TYPE : type,
   })) as unknown as typeof fs.statfsSync);
 }
 function unreadableFilesystemType() {
+  vi.stubEnv("MYSTUDIO_WORKFLOW_NTFS_SLOW_PATH", "1");
   vi.spyOn(fs, "statfsSync").mockImplementation((() => {
     throw Object.assign(new Error("statfs unavailable"), { code: "EIO" });
   }) as unknown as typeof fs.statfsSync);
@@ -371,8 +375,9 @@ describe("window capture with remembered directory listings", { timeout: 15_000 
       capture.project, capture.response.kind, registered.map((file) => [file.name, file.byteLength, file.sha256]), capture.response.canonical,
     ])).digest("hex"));
     // Registered identities: the manifest and every shard, in manifest order, each its own lstat identity.
+    // 按 64 位精确读(1226):NTFS 的文件号过了 2^53,普通数字读会取整,而产品给的是精确值——期望值也得精确,否则真 Windows 上这一条假红。
     expect(capture.registeredIdentities).toEqual(registered.map((file) => {
-      const stat = fs.lstatSync(path.join(f.store, file.name));
+      const stat = fs.lstatSync(path.join(f.store, file.name), { bigint: true });
       return `${stat.dev}:${stat.ino}`;
     }));
   });
@@ -488,8 +493,9 @@ describe("remembered directory listings last for one synchronous section of path
 
   it("asks fs.statfsSync for the parent's filesystem type when a section is given no reader of its own", () => {
     const f = section(); pastQuietWindow();
+    // 这一条说的是类型码那条判据:平台给成 macOS。Windows 上 NTFS 按文件号认,不问类型码(1226,studio-workflow-ntfs.test.ts)。
     const statfs = vi.spyOn(fs, "statfsSync");
-    probeStudioWorkflowReadPath(f.keep, createStudioWorkflowDirectoryListings());
+    probeStudioWorkflowReadPath(f.keep, createStudioWorkflowDirectoryListings(undefined, "darwin"));
     expect(statfs.mock.calls.map(([target]) => String(target))).toContain(f.dir);
   });
 
@@ -512,7 +518,8 @@ describe("remembered directory listings last for one synchronous section of path
   it("remembers on a filesystem answering any code, so long as it is the reference volume's own: 25 is this Mac's APFS since the 12-19 reboot", () => {
     const f = section(); pastQuietWindow();
     // 号码不写死,与参照卷相同就算(1220):写死 26 的时候这一条是红的。
-    const listings = createStudioWorkflowDirectoryListings(() => 25);
+    // 平台给成 macOS:这一条说的是类型码那条判据,Windows 上按文件号认 NTFS 的那一支不参与(1226,studio-workflow-ntfs.test.ts)。
+    const listings = createStudioWorkflowDirectoryListings(() => 25, "darwin");
     probeStudioWorkflowReadPath(f.keep, listings);
     probeStudioWorkflowReadPath(f.keep, listings);
     expect(f.listings.of(f.dir)).toBe(1);
@@ -520,8 +527,9 @@ describe("remembered directory listings last for one synchronous section of path
 
   it("lists the parent afresh on every probe when its filesystem reports another type than the reference volume", () => {
     const f = section(); pastQuietWindow();
+    // 平台给成 macOS:下面几条说的都是类型码那条判据,Windows 上按文件号认 NTFS 的那一支不参与。
     const listings = createStudioWorkflowDirectoryListings((directory) =>
-      directory === STUDIO_WORKFLOW_REFERENCE_VOLUME ? MEASURED_TYPE : UNMEASURED_TYPE);
+      directory === STUDIO_WORKFLOW_REFERENCE_VOLUME ? MEASURED_TYPE : UNMEASURED_TYPE, "darwin");
     const first = probeStudioWorkflowReadPath(f.keep, listings);
     const second = probeStudioWorkflowReadPath(f.keep, listings);
     expect(second?.ino).toBe(first?.ino);
@@ -530,7 +538,7 @@ describe("remembered directory listings last for one synchronous section of path
 
   it.each([["undefined", undefined], ["NaN", Number.NaN]] as const)("lists the parent afresh on every probe when no type code can be had (%s)", (_label, code) => {
     const f = section(); pastQuietWindow();
-    const listings = createStudioWorkflowDirectoryListings(() => code as number);
+    const listings = createStudioWorkflowDirectoryListings(() => code as number, "darwin");
     probeStudioWorkflowReadPath(f.keep, listings);
     probeStudioWorkflowReadPath(f.keep, listings);
     expect(f.listings.of(f.dir)).toBe(2);
@@ -540,7 +548,7 @@ describe("remembered directory listings last for one synchronous section of path
     const f = section(); pastQuietWindow();
     const listings = createStudioWorkflowDirectoryListings(() => {
       throw Object.assign(new Error("statfs unavailable"), { code: "EIO" });
-    });
+    }, "darwin");
     const first = probeStudioWorkflowReadPath(f.keep, listings);
     const second = probeStudioWorkflowReadPath(f.keep, listings);
     expect(first?.isFile()).toBe(true);
@@ -648,10 +656,11 @@ describe("remembered directory listings last for one synchronous section of path
     const f = section(); pastQuietWindow();
     const asked: string[] = [];
     // 参照卷每段问一次,那一次不算在目录里(1220)。
+    // 平台给成 macOS:这一条数的是类型码读法被问过几次。Windows 上 NTFS 按文件号认、不问类型码,不写平台的话 asked 恒为空,这条计数就落空(1226)。
     const listings = createStudioWorkflowDirectoryListings((directory) => {
       if (directory !== STUDIO_WORKFLOW_REFERENCE_VOLUME) asked.push(directory);
       return MEASURED_TYPE;
-    });
+    }, "darwin");
     // Every level from the root to the file's directory is asked once: the root, and one per directory below it.
     const levels = f.keep.split(path.sep).filter(Boolean).length;
     for (let probe = 0; probe < 3; probe += 1) expect(probeStudioWorkflowReadPath(f.keep, listings)?.isFile()).toBe(true);

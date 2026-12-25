@@ -11,7 +11,7 @@ import {
 } from "./studio-workflow-store-snapshot";
 
 const fixtures = createStorageTestFixtures();
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 function fixture() {
   // Test-owned data is cleaned after the suite without touching production paths.
@@ -344,6 +344,8 @@ describe("a sampling resolves every read's path twice, unless the directory was 
   it("on a filesystem that was not measured every read resolves its path before and after, and no directory is listed: as before", () => {
     const before = fixture();
     // 目录安静、只是文件系统没实测过:保持原样(Windows、外接盘上不能因为这一步变慢)。参照卷照旧报 26:报 24 的才是没实测过的(1220)。
+    // 真 Windows 上 NTFS 按文件号认、不看类型码(1226):这里说的是类型码那条判据,把那一支关掉。
+    vi.stubEnv("MYSTUDIO_WORKFLOW_NTFS_SLOW_PATH", "1");
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_000);
     vi.spyOn(fs, "statfsSync").mockImplementation(((target: fs.PathLike) => ({
       type: String(target) === STUDIO_WORKFLOW_REFERENCE_VOLUME ? 26 : 24,

@@ -32,6 +32,8 @@ export interface StudioWorkflowSectionDirectory { readonly identity: string; rea
  * listing was remembered. A probe given none lists its parents afresh every time.
  * A probe within the section (`probeStudioWorkflowSectionPath`) goes further once a directory has been probed
  * whole: while that directory is as it was remembered and quiet, it lstats the directory and the entry only.
+ * The measured filesystem is the one the reference volume is on (`STUDIO_WORKFLOW_REFERENCE_VOLUME`, macOS), or —
+ * on Windows — NTFS, told by its file numbers (`studioWorkflowNtfsFilesystem`, 1226).
  */
 export interface StudioWorkflowDirectoryListings {
   /**
@@ -40,6 +42,11 @@ export interface StudioWorkflowDirectoryListings {
    * per section — a read that fails counts as asked too.
    */
   readonly filesystemType: StudioWorkflowFilesystemType;
+  /**
+   * 这一段在哪个平台上探路径。产品读真的;测试给别的平台,好在不把整台机器说成 Windows 的情况下试 Windows 那条判据
+   * (保存服务按平台挑打开方式,把整台机器说成 Windows 会让目录的落盘同步在别的系统上报错)。
+   */
+  readonly platform: NodeJS.Platform;
   /** Remembered listings, each under the identity its directory had when it was listed. */
   readonly names: Map<string, ReadonlySet<string>>;
   /** 本段全探过的目录:目录路径 → 探它那一刻的身份与样子。 */
@@ -48,8 +55,9 @@ export interface StudioWorkflowDirectoryListings {
 
 export function createStudioWorkflowDirectoryListings(
   filesystemType: StudioWorkflowFilesystemType = statfsFileType,
+  platform: NodeJS.Platform = process.platform,
 ): StudioWorkflowDirectoryListings {
-  return { filesystemType, names: new Map(), sections: new Map() };
+  return { filesystemType, platform, names: new Map(), sections: new Map() };
 }
 
 /**
@@ -58,17 +66,18 @@ export function createStudioWorkflowDirectoryListings(
  * system disk: `/`, `/System/Volumes/Data` and the store's own directory
  * `/Users/zhengbingjin/Project/IP/MA/store/studio-workflow/chapters` each answered 26 to
  * `node -e 'console.log(require("node:fs").statfsSync(process.argv[1]).type)' <path>`, with `mount` showing
- * them on /dev/disk3s1s1 and /dev/disk3s5 (apfs). The exFAT volume mounted beside them answered 24. APFS is
- * the only filesystem on which it was measured that adding or removing an entry moves a directory's mtime and
- * ctime every time, so it is the only one on which a listing is reused. Anywhere else — volumes on other
- * filesystems, external or network, and Windows — every probe lists afresh, as before.
+ * them on /dev/disk3s1s1 and /dev/disk3s5 (apfs). The exFAT volume mounted beside them answered 24. APFS was
+ * the only filesystem on which it had been measured that adding or removing an entry moves a directory's mtime and
+ * ctime every time, so it was the only one on which a listing was reused; NTFS was measured the same way on
+ * 2026-12-26 and is told by its file numbers (`studioWorkflowNtfsFilesystem`). Anywhere else — volumes on other
+ * filesystems, external or network — every probe lists afresh, as before.
  *
  * 1220 更正:那个号码不是常量,所以不写死。内核按文件系统注册的次序在每次开机时分配(XNU `bsd/sys/mount.h` 的 `vfs_typenum`:
  * "most filesystems just get a number assigned based on the order in which they are registered with the system"):
  * 同一台机器 12-06、12-14 两次开机实测是 26,12-19 重启之后是 25。原先写死的 26 对不上之后,三项快路径(目录列表复用、段内快探、
  * 属性签名)全部静默失效——真实库 16536 片上读窗口 80 秒、整库保存 837 秒,号码对得上时是 6.5 秒与 21–67 秒。
  * 参照卷不在(Windows、Linux、10.15 以前的 macOS)、读不到、或号码不是正整数时,谁都不算在实测文件系统上;
- * libuv 在 Windows 上恒报 0,也落在这一条里。
+ * libuv 在 Windows 上恒报 0,也落在这一条里。Windows 上认 NTFS 另走一条,不看类型码(1226,`studioWorkflowNtfsFilesystem`)。
  */
 export const STUDIO_WORKFLOW_REFERENCE_VOLUME = "/System/Volumes/Data";
 
@@ -110,12 +119,55 @@ function directoryKey(stat: fs.BigIntStats): string {
 }
 
 /**
+ * 退路(1226):环境量 `MYSTUDIO_WORKFLOW_NTFS_SLOW_PATH=1` 时,Windows 上一律走原路——不按文件号认 NTFS,三条快路径都不开。
+ * 与 `MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD` 是两个开关:那个只关属性签名,这个连目录列表缓存、段内快探一起关。
+ * 装机版在 Windows 上出了问题,设上它重启应用就回到 1226 之前的行为,不用重新发版。
+ */
+export function studioWorkflowNtfsSlowPath(): boolean {
+  return process.env.MYSTUDIO_WORKFLOW_NTFS_SLOW_PATH === "1";
+}
+
+/** NTFS 文件号里记录序号开始的那一位:低 48 位是 MFT 记录号,高 16 位是记录的序号。 */
+const NTFS_SEQUENCE_NUMBER = 1n << 48n;
+
+/**
+ * Windows 上按文件号认 NTFS(1226)。三条都成立才算:平台是 Windows;路径不是 UNC(以 `\\` 开头的是网络共享,哪怕是 NTFS 服务器
+ * 也不按本地的规矩量过);文件号 ≥ 2^48——NTFS 的文件号是 64 位文件引用号,高 16 位是记录序号,在用的记录不为 0(1226 真库抽样
+ * 6,000 件:最小 2、最大 38、为 0 的一件没有);FAT / exFAT 的文件号是目录项在盘上的字节偏移,到不了这里(微软 FILE_INTERNAL_INFORMATION 文档)。
+ *
+ * 为什么敢把 NTFS 算进实测文件系统、和 APFS 同一套快路径——1226 在 E 盘 NTFS 上量过(Windows 11 25H2,内部版本 26200;任务
+ * `12-26-win-save-ntfs-path-probe` 证据夹的 `win-probe-*.jsonl`、`win-ct-probe.jsonl`、`mac-apfs-probe.txt`),系统 Node 24.12 / libuv 1.51 与装机版运行时
+ * Electron 44.5.1 / libuv 1.52.1 各量一遍,下面各项两边都量到了;「落进同一拍」那一句只在装机版运行时那次出现,系统 Node 那次
+ * 两拍各走一次,不算反例:
+ *   - 往目录里新建一项、改名、删除一项、建子目录、删子目录、改名覆盖,目录自己的修改时刻与变更时刻每一次都立刻变,新建的那个文件
+ *     句柄还开着时就已经变了;原地改写一个文件不动目录的时刻。→ 目录列表缓存、段内快探的前提。
+ *   - 时刻粒度在 0.5 毫秒到 1 毫秒出头之间(同一个文件连写 60 次,时刻 58–59 个各不相同,相邻两次最小相差约 0.5 毫秒):目录连改两次
+ *     落进同一拍,第二次的时刻就不变。所以目录的 5 秒安静期在 NTFS 上照样要有,一字没改。
+ *   - ctime 是变更时刻,不是创建时刻(libuv `fs__stat_handle`:st_ctim ← ChangeTime,创建时刻在 birthtime)。文件被原地改写成同样长度、
+ *     再经 Node 的 utimes 把修改时刻拨回去(底层是 SetFileTime,不碰变更时刻),变更时刻照样变、不跟着回去。→ 属性签名对寻常写工具的前提。
+ *   - 但不是绝对的:带着写属性权限的调用把四个时刻一并写回(SetFileInformationByHandle 的 FileBasicInfo,备份还原那一类),变更时刻
+ *     也回到原值(1226 实测:同长改写再写回之后,文件号、长度、修改时刻、变更时刻与改写前逐位相同)。这样的写者做的同长、且修改时刻
+ *     也一并拨回的改写,属性签名看不出来,只有整读拦得住(别的改写由长度、修改时刻说了出来)。Mac 的 APFS 上写不回变更时刻(1226 量过:
+ *     utimes 与 setattrlist 四种写法,变更时刻一次都没回到原值),没有这一种。要每次核对都整读,用 `MYSTUDIO_WORKFLOW_SAVE_READ_EVERY_SHARD=1`。
+ *   - `fs.statfsSync().type` 在 Windows 上恒为 0(libuv `fs__statfs`),没有类型码可比,所以只认文件号。
+ *
+ * 认错的情形(别的文件系统的文件号高 16 位恰好也不为 0:指向 NTFS 服务器的网络共享、映射成盘符的网络盘——按盘符写的路径认不出它是
+ * 网络盘;ReFS 可能也是,没量过):目录时刻其实不动的,新出现的目录项不在记下的列表里,探路径报「without alias」——是报错,
+ * 不是读错字节;ctime 其实不随改写动的话,同长、且修改时刻被拨回的改写,属性签名看不出来、沿用读过的旧字节(别的改写由长度、
+ * 修改时刻说了出来;原路整读都拦得住)。两种都能用 `MYSTUDIO_WORKFLOW_NTFS_SLOW_PATH=1` 整条关掉。
+ */
+export function studioWorkflowNtfsFilesystem(platform: NodeJS.Platform, directory: string, ino: bigint): boolean {
+  return platform === "win32" && !directory.startsWith("\\\\") && ino >= NTFS_SEQUENCE_NUMBER;
+}
+
+/**
  * Which directories a section has found to be on the measured filesystem, each under the identity it
  * answered with. A directory cannot move to another filesystem while it is the same directory, so a
  * section asks once; the answer lives no longer than the section. Another type, and a type that cannot
  * be had, are not remembered: those are asked again every time, and every such answer lists afresh.
+ * The value is the type code the directory answered with, or null for one taken as NTFS by its file number.
  */
-const measuredFilesystems = new WeakMap<StudioWorkflowDirectoryListings, Map<string, number>>();
+const measuredFilesystems = new WeakMap<StudioWorkflowDirectoryListings, Map<string, number | null>>();
 
 /**
  * 本段问到的参照卷类型码:每段问一次,段结束随段作废。参照卷读不到、或号码不是正整数时是 null——那这一段里谁都不算在实测文件系统上。
@@ -138,11 +190,19 @@ function measuredFilesystemType(listings: StudioWorkflowDirectoryListings): numb
 
 /**
  * Whether a directory is on the measured filesystem: it answers a type code, a positive integer, and the one
- * the reference volume answered. Another code, none at all or a read that fails is not.
+ * the reference volume answered. Another code, none at all or a read that fails is not. On Windows an NTFS
+ * directory is taken by its file number first, without asking for a type code (`studioWorkflowNtfsFilesystem`).
  */
 function onMeasuredFilesystem(listings: StudioWorkflowDirectoryListings, directory: string, stated: fs.BigIntStats): boolean {
   const key = identity(stated);
   if (measuredFilesystems.get(listings)?.has(key)) return true;
+  // Windows 的 NTFS 只看目录自己的文件号,不问类型码(statfs 在 Windows 上恒报 0,问了也只会答「不是」);退路开着时不认。
+  if (!studioWorkflowNtfsSlowPath() && studioWorkflowNtfsFilesystem(listings.platform, directory, stated.ino)) {
+    let found = measuredFilesystems.get(listings);
+    if (!found) { found = new Map(); measuredFilesystems.set(listings, found); }
+    found.set(key, null);
+    return true;
+  }
   let type: number;
   try {
     type = listings.filesystemType(directory);

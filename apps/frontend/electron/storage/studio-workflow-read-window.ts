@@ -232,7 +232,7 @@ export function* captureStudioWorkflowWindowSteps(
   const active = layout.active;
   // 采样器、两次身份登记共用一段(1213 B)。段里每个目录头一回用到时把整条路径探一遍(采样器:读这个目录第一片之前解析一次;
   // 身份登记:逐级 lstat、查父目录列表、整条路径解析一次)并记下它;之后探这个目录下的片,目录还是记下的样子并且安静
-  // (5 秒内没动过目录项),就只 lstat 目录与片自己。目录不安静,或不在实测文件系统(APFS)上,每探照旧走原路。
+  // (5 秒内没动过目录项),就只 lstat 目录与片自己。目录不安静,或不在实测文件系统(macOS 的 APFS、Windows 的 NTFS)上,每探照旧走原路。
   // 段尾(第二次登记之后)把记下的目录各核一遍:还得是同一个目录,路径上没有别名、拼写精确。
   // 每一片自己每次登记都重新 lstat:存在、是普通文件、不是链接、名字是精确拼写。
   const section = createStudioWorkflowDirectoryListings();
