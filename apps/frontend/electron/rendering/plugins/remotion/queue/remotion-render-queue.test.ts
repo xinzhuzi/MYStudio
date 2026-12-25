@@ -256,11 +256,15 @@ describe("RemotionRenderQueue", () => {
     const persistence = new MemoryPersistence();
     const input = await makeInput();
     let renderCount = 0;
+    // 第一次渲染攥在手里不放:重复入队那一下要落在任务还在渲染中的时候(已失败的任务再入队 = 重试,见下一条用例)
+    let failFirst = () => {};
+    const firstHeld = new Promise<void>((resolve) => { failFirst = resolve; });
     const queue: RemotionRenderQueue = new RemotionRenderQueue({
       persistence,
       executor: {
         async render() {
           renderCount += 1;
+          if (renderCount === 1) await firstHeld;
           return { success: false, jobId: input.job.jobId, canceled: false, error: "fixture failed" };
         },
         cancel: (jobId) => ({ success: true, jobId, canceled: true }),
@@ -270,6 +274,7 @@ describe("RemotionRenderQueue", () => {
     expect(first.accepted).toBe(true);
     const duplicate = await queue.enqueueShot(input);
     expect(duplicate).toMatchObject({ accepted: false, reason: "duplicate-active" });
+    failFirst();
     await queue.waitForIdle();
     expect(queue.getJob(input.job.jobId)?.status).toBe("failed");
     const retry = await queue.retry(input.job.jobId);
@@ -277,6 +282,67 @@ describe("RemotionRenderQueue", () => {
     await queue.waitForIdle();
     expect(renderCount).toBe(2);
     expect(queue.getJob(input.job.jobId)?.attempt).toBe(2);
+  });
+
+  it("再要求出同一镜时,同身份的失败任务重新排队并以新一次尝试重渲(1226 自动重试)", async () => {
+    const persistence = new MemoryPersistence();
+    const input = await makeInput();
+    let renderCount = 0;
+    let unblock = () => {};
+    const blocked = new Promise<void>((resolve) => { unblock = resolve; });
+    const queue: RemotionRenderQueue = new RemotionRenderQueue({
+      persistence,
+      executor: {
+        async render() {
+          renderCount += 1;
+          if (renderCount === 1) return { success: false, jobId: input.job.jobId, canceled: false, error: "fixture failed" };
+          // 第二次渲染卡住不放,好让「重排期间再入队」那一下读到的确实是排队/渲染中
+          await blocked;
+          return { success: true, slot: successSlot(queue.getJob(input.job.jobId)!) };
+        },
+        cancel: (jobId) => ({ success: true, jobId, canceled: true }),
+      },
+    });
+    expect((await queue.enqueueShot(input)).accepted).toBe(true);
+    await queue.waitForIdle();
+    expect(queue.getJob(input.job.jobId)).toMatchObject({ status: "failed", attempt: 1 });
+
+    const again = await queue.enqueueShot(input);
+    expect(again).toMatchObject({ accepted: true, job: { status: "queued", attempt: 2 } });
+    // 重排期间再入队不重复排
+    expect(await queue.enqueueShot(input)).toMatchObject({ accepted: false, reason: "duplicate-active" });
+    unblock();
+    await queue.waitForIdle();
+    expect(renderCount).toBe(2);
+    expect(queue.getJob(input.job.jobId)).toMatchObject({ status: "succeeded", attempt: 2 });
+    // 渲成之后照旧去重
+    expect(await queue.enqueueShot(input)).toMatchObject({ accepted: false, reason: "already-succeeded" });
+  });
+
+  it("被取消过的任务,再次要求出这一镜时同样重新排队", async () => {
+    const persistence = new MemoryPersistence();
+    const input = await makeInput();
+    let renderCount = 0;
+    const queue: RemotionRenderQueue = new RemotionRenderQueue({
+      persistence,
+      executor: {
+        async render() {
+          renderCount += 1;
+          return renderCount === 1
+            ? { success: false, jobId: input.job.jobId, canceled: true, error: "user canceled" }
+            : { success: true, slot: successSlot(queue.getJob(input.job.jobId)!) };
+        },
+        cancel: (jobId) => ({ success: true, jobId, canceled: true }),
+      },
+    });
+    expect((await queue.enqueueShot(input)).accepted).toBe(true);
+    await queue.waitForIdle();
+    expect(queue.getJob(input.job.jobId)?.status).toBe("canceled");
+
+    expect(await queue.enqueueShot(input)).toMatchObject({ accepted: true, job: { status: "queued" } });
+    await queue.waitForIdle();
+    expect(renderCount).toBe(2);
+    expect(queue.getJob(input.job.jobId)).toMatchObject({ status: "succeeded" });
   });
 
   it("treats every persisted cinematic input change as a new shot identity and slot refresh", async () => {

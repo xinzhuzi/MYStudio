@@ -5,9 +5,9 @@
  * 没有一处把它们当「这批任务失败了」呈现给用户。本件只动宿主渲染进程:入队处登记本批,订阅
  * window.remotionQueue.onJob,本批全部到终态后按原因归并,弹一条 toast。
  *
- * 指路只认真走得通的路:已失败的任务再点「生成视频草稿」不会重渲——队列对同身份的失败任务原样
- * 退回(remotion-render-queue.ts 的 enqueueShot);会把它重新排队的是「重试分镜」(画布单镜详情与
- * 后期制作工作台里都有这枚键)。
+ * 指路只认真走得通的路:已失败的分镜,再点一次「生成视频草稿」队列就会把它重新排队(1226 起,
+ * remotion-render-queue.ts 的 enqueueShot 对同身份的失败/取消任务按重试处理);只想重渲某一镜,
+ * 用该镜的「重试分镜」(画布单镜详情与后期制作工作台里都有这枚键)。
  *
  * 原始报错不上提示,经诊断日志桥写盘(渲染侧现成的 logEvent → preload 的 diagnosticsLog.write → 主进程
  * 落盘),用户在 设置 › 开发 › 诊断日志 里找得到。不走 console.error:主进程转写控制台消息时把文本放在
@@ -32,6 +32,9 @@ export const REMOTION_BATCH_FAILURE_TOAST_DURATION_MS = 20_000;
  */
 export const REMOTION_BATCH_WATCH_TIMEOUT_MS = 60 * 60 * 1000;
 
+/** 这一批真的渲过、失败了:两个入口都走得通。 */
+const REENQUEUE_GUIDE = "已失败的分镜可以再点一次「生成视频草稿」，或在该镜的「单镜详情」点「重试分镜」";
+/** 这一批没有被重新渲染(入队时原样退回的失败任务):再点「生成视频草稿」也不会重渲,只有「重试分镜」走得通。 */
 const RETRY_GUIDE = "已失败的分镜要在各镜的「单镜详情」点「重试分镜」才会重新渲染";
 const SETTINGS_GUIDE_PREFIX = "到 设置 › 本地配置 › 视频生产 里点「下载」后，";
 /** 认不出来的原因指向诊断日志时,写明怎么打开(设置 › 开发 的诊断日志卡片有「打开文件夹」)。 */
@@ -185,8 +188,11 @@ export function remotionFailureDestination(kind: RemotionShotFailureKind): { lab
 
 /**
  * 一条提示:标题报哪几镜(只有一组原因时直接带镜号区间,否则报镜数),描述放原因与指路。
- * stale = 失败的任务全是登记之前就已失败的旧任务(再点「生成视频草稿」时被原样退回的那些):
- * 那批其实没有重新渲染,原因也可能已经过期,所以标题说「没有重新渲染」,原因用「最近一次」的说法。
+ * stale = 失败的任务全是登记之前就已失败、且这批没有被重新排队的旧任务(入队时原样退回的那些;
+ * 1226 起队列会把同身份的失败任务重新排队,原样退回的只剩已过期/受阻那一类):那批其实没有重新渲染,
+ * 原因也可能已经过期,所以标题说「没有重新渲染」,原因用「最近一次」的说法;指路不提再点入口
+ * (对这类任务再点也不会重渲),仍只说「重试分镜」——受阻态在界面上出的其实是「取消分镜」,
+ * 但现实中同身份的过期/受阻单镜任务没有产生路径,不为它另写一句。
  */
 export function buildRemotionBatchFailureNotice(input: {
   groups: ReadonlyArray<RemotionShotFailureGroup>;
@@ -197,7 +203,8 @@ export function buildRemotionBatchFailureNotice(input: {
   const headline = input.groups.length <= 1 ? formatShotRanges(shots) : `${shots.length} 镜`;
   const title = input.stale ? `分镜视频没有重新渲染，仍是失败状态：${headline}` : `分镜视频渲染失败：${headline}`;
   const destination = input.groups.map((group) => remotionFailureDestination(group.kind)).find(Boolean);
-  const guide = destination ? `${SETTINGS_GUIDE_PREFIX}${RETRY_GUIDE}` : RETRY_GUIDE;
+  const retryGuide = input.stale ? RETRY_GUIDE : REENQUEUE_GUIDE;
+  const guide = destination ? `${SETTINGS_GUIDE_PREFIX}${retryGuide}` : retryGuide;
   const lead = input.stale ? "最近一次失败的原因：" : "";
   let reasons: string;
   if (input.groups.length === 0) {

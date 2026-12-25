@@ -106,9 +106,9 @@ export class RemotionRenderQueue {
         this.schedulePump();
         return { accepted: true, job: next, reused: false };
       }
-      if (["queued", "running"].includes(existing.job.status)) {
-        return { accepted: false, job: existing.job, reason: "duplicate-active" };
-      }
+      // 1226:同身份的失败/取消任务,再次要求出这一镜就是重试——与镜头详情「重试分镜」同一转移(重新排队、新一次尝试)。
+      if (["failed", "canceled"].includes(existing.job.status)) return this.retry(existing.job.jobId);
+      if (["queued", "running"].includes(existing.job.status)) return { accepted: false, job: existing.job, reason: "duplicate-active" };
       // 中断恢复死锁修复（08-20 真机三连踩）：ready 等待态的存量 job 在 init/
       // activateProject 时因 chapter scope 未设而无人调度；本方法的 ensureScope
       // 是唯一设置 activeChapterId 的入口，duplicate 返回若不泵，存量 ready

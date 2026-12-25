@@ -42,8 +42,10 @@ const SHELL_UPDATE_TITLE = "Headless Shell 缓存与当前 Remotion 版本不匹
 const SHELL_MISSING_TITLE = "没有与当前 Remotion 版本匹配的 Headless Shell，需要先下载";
 const OTHER_TITLE = "其它原因，报错原文见诊断日志";
 const DIAGNOSTICS_GUIDE = "诊断日志在 设置 › 开发 里，点「打开文件夹」就能看到。";
+const REENQUEUE_GUIDE = "已失败的分镜可以再点一次「生成视频草稿」，或在该镜的「单镜详情」点「重试分镜」";
 const RETRY_GUIDE = "已失败的分镜要在各镜的「单镜详情」点「重试分镜」才会重新渲染";
-const SETTINGS_GUIDE = `到 设置 › 本地配置 › 视频生产 里点「下载」后，${RETRY_GUIDE}`;
+const SETTINGS_GUIDE = `到 设置 › 本地配置 › 视频生产 里点「下载」后，${REENQUEUE_GUIDE}`;
+const STALE_SETTINGS_GUIDE = `到 设置 › 本地配置 › 视频生产 里点「下载」后，${RETRY_GUIDE}`;
 
 /** 真实任务号的形态:「shot:」+ 64 位十六进制(remotion-job-identity.ts);夹具按镜号凑一个确定的。 */
 function shotJobId(shotNumber: number): string {
@@ -288,7 +290,7 @@ describe("提示文案(给人看的话)", () => {
     const groups = groupRemotionShotFailures(jobs, collectRemotionBatchLabels(jobs, storyboards));
     const notice = buildRemotionBatchFailureNotice({ groups, labels: groups.flatMap((group) => group.shots), stale: true });
     expect(notice.title).toBe("分镜视频没有重新渲染，仍是失败状态：19 镜");
-    expect(notice.description).toBe(`最近一次失败的原因：${SHELL_UPDATE_TITLE}（18 镜：S01–S03、S05–S19）；${OTHER_TITLE}（1 镜：S04）。${DIAGNOSTICS_GUIDE}${SETTINGS_GUIDE}`);
+    expect(notice.description).toBe(`最近一次失败的原因：${SHELL_UPDATE_TITLE}（18 镜：S01–S03、S05–S19）；${OTHER_TITLE}（1 镜：S04）。${DIAGNOSTICS_GUIDE}${STALE_SETTINGS_GUIDE}`);
     const single = groupRemotionShotFailures(jobs.filter((job) => job.target.kind === "shot" && job.target.shotId === "sb-4"), collectRemotionBatchLabels(jobs, storyboards));
     const singleNotice = buildRemotionBatchFailureNotice({ groups: single, labels: single.flatMap((group) => group.shots), stale: true });
     expect(singleNotice.title).toBe("分镜视频没有重新渲染，仍是失败状态：S04");
@@ -300,7 +302,7 @@ describe("提示文案(给人看的话)", () => {
     const groups = groupRemotionShotFailures(jobs, collectRemotionBatchLabels(jobs, storyboards));
     const notice = buildRemotionBatchFailureNotice({ groups, labels: groups.flatMap((group) => group.shots), stale: false });
     expect(notice.title).toBe("分镜视频渲染失败：S04");
-    expect(notice.description).toBe(`${OTHER_TITLE}。${DIAGNOSTICS_GUIDE}${RETRY_GUIDE}`);
+    expect(notice.description).toBe(`${OTHER_TITLE}。${DIAGNOSTICS_GUIDE}${REENQUEUE_GUIDE}`);
     expect(notice.action).toBeUndefined();
     expect(notice.description).not.toMatch(INTERNAL_WORDS);
   });
@@ -308,7 +310,7 @@ describe("提示文案(给人看的话)", () => {
   it("没读到原因:只报哪几镜,不带原因、不带按钮", () => {
     const notice = buildRemotionBatchFailureNotice({ groups: [], labels: [{ shotNumber: 1 }, { shotNumber: 3 }, { shotNumber: 4 }], stale: false });
     expect(notice.title).toBe("分镜视频渲染失败：S01、S03–S04");
-    expect(notice.description).toBe(`没能读到失败原因。${RETRY_GUIDE}`);
+    expect(notice.description).toBe(`没能读到失败原因。${REENQUEUE_GUIDE}`);
     expect(notice.action).toBeUndefined();
   });
 });
@@ -483,7 +485,7 @@ describe("批次观察者", () => {
     expect(errorToasts()).toHaveLength(1);
     const [[title, options]] = errorToasts();
     expect(title).toBe("分镜视频渲染失败：S01");
-    expect(options).toMatchObject({ description: `没能读到失败原因。${RETRY_GUIDE}` });
+    expect(options).toMatchObject({ description: `没能读到失败原因。${REENQUEUE_GUIDE}` });
     expect(options?.action).toBeUndefined();
   });
 
@@ -551,14 +553,15 @@ describe("批次观察者", () => {
   });
 
   it("全是登记之前就已失败的旧任务:标题说没有重新渲染,原因用「最近一次」的说法", async () => {
-    // 再点「生成视频草稿」的真实情形:同身份的失败任务被原样退回,登记时读数已是失败
+    // 入队处原样退回失败任务的情形:登记时读数已是失败,之后也没被重新排队
+    // (1226 起队列会把同身份的失败任务重新排队,再点「生成视频草稿」已不走这条路;原样退回的只剩没被重排的那类)
     const queue = installQueue(incidentJobs());
     watch(queue.jobs);
     await flush();
     expect(errorToasts()).toHaveLength(1);
     const [[title, options]] = errorToasts();
     expect(title).toBe("分镜视频没有重新渲染，仍是失败状态：19 镜");
-    expect(options?.description).toBe(`最近一次失败的原因：${SHELL_UPDATE_TITLE}（18 镜：S01–S03、S05–S19）；${OTHER_TITLE}（1 镜：S04）。${DIAGNOSTICS_GUIDE}${SETTINGS_GUIDE}`);
+    expect(options?.description).toBe(`最近一次失败的原因：${SHELL_UPDATE_TITLE}（18 镜：S01–S03、S05–S19）；${OTHER_TITLE}（1 镜：S04）。${DIAGNOSTICS_GUIDE}${STALE_SETTINGS_GUIDE}`);
   });
 
   it("旧失败任务之外还有本轮新任务失败:不全是旧任务,按本轮的说法", async () => {
