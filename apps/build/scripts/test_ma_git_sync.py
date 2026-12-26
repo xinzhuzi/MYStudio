@@ -464,3 +464,31 @@ def test_plan_prescans_oversize_plain_blobs(tmp_path, isolated_git, monkeypatch,
     head_line = [ln for ln in out.splitlines() if ln.startswith("体积预扫")]
     assert head_line and head_line[0].endswith("的 1 件(推送时会被拦)")     # 只算不走 LFS 的那一件
     assert any(ln.startswith("  big.bin") for ln in out.splitlines())
+
+
+def test_plan_prescan_relaxes_a_pinned_hit(tmp_path, isolated_git, capsys):
+    # 预扫层的钉子(1226 实录:闸门认了白名单、plan 的预扫没认,预演仍报 19 命中,与真正推送的结果对不上)。
+    # 没登记:预扫报 1 命中并逐条列出;登记后:报 0 命中、不再列出。
+    home, _remote = make_repo(tmp_path)
+    blob = b"pat = r\"---- BEGIN (PEM |EC |OPENSSH )?PRIVATE KEY-----|sk-[A-Za-z0-9]{20,}\"\n"
+    hits = m.find_secret_hits(blob)
+    assert len(hits) == 1
+    rule, lineno, _var = hits[0]
+    path = "some/where/an-audit.py"
+    (home / path).parent.mkdir(parents=True, exist_ok=True)
+    (home / path).write_bytes(blob)
+    assert m.main(["plan", "--root", str(home)]) == 0
+    out = capsys.readouterr().out
+    assert "密钥预扫:1 命中" in out
+    assert "名单放行" not in out                          # 没有放行就不提名单
+    assert any(ln.startswith("  %s:%d " % (path, lineno)) for ln in out.splitlines())
+    key = (path, m._blob_sha256(blob))
+    m._SECRET_WHITE[key] = {(lineno, rule)}
+    try:
+        assert m.main(["plan", "--root", str(home)]) == 0
+    finally:
+        del m._SECRET_WHITE[key]
+    out = capsys.readouterr().out
+    assert "密钥预扫:0 命中" in out
+    assert "其中 1 处名单放行" in out                      # 放行了几处要看得见
+    assert not any(ln.startswith("  %s:%d " % (path, lineno)) for ln in out.splitlines())

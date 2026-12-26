@@ -1056,6 +1056,7 @@ def _cmd_plan(args) -> int:
         extra.append(tok)
     candidates = _worktree_candidates(root, paths)
     hits = []
+    relaxed = 0
     for rel in candidates:
         try:
             with open(os.path.join(root, rel), "rb") as fh:
@@ -1065,8 +1066,14 @@ def _cmd_plan(args) -> int:
         if b"\x00" in blob[:8192]:
             continue
         for rule, lineno, var in find_secret_hits(blob, extra_literals=extra):
+            # 预扫读的是工作树字节,闸门读的是暂存 blob:定向推(--paths)、skip-worktree、预演之后又改动时两边会不一致,
+            # 以闸门为准(预扫只是预演)。名单放行的处数单独计数,预演里看得出名单起了作用。
+            if _is_whitelisted(rel, blob, lineno, rule):
+                relaxed += 1
+                continue
             hits.append((rel, rule, lineno, var))
-    _emit("密钥预扫:%d 命中(候选 %d 件)" % (len(hits), len(candidates)))
+    relaxed_note = (";其中 %d 处名单放行" % relaxed) if relaxed else ""
+    _emit("密钥预扫:%d 命中(候选 %d 件%s)" % (len(hits), len(candidates), relaxed_note))
     for rel, rule, lineno, var in hits[:20]:
         _emit("  %s:%d 变量「%s」命中规则「%s」" % (rel, lineno, var or "?", rule))
     # 体积预扫(R22):不走 LFS 的普通对象单件上限 256 MiB,超了推送时会被拦;只对超限的候选查属性
