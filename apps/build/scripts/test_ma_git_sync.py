@@ -99,6 +99,91 @@ def test_find_secret_hits_flags_real_shapes_only():
     assert [h[1] for h in own] == [7]
 
 
+def test_whitelist_relaxes_a_pinned_false_positive_only():
+    # 误报白名单(2026-12-26):只放「同一文件、同一内容哈希、同一行号、同一规则」的一条。
+    blub = b"pat = r\"---- BEGIN (PEM |EC |OPENSSH )?PRIVATE KEY-----|sk-[A-Za-z0-9]{20,}\"\n"
+    digest = m._blob_sha256(blub)
+    hits = m.find_secret_hits(blub)
+    assert len(hits) == 1
+    rule, lineno, _var = hits[0]
+    path = "some/where/an-audit.py"
+    m._SECRET_WHITE[(path, digest)] = {(lineno, rule)}
+    try:
+        assert m._is_whitelisted(path, blub, lineno, rule) is True
+        assert m._is_whitelisted(path, blub, lineno, "别种规则") is False
+        assert m._is_whitelisted(path, blub, lineno + 1, rule) is False
+        assert m._is_whitelisted("another/file.py", blub, lineno, rule) is False
+        assert m._is_whitelisted(path, blub + b" ", lineno, rule) is False      # 内容变了:不再放行
+        assert m._is_whitelisted(path, b"x\n" + blub, lineno, rule) is False    # 行号会错位,但哈希已变
+    finally:
+        del m._SECRET_WHITE[(path, digest)]
+    assert m._is_whitelisted(path, blub, lineno, rule) is False
+
+
+def test_real_pinned_entries_all_match_their_files():
+    # 真名单:13 个文件、19 处;这正是 1226 全量推送被拦的那 19 处误报。逐个核「哈希对得上、每处命中都被放行」。
+    # 关于跳过:数据家不在本机、或某个被列文件不在,用 return 跳过这一条(不在用例体内调 pytest.skip(allow_module_level=True),
+    # 那个调用会跳过整个模块)。
+    repo = Path("/Users/zhengbingjin/Project/IP/MA")
+    if not repo.exists():
+        return
+    import hashlib
+    total = 0
+    for (rel, digest), lines in m._SECRET_WHITE.items():
+        fp = repo / rel
+        if not fp.exists():
+            return
+        blub = fp.read_bytes()
+        assert hashlib.sha256(blub).hexdigest() == digest, rel
+        hits = m.find_secret_hits(blub)
+        assert {(ln, rule) for rule, ln, _ in hits} == lines, rel
+        for rule, ln, _var in hits:
+            assert m._is_whitelisted(rel, blub, ln, rule), (rel, ln, rule)
+        total += len(hits)
+    assert total == 19
+
+
+def test_gate_secrets_relaxes_a_pinned_hit_through_the_real_gate(tmp_path, isolated_git):
+    # 闸门层的钉子(评审 1226-12-26 必改项):走真 _gate_secrets,不直接调 _is_whitelisted。
+    # ① 白名单里登记过的(文件、内容哈希、行号、规则)在闸门处不抛 Blocked;
+    # ② 同一文件改一个字节(哈希对不上)→ 照样抛「密钥闸门拦下」;
+    # ③ 名单外的普通命中(原名照旧)→ 照旧抛。
+    home, _remote = make_repo(tmp_path)
+    assert m.main(["push", "--root", str(home)]) == 0
+    blob = b"pat = r\"---- BEGIN (PEM |EC |OPENSSH )?PRIVATE KEY-----|sk-[A-Za-z0-9]{20,}\"\n"
+    hits = m.find_secret_hits(blob)
+    assert len(hits) == 1
+    rule, lineno, _var = hits[0]
+    path = "some/where/an-audit.py"
+    (home / path).parent.mkdir(parents=True, exist_ok=True)
+    (home / path).write_bytes(blob)
+    m.run_git(str(home), "add", "-A", "--", path)
+    key = (path, m._blob_sha256(blob))
+    m._SECRET_WHITE[key] = {(lineno, rule)}
+    try:
+        m._gate_secrets(str(home))                       # 登记过的:不抛
+    finally:
+        del m._SECRET_WHITE[key]
+    with pytest.raises(m.Blocked) as raised:
+        m._gate_secrets(str(home))                       # 没登记:照旧拦
+    assert "密钥闸门拦下" in str(raised.value)
+    # 登记了但文件内容改一个字节(哈希对不上)→ 仍照旧拦
+    (home / path).write_bytes(blob + b"# changed\n")
+    m.run_git(str(home), "add", "-A", "--", path)
+    m._SECRET_WHITE[key] = {(lineno, rule)}
+    try:
+        with pytest.raises(m.Blocked):
+            m._gate_secrets(str(home))
+    finally:
+        del m._SECRET_WHITE[key]
+    # 名单外的普通命中:照旧拦(同一工作树换一个未登记的假密钥文件)
+    (home / "probe.sh").write_text("#!/bin/bash\nKEY='%s'\n" % FAKE_ZHIPU)
+    m.run_git(str(home), "add", "-A", "--", "probe.sh")
+    with pytest.raises(m.Blocked) as raised:
+        m._gate_secrets(str(home))
+    assert "密钥闸门拦下" in str(raised.value)
+
+
 def test_control_file_texts():
     assert m.GITATTRIBUTES_TEXT.splitlines()[0] == "* -text"
     lfs_lines = [ln for ln in m.GITATTRIBUTES_TEXT.splitlines()[1:] if ln.strip()]
