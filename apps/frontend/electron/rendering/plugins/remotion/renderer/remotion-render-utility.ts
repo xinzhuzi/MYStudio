@@ -264,7 +264,8 @@ export class RemotionRenderUtilitySupervisor {
       this.finish(active, failed(active.jobId, "Remotion render worker result 与当前任务不匹配"), true);
       return;
     }
-    this.finish(active, event.result);
+    // 结果到手再结束子进程:worker 发完终态事件后不再自行退出(发完即退会丢结果),由这里收尾。
+    this.finish(active, event.result, true);
   }
 
   private handleExit(active: ActiveRequest, code: number): void {

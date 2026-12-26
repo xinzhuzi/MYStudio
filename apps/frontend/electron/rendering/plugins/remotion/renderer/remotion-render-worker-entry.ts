@@ -31,6 +31,11 @@ const emit = (event: RemotionRenderWorkerEvent): void => {
   parentPort.postMessage(validated.value);
 };
 
+// 终态事件刚交给 IPC,此刻自行退出会把还在路上的消息一起带走——主进程只等到 exit(code=0)、
+// 拿不到结果(1226 夜实录:镜 8 渲成却报「render utility process 退出(code=0)」)。
+// 发完就留在这里,由主进程收到终态事件后结束本进程;兜底定时器只防没人来收时一直挂着。
+const EXIT_FALLBACK_MS = 5_000;
+
 const worker = new RemotionRenderWorker({
   emitProgress: (progress) => {
     if (!activeRequestId) return;
@@ -76,7 +81,7 @@ async function handleCommand(command: RemotionRenderWorkerCommand): Promise<void
     .finally(() => {
       activeRequestId = null;
       renderPromise = null;
-      setImmediate(() => process.exit(0));
+      setTimeout(() => process.exit(0), EXIT_FALLBACK_MS);
     });
 }
 
