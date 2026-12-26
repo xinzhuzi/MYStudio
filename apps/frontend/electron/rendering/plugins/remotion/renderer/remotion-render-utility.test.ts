@@ -112,12 +112,33 @@ describe("RemotionRenderUtilitySupervisor", () => {
     expect(supervisor.cancel("job-1")).toMatchObject({ success: true, canceled: true });
     expect(children[0]!.posted.at(-1)).toMatchObject({ action: "cancel", jobId: "job-1" });
     expect(children[1]!.posted).toHaveLength(1);
+    // 取消 job-1 只动它自己的 utility 进程:job-2 的进程此刻还没被结束
+    expect(children[1]!.killed).toBe(false);
 
     children[0]!.reply({ kind: "result", requestId: firstCommand.requestId, result: { success: false, jobId: "job-1", canceled: true, error: "cancelled" } });
     children[1]!.reply({ kind: "result", requestId: secondCommand.requestId, result: { success: true, jobId: "job-2", outputPath: "/tmp/job-2.mp4", composition: {} } });
     await expect(firstPromise).resolves.toMatchObject({ success: false, canceled: true });
     await expect(secondPromise).resolves.toMatchObject({ success: true, jobId: "job-2" });
-    expect(children[1]!.killed).toBe(false);
+    expect(children[1]!.killed).toBe(true);
+  });
+
+  it("terminates the utility process once the result is in hand, instead of waiting for it to exit by itself", async () => {
+    const child = new FakeUtilityProcess();
+    const supervisor = new RemotionRenderUtilitySupervisor({
+      workerPath: "/app/remotion-render-worker.cjs",
+      probeBrowser: async () => ({ status: { state: "ready", remotionVersion: "4.0.534" }, executablePath: "/runtime/headless-shell" }),
+      fork: () => child,
+      emitProgress: () => undefined,
+    });
+
+    const promise = supervisor.render(input);
+    await waitFor(() => child.posted.length === 1);
+    const command = child.posted[0] as { requestId: string };
+    expect(child.killed).toBe(false);
+    child.reply({ kind: "result", requestId: command.requestId, result: { success: true, jobId: "job-1", outputPath: "/tmp/output.mp4", composition: {} } });
+    await expect(promise).resolves.toMatchObject({ success: true, outputPath: "/tmp/output.mp4" });
+    expect(child.killed).toBe(true);
+    expect(supervisor.isRunning).toBe(false);
   });
 
   it("cancels only the active utility process and does not start when browser is unavailable", async () => {

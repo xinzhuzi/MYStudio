@@ -33,17 +33,26 @@ function readDownloadTimeoutMs(): number | undefined {
   return value;
 }
 
+// 终态事件刚交给 IPC,此刻自行退出会把还在路上的消息一起带走——主进程只等到 exit(code=0)、
+// 拿不到结果(1226 实录:浏览器已装时点「更新」立刻返回,结果丢失)。
+// 发完就留在这里,由 supervisor 收到终态事件后结束本进程;兜底定时器只防没人来收时一直挂着。
+const EXIT_FALLBACK_MS = 5_000;
+
+const holdUntilTerminated = (exitCode: number): void => {
+  setTimeout(() => process.exit(exitCode), EXIT_FALLBACK_MS);
+};
+
 parentPort.once("message", (messageEvent) => {
   void service.handle(messageEvent.data, (event) => {
     parentPort.postMessage(event);
   }).then((terminal) => {
-    process.exit(terminal.kind === "error" ? 1 : 0);
+    holdUntilTerminated(terminal.kind === "error" ? 1 : 0);
   }).catch((error: unknown) => {
     parentPort.postMessage({
       kind: "error",
       requestId: "invalid-request",
       message: error instanceof Error ? error.message : String(error),
     });
-    process.exit(1);
+    holdUntilTerminated(1);
   });
 });
