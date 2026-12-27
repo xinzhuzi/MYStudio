@@ -303,7 +303,7 @@ export function registerApiRequestIpcHandlers({
             ? { providerOptions: { anthropic: { thinking: { type: "disabled" } } } }
             : {}),
         });
-        if (result.success) {
+        if (result.success && result.text?.trim()) {
           writeDiagnosticsLog({
             level: "info",
             category: "ai",
@@ -314,21 +314,34 @@ export function registerApiRequestIpcHandlers({
           // sdkGenerateText 桥不透出 finishReason/usage,非流式 SDK 成功路终态降级填 stop(1011)。
           return { success: true, text: result.text, stopReason: "stop" };
         }
-        // SDK 非异常失败（错误已被 sdkGenerateText 捕获转 {success:false}）此前零留痕，
-        // 回退 HTTP 后无从归因（10-11 GLM 根因隐形 4 天的同款哑弹）；此处补记失败原因。
-        writeDiagnosticsLog({
-          level: "warn",
-          category: "ai",
-          operationId,
-          message: "AI SDK text completion failed, falling back to HTTP",
-          context: {
-            providerName: provider.name,
-            model: textModel,
-            error: result.error,
-            networkFailure: result.networkFailure,
-            timeoutFailure: result.timeoutFailure,
-          },
-        });
+        if (result.success) {
+          // 1227:SDK 正常返回但正文为空(上游 200 包业务错误、思考型把正文吞进思考通道)。
+          // 流式腿按 fullText.trim() 判空回退 HTTP,这里此前只看 success——空正文直接当成功
+          // 返回,调用方既拿不到报错也不走回退。改与流式腿同判。
+          writeDiagnosticsLog({
+            level: "warn",
+            category: "ai",
+            operationId,
+            message: "AI SDK text completion returned empty, falling back to HTTP",
+            context: { providerName: provider.name, model: textModel, textLength: result.text?.length ?? 0 },
+          });
+        } else {
+          // SDK 非异常失败（错误已被 sdkGenerateText 捕获转 {success:false}）此前零留痕，
+          // 回退 HTTP 后无从归因（10-11 GLM 根因隐形 4 天的同款哑弹）；此处补记失败原因。
+          writeDiagnosticsLog({
+            level: "warn",
+            category: "ai",
+            operationId,
+            message: "AI SDK text completion failed, falling back to HTTP",
+            context: {
+              providerName: provider.name,
+              model: textModel,
+              error: result.error,
+              networkFailure: result.networkFailure,
+              timeoutFailure: result.timeoutFailure,
+            },
+          });
+        }
       } catch (error) {
         writeDiagnosticsLog({
           level: "warn",

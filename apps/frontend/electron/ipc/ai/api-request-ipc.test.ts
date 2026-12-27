@@ -356,6 +356,45 @@ describe("registerApiRequestIpcHandlers", () => {
     expect(failure?.context?.error).toContain("超时");
     expect(runTextCompletionRequestMock).toHaveBeenCalledTimes(1);
   });
+
+  it("falls back to HTTP when AI SDK one-shot returns an empty text, same as the stream leg", async () => {
+    // 此前只看 success:空正文直接当成功返回,既不报错也不回退 HTTP
+    sdkGenerateTextMock.mockResolvedValueOnce({ success: true, text: "   " });
+    runTextCompletionRequestMock.mockResolvedValueOnce({ success: true, text: "http ok" });
+    const writeDiagnosticsLog = vi.fn();
+    registerApiRequestIpcHandlers({ createOperationId: (prefix) => `${prefix}-1`, writeDiagnosticsLog });
+    const payload = {
+      provider: { id: "p1", platform: "custom", name: "Relay", baseUrl: "https://relay.example.com/v1", apiKey: "secret", model: ["m"] },
+      model: "m",
+      messages: [{ role: "user" as const, content: "hello" }],
+    };
+
+    const result = await handlers.get("api-text-completion")?.({}, payload);
+
+    expect(result).toMatchObject({ success: true, text: "http ok" });
+    expect(runTextCompletionRequestMock).toHaveBeenCalledTimes(1);
+    const entries = writeDiagnosticsLog.mock.calls.map(([entry]) => entry);
+    expect(entries.some((entry) => entry.message === "AI SDK text completion returned empty, falling back to HTTP")).toBe(true);
+    // 记的是「空正文」那条 warn,不是「SDK 失败」那条
+    const emptyEntry = entries.find((entry) => entry.message === "AI SDK text completion returned empty, falling back to HTTP");
+    expect(emptyEntry?.level).toBe("warn");
+    expect(entries.some((entry) => entry.message === "AI SDK text completion failed, falling back to HTTP")).toBe(false);
+  });
+
+  it("keeps a non-empty AI SDK one-shot result on the SDK leg without an HTTP fallback", async () => {
+    sdkGenerateTextMock.mockResolvedValueOnce({ success: true, text: "sdk ok" });
+    runTextCompletionRequestMock.mockResolvedValueOnce({ success: false, error: "must not be called" });
+    registerApiRequestIpcHandlers({ createOperationId: (prefix) => `${prefix}-1`, writeDiagnosticsLog: vi.fn() });
+
+    const result = await handlers.get("api-text-completion")?.({}, {
+      provider: { id: "p1", platform: "custom", name: "Relay", baseUrl: "https://relay.example.com/v1", apiKey: "secret", model: ["m"] },
+      model: "m",
+      messages: [{ role: "user" as const, content: "hello" }],
+    });
+
+    expect(result).toMatchObject({ success: true, text: "sdk ok", stopReason: "stop" });
+    expect(runTextCompletionRequestMock).not.toHaveBeenCalled();
+  });
 });
 
 
