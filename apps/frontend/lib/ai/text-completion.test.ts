@@ -89,6 +89,49 @@ describe("text completion request adapter", () => {
     expect(result.error).toContain("relay.example.com");
   });
 
+  it("surfaces the business error carried in an HTTP 200 response instead of a bare missing-text message", async () => {
+    const request = {
+      provider,
+      model: "gpt-4o-mini",
+      messages: [{ role: "user" as const, content: "回复 OK" }],
+    };
+
+    // OpenAI 兼容口回 200 + {code,msg}(智谱 anthropic 口 1225 实录同形):原文要带进错误里
+    const openAiShaped = await runTextCompletionRequest(request, async () =>
+      new Response(JSON.stringify({ code: 1000, msg: "身份验证失败。" }), { status: 200 }));
+    expect(openAiShaped.success).toBe(false);
+    expect(openAiShaped.error).toContain("模型响应中缺少文本内容");
+    expect(openAiShaped.error).toContain("身份验证失败");
+    expect(openAiShaped.error).toContain("1000");
+
+    // Anthropic 式 {type:"error",error:{message}}
+    const anthropicShaped = await runTextCompletionRequest(
+      { ...request, provider: { ...provider, apiProtocol: "anthropic-compatible" as const } },
+      async () => new Response(
+        JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }),
+        { status: 200 },
+      ),
+    );
+    expect(anthropicShaped.success).toBe(false);
+    expect(anthropicShaped.error).toContain("invalid x-api-key");
+
+    // 其余两种常见形状:error 本身是字符串、顶层 message
+    const stringError = await runTextCompletionRequest(request, async () =>
+      new Response(JSON.stringify({ error: "rate limit exceeded, retry later" }), { status: 200 }));
+    expect(stringError.success).toBe(false);
+    expect(stringError.error).toContain("rate limit exceeded");
+    const topLevelMessage = await runTextCompletionRequest(request, async () =>
+      new Response(JSON.stringify({ message: "model not found" }), { status: 200 }));
+    expect(topLevelMessage.success).toBe(false);
+    expect(topLevelMessage.error).toContain("model not found");
+
+    // 真正的空正文(没有业务错误)照旧是原文案,不凭空编原因
+    const blank = await runTextCompletionRequest(request, async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: "" } }] }), { status: 200 }));
+    expect(blank.success).toBe(false);
+    expect(blank.error).toBe("OpenAI 兼容: 模型响应中缺少文本内容");
+  });
+
   it("shares the timeout budget across protocols instead of per-protocol full timeouts", async () => {
     vi.useFakeTimers();
     try {

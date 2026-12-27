@@ -275,7 +275,10 @@ const AGENT_DEPLOYMENT_MODEL_TYPES: Record<AgentDeploymentKey, ProviderAdapterMo
 };
 
 export function getAgentDeploymentModelType(key: AgentDeploymentKey): ProviderAdapterModelType {
-  return AGENT_DEPLOYMENT_MODEL_TYPES[key];
+  // 存量/插件扩展留下的自定义 Agent 不在上表里(运行时键域宽于 AgentDeploymentKey,
+  // normalizeAgentDeployments 原样保留、设置页「其他」组承接):按文本类兜底。此前返回
+  // undefined——下拉按类型过滤后没有可选项、简单模式也不回落通用AI(1227 查实)。
+  return (AGENT_DEPLOYMENT_MODEL_TYPES as Partial<Record<string, ProviderAdapterModelType>>)[key] ?? 'text';
 }
 
 const VALID_ADAPTER_MODEL_TYPES = new Set<ProviderAdapterModelType>([

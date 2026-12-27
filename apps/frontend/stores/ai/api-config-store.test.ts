@@ -15,6 +15,7 @@ import { partializeAPIConfigState } from "./api-config-persistence";
 import {
   normalizeAgentDeployments,
   type AgentDeploymentConfig,
+  type AgentDeploymentKey,
 } from "./api-config-agent-deployments";
 import { LOCAL_TTS_BASE_URL } from "@/lib/tts/constants";
 import {
@@ -91,6 +92,25 @@ describe("useAPIConfigStore unified model configuration", () => {
     expect(getAgentDeploymentModelType("storyboardImage")).toBe("image");
     expect(getAgentDeploymentModelType("videoTrack")).toBe("video");
     expect(getAgentDeploymentModelType("tts")).toBe("tts");
+  });
+
+  it("treats extra custom agent deployments as text models so they can bind and fall back to universalAi", () => {
+    // 存量/插件扩展的自定义 Agent 不在类型表里:此前类型为 undefined——下拉无可选项、简单模式也不回落
+    const customKey = "pluginLegacyAgent" as unknown as AgentDeploymentKey;
+    expect(getAgentDeploymentModelType(customKey)).toBe("text");
+
+    useAPIConfigStore.setState({
+      agentUseMode: "simple",
+      agentDeployments: normalizeAgentDeployments([
+        ...createDefaultAgentDeployments(),
+        { key: customKey, name: "插件旧 Agent", desc: "存量自定义" },
+      ]),
+    });
+    useAPIConfigStore.getState().setAgentDeployment({ key: "universalAi", vendorId: "provider-1", modelId: "gpt-4o-mini" });
+
+    const resolved = useAPIConfigStore.getState().getResolvedAgentModel(customKey);
+
+    expect(resolved?.model).toBe("gpt-4o-mini");
   });
 
   it("tolerates persisted deployments carrying removed dead keys (10-11 G3: episodeOutline / scriptAgent:decisionAgent; 10-11 T1: storySkeletonAgent / adaptationStrategyAgent)", () => {

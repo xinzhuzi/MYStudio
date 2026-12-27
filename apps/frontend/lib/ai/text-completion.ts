@@ -207,7 +207,7 @@ export async function runTextCompletionRequest(
           success: false,
           status: response.status,
           elapsedMs,
-          error: "模型响应中缺少文本内容",
+          error: describeEmptyTextCompletion(text),
         });
         continue;
       }
@@ -360,6 +360,50 @@ function normalizeAnthropicMessages(messages: TextCompletionMessage[]) {
     role: message.role === "assistant" ? "assistant" : "user",
     content: message.content,
   }));
+}
+
+/**
+ * HTTP 200 但取不到正文时的错误说明。非标准兼容口常把业务错误包在 200 里(智谱
+ * anthropic 口的 {code,msg} 1225 实录、Anthropic 式 {type:"error",error:{message}}、
+ * OpenAI 式 {error:{message}}):带了的就把原文带出来——此前一律报「缺少文本内容」,
+ * 身份验证失败、限流这些原因全部丢失。真正的空正文仍是原文案,不编原因。
+ */
+function describeEmptyTextCompletion(text: string): string {
+  const detail = extractBusinessError(text);
+  return detail ? `模型响应中缺少文本内容（${detail}）` : "模型响应中缺少文本内容";
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function firstText(values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return undefined;
+}
+
+function extractBusinessError(text: string): string | undefined {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  const body = asRecord(data);
+  if (!body) return undefined;
+  const message = firstText([
+    asRecord(body.error)?.message,
+    body.error,
+    body.msg,
+    body.message,
+  ]);
+  if (!message) return undefined;
+  const code = typeof body.code === "string" || typeof body.code === "number" ? String(body.code) : undefined;
+  return `${code ? `code ${code}：` : ""}${message.slice(0, 240)}`;
 }
 
 function parseTextCompletionSuccess(protocol: ModelTestProtocol, text: string): string | undefined {
