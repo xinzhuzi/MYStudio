@@ -132,6 +132,18 @@ describe("text completion request adapter", () => {
     expect(blank.error).toBe("OpenAI 兼容: 模型响应中缺少文本内容");
   });
 
+  it("keeps a non-JSON HTTP 200 body on the plain failure path without throwing", async () => {
+    // 网关回 200 + 纯文本(不是 JSON):既不当成功,也不抛出未捕获的 SyntaxError,更不套「缺少文本内容」的后缀
+    const result = await runTextCompletionRequest(
+      { provider, model: "gpt-4o-mini", messages: [{ role: "user", content: "回复 OK" }] },
+      async () => new Response("Service Unavailable", { status: 200 }),
+    );
+    expect(result.success).toBe(false);
+    expect(result.stopReason).toBe("error");
+    expect(result.error).toBeTruthy();
+    expect(result.error).not.toContain("模型响应中缺少文本内容");
+  });
+
   it("shares the timeout budget across protocols instead of per-protocol full timeouts", async () => {
     vi.useFakeTimers();
     try {
