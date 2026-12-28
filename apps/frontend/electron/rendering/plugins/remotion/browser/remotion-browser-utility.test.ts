@@ -11,6 +11,7 @@ class FakeUtilityProcess {
   private readonly exitListeners = new Set<(code: number) => void>();
   posted: unknown[] = [];
   killed = false;
+  postMessageError?: Error;
 
   on(event: "message", listener: (message: unknown) => void): this;
   on(event: "exit", listener: (code: number) => void): this;
@@ -29,6 +30,7 @@ class FakeUtilityProcess {
   }
 
   postMessage(message: unknown): void {
+    if (this.postMessageError) throw this.postMessageError;
     this.posted.push(message);
   }
 
@@ -125,6 +127,45 @@ describe("RemotionBrowserUtilitySupervisor", () => {
     fs.rmSync(userData, { recursive: true, force: true });
   });
 
+  it("cleans up the worker when posting a request fails", async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-remotion-post-failure-"));
+    const child = new FakeUtilityProcess();
+    child.postMessageError = new Error("post failed");
+    const supervisor = new RemotionBrowserUtilitySupervisor({
+      userDataDir: userData,
+      remotionVersion: "4.0.534",
+      workerPath: "/app/remotion-browser-worker.cjs",
+      fork: () => child,
+    });
+
+    await expect(supervisor.status()).rejects.toThrow("post failed");
+    expect(child.killed).toBe(true);
+    expect(supervisor.isRunning).toBe(false);
+    supervisor.dispose();
+    fs.rmSync(userData, { recursive: true, force: true });
+  });
+
+  it("rejects new operations after disposal without forking a worker", async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-remotion-disposed-"));
+    const children: FakeUtilityProcess[] = [];
+    const supervisor = new RemotionBrowserUtilitySupervisor({
+      userDataDir: userData,
+      remotionVersion: "4.0.534",
+      workerPath: "/app/remotion-browser-worker.cjs",
+      fork: () => {
+        const child = new FakeUtilityProcess();
+        children.push(child);
+        return child;
+      },
+    });
+
+    supervisor.dispose();
+    await expect(supervisor.status()).rejects.toThrow("utility process 已关闭");
+    await expect(supervisor.download(() => {})).rejects.toThrow("utility process 已关闭");
+    expect(children).toHaveLength(0);
+    fs.rmSync(userData, { recursive: true, force: true });
+  });
+
   it("pins runtime cwd and uses a fresh worker for status and download", async () => {
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-remotion-runtime-"));
     const children: FakeUtilityProcess[] = [];
@@ -195,6 +236,68 @@ describe("RemotionBrowserUtilitySupervisor", () => {
     const status = supervisor.status();
     child.exit(17);
     await expect(status).rejects.toThrow("退出(code=17)");
+    supervisor.dispose();
+    fs.rmSync(userData, { recursive: true, force: true });
+  });
+
+  it("coalesces concurrent status requests into one worker operation", async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-remotion-status-coalesce-"));
+    const child = new FakeUtilityProcess();
+    const supervisor = new RemotionBrowserUtilitySupervisor({
+      userDataDir: userData,
+      remotionVersion: "4.0.534",
+      workerPath: "/app/remotion-browser-worker.cjs",
+      fork: () => child,
+    });
+
+    const first = supervisor.status();
+    const second = supervisor.status();
+    const third = supervisor.status();
+
+    expect(child.posted).toHaveLength(1);
+    const request = child.posted[0] as { requestId: string; action: string };
+    expect(request.action).toBe("status");
+    child.reply({
+      kind: "result",
+      requestId: request.requestId,
+      status: { state: "ready", remotionVersion: "4.0.534" },
+      executablePath: process.execPath,
+    });
+
+    await expect(first).resolves.toMatchObject({ state: "ready" });
+    await expect(second).resolves.toMatchObject({ state: "ready" });
+    await expect(third).resolves.toMatchObject({ state: "ready" });
+    expect(child.killed).toBe(true);
+    supervisor.dispose();
+    fs.rmSync(userData, { recursive: true, force: true });
+  });
+
+  it("lets status await an in-flight download without starting another worker operation", async () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-remotion-status-during-download-"));
+    const child = new FakeUtilityProcess();
+    const supervisor = new RemotionBrowserUtilitySupervisor({
+      userDataDir: userData,
+      remotionVersion: "4.0.534",
+      workerPath: "/app/remotion-browser-worker.cjs",
+      fork: () => child,
+    });
+
+    const download = supervisor.downloadWithExecutable(() => {});
+    const status = supervisor.status();
+
+    expect(child.posted).toHaveLength(1);
+    const request = child.posted[0] as { requestId: string; action: string };
+    expect(request.action).toBe("download");
+    child.reply({
+      kind: "result",
+      requestId: request.requestId,
+      status: { state: "ready", remotionVersion: "4.0.534" },
+      executablePath: process.execPath,
+    });
+
+    await expect(download).resolves.toMatchObject({ status: { state: "ready" } });
+    await expect(status).resolves.toMatchObject({ state: "ready" });
+    expect(child.killed).toBe(true);
     supervisor.dispose();
     fs.rmSync(userData, { recursive: true, force: true });
   });

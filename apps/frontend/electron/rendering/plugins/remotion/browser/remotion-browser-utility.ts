@@ -100,6 +100,8 @@ export class RemotionBrowserUtilitySupervisor {
   private readonly pending = new Map<string, PendingRequest>();
   private sequence = 0;
   private activeRequestId: string | null = null;
+  private activeOperation: Promise<RemotionBrowserWorkerResult> | null = null;
+  private disposed = false;
   private readonly onMessage = (message: unknown) => this.handleMessage(message);
   private readonly onExit = (code: number) => this.handleExit(code);
 
@@ -110,6 +112,7 @@ export class RemotionBrowserUtilitySupervisor {
   }
 
   probeStatus(): Promise<RemotionBrowserWorkerResult> {
+    if (this.activeOperation) return this.activeOperation;
     return this.request("status");
   }
 
@@ -126,6 +129,8 @@ export class RemotionBrowserUtilitySupervisor {
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
     this.releaseProcess();
     this.rejectPending(new Error("Remotion 浏览器 utility process 已关闭"));
   }
@@ -138,26 +143,42 @@ export class RemotionBrowserUtilitySupervisor {
     action: RemotionBrowserWorkerAction,
     onProgress?: (progress: RemotionBrowserDownloadProgress) => void,
   ): Promise<RemotionBrowserWorkerResult> {
+    if (this.disposed) {
+      return Promise.reject(new Error("Remotion 浏览器 utility process 已关闭"));
+    }
     if (this.activeRequestId) {
       return Promise.reject(new Error("同一时间只允许一个浏览器 utility 操作"));
     }
     const requestId = `browser-${++this.sequence}`;
-    return new Promise((resolve, reject) => {
-      try {
-        const child = this.ensureProcess();
-        this.activeRequestId = requestId;
-        this.pending.set(requestId, { resolve, reject, onProgress });
-        child.postMessage({
-          schemaVersion: 1,
-          requestId,
-          action,
-          remotionVersion: this.options.remotionVersion,
-        });
-      } catch (error) {
-        this.activeRequestId = null;
-        reject(toError(error));
-      }
+    let resolveOperation!: (value: RemotionBrowserWorkerResult) => void;
+    let rejectOperation!: (error: Error) => void;
+    const operation = new Promise<RemotionBrowserWorkerResult>((resolve, reject) => {
+      resolveOperation = resolve;
+      rejectOperation = reject;
     });
+    this.activeOperation = operation;
+    try {
+      const child = this.ensureProcess();
+      this.activeRequestId = requestId;
+      this.pending.set(requestId, {
+        resolve: resolveOperation,
+        reject: rejectOperation,
+        onProgress,
+      });
+      child.postMessage({
+        schemaVersion: 1,
+        requestId,
+        action,
+        remotionVersion: this.options.remotionVersion,
+      });
+    } catch (error) {
+      this.pending.delete(requestId);
+      this.activeRequestId = null;
+      this.activeOperation = null;
+      this.releaseProcess();
+      rejectOperation(toError(error));
+    }
+    return operation;
   }
 
   private ensureProcess(): UtilityProcessLike {
@@ -208,6 +229,7 @@ export class RemotionBrowserUtilitySupervisor {
     }
     this.pending.delete(event.requestId);
     this.activeRequestId = null;
+    this.activeOperation = null;
     this.releaseProcess();
     if (event.kind === "error") {
       pending.reject(new Error(event.message));
@@ -222,6 +244,7 @@ export class RemotionBrowserUtilitySupervisor {
   private handleExit(code: number): void {
     this.process = null;
     this.activeRequestId = null;
+    this.activeOperation = null;
     this.rejectPending(new Error(`Remotion 浏览器 utility process 退出(code=${code})`));
   }
 
@@ -238,6 +261,7 @@ export class RemotionBrowserUtilitySupervisor {
     const pending = this.pending.get(this.activeRequestId);
     this.pending.delete(this.activeRequestId);
     this.activeRequestId = null;
+    this.activeOperation = null;
     pending?.reject(error);
   }
 
@@ -245,6 +269,7 @@ export class RemotionBrowserUtilitySupervisor {
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
     this.activeRequestId = null;
+    this.activeOperation = null;
   }
 }
 
