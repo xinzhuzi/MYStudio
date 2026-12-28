@@ -82,6 +82,24 @@ class TestUpdateConfigEnvAndPolicy:
         assert str(cm.configured_models_dir()) == str(target)
         assert cm.engine_launch_args() == "--fp16-vae"
 
+    def test_rejected_models_dir_does_not_leak_into_cached_manifest(self, tmp_path, monkeypatch):
+        home = tmp_path / "comfyui"
+        monkeypatch.setenv("MYSTUDIO_COMFYUI_HOME", str(home))
+        (home / "ComfyUI").mkdir(parents=True, exist_ok=True)
+        manager = em.EngineManager.__new__(em.EngineManager)
+        manager._lock = __import__("threading").Lock()
+        manager._proc = None
+        manager._last_check = {}
+        manager._last_node_count = None
+        target = tmp_path / "rejected-models"
+
+        with pytest.raises(em.EngineOpError, match="尚未安装"):
+            manager.update_config({"modelsDir": str(target)})
+
+        assert not target.exists()
+        manifest = cm.load_manifest()
+        assert manifest.get("modelsDir") is None
+
 
 class TestResolveLaunchPort:
     """深审 C1:端口决议三分支 + 决议结果必须可回写(调用方职责,此处锁纯函数语义)。"""

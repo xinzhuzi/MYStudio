@@ -174,6 +174,26 @@ class TestGuardBeatConverge:
         manager._start_lock.release()
         assert "守卫节拍实例收敛异常" in capsys.readouterr().out
 
+    def test_guard_loop_survives_converge_exception_and_reaches_next_beat(self, monkeypatch):
+        """守卫收敛的未知异常不得杀死守卫线程;下一拍仍可进入。"""
+        manager = EngineManager()
+        manager._guard_enabled = True
+        manager._proc = _LiveProc()
+        monkeypatch.setattr(manager, "_guard_beat_converge", lambda _proc: (_ for _ in ()).throw(RuntimeError("probe failed")))
+
+        _run_one_guard_beat(manager, monkeypatch)
+
+    def test_guard_loop_survives_raw_start_oserror_and_reaches_next_beat(self, monkeypatch):
+        """守卫拉起阶段的原始 OSError 也不得让 daemon 线程退出。"""
+        manager = EngineManager()
+        manager._guard_enabled = True
+        manager._proc = _DeadProc()
+        monkeypatch.setattr(manager, "is_healthy", lambda: False)
+        monkeypatch.setattr(em, "engine_lock_holder", lambda: None)
+        monkeypatch.setattr(manager, "start_sync", lambda **_kwargs: (_ for _ in ()).throw(OSError("log open failed")))
+
+        _run_one_guard_beat(manager, monkeypatch)
+
     def test_log_rate_limited_same_category(self, monkeypatch, capsys):
         """日志限频:同类别消息窗口(GUARD_CONVERGE_LOG_INTERVAL_S)内只一发
         ——3 秒节拍×「唯一性未证」=每分钟 20 条洪水,压到每窗一条。"""

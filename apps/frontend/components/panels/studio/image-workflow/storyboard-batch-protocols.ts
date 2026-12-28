@@ -12,9 +12,10 @@
 import { getComfyEngineClient } from "@/components/panels/settings/comfy-engine/comfy-engine-contract";
 import {
   createHttpStoryboardBatchEngineQueueChannel,
+  createSidecarStoryboardBatchEngineQueueChannel,
   type StoryboardBatchEngineQueueChannel,
 } from "@/lib/comfyui/storyboard/storyboard-batch-engine-queue";
-import { resolveEngineBaseUrl } from "@/lib/studio/engine-line/resolve-engine-base-url";
+import { resolveEngineBase } from "@/lib/studio/engine-line/resolve-engine-base-url";
 
 /**
  * 逐镜提交间隔(保守默认,防引擎队列压死;连败快失败时也不至于连打)。
@@ -109,9 +110,8 @@ export function createStoryboardBatchInterruptibleDelay(
 }
 
 /**
- * 解析生产队列通道(1102 remote-engine-takeover S3):生效引擎 base 经 R1
- * 统一出口 resolveEngineBaseUrl——远端配置=settings url(直连 Windows 引擎
- * 队列 API);否则本机 127.0.0.1:port(17xxx 防撞顺延结果)。任何一步失败
+ * 解析生产队列通道(1102 remote-engine-takeover S3):本机引擎走 127.0.0.1
+ * HTTP;远端引擎走 sidecar 代理,避免渲染层 CSP 拦截局域网 HTTP。任何一步失败
  * (非桌面/引擎未跑/两侧皆无)返回 undefined——精确停队协议静默降级,不阻断批量。
  */
 export async function resolveStoryboardBatchQueueChannel(): Promise<StoryboardBatchEngineQueueChannel | undefined> {
@@ -119,11 +119,13 @@ export async function resolveStoryboardBatchQueueChannel(): Promise<StoryboardBa
   if (!client) return undefined;
   try {
     const status = await client.getEngineStatus();
-    const base = await resolveEngineBaseUrl(
+    const resolved = await resolveEngineBase(
       typeof status.port === "number" && Number.isFinite(status.port) && status.port > 0 ? status.port : null,
     );
-    if (!base) return undefined;
-    return createHttpStoryboardBatchEngineQueueChannel(base);
+    if (!resolved.base) return undefined;
+    return resolved.remoteActive
+      ? createSidecarStoryboardBatchEngineQueueChannel()
+      : createHttpStoryboardBatchEngineQueueChannel(resolved.base);
   } catch {
     return undefined;
   }

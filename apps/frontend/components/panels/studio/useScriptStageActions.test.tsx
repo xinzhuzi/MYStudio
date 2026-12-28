@@ -912,13 +912,16 @@ describe("useScriptStageActions 上一集剧本缺节诊断(LF14 §7.3 腿3②)"
       }),
     );
     try {
+      let previewed: string | null = null;
       await act(async () => {
-        await result.current.previewStageUserMessage("scriptDraft", activeCh);
+        previewed = await result.current.previewStageUserMessage("scriptDraft", activeCh);
       });
 
       const warns = previousEpisodeMissingWrites(write);
       expect(warns).toHaveLength(1);
       expect((warns[0]!.context as Record<string, unknown>).previousChapterId).toBe("ch-prev");
+      expect(previewed).toContain("## 上一集剧本");
+      expect(previewed).toContain("前章盘上剧本");
     } finally {
       delete (window as unknown as { diagnosticsLog?: unknown }).diagnosticsLog;
     }

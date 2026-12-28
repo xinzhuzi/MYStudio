@@ -10,9 +10,22 @@ const getRemoteEngineMock = vi.hoisted(() => vi.fn(async (): Promise<{
 }> => {
   throw new Error("本地生图服务未运行");
 }));
+const remoteQueueGetMock = vi.hoisted(() => vi.fn(async () => ({
+  ok: true,
+  jobs: [],
+})));
+const remoteQueueDeleteMock = vi.hoisted(() => vi.fn(async () => ({
+  ok: true,
+  deletedPromptIds: [],
+})));
 vi.mock("@/lib/comfyui/comfy/comfy-sidecar-bridge", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
-  return { ...actual, getRemoteEngine: getRemoteEngineMock };
+  return {
+    ...actual,
+    getRemoteEngine: getRemoteEngineMock,
+    getComfyRemoteEngineQueue: remoteQueueGetMock,
+    abandonComfyRemoteEngineQueue: remoteQueueDeleteMock,
+  };
 });
 
 import {
@@ -152,6 +165,8 @@ describe("resolveStoryboardBatchQueueChannel(队列通道构造 1102 S3:跟随�
     getRemoteEngineMock.mockImplementation(async () => {
       throw new Error("本地生图服务未运行");
     });
+    remoteQueueGetMock.mockClear();
+    remoteQueueDeleteMock.mockClear();
     fetchCalls.length = 0;
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       fetchCalls.push(String(input));
@@ -170,7 +185,7 @@ describe("resolveStoryboardBatchQueueChannel(队列通道构造 1102 S3:跟随�
     } as unknown as ComfyEngineClient;
   }
 
-  it("远端生效(source=settings)→ 通道 baseUrl=远端 url(直连 Windows 引擎 /queue)", async () => {
+  it("远端生效(source=settings)→ 队列通道走 sidecar,不直连 Windows 引擎 /queue", async () => {
     getRemoteEngineMock.mockResolvedValue({
       url: "http://192.168.0.101:17000",
       effective: "http://192.168.0.101:17000",
@@ -180,7 +195,8 @@ describe("resolveStoryboardBatchQueueChannel(队列通道构造 1102 S3:跟随�
     const channel = await resolveStoryboardBatchQueueChannel();
     expect(channel).toBeTruthy();
     await channel!.getQueue();
-    expect(fetchCalls).toEqual(["http://192.168.0.101:17000/queue"]);
+    expect(fetchCalls).toEqual([]);
+    expect(remoteQueueGetMock).toHaveBeenCalledOnce();
   });
 
   it("无远端配置 → 127.0.0.1:port(现行为回归)", async () => {

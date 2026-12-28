@@ -17,7 +17,12 @@ from remote_ssh import config as ssh_config
 import time
 
 from . import service
-from .engine_queue_probe import probe_engine_queue, queue_entry_prompt_id
+from .engine_queue_probe import (
+    build_queue_delete_command,
+    parse_queue_delete_reply,
+    probe_engine_queue,
+    queue_entry_prompt_id,
+)
 from .service import (
     SSHServiceError,
     TOKEN_FILE_NAME,
@@ -295,6 +300,39 @@ class RemoteAppMixin:
                               output=f"拉起指令已发但 {self._RESTART_READY_TIMEOUT_S:.0f} 秒内 /system_stats 未应答")
                 return result
             time.sleep(self._RESTART_POLL_INTERVAL_S)
+
+    def abandon_remote_engine_queue(self, prompt_ids: Sequence[str]) -> dict:
+        """精准撤回远端 /queue 中仍 pending 的指定单,不重启引擎。"""
+        requested = [pid for pid in prompt_ids if isinstance(pid, str) and pid.strip()]
+        if not requested:
+            return {"ok": True, "deletedPromptIds": [], "runningPromptIds": [], "detail": "无可撤回单号"}
+        _depth, queue_known, entries = self._remote_engine_queue_entries()
+        if not queue_known:
+            return {"ok": False, "deletedPromptIds": [], "runningPromptIds": [], "detail": "/queue 回执解析失败"}
+        running = [
+            entry["promptId"] for entry in entries
+            if entry.get("state") == "running" and entry.get("promptId") in requested
+        ]
+        pending = [
+            entry["promptId"] for entry in entries
+            if entry.get("state") == "pending" and entry.get("promptId") in requested
+        ]
+        if not pending:
+            return {"ok": True, "deletedPromptIds": [], "runningPromptIds": running, "detail": "没有仍在排队的目标单"}
+        command = build_queue_delete_command(pending)
+        code, output = self.run_remote_command(_torch_powershell(command), 15)
+        if code != 0:
+            return {"ok": False, "deletedPromptIds": [], "runningPromptIds": running, "detail": output.strip()[:500] or "远端队列撤回命令失败"}
+        try:
+            parse_queue_delete_reply(output)
+        except (ValueError, json.JSONDecodeError) as exc:
+            return {"ok": False, "deletedPromptIds": [], "runningPromptIds": running, "detail": f"/queue DELETE 回执无效: {exc}"}
+        return {
+            "ok": True,
+            "deletedPromptIds": pending,
+            "runningPromptIds": running,
+            "detail": f"已撤回 {len(pending)} 个排队任务",
+        }
 
     def list_remote_engine_queue(self) -> dict:
         """只读:列远端引擎队列里的单(1209;结果弹窗「被拦→列单→勾选→带清单

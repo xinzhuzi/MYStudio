@@ -139,6 +139,20 @@ describe("stopStoryboardBatchQueuedJobs(精确停队)", () => {
   });
 });
 
+describe("createSidecarStoryboardBatchEngineQueueChannel(sidecar 通道)", () => {
+  it("GET/DELETE 走 sidecar bridge,不直连远端引擎 URL", async () => {
+    const request = vi.fn(async (method: string) => method === "GET"
+      ? { ok: true, jobs: [{ promptId: "running", state: "running" }, { promptId: "pending", state: "pending" }] }
+      : { ok: true, deletedPromptIds: ["pending"] });
+    const { createSidecarStoryboardBatchEngineQueueChannel } = await import("./storyboard-batch-engine-queue");
+    const channel = createSidecarStoryboardBatchEngineQueueChannel(request);
+    expect(await channel.getQueue()).toEqual(snapshot(["pending"], ["running"]));
+    await channel.deleteQueueItems(["pending"]);
+    expect(request).toHaveBeenNthCalledWith(1, "GET", "/comfy/bridge/engine-queue");
+    expect(request).toHaveBeenNthCalledWith(2, "DELETE", "/comfy/bridge/engine-queue", { body: { promptIds: ["pending"] } });
+  });
+});
+
 describe("createHttpStoryboardBatchEngineQueueChannel(HTTP 通道)", () => {
   it("GET /queue 归一快照;DELETE /queue 发 {delete:[ids]} 载荷", async () => {
     const fetchMock = vi.fn(async (input: string | URL, init?: RequestInit) => {

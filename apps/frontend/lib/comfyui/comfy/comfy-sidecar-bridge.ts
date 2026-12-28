@@ -1648,6 +1648,31 @@ export interface ComfySshTokenRefreshReply {
   tokenRefreshedAt: number | null;
 }
 
+export type ComfyRemoteEngineQueueJob = {
+  promptId?: unknown;
+  state?: unknown;
+  number?: unknown;
+  summary?: unknown;
+};
+
+export type ComfyRemoteEngineQueueReply = {
+  ok?: boolean;
+  reason?: string;
+  detail?: string;
+  error?: string;
+  jobs?: ComfyRemoteEngineQueueJob[];
+};
+
+export async function getComfyRemoteEngineQueue(): Promise<ComfyRemoteEngineQueueReply> {
+  return comfySidecarRequest<ComfyRemoteEngineQueueReply>("GET", "/comfy/bridge/engine-queue");
+}
+
+export async function abandonComfyRemoteEngineQueue(promptIds: string[]): Promise<ComfyRemoteEngineQueueReply> {
+  return comfySidecarRequest<ComfyRemoteEngineQueueReply>("DELETE", "/comfy/bridge/engine-queue", {
+    body: { promptIds: [...promptIds] },
+  });
+}
+
 export async function getComfySshStatus(): Promise<ComfySshStatus> {
   return comfySidecarRequest<ComfySshStatus>("GET", "/comfy/ssh/status");
 }

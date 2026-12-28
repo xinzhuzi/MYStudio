@@ -372,7 +372,7 @@ export function useScriptStageActions({
       const chapterIndex = novelChapters?.findIndex((item) => item.id === chapter.id) ?? -1;
       const previousChapter =
         chapterIndex > 0 && novelChapters ? novelChapters[chapterIndex - 1] : undefined;
-      const previousEpisodeScript =
+      let previousEpisodeScript =
         stage === "scriptDraft" && previousChapter
           ? latestScriptStage("scriptDraft", previousChapter.id)
           : undefined;
@@ -389,6 +389,7 @@ export function useScriptStageActions({
             "scriptDraft",
             previousChapter.id,
           )?.data ?? "";
+          if (persistedPreviousScript) previousEpisodeScript = persistedPreviousScript;
         } catch {
           // 持久化不可查（读链损坏/无项目）→ 观察窗降 debug，不拦截组装
         }

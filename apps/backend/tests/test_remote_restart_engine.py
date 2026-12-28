@@ -52,6 +52,8 @@ class _RestartStub:
             if "Stop-Process -Id" in script:
                 self.engine_up = False
                 return 0, ""
+            if "Invoke-RestMethod -Method Delete" in script:
+                return 0, '{"ok":true}'
             raise AssertionError(f"unexpected powershell script: {script}")
         if "curl.exe" in command and "/queue" in command:
             if not self.engine_up:
@@ -142,6 +144,37 @@ class RestartRemoteEngineTests(unittest.TestCase):
         self.assertTrue(stub.engine_up)  # 引擎状态未被翻转
 
     # ── 1208 晚:队列守卫给「只有本机自己的取证单」留口子(可选清单 abandon_prompt_ids) ──
+
+    def test_abandon_remote_engine_queue_deletes_only_pending_targets(self) -> None:
+        stub = _RestartStub(engine_up=True, queue={
+            "queue_running": [_ticket(3, "pid-run")],
+            "queue_pending": [_ticket(4, "pid-a"), _ticket(5, "pid-other")],
+        })
+        svc = _service_with_stub(stub)
+        result = svc.abandon_remote_engine_queue(["pid-a", "pid-run", "pid-unknown"])
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["deletedPromptIds"], ["pid-a"])
+        self.assertEqual(result["runningPromptIds"], ["pid-run"])
+        self.assertTrue(any("Invoke-RestMethod -Method Delete" in script for script in stub.scripts))
+        self.assertTrue(any('"delete":["pid-a"]' in script for script in stub.scripts))
+        self.assertFalse(any("schtasks" in command for command in stub.commands))
+
+    def test_abandon_remote_engine_queue_rejects_bad_delete_receipt(self) -> None:
+        stub = _RestartStub(engine_up=True, queue={
+            "queue_running": [], "queue_pending": [_ticket(4, "pid-a")],
+        })
+        original = stub
+        def command(command: str, timeout_s: float = 30):
+            if "-EncodedCommand " in command:
+                script = base64.b64decode(command.split("-EncodedCommand ", 1)[1]).decode("utf-16le")
+                if "Invoke-RestMethod -Method Delete" in script:
+                    return 0, "{\"ok\":false}"
+            return original(command, timeout_s)
+        svc = _service_with_stub(stub)
+        svc.run_remote_command = command  # type: ignore[method-assign]
+        result = svc.abandon_remote_engine_queue(["pid-a"])
+        self.assertFalse(result["ok"])
+        self.assertIn("回执无效", result["detail"])
 
     def test_allow_list_lets_restart_through_when_queue_holds_only_listed_tickets(self) -> None:
         """只有清单内的单:放行(停旧→拉起→应答),回执写明放弃了几单。"""

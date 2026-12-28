@@ -590,18 +590,19 @@ const remotionChapterRenderer = new RemotionChapterRenderer({
   },
 })
 const remotionShotIpc = registerRemotionShotIpcHandlers(remotionShotRenderer)
-// 日志统一归位:队列事件日志进 <userData>/logs/remotion-queue/,运行态快照留在数据根。
-// 一次性迁移旧布局(与快照同目录)的事件文件,必须在构造队列前同步完成。
-const remotionQueueStateRoot = path.join(getDataDir(), '_remotion', 'queue')
-const remotionQueueEventsRoot = path.join(app.getPath('userData'), 'logs', 'remotion-queue')
+// 队列快照与事件日志必须跟随同一数据根,防止跨机器/跨项目日志混入恢复历史。
+const remotionQueueRoot = path.join(getDataDir(), '_remotion', 'queue')
+// 兼容当前版本曾写入 userData/logs 的日志:仅在新根没有事件文件时校验并迁移,
+// 目标已有文件则保留两边原件,不把两段历史拼接。
 migrateQueueEventsFileIfNeeded(
-  path.join(remotionQueueStateRoot, 'queue-events.jsonl'),
-  path.join(remotionQueueEventsRoot, 'queue-events.jsonl'),
+  path.join(app.getPath('userData'), 'logs', 'remotion-queue', 'queue-events.jsonl'),
+  path.join(remotionQueueRoot, 'queue-events.jsonl'),
 )
+
 const remotionQueue = new RemotionRenderQueue({
   // 硬件感知并发:每路渲染≈4核+8GB 预算,取约束最小值(M4 128G→3);缺省回落 1
   concurrency: resolveHardwareQueueConcurrency(),
-  persistence: createRemotionQueueFilePersistence({ stateRoot: remotionQueueStateRoot, eventsRoot: remotionQueueEventsRoot }),
+  persistence: createRemotionQueueFilePersistence({ stateRoot: remotionQueueRoot }),
   // U-P6-2 α:succeeded 去重前核产物仍在盘——记录说成功、产物没了 → 视同 stale 重渲(根同两渲染器:<项目根>/remotion,分段相对项目根)
   outputExists: createRemotionQueueOutputExistsProbe(projectRootFor),
   executor: {

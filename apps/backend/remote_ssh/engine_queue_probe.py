@@ -8,8 +8,10 @@ curl.exe 查引擎 /queue 的回执解析:逐单的单号、在跑还是在排�
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 
 QUEUE_PROBE_COMMAND = "curl.exe -s -m 5 http://127.0.0.1:17000/queue"
+QUEUE_DELETE_URL = "http://127.0.0.1:17000/queue"
 _SUMMARY_MAX_PARTS = 3
 _SUMMARY_VALUE_MAX_CHARS = 60
 # 超长的值留头 34 字、尾 25 字,中间用省略号(共 60 字)
@@ -90,6 +92,32 @@ def queue_entry_summary(entry: object) -> str:
                 pools[3].append(part)
     parts = [part for pool in pools for part in pool][:_SUMMARY_MAX_PARTS]
     return " · ".join(parts) if parts else f"{count} 个节点"
+
+
+def build_queue_delete_command(prompt_ids: Sequence[str]) -> str:
+    """Build a bounded PowerShell command for exact pending prompt deletion."""
+    ids = [prompt_id for prompt_id in prompt_ids if isinstance(prompt_id, str) and prompt_id.strip()]
+    if not ids:
+        raise ValueError("队列撤回单号不能为空")
+    body = json.dumps({"delete": ids}, ensure_ascii=False, separators=(",", ":"))
+    # PowerShell single-quoted string escapes by doubling apostrophes; JSON prompt IDs
+    # are sent as data, never interpolated into a command token.
+    escaped = body.replace("'", "''")
+    return (
+        "$ErrorActionPreference='Stop'; "
+        f"$body='{escaped}'; "
+        f"Invoke-RestMethod -Method Delete -Uri '{QUEUE_DELETE_URL}' "
+        "-ContentType 'application/json' -Body $body -TimeoutSec 10 | Out-Null; "
+        "Write-Output '{\"ok\":true}'"
+    )
+
+
+def parse_queue_delete_reply(raw: str) -> bool:
+    """Parse the explicit success marker emitted after the remote DELETE."""
+    data = json.loads(raw)
+    if not isinstance(data, dict) or data.get("ok") is not True:
+        raise ValueError("/queue DELETE 回执无效")
+    return True
 
 
 def probe_engine_queue(run_remote_command, timeout_s: float) -> tuple[int, bool, list[dict]]:
