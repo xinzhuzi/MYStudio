@@ -107,26 +107,55 @@ export async function atomicWrite(filePath: string, content: string): Promise<vo
 }
 
 export interface RemotionQueuePersistenceRoots {
-  /** queue-state.json 所在目录(队列运行态,跟随项目数据根,crash recovery 依赖)。 */
+  /** queue-state.json 与 queue-events.jsonl 的共同目录。 */
   stateRoot: string;
-  /** queue-events.jsonl 所在目录(事件日志,统一归 <userData>/logs/remotion-queue)。 */
-  eventsRoot: string;
+  /** 兼容旧调用方;新实现必须与 stateRoot 相同。 */
+  eventsRoot?: string;
+}
+
+function queueHistoryIdPath(root: string): string {
+  return path.join(root, "queue-history-id.txt");
+}
+
+function createQueueHistoryId(): string {
+  return crypto.randomUUID();
 }
 
 export function createRemotionQueueFilePersistence(roots: RemotionQueuePersistenceRoots): RemotionQueuePersistence {
-  for (const [label, value] of [["stateRoot", roots.stateRoot], ["eventsRoot", roots.eventsRoot]] as const) {
-    if (!path.isAbsolute(value)) throw new Error(`Remotion queue persistence ${label} 必须是绝对路径`);
+  if (!path.isAbsolute(roots.stateRoot)) throw new Error("Remotion queue persistence stateRoot 必须是绝对路径");
+  if (roots.eventsRoot !== undefined && roots.eventsRoot !== roots.stateRoot) {
+    throw new Error("Remotion queue persistence stateRoot/eventsRoot 必须相同");
   }
-  const eventsPath = path.join(roots.eventsRoot, "queue-events.jsonl");
-  const snapshotPath = path.join(roots.stateRoot, "queue-state.json");
-  // 进程内写互斥（08-20 真机修复）：append 是读改写全量重写，队列 pump/完成回调/
-  // enqueue 连发会并发触发——无锁时丢事件+同名 tmp 互抢 rename ENOENT（曾致
-  // queue-events.jsonl 出现交错损坏行，load 逐行 JSON.parse 崩→项目切换 IPC 永挂）。
+  const root = roots.stateRoot;
+  const eventsPath = path.join(root, "queue-events.jsonl");
+  const snapshotPath = path.join(root, "queue-state.json");
+  const historyIdPath = queueHistoryIdPath(root);
   let writeChain: Promise<unknown> = Promise.resolve();
+  let historyId: string | undefined;
   function serialize<T>(task: () => Promise<T>): Promise<T> {
     const run = writeChain.then(task, task);
     writeChain = run.then(() => undefined, () => undefined);
     return run;
+  }
+  async function ensureHistoryId(): Promise<string> {
+    if (historyId) return historyId;
+    const existing = (await readOptionalText(historyIdPath))?.trim();
+    historyId = existing || createQueueHistoryId();
+    if (!existing) await atomicWrite(historyIdPath, `${historyId}\n`);
+    return historyId;
+  }
+  async function compactEvents(lastSeq: number): Promise<void> {
+    const raw = await readOptionalText(eventsPath);
+    if (raw === undefined) return;
+    const tail = raw.split(/\r?\n/).filter(Boolean).filter((line) => {
+      try {
+        const value = JSON.parse(line) as { seq?: unknown };
+        return typeof value.seq !== "number" || value.seq > lastSeq;
+      } catch {
+        return true;
+      }
+    });
+    await atomicWrite(eventsPath, tail.length ? `${tail.join("\n")}\n` : "");
   }
   return {
     async load() {
@@ -135,16 +164,39 @@ export function createRemotionQueueFilePersistence(roots: RemotionQueuePersisten
       const events = rawEvents
         ? rawEvents.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line) as unknown)
         : [];
+      const snapshotHistoryId = isRecord(snapshot) && typeof snapshot.historyId === "string" ? snapshot.historyId : undefined;
+      const eventHistoryIds = events
+        .map((event) => isRecord(event) && typeof event.historyId === "string" ? event.historyId : undefined)
+        .filter((value): value is string => Boolean(value));
+      const knownHistoryId = snapshotHistoryId ?? eventHistoryIds[0];
+      if (knownHistoryId && eventHistoryIds.some((value) => value !== knownHistoryId)) {
+        throw new Error("Remotion queue 历史身份不一致");
+      }
+      if (knownHistoryId) historyId = knownHistoryId;
       return { snapshot, events };
     },
     async append(event) {
       await serialize(async () => {
+        const currentHistoryId = await ensureHistoryId();
+        const stamped = event.historyId ? event : { ...event, historyId: currentHistoryId };
         const previous = await readOptionalText(eventsPath) ?? "";
-        await atomicWrite(eventsPath, `${previous}${JSON.stringify(event)}\n`);
+        await atomicWrite(eventsPath, `${previous}${JSON.stringify(stamped)}\n`);
       });
     },
     async writeSnapshot(snapshot) {
-      await serialize(() => atomicWrite(snapshotPath, `${JSON.stringify(snapshot, null, 2)}\n`));
+      await serialize(async () => {
+        const currentHistoryId = await ensureHistoryId();
+        const stamped = snapshot.historyId ? snapshot : { ...snapshot, historyId: currentHistoryId };
+        await atomicWrite(snapshotPath, `${JSON.stringify(stamped, null, 2)}\n`);
+        try {
+          await compactEvents(stamped.lastSeq);
+        } catch (error) {
+          // Snapshot is the durable commit; retaining the full journal is safer than
+          // turning a successful state commit into a data-loss path.
+          console.error("[remotion-queue] 事件日志压缩失败,保留完整日志:", error);
+          throw error;
+        }
+      });
     },
   };
 }
@@ -154,17 +206,22 @@ export function createRemotionQueueFilePersistence(roots: RemotionQueuePersisten
  * 落位,严防半截文件——load 逐行 JSON.parse 撞上即崩,08-20 事故同款死法)。
  * 同步实现:main.ts 在构造队列前调用,杜绝与懒加载 init() 的竞态。 */
 export function migrateQueueEventsFileIfNeeded(sourcePath: string, targetPath: string): "moved" | "skipped" {
-  if (fs.existsSync(targetPath) || !fs.existsSync(sourcePath)) return "skipped";
+  if (sourcePath === targetPath || fs.existsSync(targetPath) || !fs.existsSync(sourcePath)) return "skipped";
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  try {
-    fs.renameSync(sourcePath, targetPath);
-  } catch (error) {
-    if (!isNodeError(error) || error.code !== "EXDEV") throw error;
-    const tempPath = `${targetPath}.${process.pid}.migrating`;
-    fs.copyFileSync(sourcePath, tempPath);
-    fs.renameSync(tempPath, targetPath);
-    fs.unlinkSync(sourcePath);
+  const content = fs.readFileSync(sourcePath, "utf8");
+  const lines = content.split(/\r?\n/).filter(Boolean);
+  for (const line of lines) {
+    const parsed = JSON.parse(line) as { seq?: unknown };
+    if (!Number.isSafeInteger(parsed.seq) || (parsed.seq as number) < 1) {
+      throw new Error("Remotion queue legacy event log contains invalid sequence");
+    }
   }
+  const tempPath = `${targetPath}.${process.pid}.migrating`;
+  fs.writeFileSync(tempPath, content, "utf8");
+  fs.renameSync(tempPath, targetPath);
+  // Retain the old source as a rollback copy; the new target is used by the app
+  // after this point. Deleting the only legacy copy would make a failed migration
+  // irreversible.
   return "moved";
 }
 

@@ -3511,33 +3511,36 @@ class EngineManager:
         """
         while True:
             time.sleep(GUARD_INTERVAL_S)
-            if not self._guard_enabled or self._stopping or self._shutdown_requested:
-                continue
-            proc = self._proc
-            if proc is not None and proc.poll() is None:
-                # 0930 场景B收官:自管引擎活着≠全机唯一——外部会话可再拉一台
-                # 自家出身实例,而纯视图切换/挂载 ensure 在 R2 语义下结构性到
-                # 不了 start_sync(R1 快路径收敛的入口),该窗无人收敛。守卫
-                # 节拍在此逐拍收敛(共用快路径那份 _converge_extra_home_
-                # instances;细节/锁纪律见 _guard_beat_converge)。
-                self._guard_beat_converge(proc)
-                continue
-            if self.is_healthy():
-                continue  # 孤儿/收编态,无需重启
-            if engine_lock_holder() is not None:
-                continue  # 管理权已被他进程接管:本守卫静默让位(不再拉起)
-            now = time.monotonic()
-            self._restart_times = [t for t in self._restart_times if now - t < GUARD_WINDOW_S]
-            if len(self._restart_times) >= GUARD_MAX_RESTARTS:
-                print("[image-sidecar] comfy-engine: 崩溃守卫熔断(15 分钟内已拉起 3 次),停止自动重启", flush=True)
-                self._guard_enabled = False
-                continue
-            self._restart_times.append(now)
-            print("[image-sidecar] comfy-engine: 检测到引擎退出,自动拉起", flush=True)
             try:
-                self.start_sync(from_guard=True)
-            except EngineOpError as exc:
-                print(f"[image-sidecar] comfy-engine: 守卫拉起失败: {exc}", flush=True)
+                if not self._guard_enabled or self._stopping or self._shutdown_requested:
+                    continue
+                proc = self._proc
+                if proc is not None and proc.poll() is None:
+                    # 0930 场景B收官:自管引擎活着≠全机唯一——外部会话可再拉一台
+                    # 自家出身实例,而纯视图切换/挂载 ensure 在 R2 语义下结构性到
+                    # 不了 start_sync(R1 快路径收敛的入口),该窗无人收敛。守卫
+                    # 节拍在此逐拍收敛(共用快路径那份 _converge_extra_home_
+                    # instances;细节/锁纪律见 _guard_beat_converge)。
+                    self._guard_beat_converge(proc)
+                    continue
+                if self.is_healthy():
+                    continue  # 孤儿/收编态,无需重启
+                if engine_lock_holder() is not None:
+                    continue  # 管理权已被他进程接管:本守卫静默让位(不再拉起)
+                now = time.monotonic()
+                self._restart_times = [t for t in self._restart_times if now - t < GUARD_WINDOW_S]
+                if len(self._restart_times) >= GUARD_MAX_RESTARTS:
+                    print("[image-sidecar] comfy-engine: 崩溃守卫熔断(15 分钟内已拉起 3 次),停止自动重启", flush=True)
+                    self._guard_enabled = False
+                    continue
+                self._restart_times.append(now)
+                print("[image-sidecar] comfy-engine: 检测到引擎退出,自动拉起", flush=True)
+                try:
+                    self.start_sync(from_guard=True)
+                except EngineOpError as exc:
+                    print(f"[image-sidecar] comfy-engine: 守卫拉起失败: {exc}", flush=True)
+            except Exception as exc:  # noqa: BLE001 — 单节拍故障不得杀死守卫线程
+                print(f"[image-sidecar] comfy-engine: 守卫节拍异常,将在下一拍重试: {exc}", flush=True)
 
     # -- HTTP 面(object_info/节点数) -------------------------------------
     def object_info_names(self, timeout: float = 30.0) -> set[str]:
@@ -4067,13 +4070,13 @@ class EngineManager:
             models_path = Path(models_dir).expanduser()
             if not models_path.is_absolute():
                 raise EngineOpError("模型目录必须是绝对路径")
-            models_path.mkdir(parents=True, exist_ok=True)
 
         def _apply(manifest: dict) -> None:
-            if models_dir is not None:
-                manifest["modelsDir"] = str(models_path)
             if not isinstance(manifest.get("engine"), dict):
                 raise EngineOpError("引擎尚未安装,无法保存设置")
+            if models_dir is not None:
+                models_path.mkdir(parents=True, exist_ok=True)
+                manifest["modelsDir"] = str(models_path)
             if args_string is not None:
                 manifest["engine"]["launchArgs"] = args_string
             if env_vars is not None:

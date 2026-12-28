@@ -527,6 +527,55 @@ def _changed_staged(root: str):
     return [ln for ln in run_git(root, "ls-files", "--cached").splitlines() if ln]
 
 
+# 误报白名单(2026-12-26 加,配 _gate_secrets)。逐条查过:11 处是「查密钥用的正则表达式原文」里含
+# PRIVATE KEY----- 那串字样(剧本转译线的证据/审计脚本与报告),8 处是名字里带 key 的普通变量
+# (model_key 一个文件路径、screen_keys 一个词表、nKeyError 是测试输出里的片段、onset_key /
+# continuation_key 是词表键名)。没有一处是真密钥。
+# 钉住方式:整份内容的 SHA-256 + 行号 + 规则。文件内容变了(哈希对不上)或新的行命中,一律照旧拦。
+# 不改规则本身;只放这一份名单里的 (文件, 内容哈希, 行号, 规则)。
+_SECRET_WHITE = {
+    ("novel/adaptations/volume-03/chapter867/repair-r4-20261208/author-report.json", "f52240f4f0802b62153fc34dbcdacda4190996caad5b7f2e82105a45e159ef08"):
+        {(1572, "私钥块"), (1585, "私钥块")},
+    ("novel/adaptations/volume-03/chapter867/repair-r4-20261208/receipts/security-grep.json", "46a5b42e4dfac68f338085c863171f699814e7040cf06fa94327d5f2b03ac067"):
+        {(10, "私钥块"), (23, "私钥块")},
+    ("novel/adaptations/volume-03/chapter870/evidence/independent-r8/audit.py", "4f9f2eace7071fb4c784850ef30453cf890c0e42997f0ce7479f61c75ba11941"):
+        {(223, "私钥块")},
+    ("novel/adaptations/volume-03/chapter870/evidence/independent-r8/run01-audit.py", "3d94a7bb271e6fb3346334ceb954da6f8f77b3ed35c6bffcc7bafec3fa2f49db"):
+        {(187, "私钥块")},
+    ("novel/adaptations/volume-03/chapter870/evidence/independent-r8/run02-audit.py", "8316474a3b6c3106a8d189bb037b61c687bfc8e841b8503abe0dca156f4c11c1"):
+        {(223, "私钥块")},
+    ("novel/adaptations/volume-03/chapter870/evidence/independent-r8/run03-audit.py", "4f9f2eace7071fb4c784850ef30453cf890c0e42997f0ce7479f61c75ba11941"):
+        {(223, "私钥块")},
+    ("novel/adaptations/volume-03/chapter870/evidence/independent-r8/security-grep.json", "fd1494984bc28c0ef3456bfd4e8bc085158239b655b36f06680bad5be48e0199"):
+        {(6, "私钥块")},
+    ("novel/adaptations/volume-03/chapter894/evidence/research/chapter894-thread-author-20261212/repair_s15_6f41.py", "4150e07131e1de28a6d9558cb84d418a97a0946d50fcb6aade16e4696031cee5"):
+        {(20, "敏感名赋值")},
+    ("novel/adaptations/volume-03/chapter899/evidence/research/chapter899-independent-restarted-20261214/replay.py", "b78c8ab45f5781dfaa17e34f01732a0e33876891ace5897116ac7e34d7148cee"):
+        {(29, "敏感名赋值")},
+    ("novel/adaptations/volume-03/chapter906/evidence/research/chapter906-r3c-independent-20261205/commands.json", "fdae4b25fc23e9ea81a6b56b8a9825be5d20093598d122cf730f7d8ddb5c827b"):
+        {(22, "私钥块")},
+    ("novel/adaptations/volume-03/chapter906/evidence/research/chapter906-r3c-independent-20261205/finalize_evidence.py", "fbabd78b9ea511430136bb4563aa626214649f02872f3ad449472ac385cf3068"):
+        {(103, "私钥块")},
+    ("novel/adaptations/volume-03/chapter995/evidence/task/research/chapter995-native-actual-author-development-20261224/native-TDD-history.json", "6e39d44b4dd022205511535b6a1d431cd4b0336527214df3588c72fd80129e45"):
+        {(202, "敏感名赋值"), (236, "敏感名赋值"), (531, "敏感名赋值"), (565, "敏感名赋值")},
+    ("novel/adaptations/volume-03/chapter995/evidence/tools/vol3_chapter995_continuation_author_native_preflight_20261224.py", "fee49e141aec0baf7bc92b64d39d945940457604ca43ac444dea253b6a2b0186"):
+        {(141, "敏感名赋值"), (142, "敏感名赋值")},
+}
+
+
+def _blob_sha256(blob: bytes) -> str:
+    h = hashlib.sha256()
+    h.update(blob)
+    return h.hexdigest()
+
+
+def _is_whitelisted(rel: str, blob: bytes, lineno: int, rule: str) -> bool:
+    for (path, digest), lines in _SECRET_WHITE.items():
+        if path == rel:
+            return _blob_sha256(blob) == digest and (lineno, rule) in lines
+    return False
+
+
 def _gate_secrets(root: str) -> None:
     extra = []
     tok = local_token(root) or os.environ.get("CNB_TOKEN")
@@ -542,6 +591,8 @@ def _gate_secrets(root: str) -> None:
         if b"\x00" in blob[:8192]:
             continue  # 二进制
         for rule, lineno, var in find_secret_hits(blob, extra_literals=extra):
+            if _is_whitelisted(rel, blob, lineno, rule):
+                continue
             problems.append("%s:%d 变量「%s」命中规则「%s」" % (rel, lineno, var or "?", rule))
     if problems:
         _emit("MA-SYNC: secret-found")
@@ -1005,6 +1056,7 @@ def _cmd_plan(args) -> int:
         extra.append(tok)
     candidates = _worktree_candidates(root, paths)
     hits = []
+    relaxed = 0
     for rel in candidates:
         try:
             with open(os.path.join(root, rel), "rb") as fh:
@@ -1014,8 +1066,14 @@ def _cmd_plan(args) -> int:
         if b"\x00" in blob[:8192]:
             continue
         for rule, lineno, var in find_secret_hits(blob, extra_literals=extra):
+            # 预扫读的是工作树字节,闸门读的是暂存 blob:定向推(--paths)、skip-worktree、预演之后又改动时两边会不一致,
+            # 以闸门为准(预扫只是预演)。名单放行的处数单独计数,预演里看得出名单起了作用。
+            if _is_whitelisted(rel, blob, lineno, rule):
+                relaxed += 1
+                continue
             hits.append((rel, rule, lineno, var))
-    _emit("密钥预扫:%d 命中(候选 %d 件)" % (len(hits), len(candidates)))
+    relaxed_note = (";其中 %d 处名单放行" % relaxed) if relaxed else ""
+    _emit("密钥预扫:%d 命中(候选 %d 件%s)" % (len(hits), len(candidates), relaxed_note))
     for rel, rule, lineno, var in hits[:20]:
         _emit("  %s:%d 变量「%s」命中规则「%s」" % (rel, lineno, var or "?", rule))
     # 体积预扫(R22):不走 LFS 的普通对象单件上限 256 MiB,超了推送时会被拦;只对超限的候选查属性

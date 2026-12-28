@@ -63,6 +63,7 @@ export type RemotionQueueStateItem = RemotionQueueWorkItem;
 
 export interface RemotionQueueSnapshotV1 {
   schemaVersion: typeof QUEUE_SCHEMA_VERSION;
+  historyId?: string;
   lastSeq: number;
   activeProjectId?: string;
   activeChapterId?: string;
@@ -72,6 +73,7 @@ export interface RemotionQueueSnapshotV1 {
 
 export interface RemotionQueueEventV1 {
   schemaVersion: typeof QUEUE_SCHEMA_VERSION;
+  historyId?: string;
   seq: number;
   at: number;
   projectId: string;

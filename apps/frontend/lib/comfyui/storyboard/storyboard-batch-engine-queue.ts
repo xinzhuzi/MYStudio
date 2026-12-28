@@ -17,6 +17,11 @@
  * 绝不把停队失败升级成用户可见错误(停止本地批量本身总是成功)。
  */
 
+import {
+  abandonComfyRemoteEngineQueue,
+  getComfyRemoteEngineQueue,
+} from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
+
 /** 引擎队列快照(已从引擎原始数组形态归一成 prompt_id 列表)。 */
 export interface StoryboardBatchEngineQueueSnapshot {
   runningPromptIds: string[];
@@ -76,6 +81,47 @@ export function createHttpStoryboardBatchEngineQueueChannel(
         signal: AbortSignal.timeout(QUEUE_HTTP_TIMEOUT_MS),
       });
       if (!response.ok) throw new Error(`引擎队列撤回失败(HTTP ${response.status})`);
+    },
+  };
+}
+
+export type StoryboardSidecarQueueRequest = (
+  method: "GET" | "DELETE",
+  path: string,
+  options?: { body?: unknown },
+) => Promise<{
+  ok?: boolean;
+  detail?: string;
+  error?: string;
+  jobs?: Array<{ promptId?: unknown; state?: unknown }>;
+}>;
+
+export function createSidecarStoryboardBatchEngineQueueChannel(
+  request?: StoryboardSidecarQueueRequest,
+): StoryboardBatchEngineQueueChannel {
+  const readQueue = request
+    ? () => request("GET", "/comfy/bridge/engine-queue")
+    : getComfyRemoteEngineQueue;
+  const deleteQueue = request
+    ? (promptIds: string[]) => request("DELETE", "/comfy/bridge/engine-queue", { body: { promptIds: [...promptIds] } })
+    : abandonComfyRemoteEngineQueue;
+  return {
+    async getQueue(): Promise<StoryboardBatchEngineQueueSnapshot> {
+      const reply = await readQueue();
+      if (reply.ok === false) throw new Error(reply.detail || "远端引擎队列不可用");
+      const runningPromptIds: string[] = [];
+      const pendingPromptIds: string[] = [];
+      for (const job of Array.isArray(reply.jobs) ? reply.jobs : []) {
+        if (typeof job.promptId !== "string" || !job.promptId) continue;
+        if (job.state === "running") runningPromptIds.push(job.promptId);
+        if (job.state === "pending") pendingPromptIds.push(job.promptId);
+      }
+      return { runningPromptIds, pendingPromptIds };
+    },
+    async deleteQueueItems(promptIds: string[]): Promise<void> {
+      if (promptIds.length === 0) return;
+      const reply = await deleteQueue(promptIds);
+      if (reply.ok === false) throw new Error(reply.detail || reply.error || "远端引擎队列撤回失败");
     },
   };
 }

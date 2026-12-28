@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sha256CanonicalJson } from "@/lib/studio/remotion/canonical-json";
 import type { RemotionShotPlanV1 } from "@/lib/studio/remotion/shot-plan";
 import {
@@ -138,6 +138,41 @@ describe("RemotionShotRenderer", () => {
     } finally {
       await renderer.dispose();
       fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("accepts cancellation while renderer setup is pending and never starts utility render", async () => {
+    const fixture = await makeRejectFixture("cancel-before-utility");
+    const listen = vi.spyOn((fixture.renderer as unknown as { mediaBridge: { listen: () => Promise<void> } }).mediaBridge, "listen");
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    listen.mockImplementationOnce(() => blocked);
+    try {
+      const renderPromise = fixture.renderer.render(fixture.plan);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const { createRemotionRenderJobId } = await import("@/lib/studio/remotion/remotion-job-identity");
+      const renderSettingsHash = await sha256CanonicalJson(fixture.plan.renderSettings);
+      const jobId = await createRemotionRenderJobId({
+        projectId: fixture.plan.projectId,
+        target: {
+          kind: "shot",
+          chapterId: fixture.plan.chapterId,
+          shotId: fixture.plan.shot.shotId,
+          shotRevision: fixture.plan.shot.revision,
+        },
+        inputHash: fixture.plan.inputHash,
+        bundleContentHash: "a".repeat(64),
+        renderSettingsHash,
+      });
+      expect(fixture.renderer.cancel(jobId)).toMatchObject({ success: true, canceled: true });
+      release();
+      const result = await renderPromise;
+      expect(result).toMatchObject({ success: false, canceled: true });
+      expect(fixture.child.posted).toHaveLength(0);
+    } finally {
+      release?.();
+      await fixture.renderer.dispose();
+      fs.rmSync(fixture.root, { recursive: true, force: true });
     }
   });
 

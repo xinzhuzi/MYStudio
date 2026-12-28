@@ -434,6 +434,35 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(reply)
         return True
 
+    def _remote_token_route_allowed(self, method: str, path: str) -> bool:
+        """远端引擎页面的 token 只允许桥接数据和精确队列撤回。"""
+        allowed_methods = {
+            ("GET", "/comfy/bridge/engine-queue"),
+            ("DELETE", "/comfy/bridge/engine-queue"),
+            ("POST", "/comfy/bridge/writeback"),
+            ("POST", "/comfy/bridge/reference"),
+            ("POST", "/comfy/bridge/storyboards/reader"),
+            ("GET", "/comfy/bridge/storyboards"),
+            ("POST", "/comfy/bridge/storyboards"),
+            ("GET", "/comfy/bridge/writebacks"),
+            ("POST", "/comfy/bridge/writebacks/ack"),
+            ("GET", "/comfy/bridge/actions"),
+            ("POST", "/comfy/bridge/actions"),
+            ("POST", "/comfy/bridge/actions/ack"),
+            ("POST", "/comfy/bridge/workbench/context"),
+            ("GET", "/comfy/bridge/workbench"),
+            ("GET", "/comfy/bridge/workbench/project"),
+            ("POST", "/comfy/bridge/workbench/project"),
+            ("POST", "/comfy/bridge/workbench/export-status"),
+            ("GET", "/comfy/bridge/final-video"),
+            ("POST", "/comfy/bridge/final-video"),
+        }
+        if (method, path) in allowed_methods:
+            return True
+        if path.startswith(("/comfy/bridge/workbench/", "/comfy/bridge/stage/")):
+            return method in ("GET", "POST")
+        return False
+
     def _authorized(self) -> bool:
         token = local_token()
         if not token:
@@ -447,15 +476,13 @@ class Handler(BaseHTTPRequestHandler):
         presented = self.headers.get("X-Manying-Image-Token", "")
         if presented == token:
             return True
-        # 1108 修复(用户三报「取不到工作流(HTTP 403)」):远端引擎视图下,
-        # 侧栏令牌取自引擎同源 /my_bridge/config=远端 sidecar 的 controlToken
-        # (装机随机,双机各异),与本机 token 恒不等=进门即 403。远端生效时
-        # 放行「当前远端令牌」(文件真源→env,与出站代理同一凭据链,B7 同步);
-        # 下游远端 sidecar 仍以同令牌二次鉴权,端到端防线不减。非远端态零变化。
+        # 远端令牌只授权桥接面;本机 token 仍是完整管理面凭据。
         if _remote_sidecar_base_url():
             remote_token = _remote_sidecar_token_from_file() or os.environ.get(REMOTE_TOKEN_ENV, "").strip()
             if remote_token and presented == remote_token:
-                return True
+                method = getattr(self, "command", "GET")
+                request_path = getattr(self, "path", "/comfy/bridge/storyboards")
+                return self._remote_token_route_allowed(method, urlparse(request_path).path)
         return False
 
     def _read_json(self) -> dict:
@@ -632,6 +659,27 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if not self._authorized():
             self._send_error_json(HTTPStatus.FORBIDDEN, "无效本地令牌", "invalid_local_token")
+            return
+        if path == "/comfy/bridge/engine-queue":
+            try:
+                payload = self._read_json()
+                prompt_ids = payload.get("promptIds")
+                if (
+                    not isinstance(prompt_ids, list)
+                    or not prompt_ids
+                    or any(not isinstance(pid, str) or not pid.strip() for pid in prompt_ids)
+                    or len(set(prompt_ids)) != len(prompt_ids)
+                ):
+                    raise ValueError("promptIds 须为非空且不重复的单号字符串数组")
+                svc = _ssh_service()
+                if svc is None:
+                    self._send_error_json(HTTPStatus.SERVICE_UNAVAILABLE, "remote_ssh 模块不可用", "ssh-unavailable")
+                    return
+                self._send_json(svc.abandon_remote_engine_queue(prompt_ids))
+            except ValueError as exc:
+                self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc), "engine-queue-invalid")
+            except Exception as exc:
+                self._send_error_json(HTTPStatus.BAD_GATEWAY, f"远端引擎队列撤回失败: {exc}", "engine-queue-failed")
             return
         if path.startswith("/comfy/"):
             self._comfy("DELETE", path, {}, parse_qs(urlparse(self.path).query))
@@ -1126,6 +1174,16 @@ class Handler(BaseHTTPRequestHandler):
                 cursor = int(q("cursor") or 0)
                 self._send_json(bridge_inbox.list_since(
                     cursor, include_image=q("include_image") != "0", project=q("project") or None))
+                return
+            if method == "GET" and path == "/comfy/bridge/engine-queue":
+                svc = _ssh_service()
+                if svc is None:
+                    self._send_error_json(HTTPStatus.SERVICE_UNAVAILABLE, "remote_ssh 模块不可用", "ssh-unavailable")
+                    return
+                try:
+                    self._send_json(svc.list_remote_engine_queue())
+                except Exception as exc:
+                    self._send_error_json(HTTPStatus.BAD_GATEWAY, f"远端引擎队列查询失败: {exc}", "engine-queue-failed")
                 return
             if method == "POST" and path == "/comfy/bridge/reference":
                 # 参考图上传闭环(swap 阶段2 批2):占位名同名覆写进引擎 input 目录

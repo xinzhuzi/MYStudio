@@ -107,6 +107,30 @@ class BridgeOriginBoundaryTests(unittest.TestCase):
                     del handler.headers["X-Manying-Image-Token"]
                     self.assertFalse(handler._authorized())
 
+    def test_remote_token_only_reaches_bridge_routes(self) -> None:
+        engine_origin = "http://192.168.0.101:17000"
+        with patch.object(server, "_remote_sidecar_base_url", return_value="http://192.168.0.101:17595", create=True), \
+                patch.object(server, "_remote_sidecar_token_from_file", return_value="remote-token-9", create=True), \
+                patch("engines.image_engine.comfyui_bridge.remote_engine_url_from_settings", return_value=engine_origin):
+            handler = self.handler(engine_origin)
+            handler.headers.replace_header("Authorization", "Bearer wrong-token")
+            handler.headers["X-Manying-Image-Token"] = "remote-token-9"
+            for method, path, allowed in (
+                ("GET", "/comfy/bridge/storyboards", True),
+                ("POST", "/comfy/bridge/workbench/project", True),
+                ("GET", "/comfy/bridge/engine-queue", True),
+                ("DELETE", "/comfy/bridge/engine-queue", True),
+                ("POST", "/shutdown", False),
+                ("GET", "/comfy/paths", False),
+                ("GET", "/comfy/ssh/status", False),
+                ("GET", "/comfy/engine/status", False),
+                ("POST", "/models/download", False),
+                ("POST", "/v1/images/generations", False),
+            ):
+                handler.command = method
+                handler.path = path
+                self.assertEqual(handler._authorized(), allowed, (method, path))
+
     def test_remote_token_rejected_when_no_remote_engine_effective(self) -> None:
         # 非远端态(本机引擎视图)零放行面变化:远端令牌照拒
         with patch.object(server, "_remote_sidecar_base_url", return_value=None, create=True), \

@@ -89,6 +89,16 @@ export type RemotionShotRenderResult =
   | { success: true; slot: RemotionCurrentSlotV1 }
   | { success: false; jobId: string; canceled: boolean; error: string };
 
+class CanceledShotRenderError extends Error {
+  readonly jobId: string;
+
+  constructor(jobId: string) {
+    super(`Remotion shot render 已取消: ${jobId}`);
+    this.name = "CanceledShotRenderError";
+    this.jobId = jobId;
+  }
+}
+
 /**
  * The S1 shot path: project-relative plan -> capability URLs -> Remotion
  * StoryboardShot -> staged MP4/evidence -> one current slot.  It never invokes
@@ -97,6 +107,9 @@ export type RemotionShotRenderResult =
 export class RemotionShotRenderer {
   private readonly mediaBridge = new MediaBridgeServer();
   private readonly utility: RemotionRenderUtilitySupervisor;
+  private readonly activeRenderJobIds = new Set<string>();
+  private readonly cancellationRequested = new Set<string>();
+  private readonly pendingCancellation = new Map<string, number>();
   private disposed = false;
 
   constructor(private readonly options: RemotionShotRendererOptions) {
@@ -134,15 +147,28 @@ export class RemotionShotRenderer {
       renderSettingsHash,
     };
     const jobId = await createRemotionRenderJobId(identity);
+    const requestedBeforeAdmission = this.pendingCancellation.get(jobId);
+    if (requestedBeforeAdmission !== undefined) {
+      this.pendingCancellation.delete(jobId);
+      return { success: false, jobId, canceled: true, error: `Remotion shot render 已取消: ${jobId}` };
+    }
     const workspaceRoot = this.options.workspaceRootForProject?.(identity.projectId) ?? this.options.workspaceRoot;
     const publicationId = crypto.randomUUID();
+    this.activeRenderJobIds.add(jobId);
     const currentPaths = remotionCurrentSlotPaths(target);
     const stagingDir = path.join(workspaceRoot, "staging", publicationId);
     const stagedOutputPath = path.join(stagingDir, "output.mp4");
     let session: ReturnType<MediaBridgeServer["createSession"]> | undefined;
+    const throwIfCanceled = () => {
+      if (this.cancellationRequested.has(jobId)) {
+        throw new CanceledShotRenderError(jobId);
+      }
+    };
     try {
+      throwIfCanceled();
       await fs.promises.mkdir(stagingDir, { recursive: true });
       await this.mediaBridge.listen();
+      throwIfCanceled();
       session = this.mediaBridge.createSession();
       const sources = await collectVerifiedSources(
         validated.value.shot,
@@ -157,6 +183,7 @@ export class RemotionShotRenderer {
         console.warn(`[shot-render] cinematic 3D 已退役,按普通 2D 渲染: ${validated.value.shot.shotId}`);
       }
 
+      throwIfCanceled();
       const urlByReference = buildMediaUrlMap(this.mediaBridge, session, sources);
       const projection = projectStoryboardShotCompositionProps(validated.value, (reference) => {
         const url = urlByReference[referenceKey(reference)];
@@ -165,6 +192,7 @@ export class RemotionShotRenderer {
       });
       if (!projection.success) throw new Error(projection.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; "));
       const compositionProps: StoryboardShotCompositionProps = projection.value;
+      throwIfCanceled();
       const render = await this.utility.render({
         target: "shot",
         jobId,
@@ -178,6 +206,7 @@ export class RemotionShotRenderer {
       });
       if (!render.success) return render;
 
+      throwIfCanceled();
       const probe = await (this.options.probeMedia ?? probeMedia)(stagedOutputPath);
       const stagedStat = await fs.promises.stat(stagedOutputPath);
       const sha256 = await hashFile(stagedOutputPath);
@@ -234,12 +263,19 @@ export class RemotionShotRenderer {
       const slot = buildRemotionCurrentSlot(identity.projectId, target, job, evidence, completedAt);
       const slotValidation = validateCurrentSlot(slot);
       if (!slotValidation.success) throw new Error(slotValidation.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; "));
+      throwIfCanceled();
       await publishCurrentSlot(workspaceRoot, stagingDir, stagedOutputPath, slot);
       return { success: true, slot };
     } catch (error) {
+      if (error instanceof CanceledShotRenderError) {
+        return { success: false, jobId, canceled: true, error: error.message };
+      }
       return { success: false, jobId, canceled: false, error: error instanceof Error ? error.message : String(error) };
     } finally {
+      this.activeRenderJobIds.delete(jobId);
+      this.cancellationRequested.delete(jobId);
       if (session) await this.mediaBridge.revokeSession(session).catch(() => undefined);
+      await fs.promises.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
     }
   }
 
@@ -250,7 +286,17 @@ export class RemotionShotRenderer {
   }
 
   cancel(jobId: string): { success: boolean; jobId: string; canceled: boolean; error?: string } {
-    return this.utility.cancel(jobId);
+    const normalized = typeof jobId === "string" ? jobId.trim() : "";
+    if (!normalized) return this.utility.cancel(jobId);
+    if (!this.activeRenderJobIds.has(normalized)) {
+      this.pendingCancellation.set(normalized, Date.now());
+      return { success: true, jobId: normalized, canceled: true };
+    }
+    this.cancellationRequested.add(normalized);
+    const utility = this.utility.cancel(normalized);
+    return utility.success
+      ? utility
+      : { success: true, jobId: normalized, canceled: true };
   }
 }
 
