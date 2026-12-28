@@ -219,7 +219,9 @@ export function migrateQueueEventsFileIfNeeded(sourcePath: string, targetPath: s
   const tempPath = `${targetPath}.${process.pid}.migrating`;
   fs.writeFileSync(tempPath, content, "utf8");
   fs.renameSync(tempPath, targetPath);
-  fs.unlinkSync(sourcePath);
+  // Retain the old source as a rollback copy; the new target is used by the app
+  // after this point. Deleting the only legacy copy would make a failed migration
+  // irreversible.
   return "moved";
 }
 

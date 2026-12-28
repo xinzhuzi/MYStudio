@@ -109,6 +109,7 @@ export class RemotionShotRenderer {
   private readonly utility: RemotionRenderUtilitySupervisor;
   private readonly activeRenderJobIds = new Set<string>();
   private readonly cancellationRequested = new Set<string>();
+  private readonly pendingCancellation = new Map<string, number>();
   private disposed = false;
 
   constructor(private readonly options: RemotionShotRendererOptions) {
@@ -146,6 +147,11 @@ export class RemotionShotRenderer {
       renderSettingsHash,
     };
     const jobId = await createRemotionRenderJobId(identity);
+    const requestedBeforeAdmission = this.pendingCancellation.get(jobId);
+    if (requestedBeforeAdmission !== undefined) {
+      this.pendingCancellation.delete(jobId);
+      return { success: false, jobId, canceled: true, error: `Remotion shot render 已取消: ${jobId}` };
+    }
     const workspaceRoot = this.options.workspaceRootForProject?.(identity.projectId) ?? this.options.workspaceRoot;
     const publicationId = crypto.randomUUID();
     this.activeRenderJobIds.add(jobId);
@@ -281,7 +287,11 @@ export class RemotionShotRenderer {
 
   cancel(jobId: string): { success: boolean; jobId: string; canceled: boolean; error?: string } {
     const normalized = typeof jobId === "string" ? jobId.trim() : "";
-    if (!normalized || !this.activeRenderJobIds.has(normalized)) return this.utility.cancel(jobId);
+    if (!normalized) return this.utility.cancel(jobId);
+    if (!this.activeRenderJobIds.has(normalized)) {
+      this.pendingCancellation.set(normalized, Date.now());
+      return { success: true, jobId: normalized, canceled: true };
+    }
     this.cancellationRequested.add(normalized);
     const utility = this.utility.cancel(normalized);
     return utility.success

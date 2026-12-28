@@ -46,7 +46,7 @@ describe("createRemotionQueueFilePersistence 并发写", () => {
 });
 
 describe("migrateQueueEventsFileIfNeeded 一次性迁移", () => {
-  it("旧事件文件搬到同根队列目录,来源消失", () => {
+  it("旧事件文件复制到同根队列目录,保留来源回退副本", () => {
     const legacyRoot = fs.mkdtempSync(path.join(os.tmpdir(), "queue-mig-legacy-"));
     const queueRoot = fs.mkdtempSync(path.join(os.tmpdir(), "queue-mig-root-"));
     fs.writeFileSync(path.join(legacyRoot, "queue-events.jsonl"), '{"schemaVersion":1,"seq":1,"kind":"job-added"}\n', "utf8");
@@ -55,7 +55,7 @@ describe("migrateQueueEventsFileIfNeeded 一次性迁移", () => {
       path.join(queueRoot, "queue-events.jsonl"),
     );
     expect(result).toBe("moved");
-    expect(fs.existsSync(path.join(legacyRoot, "queue-events.jsonl"))).toBe(false);
+    expect(fs.existsSync(path.join(legacyRoot, "queue-events.jsonl"))).toBe(true);
     expect(fs.readFileSync(path.join(queueRoot, "queue-events.jsonl"), "utf8")).toContain("job-added");
     fs.rmSync(legacyRoot, { recursive: true, force: true });
     fs.rmSync(queueRoot, { recursive: true, force: true });

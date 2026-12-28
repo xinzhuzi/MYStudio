@@ -394,11 +394,13 @@ export function useScriptStageActions({
           // 持久化不可查（读链损坏/无项目）→ 观察窗降 debug，不拦截组装
         }
         void logEvent({
-          level: persistedPreviousScript ? "warn" : "debug",
+          level: persistedPreviousScript ? "info" : "debug",
           category: "workflow",
-          operationId: "scriptStage.previousEpisodeMissing",
+          operationId: persistedPreviousScript
+            ? "scriptStage.previousEpisodeRestored"
+            : "scriptStage.previousEpisodeMissing",
           message: persistedPreviousScript
-            ? "上一集剧本节缺失：持久化层有前章稿但未注入（恢复态）"
+            ? "上一集剧本已从持久化层补回（恢复态）"
             : "上一集剧本节缺失：前章无剧本（合法缺节观察窗）",
           context: { chapterId: chapter.id, previousChapterId: previousChapter.id },
         });

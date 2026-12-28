@@ -883,10 +883,15 @@ describe("useScriptStageActions 上一集剧本缺节诊断(LF14 §7.3 腿3②)"
     return write;
   }
 
-  function previousEpisodeMissingWrites(write: ReturnType<typeof vi.fn>) {
-    return (write.mock.calls as Array<[Record<string, unknown>]>)
+  function previousEpisodeRestoredWrites(write: ReturnType<typeof vi.fn>) {
+    return (write.mock.calls as Array<[Record<string, unknown>]> )
       .map(([entry]) => entry)
-      .filter((entry) => entry.level === "warn" && entry.operationId === "scriptStage.previousEpisodeMissing");
+      .filter((entry) => entry.level === "info" && entry.operationId === "scriptStage.previousEpisodeRestored");
+  }
+  function previousEpisodeMissingWrites(write: ReturnType<typeof vi.fn>) {
+    return (write.mock.calls as Array<[Record<string, unknown>]> )
+      .map(([entry]) => entry)
+      .filter((entry) => entry.level === "debug" && entry.operationId === "scriptStage.previousEpisodeMissing");
   }
 
   beforeEach(() => {
@@ -917,9 +922,9 @@ describe("useScriptStageActions 上一集剧本缺节诊断(LF14 §7.3 腿3②)"
         previewed = await result.current.previewStageUserMessage("scriptDraft", activeCh);
       });
 
-      const warns = previousEpisodeMissingWrites(write);
-      expect(warns).toHaveLength(1);
-      expect((warns[0]!.context as Record<string, unknown>).previousChapterId).toBe("ch-prev");
+      const restored = previousEpisodeRestoredWrites(write);
+      expect(restored).toHaveLength(1);
+      expect((restored[0]!.context as Record<string, unknown>).previousChapterId).toBe("ch-prev");
       expect(previewed).toContain("## 上一集剧本");
       expect(previewed).toContain("前章盘上剧本");
     } finally {
@@ -946,7 +951,7 @@ describe("useScriptStageActions 上一集剧本缺节诊断(LF14 §7.3 腿3②)"
         await result.current.previewStageUserMessage("scriptDraft", activeCh);
       });
 
-      expect(previousEpisodeMissingWrites(write)).toHaveLength(0);
+      expect(previousEpisodeMissingWrites(write)).toHaveLength(1);
     } finally {
       delete (window as unknown as { diagnosticsLog?: unknown }).diagnosticsLog;
     }
@@ -974,7 +979,7 @@ describe("useScriptStageActions 上一集剧本缺节诊断(LF14 §7.3 腿3②)"
         previewed = await result.current.previewStageUserMessage("scriptDraft", activeCh);
       });
 
-      expect(previousEpisodeMissingWrites(write)).toHaveLength(0);
+      expect(previousEpisodeMissingWrites(write)).toHaveLength(1);
       const debugs = (write.mock.calls as unknown as Array<[Record<string, unknown>]>)
         .map(([entry]) => entry)
         .filter((entry) => entry.level === "debug" && entry.operationId === "scriptStage.previousEpisodeMissing");
