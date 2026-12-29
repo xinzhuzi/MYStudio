@@ -296,6 +296,25 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
         "desc": "图层合成器前端形态:basic 链去 SavePSD 换 SeeThrough_PartsToLayers→ImageCompositor。",
         "status": "装机在役",
     },
+    # ---------------------------------------------------------------- 1_图片/MingImage
+    "1_图片/MingImage/0_官方模板/image_ming_image_01_design_t2i.json": {
+        "desc": "Ming-Image-0.2-Design 官方文生图模板(ComfyUI 模板包 0.11.142 原件零改动):主模型 int8_convrot + Ling-Mini-2.0 int8 编码器 + RGBA VAE,12 步/euler/simple/CFG1,子图内带官方提示词重写开关(Qwen3.8-27B)。",
+        "status": "官方模板(1229 入库;模型只装 Windows 引擎,同构产线件 ming-海报-t2i 已实弹)",
+    },
+    "1_图片/MingImage/0_官方模板/image_ming_image_01_design_image_edit.json": {
+        "desc": "Ming-Image-0.2-Design 官方图像编辑模板(原件零改动):1–8 张参考图 + 指令,附 Ideogram JSON 转 Ming 版式描述的演示链。",
+        "status": "官方模板(1229 入库;同构产线件 ming-多图参考编辑 已实弹)",
+    },
+    "1_图片/MingImage/1_文生图/ming-海报-t2i.json": {
+        "desc": "Ming 海报 t2i(1229):官方 T2I 件为底的中文海报产线件;画幅默认 2:3·3.96MP=1664×2496,官方提示词重写默认开,末端 SaveImage 前缀 ming/haibao-t2i。",
+        "status": "产线可用(1229 入库;Windows 引擎真实前端加载缺节点 0/缺模型 0;实弹 1664×2496 标题副题逐字正确,开重写 56 秒/关 31 秒;模型只装 Windows)",
+        "note": "定位=中文人物海报/美宣补充件,不替换 qi21 线;透明底=提示词开头固定短语;RGBA VAE 即使不写透明短语也带半透明像素;模型爱加乱码印章,提示词须明令禁止。来源=任务档 research/build_ming_workflows.py(断言式改造)。",
+    },
+    "1_图片/MingImage/2_图生图/ming-多图参考编辑.json": {
+        "desc": "Ming 多图参考编辑(1229):保留官方模型子图(节点/连线/参数不变),拆掉 Ideogram JSON 演示链;参考图 1=主体外观(兼底图,尺寸随它),参考图 2=姿势/动作;输出尺寸随参考图 1,超 2048² 可启用旁路的缩放节点。",
+        "status": "产线可用(1229 入库;实弹 1088×1440 姿势迁移约 40–50 秒,人物身份与姿势成立;鞋履小件被参考图 2 带偏属已知局限)",
+        "note": "提示词须「两张图分工写明」(第一张参考图是…外观参考;第二张参考图是…动作参考,只取姿势不取其人);笼统写「图1/图2」实测人物直接变成第二张图的人。",
+    },
     # ---------------------------------------------------------------- 1_图片/SenseNova
     "1_图片/SenseNova/0_官方模板/image_sensenova_u16_t2i.json": {
         "desc": "SenseNova-U1.6 官方文生图模板(上游原名零改动):sensenova_u1.6_8b_mot_bf16+8 步 LoRA,Qwen-Image-2.1 PE t2i 模型做文本编码。",

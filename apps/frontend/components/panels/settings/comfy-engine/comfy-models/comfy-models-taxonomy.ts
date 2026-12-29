@@ -44,8 +44,10 @@ const DOMAIN_RULES: ReadonlyArray<{ match: RegExp; domains: readonly ComfyModelD
   // 图像超分 + 服装分割 + 视觉理解;qwen3vl_8b 只匹配 8B 件(32B H3 TE 走 video 线规则);
   // fun-?acc=T8 Fun-Acc 加速 LoRA(文件名连字符 Fun-Acc,不含 qwen_image/viggle,不加点会掉 other 域);
   // qwen-image-2\.1-consistency=Q2-1 一致性保持 LoRA(10-02 登记;连字符形态 qwen_image 针不吃须显式针,
-  // 勿裸用 consistency 防过匹配,probe 实证 foo-consistency-bar 落 other)
-  { match: /krea\s*2|qwen_image|qwen3vl_8b|viggle|fun-?acc|realesrgan|^segformer|^vlm\/|qwen3-vl-4b|qwen-image-2\.1-consistency/i, domains: ["image"] },
+  // 勿裸用 consistency 防过匹配,probe 实证 foo-consistency-bar 落 other);
+  // ming_image=Ming-Image-0.2-Design 三件(主模型/Ling-Mini-2.0 编码器/RGBA VAE,12-29 登记,只装 Windows 引擎),
+  // qwen3\.8_27b=它的官方提示词重写模型(点号须转义;勿裸用 qwen3 防过匹配其它 qwen3.x 件)
+  { match: /krea\s*2|qwen_image|qwen3vl_8b|viggle|fun-?acc|realesrgan|^segformer|^vlm\/|qwen3-vl-4b|qwen-image-2\.1-consistency|ming_image|qwen3\.8_27b/i, domains: ["image"] },
   // 双栖:SEEDVR2 图像修复超分 + H3 视频超分(2K 链)——多重分类的活例
   { match: /seedvr2/i, domains: ["image", "video"] },
 ];
@@ -133,6 +135,11 @@ export const COMFY_MODEL_FILE_NOTES: ReadonlyArray<readonly [string, string]> = 
   // 10-02 登记:Q2-1 一致性保持 LoRA(改图保构图;定谳=不编入默认链路留库备用,英文指令专用,中文链黑图判死)
   ["qwen-image-2.1-consistency", "Qwen-Image-2.1 一致性保持 LoRA(改图保构图)——未编入工作流,照片类改图漂移时手动挂(英文指令,40步,约+80%耗时)"],
   ["rife_v4.26", "视频补帧"],
+  // 12-29 登记:Ming-Image-0.2-Design 三件 + 官方提示词重写模型(生图库 MingImage 域;只装 Windows 引擎)
+  ["ming_image_0.2_design", "Ming-Image-0.2-Design 设计向主模型(6B·中文海报与排版强项,12 步)——生图库 MingImage 域"],
+  ["ming_image_0.2_ling_mini_2.0", "Ming-Image 的文本编码器(Ling-Mini-2.0)——int8 版 18.2GB,w4a8 版为低显存备选"],
+  ["ming_image_vae", "Ming-Image 的 RGBA 解码器(带 alpha 通道)"],
+  ["qwen3.8_27b", "Ming 海报工作流的提示词重写模型(官方推荐,工作流里默认启用;关掉即不装载)"],
 ];
 
 export function modelFileNote(relPath: string): string | null {

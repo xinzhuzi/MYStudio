@@ -39,7 +39,7 @@
     "my_nodes/subgraphs/qi21-道劫-加速子图.json": {
       "scopes": {
         "main": 0,
-        "sub:道劫·加速子图": 24
+        "sub:道劫·加速子图": 23
       }
     },
     "my_nodes/subgraphs/qi21-道劫-洗底-透明除渣.json": {
@@ -144,7 +144,7 @@
       "scopes": {
         "main": 18,
         "sub:[6] 文本提示词类型优化子图": 0,
-        "sub:道劫·加速子图": 24,
+        "sub:道劫·加速子图": 23,
         "sub:道劫·超分·SeedVR2": 2,
         "sub:道劫·④b·洗底·透明除渣": 0
       }
@@ -825,6 +825,18 @@
     "workflows/2_视频/H3视频/7_测试/单镜-tela.json": {
       "scopes": {
         "main": 2
+      }
+    },
+    "workflows/1_图片/MingImage/1_文生图/ming-海报-t2i.json": {
+      "scopes": {
+        "main": 0,
+        "sub:Text to Image (Ming Image 0.2 Design)": 7
+      }
+    },
+    "workflows/1_图片/MingImage/2_图生图/ming-多图参考编辑.json": {
+      "scopes": {
+        "main": 0,
+        "sub:Image Edit (Ming Image 0.2 Design)": 2
       }
     }
   }

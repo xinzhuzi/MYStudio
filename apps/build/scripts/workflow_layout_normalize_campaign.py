@@ -57,17 +57,20 @@ COMFYUI = REPO / "apps" / "backend" / "comfyui"
 ROOTS = (REPO / "apps/backend/comfyui/workflows",
          REPO / "apps/backend/comfyui/my_nodes/subgraphs")
 
-# 14 件不碰(官方件 5、原件 2、收据钉死件 2、Krea2 作者存档 4、分镜通用模板 1)。
+# 16 件不碰(官方件 7、原件 2、收据钉死件 2、Krea2 作者存档 4、分镜通用模板 1)。
 # 前 9 件遵用户 2026-11-27 裁决 Q2。
 # flux3-文生图.json 为 1127 回归补登记的普查漏件:其字节被 10-16-flux3-daojie-ten-types
 # 收据 artifacts/source-hashes.json 钉着(test_flux3_daojie_workflow_contract),
 # 与 flux3-道劫-t2i.json 同 A8 口径——重钉收据须用户另令,整治不得触碰。
+# Ming 两件官方原件(1229 入库)按 QwenImage2.1/SenseNova 的 0_官方模板 同一惯例登记:上游字节逐字节保留。
 EXCLUDE = {
     "workflows/1_图片/QwenImage2.1/0_官方模板/image_qwen_image_2_1_t2i.json",
     "workflows/1_图片/QwenImage2.1/0_官方模板/image_qwen_image_2_1_image_edit.json",
     "workflows/1_图片/QwenImage2.1/0_官方模板/image_qwen_image_2_1_background_removal.json",
     "workflows/1_图片/SenseNova/0_官方模板/image_sensenova_u16_t2i.json",
     "workflows/1_图片/SenseNova/0_官方模板/image_sensenova_u16_image_edit.json",
+    "workflows/1_图片/MingImage/0_官方模板/image_ming_image_01_design_t2i.json",
+    "workflows/1_图片/MingImage/0_官方模板/image_ming_image_01_design_image_edit.json",
     "workflows/2_视频/H3视频/8_数字人/340-H3数字人V6-萝卜原件.json",
     "workflows/2_视频/H3视频/8_数字人/340-H3无限时长V6-萝卜原件.json",
     "workflows/1_图片/Flux.3/flux3-道劫-t2i.json",

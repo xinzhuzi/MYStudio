@@ -159,3 +159,25 @@ it("consistency 一致性 LoRA 件级注释:件名命中,文案交代未编入�
   expect(note).toContain("一致性");
   expect(note).toContain("手动挂");
 });
+
+// 12-29 登记:Ming-Image-0.2-Design 三件 + 官方提示词重写模型入图片域(只装在 Windows 引擎;int8_convrot 是 CUDA 专用件)
+it("Ming-Image 家族:主模型/编码器两种量化/VAE/重写模型归图片域,近似名不误伤", () => {
+  expect(classifyModelDomains("diffusion_models", "ming_image_0.2_design_int8_convrot.safetensors")).toEqual(["image"]);
+  expect(classifyModelDomains("text_encoders", "ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors")).toEqual(["image"]);
+  expect(classifyModelDomains("text_encoders", "ming_image_0.2_ling_mini_2.0_w4a8.safetensors")).toEqual(["image"]);
+  expect(classifyModelDomains("vae", "ming_image_vae_bf16.safetensors")).toEqual(["image"]);
+  expect(classifyModelDomains("text_encoders", "qwen3.8_27b_w4a8.safetensors")).toEqual(["image"]);
+  // 针不吃近似名:别的 qwen3.x 件、只带 ming 字样的无关件仍落 other
+  expect(classifyModelDomains("text_encoders", "qwen3.9_27b_w4a8.safetensors")).toEqual(["other"]);
+  // 点号必须转义:不转义的 qwen3.8_27b 会把 qwen3x8_27b 也吃进来(1229 独立评审补的反例)
+  expect(classifyModelDomains("text_encoders", "qwen3x8_27b_w4a8.safetensors")).toEqual(["other"]);
+  expect(classifyModelDomains("checkpoints", "something_ming.safetensors")).toEqual(["other"]);
+});
+
+// 12-29 登记:Ming 四件的件级注释(行内注释是这三类文件在模型库里的唯一说明位)
+it("Ming 件级注释:主模型/编码器/VAE/重写模型各命中各的说明", () => {
+  expect(modelFileNote("ming_image_0.2_design_int8_convrot.safetensors")).toContain("设计向");
+  expect(modelFileNote("ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors")).toContain("文本编码器");
+  expect(modelFileNote("ming_image_vae_bf16.safetensors")).toContain("RGBA");
+  expect(modelFileNote("qwen3.8_27b_w4a8.safetensors")).toContain("提示词重写");
+});
