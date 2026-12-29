@@ -431,6 +431,8 @@ jobs:
           body: |
             本版本由 GitHub Actions 自动构建。
 
-            当前 macOS 与 Windows 安装包尚未配置代码签名，首次安装可能需要在系统安全提示中手动确认。
+            本页提供的安装包首次打开时可能触发系统安全提示：
+            - macOS：此构建流程未配置 Developer ID 签名和 Apple 公证。
+            - Windows：此构建流程未配置代码签名，系统可能显示「未知发布者」。
 
             下载后可在终端校验完整性：`shasum -a 256 -c SHA256SUMS.txt`（Windows: `certutil -hashfile 文件名 SHA256`），对照本页 SHA256SUMS.txt。
