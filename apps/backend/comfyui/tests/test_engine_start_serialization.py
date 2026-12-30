@@ -100,6 +100,10 @@ def test_fast_path_waits_for_real_health(home, monkeypatch):
     """proc 活着≠就绪:预热期快路径须等到健康探针通过才返回(防假阳性放行)。"""
     mgr = em.EngineManager()
     mgr._proc = FakeProc()  # 活着但前两轮探针不健康
+    # 不起真的守卫线程(与本文件其余用例同款):守护线程每 3 秒打一拍,会漏进后面用例的
+    # 「禁止副作用」夹具(test_engine_stop_race),偶发在收尾断言上报未登记的 _engine_home_processes
+    # (1230 全量质量门实录;把 GUARD_INTERVAL_S 压到 50 毫秒可必现)
+    monkeypatch.setattr(mgr, "_enable_guard", lambda: None)
     # 0929 R1 快路径枚举窗:快路径现在也枚举自机实例——本测试锚定健康等待,
     # 枚举打桩为空(hermetic:不真跑 ps)
     monkeypatch.setattr(em, "_engine_home_processes", lambda: [])
