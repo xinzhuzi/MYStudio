@@ -73,7 +73,14 @@ RESCUE_EXEMPT_COUNT = 2
 LOCK_WAIT_SEC = 300.0
 PROBE_INTERVAL_SEC = 60.0
 
-APP_PGREP_PATTERN = "漫影工作室.app/Contents/MacOS"
+APP_PGREP_PATTERN = "漫影工作室.app/Contents/MacOS|MYStudio.app/Contents/MacOS"
+# pnpm dev 起的开发实例:进程是 …/Electron.app/Contents/MacOS/Electron,装机包名 pgrep 罩不到
+# (1130 独立评审 I2 指出的盲区,1230 补)。只认「可执行文件那一段以 Electron 二进制路径结尾、且整行带
+# mystudio」的行(小写比对),别的项目的 Electron 不算;锚在可执行段免得恰好带这两个词的检索/签名命令
+# 被当成在驾(1230 评审建议 1)。与 store_snapshot_guard.py 同一口径。
+# 前提:Electron 二进制路径不含空白(按 ps 的空白切分取可执行段;含空白时会漏判)。
+DEV_EXE_SUFFIX = "electron.app/contents/macos/electron"
+DEV_APP_MARK = "mystudio"
 INJECT_PREFIXES = ("/tmp/", "/private/tmp/", "/private/var/folders/")
 # 白名单(存在性不 md5,方案 §3.3):README.md、_store-layout-v1.json、*.bak-reap-*、.DS_Store
 WHITELIST_EXACT = {"README.md", "_store-layout-v1.json", ".DS_Store"}
@@ -161,7 +168,7 @@ def injection_active(project_root):
 
 
 def detect_app(project_root):
-    """返回 (running, pid, injected)。注入白名单外一律真实 pgrep 精确主进程。"""
+    """返回 (running, pid, injected)。注入白名单外真实查进程表:先认装机包名,再认开发实例。"""
     if injection_active(project_root):
         v = (os.environ.get("MYSTUDIO_SNAPSHOT_APP_STATE") or "").strip().lower()
         if v == "running":
@@ -174,6 +181,18 @@ def detect_app(project_root):
         first = (p.stdout or "").strip().splitlines()
         pid = int(first[0]) if first and first[0].isdigit() else None
         return True, pid, False
+    # 开发实例装机包名 pgrep 罩不到,另按 ps 命令行认(可执行段锚定,见 DEV_EXE_SUFFIX);
+    # errors=replace:任一进程参数带坏字节也不让整轮查询抛错(launchd 下的 python 严格 UTF-8 解码)
+    p = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True,
+                       errors="replace", timeout=20)
+    for line in (p.stdout or "").splitlines():
+        low = line.lower()
+        first = line.strip().split(None, 2)
+        if len(first) < 2 or not first[1].lower().endswith(DEV_EXE_SUFFIX) or DEV_APP_MARK not in low:
+            continue
+        if any(word in low for word in (" zsh -c", " bash -c", "ps -axo", "pgrep", "shell-snapshots", "grep ")):
+            continue
+        return True, (int(first[0]) if first[0].isdigit() else None), False
     return False, None, False
 
 

@@ -52,6 +52,13 @@ SNAPSHOT_DIR = "/Volumes/郑冰津/MA/快照"
 STORE_REL = os.path.join("store", "studio-workflow")
 META_NAME = "_meta.json"
 APP_MARKS = ("漫影工作室.app/Contents/MacOS", "MYStudio.app/Contents/MacOS")
+# pnpm dev 起的开发实例:进程是 …/Electron.app/Contents/MacOS/Electron,装机标记罩不到(1130 独立评审
+# I2 指出的盲区,1230 补)。只认「可执行文件那一段以 Electron 二进制路径结尾、且整行带 mystudio」的行
+# (小写比对):mystudio 来自检出目录名,别的项目的 Electron 不算;锚在可执行段是为了不让恰好带着这两个
+# 词的检索/签名命令(rg、codesign…)被当成在驾(1230 评审建议 1)。
+# 前提:Electron 二进制路径不含空白(按 ps 的空白切分取可执行段;本机检出路径都不含,含空白时会漏判)。
+DEV_EXE_SUFFIX = "electron.app/contents/macos/electron"
+DEV_APP_MARK = "mystudio"
 
 
 def is_live_shard(name: str) -> bool:
@@ -68,14 +75,17 @@ def store_dir(root: str) -> str:
 def app_running() -> list[str]:
     """应用是否在驾。排除 shell 包装行(检索命令文本里也含这些路径,1124 实录自匹配误停)。"""
     try:
-        out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=20).stdout
+        out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True,
+                             errors="replace", timeout=20).stdout
     except Exception as exc:  # noqa: BLE001 - ps 失败按「不知道」处理,交调用方判断
         return ["ps 失败: %r" % (exc,)]
     hits = []
     for line in out.splitlines():
-        if not any(mark in line for mark in APP_MARKS):
-            continue
         low = line.lower()
+        parts = line.strip().split(None, 2)
+        is_dev = len(parts) >= 2 and parts[1].lower().endswith(DEV_EXE_SUFFIX) and DEV_APP_MARK in low
+        if not any(mark in line for mark in APP_MARKS) and not is_dev:
+            continue
         if any(word in low for word in (" zsh -c", " bash -c", "ps -axo", "pgrep", "shell-snapshots", "grep ")):
             continue
         hits.append(line.strip()[:140])
