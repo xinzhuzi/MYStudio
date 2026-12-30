@@ -11,6 +11,7 @@ import type {
   ComfyEngineJob,
   ComfyEngineJobStage,
   ComfyEnginePillKind,
+  ComfyEngineQueueState,
   ComfyEngineStatus,
   ComfyPluginInfo,
 } from "@/types/comfy-engine";
@@ -68,6 +69,8 @@ export function deriveComfyEnginePill(input: ComfyEnginePillInput): ComfyEngineP
   const status = input.status;
   if (!status) return "checking";
   if (status.state === "error") return "error";
+  // 1230 评审建议 8:「在跑但不健康」时 state 仍是 ready(装是装好的),胶囊不能再显示「已就绪」——按出错
+  if (status.unhealthyReason) return "error";
   if (status.updateAvailable) return "update";
   switch (status.state) {
     case "installing":
@@ -91,6 +94,31 @@ export function formatComfyEnginePillLabel(
     return `下载中 ${Math.max(0, Math.min(100, Math.round(activeJob.progress)))}%`;
   }
   return base;
+}
+
+/** 1230 R4(用户裁定):「重启引擎」按钮的队列闸——画布启动页与设置页引擎行共用(单源)。
+ *  引擎 /queue 的 running 与 pending 都为 0(queueState=empty)才能点;有任务=置灰并写明先处理;
+ *  读不到(含老侧车不带该字段)按「不空」处理(保守),同样置灰并说明。回 null=可以点。
+ *  取代了 1227 先指路的 ENGINE_UNHEALTHY_NEXT_STEP(下一步=动作,不再是一句指路文案)。
+ *  后端重启 job 里另有一道同样的队列闸,这里只是界面提前说明。 */
+export function comfyEngineRestartBlockReason(
+  queueState: ComfyEngineQueueState | null | undefined,
+): string | null {
+  if (queueState === "empty") return null;
+  return queueState === "busy"
+    ? "先处理队列里的任务再重启"
+    : "暂时读不到引擎队列,无法确认没有任务在跑;稍后再试";
+}
+
+/** 1227:静默自动拉起(画布挂载确保)连续失败到这次数就停手。小而合理的封顶:实录里每 30 秒
+ *  重发一次、两小时 146 次永远不停。计数与解封规则在 useComfyEngineSettings(模块级、跨挂载
+ *  共享);放在这里是给占位画面/设置页共用的数。 */
+export const ENSURE_MAX_CONSECUTIVE_FAILURES = 3;
+
+/** 1227:静默自动拉起停手后的说明;没到封顶返回 null(不摆)。 */
+export function formatComfyEngineAutoStartCapNote(failures: number, cap: number): string | null {
+  if (!(failures >= cap)) return null;
+  return `已自动尝试启动 ${cap} 次,均未成功,已停止自动重试。`;
 }
 
 /** 插件行胶囊文案:已装 N 节点 / 可安装 / 安装失败 / 可更新。 */

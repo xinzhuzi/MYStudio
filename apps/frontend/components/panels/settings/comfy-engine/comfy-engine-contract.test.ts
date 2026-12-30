@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   COMFY_ENGINE_PILL_LABELS,
+  comfyEngineRestartBlockReason,
   comfyVersionGithubUrl,
   deriveComfyEnginePill,
   filterComfyCatalogEntries,
@@ -68,6 +69,16 @@ describe("deriveComfyEnginePill 状态机", () => {
       deriveComfyEnginePill({ hasBridge: true, status: status({ state: "needs-setup" }), activeJob: null }),
     ).toBe("needs-setup");
     expect(deriveComfyEnginePill({ hasBridge: true, status: status({}), activeJob: null })).toBe("ready");
+  });
+
+  it("在跑但不健康(unhealthyReason 非空):胶囊按出错,不显示已就绪(1230)", () => {
+    expect(
+      deriveComfyEnginePill({
+        hasBridge: true,
+        status: status({ serviceRunning: false, unhealthyReason: "system_stats_http_error", queueState: "empty" }),
+        activeJob: null,
+      }),
+    ).toBe("error");
   });
 
   it("胶囊分级裁定:出错 > 可更新 > 需准备", () => {
@@ -195,6 +206,16 @@ describe("summarizeDoctorReport 引擎检查汇总", () => {
     });
     expect(result.healthy).toBe(false);
     expect(result.summary).toBe("检查发现问题:1 项缺了没装上、1 项版本不对、2 项多余没登记。");
+  });
+});
+
+describe("comfyEngineRestartBlockReason(1230 R4:「重启引擎」按钮的队列闸)", () => {
+  it("队列空才给点;有任务/读不到/缺键=给出不能点的原因(读不到按不空,保守)", () => {
+    expect(comfyEngineRestartBlockReason("empty")).toBeNull();
+    expect(comfyEngineRestartBlockReason("busy")).toBe("先处理队列里的任务再重启");
+    for (const value of ["unknown", null, undefined] as const) {
+      expect(comfyEngineRestartBlockReason(value)).toBe("暂时读不到引擎队列,无法确认没有任务在跑;稍后再试");
+    }
   });
 });
 

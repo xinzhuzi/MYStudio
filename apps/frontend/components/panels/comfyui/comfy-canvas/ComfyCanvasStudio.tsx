@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { toast } from "sonner";
 import {
   ComfyCanvasNoBridge, ComfyCanvasRemotePending, ComfyCanvasInstalling,
-  ComfyCanvasChecking, ComfyCanvasNotInstalled, ComfyCanvasNotRunning,
+  ComfyCanvasChecking, ComfyCanvasNotInstalled, ComfyCanvasStartGate,
   ComfyCanvasResolving, ComfyCanvasLoadingOverlay,
 } from "./ComfyCanvasStatusScreens";
 import { useComfyEngineSettings } from "@/components/panels/settings/comfy-engine/useComfyEngineSettings";
@@ -278,9 +278,10 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, openShotImage, onO
     status,
     activeJob,
     installEngine,
-    startService,
+    startService, restartService,
     ensureServiceRunning,
-    isStartingService,
+    isStartingService, isRestartingService,
+    autoEnsureFailures,
   } = useComfyEngineSettings({
     client, pollIntervalMs: 1200, statusPollIntervalMs: 5000, startingStatusPollIntervalMs: 800,
   });
@@ -704,7 +705,7 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, openShotImage, onO
   // ②module 级单例 promise 挡跨实例并发(studio storyboard forceMount+imageWorkflow
   //   双画布=多 hook 实例)与视图重挂载(切 tab 即卸载重挂)+ StrictMode 双挂载;
   // ③手动停止闩(不过期,显式启动成功/重启 App 才解)与失败冷却(hook module
-  //   顶共享态)。
+  // 顶共享态);1227 起另有失败封顶(连续失败即停手,本 effect 再跑也不发)。
   // status 未就位(null)时不发——挂载探测/有界重试拉到状态后本 effect 重跑补发。
   // 0930 画布周期轮询役:本 effect 不再只护挂载时点——上方 hook 调用以
   // 启动期 800ms、平时 5000ms 的挂载期状态轮询(module 级单 interval,
@@ -758,9 +759,9 @@ export function ComfyCanvasStudio({ autoOpenOverview = false, openShotImage, onO
     return <ComfyCanvasNotInstalled state={status.state} onInstall={() => void installEngine()} />;
   }
 
-  // 已就绪未跑:启动(冷启动含 torch 加载,走 job)
+  // 已就绪未跑 / 在跑但不健康(1227):启动占位页(冷启动含 torch 加载,走 job;两种面板的取舍在占位件里)
   if (!running) {
-    return <ComfyCanvasNotRunning isStarting={isStartingService} onStart={() => void startService()} />;
+    return <ComfyCanvasStartGate status={status} isStarting={isStartingService} autoStartFailures={autoEnsureFailures} onStart={() => void startService()} onRestart={() => void restartService()} isRestarting={isRestartingService} />;
   }
 
   // running 但生效 base 尚未解析回(local 模式挂载首拍的异步窗口):短暂确认

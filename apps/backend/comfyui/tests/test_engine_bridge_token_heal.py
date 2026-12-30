@@ -248,7 +248,9 @@ class TestStatusRunningRequiresBridgeToken:
     def _ready_manager(self, tmp_path, monkeypatch, *, healthy: bool = True) -> EngineManager:
         _plant_installed_engine(tmp_path, monkeypatch)
         manager = EngineManager()
-        monkeypatch.setattr(manager, "is_healthy", lambda port=None, timeout=2.0: healthy)
+        # 1227:status 的健康探改走 health_reading(同一发 /system_stats,带失败形态),
+        # 桩随入口改;此处只钉令牌口径,失败形态恒 None
+        monkeypatch.setattr(manager, "health_reading", lambda port=None, timeout=2.0: (healthy, None))
         return manager
 
     def test_healthy_token_match_reports_running(self, tmp_path, monkeypatch):

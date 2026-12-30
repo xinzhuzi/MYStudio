@@ -63,7 +63,22 @@ export interface ComfyEngineStatus {
   portConflictPolicy: "auto-shift" | "fail" | null;
   /** 允许局域网访问(1029 二次收口):--listen 0.0.0.0 的显式授权开关;缺省关。 */
   allowLanListen: boolean | null;
+  /** 1227 Windows 显卡上下文坏死实录:引擎进程在、端口应答,但 /system_stats 健康探测报错
+   *  (=后端 state=unhealthy)。非 null=在跑但不健康——此时 serviceRunning=false(对应用
+   *  不可用),state 仍是 ready(装是装好的);UI 据此区分「没在跑」与「在跑但不健康」,
+   *  后者要说明并给下一步,不显示成「已就绪 [启动]」。值是后端的稳定短码
+   *  (system_stats_http_error / system_stats_bad_json),界面不直接显示它。
+   *  可选=老侧车/既有夹具不带此键时按「无不健康」读。 */
+  unhealthyReason?: string | null;
+  /** 1230 R4:不健康时的引擎队列读数(后端 GET /queue:running 与 pending 的条数)。empty=拿得到且
+   *  都为 0;busy=有任务在跑或排队;unknown=拿不到或形状不对(保守按「不空」处理)。只在
+   *  unhealthyReason 非空时随 status 下发,其余态为 null;缺键(老侧车)按 unknown 读。
+   *  「重启引擎」按钮据此决定能不能点。 */
+  queueState?: ComfyEngineQueueState | null;
 }
+
+/** 引擎队列读数三态(见 ComfyEngineStatus.queueState)。 */
+export type ComfyEngineQueueState = "empty" | "busy" | "unknown";
 
 // ---------------------------------------------------------------------------
 // 任务(job)模型——install/update/reset/插件装卸共用
@@ -278,6 +293,9 @@ export interface ComfyEngineClient {
   getEngineStatus(): Promise<ComfyEngineStatus>;
   installEngine(): Promise<ComfyEngineStartJobReply>;
   startEngine(): Promise<ComfyEngineAckReply>;
+  /** 1230 R4:一键重启(后端 job:队列不空/读不到就拒绝、不碰引擎;停旧走停不掉且三道闸齐才强停;
+   *  再走现有启动链)。失败时 message 是后端的大白话,原样可展示。 */
+  restartEngine(): Promise<ComfyEngineAckReply>;
   stopEngine(): Promise<ComfyEngineAckReply>;
   checkUpdate(): Promise<ComfyEngineUpdateCheckReply>;
   updateEngine(): Promise<ComfyEngineStartJobReply>;

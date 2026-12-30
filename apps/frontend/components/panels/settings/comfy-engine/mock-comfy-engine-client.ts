@@ -266,6 +266,14 @@ export function createMockComfyEngineClient(
       status = { ...status, serviceRunning: true };
       return { accepted: true };
     },
+    async restartEngine() {
+      // 1230 R4:一键重启=回到健康(不健康读数与队列读数一并撤下)
+      if (!status.installed) {
+        return { accepted: false, message: "引擎尚未安装" };
+      }
+      status = { ...status, serviceRunning: true, unhealthyReason: null, queueState: null };
+      return { accepted: true };
+    },
 
     async stopEngine() {
       status = { ...status, serviceRunning: false };

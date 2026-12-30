@@ -28,6 +28,10 @@ const scenario = vi.hoisted(() => ({
   catalog: [] as import("./comfy-engine-contract").ComfyCatalogEntry[],
   pluginUsage: { workflows: [] as Array<{ id: string; name: string }> },
   snapshots: [] as import("./comfy-engine-contract").ComfySnapshotEntry[],
+  /** 1230 R4:「重启引擎」在途标志(hook 整体 mock,按用例拨)。 */
+  isRestarting: false,
+  /** 画布静默自动拉起在途(1230 评审建议 6:设置页的重启按钮也看它)。 */
+  isStarting: false,
 }));
 
 const actions = vi.hoisted(() => ({
@@ -43,6 +47,7 @@ const actions = vi.hoisted(() => ({
   setModelsDir: vi.fn(async () => true),
   runDoctor: vi.fn(async () => undefined),
   startService: vi.fn(async () => undefined),
+  restartService: vi.fn(async () => undefined),
   stopService: vi.fn(async () => undefined),
   searchCatalog: vi.fn(async () => undefined),
   installPlugin: vi.fn(async () => undefined),
@@ -80,7 +85,8 @@ vi.mock("./useComfyEngineSettings", () => ({
     isCheckingUpdate: false,
     isSavingModelsDir: false,
     isRunningDoctor: false,
-    isStartingService: false,
+    isStartingService: scenario.isStarting,
+    isRestartingService: scenario.isRestarting,
     isRollingBack: false,
     snapshots: scenario.snapshots,
     ...actions,
@@ -135,6 +141,8 @@ afterEach(() => {
   scenario.doctorReport = null;
   scenario.plugins = [];
   scenario.catalog = [];
+  scenario.isRestarting = false;
+  scenario.isStarting = false;
   scenarioModels.reply = null;
   modelActions.loadModels.mockClear();
   scenario.pluginUsage = { workflows: [] };
@@ -213,6 +221,77 @@ describe("ComfyEngineSettingsSection 状态机", () => {
     render(<ComfyEngineSettingsSection embedded />);
 
     expect(screen.getByText("引擎服务运行中(127.0.0.1:17599)")).toBeTruthy();
+  });
+
+  it("1227/1230 在跑但不健康:引擎行说实话,下一步=「重启引擎」(队列空可点),不再显示成「服务未启动 [启动服务]」,不出现内部文字", () => {
+    scenario.status = readyStatus({ serviceRunning: false, unhealthyReason: "system_stats_http_error", queueState: "empty" });
+    render(<ComfyEngineSettingsSection embedded />);
+
+    expect(screen.getByText(/引擎在运行,但状态异常/)).toBeTruthy();
+    expect(screen.getByText(/需要重启引擎/)).toBeTruthy();
+    expect(screen.queryByText("服务未启动")).toBeNull();
+    // 1230 R4c:原先那句「下一步:重启引擎——先手动结束进程…」指路文案换成了动作
+    expect(comfyQuery("engine-unhealthy-next-step")).toBeNull();
+    expect(screen.queryByRole("button", { name: /启动服务/ })).toBeNull();
+    const restart = screen.getByRole("button", { name: /重启引擎/ }) as HTMLButtonElement;
+    expect(restart.disabled).toBe(false);
+    expect(comfyQuery("engine-restart-blocked")).toBeNull();
+    expect(comfyEl("service-state").className).toContain("text-warning");
+    fireEvent.click(restart);
+    expect(actions.restartService).toHaveBeenCalledOnce();
+    expect(actions.startService).not.toHaveBeenCalled();
+    // 原因码只是短码,界面不显示它
+    expect(document.body.textContent ?? "").not.toContain("system_stats_http_error");
+    // 1230 评审建议 1:后端只给短码、不知成因,界面不把原因写死
+    expect(document.body.textContent ?? "").not.toContain("显卡上下文已坏");
+  });
+
+  it("1230 R4:队列不空或读不到 →「重启引擎」置灰并写明原因;点了不触发", () => {
+    const cases: Array<[ComfyEngineStatus["queueState"], string]> = [
+      ["busy", "先处理队列里的任务再重启"],
+      ["unknown", "暂时读不到引擎队列"],
+      [undefined, "暂时读不到引擎队列"], // 老侧车不带该字段=读不到,保守按不空
+    ];
+    for (const [queueState, reason] of cases) {
+      cleanup();
+      scenario.status = readyStatus({ serviceRunning: false, unhealthyReason: "system_stats_http_error", queueState });
+      render(<ComfyEngineSettingsSection embedded />);
+
+      const restart = screen.getByRole("button", { name: /重启引擎/ }) as HTMLButtonElement;
+      expect(restart.disabled).toBe(true);
+      expect(comfyEl("engine-restart-blocked").textContent).toContain(reason);
+      fireEvent.click(restart);
+      expect(actions.restartService).not.toHaveBeenCalled();
+    }
+  });
+
+  it("1230 R4:重启进行中 → 按钮转圈置灰,文案「正在重启引擎…」", () => {
+    scenario.status = readyStatus({ serviceRunning: false, unhealthyReason: "system_stats_http_error", queueState: "empty" });
+    scenario.isRestarting = true;
+    render(<ComfyEngineSettingsSection embedded />);
+
+    const restart = screen.getByRole("button", { name: /正在重启引擎/ }) as HTMLButtonElement;
+    expect(restart.disabled).toBe(true);
+    expect(comfyQuery("engine-restart-blocked")).toBeNull(); // 在途不是「不能点的原因」,不摆说明
+  });
+
+  it("1230 评审建议 6:画布的静默自动拉起在途 →「重启引擎」同样置灰(与画布那边对称),不摆说明", () => {
+    scenario.status = readyStatus({ serviceRunning: false, unhealthyReason: "system_stats_http_error", queueState: "empty" });
+    scenario.isStarting = true;
+    render(<ComfyEngineSettingsSection embedded />);
+
+    const restart = screen.getByRole("button", { name: /重启引擎/ }) as HTMLButtonElement;
+    expect(restart.disabled).toBe(true);
+    expect(comfyQuery("engine-restart-blocked")).toBeNull();
+  });
+
+  it("1230 评审二轮建议 3:重启在途时新挂载的本页读到「没在跑」→「启动服务」置灰,不多发一次启动", () => {
+    scenario.status = readyStatus({ serviceRunning: false });
+    scenario.isRestarting = true;
+    render(<ComfyEngineSettingsSection embedded />);
+
+    const start = screen.getByRole("button", { name: /启动服务/ }) as HTMLButtonElement;
+    expect(start.disabled).toBe(true);
   });
 });
 

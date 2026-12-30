@@ -302,6 +302,34 @@ describe("mapEngineStatus", () => {
   it("未知 state → error(防御兜底)", () => {
     expect(mapEngineStatus({ installed: true, state: "nonsense" }).state).toBe("error");
   });
+
+  it("1227 在跑但不健康(unhealthy)→ 仍是 ready(装是装好的),serviceRunning=false,unhealthyReason 透传", () => {
+    const status = mapEngineStatus({
+      installed: true, state: "unhealthy", running: false, port: 17000, unhealthyReason: "system_stats_http_error",
+    });
+    expect(status.state).toBe("ready");
+    expect(status.serviceRunning).toBe(false);
+    expect(status.port).toBe(17000);
+    expect(status.unhealthyReason).toBe("system_stats_http_error");
+  });
+
+  it("1227 unhealthy 缺原因码也标出不健康(兜底短码);其余 state 的 unhealthyReason 恒 null", () => {
+    expect(mapEngineStatus({ installed: true, state: "unhealthy", running: false }).unhealthyReason).toBe("unknown");
+    for (const state of ["stopped", "running", "updating", "resetting", "not_installed", "installing"]) {
+      expect(mapEngineStatus({ installed: true, state, unhealthyReason: "system_stats_bad_json" }).unhealthyReason).toBeNull();
+    }
+  });
+
+  it("1230 R4:不健康时透传队列读数 queueState(empty/busy/unknown);认不出的值、缺键、其余 state 一律 null", () => {
+    for (const queueState of ["empty", "busy", "unknown"] as const) {
+      expect(mapEngineStatus({ installed: true, state: "unhealthy", running: false, queueState }).queueState).toBe(queueState);
+    }
+    expect(mapEngineStatus({ installed: true, state: "unhealthy", running: false }).queueState).toBeNull();
+    expect(mapEngineStatus({ installed: true, state: "unhealthy", running: false, queueState: "bogus" }).queueState).toBeNull();
+    for (const state of ["stopped", "running", "updating"]) {
+      expect(mapEngineStatus({ installed: true, state, queueState: "empty" }).queueState).toBeNull();
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -633,6 +661,56 @@ describe("httpComfyEngineClient", () => {
     await expect(createHttpComfyEngineClient().startEngine()).resolves.toEqual({
       accepted: false,
       message: "引擎健康检查超时(120 秒)",
+    });
+  });
+
+  it("restartEngine(1230 R4):POST /comfy/engine/restart 拿到 job,轮询到成功 → accepted", async () => {
+    router.on("POST", "/comfy/engine/restart", { jobId: "restart-1" });
+    router.on("GET", (call) => call.url.endsWith("/comfy/jobs/restart-1"), (_call, index) =>
+      index === 0
+        ? { body: { id: "restart-1", kind: "engine-restart", status: "running", progress: 20 } }
+        : { body: { id: "restart-1", kind: "engine-restart", status: "complete", result: { port: 17000 } } },
+    );
+    vi.useFakeTimers();
+    try {
+      const promise = createHttpComfyEngineClient().restartEngine();
+      const assertion = expect(promise).resolves.toEqual({ accepted: true });
+      await vi.advanceTimersByTimeAsync(1500);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(router.calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual([
+      expect.stringContaining("/comfy/engine/restart"),
+    ]);
+  });
+
+  it("restartEngine(1230):重启的轮询预算比启动多 60 秒——停旧加两段宽限后慢机器上 160 秒才完成也算成功", async () => {
+    router.on("POST", "/comfy/engine/restart", { jobId: "restart-slow" });
+    router.on("GET", (call) => call.url.endsWith("/comfy/jobs/restart-slow"), (_call, index) =>
+      index < 160
+        ? { body: { id: "restart-slow", kind: "engine-restart", status: "running", progress: 40 } }
+        : { body: { id: "restart-slow", kind: "engine-restart", status: "complete", result: { port: 17000 } } },
+    );
+    vi.useFakeTimers();
+    try {
+      const promise = createHttpComfyEngineClient().restartEngine();
+      const assertion = expect(promise).resolves.toEqual({ accepted: true });
+      await vi.advanceTimersByTimeAsync(170_000);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restartEngine(1230 R4):被拒(队列不空/强停闸不齐)→ accepted false,后端大白话原样带回", async () => {
+    router.on("POST", "/comfy/engine/restart", { jobId: "restart-2" });
+    router.on("GET", (call) => call.url.endsWith("/comfy/jobs/restart-2"), {
+      body: { id: "restart-2", status: "error", error: "引擎队列里还有任务在跑或排队,请先处理队列里的任务再重启" },
+    });
+    await expect(createHttpComfyEngineClient().restartEngine()).resolves.toEqual({
+      accepted: false,
+      message: "引擎队列里还有任务在跑或排队,请先处理队列里的任务再重启",
     });
   });
 

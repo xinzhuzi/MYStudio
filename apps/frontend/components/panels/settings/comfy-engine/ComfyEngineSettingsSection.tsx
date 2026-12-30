@@ -43,6 +43,7 @@ import { cn } from "@/lib/utils";
 import { getEngineTorchInfo, pollJobUntilTerminal, startEngineTorchUpgrade, type EngineTorchInfo, type SidecarJobReply } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import {
   COMFY_ENGINE_STAGE_LABELS,
+  comfyEngineRestartBlockReason,
   comfyVersionGithubUrl,
   launchArgsWarnings,
   summarizeDoctorReport,
@@ -447,6 +448,8 @@ export function ComfyEngineSettingsSection({ embedded = false, initialActiveTab 
   // 会让已装引擎的用户看到「安装引擎」按钮,以为要重新下载。未知=检查中态。
   const statusUnknown = !status;
   const notInstalled = status?.state === "not-installed";
+  // 1230 R4:引擎「在跑但不健康」时「重启引擎」按钮的队列闸(队列不空/读不到=置灰原因;null=可点)
+  const restartBlockReason = status?.unhealthyReason ? comfyEngineRestartBlockReason(status.queueState) : null;
   // 统一进度位(09-19):卡顶进度条吃下全部任务种类(引擎 install/update/reset
   // + 插件装/更/卸 + 迁移),running/failed 展示;成功态走报告卡,不出进度条。
   const jobForProgress =
@@ -541,38 +544,68 @@ export function ComfyEngineSettingsSection({ embedded = false, initialActiveTab 
           空无一物,用户以为没做逻辑)——未知时页体用占位文案,确认后自动填充。 */}
       {(statusUnknown || status?.installed === true) && !notInstalled ? (
         <>
-          {/* 服务状态行:就绪副标(服务未跑=「准备运行时」)+ 启停;未知=转圈占位 */}
+          {/* 服务状态行:就绪副标(服务未跑=「准备运行时」)+ 启停;未知=转圈占位。
+              1227:本机引擎「在跑但不健康」(unhealthyReason 非空)与「服务未启动」分开说——
+              前者要重启引擎。1230 R4(用户裁定):不健康时「启动服务」换成「重启引擎」(一键走后端
+              重启 job,队列不空/读不到置灰并写明原因),原先那句指路文案撤掉。 */}
           {status ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm">
               {status.serviceRunning ? (
                 <Check className="h-4 w-4 text-success" aria-hidden />
+              ) : status.unhealthyReason ? (
+                <TriangleAlert className="h-4 w-4 text-warning" aria-hidden />
               ) : (
                 <ServerCog className="h-4 w-4 text-muted-foreground" aria-hidden />
               )}
               <span
-                className={cn("font-medium", status.serviceRunning ? "text-success" : "text-muted-foreground")}
+                className={cn(
+                  "font-medium",
+                  status.serviceRunning ? "text-success" : status.unhealthyReason ? "text-warning" : "text-muted-foreground",
+                )}
                 data-comfy-service-state
               >
                 {status.serviceRunning
                   ? `引擎服务运行中(127.0.0.1:${status.port ?? "—"})`
-                  : "服务未启动"}
+                  : status.unhealthyReason
+                    // 1230 评审建议 1:后端只给短码、不知成因,这里不把原因写死成「显卡上下文已坏」
+                    ? "引擎在运行,但状态异常——需要重启引擎"
+                    : "服务未启动"}
               </span>
             </div>
             <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void engine.startService()}
-                disabled={status.serviceRunning || engine.isStartingService || anyJobRunning}
-              >
-                {engine.isStartingService ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
-                ) : (
-                  <Play className="mr-2 h-4 w-4" aria-hidden />
-                )}
-                启动服务
-              </Button>
+              {status.unhealthyReason ? (
+                /* 1230 R4:重启引擎(在途转圈置灰;队列闸的判据单源在 comfy-engine-contract;
+                   1230 评审建议 6:画布的静默自动拉起在途时也置灰,与画布那边对称) */
+                <Button
+                  size="sm"
+                  variant="outline"
+                  data-comfy-engine-restart
+                  onClick={() => void engine.restartService()}
+                  disabled={Boolean(restartBlockReason) || engine.isRestartingService || engine.isStartingService || anyJobRunning}
+                >
+                  {engine.isRestartingService ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                  ) : (
+                    <RotateCcw className="mr-2 h-4 w-4" aria-hidden />
+                  )}
+                  {engine.isRestartingService ? "正在重启引擎…" : "重启引擎"}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void engine.startService()}
+                  disabled={status.serviceRunning || engine.isStartingService || engine.isRestartingService || anyJobRunning}
+                >
+                  {engine.isStartingService ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+                  ) : (
+                    <Play className="mr-2 h-4 w-4" aria-hidden />
+                  )}
+                  启动服务
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="ghost"
@@ -590,6 +623,11 @@ export function ComfyEngineSettingsSection({ embedded = false, initialActiveTab 
               <span data-comfy-status-unknown>正在确认引擎状态…</span>
             </div>
           )}
+          {restartBlockReason ? (
+            <p className="text-xs leading-5 text-muted-foreground" data-comfy-engine-restart-blocked>
+              {restartBlockReason}
+            </p>
+          ) : null}
 
           {/* 标签栏(照 ComfyUI Desktop 设置页布局;09-09 增「模型」页并置首) */}
           <div className="flex flex-wrap gap-1 border-b border-border pb-2" data-comfy-tabs>

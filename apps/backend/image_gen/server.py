@@ -1750,6 +1750,11 @@ class Handler(BaseHTTPRequestHandler):
                 # 冷启动含 torch 加载(最长 2 分钟),走 job 由前端轮询就绪
                 self._send_json({"jobId": engine_manager().start_job()})
                 return
+            if method == "POST" and path == "/comfy/engine/restart":
+                # 1230 R4:引擎「在跑但不健康」时的一键重启——队列不空不碰引擎,停旧(停不掉且
+                # 三道闸齐才强停)后走现有启动链;同样走 job 由前端轮询
+                self._send_json({"jobId": engine_manager().restart_job()})
+                return
             if method == "POST" and path == "/comfy/engine/stop":
                 # 用户显式点停止:应用没接管引擎时名下无进程,要先认领再停
                 self._send_json(engine_manager().stop(claim_unmanaged=True))

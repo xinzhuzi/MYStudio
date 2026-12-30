@@ -32,6 +32,9 @@ def manager(tmp_path, monkeypatch):
     mgr._last_node_count = None
     # 无真引擎:健康探测恒 False → update_config 不触发 restart 分支
     mgr.is_healthy = lambda *a, **k: False  # type: ignore[method-assign]
+    # 1227:尾部 status() 的健康探改走 health_reading(同一发 /system_stats,带失败形态);
+    # 同样桩成未跑,免得真连本机常驻口 17600
+    mgr.health_reading = lambda *a, **k: (False, None)  # type: ignore[method-assign]
     return mgr
 
 

@@ -44,7 +44,9 @@ class TestStatusIntegrationFields:
             "modelsDir": "/existing/models",
         }))
         manager = EngineManager()
-        monkeypatch.setattr(manager, "is_healthy", lambda port=None, timeout=2.0: False)
+        # 1227:status 的健康探改走 health_reading(同一发 /system_stats,带失败形态);
+        # 桩随入口改,语义不变(未跑);仍桩 is_healthy 会真连本机常驻口
+        monkeypatch.setattr(manager, "health_reading", lambda port=None, timeout=2.0: (False, None))
         status = manager.status()
         assert status["installed"] is True
         assert status["state"] == "stopped"  # 未运行(健康检查已打桩)
@@ -78,7 +80,7 @@ class TestUpdateCheckLedger:
 
         # sidecar 重启 = 新实例 + 内存缓存清零:status 从账本回放检查视图
         reborn = EngineManager()
-        monkeypatch.setattr(reborn, "is_healthy", lambda port=None, timeout=2.0: False)
+        monkeypatch.setattr(reborn, "health_reading", lambda port=None, timeout=2.0: (False, None))
         status = reborn.status()
         assert status["latest"] == "v0.34.7"
         assert status["updateAvailable"] is True
@@ -95,7 +97,7 @@ class TestUpdateCheckLedger:
             "engine": {"version": "v0.34.7", "port": 17600, "lastCheck": {"at": checked_at, "latest": "v0.34.7"}},
         }))
         manager = EngineManager()
-        monkeypatch.setattr(manager, "is_healthy", lambda port=None, timeout=2.0: False)
+        monkeypatch.setattr(manager, "health_reading", lambda port=None, timeout=2.0: (False, None))
         status = manager.status()
         assert status["latest"] == "v0.34.7"
         assert status["updateAvailable"] is False
@@ -114,7 +116,7 @@ class TestUpdateCheckLedger:
             },
         }))
         manager = EngineManager()
-        monkeypatch.setattr(manager, "is_healthy", lambda port=None, timeout=2.0: False)
+        monkeypatch.setattr(manager, "health_reading", lambda port=None, timeout=2.0: (False, None))
         status = manager.status()
         assert status["updateAvailable"] is False
 
@@ -129,7 +131,7 @@ class TestUpdateCheckLedger:
             },
         }))
         manager = EngineManager()
-        monkeypatch.setattr(manager, "is_healthy", lambda port=None, timeout=2.0: False)
+        monkeypatch.setattr(manager, "health_reading", lambda port=None, timeout=2.0: (False, None))
         status = manager.status()
         assert status["updateAvailable"] is True
 

@@ -267,6 +267,39 @@ RESERVED_PORTS = frozenset({17595, 17598})
 # 环境变量键:POSIX 合法名(字母/下划线开头,后接字母数字下划线)
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 HEALTH_TIMEOUT_S = 120.0  # 首次冷启动 torch 导入慢,健康轮询窗口放宽
+# 1227 Windows 显卡上下文坏死:status 对「在跑但不健康」上报的稳定原因码(前端文案分支
+# 的键,只许这两种写法,不带引擎报错原文)。改前这种引擎与「没在跑」同读 stopped。
+#   http_error = /system_stats 应答 5xx(实录:500,CUDA 上下文坏死后 mem_get_info 抛错);
+#   bad_json   = 2xx 但不是 JSON / 不是对象。
+# 4xx(口上是别的服务/要鉴权)不算:照旧按没在跑上报,旧语义不动。
+ENGINE_UNHEALTHY_REASON_HTTP = "system_stats_http_error"
+ENGINE_UNHEALTHY_REASON_JSON = "system_stats_bad_json"
+# 1230 R4(用户裁定)「重启引擎」入口与带三道闸的强制停止(任务 12-27-win-engine-dead-cuda-unadoptable)。
+# 实录:Windows 上引擎「在跑但不健康」时,停旧只发安全退出信号(Ctrl-C/Ctrl-Break)并如实回报,
+# 引擎退不掉,「停旧再重启」链路全数倒在停旧上。下面的常量是给界面/日志的稳定口径,不带引擎报错原文。
+#   queueState(仅 state=unhealthy 时随 status 上报):empty=拿得到且 running/pending 都为 0;
+#   busy=有任务;unknown=拿不到或形状不对(保守按「不空」处理,界面不给点重启)。
+ENGINE_QUEUE_STATE_EMPTY = "empty"
+ENGINE_QUEUE_STATE_BUSY = "busy"
+ENGINE_QUEUE_STATE_UNKNOWN = "unknown"
+ENGINE_RESTART_QUEUE_BUSY_MESSAGE = "引擎队列里还有任务在跑或排队,请先处理队列里的任务再重启"
+ENGINE_RESTART_QUEUE_UNKNOWN_MESSAGE = "暂时读不到引擎队列,无法确认没有任务在跑;请稍后重试"
+ENGINE_RESTART_FAILED_MESSAGE = "引擎重启失败,请查看日志后重试"
+# 强停被拒的原因码(只进侧车日志与重启 job 报错的括注)→ 大白话。
+_FORCE_STOP_REFUSAL_HINTS = {
+    "unsupported_platform": "本平台的停旧本就带强制结束升级,不走三道闸",
+    "not_unhealthy": "引擎已恢复应答或没在跑,按规程不强停",
+    "queue_busy": "引擎队列不空,按规程不强停",
+    "queue_unreadable": "读不到引擎队列,按规程不强停",
+    "history_not_empty": "引擎本次启动后执行过任务(执行历史不空),按规程不强停",
+    "history_unreadable": "读不到引擎执行历史,按规程不强停",
+    "identity_unverified": "引擎进程身份核实不过,按规程不强停",
+    "tree_unbound": "引擎进程树绑定不上,按规程不强停",
+    "port_holder_unbound": "端口的占用者不是已核实的引擎进程,按规程不强停",
+    "port_holder_unknown": "查不到端口的占用进程,按规程不强停",
+    "still_alive": "强制结束没能终结引擎进程",
+    "port_still_held": "引擎进程已结束但端口仍被占用",
+}
 GUARD_INTERVAL_S = 3.0
 GUARD_MAX_RESTARTS = 3
 GUARD_WINDOW_S = 900.0
@@ -913,6 +946,76 @@ def _windows_retry_pending_descendants(
         if pending:
             time.sleep(min(0.2, max(0.0, deadline - time.monotonic())))
     return not pending and not unresolved, pending, unresolved
+
+
+def _windows_bound_identities(root_pid: int, pid_created: int | None) -> dict[int, int] | None:
+    """只核对与绑定、不发信(1230 三道闸强停的闸①预检):根进程身份 + 后代清单。
+
+    走发信方同一把尺(_bind_tree)——不另造一套身份判法。绑不上=None;通过=回
+    {pid: 创建时间}(根 + 后代),句柄在本函数内关齐。非 Windows 恒 None。
+    """
+    import ctypes
+    from ctypes import wintypes
+    if os.name != "nt":
+        return None
+    namespace: dict = {}
+    exec(_WINDOWS_CTRL_C_SOURCE, namespace)  # noqa: S102 — 同 _windows_send_ctrl_c:只取其中的函数
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    bound = namespace["_bind_tree"](kernel32, root_pid, None, pid_created, None, [], {})
+    if bound is None:
+        return None
+    handle, owns_handle, descendant_handles, bound_identities = bound
+    for child_handle in descendant_handles:
+        kernel32.CloseHandle(child_handle)
+    if owns_handle:
+        kernel32.CloseHandle(handle)
+    return dict(bound_identities)
+
+
+def _windows_terminate_identity(pid: int, pid_created: int | None) -> bool:
+    """按 pid + 创建时间绑定身份后 TerminateProcess(1230 三道闸强停专用;其余停旧链路不接入)。
+
+    句柄上的创建时间读不出、或与绑定时对不上=不动手(pid 被别的进程复用时绝不误杀)。
+    回 True=进程已退出(含打开时已退出);打不开/拒杀/等不到退出=False。非 Windows 恒 False。
+    """
+    if (os.name != "nt" or not isinstance(pid, int) or pid <= 0 or pid == os.getpid()
+            or not isinstance(pid_created, int)):
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        kernel32.TerminateProcess.restype = wintypes.BOOL
+        # PROCESS_TERMINATE | SYNCHRONIZE(与 _bind_tree 注释同源:只申请用得到的两项)
+        handle = kernel32.OpenProcess(0x0001 | 0x00100000, False, pid)
+        if not handle:
+            return False
+        try:
+            if _windows_process_created_from_handle(handle) != pid_created:
+                return False
+            if kernel32.WaitForSingleObject(handle, 0) == 0:
+                return True
+            if not kernel32.TerminateProcess(handle, 1):
+                return False
+            return kernel32.WaitForSingleObject(handle, int(STOP_KILL_WAIT_S * 1000)) == 0
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return False
 
 
 _ENGINE_WATCHDOG_CODE = rf'''
@@ -1761,6 +1864,30 @@ def _port_listener_pids(port: int) -> list[int]:
         return []
 
 
+def _queue_counts(payload) -> tuple[int, int] | None:
+    """引擎 GET /queue 应答 → (执行中数, 排队数);形状不对=None(拿不到不算空)。"""
+    if not isinstance(payload, dict):
+        return None
+    counts = []
+    for key in ("queue_running", "queue_pending"):
+        items = payload.get(key)
+        if not isinstance(items, list):
+            return None
+        counts.append(len(items))
+    return counts[0], counts[1]
+
+
+def _history_count(payload) -> int | None:
+    """引擎 GET /history 应答里的条数;形状不对=None。清单是 {prompt_id: 记录};
+    个别版本裹在 {"History": {...}} 下,两种都认。"""
+    if isinstance(payload, dict):
+        if set(payload) == {"History"}:
+            payload = payload["History"]
+        if isinstance(payload, dict):
+            return len(payload)
+    return None
+
+
 def _signal_pid_group(pid: int, sig: int) -> None:
     """对裸 pid 发信号:组长(引擎恒独立会话 spawn=组长)整组打,回退单进程。
 
@@ -2313,6 +2440,8 @@ class EngineManager:
         # 退化追踪器按它分世代冻结步时基线;收编语义=接管时刻(真实启动更早,
         # uptime 低估→处置偏保守,可接受)。None=未知(未管理/外部回落)。
         self._engine_started_at: float | None = None
+        # 1230:最近一次三道闸强停被拒的原因码(_force_retire_unhealthy 写;重启 job 报错取括注)。
+        self._force_stop_refusal: str | None = None
 
     @property
     def engine_started_at(self) -> float | None:
@@ -2336,12 +2465,80 @@ class EngineManager:
         except (OSError, error.URLError, json.JSONDecodeError, EngineOpError):
             return False
 
+    def health_reading(self, port: int, timeout: float = 2.0) -> tuple[bool, str | None]:
+        """status 专用的健康探读数:(健康, 不健康原因码)——1227 Windows 显卡上下文坏死。
+
+        实录里引擎进程在、端口照常应答,只有要用显卡的 /system_stats 一律 500;
+        is_healthy 只回布尔,分不出「没在跑」与「在跑但不健康」。本方法探的仍是
+        /system_stats(与 is_healthy 同口同判据,请求数不变——不另起确认探:多一发
+        /system_stats 就多一段引擎日志堆栈,多探别的口则既有测试的 is_healthy 桩盖不住、
+        会真连本机常驻口),只把失败形态分出来:5xx→http_error、2xx 非 JSON/非对象→
+        bad_json;拒连/超时/4xx 一律 (False, None)=没在跑。is_healthy 本身不动
+        (15 个调用方的布尔闸门,语义零变化)。
+        """
+        try:
+            stats = _get_json(f"{self.engine_url(port)}/system_stats", timeout=timeout)
+        except error.HTTPError as exc:  # 须先于 URLError(其子类):端口有 HTTP 应答
+            return False, (ENGINE_UNHEALTHY_REASON_HTTP if exc.code >= 500 else None)
+        except json.JSONDecodeError:
+            return False, ENGINE_UNHEALTHY_REASON_JSON
+        except (OSError, error.URLError, EngineOpError):
+            return False, None
+        if isinstance(stats, dict):
+            return True, None
+        return False, ENGINE_UNHEALTHY_REASON_JSON
+
+    def _queue_state(self, port: int | None) -> dict:
+        """引擎 /queue 读数(1230 R4):{"state": empty|busy|unknown, "running": n, "pending": n}。
+
+        拿不到、形状不对、没口可读=unknown——一律按「不空」处理(保守),界面据此不给点重启。
+        纯 GET 零副作用;与 line_mode_server._engine_queue_ids 读同一个口。
+        """
+        unknown = {"state": ENGINE_QUEUE_STATE_UNKNOWN, "running": None, "pending": None}
+        if not port:
+            return unknown
+        try:
+            counts = _queue_counts(_get_json(f"{self.engine_url(port)}/queue", timeout=3.0))
+        except (OSError, error.URLError, json.JSONDecodeError, EngineOpError):
+            counts = None
+        if counts is None:
+            return unknown
+        running, pending = counts
+        return {"state": ENGINE_QUEUE_STATE_BUSY if (running or pending) else ENGINE_QUEUE_STATE_EMPTY,
+                "running": running, "pending": pending}
+
+    def _queue_and_history_empty(self, port: int) -> tuple[bool, str | None]:
+        """三道闸的闸③:/queue 与 /history 都拿得到且为空。回 (是否成立, 不成立的原因码)。
+
+        拿不到不算满足。/history 只取最近一条(?max_items=1,免得整份历史回传):
+        空对象=本次启动后没执行过任务。
+        """
+        try:
+            counts = _queue_counts(_get_json(f"{self.engine_url(port)}/queue", timeout=3.0))
+        except (OSError, error.URLError, json.JSONDecodeError, EngineOpError):
+            counts = None
+        if counts is None:
+            return False, "queue_unreadable"
+        if counts[0] or counts[1]:
+            return False, "queue_busy"
+        try:
+            history = _history_count(_get_json(f"{self.engine_url(port)}/history?max_items=1", timeout=5.0))
+        except (OSError, error.URLError, json.JSONDecodeError, EngineOpError):
+            history = None
+        if history is None:
+            return False, "history_unreadable"
+        if history:
+            return False, "history_not_empty"
+        return True, None
+
     def status(self) -> dict:
         manifest = cm.load_manifest()
         installed = cm.engine_installed(manifest)
         # 探测口=运行口优先(启动串钉口与账本口分叉时不再探死口),回落账本口
         port = getattr(self, "_running_port", None) or cm.recorded_port(manifest)
-        running = self.is_healthy(port) if port else False
+        # 1227 Windows 显卡上下文坏死:健康探走 health_reading(同一发 /system_stats,
+        # 多带一个失败形态)——端口应答但探测口报错 = 在跑但不健康,与「没在跑」分开报。
+        running, unhealthy_reason = self.health_reading(port) if port else (False, None)
         # 0929 S2 根修(status 健康口径纳入令牌核验):健康探纯 HTTP 不核令牌时,
         # 「健康的空令牌孤儿」被上报 running=True → 前端画布挂载 ensure 被 running
         # 闸门短路(ComfyCanvasStudio running=serviceRunning&&port)→ sidecar 全程
@@ -2364,8 +2561,12 @@ class EngineManager:
             state = "resetting"
         elif running:
             state = "running"
+        elif unhealthy_reason:
+            state = "unhealthy"
         else:
             state = "stopped"
+        # 1230 R4:仅不健康时多读一发 /queue——界面据此决定「重启引擎」能不能点(拿不到按不空)。
+        queue_state = self._queue_state(port)["state"] if state == "unhealthy" else None
         engine = manifest.get("engine") if isinstance(manifest.get("engine"), dict) else {}
         # 更新检查视图(09-08,照 Comfy Desktop 更新页):内存缓存优先(本次
         # sidecar 生命周期内查过),否则回放账本最近一次检查结果——sidecar 重启
@@ -2398,6 +2599,11 @@ class EngineManager:
             "latest": latest_known,
             "state": state,
             "running": running,
+            # 1227:仅 state=unhealthy 时非空(稳定原因码,见 ENGINE_UNHEALTHY_REASON_HTTP/_JSON);
+            # 其余态恒 None——前端据此区分「没在跑」与「在跑但不健康」。
+            "unhealthyReason": unhealthy_reason if state == "unhealthy" else None,
+            # 1230 R4:仅 state=unhealthy 时为 empty|busy|unknown(见 ENGINE_QUEUE_STATE_*),其余态恒 None。
+            "queueState": queue_state,
             "port": port,
             "modelsDir": str(cm.configured_models_dir(manifest)),
             "pluginCount": len(cm.plugin_ledger(manifest)),
@@ -2551,6 +2757,72 @@ class EngineManager:
             "message": "接管了正在运行的 ComfyUI 实例" if result.get("adopted") else "ComfyUI 引擎已就绪",
         })
 
+    def restart_job(self) -> str:
+        """「重启引擎」job(1230 R4 用户裁定):界面在「在跑但不健康」时给的一键重启入口。
+
+        照 start_job 的口径:同类 job 在跑就复用其 id(防重入),主体在 job 线程里跑,由前端轮询。
+        """
+        existing = jobs.active_of("engine-restart")
+        if existing is not None:
+            return existing["id"]
+        job_id = jobs.create("engine-restart", "正在重启 ComfyUI 引擎…")
+        jobs.start(job_id, self._restart_job)
+        return job_id
+
+    def _restart_job(self, job_id: str) -> None:
+        """重启 job 主体:队列闸 → 停旧(停不掉且三道闸齐才强停)→ 走现有启动链重启。
+
+        队列不空或读不到(按不空)就不碰引擎。停旧沿用 restart() 的顺序(_stop_managed_process
+        → start_sync,代数取停旧自己那一代);名下在册的引擎停不掉时,Windows 上经三道闸强停
+        (_force_retire_unhealthy)后再收摊一次;没名下进程的(实录形态:外部拉起的实例)停旧发生在
+        start_sync 的动态续接里,_retire_orphan_engine 自己带同样的回退。
+        失败一律落大白话:EngineOpError 本就是大白话,原样透出(强停被拒的原因加括注);其余
+        异常的细节只进侧车日志,job 里给固定一句。
+        """
+        def progress(pct: int, message: str) -> None:
+            jobs.update(job_id, progress=pct, message=message)
+
+        self._force_stop_refusal = None  # 括注只认本次 job 里的拒绝原因,不带上一回的
+        try:
+            port = getattr(self, "_running_port", None) or cm.recorded_port()
+            queue = self._queue_state(port)
+            if queue["state"] != ENGINE_QUEUE_STATE_EMPTY:
+                raise EngineOpError(
+                    ENGINE_RESTART_QUEUE_BUSY_MESSAGE if queue["state"] == ENGINE_QUEUE_STATE_BUSY
+                    else ENGINE_RESTART_QUEUE_UNKNOWN_MESSAGE)
+            progress(10, "正在停止引擎…")
+            stop_generation, stopped = self._stop_managed_process()
+            if not stopped and os.name == "nt":
+                registered = self._registered_engine_pids()
+                if registered and self._force_retire_unhealthy(port, registered, allow_owned=True):
+                    stop_generation, stopped = self._stop_managed_process()
+            if not stopped:
+                raise EngineOpError("引擎进程未能停止,已取消本次重启;请手动结束该 ComfyUI 进程后重试")
+            progress(30, "正在重新启动引擎…")
+            result = self.start_sync(progress=progress, expected_generation=stop_generation)
+            jobs.update(job_id, result={"port": result.get("port"), "message": "ComfyUI 引擎已重启"})
+        except EngineOpError as exc:
+            jobs.update(job_id, error=str(exc) + self._force_stop_hint())
+        except Exception as exc:  # noqa: BLE001 — 细节只进侧车日志,job 里给大白话
+            print(f"[image-sidecar] comfy-engine: 重启任务异常: {exc.__class__.__name__}: {exc}", flush=True)
+            jobs.update(job_id, error=ENGINE_RESTART_FAILED_MESSAGE)
+
+    def _registered_engine_pids(self) -> list[int]:
+        """名下在册的引擎相关 pid(自持进程、收编实例、各自待回收的后代),去重保序;裸读快照不持锁。"""
+        proc = self._proc
+        candidates = [getattr(proc, "pid", None), getattr(self, "_adopted_pid", None)]
+        candidates += [pid for pid, _ in getattr(self, "_adopted_descendants", [])]
+        candidates += [pid for pid, _ in getattr(self, "_retired_descendants", [])]
+        return list(dict.fromkeys(
+            pid for pid in candidates if isinstance(pid, int) and pid > 0 and pid != os.getpid()))
+
+    def _force_stop_hint(self) -> str:
+        """最近一次三道闸强停被拒的原因(大白话括注);没被拒过=空串。"""
+        code = getattr(self, "_force_stop_refusal", None)
+        if not code:
+            return ""
+        return f"(未强停的原因:{_FORCE_STOP_REFUSAL_HINTS.get(code, code)})"
+
     def _orphan_is_comfyui(self, port: int) -> bool:
         """孤儿收编门槛:端口必须应答 /system_stats 且形状像 ComfyUI。
 
@@ -2634,6 +2906,9 @@ class EngineManager:
         引擎),旧实现照杀=误杀自持健康引擎。杀前对自持存活 pid(_proc 在册
         且 poll() 存活;裸读快照镜像守卫循环零锁纪律)一律豁免并打日志,
         真孤儿(不在册监听者)照旧停。
+        1230 R4:本函数签名与默认行为不变;「停旧再重启」链路改调薄壳
+        _retire_orphan_for_restart(停旧没停掉时回退三道闸强停),守卫节拍/快路径
+        的额外实例收敛照旧直调本函数、不接入强停。
         """
         own_proc = self._proc
         own_pid = own_proc.pid if (own_proc is not None and own_proc.poll() is None) else None
@@ -2681,6 +2956,135 @@ class EngineManager:
                 self._retired_stop_unresolved = bool(state.get("unresolved", False))
             return stopped
         return _terminate_pids(sorted(pids))
+
+    def _retire_orphan_for_restart(self, port: int, *, extra_pids: list[int] | None = None) -> bool:
+        """「停旧再重启」链路用的停旧薄壳(1230 R4 用户裁定)。
+
+        先走既有停旧 _retire_orphan_engine(签名与调用方式不变,既有测试的桩照旧接得上);
+        没停掉才回退到三道闸强停 _force_retire_unhealthy——闸不齐照旧如实回报 False,
+        行为与现在完全一样。强停的根候选=监听者+枚举 pid,滤自身与自持实例(既有豁免纪律),
+        每个根在强停里再过一遍身份核实。强停成功=待回收名单一并清空。
+        非 Windows 停旧本就带 SIGKILL 升级,不接入。
+        """
+        # 调用形态与各调用点原先逐字一致(既有测试按 (port) / (port, extra_pids=[…]) 记调用)
+        retired = (self._retire_orphan_engine(port, extra_pids=extra_pids) if extra_pids is not None
+                   else self._retire_orphan_engine(port))
+        if retired:
+            return True
+        if os.name != "nt":
+            return False
+        own_proc = self._proc
+        own_pid = own_proc.pid if (own_proc is not None and own_proc.poll() is None) else None
+        roots = sorted({pid for pid in [*_port_listener_pids(port), *(extra_pids or [])]
+                        if pid > 0 and pid != os.getpid() and pid != own_pid})
+        stopped = self._force_retire_unhealthy(port, roots)
+        if stopped:
+            with self._lock:
+                self._retired_descendants = []
+                self._retired_stop_unresolved = False
+        return stopped
+
+    def _force_retire_unhealthy(self, port: int, roots: list[int], *, allow_owned: bool = False) -> bool:
+        """带三道闸的强制停止(1230 R4 用户裁定;仅 Windows,其余平台恒 False)。
+
+        病灶:Windows 停旧只发安全退出信号并如实回报,显卡上下文坏死的引擎理都不理,
+        「停旧再重启」链路全数倒在停旧上。裁定:仅当三样同时成立,并且安全退出信号
+        等过现有宽限期(STOP_TERM_WAIT_S)仍没退,才 TerminateProcess:
+          ①身份核实是自家引擎——根进程过 _pid_is_home_engine(沿用现有判法,不另造),
+            创建时间读得出且前后一致,进程树由 _bind_tree 绑定(发信方同一把尺);
+            端口的占用者必须全在绑定的树里(别家程序占着口=不动手);
+          ②引擎当前不健康——health_reading 的不健康原因码(与 status 同一读数);
+          ③队列空——/queue 与 /history 都拿得到且为空(拿不到不算满足)。
+        任一闸不满足=回 False,行为与现在完全一样(原因码记在 _force_stop_refusal)。
+        动手前把 ②③ 再核一遍(等待期间恢复/来单即收手);强停只按绑定的 (pid, 创建时间)
+        逐个来,后代先、根进程后。roots=候选根(监听者+枚举 pid 或名下在册的引擎进程);
+        allow_owned=False 时名下自持的引擎进程不算目标(停旧豁免纪律),只有「重启引擎」
+        job 明示 True。
+        """
+        self._force_stop_refusal = None
+
+        def _refuse(code: str) -> bool:
+            self._force_stop_refusal = code
+            print(f"[image-sidecar] comfy-engine: 端口 {port or '(未绑口)'} 的引擎停旧未停掉,"
+                  f"未强停({code}:{_FORCE_STOP_REFUSAL_HINTS.get(code, code)})", flush=True)
+            return False
+
+        if os.name != "nt":
+            return _refuse("unsupported_platform")
+        if not port:
+            return _refuse("not_unhealthy")
+        # 闸②:引擎当前不健康
+        healthy, unhealthy_reason = self.health_reading(port)
+        if healthy or not unhealthy_reason:
+            return _refuse("not_unhealthy")
+        # 闸③:队列空
+        empty, refusal = self._queue_and_history_empty(port)
+        if not empty:
+            return _refuse(refusal or "queue_unreadable")
+        # 闸①:身份核实(根进程 + 进程树绑定;口的占用者须在树里)
+        own_proc = self._proc
+        own_pid = own_proc.pid if (own_proc is not None and own_proc.poll() is None) else None
+        verified: dict[int, int] = {}
+        for pid in sorted(set(roots)):
+            if pid <= 0 or pid == os.getpid() or (not allow_owned and pid == own_pid):
+                continue
+            created = _windows_process_created(pid)
+            if (created is None or not _pid_alive(pid, created) or not _pid_is_home_engine(pid)
+                    or _windows_process_created(pid) != created):
+                continue
+            verified[pid] = created
+        if not verified:
+            return _refuse("identity_unverified")
+        bound: dict[int, int] = {}
+        trees: dict[int, dict[int, int]] = {}
+        for pid, created in verified.items():
+            identities = _windows_bound_identities(pid, created)
+            if identities:
+                trees[pid] = identities
+                bound.update(identities)
+        if not bound:
+            return _refuse("tree_unbound")
+        holders = _port_listener_pids(port)
+        if not holders:
+            return _refuse("port_holder_unknown")
+        if any(holder not in bound for holder in holders):
+            return _refuse("port_holder_unbound")
+        # 三闸齐:再发一次安全退出信号,等满现有宽限期(发信方广播失败会立即返回——补睡到满)。
+        # 已包含在前面某棵核实过的树里的根(如 venv 启动器→真解释器)不重复发信、不重复等。
+        started = time.monotonic()
+        covered: set[int] = set()
+        for pid, created in verified.items():
+            if pid in covered:
+                continue
+            state: dict = {}
+            try:
+                _windows_send_ctrl_c(pid, STOP_TERM_WAIT_S, pid_created=created, state=state)
+            except OSError:
+                pass
+            covered.update(trees.get(pid, {}))
+        remaining = STOP_TERM_WAIT_S - (time.monotonic() - started)
+        if remaining > 0:
+            time.sleep(remaining)
+        if not any(_pid_alive(pid, created) for pid, created in bound.items()):
+            return True  # 等宽限期间自己退了,不必强停
+        # 强停前复核:等宽限期间引擎恢复/来单=收手(下次启动走收编)
+        healthy, unhealthy_reason = self.health_reading(port)
+        if healthy or not unhealthy_reason:
+            return _refuse("not_unhealthy")
+        empty, refusal = self._queue_and_history_empty(port)
+        if not empty:
+            return _refuse(refusal or "queue_unreadable")
+        for pid in sorted(bound, key=lambda item: (item in verified, item)):  # 后代先、根进程后
+            if _pid_alive(pid, bound[pid]) and not _windows_terminate_identity(pid, bound[pid]):
+                print(f"[image-sidecar] comfy-engine: 强制结束引擎进程失败(pid {pid})", flush=True)
+        if any(_pid_alive(pid, created) for pid, created in bound.items()):
+            return _refuse("still_alive")
+        if _port_listener_pids(port):
+            return _refuse("port_still_held")
+        print(f"[image-sidecar] comfy-engine: 端口 {port} 的引擎在跑但不健康、队列空、身份已核实,"
+              f"安全退出信号等过 {STOP_TERM_WAIT_S:g} 秒仍未退出——已强制结束进程树 "
+              f"{sorted(bound)}", flush=True)
+        return True
 
     def _converge_extra_home_instances(self, proc, *, source: str = "快路径", log_gate=None) -> None:
         """快路径单实例收敛(0929 深审 R1 行为修复):枚举自家实例,多余的停旧。
@@ -2987,7 +3391,8 @@ class EngineManager:
                         progress(10, "接管校验未通过,自动停止旧实例并以正确配置重启…")
                 for info in home_procs:
                     retire_port = info["port"] if isinstance(info["port"], int) else 0
-                    if not self._retire_orphan_engine(retire_port, extra_pids=[info["pid"]]):
+                    # 1230 R4:停旧再重启链路——停旧没停掉时回退三道闸强停(闸不齐照旧 False)
+                    if not self._retire_orphan_for_restart(retire_port, extra_pids=[info["pid"]]):
                         raise EngineOpError(
                             f"端口 {retire_port or '(未绑口)'} 的漫影 ComfyUI 实例未过收编门且无法停止"
                             "(找不到或终止不了监听进程);请手动关闭该 ComfyUI 进程后重试,以免出现双引擎")
@@ -3013,7 +3418,7 @@ class EngineManager:
                           "端点(自家脱管引擎)——自愈:停止旧实例并以正确令牌重启", flush=True)
                     if progress:
                         progress(10, "检测到未纳管的漫影引擎实例,自动停止旧实例并以正确配置重启(自愈)…")
-                    if not self._retire_orphan_engine(port):
+                    if not self._retire_orphan_for_restart(port):
                         raise EngineOpError(
                             f"端口 {port} 的漫影引擎实例无法停止(找不到或终止不了监听进程);"
                             "请手动关闭该 ComfyUI 进程后重试,以免出现双引擎")
@@ -3035,7 +3440,7 @@ class EngineManager:
                           "不一致(无令牌环境拉起,env 存活期不可变)——自愈:停止旧实例并以正确令牌重启", flush=True)
                     if progress:
                         progress(10, "接管引擎令牌失效,自动停止旧实例并以正确令牌重启(自愈)…")
-                    if not self._retire_orphan_engine(port):
+                    if not self._retire_orphan_for_restart(port):
                         raise EngineOpError(
                             f"端口 {port} 的引擎实例令牌失效且无法停止(找不到或终止不了监听进程);"
                             "请手动关闭该 ComfyUI 进程后重试,以免出现双引擎")
@@ -3486,7 +3891,7 @@ class EngineManager:
             if same_port:
                 if progress:
                     progress(10, "停止接管中的引擎实例后重启…")
-                if not self._retire_orphan_engine(
+                if not self._retire_orphan_for_restart(
                         adopted_port, extra_pids=[info["pid"] for info in same_port]):
                     raise EngineOpError(
                         f"端口 {adopted_port} 的接管引擎实例无法停止(找不到或终止不了"

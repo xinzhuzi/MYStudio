@@ -5,12 +5,15 @@
 // 纪律对设置页/模型页等既有消费者零变化)——仅画布(ComfyCanvasStudio)传入,
 // 挂载期周期刷新引擎状态,支撑「引擎中途死→自动复活/自愈窗→自动重连」(见该
 // 选项注释与 module 级 statusWatchdog 共享态)。
+// 1230 R4e:跨实例自动启动共享态(手停闩/冷却/单飞/失败封顶/prewarmComfyEngine)与「重启引擎」
+// 请求外提到 comfy-engine-auto-start.ts(本文件役前 787 行贴着行数门,1227 加封顶后越线);
+// 既有导入面经本文件再导出,四个导入方零变化。
 // client 可注入(测试/后端未就绪时用 mock),默认走 window.comfyEngine 桥(集成接线点)。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { logEvent } from "@/lib/diagnostics/logger";
-import { ComfySidecarHttpError, getRemoteEngine, getRemoteEngineWriteState } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
+import { ComfySidecarHttpError } from "@/lib/comfyui/comfy/comfy-sidecar-bridge";
 import {
   getComfyEngineClient,
   type ComfyCatalogEntry,
@@ -26,117 +29,47 @@ import {
   type ComfyPluginUsageReply,
   ComfyModelsReply, ComfySnapshotEntry,
 } from "./comfy-engine-contract";
+import {
+  SIDECAR_HEAL_WAIT_MS,
+  ensureEngineStart,
+  getEnsureFailures,
+  isEngineRestartInFlight,
+  isSidecarDownError,
+  markManualStartSucceeded,
+  markManualStopped,
+  noteEngineStatus,
+  prepareSidecar,
+  requestEngineStart,
+  restartEngineShared,
+  resetComfyEngineAutoStartSharedStateForTests,
+  subscribeEngineRestart,
+  subscribeEnsureFailures,
+} from "./comfy-engine-auto-start";
+
+// 1230 R4e:既有导入面不变(ENSURE_RETRY_COOLDOWN_MS / prewarmComfyEngine 自外提件再导出)。
+export { ENSURE_RETRY_COOLDOWN_MS, prewarmComfyEngine } from "./comfy-engine-auto-start";
 
 const JOB_POLL_INTERVAL_MS = 800;
 // 初次探测赶在 sidecar 就绪前失败时的有界重试:3s × 20 次 = 至多 1 分钟窗口,
 // 覆盖 prepare 拉起 python 侧车的冷启动;超窗仍无状态则交回既有自愈(prepare)语义。
 const STATUS_RETRY_INTERVAL_MS = 3_000;
 const STATUS_RETRY_MAX_ATTEMPTS = 20;
-// 手动启停撞上「sidecar 恰好死着」窗口时,prepare 自愈后补试一次前的等待
-// (给 python 侧车冷启动留时间;测试经 options 调小)。
-const SIDECAR_HEAL_WAIT_MS = 3_000;
-
-/** 桥接层「服务不在」大白话判据(探活门禁的固定文案):仅这类失败值得补试。 */
-function isSidecarDownError(error: unknown): boolean {
-  return error instanceof Error && error.message.startsWith("本地生图服务未运行");
-}
-
-async function prepareSidecar(waitMs = SIDECAR_HEAL_WAIT_MS) {
-  try {
-    void window.imageGenRuntime?.prepare?.();
-  } catch {
-    // 旧构建无桥不阻塞
-  }
-  await new Promise((resolve) => window.setTimeout(resolve, waitMs));
-}
-
-/** POST /comfy/engine/start(撞 sidecar 死窗时 prepare 自愈补试一次):
- * 手动启动(startService)与静默确保(ensureServiceRunning)共用同一条链。 */
-async function requestEngineStart(
-  client: ComfyEngineClient,
-  healSidecar: () => Promise<void>,
-  canRetry?: () => boolean,
-): Promise<ComfyEngineAckReply> {
-  try {
-    return await client.startEngine();
-  } catch (error) {
-    if (!isSidecarDownError(error)) throw error;
-    await healSidecar();
-    if (canRetry && !canRetry()) return { accepted: false };
-    return await client.startEngine();
-  }
-}
-
-// --- 跨实例引擎自动启动共享态(09-29 用户令「打开 ComfyUI 视图即确保引擎就绪」)---
-// ComfyCanvasStudio 双实例并存坐实(studio storyboard TabsContent forceMount 恒挂
-// + imageWorkflow 激活挂 + 沉浸链 ComfyWorkspace)= 多个 hook 实例,ref 单飞只挡
-// 同实例重入挡不住跨实例并发 POST——单例 promise 与冷却时间戳住 module 级,同窗
-// 口全实例共享(后端 start 幂等,双 POST 无功能害,但会双 toast/冗余 job,闸在前端)。
-/** 用户显式停止后的自动启动闩:不闩则「停不掉」——设置页 stopService 后切进
- * 画布,挂载确保谓词(state=ready 且未跑)又把引擎拉起,显式停止被视图切换反复
- * 推翻。闩内自动确保一律让路;解闩仅两条路:手动启动成功(startService,唯一
- * 写点)或重启 App(module 态不持久化,重启即失)。
- * 0930 画布周期轮询役升格为不过期:此前 5min 冷却窗依赖「过期后须用户重进
- * 视图才可能复活」这道摩擦(重进=新意图);周期轮询上线后画布挂载期每拍都
- * 重评确保谓词,时间窗一过引擎就会在用户眼皮下自启=误复活。任务红线:手动
- * 停止不得误复活,画布轮询只观测不拉起,直到用户显式启动或重开 App。 */
-/** 静默确保的重试冷却:每次发起(无论成败)后窗口内不再重发——①失败翻
- * isStartingService 会再满足挂载 effect 谓词,冷却断循环重发;②成功但状态
- * 快照仍示未跑(如 port 缺失)时同样循环轰炸。手动链(startService)不受影响。 */
-const ENSURE_RETRY_COOLDOWN_MS = 30_000;
-let engineEnsureInFlight: Promise<boolean> | null = null;
-let lastManualStopAt = 0;
-let lastEnsureAttemptAt = 0;
-
-function autoStartBlocked() {
-  return lastManualStopAt !== 0 || Date.now() - lastEnsureAttemptAt < ENSURE_RETRY_COOLDOWN_MS;
-}
-
-function ensureEngineStart(client: ComfyEngineClient, healSidecar: () => Promise<void>) {
-  if (autoStartBlocked()) return null;
-  if (engineEnsureInFlight) return engineEnsureInFlight;
-  const config = getRemoteEngineWriteState();
-  if (config.pending) return null;
-  const canRetry = () => !autoStartBlocked() && config.version === getRemoteEngineWriteState().version;
-  const run = requestEngineStart(client, healSidecar, canRetry).then(
-    (reply) => reply.accepted,
-    (error: unknown) => {
-      void logEvent({
-        category: "runtime", level: "error", message: "comfy-engine auto ensure start failed",
-        context: { message: error instanceof Error ? error.message : String(error) },
-      });
-      return false;
-    },
-  ).finally(() => {
-    if (engineEnsureInFlight !== run) return;
-    lastEnsureAttemptAt = Date.now();
-    engineEnsureInFlight = null;
-  });
-  engineEnsureInFlight = run;
-  return run;
-}
-
-/** 只从进入工作流的点击发起,不阻塞切页;挂载后可接手同一次启动。 */
-export async function prewarmComfyEngine() {
-  const client = getComfyEngineClient();
-  if (!client || autoStartBlocked() || engineEnsureInFlight) return;
-  const config = getRemoteEngineWriteState();
-  if (config.pending) return;
-  try {
-    const [remote, status] = await Promise.all([getRemoteEngine(), client.getEngineStatus()]);
-    if (config.version !== getRemoteEngineWriteState().version || (remote.source === "settings" && remote.url)) return;
-    if (!status.installed || status.state !== "ready" || (status.serviceRunning && status.port)) return;
-    await ensureEngineStart(client, prepareSidecar);
-  } catch {
-    // 状态或地址不明时不抢启,交回画布的挂载探测和有界自愈。
-  }
-}
 
 // --- 画布状态轮询共享态(0930 画布周期轮询役)---
 // 常驻画布与按需画布共用最短一拍,最后一个启动者就绪/卸载后退回慢拍。
 // 每个实例的 status 仍各自刷新,不改变桥动作与内容刷新的节奏。
 let statusWatchdogTimer: { id: number; intervalMs: number } | null = null;
 const statusWatchdogTicks = new Map<() => void, number>();
+
+/** 不健康期间的轮询退避(1227 R3 探测降频):每次状态探测都让「在跑但不健康」的引擎往
+ *  自己的日志追加一段报错堆栈(实录 1.2–1.6 KB/秒),5 秒一发=日志按秒增长。读到不健康
+ *  读数每多一拍,间隔翻一倍,封顶 UNHEALTHY_POLL_MAX_INTERVAL_MS;读到健康读数即回正常
+ *  间隔。只动状态轮询的节拍,不改桥动作 100ms / 内容 5s 那两条。 */
+const UNHEALTHY_POLL_BACKOFF_FACTOR = 2;
+export const UNHEALTHY_POLL_MAX_INTERVAL_MS = 60_000;
+/** 退避的底数(1230 评审建议 7):自动拉起在途时基础间隔是 800 毫秒,拿它当底数退避后只有
+ *  1.6 秒、3.2 秒,每次尝试期间仍对不健康的引擎打十来发探测;底数不低于正常间隔 5 秒。 */
+export const UNHEALTHY_POLL_BASE_FLOOR_MS = 5_000;
 
 function syncStatusWatchdog() {
   const intervalMs = statusWatchdogTicks.size ? Math.min(...statusWatchdogTicks.values()) : undefined;
@@ -160,11 +93,10 @@ function releaseStatusWatchdogTick(tick: () => void): void {
   syncStatusWatchdog();
 }
 
-/** 测试隔离:module 级共享态跨用例泄漏会让后续用例的 ensure 空跑,测试前置重置。 */
+/** 测试隔离:module 级共享态跨用例泄漏会让后续用例的 ensure/restart 空跑,测试前置重置。
+ *  (跨实例自动启动/重启共享态在外提件里,这里一并清;既有导入面不变。) */
 export function resetComfyEngineAutoStartStateForTests() {
-  engineEnsureInFlight = null;
-  lastManualStopAt = 0;
-  lastEnsureAttemptAt = 0;
+  resetComfyEngineAutoStartSharedStateForTests();
   statusWatchdogTicks.clear();
   syncStatusWatchdog();
 }
@@ -223,6 +155,20 @@ export function useComfyEngineSettings(options: UseComfyEngineSettingsOptions = 
   const jobStartingRef = useRef(false);
   const statusFailuresRef = useRef(0);
   const lastHealRef = useRef(0);
+  // 1227:静默确保的连续失败数(module 级、跨实例共享;订阅式读取,变了各挂载重渲)
+  const autoEnsureFailures = useSyncExternalStore(subscribeEnsureFailures, getEnsureFailures);
+  // 1230 R4:「重启引擎」请求在途(module 级单飞,跨实例共享;各挂载的按钮同步转圈)
+  const isRestartingService = useSyncExternalStore(subscribeEngineRestart, isEngineRestartInFlight);
+  // 1227 R3:连续读到不健康读数的拍数(健康读数清零)——状态轮询据此退避
+  const [unhealthyStreak, setUnhealthyStreak] = useState(0);
+  // 1227:卸载后在途的静默确保结算时不补发状态探测(画布不在了就不再发任何请求)
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   /** sidecar 不在时的统一自愈:prepare 拉起 + 等冷启动,只做一次由调用方控。 */
   const healSidecar = useCallback(() => prepareSidecar(sidecarHealWaitMs), [sidecarHealWaitMs]);
@@ -236,8 +182,22 @@ export function useComfyEngineSettings(options: UseComfyEngineSettingsOptions = 
   const refreshStatus = useCallback(async () => {
     if (!client) return;
     try {
-      setStatus(await client.getEngineStatus());
+      const next = await client.getEngineStatus();
+      // 1230 评审建议 4:重启在途的窗口里(旧引擎已停、新引擎未就绪)读数是「没在跑」,这一拍先不采信——
+      // 对消费者仍按上一拍的不健康读数说,免得画布闪回「已就绪 [启动]」、设置页的重启按钮半路消失;
+      // 重启结束(成功或被拒)后的下一拍恢复真实读数。共享态的失败计数照旧吃真实读数。
+      // 在途标志在取数这一刻读(更新函数要到渲染时才执行,别到那时再读模块状态;评审二轮建议 2)。
+      const restartInFlight = isEngineRestartInFlight();
+      setStatus((prev) => (
+        restartInFlight && prev?.unhealthyReason && !next.serviceRunning && !next.unhealthyReason
+          ? prev
+          : next
+      ));
       statusFailuresRef.current = 0;
+      // 1227:不健康读数连击 +1(轮询退避依据)
+      setUnhealthyStreak((streak) => (next.unhealthyReason ? streak + 1 : 0));
+      // 读数回灌共享态:读到健康=失败连击作废;1230 R4d:不健康→没在跑也作废(见 noteEngineStatus)
+      noteEngineStatus(next);
     } catch {
       // 探测失败保持旧快照;行胶囊停留在「检查中」由上层判定。
       // sidecar 被采纳后又死掉(rollback 回收/外部进程退出)时控制器状态不
@@ -316,9 +276,17 @@ export function useComfyEngineSettings(options: UseComfyEngineSettingsOptions = 
   // 翻真,画布 webview 自动重连,不再需要用户重进视图。多实例共享 module 级单
   // interval(引用计数),卸载即释放(最后一个才清定时器);单实例在途防抖照
   // 画布 5s 桥轮询 inFlight 模式(上一发未返回本拍跳过,防慢 sidecar 叠请求)。
-  const watchIntervalMs = statusPollIntervalMs && isStartingService && !(status?.serviceRunning && status.port)
+  const baseIntervalMs = statusPollIntervalMs && isStartingService && !(status?.serviceRunning && status.port)
     ? options.startingStatusPollIntervalMs ?? statusPollIntervalMs
     : statusPollIntervalMs;
+  // 1227 R3 探测降频:引擎不健康期间按连击拍数翻倍退避(5s→10s→20s→40s→60s 封顶),
+  // 健康读数把连击清零即回 base;没开轮询(设置页)时 base 为 undefined,照旧不起。
+  const watchIntervalMs = baseIntervalMs && status?.unhealthyReason && unhealthyStreak > 0
+    ? Math.min(
+        Math.max(baseIntervalMs, UNHEALTHY_POLL_BASE_FLOOR_MS) * UNHEALTHY_POLL_BACKOFF_FACTOR ** unhealthyStreak,
+        UNHEALTHY_POLL_MAX_INTERVAL_MS,
+      )
+    : baseIntervalMs;
   const statusPollInFlight = useRef(false);
   useEffect(() => {
     if (!client || !watchIntervalMs) return;
@@ -667,7 +635,8 @@ export function useComfyEngineSettings(options: UseComfyEngineSettingsOptions = 
       const reply = await requestEngineStart(client, healSidecar);
       if (reply.accepted) {
         // 手动启动成功=用户意图已翻回「要跑」,解除显式停止闩(09-29;0930 起不过期)
-        lastManualStopAt = 0;
+        // 与静默确保的失败封顶(1227)
+        markManualStartSucceeded();
         toast.success("ComfyUI 引擎服务已启动");
       } else {
         toast.error(reply.message || "服务启动失败");
@@ -695,8 +664,8 @@ export function useComfyEngineSettings(options: UseComfyEngineSettingsOptions = 
       if (reply.accepted) {
         // 显式停止落闩(09-29;0930 升格为不过期):自动确保(ensureServiceRunning)
         // 一律让路,防视图切换/画布周期轮询反复推翻用户停止意图;解闩仅手动启动
-        // 成功或重启 App(见 module 顶闩注释)
-        lastManualStopAt = Date.now();
+        // 成功或重启 App(见外提件 comfy-engine-auto-start 顶闩注释)
+        markManualStopped();
         toast.success("ComfyUI 引擎服务已停止");
       } else {
         toast.error(reply.message || "服务停止失败");
@@ -707,7 +676,30 @@ export function useComfyEngineSettings(options: UseComfyEngineSettingsOptions = 
     }
   }, [client, healSidecar, refreshStatus]);
 
-  // 点击预热和挂载确保共用手停闩、单飞与冷却;各画布各自更新启动态和快照。
+  // 1230 R4(用户裁定):「重启引擎」——引擎「在跑但不健康」时的一键入口(画布不健康面板、
+  // 设置页引擎行)。后端 job:队列不空/读不到就拒绝、不碰引擎;停旧走停不掉且三道闸齐才强停;
+  // 再走现有启动链。成功=用户意图翻回「要跑」(解手停闩与失败封顶,同手动启动);
+  // 失败=后端的大白话原话报出,不解封。请求在外提件里跨实例单飞。
+  const restartService = useCallback(async () => {
+    if (!client) {
+      toast.error("ComfyUI 引擎配置仅在桌面应用中可用");
+      return;
+    }
+    try {
+      const reply = await restartEngineShared(client, healSidecar);
+      if (reply.accepted) {
+        markManualStartSucceeded();
+        toast.success("ComfyUI 引擎已重启");
+      } else {
+        toast.error(reply.message || "引擎重启失败,请查看日志后重试");
+      }
+      if (mountedRef.current) await refreshStatus();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "引擎重启失败,请查看日志后重试");
+    }
+  }, [client, healSidecar, refreshStatus]);
+
+  // 点击预热和挂载确保共用手停闩、单飞与冷却(1227 起连同失败封顶);各画布各自更新启动态和快照。
   const ensureServiceRunning = useCallback(async () => {
     if (!client) return;
     const run = ensureEngineStart(client, healSidecar);
@@ -715,7 +707,8 @@ export function useComfyEngineSettings(options: UseComfyEngineSettingsOptions = 
     setIsStartingService(true);
     try {
       await run;
-      await refreshStatus();
+      // 1227:画布已卸载就不补发探测(启动在途时用户离开画布,结算后一发都不再发)
+      if (mountedRef.current) await refreshStatus();
     } finally {
       setIsStartingService(false);
     }
@@ -756,6 +749,10 @@ export function useComfyEngineSettings(options: UseComfyEngineSettingsOptions = 
     isSavingModelsDir,
     isRunningDoctor,
     isStartingService,
+    // 1230 R4:「重启引擎」请求在途(跨实例共享)
+    isRestartingService,
+    // 1227:静默确保的连续失败数(>= ENSURE_MAX_CONSECUTIVE_FAILURES=已停手;界面据此说明)
+    autoEnsureFailures,
     isRollingBack,
     installEngine,
     updateEngine,
@@ -773,6 +770,7 @@ export function useComfyEngineSettings(options: UseComfyEngineSettingsOptions = 
     runDoctor,
     startService,
     ensureServiceRunning,
+    restartService,
     stopService,
     searchCatalog,
     installPlugin,

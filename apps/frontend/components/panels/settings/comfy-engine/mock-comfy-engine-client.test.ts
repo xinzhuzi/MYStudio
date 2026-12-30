@@ -115,6 +115,24 @@ describe("createMockComfyEngineClient 引擎链路", () => {
     expect((await client.getEngineStatus()).serviceRunning).toBe(false);
   });
 
+  it("重启引擎(1230 R4):不健康的引擎回到健康(队列读数随之撤下);没装就拒绝", async () => {
+    const client = createMockComfyEngineClient({
+      initialStatus: {
+        installed: true, state: "ready", version: "0.34.0", port: 17599,
+        serviceRunning: false, unhealthyReason: "system_stats_http_error", queueState: "empty",
+      },
+    });
+    expect((await client.getEngineStatus()).unhealthyReason).toBe("system_stats_http_error");
+    await expect(client.restartEngine()).resolves.toEqual({ accepted: true });
+    const status = await client.getEngineStatus();
+    expect(status.serviceRunning).toBe(true);
+    expect(status.unhealthyReason).toBeNull();
+    expect(status.queueState).toBeNull();
+
+    const missing = createMockComfyEngineClient();
+    await expect(missing.restartEngine()).resolves.toEqual({ accepted: false, message: "引擎尚未安装" });
+  });
+
   it("模型目录自定义与空路径拒绝", async () => {
     const client = createMockComfyEngineClient({
       initialStatus: { installed: true, state: "ready", version: "0.34.0" },

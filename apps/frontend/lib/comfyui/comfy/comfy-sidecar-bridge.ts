@@ -54,6 +54,9 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 /** 引擎冷启动 job(torch 加载最长 2 分钟,HEALTH_TIMEOUT_S=120)的轮询上限。 */
 const START_JOB_TIMEOUT_MS = 150_000;
 const START_JOB_POLL_INTERVAL_MS = 1_000;
+/** 重启 job 的轮询上限(1230 评审建议 3):重启在冷启动的健康等待之前,还要走停旧与两段退出宽限
+ *  (30 秒以上),沿用启动的预算会在慢机器上先报超时、后端随后其实成功。 */
+const RESTART_JOB_TIMEOUT_MS = START_JOB_TIMEOUT_MS + 60_000;
 /** keep-both 冲突改名的重试轮数上限(名 2、名 3 …,超过视为异常)。 */
 const IMPORT_RENAME_MAX_ROUNDS = 20;
 /** 空文件夹占位文件(sidecar 工作流库无文件夹概念,用 .keep.json 标记目录)。 */
@@ -265,7 +268,7 @@ interface SidecarEngineStatusReply {
   installed?: boolean;
   version?: string | null;
   latest?: string | null;
-  state?: string; // not_installed | installing | updating | resetting | running | stopped
+  state?: string; // not_installed | installing | updating | resetting | running | stopped | unhealthy(1227)
   torch?: string | null; // 引擎 venv 的 PyTorch 版本(装时入账)
   launchArgs?: string | null; // 09-10 Desktop 化:命令行整串(后端旧 dict 已读侧迁移)
   envVars?: Record<string, string> | null;
@@ -282,6 +285,8 @@ interface SidecarEngineStatusReply {
   nodeCount?: number | null;
   needsSetup?: boolean;
   message?: string | null;
+  unhealthyReason?: string | null; // 1227:仅 state=unhealthy 时非空(稳定短码)
+  queueState?: string | null; // 1230 R4:仅 state=unhealthy 时为 empty|busy|unknown(引擎 /queue 读数)
   installDir?: string | null;
 }
 
@@ -334,8 +339,10 @@ interface SidecarDoctorReply {
 
 /**
  * 状态机映射:A 的后端生命周期(not_installed/installing/updating/resetting/
- * running/stopped)→ B 的渲染层生命周期。B 的「更新中」由 activeJob 胶囊表达,
+ * running/stopped/unhealthy)→ B 的渲染层生命周期。B 的「更新中」由 activeJob 胶囊表达,
  * lifecycle 只区分装没装;needsSetup(源码目录残留=装了一半)仅在未安装时有意义。
+ * 1227:unhealthy(在跑但不健康)同归 ready——装是装好的;它与「没在跑」的区别走
+ * unhealthyReason(非空=不健康),serviceRunning 两者都是 false。
  */
 export function mapEngineStatus(
   raw: SidecarEngineStatusReply,
@@ -353,6 +360,7 @@ export function mapEngineStatus(
     case "resetting":
     case "running":
     case "stopped":
+    case "unhealthy":
       state = "ready";
       break;
     default:
@@ -392,6 +400,13 @@ export function mapEngineStatus(
           ? "auto-shift"
           : null,
     allowLanListen: raw.allowLanListen === true,
+    // 1227:只认后端的 unhealthy 态;缺原因码给兜底短码(仍标出不健康,不回落成「没在跑」)
+    unhealthyReason: raw.state === "unhealthy" ? raw.unhealthyReason || "unknown" : null,
+    // 1230 R4:队列读数同样只认 unhealthy 态;认不出的值/缺键=空(界面按「读不到」处理,保守)
+    queueState:
+      raw.state === "unhealthy"
+        ? ((["empty", "busy", "unknown"] as const).find((value) => value === raw.queueState) ?? null)
+        : null,
   };
 }
 
@@ -735,6 +750,26 @@ export function createHttpComfyEngineClient(): ComfyEngineClient {
         return {
           accepted: false,
           message: error instanceof Error ? error.message : "服务启动失败",
+        };
+      }
+    },
+    async restartEngine(): Promise<ComfyEngineAckReply> {
+      // 1230 R4:与 startEngine 同款——后端 job(停旧+启动,冷启动含 torch 加载),轮询到终态
+      const { jobId } = await comfySidecarRequest<ComfyEngineStartJobReply>(
+        "POST",
+        "/comfy/engine/restart",
+      );
+      try {
+        const job = await pollJobUntilTerminal(
+          jobId,
+          RESTART_JOB_TIMEOUT_MS,
+          START_JOB_POLL_INTERVAL_MS,
+        );
+        return settleAckJob(job, "引擎重启失败,请查看日志后重试");
+      } catch (error) {
+        return {
+          accepted: false,
+          message: error instanceof Error ? error.message : "引擎重启失败,请查看日志后重试",
         };
       }
     },
