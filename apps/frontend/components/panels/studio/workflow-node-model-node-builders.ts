@@ -220,6 +220,9 @@ export function buildRemotionProductionNode(ctx: ProductionFlowBuildContext): Pr
       ...(summary.running ? [`渲染中 ${summary.running}`] : []),
       ...(complete ? [] : summary.failed ? [`失败 ${summary.failed}`] : []),
       ...(complete ? [] : summary.blocked ? [`阻塞 ${summary.blocked}`] : []),
+      // 1230 用户裁定:在役出齐时状态行照旧「已完成」(1214 口径不回退),但重出草稿的
+      // 失败要看得见——只加这一颗不抢状态行的芯片;失败任务处理掉(重试成功/清掉)随之消失
+      ...(complete && summary.failed ? [`草稿渲染失败 ${summary.failed}`] : []),
     ],
     previewTitle: "逐镜 Remotion 队列",
     previewLines: ctx.remotionShots.length

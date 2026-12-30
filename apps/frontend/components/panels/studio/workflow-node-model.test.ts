@@ -369,6 +369,103 @@ describe("production workflow node model", () => {
     expect(workbench?.previewLines).toContain("章节工作台 · 等待全部分镜成功");
   });
 
+  // 1230 用户裁定(真机取证 12-26-canvas-header-stale-named-active/research/evidence-20261230
+  // AC1/AC5):在役视频已出齐、重出草稿时某镜渲染失败,头区此前从头到尾不报。1214 口径
+  // 「出齐=已完成,不叠报队列失败」不回退(状态行不动),另加一颗不抢状态行的芯片
+  // 「草稿渲染失败 N」;失败任务处理掉(重试成功/清掉)随之消失。
+  /** 把若干镜的队列 job 改成渲染失败(重出草稿时失败的情形) */
+  function failJobs(
+    remotionQueueJobs: ReturnType<typeof queueChapter>["remotionQueueJobs"],
+    failedShotIds: string[],
+  ) {
+    return remotionQueueJobs.map((job) => failedShotIds.includes(job.target.shotId)
+      ? {
+          ...job,
+          jobId: `${job.jobId}:failed`,
+          status: "failed" as const,
+          error: { code: "visual_source_sha256_mismatch", message: "画面源文件已变化", stage: "S4" as const },
+        }
+      : job);
+  }
+  function buildQueuedChapter(
+    storyboards: ReturnType<typeof queueChapter>["storyboards"],
+    remotionQueueJobs: ReturnType<typeof queueChapter>["remotionQueueJobs"],
+    remotionCurrentShotSlots: Parameters<typeof buildProductionFlowModel>[0]["remotionCurrentShotSlots"] = [],
+  ) {
+    return buildProductionFlowModel({
+      episodeId: "chapter-001",
+      agentWorkData: [],
+      entityExtractions: [],
+      scriptPlans: [],
+      storyboards,
+      productionTracks: [],
+      videoCandidates: [],
+      remotionQueueJobs,
+      remotionCurrentShotSlots,
+    }).nodes.find((node) => node.id === "remotionProduction");
+  }
+
+  it("1230:在役未齐且有失败时照旧走 1214 口径(警示文字+失败/阻塞芯片),不出现草稿失败芯片", () => {
+    const { storyboards, remotionQueueJobs } = queueChapter(3, 2);
+    const production = buildQueuedChapter(storyboards, failJobs(remotionQueueJobs, ["shot-003"]));
+    // 前提:在役 2/3 未齐;队列 1 镜失败、2 镜阻塞
+    expect(production?.remotionSummary).toMatchObject({ total: 3, failed: 1, blocked: 2 });
+    expect(production?.status).toBe("warning");
+    expect(production?.statusText).toBe("失败 1 镜");
+    expect(production?.metrics).toEqual(["2/3 个分镜视频", "失败 1", "阻塞 2"]);
+  });
+
+  it("1230:在役出齐且队列没有失败时,没有草稿失败芯片(重出草稿进行中也不例外)", () => {
+    const { storyboards, remotionQueueJobs } = queueChapter(19, 19);
+    // 队列:1 镜渲染中,18 镜成功但没对上槽位(阻塞不是失败)
+    const jobs = remotionQueueJobs.map((job, i) => i === 18
+      ? { ...job, status: "running" as const, progress: 0.4 }
+      : job);
+    const production = buildQueuedChapter(storyboards, jobs);
+    expect(production?.remotionSummary).toMatchObject({ total: 19, running: 1, failed: 0, blocked: 18 });
+    expect(production?.status).toBe("pending");
+    expect(production?.statusText).toBeUndefined();
+    expect(production?.metrics).toEqual(["19/19 个分镜视频", "渲染中 1"]);
+  });
+
+  it("1230:在役出齐但重出草稿有失败时,保留「已完成」并加一颗草稿失败芯片(状态行不动)", () => {
+    const { storyboards, remotionQueueJobs } = queueChapter(19, 19);
+    const production = buildQueuedChapter(storyboards, failJobs(remotionQueueJobs, ["shot-002"]));
+    // 前提:在役 19/19 出齐;队列 1 镜失败、18 镜阻塞(取证里失败的是 S02)
+    expect(production?.remotionSummary).toMatchObject({ total: 19, failed: 1, blocked: 18 });
+    // 1214 口径不回退:状态仍是已完成,状态行不挂警示文字
+    expect(production?.status).toBe("ready");
+    expect(production?.statusText).toBeUndefined();
+    // 新芯片只报失败镜数;旧「失败 N」「阻塞 N」在出齐时照旧不出现
+    expect(production?.metrics).toEqual(["19/19 个分镜视频", "草稿渲染失败 1"]);
+  });
+
+  it("1230:重试成功后草稿失败芯片消失", () => {
+    const { storyboards, remotionQueueJobs } = queueChapter(19, 19);
+    const failedJobs = failJobs(remotionQueueJobs, ["shot-002"]);
+    // 起点:出齐 + 1 镜失败 → 有芯片
+    expect(buildQueuedChapter(storyboards, failedJobs)?.metrics).toEqual(["19/19 个分镜视频", "草稿渲染失败 1"]);
+    // 同镜的新 job 排在失败 job 之后、成功且落了相符的 current slot → 失败镜数归零
+    const retry = { ...remotionQueueJobs[1], jobId: "shot:job-2:retry", attempt: 2 };
+    const retried = buildQueuedChapter(
+      storyboards,
+      [...failedJobs, retry],
+      [{ ...makeCurrentSlot(), target: retry.target, job: retry }],
+    );
+    expect(retried?.remotionSummary).toMatchObject({ succeeded: 1, blocked: 18, failed: 0 });
+    expect(retried?.metrics).toEqual(["19/19 个分镜视频"]);
+  });
+
+  it("1230:清掉队列里的失败任务后草稿失败芯片消失", () => {
+    const { storyboards, remotionQueueJobs } = queueChapter(19, 19);
+    const failedJobs = failJobs(remotionQueueJobs, ["shot-002"]);
+    // 起点:出齐 + 1 镜失败 → 有芯片
+    expect(buildQueuedChapter(storyboards, failedJobs)?.metrics).toEqual(["19/19 个分镜视频", "草稿渲染失败 1"]);
+    const cleared = buildQueuedChapter(storyboards, failedJobs.filter((job) => job.target.shotId !== "shot-002"));
+    expect(cleared?.remotionSummary).toMatchObject({ failed: 0 });
+    expect(cleared?.metrics).toEqual(["19/19 个分镜视频"]);
+  });
+
   it("1214:有成片登记行时后期制作的成片芯片与状态一致;渲染证据不再单独冒充成片", () => {
     const base = {
       episodeId: "chapter-001",
