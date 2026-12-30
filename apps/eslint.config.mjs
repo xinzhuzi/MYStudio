@@ -127,6 +127,11 @@ export default [
       '!frontend/electron/storage/studio-workflow-main-save.test.ts',
       '!frontend/lib/storage/studio-workflow-window-save-bridge.test.ts',
       '!frontend/stores/studio/studio-store-main-window.test.ts',
+      // 12-30 存盘请求合并包(循例追加):门禁配方「改动文件 + --max-warnings 0」含下述 2 个 test 文件,
+      // `**/*.test.ts` 全局忽略撞同款「显式传入被忽略文件 → File ignored warning → 红」;再包含后内容过全规则
+      // (--no-ignore 实测两件零告警)。
+      '!frontend/lib/storage/studio-workflow-window-save-coalesce.test.ts',
+      '!frontend/lib/storage/studio-workflow-stale-window-save.test.ts',
     ],
   },
   // 外来预设统一收窄到 ts/tsx(预设自身无 files 键 = 全文件适用,会波及 js/mjs/cjs)

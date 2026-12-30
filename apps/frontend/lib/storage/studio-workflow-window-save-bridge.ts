@@ -6,6 +6,7 @@ import type {
   StudioWorkflowWindowSaveResult,
 } from "@/types/studio-workflow-window";
 import { isAcceptedStudioWorkflowWindowRead } from "./studio-workflow-window-bridge";
+import { logEvent } from "@/lib/diagnostics/logger";
 
 interface SaveChain {
   tailId: string | null;
@@ -13,7 +14,43 @@ interface SaveChain {
   /** 最近一笔已落定(发布或失败)的请求号;等于 tailId 即链静止。 */
   settledId: string | null;
   closed: boolean;
+  /**
+   * 存盘请求合并(1230):链上最后一个已派发请求的信封原文。派发时从那一笔自己的值置入,落定时从不改写;
+   * 链静止时它就是最近一笔发布成功的值。新链为 null,不用读窗口的 response.value 初始化——那是主进程采样器
+   * 拼的信封,而且切章后的首笔必须真发出去带凭证改盘上活动章。与它逐字节相同的提交不判摘要:只会漏合并,不会错合并。
+   */
+  tailValue: string | null;
+  /**
+   * 暂存槽:链尾在途期间收到的最新一笔非凭证提交,后者取代前者,被取代的调用方留在等待队列里随新值成败。
+   * 链尾落定的同一个微任务链里清空(派发或并掉)。恒不带凭证:凭证在提交时捕获,派发时不重读登记。
+   */
+  held: HeldSubmit | null;
 }
+
+type SaveTransport = (request: StudioWorkflowWindowSaveRequest) => Promise<StudioWorkflowWindowSaveResult>;
+type SaveQueryTransport = (request: StudioWorkflowWindowSaveQuery) => Promise<StudioWorkflowWindowSaveResult>;
+/** 桥对象上保存要用的两面;暂存条目连同提交那一刻的桥函数一起捕获,派发时不现读。 */
+type SaveBridgeHost = Pick<NonNullable<typeof window.fileStorage>, "saveStudioWorkflowWindow" | "queryStudioWorkflowWindowSave">;
+
+interface Waiter { resolve: () => void; reject: (error: unknown) => void }
+
+interface HeldSubmit {
+  readonly value: string;
+  readonly host: SaveBridgeHost;
+  readonly save: SaveTransport;
+  readonly query: SaveQueryTransport | undefined;
+  readonly waiters: Waiter[];
+}
+
+/** 合并决定的种类;每次决定记一条诊断事件,装机后能分清「被桥合并掉的」与「被入口守卫丢弃的」。 */
+type CoalesceKind = "piggyback" | "dedupe" | "held-join" | "held-replace" | "armed-replace";
+const COALESCE_MESSAGES: Record<CoalesceKind, string> = {
+  "piggyback": "工作流窗口保存：与链尾在途那一笔内容相同，随它落定",
+  "dedupe": "工作流窗口保存：内容与最近一次发布相同，不再提交",
+  "held-join": "工作流窗口保存：与暂存的那一笔内容相同，并入暂存",
+  "held-replace": "工作流窗口保存：新提交取代了暂存的旧提交",
+  "armed-replace": "工作流窗口保存：带活动章凭证的保存取代了暂存的旧提交",
+};
 
 type UnpublishedStatus = "queued" | "applying" | "not-published" | "conflict" | "unknown";
 
@@ -44,6 +81,120 @@ const chains = new WeakMap<StudioWorkflowWindowReadResponse, SaveChain>();
 const armedTargets = new WeakMap<StudioWorkflowWindowReadResponse, string>();
 let requestSequence = 0;
 
+/** 每次合并决定记一条诊断事件:种类、随这一决定一并收尾的提交数、项目号与读号。不记信封内容,不记能力凭证。 */
+function noteCoalesce(response: StudioWorkflowWindowReadResponse, kind: CoalesceKind, folded: number): void {
+  void logEvent({
+    level: "info",
+    category: "storage",
+    operationId: "windowSaveCoalesced",
+    message: COALESCE_MESSAGES[kind],
+    context: { kind, folded, projectId: response.projectId, readId: response.readId },
+  });
+}
+
+function waiterPromise(waiters: Waiter[]): Promise<void> {
+  return new Promise<void>((resolve, reject) => { waiters.push({ resolve, reject }); });
+}
+
+function resolveWaiters(waiters: Waiter[]): void {
+  for (const waiter of waiters.splice(0)) waiter.resolve();
+}
+
+function rejectWaiters(waiters: Waiter[], error: unknown): void {
+  for (const waiter of waiters.splice(0)) waiter.reject(error);
+}
+
+/**
+ * 关链:之后同链提交同步抛;当场就用关链的这个错误对象拒绝暂存的全部等待方——「没有悬而未决的 promise」
+ * 不依赖在途何时落定。
+ */
+function closeChain(chain: SaveChain, error: unknown): void {
+  chain.closed = true;
+  chain.tailValue = null;
+  const held = chain.held;
+  chain.held = null;
+  if (held) rejectWaiters(held.waiters, error);
+}
+
+/**
+ * 派发一笔(链静止时的首笔、带凭证的提交、暂存值)。请求号、冻结请求与前驱都在派发时才生成,前驱取当时的链尾;
+ * 链上只记这一笔自己的值。`riders` 是搭这一笔成败的调用方(被它取代的暂存、或暂存条目自己的等待方)。
+ */
+function dispatch(
+  chain: SaveChain,
+  response: StudioWorkflowWindowReadResponse,
+  sourceToken: string,
+  capture: { host: SaveBridgeHost; save: SaveTransport; query: SaveQueryTransport | undefined },
+  value: string,
+  activate: string | undefined,
+  riders: Waiter[],
+): Promise<void> {
+  const requestId = `studio-save-${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}-${++requestSequence}`;
+  const request: StudioWorkflowWindowSaveRequest = Object.freeze({
+    protocol: 1, projectId: response.projectId, sourceToken,
+    readId: response.readId, requestId, predecessorRequestId: chain.tailId, value,
+    ...(activate === undefined ? {} : { activeTarget: Object.freeze({ chapterId: activate }) }),
+  });
+  const statusRequest: StudioWorkflowWindowSaveQuery = Object.freeze({
+    protocol: 1, projectId: request.projectId, sourceToken: request.sourceToken, readId: request.readId, requestId,
+  });
+  const predecessor = chain.tail;
+  chain.tailId = requestId;
+  chain.tailValue = value;
+  // Dispatch now: the main service captures/queues this immutable request itself.
+  let transport: Promise<unknown>;
+  try { transport = Promise.resolve(capture.save.call(capture.host, request)); }
+  catch (error) { transport = Promise.reject(error); }
+  const receive = async () => {
+    let result: unknown;
+    try { result = await transport; }
+    catch (error) {
+      if (!capture.query) throw error;
+      // An uncertain transport is reconciled once; never replay the save.
+      result = await capture.query.call(capture.host, statusRequest);
+    }
+    const receipt = validateReceipt(result, statusRequest);
+    if (receipt.status !== "published") {
+      throw new StudioWorkflowWindowSaveFailure(receipt.status, receipt.cause, receipt.reason, receipt.fingerprint);
+    }
+    // 凭证只管这一笔:发布成功即撤销,之后的保存不再带。
+    armedTargets.delete(response);
+    if (predecessor) await predecessor;
+  };
+  const submittedChain = chain;
+  const completion = receive().then(() => {
+    // 链已关闭(另一笔提交缺整存桥时同步关的链):暂存的等待方当场已拒绝,这里不派发。
+    if (!submittedChain.closed && submittedChain.tailId === requestId) {
+      // 只有链尾落定才处理暂存:更早落定的那一笔后面还有在途,盘面终态不由它定。
+      const held = submittedChain.held;
+      if (held) {
+        submittedChain.held = null;
+        // 比的是刚落定这一笔自己的值(闭包捕获),不读链级字段:落定时改写链上的值会把「回到旧值」的提交判成已保存。
+        if (held.value === value) {
+          noteCoalesce(response, "dedupe", held.waiters.length);
+          resolveWaiters(held.waiters);
+        } else {
+          dispatch(submittedChain, response, request.sourceToken, { host: held.host, save: held.save, query: held.query }, held.value, undefined, held.waiters);
+        }
+      }
+    }
+    // 先把链的状态落定,再放行搭这一笔的调用方:他们一醒来就可能在同一个微任务里提交下一笔,
+    // 那时链要么已静止、要么已换成新的在途——不会落进一个再没人来派发的暂存槽。
+    submittedChain.settledId = requestId;
+    resolveWaiters(riders);
+  }, (error: unknown) => {
+    // 失败:先关链(暂存的等待方当场拒绝),再放行搭这一笔的调用方——他们醒来时链已关闭,下一笔同步抛 closed。
+    closeChain(submittedChain, error);
+    submittedChain.settledId = requestId;
+    rejectWaiters(riders, error);
+    throw error;
+  }).finally(() => { submittedChain.settledId = requestId; });
+  submittedChain.tail = completion;
+  // Keep the internal predecessor reference observed even when its caller drops it.
+  void completion.catch(() => undefined);
+  return completion;
+}
+
 /**
  * 给这个读窗口登记「下一笔保存把该章显式写成盘上活动章」(切章装窗时、以及切章后首笔保存失败的重试路径调用)。
  * 只认桥认领的、带凭证的 project-shards 读窗口,活动章必须是该章,保存链没关闭;登记不上返回 false,不抛错。
@@ -63,7 +214,8 @@ export function armStudioWorkflowActiveTarget(response: StudioWorkflowWindowRead
 export function settleStudioWorkflowWindowSave(response: StudioWorkflowWindowReadResponse): string | null | Promise<string | null> {
   const chain = chains.get(response);
   if (!chain) return null;
-  if (chain.settledId === chain.tailId) return chain.tailId;
+  // 暂存槽非空也不算静止(暂存的派发发生在链尾落定的同一个微任务链里、早于 settledId 更新,这一项是显式防御)。
+  if (chain.settledId === chain.tailId && chain.held === null) return chain.tailId;
   return (async () => {
     for (;;) {
       const tail = chain.tail;
@@ -159,63 +311,70 @@ function validateReceipt(value: unknown, request: StudioWorkflowWindowSaveQuery)
   return receipt as unknown as StudioWorkflowWindowSaveResult;
 }
 
-/** Capture the complete request and its direct predecessor before any await. */
+/**
+ * 提交一笔窗口保存。请求与凭证在提交时同步捕获;是否当场发往主进程按下面的次序判定(次序是正确性要求)。
+ * 存盘请求合并(1230):在途期间只留最新一笔,逐字节相同的提交不发出——积压止在源头,主进程存盘服务不动。
+ */
 export function submitStudioWorkflowWindowSave(response: StudioWorkflowWindowReadResponse, value: string): Promise<void> {
   if (!isAcceptedStudioWorkflowWindowRead(response) || response.kind !== "project-shards" || !response.sourceToken) {
     throw new Error("Unaccepted studio save source capability");
   }
   let chain = chains.get(response);
   if (!chain) {
-    chain = { tailId: null, tail: null, settledId: null, closed: false };
+    chain = { tailId: null, tail: null, settledId: null, closed: false, tailValue: null, held: null };
     chains.set(response, chain);
   }
   if (chain.closed) throw new Error("Studio save source chain is closed; reload required");
   const activate = armedTargets.get(response);
   const bridge = typeof window === "undefined" ? undefined : window.fileStorage;
-  const save = bridge?.saveStudioWorkflowWindow;
-  const query = bridge?.queryStudioWorkflowWindowSave;
-  if (typeof save !== "function" || typeof value !== "string") {
-    chain.closed = true;
-    throw new Error("Missing studio whole-save bridge or serialized payload for source capability");
-  }
-  const requestId = `studio-save-${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}-${++requestSequence}`;
-  const request: StudioWorkflowWindowSaveRequest = Object.freeze({
-    protocol: 1, projectId: response.projectId, sourceToken: response.sourceToken,
-    readId: response.readId, requestId, predecessorRequestId: chain.tailId, value,
-    ...(activate === undefined ? {} : { activeTarget: Object.freeze({ chapterId: activate }) }),
-  });
-  const statusRequest: StudioWorkflowWindowSaveQuery = Object.freeze({
-    protocol: 1, projectId: request.projectId, sourceToken: request.sourceToken, readId: request.readId, requestId,
-  });
-  const predecessor = chain.tail;
-  chain.tailId = requestId;
-  // Dispatch now: the main service captures/queues this immutable request itself.
-  let transport: Promise<unknown>;
-  try { transport = Promise.resolve(save.call(bridge, request)); }
-  catch (error) { transport = Promise.reject(error); }
-  const receive = async () => {
-    let result: unknown;
-    try { result = await transport; }
-    catch (error) {
-      if (typeof query !== "function") throw error;
-      // An uncertain transport is reconciled once; never replay the save.
-      result = await query.call(bridge, statusRequest);
-    }
-    const receipt = validateReceipt(result, statusRequest);
-    if (receipt.status !== "published") {
-      throw new StudioWorkflowWindowSaveFailure(receipt.status, receipt.cause, receipt.reason, receipt.fingerprint);
-    }
-    // 凭证只管这一笔:发布成功即撤销,之后的保存不再带。
-    armedTargets.delete(response);
-    if (predecessor) await predecessor;
-  };
-  const submittedChain = chain;
-  const completion = receive().catch((error: unknown) => {
-    submittedChain.closed = true;
+  if (!bridge || typeof bridge.saveStudioWorkflowWindow !== "function" || typeof value !== "string") {
+    // 缺桥关链:当场用同一个错误拒绝暂存的等待方,不留悬而未决的 promise。
+    const error = new Error("Missing studio whole-save bridge or serialized payload for source capability");
+    closeChain(chain, error);
     throw error;
-  }).finally(() => { submittedChain.settledId = requestId; });
-  chain.tail = completion;
-  // Keep the internal predecessor reference observed even when its caller drops it.
-  void completion.catch(() => undefined);
-  return completion;
+  }
+  const save: SaveTransport = bridge.saveStudioWorkflowWindow;
+  // 对账口只在它真是函数时才用(与合并前的口径相同);暂存派发用的是这里捕获到的,不现读桥。
+  const query: SaveQueryTransport | undefined = typeof bridge.queryStudioWorkflowWindowSave === "function" ? bridge.queryStudioWorkflowWindowSave : undefined;
+  const capture = { host: bridge, save, query };
+  // 1. 带凭证:立即派发,并取代暂存。凭证提交是更晚的快照,不能让暂存值排在它之后发出(盘面会停在更早的那一份)。
+  if (activate !== undefined) {
+    const replaced = chain.held;
+    chain.held = null;
+    const riders: Waiter[] = [];
+    if (replaced) {
+      noteCoalesce(response, "armed-replace", replaced.waiters.length);
+      riders.push(...replaced.waiters);
+    }
+    return dispatch(chain, response, response.sourceToken, capture, value, activate, riders);
+  }
+  // 2. 有暂存先比暂存,再比链尾在途。反过来会在「在途 X、暂存 H、再提交 X」时让 X 随在途、H 留在暂存,
+  //    在途发布后 H 照发,盘面停在更早的 H。
+  const held = chain.held;
+  if (held) {
+    if (held.value === value) {
+      noteCoalesce(response, "held-join", 0);
+      return waiterPromise(held.waiters);
+    }
+    noteCoalesce(response, "held-replace", held.waiters.length);
+    const waiters = held.waiters;
+    chain.held = { value, ...capture, waiters };
+    return waiterPromise(waiters);
+  }
+  // 3. 链尾在途:只随链尾。多在途时更早的那一笔不决定盘面终态,与它相同不代表之后不会被盖掉。
+  if (chain.settledId !== chain.tailId && chain.tail) {
+    if (chain.tailValue === value) {
+      noteCoalesce(response, "piggyback", 0);
+      return chain.tail;
+    }
+    const waiters: Waiter[] = [];
+    chain.held = { value, ...capture, waiters };
+    return waiterPromise(waiters);
+  }
+  // 4. 链静止:与最近一笔发布成功的值相同就不发主进程。
+  if (chain.tailValue === value) {
+    noteCoalesce(response, "dedupe", 0);
+    return Promise.resolve();
+  }
+  return dispatch(chain, response, response.sourceToken, capture, value, undefined, []);
 }

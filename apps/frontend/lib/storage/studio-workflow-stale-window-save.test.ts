@@ -230,31 +230,76 @@ describe("ordinary window save source generation admission", { timeout: 15_000 }
     expect((JSON.parse(readback.value!) as Envelope).state.storyboards[0]!.prompt).toBe(G1_PROMPT);
   });
 
-  it("captures normal queued payloads and exact predecessors at the actual setItem entry", async () => {
+  it("captures the first payload at the actual setItem entry and dispatches the held one after it lands, latest wins", async () => {
     const f = fixture();
     const current = f.adapter();
     const raw = await current.storage.getItem(STORE);
-    const firstValue = changePrompt(raw!, "first queued edit");
-    const secondValue = changePrompt(raw!, "second queued edit");
+    const firstValue = changePrompt(raw!, "first held-behind edit");
+    const secondValue = changePrompt(raw!, "second latest edit");
     const first = current.storage.setItem(STORE, firstValue);
     const second = current.storage.setItem(STORE, secondValue);
-    expect(f.mainSave).toHaveBeenCalledTimes(2);
+    // 存盘请求合并(1230):入口处只发出首笔;第二笔在首笔在途期间暂存。
+    expect(f.mainSave).toHaveBeenCalledTimes(1);
     const firstRequest = f.mainSave.mock.calls[0]![0];
-    const secondRequest = f.mainSave.mock.calls[1]![0];
     expect(firstRequest.value).toBe(firstValue);
-    expect(secondRequest.value).toBe(secondValue);
     expect(firstRequest.predecessorRequestId).toBeNull();
-    expect(secondRequest.predecessorRequestId).toBe(firstRequest.requestId);
     expect(firstRequest.sourceToken).toBe(current.source()?.windowRead?.sourceToken);
-    expect(secondRequest.readId).toBe(firstRequest.readId);
     expect(Object.isFrozen(firstRequest)).toBe(true);
     await first;
+    // 首笔落定后才发出,前驱是首笔,读号与凭证都来自同一次读。
+    expect(f.mainSave).toHaveBeenCalledTimes(2);
+    const secondRequest = f.mainSave.mock.calls[1]![0];
+    expect(secondRequest.value).toBe(secondValue);
+    expect(secondRequest.predecessorRequestId).toBe(firstRequest.requestId);
+    expect(secondRequest.readId).toBe(firstRequest.readId);
     await second;
     expect(io.setItem).not.toHaveBeenCalled();
     expect(f.mainRead).toHaveBeenCalledTimes(1);
-    const readback = readStudioWorkflowWindow({ projectId: PID, readId: "queued-readback" }, () => ({ [PID]: f.root }));
-    expect((JSON.parse(readback.value!) as Envelope).state.storyboards[0]!.prompt).toBe("second queued edit");
+    const readback = readStudioWorkflowWindow({ projectId: PID, readId: "held-readback" }, () => ({ [PID]: f.root }));
+    expect((JSON.parse(readback.value!) as Envelope).state.storyboards[0]!.prompt).toBe("second latest edit");
   }, 105_000);
+
+  it("publishes only the first and the latest of three quick saves from one read window, leaving two bundles", async () => {
+    const f = fixture();
+    const current = f.adapter();
+    const raw = await current.storage.getItem(STORE);
+    const bundleDirectory = path.join(f.root, ".studio-workflow-save-bundles");
+    const bundleCount = () => (fs.existsSync(bundleDirectory) ? fs.readdirSync(bundleDirectory).length : 0);
+    const saves = [
+      current.storage.setItem(STORE, changePrompt(raw!, "burst A")),
+      current.storage.setItem(STORE, changePrompt(raw!, "burst B")),
+      current.storage.setItem(STORE, changePrompt(raw!, "burst C")),
+    ];
+    expect(f.mainSave).toHaveBeenCalledTimes(1);
+    // 暂存的派发发生在首笔落定之后的微任务里:先等适配器的 promise,再数包。
+    await Promise.all(saves);
+    expect(f.mainSave).toHaveBeenCalledTimes(2);
+    expect(f.mainSave.mock.calls[1]![0]).toMatchObject({ value: changePrompt(raw!, "burst C"),
+      predecessorRequestId: f.mainSave.mock.calls[0]![0].requestId });
+    expect(bundleCount()).toBe(2);
+    const readback = readStudioWorkflowWindow({ projectId: PID, readId: "burst-readback" }, () => ({ [PID]: f.root }));
+    expect((JSON.parse(readback.value!) as Envelope).state.storyboards[0]!.prompt).toBe("burst C");
+    expect(io.setItem).not.toHaveBeenCalled();
+  }, 105_000);
+
+  it("does not send a save whose payload equals the last published one, leaving bundles and bytes unchanged", async () => {
+    const f = fixture();
+    const current = f.adapter();
+    const raw = await current.storage.getItem(STORE);
+    const updated = changePrompt(raw!, G1_PROMPT);
+    await current.storage.setItem(STORE, updated);
+    const bundleDirectory = path.join(f.root, ".studio-workflow-save-bundles");
+    const bundles = fs.readdirSync(bundleDirectory).length;
+    const before = f.tree();
+    const mutationCount = f.mutations.length;
+    await current.storage.setItem(STORE, updated);
+    expect(f.mainSave).toHaveBeenCalledTimes(1);
+    expect(fs.readdirSync(bundleDirectory).length).toBe(bundles);
+    expect(f.tree()).toEqual(before);
+    expect(f.mutations.slice(mutationCount)).toEqual([]);
+    expect(f.mainRead).toHaveBeenCalledTimes(1);
+    expect(io.setItem).not.toHaveBeenCalled();
+  }, 30_000);
 
   it("rejects a present capability with missing whole-save bridge before any mutation", async () => {
     const f = fixture();

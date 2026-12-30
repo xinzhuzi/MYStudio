@@ -27,25 +27,31 @@ async function fixture() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("studio whole-window save bridge", () => {
-  it("captures value, read, capability, request and exact predecessor synchronously", async () => {
+  it("captures value, read, capability and request synchronously, and holds a second submit until the first lands", async () => {
     const f = await fixture();
     const pending: Array<{ request: StudioWorkflowWindowSaveRequest; resolve: (value: unknown) => void }> = [];
     f.save.mockImplementation((request) => new Promise((resolve) => { pending.push({ request, resolve }); }));
     const first = submitStudioWorkflowWindowSave(f.response, "first serialized payload");
-    const second = submitStudioWorkflowWindowSave(f.response, "second serialized payload");
-    expect(pending).toHaveLength(2);
+    // 静止链的首笔同步派发:值、读、凭证、请求都是提交那一刻捕获的。
+    expect(pending).toHaveLength(1);
     expect(pending[0]!.request).toMatchObject({ protocol: 1, value: "first serialized payload", predecessorRequestId: null,
       projectId: f.response.projectId, readId: f.response.readId, sourceToken: f.response.sourceToken });
-    expect(pending[1]!.request).toMatchObject({ value: "second serialized payload", predecessorRequestId: pending[0]!.request.requestId });
-    expect(pending[1]!.request.requestId).not.toBe(pending[0]!.request.requestId);
     expect(Object.isFrozen(pending[0]!.request)).toBe(true);
+    const second = submitStudioWorkflowWindowSave(f.response, "second serialized payload");
+    // 首笔在途期间不逐个派发:第二笔暂存,等首笔落定。
+    expect(pending).toHaveLength(1);
     let secondSettled = false;
     const observedSecond = second.then(() => { secondSettled = true; });
-    pending[1]!.resolve(receipt(pending[1]!.request));
     await Promise.resolve();
     expect(secondSettled).toBe(false);
     pending[0]!.resolve(receipt(pending[0]!.request));
     await first;
+    // 首笔落定后才发出,前驱是首笔,请求号是新的;第二笔自己还没落定。
+    expect(pending).toHaveLength(2);
+    expect(pending[1]!.request).toMatchObject({ value: "second serialized payload", predecessorRequestId: pending[0]!.request.requestId });
+    expect(pending[1]!.request.requestId).not.toBe(pending[0]!.request.requestId);
+    expect(secondSettled).toBe(false);
+    pending[1]!.resolve(receipt(pending[1]!.request));
     await observedSecond;
     const third = submitStudioWorkflowWindowSave(f.response, "third serialized payload");
     expect(pending[2]!.request.predecessorRequestId).toBe(pending[1]!.request.requestId);
@@ -98,18 +104,20 @@ describe("studio whole-window save bridge", () => {
     expect(f.read).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects queued descendants after a malformed predecessor receipt", async () => {
+  it("rejects a held submit after a malformed predecessor receipt, without dispatching it, and closes the chain", async () => {
     const f = await fixture();
     const pending: Array<{ request: StudioWorkflowWindowSaveRequest; resolve: (value: unknown) => void }> = [];
     f.save.mockImplementation((request) => new Promise((resolve) => { pending.push({ request, resolve }); }));
     const first = submitStudioWorkflowWindowSave(f.response, "one");
     const second = submitStudioWorkflowWindowSave(f.response, "two");
+    // 第二笔在途期间暂存,还没发出去。
+    expect(pending).toHaveLength(1);
     const firstRejected = expect(first).rejects.toThrow("receipt");
     const secondRejected = expect(second).rejects.toThrow("receipt");
-    pending[1]!.resolve(receipt(pending[1]!.request));
     pending[0]!.resolve({ ...receipt(pending[0]!.request), readId: "wrong" });
     await firstRejected;
     await secondRejected;
+    expect(f.save).toHaveBeenCalledTimes(1);
     expect(() => submitStudioWorkflowWindowSave(f.response, "three")).toThrow("closed");
   });
 

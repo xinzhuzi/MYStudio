@@ -443,8 +443,8 @@ export function createStudioWorkflowShardedStorage(
       if (windowRead && Object.hasOwn(windowRead, 'sourceToken')) {
         const saveFailureKey = `write:${shardFileKeyPrefix(pid)}/manifest`;
         try {
-          // The helper captures the fixed payload and direct predecessor now,
-          // before this first await; the main process queues the whole save.
+          // The helper captures the fixed payload and bridge functions now, before this first await; it sends at once only when this window's save chain is idle —
+          // while one is in flight the latest payload waits for it, and one equal to the in-flight or last published value is not sent (存盘请求合并, 1230). The main process queues what is dispatched.
           const saving = submitStudioWorkflowWindowSave(windowRead, value);
           await saving;
           clearPersistenceFailure(saveFailureKey);
