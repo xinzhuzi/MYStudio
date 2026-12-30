@@ -29,6 +29,7 @@ from urllib.parse import urlparse
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib import error, request
 
@@ -285,14 +286,15 @@ ENGINE_QUEUE_STATE_UNKNOWN = "unknown"
 ENGINE_RESTART_QUEUE_BUSY_MESSAGE = "引擎队列里还有任务在跑或排队,请先处理队列里的任务再重启"
 ENGINE_RESTART_QUEUE_UNKNOWN_MESSAGE = "暂时读不到引擎队列,无法确认没有任务在跑;请稍后重试"
 ENGINE_RESTART_FAILED_MESSAGE = "引擎重启失败,请查看日志后重试"
+# 重启 job 停旧前存档执行历史时读 GET /history(完整应答,可能不小)的等待上限;读不到不拦重启。
+ENGINE_HISTORY_ARCHIVE_TIMEOUT_S = 10.0
 # 强停被拒的原因码(只进侧车日志与重启 job 报错的括注)→ 大白话。
+# 1230 用户裁定放宽:闸③只看队列,不再有执行历史相关的原因码(历史改为重启前存档)。
 _FORCE_STOP_REFUSAL_HINTS = {
     "unsupported_platform": "本平台的停旧本就带强制结束升级,不走三道闸",
     "not_unhealthy": "引擎已恢复应答或没在跑,按规程不强停",
     "queue_busy": "引擎队列不空,按规程不强停",
     "queue_unreadable": "读不到引擎队列,按规程不强停",
-    "history_not_empty": "引擎本次启动后执行过任务(执行历史不空),按规程不强停",
-    "history_unreadable": "读不到引擎执行历史,按规程不强停",
     "identity_unverified": "引擎进程身份核实不过,按规程不强停",
     "tree_unbound": "引擎进程树绑定不上,按规程不强停",
     "port_holder_unbound": "端口的占用者不是已核实的引擎进程,按规程不强停",
@@ -1888,6 +1890,11 @@ def _history_count(payload) -> int | None:
     return None
 
 
+def _utc_timestamp() -> str:
+    """落盘文件名用的 UTC 时间戳(如 20261230T081500123456Z;微秒防同秒撞名)。"""
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+
+
 def _signal_pid_group(pid: int, sig: int) -> None:
     """对裸 pid 发信号:组长(引擎恒独立会话 spawn=组长)整组打,回退单进程。
 
@@ -2507,29 +2514,17 @@ class EngineManager:
         return {"state": ENGINE_QUEUE_STATE_BUSY if (running or pending) else ENGINE_QUEUE_STATE_EMPTY,
                 "running": running, "pending": pending}
 
-    def _queue_and_history_empty(self, port: int) -> tuple[bool, str | None]:
-        """三道闸的闸③:/queue 与 /history 都拿得到且为空。回 (是否成立, 不成立的原因码)。
+    def _queue_empty(self, port: int) -> tuple[bool, str | None]:
+        """三道闸的闸③:/queue 拿得到且 running 与 pending 都是 0。回 (是否成立, 不成立的原因码)。
 
-        拿不到不算满足。/history 只取最近一条(?max_items=1,免得整份历史回传):
-        空对象=本次启动后没执行过任务。
+        拿不到不算满足。只看队列,不看执行历史(1230 用户裁定放宽):渲染中途显卡坏死时,失败的那一单
+        会进执行历史,拿历史当闸会让「重启引擎」在最需要它的时候被拒;执行历史改由「重启引擎」job 在
+        停旧前存档(_preserve_history_before_restart)。
         """
-        try:
-            counts = _queue_counts(_get_json(f"{self.engine_url(port)}/queue", timeout=3.0))
-        except (OSError, error.URLError, json.JSONDecodeError, EngineOpError):
-            counts = None
-        if counts is None:
-            return False, "queue_unreadable"
-        if counts[0] or counts[1]:
-            return False, "queue_busy"
-        try:
-            history = _history_count(_get_json(f"{self.engine_url(port)}/history?max_items=1", timeout=5.0))
-        except (OSError, error.URLError, json.JSONDecodeError, EngineOpError):
-            history = None
-        if history is None:
-            return False, "history_unreadable"
-        if history:
-            return False, "history_not_empty"
-        return True, None
+        state = self._queue_state(port)["state"]
+        if state == ENGINE_QUEUE_STATE_EMPTY:
+            return True, None
+        return False, ("queue_busy" if state == ENGINE_QUEUE_STATE_BUSY else "queue_unreadable")
 
     def status(self) -> dict:
         manifest = cm.load_manifest()
@@ -2770,12 +2765,14 @@ class EngineManager:
         return job_id
 
     def _restart_job(self, job_id: str) -> None:
-        """重启 job 主体:队列闸 → 停旧(停不掉且三道闸齐才强停)→ 走现有启动链重启。
+        """重启 job 主体:队列闸 → 停旧前存档执行历史 → 停旧(停不掉且三道闸齐才强停)→ 走现有启动链重启。
 
-        队列不空或读不到(按不空)就不碰引擎。停旧沿用 restart() 的顺序(_stop_managed_process
+        队列不空或读不到(按不空)就不碰引擎。执行历史只在队列闸通过后读、落在任何停旧动作之前
+        (_preserve_history_before_restart):正常停旧与停不掉回退强停,存档都已在盘上,存不到不拦重启。
+        停旧沿用 restart() 的顺序(_stop_managed_process
         → start_sync,代数取停旧自己那一代);名下在册的引擎停不掉时,Windows 上经三道闸强停
         (_force_retire_unhealthy)后再收摊一次;没名下进程的(实录形态:外部拉起的实例)停旧发生在
-        start_sync 的动态续接里,_retire_orphan_engine 自己带同样的回退。
+        start_sync 的动态续接里,_retire_orphan_for_restart 自己带同样的回退。
         失败一律落大白话:EngineOpError 本就是大白话,原样透出(强停被拒的原因加括注);其余
         异常的细节只进侧车日志,job 里给固定一句。
         """
@@ -2791,6 +2788,7 @@ class EngineManager:
                     ENGINE_RESTART_QUEUE_BUSY_MESSAGE if queue["state"] == ENGINE_QUEUE_STATE_BUSY
                     else ENGINE_RESTART_QUEUE_UNKNOWN_MESSAGE)
             progress(10, "正在停止引擎…")
+            self._preserve_history_before_restart(port)
             stop_generation, stopped = self._stop_managed_process()
             if not stopped and os.name == "nt":
                 registered = self._registered_engine_pids()
@@ -2806,6 +2804,54 @@ class EngineManager:
         except Exception as exc:  # noqa: BLE001 — 细节只进侧车日志,job 里给大白话
             print(f"[image-sidecar] comfy-engine: 重启任务异常: {exc.__class__.__name__}: {exc}", flush=True)
             jobs.update(job_id, error=ENGINE_RESTART_FAILED_MESSAGE)
+
+    def _preserve_history_before_restart(self, port: int) -> None:
+        """「重启引擎」job 停旧前把执行历史存一份(1230 用户裁定:强停的闸③不再看执行历史,改为保全)。
+
+        引擎的执行历史只活在进程内存里,停旧(正常停或强停)即丢。这里取 GET /history 的完整应答
+        (不带 max_items),非空就原样落进引擎家 logs 目录,文件名带 UTC 时间戳;为空不落空文件。
+        存不到——接口报错、超时、写盘失败——一律不拦重启(本方法不抛),但要在侧车日志与引擎日志
+        (engine.log,与存档同目录)里明说「执行历史没存下来」。
+        """
+        def note(message: str) -> None:
+            print(f"[image-sidecar] comfy-engine: {message}", flush=True)
+            self._append_engine_log(message)
+
+        try:
+            history = _get_json(f"{self.engine_url(port)}/history", timeout=ENGINE_HISTORY_ARCHIVE_TIMEOUT_S)
+        except Exception as exc:  # noqa: BLE001 — 存不到不拦重启,只记日志
+            note(f"重启引擎:执行历史没存下来(读 /history 失败: {exc.__class__.__name__}: {exc}),照常重启")
+            return
+        count = _history_count(history)  # None=形状认不出:不是空,照样原样存
+        if count == 0:
+            note(f"重启引擎:执行历史为空,没有要存的(端口 {port})")
+            return
+        try:
+            target = cm.engine_log_path().parent / f"history-before-restart-{_utc_timestamp()}.json"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            partial = target.with_name(target.name + ".partial")
+            partial.write_text(json.dumps(history, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+            os.replace(partial, target)  # 整份写完才换上正式文件名,不留写一半的存档
+        except Exception as exc:  # noqa: BLE001 — 存不到不拦重启,只记日志
+            note(f"重启引擎:执行历史没存下来(写盘失败: {exc.__class__.__name__}: {exc}),照常重启")
+            return
+        note(f"重启引擎:停旧前已存执行历史({count if count is not None else '形状未识别'} 条)→ {target}")
+
+    def _append_engine_log(self, message: str) -> None:
+        """往引擎日志(engine.log)追加一行侧车说明;写不进去只在侧车日志里说一声,绝不抛。
+
+        引擎日志是引擎进程 stdout 的落点;本管理器只在「重启引擎」存档执行历史这类要与存档对账的
+        场景插话(看门狗子进程往里记回收结果是同一做法)。行首带 [image-sidecar] 标明出处,不冒充
+        引擎自己的输出。
+        """
+        line = f"[image-sidecar] comfy-engine: {message}"
+        try:
+            path = cm.engine_log_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+        except Exception as exc:  # noqa: BLE001 — 记日志失败不影响重启
+            print(f"[image-sidecar] comfy-engine: 引擎日志追加失败({exc.__class__.__name__}): {line}", flush=True)
 
     def _registered_engine_pids(self) -> list[int]:
         """名下在册的引擎相关 pid(自持进程、收编实例、各自待回收的后代),去重保序;裸读快照不持锁。"""
@@ -2994,7 +3040,9 @@ class EngineManager:
             创建时间读得出且前后一致,进程树由 _bind_tree 绑定(发信方同一把尺);
             端口的占用者必须全在绑定的树里(别家程序占着口=不动手);
           ②引擎当前不健康——health_reading 的不健康原因码(与 status 同一读数);
-          ③队列空——/queue 与 /history 都拿得到且为空(拿不到不算满足)。
+          ③队列空——/queue 拿得到且 running 与 pending 都是 0(拿不到不算满足)。只看队列,不看
+            执行历史(1230 用户裁定放宽:渲染中途显卡坏死时失败的那一单会进执行历史,拿历史当闸
+            会让「重启引擎」在最需要它的时候被拒;执行历史改由重启 job 停旧前存档)。
         任一闸不满足=回 False,行为与现在完全一样(原因码记在 _force_stop_refusal)。
         动手前把 ②③ 再核一遍(等待期间恢复/来单即收手);强停只按绑定的 (pid, 创建时间)
         逐个来,后代先、根进程后。roots=候选根(监听者+枚举 pid 或名下在册的引擎进程);
@@ -3018,7 +3066,7 @@ class EngineManager:
         if healthy or not unhealthy_reason:
             return _refuse("not_unhealthy")
         # 闸③:队列空
-        empty, refusal = self._queue_and_history_empty(port)
+        empty, refusal = self._queue_empty(port)
         if not empty:
             return _refuse(refusal or "queue_unreadable")
         # 闸①:身份核实(根进程 + 进程树绑定;口的占用者须在树里)
@@ -3071,7 +3119,7 @@ class EngineManager:
         healthy, unhealthy_reason = self.health_reading(port)
         if healthy or not unhealthy_reason:
             return _refuse("not_unhealthy")
-        empty, refusal = self._queue_and_history_empty(port)
+        empty, refusal = self._queue_empty(port)
         if not empty:
             return _refuse(refusal or "queue_unreadable")
         for pid in sorted(bound, key=lambda item: (item in verified, item)):  # 后代先、根进程后

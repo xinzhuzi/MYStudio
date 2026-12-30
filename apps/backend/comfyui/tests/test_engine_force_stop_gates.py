@@ -9,20 +9,27 @@
 
 裁定落地:
 · 强制停止只在三道闸同时成立时发生——①身份核实是自家引擎(沿用 _pid_is_home_engine + 创建时间,
-  进程树沿用 _bind_tree 的绑定)②引擎当前不健康(health_reading)③队列空(/queue 与 /history 都
-  拿得到且为空,拿不到不算满足);且安全退出信号等过现有宽限期(STOP_TERM_WAIT_S)仍没退。
+  进程树沿用 _bind_tree 的绑定)②引擎当前不健康(health_reading)③队列空(/queue 拿得到且 running 与
+  pending 都是 0,拿不到不算满足);且安全退出信号等过现有宽限期(STOP_TERM_WAIT_S)仍没退。
   任一闸不满足=行为与现在完全一样。本文件逐闸盖住「缺一即不强杀」。
-· 「重启引擎」job:队列不空/读不到就拒绝(不碰引擎),停旧(停不掉且三闸齐才强停)→ 重启;
-  失败给大白话,不给内部原文。
+  闸③只看队列、不看执行历史(1230 用户裁定放宽):实现时附加的「/history 也须为空」会在渲染中途
+  显卡坏死时把「重启引擎」挡在最需要它的时刻——失败的那一单进了执行历史。历史不空或读不到都不拦强停。
+· 「重启引擎」job:队列不空/读不到就拒绝(不碰引擎),停旧前先把执行历史存一份(正常停旧与停不掉
+  回退强停两条路径都存;存不到不拦重启,但侧车日志与引擎日志里明说「执行历史没存下来」;历史为空
+  不落空文件),停旧(停不掉且三闸齐才强停)→ 重启;失败给大白话,不给内部原文。
 全部桩替身(伪造 kernel32、虚拟时钟、_get_json 按口分流),零网络零真实子进程零真杀;
 Windows 分支在 Mac 上跑=os.name 打桩 + ctypes.WinDLL 打桩(照 test_engine_win_* 先例)。
 """
 from __future__ import annotations
 
 import ctypes
+import json
 import os
+import re
 import time
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
+from pathlib import Path
 from types import SimpleNamespace
 from urllib import error
 from urllib.parse import urlparse
@@ -43,8 +50,19 @@ CREATED = {LAUNCHER: LAUNCHER_CREATED, INTERP: INTERP_CREATED}
 EMPTY_QUEUE = {"queue_running": [], "queue_pending": []}
 BUSY_QUEUE = {"queue_running": [[1, "p-1"]], "queue_pending": []}
 EMPTY_HISTORY: dict = {}
+# 渲染中途显卡坏死那一单:进了执行历史,status 是 error(重启 job 存档用例的样本,两条,各自完整)
+HISTORY = {
+    "p-1": {"prompt": [1, "p-1", "dag", {}, [], []],
+            "outputs": {"9": {"gifs": [{"filename": "镜一.mp4", "subfolder": "", "type": "output"}]}},
+            "status": {"status_str": "error", "completed": False,
+                       "messages": [["execution_error", "CUDA error: unknown error", "Traceback…"]]}},
+    "p-2": {"prompt": [2, "p-2", "dag", {"1": {"class_type": "KSampler"}}, [], []],
+            "outputs": {"7": {"images": [{"filename": "镜二.png", "subfolder": "第1章", "type": "output"}]}},
+            "status": {"status_str": "success", "completed": True, "messages": []}},
+}
 HEALTHY_STATS = {"system": {"os": "nt"}, "devices": []}
 REFUSED = error.URLError(ConnectionRefusedError(111, "Connection refused"))
+HISTORY_FILE_RE = re.compile(r"history-before-restart-\d{8}T\d{6}_\d{6}Z\.json")
 
 
 class _Clock:
@@ -198,8 +216,9 @@ class TestForceRetireGates:
         assert [s["pid"] for s in world.signals] == [LAUNCHER], "只对核实过的自家根进程发信"
         assert world.signals[0]["wait_s"] == em.STOP_TERM_WAIT_S, "发信后按现有宽限期等退出"
         assert world.terminated == [(INTERP, INTERP_CREATED), (LAUNCHER, LAUNCHER_CREATED)], "后代先、根进程后"
-        assert world.probes[:3] == ["system_stats", "queue", "history"], "先过三道闸再动手"
-        assert world.probes[3:6] == ["system_stats", "queue", "history"], "强停前把三道闸再核一遍"
+        assert world.probes[:2] == ["system_stats", "queue"], "先过三道闸再动手(闸③只读 /queue)"
+        assert world.probes[2:4] == ["system_stats", "queue"], "强停前把三道闸再核一遍"
+        assert "history" not in world.probes, "闸③不看执行历史,全程不探 /history"
         assert world.alive == set()
         assert world.manager._force_stop_refusal is None
 
@@ -225,23 +244,39 @@ class TestForceRetireGates:
         assert self._retire(world) is False
         assert world.terminated == []
 
-    # 闸③:队列空(/queue 与 /history 都拿得到且为空)
-    @pytest.mark.parametrize("queue,history,refusal", [
-        (BUSY_QUEUE, EMPTY_HISTORY, "queue_busy"),                        # 有任务在跑
-        ({"queue_running": [], "queue_pending": [[9, "p-9"]]}, EMPTY_HISTORY, "queue_busy"),  # 有排队任务
-        (EMPTY_QUEUE, {"p-1": {"status": {}}}, "history_not_empty"),     # 执行历史不空
-        (REFUSED, EMPTY_HISTORY, "queue_unreadable"),                     # /queue 拿不到
-        (EMPTY_QUEUE, error.URLError(TimeoutError()), "history_unreadable"),  # /history 拿不到
-        ({"queue_running": []}, EMPTY_HISTORY, "queue_unreadable"),       # /queue 形状不对=拿不到
-        (EMPTY_QUEUE, [], "history_unreadable"),                         # /history 形状不对=拿不到
+    # 闸③:队列空(/queue 拿得到且 running 与 pending 都是 0;拿不到不算满足)
+    @pytest.mark.parametrize("queue,refusal", [
+        (BUSY_QUEUE, "queue_busy"),                        # 有任务在跑
+        ({"queue_running": [], "queue_pending": [[9, "p-9"]]}, "queue_busy"),  # 有排队任务
+        (REFUSED, "queue_unreadable"),                     # /queue 拿不到
+        ({"queue_running": []}, "queue_unreadable"),       # /queue 形状不对=拿不到
     ])
-    def test_gate3_missing_queue_or_history_not_provably_empty(self, monkeypatch, clock, queue, history, refusal):
+    def test_gate3_missing_queue_not_provably_empty(self, monkeypatch, clock, queue, refusal):
         world = _World().install(monkeypatch)
-        world.queue, world.history = queue, history
+        world.queue = queue
+        world.history = HISTORY  # 队列闸不成立:不看历史,照旧拒
         assert self._retire(world) is False
         assert world.signals == [] and world.terminated == []
         assert world.alive == {LAUNCHER, INTERP}
         assert world.manager._force_stop_refusal == refusal
+        assert "history" not in world.probes, "被拒在队列闸,没去读历史"
+
+    # 闸③只看队列(1230 用户裁定放宽):执行历史不空、或读不到,都不拦强停
+    @pytest.mark.parametrize("history", [
+        HISTORY,                               # 执行历史不空(渲染中途显卡坏死,失败的那一单进了历史)
+        {"History": {"p-1": {}}},              # 新版裹在 History 键下,同样不空
+        REFUSED,                               # /history 拒连
+        error.URLError(TimeoutError("timed out")),  # /history 超时
+        [],                                    # /history 形状不对
+    ])
+    def test_gate3_reads_queue_only_history_never_blocks(self, monkeypatch, clock, history):
+        """最需要重启的那一刻(队列空、历史里有失败的那一单)强停照常成立;闸③全程不探 /history。"""
+        world = _World().install(monkeypatch)
+        world.history = history
+        assert self._retire(world) is True
+        assert world.terminated == [(INTERP, INTERP_CREATED), (LAUNCHER, LAUNCHER_CREATED)]
+        assert "history" not in world.probes, "执行历史不再是闸,连读都不读"
+        assert world.manager._force_stop_refusal is None
 
     # 闸①:身份核实是自家引擎(沿用现有判据)
     def test_gate1_missing_root_fails_home_identity(self, monkeypatch, clock):
@@ -678,8 +713,8 @@ def _full_chain(monkeypatch: pytest.MonkeyPatch, kernel: _TreeKernel32) -> tuple
     monkeypatch.setattr(em, "_pid_is_home_engine", lambda pid: pid == 410)
     monkeypatch.setattr(em, "_port_listener_pids", lambda port: [411] if 411 in kernel.alive else [])
     probes = iter([
-        _http_error("http://127.0.0.1:41000/system_stats", 500), EMPTY_QUEUE, EMPTY_HISTORY,  # 三道闸
-        _http_error("http://127.0.0.1:41000/system_stats", 500), EMPTY_QUEUE, EMPTY_HISTORY,  # 强停前复核
+        _http_error("http://127.0.0.1:41000/system_stats", 500), EMPTY_QUEUE,  # 三道闸(闸③只读 /queue)
+        _http_error("http://127.0.0.1:41000/system_stats", 500), EMPTY_QUEUE,  # 强停前复核
     ])
     monkeypatch.setattr(em, "_get_json", lambda url, timeout=5.0: _raise_or_return(next(probes)))
     return broadcasts, EngineManager()
@@ -728,9 +763,13 @@ def _plant_installed_engine(tmp_path, monkeypatch, port: int = PORT) -> None:
 
 @pytest.fixture()
 def restart_rig(tmp_path, monkeypatch):
-    """重启 job 的替身盘:队列读数、停旧、强停、start_sync 都可拨;job 跑完即收。"""
+    """重启 job 的替身盘:队列读数、执行历史、停旧、强停、start_sync 都可拨;job 跑完即收。
+
+    _get_json 一律打桩(只认 /history,默认空历史):重启 job 停旧前会读一次执行历史,不打桩就会真连本机口。
+    """
     _plant_installed_engine(tmp_path, monkeypatch)
-    rig = SimpleNamespace(queue={"state": "empty", "running": 0, "pending": 0}, stopped=True,
+    rig = SimpleNamespace(home=tmp_path / "comfyui", queue={"state": "empty", "running": 0, "pending": 0},
+                          history=EMPTY_HISTORY, history_probes=[], stopped=True,
                           force_calls=[], stop_calls=0, starts=[], start_error=None, boom=None,
                           queue_ports=[])
     manager = EngineManager()
@@ -738,6 +777,12 @@ def restart_rig(tmp_path, monkeypatch):
     def queue_state(port):
         rig.queue_ports.append(port)
         return dict(rig.queue)
+
+    def get_json(url: str, timeout: float = 5.0):
+        if urlparse(url).path == "/history":
+            rig.history_probes.append(url)
+            return _raise_or_return(rig.history)
+        raise AssertionError(f"意外的探测口: {url}")
 
     def stop(*, claim_unmanaged=False):
         rig.stop_calls += 1
@@ -756,6 +801,7 @@ def restart_rig(tmp_path, monkeypatch):
         return {"running": True, "port": PORT}
 
     monkeypatch.setattr(manager, "_queue_state", queue_state)
+    monkeypatch.setattr(em, "_get_json", get_json)
     monkeypatch.setattr(manager, "_stop_managed_process", stop)
     monkeypatch.setattr(manager, "_force_retire_unhealthy", force)
     monkeypatch.setattr(manager, "start_sync", start_sync)
@@ -773,6 +819,40 @@ def _run_job(rig) -> dict:
         job = jobs.get(job_id)
     assert job is not None and job["status"] != "running"
     return job
+
+
+def _history_files(rig) -> list[Path]:
+    """引擎家 logs 目录里落下的执行历史存档(按文件名排序;目录不在=没有)。
+    只认 .json 结尾的正式件:存档是整份写完才换上正式名,写一半的 .partial 不算存下了。"""
+    logs = rig.home / "logs"
+    return sorted(p for p in logs.glob("history-before-restart-*.json") if p.is_file()) if logs.is_dir() else []
+
+
+def _engine_log_text(rig) -> str:
+    """引擎日志(<引擎家>/logs/engine.log)的全文;文件不在=空串。"""
+    path = rig.home / "logs" / "engine.log"
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
+def _arm_unstoppable_owned_engine(rig, monkeypatch) -> None:
+    """名下那台停不掉的 Windows 引擎:停旧如实回报没停掉,回退强停(桩)成功后才收摊成功。"""
+    # os.name 打桩成 nt 后 pathlib 新建实例会炸(同「绑运行口」那条注释的道理),引擎日志路径改由
+    # 这里钉死(改 os.name 之前先拼好 PosixPath):仍是「引擎家/logs/engine.log」,存档落它的同级。
+    engine_log = rig.home / "logs" / "engine.log"
+    monkeypatch.setattr(cm, "engine_log_path", lambda: engine_log)
+    monkeypatch.setattr(os, "name", "nt")
+    rig.stopped = False
+    rig.manager._running_port = PORT  # 绑运行口:os.name=nt 下不再走 pathlib 读账本
+    rig.manager._proc = SimpleNamespace(pid=LAUNCHER, poll=lambda: None)
+    monkeypatch.setattr(em, "_windows_process_created", lambda pid: LAUNCHER_CREATED)
+    monkeypatch.setattr(em, "_pid_alive", lambda pid, pid_created=None: True)
+
+    def force(port, roots, **kwargs):
+        rig.force_calls.append((port, list(roots), kwargs))
+        rig.stopped = True  # 强停成功后再停一次=收摊成功
+        return True
+
+    monkeypatch.setattr(rig.manager, "_force_retire_unhealthy", force)
 
 
 class TestRestartJob:
@@ -810,6 +890,7 @@ class TestRestartJob:
         assert expected in job["error"] and "内部错误" not in job["error"]
         assert rig.queue_ports == [PORT]
         assert rig.stop_calls == 0 and rig.starts == [] and rig.force_calls == [], "不碰引擎"
+        assert rig.history_probes == [], "队列闸就拒了:引擎不被停,执行历史不必存,也不去读"
 
     def test_queue_empty_stops_then_starts_via_normal_start_chain(self, restart_rig):
         rig = restart_rig
@@ -866,7 +947,7 @@ class TestRestartJob:
 
         def refuse(port, roots, **kwargs):
             rig.force_calls.append((port, list(roots), kwargs))
-            rig.manager._force_stop_refusal = "history_not_empty"
+            rig.manager._force_stop_refusal = "queue_busy"
             return False
 
         monkeypatch.setattr(rig.manager, "_force_retire_unhealthy", refuse)
@@ -874,7 +955,7 @@ class TestRestartJob:
         assert job["status"] == "error"
         assert rig.force_calls == [(PORT, [LAUNCHER], {"allow_owned": True})]
         assert "引擎进程未能停止" in job["error"]
-        assert "执行历史不空" in job["error"], "为什么没强停要说人话"
+        assert "引擎队列不空" in job["error"], "为什么没强停要说人话"
         assert rig.starts == []
 
     def test_unexpected_exception_yields_friendly_message_not_internal_text(self, restart_rig, capsys):
@@ -892,6 +973,117 @@ class TestRestartJob:
         job = _run_job(rig)
         assert job["status"] == "error"
         assert job["error"].startswith("端口 17000") and "内部错误" not in job["error"]
+
+
+# ── 「重启引擎」job 停旧前存档执行历史(1230 用户裁定:闸③只看队列,执行历史改为保全)──
+
+class TestRestartJobHistoryArchive:
+    def test_history_archived_whole_before_stopping_engine(self, restart_rig, monkeypatch, capsys):
+        """正常停旧这条路径:停旧之前把 GET /history 的完整应答存进引擎家 logs——整份(不带
+        max_items,不是最近一条)、内容与引擎应答逐项一致、文件名带 UTC 时间戳。"""
+        rig = restart_rig
+        rig.history = HISTORY
+        files_at_stop: list[list[str]] = []
+        legacy_stop = rig.manager._stop_managed_process
+
+        def stop(**kwargs):
+            files_at_stop.append([p.name for p in _history_files(rig)])
+            return legacy_stop(**kwargs)
+
+        monkeypatch.setattr(rig.manager, "_stop_managed_process", stop)
+        job = _run_job(rig)
+        assert job["status"] == "complete", job
+        assert rig.history_probes == [f"{BASE}/history"], "读的是不带 max_items 的完整执行历史"
+        files = _history_files(rig)
+        assert len(files) == 1, "落一个存档文件"
+        assert HISTORY_FILE_RE.fullmatch(files[0].name), f"文件名带 UTC 时间戳: {files[0].name}"
+        stamped = datetime.strptime(files[0].name, "history-before-restart-%Y%m%dT%H%M%S_%fZ.json").replace(
+            tzinfo=timezone.utc)
+        assert abs(datetime.now(timezone.utc) - stamped) < timedelta(minutes=5), "时间戳是 UTC,不是本地时间"
+        assert json.loads(files[0].read_text(encoding="utf-8")) == HISTORY, "内容完整:与引擎应答逐项一致"
+        assert files_at_stop == [[files[0].name]], "存档落在停旧之前(停旧时文件已在盘上)"
+        sidecar = capsys.readouterr().out
+        assert "执行历史没存下来" not in sidecar and str(files[0]) in sidecar, "侧车日志记下存档落在了哪"
+
+    def test_history_archived_before_force_stop_fallback(self, restart_rig, monkeypatch):
+        """停不掉回退强停这条路径同样先存档:强停动手之前文件已在盘上;一次重启只存一份。"""
+        rig = restart_rig
+        _arm_unstoppable_owned_engine(rig, monkeypatch)
+        rig.history = HISTORY
+        files_at_force: list[list[str]] = []
+        legacy_force = rig.manager._force_retire_unhealthy
+
+        def force(port, roots, **kwargs):
+            files_at_force.append([p.name for p in _history_files(rig)])
+            return legacy_force(port, roots, **kwargs)
+
+        monkeypatch.setattr(rig.manager, "_force_retire_unhealthy", force)
+        job = _run_job(rig)
+        assert job["status"] == "complete", job
+        assert len(rig.force_calls) == 1 and rig.stop_calls == 2, "走的是回退强停"
+        files = _history_files(rig)
+        assert len(files) == 1 and files_at_force == [[files[0].name]], "强停之前存档已在盘上,且只存一份"
+        assert json.loads(files[0].read_text(encoding="utf-8")) == HISTORY, "内容完整"
+
+    @pytest.mark.parametrize("failure", [
+        error.URLError(TimeoutError("timed out")),  # 超时
+        _http_error(f"{BASE}/history", 500),        # 接口报错
+        REFUSED,                                    # 拒连
+        json.JSONDecodeError("Expecting value", "doc", 0),  # 应答不是 JSON
+    ])
+    def test_unreadable_history_does_not_block_restart_but_is_logged(self, restart_rig, capsys, failure):
+        """读不到执行历史(超时/报错/拒连):不拦重启;侧车日志与引擎日志里都明说「执行历史没存下来」。"""
+        rig = restart_rig
+        rig.history = failure
+        job = _run_job(rig)
+        assert job["status"] == "complete", job
+        assert rig.stop_calls == 1 and rig.starts, "照常停旧、照常重启"
+        assert _history_files(rig) == [], "读不到不落文件"
+        assert "执行历史没存下来" in capsys.readouterr().out, "侧车日志明说"
+        assert "执行历史没存下来" in _engine_log_text(rig), "引擎日志里明说"
+
+    @pytest.mark.parametrize("blocker", [
+        "logs_dir_is_a_file",   # 引擎家的 logs 目录被一个同名文件占着
+        "log_path_unavailable",  # 连引擎日志的路径都定不下来(engine_log_path 自己抛)
+    ])
+    def test_history_archive_write_failure_does_not_block_restart_but_is_logged(
+            self, restart_rig, capsys, monkeypatch, blocker):
+        """写盘失败:不拦重启、不抛;侧车日志明说「执行历史没存下来」,引擎日志也写不进时再说一声。"""
+        rig = restart_rig
+        rig.history = HISTORY
+        if blocker == "logs_dir_is_a_file":
+            (rig.home / "logs").write_text("占位", encoding="utf-8")
+        else:
+            def no_log_path():
+                raise NotImplementedError("probe: log path unavailable")
+
+            monkeypatch.setattr(cm, "engine_log_path", no_log_path)
+        job = _run_job(rig)
+        assert job["status"] == "complete", job
+        assert rig.stop_calls == 1 and rig.starts, "照常停旧、照常重启"
+        sidecar = capsys.readouterr().out
+        assert "执行历史没存下来" in sidecar
+        assert "引擎日志追加失败" in sidecar, "引擎日志也写不进时照旧不抛,只在侧车日志里说一声"
+        assert _history_files(rig) == []
+
+    def test_empty_history_writes_no_file(self, restart_rig, capsys):
+        """执行历史为空(本次启动后没执行过任务):不落空文件,也不算「没存下来」。"""
+        rig = restart_rig  # 替身盘默认 /history = {}
+        job = _run_job(rig)
+        assert job["status"] == "complete", job
+        assert rig.history_probes == [f"{BASE}/history"], "照旧读一遍,读完才知道是空的"
+        assert _history_files(rig) == [], "历史为空不落空文件"
+        assert "执行历史没存下来" not in capsys.readouterr().out, "空不是存不到"
+
+    def test_unrecognized_history_shape_is_stored_as_is(self, restart_rig, capsys):
+        """应答形状认不出(数不出条数)不等于空:能拿到就原样存,别当成空历史放过。"""
+        rig = restart_rig
+        rig.history = {"History": []}  # 裹在 History 键下、清单却不是对象:数不出条数
+        job = _run_job(rig)
+        assert job["status"] == "complete", job
+        files = _history_files(rig)
+        assert len(files) == 1 and json.loads(files[0].read_text(encoding="utf-8")) == {"History": []}
+        assert "执行历史没存下来" not in capsys.readouterr().out
 
 
 class TestRestartRoute:
