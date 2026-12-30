@@ -43,11 +43,12 @@ import { storyboardImageReviewIssues, verifyStoryboardImageBytes } from "@/lib/s
 export function buildOverviewOpenScript(
   graph: Record<string, unknown>,
   workflowId: string,
-  options: { force?: boolean } = {},
+  options: { force?: boolean; preferIncomingGraph?: boolean } = {},
 ): string {
   const literal = JSON.stringify(graph);
   const idLiteral = JSON.stringify(workflowId);
   const guard = options.force ? "false" : "window.__myOverviewAutoOpened";
+  const preferIncomingGraph = options.preferIncomingGraph === true;
   return `(function () {
   function tryLoad(attempt) {
     var app = window.app;
@@ -59,6 +60,12 @@ export function buildOverviewOpenScript(
       // 裸文件名会落到 workflows 根层命中不了库条目)。
       var payload = { name: ${idLiteral}, graph: ${literal} };
       try {
+        // 单镜图片工作流的 graph 含本镜「漫影 成图回写」节点。
+        // 同名库条目可能仍是未带该节点的旧模板，必须保留本次内存图。
+        if (${preferIncomingGraph ? "true" : "false"}) {
+          app.loadGraphData(payload.graph, true, true, payload.name);
+          return;
+        }
         // 双锚:新 __myOpenWorkflow 优先;旧 __manyingOpenWorkflow 过渡期兜底
         // (装机新 asar × 引擎家尚未重同步旧 JS 的窗口)。
         const opener = window.__myOpenWorkflow || window.__manyingOpenWorkflow;
@@ -339,6 +346,9 @@ export async function openShotImageWorkflowIntoCanvas(
     projectId,
     prompt: shot.prompt ?? "",
   });
-  await node.executeJavaScript?.(buildOverviewOpenScript(graph, repoId.replace(/^repo:/, ""), { force: true }));
+  await node.executeJavaScript?.(buildOverviewOpenScript(graph, repoId.replace(/^repo:/, ""), {
+    force: true,
+    preferIncomingGraph: true,
+  }));
   toast.success(`已打开${hasImage ? "图生图" : "文生图"}工作流 · ${shot.id}`);
 }

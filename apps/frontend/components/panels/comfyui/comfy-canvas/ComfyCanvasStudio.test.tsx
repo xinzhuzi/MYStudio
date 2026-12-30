@@ -2339,6 +2339,20 @@ describe("buildOverviewOpenScript(工作流阶段自动打开分镜总览 09-10;
       script.indexOf('typeof app.loadGraphData === "function"'),
     );
   });
+
+  it("单镜回写可强制保留本次内存图,避免同名库条目覆盖 MyGenerated", () => {
+    const script = buildOverviewOpenScript(
+      { nodes: [{ id: 8, type: "MyGenerated" }] },
+      "1_图片/QwenImage2.1/1_文生图/qi21-道劫-t2i.json",
+      { force: true, preferIncomingGraph: true },
+    );
+
+    expect(script).toContain("if (true) {");
+    expect(script).toContain("app.loadGraphData(payload.graph, true, true, payload.name);");
+    expect(script.indexOf("if (true) {")).toBeLessThan(
+      script.indexOf("const opener = window.__myOpenWorkflow || window.__manyingOpenWorkflow;"),
+    );
+  });
 });
 
 // ── 1203 预看成片「再开耗时」:动作消费快轮询本体(comfy-canvas-bridge-actions)──────────
