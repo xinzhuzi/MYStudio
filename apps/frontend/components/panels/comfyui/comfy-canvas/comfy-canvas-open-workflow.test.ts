@@ -2,6 +2,8 @@
 // 该入口此前无测试件)。两例:①物料缺失且运行时桩抛错→toast 文案含「英文画面
 // 描述」、关键帧上传零调用;②张嘴+画外角色声镜→文案含「拆」、上传零调用。
 // 运行时依赖走 vi.mock 桩(h3-desc-en-runtime),与批量入口同一判据真源。
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sha256FromBase64Image } from "@/lib/studio/image-content-hash";
@@ -22,8 +24,20 @@ vi.mock("@/lib/comfyui/storyboard/storyboard-overview-sync", () => ({
 vi.mock("@/components/panels/studio/image-workflow/h3-desc-en-runtime", () => ({
   defaultEnsureDeps: () => ({ translate: translateEnMock, persist: persistEnMock }),
 }));
+// 工作流库内容替身(1231):「进入图工作流」打开路径按它回的模板串拼图;同件其余导出照旧
+const libraryContentMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/comfyui/comfy/comfy-sidecar-bridge", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createHttpComfyWorkflowLibraryTransport: () => ({ content: libraryContentMock }),
+}));
 
-import { openShotVideoWorkflowIntoCanvas, shotImageWorkflowRepoId, withShotWritebackNode } from "./comfy-canvas-open-workflow";
+import {
+  openShotImageWorkflowIntoCanvas,
+  openShotVideoWorkflowIntoCanvas,
+  SHOT_IMAGE_WORKFLOW_FALLBACK,
+  shotImageWorkflowRepoId,
+  withShotWritebackNode,
+} from "./comfy-canvas-open-workflow";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useStoryboardH3VideoSessionStore } from "@/stores/studio/storyboard-h3-video-session-store";
@@ -81,6 +95,7 @@ beforeEach(() => {
   translateEnMock.mockResolvedValue(JSON.stringify({ videoDesc: "A stone bridge in the rainy night", action: "Rain falls; ripples spread" }));
   persistEnMock.mockReset();
   persistEnMock.mockImplementation(() => {});
+  libraryContentMock.mockReset();
 });
 
 describe("openShotVideoWorkflowIntoCanvas 派发门(12-01:英译物料+通道冲突)", () => {
@@ -103,12 +118,12 @@ describe("openShotVideoWorkflowIntoCanvas 派发门(12-01:英译物料+通道冲
 });
 
 // 1209 用户令「默认打开扩写」:直开单镜画布(三采配方)不再缺省关。
-function openedGraph(node: WebviewElement): { nodes: Array<{ id: number; widgets_values?: unknown[] }> } {
+function openedGraph<T = { nodes: Array<{ id: number; widgets_values?: unknown[] }> }>(node: WebviewElement): T {
   const script = vi.mocked(node.executeJavaScript!).mock.calls[0]![0] as string;
   const start = script.indexOf("graph: ") + "graph: ".length;
   const end = script.lastIndexOf(" };", script.indexOf("try {"));
   if (start < "graph: ".length || end < start) throw new Error("打开脚本里取不出 graph");
-  return JSON.parse(script.slice(start, end)) as { nodes: Array<{ id: number; widgets_values?: unknown[] }> };
+  return JSON.parse(script.slice(start, end)) as T;
 }
 
 describe("直开链扩写开关的缺省(1209:默认打开扩写)", () => {
@@ -156,7 +171,7 @@ describe("单镜图片工作流:模板选择与回写节点(1217)", () => {
 
   it("追加一个成图回写节点:shot_target=本镜、meta=本项目,id/order/last_node_id 自增;模板原件不动", () => {
     const before = JSON.stringify(template);
-    const graph = withShotWritebackNode(template, { shotId: "sb-1", projectId: "proj-1", prompt: "剑修立于竹林。" });
+    const { graph } = withShotWritebackNode(template, { shotId: "sb-1", projectId: "proj-1", prompt: "剑修立于竹林。" });
     expect(JSON.stringify(template)).toBe(before);
     const nodes = graph.nodes as Array<Record<string, unknown>>;
     expect(nodes).toHaveLength(3);
@@ -169,5 +184,158 @@ describe("单镜图片工作流:模板选择与回写节点(1217)", () => {
     expect(JSON.parse(String((added.widgets_values as unknown[])[2]))).toEqual({ originProjectId: "proj-1" });
     expect(added.pos).toEqual([400 + 320 + 80, 260]);
     expect(graph.last_node_id).toBe(8);
+  });
+});
+
+// 1231:「漫影 成图回写」节点的 images 自动接到与 SaveImage 同一个出图口。
+// 正典两件直接读库里的 JSON 当输入(路径取 SHOT_IMAGE_WORKFLOW_FALLBACK,不手抄节点号);
+// 自定义模板三种情形用小夹具;打开路径的提示经 openShotImageWorkflowIntoCanvas 看 toast。
+type WorkflowLink = [id: number, originId: number, originSlot: number, targetId: number, targetSlot: number, type: string];
+type WorkflowNode = {
+  id: number;
+  type: string;
+  inputs?: Array<{ name?: string; type?: string; link?: number | null }>;
+  outputs?: Array<{ name?: string; type?: string; links?: Array<number | null> | null }>;
+};
+type WorkflowGraph = { nodes: WorkflowNode[]; links?: WorkflowLink[]; last_node_id?: number; last_link_id?: number };
+
+describe("单镜图片工作流:回写节点自动接出图口(1231)", () => {
+  const libraryRoot = fileURLToPath(new URL("../../../../../../apps/backend/comfyui/workflows/", import.meta.url));
+  const canonical = (key: keyof typeof SHOT_IMAGE_WORKFLOW_FALLBACK) =>
+    readFileSync(libraryRoot + SHOT_IMAGE_WORKFLOW_FALLBACK[key], "utf8");
+  const build = (template: string) => {
+    const result = withShotWritebackNode(template, { shotId: "sb-1", projectId: "proj-1", prompt: "剑修立于竹林。" });
+    const graph = result.graph as WorkflowGraph;
+    return { ...result, graph, writeback: graph.nodes.find((n) => n.type === "MyGenerated")! };
+  };
+  /** SaveImage 的 images 输入所连的源 [源节点, 源输出口];没有 SaveImage 或它没连线回 null。 */
+  const saveImageSource = (graph: WorkflowGraph): [number, number] | null => {
+    const save = graph.nodes.find((n) => n.type === "SaveImage");
+    const link = save?.inputs?.find((slot) => slot.name === "images")?.link;
+    const row = link == null ? undefined : graph.links?.find((item) => item[0] === link);
+    return row ? [row[1], row[2]] : null;
+  };
+  /** 图自洽校验:连线两端都在册、源输出口 links 与目标输入 link 都指回它、输入/输出口引用的连线也在;返回违反条数。 */
+  const brokenLinks = (graph: WorkflowGraph): number => {
+    const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+    const links = graph.links ?? [];
+    let broken = 0;
+    const seen = new Set<number>();
+    for (const [id, originId, originSlot, targetId, targetSlot] of links) {
+      if (seen.has(id)) broken += 1;
+      seen.add(id);
+      if (!byId.get(originId)?.outputs?.[originSlot]?.links?.includes(id)) broken += 1;
+      if (byId.get(targetId)?.inputs?.[targetSlot]?.link !== id) broken += 1;
+    }
+    for (const node of graph.nodes) {
+      for (const [slot, input] of (node.inputs ?? []).entries()) {
+        if (input.link != null && !links.some((row) => row[0] === input.link && row[3] === node.id && row[4] === slot)) broken += 1;
+      }
+      for (const [slot, output] of (node.outputs ?? []).entries()) {
+        for (const id of output.links ?? []) {
+          if (!links.some((row) => row[0] === id && row[1] === node.id && row[2] === slot)) broken += 1;
+        }
+      }
+    }
+    return broken;
+  };
+  /**
+   * 自定义模板夹具:10 采样器 →(1 号口)20 解码 →(1 号口 IMAGE)30 存盘;成图的输出口故意不放 0 号
+   * (正典两件都在 0 号,夹具补这一维);last_link_id 可拨成落后于图内最大号。
+   */
+  const wiredTemplate = (): WorkflowGraph => ({
+    last_node_id: 50,
+    last_link_id: 900,
+    nodes: [
+      { id: 10, type: "KSampler", outputs: [{ name: "LATENT", type: "LATENT", links: null }, { name: "samples", type: "LATENT", links: [7] }] },
+      { id: 20, type: "VAEDecode", inputs: [{ name: "samples", type: "LATENT", link: 7 }], outputs: [{ name: "preview", type: "IMAGE", links: null }, { name: "IMAGE", type: "IMAGE", links: [8] }] },
+      { id: 30, type: "SaveImage", inputs: [{ name: "images", type: "IMAGE", link: 8 }], outputs: [] },
+      { id: 50, type: "Note", outputs: [] },
+    ],
+    links: [[7, 10, 1, 20, 0, "LATENT"], [8, 20, 1, 30, 0, "IMAGE"]],
+  });
+  const withSink = (base: WorkflowGraph, change: (sink: WorkflowNode) => WorkflowNode): WorkflowGraph => ({
+    ...base,
+    nodes: base.nodes.map((n) => (n.type === "SaveImage" ? change(n) : n)),
+  });
+  const writebackLink = (graph: WorkflowGraph) => graph.links?.find((row) => row[0] === graph.nodes.find((n) => n.type === "MyGenerated")!.inputs?.[0]?.link);
+
+  it.each([
+    ["文生图", "t2i"],
+    ["图生图", "i2i"],
+  ] as const)("%s正典模板:回写节点 images 连到 SaveImage 同一个出图口;links 多一条、last_link_id 加一;不添悬空连线", (_label, key) => {
+    const before = JSON.parse(canonical(key)) as WorkflowGraph;
+    const source = saveImageSource(before);
+    expect(source).not.toBeNull();
+    expect(brokenLinks(before)).toBe(0);
+    const { graph, imagesLinked, writeback } = build(canonical(key));
+    expect(imagesLinked).toBe(true);
+    // 接的口=SaveImage 的 images 来源(节点与输出口序号都一致);图里另有十来路 IMAGE 出口,靠「第一个 IMAGE 出口」接不对
+    const row = writebackLink(graph)!;
+    expect([row[1], row[2]]).toEqual(source);
+    expect([row[3], row[4], row[5]]).toEqual([writeback.id, 0, "IMAGE"]);
+    expect(row[0]).toBe(before.last_link_id! + 1);
+    expect(graph.links).toHaveLength(before.links!.length + 1);
+    expect(graph.last_link_id).toBe(before.last_link_id! + 1);
+    // 源输出口的 links 追加这条;原有连线一条不动
+    const originBefore = before.nodes.find((n) => n.id === source![0])!.outputs![source![1]]!;
+    const originAfter = graph.nodes.find((n) => n.id === source![0])!.outputs![source![1]]!;
+    expect(originAfter.links).toEqual([...originBefore.links!, row[0]]);
+    expect(graph.links!.slice(0, -1)).toEqual(before.links);
+    expect(brokenLinks(graph)).toBe(0);
+  });
+
+  it("自定义模板有 SaveImage:同样接到它的 images 来源(含非 0 号输出口);新连线号取图内最大号+1(last_link_id 落后也不撞号)", () => {
+    const { graph, imagesLinked, writeback } = build(JSON.stringify({ ...wiredTemplate(), last_link_id: 5 }));
+    expect(imagesLinked).toBe(true);
+    expect(writebackLink(graph)).toEqual([9, 20, 1, writeback.id, 0, "IMAGE"]);
+    expect(graph.last_link_id).toBe(9);
+    expect(graph.nodes.find((n) => n.id === 20)!.outputs![1]!.links).toEqual([8, 9]);
+    expect(brokenLinks(graph)).toBe(0);
+  });
+
+  it("自定义模板只有 PreviewImage:接到 PreviewImage 的 images 来源", () => {
+    const previewOnly = withSink(wiredTemplate(), (sink) => ({ ...sink, type: "PreviewImage" }));
+    const { graph, imagesLinked, writeback } = build(JSON.stringify(previewOnly));
+    expect(imagesLinked).toBe(true);
+    expect(writebackLink(graph)).toEqual([901, 20, 1, writeback.id, 0, "IMAGE"]);
+  });
+
+  it("自定义模板接不上(没有存盘/预览节点、images 没连线、连线指向不在册的输出口):回写节点留空,图其余不动", () => {
+    const base = wiredTemplate();
+    const cases: Record<string, WorkflowGraph> = {
+      "没有 SaveImage": { ...base, nodes: base.nodes.filter((n) => n.type !== "SaveImage"), links: [base.links![0]] },
+      "images 没连线": withSink(base, (sink) => ({ ...sink, inputs: [{ name: "images", type: "IMAGE", link: null }] })),
+      "连线不在册": withSink(base, (sink) => ({ ...sink, inputs: [{ name: "images", type: "IMAGE", link: 999 }] })),
+    };
+    for (const [label, template] of Object.entries(cases)) {
+      const { graph, imagesLinked, writeback } = build(JSON.stringify(template));
+      expect(imagesLinked, label).toBe(false);
+      expect(writeback.inputs, label).toEqual([{ name: "images", type: "IMAGE", link: null }]);
+      expect(graph.links, label).toEqual(template.links);
+      expect(graph.last_link_id, label).toBe(template.last_link_id);
+      expect(graph.nodes.filter((n) => n.type !== "MyGenerated"), label).toEqual(template.nodes);
+    }
+  });
+
+  it("打开路径:接得上不出提示;接不上照常打开并提示「回写节点没接上出图，请手动连到出图节点」", async () => {
+    seedShot(makeShot({ mediaRef: undefined }));
+    const t2i = JSON.parse(canonical("t2i")) as WorkflowGraph;
+    libraryContentMock.mockResolvedValueOnce(canonical("t2i"));
+    const wiredNode = makeNode();
+    await openShotImageWorkflowIntoCanvas(wiredNode, "sb-1", () => true);
+    expect(wiredNode.executeJavaScript).toHaveBeenCalledTimes(1);
+    expect(toast.warning).not.toHaveBeenCalled();
+    const opened = openedGraph<WorkflowGraph>(wiredNode);
+    expect(writebackLink(opened)).toEqual([t2i.last_link_id! + 1, ...saveImageSource(t2i)!, Math.max(...t2i.nodes.map((n) => n.id)) + 1, 0, "IMAGE"]);
+
+    libraryContentMock.mockResolvedValueOnce(JSON.stringify({ ...wiredTemplate(), nodes: wiredTemplate().nodes.filter((n) => n.type !== "SaveImage") }));
+    const bareNode = makeNode();
+    await openShotImageWorkflowIntoCanvas(bareNode, "sb-1", () => true);
+    expect(bareNode.executeJavaScript).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith("已打开文生图工作流 · sb-1");
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(toast.warning).toHaveBeenCalledWith("回写节点没接上出图，请手动连到出图节点");
+    expect(openedGraph<WorkflowGraph>(bareNode).nodes.find((n) => n.type === "MyGenerated")!.inputs?.[0]?.link).toBeNull();
   });
 });

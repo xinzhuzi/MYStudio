@@ -250,7 +250,8 @@ export async function openShotVideoWorkflowIntoCanvas(
  * 只设不读——该入口切到画布阶段,画布却只显示自恢复的「分镜工作流」,没有回写节点,
  * 甲-5 后半在指定入口上到不了。现在:按项目工作流绑定(设置→图片工作流)取图生图/文生图
  * 模板,未绑定回落道劫正典 qi21 两件(1117 裁定);模板原样打开,再追加一个「漫影 成图回写」
- * 节点并预填本镜(shot_target)与项目(meta.originProjectId),经单实例打开协议进画布。
+ * 节点并预填本镜(shot_target)与项目(meta.originProjectId),images 自动接到成图落点的输出口
+ * (1231),经单实例打开协议进画布。
  * 模板文件只读:节点是拼在内存图上的,不写库。
  */
 export const SHOT_IMAGE_WORKFLOW_FALLBACK = {
@@ -270,15 +271,47 @@ export function shotImageWorkflowRepoId(
   return path.startsWith("repo:") ? path : `repo:${path}`;
 }
 
+/** ComfyUI 工作流 JSON 的一条连线:[编号, 源节点, 源输出口, 目标节点, 目标输入口, 类型]。 */
+type WorkflowLink = [number, number, number, number, number, string];
+
 /**
- * 在图片工作流图上追加「漫影 成图回写」节点(shot_target=本镜、meta=本项目的 originProjectId)。
+ * 模板里成图落点(SaveImage,其次 PreviewImage)的 images 输入所连的源——与存盘的成图同一个
+ * 输出口,图生图模板多路出图时接的口因此恒与 SaveImage 一致(1231)。落点不在册、它的 images
+ * 没连线、或那条连线指向的输出口不在册,回 null(回写节点留空,由调用方提示)。
+ */
+function findSavedImageSource(
+  nodes: Array<Record<string, unknown>>,
+  links: WorkflowLink[],
+): { nodeId: number; slot: number; output: Record<string, unknown> } | null {
+  const outputOf = (nodeId: number, slot: number): Record<string, unknown> | undefined => {
+    const outputs = nodes.find((n) => Number(n?.id) === nodeId)?.outputs;
+    return Array.isArray(outputs) ? (outputs as Array<Record<string, unknown>>)[slot] : undefined;
+  };
+  for (const sinkType of ["SaveImage", "PreviewImage"]) {
+    for (const sink of nodes.filter((n) => n?.type === sinkType)) {
+      const inputs = Array.isArray(sink.inputs) ? sink.inputs as Array<Record<string, unknown>> : [];
+      const linkId = inputs.find((slot) => slot?.name === "images")?.link;
+      if (linkId == null) continue;
+      const row = links.find((link) => Number(link?.[0]) === Number(linkId));
+      const output = row ? outputOf(Number(row[1]), Number(row[2])) : undefined;
+      if (!row || !output) continue;
+      return { nodeId: Number(row[1]), slot: Number(row[2]), output };
+    }
+  }
+  return null;
+}
+
+/**
+ * 在图片工作流图上追加「漫影 成图回写」节点(shot_target=本镜、meta=本项目的 originProjectId),
+ * 并把它的 images 输入接到成图落点(SaveImage/PreviewImage)的同一个输出口(1231)。
  * 纯函数:深拷贝模板,原件不动;新节点 id/order/last_node_id 自增,放在模板最右侧节点右侧。
  * widgets_values 顺序=INPUT_TYPES 的挂件序(shot_target / prompt / meta;images 是连线输入)。
+ * imagesLinked=false 表示模板里找不到可用的出图口:回写节点照常追加但 images 留空,调用方负责提示。
  */
 export function withShotWritebackNode(
   template: string | Record<string, unknown>,
   input: { shotId: string; projectId: string; prompt?: string },
-): Record<string, unknown> {
+): { graph: Record<string, unknown>; imagesLinked: boolean } {
   // 库内容给出的是 JSON 串(transport.content 回 string);对象形态供直调与单测
   const parsed = typeof template === "string" ? JSON.parse(template) as Record<string, unknown> : template;
   const graph = structuredClone(parsed) as Record<string, unknown> & {
@@ -295,6 +328,7 @@ export function withShotWritebackNode(
     return Math.max(m, (Number.isFinite(pos) ? pos : 0) + (Number.isFinite(size) ? size : 0));
   }, 0);
   const lastOrder = nodes.reduce((m, n) => Math.max(m, Number(n?.order) || 0), 0);
+  const imagesInput: { name: string; type: string; link: number | null } = { name: "images", type: "IMAGE", link: null };
   nodes.push({
     id: maxId + 1,
     type: "MyGenerated",
@@ -303,7 +337,7 @@ export function withShotWritebackNode(
     flags: {},
     order: lastOrder + 1,
     mode: 0,
-    inputs: [{ name: "images", type: "IMAGE", link: null }],
+    inputs: [imagesInput],
     outputs: [],
     properties: { "Node name for S&R": "MyGenerated" },
     widgets_values: [input.shotId, input.prompt ?? "", JSON.stringify({ originProjectId: input.projectId })],
@@ -311,7 +345,20 @@ export function withShotWritebackNode(
   graph.nodes = nodes;
   graph.last_node_id = Math.max(Number(graph.last_node_id) || 0, maxId + 1);
   if (!Number.isFinite(Number(graph.last_link_id))) graph.last_link_id = 0;
-  return graph;
+  const links = Array.isArray(graph.links) ? graph.links as WorkflowLink[] : [];
+  const source = findSavedImageSource(nodes, links);
+  let imagesLinked = false;
+  if (source) {
+    // 连线号取图内最大号+1:模板的 last_link_id 落后于实况(或缺失)时不与既有连线撞号
+    const linkId = Math.max(Number(graph.last_link_id) || 0, ...links.map((link) => Number(link?.[0]) || 0)) + 1;
+    links.push([linkId, source.nodeId, source.slot, maxId + 1, 0, "IMAGE"]);
+    graph.links = links;
+    graph.last_link_id = linkId;
+    source.output.links = [...(Array.isArray(source.output.links) ? source.output.links as number[] : []), linkId];
+    imagesInput.link = linkId;
+    imagesLinked = true;
+  }
+  return { graph, imagesLinked };
 }
 
 /** 打开本镜图片工作流(「进入图工作流」):按绑定/正典取模板 + 追加回写节点 → 单实例打开。 */
@@ -341,7 +388,7 @@ export async function openShotImageWorkflowIntoCanvas(
   if (!isActive() || useProjectStore.getState().activeProjectId !== projectId) {
     throw new Error("项目已切换,请从当前项目重新打开单镜工作流");
   }
-  const graph = withShotWritebackNode(template, {
+  const { graph, imagesLinked } = withShotWritebackNode(template, {
     shotId: shot.id,
     projectId,
     prompt: shot.prompt ?? "",
@@ -351,4 +398,6 @@ export async function openShotImageWorkflowIntoCanvas(
     preferIncomingGraph: true,
   }));
   toast.success(`已打开${hasImage ? "图生图" : "文生图"}工作流 · ${shot.id}`);
+  // 模板里没有可用的出图口(自定义模板没有存盘/预览节点,或其 images 没连线):照常打开,提示手接,不静默留空
+  if (!imagesLinked) toast.warning("回写节点没接上出图，请手动连到出图节点");
 }
