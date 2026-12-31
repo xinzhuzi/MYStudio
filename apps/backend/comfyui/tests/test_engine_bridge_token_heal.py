@@ -155,6 +155,9 @@ class TestAdoptTokenHeal:
         monkeypatch.setattr(manager, "_retire_orphan_engine",
                             lambda port: retire_calls.append(port) or True)
         _stub_spawn_success(monkeypatch, manager)
+        # 1231:停旧前的队列闸与存档(本文件测令牌链,闸与存档各自有单测)
+        monkeypatch.setattr(manager, "_retire_gate", lambda *a, **k: None)
+        monkeypatch.setattr(manager, "_preserve_history_before_restart", lambda *a, **k: None)
 
         result = manager.start_sync()
 
@@ -223,6 +226,9 @@ class TestAdoptTokenHeal:
         monkeypatch.setattr(em.bridge_contract, "resolve_bridge_token", lambda: "tok-sidecar")
         monkeypatch.setattr(manager, "_retire_orphan_engine", lambda port: False)
         _stub_spawn_success(monkeypatch, manager)
+        # 1231:停旧前的队列闸与存档(本文件测令牌链,闸与存档各自有单测)
+        monkeypatch.setattr(manager, "_retire_gate", lambda *a, **k: None)
+        monkeypatch.setattr(manager, "_preserve_history_before_restart", lambda *a, **k: None)
 
         with pytest.raises(EngineOpError) as ctx:
             manager.start_sync()

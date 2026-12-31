@@ -302,6 +302,21 @@ _FORCE_STOP_REFUSAL_HINTS = {
     "still_alive": "强制结束没能终结引擎进程",
     "port_still_held": "引擎进程已结束但端口仍被占用",
 }
+# 1231(任务 12-31-engine-auto-start-retire-preserve):应用自己停旧引擎的五条路(start_sync 三处、restart() 两处)
+# 停旧前统一「队列闸 → 存档 → 临停复核 → 停旧」;此前只有「重启引擎」按钮这样做。引擎的执行历史只活在进程内存里,
+# 停旧即丢;队列里有任务也不该被自动拉起顺手停掉。下面是停旧来源表与队列闸被拒的原因码(只进 job/EngineOpError 大白话与侧车日志)。
+#   停旧来源 → (日志前缀, 存档文件名片段);文件名 = f"{片段}-{_utc_timestamp()}.json",落在引擎家 logs/。
+#   "restart" 是「重启引擎」按钮,输出逐字节不变。
+_HISTORY_ARCHIVE_SOURCES = {
+    "restart": ("重启引擎", "history-before-restart"),
+    "auto-start": ("自动拉起", "history-before-auto-start"),
+    "maint-restart": ("维护重启", "history-before-maint-restart"),
+}
+_RETIRE_REFUSAL_HINTS = {
+    "queue_busy": "队列里还有任务在跑或排队,本次不停旧;请等队列里的任务结束后重试",
+    "queue_unreadable": "读不到引擎队列,且实例不在冷启动窗内(或创建时间读不到),无法确认没有任务在跑,"
+                        "本次不停旧;如需继续,请先手动停止引擎",
+}
 GUARD_INTERVAL_S = 3.0
 GUARD_MAX_RESTARTS = 3
 GUARD_WINDOW_S = 900.0
@@ -1197,6 +1212,14 @@ class EngineOpError(Exception):
     """大白话操作失败(给前端直接展示)。"""
 
 
+class EngineRetireRefused(EngineOpError):
+    """停旧前的队列闸拒了(1231:队列忙,或读不到队列且实例已不在冷启动窗内),本次不停旧。
+
+    五个停旧路口(start_sync 三处、restart() 两处)的闸都抛它;`update_config` 靠它把「配置已保存但没重启」
+    与别的失败分开,其余调用方按 EngineOpError 处理不变。
+    """
+
+
 # ── job 框架(engine/plugin 共用;照 download_model.py 的进度范式) ─────
 # 终态 job 保留窗(10-29 T10③/G16):complete/error 后 30 分钟,registry 惰性
 # 淘汰(get 时过期即清+返回 None)——videos b64 可达 MB 级,长跑 sidecar 不让
@@ -1274,6 +1297,8 @@ class JobRegistry:
         def _wrapped() -> None:
             try:
                 target(job_id)
+            except EngineOpError as exc:  # 1231:大白话操作失败原样落 job(与 _restart_job、同步路由同一口径),不冠「内部错误」
+                self.update(job_id, error=str(exc))
             except Exception as exc:  # 兜底:job 目标函数自身未消化的异常
                 self.update(job_id, error=f"内部错误: {exc}")
 
@@ -1866,6 +1891,66 @@ def _port_listener_pids(port: int) -> list[int]:
         return []
 
 
+def _parse_lsof_listen_ports(stdout: str) -> list[int]:
+    """lsof -F n 的输出 → 监听口号表(去重升序;1231)。只认 n 开头的行,取最后一个冒号后的数字
+    (n127.0.0.1:18488、n[::1]:8188 都成立);p/f 行与认不出的行不算。"""
+    ports: set[int] = set()
+    for line in (stdout or "").splitlines():
+        if not line.startswith("n"):
+            continue
+        try:
+            port = int(line.rsplit(":", 1)[-1])
+        except ValueError:
+            continue
+        if port > 0:
+            ports.add(port)
+    return sorted(ports)
+
+
+def _parse_netstat_listen_ports(stdout: str, pids) -> list[int]:
+    """netstat -ano -p TCP 的输出 → 这些 pid 正在监听的口号表(去重升序;1231)。
+
+    与 _port_listener_pids 同一判法:TCP 行 + LISTENING 态 + 第 5 列是 pid;
+    集合外的 pid、非监听态、UDP 行都不算。
+    """
+    wanted = {pid for pid in pids if isinstance(pid, int) and pid > 0}
+    ports: set[int] = set()
+    for line in (stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) < 5 or parts[0] != "TCP" or parts[3] != "LISTENING":
+            continue
+        try:
+            pid, port = int(parts[4]), int(parts[1].rsplit(":", 1)[-1])
+        except ValueError:
+            continue
+        if pid in wanted and port > 0:
+            ports.add(port)
+    return sorted(ports)
+
+
+def _pid_listen_ports(pid: int) -> list[int]:
+    """某个 pid 正在监听的 TCP 口(去重升序;best-effort:工具缺/超时/异常/非正 pid=空表;1231)。
+
+    停旧前读队列与执行历史用(实例没自称端口时按 pid 找口)。POSIX:lsof 只查本 pid
+    (venv 的 python 就是进程本身);Windows:netstat 反向查,pid 集合=本 pid 的进程树——
+    实录形态里枚举到的是 venv 启动器,监听口在它带起的真解释器上;树用现成的
+    _windows_bound_identities(进程内、不发信)取,绑不上就只查本 pid。
+    """
+    if not isinstance(pid, int) or pid <= 0:
+        return []
+    try:
+        if os.name == "nt":
+            tree = _windows_bound_identities(pid, _windows_process_created(pid)) or {}
+            out = subprocess.run(["netstat", "-ano", "-p", "TCP"],
+                                 capture_output=True, text=True, timeout=5.0).stdout or ""
+            return _parse_netstat_listen_ports(out, set(tree) | {pid})
+        out = subprocess.run(["lsof", "-nP", "-a", "-p", str(pid), "-iTCP", "-sTCP:LISTEN", "-F", "n"],
+                             capture_output=True, text=True, timeout=5.0).stdout or ""
+        return _parse_lsof_listen_ports(out)
+    except (OSError, ValueError, subprocess.SubprocessError, TypeError, AttributeError):
+        return []
+
+
 def _queue_counts(payload) -> tuple[int, int] | None:
     """引擎 GET /queue 应答 → (执行中数, 排队数);形状不对=None(拿不到不算空)。"""
     if not isinstance(payload, dict):
@@ -1893,6 +1978,44 @@ def _history_count(payload) -> int | None:
 def _utc_timestamp() -> str:
     """落盘文件名用的 UTC 时间戳(如 20261230T081500123456Z;微秒防同秒撞名)。"""
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+
+
+# ps -o etime= 的形态:[[dd-]hh:]mm:ss(本机实测 00:00 / 12-07:21:43;纯数字,不受 locale 影响)。
+_PS_ETIME_RE = re.compile(r"^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$")
+_WINDOWS_EPOCH_OFFSET_S = 11_644_473_600  # Windows FILETIME 纪元(1601-01-01)到 Unix 纪元的秒数
+
+
+def _parse_ps_etime(text: str) -> float | None:
+    """ps -o etime= 的一行(进程已运行多久)→ 秒;认不出=None。"""
+    match = _PS_ETIME_RE.match((text or "").strip())
+    if not match:
+        return None
+    days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return float(days * 86_400 + hours * 3_600 + minutes * 60 + seconds)
+
+
+def _process_age_seconds(pid: int) -> float | None:
+    """进程创建至今的秒数;读不到(进程没了/工具缺/超时/非正 pid)=None(1231)。
+
+    停旧前的队列闸拿它判「实例还在不在冷启动窗内」。Windows 读进程创建时间
+    (FILETIME=自 1601 起的 100 纳秒数);POSIX 读 ps 的 etime。
+    """
+    if not isinstance(pid, int) or pid <= 0:
+        return None
+    try:
+        if os.name == "nt":
+            created = _windows_process_created(pid)
+            if not created:
+                return None
+            return max(0.0, time.time() - (created / 10_000_000 - _WINDOWS_EPOCH_OFFSET_S))
+        proc = subprocess.run(["ps", "-p", str(pid), "-o", "etime="],
+                              capture_output=True, text=True, timeout=5.0)
+        if proc.returncode != 0:
+            return None
+        return _parse_ps_etime(proc.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError, TypeError, AttributeError):
+        # TypeError/AttributeError 同 _engine_home_processes 的口径(测试替身缺协议方法)。
+        return None
 
 
 def _signal_pid_group(pid: int, sig: int) -> None:
@@ -2805,37 +2928,50 @@ class EngineManager:
             print(f"[image-sidecar] comfy-engine: 重启任务异常: {exc.__class__.__name__}: {exc}", flush=True)
             jobs.update(job_id, error=ENGINE_RESTART_FAILED_MESSAGE)
 
-    def _preserve_history_before_restart(self, port: int) -> None:
-        """「重启引擎」job 停旧前把执行历史存一份(1230 用户裁定:强停的闸③不再看执行历史,改为保全)。
+    def _preserve_history_before_restart(self, port: int, source: str = "restart") -> None:
+        """停旧前把执行历史存一份(1230 用户裁定:强停的闸③不再看执行历史,改为保全;
+        1231 从「重启引擎」job 推广到应用自己停旧的五条路)。
 
         引擎的执行历史只活在进程内存里,停旧(正常停或强停)即丢。这里取 GET /history 的完整应答
         (不带 max_items),非空就原样落进引擎家 logs 目录,文件名带 UTC 时间戳;为空不落空文件。
-        存不到——接口报错、超时、写盘失败——一律不拦重启(本方法不抛),但要在侧车日志与引擎日志
+        存不到——接口报错、超时、写盘失败——一律不拦停旧(本方法不抛),但要在侧车日志与引擎日志
         (engine.log,与存档同目录)里明说「执行历史没存下来」。
+
+        source=谁停的旧(_HISTORY_ARCHIVE_SOURCES 的键),决定日志前缀与存档文件名片段;
+        "restart"=「重启引擎」按钮,输出逐字节不变。port 为 0(没识别到端口)时不发请求:
+        engine_url(None) 会回落去读账本口,那是别的引擎的历史,不能错存——只记一句、照常停旧。
         """
+        if source not in _HISTORY_ARCHIVE_SOURCES:
+            source = "restart"
+        label, file_tag = _HISTORY_ARCHIVE_SOURCES[source]
+        tail = "照常重启" if source == "restart" else "照常停旧重启"
+
         def note(message: str) -> None:
             print(f"[image-sidecar] comfy-engine: {message}", flush=True)
             self._append_engine_log(message)
 
+        if not port:
+            note(f"{label}:未识别到端口,执行历史无处可读,{tail}")
+            return
         try:
             history = _get_json(f"{self.engine_url(port)}/history", timeout=ENGINE_HISTORY_ARCHIVE_TIMEOUT_S)
         except Exception as exc:  # noqa: BLE001 — 存不到不拦重启,只记日志
-            note(f"重启引擎:执行历史没存下来(读 /history 失败: {exc.__class__.__name__}: {exc}),照常重启")
+            note(f"{label}:执行历史没存下来(读 /history 失败: {exc.__class__.__name__}: {exc}),{tail}")
             return
         count = _history_count(history)  # None=形状认不出:不是空,照样原样存
         if count == 0:
-            note(f"重启引擎:执行历史为空,没有要存的(端口 {port})")
+            note(f"{label}:执行历史为空,没有要存的(端口 {port})")
             return
         try:
-            target = cm.engine_log_path().parent / f"history-before-restart-{_utc_timestamp()}.json"
+            target = cm.engine_log_path().parent / f"{file_tag}-{_utc_timestamp()}.json"
             target.parent.mkdir(parents=True, exist_ok=True)
             partial = target.with_name(target.name + ".partial")
             partial.write_text(json.dumps(history, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             os.replace(partial, target)  # 整份写完才换上正式文件名,不留写一半的存档
         except Exception as exc:  # noqa: BLE001 — 存不到不拦重启,只记日志
-            note(f"重启引擎:执行历史没存下来(写盘失败: {exc.__class__.__name__}: {exc}),照常重启")
+            note(f"{label}:执行历史没存下来(写盘失败: {exc.__class__.__name__}: {exc}),{tail}")
             return
-        note(f"重启引擎:停旧前已存执行历史({count if count is not None else '形状未识别'} 条)→ {target}")
+        note(f"{label}:停旧前已存执行历史({count if count is not None else '形状未识别'} 条)→ {target}")
 
     def _append_engine_log(self, message: str) -> None:
         """往引擎日志(engine.log)追加一行侧车说明;写不进去只在侧车日志里说一声,绝不抛。
@@ -2868,6 +3004,56 @@ class EngineManager:
         if not code:
             return ""
         return f"(未强停的原因:{_FORCE_STOP_REFUSAL_HINTS.get(code, code)})"
+
+    def _instance_age(self, pids: list[int], port: int) -> float | None:
+        """停旧候选实例的年龄(秒;1231):pids 非空取它们的,空表(只知道口)取口的监听者。
+        多个取最老的——任一不在冷启动窗内就不算冷启动;一个都读不到=None。"""
+        candidates = list(pids) if pids else (_port_listener_pids(port) if port else [])
+        ages = [age for age in (_process_age_seconds(pid) for pid in candidates) if age is not None]
+        return max(ages) if ages else None
+
+    def _first_readable_listen_port(self, pids: list[int]) -> int:
+        """读队列与执行历史用的口(实例没自称端口时;1231):逐个 pid、逐个监听口试 /queue,第一个读得到
+        (不是 unknown)的即它;都没有=0。只在 start_sync 枚举到实例那一处调(其余停旧路口的口恒有值)。"""
+        for pid in pids:
+            for candidate in _pid_listen_ports(pid):
+                if self._queue_state(candidate)["state"] != ENGINE_QUEUE_STATE_UNKNOWN:
+                    return candidate
+        return 0
+
+    def _retire_gate(self, port: int, pids: list[int], source: str, *, recheck: bool = False) -> str | None:
+        """停旧前的队列闸(1231;五个停旧路口同一判据)。None=可以停旧;否则=原因码
+        ("queue_busy" | "queue_unreadable"),大白话取 _RETIRE_REFUSAL_HINTS(照 _force_stop_hint 的做法)。
+        原因同时写侧车日志。
+
+        队列忙=拒(不读 /history,不停旧)。读不到队列(没口/拿不到/形状不对)时看实例年龄:创建不到
+        HEALTH_TIMEOUT_S 秒=冷启动窗内(引擎刚起还没应答),照旧停旧重启,否则 1227 那类「收编门
+        过不了」的自愈会卡死;超出窗口、或年龄读不到,按忙处理、拒(与 0929 R1「看不清就动手=拒」同一口径)。
+        pids=这台实例的进程号(枚举得到的);只知道口时传空表,年龄按口的监听者算。
+        recheck=True=临停复核(存档之后、动手之前):只看「变忙」,读不到不拦(首判已按年龄判过),只记一笔。
+        """
+        label = _HISTORY_ARCHIVE_SOURCES[source][0]
+        queue = self._queue_state(port)
+        where = f"pid {pids or '未知'},端口 {port or '(未识别到端口)'}" + (";停旧前复核" if recheck else "")
+        if queue["state"] == ENGINE_QUEUE_STATE_BUSY:
+            print(f"[image-sidecar] comfy-engine: {label}:引擎忙，本次不停旧"
+                  f"(执行中 {queue['running']} 条,排队 {queue['pending']} 条;{where})", flush=True)
+            return "queue_busy"
+        if queue["state"] == ENGINE_QUEUE_STATE_UNKNOWN:
+            if recheck:
+                print(f"[image-sidecar] comfy-engine: {label}:停旧前复核读不到队列(首判已放行),照旧停旧({where})",
+                      flush=True)
+                return None
+            age = self._instance_age(pids, port)
+            if age is None or age >= HEALTH_TIMEOUT_S:
+                why = ("实例创建时间读不到" if age is None
+                       else f"实例已创建 {age:.0f} 秒,超出冷启动窗 {HEALTH_TIMEOUT_S:g} 秒")
+                print(f"[image-sidecar] comfy-engine: {label}:读不到引擎队列,且{why},按忙处理，本次不停旧({where})",
+                      flush=True)
+                return "queue_unreadable"
+            print(f"[image-sidecar] comfy-engine: {label}:冷启动窗内的实例(创建约 {age:.0f} 秒前,"
+                  f"窗口 {HEALTH_TIMEOUT_S:g} 秒)读不到队列,照旧停旧重启({where})", flush=True)
+        return None
 
     def _orphan_is_comfyui(self, port: int) -> bool:
         """孤儿收编门槛:端口必须应答 /system_stats 且形状像 ComfyUI。
@@ -3270,6 +3456,9 @@ class EngineManager:
         提前 return 永不枚举——外部会话再拉一台自家实例即双活。现放行前收敛
         一次(多余停掉、自持保留;枚举 None 不阻塞只记「唯一性未证」),任何
         异常不抛(热路径,见 _converge_extra_home_instances)。
+        1231(停旧先看队列、先存档):下面三处停旧(枚举到的自家实例、自家脱管引擎、
+        令牌失配)统一「队列闸 → 存档 → 临停复核 → 停旧」;闸拒抛 EngineRetireRefused
+        (EngineOpError 子类),不 spawn。见 _retire_gate。
         """
         with self._lock:
             start_gen = self._stop_generation if expected_generation is None else expected_generation
@@ -3359,6 +3548,9 @@ class EngineManager:
             if refusal:
                 raise EngineOpError(refusal)
             enumeration_failed = home_procs is None
+            # 1231(停旧先看队列、先存档):本段三处停旧的来源——允许收编的调用方(自动拉起/守卫)
+            # 记「自动拉起」;allow_adoption=False(restart 深二级流)记「维护重启」。
+            retire_source = "auto-start" if allow_adoption else "maint-restart"
             if home_procs:
                 # restart 背后是深二级 job 流(插件装/卸/更新/开关、引擎更新、
                 # 复位、回滚,全走 allow_adoption=False):绝不收编漂移实例——
@@ -3437,10 +3629,39 @@ class EngineManager:
                           "(冷启动或令牌失配),先停止旧实例再重启", flush=True)
                     if progress:
                         progress(10, "接管校验未通过,自动停止旧实例并以正确配置重启…")
+                # 1231(停旧先看队列、先存档):按探测口分组——同一个非 0 探测口=同一台引擎(Windows 上
+                # venv 启动器与真解释器命令行相同,会被枚举成两条),一组只存一份档、复核一次、停旧一次。
+                # 探测口=自称口;没自称口(argv 不带 --port)就按 pid 找读得到 /queue 的监听口,找不到=0
+                # (读不到队列,只能靠冷启动窗豁免)。停旧本身仍按原口 + 枚举 pid。
+                retire_groups: list[tuple[list[dict], int, int]] = []  # (条目, 停旧口, 探测口),保持枚举顺序
                 for info in home_procs:
                     retire_port = info["port"] if isinstance(info["port"], int) else 0
+                    probe_port = retire_port or self._first_readable_listen_port([info["pid"]])
+                    for group in retire_groups:
+                        if probe_port and group[2] == probe_port:
+                            group[0].append(info)
+                            break
+                    else:
+                        retire_groups.append(([info], retire_port, probe_port))
+                # 第一遍:每组看一次队列。任一组忙=一组都不停(多实例是异常态,顺序做会先停掉一台
+                # 空闲的,才发现另一台忙)。闸拒=抛错收场,绝不带着旧引擎去启第二台。
+                for entries, retire_port, probe_port in retire_groups:
+                    refusal = self._retire_gate(probe_port, [entry["pid"] for entry in entries], retire_source)
+                    if refusal:
+                        raise EngineRetireRefused(
+                            f"端口 {retire_port or '(未绑口)'}(pid {[entry['pid'] for entry in entries]})"
+                            f"的漫影 ComfyUI 实例{_RETIRE_REFUSAL_HINTS[refusal]}")
+                # 第二遍:存档(存不到不拦)→ 临停复核(变忙就收手)→ 一次停旧带走组内全部 pid。
+                for entries, retire_port, probe_port in retire_groups:
+                    pids = [entry["pid"] for entry in entries]
+                    self._preserve_history_before_restart(probe_port, retire_source)
+                    refusal = self._retire_gate(probe_port, pids, retire_source, recheck=True)
+                    if refusal:
+                        raise EngineRetireRefused(
+                            f"端口 {retire_port or '(未绑口)'}(pid {pids})的漫影 ComfyUI 实例"
+                            f"{_RETIRE_REFUSAL_HINTS[refusal]}")
                     # 1230 R4:停旧再重启链路——停旧没停掉时回退三道闸强停(闸不齐照旧 False)
-                    if not self._retire_orphan_for_restart(retire_port, extra_pids=[info["pid"]]):
+                    if not self._retire_orphan_for_restart(retire_port, extra_pids=pids):
                         raise EngineOpError(
                             f"端口 {retire_port or '(未绑口)'} 的漫影 ComfyUI 实例未过收编门且无法停止"
                             "(找不到或终止不了监听进程);请手动关闭该 ComfyUI 进程后重试,以免出现双引擎")
@@ -3466,6 +3687,14 @@ class EngineManager:
                           "端点(自家脱管引擎)——自愈:停止旧实例并以正确令牌重启", flush=True)
                     if progress:
                         progress(10, "检测到未纳管的漫影引擎实例,自动停止旧实例并以正确配置重启(自愈)…")
+                    # 1231:过闸 → 存档 → 临停复核 → 停旧(闸拒=EngineRetireRefused,引擎原样留着)。
+                    refusal = self._retire_gate(port, [], retire_source)
+                    if refusal:
+                        raise EngineRetireRefused(f"端口 {port} 的漫影 ComfyUI 实例{_RETIRE_REFUSAL_HINTS[refusal]}")
+                    self._preserve_history_before_restart(port, retire_source)
+                    refusal = self._retire_gate(port, [], retire_source, recheck=True)
+                    if refusal:
+                        raise EngineRetireRefused(f"端口 {port} 的漫影 ComfyUI 实例{_RETIRE_REFUSAL_HINTS[refusal]}")
                     if not self._retire_orphan_for_restart(port):
                         raise EngineOpError(
                             f"端口 {port} 的漫影引擎实例无法停止(找不到或终止不了监听进程);"
@@ -3488,6 +3717,14 @@ class EngineManager:
                           "不一致(无令牌环境拉起,env 存活期不可变)——自愈:停止旧实例并以正确令牌重启", flush=True)
                     if progress:
                         progress(10, "接管引擎令牌失效,自动停止旧实例并以正确令牌重启(自愈)…")
+                    # 1231:过闸 → 存档 → 临停复核 → 停旧(闸拒=EngineRetireRefused,引擎原样留着)。
+                    refusal = self._retire_gate(port, [], retire_source)
+                    if refusal:
+                        raise EngineRetireRefused(f"端口 {port} 的漫影 ComfyUI 实例{_RETIRE_REFUSAL_HINTS[refusal]}")
+                    self._preserve_history_before_restart(port, retire_source)
+                    refusal = self._retire_gate(port, [], retire_source, recheck=True)
+                    if refusal:
+                        raise EngineRetireRefused(f"端口 {port} 的漫影 ComfyUI 实例{_RETIRE_REFUSAL_HINTS[refusal]}")
                     if not self._retire_orphan_for_restart(port):
                         raise EngineOpError(
                             f"端口 {port} 的引擎实例令牌失效且无法停止(找不到或终止不了监听进程);"
@@ -3920,11 +4157,34 @@ class EngineManager:
         交 start_sync 如实报错),枚举空表交 start_sync 既有分支(桥孤儿自愈/
         外部占用报错),收编的外部 ComfyUI 与从未接管的实例(keeper/外部拉起)
         永不越权杀。
+        1231(停旧先看队列、先存档):本方法两处停旧(停名下引擎、停收编口上的残留实例)
+        与末尾 start_sync(allow_adoption=False) 里的那一处都过队列闸、停旧前存档执行历史;
+        队列忙(或读不到队列且实例不在冷启动窗内)抛 EngineRetireRefused,不动引擎。见 _retire_gate。
         """
         with self._lock:
             # 收编态快照:无 Popen 句柄但 _running_port 在册=本会话接管中的实例
             adopted_port = self._running_port if (
                 self._proc is None and self._running_port is not None) else None
+            proc = self._proc
+            managed_alive = proc is not None and proc.poll() is None
+            adopted_pid = getattr(self, "_adopted_pid", None)       # getattr:既有用例有 __new__ 的半成品替身
+            adopted_created = getattr(self, "_adopted_created", None)
+        # 1231:R0 的闸只管 _stop_managed_process 这一步自己会停的引擎——自持进程活着,或收编实例活着。
+        # 纯收编态(_proc=None、_adopted_pid=None、只有 _running_port 在册)下这一步什么都不停,那台活着的
+        # 引擎由下面的收编口预停 / start_sync 去停,闸与存档也在那里;回滚/复位先 stop() 再进来正是这种,
+        # 闸与存档都不碰。
+        alive_pid = (getattr(proc, "pid", None) if managed_alive
+                     else adopted_pid if adopted_pid is not None and _pid_alive(adopted_pid, adopted_created) else None)
+        if managed_alive or alive_pid is not None:
+            port = self._running_port or cm.recorded_port()
+            pids = [alive_pid] if alive_pid is not None else []
+            refusal = self._retire_gate(port, pids, "maint-restart")
+            if refusal:
+                raise EngineRetireRefused(_RETIRE_REFUSAL_HINTS[refusal])
+            self._preserve_history_before_restart(port, "maint-restart")
+            refusal = self._retire_gate(port, pids, "maint-restart", recheck=True)
+            if refusal:
+                raise EngineRetireRefused(_RETIRE_REFUSAL_HINTS[refusal])
         generation, stopped = self._stop_managed_process()
         if not stopped:
             raise EngineOpError("引擎进程未能停止,取消本次重启")
@@ -3939,6 +4199,14 @@ class EngineManager:
             if same_port:
                 if progress:
                     progress(10, "停止接管中的引擎实例后重启…")
+                # 1231:过闸 → 存档 → 临停复核 → 停旧(闸拒=EngineRetireRefused,引擎原样留着)。
+                refusal = self._retire_gate(adopted_port, [], "maint-restart")
+                if refusal:
+                    raise EngineRetireRefused(_RETIRE_REFUSAL_HINTS[refusal])
+                self._preserve_history_before_restart(adopted_port, "maint-restart")
+                refusal = self._retire_gate(adopted_port, [], "maint-restart", recheck=True)
+                if refusal:
+                    raise EngineRetireRefused(_RETIRE_REFUSAL_HINTS[refusal])
                 if not self._retire_orphan_for_restart(
                         adopted_port, extra_pids=[info["pid"] for info in same_port]):
                     raise EngineOpError(
@@ -4562,7 +4830,13 @@ class EngineManager:
         _write_extra_model_paths(cm.configured_models_dir())
         was_running = restart_needed and self.is_healthy()
         if was_running:
-            self.restart()
+            try:
+                self.restart()
+            except EngineRetireRefused as exc:
+                # 1231:配置已落账——队列闸拒了就不报保存失败(前端会把抛错当「没存下」),
+                # 如实回「未重启」,下次启动生效。其余失败照旧上抛。
+                print(f"[image-sidecar] comfy-engine: 配置已保存但未重启引擎:{exc}", flush=True)
+                return {**self.status(), "restarted": False}
         return {**self.status(), "restarted": was_running}
 
     # ── 存储位置配置(09-09 comfyui-frontend-swap 0a)──────────────────

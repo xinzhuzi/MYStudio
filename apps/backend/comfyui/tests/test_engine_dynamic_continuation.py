@@ -368,6 +368,9 @@ class TestDynamicContinuationStartSync:
         monkeypatch.setattr(manager, "_retire_orphan_engine", fake_retire)
         monkeypatch.setattr(em, "resolve_launch_port", fake_resolve)
         _stub_spawn_success(monkeypatch, manager)
+        # 1231:停旧前的队列闸与存档(本文件测停旧顺序,闸与存档各自有单测)
+        monkeypatch.setattr(manager, "_retire_gate", lambda *a, **k: None)
+        monkeypatch.setattr(manager, "_preserve_history_before_restart", lambda *a, **k: None)
 
         result = manager.start_sync()
 
@@ -392,6 +395,11 @@ class TestDynamicContinuationStartSync:
 
         monkeypatch.setattr(manager, "_retire_orphan_engine", fake_retire)
         _stub_spawn_success(monkeypatch, manager)
+        # 1231:停旧前的队列闸与存档。本例自称口为 None,按 pid 找监听口会真跑 lsof
+        # (经 subprocess.run 把 _FakePopen.calls 多记一条),一并桩掉;闸与存档各自有单测。
+        monkeypatch.setattr(manager, "_first_readable_listen_port", lambda pids: 0)
+        monkeypatch.setattr(manager, "_retire_gate", lambda *a, **k: None)
+        monkeypatch.setattr(manager, "_preserve_history_before_restart", lambda *a, **k: None)
 
         result = manager.start_sync()
 
@@ -418,6 +426,9 @@ class TestDynamicContinuationStartSync:
 
         monkeypatch.setattr(manager, "_retire_orphan_engine", fake_retire)
         _stub_spawn_success(monkeypatch, manager)
+        # 1231:停旧前的队列闸与存档(本文件测停旧顺序,闸与存档各自有单测)
+        monkeypatch.setattr(manager, "_retire_gate", lambda *a, **k: None)
+        monkeypatch.setattr(manager, "_preserve_history_before_restart", lambda *a, **k: None)
 
         result = manager.start_sync()
 
@@ -486,6 +497,9 @@ class TestDynamicContinuationStartSync:
         monkeypatch.setattr(em.bridge_contract, "resolve_bridge_token", lambda: "tok-sidecar")
         monkeypatch.setattr(manager, "_retire_orphan_engine", lambda port, *, extra_pids=None: False)
         _stub_spawn_success(monkeypatch, manager)
+        # 1231:停旧前的队列闸与存档(本文件测停旧失败,闸与存档各自有单测)
+        monkeypatch.setattr(manager, "_retire_gate", lambda *a, **k: None)
+        monkeypatch.setattr(manager, "_preserve_history_before_restart", lambda *a, **k: None)
 
         with pytest.raises(EngineOpError) as ctx:
             manager.start_sync()
@@ -549,6 +563,9 @@ class TestRestartAdoptedInstance:
 
         monkeypatch.setattr(manager, "_retire_orphan_engine", fake_retire)
         _stub_spawn_success(monkeypatch, manager)
+        # 1231:停旧前的队列闸与存档(本例测收编口预停,闸与存档各自有单测)
+        monkeypatch.setattr(manager, "_retire_gate", lambda *a, **k: None)
+        monkeypatch.setattr(manager, "_preserve_history_before_restart", lambda *a, **k: None)
 
         result = manager.restart()
 
@@ -564,6 +581,9 @@ class TestRestartAdoptedInstance:
         monkeypatch.setattr(manager, "_retire_orphan_engine",
                             lambda port, *, extra_pids=None: False)
         _stub_spawn_success(monkeypatch, manager)
+        # 1231:停旧前的队列闸与存档(本例测停旧失败,闸与存档各自有单测)
+        monkeypatch.setattr(manager, "_retire_gate", lambda *a, **k: None)
+        monkeypatch.setattr(manager, "_preserve_history_before_restart", lambda *a, **k: None)
 
         with pytest.raises(EngineOpError) as ctx:
             manager.restart()

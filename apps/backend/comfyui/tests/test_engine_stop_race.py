@@ -1026,6 +1026,9 @@ def test_old_health_response_cannot_authorize_dead_or_replaced_process(home, mon
 
 def test_restart_reports_failure_when_old_process_cannot_stop(home, monkeypatch):
     mgr = em.EngineManager()
+    # 1231:停旧前的队列闸与存档(本例测停旧失败,闸与存档各自有单测)
+    monkeypatch.setattr(mgr, "_retire_gate", lambda *a, **k: None)
+    monkeypatch.setattr(mgr, "_preserve_history_before_restart", lambda *a, **k: None)
     _stub_spawn_path(monkeypatch, mgr, lambda *a, **k: FakeProc())
     mgr.start_sync()
     proc = mgr._proc
@@ -1123,6 +1126,9 @@ def test_restart_of_bridge_orphan_requires_safe_retirement(
     home, monkeypatch, enumeration, listeners, terminated, expected_error,
 ):
     mgr = em.EngineManager()
+    # 1231:停旧前的队列闸与存档(本例测停旧安全性与枚举不可用,闸与存档各自有单测)
+    monkeypatch.setattr(mgr, "_retire_gate", lambda *a, **k: None)
+    monkeypatch.setattr(mgr, "_preserve_history_before_restart", lambda *a, **k: None)
     events = []
 
     def popen(*args, **kwargs):

@@ -218,6 +218,10 @@ class RestartOccupancySelfHealTests(unittest.TestCase):
             patch.object(em, "_engine_home_processes", return_value=home_procs),
             patch.object(em.EngineManager, "_orphan_is_comfyui", return_value=True),
             patch.object(em.EngineManager, "_engine_speaks_bridge", return_value=speaks),
+            # 1231:停旧前的队列闸与存档——本文件没改 comfy 家,不桩会真连本机口、往真引擎家
+            # 的 logs/ 写存档(闸与存档各自有单测)
+            patch.object(em.EngineManager, "_retire_gate", return_value=None),
+            patch.object(em.EngineManager, "_preserve_history_before_restart", return_value=None),
             patch.object(em, "resolve_launch_port", side_effect=self.SENTINEL),
         ):
             stack.enter_context(stub)
