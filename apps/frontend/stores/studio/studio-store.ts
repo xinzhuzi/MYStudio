@@ -6,6 +6,7 @@ import {
   loadStudioChapterWorkspace,
 } from "@/lib/storage/project-storage";
 import { armStudioWorkflowActiveTarget, readChapterWindowAfterSettledSaves } from "@/lib/storage/studio-workflow-window-save-bridge";
+import { withQuitSaveGuard } from "@/lib/storage/studio-quit-save-handshake";
 import {
   buildAttributionContextFromState,
   chapterKeyOfDomainItem,
@@ -552,7 +553,8 @@ export const useStudioStore = create<StudioWorkflowStore>()(
         },
         }));
         if (!storage) return storage;
-        return {
+        // 退出前保存握手(设计 §3.4):适配器一行不加,在这里套一层——setItem 进出计数、冻结中丢弃;解冻后补写一次。
+        return withQuitSaveGuard({
           ...storage,
           getItem: async (name: string) => {
             const attempt = studioHydrationAttempt;
@@ -574,7 +576,7 @@ export const useStudioStore = create<StudioWorkflowStore>()(
             }
             return envelope;
           },
-        };
+        }, { resave: () => { useStudioStore.setState(useStudioStore.getState()); } });
       })(),
       version: STUDIO_WORKFLOW_PERSIST_VERSION,
       // R1（A批）：chapterSwitchLoading 是瞬态位，不落盘——若持久化，「杀进程于切章中」

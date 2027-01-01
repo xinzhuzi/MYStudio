@@ -325,3 +325,30 @@ describe("心跳失败与丢锁判定(M1)", () => {
     expect(lossWarnings(warn)).toHaveLength(0);
   });
 });
+
+/**
+ * W1(退出前保存握手的前提,design.md §1.5、§1.7 第 3 条):Electron 没有 `will-prevent-unload` 监听时,
+ * `beforeunload` 处理器返回非 `undefined` 会**静默取消关闭**——握手放行后窗口就留下了,渲染层一直冻着。
+ * 这里钉住:处理器只尽力删锁文件,返回 `undefined`、不调 `preventDefault`、不写 `returnValue`。
+ */
+describe("beforeunload 不变量", () => {
+  it("W1 the beforeunload handler returns undefined, never prevents the unload and never sets returnValue", async () => {
+    const { files, bridge } = makeBridge();
+    const handlers: Array<(event: unknown) => unknown> = [];
+    const spy = vi.spyOn(window, "addEventListener").mockImplementation(((type: string, handler: (event: unknown) => unknown) => {
+      if (type === "beforeunload") handlers.push(handler);
+    }) as unknown as typeof window.addEventListener);
+    const lock = createStorageWriteLock(() => bridge, { now });
+    expect(await lock.ensure("proj-a")).toMatchObject({ ok: true });
+    spy.mockRestore();
+    expect(handlers).toHaveLength(1);
+    expect(files.has("store/.storage-write-lock.json")).toBe(true);
+    const event = { preventDefault: vi.fn(), returnValue: undefined as unknown };
+    expect(handlers[0]!(event)).toBeUndefined();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(event.returnValue).toBeUndefined();
+    // 仍尽力删了锁文件。
+    expect(files.has("store/.storage-write-lock.json")).toBe(false);
+    await lock.release("proj-a");
+  });
+});

@@ -434,4 +434,46 @@ describe("ordinary window save source generation admission", { timeout: 15_000 }
     expect(failure?.confirmRetry).toBeTypeOf("function");
     expect(failure?.confirmMessage).toBe("盘上有别的改动，继续会把盘上这一份覆盖掉。");
   }, 30_000);
+
+  it("E1 quit-save handshake end to end: in-flight a, held b, then z after the freeze — main publishes two generations, two bundles, readback is b, z never sent", async () => {
+    const f = fixture();
+    const current = f.adapter();
+    const raw = await current.storage.getItem(STORE);
+    const a = changePrompt(raw!, "E1 in-flight A");
+    const b = changePrompt(raw!, "E1 held B");
+    const z = changePrompt(raw!, "E1 after freeze Z");
+    const bundleDirectory = path.join(f.root, ".studio-workflow-save-bundles");
+    const bundleCount = () => (fs.existsSync(bundleDirectory) ? fs.readdirSync(bundleDirectory).length : 0);
+    const bridge = await import("./studio-workflow-window-save-bridge");
+    let bSettled = false;
+    try {
+      const writeA = current.storage.setItem(STORE, a);
+      const writeB = Promise.resolve(current.storage.setItem(STORE, b)).then(() => { bSettled = true; });
+      // 入口处只发出 a;b 在 a 在途期间暂存。
+      expect(f.mainSave).toHaveBeenCalledTimes(1);
+      // 关窗:主进程要求冻结并排空。冻结后 z 不入链,调用方立刻成功。
+      bridge.freezeStudioWorkflowWindowSaves();
+      const writeZ = current.storage.setItem(STORE, z);
+      await writeZ;
+      expect(f.mainSave).toHaveBeenCalledTimes(1);
+      expect(bridge.getFrozenStudioWorkflowSaveDrops()).toEqual({ count: 1, chars: z.length });
+      // 排空:等到 a 落定、暂存的 b 派发**并落定**。排空一回来 b 必须已经落定(不能只等链尾)。
+      const report = await bridge.drainStudioWorkflowWindowSaves(Date.now() + 60_000);
+      expect(bSettled).toBe(true);
+      expect(f.mainSave).toHaveBeenCalledTimes(2);
+      await Promise.all([writeA, writeB]);
+      expect(report).toEqual({ outcome: "settled", chains: [{ projectId: PID, readId: expect.any(String), inFlightRequestId: null, heldChars: 0, outcome: "settled" }] });
+      // 主进程只发布两代(a、b),保存包 2 个;z 没发。
+      expect(f.mainSave).toHaveBeenCalledTimes(2);
+      expect(f.mainSave.mock.calls[1]![0]).toMatchObject({ value: b, predecessorRequestId: f.mainSave.mock.calls[0]![0].requestId });
+      expect(f.mainSave.mock.calls.some(([request]) => request.value === z)).toBe(false);
+      expect(bundleCount()).toBe(2);
+      const readback = readStudioWorkflowWindow({ projectId: PID, readId: "e1-readback" }, () => ({ [PID]: f.root }));
+      expect((JSON.parse(readback.value!) as Envelope).state.storyboards[0]!.prompt).toBe("E1 held B");
+      expect(io.setItem).not.toHaveBeenCalled();
+    } finally {
+      bridge.unfreezeStudioWorkflowWindowSaves();
+      bridge.resetFrozenStudioWorkflowSaveDrops();
+    }
+  }, 105_000);
 });

@@ -21,6 +21,16 @@ export function writeDiagnosticsLog(entry: DiagnosticsLogEntryInput) {
   })
 }
 
+/** 同步写:只给退出前保存握手的记录用——放行后进程随即结束,异步写落不了盘。写不进去也不抛,留痕后照常续走。 */
+export function writeDiagnosticsLogSync(entry: DiagnosticsLogEntryInput) {
+  try {
+    return diagnosticsLogService.writeSync(entry)
+  } catch (error) {
+    console.warn('Failed to write diagnostics log synchronously:', error)
+    return undefined
+  }
+}
+
 export function createDiagnosticsOperationId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`
 }

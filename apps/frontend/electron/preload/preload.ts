@@ -10,6 +10,8 @@ import type { DiagnosticsLogEntryInput, DiagnosticsLogQuery } from '../../types/
 import type { StudioVisualManualCreatePayload, StudioVisualManualImagesWritePayload, StudioVisualManualWritePayload } from '../../types/studio-visual-manual'
 import type { UpdateCheckOptions } from '../../types/update'
 import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowReadResponse, StudioWorkflowWindowSaveQuery, StudioWorkflowWindowSaveRequest, StudioWorkflowWindowSaveResult } from '../../types/studio-workflow-window'
+import type { QuitSaveHandshakeAborted, QuitSaveHandshakeDeadline, QuitSaveHandshakeStart, QuitSaveDrainReport, QuitSaveHandshakeSettledReply, StudioHeldDirtyNotice } from '../../types/studio-quit-save-handshake'
+import { QUIT_SAVE_HANDSHAKE_ABORTED_IPC, QUIT_SAVE_HANDSHAKE_DEADLINE_IPC, QUIT_SAVE_HANDSHAKE_READY_IPC, QUIT_SAVE_HANDSHAKE_SETTLED_IPC, QUIT_SAVE_HANDSHAKE_START_IPC, STUDIO_WORKFLOW_HELD_DIRTY_IPC } from '../../types/studio-quit-save-handshake'
 import { QUIT_HOLD_STATE_IPC, type QuitHoldState } from '../main/quit-guard'
 
 contextBridge.exposeInMainWorld('quitHold', {
@@ -17,6 +19,28 @@ contextBridge.exposeInMainWorld('quitHold', {
     const wrapped = (_event: IpcRendererEvent, state: QuitHoldState) => listener(state)
     ipcRenderer.on(QUIT_HOLD_STATE_IPC, wrapped)
     return () => ipcRenderer.removeListener(QUIT_HOLD_STATE_IPC, wrapped)
+  },
+})
+
+// 退出前保存握手(设计 §3.3):窄接口,不暴露原始 ipcRenderer。ready 与 held-dirty 单向发往主进程,
+// start / deadline / aborted 是主进程推来的,settled 是回报(invoke,回 { accepted })。
+contextBridge.exposeInMainWorld('quitSaveHandshake', {
+  ready: () => ipcRenderer.send(QUIT_SAVE_HANDSHAKE_READY_IPC),
+  settled: (report: QuitSaveDrainReport): Promise<QuitSaveHandshakeSettledReply> => ipcRenderer.invoke(QUIT_SAVE_HANDSHAKE_SETTLED_IPC, report),
+  onStart(listener: (start: QuitSaveHandshakeStart) => void) {
+    const wrapped = (_event: IpcRendererEvent, start: QuitSaveHandshakeStart) => listener(start)
+    ipcRenderer.on(QUIT_SAVE_HANDSHAKE_START_IPC, wrapped)
+    return () => ipcRenderer.removeListener(QUIT_SAVE_HANDSHAKE_START_IPC, wrapped)
+  },
+  onDeadline(listener: (deadline: QuitSaveHandshakeDeadline) => void) {
+    const wrapped = (_event: IpcRendererEvent, deadline: QuitSaveHandshakeDeadline) => listener(deadline)
+    ipcRenderer.on(QUIT_SAVE_HANDSHAKE_DEADLINE_IPC, wrapped)
+    return () => ipcRenderer.removeListener(QUIT_SAVE_HANDSHAKE_DEADLINE_IPC, wrapped)
+  },
+  onAborted(listener: (aborted: QuitSaveHandshakeAborted) => void) {
+    const wrapped = (_event: IpcRendererEvent, aborted: QuitSaveHandshakeAborted) => listener(aborted)
+    ipcRenderer.on(QUIT_SAVE_HANDSHAKE_ABORTED_IPC, wrapped)
+    return () => ipcRenderer.removeListener(QUIT_SAVE_HANDSHAKE_ABORTED_IPC, wrapped)
   },
 })
 
@@ -61,6 +85,8 @@ contextBridge.exposeInMainWorld('fileStorage', {
   readStudioWorkflowWindow: (request: StudioWorkflowWindowReadRequest): Promise<StudioWorkflowWindowReadResponse> => ipcRenderer.invoke('studio-workflow-read-window', request),
   saveStudioWorkflowWindow: (request: StudioWorkflowWindowSaveRequest): Promise<StudioWorkflowWindowSaveResult> => ipcRenderer.invoke('studio-workflow-save-window', request),
   queryStudioWorkflowWindowSave: (request: StudioWorkflowWindowSaveQuery): Promise<StudioWorkflowWindowSaveResult> => ipcRenderer.invoke('studio-workflow-save-status', request),
+  // 退出前保存握手:暂存槽有无未派发的值,单向通报(只带项目号、读号与长度)。
+  noteHeldDirty: (notice: StudioHeldDirtyNotice) => ipcRenderer.send(STUDIO_WORKFLOW_HELD_DIRTY_IPC, notice),
   getItem: (key: string) => ipcRenderer.invoke('file-storage-get', key),
   setItem: (key: string, value: string) => ipcRenderer.invoke('file-storage-set', key, value),
   removeItem: (key: string) => ipcRenderer.invoke('file-storage-remove', key),

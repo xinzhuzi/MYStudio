@@ -7,13 +7,19 @@ import type {
 } from "@/types/studio-workflow-window";
 import { isAcceptedStudioWorkflowWindowRead } from "./studio-workflow-window-bridge";
 import { logEvent } from "@/lib/diagnostics/logger";
+import { STUDIO_SAVE_SETTLE_CAP_MS } from "./studio-save-settle-budget";
+import type { QuitSaveChainOutcome, StudioHeldDirtyNotice } from "@/types/studio-quit-save-handshake";
 
 interface SaveChain {
+  /** 这条链属于哪个读窗口;关链、排空回报、暂存通报都要报项目号与读号。 */
+  readonly window: { readonly projectId: string; readonly readId: string };
   tailId: string | null;
   tail: Promise<void> | null;
   /** 最近一笔已落定(发布或失败)的请求号;等于 tailId 即链静止。 */
   settledId: string | null;
   closed: boolean;
+  /** 关链时的错误对象(失败回执或传输错误);退出握手的回报用它报失败原因。 */
+  closeError: unknown;
   /**
    * 存盘请求合并(1230):链上最后一个已派发请求的信封原文。派发时从那一笔自己的值置入,落定时从不改写;
    * 链静止时它就是最近一笔发布成功的值。新链为 null,不用读窗口的 response.value 初始化——那是主进程采样器
@@ -81,6 +87,33 @@ const chains = new WeakMap<StudioWorkflowWindowReadResponse, SaveChain>();
 const armedTargets = new WeakMap<StudioWorkflowWindowReadResponse, string>();
 let requestSequence = 0;
 
+/**
+ * 退出前保存握手(见 .trellis/tasks/12-31-studio-quit-save-handshake/design.md §3.3)加的记账。`chains` 是 WeakMap、
+ * 列不出活链,所以另记一张:派发时加入,链静止或关链时移出——只记链对象,链上只有号与在途的信封引用,
+ * 不额外持有读窗口。
+ */
+const liveChains = new Set<SaveChain>();
+/** 关闭冻结位:退出握手期间置真,此后再交来的提交不入链(调用方立刻成功),只计数。 */
+let frozen = false;
+let frozenDropped = { count: 0, chars: 0 };
+/** 暂存通报的接收方(渲染层握手模块装上,经 preload 单向发往主进程);没人接就什么都不发。 */
+let heldDirtyNotifier: ((notice: StudioHeldDirtyNotice) => void) | null = null;
+
+function noteHeld(chain: SaveChain, phase: StudioHeldDirtyNotice["phase"], chars?: number): void {
+  if (!heldDirtyNotifier) return;
+  try {
+    heldDirtyNotifier(chars === undefined
+      ? { phase, projectId: chain.window.projectId, readId: chain.window.readId }
+      : { phase, projectId: chain.window.projectId, readId: chain.window.readId, chars });
+  } catch {
+    // 通报是旁路记账,丢了不影响保存链。
+  }
+}
+
+function noteSettled(chain: SaveChain): void {
+  if (chain.settledId === chain.tailId && chain.held === null) liveChains.delete(chain);
+}
+
 /** 每次合并决定记一条诊断事件:种类、随这一决定一并收尾的提交数、项目号与读号。不记信封内容,不记能力凭证。 */
 function noteCoalesce(response: StudioWorkflowWindowReadResponse, kind: CoalesceKind, folded: number): void {
   void logEvent({
@@ -110,10 +143,15 @@ function rejectWaiters(waiters: Waiter[], error: unknown): void {
  */
 function closeChain(chain: SaveChain, error: unknown): void {
   chain.closed = true;
+  chain.closeError = error;
   chain.tailValue = null;
   const held = chain.held;
   chain.held = null;
-  if (held) rejectWaiters(held.waiters, error);
+  if (held) {
+    noteHeld(chain, "cleared");
+    rejectWaiters(held.waiters, error);
+  }
+  liveChains.delete(chain);
 }
 
 /**
@@ -141,6 +179,7 @@ function dispatch(
   const predecessor = chain.tail;
   chain.tailId = requestId;
   chain.tailValue = value;
+  liveChains.add(chain);
   // Dispatch now: the main service captures/queues this immutable request itself.
   let transport: Promise<unknown>;
   try { transport = Promise.resolve(capture.save.call(capture.host, request)); }
@@ -172,8 +211,11 @@ function dispatch(
         // 比的是刚落定这一笔自己的值(闭包捕获),不读链级字段:落定时改写链上的值会把「回到旧值」的提交判成已保存。
         if (held.value === value) {
           noteCoalesce(response, "dedupe", held.waiters.length);
+          noteHeld(submittedChain, "cleared");
           resolveWaiters(held.waiters);
         } else {
+          // 暂存槽清空后紧接着派发:先报 cleared(槽空了),这一笔成了主进程看得见的在途请求。
+          noteHeld(submittedChain, "cleared");
           dispatch(submittedChain, response, request.sourceToken, { host: held.host, save: held.save, query: held.query }, held.value, undefined, held.waiters);
         }
       }
@@ -181,11 +223,13 @@ function dispatch(
     // 先把链的状态落定,再放行搭这一笔的调用方:他们一醒来就可能在同一个微任务里提交下一笔,
     // 那时链要么已静止、要么已换成新的在途——不会落进一个再没人来派发的暂存槽。
     submittedChain.settledId = requestId;
+    noteSettled(submittedChain);
     resolveWaiters(riders);
   }, (error: unknown) => {
     // 失败:先关链(暂存的等待方当场拒绝),再放行搭这一笔的调用方——他们醒来时链已关闭,下一笔同步抛 closed。
     closeChain(submittedChain, error);
     submittedChain.settledId = requestId;
+    noteSettled(submittedChain);
     rejectWaiters(riders, error);
     throw error;
   }).finally(() => { submittedChain.settledId = requestId; });
@@ -214,6 +258,10 @@ export function armStudioWorkflowActiveTarget(response: StudioWorkflowWindowRead
 export function settleStudioWorkflowWindowSave(response: StudioWorkflowWindowReadResponse): string | null | Promise<string | null> {
   const chain = chains.get(response);
   if (!chain) return null;
+  return settleChain(chain);
+}
+
+function settleChain(chain: SaveChain): string | null | Promise<string | null> {
   // 暂存槽非空也不算静止(暂存的派发发生在链尾落定的同一个微任务链里、早于 settledId 更新,这一项是显式防御)。
   if (chain.settledId === chain.tailId && chain.held === null) return chain.tailId;
   return (async () => {
@@ -228,11 +276,93 @@ export function settleStudioWorkflowWindowSave(response: StudioWorkflowWindowRea
 }
 
 /**
- * 切章等旧窗口保存链静止的上限——整次切章共用的总预算(一个截止时刻),不是每次等待各算一份。
+ * 活链登记册的同步快照:每条活链此刻的在途请求号与暂存长度,结局一律 timeout——给握手的截止先到时用
+ * (渲染层自己按主进程的截止 race,桥内的排空不设截止)。
+ */
+export function snapshotStudioWorkflowWindowSaves(): QuitSaveChainOutcome[] {
+  return [...liveChains].map((chain) => chain.closed ? failedChain(chain) : timeoutChain(chain));
+}
+
+function failedChain(chain: SaveChain): QuitSaveChainOutcome {
+  const error = chain.closeError;
+  return { projectId: chain.window.projectId, readId: chain.window.readId, inFlightRequestId: null, heldChars: 0, outcome: "failed",
+    ...(error instanceof StudioWorkflowWindowSaveFailure ? { status: error.status, cause: error.cause, reason: error.reason } : { reason: error instanceof Error ? error.message : String(error) }) };
+}
+
+function timeoutChain(chain: SaveChain): QuitSaveChainOutcome {
+  return { projectId: chain.window.projectId, readId: chain.window.readId, inFlightRequestId: chain.tailId, heldChars: chain.held?.value.length ?? 0, outcome: "timeout" };
+}
+
+/**
+ * 退出前保存握手的排空(设计 §3.3):对活链登记册里每条链等到静止(含「链尾落定后才派发的暂存」也落定),
+ * 与截止时刻 race。已静止的链同步给出;截止先到的链报 timeout 并带当时的快照(在途请求号、暂存长度)。
+ * 失败的链(已关链)报 failed,带关链错误的 status / cause / reason。排空不改任何判定、不抢发。
+ */
+export async function drainStudioWorkflowWindowSaves(deadlineAt: number): Promise<{ outcome: "settled" | "timeout"; chains: QuitSaveChainOutcome[] }> {
+  const chains: QuitSaveChainOutcome[] = [];
+  let expired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    for (const chain of [...liveChains]) {
+      const settled = settleChain(chain);
+      const tailId = settled instanceof Promise ? await Promise.race([settled, new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), Math.max(0, Math.min(deadlineAt - Date.now(), 2_147_000_000))); })]) : settled;
+      clearTimeout(timer);
+      if (tailId === undefined) {
+        expired = true;
+        chains.push(timeoutChain(chain));
+        continue;
+      }
+      if (chain.closed) { chains.push(failedChain(chain)); continue; }
+      chains.push({ projectId: chain.window.projectId, readId: chain.window.readId, inFlightRequestId: null, heldChars: 0, outcome: "settled" });
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  return { outcome: expired ? "timeout" : "settled", chains };
+}
+
+/**
+ * 关闭冻结(退出握手期间):此后交来的提交不入链、不写盘,调用方立刻成功,只进丢弃计数。解冻后照常。
+ * 冻结只挡新提交,不动在途与暂存——排空要的就是它们落定。
+ */
+export function freezeStudioWorkflowWindowSaves(): void {
+  frozen = true;
+}
+
+export function unfreezeStudioWorkflowWindowSaves(): void {
+  frozen = false;
+}
+
+export function isStudioWorkflowWindowSaveFrozen(): boolean {
+  return frozen;
+}
+
+/** 冻结期间被挡下的提交记一笔(包装器拦下的旧路写也记在这里)。`chars` 是信封的 UTF-16 码元数。 */
+export function noteFrozenStudioWorkflowSaveDrop(chars: number): void {
+  frozenDropped = { count: frozenDropped.count + 1, chars: frozenDropped.chars + chars };
+}
+
+/** 读丢弃计数(不清零;握手回报时取)。 */
+export function getFrozenStudioWorkflowSaveDrops(): { count: number; chars: number } {
+  return frozenDropped;
+}
+
+/** 测试与握手模块重置丢弃计数用;渲染层每次握手开始时调用。 */
+export function resetFrozenStudioWorkflowSaveDrops(): void {
+  frozenDropped = { count: 0, chars: 0 };
+}
+
+/** 装暂存通报的接收方;传 null 卸下。 */
+export function setStudioWorkflowHeldDirtyNotifier(notifier: ((notice: StudioHeldDirtyNotice) => void) | null): void {
+  heldDirtyNotifier = notifier;
+}
+
+/**
+ * 切章等旧窗口保存链静止的上限 STUDIO_SAVE_SETTLE_CAP_MS(120 秒,常量在 studio-save-settle-budget.ts:退出握手
+ * 的 macOS 封顶沿用它)——整次切章共用的总预算(一个截止时刻),不是每次等待各算一份。
  * 全量库上一笔保存要三十多秒,上限短了等于没等;等待期间界面锁在「章节装载中」且没有取消入口,
  * 所以这个数就是切章最长锁住界面的时间。预算用完就不等了,照原样读、装窗。
  */
-const CHAPTER_SWITCH_SAVE_SETTLE_TIMEOUT_MS = 120_000;
 /** 读后复核链尾时最多再读的次数;到上限用最后一次读到的装窗(此时首笔仍可能被拒,即原行为)。 */
 const CHAPTER_SWITCH_REREAD_LIMIT = 2;
 
@@ -267,7 +397,7 @@ export async function readChapterWindowAfterSettledSaves<T>(
 ): Promise<{ loaded: T } | null> {
   // 整次切章只起这一个计时器:之后每段等待都拿它 race,所以几段等待加起来不超过这个总数。
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const budget = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), CHAPTER_SWITCH_SAVE_SETTLE_TIMEOUT_MS); });
+  const budget = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), STUDIO_SAVE_SETTLE_CAP_MS); });
   try {
     for (let rereads = 0; ; rereads += 1) {
       if (superseded()) return null;
@@ -319,9 +449,14 @@ export function submitStudioWorkflowWindowSave(response: StudioWorkflowWindowRea
   if (!isAcceptedStudioWorkflowWindowRead(response) || response.kind !== "project-shards" || !response.sourceToken) {
     throw new Error("Unaccepted studio save source capability");
   }
+  // 关闭冻结(退出握手期间):不入链、不写盘,调用方立刻成功,只计数。窗口没关成时握手模块会解冻并补写一次。
+  if (frozen) {
+    noteFrozenStudioWorkflowSaveDrop(value.length);
+    return Promise.resolve();
+  }
   let chain = chains.get(response);
   if (!chain) {
-    chain = { tailId: null, tail: null, settledId: null, closed: false, tailValue: null, held: null };
+    chain = { window: { projectId: response.projectId, readId: response.readId }, tailId: null, tail: null, settledId: null, closed: false, closeError: null, tailValue: null, held: null };
     chains.set(response, chain);
   }
   if (chain.closed) throw new Error("Studio save source chain is closed; reload required");
@@ -344,6 +479,7 @@ export function submitStudioWorkflowWindowSave(response: StudioWorkflowWindowRea
     const riders: Waiter[] = [];
     if (replaced) {
       noteCoalesce(response, "armed-replace", replaced.waiters.length);
+      noteHeld(chain, "cleared");
       riders.push(...replaced.waiters);
     }
     return dispatch(chain, response, response.sourceToken, capture, value, activate, riders);
@@ -359,6 +495,7 @@ export function submitStudioWorkflowWindowSave(response: StudioWorkflowWindowRea
     noteCoalesce(response, "held-replace", held.waiters.length);
     const waiters = held.waiters;
     chain.held = { value, ...capture, waiters };
+    noteHeld(chain, "held", value.length);
     return waiterPromise(waiters);
   }
   // 3. 链尾在途:只随链尾。多在途时更早的那一笔不决定盘面终态,与它相同不代表之后不会被盖掉。
@@ -369,6 +506,7 @@ export function submitStudioWorkflowWindowSave(response: StudioWorkflowWindowRea
     }
     const waiters: Waiter[] = [];
     chain.held = { value, ...capture, waiters };
+    noteHeld(chain, "held", value.length);
     return waiterPromise(waiters);
   }
   // 4. 链静止:与最近一笔发布成功的值相同就不发主进程。

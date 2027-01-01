@@ -5,6 +5,8 @@ const preloadSource = readFileSync(new URL("./preload.ts", import.meta.url), "ut
   + readFileSync(new URL("./preload-runtime.ts", import.meta.url), "utf8");
 const electronTypesSource = readFileSync(new URL("../../types/electron.d.ts", import.meta.url), "utf8");
 const storageTypesSource = readFileSync(new URL("../../lib/storage/indexed-db-storage.ts", import.meta.url), "utf8");
+// 握手桥的 Window 声明在它自己的类型文件里(electron.d.ts 有 802 行封顶,不再往里加)。
+const quitSaveTypesSource = readFileSync(new URL("../../types/studio-quit-save-handshake.ts", import.meta.url), "utf8");
 
 describe("preload IPC surface", () => {
   it("exposes a removable quit hold state subscription", () => {
@@ -391,5 +393,21 @@ describe("preload IPC surface", () => {
     expect(electronTypesSource).toContain("shotKeyframes?:");
     expect(electronTypesSource).toContain('extract: (payload: import("@/electron/ipc/studio/shot-keyframe-ipc").ShotKeyframeExtractRequestV1)');
     expect(electronTypesSource).toContain('probeVideo: (payload: import("@/electron/ipc/studio/shot-keyframe-ipc").ShotVideoProbeRequestV1)');
+  });
+
+  it("exposes the quit-save handshake through a narrow removable facade and never the raw ipcRenderer", () => {
+    expect(preloadSource).toContain("exposeInMainWorld('quitSaveHandshake'");
+    expect(preloadSource).toContain("ipcRenderer.invoke(QUIT_SAVE_HANDSHAKE_SETTLED_IPC, report)");
+    expect(preloadSource).toContain("ipcRenderer.send(QUIT_SAVE_HANDSHAKE_READY_IPC)");
+    expect(preloadSource).toContain("ipcRenderer.on(QUIT_SAVE_HANDSHAKE_START_IPC, wrapped)");
+    expect(preloadSource).toContain("ipcRenderer.removeListener(QUIT_SAVE_HANDSHAKE_START_IPC, wrapped)");
+    expect(preloadSource).toContain("ipcRenderer.on(QUIT_SAVE_HANDSHAKE_DEADLINE_IPC, wrapped)");
+    expect(preloadSource).toContain("ipcRenderer.removeListener(QUIT_SAVE_HANDSHAKE_DEADLINE_IPC, wrapped)");
+    expect(preloadSource).toContain("ipcRenderer.on(QUIT_SAVE_HANDSHAKE_ABORTED_IPC, wrapped)");
+    expect(preloadSource).toContain("ipcRenderer.removeListener(QUIT_SAVE_HANDSHAKE_ABORTED_IPC, wrapped)");
+    expect(preloadSource).toContain("ipcRenderer.send(STUDIO_WORKFLOW_HELD_DIRTY_IPC, notice)");
+    expect(preloadSource).not.toContain("exposeInMainWorld('ipcRenderer'");
+    expect(quitSaveTypesSource).toContain("quitSaveHandshake?: {");
+    expect(quitSaveTypesSource).toContain("onDeadline: (listener: (deadline: QuitSaveHandshakeDeadline) => void) => () => void");
   });
 });

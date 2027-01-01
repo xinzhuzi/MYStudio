@@ -6,7 +6,7 @@ import {bindChapterProjectionRuntime, enqueueChapterSceneSegments, evaluateVideo
 import {createDiagnosticsOperationId, diagnosticsFetchBytes, diagnosticsFetchJson, runTtsRuntimeDiagnostics, writeDiagnosticsLog} from "./main-diagnostics";
 import {bindHostedStudioRuntime, disposeHostedStudio, hostedStudioIpc, persistStudioEditingRevision} from "./main-hosted-studio";
 import {isBackgroundSmoke, MAIN_DIST, RENDERER_DIST} from "./main-env";
-import {bindWindowRuntime, createWindow, getWin, setDisposeRemotionRuntime, setStopComfyCloudRelay, setStopImageGenSidecar, stopLocalSidecars, typedPackageMetadata} from "./main-window";
+import {bindWindowRuntime, createWindow, getWin, resolveQuitSaveHandshake, setDisposeRemotionRuntime, setQuitSaveSaveService, setStopComfyCloudRelay, setStopImageGenSidecar, stopLocalSidecars, typedPackageMetadata} from "./main-window";
 import {bindWorkbenchChapterRuntime, bindWorkbenchBroadcastWindows, registerWorkbenchChapterIpcHandlers} from "./main-workbench-chapter";
 // 1201 第三期 R8:画布内预看成片宿主件(第二个 MediaBridgeServer 实例在本件构造,经 bind 注入)
 import {bindFinalVideoRuntime, disposeFinalVideo} from "./main-final-video";
@@ -42,6 +42,7 @@ import {createAitoearnLocalPlatformBridge} from '../aitoearn/providers/aitoearn-
 import {createOfficialPlatformTransports} from '../aitoearn/providers/aitoearn-local/platforms/official/transports'
 import {registerStorageMediaIpcHandlers} from '../ipc/media/storage-media-ipc'
 import {registerStudioWorkflowWindowIpcHandlers} from '../ipc/files/studio-workflow-window-ipc'
+import {registerStudioWorkflowQuitSaveIpcHandlers} from '../ipc/files/studio-workflow-window-ipc'
 import {createStudioWorkflowMainSaveService} from '../storage/studio-workflow-main-save'
 import {recycleSupersededStudioWorkflowShards} from '../storage/studio-workflow-shard-recycle'
 import {resolveProjectScopedFilePath} from '../storage/storage-paths'
@@ -420,6 +421,9 @@ registerStudioWorkflowWindowIpcHandlers({
   getWindow: getWin,
   saveService: studioWorkflowMainSaveService,
 })
+// 退出前保存握手:保存服务回填给握手表(读在途与回执),握手通道按 sender 找到所属窗口的状态机。
+setQuitSaveSaveService(studioWorkflowMainSaveService)
+registerStudioWorkflowQuitSaveIpcHandlers({ getWindow: getWin, quitHandshake: resolveQuitSaveHandshake })
 
 const videoPipelineLogIpc = registerVideoPipelineLogIpcHandlers({
   getDataRoot: getDataDir,

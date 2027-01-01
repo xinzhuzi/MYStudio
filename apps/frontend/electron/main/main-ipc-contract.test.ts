@@ -189,6 +189,7 @@ studio-visual-manual-list
 studio-visual-manual-read
 studio-visual-manual-write
 studio-visual-manual-write-images
+studio-workflow-quit-handshake-settled
 studio-workflow-read-window
 studio-workflow-save-status
 studio-workflow-save-window
@@ -236,6 +237,8 @@ const NAMED_IPC_CHANNELS = {
   "C1_PURGE_IPC_CHANNELS.relaunch": "purge:relaunch",
   "C1_PURGE_IPC_CHANNELS.stage": "purge:stage",
   COMFY_CLOUD_RELAY_RESPONSE_CHANNEL: "comfy-cloud-relay-response",
+  // 退出前保存握手的回报通道(类型文件里的常量;preload 与主进程都用它)
+  QUIT_SAVE_HANDSHAKE_SETTLED_IPC: "studio-workflow-quit-handshake-settled",
   IMAGE_GEN_PREPARE_CHANNEL: "image-gen-runtime-prepare",
   IMAGE_GEN_PROBE_CHANNEL: "image-gen-runtime-probe",
   IMAGE_GEN_ROLLBACK_CHANNEL: "image-gen-runtime-rollback",

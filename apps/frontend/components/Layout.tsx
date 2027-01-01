@@ -6,6 +6,7 @@ import { TabBar } from "./TabBar";
 import { Dashboard } from "./Dashboard";
 import { ProjectHeader } from "./ProjectHeader";
 import { QuitHoldOverlay } from "./QuitHoldOverlay";
+import { QuitSaveHandshakeOverlay } from "./QuitSaveHandshakeOverlay";
 import { cn } from "@/lib/utils";
 // Split-panel-only chrome — only rendered inside a project (never on the
 // Dashboard first screen). Lazy-loaded so the entry stays small; RightPanel in
@@ -161,6 +162,7 @@ export function Layout() {
           <AppOrb />
         </Suspense>
         <QuitHoldOverlay />
+        <QuitSaveHandshakeOverlay />
       </>
     );
   }
@@ -296,6 +298,7 @@ export function Layout() {
       <AppOrb />
     </Suspense>
     <QuitHoldOverlay />
+    <QuitSaveHandshakeOverlay />
     </>
   );
 }

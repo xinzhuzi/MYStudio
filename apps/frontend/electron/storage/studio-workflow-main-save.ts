@@ -15,6 +15,7 @@ import type {
   StudioWorkflowWindowSaveRequest,
   StudioWorkflowWindowSaveResult,
 } from "../../types/studio-workflow-window";
+import type { PendingStudioSave } from "../../types/studio-quit-save-handshake";
 import { normalizeStoredJson } from "./pretty-json";
 import { withFileStorageMutationLocks } from "./storage-mutation-locks";
 import {
@@ -550,6 +551,33 @@ export function createStudioWorkflowMainSaveService(context: StudioWorkflowMainS
       source.pending += 1;
       submission.done = Promise.resolve().then(() => apply(submission)).finally(() => { source.pending -= 1; });
       return submission.done;
+    },
+    /**
+     * 退出前保存握手的只读查询:主进程里仍在途的一笔(或几笔)。以来源的在途计数为准——计数未清零的来源下、
+     * 回执仍是 queued / applying 的请求。计数已减、回执却停在 queued / applying 的幻影(apply 在 try 之前抛错)
+     * 不列,否则每次退出都白等满预算。不触盘、不改任何回执。
+     */
+    pending(): PendingStudioSave[] {
+      const active: PendingStudioSave[] = [];
+      for (const submission of submissions.values()) {
+        const status = submission.receipt.status;
+        if (submission.source.pending > 0 && (status === "queued" || status === "applying")) {
+          active.push({ projectId: submission.receiptId.projectId, readId: submission.receiptId.readId, requestId: submission.receiptId.requestId, status });
+        }
+      }
+      return active;
+    },
+    /**
+     * 只给 macOS 关窗那条路收尾用(窗口销毁后在途笔要到下一处属主核对才中止,而应用还活着):
+     * 按请求号回回执原文,不认识的请求号不列。同样不触盘、不改回执。
+     */
+    receiptsFor(requestIds: readonly string[]): Receipt[] {
+      const found: Receipt[] = [];
+      for (const requestId of requestIds) {
+        const submission = submissions.get(requestId);
+        if (submission) found.push(submission.receipt);
+      }
+      return found;
     },
     async query(request: StudioWorkflowWindowSaveQuery, owner: StudioWorkflowSessionOwner): Promise<Receipt> {
       assertOwner(owner);

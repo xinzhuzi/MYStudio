@@ -20,10 +20,24 @@ import { compareVersions } from '../runtime/update-policy'
 import { bindCanvasRssSession, closeCanvasRssSession } from '../runtime/canvas-rss-session'
 import packageMetadata from '../../../package.json'
 import { isPathInsideRoot } from '../storage/storage-paths'
-import { writeDiagnosticsLog } from './main-diagnostics'
+import { writeDiagnosticsLog, writeDiagnosticsLogSync } from './main-diagnostics'
 import { hostedStudio } from './main-hosted-studio'
 import { installWebviewKeyboardPassthrough } from './main-menu'
 import { attachQuitHoldGuard, createQuitHoldGuard, QUIT_HOLD_STATE_IPC } from './quit-guard'
+import {
+  attachQuitSaveHandshake,
+  createQuitIntent,
+  createQuitSaveHandshake,
+  createStudioHeldDirtyRegistry,
+  type QuitSaveHandshake,
+} from './quit-save-handshake'
+import {
+  QUIT_SAVE_HANDSHAKE_ABORTED_IPC,
+  QUIT_SAVE_HANDSHAKE_DEADLINE_IPC,
+  QUIT_SAVE_HANDSHAKE_START_IPC,
+} from '../../types/studio-quit-save-handshake'
+import { QUIT_SAVE_HINT_AFTER_MS } from '../../lib/storage/studio-save-settle-budget'
+import type { StudioWorkflowMainSaveService } from '../storage/studio-workflow-main-save'
 import { isBackgroundSmoke, RENDERER_DIST, RENDERER_INDEX_HTML, VITE_DEV_SERVER_URL } from './main-env'
 import {
   DEFAULT_WINDOW_HEIGHT,
@@ -94,6 +108,26 @@ export function setStopComfyCloudRelay(fn: (() => void | Promise<void>) | null):
   stopComfyCloudRelay = fn
 }
 
+/**
+ * 退出前保存握手(设计 .trellis/tasks/12-31-studio-quit-save-handshake/design.md §3.1、§8)在 main-window 的装配位。
+ * - 「应用要退出」位是应用级:before-quit / 按住 Q 进一次就置真,握手续走时消费,窗口 closed 与 abort 时清零。
+ * - 退出清理在不在进行:stopAllLocalServices 调用前置真、落定即清;握手看门狗 B 据此决定「等」还是「中止」。
+ * - 保存服务由 main.ts 装配后回填(握手套接手时才读它)。
+ * - 握手状态机按窗口建,按 webContents 索引;IPC 回报按 sender 找到所属窗口的那一个。
+ */
+const quitIntent = createQuitIntent()
+let quitCleanupInProgress = false
+let studioWorkflowSaveService: StudioWorkflowMainSaveService | null = null
+const quitSaveHandshakes = new Map<unknown, QuitSaveHandshake>()
+
+export function setQuitSaveSaveService(service: StudioWorkflowMainSaveService | null): void {
+  studioWorkflowSaveService = service
+}
+
+export function resolveQuitSaveHandshake(event: { sender: unknown }): QuitSaveHandshake | null {
+  return quitSaveHandshakes.get(event.sender) ?? null
+}
+
 export function stopLocalSidecars() {
   if (!stopLocalSidecarsPromise) {
     const { ttsRuntimeController } = requireWindowRuntime()
@@ -122,14 +156,20 @@ export async function stopAllLocalServices() {
   // 常规模式没有会话,空操作
   closeCanvasRssSession('before-quit')
   const { selfMediaIpc } = requireWindowRuntime()
-  await selfMediaIpc.dispose()
-  await disposeRemotionRuntime?.()
-  disposeRemotionRuntime = null
-  await stopLocalSidecars()
+  // 退出前保存握手的看门狗 B 看这个在途位:清理在进行就等(上界 60 秒),不在进行而 5 秒没有 close 才中止。
+  quitCleanupInProgress = true
   try {
-    await stopComfyCloudRelay?.()
-  } catch (error) {
-    console.warn('Failed to stop comfy cloud relay:', error)
+    await selfMediaIpc.dispose()
+    await disposeRemotionRuntime?.()
+    disposeRemotionRuntime = null
+    await stopLocalSidecars()
+    try {
+      await stopComfyCloudRelay?.()
+    } catch (error) {
+      console.warn('Failed to stop comfy cloud relay:', error)
+    }
+  } finally {
+    quitCleanupInProgress = false
   }
 }
 
@@ -217,8 +257,12 @@ export function createWindow() {
   // 09-12 ComfyUI 键盘直通:guest 获焦清空应用菜单(默认菜单 accelerator
   // 截胡 ComfyUI 快捷键的根修),失焦/销毁恢复
   const window = win
+  // 按住 Q 退出的防误触不动,只接到它调用的 app.quit() 后面:先记下触发是 hold-q,握手记录用它。
   const quitGuard = process.platform === 'darwin' ? createQuitHoldGuard({
-    quit: () => app.quit(),
+    quit: () => {
+      quitIntent.request('hold-q')
+      app.quit()
+    },
     broadcast: (phase, heldMs) => {
       if (!window.isDestroyed()) window.webContents.send(QUIT_HOLD_STATE_IPC, { phase, heldMs })
     },
@@ -231,6 +275,32 @@ export function createWindow() {
   installWebviewKeyboardPassthrough(window.webContents, undefined, quitGuard ? (guest) => {
     attachQuitHoldGuard(guest, quitGuard, true)
   } : undefined)
+
+  // 退出前保存握手(按窗口建):窗口 close 拦下 → 等渲染层排空在途与暂存、主进程在途清零 → 记录先落盘 → 放行续走。
+  // 握手记录全部同步写(writeDiagnosticsLogSync):放行到进程结束只隔 1 毫秒,异步写落不了盘。
+  // webContents 在建窗这一刻存下来:`closed` 发出时 BrowserWindow 已销毁,那里再读 window.webContents 会抛
+  //(评审实测 TypeError: Object has been destroyed),onClosed() 就跑不到。之后一律用手里的 contents。
+  const contents = window.webContents
+  const quitSave = createQuitSaveHandshake({
+    pendingSaves: () => studioWorkflowSaveService?.pending() ?? [],
+    receiptsFor: (requestIds) => studioWorkflowSaveService?.receiptsFor(requestIds) ?? [],
+    registry: createStudioHeldDirtyRegistry(),
+    renderer: {
+      alive: () => !contents.isDestroyed(),
+      sendStart: (handshakeId, deadlineAt) => contents.send(QUIT_SAVE_HANDSHAKE_START_IPC, { handshakeId, deadlineAt, hintAfterMs: QUIT_SAVE_HINT_AFTER_MS }),
+      sendDeadline: (handshakeId, deadlineAt) => contents.send(QUIT_SAVE_HANDSHAKE_DEADLINE_IPC, { handshakeId, deadlineAt }),
+      sendAborted: (handshakeId, reason) => contents.send(QUIT_SAVE_HANDSHAKE_ABORTED_IPC, { handshakeId, reason }),
+    },
+    writeRecord: writeDiagnosticsLogSync,
+    quitIntent,
+    appQuit: () => app.quit(),
+    windowClose: () => window.close(),
+    cleanupInProgress: () => quitCleanupInProgress,
+    platform: process.platform,
+  })
+  quitSaveHandshakes.set(contents, quitSave)
+  // close / closed / session-end 挂窗口,导航与崩溃挂 contents;closed 处理器只用存下的引用(见 attachQuitSaveHandshake)。
+  attachQuitSaveHandshake(window, contents, quitSave, () => { quitSaveHandshakes.delete(contents) })
   // 12-09 画布重挂 RSS 测量会话:只在 MYSTUDIO_CANVAS_RSS_SESSION_DIR 在场时观察宿主与客体,
   // 必须早于下面加载页面(回执件要求在客体附着前构造);常规模式返回空、不挂任何监听
   bindCanvasRssSession(window)
@@ -363,6 +433,10 @@ app.on('window-all-closed', createWindowAllClosedHandler({
     console.warn('Failed to stop local services after all windows closed:', error)
   },
 }))
+
+// before-quit 只多一个监听,登记在既有清理之前(Electron 按登记顺序发):置「应用要退出」位——
+// 菜单退出、Dock 退出、macOS 系统注销都经这里,统一记 app-quit;清理闭包本身不动。
+app.on('before-quit', () => quitIntent.request('app-quit'))
 
 app.on('before-quit', createBeforeQuitCleanup({
   stopLocalServices: stopAllLocalServices,

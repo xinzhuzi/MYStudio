@@ -28,6 +28,11 @@ export interface DiagnosticsLogServiceOptions {
 
 export interface DiagnosticsLogService {
   write: (entry: DiagnosticsLogEntryInput) => Promise<DiagnosticsLogEntry>;
+  /**
+   * 同步写:退出前保存握手的记录用它——放行到进程结束只隔 1 毫秒,异步写来不及落盘
+   * (design.md §1.7)。同一条目的组装、同一个文件、同一套轮转判法;不做保留期清理(那是异步写的活)。
+   */
+  writeSync: (entry: DiagnosticsLogEntryInput) => DiagnosticsLogEntry;
   query: (query?: DiagnosticsLogQuery) => Promise<DiagnosticsLogQueryResult>;
   getInfo: () => Promise<DiagnosticsLogInfo>;
   exportBundle: () => Promise<DiagnosticsLogExportResult>;
@@ -138,6 +143,20 @@ export function createDiagnosticsLogService(options: DiagnosticsLogServiceOption
     return filePath;
   }
 
+  function resolveWritePathSync(date: Date) {
+    ensureDir(rootDir);
+    const day = formatDay(date);
+    let filePath = path.join(rootDir, `diagnostics-${day}.jsonl`);
+    if (!fs.existsSync(filePath)) return filePath;
+    if (fs.statSync(filePath).size < maxFileBytes) return filePath;
+    for (let index = 1; index < 1000; index += 1) {
+      filePath = path.join(rootDir, `diagnostics-${day}-${index}.jsonl`);
+      if (!fs.existsSync(filePath)) return filePath;
+      if (fs.statSync(filePath).size < maxFileBytes) return filePath;
+    }
+    return filePath;
+  }
+
   return {
     async write(input) {
       const current = now();
@@ -145,6 +164,13 @@ export function createDiagnosticsLogService(options: DiagnosticsLogServiceOption
       const entry = buildEntry(input, current);
       const filePath = await resolveWritePath(current);
       await fs.promises.appendFile(filePath, `${JSON.stringify(entry)}\n`, "utf8");
+      return entry;
+    },
+
+    writeSync(input) {
+      const current = now();
+      const entry = buildEntry(input, current);
+      fs.appendFileSync(resolveWritePathSync(current), `${JSON.stringify(entry)}\n`, "utf8");
       return entry;
     },
 
