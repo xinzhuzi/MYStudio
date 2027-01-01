@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { buildSharedToolchainEnv, probeSharedVideoToolchain, type SharedVideoToolchainExecFile } from "./shared-video-toolchain";
 
 const execFileAsync = promisify(execFile);
 
@@ -50,27 +51,20 @@ export interface VideoWorkflowRuntimeProbeResult {
 
 export interface VideoWorkflowRuntimeProbeDeps {
   fileExists?: (filePath: string) => boolean;
-  execFile?: (
-    file: string,
-    args: string[],
-    options: { timeout: number; maxBuffer: number; cwd?: string; env?: NodeJS.ProcessEnv },
-  ) => Promise<{ stdout?: string; stderr?: string }>;
-}
-
-export interface SharedVideoToolchainPair {
-  ffmpegExecutable: string;
-  ffprobeExecutable: string;
-}
-
-export interface SharedVideoToolchainSelectionOptions {
-  configuredFfmpeg?: string;
-  configuredFfprobe?: string;
-  bundledFfmpeg: string;
-  bundledFfprobe: string;
+  execFile?: SharedVideoToolchainExecFile;
+  /** 缺省取宿主平台;决定「该装哪一套」的提示语,以及 Windows 盘符路径的绝对路径判法。 */
   platform?: NodeJS.Platform;
-  fileExists?: (filePath: string) => boolean;
-  homebrewBinDir?: string;
 }
+
+// 共享工具链(选型、环境、探针、启动接线)住 shared-video-toolchain;这里保留原导出名,调用方 import 路径不变。
+export {
+  buildSharedToolchainEnv,
+  probeSharedVideoToolchain,
+  selectSharedVideoToolchain,
+  startSharedVideoToolchain,
+  type SharedVideoToolchainPair,
+  type SharedVideoToolchainSelectionOptions,
+} from "./shared-video-toolchain";
 
 export interface VideoUseProfileMarkerV1 {
   schemaVersion: 1;
@@ -167,114 +161,6 @@ function resolveSharedExecutable(...environmentKeys: string[]): string {
   return "";
 }
 
-/**
- * Resolve one process-wide FFmpeg/ffprobe pair without downloading tools.
- * A partial explicit override is preserved so the runtime probe can surface it
- * as blocked instead of silently selecting a different installation.
- */
-export function selectSharedVideoToolchain(
-  options: SharedVideoToolchainSelectionOptions,
-): SharedVideoToolchainPair {
-  const configuredFfmpeg = options.configuredFfmpeg?.trim() ?? "";
-  const configuredFfprobe = options.configuredFfprobe?.trim() ?? "";
-  if (configuredFfmpeg || configuredFfprobe) {
-    return {
-      ffmpegExecutable: configuredFfmpeg,
-      ffprobeExecutable: configuredFfprobe,
-    };
-  }
-  const fileExists = options.fileExists ?? fs.existsSync;
-  if ((options.platform ?? process.platform) === "darwin") {
-    const homebrewBinDir = options.homebrewBinDir ?? "/opt/homebrew/bin";
-    const homebrewPair = {
-      ffmpegExecutable: path.join(homebrewBinDir, "ffmpeg"),
-      ffprobeExecutable: path.join(homebrewBinDir, "ffprobe"),
-    };
-    if (fileExists(homebrewPair.ffmpegExecutable) && fileExists(homebrewPair.ffprobeExecutable)) {
-      return homebrewPair;
-    }
-  }
-  return {
-    ffmpegExecutable: options.bundledFfmpeg,
-    ffprobeExecutable: options.bundledFfprobe,
-  };
-}
-
-/**
- * Every video-workflow process receives the same absolute FFmpeg/ffprobe pair.
- * Remotion's macOS compositor binaries ship their dylibs beside the executable,
- * so child processes must inherit that directory through DYLD_LIBRARY_PATH.
- */
-export function buildSharedToolchainEnv(
-  paths: Pick<VideoWorkflowRuntimePaths, "ffmpegExecutable" | "ffprobeExecutable">,
-  extra: Partial<NodeJS.ProcessEnv> = {},
-): NodeJS.ProcessEnv {
-  const toolDirectories = [paths.ffmpegExecutable, paths.ffprobeExecutable]
-    .filter((value) => path.isAbsolute(value))
-    .map((value) => path.dirname(value));
-  const requestedPath = extra.PATH ?? "";
-  const inheritedPath = process.env.PATH ?? "";
-  const requestedDylibPath = extra.DYLD_LIBRARY_PATH ?? "";
-  const inheritedDylibPath = process.env.DYLD_LIBRARY_PATH ?? "";
-  return {
-    ...process.env,
-    ...extra,
-    MYSTUDIO_FFMPEG_PATH: paths.ffmpegExecutable,
-    MYSTUDIO_FFPROBE_PATH: paths.ffprobeExecutable,
-    PATH: [...toolDirectories, requestedPath, inheritedPath].filter(Boolean).join(path.delimiter),
-    ...(process.platform === "darwin"
-      ? { DYLD_LIBRARY_PATH: [...toolDirectories, requestedDylibPath, inheritedDylibPath].filter(Boolean).join(path.delimiter) }
-      : {}),
-  } as NodeJS.ProcessEnv;
-}
-
-async function probeSharedVideoToolchain(
-  paths: VideoWorkflowRuntimePaths,
-  run: NonNullable<VideoWorkflowRuntimeProbeDeps["execFile"]>,
-): Promise<Pick<VideoWorkflowRuntimeProbeResult, "missing" | "versions">> {
-  const missing: string[] = [];
-  const versions: VideoWorkflowRuntimeProbeResult["versions"] = {};
-  const pair: Array<["ffmpeg" | "ffprobe", string]> = [
-    ["ffmpeg", paths.ffmpegExecutable],
-    ["ffprobe", paths.ffprobeExecutable],
-  ];
-  for (const [key, executable] of pair) {
-    if (!path.isAbsolute(executable)) {
-      missing.push(`${key}-path`);
-      continue;
-    }
-    try {
-      const result = await run(executable, ["-version"], {
-        timeout: 15_000,
-        maxBuffer: 2 * 1024 * 1024,
-        env: buildSharedToolchainEnv(paths),
-      });
-      versions[key] = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim().split("\n")[0];
-    } catch {
-      missing.push(key);
-    }
-  }
-  if (!missing.includes("ffmpeg") && !missing.includes("ffmpeg-path")) {
-    try {
-      const result = await run(paths.ffmpegExecutable, ["-hide_banner", "-filters"], {
-        timeout: 15_000,
-        maxBuffer: 4 * 1024 * 1024,
-        env: buildSharedToolchainEnv(paths),
-      });
-      const filters = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
-      // 旗标列的位数按实测:Remotion 自带的 n7.1 是 3 个字符(如 T.. apad),Homebrew 的 9.0.2 是 2 个(如 T. apad)。
-      for (const requiredFilter of ["tpad", "apad"]) {
-        if (!new RegExp(`^\\s*[TSC.]{2,3}\\s+${requiredFilter}\\s`, "m").test(filters)) {
-          missing.push(`ffmpeg-filter-${requiredFilter}`);
-        }
-      }
-    } catch {
-      missing.push("ffmpeg-filters");
-    }
-  }
-  return { missing, versions };
-}
-
 export function resolveVideoWorkflowRuntimePaths(
   storageBasePath: string,
   platform: NodeJS.Platform = process.platform,
@@ -344,14 +230,14 @@ export async function probeVideoWorkflowRuntime(
       missing.push(key);
     }
   }
-  const toolchain = await probeSharedVideoToolchain(paths, run);
+  const toolchain = await probeSharedVideoToolchain(paths, run, deps.platform);
   missing.push(...toolchain.missing);
   Object.assign(versions, toolchain.versions);
   if (missing.includes("managed-python") || missing.includes("electron")) {
     return { state: "needs-runtime", paths, missing, versions, message: "请先在视频工作流插件设置中准备共享运行时" };
   }
   if (missing.length > 0) {
-    return { state: "blocked", paths, missing, versions, message: `共享依赖未通过检查: ${missing.join(", ")}` };
+    return { state: "blocked", paths, missing, versions, message: `共享依赖未通过检查: ${missing.join(", ")}${toolchain.gap ? `；${toolchain.gap}` : ""}` };
   }
   if (!/^Python\s+3\.12\./.test(versions.python ?? "")) {
     return { state: "blocked", paths, missing: ["python-version"], versions, message: "video-use 必须复用 managed Python 3.12" };
@@ -411,7 +297,7 @@ export async function probeVideoUseRuntime(
   const missing: string[] = [];
   if (!fileExists(paths.videoUseMarkerPath)) missing.push("video-use-profile");
   const versions = { ...alignment.versions };
-  const toolchain = await probeSharedVideoToolchain(paths, run);
+  const toolchain = await probeSharedVideoToolchain(paths, run, deps.platform);
   missing.push(...toolchain.missing);
   Object.assign(versions, toolchain.versions);
   if (missing.includes("video-use-profile")) {
@@ -480,7 +366,7 @@ export async function probeVideoUseRuntime(
     };
   }
   if (missing.length > 0) {
-    return { state: "blocked", paths, missing, versions, message: `video-use 共享依赖未通过检查: ${missing.join(", ")}` };
+    return { state: "blocked", paths, missing, versions, message: `video-use 共享依赖未通过检查: ${missing.join(", ")}${toolchain.gap ? `；${toolchain.gap}` : ""}` };
   }
   return { state: "ready", paths, missing, versions };
 }
@@ -516,14 +402,14 @@ export async function probeHyperFramesRuntime(
       missing.push(key);
     }
   }
-  const toolchain = await probeSharedVideoToolchain(paths, run);
+  const toolchain = await probeSharedVideoToolchain(paths, run, deps.platform);
   missing.push(...toolchain.missing);
   Object.assign(versions, toolchain.versions);
   if (missing.includes("electron")) {
     return { state: "needs-runtime", paths, missing, versions, message: "请先准备 Electron 运行时" };
   }
   if (missing.length > 0) {
-    return { state: "blocked", paths, missing, versions, message: `HyperFrames 共享依赖未通过检查: ${missing.join(", ")}` };
+    return { state: "blocked", paths, missing, versions, message: `HyperFrames 共享依赖未通过检查: ${missing.join(", ")}${toolchain.gap ? `；${toolchain.gap}` : ""}` };
   }
   if (!/^v?(2[2-9]|[3-9]\d)\./.test(versions.node ?? "")) {
     return { state: "blocked", paths, missing: ["node-version"], versions, message: "HyperFrames 需要 Node >= 22（Electron 内置 Node）" };

@@ -171,6 +171,71 @@ describe("useChapterAutoVideoActions", () => {
     expect(toast.success).toHaveBeenCalledWith("已提交 0 个单镜 Remotion 任务，队列渲染中");
   });
 
+  it("tells the user why the video-use preview was blocked instead of a bare pause", async () => {
+    // 0101:发车前自检缺项(或 worker 带回的 helper 末尾输出)要进提示,不再只剩「被阻塞」。
+    const autoVideo = vi.mocked(runChapterAutoVideo);
+    const reason = "video-use 共享依赖未通过检查: ffmpeg-filter-subtitles；当前 FFmpeg 缺 subtitles 滤镜(烧字幕);Mac 请 brew install ffmpeg-full";
+    autoVideo.mockResolvedValueOnce({ storyboards: 1, queueStatus: "blocked", videoUseState: "blocked", videoUseMessage: reason });
+    const { result } = renderHook(() =>
+      useChapterAutoVideoActions({
+        activeProjectId: "project-1",
+        productionEpisodeId: "chapter-001",
+        handleProductionNodeAction: vi.fn(),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.handleRunChapterAutoVideo();
+    });
+
+    expect(toast.error).toHaveBeenCalledWith(`video-use preview 被阻塞，已暂停正式章节合成：${reason}`);
+  });
+
+  it("trims a multi-line video-use block reason to its first and last line in the toast", async () => {
+    // 评审建议项(0101):整段 traceback 进 toast 没法读;全文仍在 result.videoUseMessage 与状态 detail 里。
+    const autoVideo = vi.mocked(runChapterAutoVideo);
+    const traceback = [
+      "helper 执行失败: render.py (exit=1)",
+      "Traceback (most recent call last):",
+      "  File \"…/render.py\", line 706, in build_final_composite",
+      "subprocess.CalledProcessError: Command '[…ffmpeg…]' returned non-zero exit status 234.",
+    ].join("\n");
+    autoVideo.mockResolvedValueOnce({ storyboards: 1, queueStatus: "blocked", videoUseState: "blocked", videoUseMessage: traceback });
+    const { result } = renderHook(() =>
+      useChapterAutoVideoActions({
+        activeProjectId: "project-1",
+        productionEpisodeId: "chapter-001",
+        handleProductionNodeAction: vi.fn(),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.handleRunChapterAutoVideo();
+    });
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "video-use preview 被阻塞，已暂停正式章节合成：helper 执行失败: render.py (exit=1) … subprocess.CalledProcessError: Command '[…ffmpeg…]' returned non-zero exit status 234.",
+    );
+  });
+
+  it("keeps the bare pause toast when the blocked reason is blank", async () => {
+    const autoVideo = vi.mocked(runChapterAutoVideo);
+    autoVideo.mockResolvedValueOnce({ storyboards: 1, queueStatus: "blocked", videoUseState: "blocked", videoUseMessage: "   " });
+    const { result } = renderHook(() =>
+      useChapterAutoVideoActions({
+        activeProjectId: "project-1",
+        productionEpisodeId: "chapter-001",
+        handleProductionNodeAction: vi.fn(),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.handleRunChapterAutoVideo();
+    });
+
+    expect(toast.error).toHaveBeenCalledWith("video-use preview 被阻塞，已暂停正式章节合成");
+  });
+
   it("keeps the runner failed status and surfaces the thrown error", async () => {
     const autoVideo = vi.mocked(runChapterAutoVideo);
     autoVideo.mockImplementationOnce(async ({ onStatus }) => {

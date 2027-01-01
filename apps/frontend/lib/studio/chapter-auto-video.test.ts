@@ -6,6 +6,7 @@ import {
   ChapterTtsCancellationController,
   prepareChapterMedia,
   runChapterAutoVideo,
+  summarizeVideoUseBlockReason,
   type ChapterAutoVideoDependencies,
 } from "./chapter-auto-video";
 import type {
@@ -553,6 +554,41 @@ describe("chapter auto video orchestration", () => {
     ]);
   });
 
+  it("surfaces why the video-use preview was blocked instead of a bare pause", async () => {
+    // 0101:发车前自检的缺项说明、或 worker 带回的 helper 末尾输出,要原样交给用户。
+    const { dependencies } = createDependencies();
+    const statuses: Array<{ stage: string; detail: string }> = [];
+    const reason = "video-use 共享依赖未通过检查: ffmpeg-filter-subtitles；当前 FFmpeg 缺 subtitles 滤镜(烧字幕);Mac 请 brew install ffmpeg-full";
+    dependencies.runVideoUseChapter = vi.fn(async () => ({ state: "blocked" as const, revision: 0, message: reason }));
+
+    const result = await runChapterAutoVideo({
+      projectId: "project-1",
+      episodeId: "chapter-001",
+      dependencies,
+      onStatus: (status) => statuses.push({ stage: status.stage, detail: status.detail }),
+    });
+
+    expect(result).toMatchObject({ queueStatus: "blocked", videoUseState: "blocked", videoUseMessage: reason });
+    expect(statuses.at(-1)).toEqual({ stage: "blocked", detail: `video-use preview 被阻塞，整章暂停：${reason}` });
+  });
+
+  it("keeps the bare pause status when the blocked preview carries no reason", async () => {
+    const { dependencies } = createDependencies();
+    const statuses: Array<{ stage: string; detail: string }> = [];
+    dependencies.runVideoUseChapter = vi.fn(async () => ({ state: "blocked" as const, revision: 0 }));
+
+    const result = await runChapterAutoVideo({
+      projectId: "project-1",
+      episodeId: "chapter-001",
+      dependencies,
+      onStatus: (status) => statuses.push({ stage: status.stage, detail: status.detail }),
+    });
+
+    expect(result).toMatchObject({ queueStatus: "blocked", videoUseState: "blocked" });
+    expect(result.videoUseMessage).toBeUndefined();
+    expect(statuses.at(-1)).toEqual({ stage: "blocked", detail: "video-use preview 被阻塞，整章暂停" });
+  });
+
   it("stops before rendering when a storyboard image is missing", async () => {
  const { dependencies} = createDependencies({ missingMedia: true });
     const statuses: string[] = [];
@@ -930,5 +966,42 @@ describe("chapter ordered speech audit", () => {
     await expect(prepareChapterMedia({ projectId: "project-1", episodeId: "chapter-001", dependencies: run.dependencies })).rejects.toThrow();
     expect(run.dependencies.ensureFixedVoiceProfiles).not.toHaveBeenCalled();
     expect(run.dependencies.generateAudio).not.toHaveBeenCalled();
+  });
+});
+
+describe("summarizeVideoUseBlockReason", () => {
+  it("keeps a single-line reason intact", () => {
+    const reason = "video-use 共享依赖未通过检查: ffmpeg-filter-subtitles；当前 FFmpeg 缺 subtitles 滤镜(烧字幕);Mac 请 brew install ffmpeg-full";
+    expect(summarizeVideoUseBlockReason(reason)).toBe(reason);
+  });
+
+  it("keeps only the first and last line of a traceback so the toast stays readable", () => {
+    const reason = [
+      "helper 执行失败: render.py (exit=1)",
+      "Traceback (most recent call last):",
+      "  File \"…/render.py\", line 706, in build_final_composite",
+      "subprocess.CalledProcessError: Command '[…ffmpeg…]' returned non-zero exit status 234.",
+    ].join("\n");
+    expect(summarizeVideoUseBlockReason(reason)).toBe(
+      "helper 执行失败: render.py (exit=1) … subprocess.CalledProcessError: Command '[…ffmpeg…]' returned non-zero exit status 234.",
+    );
+  });
+
+  it("keeps only the tail of an over-long last line", () => {
+    const longLast = `subprocess.CalledProcessError: Command '${"x".repeat(400)}' returned non-zero exit status 234.`;
+    const summary = summarizeVideoUseBlockReason(`helper 执行失败: render.py (exit=1)\n${longLast}`);
+    expect(summary).toBe(`helper 执行失败: render.py (exit=1) … …${longLast.slice(-160)}`);
+    expect(summary.endsWith("returned non-zero exit status 234.")).toBe(true);
+  });
+
+  it("cuts the tail on code-point boundaries so emoji survive", () => {
+    const last = `${"🎬".repeat(170)} end`;
+    const summary = summarizeVideoUseBlockReason(`helper 执行失败: render.py (exit=1)\n${last}`);
+    expect(summary).toBe(`helper 执行失败: render.py (exit=1) … …${"🎬".repeat(156)} end`);
+    expect(summary.includes("\ufffd")).toBe(false);
+  });
+
+  it("returns an empty string for a blank reason so the toast keeps no dangling colon", () => {
+    expect(summarizeVideoUseBlockReason("   \n\t")).toBe("");
   });
 });

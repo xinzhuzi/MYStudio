@@ -88,7 +88,7 @@ import {registerSfxGenIpcHandlers} from '../ipc/studio/sfx-gen-ipc'
 import {registerShotKeyframeIpcHandlers} from '../ipc/studio/shot-keyframe-ipc'
 import {audioModelCacheDir, sfxModelCacheDir, ttsModelCacheDir} from '../storage/model-dirs'
 import {createVideoWorkflowRuntimeManager} from '@rendering/plugins/video-workflow/video-workflow-runtime-manager'
-import {selectSharedVideoToolchain} from '@rendering/plugins/video-workflow/video-workflow-runtime'
+import {startSharedVideoToolchain} from '@rendering/plugins/video-workflow/video-workflow-runtime'
 import {readStudioWorkflowStore} from '../storage/studio-workflow-store-io'
 import {readRemotionCurrentShotSlotsFromWorkspace} from '../../lib/studio/remotion/remotion-current-slot'
 import {
@@ -228,20 +228,18 @@ const remotionBinariesDirectory = app.isPackaged
   ? path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', remotionCompositorPackage)
   : path.join(process.env.APP_ROOT ?? path.join(__dirname, '../..'), 'node_modules', remotionCompositorPackage)
 // All adapters consume one process-wide FFmpeg/ffprobe pair. Prefer an explicit
-// operator pair, then reuse an existing Apple Silicon Homebrew installation.
+// operator pair, then an existing Homebrew install (macOS) or the first PATH pair
+// that passes the capability probe (Windows, awaited in whenReady).
 // The runtime probe blocks unsupported bundled binaries; it never downloads a
 // private toolchain or silently swaps a partial explicit override.
-// compositor 二进制在 Windows 上带 .exe 后缀。
-const bundledFfmpegName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
-const bundledFfprobeName = process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe'
-const sharedVideoToolchain = selectSharedVideoToolchain({
+const bundledToolSuffix = process.platform === 'win32' ? '.exe' : ''
+const sharedVideoToolchain = startSharedVideoToolchain({
   configuredFfmpeg: process.env.MYSTUDIO_FFMPEG_PATH,
   configuredFfprobe: process.env.MYSTUDIO_FFPROBE_PATH,
-  bundledFfmpeg: path.join(remotionBinariesDirectory, bundledFfmpegName),
-  bundledFfprobe: path.join(remotionBinariesDirectory, bundledFfprobeName),
+  bundledFfmpeg: path.join(remotionBinariesDirectory, `ffmpeg${bundledToolSuffix}`),
+  bundledFfprobe: path.join(remotionBinariesDirectory, `ffprobe${bundledToolSuffix}`),
+  searchPath: process.env.PATH ?? '',
 })
-process.env.MYSTUDIO_FFMPEG_PATH = sharedVideoToolchain.ffmpegExecutable
-process.env.MYSTUDIO_FFPROBE_PATH = sharedVideoToolchain.ffprobeExecutable
 registerSubtitleFontsIpcHandlers({ getUserDataPath: () => app.getPath('userData') })
 const remotionRuntime = registerRemotionRuntimeIpcHandlers({
   userDataDir: remotionUserDataDir,
@@ -709,6 +707,8 @@ app.whenReady().then(async () => {
     app.dock?.hide()
   }
   scheduleAutoClean()
+  // 0101 Windows 共享工具链选型:PATH 上成对且过探针的 ffmpeg/ffprobe 才换上,须在首窗与任何 IPC 之前落定。
+  await sharedVideoToolchain.verified
   await stopLocalSidecars()
   // 1015 资产归域:启动期一次性幂等迁移例程(sidecar 已停+renderer 未起=并发窗最小)。
   // 失败不拦启动:仅『资产未提交(旧根 db 在场)』失败可回落旧根零损失;异常态

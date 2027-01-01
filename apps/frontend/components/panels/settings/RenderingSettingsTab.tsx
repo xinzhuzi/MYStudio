@@ -291,7 +291,7 @@ export function RenderingSettingsTab({ embedded = false }: RenderingSettingsTabP
                 {moduleChevron("ffmpeg-shared")}
               </CollapsibleTrigger>
               <CollapsibleContent>
-                <p className="text-xs leading-5 text-muted-foreground">视频工作流的所有插件复用同一组 FFmpeg 与 ffprobe，不按项目独立安装。</p>
+                <p className="text-xs leading-5 text-muted-foreground">视频工作流的所有插件复用同一组 FFmpeg 与 ffprobe，不按项目独立安装；整章成片要烧字幕，这套 FFmpeg 必须带 tpad、apad、subtitles 滤镜与 libx264 编码器（Mac 装 Homebrew 官方 ffmpeg-full 并把默认链接切过去；Windows 装 gyan.dev 的 full 或 essentials 版并把它的 bin 加进 PATH）。</p>
                 <div className="space-y-1 pt-1">
                   <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">使用位置</p>
                   <ul className="space-y-1 text-xs leading-5 text-muted-foreground">

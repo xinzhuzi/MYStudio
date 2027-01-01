@@ -18,6 +18,18 @@ import {
 
 const hash = "a".repeat(64);
 
+// 0101 起探针把 subtitles 滤镜与 libx264 编码器也列为必需项(整章最终合成靠它们烧字幕、出片)。
+// 「齐全版」假 ffmpeg 的两张清单逐字抄自本机 Homebrew ffmpeg-full 9.1 的输出。
+const capableFilters = [
+  " T. apad              A->A       Pad audio with silence.",
+  " .. subtitles         V->V       Render text subtitles onto input video using the libass library.",
+  " .. tpad              V->V       Temporarily pad video frames.",
+].join("\n");
+const capableEncoders = " V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)";
+function capableVideoToolchain(args: string[]): string {
+  return args.includes("-filters") ? capableFilters : capableEncoders;
+}
+
 const originalToolchainEnv = {
   ffmpeg: process.env.MYSTUDIO_FFMPEG_PATH,
   ffprobe: process.env.MYSTUDIO_FFPROBE_PATH,
@@ -125,8 +137,8 @@ describe("video workflow runtime", () => {
         execFile: async (_file, args) => ({
           stdout: args[0] === "--version"
             ? "Python 3.12.7"
-            : args.includes("-filters")
-              ? " T.. apad A->A Pad audio\n ... tpad V->V Pad video"
+            : args.includes("-filters") || args.includes("-encoders")
+              ? capableVideoToolchain(args)
               : "ffmpeg version 7.1.1",
           stderr: "",
         }),
@@ -156,8 +168,8 @@ describe("video workflow runtime", () => {
         execFile: async (_file, args) => ({
           stdout: args[0] === "--version"
             ? "Python 3.12.7"
-            : args.includes("-filters")
-              ? " T.. apad A->A Pad audio\n ... tpad V->V Pad video"
+            : args.includes("-filters") || args.includes("-encoders")
+              ? capableVideoToolchain(args)
               : "ffmpeg version 7.1.1",
           stderr: "",
         }),
@@ -183,26 +195,32 @@ describe("video workflow runtime", () => {
         fileExists: (filePath) => filePath === paths.pythonExecutable
           || filePath === paths.videoUseMarkerPath
           || filePath === paths.videoUseLockPath,
+        platform: "darwin",
         execFile: async (_file, args) => ({
           stdout: args[0] === "--version"
             ? "Python 3.12.7"
-            : args.includes("-filters")
-              ? " T.. apad A->A Pad audio"
-              : "ffmpeg version 7.1.1",
+            : args.includes("-encoders")
+              ? capableEncoders
+              : args.includes("-filters")
+                ? " T.. apad A->A Pad audio\n .. subtitles V->V Render text subtitles"
+                : "ffmpeg version 7.1.1",
           stderr: "",
         }),
       });
       expect(result.state).toBe("blocked");
-      expect(result.missing).toContain("ffmpeg-filter-tpad");
+      expect(result.missing).toEqual(["ffmpeg-filter-tpad"]);
       expect(result.message).toContain("ffmpeg-filter-tpad");
+      // 缺项要带人话与补法:Mac 提示装 Homebrew 官方 ffmpeg-full 并切默认链接。
+      expect(result.message).toContain("tpad 滤镜");
+      expect(result.message).toContain("brew install ffmpeg-full");
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
-  // 下面两份样本逐字抄自本机两份真实二进制的 `-hide_banner -filters` 输出:
-  // Homebrew 的 9.0.2 旗标列是 2 个字符,Remotion 自带的 n7.1 裁剪版是 3 个字符。
-  // Homebrew 那份在 apad 与 tpad 两行之间还有其它数据行,这里只留这两行。
+  // 两份样本逐字抄自本机两份真实二进制的 `-hide_banner -filters` 输出:
+  // Homebrew 的 9.1(ffmpeg-full)旗标列是 2 个字符,Remotion 自带的 n7.1 裁剪版是 3 个字符。
+  // Homebrew 那份在 apad、subtitles 与 tpad 三行之间还有其它数据行,这里只留这三行。
   const homebrewFfmpeg9Legend = [
     "Filters:",
     "  T.. = Timeline support",
@@ -216,6 +234,7 @@ describe("video workflow runtime", () => {
   const homebrewFfmpeg9Filters = [
     ...homebrewFfmpeg9Legend,
     " T. apad              A->A       Pad audio with silence.",
+    " .. subtitles         V->V       Render text subtitles onto input video using the libass library.",
     " .. tpad              V->V       Temporarily pad video frames.",
   ].join("\n") + "\n";
   const bundledRemotion71Legend = [
@@ -234,11 +253,17 @@ describe("video workflow runtime", () => {
     " T.. apad              A->A       (null)",
   ].join("\n") + "\n";
 
-  // 只替换 -filters 的输出,其余依赖一律按已就绪给。
+  // 只替换 -filters / -encoders 的输出,其余依赖一律按已就绪给;平台可指定,用来验「该装哪一套」的提示语。
   async function probeVideoUseWithFilters(
     filtersStdout: string,
-    ffmpegVersion = "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers",
+    options: {
+      ffmpegVersion?: string;
+      encodersStdout?: string;
+      platform?: NodeJS.Platform;
+    } = {},
   ) {
+    const ffmpegVersion = options.ffmpegVersion ?? "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers";
+    const encodersStdout = options.encodersStdout ?? capableEncoders;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-video-use-filters-"));
     try {
       const paths = resolveVideoWorkflowRuntimePaths(root, "darwin");
@@ -252,12 +277,15 @@ describe("video workflow runtime", () => {
         fileExists: (filePath) => filePath === paths.pythonExecutable
           || filePath === paths.videoUseMarkerPath
           || filePath === paths.videoUseLockPath,
+        platform: options.platform ?? "darwin",
         execFile: async (file, args) => ({
           stdout: args[0] === "--version"
             ? (file === paths.pythonExecutable ? "Python 3.12.7" : ffmpegVersion)
             : args.includes("-filters")
               ? filtersStdout
-              : "",
+              : args.includes("-encoders")
+                ? encodersStdout
+                : "",
           stderr: "",
         }),
       });
@@ -266,19 +294,86 @@ describe("video workflow runtime", () => {
     }
   }
 
-  it("accepts the two-character flag column printed by Homebrew FFmpeg 9.0.2", async () => {
+  it("accepts the two-character flag column printed by Homebrew FFmpeg 9.1", async () => {
     const result = await probeVideoUseWithFilters(homebrewFfmpeg9Filters);
     expect(result.state).toBe("ready");
     expect(result.missing).toEqual([]);
   });
 
-  it("still reports only the genuinely missing tpad on the bundled Remotion FFmpeg n7.1", async () => {
+  it("reports the genuinely missing tpad and subtitles on the bundled Remotion FFmpeg n7.1", async () => {
     const result = await probeVideoUseWithFilters(
       bundledRemotion71Filters,
-      "ffmpeg version n7.1 Copyright (c) 2000-2024 the FFmpeg developers",
+      { ffmpegVersion: "ffmpeg version n7.1 Copyright (c) 2000-2024 the FFmpeg developers" },
     );
     expect(result.state).toBe("blocked");
-    expect(result.missing).toEqual(["ffmpeg-filter-tpad"]);
+    expect(result.missing).toEqual(["ffmpeg-filter-tpad", "ffmpeg-filter-subtitles"]);
+  });
+
+  it("names the missing subtitles filter and points Mac users at ffmpeg-full", async () => {
+    // 1231 的存量事故:Homebrew 默认 ffmpeg 不带 libass,自检却说就绪,拖到最终合成才炸。
+    const trimmedHomebrew = homebrewFfmpeg9Filters
+      .split("\n")
+      .filter((line) => !line.includes(" subtitles "))
+      .join("\n");
+    const result = await probeVideoUseWithFilters(trimmedHomebrew);
+    expect(result.state).toBe("blocked");
+    expect(result.missing).toEqual(["ffmpeg-filter-subtitles"]);
+    expect(result.message).toContain("ffmpeg-filter-subtitles");
+    expect(result.message).toContain("subtitles 滤镜(烧字幕)");
+    expect(result.message).toContain("brew install ffmpeg-full");
+    expect(result.message).not.toContain("gyan.dev");
+  });
+
+  it("names the missing libx264 encoder without mistaking libx264rgb for it", async () => {
+    // 包内 n7.1 的 -encoders 实测同时列着 libx264 与 libx264rgb;只给后者时必须判缺。
+    const result = await probeVideoUseWithFilters(homebrewFfmpeg9Filters, {
+      encodersStdout: " V....D libx264rgb           libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 RGB (codec h264)\n V....D h264                 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)",
+    });
+    expect(result.state).toBe("blocked");
+    expect(result.missing).toEqual(["ffmpeg-encoder-libx264"]);
+    expect(result.message).toContain("libx264 编码器(最终合成)");
+  });
+
+  it("reports an encoder listing that cannot be read as ffmpeg-encoders", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-video-use-encoders-"));
+    try {
+      const paths = resolveVideoWorkflowRuntimePaths(root, "darwin");
+      fs.mkdirSync(path.dirname(paths.videoUseLockPath), { recursive: true });
+      fs.writeFileSync(paths.videoUseLockPath, "lock\n", "utf8");
+      fs.writeFileSync(paths.videoUseMarkerPath, JSON.stringify(buildVideoUseProfileMarker(
+        paths,
+        crypto.createHash("sha256").update("lock\n").digest("hex"),
+      )), "utf8");
+      const result = await probeVideoUseRuntime(paths, {
+        fileExists: (filePath) => filePath === paths.pythonExecutable
+          || filePath === paths.videoUseMarkerPath
+          || filePath === paths.videoUseLockPath,
+        platform: "darwin",
+        execFile: async (file, args) => {
+          if (args.includes("-encoders")) throw new Error("boost::bad_any_cast");
+          return {
+            stdout: args[0] === "--version"
+              ? (file === paths.pythonExecutable ? "Python 3.12.7" : "ffmpeg version 9.1")
+              : args.includes("-filters")
+                ? homebrewFfmpeg9Filters
+                : "",
+            stderr: "",
+          };
+        },
+      });
+      expect(result.state).toBe("blocked");
+      expect(result.missing).toEqual(["ffmpeg-encoders"]);
+      expect(result.message).toContain("编码器清单(-encoders 跑不起来)");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("points Windows users at the gyan.dev build instead of Homebrew", async () => {
+    const result = await probeVideoUseWithFilters(bundledRemotion71Filters, { platform: "win32" });
+    expect(result.state).toBe("blocked");
+    expect(result.message).toContain("gyan.dev");
+    expect(result.message).not.toContain("brew install");
   });
 
   it("accepts the two-character flag column with CRLF line endings", async () => {
@@ -309,7 +404,7 @@ describe("video workflow runtime", () => {
   ];
   it.each(notPaddingFilterLines)("does not count %s as a required padding filter", async (_label, lines) => {
     const result = await probeVideoUseWithFilters(`${lines.join("\n")}\n`);
-    expect(result.missing).toEqual(["ffmpeg-filter-tpad", "ffmpeg-filter-apad"]);
+    expect(result.missing).toEqual(["ffmpeg-filter-tpad", "ffmpeg-filter-apad", "ffmpeg-filter-subtitles"]);
   });
 
   it("allows HyperFrames to probe independently from managed Python", async () => {
@@ -327,7 +422,7 @@ describe("video workflow runtime", () => {
           || filePath === paths.ffprobeExecutable,
         execFile: async (_file, args) => {
           if (args[0] === "--version") return { stdout: "v24.17.0", stderr: "" };
-          if (args.includes("-filters")) return { stdout: " T.. apad A->A Pad audio\n ... tpad V->V Pad video", stderr: "" };
+          if (args.includes("-filters") || args.includes("-encoders")) return { stdout: capableVideoToolchain(args), stderr: "" };
           if (args.includes("doctor") && args.includes("--json")) return { stdout: JSON.stringify({
             ok: true,
             checks: [
@@ -371,7 +466,7 @@ describe("video workflow runtime", () => {
           || filePath === paths.ffprobeExecutable,
         execFile: async (_file, args) => {
           if (args[0] === "--version") return { stdout: "v24.17.0", stderr: "" };
-          if (args.includes("-filters")) return { stdout: " T.. apad apad A->A Pad audio\n ... tpad V->V Pad video", stderr: "" };
+          if (args.includes("-filters") || args.includes("-encoders")) return { stdout: capableVideoToolchain(args), stderr: "" };
           if (args.includes("doctor") && args.includes("--json")) return { stdout: JSON.stringify({
             ok: true,
             checks: [
@@ -414,8 +509,8 @@ describe("video workflow runtime", () => {
         execFile: async (_file, args) => ({
         stdout: args[0] === "--version"
           ? "v24.17.0"
-          : args.includes("-filters")
-            ? " T.. apad A->A Pad audio\n ... tpad V->V Pad video"
+          : args.includes("-filters") || args.includes("-encoders")
+            ? capableVideoToolchain(args)
             : "ffmpeg version 7.1.1",
         stderr: "",
       }),
@@ -443,7 +538,7 @@ describe("video workflow runtime", () => {
       execFile: async (_file, args) => {
         calls.push(args);
         if (args[0] === "--version") return { stdout: "v24.17.0", stderr: "" };
-        if (args.includes("-filters")) return { stdout: " T.. apad A->A Pad audio\n ... tpad V->V Pad video", stderr: "" };
+        if (args.includes("-filters") || args.includes("-encoders")) return { stdout: capableVideoToolchain(args), stderr: "" };
         return { stdout: JSON.stringify({ ok: false, checks: [{ name: "Chrome", ok: false }] }), stderr: "" };
       },
     });
@@ -492,8 +587,8 @@ describe("video workflow runtime", () => {
       execFile: async (_file, args) => ({
         stdout: args[0] === "--version"
           ? "v24.17.0"
-          : args.includes("-filters")
-            ? " T.. apad A->A Pad audio\n ... tpad V->V Pad video"
+          : args.includes("-filters") || args.includes("-encoders")
+            ? capableVideoToolchain(args)
             : "",
         stderr: "",
       }),

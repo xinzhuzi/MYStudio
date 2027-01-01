@@ -40,6 +40,29 @@ function childProcessJson(error: unknown): Record<string, unknown> | null {
   }
 }
 
+/**
+ * `--run` 的 worker 把 blocked 结果落盘到 artifact 而不是 stdout(随后非零退出),
+ * 进程报错后从落盘件取回 code/message,否则上游 helper 的末尾输出到不了界面。
+ * 调用方只在 worker 真的启动过之后读(worker 启动前 fs.rmSync 清掉上一轮的落盘件),读到的才是本轮写的。
+ */
+function blockedArtifactJson(artifactPath: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(artifactPath, "utf8")) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) && (parsed as { status?: unknown }).status === "blocked"
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 进程被信号收走(超时击杀、OOM 等)时 worker 没能正常收尾,落盘件不可信,不读盘取诊断。 */
+function wasSignalled(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { killed, signal } = error as { killed?: unknown; signal?: unknown };
+  return killed === true || (typeof signal === "string" && signal.length > 0);
+}
+
 export type VideoUseAdapterResult =
   | { state: "pending" | "ready"; artifact: VideoUseChapterArtifactV1; artifactPath: string }
   | { state: "blocked" | "error"; code: string; message: string; artifactPath?: string };
@@ -232,22 +255,29 @@ export function createVideoUseAdapter(options: VideoUseAdapterOptions) {
     const inputPath = path.join(revisionDir, "video-use-run.json");
     const alignmentPath = path.join(revisionDir, "alignment.json");
     const artifactPath = path.join(revisionDir, "video-use-artifact.json");
+    // 只有本轮 worker 真的起来过,catch 里才可以回读落盘件:此前任何一步抛异常(mkdir/写入失败、
+    // 模型缓存路径非法、清旧件失败)时,盘上留的还是上一轮的旧件,读出来就是旧原因。
+    let workerLaunched = false;
     try {
-      fs.mkdirSync(revisionDir, { recursive: true });
-      fs.writeFileSync(inputPath, `${JSON.stringify(run, null, 2)}\n`, "utf8");
-      const hasSpoken = run.shots.some((shot) => shot.speechMode !== "none");
-      const modelCacheDir = hasSpoken ? await resolveModelCacheDir(paths) : undefined;
-      if (hasSpoken) {
-        const alignmentRuntime = await probeAlignmentRuntime(paths);
-        if (alignmentRuntime.state !== "ready") {
-          return { state: "blocked", code: "alignment-runtime-not-ready", message: alignmentRuntime.message ?? "原文对齐运行时未就绪", artifactPath: alignmentPath };
-        }
+    fs.mkdirSync(revisionDir, { recursive: true });
+    fs.writeFileSync(inputPath, `${JSON.stringify(run, null, 2)}\n`, "utf8");
+    const hasSpoken = run.shots.some((shot) => shot.speechMode !== "none");
+    const modelCacheDir = hasSpoken ? await resolveModelCacheDir(paths) : undefined;
+    if (hasSpoken) {
+      const alignmentRuntime = await probeAlignmentRuntime(paths);
+      if (alignmentRuntime.state !== "ready") {
+        return { state: "blocked", code: "alignment-runtime-not-ready", message: alignmentRuntime.message ?? "原文对齐运行时未就绪", artifactPath: alignmentPath };
       }
-      const alignment = await runAlignment(inputPath, alignmentPath, paths, modelCacheDir);
-      if (alignment.state !== "ready") return alignment;
-      const runtime = await probeRuntime(paths);
-      if (runtime.state !== "ready") return { state: "blocked", code: "runtime-not-ready", message: runtime.message ?? "共享运行时未就绪", artifactPath };
-      await runFile(paths.pythonExecutable, buildVideoUseWorkerArgs({
+    }
+    const alignment = await runAlignment(inputPath, alignmentPath, paths, modelCacheDir);
+    if (alignment.state !== "ready") return alignment;
+    const runtime = await probeRuntime(paths);
+    if (runtime.state !== "ready") return { state: "blocked", code: "runtime-not-ready", message: runtime.message ?? "共享运行时未就绪", artifactPath };
+    // 修订目录跨重试复用:先清掉上一轮留下的 artifact(本轮无论如何都会重写),
+    // 否则本轮 worker 没来得及写件就死时,catch 里回读到的是上一轮的旧原因。
+    fs.rmSync(artifactPath, { force: true });
+    workerLaunched = true;
+    await runFile(paths.pythonExecutable, buildVideoUseWorkerArgs({
         moduleName,
         inputPath,
         alignmentPath,
@@ -273,7 +303,7 @@ export function createVideoUseAdapter(options: VideoUseAdapterOptions) {
       }
       return { state: validated.value.status === "accepted" ? "ready" : "pending", artifact: validated.value, artifactPath };
     } catch (error) {
-      const parsed = childProcessJson(error);
+      const parsed = !workerLaunched || wasSignalled(error) ? null : childProcessJson(error) ?? blockedArtifactJson(artifactPath);
       if (typeof parsed?.code === "string") {
         return {
           state: "blocked",
@@ -293,6 +323,9 @@ export function createVideoUseAdapter(options: VideoUseAdapterOptions) {
     modelCacheDir?: string,
   ): Promise<VideoUseAlignmentResult> {
     try {
+      // 与 runChapter 同款:先清上一轮的 alignment.json,catch 里回读的才是本轮 worker 写的;
+      // 清不掉(被占用等)也走本段 catch,报的是真实异常而不是旧件。
+      fs.rmSync(alignmentPath, { force: true });
       await runFile(paths.pythonExecutable, buildVideoUseAlignmentArgs({
         moduleName,
         inputPath,
@@ -304,7 +337,7 @@ export function createVideoUseAdapter(options: VideoUseAdapterOptions) {
         maxBuffer: 8 * 1024 * 1024,
       });
     } catch (error) {
-      if (fs.existsSync(alignmentPath)) {
+      if (!wasSignalled(error) && fs.existsSync(alignmentPath)) {
         try {
           const failed = JSON.parse(fs.readFileSync(alignmentPath, "utf8")) as { status?: unknown; code?: unknown; message?: unknown };
           return {

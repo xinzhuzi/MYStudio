@@ -105,6 +105,8 @@ export interface VideoUseChapterPreviewResult {
   state: "pending" | "ready" | "blocked";
   revision: number;
   inputSha256?: string;
+  /** 被阻塞时的原因(发车前自检缺什么、或 worker/helper 的末尾输出),原样带给用户。 */
+  message?: string;
 }
 
 export interface RunVideoUseChapterInput {
@@ -122,6 +124,17 @@ export interface ChapterAutoVideoResult {
   chapterJobId?: string;
   videoUseState?: VideoUseChapterPreviewResult["state"];
   videoUseRevision?: number;
+  videoUseMessage?: string;
+}
+
+/** toast 里用的阻塞原因:单行原样;多行(常是 traceback)只留首行与末行,末行只取尾 160 个码点(不切开 emoji)。 */
+export function summarizeVideoUseBlockReason(message: string): string {
+  const lines = message.split("\n").map((line) => line.trim()).filter(Boolean);
+  const first = lines[0] ?? "";
+  const last = lines.at(-1);
+  if (lines.length < 2 || last === undefined) return first;
+  const codePoints = Array.from(last);
+  return `${first} … ${codePoints.length > 160 ? `…${codePoints.slice(-160).join("")}` : last}`;
 }
 
 function emit(
@@ -429,7 +442,7 @@ export async function runChapterAutoVideo({
       if (preview.state === "blocked") {
         emit(onStatus, {
           stage: "blocked",
-          detail: "video-use preview 被阻塞，整章暂停",
+          detail: preview.message ? `video-use preview 被阻塞，整章暂停：${preview.message}` : "video-use preview 被阻塞，整章暂停",
         });
         return {
           storyboards: storyboards.length,
@@ -439,6 +452,7 @@ export async function runChapterAutoVideo({
           queueStatus: "blocked",
           videoUseState: preview.state,
           videoUseRevision: preview.revision,
+          ...(preview.message ? { videoUseMessage: preview.message } : {}),
         };
       }
       dependencies.onVideoUseReviewRequired?.();

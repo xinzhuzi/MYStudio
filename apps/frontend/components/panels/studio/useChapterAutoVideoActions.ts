@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ChapterAutoVideoStatus, ChapterTtsCancellationController, runChapterAutoVideo } from "@/lib/studio/chapter-auto-video";
+import { ChapterAutoVideoStatus, ChapterTtsCancellationController, runChapterAutoVideo, summarizeVideoUseBlockReason } from "@/lib/studio/chapter-auto-video";
 import { isDaojieAdaptation } from "@/lib/studio/daojie-generation-audit";
 import { DAOJIE_STRICT_DURATION_SECONDS } from "@/lib/studio/daojie-duration-policy";
 import { buildVideoWorkflowChapterRunRequest } from "@/lib/studio/video-workflow/chapter-run-request";
@@ -513,6 +513,8 @@ export function useChapterAutoVideoActions({
                 state: "blocked" as const,
                 revision: reply.revision,
                 inputSha256: reply.artifact?.evidence.inputSha256,
+                // 0101:被阻塞的原因(自检缺什么 / helper 末尾输出)要带到提示里,不再只剩一句「被阻塞」。
+                ...(reply.message ? { message: reply.message } : {}),
               };
             }
             return {
@@ -526,8 +528,10 @@ export function useChapterAutoVideoActions({
       });
       if (result.queueStatus === "blocked") {
         console.error("[one-click] 队列阻塞详情", JSON.stringify(result).slice(0, 800));
+        // 多行原因(常是 traceback)在 toast 里只留首行与末行,全文仍在 result.videoUseMessage 与状态 detail 里;压完为空就不带冒号。
+        const reason = result.videoUseMessage ? summarizeVideoUseBlockReason(result.videoUseMessage) : "";
         toast.error(result.videoUseState === "blocked"
-          ? "video-use preview 被阻塞，已暂停正式章节合成"
+          ? `video-use preview 被阻塞，已暂停正式章节合成${reason ? `：${reason}` : ""}`
           : `Remotion 分镜队列已阻塞：${result.blockedShotIds?.join("、") || "请检查分镜物料"}`);
       } else if (result.queueStatus === "awaiting-review") {
         toast.success(`video-use 预览已生成 revision ${result.videoUseRevision ?? "-"}，请在视频工作台确认`);
