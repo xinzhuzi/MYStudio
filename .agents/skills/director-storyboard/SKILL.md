@@ -209,13 +209,32 @@ description: 导演计划与分镜表设计方法论——拿到剧本/剧情需
 - **通道**:sidecar 的 t2i 路恒走道劫底座模板,与白模对撞,不可用;走直投引擎的中性图(见证据夹 `w_gen.py` / `w_edit.py` / `w_edit_dj.py`);App 不在驾时只起引擎保活守护即可。
 - **未验**:切格进 i2v 的效果(本机不做 H3);6 步 Turbo 臂速度档;身份保真只到目测标志物(未做人脸比对);两种改写的稳定性(各只回头实弹一个种子);三人以上、静态对话戏与更大样本量。
 
+## 0101 打斗镜拍法吸收(H3 快动作短板的规避写法)
+
+> 来源:B 站 BV1Vy2xzwEyx《期待H3.1上线》(UP 主 -MK987,2026-12-31;110 秒纯成片——白裙蓝剑者对冠冕红剑者、红方胜,自述 MiniMax H3+Cobijada 底模、1.5MP 直出,无解说、无工作流);来源档与逐帧读数=`docs/comfyui-kb/参考_提示词工程/MK987-H3对刀成片勘验/README.md`。**定位:写法规则可用——依据=该片 47 帧抽帧(三处脸部特写全在静止/慢速镜;快动作帧糊成一团或脸偏软)+本仓既有 H3 产线事实;本仓三段链下快动作的表现未因此役实弹。**只收分镜表撰写侧口径,与 §一~§十 并用、不推翻既有裁定。
+
+### 脸留给慢,快段不给脸
+
+- 写法:打斗/交手戏里**面部特写只安排在静止或慢速节拍**(对峙、喘息、起手前、受击后抬头);高速动作段(挥砍、腾跃、对冲)不写「面部清晰」「眼神特写」,改用背影、剪影、过肩、局部(手中的剑/衣摆/脚步),用尘土、碎屑、能量特效遮住人物细节。景别成组:宽景交代站位 → 局部或背影承接动作 → 硬切进静止节拍的脸部特写。面部不入画的镜,分镜表 `朝向` 写背面(背对镜头),`空间关系` 与 `情绪` 照常填写,不留空。
+- 例句:「镜N 低角度背影,白袍者拖剑冲刺,衣摆与尘土拉成横向拖影,面部不入画;镜N+1 硬切正面静止特写,她抬眼看向对手,发丝落定。」
+- 与 §三「先心理,后动作」、1115「情绪蒙太奇·对比」并用:快段之后接一个静的脸,观众才认得出谁在打、打到什么情绪。
+
+### 冲击感不向模型索要
+
+- 写法:命中瞬间的集中线、闪白、速度线**不写进 `画面描述` 与 `角色动作`**(画面描述是分镜图提示词的底本、角色动作为空时回退进视频提示词;角色动作进视频提示词)。冲击感属转场与合成层:App 整章出片的 Remotion 链有内置转场 `impact-frame`(转场中点整幅反色一帧,默认 0.3 秒;语义桶「动作爆点、雷霆一击、高潮瞬间」,由转场决策层选桶,下一镜文字带「爆/劈/砸/轰/撞/雷霆/厮杀」时规则兜底也会出)与 `flash`(闪白,风格词「剑痕」);实现见 `apps/frontend/electron/rendering/plugins/remotion/composition/transition-style.ts`,词表与密度裁定(同款转场五个边界内不重复)见 `apps/frontend/lib/studio/editing/transition-policy.ts` 与 `apps/frontend/lib/studio/video-workflow/boundary-intent-assembly.ts`。场内转场仍以硬切为首(用户侧手册铁律口径),分镜表不为冲击帧加词。
+- 边界:内置的是反色冲击帧与闪白,不是漫画集中线;速度线没有内置做法;逐镜 ffmpeg 拼流的合成配方不含转场层。两者均未实弹,不承诺。
+
+### 场景少而复用
+
+- 写法:一场打斗控制在三四个场景面内(如林荫道两端、楼顶、广场),从不同景别反复回到同一批场景面——省参考图、保连续性;空间关系用一两个俯拍或极远景交代,人物缩成小点,不需要细节(与 1117「景别序列公式」的远景档并用)。
+
 ## 实战样例
 
 完整六段式成品样例(荷塘采莲×巨龙破水,7 Subject 四类权限+逐镜公式+对白/音效/剪辑意图嵌入)见 `references/sample-lianchi-fulltext.md`——方法论 SKILL 各节的落地示范;更多样例与多模型借鉴见 `docs/comfyui-kb/参考_提示词工程/多模型提示词工程借鉴-1104.md`。
 
 ## 用户侧对应物（App 随包分发,2026-11-04 已同步吸收）
 
-本技能方法论的用户侧落点=`apps/frontend/assets/studio-manuals/`（App Agent 消费,随包分发）:导演规划手册 `production_execution_director_plan.md`(已补「摄影与镜头判断语义」节)/分镜表技巧 `production_skills/storyboard_table_techniques.md`(已补「镜头戏剧功能判据」+轴线/动作接力铁律)/分镜提示词技巧 `production_skills/storyboard_prompt_techniques.md`(已补「情绪转写与摄影语义」节)。**改本技能时三处用户侧手册须同步**,AI 侧与用户侧勿各自漂移。1207 白膜预演(可选步骤)已同步上述三处,未触执行层手册(非朝向/轴线类规则)。1130 跨镜朝向两坑已同步上述三处,并落两份执行层手册(`production_execution_storyboard_table.md`、`production_execution_storyboard_panel.md`)与 `docs/comfyui-kb/跨镜连续性规范.md` §四;**凡朝向/轴线类规则,执行层手册 `production_execution_storyboard_table.md` 必须同步**——它的红线写明「不加载任何技法,全部规则以本提示词为准」,只写进技法参考件到不了生成分镜表的 Agent。
+本技能方法论的用户侧落点=`apps/frontend/assets/studio-manuals/`（App Agent 消费,随包分发）:导演规划手册 `production_execution_director_plan.md`(已补「摄影与镜头判断语义」节)/分镜表技巧 `production_skills/storyboard_table_techniques.md`(已补「镜头戏剧功能判据」+轴线/动作接力铁律)/分镜提示词技巧 `production_skills/storyboard_prompt_techniques.md`(已补「情绪转写与摄影语义」节)。**改本技能时三处用户侧手册须同步**,AI 侧与用户侧勿各自漂移。1207 白膜预演(可选步骤)已同步上述三处,未触执行层手册(非朝向/轴线类规则)。1130 跨镜朝向两坑已同步上述三处,并落两份执行层手册(`production_execution_storyboard_table.md`、`production_execution_storyboard_panel.md`)与 `docs/comfyui-kb/跨镜连续性规范.md` §四;**凡朝向/轴线类规则,执行层手册 `production_execution_storyboard_table.md` 必须同步**——它的红线写明「不加载任何技法,全部规则以本提示词为准」,只写进技法参考件到不了生成分镜表的 Agent。0101 打斗镜拍法已同步上述三处(分镜表技巧为主),未触执行层手册(非朝向/轴线类规则)。
 
 ## 来源与边界
 
