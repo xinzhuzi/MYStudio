@@ -8,6 +8,7 @@
 //   PAGE_MATCH=pan.quark.cn node quark_tab_dl.cjs <分享链接> --out <dir> --fid <fid> [--fid <fid> ...]  下载指定文件
 //   不带 --fid 会下载分享里的全部文件;网盘包里带模型时先 --list 挑 fid,不要整包下。
 //   调试口不是 9333 时用环境变量 QUARK_PORT 改;PAGE_MATCH 是选标签页用的匹配串。
+//   加 --tree 落盘保留分享内相对路径(默认只认文件名,不同夹的同名件会互相覆盖;0101 补)。
 // 做法: 连上调试口里的目标页 → 页内请求三步(取 token → 递归列目录 → 取下载直链)→ 取该页 Cookie
 //       → 在本进程带 客户端 UA + Referer + Cookie 三个请求头下载落盘(少 Cookie 头实测返回 412)。
 //       Cookie 只留在内存,不打印、不写盘。
@@ -29,6 +30,8 @@ const OUT = opt('--out', process.cwd());
 const WANT = [];
 for (let i = 0; i < argv.length; i++) if (argv[i] === '--fid') WANT.push(argv[i + 1]);
 const ONLY_LIST = argv.includes('--list');
+// --tree: 落盘保留分享内相对路径(默认只认文件名,不同夹的同名件会互相覆盖)
+const TREE = argv.includes('--tree');
 
 let _ws, _sid, _cookie, _seq = 0; const _pend = new Map();
 async function connect() {
@@ -125,7 +128,9 @@ async function fetchTo(url, dest, expectSize, label) {
     const urls = await linksFor(listed.stoken, batch);
     for (let j = 0; j < batch.length; j++) {
       const f = batch[j];
-      const dest = path.join(OUT, path.basename(f.rel));
+      if (TREE && (path.isAbsolute(f.rel) || f.rel.split('/').includes('..'))) throw new Error('可疑相对路径,拒落盘: ' + f.rel);
+      const dest = TREE ? path.join(OUT, f.rel) : path.join(OUT, path.basename(f.rel));
+      if (TREE) fs.mkdirSync(path.dirname(dest), { recursive: true });
       if (fs.existsSync(dest) && fs.statSync(dest).size === f.size) { console.log(`= 跳过已存在 ${path.basename(dest)}`); ok++; continue; }
       console.log(`↓ ${f.rel} (${(f.size / 1048576).toFixed(1)}MB)`);
       try { await fetchTo(urls[j], dest, f.size, path.basename(dest)); ok++; }
