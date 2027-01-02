@@ -9,7 +9,7 @@
 
 import type { StateStorage } from 'zustand/middleware';
 import type { StudioWorkflowWindowReadRequest, StudioWorkflowWindowReadResponse, StudioWorkflowWindowSaveQuery, StudioWorkflowWindowSaveRequest, StudioWorkflowWindowSaveResult } from '@/types/studio-workflow-window';
-import { clearPersistenceFailure, persistWithStatus, reportPersistenceFailure } from './persistence-status';
+import { clearPersistenceFailure, persistenceFailureReason, persistWithStatus, reportPersistenceFailure } from './persistence-status';
 
 // Type declarations for the fileStorage API exposed by preload
 declare global {
@@ -98,7 +98,14 @@ const hasRichData = (jsonStr: string | null): boolean => {
   }
 };
 
-const unreadableKeys = new Set<string>();
+// 读失败过的键 → 那次读失败的原话(1231)。拦不拦仍只看键在不在表里:读失败入表,读成功出表;
+// 在表里的键,写与删一律拦下,报错带上这句原因——横幅此前把读失败一律说成磁盘访问问题,真因是路径带别名时把人引向错方向。
+const unreadableKeys = new Map<string, string>();
+
+/** 读没恢复之前,同一键的写、删一律拦下;报错带上那次读失败的原话。 */
+function blockedByUnreadable(action: '覆盖' | '移除', name: string): Error {
+  return new Error(`读取尚未恢复，已阻止${action}：${name}（原因：${unreadableKeys.get(name) ?? '原因未记录'}）`);
+}
 
 function sameStoredValue(left: string | null, right: string): boolean {
   if (left === null) return false;
@@ -152,7 +159,7 @@ async function readElectronItem(name: string): Promise<string | null> {
 
 // Multi-file writers own failure handling for the entire generation, not individual writes.
 export async function writeFileStorageItem(name: string, value: string): Promise<void> {
-  if (unreadableKeys.has(name)) throw new Error(`读取尚未恢复，已阻止覆盖：${name}`);
+  if (unreadableKeys.has(name)) throw blockedByUnreadable('覆盖', name);
   if (isElectron()) await confirmedWrite(name, value);
   else getBrowserStorage()?.setItem(name, value);
 }
@@ -166,15 +173,16 @@ export const fileStorage: StateStorage = {
       clearPersistenceFailure(`read:${name}`);
       return value;
     } catch (error) {
-      unreadableKeys.add(name);
-      reportPersistenceFailure({ key: `read:${name}`, operation: 'read', message: `读取失败，已阻止覆盖：${name}` });
+      const reason = persistenceFailureReason(error);
+      unreadableKeys.set(name, reason);
+      reportPersistenceFailure({ key: `read:${name}`, operation: 'read', message: `读取失败，已阻止覆盖：${name}（原因：${reason}）` });
       throw error;
     }
   },
   setItem: (name: string, value: string): Promise<void> =>
     persistWithStatus(name, () => writeFileStorageItem(name, value)),
   removeItem: (name: string): Promise<void> => persistWithStatus(name, async () => {
-    if (unreadableKeys.has(name)) throw new Error(`读取尚未恢复，已阻止移除：${name}`);
+    if (unreadableKeys.has(name)) throw blockedByUnreadable('移除', name);
     if (isElectron()) {
       if (!await window.fileStorage!.removeItem(name)) throw new Error(`文件移除失败：${name}`);
     } else getBrowserStorage()?.removeItem(name);

@@ -26,11 +26,24 @@ it('keeps the unsaved alert after a failed retry, clears only on successful save
   fireEvent.click(screen.getByRole('button', { name: '重试保存' }));
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 });
+/** 读失败的建议句(1231):不断言是磁盘访问问题,指向上面各条写的原因;全文只用这一句。 */
+const READ_ADVICE = '原数据读不到，已阻止覆盖以免冲掉原文件；按上面各条写的原因排除后，重新打开应用以加载。';
 it('shows protected read failure without a misleading write retry', () => {
   render(<PersistenceFailureBanner />);
-  act(() => reportPersistenceFailure({ key: 'read:ui', operation: 'read', message: '读取失败' }));
-  expect(screen.getByRole('alert').textContent).toContain('原数据已受保护');
+  act(() => reportPersistenceFailure({ key: 'read:ui', operation: 'read', message: '读取失败，已阻止覆盖：_p/p1/media（原因：Read requires canonical path segments, without alias: /tmp → /private/tmp）' }));
+  const text = screen.getByRole('alert').textContent ?? '';
+  expect(text).toContain('读取失败，已阻止覆盖：_p/p1/media（原因：Read requires canonical path segments, without alias: /tmp → /private/tmp）');
+  expect(text.split(READ_ADVICE)).toHaveLength(2);
+  // 旧句把人引向磁盘访问;真因是路径带别名这类配置问题时,那是错方向。
+  expect(text).not.toContain('恢复磁盘访问');
   expect(screen.queryByRole('button')).toBeNull();
+});
+it('offers no read advice when nothing failed to read', () => {
+  render(<PersistenceFailureBanner />);
+  act(() => reportPersistenceFailure({ key: 'write:ui', operation: 'write', message: '保存失败' }));
+  const text = screen.getByRole('alert').textContent ?? '';
+  expect(text).toContain('保存失败');
+  expect(text).not.toContain(READ_ADVICE);
 });
 it('asks for confirmation before overwriting a displaced disk file', async () => {
   const confirmRetry = vi.fn(async () => undefined);

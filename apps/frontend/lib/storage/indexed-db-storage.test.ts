@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fileStorage as facadeFileStorage } from "./indexed-db-storage";
 import { fileStorage } from "./indexed-db-storage";
+import { getPersistenceFailures } from "./persistence-status";
 import {
   migrateToProjectStorage as facadeMigrateToProjectStorage,
   recoverFromLegacy as facadeRecoverFromLegacy,
@@ -251,5 +252,57 @@ describe("fileStorage legacy MYStudio key migration", () => {
 
     expect(values.get("_p/p1/script")).toContain('"projectData":{}');
     expect(setItem).not.toHaveBeenCalledWith("_p/p1/script", expect.any(String));
+  });
+
+  // 1231:读失败的上报要带底层错误的原话;之后同一键的写、删被拦,报错也带原因。拦不拦的逻辑不变。
+  const ALIAS_REASON = "Error invoking remote method 'file-storage-get': Error: Read requires canonical path segments, without alias: /tmp → /private/tmp";
+  const failuresFor = (key: string) => getPersistenceFailures().filter((entry) => entry.key === key);
+
+  it("reports why a read failed and keeps naming that reason while the key's writes and removals are blocked", async () => {
+    const { values, setItem } = installElectronStorage({ neighbour: "{}" });
+    window.fileStorage!.getItem = vi.fn(async (key: string) => {
+      if (key === "unreadable-key") throw new Error(ALIAS_REASON);
+      return values.get(key) ?? null;
+    });
+    await expect(fileStorage.getItem("unreadable-key")).rejects.toThrow(ALIAS_REASON);
+    expect(failuresFor("read:unreadable-key")).toEqual([
+      { key: "read:unreadable-key", operation: "read", message: `读取失败，已阻止覆盖：unreadable-key（原因：${ALIAS_REASON}）` },
+    ]);
+    // 读没恢复:同一键的写、删照旧拦下,一个字节都不落盘;报错带上原因。
+    await expect(fileStorage.setItem("unreadable-key", "{}")).rejects.toThrow(`读取尚未恢复，已阻止覆盖：unreadable-key（原因：${ALIAS_REASON}）`);
+    await expect(fileStorage.removeItem("unreadable-key")).rejects.toThrow(`读取尚未恢复，已阻止移除：unreadable-key（原因：${ALIAS_REASON}）`);
+    expect(setItem).not.toHaveBeenCalled();
+    expect(values.has("unreadable-key")).toBe(false);
+    // 别的键不受牵连。
+    await expect(fileStorage.setItem("neighbour", "{\"v\":2}")).resolves.toBeUndefined();
+    expect(values.get("neighbour")).toBe("{\"v\":2}");
+    // 读恢复之后:键出表、失败清除,写与删照常。
+    window.fileStorage!.getItem = vi.fn(async (key: string) => values.get(key) ?? null);
+    await expect(fileStorage.getItem("unreadable-key")).resolves.toBeNull();
+    expect(failuresFor("read:unreadable-key")).toEqual([]);
+    await expect(fileStorage.setItem("unreadable-key", "{}")).resolves.toBeUndefined();
+    expect(setItem).toHaveBeenCalledWith("unreadable-key", "{}");
+    await expect(fileStorage.removeItem("unreadable-key")).resolves.toBeUndefined();
+    expect(values.has("unreadable-key")).toBe(false);
+  });
+
+  it("keeps the reason to one line of at most 240 characters", async () => {
+    installElectronStorage({});
+    window.fileStorage!.getItem = vi.fn(async (key: string) => {
+      if (key === "unreadable-long-key") throw new Error(`first line\n${"x".repeat(300)}\n  last line  `);
+      return null;
+    });
+    await expect(fileStorage.getItem("unreadable-long-key")).rejects.toThrow();
+    const message = failuresFor("read:unreadable-long-key")[0]!.message;
+    const reason = message.slice(message.indexOf("（原因：") + "（原因：".length, -1);
+    expect(message.startsWith("读取失败，已阻止覆盖：unreadable-long-key（原因：")).toBe(true);
+    expect(reason).toHaveLength(240);
+    expect(reason.startsWith("first line x")).toBe(true);
+    expect(reason.endsWith("…")).toBe(true);
+    expect(reason).not.toMatch(/[\r\n]/);
+    // 收尾:读恢复,键出表、失败清除,不留给别的用例。
+    window.fileStorage!.getItem = vi.fn(async () => null);
+    await expect(fileStorage.getItem("unreadable-long-key")).resolves.toBeNull();
+    expect(failuresFor("read:unreadable-long-key")).toEqual([]);
   });
 });

@@ -27,6 +27,15 @@ export function clearPersistenceFailure(key: string) {
 export function reportPersistenceFailure(failure: PersistenceFailure) {
   publish([...failures.filter((item) => item.key !== failure.key), failure]);
 }
+/**
+ * 读失败的原因(1231):底层错误的原话,压成一行、至多 240 字符,好让横幅一行里写得下。
+ * 横幅此前把读失败一律当成磁盘访问问题来建议;真因是路径带别名这类配置问题时,那句把人引向错方向。
+ */
+export function persistenceFailureReason(error: unknown): string {
+  const raw = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').trim();
+  const text = raw || String(error).trim();
+  return text.length > 240 ? `${text.slice(0, 239)}…` : text;
+}
 /** Serialize each logical save; a retry may never overwrite a newer edit. */
 export function persistWithStatus(key: string, action: () => Promise<void>): Promise<void> {
   const revision = {};

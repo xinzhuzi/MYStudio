@@ -1,5 +1,15 @@
 import { expect, it, vi } from 'vitest';
-import { getPersistenceFailures, persistWithStatus } from './persistence-status';
+import { getPersistenceFailures, persistenceFailureReason, persistWithStatus } from './persistence-status';
+
+// 1231:读失败的原因——底层错误的原话,压成一行,至多 240 字符。
+it('persistenceFailureReason: the error message on one line, at most 240 characters', () => {
+  expect(persistenceFailureReason(new Error('Read requires canonical\npath segments,   without alias'))).toBe('Read requires canonical path segments, without alias');
+  expect(persistenceFailureReason('thrown as plain text')).toBe('thrown as plain text');
+  const long = persistenceFailureReason(new Error('x'.repeat(500)));
+  expect(long).toHaveLength(240);
+  expect(long.endsWith('…')).toBe(true);
+  expect(persistenceFailureReason(new Error(''))).toBe('Error');
+});
 
 it('retains failures until a confirmed retry and never retries an older edit over a new save', async () => {
   const action = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error('disk full')).mockResolvedValue(undefined);

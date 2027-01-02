@@ -6,6 +6,29 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+type Realpath = (target: fs.PathLike) => string;
+/**
+ * `fs.realpathSync.native`,取在模块装载那一刻:测试替身换掉的是 `fs.realpathSync` 本身,这里要的是真解析。
+ * 整个 fs 被替身换成没有 realpathSync 的测试里取不到,记 null,到报错那一刻再退回去现取。
+ */
+const realpathNative: Realpath | null = (fs.realpathSync as { native?: Realpath } | undefined)?.native ?? null;
+
+/**
+ * 别名的报错(1231):只改报错的话,不改判定——逐段 lstat、「别名先报」的次序、哪一步抛,都照旧。
+ * 话里写出被查的路径,以及它实际解析到的路径。解析用的是应用认规范路径的同一个办法(`fs.realpathSync.native`,
+ * 与 main-paths.ts 的 `canonicalDataDir` 同一个):JS 那一份 realpath 不改大小写拼写,另一种拼写的路径解析回来与给的
+ * 一模一样,写出来等于没说。解析结果只进这句话,守卫不拿它去用;整条路径解析不出来(断掉的链接等)就退一步写链接
+ * 指向的地方,再不行只写给的路径。
+ */
+function aliasError(given: string): Error {
+  let resolved: string | null = null;
+  const realpath = realpathNative ?? fs.realpathSync;
+  try { resolved = realpath(given); } catch {
+    try { resolved = fs.readlinkSync(given); } catch { resolved = null; }
+  }
+  return new Error(`Read requires canonical path segments, without alias: ${given}${resolved !== null && resolved !== given ? ` → ${resolved}` : ""}`);
+}
+
 /**
  * 这一层读 stat 一律按 64 位精确读(`{ bigint: true }`)。设备号与文件号是文件的身份:普通数字读法在 2^53 以上分不清相邻的文件号,
  * 而 NTFS 的文件号带着文件记录的序号,一条记录用到第 32 次整个数值就过了线——1225 Windows 真库上两个登记片因此被当成同一件的别名,
@@ -250,7 +273,7 @@ function probe(filePath: string, listings?: StudioWorkflowDirectoryListings): fs
   // judges what resolving it at each level judged, without resolving the ancestors over again per level.
   // It is taken at the end for a path that exists, and for the part that exists before answering absent.
   const withoutAlias = (resolved: string): void => {
-    if (fs.realpathSync(resolved) !== resolved) throw new Error("Read requires canonical path segments, without alias");
+    if (fs.realpathSync(resolved) !== resolved) throw aliasError(resolved);
   };
   let current = root;
   let last = fs.lstatSync(root, { bigint: true });
@@ -264,7 +287,7 @@ function probe(filePath: string, listings?: StudioWorkflowDirectoryListings): fs
       throw error;
     }
     if (!listed(current, segment, listings) || last.isSymbolicLink()) {
-      throw new Error("Read requires canonical path segments, without alias");
+      throw aliasError(next);
     }
     // An alias is reported before a parent that is not a directory, as it was when each level was resolved in turn.
     if (index < segments.length - 1 && !last.isDirectory()) { withoutAlias(next); throw new Error("Read path requires regular directory parents"); }
@@ -323,7 +346,7 @@ export function probeStudioWorkflowSectionPath(
         throw error;
       }
       if (!listed(directory, path.basename(filePath), listings, stated) || stat.isSymbolicLink()) {
-        throw new Error("Read requires canonical path segments, without alias");
+        throw aliasError(filePath);
       }
       return stat;
     }
@@ -354,10 +377,9 @@ export function* closeStudioWorkflowSectionSteps(listings: StudioWorkflowDirecto
   };
   for (const directory of listings.sections.keys()) collect(directory);
   const withoutAlias = (resolved: string): void => {
-    if (fs.realpathSync(resolved) !== resolved) throw new Error("Read requires canonical path segments, without alias");
+    if (fs.realpathSync(resolved) !== resolved) throw aliasError(resolved);
   };
   const changed = () => new Error("Read section directory changed before it closed");
-  const alias = () => new Error("Read requires canonical path segments, without alias");
   // 不在了:答复照整条路径全探来——它先把存在的那一段解析一遍(有别名报别名),否则答缺席;这里把缺席说成「变了」。
   function absent(target: string): never {
     probe(target, listings);
@@ -368,7 +390,7 @@ export function* closeStudioWorkflowSectionSteps(listings: StudioWorkflowDirecto
     const stat = statedOrNull(target);
     const parent = path.dirname(target);
     if (!stat) absent(target);
-    if (stat.isSymbolicLink() || (parent !== target && !listed(parent, path.basename(target), listings))) throw alias();
+    if (stat.isSymbolicLink() || (parent !== target && !listed(parent, path.basename(target), listings))) throw aliasError(target);
     if (!stat.isDirectory()) throw new Error("Read path requires regular directory parents");
   };
   for (const ancestor of ancestors) { requireDirectory(ancestor); yield; }
@@ -376,7 +398,7 @@ export function* closeStudioWorkflowSectionSteps(listings: StudioWorkflowDirecto
     const parent = path.dirname(directory);
     const stat = statedOrNull(directory);
     if (!stat) absent(directory);
-    if (stat.isSymbolicLink() || !listed(parent, path.basename(directory), listings)) throw alias();
+    if (stat.isSymbolicLink() || !listed(parent, path.basename(directory), listings)) throw aliasError(directory);
     withoutAlias(directory);
     if (!stat.isDirectory() || identity(stat) !== remembered.identity) throw changed();
     yield;

@@ -1,6 +1,6 @@
 import type { StateStorage } from "zustand/middleware";
 import { fileStorage } from "./indexed-db-storage";
-import { persistWithStatus, reportPersistenceFailure, clearPersistenceFailure } from "./persistence-status";
+import { persistWithStatus, reportPersistenceFailure, clearPersistenceFailure, persistenceFailureReason } from "./persistence-status";
 import { useProjectStore } from "@/stores/project/project-store";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
 import { STUDIO_WORKFLOW_SHARD_DIR, buildAttributionContextFromState, chapterKeyOfDomainItem, isFullNovelChapter, mergeStudioWorkflowShards, parseStudioWorkflowShardManifest } from "./studio-workflow-shards";
@@ -294,7 +294,7 @@ export function createSplitStorage<T = unknown>(
           clearPersistenceFailure(`split-read:${storeName}:${pid}`);
           return JSON.stringify({ state: merged, version });
         } catch (error) {
-          if (epoch === generation) reportPersistenceFailure({ key: `split-read:${storeName}:${pid}`, operation: 'read', message: `资源读取失败，已阻止覆盖：${storeName}/${pid}` });
+          if (epoch === generation) reportPersistenceFailure({ key: `split-read:${storeName}:${pid}`, operation: 'read', message: `资源读取失败，已阻止覆盖：${storeName}/${pid}（原因：${persistenceFailureReason(error)}）` });
           throw error;
         }
       })();

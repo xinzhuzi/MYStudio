@@ -252,7 +252,7 @@ describe("within a section the quick probe answers as the whole-path probe does,
     fs.symlinkSync(f.file("a.json"), f.file("link.json"));
     probeStudioWorkflowSectionPath(f.file("a.json"), listings);
     const whole = outcome(() => probeStudioWorkflowReadPath(f.file("link.json")));
-    expect(whole).toBe("Error: Read requires canonical path segments, without alias");
+    expect(whole).toBe(`Error: Read requires canonical path segments, without alias: ${f.file("link.json")} → ${f.file("a.json")}`);
     const calls = watch();
     expect(outcome(() => probeStudioWorkflowSectionPath(f.file("link.json"), listings))).toBe(whole);
     // 目录的样子没变,这一探没有退回全探:判定是快路自己给的。
@@ -281,7 +281,7 @@ describe("within a section the quick probe answers as the whole-path probe does,
     fs.renameSync(f.parent, path.join(f.root, "moved-p"));
     fs.symlinkSync(elsewhere, f.parent, "dir");
     const whole = outcome(() => probeStudioWorkflowReadPath(f.file("b.json")));
-    expect(whole).toBe("Error: Read requires canonical path segments, without alias");
+    expect(whole).toBe(`Error: Read requires canonical path segments, without alias: ${f.parent} → ${path.join(f.root, "elsewhere")}`);
     const calls = watch();
     expect(outcome(() => probeStudioWorkflowSectionPath(f.file("b.json"), listings))).toBe(whole);
     // 换过去的是别处的目录:片所在目录的身份对不上,这一探退回了全探,逐级 lstat 到被换掉的那一级,由它报出别名
@@ -301,8 +301,8 @@ describe("within a section the quick probe answers as the whole-path probe does,
     const calls = watch();
     expect(probeStudioWorkflowSectionPath(f.file("b.json"), listings)?.ino).toBe(ino(path.join(moved, "d", "b.json")));
     expect(calls.realpath).toEqual([]);
-    expect(outcome(() => probeStudioWorkflowReadPath(f.file("b.json")))).toBe("Error: Read requires canonical path segments, without alias");
-    expect(outcome(() => { closeStudioWorkflowSection(listings); return null; })).toBe("Error: Read requires canonical path segments, without alias");
+    expect(outcome(() => probeStudioWorkflowReadPath(f.file("b.json")))).toBe(`Error: Read requires canonical path segments, without alias: ${f.parent} → ${moved}`);
+    expect(outcome(() => { closeStudioWorkflowSection(listings); return null; })).toBe(`Error: Read requires canonical path segments, without alias: ${f.parent} → ${moved}`);
   });
 
   it("says so when the section closes, with the whole-path probe's words, if a parent was renamed under another spelling", (ctx) => {
@@ -319,7 +319,8 @@ describe("within a section the quick probe answers as the whole-path probe does,
     fs.renameSync(f.parent, path.join(f.root, "P"));
     // 这一项自己还读得到:目录还是原来那个;到段尾,整条路径的全探才发现拼写对不上。
     expect(probeStudioWorkflowSectionPath(f.file("b.json"), listings)?.isFile()).toBe(true);
-    expect(() => closeStudioWorkflowSection(listings)).toThrow("Read requires canonical path segments, without alias");
+    // 1231:报错点名——给的路径,与它在盘上实际的拼写。
+    expect(() => closeStudioWorkflowSection(listings)).toThrow(`Read requires canonical path segments, without alias: ${f.parent} → ${path.join(f.root, "P")}`);
   });
 });
 
@@ -375,6 +376,8 @@ describe("closing a section", { timeout: 15_000 }, () => {
     }
   });
 
+  /** 段尾的答复;别名那两行点名给的路径与它实际指向的路径(1231),所以要等夹具建好才算得出。 */
+  const ALIAS = "Error: Read requires canonical path segments, without alias";
   it.each([
     ["a link to somewhere else", (f: ReturnType<typeof section>) => {
       const elsewhere = path.join(f.root, "elsewhere");
@@ -382,25 +385,26 @@ describe("closing a section", { timeout: 15_000 }, () => {
       for (const name of ["a.json", "b.json", "c.json"]) fs.writeFileSync(path.join(elsewhere, "d", name), "{}");
       fs.renameSync(f.parent, path.join(f.root, "moved-p"));
       fs.symlinkSync(elsewhere, f.parent, "dir");
-    }, "Error: Read requires canonical path segments, without alias"],
+    }, (f: ReturnType<typeof section>) => `${ALIAS}: ${f.parent} → ${path.join(f.root, "elsewhere")}`],
     ["a link back to its own place", (f: ReturnType<typeof section>) => {
       const moved = path.join(f.root, "moved-p");
       fs.renameSync(f.parent, moved);
       fs.symlinkSync(moved, f.parent, "dir");
-    }, "Error: Read requires canonical path segments, without alias"],
+    }, (f: ReturnType<typeof section>) => `${ALIAS}: ${f.parent} → ${path.join(f.root, "moved-p")}`],
     ["a regular file in its place", (f: ReturnType<typeof section>) => {
       fs.renameSync(f.parent, path.join(f.root, "moved-p"));
       fs.writeFileSync(f.parent, "not a directory");
-    }, "Error: Read path requires regular directory parents"],
+    }, () => "Error: Read path requires regular directory parents"],
     ["gone", (f: ReturnType<typeof section>) => {
       fs.renameSync(f.parent, path.join(f.root, "moved-p"));
-    }, "Error: Read section directory changed before it closed"],
-  ])("reports a parent that became %s with the whole-path probe's own words, as each directory's whole probe did", (_label, damage, expected) => {
+    }, () => "Error: Read section directory changed before it closed"],
+  ])("reports a parent that became %s with the whole-path probe's own words, as each directory's whole probe did", (_label, damage, words) => {
     const f = section(); pastQuietWindow();
     const listings = measuredListings();
     probeStudioWorkflowSectionPath(f.file("a.json"), listings);
     damage(f);
     // 逐目录各做一次全探时的答复,就是段尾的答复。
+    const expected = words(f);
     const perDirectory = outcome(() => probeStudioWorkflowReadPath(f.dir)).replace(/^absent$/, "Error: Read section directory changed before it closed");
     expect(perDirectory).toBe(expected);
     expect(outcome(() => { closeStudioWorkflowSection(listings); return null; })).toBe(expected);
@@ -497,7 +501,7 @@ describe("closing a section", { timeout: 15_000 }, () => {
       }
       return lstat(...args);
     });
-    expect(outcome(() => { closeStudioWorkflowSection(listings); return null; })).toBe("Error: Read requires canonical path segments, without alias");
+    expect(outcome(() => { closeStudioWorkflowSection(listings); return null; })).toBe(`Error: Read requires canonical path segments, without alias: ${f.dir} → ${path.join(moved, "d")}`);
     // 链接是查目录自己那一步查出来的:结尾那遍祖先还没轮到,链接还原封不动。
     expect(lstat(f.parent).isSymbolicLink()).toBe(true);
   });
@@ -515,7 +519,7 @@ describe("closing a section", { timeout: 15_000 }, () => {
     // 祖先核过第一遍之后,上一级改成另一个拼写。查目录自己的名字时它在(大小写不分的卷上照样找得到),
     // 整条路径也解析得回自己;能查出拼写的只有结尾那一遍祖先。
     betweenAncestorPasses(f.dir, () => { fs.renameSync(f.parent, path.join(f.root, "P")); });
-    expect(outcome(() => { closeStudioWorkflowSection(listings); return null; })).toBe("Error: Read requires canonical path segments, without alias");
+    expect(outcome(() => { closeStudioWorkflowSection(listings); return null; })).toBe(`Error: Read requires canonical path segments, without alias: ${f.parent} → ${path.join(f.root, "P")}`);
   });
 
   it("accepts a directory that only gained an entry after its last probe", () => {
@@ -674,5 +678,41 @@ describe("a file's attribute signature (1214 D): its directory's filesystem type
     expect(probeStudioWorkflowAttribute(f.dir, listings)).toBeNull();
     fs.symlinkSync(f.file("a.json"), f.file("link.json"));
     expect(() => probeStudioWorkflowAttribute(f.file("link.json"), listings)).toThrow(/without alias/);
+  });
+});
+
+describe("an alias is rejected by name: the path as given, and the path it resolves to (1231)", { timeout: 15_000 }, () => {
+  const ALIAS = "Error: Read requires canonical path segments, without alias";
+
+  it("names a real alias of this machine, /tmp, and where it resolves to", (ctx) => {
+    // 1231 事故:自动化夹具把项目位置写成了 /tmp/…,守卫拒读,却不说是哪条路径、指向哪里。
+    let real: string;
+    try { real = fs.realpathSync.native("/tmp"); } catch { ctx.skip(); return; }
+    if (!fs.lstatSync("/tmp").isSymbolicLink() || real === "/tmp") { ctx.skip(); return; }
+    expect(outcome(() => probeStudioWorkflowReadPath("/tmp"))).toBe(`${ALIAS}: /tmp → ${real}`);
+  });
+
+  it("names a link made for the test and what it points to; a dangling link, by where it points", () => {
+    const root = fixtures.makeDir("studio-alias-named-");
+    const real = path.join(root, "real");
+    fs.mkdirSync(real);
+    fs.writeFileSync(path.join(real, "a.json"), "{}");
+    const link = path.join(root, "link");
+    fs.symlinkSync(real, link, "dir");
+    // 走到链接那一级就拒:点名的是那一级给的路径,与它实际指向的目录。
+    expect(outcome(() => probeStudioWorkflowReadPath(path.join(link, "a.json")))).toBe(`${ALIAS}: ${link} → ${real}`);
+    // 断掉的链接:整条路径解析不出来,退一步写链接指向的地方。
+    const dangling = path.join(root, "dangling");
+    fs.symlinkSync(path.join(root, "gone"), dangling, "dir");
+    expect(outcome(() => probeStudioWorkflowReadPath(dangling))).toBe(`${ALIAS}: ${dangling} → ${path.join(root, "gone")}`);
+  });
+
+  it("names the spelling on disk when the path is given under another one", (ctx) => {
+    // 只有不分大小写的卷上,另一个拼写才找得到。
+    const root = fixtures.makeDir("studio-alias-spelled-");
+    fs.writeFileSync(path.join(root, "Spelling.json"), "{}");
+    const given = path.join(root, "SPELLING.JSON");
+    if (!fs.existsSync(given)) { ctx.skip(); return; }
+    expect(outcome(() => probeStudioWorkflowReadPath(given))).toBe(`${ALIAS}: ${given} → ${path.join(root, "Spelling.json")}`);
   });
 });

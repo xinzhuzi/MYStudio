@@ -454,6 +454,17 @@ it('protects unreadable scopes while allowing loaded project saves', async () =>
   expect(storageMocks.values.get('_p/p2/characters')).toBe('{corrupt');
   expect(storageMocks.values.get('_shared/characters')).toBe('{corrupt-shared');
 });
+// 1231:当前项目的资源读失败,上报带上底层错误的原话;上报键不变。
+it('names the underlying error when the current project read fails', async () => {
+  const reason = "Error invoking remote method 'file-storage-get': Error: Read requires canonical path segments, without alias: /tmp → /private/tmp";
+  vi.mocked(fileStorage.getItem).mockImplementationOnce(async () => { throw new Error(reason); });
+  const storage = scopeStorage();
+  await expect(storage.getItem('library')).rejects.toThrow(reason);
+  const failure = getPersistenceFailures().find(entry => entry.key === 'split-read:characters:p1');
+  expect(failure?.operation).toBe('read');
+  expect(failure?.message).toBe(`资源读取失败，已阻止覆盖：characters/p1（原因：${reason}）`);
+  clearPersistenceFailure('split-read:characters:p1');
+});
 it('rejects saves across project or sharing switches until scope is reloaded', async () => {
   const storage = scopeStorage();
   const value = (await storage.getItem('library'))!;

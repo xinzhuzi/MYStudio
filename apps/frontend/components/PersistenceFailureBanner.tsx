@@ -99,7 +99,7 @@ export function PersistenceFailureBanner() {
         )}
         {pendingExport && <p role="status" className="text-xs text-muted-foreground">已发起导出：{pendingExport}（当前项目工作流快照）。保存对话框确认后才会落盘，请核对文件已保存。</p>}
         {exportError && <p className="text-xs text-destructive">救援文件导出失败：{exportError}</p>}
-        {failures.some(failure => failure.operation === 'read') && <p className="text-xs text-muted-foreground">无法读取的原数据已受保护；恢复磁盘访问后重新打开应用以加载。</p>}
+        {failures.some(failure => failure.operation === 'read') && <p className="text-xs text-muted-foreground">原数据读不到，已阻止覆盖以免冲掉原文件；按上面各条写的原因排除后，重新打开应用以加载。</p>}
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {retryable.length > 0 && !confirming && <Button variant="outline" size="sm" disabled={busy} onClick={() => void retry()}>{busy ? '重试中…' : '重试保存'}</Button>}
