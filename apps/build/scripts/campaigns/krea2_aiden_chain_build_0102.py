@@ -54,7 +54,7 @@ LIVE = """2026-01-02,Windows 引擎(RTX PRO 4000 Blackwell 24G,ComfyUI 0.46.3):�
 - **B 整链**(放大短边 2304):前三段命中缓存,放大段 **57 秒**,成图 **4064×2304**(12 MB);与二采 2K 图做 100% 裁切对比,睫毛/发丝/珍珠更细、无伪影。
 - **C 场景组**(开关 false,作者悬浮城市提示词,整链):**125 秒**(加载器等 18 节点命中缓存),成图 4064×2304(13 MB);MJ 风格滤镜 + Afterlight 的场景观感成立。
 - 冷跑全程估约 170 秒(111 + 57);三发显存未溢出(跑后常驻 8–9 GB)。
-- 未验:画布端「运行」按钮(只验了 API 直投);GLOWk2 缺件,[230] 旁路态未参与。"""
+- 未验:画布端「运行」按钮(只验了 API 直投);[230] GLOW 按作者默认旁路未参与(件 0102 下午已装,见模型清单)。"""
 
 
 def widget_inputs(pairs):
@@ -178,8 +178,8 @@ BANNER = r"""# K2-全方位美学-四段链(Raw → Turbo → FLUX.2 Klein → S
 - `diffusion_models\Flux2\Flux2-Klein-9B-True-V3-fp8mixed`(9.4G,wikeeyang/Flux2-Klein-9B-True-V3)
 - `text_encoders\qwen_3_8b_fp8mixed`(8.7G,Comfy-Org/Flux-2-Klein-9B;Klein 9B 的官方编码器就是 Qwen3-8B)、`qwen3vl_4b_fp8_scaled`
 - `vae\qwen_image_vae`、`flux2-vae`;`seedvr2\seedvr2_7b_sharp_fp8_e4m3fn`、`ema_vae_fp16`
-- `loras\`:`Krea2_TextFusion_Refusal_Reduction`、`krea2-Cc-天魔-身材`、`krea2-Cc风情万种-风格`、`krea2-Cc-MJ-风格滤镜`、`Afterlight_v1`、`RebelMidjourney_29`、`flux2lora\Flux2-Klein-9B-consistency-V2`
-- **缺件**:`GLOWk2_epoch_4`(只在 CivitAI「[BSS] - Styles for Krea2」,需登录下载;[230] 现为旁路态,拿到后放 loras 根并取消旁路)
+- `loras\`:`Krea2_TextFusion_Refusal_Reduction`、`krea2-Cc-天魔-身材`、`krea2-Cc风情万种-风格`、`krea2-Cc-MJ-风格滤镜`、`Afterlight_v1`、`RebelMidjourney_29`、`GLOWk2_epoch_4`(CivitAI「[BSS] - Styles for Krea2」,0102 下午补装,SHA256 `e18f2076…cb10e3`)、`flux2lora\Flux2-Klein-9B-consistency-V2`
+- **GLOW 已装、默认不启用**:[230] 保持作者的旁路态;要发光/霓虹观感就取消 [230] 旁路,强度 0.35 起、别超 0.5。
 
 ## 实弹记录
 {{LIVE}}

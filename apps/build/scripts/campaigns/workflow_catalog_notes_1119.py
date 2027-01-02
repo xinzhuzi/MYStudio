@@ -505,7 +505,7 @@ CURATED_NOTES: dict[str, dict[str, str]] = {
     "1_图片/krea2/1_文生图/K2-全方位美学-四段链.json": {
         "desc": "社区件(Aiden_0,BV1UsGK6YEvg)本地化改造:Krea2 四段链——Raw 8 步出草稿(破限 LoRA,cfg 1.5 带负向)→ Turbo latent×1.5 二采 6 步(开关 true=人物组/false=场景组两组风格 LoRA)→ FLUX.2 Klein 9B True V3 洗真实质感 4 步(参考 latent,做动漫可旁路)→ SeedVR2 7B 官方三节点放大;提示词反推的系统词存注记,不走 llama_cpp 节点。",
         "status": "Windows 在役(0102 实弹三发:人物组三段 111 秒、整链放大成图 4064×2304、场景组整链 125 秒);Mac 无 Krea2 权重不可跑;App 侧栏随下次打包可见",
-        "note": "缺 GLOWk2 LoRA(CivitAI 需登录),其加载节点旁路;SeedVR2 在 ComfyUI 0.46 走专用加载器(SEEDVR2_DIT/VAE 类型),通用 UNETLoader/VAELoader 读不到;生成器 campaigns/krea2_aiden_chain_build_0102.py 从作者原件(docs/comfyui-kb/krea2-Aiden-全方位美学-2026-08/)重放,改语义面只改生成器再重放+布局整治。",
+        "note": "GLOWk2 LoRA 已装(0102 下午补齐),加载节点 [230] 按作者默认旁路,要发光效果取消旁路(0.35 起、≤0.5);SeedVR2 在 ComfyUI 0.46 走专用加载器(SEEDVR2_DIT/VAE 类型),通用 UNETLoader/VAELoader 读不到;生成器 campaigns/krea2_aiden_chain_build_0102.py 从作者原件(docs/comfyui-kb/krea2-Aiden-全方位美学-2026-08/)重放,改语义面只改生成器再重放+布局整治。",
     },
     "1_图片/krea2/3_改图/K2-图像编辑-V2.json": {
         "desc": "社区件(黑鹤001):Krea2 图像编辑 V2——Identity Edit(人物相关)与 General Edit(功能用)两个 LoRA 按用途择一或同挂,带 SeedVR2 超分尾档。",
