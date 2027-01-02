@@ -38,6 +38,8 @@ import {
   type WorkbenchExportStatusV1,
 } from "./main-workbench-export-pure";
 import { mutateStudioWorkflowStore } from "../storage/studio-workflow-store-io";
+import { isStudioWorkflowProjectProtected } from "../storage/studio-workflow-project-gate";
+import { getStudioWorkflowMainSaveService } from "../storage/studio-workflow-main-save-registry";
 import { pushWorkbenchExportStatus } from "./main-workbench-chapter";
 import { getDataDir, projectLocationStore } from "./main-paths";
 import type { EditingProjectV1 } from "../../types/editing";
@@ -117,7 +119,10 @@ export async function handleWorkbenchExport(
     message: `已入持久队列: ${jobId}`,
   });
   // 有界轮询:跟随持久队列 job(进度/终态/成片登记),状态推上下文端点
-  void followChapterJob({ projectId, episodeId, jobId, dataRoot: options.dataRoot ?? getDataDir(), startedAt: now() });
+  void followChapterJob({ projectId, episodeId, jobId, dataRoot: options.dataRoot ?? getDataDir(), startedAt: now() })
+    .catch((error: unknown) => {
+      console.error("[workbench-export] job follower failed", error);
+    });
   return { ok: true, message: `导出已入队: ${jobId}` };
 }
 
@@ -145,7 +150,21 @@ async function followChapterJob(input: {
     }
     if (isTerminalExportStatus(status)) {
       if (status.state === "succeeded" && status.finalPath) {
-        await registerFinalExport(input.projectId, input.episodeId, status.finalPath, input.dataRoot);
+        try {
+          await registerFinalExport(input.projectId, input.episodeId, status.finalPath, input.dataRoot);
+        } catch (error) {
+          // 登记失败不能静默(也不能变成主进程未处理拒绝):留痕并把可读原因推给页面。
+          console.error("[workbench-export] final export registration failed", error);
+          const reason = error instanceof Error ? error.message : String(error);
+          await pushWorkbenchExportStatus({
+            state: "succeeded",
+            progress: 1,
+            message: `成片渲染完成，但成片登记失败: ${reason}`,
+            finalPath: status.finalPath,
+          }).catch((pushError: unknown) => {
+            console.error("[workbench-export] failure status push failed", pushError);
+          });
+        }
       }
       return;
     }
@@ -158,33 +177,69 @@ async function followChapterJob(input: {
       }).catch(() => undefined);
       return;
     }
-    setTimeout(() => { void tick(); }, EXPORT_POLL_INTERVAL_MS);
+    setTimeout(() => {
+      void tick().catch((error: unknown) => {
+        console.error("[workbench-export] poll tick failed", error);
+      });
+    }, EXPORT_POLL_INTERVAL_MS);
   };
   await tick();
 }
 
+/**
+ * 成片登记信封变换:agentWorkData.productionPlan 追加「本地成片输出: <path>」行(幂等)。
+ * 已登记返回 null(无需写盘)。
+ */
+export function appendFinalExportRegistration(
+  envelope: { state: Record<string, unknown>; version: number } | null,
+  episodeId: string,
+  finalPath: string,
+): string | null {
+  const state = envelope?.state ?? {};
+  const entries = Array.isArray(state.agentWorkData) ? state.agentWorkData : [];
+  if (!shouldRegisterFinalExport(entries, episodeId, finalPath)) return null;
+  const now = Date.now();
+  const item = {
+    id: `workbench-export-${now.toString(36)}`,
+    key: "productionPlan",
+    episodeId,
+    data: buildFinalExportRegistrationData(finalPath),
+    createdAt: now,
+    updatedAt: now,
+  };
+  return JSON.stringify({ state: { ...state, agentWorkData: [...entries, item] }, version: envelope?.version ?? 0 });
+}
+
 /** 成片登记(幂等):agentWorkData.productionPlan 追加「本地成片输出: <path>」行。
- *  写入走同一项目 gate 内的完整读→同步改→分片写回，version 原样保留。 */
+ *  未受保护项目走同一项目 gate 内的完整读→同步改→分片写回,version 原样保留;
+ *  已受保护项目(打开过工作台的常态)走主进程整库保存服务持锁发布,不绕保护闸。 */
 export async function registerFinalExport(
   projectId: string,
   episodeId: string,
   finalPath: string,
   dataRoot?: string,
 ): Promise<void> {
+  const saveService = isStudioWorkflowProjectProtected(projectId) ? getStudioWorkflowMainSaveService() : null;
+  if (saveService) {
+    const outcome = await saveService.mutateWholeStore(projectId, (value) => {
+      const parsed: unknown = JSON.parse(value);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("成片登记失败: studio-workflow 信封格式异常");
+      }
+      const envelope = parsed as { state?: unknown; version?: unknown };
+      const state = envelope.state && typeof envelope.state === "object" && !Array.isArray(envelope.state)
+        ? envelope.state as Record<string, unknown>
+        : {};
+      const version = typeof envelope.version === "number" && Number.isSafeInteger(envelope.version) && envelope.version >= 0
+        ? envelope.version
+        : 0;
+      return appendFinalExportRegistration({ state, version }, episodeId, finalPath);
+    });
+    if (outcome.status !== "unsupported") return;
+    // 非分片库(老整库/空项目):主保存服务不接,落回下方整库写入;此时项目不会被 protect 闸拦。
+  }
   const root = dataRoot ?? getDataDir();
   await mutateStudioWorkflowStore({ dataRoot: root, projectId, allLocations: () => projectLocationStore.all() }, (envelope) => {
-    const state = envelope?.state ?? {};
-    const entries = Array.isArray(state.agentWorkData) ? state.agentWorkData : [];
-    if (!shouldRegisterFinalExport(entries, episodeId, finalPath)) return null;
-    const item = {
-      id: `workbench-export-${Date.now().toString(36)}`,
-      key: "productionPlan",
-      episodeId,
-      data: buildFinalExportRegistrationData(finalPath),
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    const nextState = { ...state, agentWorkData: [...entries, item] };
-    return JSON.stringify({ state: nextState, version: envelope?.version ?? 0 });
+    return appendFinalExportRegistration(envelope ? { state: envelope.state, version: envelope.version } : null, episodeId, finalPath);
   });
 }

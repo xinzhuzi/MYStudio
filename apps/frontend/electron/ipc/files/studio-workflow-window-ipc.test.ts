@@ -76,7 +76,8 @@ describe("workflow whole-save IPC integration", () => {
       cause: null, fingerprint: "b".repeat(64), reason: null, durable: false as const };
     const save = vi.fn(async () => receipt); const query = vi.fn(async () => receipt);
     const pending = vi.fn(() => []); const receiptsFor = vi.fn(() => [receipt]);
-    registerStudioWorkflowWindowIpcHandlers({ allLocations: f.allLocations, getWindow: f.getWindow, saveService: { read, save, query, pending, receiptsFor } });
+    const mutateWholeStore = vi.fn(async () => ({ status: "unchanged" as const }));
+    registerStudioWorkflowWindowIpcHandlers({ allLocations: f.allLocations, getWindow: f.getWindow, saveService: { read, save, query, pending, receiptsFor, mutateWholeStore } });
     const handlers = new Map(mocks.handle.mock.calls.map(([channel, handler]) => [channel, handler]));
     expect([...handlers.keys()]).toEqual(["studio-workflow-read-window", "studio-workflow-save-window", "studio-workflow-save-status"]);
     await handlers.get("studio-workflow-read-window")!(f.event, { projectId: "project", readId: "r" });

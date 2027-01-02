@@ -336,7 +336,55 @@ const bidirectionalDecision = () => ({
   })),
 });
 
+const chunkedDisposition = (sourceQuoteIndex: number) => ({
+  sourceQuoteIndex,
+  claims: [{
+    sourceStart: 0,
+    sourceEnd: 2,
+    category: "fact",
+    importance: "ordinary",
+    disposition: "preserved",
+    medium: "image",
+    knowledgeAttributionChanged: false,
+    outputQuoteIndexes: [0],
+    reason: "该源行由画面承载",
+  }],
+});
+
 describe("道劫双向保真协议", () => {
+  it("源目录较大时分段收齐去向表后才合并为双向审核", async () => {
+    const sourceText = Array.from({ length: 17 }, (_, index) => `行${index}`).join("\n");
+    const material = { ...bidirectionalInput, sourceText, outputText: "玄清子问。" };
+    const rows = Array.from({ length: 17 }, (_, index) => chunkedDisposition(index));
+    const complete = vi.fn()
+      .mockResolvedValueOnce({ success: true, text: JSON.stringify(tableDecision()) })
+      .mockResolvedValueOnce({ success: true, text: JSON.stringify({ protocolVersion: "bidirectional-source-dispositions-v1", sourceStartIndex: 0, sourceEndIndex: 16, sourceDispositions: rows.slice(0, 16) }) })
+      .mockResolvedValueOnce({ success: true, text: JSON.stringify({ protocolVersion: "bidirectional-source-dispositions-v1", sourceStartIndex: 16, sourceEndIndex: 17, sourceDispositions: rows.slice(16) }) });
+
+    const result = await reviewDaojieGeneration(material, complete);
+
+    expect(result.passed).toBe(true);
+    expect(result.fidelity?.sourceDispositions).toHaveLength(17);
+    expect(result.fidelity?.sourceDispositions.map((row) => row.sourceQuoteIndex)).toEqual(Array.from({ length: 17 }, (_, index) => index));
+    expect(complete).toHaveBeenCalledTimes(3);
+  });
+
+  it("分段去向表缺源行时拒绝，不用剩余分段或自动填补", async () => {
+    const sourceText = Array.from({ length: 17 }, (_, index) => `行${index}`).join("\n");
+    const material = { ...bidirectionalInput, sourceText, outputText: "玄清子问。" };
+    const rows = Array.from({ length: 17 }, (_, index) => chunkedDisposition(index));
+    const complete = vi.fn()
+      .mockResolvedValueOnce({ success: true, text: JSON.stringify(tableDecision()) })
+      .mockResolvedValueOnce({ success: true, text: JSON.stringify({ protocolVersion: "bidirectional-source-dispositions-v1", sourceStartIndex: 0, sourceEndIndex: 16, sourceDispositions: rows.slice(0, 15) }) })
+      .mockResolvedValueOnce({ success: true, text: JSON.stringify({ protocolVersion: "bidirectional-source-dispositions-v1", sourceStartIndex: 16, sourceEndIndex: 17, sourceDispositions: rows.slice(16) }) });
+
+    const result = await reviewDaojieGeneration(material, complete);
+
+    expect(result.passed).toBe(false);
+    expect(result).not.toHaveProperty("fidelity");
+    expect(complete).toHaveBeenCalledTimes(2);
+  });
+
   it("重要信息保留但知情归属变化时生成独立裁定项", async () => {
     const audit = bidirectionalDecision();
     const response = { ...audit, sourceDispositions: audit.sourceDispositions.map((row) => ({
@@ -703,7 +751,7 @@ describe("道劫单一分类表协议", () => {
     expect((await reviewIndexed(audit)).report.split("\n\n")[1]).toContain("判定不一致");
     expect((await reviewIndexed({ ...tableDecision(), passed: false })).report.split("\n\n")[1]).toContain("判定不一致");
     expect((await reviewIndexed({ ...tableDecision(), stage: "script" })).passed).toBe(false);
-    for (const text of [JSON.stringify(tableDecision()).slice(0, -1), "```json\n" + JSON.stringify(tableDecision()) + "\n```", ""]) {
+    for (const text of [JSON.stringify(tableDecision()).slice(0, -1), ""]) {
       const complete = vi.fn().mockResolvedValue({ success: true, text });
       expect((await reviewDaojieGeneration(indexedInput, complete)).passed).toBe(false);
       expect(complete).toHaveBeenCalledTimes(1);
@@ -930,9 +978,11 @@ describe("道劫审核索引引用协议", () => {
     audit.evidence.stageBoundary[0].kind = secondKind;
     expect((await reviewDaojieGeneration(validInput, async () => ({ success: true, text: JSON.stringify(audit) }))).passed).toBe(expected);
   });
-  it("完整旧引文协议继续通过，表达式和修复后的伪JSON不执行", async () => {
+  it("完整旧引文协议继续通过，表达式和截断伪JSON不执行，允许外层思考段与JSON围栏", async () => {
     expect((await reviewDaojieGeneration(validInput, async () => ({ success: true, text: pass }))).passed).toBe(true);
-    for (const text of ['({..."stage":"planning"})', '```json\n' + JSON.stringify(indexedDecision()) + '\n```', JSON.stringify(indexedDecision()).slice(0, -1)]) {
+    const wrapped = '<think>先核对结构</think>\n\n' + '```json\n' + JSON.stringify(tableDecision()) + '\n```';
+    expect((await reviewDaojieGeneration(indexedInput, async () => ({ success: true, text: wrapped }))).passed).toBe(true);
+    for (const text of ['({..."stage":"planning"})', JSON.stringify(indexedDecision()).slice(0, -1)]) {
       const complete = vi.fn().mockResolvedValue({ success: true, text });
       expect((await reviewDaojieGeneration(indexedInput, complete)).passed).toBe(false);
       expect(complete).toHaveBeenCalledTimes(1);

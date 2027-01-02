@@ -488,7 +488,9 @@ export function createStudioWorkflowMainSaveService(context: StudioWorkflowMainS
     }
   };
 
-  return {
+  /** 主进程自源整库变更的内部属主(不绑定窗口,恒为当前)。 */
+  const MAIN_MUTATION_OWNER = Object.freeze({});
+  const service = {
     async read(request: StudioWorkflowWindowReadRequest, owner: StudioWorkflowSessionOwner): Promise<StudioWorkflowWindowReadResponse> {
       assertOwner(owner);
       validateRead(request);
@@ -589,7 +591,51 @@ export function createStudioWorkflowMainSaveService(context: StudioWorkflowMainS
       // quarantined. It grants no new source and never retries publication.
       return submission.receipt;
     },
+    /**
+     * 主进程自源的整库变更(受保护项目的成片登记等):与窗口保存同一条捕获→计划→日志→发布链路。
+     * update 收到当前完整信封原文,返回新信封原文;返回 null 表示无需写盘(幂等)。
+     * 期间盘面被别的会话改过(conflict)就重新捕获重试,有限次;仍失败抛错,不静默吞。
+     * 盘面没有分片存储(老整库/空项目)时返回 status "unsupported",由调用方退回落盘路径;
+     * 只在「不是分片库」一种情形返回它,其它失败一律抛错。
+     */
+    async mutateWholeStore(
+      targetProjectId: string,
+      update: (value: string) => string | null,
+    ): Promise<{ status: "written" | "unchanged" | "unsupported" }> {
+      if (!projectId(targetProjectId)) throw new Error("Invalid studio-workflow project id");
+      const owner: StudioWorkflowSessionOwner = Object.freeze({
+        sender: MAIN_MUTATION_OWNER,
+        frame: MAIN_MUTATION_OWNER,
+        url: "mystudio://main/whole-store-mutation",
+        isCurrent: () => true,
+      });
+      let lastFailure = "unknown";
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const readId = `main-mutation-${crypto.randomUUID()}`;
+        const response = await service.read({ projectId: targetProjectId, readId }, owner);
+        if (response.kind !== "project-shards" || !response.sourceToken || response.value === null) {
+          return { status: "unsupported" };
+        }
+        const next = update(response.value);
+        if (next === null) return { status: "unchanged" };
+        const receipt = await service.save({
+          protocol: 1,
+          projectId: targetProjectId,
+          sourceToken: response.sourceToken,
+          readId,
+          requestId: `main-mutation-${crypto.randomUUID()}`,
+          predecessorRequestId: null,
+          value: next,
+        }, owner);
+        if (receipt.status === "published") return { status: "written" };
+        lastFailure = `${receipt.status}${receipt.cause ? `/${receipt.cause}` : ""}: ${receipt.reason ?? "no reason"}`;
+        // 阻断/属主变化/盘面不可判:重试无意义,直接报错。
+        if (receipt.status === "unknown" || receipt.cause === "gate-rejected" || receipt.cause === "session-changed") break;
+      }
+      throw new Error(`Main whole-store mutation did not publish (${lastFailure})`);
+    },
   };
+  return service;
 }
 
 export type StudioWorkflowMainSaveService = ReturnType<typeof createStudioWorkflowMainSaveService>;

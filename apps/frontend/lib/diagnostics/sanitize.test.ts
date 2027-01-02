@@ -59,4 +59,14 @@ describe("diagnostics sanitizers", () => {
     expect(summary).toContain('"binaryPayload":true');
     expect(summary).not.toContain("a".repeat(200));
   });
+
+  it("keeps already-sanitized error records instead of collapsing them to [object Object]", () => {
+    const captured = sanitizeDiagnosticsError(new Error("comfy action failed"));
+    const resanitized = sanitizeDiagnosticsError(captured);
+    expect(resanitized.name).toBe("Error");
+    expect(resanitized.message).toBe("comfy action failed");
+    expect(resanitized.stack).toBe(captured.stack);
+    expect(sanitizeDiagnosticsError({ name: "TypeError", message: "boom" })).toEqual({ name: "TypeError", message: "boom" });
+    expect(sanitizeDiagnosticsError({ message: "only message" })).toEqual({ message: "only message" });
+  });
 });

@@ -35,15 +35,17 @@ export function createDiagnosticsOperationId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`
 }
 
-export async function diagnosticsFetchJson(url: string, options: { method: string; headers?: Record<string, string>; body?: string }) {
+export async function diagnosticsFetchJson(url: string, options: { method: string; headers?: Record<string, string>; body?: string; quiet?: boolean }) {
   const operationId = createDiagnosticsOperationId('tts-http')
-  const response = await observedFetch(url, options, {
+  const { quiet, ...init } = options
+  const response = await observedFetch(url, init, {
     operationId,
     requestId: createDiagnosticsOperationId('req'),
     endpointFamily: 'tts-runtime',
     providerName: 'Manying Local TTS',
     fetcher: fetch as typeof fetch,
     logEvent: writeDiagnosticsLog,
+    quietFailures: quiet === true,
   })
   if (!response.ok) {
     const text = await response.text().catch(() => '')

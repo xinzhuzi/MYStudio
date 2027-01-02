@@ -37,6 +37,7 @@ import {
   type StoryboardBatchLadderStage,
 } from "./storyboard-batch-protocols";
 import type { ComfyEngineClient } from "@/components/panels/settings/comfy-engine/comfy-engine-contract";
+import { StoryboardCanonicalPromptRejectedError } from "@/lib/studio/storyboard-canonical-error";
 
 describe("批量四协议常量", () => {
   it("间隔默认值保守(≥1s)且降载档为最低分辨率 1K", () => {
@@ -156,6 +157,21 @@ describe("runStoryboardBatchLadder(失败回退阶梯)", () => {
     });
     expect(attempt).not.toHaveBeenCalled();
     expect(outcome).toMatchObject({ ok: false, aborted: true, stagesRun: [] });
+  });
+
+  it("确定性断言拒发(锚词/体裁/重叠)只走 initial,不再烧 retry/degraded 两段", async () => {
+    const stages: StoryboardBatchLadderStage[] = [];
+    const outcome = await runStoryboardBatchLadder({
+      attempt: async (stage) => {
+        stages.push(stage);
+        throw new StoryboardCanonicalPromptRejectedError("分镜正典提示词未过剧情锚词断言:时辰锚未解析(五源序全空)");
+      },
+    });
+    expect(stages).toEqual(["initial"]);
+    expect(outcome.ok).toBe(false);
+    expect(outcome.aborted).toBeUndefined();
+    expect(outcome.stagesRun).toEqual(["initial"]);
+    expect(outcome.error).toBeInstanceOf(StoryboardCanonicalPromptRejectedError);
   });
 });
 

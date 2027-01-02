@@ -164,7 +164,7 @@ export function createTtsRuntimeController(deps: TtsRuntimeControllerDeps): TtsR
 
   async function getBackendHealth(): Promise<BackendHealth> {
     try {
-      const payload = await fetchJson(`${baseUrl}/health`, { method: "GET" });
+      const payload = await fetchJson(`${baseUrl}/health`, { method: "GET", quiet: true });
       const service = typeof payload === "object" && payload && "service" in payload
         ? String((payload as { service?: unknown }).service)
         : undefined;

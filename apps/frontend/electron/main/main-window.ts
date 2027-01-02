@@ -38,6 +38,7 @@ import {
 } from '../../types/studio-quit-save-handshake'
 import { QUIT_SAVE_HINT_AFTER_MS } from '../../lib/storage/studio-save-settle-budget'
 import type { StudioWorkflowMainSaveService } from '../storage/studio-workflow-main-save'
+import { setStudioWorkflowMainSaveService } from '../storage/studio-workflow-main-save-registry'
 import { isBackgroundSmoke, RENDERER_DIST, RENDERER_INDEX_HTML, VITE_DEV_SERVER_URL } from './main-env'
 import {
   DEFAULT_WINDOW_HEIGHT,
@@ -122,6 +123,7 @@ const quitSaveHandshakes = new Map<unknown, QuitSaveHandshake>()
 
 export function setQuitSaveSaveService(service: StudioWorkflowMainSaveService | null): void {
   studioWorkflowSaveService = service
+  setStudioWorkflowMainSaveService(service)
 }
 
 export function resolveQuitSaveHandshake(event: { sender: unknown }): QuitSaveHandshake | null {

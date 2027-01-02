@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { captureError, logEvent } from "@/lib/diagnostics/logger";
 
 type AppErrorBoundaryProps = {
   children: ReactNode;
@@ -19,6 +20,15 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("[AppErrorBoundary] Renderer error:", error, errorInfo.componentStack);
+    // 渲染层 console 转发到 diagnostics 只剩一行文本;这里显式落一条带错误对象与
+    // componentStack 的诊断(生产错误 #185 类问题定位靠它)。
+    void logEvent({
+      level: "error",
+      category: "runtime",
+      message: "Renderer error boundary caught error",
+      context: { componentStack: errorInfo.componentStack ?? null },
+      error: captureError(error),
+    });
   }
 
   render() {

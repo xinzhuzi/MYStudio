@@ -16,6 +16,7 @@ import {
   type StoryboardBatchEngineQueueChannel,
 } from "@/lib/comfyui/storyboard/storyboard-batch-engine-queue";
 import { resolveEngineBase } from "@/lib/studio/engine-line/resolve-engine-base-url";
+import { isStoryboardCanonicalPromptRejected } from "@/lib/studio/storyboard-canonical-error";
 
 /**
  * 逐镜提交间隔(保守默认,防引擎队列压死;连败快失败时也不至于连打)。
@@ -67,6 +68,8 @@ export async function runStoryboardBatchLadder(input: {
       return { ok: true, stagesRun };
     } catch (error) {
       lastError = error;
+      // 确定性内容拒发(正典锚词/体裁/重叠断言):同一份输入重试与降载都不会变,立刻停。
+      if (isStoryboardCanonicalPromptRejected(error)) break;
     }
   }
   return { ok: false, stagesRun, error: lastError };

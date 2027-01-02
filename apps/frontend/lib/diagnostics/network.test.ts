@@ -326,4 +326,29 @@ describe("observedFetch", () => {
     expect(new Headers(localInit!.headers).get("Authorization")).toBe("Bearer local");
     expect(new Headers(cloudInit!.headers).get("X-Manying-Chime-Suppress")).toBeNull();
   });
+
+  it("quietFailures suppresses routine network entries for health probes on success and failure", async () => {
+    const okLog = vi.fn();
+    const okFetcher = vi.fn(async () => new Response("{}", { status: 200 }));
+    const ok = await observedFetch("http://127.0.0.1:17593/health", { method: "GET" }, {
+      operationId: "op-health-ok", endpointFamily: "tts-runtime", fetcher: okFetcher, logEvent: okLog, quietFailures: true,
+    });
+    expect(ok.status).toBe(200);
+    expect(okLog).not.toHaveBeenCalled();
+
+    const failLog = vi.fn();
+    const failFetcher = vi.fn(async () => { throw new TypeError("fetch failed"); });
+    await expect(observedFetch("http://127.0.0.1:17593/health", { method: "GET" }, {
+      operationId: "op-health-fail", endpointFamily: "tts-runtime", fetcher: failFetcher, logEvent: failLog, quietFailures: true,
+    })).rejects.toThrow("fetch failed");
+    expect(failLog).not.toHaveBeenCalled();
+
+    const nonOkLog = vi.fn();
+    const nonOkFetcher = vi.fn(async () => new Response("unavailable", { status: 503 }));
+    const nonOk = await observedFetch("http://127.0.0.1:17593/health", { method: "GET" }, {
+      operationId: "op-health-503", endpointFamily: "tts-runtime", fetcher: nonOkFetcher, logEvent: nonOkLog, quietFailures: true,
+    });
+    expect(nonOk.status).toBe(503);
+    expect(nonOkLog).not.toHaveBeenCalled();
+  });
 });

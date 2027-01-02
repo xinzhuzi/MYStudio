@@ -24,6 +24,8 @@ export interface ObservedFetchMeta {
   pollStatus?: string;
   fetcher?: FetchLike;
   logEvent?: LogEventLike;
+  /** 探活/静默请求(如本机 TTS /health):不落常规网络诊断条目,成功失败都不记。 */
+  quietFailures?: boolean;
 }
 
 function getInputUrl(input: RequestInfo | URL) {
@@ -335,6 +337,7 @@ export async function observedFetch(
     ?? (isImageEndpoint(meta, input) ? createElectronImageProxyFetch({ ...meta, operationId, requestId }) : undefined)
     ?? fetch;
   const emit = meta.logEvent ?? defaultLogEvent;
+  const quiet = meta.quietFailures === true;
   const baseContext = getNetworkContext(input, init, meta);
   // 1021 非 ASCII 头哨兵:Headers.set 对非 ISO-8859-1 值直接抛 TypeError 打崩
   // 整条生成链(1020-21 装机实弹 fanren/mikoto/ikun 多轮复现,抛点被 SDK 吞
@@ -345,7 +348,7 @@ export async function observedFetch(
     sanitizeNonAsciiHeaders(init, input, emit, operationId, requestId),
   );
 
-  await emit({
+  if (!quiet) await emit({
     level: "debug",
     category: "network",
     operationId,
@@ -368,7 +371,7 @@ export async function observedFetch(
       const responseSummary = await response.clone().text()
         .then((text) => summarizeResponseBody(text, 1024))
         .catch(() => "");
-      await emit({
+      if (!quiet) await emit({
         level: "error",
         category: "network",
         operationId,
@@ -383,7 +386,7 @@ export async function observedFetch(
       return response;
     }
 
-    await emit({
+    if (!quiet) await emit({
       level: "info",
       category: "network",
       operationId,
@@ -395,7 +398,7 @@ export async function observedFetch(
     return response;
   } catch (error) {
     const durationMs = Math.round(performance.now() - startedAt);
-    await emit({
+    if (!quiet) await emit({
       level: "error",
       category: "network",
       operationId,

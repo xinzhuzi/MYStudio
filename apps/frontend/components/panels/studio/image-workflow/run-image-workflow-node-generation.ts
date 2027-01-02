@@ -25,6 +25,7 @@ import {
   type CanonicalSubjectInput,
 } from "@/lib/studio/storyboard-canonical-prompt";
 import { buildStoryboardCanonicalTransportInput, cropSlotReferenceToSinglePose } from "./storyboard-canonical-context";
+import { StoryboardCanonicalPromptRejectedError } from "@/lib/studio/storyboard-canonical-error";
 import {
   buildStoryboardIdentityInjectionPrompt,
   resolveIdentityFullTexts,
@@ -230,7 +231,7 @@ export async function runImageWorkflowNodeGeneration(
           message: "Storyboard canonical prompt rejected by anchor assertion (gate A)",
           context: { shotId: shot.id, shotIndex: shot.index, violations: anchorViolations, anchors: anchorSet },
         });
-        throw new Error(`分镜正典提示词未过剧情锚词断言:${anchorViolations.map((v) => `${v.anchor}(${v.detail})`).join("、")}`);
+        throw new StoryboardCanonicalPromptRejectedError(`分镜正典提示词未过剧情锚词断言:${anchorViolations.map((v) => `${v.anchor}(${v.detail})`).join("、")}`);
       }
       logMissingNames(prompt);
     };
@@ -263,7 +264,7 @@ export async function runImageWorkflowNodeGeneration(
           // 1117 十刀C:拒发全文落库(诊断=审计面)
           promptText: lintText },
       });
-      throw new Error(`分镜正典提示词未过体裁断言:${violations.map((v) => `${v.rule}(${v.detail})`).join("、")}`);
+      throw new StoryboardCanonicalPromptRejectedError(`分镜正典提示词未过体裁断言:${violations.map((v) => `${v.rule}(${v.detail})`).join("、")}`);
     }
     // 重叠预检(宪法§十/§4.2):与型底座 ≥10 字公共子串=重复块,须去重后重发
     // (1120 件三:注入模式同跑基底,块面豁免同上)。
@@ -276,7 +277,7 @@ export async function runImageWorkflowNodeGeneration(
         message: "Storyboard canonical prompt rejected by base overlap precheck",
         context: { shotId: shot.id, shotIndex: shot.index, overlaps },
       });
-      throw new Error(`分镜正典提示词与型底座重叠(≥10 字重复块 ${overlaps.length} 处),须去重:…${overlaps[0]!.block}…`);
+      throw new StoryboardCanonicalPromptRejectedError(`分镜正典提示词与型底座重叠(≥10 字重复块 ${overlaps.length} 处),须去重:…${overlaps[0]!.block}…`);
     }
     // 锚集合字段缺席(旧形桩/非正典装配路径)=门A 不适用;真实装配链恒给
     // anchors(含空集)——生产路径三硬项 fail-closed 不变。1120 件三:注入

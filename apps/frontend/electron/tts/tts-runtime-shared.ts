@@ -31,6 +31,8 @@ export interface FetchJsonOptions {
   headers?: Record<string, string>;
   body?: string;
   signal?: AbortSignal;
+  /** 探活请求(如 /health):不落网络诊断噪声(成功失败都不记)。 */
+  quiet?: boolean;
 }
 
 export interface FetchBytesResult {
@@ -145,7 +147,8 @@ export interface TtsRuntimeController {
 }
 
 export function defaultFetchJson(url: string, options: FetchJsonOptions) {
-  return fetch(url, options).then(async (response) => {
+  const { quiet: _quiet, ...init } = options;
+  return fetch(url, init).then(async (response) => {
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       throw createTtsBackendHttpError(text, response.status);

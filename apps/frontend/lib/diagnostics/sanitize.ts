@@ -103,11 +103,28 @@ export function sanitizeDiagnosticsError(error: unknown): DiagnosticsLogError {
   if (error instanceof Error) {
     return {
       name: error.name,
-      message: String(sanitizeDiagnosticsData(error.message)),
-      stack: error.stack ? String(sanitizeDiagnosticsData(error.stack)).slice(0, 2000) : undefined,
+      message: sanitizeErrorField(error.message, MAX_STRING_LENGTH),
+      stack: error.stack ? sanitizeErrorField(error.stack, 2000) : undefined,
+    };
+  }
+  // 已清洗过的诊断错误({name?, message, stack?})再次进 buildEntry 时保留字段,
+  // 不能 String(plainObject) 落成 "[object Object]"。
+  if (isPlainRecord(error) && typeof error.message === "string") {
+    const name = typeof error.name === "string" && error.name ? error.name : undefined;
+    return {
+      ...(name ? { name } : {}),
+      message: sanitizeErrorField(error.message, MAX_STRING_LENGTH),
+      ...(typeof error.stack === "string" && error.stack ? { stack: sanitizeErrorField(error.stack, 2000) } : {}),
     };
   }
   return { message: String(sanitizeDiagnosticsData(String(error))) };
+}
+
+function sanitizeErrorField(value: string, limit: number): string {
+  const sanitized = sanitizeDiagnosticsData(value);
+  if (typeof sanitized === "string") return sanitized.slice(0, limit);
+  if (isPlainRecord(sanitized) && typeof sanitized.textPreview === "string") return sanitized.textPreview.slice(0, limit);
+  return JSON.stringify(sanitized).slice(0, limit);
 }
 
 export function summarizeResponseBody(value: string, limit = MAX_STRING_LENGTH) {
