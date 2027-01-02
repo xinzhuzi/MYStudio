@@ -120,6 +120,81 @@ describe("video workflow runtime", () => {
     expect(result.versions.python).toBe("Python 3.12.7");
   });
 
+  // 0102 video-use 如实状态:对齐后端只走 mlx_audio,Windows 上本来就没有——探针得在设置页就把原因说出来。
+  const ALIGNMENT_DEPENDENCY_MISSING_MESSAGE = "原文强制对齐依赖 mlx-audio（只在 Apple 芯片的 Mac 上提供），这台机器上没有：整章 video-use（成片预览与字幕烧录）不能用，单镜视频草稿不受影响";
+  /** 桩:--version 正常,查依赖那一步以退出码 3 回「查不到」;每次调用的参数都记下。 */
+  function alignmentStubWithoutMlxAudio() {
+    const calls: string[][] = [];
+    const execFile = async (_file: string, args: string[]) => {
+      calls.push(args);
+      if (args[0] === "--version") return { stdout: "Python 3.12.7", stderr: "" };
+      throw Object.assign(new Error("Command failed"), { code: 3 });
+    };
+    return { calls, execFile };
+  }
+
+  it("blocks alignment when managed Python has no mlx_audio and names the cause", async () => {
+    const paths = resolveVideoWorkflowRuntimePaths("/tmp/mystudio-storage", "win32");
+    const { calls, execFile } = alignmentStubWithoutMlxAudio();
+    const result = await probeVideoWorkflowAlignmentRuntime(paths, { fileExists: () => true, execFile });
+    expect(result.state).toBe("blocked");
+    expect(result.missing).toEqual(["alignment-runtime"]);
+    expect(result.message).toBe(ALIGNMENT_DEPENDENCY_MISSING_MESSAGE);
+    // 此前的判定与返回形状不变:路径与版本读数照旧带回。
+    expect(result.paths).toBe(paths);
+    expect(result.versions).toEqual({ python: "Python 3.12.7" });
+    // 只 find_spec、不真导入(探针每次刷新设置页都会跑,必须快)。
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.[0]).toBe("-c");
+    expect(calls[1]?.[1]).toContain("importlib.util.find_spec('mlx_audio')");
+    expect(calls[1]?.[1]).not.toMatch(/import\s+mlx_audio/);
+  });
+
+  it("reports a dependency check that could not run as blocked, with the original error", async () => {
+    const paths = resolveVideoWorkflowRuntimePaths("/tmp/mystudio-storage", "win32");
+    const result = await probeVideoWorkflowAlignmentRuntime(paths, {
+      fileExists: () => true,
+      execFile: async (_file, args) => {
+        if (args[0] === "--version") return { stdout: "Python 3.12.7", stderr: "" };
+        throw Object.assign(new Error("spawn python.exe ENOENT"), { code: "ENOENT" });
+      },
+    });
+    expect(result.state).toBe("blocked");
+    expect(result.missing).toEqual(["alignment-runtime"]);
+    // 检查本身没跑起来,不能冒充「这台机器上没有」:带上原话。
+    expect(result.message).toContain("spawn python.exe ENOENT");
+    expect(result.message).not.toBe(ALIGNMENT_DEPENDENCY_MISSING_MESSAGE);
+  });
+
+  it("keeps alignment ready when mlx_audio is found, still without importing it", async () => {
+    const paths = resolveVideoWorkflowRuntimePaths("/tmp/mystudio-storage", "darwin");
+    const calls: string[][] = [];
+    const result = await probeVideoWorkflowAlignmentRuntime(paths, {
+      fileExists: (filePath) => filePath === paths.pythonExecutable,
+      execFile: async (_file, args) => {
+        calls.push(args);
+        return { stdout: args[0] === "--version" ? "Python 3.12.7" : "", stderr: "" };
+      },
+    });
+    expect(result.state).toBe("ready");
+    expect(result.missing).toEqual([]);
+    expect(result.versions).toEqual({ python: "Python 3.12.7" });
+    // Mac(有 mlx_audio)不被误拦,而且查依赖这一步确实跑了。
+    expect(calls.map((args) => args[0])).toEqual(["--version", "-c"]);
+    expect(calls[1]?.[1]).toContain("importlib.util.find_spec('mlx_audio')");
+  });
+
+  it("stops video-use at the blocked alignment probe without importing dependencies", async () => {
+    const paths = resolveVideoWorkflowRuntimePaths("/tmp/mystudio-storage", "win32");
+    const { calls, execFile } = alignmentStubWithoutMlxAudio();
+    const result = await probeVideoUseRuntime(paths, { fileExists: () => true, execFile });
+    expect(result).toMatchObject({ state: "blocked", missing: ["alignment-runtime"], message: ALIGNMENT_DEPENDENCY_MISSING_MESSAGE });
+    // 对齐被挡就原样返回:profile/lock、共享工具链探测与 librosa 依赖导入一步都不跑。
+    expect(calls).toHaveLength(2);
+    expect(calls.some((args) => args.some((arg) => arg.includes("librosa")))).toBe(false);
+    expect(calls.some((args) => args.includes("-filters") || args.includes("-encoders"))).toBe(false);
+  });
+
   it("allows video-use to run before Node 22/HyperFrames is prepared", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "mystudio-video-use-runtime-"));
     try {

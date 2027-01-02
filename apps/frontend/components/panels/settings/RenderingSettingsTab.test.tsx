@@ -7,14 +7,16 @@
 
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppSettingsStore } from "@/stores/app/app-settings-store";
 import { useStudioStore } from "@/stores/studio/studio-store";
 import type { StoryboardItem } from "@/types/studio";
 import { warmExtendedManualFactionData } from "@/lib/studio/visual-manual-style-tokens";
 import type { RemotionBrowserDownloadProgress, RemotionBrowserStatus } from "@rendering/contracts/remotion-browser-status";
+import type { VideoWorkflowPluginId, VideoWorkflowPluginStatusV1 } from "@rendering/contracts/video-workflow";
 import { RenderingSettingsTab } from "./RenderingSettingsTab";
+import { useVideoWorkflowPlugins } from "./useVideoWorkflowPlugins";
 
 type RuntimeBridge = NonNullable<Window["remotionRuntime"]>;
 type ProgressListener = Parameters<RuntimeBridge["onDownloadProgress"]>[0];
@@ -125,6 +127,65 @@ describe("RenderingSettingsTab", () => {
       "Video ShotCraft",
       "Seedance Prompt Skill",
     ]);
+  });
+
+  it("嵌入渲染时用父级传入的插件状态:父级刷新后卡跟着变,自己不再另取一份(0102)", async () => {
+    const checkedAt = 1_700_000_000_000;
+    const blockedReason = "原文强制对齐依赖 mlx-audio（只在 Apple 芯片的 Mac 上提供），这台机器上没有：整章 video-use（成片预览与字幕烧录）不能用，单镜视频草稿不受影响";
+    const pluginStatus = (pluginId: VideoWorkflowPluginId, runtimeState: VideoWorkflowPluginStatusV1["runtimeState"], message?: string): VideoWorkflowPluginStatusV1 => ({
+      schemaVersion: 1,
+      pluginId,
+      displayName: pluginId,
+      sourceUrl: `https://example.test/${pluginId}`,
+      sourceCommit: "test",
+      license: "MIT",
+      appVersion: "test",
+      pluginVersion: "test",
+      runtimeState,
+      dependencies: {},
+      checkedAt,
+      ...(message ? { message } : {}),
+    });
+    let reply = {
+      schemaVersion: 1 as const,
+      checkedAt,
+      plugins: [
+        pluginStatus("remotion", "ready"),
+        pluginStatus("video-use", "ready"),
+        pluginStatus("hyperframes", "ready"),
+        pluginStatus("video-shotcraft", "ready"),
+        pluginStatus("seedance-prompt", "deferred"),
+      ],
+    };
+    const status = vi.fn(async () => reply);
+    Object.defineProperty(window, "videoWorkflowPlugins", {
+      configurable: true,
+      value: { status, prepare: vi.fn(), update: vi.fn(), repair: vi.fn(), rollback: vi.fn() },
+    });
+    const parent = renderHook(() => useVideoWorkflowPlugins());
+    await waitFor(() => expect(parent.result.current.plugins).toHaveLength(5));
+    expect(status).toHaveBeenCalledTimes(1);
+
+    const { rerender } = render(<RenderingSettingsTab embedded videoPlugins={parent.result.current} />);
+    const videoUseHeader = () => screen.getByRole("heading", { name: "video-use" }).closest("button")?.textContent ?? "";
+    expect(videoUseHeader()).toContain("已就绪");
+    expect(screen.queryByText("已阻塞")).toBeNull();
+    // 卡没有自己再取一份:到此刻只有父级那一次 status。
+    expect(status).toHaveBeenCalledTimes(1);
+
+    // 父级刷新:video-use 被挡(Windows 上缺 mlx-audio)——卡跟着变,原因照父级那份显示。
+    reply = {
+      ...reply,
+      plugins: reply.plugins.map((plugin) => (plugin.pluginId === "video-use" ? pluginStatus("video-use", "blocked", blockedReason) : plugin)),
+    };
+    await act(async () => {
+      await parent.result.current.refresh();
+    });
+    rerender(<RenderingSettingsTab embedded videoPlugins={parent.result.current} />);
+    expect(videoUseHeader()).toContain("已阻塞");
+    expect(screen.getByText(blockedReason)).toBeTruthy();
+    expect(status).toHaveBeenCalledTimes(2);
+    parent.unmount();
   });
 
   it("defaults the subtitle font to 思源黑体(1028 用户令)and persists a different choice", async () => {

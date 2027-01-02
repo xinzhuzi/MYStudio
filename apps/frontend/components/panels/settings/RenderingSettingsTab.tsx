@@ -121,13 +121,29 @@ const PLUGIN_DEFINITIONS: Array<{ id: VideoWorkflowPluginId; title: string; desc
 
 const ALL_MODULE_IDS = ["ffmpeg-shared", ...PLUGIN_DEFINITIONS.map((definition) => `plugin-${definition.id}`)];
 
+type VideoWorkflowPluginsController = ReturnType<typeof useVideoWorkflowPlugins>;
+
 type RenderingSettingsTabProps = {
   embedded?: boolean;
+  /** 父级(PluginSettingsTab)已持有的那一份插件状态——行胶囊就是从它算的;传入则卡与行胶囊同源。 */
+  videoPlugins?: VideoWorkflowPluginsController;
 };
 
-export function RenderingSettingsTab({ embedded = false }: RenderingSettingsTabProps) {
-  const runtime = useRemotionRuntimeSettings();
+export function RenderingSettingsTab(props: RenderingSettingsTabProps) {
+  // 0102:拿到父级传入的那一份就直接用,不再自取(否则两份 state 各更新各的,点卡内「刷新状态」
+  // 行胶囊不跟着变);独立渲染(没拿到 prop)才自己调。
+  return props.videoPlugins
+    ? <RenderingSettingsTabContent {...props} plugins={props.videoPlugins} />
+    : <RenderingSettingsTabSelfHosted {...props} />;
+}
+
+function RenderingSettingsTabSelfHosted(props: RenderingSettingsTabProps) {
   const plugins = useVideoWorkflowPlugins();
+  return <RenderingSettingsTabContent {...props} plugins={plugins} />;
+}
+
+function RenderingSettingsTabContent({ embedded = false, plugins }: RenderingSettingsTabProps & { plugins: VideoWorkflowPluginsController }) {
+  const runtime = useRemotionRuntimeSettings();
   const workflowConfig = useStudioStore((state) => state.workflowConfig);
   const setWorkflowConfig = useStudioStore((state) => state.setWorkflowConfig);
   const storyboards = useStudioStore((state) => state.storyboards);

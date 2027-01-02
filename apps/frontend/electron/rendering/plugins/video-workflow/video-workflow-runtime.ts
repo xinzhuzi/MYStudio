@@ -126,6 +126,18 @@ const HYPERFRAMES_REQUIRED_DOCTOR_CHECKS = new Set([
 ]);
 
 /**
+ * 对齐后端(apps/backend/video_use/alignment.py)只走 mlx_audio,而 requirements.txt 把它限定在
+ * darwin/arm64——Windows 上本来就没有。探针此前不查,Windows 回「已就绪」、拖到发车才炸(0102)。
+ * 只 find_spec 不导入:探针每次刷新设置页都会跑,必须快(本机 managed Python 实测 ~10ms)。
+ * 退出码 3 = 查不到;其余非零/起不来 = 检查本身出错。单引号写法免掉 Windows 命令行的转义歧义。
+ */
+const ALIGNMENT_DEPENDENCY_PROBE_ARGS = [
+  "-c",
+  "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('mlx_audio') is not None else 3)",
+];
+const ALIGNMENT_DEPENDENCY_MISSING_MESSAGE = "原文强制对齐依赖 mlx-audio（只在 Apple 芯片的 Mac 上提供），这台机器上没有：整章 video-use（成片预览与字幕烧录）不能用，单镜视频草稿不受影响";
+
+/**
  * HyperFrames' doctor reports optional authoring integrations (Scribe/TTS,
  * MusicGen and Docker) in the same `ok` aggregate as the HTML renderer. Those
  * integrations are outside MYStudio's overlay contract; only the renderer,
@@ -277,6 +289,23 @@ export async function probeVideoWorkflowAlignmentRuntime(
   }
   if (!/^Python\s+3\.12\./.test(versions.python ?? "")) {
     return { state: "blocked", paths, missing: ["python-version"], versions, message: "原文强制对齐必须复用 managed Python 3.12" };
+  }
+  try {
+    await run(paths.pythonExecutable, ALIGNMENT_DEPENDENCY_PROBE_ARGS, {
+      timeout: 15_000,
+      maxBuffer: 2 * 1024 * 1024,
+      env: buildSharedToolchainEnv(paths),
+    });
+  } catch (error) {
+    return {
+      state: "blocked",
+      paths,
+      missing: [...missing, "alignment-runtime"],
+      versions,
+      message: (error as { code?: unknown } | null)?.code === 3
+        ? ALIGNMENT_DEPENDENCY_MISSING_MESSAGE
+        : `原文强制对齐依赖检查未完成: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
   return { state: "ready", paths, missing, versions };
 }

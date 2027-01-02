@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildVideoUseAlignmentArgs, buildVideoUseWorkerArgs, createVideoUseAdapter } from "./video-use-adapter";
 import type { VideoUseChapterRunV1 } from "@rendering/contracts/video-workflow";
 import type { VideoWorkflowRuntimePaths } from "@rendering/plugins/video-workflow/video-workflow-runtime";
+import { probeVideoWorkflowAlignmentRuntime } from "@rendering/plugins/video-workflow/video-workflow-runtime";
 import { createStorageTestFixtures } from "@/__tests__/fixtures/storage-test-fixtures";
 
 // 12-17:夹具走独占私根、套件结束回收(此前每个用例在系统临时目录漏一个夹具)
@@ -49,6 +50,60 @@ describe("video-use adapter", () => {
     const result = await adapter.probe();
     expect(result.state).toBe("blocked");
     expect(result.message).toContain("Python");
+  });
+
+  it("blocks a spoken chapter before any worker spawns when the alignment runtime has no mlx_audio, carrying the probe's reason", async () => {
+    // 0102:发车前拦截接的是真探针(只桩子进程)——Windows 上 video-use 的对齐依赖不在,
+    // 提示须如实;对齐 worker 与正式 worker 一步都不起。
+    const root = fixtures.makeDir("mystudio-video-use-alignment-blocked-");
+    const hash = "a".repeat(64);
+    const execFile = vi.fn(async () => { throw new Error("must not spawn"); });
+    const adapter = createVideoUseAdapter({
+      storageBasePath: root,
+      backendRoot: "/repo/apps/backend",
+      workspaceRootForProject: (projectId) => path.join(root, "projects", projectId, "video-use"),
+      probeRuntime: async (paths) => ({ state: "ready", paths, missing: [], versions: {} }),
+      probeAlignmentRuntime: (paths) => probeVideoWorkflowAlignmentRuntime(paths, {
+        fileExists: () => true,
+        execFile: async (_file, args) => {
+          if (args[0] === "--version") return { stdout: "Python 3.12.7", stderr: "" };
+          throw Object.assign(new Error("Command failed"), { code: 3 });
+        },
+      }),
+      execFile,
+    });
+    const result = await adapter.runChapter({
+      schemaVersion: 1,
+      projectId: "project-1",
+      chapterId: "chapter-1",
+      revision: 1,
+      mode: "editable-edl",
+      stage: "preparing",
+      timeUnit: "seconds",
+      shots: [{
+        shotId: "shot-1",
+        videoPath: "/media/shot.mp4",
+        audioPath: "/media/shot.wav",
+        ttsSpokenText: "测试",
+        sourceSha256: hash,
+        audioSha256: hash,
+        textSha256: hash,
+        durationUs: 1_000_000,
+      }],
+      sourceSha256: hash,
+      audioSha256: hash,
+      textSha256: hash,
+      featureFlags: { alignment: true, edl: true, subtitles: true, grade: true, preview: true, selfEval: true },
+      runtime: { profileId: "video-use", pythonExecutable: "/python", ffmpegExecutable: "/ffmpeg", ffprobeExecutable: "/ffprobe", packageLockSha256: hash, markerPath: "/profile.json" },
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    expect(result).toMatchObject({
+      state: "blocked",
+      code: "alignment-runtime-not-ready",
+      message: "原文强制对齐依赖 mlx-audio（只在 Apple 芯片的 Mac 上提供），这台机器上没有：整章 video-use（成片预览与字幕烧录）不能用，单镜视频草稿不受影响",
+    });
+    expect(execFile).not.toHaveBeenCalled();
   });
 
   it("surfaces a missing local Whisper model from the video-use probe", async () => {

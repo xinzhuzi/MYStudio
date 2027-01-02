@@ -16,10 +16,12 @@ vi.mock("@/lib/comfyui/comfy/comfy-sidecar-bridge", async (importOriginal) => {
 // A mutable scenario flag so each test can declare whether all layers are
 // "ready" (smart-skip path) or "not ready" (full-prepare path).
 const scenario = vi.hoisted(() => ({
-  // Default: everything ready (smart-skip scenario).
+  // Default, everything ready (smart-skip scenario).
   pythonReady: true as boolean,
   ttsReady: true as boolean,
   videoReady: true as boolean,
+  // 0102:按插件直接指定 runtimeState(没指定的插件沿用 videoReady 开关)——测视频行胶囊分级用。
+  videoStates: null as null | Partial<Record<"video-use" | "remotion" | "hyperframes", "ready" | "update-available" | "blocked" | "error">>,
 }));
 
 const mocks = vi.hoisted(() => ({
@@ -47,7 +49,7 @@ vi.mock("./usePythonRuntimeSettings", () => ({
 vi.mock("./useVideoWorkflowPlugins", () => {
   const pluginStatus = (
     pluginId: "video-use" | "remotion" | "hyperframes",
-    runtimeState: "ready" | "update-available",
+    runtimeState: "ready" | "update-available" | "blocked" | "error",
   ) => ({
     schemaVersion: 1 as const,
     pluginId,
@@ -61,19 +63,16 @@ vi.mock("./useVideoWorkflowPlugins", () => {
     dependencies: {},
     checkedAt: 1_700_000_000_000,
   });
+  const stateFor = (pluginId: "video-use" | "remotion" | "hyperframes") =>
+    scenario.videoStates?.[pluginId] ?? (scenario.videoReady ? "ready" : "update-available");
 
   return {
     useVideoWorkflowPlugins: () => ({
       error: undefined,
       refresh: mocks.refreshPlugins,
       prepareCurrentWorkflow: mocks.prepareCurrentWorkflow,
-      getPlugin: (id: string) =>
-        pluginStatus(id as "video-use" | "remotion" | "hyperframes", scenario.videoReady ? "ready" : "update-available"),
-      plugins: [
-        pluginStatus("video-use", scenario.videoReady ? "ready" : "update-available"),
-        pluginStatus("remotion", scenario.videoReady ? "ready" : "update-available"),
-        pluginStatus("hyperframes", scenario.videoReady ? "ready" : "update-available"),
-      ],
+      getPlugin: (id: string) => pluginStatus(id as "video-use" | "remotion" | "hyperframes", stateFor(id as "video-use" | "remotion" | "hyperframes")),
+      plugins: (["video-use", "remotion", "hyperframes"] as const).map((pluginId) => pluginStatus(pluginId, stateFor(pluginId))),
     }),
   };
 });
@@ -178,6 +177,7 @@ afterEach(() => {
   scenario.pythonReady = true;
   scenario.ttsReady = true;
   scenario.videoReady = true;
+  scenario.videoStates = null;
 });
 
 /** 08-28 布局重做后:分组标签是普通文本。09-09 起:音乐行随 music3 收敛 ComfyUI 撤
@@ -334,6 +334,35 @@ describe("PluginSettingsTab", () => {
     await waitFor(() => expect(mocks.prepareCurrentWorkflow).toHaveBeenCalledOnce());
     expect(mocks.setupRuntime).not.toHaveBeenCalled();
     expect(mocks.startTtsRuntime).not.toHaveBeenCalled();
+  });
+
+  /** 视频行胶囊:按行标题定位那一行的胶囊(其余行也亮「已就绪」,不能全文找)。 */
+  function videoPill() {
+    const pill = screen.getByRole("button", { name: /^视频工作流插件/ }).querySelector("[data-capability-pill]");
+    return { kind: pill?.getAttribute("data-capability-pill"), label: pill?.textContent };
+  }
+
+  it("视频行胶囊认得「已阻塞」:任一插件 blocked 即显示已阻塞,且压过可更新(0102 Windows 上 video-use 缺 mlx-audio)", () => {
+    scenario.videoStates = { "video-use": "blocked", remotion: "update-available", hyperframes: "update-available" };
+    render(<PluginSettingsTab />);
+    expect(videoPill()).toEqual({ kind: "blocked", label: "已阻塞" });
+  });
+
+  it("视频行胶囊:只有 video-use 被挡时也是「已阻塞」,不再笼统落到「需准备」", () => {
+    scenario.videoStates = { "video-use": "blocked" };
+    render(<PluginSettingsTab />);
+    expect(videoPill()).toEqual({ kind: "blocked", label: "已阻塞" });
+  });
+
+  it("视频行胶囊:出错的优先级仍最高(error > blocked)", () => {
+    scenario.videoStates = { "video-use": "error", remotion: "blocked" };
+    render(<PluginSettingsTab />);
+    expect(videoPill()).toEqual({ kind: "error", label: "检查失败" });
+  });
+
+  it("视频行胶囊:三插件全部就绪才是「已就绪」", () => {
+    render(<PluginSettingsTab />);
+    expect(videoPill()).toEqual({ kind: "ready", label: "已就绪" });
   });
 
   it("远端引擎生效:页顶不显示「当前生效/本机备胎」提示条,页面照常渲染(1221 用户裁定撤展示;原 1102 Q3/S5 提示条)", async () => {

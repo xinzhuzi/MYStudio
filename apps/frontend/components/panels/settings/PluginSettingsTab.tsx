@@ -449,18 +449,21 @@ export function PluginSettingsTab() {
       ? "ready"
       : "needs-runtime";
 
-  // 视频行聚合分级(优先级 出错 > 可更新 > 需准备):三插件任一 error → 检查失败;
+  // 视频行聚合分级(优先级 出错 > 已阻塞 > 可更新 > 需准备 > 已就绪,0102 与卡内状态同源):
+  // 三插件任一 error → 检查失败;任一 blocked → 已阻塞(如 Windows 上 video-use 缺 mlx-audio);
   // 任一 update-available → 可更新(仍可用);否则任一未就绪 → 需准备。
   const videoPluginStates = VIDEO_GATE_PLUGIN_IDS.map((id) => videoPlugins.getPlugin(id)?.runtimeState);
   const videoPill: CapabilityPillKind = videoPlugins.plugins.length === 0
     ? "checking"
     : videoPlugins.error || videoPluginStates.includes("error")
       ? "error"
-      : videoPluginStates.includes("update-available")
-        ? "update"
-        : videoPluginStates.every((state) => state === "ready")
-          ? "ready"
-          : "needs-runtime";
+      : videoPluginStates.includes("blocked")
+        ? "blocked"
+        : videoPluginStates.includes("update-available")
+          ? "update"
+          : videoPluginStates.every((state) => state === "ready")
+            ? "ready"
+            : "needs-runtime";
 
   return (
     <ScrollArea className="h-full">
@@ -580,7 +583,8 @@ export function PluginSettingsTab() {
             collapsed={collapsedSections.has("video")}
             onToggle={toggleSectionCollapsed}
           >
-            <RenderingSettingsTab embedded />
+            {/* 0102:行胶囊与卡同源——把本页持有的那一份插件状态传下去,卡内「刷新状态」行胶囊才跟着变。 */}
+            <RenderingSettingsTab embedded videoPlugins={videoPlugins} />
           </CapabilityRow>
         </CapabilityGroup>
       </div>
