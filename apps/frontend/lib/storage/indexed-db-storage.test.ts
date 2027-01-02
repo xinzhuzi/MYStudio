@@ -305,4 +305,30 @@ describe("fileStorage legacy MYStudio key migration", () => {
     await expect(fileStorage.getItem("unreadable-long-key")).resolves.toBeNull();
     expect(failuresFor("read:unreadable-long-key")).toEqual([]);
   });
+
+  // 0102 R7:原因提取排在「记入读失败表」之前——抛出来的东西再怪(没有 toString、toString 会抛),保护也不能丢。
+  it.each([
+    { label: "an object without a prototype", thrown: Object.create(null) },
+    { label: "an object whose toString throws", thrown: { toString() { throw new Error("no text for you"); } } },
+  ])("keeps protecting the key after a read fails with $label", async ({ thrown }) => {
+    const { values, setItem } = installElectronStorage({ neighbour: "{}" });
+    window.fileStorage!.getItem = vi.fn(async (key: string) => {
+      if (key === "odd-key") throw thrown;
+      return values.get(key) ?? null;
+    });
+    // 抛回的是原来那个东西,不是提取原因时的报错。
+    await expect(fileStorage.getItem("odd-key")).rejects.toBe(thrown);
+    expect(failuresFor("read:odd-key")).toEqual([
+      { key: "read:odd-key", operation: "read", message: "读取失败，已阻止覆盖：odd-key（原因：原因未记录）" },
+    ]);
+    // 键进了读失败表:同一键的写、删照旧拦下,报错带占位原因;一个字节都不落盘。
+    await expect(fileStorage.setItem("odd-key", "{}")).rejects.toThrow("读取尚未恢复，已阻止覆盖：odd-key（原因：原因未记录）");
+    await expect(fileStorage.removeItem("odd-key")).rejects.toThrow("读取尚未恢复，已阻止移除：odd-key（原因：原因未记录）");
+    expect(setItem).not.toHaveBeenCalled();
+    expect(values.has("odd-key")).toBe(false);
+    // 收尾:读恢复,键出表、失败清除,不留给别的用例。
+    window.fileStorage!.getItem = vi.fn(async (key: string) => values.get(key) ?? null);
+    await expect(fileStorage.getItem("odd-key")).resolves.toBeNull();
+    expect(failuresFor("read:odd-key")).toEqual([]);
+  });
 });

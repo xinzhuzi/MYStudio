@@ -1,7 +1,7 @@
 import { isSafeProjectId, getActiveProjectId } from "./project-storage";
 import { ensureBackupsReadme, ensureProjectRootReadme, ensureStudioWorkflowReadme } from "./storage-project-readme";
 import { fileStorage, writeFileStorageItem } from "./indexed-db-storage";
-import { clearPersistenceFailure, reportPersistenceFailure } from "./persistence-status";
+import { clearPersistenceFailure, persistenceFailureReason, reportPersistenceFailure } from "./persistence-status";
 import { STUDIO_WORKFLOW_SHARD_DIR, StudioWorkflowDomainGeneration, StudioWorkflowShardManifest, mergeStudioWorkflowShards, parseStudioWorkflowShardManifest, planStudioWorkflowShards } from "./studio-workflow-shards";
 import { createStorageWriteLock, type StorageLockBridge } from "./storage-write-lock";
 import { useProjectStore } from "@/stores/project/project-store";
@@ -175,12 +175,12 @@ export function createStudioWorkflowShardedStorage(
   // 周期性硬重置强制丢弃整代,让 GC 能收走上代字符串(增量写会退化为全量
   // 一次,代价是一次性 IO,换来堆不单边驻留)。
   const CACHE_HARD_RESET_EVERY = 100;
-  // 部分水合只供预览；按项目保留写阻断，直到该项目完整重读。
+  // 部分水合只供预览；按项目保留写阻断，直到该项目完整重读。读不完整的上报带原因(0102):横幅的建议句让人「按上面各条写的原因排除」。
   const damagedProjects = new Set<string>();
   const damageKey = (pid: string) => `read:${shardFileKeyPrefix(pid)}`;
-  const markReadDamage = (pid: string) => {
+  const markReadDamage = (pid: string, cause: unknown) => { // cause:抛出的错,或一句说明。
     damagedProjects.add(pid);
-    reportPersistenceFailure({ key: damageKey(pid), operation: 'read', message: '工作流存盘读取不完整，已阻止覆盖。' });
+    reportPersistenceFailure({ key: damageKey(pid), operation: 'read', message: `工作流存盘读取不完整，已阻止覆盖。（原因：${persistenceFailureReason(cause)}）` });
   };
   const clearReadDamage = (pid: string) => {
     damagedProjects.delete(pid);
@@ -332,8 +332,8 @@ export function createStudioWorkflowShardedStorage(
         return finishRead('no-project', null);
       }
     }
-    const markCurrentReadDamage = () => {
-      if (generation === latestReadGeneration) markReadDamage(pid!);
+    const markCurrentReadDamage = (cause: unknown) => {
+      if (generation === latestReadGeneration) markReadDamage(pid!, cause);
     };
     const clearCurrentReadDamage = () => {
       if (generation === latestReadGeneration) clearReadDamage(pid!);
@@ -346,7 +346,7 @@ export function createStudioWorkflowShardedStorage(
         return finishRead(windowRead.kind, windowRead.value, windowRead);
       }
     } catch (error) {
-      markCurrentReadDamage();
+      markCurrentReadDamage(error);
       publishSource('damaged-preview');
       throw error;
     }
@@ -355,7 +355,7 @@ export function createStudioWorkflowShardedStorage(
     let noManifest = false;
     try {
       const merged = await readMergedShards(pid, () => {
-        if (!missing) markCurrentReadDamage();
+        if (!missing) markCurrentReadDamage('清单里列出的分片有一部分读不到'); // 分片缺失没有单一的错可带:说明是部分分片读不到。
         missing = true;
       });
       if (missing) {
@@ -369,7 +369,7 @@ export function createStudioWorkflowShardedStorage(
       }
       noManifest = true;
     } catch (error) {
-      markCurrentReadDamage();
+      markCurrentReadDamage(error);
       console.error('[StudioWorkflowShardedStorage] 分片读取失败，回退旧单文件:', error);
     }
 
@@ -384,7 +384,7 @@ export function createStudioWorkflowShardedStorage(
         : legacy ? 'root-legacy' : noManifest ? 'empty' : 'damaged-preview';
       return finishRead(kind, legacy);
     } catch (error) {
-      markCurrentReadDamage();
+      markCurrentReadDamage(error);
       console.error('[StudioWorkflowShardedStorage] 旧单文件读取失败，按空工作区预览:', error);
       return finishRead('damaged-preview', null);
     }

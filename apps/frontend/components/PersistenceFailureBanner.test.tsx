@@ -45,6 +45,33 @@ it('offers no read advice when nothing failed to read', () => {
   expect(text).toContain('保存失败');
   expect(text).not.toContain(READ_ADVICE);
 });
+/** 0102 R6:失败记录不截断——全文在 DOM 里,长路径任意字符处折;记录多时整块限高可滚动;不加常驻文案、不加提示条。 */
+it('shows every failure record in full, wrapping instead of truncating, in a block that scrolls when the records are many', () => {
+  render(<PersistenceFailureBanner />);
+  // 1231 同形的一条:原因的尾巴「→ 实际解析到的路径」原先正好被单行截掉。
+  const long = "读取失败，已阻止覆盖：_p/49dce4c1b7e2f4a6c8d0e1f2a3b4c5d6/媒体/工作流阶段（原因：Error invoking remote method 'file-storage-get': Error: Read requires canonical path segments, without alias: /tmp/vol2-ch837-runtime-check.Tjo9Oz/user-data/store/studio-workflow/chapters → /private/tmp/vol2-ch837-runtime-check.Tjo9Oz/user-data/store/studio-workflow/chapters）";
+  const many = Array.from({ length: 30 }, (_, index) => `读取失败，已阻止覆盖：_p/p${index}/studio-workflow（原因：EACCES ${index}）`);
+  act(() => {
+    reportPersistenceFailure({ key: 'read:ui-long', operation: 'read', message: long });
+    for (const [index, message] of many.entries()) reportPersistenceFailure({ key: `read:ui-many-${index}`, operation: 'read', message });
+  });
+  const alert = screen.getByRole('alert');
+  const classes = (element: Element) => element.className.split(/\s+/);
+  const record = screen.getByText(long);
+  // 每条记录:没有 truncate,全文在 DOM 里,允许在任意字符处折行。
+  expect(record.tagName).toBe('P');
+  expect(classes(record)).not.toContain('truncate');
+  expect(classes(record)).toContain('break-all');
+  expect(record.textContent).toBe(long);
+  // 记录都在同一块里;块限高、可滚动。
+  const block = record.parentElement!;
+  expect([...block.children].map((child) => child.textContent)).toEqual([long, ...many]);
+  for (const child of block.children) expect(classes(child)).not.toContain('truncate');
+  expect(classes(block)).toEqual(expect.arrayContaining(['max-h-[40vh]', 'overflow-y-auto']));
+  // 不加常驻文案、不加提示条:横幅上只有标题、各条记录和那一句读失败建议。
+  expect([...alert.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['数据尚未保存到磁盘', long, ...many, READ_ADVICE]);
+  expect(alert.querySelectorAll('[title]')).toHaveLength(0);
+});
 it('asks for confirmation before overwriting a displaced disk file', async () => {
   const confirmRetry = vi.fn(async () => undefined);
   render(<PersistenceFailureBanner />);

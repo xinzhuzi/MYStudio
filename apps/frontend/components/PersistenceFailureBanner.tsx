@@ -82,7 +82,10 @@ export function PersistenceFailureBanner() {
           ? '这些编辑尚未落盘；重新装载或重启应用会丢失它们，请先记下要保留的内容。'
           : '当前编辑仍保留在本次会话中，请勿关闭应用。'}</p>}
         {fatalWrite && <p className="text-xs text-muted-foreground">若提示项目已锁定，重新装载不会解除锁定（锁定记在主进程内存里），只能退出并重启应用。</p>}
-        {failures.map(failure => <p key={failure.key} className="truncate text-xs text-muted-foreground">{failure.message}</p>)}
+        {/* 0102 R6:每条失败记录全文折行显示(长路径在任意字符处折),不再单行截掉原因的尾巴;记录多时整块限高可滚动,不盖满窗口。 */}
+        <div className="max-h-[40vh] overflow-y-auto">
+          {failures.map(failure => <p key={failure.key} className="break-all text-xs text-muted-foreground">{failure.message}</p>)}
+        </div>
         {confirming && needsConfirmation && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <p className="text-xs text-muted-foreground">{needsConfirmation.confirmMessage}</p>

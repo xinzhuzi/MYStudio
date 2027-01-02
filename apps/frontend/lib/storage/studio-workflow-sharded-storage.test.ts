@@ -874,6 +874,61 @@ describe("createStudioWorkflowShardedStorage", () => {
     expect(getPersistenceFailures()).toContainEqual(expect.objectContaining({ operation: "read" }));
   });
 
+  // 0102 R8:读不完整的上报带原因——横幅的建议句让人「按上面各条写的原因排除」,这一类不能没有原因;上报键 read:<前缀> 不变。
+  const DAMAGE_KEY = "read:_p/proj-1/studio-workflow";
+  const damageMessage = (reason: string) => `工作流存盘读取不完整，已阻止覆盖。（原因：${reason}）`;
+  const readFailures = () => getPersistenceFailures().filter((entry) => entry.key === DAMAGE_KEY);
+  /** 这几条路上适配器会往控制台打错;只留断言要的那一行,别的不看。 */
+  const quiet = (level: "error" | "warn") => vi.spyOn(console, level).mockImplementation(() => undefined);
+
+  it("主进程窗口读抛错：上报带底层原因，错照原样抛回，之后的保存照旧丢弃", async () => {
+    const reason = "Error invoking remote method 'file-storage-read-studio-workflow-window': Error: Read requires canonical path segments, without alias: /tmp → /private/tmp";
+    const bridge = (globalThis as unknown as WindowWithBridge).window!.fileStorage as FileStorageBridgeForTest & {
+      readStudioWorkflowWindow?: (request: unknown) => Promise<unknown>;
+    };
+    bridge.readStudioWorkflowWindow = async () => { throw new Error(reason); };
+    await expect(storage.getItem("studio-workflow-store")).rejects.toThrow(reason);
+    expect(readFailures()).toEqual([{ key: DAMAGE_KEY, operation: "read", message: damageMessage(reason) }]);
+    hoisted.setItem.mockClear();
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+    expect(hoisted.setItem).not.toHaveBeenCalled();
+  });
+
+  it("清单读不出来：上报带底层原因", async () => {
+    hoisted.getItem.mockRejectedValueOnce(new Error("temporary manifest read failure"));
+    await expect(storage.getItem("studio-workflow-store")).resolves.toBeNull();
+    expect(readFailures()).toEqual([{ key: DAMAGE_KEY, operation: "read", message: damageMessage("temporary manifest read failure") }]);
+  });
+
+  it("旧单文件也读不出来：上报带底层原因，按空工作区预览", async () => {
+    const read = hoisted.getItem.getMockImplementation()!;
+    hoisted.getItem.mockImplementation(async (key: string) => {
+      if (key === "_p/proj-1/studio-workflow-store") throw new Error("legacy snapshot unreadable: EACCES");
+      return null;
+    });
+    const error = quiet("error");
+    try {
+      await expect(storage.getItem("studio-workflow-store")).resolves.toBeNull();
+      expect(readFailures()).toEqual([{ key: DAMAGE_KEY, operation: "read", message: damageMessage("legacy snapshot unreadable: EACCES") }]);
+    } finally {
+      error.mockRestore();
+      hoisted.getItem.mockImplementation(read);
+    }
+  });
+
+  it("分片缺失：没有单一的错，上报说明是清单里的一部分分片读不到", async () => {
+    await storage.setItem("studio-workflow-store", buildPersistedValue());
+    const manifest = JSON.parse(hoisted.files.get("_p/proj-1/studio-workflow/manifest")!) as { shards: string[] };
+    hoisted.files.delete(`_p/proj-1/studio-workflow/${manifest.shards[0]!.replace(/\.json$/, "")}`);
+    const warn = quiet("warn");
+    try {
+      await storage.getItem("studio-workflow-store");
+      expect(readFailures()).toEqual([{ key: DAMAGE_KEY, operation: "read", message: damageMessage("清单里列出的分片有一部分读不到") }]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("一个项目的分片损坏不会阻塞另一个项目保存", async () => {
     const firstKey = "_p/proj-1/studio-workflow/manifest";
     const secondKey = "_p/proj-2/studio-workflow/manifest";

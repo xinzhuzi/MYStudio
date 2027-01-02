@@ -522,6 +522,17 @@ describe("closing a section", { timeout: 15_000 }, () => {
     expect(outcome(() => { closeStudioWorkflowSection(listings); return null; })).toBe(`Error: Read requires canonical path segments, without alias: ${f.parent} → ${path.join(f.root, "P")}`);
   });
 
+  it("names a recorded directory that became an alias while the section was closing, with the whole-path probe's own words", () => {
+    // 0102 R9:目录自己那一步的点名(此前没有用例走到)。公共祖先核过一遍之后、正要核各目录自己时,目录被换成指回原处的链接:
+    // 祖先那两遍都看不见它,查出来的是目录自己那一步。
+    const f = section(); pastQuietWindow();
+    const listings = measuredListings();
+    probeStudioWorkflowSectionPath(f.file("a.json"), listings);
+    const moved = path.join(f.parent, "moved-d");
+    betweenAncestorPasses(f.dir, () => { fs.renameSync(f.dir, moved); fs.symlinkSync(moved, f.dir, "dir"); });
+    expect(outcome(() => { closeStudioWorkflowSection(listings); return null; })).toBe(`${ALIAS}: ${f.dir} → ${moved}`);
+  });
+
   it("accepts a directory that only gained an entry after its last probe", () => {
     const f = section(); pastQuietWindow();
     const listings = measuredListings();
@@ -714,5 +725,23 @@ describe("an alias is rejected by name: the path as given, and the path it resol
     const given = path.join(root, "SPELLING.JSON");
     if (!fs.existsSync(given)) { ctx.skip(); return; }
     expect(outcome(() => probeStudioWorkflowReadPath(given))).toBe(`${ALIAS}: ${given} → ${path.join(root, "Spelling.json")}`);
+  });
+
+  it("names the directory that became an alias while a missing entry was being looked up, with the whole-path probe's own words", () => {
+    // 0102 R9:整条路径全探结尾那次解析的点名(此前没有用例走到)。逐级 lstat 过了之后、探不在的那一项时,上一级恰好被换成
+    // 指回原处的链接(竞态):逐级 lstat 查不出来,查出来的是「答缺席之前先把存在的那一段解析一遍」那一步。
+    const f = section();
+    const moved = path.join(f.root, "moved-p");
+    const lstat = fs.lstatSync;
+    let swapped = false;
+    vi.spyOn(fs, "lstatSync").mockImplementation((...args: Parameters<typeof fs.lstatSync>) => {
+      if (!swapped && args[0] === f.file("missing.json")) {
+        swapped = true;
+        fs.renameSync(f.parent, moved);
+        fs.symlinkSync(moved, f.parent, "dir");
+      }
+      return lstat(...args);
+    });
+    expect(outcome(() => probeStudioWorkflowReadPath(f.file("missing.json")))).toBe(`${ALIAS}: ${f.dir} → ${path.join(moved, "d")}`);
   });
 });

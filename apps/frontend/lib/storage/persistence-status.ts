@@ -27,14 +27,37 @@ export function clearPersistenceFailure(key: string) {
 export function reportPersistenceFailure(failure: PersistenceFailure) {
   publish([...failures.filter((item) => item.key !== failure.key), failure]);
 }
+/** 取不到原因时的占位:横幅的建议句让人「按上面各条写的原因排除」,原因不能是空的。 */
+const UNKNOWN_REASON = '原因未记录';
+const REASON_MAX_LENGTH = 240;
+
+/** 任何输入都不抛:读得出就压成一行(空白并成一个空格、首尾去掉),读不出回空串。 */
+function oneLine(read: () => unknown): string {
+  try {
+    const value = read();
+    return value === undefined || value === null ? '' : String(value).replace(/\s+/g, ' ').trim();
+  } catch {
+    return '';
+  }
+}
+
 /**
  * 读失败的原因(1231):底层错误的原话,压成一行、至多 240 字符,好让横幅一行里写得下。
  * 横幅此前把读失败一律当成磁盘访问问题来建议;真因是路径带别名这类配置问题时,那句把人引向错方向。
+ * 全函数(0102):indexed-db-storage 在「记入读失败表」之前调它,它一抛,这个键就不会被标成读不到、之后的写不再被拦。
+ * 所以 message 不是字符串、没有 toString、toString 会抛,都只算取不到原因——先取 message,再取名字(Error 的空白 message 回「Error」),
+ * 再 String(error);都取不到用固定占位。切口落在增补平面字符(emoji、CJK 扩展 B)的两个码元中间时退一位,不留孤立代理符。
  */
 export function persistenceFailureReason(error: unknown): string {
-  const raw = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').trim();
-  const text = raw || String(error).trim();
-  return text.length > 240 ? `${text.slice(0, 239)}…` : text;
+  const text = oneLine(() => (error as { message?: unknown } | null | undefined)?.message)
+    || oneLine(() => (error as { name?: unknown } | null | undefined)?.name)
+    || oneLine(() => error)
+    || UNKNOWN_REASON;
+  if (text.length <= REASON_MAX_LENGTH) return text;
+  // 要丢掉的头一个码元是低代理符,它的高代理符在保留的末尾:退一位,整个字符一起让给省略号。
+  const first = text.charCodeAt(REASON_MAX_LENGTH - 1);
+  const cut = first >= 0xdc00 && first <= 0xdfff ? REASON_MAX_LENGTH - 2 : REASON_MAX_LENGTH - 1;
+  return `${text.slice(0, cut)}…`;
 }
 /** Serialize each logical save; a retry may never overwrite a newer edit. */
 export function persistWithStatus(key: string, action: () => Promise<void>): Promise<void> {
