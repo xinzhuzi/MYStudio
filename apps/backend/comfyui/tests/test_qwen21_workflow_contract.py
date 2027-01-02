@@ -6657,8 +6657,9 @@ class TestCountAnchor:
 
     def test_k2_dir_unchanged_36(self):
         files = {p.relative_to(K2_DIR).as_posix() for p in K2_DIR.rglob("*.json")}
-        assert len(files) == 40, f"krea2 目录应为原有 36 件 + 4 件作者存档: {sorted(files)}"
-        assert len(files.difference(self.K2_AUTHOR_ARCHIVE_SHA256)) == 36
+        # 0102 +1:K2-全方位美学-四段链(Aiden_0 社区件本地化改造,非逐字节存档,不入 K2_AUTHOR_ARCHIVE_SHA256)
+        assert len(files) == 41, f"krea2 目录应为原有 36 件 + 4 件作者存档 + 1 件本地化改造件: {sorted(files)}"
+        assert len(files.difference(self.K2_AUTHOR_ARCHIVE_SHA256)) == 37
 
 
 # ── 2026-10-01 B4 吸收件:qwen21-sanlian-t2i 最小锚 ─────────────────────────

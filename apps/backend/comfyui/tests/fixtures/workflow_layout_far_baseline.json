@@ -838,6 +838,11 @@
         "main": 0,
         "sub:Image Edit (Ming Image 0.2 Design)": 2
       }
+    },
+    "workflows/1_图片/krea2/1_文生图/K2-全方位美学-四段链.json": {
+      "scopes": {
+        "main": 3
+      }
     }
   }
 }
